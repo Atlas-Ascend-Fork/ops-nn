@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <dlfcn.h>
 #include <vector>
 #include "gtest/gtest.h"
 
@@ -725,6 +726,27 @@ TEST_F(l2_masked_scatter_test, ascend910B2_aclnnInplaceMaskedScatter_bf16_case)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_masked_scatter_test, rejects_mask_with_higher_rank)
+{
+    auto self = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mask = TensorDesc({2, 2}, ACL_BOOL, ACL_FORMAT_ND);
+    auto source = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnInplaceMaskedScatter, INPUT(self, mask, source), OUTPUT());
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    const auto getError = reinterpret_cast<const char* (*)()>(dlsym(RTLD_DEFAULT, "aclGetRecentErrMsg"));
+    ASSERT_NE(getError, nullptr);
+    const auto* error = getError();
+    ASSERT_NE(error, nullptr);
+    const std::string message(error);
+    const std::string
+        expected = "Parameters selfRef, mask of aclnnInplaceMaskedScatter have incorrect shape dims 1, 2.";
+    const auto pos = message.find(expected);
+    ASSERT_NE(pos, std::string::npos) << message;
+    EXPECT_EQ(message.find(expected, pos + 1), std::string::npos) << message;
+    EXPECT_EQ(message.find("shape mismatch"), std::string::npos) << message;
 }
 
 TEST_F(l2_masked_scatter_test, aclnnInplaceMaskedScatter_mask_dtype_invalid)
