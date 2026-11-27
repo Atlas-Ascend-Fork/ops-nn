@@ -522,6 +522,9 @@ aclnnStatus aclnnInplaceRReluWithNoise(
 
 - 确定性计算：
   - aclnnRReluWithNoise&aclnnInplaceRReluWithNoise默认确定性实现。
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT系列产品</term>（DAV_3510）：training=true时，会校验offset为4的倍数，不满足时返回ACLNN_ERR_PARAM_INVALID。
+<!-- end id9 -->
 
 ## 调用示例
 

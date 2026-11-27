@@ -522,6 +522,9 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 - Deterministic computation:
   - aclnnRReluWithNoise&aclnnInplaceRReluWithNoise default to a deterministic implementation.
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT products</term> (DAV_3510): When training is true, it validates that offset is a multiple of 4; otherwise, ACLNN_ERR_PARAM_INVALID is returned.
+<!-- end id9 -->
 
 ## Example
 
