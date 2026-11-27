@@ -1,0 +1,593 @@
+# aclnnInplaceCrossEntropySumExpAndIndexLogit
+
+## Applicable Products
+
+<!-- npu="950" id1 -->
+- <term>Ascend 950PR&950DT products</term>: Supported
+<!-- end id1 -->
+<!-- npu="A3" id2 -->
+- <term>Atlas A3 products</term>: Not supported
+<!-- end id2 -->
+<!-- npu="910b" id3 -->
+- <term>Atlas A2 products</term>: Not supported
+<!-- end id3 -->
+<!-- npu="310b" id4 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- end id4 -->
+<!-- npu="310p" id5 -->
+- <term>Atlas inference products</term>: Not supported
+<!-- end id5 -->
+<!-- npu="910" id6 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id6 -->
+
+## Description
+
+- **API function**: This operator is a fused operator (in-place update version) for the local computation stage of CrossEntropy in the vocab parallelism (Tensor Parallelism) scenario. For the TP rank local logits split along the vocab dimension, after `all_reduce(MAX)` and before the `all_reduce(SUM)` of `predictedLogits` / `sumExpLogits`, it completes the logits shift (subtract the global maximum), target out-of-range mask determination, local target offset computation, gather of the logit corresponding to the target, and `exp` and local summation along the vocab dimension in a single pass. It differs from [aclnnCrossEntropySumExpAndIndexLogit](../../cross_entropy_sum_exp_and_index_logit/docs/aclnnCrossEntropySumExpAndIndexLogit_en.md) in that `exp_logits` is no longer returned as a separate output, but overwrites the input `vocabParallelLogits` in place, reducing the intermediate tensor materialization overhead. It targets large-model training scenarios with an ultra-large vocabulary.
+
+- **Computation formula**:
+
+  Let the local vocab shard of the current rank be `vocabParallelLogits`, the global maximum logit be `globalLogitsMax`, and the vocab shard range be `[vocabStartIndex, vocabEndIndex)`. For each token `i` and each local vocab position `j`:
+
+  **1. target mask:**
+
+  $$
+  targetMask[i] = \begin{cases} 1, & target[i] < vocabStartIndex \text{ 或 } target[i] \geq vocabEndIndex \\ 0, & \text{otherwise} \end{cases}
+  $$
+
+  **2. Local target offset:**
+
+  $$
+  targetOffset[i] = \begin{cases} 0, & targetMask[i] = 1 \\ target[i] - vocabStartIndex, & targetMask[i] = 0 \end{cases}
+  $$
+
+  **3. predicted logit gather (logits shift):**
+
+  $$
+  predictedLogits[i] = \begin{cases} 0, & targetMask[i] = 1 \\ vocabParallelLogits[i, targetOffset[i]] - globalLogitsMax[i], & targetMask[i] = 0 \end{cases}
+  $$
+
+  **4. exp computation (write back to vocabParallelLogits in place):**
+
+  $$
+  vocabParallelLogits[i, j] \leftarrow \exp\big(vocabParallelLogits[i, j] - globalLogitsMax[i]\big)
+  $$
+
+  **5. Local summation:**
+
+  $$
+  sumExpLogits[i] = \sum_{j=0}^{V\_local-1} vocabParallelLogits[i, j]
+  $$
+
+- **Special processing description**: The intermediate computation uses FLOAT forcibly (`BFLOAT16` input is automatically upcast in precision). The exp operand has already subtracted the global maximum to suppress overflow, and underflow naturally returns 0 as FLOAT. This operator does not involve division and requires no divide-by-zero protection. The accumulation of `sumExpLogits` along the V_local dimension is completed within a single core (without cross-core reduction or AtomicAdd). The accumulation order is fixed, and multiple calls with the same input produce consistent results, making it a deterministic implementation.
+
+## Prototype
+
+Each operator is divided into [two-phase APIs](../../../docs/en/context/two_phase_api.md). You must first call the `aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize` API to obtain the workspace size required for computation and the executor that contains the operator computation process, then call the `aclnnInplaceCrossEntropySumExpAndIndexLogit` API to execute the computation.
+
+```cpp
+aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize(
+  aclTensor       *vocabParallelLogits,
+  const aclTensor *target,
+  const aclTensor *globalLogitsMax,
+  int64_t          vocabStartIndex,
+  int64_t          vocabEndIndex,
+  const aclTensor *predictedLogitsOut,
+  const aclTensor *sumExpLogitsOut,
+  const aclTensor *targetOffsetOut,
+  const aclTensor *targetMaskOut,
+  uint64_t        *workspaceSize,
+  aclOpExecutor   **executor)
+```
+
+```cpp
+aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
+  void          *workspace,
+  uint64_t       workspaceSize,
+  aclOpExecutor *executor,
+  aclrtStream    stream)
+```
+
+## aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize
+
+- **Parameters:**
+
+  <table style="undefined;table-layout: fixed; width: 1200px"><colgroup>
+  <col style="width: 160px">
+  <col style="width: 100px">
+  <col style="width: 260px">
+  <col style="width: 260px">
+  <col style="width: 140px">
+  <col style="width: 80px">
+  <col style="width: 280px">
+  <col style="width: 100px">
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Parameter</th>
+      <th>Input/Output</th>
+      <th>Description</th>
+      <th>Usage</th>
+      <th>Data Type</th>
+      <th>Data Format</th>
+      <th>Dimension (shape)</th>
+      <th>Non-contiguous Tensor</th>
+    </tr></thead>
+  <tbody>
+    <tr>
+      <td>vocabParallelLogits (aclTensor*)</td>
+      <td>Input/Output</td>
+      <td>The local vocab shard logits of the current TP rank, vocabParallelLogits in the formula. After the call, this tensor is overwritten in place by the exp result.</td>
+      <td>Empty tensors are not supported. Values ±inf and nan are not supported.</td>
+      <td>FLOAT, BFLOAT16</td>
+      <td>ND</td>
+      <td><ul><li>Only 2D [N, V_local] or 3D [S, B, V_local] is supported.</li><li>shape[:-1] must be exactly the same as target.shape.</li><li>The range of the last dimension V_local is [16, 200K]; it must be a multiple of 16 for BFLOAT16 and a multiple of 8 for FLOAT.</li></ul></td>
+      <td>√</td>
+    </tr>
+    <tr>
+      <td>target (aclTensor*)</td>
+      <td>Input</td>
+      <td>The global vocab index, target in the formula.</td>
+      <td>Empty tensors are not supported. The value is a non-negative integer.</td>
+      <td>INT32</td>
+      <td>ND</td>
+      <td><ul><li>The shape is exactly the same as vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape) is in the range [1, 32K].</li></ul></td>
+      <td>√</td>
+    </tr>
+    <tr>
+      <td>globalLogitsMax (aclTensor*)</td>
+      <td>Input</td>
+      <td>The global maximum logit obtained after all_reduce(MAX), globalLogitsMax in the formula.</td>
+      <td>Empty tensors are not supported. The data type must be consistent with vocabParallelLogits. The values must satisfy globalLogitsMax[i] >= max_j(vocabParallelLogits[i, j]).</td>
+      <td>Same as vocabParallelLogits</td>
+      <td>ND</td>
+      <td>The shape is exactly the same as target.</td>
+      <td>√</td>
+    </tr>
+    <tr>
+      <td>vocabStartIndex (int64_t)</td>
+      <td>Input</td>
+      <td>The start index (global) of the vocab shard of the current rank, vocabStartIndex in the formula.</td>
+      <td>Must satisfy vocabEndIndex > vocabStartIndex, and vocabStartIndex is greater than or equal to 0.</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>vocabEndIndex (int64_t)</td>
+      <td>Input</td>
+      <td>The end index (global) of the vocab shard of the current rank, vocabEndIndex in the formula.</td>
+      <td>Must satisfy vocabEndIndex - vocabStartIndex == vocabParallelLogits.size(-1).</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>predictedLogits (aclTensor*)</td>
+      <td>Output</td>
+      <td>The result of the logit corresponding to the target minus global_max, predictedLogits in the formula.</td>
+      <td>The shape is the same as target; the corresponding position is 0 when the target is not within the shard of the current rank.</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+      <td>Same as target.shape</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>sumExpLogits (aclTensor*)</td>
+      <td>Output</td>
+      <td>The local sum of exp(logits - global_max) along the last dimension, sumExpLogits in the formula.</td>
+      <td>The shape is the same as target.</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+      <td>Same as target.shape</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>targetOffset (aclTensor*)</td>
+      <td>Output</td>
+      <td>target - vocabStartIndex, targetOffset in the formula.</td>
+      <td>The shape is the same as target; it is set to 0 when the target is not within the shard of the current rank.</td>
+      <td>INT32</td>
+      <td>ND</td>
+      <td>Same as target.shape</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>targetMask (aclTensor*)</td>
+      <td>Output</td>
+      <td>The vocab out-of-range mask, where 1 indicates that the target is not within the shard of the current rank and 0 indicates it is within, targetMask in the formula.</td>
+      <td>The shape is the same as target.</td>
+      <td>INT32</td>
+      <td>ND</td>
+      <td>Same as target.shape</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>workspaceSize (uint64_t*)</td>
+      <td>Output</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+    <tr>
+      <td>executor (aclOpExecutor**)</td>
+      <td>Output</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+      <td>-</td>
+    </tr>
+  </tbody></table>
+
+- **Return Value:**
+
+  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+
+  The first-phase API performs input validation. An error is reported in the following scenarios:
+
+  <table style="undefined;table-layout: fixed; width: 970px"><colgroup>
+  <col style="width: 263px">
+  <col style="width: 88px">
+  <col style="width: 619px">
+  </colgroup>
+  <thead>
+  <tr>
+      <th>Return Value</th>
+      <th>Error Code</th>
+      <th>Description</th>
+  </tr></thead>
+  <tbody>
+  <tr>
+      <td>ACLNN_ERR_PARAM_NULLPTR</td>
+      <td>161001</td>
+      <td>vocabParallelLogits, target, globalLogitsMax, predictedLogits, sumExpLogits, targetOffset, and targetMask are null pointers.</td>
+  </tr>
+  <tr>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
+      <td>The number of dimensions of vocabParallelLogits is not 2 or 3.</td>
+  </tr>
+  <tr>
+      <td>vocabParallelLogits.shape[:-1] is inconsistent with target.shape.</td>
+  </tr>
+  <tr>
+      <td>globalLogitsMax.shape is inconsistent with target.shape.</td>
+  </tr>
+  <tr>
+      <td>vocabEndIndex <= vocabStartIndex.</td>
+  </tr>
+  <tr>
+      <td>vocabEndIndex - vocabStartIndex != vocabParallelLogits.size(-1).</td>
+  </tr>
+  <tr>
+      <td>The data type of vocabParallelLogits or globalLogitsMax is not within the supported range (FLOAT / BFLOAT16), or the two data types are inconsistent.</td>
+  </tr>
+  <tr>
+      <td>The data type of target is not INT32.</td>
+  </tr>
+  <tr>
+      <td>V_local does not satisfy the alignment constraint (not a multiple of 16 for BFLOAT16, not a multiple of 8 for FLOAT).</td>
+  </tr>
+  <tr>
+      <td>N is not within the range [1, 32K], or V_local is not within the range [16, 200K].</td>
+  </tr>
+  </tbody>
+  </table>
+
+## aclnnInplaceCrossEntropySumExpAndIndexLogit
+
+- **Parameters:**
+
+  <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
+  <col style="width: 173px">
+  <col style="width: 112px">
+  <col style="width: 668px">
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Parameter</th>
+      <th>Input/Output</th>
+      <th>Description</th>
+    </tr></thead>
+  <tbody>
+    <tr>
+      <td>workspace</td>
+      <td>Input</td>
+      <td>The workspace memory address allocated on the Device side.</td>
+    </tr>
+    <tr>
+      <td>workspaceSize</td>
+      <td>Input</td>
+      <td>The workspace size allocated on the Device side, obtained from the first-phase API aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize.</td>
+    </tr>
+    <tr>
+      <td>executor</td>
+      <td>Input</td>
+      <td>The op executor, which contains the operator computation process.</td>
+    </tr>
+    <tr>
+      <td>stream</td>
+      <td>Input</td>
+      <td>The Stream for executing the task.</td>
+    </tr>
+  </tbody>
+  </table>
+
+- **Return Value:**
+
+  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+
+## Constraints
+
+- **Deterministic computation**:
+  aclnnInplaceCrossEntropySumExpAndIndexLogit is implemented deterministically by default.
+
+- **Batch consistency description**:
+  aclnnInplaceCrossEntropySumExpAndIndexLogit is implemented with batch consistency by default.
+
+- **In-place semantics**:
+  - `vocabParallelLogits` is both input and output, and after the call it is overwritten in place by exp(vocabParallelLogits - globalLogitsMax).
+  - The operator returns 4 outputs (predictedLogits, sumExpLogits, targetOffset, targetMask), excluding exp_logits.
+  - exp_logits is obtained through `vocabParallelLogits` after the call, and dtype follows the input.
+
+- **Input shape restrictions**:
+    - vocabParallelLogits supports only 2D [N, V_local] or 3D [S, B, V_local].
+    - vocabParallelLogits.shape[:-1] is exactly the same as target.shape.
+    - globalLogitsMax.shape is exactly the same as target.shape.
+    - V_local alignment constraint: V_local must be a multiple of 16 for BFLOAT16 input and a multiple of 8 for FLOAT input (ensuring UB 32-byte alignment).
+    - The range of N (prod(target.shape)) is [1, 32K].
+    - The range of V_local is [16, 200K].
+
+- **Non-contiguous input and output**:
+    - vocabParallelLogits supports non-contiguous input, and exp_logits supports non-contiguous output.
+    - The row stride of non-contiguous vocabParallelLogits (stride[0] for 2D, stride[1] for 3D) must be >= V_local, and as_strided views with overlapping rows are not allowed.
+
+## Examples
+
+The sample code is as follows and is for reference only. For details about the compilation and execution process, see [Compile and run the sample](../../../docs/en/context/compile_and_run_sample.md).
+
+```cpp
+#include <iostream>
+#include <vector>
+#include "acl/acl.h"
+#include "aclnnop/aclnn_inplace_cross_entropy_sum_exp_and_index_logit.h"
+
+#define CHECK_RET(cond, return_expr) \
+    do {                             \
+        if (!(cond)) {               \
+            return_expr;             \
+        }                            \
+    } while (0)
+
+#define LOG_PRINT(message, ...)         \
+    do {                                \
+        printf(message, ##__VA_ARGS__); \
+    } while (0)
+
+int64_t GetShapeSize(const std::vector<int64_t>& shape)
+{
+    int64_t shapeSize = 1;
+    for (auto i : shape) {
+        shapeSize *= i;
+    }
+    return shapeSize;
+}
+
+void PrintOutResult(std::vector<int64_t>& shape, void** deviceAddr)
+{
+    auto size = GetShapeSize(shape);
+    std::vector<float> resultData(size, 0);
+    auto ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]),
+        *deviceAddr, size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+    }
+}
+
+void PrintOutIntResult(std::vector<int64_t>& shape, void** deviceAddr)
+{
+    auto size = GetShapeSize(shape);
+    std::vector<int32_t> resultData(size, 0);
+    auto ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]),
+        *deviceAddr, size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
+    }
+}
+
+int Init(int32_t deviceId, aclrtStream* stream)
+{
+    // Fixed boilerplate, resource initialization
+    auto ret = aclInit(nullptr);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtSetDevice(deviceId);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtCreateStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    return 0;
+}
+
+template <typename T>
+int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape,
+    void** deviceAddr, aclDataType dataType, aclTensor** tensor)
+{
+    auto size = GetShapeSize(shape) * sizeof(T);
+    // Call aclrtMalloc to allocate device-side memory
+    auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+    // Call aclrtMemcpy to copy host-side data to device-side memory
+    ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+
+    // Compute the strides of the contiguous tensor
+    std::vector<int64_t> strides(shape.size(), 1);
+    for (int64_t i = shape.size() - 2; i >= 0; i--) {
+        strides[i] = shape[i + 1] * strides[i + 1];
+    }
+
+    // Call the aclCreateTensor API to create an aclTensor
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType,
+        strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(), *deviceAddr);
+    return 0;
+}
+
+int main()
+{
+    // 1. Fixed boilerplate, device/stream initialization, refer to the acl API
+    int32_t deviceId = 1;
+    aclrtStream stream;
+    auto ret = Init(deviceId, &stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
+
+    // 2. Construct the input and output, and construct them according to the API definition
+    // The sample uses a 2D shape: N=4, V_local=16 (V_local must be a multiple of 8 for FLOAT)
+    int64_t N = 4;
+    int64_t vLocal = 16;
+    int64_t vocabStart = 0;
+    int64_t vocabEnd = vLocal;   // The targets all fall within [0, 16), and targetMask is all 0
+
+    std::vector<int64_t> logitsShape = {N, vLocal};
+    std::vector<int64_t> targetShape = {N};
+
+    void* logitsDeviceAddr = nullptr;
+    void* targetDeviceAddr = nullptr;
+    void* maxDeviceAddr = nullptr;
+    void* predictedDeviceAddr = nullptr;
+    void* sumExpDeviceAddr = nullptr;
+    void* offsetDeviceAddr = nullptr;
+    void* maskDeviceAddr = nullptr;
+
+    aclTensor* logitsTensor = nullptr;
+    aclTensor* targetTensor = nullptr;
+    aclTensor* maxTensor = nullptr;
+    aclTensor* predictedTensor = nullptr;
+    aclTensor* sumExpTensor = nullptr;
+    aclTensor* offsetTensor = nullptr;
+    aclTensor* maskTensor = nullptr;
+
+    // Construct sample input data
+    std::vector<float> logitsHostData(N * vLocal, 0);
+    for (int64_t i = 0; i < N; i++) {
+        for (int64_t j = 0; j < vLocal; j++) {
+            logitsHostData[i * vLocal + j] = static_cast<float>(i) * 1.0f + static_cast<float>(j) * 0.1f;
+        }
+    }
+    std::vector<int32_t> targetHostData = {2, 5, 10, 15};
+    std::vector<float> maxHostData = {1.0f, 2.0f, 3.0f, 4.0f};
+    std::vector<float> predictedHostData(N, 0);
+    std::vector<float> sumExpHostData(N, 0);
+    std::vector<int32_t> offsetHostData(N, 0);
+    std::vector<int32_t> maskHostData(N, 0);
+
+    ret = CreateAclTensor(logitsHostData, logitsShape, &logitsDeviceAddr,
+        aclDataType::ACL_FLOAT, &logitsTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(targetHostData, targetShape, &targetDeviceAddr,
+        aclDataType::ACL_INT32, &targetTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(maxHostData, targetShape, &maxDeviceAddr,
+        aclDataType::ACL_FLOAT, &maxTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(predictedHostData, targetShape, &predictedDeviceAddr,
+        aclDataType::ACL_FLOAT, &predictedTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(sumExpHostData, targetShape, &sumExpDeviceAddr,
+        aclDataType::ACL_FLOAT, &sumExpTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(offsetHostData, targetShape, &offsetDeviceAddr,
+        aclDataType::ACL_INT32, &offsetTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(maskHostData, targetShape, &maskDeviceAddr,
+        aclDataType::ACL_INT32, &maskTensor);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+
+    // 3. Call the CANN operator library API
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor;
+
+    // Call the first-phase API
+    // In-place version: vocabParallelLogits is both input and output (exp_logits is written back in place), returning 4 outputs
+    ret = aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize(
+        logitsTensor,
+        targetTensor,
+        maxTensor,
+        vocabStart,
+        vocabEnd,
+        predictedTensor,
+        sumExpTensor,
+        offsetTensor,
+        maskTensor,
+        &workspaceSize,
+        &executor);
+    CHECK_RET(ret == ACL_SUCCESS,
+        LOG_PRINT("aclnnInplaceCrossEntropySumExpAndIndexLogitGetWorkspaceSize failed. ERROR: %d\n", ret);
+        return ret);
+
+    // Allocate device memory according to the workspaceSize computed by the first-phase API
+    void* workspaceAddr = nullptr;
+    if (workspaceSize > 0) {
+        ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    }
+
+    // Call the second-phase API
+    ret = aclnnInplaceCrossEntropySumExpAndIndexLogit(workspaceAddr, workspaceSize, executor, stream);
+    CHECK_RET(ret == ACL_SUCCESS,
+        LOG_PRINT("aclnnInplaceCrossEntropySumExpAndIndexLogit failed. ERROR: %d\n", ret);
+        return ret);
+
+    // 4. Fixed boilerplate, synchronously wait for the task execution to finish
+    ret = aclrtSynchronizeStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+
+    // 5. Obtain the output values
+    // The inplace version returns 4 outputs (predicted, sum_exp, offset, mask)
+    // exp_logits = the logitsTensor after the call (in-place carrier)
+    LOG_PRINT("predictedLogits:\n");
+    PrintOutResult(targetShape, &predictedDeviceAddr);
+    LOG_PRINT("sumExpLogits:\n");
+    PrintOutResult(targetShape, &sumExpDeviceAddr);
+    LOG_PRINT("expLogits (in-place carrier = logits after call):\n");
+    PrintOutResult(logitsShape, &logitsDeviceAddr);
+    LOG_PRINT("targetOffset:\n");
+    PrintOutIntResult(targetShape, &offsetDeviceAddr);
+    LOG_PRINT("targetMask:\n");
+    PrintOutIntResult(targetShape, &maskDeviceAddr);
+
+    // 6. Release aclTensor
+    aclDestroyTensor(logitsTensor);
+    aclDestroyTensor(targetTensor);
+    aclDestroyTensor(maxTensor);
+    aclDestroyTensor(predictedTensor);
+    aclDestroyTensor(sumExpTensor);
+    aclDestroyTensor(offsetTensor);
+    aclDestroyTensor(maskTensor);
+
+    // 7. Release device resources
+    aclrtFree(logitsDeviceAddr);
+    aclrtFree(targetDeviceAddr);
+    aclrtFree(maxDeviceAddr);
+    aclrtFree(predictedDeviceAddr);
+    aclrtFree(sumExpDeviceAddr);
+    aclrtFree(offsetDeviceAddr);
+    aclrtFree(maskDeviceAddr);
+
+    if (workspaceSize > 0) {
+        aclrtFree(workspaceAddr);
+    }
+    aclrtDestroyStream(stream);
+    aclrtResetDevice(deviceId);
+    aclFinalize();
+
+    return 0;
+}
+```
