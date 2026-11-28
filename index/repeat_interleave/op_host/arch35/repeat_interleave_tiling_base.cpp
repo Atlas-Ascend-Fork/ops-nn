@@ -148,9 +148,22 @@ ge::graphStatus RepeatInterleaveBaseTiling::CheckShape()
 ge::graphStatus RepeatInterleaveBaseTiling::GetShapeAttrsInfo()
 {
     auto xShapePtr = context_->GetRequiredInputShape(INDEX_X_INPUT);
-    OP_CHECK_IF(xShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "x"),
-                return ge::GRAPH_FAILED);
-    inputShape_ = xShapePtr->GetStorageShape();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xShapePtr);
+
+    isView_ = context_->InputIsView(INDEX_X_INPUT);
+    auto xStridePtr = context_->GetInputStride(INDEX_X_INPUT);
+    auto shapePtr = context_->GetRequiredInputShape(INDEX_X_INPUT);
+    if (isView_ && xStridePtr != nullptr && shapePtr != nullptr && xStridePtr->GetDimNum() != 0) {
+        inputShape_ = xShapePtr->GetShape();
+        rank_ = static_cast<int64_t>(inputShape_.GetDimNum());
+        for (int64_t i = 0; i < rank_ && i < REPEAT_INTERLEAVE_SIMT_MAX_DIM_NUM; i++) {
+            xStrides_[i] = xStridePtr->GetStride(static_cast<size_t>(i));
+        }
+    } else {
+        isView_ = false;
+        inputShape_ = xShapePtr->GetStorageShape();
+        rank_ = static_cast<int64_t>(inputShape_.GetDimNum());
+    }
 
     auto repeatShapePtr = context_->GetRequiredInputShape(INDEX_REPEATS_INPUT);
     OP_CHECK_IF(repeatShapePtr == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "repeats"),

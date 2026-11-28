@@ -14,6 +14,7 @@
  */
 #include "repeat_interleave_tiling_arch35.h"
 #include "repeat_interleave_tiling_normal.h"
+#include "repeat_interleave_tiling_nc_smid.h"
 #include "repeat_interleave_tiling_repeat.h"
 #include "log/log.h"
 #include "register/tilingdata_base.h"

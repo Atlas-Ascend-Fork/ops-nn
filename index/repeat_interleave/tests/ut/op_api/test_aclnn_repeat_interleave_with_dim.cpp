@@ -397,3 +397,42 @@ TEST_F(l2_repeat_interleave_dim_test, Ascend910B_l2_repeat_interleave_dim_test_2
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
+
+TEST_F(l2_repeat_interleave_dim_test, Ascend960_A6_non_contiguous_view)
+{
+    SocVersionManager soc(SocVersion::RESERVED_VERSION);
+    for (auto arch : {NpuArch::DAV_9201, NpuArch::DAV_9202}) {
+        NpuArchManager platform(arch);
+        SCOPED_TRACE(static_cast<int>(arch));
+        uint64_t workspaceSize = 0;
+        auto selfT = TensorDesc({5, 4}, ACL_INT32, ACL_FORMAT_ND, {1, 5}, 0, {4, 5}).ValueRange(-10, 10);
+        auto repeats = TensorDesc({5}, ACL_INT64, ACL_FORMAT_ND).ValueRange(2, 2);
+        int64_t dim = 0;
+        int64_t outputSize = 10;
+        auto out = TensorDesc({10, 4}, ACL_INT32, ACL_FORMAT_ND).Precision(0.00001, 0.00001);
+
+        auto ut = OP_API_UT(aclnnRepeatInterleaveWithDim, INPUT(selfT, repeats, dim, outputSize), OUTPUT(out));
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
+
+TEST_F(l2_repeat_interleave_dim_test, Ascend960_A6_noncontig_view_nc_route)
+{
+    SocVersionManager soc(SocVersion::RESERVED_VERSION);
+    for (auto arch : {NpuArch::DAV_9201, NpuArch::DAV_9202}) {
+        NpuArchManager platform(arch);
+        SCOPED_TRACE(static_cast<int>(arch));
+        uint64_t workspaceSize = 0;
+        auto self = TensorDesc({4, 8}, ACL_INT16, ACL_FORMAT_ND, {16, 1}, 0, {8, 8}).ValueRange(-100, 100);
+        auto repeats = TensorDesc({4}, ACL_INT32, ACL_FORMAT_ND).ValueRange(4, 4);
+        auto out = TensorDesc({16, 8}, ACL_INT16, ACL_FORMAT_ND).Precision(0.00001, 0.00001);
+        auto ut = OP_API_UT(aclnnRepeatInterleaveWithDim, INPUT(self, repeats, 0, 16), OUTPUT(out));
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+
+        auto selfTail = TensorDesc({4, 8}, ACL_INT16, ACL_FORMAT_ND, {8, 1}, 0, {8, 8}).ValueRange(-100, 100);
+        auto repeatsTail = TensorDesc({8}, ACL_INT32, ACL_FORMAT_ND).ValueRange(4, 4);
+        auto outTail = TensorDesc({4, 32}, ACL_INT16, ACL_FORMAT_ND).Precision(0.00001, 0.00001);
+        auto utTail = OP_API_UT(aclnnRepeatInterleaveWithDim, INPUT(selfTail, repeatsTail, -1, 32), OUTPUT(outTail));
+        EXPECT_EQ(utTail.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}
