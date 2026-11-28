@@ -20,8 +20,13 @@
  *        性能要点：
  *        - 统计量（mean/var/gamma/beta 每 plane 一个 fp32 标量）按 CHUNK_PLANES 粒度
  *          一次性 MTE2 搬入 UB，主循环内 DIST_BRC_B32 广播进寄存器，零重复 GM 访存；
- *        - scale = gamma/sqrt(var+eps)（nogb 时为 sqrt(var+eps)）按 64-plane chunk
- *          一次向量化预计算进 TBuf（64 lane 全利用），tile 前导仅 2 次广播 load，
+ *        - 本核 plane 区间在 GM 中连续（innerCores==1）且 R ≤ CHUNK_MAX_INNER(512) 时按
+ *          「chunk 内 cnt 个 plane 一次大块 DMA」处理：小 R 下逐 plane 微 DMA 的队列/事件
+ *          开销（~百 ns/plane）被摊薄到每个 chunk 一次；R==1 时统计量与 x 逐元素对齐，
+ *          进一步走完全扁平的 ComputeFlat（64 lane 全利用），退化纯 elementwise；
+ *          大 R 时块内几乎不跨 plane，逐 plane 流式路径的双缓冲流水更快，仍走旧路径；
+ *        - scale = gamma/sqrt(var+eps)（nogb 时为 sqrt(var+eps)）按统计量 chunk 粒度
+ *          一次向量化预计算进 TBuf（VL 分轮，全 lane 利用），tile 前导仅 2 次广播 load，
  *          主循环每 VL 仅 Sub→MulDstAdd 2 条 VF 指令（无 gamma/beta 时 Sub→Div 2 条），
  *          寄存器直通、无中间 tensor 物化，纯带宽 bound；
  *        - x/y 双缓冲队列深度 2，MTE2↔V↔MTE3 满流水；
@@ -123,6 +128,24 @@ public:
         copyBatchVar_ = (rIdx_ == 0 && tl_->hasBatchVar != 0 && batchVar != nullptr);
         epsilon_ = tl_->epsilon;
 
+        // chunk 粒度：仅当本核 plane 区间在 GM 中连续（innerCores==1）时才能按 chunk 合并 DMA，
+        // 取一个 UB tile 能一次覆盖的最大 plane 数（≤ CHUNK_PLANES，且为统计量 staging 容量上限）；
+        // 尾 plane 的全宽寄存器 load 会读到 roundup(R,64) 对齐边界，故预留一个 VL 余量，
+        // 保证 (cnt-1)*R + roundup(R,64) ≤ ubTileSize 不越出 x/y 队列 buffer；
+        // 单 plane 超过一个 tile（R > ubTileSize）或 inner 维被切分时退化为逐 plane 路径。
+        // 另以 CHUNK_MAX_INNER 封顶：R 大时块内几乎不跨 plane，逐 plane 流式路径（x/y 双缓冲
+        // 满流水）比 chunk 路径（整块 DMA → 计算 → 整块 DMA 出，三段串行）更快；实测 R≥约 700
+        // 起 chunk 路径开始退化（R=7755 慢 5.6x），故只对小 R 启用 chunk 扁平化
+        chunkPlanes_ = 1;
+        if (tl_->innerCores == 1 && planeNum_ > 1 && tl_->innerSize > 0 && tl_->innerSize < tl_->ubTileSize &&
+            tl_->innerSize <= CHUNK_MAX_INNER) {
+            int64_t byTile = (tl_->ubTileSize - static_cast<int64_t>(VL_FP32)) / tl_->innerSize;
+            chunkPlanes_ = byTile < CHUNK_PLANES ? byTile : CHUNK_PLANES;
+            if (chunkPlanes_ < 1) {
+                chunkPlanes_ = 1;
+            }
+        }
+
         int64_t totalElements = tl_->units * tl_->innerSize;
         xGm_.SetGlobalBuffer((__gm__ T*)x, totalElements);
         yGm_.SetGlobalBuffer((__gm__ T*)y, totalElements);
@@ -158,8 +181,17 @@ public:
             BulkCopyStats(varGm_, batchVarGm_, planeStart_, planeStart_ + planeNum_);
         }
 
+        // staging/预计算粒度与 chunk DMA 粒度解耦：逐 plane 路径用 CHUNK_PLANES(512) 一次
+        // staging+scale 预计算（与修改前一致，避免每 plane 一次微 DMA/单 lane 预计算）；
+        // chunk 路径才降到 chunkPlanes_（其值 ≤ CHUNK_PLANES，保证 cnt*R 不越出 UB tile）
+        const int64_t stageStep = (chunkPlanes_ > 1) ? chunkPlanes_ : CHUNK_PLANES;
+        // chunk 路径流水预热：先发起首个 chunk 的 MTE2（队列 depth 2，下一 chunk 预取不等待）
+        if (chunkPlanes_ > 1 && planeNum_ > 0) {
+            int64_t cnt0 = (planeNum_ < stageStep) ? planeNum_ : stageStep;
+            PrefetchChunk(0, cnt0);
+        }
         for (int64_t p0 = 0; p0 < planeNum_;) {
-            int64_t cnt = (planeNum_ - p0) < CHUNK_PLANES ? (planeNum_ - p0) : CHUNK_PLANES;
+            int64_t cnt = (planeNum_ - p0) < stageStep ? (planeNum_ - p0) : stageStep;
             // 统计量 staging：本 chunk 全部 plane 的 mean/var(/gamma/beta) 一次 MTE2 搬入
             LocalTensor<float> meanUb = StageStat(meanQue_, meanGm_, p0, cnt);
             LocalTensor<float> varUb = StageStat(varQue_, varGm_, p0, cnt);
@@ -181,9 +213,20 @@ public:
             // 替代原每 tile 前导重复的单 lane 广播计算；结果位级一致（同样的 IEEE 除法）
             PrecomputeScale(varAddr, gammaAddr, cnt);
 
-            for (int64_t j = 0; j < cnt; j++) {
-                int64_t p = planeStart_ + p0 + j;
-                ProcessPlane(p, static_cast<uint32_t>(j), meanAddr, gammaAddr, betaAddr);
+            if (chunkPlanes_ > 1) {
+                // 跨 plane 扁平化 + 流水：先预取下一 chunk 的 x（MTE2 与 V 重叠），
+                // 再计算当前 chunk 并异步写出（MTE3 与下一轮 V 重叠）
+                int64_t nextP0 = p0 + cnt;
+                if (nextP0 < planeNum_) {
+                    int64_t cntNext = (planeNum_ - nextP0) < stageStep ? (planeNum_ - nextP0) : stageStep;
+                    PrefetchChunk(nextP0, cntNext);
+                }
+                ComputeChunk(p0, cnt, meanAddr, betaAddr);
+            } else {
+                for (int64_t j = 0; j < cnt; j++) {
+                    int64_t p = planeStart_ + p0 + j;
+                    ProcessPlane(p, static_cast<uint32_t>(j), meanAddr, gammaAddr, betaAddr);
+                }
             }
 
             meanQue_.FreeTensor(meanUb);
@@ -211,34 +254,41 @@ private:
 
     // 每 chunk 一次：gb 时 scale=gamma/sqrt(var+eps)、nogb 时 sqrt=sqrt(var+eps)
     // 向量化预计算到 scaleBuf_（TBuf，同 V pipe 程序序，无需事件）；tile 前导仅 2 次广播 load
+    // cnt 可达 CHUNK_PLANES(512)，按 VL 分轮（mask 只覆盖一个 VL）
     __aicore__ inline void PrecomputeScale(__ubuf__ float* varAddr, __ubuf__ float* gammaAddr, int64_t cnt)
     {
         // Scale error is amplified when the affine result nearly cancels beta.
         static constexpr AscendC::Reg::DivSpecificMode scaleDivMode = {AscendC::Reg::MaskMergeMode::ZEROING, true};
         static constexpr AscendC::Reg::SqrtSpecificMode scaleSqrtMode = {AscendC::Reg::MaskMergeMode::ZEROING, true};
         __ubuf__ float* scaleAddr = (__ubuf__ float*)scaleBuf_.Get<float>().GetPhyAddr();
+        uint16_t totalLoops = static_cast<uint16_t>((cnt + static_cast<int64_t>(VL_FP32) - 1) /
+                                                    static_cast<int64_t>(VL_FP32));
         __VEC_SCOPE__
         {
             RegTensor<float> vReg;
             RegTensor<float> sReg;
-            // 尾 chunk（cnt<64）staging 尾段 [cnt,64) 无有效数据：DIST_NORM 无掩码 load
-            // 会带进无效 lane，全程 UpdateMask 屏蔽（计算与写回均不参与），
-            // 与主循环尾块同一契约（规则 3/4）；scaleBuf_ 尾段永远不会被 bcast 读取（j<cnt）
-            uint32_t validCnt = static_cast<uint32_t>(cnt);
-            MaskReg validMask = UpdateMask<float>(validCnt);
-            if constexpr (hasGammaBeta) {
-                RegTensor<float> gReg;
-                DataCopy<float, LoadDist::DIST_NORM>(gReg, gammaAddr);
-                DataCopy<float, LoadDist::DIST_NORM>(vReg, varAddr);
-                Adds(vReg, vReg, epsilon_, validMask);
-                Sqrt<float, &scaleSqrtMode>(vReg, vReg, validMask);
-                Div<float, &scaleDivMode>(sReg, gReg, vReg, validMask);
-            } else {
-                DataCopy<float, LoadDist::DIST_NORM>(vReg, varAddr);
-                Adds(vReg, vReg, epsilon_, validMask);
-                Sqrt(sReg, vReg, validMask);
+            for (uint16_t i = 0; i < totalLoops; i++) {
+                uint32_t off = i * VL_FP32;
+                int64_t remain = cnt - static_cast<int64_t>(off);
+                uint32_t validCnt = static_cast<uint32_t>(remain < static_cast<int64_t>(VL_FP32) ? remain : VL_FP32);
+                MaskReg validMask = UpdateMask<float>(validCnt);
+                // 尾轮 [cnt,roundup(cnt,VL)) 无有效数据：DIST_NORM 无掩码 load 会带进无效 lane，
+                // 全程 UpdateMask 屏蔽（计算与写回均不参与），与主循环尾块同一契约（规则 3/4）；
+                // CHUNK_PLANES 为 VL 整数倍，roundup(cnt,VL) 不越出 staging buffer
+                if constexpr (hasGammaBeta) {
+                    RegTensor<float> gReg;
+                    DataCopy<float, LoadDist::DIST_NORM>(gReg, gammaAddr + off);
+                    DataCopy<float, LoadDist::DIST_NORM>(vReg, varAddr + off);
+                    Adds(vReg, vReg, epsilon_, validMask);
+                    Sqrt<float, &scaleSqrtMode>(vReg, vReg, validMask);
+                    Div<float, &scaleDivMode>(sReg, gReg, vReg, validMask);
+                } else {
+                    DataCopy<float, LoadDist::DIST_NORM>(vReg, varAddr + off);
+                    Adds(vReg, vReg, epsilon_, validMask);
+                    Sqrt(sReg, vReg, validMask);
+                }
+                DataCopy<float, StoreDist::DIST_NORM>(scaleAddr + off, sReg, validMask);
             }
-            DataCopy<float, StoreDist::DIST_NORM>(scaleAddr, sReg, validMask);
         }
     }
 
@@ -295,6 +345,176 @@ private:
                 DataCopy<float, StoreDist::DIST_NORM>(dst + offset, sReg, tailMask);
             }
         }
+    }
+
+    // chunk 级处理（流水形态）：x/y 队列各 double-buffer，chunk 只占一块。
+    // PrefetchChunk 先把下一 chunk 的 x 发起 MTE2，ComputeChunk 再计算当前 chunk 并异步
+    // MTE3 写出——MTE2/MTE3 与 V 重叠，避免「搬入→计算→搬出」三段串行
+    __aicore__ inline void PrefetchChunk(int64_t p0, int64_t cnt)
+    {
+        int64_t total = cnt * tl_->innerSize; // ≤ ubTileSize（chunkPlanes_ 定义保证）
+        DataCopyExtParams cpIo{1, static_cast<uint32_t>(total * sizeof(T)), 0, 0, 0};
+        DataCopyPadExtParams<T> padIo{false, 0, 0, 0};
+        LocalTensor<T> xUb = xQue_.AllocTensor<T>();
+        DataCopyPad(xUb, xGm_[(planeStart_ + p0) * tl_->innerSize], cpIo, padIo);
+        xQue_.EnQue(xUb);
+    }
+
+    __aicore__ inline void ComputeChunk(int64_t p0, int64_t cnt, __ubuf__ float* meanAddr, __ubuf__ float* betaAddr)
+    {
+        int64_t inner = tl_->innerSize;
+        int64_t gmBase = (planeStart_ + p0) * inner;
+        int64_t total = cnt * inner;
+        DataCopyExtParams cpIo{1, static_cast<uint32_t>(total * sizeof(T)), 0, 0, 0};
+
+        LocalTensor<T> xUb = xQue_.DeQue<T>(); // 取最早 enqueued 的 chunk（等待其 MTE2 完成）
+        LocalTensor<T> yUb = yQue_.AllocTensor<T>();
+        __ubuf__ T* xAddr = (__ubuf__ T*)xUb.GetPhyAddr();
+        __ubuf__ T* yAddr = (__ubuf__ T*)yUb.GetPhyAddr();
+        if (inner == 1) {
+            ComputeFlat(xAddr, yAddr, total, meanAddr, betaAddr);
+        } else {
+            ComputeBlocks(xAddr, yAddr, total, meanAddr, betaAddr);
+        }
+
+        yQue_.EnQue(yUb);
+        yUb = yQue_.DeQue<T>();
+        DataCopyPad(yGm_[gmBase], yUb, cpIo);
+        yQue_.FreeTensor(yUb);
+        xQue_.FreeTensor(xUb);
+    }
+
+    // R==1 的完全扁平计算：chunk 内第 i 个元素的统计量就是 stats[i]，按整宽 DIST_NORM
+    // 直接 load（64 lane 全利用），逐元素 y=(x-mean)*scale+beta / (x-mean)/sqrt
+    __aicore__ inline void ComputeFlat(__ubuf__ T* xAddr, __ubuf__ T* yAddr, int64_t extent, __ubuf__ float* meanAddr,
+                                       __ubuf__ float* betaAddr)
+    {
+        uint16_t fullLoops = static_cast<uint16_t>(extent / static_cast<int64_t>(VL_FP32));
+        uint16_t totalLoops = static_cast<uint16_t>((extent + static_cast<int64_t>(VL_FP32) - 1) /
+                                                    static_cast<int64_t>(VL_FP32));
+        uint32_t tailCount = static_cast<uint32_t>(extent) - fullLoops * VL_FP32;
+        __VEC_SCOPE__
+        {
+            RegTensor<float> meanReg;
+            RegTensor<float> scaleReg;
+            RegTensor<float> betaReg;
+            RegTensor<float> xReg;
+            RegTensor<float> yReg;
+            MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
+            __ubuf__ float* scaleAddr = (__ubuf__ float*)scaleBuf_.Get<float>().GetPhyAddr();
+            for (uint16_t i = 0; i < fullLoops; i++) {
+                uint32_t offset = i * VL_FP32;
+                DataCopy<float, LoadDist::DIST_NORM>(meanReg, meanAddr + offset);
+                DataCopy<float, LoadDist::DIST_NORM>(scaleReg, scaleAddr + offset);
+                if constexpr (hasGammaBeta) {
+                    DataCopy<float, LoadDist::DIST_NORM>(betaReg, betaAddr + offset);
+                }
+                LoadXToFp32(xAddr, xReg, fullMask, offset);
+                Sub(yReg, xReg, meanReg, fullMask);
+                if constexpr (hasGammaBeta) {
+                    Reg::MulDstAdd(yReg, scaleReg, betaReg, fullMask);
+                } else {
+                    Div(yReg, yReg, scaleReg, fullMask);
+                }
+                StoreYFromFp32(yAddr, yReg, fullMask, offset);
+            }
+            for (uint16_t i = fullLoops; i < totalLoops; i++) { // 尾块 0 或 1 次，无 if
+                uint32_t tail = tailCount;
+                MaskReg tailMask = UpdateMask<float>(tail);
+                uint32_t offset = i * VL_FP32;
+                DataCopy<float, LoadDist::DIST_NORM>(meanReg, meanAddr + offset);
+                DataCopy<float, LoadDist::DIST_NORM>(scaleReg, scaleAddr + offset);
+                if constexpr (hasGammaBeta) {
+                    DataCopy<float, LoadDist::DIST_NORM>(betaReg, betaAddr + offset);
+                }
+                LoadXToFp32(xAddr, xReg, tailMask, offset);
+                Sub(yReg, xReg, meanReg, tailMask);
+                if constexpr (hasGammaBeta) {
+                    Reg::MulDstAdd(yReg, scaleReg, betaReg, tailMask);
+                } else {
+                    Div(yReg, yReg, scaleReg, tailMask);
+                }
+                StoreYFromFp32(yAddr, yReg, tailMask, offset);
+            }
+        }
+    }
+
+    // chunk 内按 64 元素对齐块计算（R>=2）：块内可能跨越多个 plane，各统计量先用 DIST_BRC_B32
+    // 广播出块首 plane 的值，再对每个 plane 边界用 UpdateMask(边界 lane) + Select 把 [边界,64)
+    // lane 换成新 plane 的值（k 递增叠加，块内至多 ceil(64/R) 个边界）；
+    // x/y 始终按 64 元素（fp16 为 128B）对齐访问，故 R 取任意值都不会出现非对齐向量访存。
+    // 每块前导的 BRC/Select 是长延迟依赖链，故两个块放进同一个 VEC_SCOPE 交错执行，
+    // 让两条链互相掩盖（实测 R≈200 多 plane 场景收益显著）
+    __aicore__ inline void ComputeBlocks(__ubuf__ T* xAddr, __ubuf__ T* yAddr, int64_t extent, __ubuf__ float* meanAddr,
+                                         __ubuf__ float* betaAddr)
+    {
+        // chunk 模式下 cnt*R ≤ ubTileSize，全部下标可安全收窄到 32 位（signed：
+        // bisheng 后端对 unsigned 32bit 整除会降级成 64bit 整除而报错，signed 32bit 才支持）；
+        // 块级控制流放在 VEC_SCOPE 外（与 ProcessPlane/ComputeTile 同构：标量循环里每次进
+        // VEC_SCOPE），VEC_SCOPE 内只保留单层 plane 边界循环
+        int32_t limit = static_cast<int32_t>(extent);
+        uint16_t totalBlocks = static_cast<uint16_t>((limit + static_cast<int32_t>(VL_FP32) - 1) /
+                                                     static_cast<int32_t>(VL_FP32));
+        uint16_t b = 0;
+        for (; static_cast<uint16_t>(b + 2) <= totalBlocks; b = static_cast<uint16_t>(b + 2)) {
+            __VEC_SCOPE__
+            {
+                ComputeBlockBody(xAddr, yAddr, b, limit, meanAddr, betaAddr);
+                ComputeBlockBody(xAddr, yAddr, static_cast<uint16_t>(b + 1), limit, meanAddr, betaAddr);
+            }
+        }
+        if (b < totalBlocks) {
+            __VEC_SCOPE__ { ComputeBlockBody(xAddr, yAddr, b, limit, meanAddr, betaAddr); }
+        }
+    }
+
+    // 单个 64 元素对齐块的寄存器计算体（不自带 VEC_SCOPE，供 ComputeBlocks 在一个 scope 内
+    // 连续排布 1~4 块；块内跨 plane 的统计量用 BRC 广播 + Select 链按 lane 拼装）
+    __aicore__ inline void ComputeBlockBody(__ubuf__ T* xAddr, __ubuf__ T* yAddr, uint16_t b, int32_t limit,
+                                            __ubuf__ float* meanAddr, __ubuf__ float* betaAddr)
+    {
+        int32_t inner = static_cast<int32_t>(tl_->innerSize);
+        int32_t elemOff = static_cast<int32_t>(b) * static_cast<int32_t>(VL_FP32);
+        int32_t remain = limit - elemOff;
+        uint32_t valid = static_cast<uint32_t>(remain < static_cast<int32_t>(VL_FP32) ? remain :
+                                                                                        static_cast<int32_t>(VL_FP32));
+        int32_t p0 = elemOff / inner;
+        int32_t pEnd = (elemOff + static_cast<int32_t>(valid) - 1) / inner;
+        uint16_t boundNum = static_cast<uint16_t>(pEnd - p0);
+        __ubuf__ float* scaleAddr = (__ubuf__ float*)scaleBuf_.Get<float>().GetPhyAddr();
+        RegTensor<float> meanReg;
+        RegTensor<float> scaleReg;
+        RegTensor<float> betaReg;
+        RegTensor<float> bcastReg;
+        RegTensor<float> xReg;
+        RegTensor<float> yReg;
+        MaskReg blockMask = UpdateMask<float>(valid);
+        DataCopy<float, LoadDist::DIST_BRC_B32>(meanReg, meanAddr + p0);
+        DataCopy<float, LoadDist::DIST_BRC_B32>(scaleReg, scaleAddr + p0);
+        if constexpr (hasGammaBeta) {
+            DataCopy<float, LoadDist::DIST_BRC_B32>(betaReg, betaAddr + p0);
+        }
+        for (uint16_t k = 1; k <= boundNum; k++) {
+            // 第 k 个边界 lane：plane (p0+k) 在本块中的起始 lane
+            uint32_t lane = static_cast<uint32_t>((p0 + static_cast<int32_t>(k)) * inner - elemOff);
+            MaskReg lowMask = UpdateMask<float>(lane);
+            DataCopy<float, LoadDist::DIST_BRC_B32>(bcastReg, meanAddr + p0 + k);
+            Select(meanReg, meanReg, bcastReg, lowMask);
+            DataCopy<float, LoadDist::DIST_BRC_B32>(bcastReg, scaleAddr + p0 + k);
+            Select(scaleReg, scaleReg, bcastReg, lowMask);
+            if constexpr (hasGammaBeta) {
+                DataCopy<float, LoadDist::DIST_BRC_B32>(bcastReg, betaAddr + p0 + k);
+                Select(betaReg, betaReg, bcastReg, lowMask);
+            }
+        }
+        LoadXToFp32(xAddr, xReg, blockMask, static_cast<uint32_t>(elemOff));
+        Sub(yReg, xReg, meanReg, blockMask);
+        if constexpr (hasGammaBeta) {
+            Reg::MulDstAdd(yReg, scaleReg, betaReg, blockMask);
+        } else {
+            Div(yReg, yReg, scaleReg, blockMask);
+        }
+        StoreYFromFp32(yAddr, yReg, blockMask, static_cast<uint32_t>(elemOff));
     }
 
     // 单 plane 的 R 维流式计算：x/y 双缓冲流水，tile 内寄存器直通
@@ -377,7 +597,10 @@ private:
     }
 
 private:
-    static constexpr int64_t CHUNK_PLANES = 64; // 统计量 staging 粒度（4 队列 × 64 × 4B = 1KB）
+    static constexpr int64_t CHUNK_PLANES = 512; // 统计量 staging 容量（4 队列 × 512 × 4B = 8KB），
+                                                 // 同时是跨 plane chunk DMA 的 plane 数上限（64 的整数倍）
+    static constexpr int64_t CHUNK_MAX_INNER = 512; // chunk 扁平化仅用于 R ≤ 512 的小 R 场景；
+                                                    // 更大的 R 逐 plane 流式路径（双缓冲满流水）更快
     static constexpr uint32_t DOUBLE_BUFFER = 2;
 
     TPipe* pipe_ = nullptr;
@@ -385,6 +608,7 @@ private:
     int64_t rIdx_ = 0;
     int64_t planeStart_ = 0;
     int64_t planeNum_ = 0;
+    int64_t chunkPlanes_ = 1;
     int64_t rStart_ = 0;
     int64_t myR_ = 0;
     bool copyBatchMean_ = false;
