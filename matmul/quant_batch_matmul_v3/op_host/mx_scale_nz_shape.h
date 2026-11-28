@@ -20,6 +20,9 @@ constexpr int64_t MX_SCALE_MAX_RANK = 7;
 constexpr int64_t MX_GROUP_K = 64;
 constexpr int64_t NZ_C0 = 16;
 constexpr int64_t MX_SCALE_PAIR = 2;
+constexpr size_t MX_VIEW_PAIR_OFFSET = 2;
+constexpr size_t MX_STORAGE_C0_OFFSET = 2;
+constexpr size_t MX_STORAGE_PAIR_OFFSET = 3;
 template <typename Shape>
 inline bool CheckMxScaleNzShape(const Shape& view, const Shape& storage, int64_t n, int64_t k)
 {
@@ -36,8 +39,8 @@ inline bool CheckMxScaleNzShape(const Shape& view, const Shape& storage, int64_t
     const int64_t kg = k / MX_GROUP_K + (k % MX_GROUP_K != 0 ? 1 : 0);
     const int64_t n1 = n / NZ_C0 + (n % NZ_C0 != 0 ? 1 : 0);
     return view.GetDim(batchDims) == kg && view.GetDim(batchDims + 1) == n &&
-           view.GetDim(batchDims + 2) == MX_SCALE_PAIR && storage.GetDim(batchDims) == n1 &&
-           storage.GetDim(batchDims + 1) == kg && storage.GetDim(batchDims + 2) == NZ_C0 &&
-           storage.GetDim(batchDims + 3) == MX_SCALE_PAIR;
+           view.GetDim(batchDims + MX_VIEW_PAIR_OFFSET) == MX_SCALE_PAIR && storage.GetDim(batchDims) == n1 &&
+           storage.GetDim(batchDims + 1) == kg && storage.GetDim(batchDims + MX_STORAGE_C0_OFFSET) == NZ_C0 &&
+           storage.GetDim(batchDims + MX_STORAGE_PAIR_OFFSET) == MX_SCALE_PAIR;
 }
 } // namespace QuantBatchMatmul

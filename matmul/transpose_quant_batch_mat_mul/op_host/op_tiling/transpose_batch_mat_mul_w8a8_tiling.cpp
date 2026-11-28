@@ -49,7 +49,7 @@ inline uint32_t CeilAlign(uint32_t x, uint32_t base) { return base == 0 ? x : ((
 
 } // namespace
 
-bool IsW8A8Mode(gert::TilingContext* context)
+bool IsW8A8Mode(const gert::TilingContext* context)
 {
     if (context == nullptr) {
         return false;

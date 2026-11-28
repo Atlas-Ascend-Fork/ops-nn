@@ -190,7 +190,7 @@ int32_t CompareWithGolden(const uint8_t* outData, int64_t outSize, ge::DataType 
     graph.AddOp(placeholder##inputIndex);                                                                              \
     tmpOp.set_input_##inputName(placeholder##inputIndex);                                                              \
     tmpOp.update_input_desc_##inputName(placeholder##inputIndex##_desc);                                               \
-    inputOps.push_back(placeholder##inputIndex);
+    inputOps.push_back(placeholder##inputIndex)
 
 #define ADD_OUTPUT(outputName, outputDtype, outputShape)                                       \
     TensorDesc outputName##_desc = TensorDesc(ge::Shape(outputShape), FORMAT_ND, outputDtype); \

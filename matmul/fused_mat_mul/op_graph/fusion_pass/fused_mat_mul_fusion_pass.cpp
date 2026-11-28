@@ -377,7 +377,7 @@ bool CheckBiasLastDimMatch(const GNode& matmulNode, const Shape& biasShape)
 }
 
 // ge.exec.allow_hf32 is two chars, conv then matmul (torchair writes "01" / "11").
-bool AllowMatmulHf32FromOption(CustomPassContext* passContext)
+bool AllowMatmulHf32FromOption(const CustomPassContext* passContext)
 {
     if (passContext == nullptr) {
         return false;

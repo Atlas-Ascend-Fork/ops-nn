@@ -33,6 +33,7 @@ constexpr size_t EINSUM_Y_IDX = 0;        // output: y
 constexpr size_t EINSUM_MAX_INPUT_NUM = 2;
 constexpr int64_t UNKNOWN_DIM = -1;
 constexpr int64_t kEinsumOffsetLength = 3; // "..."
+constexpr size_t kEinsumArrowLen = 2;      // "->"
 
 bool IsEllipsis(const std::string& oriStr) { return oriStr.find("...") != std::string::npos; }
 
@@ -53,7 +54,7 @@ bool SplitEquation(const std::string& eqn, std::string& inEqu, std::string& outE
         return false;
     }
     inEqu = eqn.substr(0, pos);
-    outEqu = eqn.substr(pos + 2);
+    outEqu = eqn.substr(pos + kEinsumArrowLen);
     return true;
 }
 
