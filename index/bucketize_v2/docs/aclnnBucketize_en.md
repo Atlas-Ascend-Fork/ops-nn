@@ -203,6 +203,11 @@ aclnnStatus aclnnBucketize(
     <tr>
       <td>The data type of out does not match the outInt32 parameter.</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER</td>
+      <td>561000</td>
+      <td>The current platform does not support this operator. The error code is returned before phase-1 parameter validation, so the 161001/161002 checks are not performed.</td>
+    </tr>
   </tbody></table>
 
 ## aclnnBucketize

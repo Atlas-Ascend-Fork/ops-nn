@@ -200,6 +200,11 @@ aclnnStatus aclnnBucketize(
     <tr>
       <td>out的数据类型与outInt32参数不匹配。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER</td>
+      <td>561000</td>
+      <td>当前平台不支持该算子，第一阶段入参校验前即返回该错误码，此时 161001/161002 参数校验不执行。</td>
+    </tr>
   </tbody></table>
 
 ## aclnnBucketize
