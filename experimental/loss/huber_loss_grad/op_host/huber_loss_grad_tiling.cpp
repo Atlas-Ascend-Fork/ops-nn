@@ -238,6 +238,7 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
 
     // 6. 获取delta属性值
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const float* deltaPoint = attrs->GetAttrPointer<float>(0);
     const float delta = (deltaPoint != nullptr) ? *deltaPoint : 1.0f;
 

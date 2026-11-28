@@ -102,11 +102,15 @@ static ge::graphStatus MseLossGradTilingFunc(gert::TilingContext* context)
     int64_t realCoreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, realCoreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
-    const char* reduction = context->GetAttrs()->GetStr(0);
+    const auto* attrs = context->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const char* model = "mean";
+    const char* reductionAttr = attrs->GetStr(0);
+    const char* reduction = (reductionAttr != nullptr) ? reductionAttr : model;
     float reduceElts = 1.0;
     float cof = 1.0;
     MseLossGradTilingData* tiling = context->GetTilingData<MseLossGradTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
 
     auto inputStorageShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputStorageShape);
@@ -122,12 +126,15 @@ static ge::graphStatus MseLossGradTilingFunc(gert::TilingContext* context)
     } else {
         tiling->cof = 2.0;
     }
-    uint64_t inputNum;
-    inputNum = context->GetInputShape(0)->GetStorageShape().GetShapeSize();
+    uint64_t inputNum = shape_reduction.GetShapeSize();
     uint32_t typeLength = 0;
-    ge::TypeUtils::GetDataTypeLength(context->GetInputDesc(1)->GetDataType(), typeLength);
+    const auto yDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, yDesc);
+    ge::TypeUtils::GetDataTypeLength(yDesc->GetDataType(), typeLength);
     CalculateMseLossGradTiling(tiling, inputNum, typeLength, realCoreNum, context);
-    uint64_t doutNum = context->GetInputShape(2)->GetStorageShape().GetShapeSize();
+    const auto doutStorageShape = context->GetInputShape(2);
+    OP_CHECK_NULL_WITH_CONTEXT(context, doutStorageShape);
+    uint64_t doutNum = doutStorageShape->GetStorageShape().GetShapeSize();
     if (doutNum == 1) {
         uint64_t tilingKey = GET_TPL_TILING_KEY(ELEMENTWISE_TPL_SCH_MODE_1);
         context->SetTilingKey(tilingKey);
@@ -136,6 +143,7 @@ static ge::graphStatus MseLossGradTilingFunc(gert::TilingContext* context)
         context->SetTilingKey(tilingKey);
     }
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     currentWorkspace[0] = 0;
     return ge::GRAPH_SUCCESS;
 }
