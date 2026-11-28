@@ -96,7 +96,7 @@ int main()
         1,
     };
     std::vector<int64_t> lseForZlossOutShape = {
-        2,
+        1,
     };
 
     void* inputDeviceAddr = nullptr;
@@ -122,7 +122,7 @@ int main()
     std::vector<float> logProbOutHostData = {-2.159461,  -7.159461,  -4.159461,  -4.159461,  -0.159461,
                                              -0.0280476, -6.0280476, -4.0280476, -7.0280476, -5.0280476};
     std::vector<float> zlossOutHostData = {0};
-    std::vector<float> lseForZlossOutHostData = {0, 0};
+    std::vector<float> lseForZlossOutHostData = {0};
 
     // attr
     char* reduction = "mean";

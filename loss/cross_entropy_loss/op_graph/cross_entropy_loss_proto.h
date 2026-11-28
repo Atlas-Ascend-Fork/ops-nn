@@ -39,18 +39,22 @@ gradient.
 * @li label_smoothing: An optional float attr in [0.0, 1.0]. Specifies the amount of smoothing when computing the loss,
 * where 0.0 means no smoothing. The targets become a mixture of the original ground truth and a uniform distribution as
 * described in Rethinking the Inception Architecture for Computer Vision. Default: 0.0
-* @li lse_square_scale_for_zloss: An optional float attr, Default: 0.0,
-* If is 0 and return_zloss is true, output all 0 tensors.
-* @li return_zloss: An optional bool attr. Default: false, Control whether zloss outputs, when true zloss outputs,
-* when false zloss dose not output.
+* @li lse_square_scale_for_zloss: An optional float attr. Default: 0.0.
+* The zloss feature is not implemented in the current version, so this attr takes no effect and is not validated.
+* @li return_zloss: An optional bool attr. Default: false.
+* The zloss feature is not implemented in the current version, so this attr takes no effect: the zloss output is
+* never produced regardless of whether this attr is true or false.
 
 * @par Outputs:
 * @li loss: A ND tensor, Has the same dtype as input, Specifying the cross entropy loss,
 * When reduction is "none", shape is [N], When reduction is "sum" or "mean"， shape is [1].
 * @li log_prob: A ND tensor, Has the same dtype and shape as input,  Specifying the result of logsoftmax.
-* @li zloss: A ND tensor, Has the same dtype as input. shape is [N], Benchmarking Triton kernel implementation.
-* @li lse_for_zloss: A ND tensor, Has the same dtype as input. shape is [N], Benchmarking Triton kernel implementation,
-* It is passed to the intermediate variable lse for reverse calculation.
+* @li zloss: A ND tensor, Has the same dtype as input. shape is [1].
+* Reserved output of the unimplemented zloss feature: the shape is fixed to [1] by InferShape and the operator
+* does not write it. Its content is undefined and must not be used as a computation result.
+* @li lse_for_zloss: A ND tensor, Has the same dtype as input. shape is [1].
+* Reserved output of the unimplemented zloss feature: the shape is fixed to [1] by InferShape and the operator
+* does not write it. Its content is undefined and must not be used as a computation result.
 
 * @par Third-party framework compatibility
 * Compatible with PyTorch operator CrossEntropyLoss.

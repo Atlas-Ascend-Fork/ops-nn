@@ -48,7 +48,19 @@
   logProb_{n,c} = x_{n,c} - lse_n
   $$
 
-  The zloss formula is:
+  When labelSmoothing is not 0, the loss interpolates between the result above and the uniform-distribution smoothing term. The smoothing term is:
+
+  $$
+  smooth_n = -\sum_{c=1}^{C}weight_c*logProb_{n,c}*1\{y_n\ !=\ ignoreIndex \}
+  $$
+
+  The loss under each reduction is:
+
+  $$
+  loss=\begin{cases}(1-labelSmoothing)*mean_n+\frac{labelSmoothing}{C}*\frac{\sum_{n=1}^Nsmooth_n}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}},&\text{if reductionOptional = 'mean'} \\(1-labelSmoothing)*\sum_{n=1}^Nl_n+\frac{labelSmoothing}{C}*\sum_{n=1}^Nsmooth_n,&\text{if reductionOptional = 'sum'}\\(1-labelSmoothing)*l_n+\frac{labelSmoothing}{C}*smooth_n,&\text{if reductionOptional = 'none'}\end{cases}
+  $$
+
+  The zloss formula is (not implemented in the current version; provided only as the interface semantics):
 
   $$
   zloss_n = lseSquareScaleForZloss * (lse_n)^2
@@ -154,7 +166,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>ignoreIndex (int64_t)</td>
     <td>Input</td>
-    <td>Specifies the label value to be ignored.</td>
+    <td>Specifies the label value to be ignored. The value of target is a non-negative class label in [0,C); therefore, when ignoreIndex is negative (including the operator default value -100), it never equals any target value, i.e. no sample is ignored; when it is non-negative, samples whose target equals this value are ignored.</td>
     <td>-</td>
     <td>INT64</td>
     <td>-</td>
@@ -174,8 +186,8 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>lseSquareScaleForZloss (double)</td>
     <td>Input</td>
-    <td>Indicates the scale required for zloss computation. It is lseSquareScaleForZloss in the formula.</td>
-    <td>The value is in the range [0, 1). Currently not supported.</td>
+    <td>Indicates the scale required for zloss computation. It is lse_square_scale_for_zloss in the formula. The default value is 0.0.</td>
+    <td>The zloss feature is not implemented in the current version; this parameter takes no effect and is not validated. Passing any value does not affect the result.</td>
     <td>DOUBLE</td>
     <td>-</td>
     <td>-</td>
@@ -184,8 +196,8 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>returnZloss (bool)</td>
     <td>Input</td>
-    <td>Controls whether to return the zloss output.</td>
-    <td>Pass True to output zLoss; otherwise pass False. Currently not supported.</td>
+    <td>Controls whether to return the zloss output. The default value is false.</td>
+    <td>The zloss feature is not implemented in the current version; this parameter takes no effect: passing true or false does not produce the zloss output.</td>
     <td>BOOL</td>
     <td>-</td>
     <td>-</td>
@@ -215,7 +227,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>zlossOut (aclTensor*)</td>
     <td>Output</td>
     <td>Indicates the auxiliary loss.</td>
-    <td>Currently not supported. It must be passed in during computation but does not participate in the computation.</td>
+    <td>The zloss feature is not implemented in the current version; this output is a reserved output of a fixed placeholder shape: shape derivation is fixed to [1], the operator does not write its content, and its value is undefined and must not be used as a computation result.</td>
     <td>Same as input</td>
     <td>ND</td>
     <td>Same as lossOut</td>
@@ -224,8 +236,8 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>lseForZlossOut (aclTensor*)</td>
     <td>Output</td>
-    <td>Indicates the tensor output to backward in the zloss use case. If lseSquareScaleForZloss is 0, the output is None.</td>
-    <td>Currently not supported. This parameter must be passed in for computation but does not participate in the computation.</td>
+    <td>Indicates the tensor output to backward in the zloss use case, corresponding to lse in the formula.</td>
+    <td>The zloss feature is not implemented in the current version; this output is a reserved output of a fixed placeholder shape: shape derivation is fixed to [1], the operator does not write its content, and its value is undefined and must not be used as a computation result.</td>
     <td>Same as input</td>
     <td>ND</td>
     <td>(N)</td>
@@ -277,17 +289,44 @@ aclnnStatus aclnnCrossEntropyLoss(
         <td>input, target, lossOut, logProbOut, zlossOut, or lseForZlossOut is a null pointer.</td>
       </tr>
       <tr>
-        <td>ACLNN_ERR_PARAM_INVALID</td>
-        <td>161002</td>
-        <td>The data types of input, target, lossOut, logProbOut, zlossOut, and lseForZlossOut are not in the supported range.</td>
+        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="3">161002</td>
+        <td>The data types of input, lossOut, logProbOut, zlossOut, and lseForZlossOut are not in {FLOAT16, FLOAT32, BFLOAT16}.</td>
       </tr>
       <tr>
-        <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
-        <td rowspan="2">561002</td>
-        <td>The shapes of input, target, or weightOptional are not in the supported range, or the shapes of lossOut/zlossOut are inconsistent with reductionOptional (they should match dim 0 of input when reductionOptional is "none", otherwise be [1]).</td>
+        <td>The data type of target is not in {INT32, INT64}.</td>
       </tr>
       <tr>
-        <td>The values of reductionOptional, labelSmoothing, or ignoreIndex are not in the supported range.</td>
+        <td>The data type of weightOptional is not FLOAT.</td>
+      </tr>
+      <tr>
+        <td rowspan="9">ACLNN_ERR_INNER_TILING_ERROR</td>
+        <td rowspan="9">561002</td>
+        <td>The rank of input is not 2, or the rank of target is not 1.</td>
+      </tr>
+      <tr>
+        <td>Dim 0 of target is not equal to dim 0 of input.</td>
+      </tr>
+      <tr>
+        <td>Dim 0 of weightOptional is not equal to dim 1 of input.</td>
+      </tr>
+      <tr>
+        <td>N of input is not 0 while C is 0.</td>
+      </tr>
+      <tr>
+        <td>The shape of lossOut is inconsistent with reductionOptional (it should match dim 0 of input when reductionOptional is "none"; otherwise it should be [1]).</td>
+      </tr>
+      <tr>
+        <td>When reductionOptional is not "none", the element count of zlossOut is not 1 (an element count of 0 means this output is not needed and the check is skipped).</td>
+      </tr>
+      <tr>
+        <td>When target is of the INT32 type, ignoreIndex is greater than 2147483647.</td>
+      </tr>
+      <tr>
+        <td>reductionOptional is not in {"none", "mean", "sum"}.</td>
+      </tr>
+      <tr>
+        <td>labelSmoothing is not in [0.0, 1.0].</td>
       </tr>
     </tbody>
     </table>
@@ -343,7 +382,13 @@ aclnnStatus aclnnCrossEntropyLoss(
 ## Constraints
 
   - target supports only class label indices, not probability inputs.
-  - zloss-related features are currently not supported. Passing related inputs, i.e., lseSquareScaleForZloss and returnZloss, will not take effect.
+  - input must be rank-2 of (N,C), and target must be rank-1 of (N) with dim 0 equal to dim 0 of input; when weightOptional is passed, it must be rank-1 of (C). Broadcasting is not supported.
+  - The data type of weightOptional is fixed to FLOAT and does not change with the data type of input.
+  - The data formats of all inputs and outputs are ND.
+  - The four outputs have the same data type as input. The shape of lossOut is determined by reductionOptional: [N] for "none" and [1] for "mean"/"sum"; logProbOut is always (N,C); zlossOut and lseForZlossOut are reserved outputs of placeholder shapes, with shape derivation fixed to [1].
+  - The zloss feature is not implemented in the current version: lseSquareScaleForZloss and returnZloss take no effect (and are not validated); zlossOut and lseForZlossOut must be passed in with the [1] shape, the interface does not write their content, their values are undefined, and they must not be used as computation results.
+  - Empty tensors and zero-length dimensions: with the dynamic shape declaration, shape derivation does not explicitly reject inputs with N=0 or C=0; the behavior of such boundary inputs (for example, whether lossOut is an empty tensor, or whether mean reduction produces NaN) is not covered by in-repo test cases, and callers should not rely on any specific behavior.
+  - Dynamic shape and dynamic rank: the operator declares support for dynamic shape and dynamic rank (both DynamicShapeSupportFlag and DynamicRankSupportFlag are true). When the input has an unknown rank (-2), lossOut and logProbOut are also derived as unknown rank; after concretization they must still satisfy the rank-2/rank-1 constraints above, otherwise shape derivation returns a validation failure. With dynamic shapes, reductionOptional determines the shape of lossOut: [N] for none and [1] for mean/sum.
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: When target is of the int32 type, the value of ignoreIndex must not be greater than 2147483647. Otherwise, parameter validation fails.
