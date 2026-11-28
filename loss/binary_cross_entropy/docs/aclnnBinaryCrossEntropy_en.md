@@ -72,11 +72,11 @@ aclnnStatus aclnnBinaryCrossEntropy(
 
     | <Div Style="Width:150px">Name</Div> | <Div Style="Width:120px">Input/Output</Div> | <Div Style="Width:250px">Description</Div> | <Div Style="Width:250px">Instruction</Div> | <Div Style="Width:150px">Data Type</Div> | <Div Style="Width:102px">Data Format</Div> | <Div Style="Width:102px">Dimension (Shape)</Div> | <Div Style="Width:145px">Non-Contiguous Tensor</Div> |
     | ------------------| ------------------ | --------------|-------------------- | ----------------- | --------------------- | ---------------|---------------------------|
-    | self (aclTensor*) | Input | Represents the predicted probability values, i.e., the input `self` in the formula. | The value ranges from 0 to 1.|  FLOAT16, FLOAT, BFLOAT16|ND|0-8|√|
+    | self (aclTensor*) | Input | Represents the predicted probability values, i.e., the input `self` in the formula. | The value ranges from 0 to 1. Empty tensors are supported: when reduction=none, the output is an empty tensor of the same shape; when mean/sum, the output is a scalar.|  FLOAT16, FLOAT, BFLOAT16|ND|0-8 (including scalars)|√|
     | target (aclTensor*) | Input | Represents the target tensor, i.e., the input `target` in the formula. | The value ranges from 0 to 1.|  Same as `self`|ND|Same as `self`|√|
-    | weight (aclTensor*) | Input | Represents the weight tensor, i.e., the input `weight` in the formula. |weight can be nullptr, which is equivalent to all weight values being 1. |  Same as `self`|ND|Same as `self`|√|
-    | reduction (int64_t) | Input | Represents the reduction method, i.e., the input `reduction` in the formula, which is an enumeration value for output reduction. | Supports 0 (none), 1 (mean), and 2 (sum). <ul><li>When set to 0, i.e., Reduction::None, no operation is performed.</li><li>When set to 1, i.e., Reduction::Mean, the average of the results is taken.</li><li>When set to 2, i.e., Reduction::Sum, the results are summed.</li></ul>| INT64 |-|-|-|
-    | out (aclTensor*) | Output | Represents the computed output, i.e., $\ell(self,target)$ in the formula. | If reduction = 0, the shape is the same as `self`; otherwise, the shape is [1].|  Same as `self`|ND|Same as `self` when reduction = 0; otherwise, [1]|√|
+    | weight (aclTensor*) | Input | Represents the weight tensor, i.e., the input `weight` in the formula. |weight can be nullptr, which is equivalent to all weight values being 1. Weight values must be positive. |  Same as `self`|ND|Same as `self`|√|
+    | reduction (int64_t) | Input | Represents the reduction method, i.e., the input `reduction` in the formula, which is an enumeration value for output reduction. | Supports 0 (none), 1 (mean), and 2 (sum). Values outside the enumeration are rejected (error code 161002). <ul><li>When set to 0, i.e., Reduction::None, no operation is performed.</li><li>When set to 1, i.e., Reduction::Mean, the average of the results is taken.</li><li>When set to 2, i.e., Reduction::Sum, the results are summed.</li></ul>| INT64 |-|-|-|
+    | out (aclTensor*) | Output | Represents the computed output, i.e., $\ell(self,target)$ in the formula. | If reduction = 0, the shape is the same as `self`; otherwise, the output is a scalar (rank-0 tensor with shape ()). The output does not support alias-write or stride-0 broadcast views.|  Same as `self`|ND|0-8 (including scalars)|√|
     | workspaceSize (uint64_t*) | Output | Returns the workspace size to be applied on the Device side. | -|  -|-|-|-|
     | executor (aclOpExecutor**) | Output | Returns the op executor, which contains the operator computation flow. | -|  -|-|-|-|
 
@@ -109,15 +109,27 @@ aclnnStatus aclnnBinaryCrossEntropy(
       <td> The passed-in self, target, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type of self, target, weight, or out is not in the supported range.</td>
       </tr>
       <tr>
-      <td>The shape of self and target are inconsistent, or the shape of weight (when not null) is inconsistent with self.</td>
+      <td>The data types of self, target, weight, or out are inconsistent (they must match `self`).</td>
       </tr>
       <tr>
       <td>The out shape does not match the actual shape.</td>
+      </tr>
+      <tr>
+      <td>The shape of target is inconsistent with the shape of self.</td>
+      </tr>
+      <tr>
+      <td>The shape of weight is inconsistent with the shape of self (when weight is not nullptr).</td>
+      </tr>
+      <tr>
+      <td>reduction is outside the enumeration (not within 0, 1, or 2).</td>
+      </tr>
+      <tr>
+      <td>Dimension overflow (the output tensor has more than 8 dimensions).</td>
       </tr>
     </tbody>
     </table>
@@ -168,6 +180,10 @@ aclnnStatus aclnnBinaryCrossEntropy(
 
 - Deterministic computation:
   - aclnnBinaryCrossEntropy defaults to a deterministic implementation.
+
+- Dynamic shape support (behavior differs by reduction):
+  - When reduction="none": dynamic dimensions are supported (a dimension value of -1 in the shape indicates that the dimension is determined at run time); dynamic rank is supported (when the input has an unknown rank, the output shape is (-2,), i.e., the rank of the output tensor is determined at run time).
+  - When reduction="mean" or "sum": the reduction path rejects unknown dimensions/unknown ranks at the Tiling stage (including -1 dimensions and rank -2); input shapes must be concretized to static shapes before entering the graph. The output is always a scalar (rank-0).
 
 ## Example
 

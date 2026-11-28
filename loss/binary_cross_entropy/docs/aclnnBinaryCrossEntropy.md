@@ -70,11 +70,11 @@ aclnnStatus aclnnBinaryCrossEntropy(
 
     | <div style="width:150px">参数名</div>  | <div style="width:120px">输入/输出</div>  | <div style="width:250px">描述</div> |<div style="width:250px">使用说明</div>| <div style="width:150px">数据类型</div>  | <div style="width:102px">数据格式</div> | <div style="width:102px">维度(shape)</div> | <div style="width:145px">非连续Tensor</div> |
     | ------------------| ------------------ | --------------|-------------------- | ----------------- | --------------------- | ---------------|---------------------------|
-    | self（aclTensor*） | 输入 | 表示预测的概率值，公式中的输入`self`。 | 取值在0~1之间|  FLOAT16、FLOAT、BFLOAT16|ND|0-8|√|
-    | target（aclTensor*） | 输入 | 表示目标张量，公式中的输入`target`。 | 取值在0~1之间|  与`self`一致|ND|与`self`一致|√|
-    | weight（aclTensor*） | 输入 | 表示权重张量，公式中的输入`weight`。 |weight可以是nullptr，等价于所有权重值都是1 |  与`self`一致|ND|与`self`一致|√|
-    | reduction（int64_t） | 输入 | 表示规约方式，公式中的输入`reduction`，输出规约的枚举值。 | 支持0(none)，1(mean)，2(sum)。<ul><li>当取值为0，即为Reduction::None，表示不做任何操作。</li><li>当取值为1，即为Reduction::Mean，表示对结果取平均值。</li><li>当取值为2，即为Reduction::Sum，表示对结果求和。</li></ul>| INT64 |-|-|-|
-    | out（aclTensor*） | 输出 | 表示计算输出，公式中的$\ell(self,target)$。 | 如果reduction = 0，shape与`self`一致，其他情况shape为[1]|  与`self`一致|ND|reduction=0时与`self`一致，其他情况为[1]|√|
+    | self（aclTensor*） | 输入 | 表示预测的概率值，公式中的输入`self`。 | 取值范围[0,1]。支持空张量，reduction=none时输出同shape空张量，mean/sum时输出标量。|  FLOAT16、FLOAT、BFLOAT16|ND|0-8（含标量）|√|
+    | target（aclTensor*） | 输入 | 表示目标张量，公式中的输入`target`。 | 取值范围[0,1]。|  与`self`一致|ND|与`self`一致|√|
+    | weight（aclTensor*） | 输入 | 表示权重张量，公式中的输入`weight`。 |weight可以是nullptr，等价于所有权重值都是1。权重值必须为正数。 |  与`self`一致|ND|与`self`一致|√|
+    | reduction（int64_t） | 输入 | 表示规约方式，公式中的输入`reduction`，输出规约的枚举值。 | 支持0(none)，1(mean)，2(sum)。枚举外取值会被拒绝（返回错误码161002）。<ul><li>当取值为0，即为Reduction::None，表示不做任何操作。</li><li>当取值为1，即为Reduction::Mean，表示对结果取平均值。</li><li>当取值为2，即为Reduction::Sum，表示对结果求和。</li></ul>| INT64 |-|-|-|
+    | out（aclTensor*） | 输出 | 表示计算输出，公式中的$\ell(self,target)$。 | 如果reduction = 0，shape与`self`一致；其他情况输出标量（rank-0张量，shape为()）。输出不支持别名写和零步长广播视图。|  与`self`一致|ND|0-8（含标量）|√|
     | workspaceSize（uint64_t*） | 输出 | 返回需要在Device侧申请的workspace大小。 | -|  -|-|-|-|
     | executor（aclOpExecutor**） | 输出 | 返回op执行器，包含了算子计算流程。 | -|  -|-|-|-|
 
@@ -107,15 +107,27 @@ aclnnStatus aclnnBinaryCrossEntropy(
       <td> 传入的self、target或out为空指针。</td>
       </tr>
       <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>self、target、weight或out的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
-      <td>self、target的shape不一致，或weight非空时其shape与self不一致。</td>
+      <td>self、target、weight或out的数据类型不一致（要求与self一致）。</td>
       </tr>
       <tr>
       <td>out shape与实际不匹配。</td>
+      </tr>
+      <tr>
+      <td>target与self的shape不一致。</td>
+      </tr>
+      <tr>
+      <td>weight与self的shape不一致（weight非nullptr时）。</td>
+      </tr>
+      <tr>
+      <td>reduction枚举外取值（不在0、1、2范围内）。</td>
+      </tr>
+      <tr>
+      <td>维度上溢（输出张量维度大于8）。</td>
       </tr>
     </tbody>
     </table>
@@ -166,6 +178,10 @@ aclnnStatus aclnnBinaryCrossEntropy(
 
 - 确定性计算：
   - aclnnBinaryCrossEntropy默认确定性实现。
+
+- 动态Shape支持（依reduction取值分两种行为）：
+  - reduction="none"时：支持动态维度（shape中维度值为-1表示该维度在运行时确定）；支持动态秩（dynamic rank，输入为未知秩时输出shape为(-2,)，即输出张量的秩在运行时确定）。
+  - reduction="mean"或"sum"时：归约路径在Tiling阶段拒绝未知维/未知秩（含-1维与秩-2），输入shape须在入图前静态化；输出恒为标量（rank-0）。
 
 ## 调用示例
 
