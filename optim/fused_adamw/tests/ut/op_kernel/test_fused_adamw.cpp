@@ -218,7 +218,7 @@ void RunFusedAdamWTest(const std::vector<std::vector<uint64_t>>& shapeInfos, con
 
     std::stringstream compareCmd;
     compareCmd << "cd ./adamw_data/ && python3 compare_data.py '" << d_type << "'";
-    system(compareCmd.str().c_str());
+    ASSERT_EQ(system(compareCmd.str().c_str()), 0);
 }
 
 TEST_F(FusedAdamWKernelTest, test_fp32_basic)

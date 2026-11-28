@@ -14,6 +14,7 @@ import sys
 import os
 import numpy as np
 import re
+import tempfile
 
 
 def parse_str_to_shape_list(shape_str):
@@ -25,13 +26,28 @@ def parse_str_to_shape_list(shape_str):
     return shape_list
 
 
-def gen_data_and_golden(shape_str, d_type="float32"):
+def cleanup_generated_bin_files():
+    output_pattern = re.compile(
+        r"(?:float32|float16)_(?:input|golden)_t_(?:params|grads|momentum)(?:_ref)?_\d+\.bin"
+    )
+    for file_name in os.listdir("."):
+        if output_pattern.fullmatch(file_name):
+            os.remove(file_name)
+
+
+def gen_data_and_golden(shape_str, d_type="float32", output_dir=None):
     d_type_dict = {
         "float32": np.float32,
         "float16": np.float16,
     }
+    if d_type not in d_type_dict:
+        raise ValueError(f"Unsupported data type: {d_type}")
     np_type = d_type_dict[d_type]
     shape_list = parse_str_to_shape_list(shape_str)
+    if not shape_list:
+        raise ValueError("No shapes found in shape string")
+    if any(not shape or any(dim <= 0 for dim in shape) for shape in shape_list):
+        raise ValueError("Shape dimensions must be positive integers")
 
     weight_decay = 0.01
     momentum = 0.0
@@ -44,53 +60,69 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     use_momentum = 0
     grad_scale = 0.5
 
-    for index, shape in enumerate(shape_list):
-        params = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
-        grads = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
-        momentum_buf = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
+    if output_dir is None:
+        output_dir = "."
+    with tempfile.TemporaryDirectory(dir=output_dir) as generated_dir:
+        for index, shape in enumerate(shape_list):
+            params = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
+            grads = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
+            momentum_buf = (np.random.rand(*shape) * 2 - 1).astype(np.float32) * 100
 
-        grads_inv = grads.copy()
-        if use_grad_scale:
-            inv_grad_scale = 1.0 / grad_scale
-            grads_inv = grads_inv * inv_grad_scale
+            grads_inv = grads.copy()
+            if use_grad_scale:
+                inv_grad_scale = 1.0 / grad_scale
+                grads_inv = grads_inv * inv_grad_scale
 
-        grads_ref = grads_inv.copy()
+            grads_ref = grads_inv.copy()
 
-        if maximize:
-            grads_inv = -grads_inv
+            if maximize:
+                grads_inv = -grads_inv
 
-        if weight_decay != 0.0:
-            grads_inv = grads_inv + weight_decay * params
+            if weight_decay != 0.0:
+                grads_inv = grads_inv + weight_decay * params
 
-        if use_momentum:
-            if is_first_step:
-                momentum_buf_out = grads_inv.copy()
+            if use_momentum:
+                if is_first_step:
+                    momentum_buf_out = grads_inv.copy()
+                else:
+                    momentum_buf_out = (
+                        momentum * momentum_buf + (1.0 - dampening) * grads_inv
+                    )
+                if nesterov:
+                    grads_inv = grads_inv + momentum * momentum_buf_out
+                else:
+                    grads_inv = momentum_buf_out.copy()
             else:
-                momentum_buf_out = momentum * momentum_buf + (1.0 - dampening) * grads_inv
-            if nesterov:
-                grads_inv = grads_inv + momentum * momentum_buf_out
-            else:
-                grads_inv = momentum_buf_out.copy()
-        else:
-            momentum_buf_out = momentum_buf.copy()
+                momentum_buf_out = momentum_buf.copy()
 
-        params_ref = params - lr * grads_inv
+            params_ref = params - lr * grads_inv
+            generated_data = {
+                f"{d_type}_input_t_params_{index}.bin": params,
+                f"{d_type}_input_t_grads_{index}.bin": grads,
+                f"{d_type}_input_t_momentum_{index}.bin": momentum_buf,
+                f"{d_type}_input_t_params_ref_{index}.bin": params,
+                f"{d_type}_input_t_grads_ref_{index}.bin": grads,
+                f"{d_type}_input_t_momentum_ref_{index}.bin": momentum_buf,
+                f"{d_type}_golden_t_params_ref_{index}.bin": params_ref,
+                f"{d_type}_golden_t_grads_ref_{index}.bin": grads_ref,
+                f"{d_type}_golden_t_momentum_ref_{index}.bin": momentum_buf_out,
+            }
+            for file_name, array in generated_data.items():
+                array.astype(np_type).tofile(os.path.join(generated_dir, file_name))
 
-        params.astype(np_type).tofile(f"{d_type}_input_t_params_{index}.bin")
-        grads.astype(np_type).tofile(f"{d_type}_input_t_grads_{index}.bin")
-        momentum_buf.astype(np_type).tofile(f"{d_type}_input_t_momentum_{index}.bin")
-        params.astype(np_type).tofile(f"{d_type}_input_t_params_ref_{index}.bin")
-        grads.astype(np_type).tofile(f"{d_type}_input_t_grads_ref_{index}.bin")
-        momentum_buf.astype(np_type).tofile(f"{d_type}_input_t_momentum_ref_{index}.bin")
-
-        params_ref.astype(np_type).tofile(f"{d_type}_golden_t_params_ref_{index}.bin")
-        grads_ref.astype(np_type).tofile(f"{d_type}_golden_t_grads_ref_{index}.bin")
-        momentum_buf_out.astype(np_type).tofile(f"{d_type}_golden_t_momentum_ref_{index}.bin")
+        for file_name in os.listdir(generated_dir):
+            os.replace(
+                os.path.join(generated_dir, file_name),
+                os.path.join(output_dir, file_name),
+            )
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("Param num must be 3.")
         exit(1)
-    os.system("rm -rf *.bin")
-    gen_data_and_golden(sys.argv[1], sys.argv[2])
+    with tempfile.TemporaryDirectory(dir=".") as output_dir:
+        gen_data_and_golden(sys.argv[1], sys.argv[2], output_dir)
+        cleanup_generated_bin_files()
+        for file_name in os.listdir(output_dir):
+            os.replace(os.path.join(output_dir, file_name), file_name)

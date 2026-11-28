@@ -49,7 +49,7 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_amsgrad_true_maximize_true)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -125,7 +125,8 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_amsgrad_false_maximize_false)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'float32' 'int64' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'float32' 'int64' "),
+              0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -201,7 +202,7 @@ TEST_F(apply_adam_w_v2_test, test_case_float16_amsgrad_true_maximize_true)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float16' 'true' 'true' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float16' 'true' 'true' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -277,7 +278,8 @@ TEST_F(apply_adam_w_v2_test, test_case_float16_amsgrad_false_maximize_true)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float16' 'false' 'true' 'float16' 'int64' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float16' 'false' 'true' 'float16' 'int64' "),
+              0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -353,7 +355,7 @@ TEST_F(apply_adam_w_v2_test, test_case_bfloat16_amsgrad_true_maximize_true)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'bfloat16' 'true' 'true' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'bfloat16' 'true' 'true' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -429,7 +431,8 @@ TEST_F(apply_adam_w_v2_test, test_case_bfloat16_amsgrad_false_maximize_false)
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'bfloat16' 'false' 'false' 'bfloat16' 'int64' ");
+    ASSERT_EQ(
+        system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'bfloat16' 'false' 'false' 'bfloat16' 'int64' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -505,7 +508,7 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_float16_amsgrad_true_maximize_tru
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' 'float16' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' 'float16' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -583,7 +586,8 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_float16_amsgrad_true_maximize_tru
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' 'float16' 'int64' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'true' 'true' 'float16' 'int64' "),
+              0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -662,7 +666,7 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_bfloat16_amsgrad_false_maximize_f
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'bfloat16' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'bfloat16' "), 0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);
@@ -740,7 +744,8 @@ TEST_F(apply_adam_w_v2_test, test_case_float32_bfloat16_amsgrad_false_maximize_f
     system("cp -rf "
            "../../../../optim/apply_adam_w_v2/tests/ut/op_kernel/apply_adam_w_v2_data ./");
     system("chmod -R 755 ./apply_adam_w_v2_data/");
-    system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'bfloat16' 'int64' ");
+    ASSERT_EQ(system("cd ./apply_adam_w_v2_data/ && python3 gen_data.py 'float32' 'false' 'false' 'bfloat16' 'int64' "),
+              0);
     system("ls -l apply_adam_w_v2_data");
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     size_t sysWorkspaceSize = 16 * 1024 * 1024 + 48 * sizeof(int32_t);

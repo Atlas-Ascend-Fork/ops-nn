@@ -8,8 +8,8 @@
 
 #!/usr/bin/python3
 import sys
-import os
 import math
+from pathlib import Path
 import numpy as np
 import torch
 from torch import Tensor
@@ -160,6 +160,8 @@ def gen_golden_data_simple(
         shape, dtype, input_range, dtype2, step_size
     )
 
+    clean_generated_bin_files()
+
     var.tofile("var.bin")
     m.tofile("m.bin")
     v.tofile("v.bin")
@@ -175,9 +177,27 @@ def parse_bool_param(param):
     return False
 
 
+def clean_generated_bin_files():
+    file_names = (
+        "var.bin",
+        "m.bin",
+        "v.bin",
+        "max_grad_norm.bin",
+        "grad.bin",
+        "step.bin",
+        "workspace.bin",
+    )
+    for file_name in file_names:
+        file_path = Path(file_name)
+        if file_path.is_file() or file_path.is_symlink():
+            file_path.unlink()
+
+
 if __name__ == "__main__":
-    # 清理bin文件
-    os.system("rm -rf *.bin")
+    if len(sys.argv) < 4 or len(sys.argv) > 6:
+        raise SystemExit(
+            "Usage: gen_data.py <dtype> <amsgrad> <maximize> [dtype2] [step_size]"
+        )
     dtype, amsgrad, maximize = sys.argv[1], sys.argv[2], sys.argv[3]
 
     amsgrad = parse_bool_param(sys.argv[2])
@@ -191,6 +211,10 @@ if __name__ == "__main__":
         step_size = sys.argv[5]
     else:
         step_size = "float32"
+
+    valid_dtypes = {"float32", "float16", "bfloat16", "int64"}
+    if dtype not in valid_dtypes or (dtype2 is not None and dtype2 not in valid_dtypes):
+        raise ValueError("Unsupported dtype")
 
     shape, input_range = [30, 4, 2], [-10, 10]
     lr, beta1, beta2, weight_decay, eps = 0.01, 0.99, 0.1, 5e-3, 1e-6
