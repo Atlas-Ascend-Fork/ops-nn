@@ -69,6 +69,9 @@
   <tr><td rowspan="1" align="center">核函数名</td><td colspan="4" align="center">matmul_fp32</td></tr>
   </table>
 
+- 维度限制：a/b 仅支持 **2-D** 输入（M * K 与 K * N）；3 维及以上输入（含 batch 维）不支持，InferShape 阶段判 GRAPH_FAILED。
+- bias 为可选输入，1-D `[N]`；提供时须与 N 对齐，InferShape 阶段校验。
+
 ## 编译运行
 
 - 配置环境变量

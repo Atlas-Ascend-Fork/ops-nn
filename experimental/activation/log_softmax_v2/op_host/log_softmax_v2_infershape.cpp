@@ -14,8 +14,30 @@
 using namespace ge;
 
 namespace ops {
-static ge::graphStatus InferShapeLogSoftmaxV2(gert::InferShapeContext* context) { return GRAPH_SUCCESS; }
+static constexpr size_t IDX_INPUT = 0; // input
+static constexpr size_t IDX_OUT = 0;   // out
 
-static ge::graphStatus InferDataTypeLogSoftmaxV2(gert::InferDataTypeContext* context) { return GRAPH_SUCCESS; }
+static ge::graphStatus InferShapeLogSoftmaxV2(gert::InferShapeContext* context)
+{
+    OP_LOGD(context->GetNodeName(), "Begin to do InferShapeLogSoftmaxV2");
+    const gert::Shape* inputShape = context->GetInputShape(IDX_INPUT);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
+
+    gert::Shape* outShape = context->GetOutputShape(IDX_OUT);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    *outShape = *inputShape;
+    OP_LOGD(context->GetNodeName(), "End to do InferShapeLogSoftmaxV2");
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus InferDataTypeLogSoftmaxV2(gert::InferDataTypeContext* context)
+{
+    OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeLogSoftmaxV2");
+    ge::DataType inDtype = context->GetInputDataType(IDX_INPUT);
+    context->SetOutputDataType(IDX_OUT, inDtype);
+    OP_LOGD(context->GetNodeName(), "End to do InferDataTypeLogSoftmaxV2");
+    return ge::GRAPH_SUCCESS;
+}
+
 IMPL_OP_INFERSHAPE(LogSoftmaxV2).InferShape(InferShapeLogSoftmaxV2).InferDataType(InferDataTypeLogSoftmaxV2);
 } // namespace ops
