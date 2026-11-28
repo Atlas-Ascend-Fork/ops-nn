@@ -25,7 +25,7 @@
 
 ## Function
 
-Computes the backward propagation of the binary classification logistic loss function of [aclnnSoftMarginLoss](../../soft_margin_loss/docs/aclnnSoftMarginLoss.md). The reduction parameter specifies the calculation method of the loss function, supporting 'none', 'mean', and 'sum'. 'none' indicates that no reduction is applied, 'mean' indicates that the sum of the output will be divided by the number of elements in the output, and 'sum' indicates that the output will be summed.
+Computes the backward propagation of the binary classification logistic loss function of [aclnnSoftMarginLoss](../../soft_margin_loss/docs/aclnnSoftMarginLoss_en.md). The reduction parameter specifies the calculation method of the loss function, supporting 'none', 'mean', and 'sum'. 'none' indicates that no reduction is applied, 'mean' indicates that the sum of the output will be divided by the number of elements in the output, and 'sum' indicates that the output will be summed.
 
 ## Function Prototype
 

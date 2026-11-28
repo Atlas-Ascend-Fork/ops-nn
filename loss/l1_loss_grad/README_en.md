@@ -159,5 +159,5 @@ The operator registers the dynamic shape and dynamic rank capability flags (Dyna
 
 | Invocation method | Sample code                                                 | Description                                                  |
 | :---------------- | :---------------------------------------------------------- | :----------------------------------------------------------- |
-| aclnn API         | [test_aclnn_l1_loss_grad.cpp](examples/test_aclnn_l1_loss_grad.cpp) | Invokes the L1LossGrad operator through the [aclnnL1LossBackward](docs/aclnnL1LossBackward.md) interface. |
+| aclnn API         | [test_aclnn_l1_loss_grad.cpp](examples/test_aclnn_l1_loss_grad.cpp) | Invokes the L1LossGrad operator through the [aclnnL1LossBackward](docs/aclnnL1LossBackward_en.md) interface. |
 | GE graph mode     | -                                                           | Invokes the L1LossGrad operator by constructing a graph through the [operator IR](op_graph/l1_loss_grad_proto.h) (REG_OP(L1LossGrad)). |

@@ -62,5 +62,5 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code                                                 | Description                                                  |
 | :---------------- | :---------------------------------------------------------- | :----------------------------------------------------------- |
-| aclnn API         | [test_aclnn_smooth_l1_loss_backward.cpp](examples/arch35/test_aclnn_smooth_l1_loss_backward.cpp) | Invokes the SmoothL1LossGradV2 operator through the [aclnnSmoothL1LossBackward](docs/aclnnSmoothL1LossBackward.md) interface. |
+| aclnn API         | [test_aclnn_smooth_l1_loss_backward.cpp](examples/arch35/test_aclnn_smooth_l1_loss_backward.cpp) | Invokes the SmoothL1LossGradV2 operator through the [aclnnSmoothL1LossBackward](docs/aclnnSmoothL1LossBackward_en.md) interface. |
 | GE graph mode     | -                                                           | Invokes the SmoothL1LossGradV2 operator by constructing a graph through the [operator IR](op_graph/smooth_l1_loss_grad_v2_proto.h) (REG_OP(SmoothL1LossGradV2)). |

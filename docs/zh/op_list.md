@@ -6039,7 +6039,17 @@
     <td>AI Core</td>
     <td>稀疏版本的AdaDelta优化器算子，仅更新indices指定的参数行，原地更新var、accum与accum_update（inplace语义）。</td>
   </tr>
-    <tr>
+  <tr>
+    <td>optim</td>
+    <td><a href="../../optim/sparse_apply_adagrad/README.md">sparse_apply_adagrad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>稀疏版本的Adagrad优化器算子，根据indices选择var和accum中的对应行，结合稀疏梯度原地更新参数变量与梯度平方累加器（inplace语义）。</td>
+  </tr>
+  <tr>
     <td>optim</td>
     <td><a href="../../optim/sparse_apply_adagrad_v2/README.md">sparse_apply_adagrad_v2</a></td>
     <td>✓</td>

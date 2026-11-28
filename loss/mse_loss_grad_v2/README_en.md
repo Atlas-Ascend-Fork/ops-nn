@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: backward propagation of the mean square error loss operator ([MseLossV2](../mse_loss_v2/README.md)), which outputs the gradient of the loss with respect to the predicted value predict.
+- Operator function: backward propagation of the mean square error loss operator ([MseLossV2](../mse_loss_v2/README_en.md)), which outputs the gradient of the loss with respect to the predicted value predict.
 
 - Formula:
 

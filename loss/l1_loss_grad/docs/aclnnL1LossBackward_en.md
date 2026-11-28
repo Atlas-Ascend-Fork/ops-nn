@@ -25,7 +25,7 @@
 
 ## Function
 
-  Computes the backward propagation of [aclnnL1Loss](../../lp_loss/docs/aclnnL1Loss.md). reduction specifies the calculation mode of the loss function. The supported values are 'none', 'mean', and 'sum'. 'none' means no reduction is applied. 'mean' means the sum of the output is divided by the number of elements in the output. 'sum' means the output is summed.
+  Computes the backward propagation of [aclnnL1Loss](../../lp_loss/docs/aclnnL1Loss_en.md). reduction specifies the calculation mode of the loss function. The supported values are 'none', 'mean', and 'sum'. 'none' means no reduction is applied. 'mean' means the sum of the output is divided by the number of elements in the output. 'sum' means the output is summed.
 
 ## Function Prototype
 
