@@ -161,7 +161,7 @@ TEST_F(ReluGradV3Test, test_case_float32_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"}));
 }
 
 TEST_F(ReluGradV3Test, test_case_float32_y_scalar_broadcast)
@@ -203,7 +203,7 @@ TEST_F(ReluGradV3Test, test_case_float32_y_scalar_broadcast)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"}));
 }
 
 TEST_F(ReluGradV3Test, test_case_float32_4d_broadcast)
@@ -243,5 +243,5 @@ TEST_F(ReluGradV3Test, test_case_float32_4d_broadcast)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./relu_grad_v3_data", {"float32"}));
 }
