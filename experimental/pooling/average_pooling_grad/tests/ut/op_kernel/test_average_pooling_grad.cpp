@@ -108,5 +108,5 @@ TEST_F(AveragePoolingGradTest, test_case_float32_1)
     AscendC::GmFree(reinterpret_cast<void*>(ws));
     AscendC::GmFree(reinterpret_cast<void*>(tl));
 
-    kernel_ut::RunCompareData("./average_pooling_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./average_pooling_grad_data", {"float32"}));
 }
