@@ -49,21 +49,21 @@
       <td>grads</td>
       <td>输入</td>
       <td>表示LogSigmoid激活函数正向输出的梯度，公式中的gradOutput。</td>
-      <td>FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
      <tr>
       <td>features</td>
       <td>输入</td>
       <td>待进行反向计算的入参，公式中的x。</td>
-      <td>FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>backprops</td>
       <td>输出</td>
       <td>出参，公式中的gradInput。</td>
-      <td>FLOAT16、BFLOAT16</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
   </tbody>

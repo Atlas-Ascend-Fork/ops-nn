@@ -51,21 +51,21 @@ English | [简体中文](./README.md)
       <td>grads</td>
       <td>Input</td>
       <td>Represents the gradient of the forward output of the LogSigmoid activation function, gradOutput in the formula.</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
      <tr>
       <td>features</td>
       <td>Input</td>
       <td>Input parameter for the backward computation, x in the formula.</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>backprops</td>
       <td>Output</td>
       <td>Output parameter, gradInput in the formula.</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
   </tbody>
