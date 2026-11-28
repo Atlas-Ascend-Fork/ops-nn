@@ -22,6 +22,9 @@
 #include "batch_norm_grad_ext2_comp_sum.h"
 
 namespace BatchNormGradExt2 {
+
+// 每通道元素数低于该值时，RARFullLoad 的 dx 不走 dd 精确链（每通道固定开销摊不开）
+static constexpr uint32_t BNG_DD_MIN_R = 32;
 using namespace AscendC;
 using namespace BatchNormGradExt2::Comp;
 
@@ -320,6 +323,10 @@ public:
             MicroAPI::RegTensor<float> xhat;
             MicroAPI::RegTensor<float> dx, dxResid;
             MicroAPI::RegTensor<float> qbReg, qbLoReg, qsReg, qsLoReg;
+            // 每通道只有很少元素（如 L1_272：a=264983、r=4）时，dd 链的"每通道两次两字商 + 每元素
+            // ~45 条指令"摊不开，比原 fp32 链慢 ~5 倍；这种形状退回原链（其精度此前一直达标）。
+            MicroAPI::RegTensor<float> mulDgamma, addDbeta, divH, subDy, rstdMulSubDy;
+            const bool useDd = (r >= BNG_DD_MIN_R);
             MicroAPI::MaskReg preg = MicroAPI::CreateMask<float, MicroAPI::MaskPattern::ALL>();
             MicroAPI::MaskReg pregMerge = MicroAPI::CreateMask<float, MicroAPI::MaskPattern::VL1>();
             // 与 golden/torch 同构的 dx 结合次序：
@@ -336,21 +343,35 @@ public:
                 DataCopy<float, MicroAPI::LoadDist::DIST_BRC_B32>(dgammaValue, (__local_mem__ float*)(dgammaAddr) + i);
                 DataCopy<float, MicroAPI::LoadDist::DIST_BRC_B32>(dbetaValue, (__local_mem__ float*)(dbetaAddr) + i);
                 LoadOneElement<WEIGHT_TYPE>(gammaAddr, gammaValue, preg, i);
-                // doffset/R、dscale/R 每通道一次；非有限 value 时函数内部回退到 value*recip
-                CompRQuotientPair(qbReg, qbLoReg, dbetaValue, rhiReg, rloReg, preg);
-                CompRQuotientPair(qsReg, qsLoReg, dgammaValue, rhiReg, rloReg, preg);
-                if (!useTailWord) {
-                    MicroAPI::Duplicate(qbLoReg, 0.0f, preg);
-                    MicroAPI::Duplicate(qsLoReg, 0.0f, preg);
+                if (useDd) {
+                    // doffset/R、dscale/R 每通道一次；非有限 value 时函数内部回退到 value*recip
+                    CompRQuotientPair(qbReg, qbLoReg, dbetaValue, rhiReg, rloReg, preg);
+                    CompRQuotientPair(qsReg, qsLoReg, dgammaValue, rhiReg, rloReg, preg);
+                    if (!useTailWord) {
+                        MicroAPI::Duplicate(qbLoReg, 0.0f, preg);
+                        MicroAPI::Duplicate(qsLoReg, 0.0f, preg);
+                    }
                 }
                 uint32_t sregMask = (uint32_t)r;
                 for (uint16_t j = 0; j < loopTimes; j++) {
                     pregR = MicroAPI::UpdateMask<float>(sregMask);
                     DataCopy(xhat, (__local_mem__ float*)(xhatAddr) + i * rAlign + VL * j);
                     LoadOneTensor<DY_TYPE>(dyAddr, dy, pregR, i * rAlign + VL * j);
-                    CompTrainDxPairFromXc(dx, dxResid, dy, xhat, rstdValue, gammaValue, qbReg, qbLoReg, qsReg, qsLoReg,
-                                          pregR);
-                    StoreDxSingleRounded<DY_TYPE>(xhatAddr, dx, dxResid, pregR, i * rAlign + VL * j);
+                    if (useDd) {
+                        CompTrainDxPairFromXc(dx, dxResid, dy, xhat, rstdValue, gammaValue, qbReg, qbLoReg, qsReg,
+                                              qsLoReg, pregR);
+                        StoreDxSingleRounded<DY_TYPE>(xhatAddr, dx, dxResid, pregR, i * rAlign + VL * j);
+                    } else {
+                        // 原 fp32 链（与改动前逐位一致），仅用于每通道元素极少的形状
+                        Mul(mulDgamma, xhat, rstdValue, pregR);
+                        Mul(mulDgamma, mulDgamma, dgammaValue, pregR);
+                        Add(addDbeta, mulDgamma, dbetaValue, preg);
+                        Muls(divH, addDbeta, hRecipValue, pregR);
+                        Sub(subDy, dy, divH, pregR);
+                        Mul(rstdMulSubDy, rstdValue, subDy, pregR);
+                        Mul(dx, gammaValue, rstdMulSubDy, pregR);
+                        StoreOneTensor<DY_TYPE>(xhatAddr, dx, pregR, i * rAlign + VL * j);
+                    }
                 }
                 if constexpr (IsSameType<WEIGHT_TYPE, half>::value) {
                     StoreOneElement<WEIGHT_TYPE>(dbetaAddr, dbetaValue, pregMerge, i);

@@ -281,6 +281,36 @@ struct BatchNormGradExt2RARSplitCoreR1TilingData {
     int64_t lastCoreBinAddResultCacheID = 0;
 };
 
+// ---------------------------------------------------------------------------------------------
+// 900000（infer channel last）dgamma/dbeta 的 R 轴多核切分参数。host 侧 tiling 与 kernel 侧
+// （infer_channel_last.h 的 …RSplit）**必须用同一组常量**推导切分与 UB 账本，故放在这里共享。
+//   * aDim < VL_FP32：lane = R（原 …RSplit，已验证）；
+//   * VL_FP32 <= aDim <= BNG_RS_MAX_A：lane = A、R 跨核切分（L1_242 这类"通道数刚好超过一个
+//     向量、旧实现只能开 24 个核且每条向量只用 8/64 lane"的形状）。
+// 门控上限取 256：更大的 A 旧实现本来就能占满 72 核（aOuter = ceil(A/8) >= 72），再切 R 收益小，
+// 而且 finalize 的 UB 需求会超。
+// ---------------------------------------------------------------------------------------------
+static constexpr int64_t BNG_RS_MAX_A = 256;                   // 大 A 走 R 轴切分的通道数上限
+static constexpr int64_t BNG_RS_MIN_R = 4096;                  // R 太短时转置/跨核 SyncAll 开销摊不薄
+static constexpr int64_t BNG_RS_PARTIAL_WORDS = 6;             // dbHi/dbLo/dgHi/dgLo/sat0/sat1
+static constexpr int64_t BNG_RS_MAX_TILE_ROWS = 1024;          // 单 tile 最大行数
+static constexpr int64_t BNG_RS_UB_ACC_BUDGET = 180 * 1024;    // 累加阶段的 dy/x tile 预算
+static constexpr int64_t BNG_RS_UB_REDUCE_BUDGET = 180 * 1024; // 0 号核 reduce/finalize 预算
+
+// tiling key 1200（training，lane = 通道，见 batch_norm_grad_ext2_train_channel_lane.h）。
+// 按 A 轴切核、通道 tile = VL_FP32(64)：每个 channel 的整条 R 都在同一核内，dgamma/dbeta
+// 的 finalize 是本地操作，因此没有跨核 partial、没有 SyncAll、也没有 workspace。
+struct BatchNormGradExt2TrainChannelLaneTilingData {
+    BatchNormGradExt2BaseTilingData baseTilingData; // 沿用 base 类的构造约定（kernel 不读）
+    int64_t r1Dim = 0;
+    int64_t aDim = 0;
+    int64_t r0Dim = 0;
+    int64_t usedCoreNums = 0;
+    int64_t formerBlockDim = 0; // 每核通道数（下取整）
+    int64_t tailBlockNum = 0;   // 前 tailBlockNum 个核各多处理 1 个通道
+    int64_t tailBlockDim = 0;   // formerBlockDim (+1)
+};
+
 struct BatchNormGradExt2RARSplitCoreR0TilingData {
     BatchNormGradExt2BaseTilingData baseTilingData;
     int64_t r1Dim = 0;

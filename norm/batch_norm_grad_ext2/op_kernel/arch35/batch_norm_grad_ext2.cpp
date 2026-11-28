@@ -23,6 +23,7 @@
 #include "batch_norm_grad_ext2_infer.h"
 #include "batch_norm_grad_ext2_rar_split_core_r1.h"
 #include "batch_norm_grad_ext2_rar_split_core_r0.h"
+#include "batch_norm_grad_ext2_train_channel_lane.h"
 
 using namespace BatchNormGradExt2;
 using namespace BNGRARRecomputeSplitR0;
@@ -36,6 +37,8 @@ using namespace BNGRARRecomputeSplitR0;
 #define BATCH_NORM_GRAD_EXT2_RA_SPLIT_R_TILING_KEY 50000000UL
 #define BATCH_NORM_GRAD_EXT2_RAR_SPLIT_CORE_R1 1000UL
 #define BATCH_NORM_GRAD_EXT2_RAR_SPLIT_CORE_R0 1100UL
+// training、lane = 通道（host: batch_norm_grad_ext2_tiling_train_channel_lane.cpp）
+#define BATCH_NORM_GRAD_EXT2_TRAIN_CHANNEL_LANE 1200UL
 
 #define BATCH_NORM_GRAD_EXT2_INFER_CHANNEL_LAST 900000UL
 #define BATCH_NORM_GRAD_EXT2_INFER_SPLIT_R1 910001UL
@@ -119,6 +122,14 @@ extern "C" __global__ __aicore__ void batch_norm_grad_ext2(GM_ADDR y_backprop, G
         BatchNormGradExt2RARSplitCoreR0<DTYPE_Y_BACKPROP, DTYPE_SCALE> op(&pipe, &tiling_data_in);
         op.Init(y_backprop, x, reserve_space_1, reserve_space_2, scale, x_backprop, scale_backprop, offset_backprop,
                 usrWorkspace);
+        op.Process();
+    } else if (TILING_KEY_IS(BATCH_NORM_GRAD_EXT2_TRAIN_CHANNEL_LANE)) {
+        // L1_272：NCHW 1x264983x4x1，fp32 training。lane = 通道，按 A 轴切核，
+        // 每核整条 R 本地归约，无 workspace / SyncAll。
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 1200", BatchNormGradExt2TrainChannelLaneTilingData);
+        GET_TILING_DATA_WITH_STRUCT(BatchNormGradExt2TrainChannelLaneTilingData, tiling_data_in, tiling);
+        BatchNormGradExt2TrainChannelLane<DTYPE_Y_BACKPROP, DTYPE_SCALE> op(&pipe, &tiling_data_in);
+        op.Init(y_backprop, x, reserve_space_1, reserve_space_2, scale, x_backprop, scale_backprop, offset_backprop);
         op.Process();
     } else if (TILING_KEY_IS(BATCH_NORM_GRAD_EXT2_RA_SPLIT_R_TILING_KEY)) {
         REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 50000000", BatchNormGradExt2RASplitRTilingData);

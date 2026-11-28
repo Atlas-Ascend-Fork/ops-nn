@@ -482,6 +482,34 @@ __aicore__ inline void CompTrainDxPairCore(RegTensor<float>& dxHi, RegTensor<flo
     MicroAPI::Add<float, MaskMergeMode::ZEROING>(dxLo, dxLo, s2, mask);
 }
 
+// ---------------------------------------------------------------------------------------------
+// fp32 输出版的 dx 短链（7 条向量指令，与 1100 / 1200 模板的 `CalcOutput` 逐条同构）：
+//   dx = ((dy - dofset/R) - xhat*(dscale/R)) * rstd * gamma
+// 只用于 DY_TYPE == float：
+//   * CompTrainDxPair 那套 dd 链存在的唯一理由是"fp16 输出要求单次舍入"（golden 用 fp64 算完
+//     只舍一次到 fp16，两次舍入会在 fp16 网格中点处差 1 ULP），而 rmse 判据是**比值**，
+//     竞品不差就翻红（L1_071/L1_121/L1_014）。fp32 输出没有这个问题。
+//   * 本会话之前 RA 模板用的就是这条短链，全部 fp32 用例 PASS（含 L1_rangebound_highpre_330
+//     的 ±Inf 饱和语义）；1100/1200/32000000 三个模板至今也用它。
+//   * dscale/R 仍然用两字商（CompRQuotientPair 的 qs0/qs1）：R > 2^24 时只留第一字会带
+//     (R-fl32(R))/R 的整通道同号偏差（L1_109）。两字在这里是两条 MulAddDst，代价可忽略。
+// 代价对比：dd 链约 70 条指令 / 64-lane 向量组，这里是 7 条 —— 实测 L1_168（a=3、fp32、
+// aiv_vec_ratio 0.951 的纯向量受限形状）就是被它卡住的。
+__aicore__ inline void CompTrainDxPlainFp32(RegTensor<float>& dx, RegTensor<float>& dy, RegTensor<float>& x,
+                                            RegTensor<float>& mean, RegTensor<float>& rstd, RegTensor<float>& gamma,
+                                            RegTensor<float>& qbH, RegTensor<float>& qsNeg0, RegTensor<float>& qsNeg1,
+                                            MaskReg& mask)
+{
+    RegTensor<float> xc, t;
+    MicroAPI::Sub<float, MaskMergeMode::ZEROING>(xc, x, mean, mask);         // x - mean
+    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(xc, xc, rstd, mask);        // xhat
+    MicroAPI::Sub<float, MaskMergeMode::ZEROING>(t, dy, qbH, mask);          // dy - dofset/R
+    MicroAPI::MulAddDst<float, MaskMergeMode::ZEROING>(t, xc, qsNeg0, mask); // t -= xhat*(dscale/R) 第一字
+    MicroAPI::MulAddDst<float, MaskMergeMode::ZEROING>(t, xc, qsNeg1, mask); // 第二字（R<=2^24 时为 +0）
+    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(t, t, rstd, mask);
+    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(dx, t, gamma, mask);
+}
+
 // 由原始 x / mean 进：先取 (x - mean) 的精确两字，再走上面的核心。
 __aicore__ inline void CompTrainDxPair(RegTensor<float>& dxHi, RegTensor<float>& dxLo, RegTensor<float>& dy,
                                        RegTensor<float>& x, RegTensor<float>& mean, RegTensor<float>& rstd,
