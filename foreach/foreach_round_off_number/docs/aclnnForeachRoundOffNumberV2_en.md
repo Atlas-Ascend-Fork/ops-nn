@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Performs a rounding operation with the specified precision on each tensor in the input tensor list. The rounding mode is specified by roundMode. Compared with [aclnnForeachRoundOffNumber](aclnnForeachRoundOffNumber.md), this API changes the structure type of the input parameter roundMode from aclTensor to aclScalar. Select an appropriate API based on actual requirements.
+- Description: Performs a rounding operation with the specified precision on each tensor in the input tensor list. The rounding mode is specified by roundMode. Compared with [aclnnForeachRoundOffNumber](aclnnForeachRoundOffNumber_en.md), this API changes the structure type of the input parameter roundMode from aclTensor to aclScalar. Select an appropriate API based on actual requirements.
 - Formula:
 
   $$
