@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Description: completes the backpropagation of [softmax](../softmax_v2/README.md).
+- Description: completes the backpropagation of [softmax](../softmax_v2/README_en.md).
 
 - Formula: for the derivative of the Softmax function, you can use the following formula:
   The relationship between gradOutput (the output gradient of the previous layer) and output (the forward output of Softmax) can be expressed as follows:
