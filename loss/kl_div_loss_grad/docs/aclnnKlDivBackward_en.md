@@ -6,10 +6,10 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supported
+- <term>Atlas A3 products</term>: Not supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supported
+- <term>Atlas A2 products</term>: Not supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
 - <term>Atlas 200I/500 A2 inference products</term>: Not supported
@@ -261,6 +261,8 @@ aclnnStatus aclnnKlDivBackward(
 
 ## Constraints
 
+- The shape of self and the shape of target must satisfy the broadcast relationship; the shape of gradOutput must be able to broadcast to the broadcast result shape of self and target. Otherwise, ACLNN_ERR_PARAM_INVALID (161002) is returned when calling the aclnn API.
+- The shape of self must be the same as the shape of out.
 - Deterministic computation:
     - aclnnKlDivBackward implements deterministic computation by default.
 

@@ -6,10 +6,10 @@
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：支持
+- <term>Atlas A3系列产品</term>：不支持
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2系列产品</term>：支持
+- <term>Atlas A2系列产品</term>：不支持
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
 - <term>Atlas 200I/500 A2推理产品</term>：不支持
@@ -23,20 +23,30 @@
 
 ## 功能说明
 
-- 接口功能：计算KL散度损失对输入self的梯度，即[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播。
+- 接口功能：计算[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播，即KL散度损失对输入self的梯度。
 - 计算公式：
 
-  - 当logTarget取值为false时：
-    $$
-    out = -target \times gradOutput
-    $$
+  前向损失的逐元素形式为 $l = target \times (\log target - self)$（logTarget为false，此时target为概率值）或 $l = \exp(target) \times (target - self)$（logTarget为true，此时target为对数概率值）。对self求偏导后，逐元素梯度为：
 
-  - 当logTarget取值为true时：
-    $$
-    out = -e^{target} \times gradOutput
-    $$
+  $$
+  out = \begin{cases}
+  -gradOutput \times target, & logTarget = false \\
+  -gradOutput \times \exp(target), & logTarget = true
+  \end{cases}
+  $$
 
-  其中gradOutput为梯度反向输入，target为真实的标签，out为计算输出的梯度，logTarget表示target是否已处于log空间。
+  再按reduction对梯度做缩放：
+
+  $$
+  out = \begin{cases}
+  out, & reduction = 0（none） \\
+  out, & reduction = 2（sum） \\
+  out / N_{total}, & reduction = 1（mean） \\
+  out / N_{batch}, & reduction = 3（batchmean）
+  \end{cases}
+  $$
+
+  其中 $N_{total}$ 为参与计算的self的元素总数， $N_{batch}$ 为其第0维大小（batch数）。
 
 ## 函数原型
 
@@ -91,8 +101,8 @@ aclnnStatus aclnnKlDivBackward(
     <tr>
       <td class="tg-0pky">gradOutput（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">梯度反向输入。</td>
-      <td class="tg-0pky">shape需能broadcast到self与target做<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>后的结果形状。</td>
+      <td class="tg-0pky">梯度反向输入，公式中的gradOutput。</td>
+      <td class="tg-0pky"><ul><li>shape需要能广播到self与target的<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>结果形状，且广播结果与该形状一致。</li><li>空Tensor支持度：self为空Tensor时本接口直接返回ACLNN_SUCCESS且不下发计算，此时gradOutput不参与计算。</li><li>不支持动态shape未知维，shape必须已确定。</li></ul></td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -101,8 +111,8 @@ aclnnStatus aclnnKlDivBackward(
     <tr>
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">输入张量，计算梯度的目标。</td>
-      <td class="tg-0pky">shape需与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系，且与out的shape相同。</td>
+      <td class="tg-0pky">输入张量，公式中的self。</td>
+      <td class="tg-0pky"><ul><li>shape需要与target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系。</li><li>空Tensor支持度：支持。self为空Tensor时本接口返回ACLNN_SUCCESS且workspaceSize为0，不下发设备计算，out内容不被改写。</li><li>不支持动态shape未知维，shape必须已确定。</li></ul></td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -111,8 +121,8 @@ aclnnStatus aclnnKlDivBackward(
     <tr>
       <td class="tg-0pky">target（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">真实的标签。</td>
-      <td class="tg-0pky">shape需与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系。</td>
+      <td class="tg-0pky">真实的标签，公式中的target。logTarget为true时按对数概率解释。</td>
+      <td class="tg-0pky"><ul><li>shape需要与self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>关系。</li><li>空Tensor支持度：self为空Tensor时本接口直接返回ACLNN_SUCCESS且不下发计算，此时target不参与计算。</li></ul></td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -122,7 +132,7 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">指定要应用到输出的缩减。</td>
-      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)|3(batchmean)。<br>'none'表示不应用缩减。<br>'mean'表示输出的总和将除以输出中的元素数。<br>'sum'表示输出将被求和。<br>'batchmean'表示输出的总和将除以batch的个数。</td>
+      <td class="tg-0pky">支持0(none)|1(mean)|2(sum)|3(batchmean)。<br>'none'表示不应用缩减。<br>'mean'表示输出的总和将除以输出中的元素数。<br>'sum'表示输出将被求和。<br>'batchmean'表示输出的总和将除以batch的个数。<br>空Tensor支持度：不涉及。<br>取'mean'或'batchmean'且经非直调通路使用时，self不可为空Tensor。</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -132,7 +142,7 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">logTarget（bool）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">是否对target进行log空间转换。</td>
-      <td class="tg-0pky">-</td>
+      <td class="tg-0pky">为true时按exp(target)参与计算，为false时直接使用target。<br>空Tensor支持度：不涉及。</td>
       <td class="tg-0pky">BOOL</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
@@ -141,9 +151,9 @@ aclnnStatus aclnnKlDivBackward(
     <tr>
       <td class="tg-0pky">out（aclTensor*）</td>
       <td class="tg-0pky">输出</td>
-      <td class="tg-0pky">输出的梯度。</td>
-      <td class="tg-0pky">-</td>
-      <td class="tg-0pky">与self保持一致</td>
+      <td class="tg-0pky">输出的梯度，公式中的out。</td>
+      <td class="tg-0pky"><ul><li>shape需要与self相同。</li><li>空Tensor支持度：self为空Tensor时out应为同形空Tensor，其内容不被改写。</li></ul></td>
+      <td class="tg-0pky">与self的数据类型一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
       <td class="tg-0pky">√</td>
@@ -194,8 +204,8 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">传入的gradOutput、self、target和out是空指针。</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="6">161002</td>
+      <td class="tg-0pky" rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="7">161002</td>
       <td class="tg-0pky">gradOutput、self、target和out的数据类型不在支持的范围内时。</td>
     </tr>
     <tr>
@@ -212,6 +222,9 @@ aclnnStatus aclnnKlDivBackward(
     </tr>
     <tr>
       <td class="tg-0lax">gradOutput、self、target或者out维度大于8。</td>
+    </tr>
+    <tr>
+      <td class="tg-0lax">reduction取值不在{0, 1, 2, 3}范围内。</td>
     </tr>
   </tbody>
   </table>
@@ -261,6 +274,16 @@ aclnnStatus aclnnKlDivBackward(
 
 ## 约束说明
 
+- gradOutput、self、target与out的数据类型须在支持列表内且一致（参见互转换关系）。
+- gradOutput、self、target与out的维度个数均不超过8。
+- self与target的shape须满足broadcast关系；gradOutput的shape须能广播到broadcast(self, target)的结果形状。
+- out的shape须与self相同。
+- 空Tensor：当self为空Tensor（包含长度为0的轴）时，本接口返回ACLNN_SUCCESS且workspaceSize为0，不向out写入任何数据，out内容保持调用前的内存内容，调用者不应读取out的值。
+- 动态shape：算子定义声明支持动态shape与动态rank，其他通路下-1表示未知维、-2表示未知rank。本接口为直调通路，所有输入shape必须已确定，不接受未知维。
+<!-- npu="950" id12 -->
+- <term>Ascend 950PR&950DT系列产品</term>：logTarget为true时计算包含exp(target)，exp在FP32精度下计算（输入先转FP32、结果再转回输入类型），exp溢出阈值约为88.72（target > 约88.72时exp(target)为inf）；最终结果是否为inf还取决于gradOutput的幅值与reduction缩放。最终输出是否为inf取决于exp(target)×gradOutput×缩放系数是否超出输出数据类型的表示范围，而非仅由target的输入域决定。
+<!-- end id12 -->
+- 次正规数（subnormal）输入按IEEE 754语义参与计算，中间计算在FLOAT精度下进行。
 - 确定性计算：
     - aclnnKlDivBackward默认确定性实现。
 
