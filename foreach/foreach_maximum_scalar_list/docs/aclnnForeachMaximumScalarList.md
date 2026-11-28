@@ -45,7 +45,7 @@
 aclnnStatus aclnnForeachMaximumScalarListGetWorkspaceSize(
   const aclTensorList *x,
   const aclScalarList *scalars,
-  const aclTensorList *out,
+  aclTensorList       *out,
   uint64_t            *workspaceSize,
   aclOpExecutor      **executor)
 ```
