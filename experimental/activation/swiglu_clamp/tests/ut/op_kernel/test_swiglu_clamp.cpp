@@ -109,5 +109,5 @@ TEST_F(SwigluClampKernelTest, test_case_float32_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./swiglu_clamp_data/ && python3 compare_data.py 'float32'");
+    ASSERT_EQ(system("cd ./swiglu_clamp_data/ && python3 compare_data.py 'float32'"), 0);
 }
