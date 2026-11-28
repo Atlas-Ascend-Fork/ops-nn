@@ -84,6 +84,11 @@ extern "C" __global__ __aicore__ void union_sparse_gen(GM_ADDR sparseBlockIdx, G
         op.Init(sparseBlockIdx, sparseBlockCount, cuSqlenQ, cuSqlenKv, seqUsedQ, seqUsedKv, unionIdx, unionCount,
                 exactMask, workspace, tilingData);
         op.Process();
+    } else if (TILING_KEY_IS(UNION_SPARSE_GEN_A5_KEY_BATCH_MEMBERSHIP)) {
+        UnionSparseGenNs::UnionSparseGen<UnionSparseGenA5Algorithm::BatchMembership> op;
+        op.Init(sparseBlockIdx, sparseBlockCount, cuSqlenQ, cuSqlenKv, seqUsedQ, seqUsedKv, unionIdx, unionCount,
+                exactMask, workspace, tilingData);
+        op.Process();
     } else if (TILING_KEY_IS(UNION_SPARSE_GEN_A5_KEY_RADIX_SORT)) {
         UnionSparseGenNs::UnionSparseGen<UnionSparseGenA5Algorithm::RadixMembership> op;
         op.Init(sparseBlockIdx, sparseBlockCount, cuSqlenQ, cuSqlenKv, seqUsedQ, seqUsedKv, unionIdx, unionCount,
