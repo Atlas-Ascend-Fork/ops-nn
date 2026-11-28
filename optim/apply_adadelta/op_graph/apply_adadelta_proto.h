@@ -52,6 +52,10 @@ namespace ge {
  * @par Attributes:
  *   @li use_locking: An optional bool. Defaults to "false". Semantic placeholder.
  *
+ * @attention Constraints:
+ * This operator will be deprecated on Ascend 950PR&950DT products in the future.
+ * Replace it with the InplaceApplyAdadelta operator.
+ *
  * @par Third-party framework compatibility
  * Compatible with the TensorFlow operator ApplyAdadelta.
  */
