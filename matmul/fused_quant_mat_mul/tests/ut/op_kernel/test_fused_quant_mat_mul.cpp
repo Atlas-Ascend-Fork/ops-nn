@@ -92,11 +92,25 @@ TEST_F(fused_quant_mat_mul_test, fused_quant_mat_mul_test_1)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/fused_quant_mat_mul_data/x1.bin", x1Size, x1GM, x1Size);
-    ReadFile(path + "/fused_quant_mat_mul_data/x2.bin", x2Size, x2GM, x2Size);
-    ReadFile(path + "/fused_quant_mat_mul_data/bias.bin", biasSize, biasGM, biasSize);
-    ReadFile(path + "/fused_quant_mat_mul_data/x1_scale.bin", x1ScaleSize, x1ScaleGM, x1ScaleSize);
-    ReadFile(path + "/fused_quant_mat_mul_data/x2_scale.bin", x2ScaleSize, x2ScaleGM, x2ScaleSize);
+    bool inputFilesRead = ReadFile(path + "/fused_quant_mat_mul_data/x1.bin", x1Size, x1GM, x1Size) &&
+                          ReadFile(path + "/fused_quant_mat_mul_data/x2.bin", x2Size, x2GM, x2Size) &&
+                          ReadFile(path + "/fused_quant_mat_mul_data/bias.bin", biasSize, biasGM, biasSize) &&
+                          ReadFile(path + "/fused_quant_mat_mul_data/x1_scale.bin", x1ScaleSize, x1ScaleGM,
+                                   x1ScaleSize) &&
+                          ReadFile(path + "/fused_quant_mat_mul_data/x2_scale.bin", x2ScaleSize, x2ScaleGM,
+                                   x2ScaleSize);
+    if (!inputFilesRead) {
+        AscendC::GmFree((void*)x1GM);
+        AscendC::GmFree((void*)x2GM);
+        AscendC::GmFree((void*)biasGM);
+        AscendC::GmFree((void*)x1ScaleGM);
+        AscendC::GmFree((void*)x2ScaleGM);
+        AscendC::GmFree((void*)yGM);
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+        free(path_);
+        FAIL() << "Failed to read fused_quant_mat_mul test input data.";
+    }
 
     QuantBatchMatmulV3TilingData* tiling_data = reinterpret_cast<QuantBatchMatmulV3TilingData*>(tiling);
     tiling_data->params.batchA = 1;
