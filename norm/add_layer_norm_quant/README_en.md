@@ -71,7 +71,7 @@ English | [简体中文](./README.md)
       $$
 
       $$
-      y1 = round(y / outScales1)
+      y1 = round(tmp1 / outScales1)
       $$
 
     - If both scales1 and scales2 exist, the y2 and scale2 outputs are valid. The formula is as follows:
@@ -85,7 +85,7 @@ English | [简体中文](./README.md)
       $$
 
       $$
-      y1 = round(y / outScales1),\quad y2 = round(y / outScales2)
+      y1 = round(tmp1 / outScales1),\quad y2 = round(tmp2 / outScales2)
       $$
 
     row\_max denotes the maximum value of each row.

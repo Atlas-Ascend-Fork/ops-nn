@@ -25,11 +25,11 @@ namespace ge {
 *  rstd = 1 / (sqrt(Var(x) + eps)) \n
 *  y = (x - E(x)) * rstd * gamma + beta \n
 *  when quant_mode = "static" and div_mode=true, output out_scales1 and out_scales2 are invalid: \n
-*  y1 = round(y / scales1) + zero_points1 \n
-*  y2 = round(y / scales2) + zero_points2 \n
+*  y1 = round(y / scales1 + zero_points1) \n
+*  y2 = round(y / scales2 + zero_points2) \n
 *  when quant_mode = "static" and div_mode=false, output out_scales1 and out_scales2 are invalid: \n
-*  y1 = round(y * scales1) + zero_points1 \n
-*  y2 = round(y * scales2) + zero_points2 \n
+*  y1 = round(y * scales1 + zero_points1) \n
+*  y2 = round(y * scales2 + zero_points2) \n
 *  when quant_mode = "dynamic": \n
 *  tmp1 = y * scales1 \n
 *  tmp2 = y * scales2 \n

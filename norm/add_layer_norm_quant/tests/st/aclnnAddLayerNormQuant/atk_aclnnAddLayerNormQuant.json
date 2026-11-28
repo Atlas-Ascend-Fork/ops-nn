@@ -128,7 +128,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      256
     ],
@@ -144,7 +144,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      256
     ],
@@ -353,7 +353,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      6144
     ],
@@ -805,7 +805,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      8192
     ],
@@ -1482,7 +1482,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      512
     ],
@@ -1709,7 +1709,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      4096
     ],
@@ -1725,7 +1725,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      4096
     ],
@@ -2386,7 +2386,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      1024
     ],
@@ -3513,7 +3513,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      128
     ],
@@ -3740,7 +3740,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      7168
     ],
@@ -3756,7 +3756,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      7168
     ],
@@ -4417,7 +4417,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      256
     ],
@@ -4433,7 +4433,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      256
     ],
@@ -5321,7 +5321,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      256
     ],
@@ -5337,7 +5337,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      256
     ],
@@ -6227,7 +6227,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      1536
     ],
@@ -6454,7 +6454,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -6470,7 +6470,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -7360,7 +7360,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      7168
     ],
@@ -7812,7 +7812,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      128
     ],
@@ -8039,7 +8039,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -8055,7 +8055,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -8266,7 +8266,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      4096
     ],
@@ -8718,7 +8718,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      2048
     ],
@@ -9397,7 +9397,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      1024
     ],
@@ -9624,7 +9624,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      640
     ],
@@ -9849,7 +9849,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -9865,7 +9865,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -11432,7 +11432,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      640
     ],
@@ -11659,7 +11659,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -12111,7 +12111,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      2048
     ],
@@ -12338,7 +12338,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      256
     ],
@@ -12788,7 +12788,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      5120
     ],
@@ -12804,7 +12804,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      5120
     ],
@@ -13923,7 +13923,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -13939,7 +13939,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -14375,7 +14375,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      2048
     ],
@@ -14391,7 +14391,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      2048
     ],
@@ -14602,7 +14602,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -14829,7 +14829,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      512
     ],
@@ -14845,7 +14845,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      512
     ],
@@ -16637,7 +16637,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      4096
     ],
@@ -16653,7 +16653,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      4096
     ],
@@ -16864,7 +16864,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      1536
     ],
@@ -16880,7 +16880,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      1536
     ],
@@ -17770,7 +17770,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      1024
     ],
@@ -17786,7 +17786,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      1024
     ],
@@ -17995,7 +17995,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      128
     ],
@@ -18220,7 +18220,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      3072
     ],
@@ -18670,7 +18670,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      5120
     ],
@@ -19122,7 +19122,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      512
     ],
@@ -19138,7 +19138,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      512
     ],
@@ -19572,7 +19572,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8190
     ],
@@ -19588,7 +19588,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8190
     ],
@@ -19799,7 +19799,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      512
     ],
@@ -20476,7 +20476,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      1024
     ],
@@ -20703,7 +20703,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      2048
     ],
@@ -21155,7 +21155,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      640
     ],
@@ -21171,7 +21171,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp32",
     "shape": [
      640
     ],
@@ -21382,7 +21382,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      2048
     ],
@@ -21398,7 +21398,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      2048
     ],
@@ -22513,7 +22513,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      5120
     ],
@@ -22529,7 +22529,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      5120
     ],
@@ -22738,7 +22738,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      4096
     ],
@@ -23865,7 +23865,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      6144
     ],
@@ -23881,7 +23881,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      6144
     ],
@@ -24092,7 +24092,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1536
     ],
@@ -24317,7 +24317,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -24544,7 +24544,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      8192
     ],
@@ -24769,7 +24769,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      512
     ],
@@ -25223,7 +25223,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1536
     ],
@@ -25239,7 +25239,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1536
     ],
@@ -25448,7 +25448,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "fp16",
     "shape": [
      256
     ],
@@ -25673,7 +25673,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      3072
     ],
@@ -25898,7 +25898,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -25914,7 +25914,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      1024
     ],
@@ -26575,7 +26575,7 @@
     "name": "zeroPoints1",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      512
     ],
@@ -26591,7 +26591,7 @@
     "name": "zeroPoints2",
     "type": "tensor",
     "required": false,
-    "dtype": "int32",
+    "dtype": "bf16",
     "shape": [
      512
     ],
@@ -45189,6 +45189,4543 @@
     "dtype": "int",
     "shape": null,
     "range_values": 2,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 200,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -5,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 31,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 201,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "bf16",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "bf16",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -5,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "bf16",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": false,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 2,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 31,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 202,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp32",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp32",
+    "shape": [
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -5,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp32",
+    "shape": [
+     2,
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 3,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 31,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 203,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -5,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     128
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 31,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 204,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     1,
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     1,
+     3,
+     2,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -5,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": false,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 31,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 205,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 14,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ],
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Invalid Optional input combination in stc quant mode (scales1/scales2/zeroPoints1 present, zeroPoints2 absent)"
+ },
+ {
+  "id": 206,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 22,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ],
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Invalid Optional input combination in stc quant mode (scales1/scales2/zeroPoints2 present, zeroPoints1 absent)"
+ },
+ {
+  "id": 207,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 26,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ],
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Invalid Optional input combination in stc quant mode (zeroPoints2 present while scales2 absent)"
+ },
+ {
+  "id": 208,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 18,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ],
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Invalid Optional input combination in stc quant mode (zeroPoints2 present while scales2 absent)"
+ },
+ {
+  "id": 209,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "dynamic",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 4,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ],
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Invalid Optional input combination in dyn quant mode (scales2 present while scales1 absent)"
+ },
+ {
+  "id": 210,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     255,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     255,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 211,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     510,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     510,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 212,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     254,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     254,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 217,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     4096
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     2,
+     4096
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     4096
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 218,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256,
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256,
+     32
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     32
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 223,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 224,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-06,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 225,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 11,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 226,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     4,
+     256
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     256
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "static",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": false,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 11,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   }
+  ]
+ },
+ {
+  "id": 227,
+  "name": "AddLayerNormQuant",
+  "aclnn_name": "AddLayerNormQuant",
+  "api_type": "aclnn_add_layer_norm_quant",
+  "aclnn_api_type": "sample_aclnn_api",
+  "standard": {
+   "acc": "single_bm",
+   "perf": "not_key"
+  },
+  "expected_error_msg": "ACLNN_ERR_PARAM_INVALID: Got quantMode neither \"dynamic\" nor \"static\". (quantMode=\"hybrid\" invalid enum)",
+  "inputs": [
+   {
+    "name": "x1",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "x2",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     8,
+     64
+    ],
+    "range_values": [
+     0.01,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "gamma",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     0.5,
+     2
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "beta",
+    "type": "tensor",
+    "required": true,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -1,
+     1
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "bias",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -0.5,
+     0.5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "scales2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     1,
+     5
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints1",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "zeroPoints2",
+    "type": "tensor",
+    "required": false,
+    "dtype": "fp16",
+    "shape": [
+     64
+    ],
+    "range_values": [
+     -3,
+     3
+    ],
+    "backward": true,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "quantMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "string",
+    "shape": null,
+    "range_values": "hybrid",
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "epsilon",
+    "type": "attr",
+    "required": true,
+    "dtype": "double",
+    "shape": null,
+    "range_values": 1e-05,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "additionalOutput",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "divMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "bool",
+    "shape": null,
+    "range_values": true,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "kernelType",
+    "type": "attr",
+    "required": true,
+    "dtype": "int8_t",
+    "shape": null,
+    "range_values": 1,
+    "backward": false,
+    "align_32B": null,
+    "outlier_values": null
+   },
+   {
+    "name": "optMode",
+    "type": "attr",
+    "required": true,
+    "dtype": "int",
+    "shape": null,
+    "range_values": 6,
     "backward": false,
     "align_32B": null,
     "outlier_values": null
