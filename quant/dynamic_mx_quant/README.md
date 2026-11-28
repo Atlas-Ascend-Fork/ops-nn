@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-- 算子功能：在给定的轴axis上，根据每blocksize个数，计算出这组数对应的量化尺度mxscale，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dst_type，得到量化结果y。在dst_type为FLOAT8_E4M3FN、FLOAT8_E5M2时，根据scale_alg的取值来指定计算mxscale的不同算法。
+- 算子功能：在给定的轴axis上，根据每blocksize个数，计算出这组数对应的量化尺度mxscale，然后对这组数每一个除以mxscale，根据round_mode转换到对应的dst_type，得到量化结果y。根据scale_alg的取值，采用不同的算法进行量化。
 
 ## 参数说明
 
@@ -36,8 +36,8 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td>待量化数据。</td>
-      <td>FLOAT16、BFLOAT16</td>
+      <td>待量化数据。FLOAT输入仅支持blocksize=32，且量化轴维度不小于32；scale_alg=3仅支持FLOAT16或BFLOAT16。</td>
+      <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -76,6 +76,20 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>dst_type_max</td>
+      <td>可选属性</td>
+      <td>量化计算时使用的目标类型上限，默认值为0.0。支持0.0或6.0～12.0；scale_alg=3时必须为0.0。</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>max_low_bound</td>
+      <td>可选属性</td>
+      <td>量化计算时使用的最大绝对值下界，默认值为0.0。scale_alg=1或3时取值必须有限且非负；scale_alg=0或2时必须为0.0。</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>y</td>
       <td>输出</td>
       <td>输入x量化后的对应结果</td>
@@ -85,8 +99,8 @@
     <tr>
       <td>mxscale</td>
       <td>输出</td>
-      <td>每个分组对应的量化尺度</td>
-      <td>FLOAT8_E8M0</td>
+      <td>每个分组共享的scale</td>
+      <td>FLOAT8_E8M0（scale_alg=0/1/2）；FLOAT8_E4M3FN（scale_alg=3）</td>
       <td>ND</td>
     </tr>
   </tbody></table>
@@ -104,4 +118,6 @@
 
 | 调用方式 | 调用样例                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn调用 | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | 通过[aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant.md)接口方式调用DynamicMxQuant算子。 |
+| aclnn V1调用 | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | 通过[aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant.md)接口调用，支持scale_alg=0/1。 |
+| aclnn V2调用 | [test_aclnn_dynamic_mx_quant_v2](./examples/arch35/test_aclnn_dynamic_mx_quant_v2.cpp) | 通过[aclnnDynamicMxQuantV2](./docs/aclnnDynamicMxQuantV2.md)接口调用，支持scale_alg=0/1/2。 |
+| aclnn V3调用 | [test_aclnn_dynamic_mx_quant_v3](./examples/arch35/test_aclnn_dynamic_mx_quant_v3.cpp) | 通过[aclnnDynamicMxQuantV3](./docs/aclnnDynamicMxQuantV3.md)接口调用，支持scale_alg=0/1/2/3。 |
