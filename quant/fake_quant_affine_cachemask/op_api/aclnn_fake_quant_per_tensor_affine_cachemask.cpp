@@ -155,7 +155,7 @@ static const aclTensor* GetOutputTensorWithValueTrue(const aclTensor* out, aclOp
 }
 
 aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTensor* self, const aclTensor* scale,
-                                                                   const aclTensor* zeroPoint, float fakeQuantEnbled,
+                                                                   const aclTensor* zeroPoint, float fakeQuantEnabled,
                                                                    int64_t quantMin, int64_t quantMax, aclTensor* out,
                                                                    aclTensor* mask, uint64_t* workspaceSize,
                                                                    aclOpExecutor** executor)
@@ -163,7 +163,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTens
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
 
     L2_DFX_PHASE_1(aclnnFakeQuantPerTensorAffineCachemask,
-                   DFX_IN(self, scale, zeroPoint, fakeQuantEnbled, quantMin, quantMax), DFX_OUT(out, mask));
+                   DFX_IN(self, scale, zeroPoint, fakeQuantEnabled, quantMin, quantMax), DFX_OUT(out, mask));
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -201,7 +201,7 @@ aclnnStatus aclnnFakeQuantPerTensorAffineCachemaskGetWorkspaceSize(const aclTens
               ACLNN_ERR_INNER_NULLPTR);
 
     aclTensor *fakeQuantOut = nullptr, *fakeQuantMask = nullptr;
-    if (fakeQuantEnbled < 1.0) {
+    if (fakeQuantEnabled < 1.0) {
         // 将结果values_transpose进行transpose，转换成正确的shape
         fakeQuantOut = const_cast<aclTensor*>(selfContiguous);
         fakeQuantMask = const_cast<aclTensor*>(GetOutputTensorWithValueTrue(outForCopy, uniqueExecutor.get()));
