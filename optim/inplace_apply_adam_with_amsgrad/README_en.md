@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-InplaceApplyAdamWithAmsgrad performs a single-step in-place update on the four state tensors var, m, v, and vhat of the AMSGrad optimizer, with semantics aligned with the TensorFlow ResourceApplyAdamWithAmsgrad. var, m, v, and vhat are written back with the updated values in place. grad and the six scalar hyperparameters participate in the computation. The five state tensors var, m, v, vhat, and grad share the same data type (FLOAT, FLOAT16, or BFLOAT16), while the six scalar hyperparameters beta1_power, beta2_power, lr, beta1, beta2, and epsilon are fixed to FLOAT. This operator is invoked in GE graph mode.
+InplaceApplyAdamWithAmsgrad performs a single-step in-place update on the four state tensors var, m, v, and vhat of the AMSGrad optimizer, with semantics aligned with the TensorFlow ResourceApplyAdamWithAmsgrad. var, m, v, and vhat are written back with the updated values in place. grad and the six scalar hyperparameters participate in the computation. The five state tensors var, m, v, vhat, and grad share the same data type (FLOAT, FLOAT16, or BFLOAT16), and the six scalar hyperparameters beta1_power, beta2_power, lr, beta1, beta2, and epsilon share the state dtype as well (aligned with the TF all-same-T contract; FLOAT16/BFLOAT16 scalars are upcast to FLOAT32 inside the op). This operator is invoked in GE graph mode.
 
 The formulas are as follows. The update dependency order is fixed as m→v→vhat (using the new v)→var (using the new m):
 
@@ -91,42 +91,42 @@ $$
 <td>beta1_power</td>
 <td>Input</td>
 <td>The scalar hyperparameter β1^t, corresponding to beta1_power in the formula, maintained by the framework side step by step.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>beta2_power</td>
 <td>Input</td>
 <td>The scalar hyperparameter β2^t, corresponding to beta2_power in the formula, maintained by the framework side step by step.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>lr</td>
 <td>Input</td>
 <td>The learning rate scalar hyperparameter, corresponding to lr in the formula.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>beta1</td>
 <td>Input</td>
 <td>The scalar hyperparameter β1, corresponding to beta1 in the formula.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>beta2</td>
 <td>Input</td>
 <td>The scalar hyperparameter β2, corresponding to beta2 in the formula.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>epsilon</td>
 <td>Input</td>
 <td>The scalar hyperparameter ε, corresponding to epsilon in the formula.</td>
-<td>FLOAT</td>
+<td>Same as the state tensors (FLOAT, FLOAT16, BFLOAT16)</td>
 <td>ND</td>
 </tr>
 <tr>

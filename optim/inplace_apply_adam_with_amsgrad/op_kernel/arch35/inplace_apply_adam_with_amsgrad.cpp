@@ -51,7 +51,7 @@
 
 // def-driven dtype dispatch: the build system compiles this entry once per
 // dtype combination declared in the OpDef (BF16 / FP16 / FP32 for the five
-// element-wise tensors; scalars are always FP32).  Each binary is built with
+// element-wise tensors; scalars share T and are upcast to fp32 on read).  Each binary is built with
 // the `DTYPE_VAR` macro defined to the corresponding C++ type
 // (bfloat16_t / half / float).  The kernel entry is a plain non-template
 // __global__ function (no ASCENDC_TPL_* machinery — the operator has no

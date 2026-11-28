@@ -51,9 +51,10 @@ namespace ops {
  * share one dtype; the four in-place outputs reuse input var's dtype. A
  * cross-input dtype mismatch is rejected (GRAPH_FAILED → DT_UNDEFINED outputs).
  * The six scalar inputs (beta1_power/beta2_power/lr/beta1/beta2/epsilon,
- * inputs 4-9) must be DT_FLOAT per the interface contract (_def.cpp:78-107).
+ * inputs 4-9) must share the state dtype (TF all-same-T contract), matching
+ * the column-aligned dtype combos in _def.cpp.
  */
-// Scalar input index range: beta1_power(4) .. epsilon(9), all must be DT_FLOAT.
+// Scalar input index range: beta1_power(4) .. epsilon(9), same dtype as var.
 constexpr size_t kScalarInputFirst = 4;
 constexpr size_t kScalarInputLast = 9;
 constexpr size_t kScalarInputCount = 6;
@@ -74,14 +75,15 @@ static ge::graphStatus InferDataTypeForInplaceApplyAdamWithAmsgrad(gert::InferDa
                 ", vhat=" + Ops::Base::ToString(vhatDtype) + ", grad=" + Ops::Base::ToString(gradDtype) + ".");
         return ge::GRAPH_FAILED;
     }
-    // The six scalar inputs must be DT_FLOAT per _def.cpp:78-107.
+    // The six scalar inputs must share the state dtype (TF all-same-T).
     for (size_t i = kScalarInputFirst; i <= kScalarInputLast; ++i) {
         const ge::DataType scalarDtype = context->GetInputDataType(i);
-        if (scalarDtype != ge::DT_FLOAT) {
+        if (scalarDtype != varDtype) {
             const char* scalarNames[kScalarInputCount] = {"beta1_power", "beta2_power", "lr",
                                                           "beta1",       "beta2",       "epsilon"};
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("InplaceApplyAdamWithAmsgrad", scalarNames[i - kScalarInputFirst],
-                                                  Ops::Base::ToString(scalarDtype), "scalar input must be DT_FLOAT.");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                "InplaceApplyAdamWithAmsgrad", scalarNames[i - kScalarInputFirst], Ops::Base::ToString(scalarDtype),
+                "scalar input must share the state dtype(" + Ops::Base::ToString(varDtype) + ").");
             return ge::GRAPH_FAILED;
         }
     }

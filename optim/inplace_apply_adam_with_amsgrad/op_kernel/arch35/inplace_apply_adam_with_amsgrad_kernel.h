@@ -328,24 +328,43 @@ private:
 
     // ----- ReadScalarsFromGm: read scalar inputs from GM -----
     // The kernel reads all 6 scalar inputs DIRECTLY from their GM tensors
-    // (via GlobalTensor::GetValue) and computes alpha locally.  This
-    // bypasses the framework's TilingInputsDataDependency staging cache
-    // (which caches by shape/dtype and breaks per-call value changes).
+    // and computes alpha locally.  This bypasses the framework's
+    // TilingInputsDataDependency staging cache (which caches by shape/dtype
+    // and breaks per-call value changes).
+    // Scalars share the state dtype T (TF all-same-T contract); fp16/bf16
+    // bits are upcast to fp32 here (bf16 is the high half of fp32 — exact).
+    __aicore__ inline static float ReadScalarAsFp32(GM_ADDR addr)
+    {
+        if constexpr (std::is_same_v<T, float>) {
+            AscendC::GlobalTensor<float> gm;
+            gm.SetGlobalBuffer((__gm__ float*)addr, 1);
+            return gm.GetValue(0);
+        } else if constexpr (std::is_same_v<T, bfloat16_t>) {
+            AscendC::GlobalTensor<uint16_t> gm;
+            gm.SetGlobalBuffer((__gm__ uint16_t*)addr, 1);
+            const uint32_t fp32Bits = static_cast<uint32_t>(gm.GetValue(0)) << 16U;
+            union {
+                uint32_t u;
+                float f;
+            } cvt;
+            cvt.u = fp32Bits;
+            return cvt.f;
+        } else {
+            AscendC::GlobalTensor<half> gm;
+            gm.SetGlobalBuffer((__gm__ half*)addr, 1);
+            return static_cast<float>(gm.GetValue(0));
+        }
+    }
+
     __aicore__ inline void ReadScalarsFromGm(GM_ADDR beta1_power, GM_ADDR beta2_power, GM_ADDR lr, GM_ADDR beta1,
                                              GM_ADDR beta2, GM_ADDR epsilon)
     {
-        beta1PowerGm_.SetGlobalBuffer((__gm__ float*)beta1_power);
-        beta2PowerGm_.SetGlobalBuffer((__gm__ float*)beta2_power);
-        lrGm_.SetGlobalBuffer((__gm__ float*)lr);
-        beta1Gm_.SetGlobalBuffer((__gm__ float*)beta1);
-        beta2Gm_.SetGlobalBuffer((__gm__ float*)beta2);
-        epsGm_.SetGlobalBuffer((__gm__ float*)epsilon);
-        const float b1pVal = beta1PowerGm_.GetValue(0);
-        const float b2pVal = beta2PowerGm_.GetValue(0);
-        const float lrVal = lrGm_.GetValue(0);
-        const float b1Val = beta1Gm_.GetValue(0);
-        const float b2Val = beta2Gm_.GetValue(0);
-        const float epsVal = epsGm_.GetValue(0);
+        const float b1pVal = ReadScalarAsFp32(beta1_power);
+        const float b2pVal = ReadScalarAsFp32(beta2_power);
+        const float lrVal = ReadScalarAsFp32(lr);
+        const float b1Val = ReadScalarAsFp32(beta1);
+        const float b2Val = ReadScalarAsFp32(beta2);
+        const float epsVal = ReadScalarAsFp32(epsilon);
         // alpha = lr * sqrt(1 - beta2_power) / (1 - beta1_power)
         // Intentionally NO div0 guard (CODE_REVIEW N1):
         // When 1-beta1_power==0 (beta1Power=1.0), alpha becomes Inf/NaN — this
@@ -456,7 +475,6 @@ private:
 
     AscendC::GlobalTensor<T> varGm_, mGm_, vGm_, vhatGm_, gradGm_;
     AscendC::GlobalTensor<T> varOutGm_, mOutGm_, vOutGm_, vhatOutGm_;
-    AscendC::GlobalTensor<float> beta1PowerGm_, beta2PowerGm_, lrGm_, beta1Gm_, beta2Gm_, epsGm_;
 
     // Cached TilingData fields (totalLength/coreNum are not consumed by the
     // kernel and are deliberately not cached).

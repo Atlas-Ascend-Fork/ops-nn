@@ -42,12 +42,12 @@ namespace ge {
  *@li m: A mutable Tensor of the same type as "var". Should be from a Variable().
  *@li v: A mutable Tensor of the same type as "var". Should be from a Variable().
  *@li vhat: A mutable Tensor of the same type as "var". Should be from a Variable().
- *@li beta1_power: A scalar of type DT_FLOAT.
- *@li beta2_power: A scalar of type DT_FLOAT.
- *@li lr: learning_rate. A scalar of type DT_FLOAT.
- *@li beta1: A scalar of type DT_FLOAT.
- *@li beta2: A scalar of type DT_FLOAT.
- *@li epsilon: A scalar of type DT_FLOAT.
+ *@li beta1_power: A scalar of the same type as "var" (upcast to fp32 inside the op).
+ *@li beta2_power: A scalar of the same type as "var".
+ *@li lr: learning_rate. A scalar of the same type as "var".
+ *@li beta1: A scalar of the same type as "var".
+ *@li beta2: A scalar of the same type as "var".
+ *@li epsilon: A scalar of the same type as "var".
  *@li grad: A Tensor of the same type as "var", for the gradient.
  *
  *@par Attributes:
@@ -73,12 +73,12 @@ REG_OP(InplaceApplyAdamWithAmsgrad)
     .INPUT(m, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .INPUT(v, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .INPUT(vhat, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
-    .INPUT(beta1_power, TensorType({DT_FLOAT}))
-    .INPUT(beta2_power, TensorType({DT_FLOAT}))
-    .INPUT(lr, TensorType({DT_FLOAT}))
-    .INPUT(beta1, TensorType({DT_FLOAT}))
-    .INPUT(beta2, TensorType({DT_FLOAT}))
-    .INPUT(epsilon, TensorType({DT_FLOAT}))
+    .INPUT(beta1_power, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
+    .INPUT(beta2_power, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
+    .INPUT(lr, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
+    .INPUT(beta1, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
+    .INPUT(beta2, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
+    .INPUT(epsilon, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .INPUT(grad, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .OUTPUT(var, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
     .OUTPUT(m, TensorType({DT_BF16, DT_FLOAT16, DT_FLOAT}))
