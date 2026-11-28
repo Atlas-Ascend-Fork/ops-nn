@@ -230,14 +230,48 @@ ge::graphStatus ChooseAlgorithm(UnionSparseGenA5TilingData* payload, int64_t cor
     return ge::GRAPH_SUCCESS;
 }
 
+void TryBatchMemory(UnionSparseGenA5TilingData* payload, uint64_t ubSize, UnionSparseGenA5Algorithm& algorithm)
+{
+    const auto& s = payload->semantic;
+    if (s.unionSize != Plan::kMinGroupWidth || s.topK < Plan::kBatchMinK ||
+        s.topK + s.residualBlockMode > Plan::kBatchMaxRecords / s.unionSize ||
+        s.maxLogicalBlocks <= Plan::kTableBlockAlignment) {
+        return;
+    }
+    const int64_t n = (s.unionSize * (s.topK + s.residualBlockMode) + Plan::kBatchRecordAlignment - 1) /
+                      Plan::kBatchRecordAlignment * Plan::kBatchRecordAlignment;
+    AscendC::SortConfig config{AscendC::SortType::RADIX_SORT, false, true, true};
+    uint32_t maximum = 0, minimum = 0;
+    AscendC::GetSortMaxMinTmpSize(ge::Shape(std::vector<int64_t>{n}), ge::DT_UINT32, ge::DT_UINT32, true, config,
+                                  maximum, minimum);
+    AscendC::SortConfig batchConfig{AscendC::SortType::RADIX_SORT, false, false, false};
+    uint32_t batchMaximum = 0, batchMinimum = 0;
+    AscendC::GetSortMaxMinTmpSize(ge::Shape(std::vector<int64_t>{n}), ge::DT_INT32, ge::DT_UINT32, false, batchConfig,
+                                  batchMaximum, batchMinimum);
+    const int64_t temporary = std::max<int64_t>(maximum, batchMaximum);
+    const int64_t alignedTemporary = (temporary + Plan::kDmaBlockBytes - 1) / Plan::kDmaBlockBytes *
+                                     Plan::kDmaBlockBytes;
+    const int64_t maskBytes = (n + Plan::kTableBlockAlignment - 1) / Plan::kTableBlockAlignment * Plan::kDmaBlockBytes;
+    const int64_t scratch = n * Plan::kRadixRecordBytes + alignedTemporary + maskBytes + Plan::kDmaBlockBytes;
+    if (scratch + kUnionSparseGenA5StateBytes + Plan::kCompilerReserveBytes > int64_t(ubSize)) {
+        return;
+    }
+    payload->radixCapacity = n;
+    payload->radixTmpBytes = alignedTemporary;
+    payload->radixScratchBytes = scratch;
+    algorithm = UnionSparseGenA5Algorithm::BatchMembership;
+}
+
 ge::graphStatus ReserveDynamicBuffers(gert::TilingContext* context, const UnionSparseGenA5TilingData* payload,
                                       UnionSparseGenA5Algorithm algorithm)
 {
     if (algorithm != UnionSparseGenA5Algorithm::WarpMerge) {
         // TPipe offsets alone do not reserve SIMT shared memory at launch.
         // Reserve exactly the selected bounded buffers and retain the cache budget.
-        const int64_t scratch = algorithm == UnionSparseGenA5Algorithm::RadixMembership ? payload->radixScratchBytes :
-                                                                                          payload->tableScratchBytes;
+        const int64_t scratch = (algorithm == UnionSparseGenA5Algorithm::RadixMembership ||
+                                 algorithm == UnionSparseGenA5Algorithm::BatchMembership) ?
+                                    payload->radixScratchBytes :
+                                    payload->tableScratchBytes;
         if (context->SetDynUBufSize(uint32_t(scratch + kUnionSparseGenA5StateBytes)) != ge::GRAPH_SUCCESS) {
             OP_LOGE(kOpName, "A5 dynamic UB reservation failed for %ld bytes", scratch + kUnionSparseGenA5StateBytes);
             return ge::GRAPH_FAILED;
@@ -268,6 +302,10 @@ void SelectPlan(gert::TilingContext* context, const UnionSparseGenA5TilingData* 
     } else if (algorithm == UnionSparseGenA5Algorithm::RadixMembership) {
         planName = "RADIX_SORT";
         tilingKey = UNION_SPARSE_GEN_A5_KEY_RADIX_SORT;
+    }
+    if (algorithm == UnionSparseGenA5Algorithm::BatchMembership) {
+        planName = "BATCH_MEMBERSHIP";
+        tilingKey = UNION_SPARSE_GEN_A5_KEY_BATCH_MEMBERSHIP;
     }
     context->SetTilingKey(tilingKey);
     OP_LOGI(kOpName,
@@ -305,8 +343,11 @@ static ge::graphStatus TilingUnionSparseGen(gert::TilingContext* context)
     }
     const int64_t workspaceSize = platform.GetLibApiWorkSpaceSize();
     auto algorithm = UnionSparseGenA5Algorithm::WarpMerge;
-    if (ChooseAlgorithm(payload, coreNum, ubSize, algorithm) != ge::GRAPH_SUCCESS ||
-        ReserveDynamicBuffers(context, payload, algorithm) != ge::GRAPH_SUCCESS) {
+    if (ChooseAlgorithm(payload, coreNum, ubSize, algorithm) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    TryBatchMemory(payload, ubSize, algorithm);
+    if (ReserveDynamicBuffers(context, payload, algorithm) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     SelectPlan(context, payload, ubSize, algorithm);

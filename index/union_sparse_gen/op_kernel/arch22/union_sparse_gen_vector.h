@@ -54,18 +54,39 @@ __aicore__ inline void InitVectorOffsets(LocalTensor<uint32_t> scratch, int64_t 
     vectorScratchOffset_ = layoutWords;
     auto packing = scratch[kPackingVector * kVectorStride];
     auto shifts = packing[Plan::kPairWords * kVectorLanes];
-    for (int32_t i = 0; i < kVectorLanes; ++i) {
-        packing.SetValue(Plan::kPairWords * i, uint32_t(i * Plan::kWordBytes));
-        packing.SetValue(Plan::kPairWords * i + 1, uint32_t((kVectorStride + i) * Plan::kWordBytes));
-        // Table0 shifts to the next key; the other tables shift backwards.
-        shifts.SetValue(i, uint32_t((i + 1) * Plan::kWordBytes));
-        shifts.SetValue(kIdentityShiftTable * kVectorLanes + i, uint32_t(i * Plan::kWordBytes));
-        for (int32_t stage = 0; stage < kBasePrefixStages; ++stage) {
-            const int32_t distance = 1 << stage;
-            shifts.SetValue((stage + 1) * kVectorLanes + i,
-                            uint32_t((i >= distance ? i - distance : kVectorLanes) * Plan::kWordBytes));
-        }
+    // The data planes are empty while offsets are initialized. Generate the
+    // interleaved gather pattern and prefix offsets with vector instructions
+    // instead of thousands of per-core scalar UB stores.
+    const uint32_t pairs = Plan::kPairWords * kVectorLanes;
+    SetFlag<HardEvent::S_V>(EVENT_ID0);
+    WaitFlag<HardEvent::S_V>(EVENT_ID0);
+    ArithProgression(scratch.ReinterpretCast<int32_t>(), 0, 1, pairs);
+    Duplicate(packing, uint32_t(1), pairs);
+    PipeBarrier<PIPE_V>();
+    And(packing.ReinterpretCast<uint16_t>(), packing.ReinterpretCast<uint16_t>(), scratch.ReinterpretCast<uint16_t>(),
+        pairs * Plan::kHalfwordsPerWord);
+    PipeBarrier<PIPE_V>();
+    ShiftRight(scratch, scratch, uint32_t(1), pairs);
+    PipeBarrier<PIPE_V>();
+    Muls(packing.ReinterpretCast<int32_t>(), packing.ReinterpretCast<int32_t>(), kVectorStride, pairs);
+    PipeBarrier<PIPE_V>();
+    Add(packing.ReinterpretCast<int32_t>(), packing.ReinterpretCast<int32_t>(), scratch.ReinterpretCast<int32_t>(),
+        pairs);
+    PipeBarrier<PIPE_V>();
+    Muls(packing.ReinterpretCast<int32_t>(), packing.ReinterpretCast<int32_t>(), Plan::kWordBytes, pairs);
+    ArithProgression(shifts.ReinterpretCast<int32_t>(), Plan::kWordBytes, Plan::kWordBytes, kVectorLanes);
+    ArithProgression(shifts[kIdentityShiftTable * kVectorLanes].ReinterpretCast<int32_t>(), 0, Plan::kWordBytes,
+                     kVectorLanes);
+    for (int32_t stage = 0; stage < kBasePrefixStages; ++stage) {
+        const int32_t distance = 1 << stage;
+        auto table = shifts[(stage + 1) * kVectorLanes];
+        ArithProgression(table.ReinterpretCast<int32_t>(), -distance * Plan::kWordBytes, Plan::kWordBytes,
+                         kVectorLanes);
+        PipeBarrier<PIPE_V>();
+        Duplicate(table, uint32_t(kVectorLanes * Plan::kWordBytes), uint32_t(distance));
     }
+    SetFlag<HardEvent::V_S>(EVENT_ID0);
+    WaitFlag<HardEvent::V_S>(EVENT_ID0);
     vectorOffsetsReady_ = true;
 }
 __aicore__ inline void QueueVectorInput(int32_t slot, int64_t offset, int32_t n)
@@ -748,11 +769,18 @@ __aicore__ inline bool PreferVectorWork(int64_t entries, int32_t active, int64_t
     // Use the cheaper scan lower bound when full-output work dominates.
     // Repeated rows can terminate the old merge cheaply in that region;
     // applying that bound globally incorrectly rejects useful streaming.
+    int64_t treeEntryWork = Plan::kScalarEntryWork;
+    if (!streaming) {
+        // A tree advance updates every level. A fixed two-step estimate
+        // understates the eight-row tree at partially populated counts.
+        for (int64_t lanes = Width(); lanes > Plan::kMergeFanIn; lanes /= Plan::kBinaryTreeArity) {
+            ++treeEntryWork;
+        }
+    }
     const int64_t scalar = common +
                            (tableBytes <= algorithmBytes_ && PreferTable(entries, active) ?
                                 TableWork(entries, active) :
-                                (common > Plan::kOutputDominanceRatio * entries ? entries :
-                                                                                  Plan::kScalarEntryWork * entries));
+                                (common > Plan::kOutputDominanceRatio * entries ? entries : treeEntryWork * entries));
     const int64_t vectorTiles = (proposals + kVectorLanes - 1) / kVectorLanes;
     // Resident tails pay per-run setup plus occupied lanes, not a full tile.
     const int64_t runWork = streaming ? Plan::kStreamingRunWork * inputRuns :
