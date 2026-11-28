@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: backward operator of [HardShrink](../hard_shrink/README.md), which computes the backward propagation gradient gradInput.
+- Operator function: backward operator of [HardShrink](../hard_shrink/README_en.md), which computes the backward propagation gradient gradInput.
 
 - Formula:
 
