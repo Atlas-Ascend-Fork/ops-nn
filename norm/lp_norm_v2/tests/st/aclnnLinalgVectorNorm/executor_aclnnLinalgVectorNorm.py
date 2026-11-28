@@ -17,6 +17,24 @@ from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
 
 
+def _resolve_api(api_name: str):
+    if not isinstance(api_name, str) or not api_name:
+        raise ValueError(f"Invalid api_name: {api_name!r}")
+    parts = api_name.split(".")
+    if any(not part.isidentifier() for part in parts):
+        raise ValueError(f"Unsafe api_name: {api_name!r}")
+    if parts[0] != "torch":
+        raise ValueError(f"Unsupported api_name root: {parts[0]!r}")
+    obj = torch
+    for attr in parts[1:]:
+        if attr.startswith("__"):
+            raise ValueError(f"Disallowed dunder attribute in api_name: {api_name!r}")
+        obj = getattr(obj, attr)
+    if not callable(obj):
+        raise ValueError(f"Resolved api_name is not callable: {api_name!r}")
+    return obj
+
+
 @register("function_aclnn_linalg_vector_norm")
 class FunctionTorchLinalgVectorNorm(BaseApi):
     def __init__(self, task_result: TaskResult):
@@ -27,7 +45,7 @@ class FunctionTorchLinalgVectorNorm(BaseApi):
         if self.device == "npu":
             torch.npu.set_compile_mode(jit_compile=False)
 
-        func = eval(self.api_name)
+        func = _resolve_api(self.api_name)
 
         if with_output:
             output = func(
