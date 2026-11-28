@@ -50,7 +50,7 @@
    yOut=round(input/scaleOut)
   $$
 
-  其中row\_max代表每行求最大值，dtypeMax为输出数据类型的最大值。
+  其中row\_max代表每行求最大值，dtypeMax为输出数据类型的最大值。当yOut类型为INT32时，输出按INT4语义打包（每个INT32元素包含8个INT4量化值），此时dtypeMax取INT4的最大值7，而非INT32的最大值；INT32出参的scaleOut与量化值与INT4出参完全一致，仅打包位宽不同。
 
 ## 函数原型
 
@@ -124,7 +124,7 @@ aclnnStatus aclnnDynamicQuant(
       <td>yOut（aclTensor*）</td>
       <td>输出</td>
       <td>量化后的输出Tensor。对应公式中的`yOut`。</td>
-      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是x最后一维的1/8，其余维度和x一致。其他类型时，shape与x一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是x最后一维的1/8，其余维度和x一致；此时每个INT32元素按INT4语义打包8个量化值，scale与量化值计算同INT4出参，dtypeMax取7。其他类型时，shape与x一致。</li></ul></td>
       <td>INT4、INT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8、INT32</td>
       <td>ND</td>
       <td>2-8</td>

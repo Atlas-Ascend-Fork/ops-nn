@@ -52,7 +52,7 @@
    yOut=round(input/scaleOut)
   $$
 
-  Where row_max represents the maximum value of each row, and dtypeMax is the maximum value of the output data type.
+  Where row_max represents the maximum value of each row, and dtypeMax is the maximum value of the output data type. When the type of yOut is INT32, the output is packed in INT4 semantics (each INT32 element holds 8 INT4 quantized values), so dtypeMax takes the maximum value of INT4, which is 7, instead of the maximum value of INT32. The scaleOut and quantized values of the INT32 output are identical to those of the INT4 output; only the packing width differs.
 
 ## Function Prototype
 
@@ -126,7 +126,7 @@ aclnnStatus aclnnDynamicQuant(
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
       <td>Output tensor after quantization. Corresponds to `yOut` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>When the type is INT32, the last dimension of the shape is 1/8 of the last dimension of x, and the other dimensions are the same as those of x. For other types, the shape is the same as that of x.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>When the type is INT32, the last dimension of the shape is 1/8 of the last dimension of x, and the other dimensions are the same as those of x. In this case, each INT32 element packs 8 quantized values in INT4 semantics, and the scale and quantized values are computed in the same way as for the INT4 output, with dtypeMax taking 7. For other types, the shape is the same as that of x.</li></ul></td>
       <td>INT4, INT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8, INT32</td>
       <td>ND</td>
       <td>2-8</td>
