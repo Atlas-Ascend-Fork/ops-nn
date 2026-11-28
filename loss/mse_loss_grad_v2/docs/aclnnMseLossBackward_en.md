@@ -186,8 +186,8 @@ aclnnStatus aclnnMseLossBackward(
       <td class="tg-0pky">When gradOutput, self, target, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td class="tg-0pky" rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td class="tg-0pky" rowspan="6">161002</td>
+      <td class="tg-0pky" rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td class="tg-0pky" rowspan="7">161002</td>
       <td class="tg-0pky">The data type of self is not in the supported range.</td>
     </tr>
     <tr>
@@ -204,6 +204,9 @@ aclnnStatus aclnnMseLossBackward(
     </tr>
     <tr>
       <td class="tg-0pky">The shape of gradOutput, self, or target exceeds 8 dimensions.</td>
+    </tr>
+    <tr>
+      <td class="tg-0pky">The data type of out is not one of the supported types (FLOAT, FLOAT16, BFLOAT16).</td>
     </tr>
   </tbody>
   </table>
