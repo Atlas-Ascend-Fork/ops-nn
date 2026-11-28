@@ -25,7 +25,7 @@
 #include "op_api/aclnn_util.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
-#include "opdev/format_utils.h"
+#include "opdev/tensor_view_utils.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -68,6 +68,7 @@ static const std::string STR_OUT = "out";
 
 static const int64_t INT32_MAX_NUM = 2147483647;
 static const int64_t MTE_NUM = 256;
+static const int64_t REPEAT_INTERLEAVE_SIMT_MAX_DIM = 4;
 
 static const std::initializer_list<op::DataType> AICORE910B_DTYPE_SUPPORT_LIST = {
     op::DataType::DT_INT16,   op::DataType::DT_INT32, op::DataType::DT_INT64,
@@ -328,6 +329,38 @@ static const aclTensor* IntToTensor(int64_t repeats, aclOpExecutor* executor)
     return repeatsTensor;
 }
 
+static bool isSupportNCNonContiguousPath(const aclTensor* self)
+{
+    if (!Ops::NN::AclnnUtil::IsRegbase()) {
+        return false;
+    }
+    if (op::IsContiguous(self)) {
+        return false;
+    }
+    const int64_t dimNum = GetTensorDimNum(self);
+    if (dimNum < 1 || dimNum > REPEAT_INTERLEAVE_SIMT_MAX_DIM) {
+        return false;
+    }
+    const auto& viewShape = self->GetViewShape();
+    const auto& strides = self->GetViewStrides();
+    int64_t prevStride = 0;
+    bool hasPrev = false;
+    for (int64_t i = 0; i < dimNum; ++i) {
+        if (strides[i] == 0) {
+            return false;
+        }
+        if (viewShape.GetDim(i) == 1) {
+            continue;
+        }
+        if (hasPrev && (prevStride < viewShape.GetDim(i) * strides[i] || prevStride % strides[i] != 0)) {
+            return false;
+        }
+        prevStride = strides[i];
+        hasPrev = true;
+    }
+    return true;
+}
+
 // 无dim, tensor repeats
 static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* repeats, const aclTensor* out)
 {
@@ -560,24 +593,33 @@ aclnnStatus aclnnRepeatInterleaveWithDimGetWorkspaceSize(const aclTensor* self, 
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    auto selfContiguous = InitializeTensor(self, uniqueExecutor.get());
-    CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto repeatsContiguous = InitializeTensor(repeats, uniqueExecutor.get());
-    CHECK_RET(repeatsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
-    bool needCast = selfContiguous->GetDataType() == op::DataType::DT_BOOL;
-    selfContiguous = CastIfNeeded(selfContiguous, needCast, op::DataType::DT_INT8, uniqueExecutor.get());
-    CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-
     int64_t selfDimNum = GetTensorDimNum(self);
     dim = WrapDim(dim, selfDimNum); // 将负数dim转为正数dim
 
+    const bool passView = isSupportNCNonContiguousPath(self);
+
+    const aclTensor* selfInput = nullptr;
+    bool needCast = false;
+    if (passView) {
+        selfInput = uniqueExecutor->CreateView(self, self->GetViewShape(), self->GetStorageShape(),
+                                               self->GetViewStrides(), self->GetViewOffset());
+        CHECK_RET(selfInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    } else {
+        selfInput = InitializeTensor(self, uniqueExecutor.get());
+        CHECK_RET(selfInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        needCast = !Ops::NN::AclnnUtil::IsRegbase() && selfInput->GetDataType() == op::DataType::DT_BOOL;
+        selfInput = CastIfNeeded(selfInput, needCast, op::DataType::DT_INT8, uniqueExecutor.get());
+        CHECK_RET(selfInput != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
+    auto repeatsContiguous = InitializeTensor(repeats, uniqueExecutor.get());
+    CHECK_RET(repeatsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+
     const aclTensor* repeatInterleaveOut = nullptr;
-    if (IsRepeatInterleaveV2Support(selfContiguous, repeatsContiguous, dim, outputSize)) {
-        repeatInterleaveOut = l0op::RepeatInterleaveV2(selfContiguous, repeatsContiguous, dim, outputSize,
+    if (!passView && IsRepeatInterleaveV2Support(selfInput, repeatsContiguous, dim, outputSize)) {
+        repeatInterleaveOut = l0op::RepeatInterleaveV2(selfInput, repeatsContiguous, dim, outputSize,
                                                        uniqueExecutor.get());
     } else {
-        repeatInterleaveOut = l0op::RepeatInterleave(selfContiguous, repeatsContiguous, dim, outputSize,
+        repeatInterleaveOut = l0op::RepeatInterleave(selfInput, repeatsContiguous, dim, outputSize,
                                                      uniqueExecutor.get());
     }
     CHECK_RET(repeatInterleaveOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
