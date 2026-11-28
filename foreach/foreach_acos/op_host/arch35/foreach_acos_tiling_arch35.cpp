@@ -96,6 +96,15 @@ static ge::graphStatus ForeachAcosEmptyListNoOp(gert::TilingContext* context)
     int64_t ubSize = 0;
     OP_CHECK_IF(GetPlatformInfoFallback(context, maxCoreNum, ubSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo failed"), return ge::GRAPH_FAILED);
+    // Mirror the non-empty RegBase tiling path: the tiling buffer must be large enough for the
+    // full flat struct before we zero it out, otherwise the assignment below would write past the
+    // reserved buffer.
+    auto rawTiling = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTiling);
+    OP_CHECK_IF(rawTiling->GetCapacity() < sizeof(ForeachFlatTilingData),
+                OP_LOGE(context, "tiling capacity[%zu] is smaller than ForeachFlatTilingData[%zu]",
+                        rawTiling->GetCapacity(), sizeof(ForeachFlatTilingData)),
+                return ge::GRAPH_FAILED);
     ForeachFlatTilingData* tilingData = context->GetTilingData<ForeachFlatTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tilingData);
     *tilingData = ForeachFlatTilingData{};
