@@ -58,7 +58,7 @@ static void RunSoftplusGradCase(int64_t elemCountValue, const std::string& dataC
                                     "softplus_grad_data");
     // 按当前 case 的元素个数生成测试数据（覆盖同 dtype 文件，串行执行无冲突）
     std::string shapeArg = "'(" + std::to_string(elemCountValue) + ")'";
-    kernel_ut::RunGenData("./softplus_grad_data", {shapeArg, "float32", dataCase});
+    ASSERT_TRUE(kernel_ut::RunGenData("./softplus_grad_data", {shapeArg, "float32", dataCase}));
 
     std::string path = kernel_ut::GetTestWorkDir();
 
