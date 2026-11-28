@@ -227,6 +227,8 @@ aclnnStatus aclnnSoftmaxBackward(
 
 ## 约束说明
 
+- 空Tensor兼容性说明：在未启用RegBase实现的存量场景中，当gradOutput或output为空Tensor时，接口仅校验指针非空，随后返回成功且不写入out，调用方需自行保证dim、数据类型及shape一致。
+
 - 确定性计算：
   - aclnnSoftmaxBackward默认确定性实现。
 
