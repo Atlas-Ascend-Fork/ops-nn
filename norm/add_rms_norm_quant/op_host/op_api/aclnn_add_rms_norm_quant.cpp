@@ -257,6 +257,14 @@ static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, const a
     // 1. 检查必选输入/输出是否为空指针
     CHECK_RET(CheckNotNull(x1, x2, gamma, scales1, y1Out, y2Out, xOut), ACLNN_ERR_PARAM_NULLPTR);
 
+    // A2/A3/310P 不支持仅传入 zeroPoints2Optional 而不传入 scales2Optional。
+    // Ascend 950 支持该组合，故仅在非 RegBase 路径拒绝。
+    if (!Ops::NN::AclnnUtil::IsRegbase() && zeroPoints2Optional != nullptr && scales2Optional == nullptr) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "zeroPoints2Optional cannot be set when scales2Optional is null on non-RegBase products.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+
     // 2. 检查输入/输出的数据类型是否合法
     CHECK_RET(CheckDtypeValid(x1, x2, gamma, scales1, scales2Optional, zeroPoints1Optional, zeroPoints2Optional, y1Out,
                               y2Out, xOut),
