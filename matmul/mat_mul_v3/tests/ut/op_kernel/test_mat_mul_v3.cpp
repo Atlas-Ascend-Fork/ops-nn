@@ -78,9 +78,28 @@ TEST_F(mat_mul_v3_test, mat_mul_v3_test_1)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/mat_mul_v3_data/shape_a.bin", shape_a, aGM, shape_a);
-    ReadFile(path + "/mat_mul_v3_data/shape_b.bin", shape_b, bGM, shape_b);
-    ReadFile(path + "/mat_mul_v3_data/shape_output.bin", shape_output, output, shape_output);
+    auto freeBuffers = [&]() {
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+        AscendC::GmFree((void*)aGM);
+        AscendC::GmFree((void*)bGM);
+        AscendC::GmFree((void*)output);
+        AscendC::GmFree((void*)contextGM);
+        free(path_);
+    };
+
+    if (!ReadFile(path + "/mat_mul_v3_data/shape_a.bin", shape_a, aGM, shape_a)) {
+        freeBuffers();
+        FAIL() << "Failed to read shape_a.bin";
+    }
+    if (!ReadFile(path + "/mat_mul_v3_data/shape_b.bin", shape_b, bGM, shape_b)) {
+        freeBuffers();
+        FAIL() << "Failed to read shape_b.bin";
+    }
+    if (!ReadFile(path + "/mat_mul_v3_data/shape_output.bin", shape_output, output, shape_output)) {
+        freeBuffers();
+        FAIL() << "Failed to read shape_output.bin";
+    }
 
     MatmulTilingData* tiling_data = reinterpret_cast<MatmulTilingData*>(tiling);
     tiling_data->matmulTiling.usedCoreNum = 20;
@@ -136,10 +155,5 @@ TEST_F(mat_mul_v3_test, mat_mul_v3_test_1)
 
     ICPU_RUN_KF(mat_mul_v3_wrapper, 20, aGM, bGM, nullptr, contextGM, output, workspace, tiling);
 
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    AscendC::GmFree((void*)aGM);
-    AscendC::GmFree((void*)bGM);
-    AscendC::GmFree((void*)output);
-    free(path_);
+    freeBuffers();
 }
