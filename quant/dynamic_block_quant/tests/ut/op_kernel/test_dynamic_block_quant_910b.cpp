@@ -80,5 +80,5 @@ TEST_F(dynamic_block_quant_910b, test_case_float16_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./dynamic_block_quant_data_910b/ && python3 compare_data.py");
+    ASSERT_EQ(system("cd ./dynamic_block_quant_data_910b/ && python3 compare_data.py"), 0);
 }
