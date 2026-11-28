@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Adds dequant and quant operations before and after the Swish gated linear unit (SwiGLU) activation function to perform DequantSwigluQuant computation on x. Compared with [aclnnDequantSwigluQuant](aclnnDequantSwigluQuant.md), this API adds two new parameter types:
+- Description: Adds dequant and quant operations before and after the Swish gated linear unit (SwiGLU) activation function to perform DequantSwigluQuant computation on x. Compared with [aclnnDequantSwigluQuant](aclnnDequantSwigluQuant_en.md), this API adds two new parameter types:
 
   <!-- npu="950" id9 -->
   1) Three input parameters are added for <term>Ascend 950PR&950DT products</term>: dstType, roundModeOptional, and activateDim.
