@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Subtracts scalar from each tensor in the input tensor list. Compared with [aclnnForeachSubScalar](aclnnForeachSubScalar.md), this API changes the structure type of input parameter scalar from aclTensor to aclScalar. Select an appropriate API as required.
+- Description: Subtracts scalar from each tensor in the input tensor list. Compared with [aclnnForeachSubScalar](aclnnForeachSubScalar_en.md), this API changes the structure type of input parameter scalar from aclTensor to aclScalar. Select an appropriate API as required.
 - Formula:
 
   $$
