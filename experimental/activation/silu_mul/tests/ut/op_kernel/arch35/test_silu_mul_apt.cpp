@@ -132,5 +132,5 @@ TEST_F(silu_mul_apt_test, test_silu_mul_dynamic)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    kernel_ut::RunCompareData("./silu_mul_data", {dtypeStr});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./silu_mul_data", {dtypeStr}));
 }
