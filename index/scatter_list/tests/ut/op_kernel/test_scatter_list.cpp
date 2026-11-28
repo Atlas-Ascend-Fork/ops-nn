@@ -41,7 +41,8 @@ protected:
 
 TEST_F(scatter_list_test, test_case_200)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "4", "4096", "1", "256"});
 
     std::vector<std::vector<uint64_t>> varShape = {{4, 4096, 256}, {4, 4096, 256}, {4, 4096, 256}, {4, 4096, 256},
@@ -103,7 +104,8 @@ TEST_F(scatter_list_test, test_case_200)
 
 TEST_F(scatter_list_test, test_case_210)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "16", "4096", "256", "256"});
 
     std::vector<std::vector<uint64_t>> varShape = {{16, 4096, 256}, {16, 4096, 256}, {16, 4096, 256}, {16, 4096, 256},
@@ -165,7 +167,8 @@ TEST_F(scatter_list_test, test_case_210)
 
 TEST_F(scatter_list_test, test_case_211)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "16", "4096", "255", "255"});
 
     std::vector<std::vector<uint64_t>> varShape = {{16, 4096, 255}, {16, 4096, 255}, {16, 4096, 255}, {16, 4096, 255},
@@ -227,7 +230,8 @@ TEST_F(scatter_list_test, test_case_211)
 
 TEST_F(scatter_list_test, test_case_220)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "1", "4096", "1024", "256"});
 
     std::vector<std::vector<uint64_t>> varShape = {{1, 4096, 256}, {1, 4096, 256}, {1, 4096, 256}, {1, 4096, 256},
@@ -289,7 +293,8 @@ TEST_F(scatter_list_test, test_case_220)
 
 TEST_F(scatter_list_test, test_case_230)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "4", "4096", "1024", "256"});
 
     std::vector<std::vector<uint64_t>> varShape = {{4, 4096, 256}, {4, 4096, 256}, {4, 4096, 256}, {4, 4096, 256},
@@ -351,7 +356,8 @@ TEST_F(scatter_list_test, test_case_230)
 
 TEST_F(scatter_list_test, test_case_231)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunGenData("./scatter_list_data", {"8", "4", "4096", "1024", "255"});
 
     std::vector<std::vector<uint64_t>> varShape = {{4, 4096, 255}, {4, 4096, 255}, {4, 4096, 255}, {4, 4096, 255},
@@ -413,7 +419,8 @@ TEST_F(scatter_list_test, test_case_231)
 
 TEST_F(scatter_list_test, test_case_100)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunScript("./scatter_list_data", "gen_data_neg.py", {"[8,4,256,4096]", "[8,4,256,1]"});
 
     std::vector<std::vector<uint64_t>> varShape = {{4, 256, 4096}, {4, 256, 4096}, {4, 256, 4096}, {4, 256, 4096},
@@ -485,7 +492,8 @@ TEST_F(scatter_list_test, test_case_100)
 
 TEST_F(scatter_list_test, test_case_101)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunScript("./scatter_list_data", "gen_data_neg.py", {"[8,400,1024,32]", "[8,400,1024,1]"});
 
     std::vector<std::vector<uint64_t>> varShape = {{400, 1024, 32}, {400, 1024, 32}, {400, 1024, 32}, {400, 1024, 32},
@@ -557,7 +565,8 @@ TEST_F(scatter_list_test, test_case_101)
 
 TEST_F(scatter_list_test, test_case_107)
 {
-    kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data", "scatter_list_data");
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_list/tests/ut/op_kernel/scatter_list_data",
+                                                "scatter_list_data"));
     kernel_ut::RunScript("./scatter_list_data", "gen_data_neg.py", {"[2,1,1,120016]", "[2,1,1,120000]"});
 
     std::vector<std::vector<uint64_t>> varShape = {{1, 1, 120016}, {1, 1, 120000}};
