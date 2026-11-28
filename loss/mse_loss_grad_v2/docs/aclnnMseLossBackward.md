@@ -252,7 +252,7 @@ aclnnStatus aclnnMseLossBackward(
 ## 约束说明
 
 - 输入gradOutput、self、target的数据类型需保持一致，且必须满足broadcast关系；out的shape为三者broadcast之后的结果。
-- 空tensor：gradOutput、self、target任一为空tensor时，输出为空tensor，直接返回成功。
+- 空tensor：当gradOutput、self、target任一为空tensor时，仍需先满足上述数据类型和broadcast关系约束，并保证out的shape与broadcast结果一致；校验通过后，输出为空tensor并返回成功。
 - 确定性计算：
     - aclnnMseLossBackward默认确定性实现。
 

@@ -253,6 +253,8 @@ aclnnStatus aclnnMseLossBackward(
 
 ## Constraints
 
+- The data types of gradOutput, self, and target must be the same, and their shapes must be broadcastable. The shape of out must match the broadcast result.
+- Empty tensors: If gradOutput, self, or target is empty, the preceding data type, broadcast, and output-shape checks still apply. The operation returns successfully with an empty output after validation.
 - Deterministic computation:
     - aclnnMseLossBackward defaults to a deterministic implementation.
 
