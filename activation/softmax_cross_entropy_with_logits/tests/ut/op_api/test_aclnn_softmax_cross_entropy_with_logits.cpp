@@ -113,6 +113,17 @@ TEST_F(l2_softmax_cross_entropy_with_logits_test, ascend910B_matching_empty_inpu
     }
 }
 
+TEST_F(l2_softmax_cross_entropy_with_logits_test, ascend910B_reject_mismatched_labels_dtype)
+{
+    auto features = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto loss = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto backprop = TensorDesc({4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnSoftmaxCrossEntropyWithLogits, INPUT(features, labels), OUTPUT(loss, backprop));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_softmax_cross_entropy_with_logits_test, ascend910B_reject_mismatched_output_shapes)
 {
     struct ShapeCase {

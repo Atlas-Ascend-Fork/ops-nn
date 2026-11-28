@@ -72,6 +72,7 @@ static bool CheckDtypeValid(const aclTensor* features, const aclTensor* labels, 
     OP_CHECK_DTYPE_NOT_SUPPORT(backprop, supportList, return false);
 
     // 检查输入和输出的数据类型是否一致
+    OP_CHECK_DTYPE_NOT_MATCH(labels, features->GetDataType(), return false);
     OP_CHECK_DTYPE_NOT_MATCH(loss, features->GetDataType(), return false);
     OP_CHECK_DTYPE_NOT_MATCH(backprop, features->GetDataType(), return false);
 
