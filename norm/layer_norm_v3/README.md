@@ -126,4 +126,4 @@
 
 | 调用方式 | 样例代码                                                                   | 说明                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| 图模式调用 | [test_geir_layer_norm_v3](./examples/test_geir_layer_norm_v3.cpp)   | 通过[Ascend IR](./docs/ascendirLayerNormV3.md)构图方式调用LayerNormV3算子。 |
+| 图模式调用 | [test_geir_layer_norm_v3](./examples/test_geir_layer_norm_v3.cpp)  | 通过[Ascend IR](./docs/ascendirLayerNormV3.md)构图方式调用LayerNormV3算子。 |

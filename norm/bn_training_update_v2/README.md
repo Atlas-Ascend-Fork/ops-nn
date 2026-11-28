@@ -137,5 +137,5 @@
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
+| ---------------- | --------------------------- | -------------------------------------------------- |
 | GE图模式 | [test_geir_bn_training_update_v2](./examples/arch35/test_geir_bn_training_update_v2.cpp) | 通过[算子IR](op_graph/bn_training_update_v2_proto.h)构图方式调用BNTrainingUpdateV2算子（含两组shape/epsilon用例）。 |

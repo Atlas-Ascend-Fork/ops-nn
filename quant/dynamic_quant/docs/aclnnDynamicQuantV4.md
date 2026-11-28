@@ -29,7 +29,7 @@
   - 对称量化：
     - 若不输入smoothScalesOptional，则
       $$
-        scaleOut=\max_{t}(abs(x))/DTYPE_{MAX}
+        scaleOut=\max_{t}(abs(x))/DTYPE\_{MAX}
       $$
       $$
         yOut=round(x/scaleOut)
@@ -39,7 +39,7 @@
         input = x\cdot smoothScalesOptional
       $$
       $$
-        scaleOut=\max_{t}(abs(input))/DTYPE_{MAX}
+        scaleOut=\max_{t}(abs(input))/DTYPE\_{MAX}
       $$
       $$
         yOut=round(input/scaleOut)
@@ -47,10 +47,10 @@
   - 非对称量化：
     - 若不输入smoothScalesOptional，则
       $$
-        scaleOut=(\max_{t}(x) - \min_{t}(x))/(DTYPE_{MAX} - DTYPE_{MIN})
+        scaleOut=(\max_{t}(x) - \min_{t}(x))/(DTYPE\_{MAX} - DTYPE\_{MIN})
       $$
       $$
-        offset=DTYPE_{MAX}-\max_{t}(x)/scaleOut
+        offset=DTYPE\_{MAX}-\max_{t}(x)/scaleOut
       $$
       $$
         yOut=round(x/scaleOut+offset)
@@ -60,15 +60,15 @@
         input = x\cdot smoothScalesOptional
       $$
       $$
-        scaleOut=(\max_{t}(input) - \min_{t}(input))/(DTYPE_{MAX} - DTYPE_{MIN})
+        scaleOut=(\max_{t}(input) - \min_{t}(input))/(DTYPE\_{MAX} - DTYPE\_{MIN})
       $$
       $$
-        offset=DTYPE_{MAX}-\max_{t}(input)/scaleOut
+        offset=DTYPE\_{MAX}-\max_{t}(input)/scaleOut
       $$
       $$
         yOut=round(input/scaleOut+offset)
       $$
-  其中$\max_{t}$/$\min_{t}$代表求最大/最小值的模式，如果quantMode为“pertoken”，则$t=row$，表示对每个token计算最大/最小值；如果quantMode为“pertensor”，则$t=all$，表示求整个tensor的最大/最小值；如果quantMode为“perchannel”，则$t=col$，表示对每个channel求最大/最小值。$DTYPE_{MAX}$是输出类型的最大值，$DTYPE_{MIN}$是输出类型的最小值。在HiFloat8场景下，支持$DTYPE_{MAX}$（$DTYPE_{MIN}$）的自定义输入。
+  其中$\max_{t}$/$\min_{t}$代表求最大/最小值的模式，如果quantMode为“pertoken”，则$t=row$，表示对每个token计算最大/最小值；如果quantMode为“pertensor”，则$t=all$，表示求整个tensor的最大/最小值；如果quantMode为“perchannel”，则$t=col$，表示对每个channel求最大/最小值。$DTYPE\_{MAX}$是输出类型的最大值，$DTYPE\_{MIN}$是输出类型的最小值。在HiFloat8场景下，支持$DTYPE_{MAX}$（$DTYPE_{MIN}$）的自定义输入。
 
 ## 函数原型
 
@@ -157,7 +157,7 @@ aclnnStatus aclnnDynamicQuantV4(
     <tr>
       <td>dstType（int64_t）</td>
       <td>输入</td>
-      <td>表示指定数据转换后yOut的类型，对应公式中的DType。</td>
+      <td>表示指定数据转换后yOut的类型，决定公式中DTYPE_MAX和DTYPE_MIN的取值。</td>
       <td><ul><li>输入范围为{2, 3, 29, 34, 35, 36}，分别对应输出yOut的数据类型为{2:INT8, 3:INT32, 29:INT4, 34:HIFLOAT8, 35:FLOAT8_E5M2, 36:FLOAT8_E4M3FN}。</li><li>INT32实际为8个INT4拼接。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnDynamicQuantV4(
     <tr>
       <td>offsetOut（aclTensor*）</td>
       <td>输出</td>
-      <td>非对称量化使用的offset。对应公式中的offsetOut。</td>
+      <td>非对称量化使用的offset。对应公式中的offset。</td>
       <td><ul>仅在isSymmetrical是false时支持，如果isSymmetrical是true，offsetOut需要传nullptr。</ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -278,7 +278,7 @@ aclnnStatus aclnnDynamicQuantV4(
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
-      <td>561001</td>
+      <td>561101</td>
       <td>内部创建aclOpExecutor失败。</td>
     </tr>
   </tbody></table>
@@ -331,7 +331,7 @@ aclnnStatus aclnnDynamicQuantV4(
 - 确定性计算：
   - aclnnDynamicQuantV4默认确定性实现。
 
-- yOut的数据类型为INT4时，需满足x和yOut的最后一维能被2整除。不支持非连续场景。
+- yOut的数据类型为INT4时，需满足x和yOut的最后一维能被2整除；此时x和yOut不支持非连续Tensor。
 - yOut的数据类型为INT32时，需满足x的最后一维能被8整除。
 - 当有groupIndexOptional时，专家数不超过x剔除最后一维的各个维度乘积。groupIndexOptional的值需要是一组不小于零且非递减的数组，且最后一个值和x剔除最后一维的各个维度乘积相等。若不满足该条件，结果无实际意义。
 

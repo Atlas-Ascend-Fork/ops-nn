@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Description: Backward propagation of [DeepNorm](../deep_norm/README.md). It completes the gradient computation of tensor x, tensor gx, and tensor gamma, and the summation computation of tensor dy.
+- Description: Backward propagation of [DeepNorm](../deep_norm/README_en.md). It completes the gradient computation of tensor x, tensor gx, and tensor gamma, and the summation computation of tensor dy.
 
 - Formula:
 

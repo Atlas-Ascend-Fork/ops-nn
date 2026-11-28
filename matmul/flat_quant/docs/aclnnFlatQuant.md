@@ -47,6 +47,7 @@
      $$
      quantScale = [max(abs(x''[0,:,:])),max(abs(x''[1,:,:])),...,max(abs(x''[M-1,:,:]))]/(7 / clipRatio)
      $$
+
   2. 计算输出的out：
 
      $$
@@ -64,12 +65,14 @@
      $$
      sharedExp[M,N1*N2/32] = floor(log2(max(|e0|,|e1|,....,|e31|))) - emax
      $$
+
   4. 计算quantScale
 
      $$
      quantScale[M,N1*N2/32] = 2 ^ {sharedExp[M,N1*N2/32]}
      $$
-  5. 每groupsize共享一个quantScale，计算out
+
+  5. 每个groupsize共享一个quantScale，计算out
 
      $$
      out = x2 / quantScale

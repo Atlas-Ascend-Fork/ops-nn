@@ -91,5 +91,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_rms_norm](examples/test_aclnn_rms_norm.cpp) | Calls the RmsNorm operator through the [aclnnRmsNorm](docs/aclnnRmsNorm_en.md) interface. |
-| Graph mode | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | Calls the RmsNorm operator by constructing a graph through [Ascend IR](docs/ascendir_RmsNorm.md). |
+| aclnn API  | [test_aclnn_rms_norm](examples/test_aclnn_rms_norm.cpp) | Calls the RmsNorm operator through the [aclnnRmsNorm](docs/aclnnRmsNorm_en.md) interface. |
+| Graph mode | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | Calls the RmsNorm operator by constructing a graph through [Ascend IR](docs/ascendir_RmsNorm_en.md). |

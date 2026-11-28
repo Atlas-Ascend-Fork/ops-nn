@@ -17,7 +17,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: the update stage of the forward pass of batch normalization training (including the moving average update). Given the per-channel sum/square_sum produced by BNTrainingReduce, combined with the scaling factor scale and the bias offset, the operator performs the batch normalization affine transformation on the input x and outputs the normalized result y; at the same time, it updates the running mean/variance with factor as the weight, and outputs the statistics of the current batch, batch_mean/batch_variance (biased variance). Use it together with [BNTrainingReduce](../bn_training_reduce/README.md).
+- Operator function: the update stage of the forward pass of batch normalization training (including the moving average update). Given the per-channel sum/square_sum produced by BNTrainingReduce, combined with the scaling factor scale and the bias offset, the operator performs the batch normalization affine transformation on the input x and outputs the normalized result y; at the same time, it updates the running mean/variance with factor as the weight, and outputs the statistics of the current batch, batch_mean/batch_variance (biased variance). Use it together with [BNTrainingReduce](../bn_training_reduce/README_en.md).
 
 - Formula:
 

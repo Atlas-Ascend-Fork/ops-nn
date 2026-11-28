@@ -136,6 +136,6 @@ None
 
 ## Invocation Description
 
-| Invocation method   | Sample code           | Description                                         |
+| Invocation method   | Sample code          | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph mode | [test_geir_layer_norm_grad](examples/test_geir_layer_norm_grad.cpp) | Invokes the LayerNormGrad operator by building a graph through the [Ascend IR](docs/ascendirLayerNormGrad.md). |
+| Graph mode | [test_geir_layer_norm_grad](examples/test_geir_layer_norm_grad.cpp) | Invokes the LayerNormGrad operator by building a graph through the [Ascend IR](docs/ascendirLayerNormGrad_en.md). |

@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Backward propagation of [aclnnAdaLayerNormV2](../../ada_layer_norm_v2/docs/aclnnAdaLayerNormV2.md). Computes the gradients of the input tensors to update model parameters during backward propagation.
+- Description: Backward propagation of [aclnnAdaLayerNormV2](../../ada_layer_norm_v2/docs/aclnnAdaLayerNormV2_en.md). Computes the gradients of the input tensors to update model parameters during backward propagation.
 
 - Formula:
 

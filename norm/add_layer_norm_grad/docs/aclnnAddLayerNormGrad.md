@@ -34,7 +34,7 @@
     $$
 
     $$
-    \operatorname{LayerNorm}(x_i)=\frac{x_i−\operatorname{E}(x)}{\sqrt{\operatorname{Var}(x)+ eps}}*gamma + beta
+    \operatorname{LayerNorm}(x_i)=\frac{x_i-\operatorname{E}(x)}{\sqrt{\operatorname{Var}(x)+ eps}}*gamma + beta
     $$
 
     $$

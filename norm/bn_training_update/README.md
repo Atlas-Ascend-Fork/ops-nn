@@ -184,6 +184,6 @@
 ## 调用说明
 
 | 调用方式 | 样例代码 | 说明 |
-| ---------------- | --------------------------- | --------------------------------------------------- |
+| ---------------- | --------------------------- | -------------------------------------------------- |
 | GE图模式 | [test_geir_bn_training_update](./examples/test_geir_bn_training_update.cpp) | 通过[算子IR](op_graph/bn_training_update_proto.h)构图方式调用BNTrainingUpdate算子（静态shape用例，校验全部5个输出的数值）。 |
 | GE图模式 | [test_geir_bn_training_update_dynamic](./examples/test_geir_bn_training_update_dynamic.cpp) | 动态shape（-1）与动态rank（-2）构图用例，同一Session连续运行3组shape，校验全部5个输出的数值。 |

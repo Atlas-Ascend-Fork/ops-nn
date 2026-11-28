@@ -240,7 +240,7 @@ aclnnStatus aclnnFlatQuantV3(
     <tr>
       <td>dstTypeMax（double）</td>
       <td>输入</td>
-      <td>表示maxType的取值，对应公式中的Amax(DType)。</td>
+      <td>表示dstTypeMax的取值，对应公式中的Amax(DType)。</td>
       <td><ul><li>支持取值0.0、6.0-12.0，取值为0.0代表不使用该参数；取值为6.0-12.0代表目标数据类型的最大值。仅支持在FLOAT4_E2M1数据类型时设置该值。</li></ul></td>
       <td>-</td>
       <td>-</td>

@@ -296,10 +296,10 @@ aclnnStatus aclnnGroupNorm(
       <td>self的元素数量不等于N*C*HxW。</td>
     </tr>
     <tr>
-      <td>gamma不为1维且元素数量不等于C。</td>
+      <td>gamma不为1维或元素数量不等于C。</td>
     </tr>
     <tr>
-      <td>beta不为1维且元素数量不等于C。</td>
+      <td>beta不为1维或元素数量不等于C。</td>
     </tr>
     <tr>
       <td>self和out的数据格式不同。</td>

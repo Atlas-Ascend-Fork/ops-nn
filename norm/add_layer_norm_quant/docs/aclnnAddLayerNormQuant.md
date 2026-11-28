@@ -397,14 +397,14 @@ aclnnStatus aclnnAddLayerNormQuant(
       <td>输入数据类型组合不合法，合法的数据类型组合参见下文约束说明。</td>
     </tr>
     <tr>
-      <td>x1、gamma、outScales1Out的shape满足如下条件：
+      <td>x1、gamma、outScales1Out的shape出现以下任一情况：
       <ol>
       <li>gamma的维度和x1的维度的后几维不一致。</li>
       <li>当量化模式为动态，即输入quantMode的值为"dynamic"时，x1的维度小于2，或gamma的维度不为1。</li>
       <li>当量化模式为动态，即输入quantMode的值为"dynamic"时，outScales1Out的shape不为输入x1的shape剔除掉最后一维。</li></ol></td>
     </tr>
     <tr>
-      <td>全部输入Tensor的shape满足以下等量关系：
+      <td>全部输入tensor的shape出现以下任一情况：
       <ol>
       <li>x1、x2、xOut、y1的shape不相同；当scales2Optional可选输入存在时，该条件严格化为x1、x2、xOut、y1、y2的shape不相同。</li>
       <li>gamma、beta的shape不相同；当可选输入scales1Optional、scales2Optional、zeroPoints1Optional、zeroPoints2Optional存在时，它们的shape和gamma相异。</li>

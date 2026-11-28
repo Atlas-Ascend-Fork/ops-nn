@@ -23,7 +23,7 @@
 
 ## Function
 
-- Operator function: the backpropagation of [LayerNormV4](../../layer_norm_v4/README.md). It computes the gradients of the input tensors so that model parameters can be updated during backpropagation.
+- Operator function: the backpropagation of [LayerNormV4](../../layer_norm_v4/README_en.md). It computes the gradients of the input tensors so that model parameters can be updated during backpropagation.
 - Formula:
 
   $$

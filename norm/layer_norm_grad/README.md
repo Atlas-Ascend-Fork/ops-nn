@@ -134,6 +134,6 @@
 
 ## 调用说明
 
-| 调用方式   | 样例代码           | 说明                                         |
+| 调用方式   | 样例代码          | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | 图模式 | [test_geir_layer_norm_grad](examples/test_geir_layer_norm_grad.cpp) | 通过[Ascend IR](docs/ascendirLayerNormGrad.md)构图方式调用LayerNormGrad算子。 |

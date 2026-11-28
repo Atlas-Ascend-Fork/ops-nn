@@ -207,7 +207,7 @@ aclnnStatus aclnnDynamicQuantV3(
     <tr>
       <td>offsetOut（aclTensor*）</td>
       <td>输出</td>
-      <td>非对称量化使用的offset。对应公式中的offsetOut。</td>
+      <td>非对称量化使用的offset。对应公式中的offset。</td>
       <td><ul><li>仅在isSymmetrical是false时支持，如果isSymmetrical是true，offsetOut需要传nullptr。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -268,7 +268,7 @@ aclnnStatus aclnnDynamicQuantV3(
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
-      <td>561001</td>
+      <td>561101</td>
       <td>内部创建aclOpExecutor失败。</td>
     </tr>
   </tbody></table>
