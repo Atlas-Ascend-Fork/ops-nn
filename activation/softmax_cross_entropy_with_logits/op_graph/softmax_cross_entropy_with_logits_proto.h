@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file softmax_v2_proto.h
+ * \file softmax_cross_entropy_with_logits_proto.h
  * \brief
  */
-#ifndef OPS_SOFTMAX_CORSS_ENTROPY_WITH_LOGITS_H_
-#define OPS_SOFTMAX_CORSS_ENTROPY_WITH_LOGITS_H_
+#ifndef OPS_SOFTMAX_CROSS_ENTROPY_WITH_LOGITS_H_
+#define OPS_SOFTMAX_CROSS_ENTROPY_WITH_LOGITS_H_
 
 #include "graph/operator_reg.h"
 
@@ -25,22 +25,24 @@ namespace ge {
 * Two inputs, including:
 * @li features: A Tensor. Unnormalized scores from model output. Must be one of the following types: float16, bfloat16,
 float32, double.
-* A "batch_size * num_classes" matrix. The format must be ND for 2D input, and NCHW or NHWC for 4D input. Support 1D
-(broadcast with the other input), 2D, 4D.
+* A "batch_size * num_classes" matrix. The format must be ND. Support 1D (broadcast with the other input), 2D, 4D.
 * Dynamic shapes (dims are -1) are supported for 2D inputs, but not for 4D inputs.
 * When the shape of features is 4D, the data type supports bfloat16 in dynamic shape scenarios, and float32 in static
 shape scenarios.
 * @li labels: A Tensor. of the same type and format as "features". The true labels of the samples. A "batch_size *
 num_classes" matrix.
-* Has the type, format and shape as "features". \n
+* Has the same type and format as "features". The shape is the same as "features", or is broadcastable to it on any
+dim (the value of the broadcast dim is 1).
+* The rank combination of "features" and "labels" must be (2, 2), (2, 1), (1, 2) or (4, 4). Other combinations,
+including a rank greater than 4, fail shape inference. \n
 
 *@par Outputs:
 * @li loss: A Tensor for per example loss (a "batch_size" vector). Has the same type and format as "features". Support
-1D, 3D.
+1D, 4D.
 * If the shape of features and labels is not 4D, the shape of the loss is 1D.
-* If the shape of features and labels is 4D, the shape of the loss is 3D.
+* If the shape of features and labels is 4D, the shape of the loss is 4D, with the class dim reduced and set to 1.
 * @li backprop: A Tensor for the backpropagated gradients (a batch_size * num_classes matrix).
-* Has the same type, format and shape as "features". \n
+* Has the same type and format as "features". The shape is the broadcast result of features and labels. \n
 
 *@par Third-party framework compatibility
 * Compatible with the TensorFlow operator SoftmaxCrossEntropyWithLogits.

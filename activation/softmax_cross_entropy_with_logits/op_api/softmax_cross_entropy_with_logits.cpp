@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file celu_v2.cpp
+ * \file softmax_cross_entropy_with_logits.cpp
  * \brief
  */
 

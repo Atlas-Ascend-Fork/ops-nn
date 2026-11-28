@@ -60,13 +60,13 @@ static bool CheckDtypeValid(const aclTensor* features, const aclTensor* labels, 
                             const aclTensor* backprop)
 {
     auto supportList = GetDtypeSupportList();
-    // 检查self的数据类型是否在支持列表内
+    // 检查features的数据类型是否在支持列表内
     OP_CHECK_DTYPE_NOT_SUPPORT(features, supportList, return false);
 
-    // 检查out的数据类型是否在支持列表内
+    // 检查labels的数据类型是否在支持列表内
     OP_CHECK_DTYPE_NOT_SUPPORT(labels, supportList, return false);
 
-    // 检查outGelu的数据类型是否在支持列表内
+    // 检查loss的数据类型是否在支持列表内
     OP_CHECK_DTYPE_NOT_SUPPORT(loss, supportList, return false);
     // 检查backprop的数据类型是否在支持列表内
     OP_CHECK_DTYPE_NOT_SUPPORT(backprop, supportList, return false);
@@ -158,23 +158,24 @@ aclnnStatus ExecSoftmaxCrossEntropyWithLogitsGetWorkspaceSize(const aclTensor* f
         return ACLNN_SUCCESS;
     }
 
-    // self如果非连续，需要转连续
+    // features如果非连续，需要转连续
     auto featuresContiguous = l0op::Contiguous(features, uniqueExecutor.get());
     CHECK_RET(featuresContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto labelsContiguous = l0op::Contiguous(labels, uniqueExecutor.get());
     CHECK_RET(labelsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    // 调用l0算子GeGlu行计算
+    // 调用l0算子SoftmaxCrossEntropyWithLogits进行计算
     auto SoftmaxCrossEntropyWithLogitsResult = l0op::SoftmaxCrossEntropyWithLogits(featuresContiguous, labelsContiguous,
                                                                                    uniqueExecutor.get());
     const aclTensor* SoftmaxCrossEntropyOutResult = std::get<0>(SoftmaxCrossEntropyWithLogitsResult);
     const aclTensor* LogitsResult = std::get<1>(SoftmaxCrossEntropyWithLogitsResult);
     CHECK_RET(SoftmaxCrossEntropyOutResult != nullptr && LogitsResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
-    // 如果出参out是非连续Tensor，需要把计算完的连续Tensor转非连续
+    // 如果出参loss是非连续Tensor，需要把计算完的连续Tensor转非连续
     auto viewCopyOutResult = l0op::ViewCopy(SoftmaxCrossEntropyOutResult, loss, uniqueExecutor.get());
     CHECK_RET(viewCopyOutResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // 如果出参backprop是非连续Tensor，需要把计算完的连续Tensor转非连续
     auto viewCopyLogitsOutResult = l0op::ViewCopy(LogitsResult, backprop, uniqueExecutor.get());
     CHECK_RET(viewCopyLogitsOutResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
     // 固定写法，获取计算过程中需要使用的workspace大小
