@@ -52,8 +52,12 @@ class FunctionSegsumApi(FunctionApi):
                 )
                 * input_x
             ).to(input_dy.dtype)
-        if self.device == "npu":
+        elif self.device == "npu":
             output, output1 = torch_npu.npu_rms_norm_backward(
                 input_dy, input_x, gamma, rstd
+            )
+        else:
+            raise ValueError(
+                f"Unsupported device '{self.device}' for aclnn_rms_norm_grad executor, expected 'cpu', 'gpu' or 'npu'"
             )
         return output, output1.float().view(-1)
