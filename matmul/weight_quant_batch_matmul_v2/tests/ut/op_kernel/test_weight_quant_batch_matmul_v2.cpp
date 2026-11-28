@@ -69,13 +69,33 @@ TEST_F(TestWeightQuantBatchMatmulV2, matmul_x2_inc_1000110000000003001)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/weight_quant_batch_matmul_v2_data/x.bin", xSize, x, xSize);
-    ReadFile(path + "/weight_quant_batch_matmul_v2_data/weight.bin", weightSize, weight, weightSize);
-    ReadFile(path + "/weight_quant_batch_matmul_v2_data/antiquant_scale.bin", antiquantSize, antiquantScale,
-             antiquantSize);
-    ReadFile(path + "/weight_quant_batch_matmul_v2_data/antiquant_offset.bin", antiquantSize, antiquantOffset,
-             antiquantSize);
-    ReadFile(path + "/weight_quant_batch_matmul_v2_data/tiling.bin", tilingSize, tiling, tilingSize);
+    auto freeTestData = [&]() {
+        AscendC::GmFree(x);
+        AscendC::GmFree(weight);
+        AscendC::GmFree(antiquantScale);
+        AscendC::GmFree(antiquantOffset);
+        AscendC::GmFree(y);
+        AscendC::GmFree(workspace);
+        AscendC::GmFree(tiling);
+        free(path_);
+    };
+
+    bool readSuccess = ReadFile(path + "/weight_quant_batch_matmul_v2_data/x.bin", xSize, x, xSize);
+    readSuccess = ReadFile(path + "/weight_quant_batch_matmul_v2_data/weight.bin", weightSize, weight, weightSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/weight_quant_batch_matmul_v2_data/antiquant_scale.bin", antiquantSize,
+                           antiquantScale, antiquantSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/weight_quant_batch_matmul_v2_data/antiquant_offset.bin", antiquantSize,
+                           antiquantOffset, antiquantSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/weight_quant_batch_matmul_v2_data/tiling.bin", tilingSize, tiling, tilingSize) &&
+                  readSuccess;
+    if (!readSuccess) {
+        freeTestData();
+        ADD_FAILURE() << "Failed to read WeightQuantBatchMatmulV2 test data files";
+        return;
+    }
 
     auto wrapper = [](GM_ADDR x, GM_ADDR weight, GM_ADDR antiquantScale, GM_ADDR antiquantOffset, GM_ADDR quantScale,
                       GM_ADDR quantOffset, GM_ADDR bias, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling) {
@@ -86,14 +106,7 @@ TEST_F(TestWeightQuantBatchMatmulV2, matmul_x2_inc_1000110000000003001)
     ICPU_RUN_KF(wrapper, 1, x, weight, antiquantScale, antiquantOffset, nullptr, nullptr, nullptr, y, workspace,
                 tiling);
 
-    AscendC::GmFree(x);
-    AscendC::GmFree(weight);
-    AscendC::GmFree(antiquantScale);
-    AscendC::GmFree(antiquantOffset);
-    AscendC::GmFree(y);
-    AscendC::GmFree(workspace);
-    AscendC::GmFree(tiling);
-    free(path_);
+    freeTestData();
 }
 /*
 TEST_F(TestWeightQuantBatchMatmulV2, matmul_x2_311210_0)
