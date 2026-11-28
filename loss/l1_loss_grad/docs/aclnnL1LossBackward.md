@@ -158,10 +158,10 @@ aclnnStatus aclnnL1LossBackward(
   - <term>Atlas A2系列产品</term>：gradOutput、self、target、gradInput的数据类型支持FLOAT、FLOAT16、BFLOAT16。
   <!-- end id9 -->
   <!-- npu="310p" id10 -->
-  - <term>Atlas推理系列产品</term>：gradOutput、self、target、gradInput的数据类型支持FLOAT、FLOAT16，不支持BFLOAT16。数据类型推导结果为BFLOAT16时返回161002。
+  - <term>Atlas推理系列产品</term>：gradOutput、self、target、gradInput的数据类型支持FLOAT、FLOAT16，不支持BFLOAT16。数据类型推导结果为BFLOAT16时返回161002（传入的gradOutput、self、target数据类型或其推导结果为BFLOAT16均会被拒绝）。
   <!-- end id10 -->
   <!-- npu="910" id11 -->
-  - <term>Atlas训练系列产品</term>：gradOutput、self、target、gradInput的数据类型支持FLOAT、FLOAT16，不支持BFLOAT16。数据类型推导结果为BFLOAT16时返回161002。
+  - <term>Atlas训练系列产品</term>：gradOutput、self、target、gradInput的数据类型支持FLOAT、FLOAT16，不支持BFLOAT16。数据类型推导结果为BFLOAT16时返回161002（传入的gradOutput、self、target数据类型或其推导结果为BFLOAT16均会被拒绝）。
   <!-- end id11 -->
 
 - **返回值：**
@@ -265,6 +265,7 @@ aclnnStatus aclnnL1LossBackward(
 
 - 空Tensor：
     - 当gradOutput、self、target中任一输入为空Tensor（包含长度为0的轴）时，aclnnL1LossBackwardGetWorkspaceSize返回ACLNN_SUCCESS且workspaceSize为0，不对gradInput写入任何数据，gradInput保持调用前的内存内容。调用者需自行保证该场景下不使用gradInput的内容。
+    - 该行为是本接口（aclnn通路）的行为。经其他通路使用时对空Tensor输入的处置可能不同，详见[算子README的约束说明](../README.md)。
 
 - inf/nan输入：
     - 输入包含inf或nan时的输出行为未定义，本接口不做保证。
@@ -276,7 +277,8 @@ aclnnStatus aclnnL1LossBackward(
     - 数据格式仅声明支持ND。传入非ND的存储格式（如FRACTAL_NZ、NCHW）时，本接口不做拦截，仅在FRACTAL_NZ场景打印告警日志，计算结果的精度不做保证。
 
 - 非连续Tensor：
-    - 本接口支持非连续的Tensor：内部对gradOutput、self、target各做一次连续化转换，输出经ViewCopy写回，故gradInput也可为非连续Tensor。
+    - 本接口（aclnn通路）支持非连续的Tensor：内部对gradOutput、self、target各做一次连续化转换，输出经ViewCopy写回，故gradInput也可为非连续Tensor。
+    - 经其他通路使用时公开契约未声明非连续Tensor支持，详见[算子README的约束说明](../README.md)。
 
 - 确定性计算：
     - aclnnL1LossBackward默认确定性实现。
