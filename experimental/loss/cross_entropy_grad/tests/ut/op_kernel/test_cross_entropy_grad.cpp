@@ -98,9 +98,7 @@ TEST_F(CrossEntropyGradTest, test_case_float32_1)
     // 4. 执行 kernel
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) {
-        ::cross_entropy_grad<0>(p, t, g, w, tl);
-    };
+    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) { ::cross_entropy_grad<0>(p, t, g, w, tl); };
     ICPU_RUN_KF(kf, 1, x1, x2, y, ws, tl);
 
     // 5. 写出结果并比对
@@ -113,7 +111,7 @@ TEST_F(CrossEntropyGradTest, test_case_float32_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./cross_entropy_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./cross_entropy_grad_data", {"float32"}));
 }
 
 // ============================================================================
@@ -168,9 +166,7 @@ TEST_F(CrossEntropyGradTest, test_case_float16_1)
     // 4. 执行 kernel
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) {
-        ::cross_entropy_grad<1>(p, t, g, w, tl);
-    };
+    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) { ::cross_entropy_grad<1>(p, t, g, w, tl); };
     ICPU_RUN_KF(kf, 1, x1, x2, y, ws, tl);
 
     // 5. 写出结果并比对
@@ -183,7 +179,7 @@ TEST_F(CrossEntropyGradTest, test_case_float16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./cross_entropy_grad_data", {"float16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./cross_entropy_grad_data", {"float16"}));
 }
 
 // ============================================================================
@@ -239,9 +235,7 @@ TEST_F(CrossEntropyGradTest, test_case_bfloat16_1)
     // 4. 执行 kernel
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) {
-        ::cross_entropy_grad<2>(p, t, g, w, tl);
-    };
+    auto kf = [](GM_ADDR p, GM_ADDR t, GM_ADDR g, GM_ADDR w, GM_ADDR tl) { ::cross_entropy_grad<2>(p, t, g, w, tl); };
     ICPU_RUN_KF(kf, 1, x1, x2, y, ws, tl);
 
     // 5. 写出结果并比对
@@ -254,5 +248,5 @@ TEST_F(CrossEntropyGradTest, test_case_bfloat16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./cross_entropy_grad_data", {"bfloat16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./cross_entropy_grad_data", {"bfloat16"}));
 }
