@@ -84,11 +84,30 @@ TEST_F(quant_batch_matmul_v4_test, quant_batch_matmul_v4_perblock_0)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x1.bin", x1Size, x1GM, x1Size);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x2.bin", x2Size, x2GM, x2Size);
-    ReadFile(path + "/quant_batch_matmul_v4_data/bias.bin", biasSize, biasGM, biasSize);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x1_scale.bin", x1ScaleSize, x1ScaleGM, x1ScaleSize);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x2_scale.bin", x2ScaleSize, x2ScaleGM, x2ScaleSize);
+    auto freeTestData = [&]() {
+        AscendC::GmFree((void*)x1GM);
+        AscendC::GmFree((void*)x2GM);
+        AscendC::GmFree((void*)biasGM);
+        AscendC::GmFree((void*)x1ScaleGM);
+        AscendC::GmFree((void*)x2ScaleGM);
+        AscendC::GmFree((void*)yGM);
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+        free(path_);
+    };
+
+    bool readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x1.bin", x1Size, x1GM, x1Size);
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x2.bin", x2Size, x2GM, x2Size) && readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/bias.bin", biasSize, biasGM, biasSize) && readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x1_scale.bin", x1ScaleSize, x1ScaleGM, x1ScaleSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x2_scale.bin", x2ScaleSize, x2ScaleGM, x2ScaleSize) &&
+                  readSuccess;
+    if (!readSuccess) {
+        freeTestData();
+        ADD_FAILURE() << "Failed to read QuantBatchMatmulV4 per-block test data files";
+        return;
+    }
 
     QuantBatchMatmulV4PerblockTilingData* tiling_data = reinterpret_cast<QuantBatchMatmulV4PerblockTilingData*>(tiling);
     tiling_data->matmulTiling.usedCoreNum = 6;
@@ -146,15 +165,7 @@ TEST_F(quant_batch_matmul_v4_test, quant_batch_matmul_v4_perblock_0)
     ICPU_RUN_KF(quant_batch_matmul_v4_wrapper, 6, x1GM, x2GM, biasGM, x1ScaleGM, x2ScaleGM, yScaleGM, x1OffsetGM,
                 x2OffsetGM, yOffsetGM, x2TableGM, yGM, workspace, tiling);
 
-    AscendC::GmFree((void*)x1GM);
-    AscendC::GmFree((void*)x2GM);
-    AscendC::GmFree((void*)biasGM);
-    AscendC::GmFree((void*)x1ScaleGM);
-    AscendC::GmFree((void*)x2ScaleGM);
-    AscendC::GmFree((void*)yGM);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    freeTestData();
 }
 
 TEST_F(quant_batch_matmul_v4_test, quant_batch_matmul_v4_msd_0)
@@ -206,11 +217,31 @@ TEST_F(quant_batch_matmul_v4_test, quant_batch_matmul_v4_msd_0)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x1.bin", x1Size, x1GM, x1Size);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x2.bin", x2Size, x2GM, x2Size);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x1_scale.bin", x1ScaleSize, x1ScaleGM, x1ScaleSize);
-    ReadFile(path + "/quant_batch_matmul_v4_data/x2_scale.bin", x2ScaleSize, x2ScaleGM, x2ScaleSize);
-    ReadFile(path + "/quant_batch_matmul_v4_data/y_offset.bin", yOffsetSize, yOffsetGM, yOffsetSize);
+    auto freeTestData = [&]() {
+        AscendC::GmFree((void*)x1GM);
+        AscendC::GmFree((void*)x2GM);
+        AscendC::GmFree((void*)x1ScaleGM);
+        AscendC::GmFree((void*)x2ScaleGM);
+        AscendC::GmFree((void*)yOffsetGM);
+        AscendC::GmFree((void*)yGM);
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+        free(path_);
+    };
+
+    bool readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x1.bin", x1Size, x1GM, x1Size);
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x2.bin", x2Size, x2GM, x2Size) && readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x1_scale.bin", x1ScaleSize, x1ScaleGM, x1ScaleSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/x2_scale.bin", x2ScaleSize, x2ScaleGM, x2ScaleSize) &&
+                  readSuccess;
+    readSuccess = ReadFile(path + "/quant_batch_matmul_v4_data/y_offset.bin", yOffsetSize, yOffsetGM, yOffsetSize) &&
+                  readSuccess;
+    if (!readSuccess) {
+        freeTestData();
+        ADD_FAILURE() << "Failed to read QuantBatchMatmulV4 MSD test data files";
+        return;
+    }
 
     QuantBatchMatmulV4MsdTilingData* tiling_data = reinterpret_cast<QuantBatchMatmulV4MsdTilingData*>(tiling);
     tiling_data->matmulTiling.usedCoreNum = 1;
@@ -265,13 +296,5 @@ TEST_F(quant_batch_matmul_v4_test, quant_batch_matmul_v4_msd_0)
     ICPU_RUN_KF(quant_batch_matmul_v4_wrapper, 20, x1GM, x2GM, biasGM, x1ScaleGM, x2ScaleGM, yScaleGM, x1OffsetGM,
                 x2OffsetGM, yOffsetGM, x2TableGM, yGM, workspace, tiling);
 
-    AscendC::GmFree((void*)x1GM);
-    AscendC::GmFree((void*)x2GM);
-    AscendC::GmFree((void*)x1ScaleGM);
-    AscendC::GmFree((void*)x2ScaleGM);
-    AscendC::GmFree((void*)yOffsetGM);
-    AscendC::GmFree((void*)yGM);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    freeTestData();
 }
