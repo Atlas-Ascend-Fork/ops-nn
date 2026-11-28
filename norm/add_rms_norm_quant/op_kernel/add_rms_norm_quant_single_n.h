@@ -67,7 +67,11 @@ public:
 
     __aicore__ inline void initSingleNUbSize(GM_ADDR scales2, GM_ADDR zero_points1, GM_ADDR zero_points2, GM_ADDR beta)
     {
-        uint32_t optionNum = (hasScales2 + hasZeroPoints2) * sizeof(float) + hasBeta * sizeof(float);
+        // 逐项覆盖实际创建的 UB buffer：inQueueBeta、scales2Buf，以及 scales2 启用时可选的
+        // zeroPoints2Buf。zeroPoints2Buf 只有 scales2 存在时才会分配。
+        uint32_t optionNum = (static_cast<uint32_t>(hasBeta || hasScales2) + hasScales2 +
+                              (hasScales2 && hasZeroPoints2)) *
+                             sizeof(float);
         uint32_t ubSingleNSize = 191 * 1024;
         Ppipe->InitBuffer(unitBuf, ubSingleNSize - optionNum * ubFactor);
 
