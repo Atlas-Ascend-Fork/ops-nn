@@ -110,7 +110,7 @@ std::tuple<at::Tensor, c10::optional<at::Tensor>> swiglu_group_backward(
     }
 
     float clamp_limit_float = static_cast<float>(clamp_limit);
-    const bool need_grad_weight = has_weight && has_y_origin;
+    const bool need_grad_weight = has_weight;
     c10::optional<at::Tensor> grad_weight_out = c10::nullopt;
     if (need_grad_weight) {
         grad_weight_out = at::empty(weight.value().sizes(), weight.value().options().dtype(at::kFloat));

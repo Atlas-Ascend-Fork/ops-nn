@@ -141,19 +141,10 @@ static ge::graphStatus ParseOptionalInputs(gert::TilingContext* context, SwigluG
                 "The element num of weight must be equal to the product of grad_y leading dims.");
             return ge::GRAPH_FAILED;
         }
-    }
-
-    if (yOriginShape != nullptr) {
-        OP_CHECK_IF(weightShape == nullptr,
-                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "weight",
-                                                             "weight must be present when y_origin is present"),
-                    return ge::GRAPH_FAILED);
-        inputData.isYOrigin = 1;
-
         auto gradWeightOut = context->GetOutputShape(1);
         OP_CHECK_IF(gradWeightOut == nullptr,
                     OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "grad_weight",
-                                                             "grad_weight must be non-null when y_origin is present"),
+                                                             "grad_weight must be non-null when weight is present"),
                     return ge::GRAPH_FAILED);
         const gert::Shape& gradWeightShape = gradWeightOut->GetStorageShape();
         OP_CHECK_IF(gradWeightShape.GetDimNum() != weightShape->GetDimNum(),
@@ -170,6 +161,14 @@ static ge::graphStatus ParseOptionalInputs(gert::TilingContext* context, SwigluG
                             "grad_weight shape must match weight shape"),
                         return ge::GRAPH_FAILED);
         }
+    }
+
+    if (yOriginShape != nullptr) {
+        OP_CHECK_IF(weightShape == nullptr,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "weight",
+                                                             "weight must be present when y_origin is present"),
+                    return ge::GRAPH_FAILED);
+        inputData.isYOrigin = 1;
 
         OP_CHECK_IF(yOriginShape->GetDimNum() < 1,
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "y_origin",

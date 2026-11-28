@@ -139,7 +139,7 @@ class SwigluGroupBackwardOpBuilder(OpBuilder):
                 grad_output, x, weight, y_origin, group_index, clamp_limit
             )
             grad_x = grad_output.new_empty(x.shape)
-            if weight is not None and y_origin is not None:
+            if weight is not None:
                 grad_weight = weight.new_empty(weight.shape, dtype=torch.float32)
             else:
                 grad_weight = None

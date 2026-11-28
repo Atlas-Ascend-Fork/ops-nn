@@ -203,7 +203,8 @@ def test_meta_accepts_weight_without_y_origin():
     )
 
     assert grad_x.shape == x.shape
-    assert grad_weight is None
+    assert grad_weight.shape == weight.shape
+    assert grad_weight.dtype == torch.float32
 
 
 def test_meta_rejects_y_origin_without_weight():

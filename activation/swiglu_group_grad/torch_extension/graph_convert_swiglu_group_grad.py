@@ -50,12 +50,10 @@ if _TORCHAIR_AVAILABLE:
         if group_index is not None:
             inputs["group_index"] = group_index
 
-        grad_x, grad_weight = ge_op(
-            op_type="SwigluGroupGrad",
-            inputs=inputs,
-            attrs={"clamp_limit": attr.Float(clamp_limit)},
-            outputs=["grad_x", "grad_weight"],
-            ir=IrDef("SwigluGroupGrad")
+        has_grad_weight = weight is not None
+        output_names = ["grad_x", "grad_weight"] if has_grad_weight else ["grad_x"]
+        ir = (
+            IrDef("SwigluGroupGrad")
             .input("grad_y", "DT_FLOAT16, DT_BF16, DT_FLOAT")
             .input("x", "DT_FLOAT16, DT_BF16, DT_FLOAT")
             .optional_input("weight", "DT_FLOAT")
@@ -63,10 +61,19 @@ if _TORCHAIR_AVAILABLE:
             .optional_input("group_index", "DT_INT64")
             .attr("clamp_limit", attr.Float(-1.0))
             .output("grad_x", "DT_FLOAT16, DT_BF16, DT_FLOAT")
-            .output("grad_weight", "DT_FLOAT"),
         )
-        if weight is None or y_origin is None:
-            return grad_x, None
+        if has_grad_weight:
+            ir = ir.output("grad_weight", "DT_FLOAT")
+        outputs = ge_op(
+            op_type="SwigluGroupGrad",
+            inputs=inputs,
+            attrs={"clamp_limit": attr.Float(clamp_limit)},
+            outputs=output_names,
+            ir=ir,
+        )
+        if not has_grad_weight:
+            return outputs, None
+        grad_x, grad_weight = outputs
         return grad_x, grad_weight
 else:
 

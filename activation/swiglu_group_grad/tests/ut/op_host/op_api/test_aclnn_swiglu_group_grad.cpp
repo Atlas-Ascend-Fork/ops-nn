@@ -341,7 +341,7 @@ TEST_F(l2_swiglu_group_grad_test, l2_abnormal_empty_group_index)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
-TEST_F(l2_swiglu_group_grad_test, l2_weight_without_y_origin)
+TEST_F(l2_swiglu_group_grad_test, l2_abnormal_weight_without_y_origin_missing_grad_weight_output)
 {
     auto dyDesc = TensorDesc({4, 16}, ACL_FLOAT, ACL_FORMAT_ND);
     auto xDesc = TensorDesc({4, 32}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -351,10 +351,10 @@ TEST_F(l2_swiglu_group_grad_test, l2_weight_without_y_origin)
                         OUTPUT(dxOutDesc, nullptr));
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
 }
 
-TEST_F(l2_swiglu_group_grad_test, l2_abnormal_weight_without_y_origin_with_grad_weight_output)
+TEST_F(l2_swiglu_group_grad_test, l2_weight_without_y_origin_with_grad_weight_output)
 {
     auto dyDesc = TensorDesc({4, 16}, ACL_FLOAT, ACL_FORMAT_ND);
     auto xDesc = TensorDesc({4, 32}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -365,7 +365,7 @@ TEST_F(l2_swiglu_group_grad_test, l2_abnormal_weight_without_y_origin_with_grad_
                         OUTPUT(dxOutDesc, dWeightDesc));
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
 TEST_F(l2_swiglu_group_grad_test, l2_abnormal_y_origin_without_weight)

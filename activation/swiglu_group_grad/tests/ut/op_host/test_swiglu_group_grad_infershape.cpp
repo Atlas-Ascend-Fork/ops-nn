@@ -131,13 +131,13 @@ void ExecuteInferShapeCase(const InferShapeCase& testCase)
     for (size_t dim = 0; dim < xShape.GetDimNum(); ++dim) {
         EXPECT_EQ(outputGradXShape->GetDim(dim), xShape.GetDim(dim));
     }
-    if (testCase.hasYOrigin) {
+    if (testCase.hasYOrigin || testCase.forceGradWeightOutput) {
         ASSERT_NE(outputGradWeightShape, nullptr);
         EXPECT_EQ(outputGradWeightShape->GetDimNum(), weightShape.GetDimNum());
         for (size_t dim = 0; dim < weightShape.GetDimNum(); ++dim) {
             EXPECT_EQ(outputGradWeightShape->GetDim(dim), weightShape.GetDim(dim));
         }
-    } else if (!testCase.forceGradWeightOutput) {
+    } else {
         EXPECT_EQ(outputGradWeightShape, nullptr);
     }
 }
