@@ -170,5 +170,5 @@ TEST_F(ApplyAdamWTest, test_case_float32_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./apply_adam_w_data/ && python3 compare_data.py 'float32'");
+    ASSERT_EQ(system("cd ./apply_adam_w_data/ && python3 compare_data.py 'float32'"), 0);
 }
