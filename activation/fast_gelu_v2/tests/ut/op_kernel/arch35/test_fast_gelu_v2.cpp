@@ -48,6 +48,10 @@ protected:
 
 TEST_F(fast_gelu_v2_test, test_case_fp32)
 {
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("activation/fast_gelu_v2/tests/ut/op_kernel/fast_gelu_v2_data",
+                                                "fast_gelu_v2_data"));
+    ASSERT_TRUE(kernel_ut::RunGenData("./fast_gelu_v2_data", {"'(256)'", "float32"}));
+
     size_t dataNum = 256;
     size_t xByteSize = dataNum * sizeof(float);
     size_t yByteSize = dataNum * sizeof(float);
@@ -62,10 +66,6 @@ TEST_F(fast_gelu_v2_test, test_case_fp32)
     ASSERT_NE(workspace, nullptr);
     ASSERT_NE(tiling, nullptr);
     uint32_t blockDim = 1;
-    kernel_ut::SetupTestEnvironment("activation/fast_gelu_v2/tests/ut/op_kernel/fast_gelu_v2_data",
-                                    "fast_gelu_v2_data");
-    kernel_ut::RunGenData("./fast_gelu_v2_data", {"'(256)'", "float32"});
-
     std::string path = kernel_ut::GetTestWorkDir();
 
     FastGeluV2TilingData* tilingData = reinterpret_cast<FastGeluV2TilingData*>(tiling);
@@ -101,6 +101,10 @@ TEST_F(fast_gelu_v2_test, test_case_fp32)
 
 TEST_F(fast_gelu_v2_test, test_case_fp16)
 {
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("activation/fast_gelu_v2/tests/ut/op_kernel/fast_gelu_v2_data",
+                                                "fast_gelu_v2_data"));
+    ASSERT_TRUE(kernel_ut::RunGenData("./fast_gelu_v2_data", {"'(256)'", "float16"}));
+
     size_t dataNum = 256;
     size_t xByteSize = dataNum * sizeof(uint16_t);
     size_t yByteSize = dataNum * sizeof(uint16_t);
@@ -115,10 +119,6 @@ TEST_F(fast_gelu_v2_test, test_case_fp16)
     ASSERT_NE(workspace, nullptr);
     ASSERT_NE(tiling, nullptr);
     uint32_t blockDim = 1;
-    kernel_ut::SetupTestEnvironment("activation/fast_gelu_v2/tests/ut/op_kernel/fast_gelu_v2_data",
-                                    "fast_gelu_v2_data");
-    kernel_ut::RunGenData("./fast_gelu_v2_data", {"'(256)'", "float16"});
-
     std::string path = kernel_ut::GetTestWorkDir();
 
     FastGeluV2TilingData* tilingData = reinterpret_cast<FastGeluV2TilingData*>(tiling);
