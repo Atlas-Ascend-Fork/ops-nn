@@ -26,6 +26,8 @@ public:
     // baseM=128（cout 块宽）、baseN=144（=16 cin × 3×3 hkwk，mmad N 轴）
     static constexpr uint32_t DLOAD_BASE_K = 16;
     static constexpr uint32_t DLOAD_BASE_M = 128;
+    // baseM=96（cout 块宽）、baseN / baseK 不变，适配 coreNum = 64
+    static constexpr uint32_t DLOAD_BASE_M_960 = 96;
     static constexpr uint32_t DLOAD_BASE_N_PER_HKWK = 16; // baseN/hkwk = cin 块宽 16
     static constexpr uint32_t DLOAD_KERNEL_SIZE_3 = 3;
 

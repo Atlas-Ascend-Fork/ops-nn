@@ -160,13 +160,13 @@ ge::graphStatus Conv3DBackpropFilterV2DLoadTiling::DoOpTiling()
     SetShapeTiling(tilingData_.dwTiling);
     SetAttrTiling(tilingData_.dwTiling);
 
-    // 固定档：baseK=16（kl0HoWo howo 窗宽）、baseM=128（cout 块宽）、
-    // baseN=144（=16 cin × hkwk，mmad N 轴——入口反解 cin=baseN/hkwk=16）
-    blockTiling_.blockBaseM = DLOAD_BASE_M;
+    // 固定档：baseK=16（kl0HoWo howo 窗宽）、baseM=128（950）/ 96（960）（cout 块宽）、baseN=144（=16 cin × hkwk，mmad
+    // N 轴——入口反解 cin=baseN/hkwk=16）
+    blockTiling_.blockBaseM = IsSocVersion960() ? DLOAD_BASE_M_960 : DLOAD_BASE_M;
     blockTiling_.blockBaseN = DLOAD_BASE_N_PER_HKWK * runInfo_.kh * runInfo_.kw;
     blockTiling_.blockBaseK = DLOAD_BASE_K;
     blockTiling_.coreNum = platformInfo_.core_num;
-    blockTiling_.singleCoreM = DLOAD_BASE_M;
+    blockTiling_.singleCoreM = blockTiling_.blockBaseM;
     blockTiling_.singleCoreN = blockTiling_.blockBaseN;
     blockTiling_.singleCoreK = static_cast<uint64_t>(DLOAD_BASE_K);
     blockTiling_.singleCoreBatchDout = 1;
