@@ -33,7 +33,7 @@
 #include "../../../op_kernel/hinge_loss_grad_tiling_data.h"
 
 extern "C" __global__ __aicore__ void hinge_loss_grad(GM_ADDR predict, GM_ADDR target, GM_ADDR gradOutput,
-                                                       GM_ADDR gradInput, GM_ADDR workspace, GM_ADDR tiling);
+                                                      GM_ADDR gradInput, GM_ADDR workspace, GM_ADDR tiling);
 
 using namespace std;
 
@@ -41,9 +41,8 @@ class HingeLossGradTest : public testing::Test {
 protected:
     static void SetUpTestCase()
     {
-        kernel_ut::SetupTestEnvironment(
-            "experimental/loss/hinge_loss_grad/tests/ut/op_kernel/hinge_loss_grad_data",
-            "hinge_loss_grad_data");
+        kernel_ut::SetupTestEnvironment("experimental/loss/hinge_loss_grad/tests/ut/op_kernel/hinge_loss_grad_data",
+                                        "hinge_loss_grad_data");
     }
     static void TearDownTestCase() {}
 };
@@ -109,5 +108,5 @@ TEST_F(HingeLossGradTest, test_case_float32_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./hinge_loss_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./hinge_loss_grad_data", {"float32"}));
 }
