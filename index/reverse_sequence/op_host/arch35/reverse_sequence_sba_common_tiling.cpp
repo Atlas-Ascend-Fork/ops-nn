@@ -16,6 +16,7 @@
 #include "reverse_sequence_a1sba_tiling.h"
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
+#include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_info.h"
 #include "error_util.h"
 #include "index/reverse_sequence/op_kernel/arch35/reverse_sequence_struct.h"
@@ -40,27 +41,114 @@ static constexpr int64_t DIM_S = 1;
 static constexpr int64_t DIM_B = 2;
 static constexpr int64_t DIM_A = 3;
 static constexpr int64_t TEMPLATE_MODE = 4;
+static constexpr int64_t TEMPLATE_MODE_DMA = 6;
 static constexpr int64_t SBA_RESERVED_SIZE = 131072; // 128k
 static constexpr int64_t TYPE_A1SBA = 9;
 static constexpr int64_t TYPE_SBA = 4;
 const uint32_t WS_SYS_SIZE = 16U * 1024U * 1024U;
 
+// 960(arch92) Scatter DMA 路径参数
+static constexpr int64_t UB_BLOCK_BYTES = 32;
+static constexpr int64_t OFFSET_TYPE_BYTES = 8;        // ScatterDataCopy 偏移数组 int64, 每行 8B
+static constexpr int64_t SCATTER_DMA_MAX_BLOCK = 4095; // 单次离散搬运行数上限
+static constexpr int64_t MIN_ROWS_DMA = 12;            // 单次离散行数下限, 低于回退
+// Scatter DMA 收益判据(实测交叉数据): s 维并行度大时 DMA 稳定收益; 小 s 形态仅当张量足够大
+// 且 b 标量拆分开销可控(bDim<=16)时 DMA 才不劣于 SIMT, 其余回退 SIMT 兜底
+static constexpr int64_t SBA_DMA_MIN_SLEN = 2048;
+static constexpr int64_t SBA_DMA_MIN_TENSOR_BYTES = 8 * 1024 * 1024;
+static constexpr int64_t SBA_DMA_MAX_BDIM = 16;
+static constexpr int64_t DMA_UB_RESERVED_SIZE = 512;
+// 960 bank 消减: 组内 4bank x 256B 段式, 行距为 1KB 倍数时相位锁死同 bank, +256B 错到组内相邻 bank
+static constexpr int64_t BANK_CYCLE_BYTES = 1024;
+static constexpr int64_t BANK_AVOID_BYTES = 256;
+
 bool ReverseSequenceSBACommonTiling::IsCapable()
 {
     OP_LOGD("ReverseSequenceSBACommonTiling::IsCapable begin");
-    if (inputData_.comBineType != TYPE_A1SBA || inputData_.comBineType != TYPE_SBA) {
+    if (inputData_.comBineType != TYPE_A1SBA && inputData_.comBineType != TYPE_SBA) {
         return false;
     }
     InitializationVars();
-    DoUBTiling();
-    if (inputData_.inputDim[DIM_A] * inputData_.xDtypeSize < SIMT_THRESHOLD) {
-        // A轴太小的离散场景不处理；SBA能全载的除外
-        if (splitMode_ == SPLIT_DIM_A1) {
-            return true;
-        }
+    if (isArch92_) {
+        // 960: SBA/A1SBA 行级反转形态走 Scatter DMA 模板, 不满足条件回退 SIMT 兜底
+        dmaUsed_ = DoDmaTiling();
+        return dmaUsed_;
+    }
+    // 950: 保持现网行为(SBA 形态由 SIMT 兜底处理)
+    return false;
+}
+bool ReverseSequenceSBACommonTiling::DoDmaTiling()
+{
+    int64_t tensorBytes = inputData_.inputDim[DIM_A1] * inputData_.inputDim[DIM_S] * inputData_.inputDim[DIM_B] *
+                          inputData_.inputDim[DIM_A] * inputData_.xDtypeSize;
+    if (inputData_.inputDim[DIM_S] < SBA_DMA_MIN_SLEN &&
+        (tensorBytes < SBA_DMA_MIN_TENSOR_BYTES || inputData_.inputDim[DIM_B] > SBA_DMA_MAX_BDIM)) {
+        // 低并行度形态 Scatter DMA 无收益, 回退 SIMT 兜底
         return false;
     }
+    int64_t aLenBytes = inputData_.inputDim[DIM_A] * inputData_.xDtypeSize;
+    if (aLenBytes < UB_BLOCK_BYTES) {
+        // 行字节不足一个 block, 离散搬运碎片化
+        return false;
+    }
+    int64_t srcStrideBytes = Ops::Base::CeilAlign(aLenBytes, UB_BLOCK_BYTES);
+    if (srcStrideBytes % BANK_CYCLE_BYTES == 0) {
+        srcStrideBytes += BANK_AVOID_BYTES;
+    }
+    // 按 b 标量拆分后 offset 生成全 int64 dual 域, 单次 DMA 行数即每 b 段行数
+    int64_t budget = static_cast<int64_t>(ubSize_) - DMA_UB_RESERVED_SIZE;
+    if (budget <= 0) {
+        return false;
+    }
+    int64_t rowsByUb = budget / (DOUBLE_BUFFER * inputData_.inputDim[DIM_B] * (srcStrideBytes + OFFSET_TYPE_BYTES));
+    int64_t rows = std::min(rowsByUb, SCATTER_DMA_MAX_BLOCK);
+    if (rows > inputData_.inputDim[DIM_S]) {
+        rows = inputData_.inputDim[DIM_S];
+    }
+    if (rows < MIN_ROWS_DMA) {
+        return false;
+    }
+
+    a1Loop_ = inputData_.inputDim[DIM_A1];
+    ubFactorS_ = rows;
+    sLoop_ = Ops::Base::CeilDiv(inputData_.inputDim[DIM_S], rows);
+    bLoop_ = 1;
+    aLoop_ = 1;
+    int64_t totalLoop = a1Loop_ * sLoop_;
+    blockFactor_ = totalLoop / static_cast<int64_t>(coreNum_);
+    blockTail_ = totalLoop - blockFactor_ * static_cast<int64_t>(coreNum_);
+    usedCoreNum_ = blockFactor_ == 0 ? blockTail_ : static_cast<int64_t>(coreNum_);
+    dmaDataUbBytes_ = rows * inputData_.inputDim[DIM_B] * srcStrideBytes;
+    dmaOffsetUbBytes_ = rows * OFFSET_TYPE_BYTES;
     return true;
+}
+
+void ReverseSequenceSBACommonTiling::SetDmaTilingData()
+{
+    OP_LOGD("ReverseSequenceSBACommonTiling::SetDmaTilingData begin");
+    ReverseSequence::ReverseSequenceSBADmaTilingData*
+        tilingData = context_->GetTilingData<ReverseSequence::ReverseSequenceSBADmaTilingData>();
+
+    int64_t aLenBytes = inputData_.inputDim[DIM_A] * inputData_.xDtypeSize;
+    int64_t srcStrideBytes = Ops::Base::CeilAlign(aLenBytes, UB_BLOCK_BYTES);
+    if (srcStrideBytes % BANK_CYCLE_BYTES == 0) {
+        srcStrideBytes += BANK_AVOID_BYTES;
+    }
+    tilingData->a1Dim = inputData_.inputDim[DIM_A1];
+    tilingData->sDim = inputData_.inputDim[DIM_S];
+    tilingData->bDim = inputData_.inputDim[DIM_B];
+    tilingData->aDim = inputData_.inputDim[DIM_A];
+    tilingData->blockFactor = blockFactor_;
+    tilingData->blockTail = blockTail_;
+    tilingData->usedCoreNum = usedCoreNum_;
+    tilingData->a1Loop = a1Loop_;
+    tilingData->sLoop = sLoop_;
+    tilingData->ubFactorS = ubFactorS_;
+    tilingData->dataUbBytes = dmaDataUbBytes_;
+    tilingData->offsetUbBytes = dmaOffsetUbBytes_;
+    tilingData->aLenBytes = aLenBytes;
+    tilingData->srcStrideBytes = srcStrideBytes;
+    tilingData->dtypeSize = inputData_.xDtypeSize;
 }
 
 void ReverseSequenceSBACommonTiling::InitializationVars()
@@ -240,6 +328,10 @@ void ReverseSequenceSBACommonTiling::DoUBTiling()
 ge::graphStatus ReverseSequenceSBACommonTiling::DoOpTiling()
 {
     OP_LOGD("ReverseSequenceSBACommonTiling::DoOpTiling begin");
+    if (dmaUsed_) {
+        SetDmaTilingData();
+        return ge::GRAPH_SUCCESS;
+    }
     DoBlockTiling();
     SetTilingData();
     return ge::GRAPH_SUCCESS;
@@ -250,7 +342,8 @@ ge::graphStatus ReverseSequenceSBACommonTiling::DoLibApiTiling() { return ge::GR
 uint64_t ReverseSequenceSBACommonTiling::GetTilingKey() const
 {
     OP_LOGD("ReverseSequenceSBACommonTiling::GetTilingKey begin");
-    const uint64_t tilingKey = GET_TPL_TILING_KEY(TEMPLATE_MODE, inputData_.xDtypeSize, addrRange_);
+    const uint64_t tilingKey = dmaUsed_ ? GET_TPL_TILING_KEY(TEMPLATE_MODE_DMA, inputData_.xDtypeSize, 1) :
+                                          GET_TPL_TILING_KEY(TEMPLATE_MODE, inputData_.xDtypeSize, addrRange_);
     OP_LOGD(context_->GetNodeName(), "tilingKey is: [%lu]", tilingKey);
     return tilingKey;
 }
@@ -314,6 +407,13 @@ void ReverseSequenceSBACommonTiling::SetTilingData()
 void ReverseSequenceSBACommonTiling::DumpTilingInfo()
 {
     OP_LOGD("ReverseSequenceSBACommonTiling::DumpTilingInfo begin");
+    if (dmaUsed_) {
+        OP_LOGI("SBATiling",
+                "ReverseSequenceSBA DMA tilingInfo is used, a1Loop:%ld sLoop:%ld ubFactorS:%ld "
+                "usedCoreNum:%ld",
+                a1Loop_, sLoop_, ubFactorS_, usedCoreNum_);
+        return;
+    }
     ReverseSequence::ReverseSequenceA1SBATilingData*
         tilingData = context_->GetTilingData<ReverseSequence::ReverseSequenceA1SBATilingData>();
     std::ostringstream str;
@@ -343,6 +443,11 @@ void ReverseSequenceSBACommonTiling::DumpTilingInfo()
 ge::graphStatus ReverseSequenceSBACommonTiling::GetPlatformInfo()
 {
     OP_LOGD("ReverseSequenceSBACommonTiling::GetPlatformInfo begin");
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    auto npuArch = ascendcPlatform.GetCurNpuArch();
+    isArch92_ = (npuArch == NpuArch::DAV_9201) || (npuArch == NpuArch::DAV_9202);
     return GetReverseSequencePlatformInfo(context_, ubSize_, coreNum_);
 }
 

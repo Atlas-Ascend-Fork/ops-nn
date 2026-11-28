@@ -27,6 +27,7 @@ public:
     ~ReverseSequenceA1SBATiling() override {}
 
 protected:
+    bool IsCapable() override;
     void InitializationVars() override;
 };
 

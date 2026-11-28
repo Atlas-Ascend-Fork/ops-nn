@@ -105,6 +105,43 @@ public:
     int64_t dtypeSize;
 };
 
+class ReverseSequenceBSADmaTilingData {
+public:
+    int64_t bDim;
+    int64_t sDim;
+    int64_t aDim;
+    int64_t blockFactor;
+    int64_t blockTail;
+    int64_t usedCoreNum;
+    int64_t bLoop;
+    int64_t sLoop;
+    int64_t ubFactorS;
+    int64_t dataUbBytes;
+    int64_t offsetUbBytes;
+    int64_t aLenBytes;
+    int64_t srcStrideBytes;
+    int64_t dtypeSize;
+};
+
+class ReverseSequenceSBADmaTilingData {
+public:
+    int64_t a1Dim;
+    int64_t sDim;
+    int64_t bDim;
+    int64_t aDim;
+    int64_t blockFactor;
+    int64_t blockTail;
+    int64_t usedCoreNum;
+    int64_t a1Loop;
+    int64_t sLoop;
+    int64_t ubFactorS;
+    int64_t dataUbBytes;
+    int64_t offsetUbBytes;
+    int64_t aLenBytes;
+    int64_t srcStrideBytes;
+    int64_t dtypeSize;
+};
+
 class ReverseSequenceA1SBATilingData {
 public:
     int64_t a1Dim;
@@ -127,6 +164,26 @@ public:
     int64_t dtypeSize;
     int64_t batchSize;
     int64_t reverseSize;
+};
+
+// 行置换模板(960 专属): POST(最内连续段)较大的形态, out 行 (s,b) = in 行 (perm_b(s), b),
+// 整行连续 GM 搬入/搬出, 无 UB 计算; sDim==1 时整体恒等搬运(pureCopy)
+class ReverseSequenceRowPermTilingData {
+public:
+    int64_t sDim;      // 序列维大小
+    int64_t bDim;      // batch 维大小
+    int64_t aLenElems; // 每行元素数(POST 合轴), pureCopy 时为张量总元素数
+    int64_t rowBytes;  // aLenElems * dtypeSize
+    int64_t totalRows; // 行数(POST 外全部合轴维乘积), pureCopy 时为 1
+    int64_t sStride;   // s 在行空间(不含 POST)中的步长
+    int64_t bStride;   // b 在行空间(不含 POST)中的步长
+    int64_t chunksPerRow;
+    int64_t chunkElems; // 单次 DataCopyPad 元素数(字节 32B 对齐)
+    int64_t blockFactor;
+    int64_t blockTail;
+    int64_t usedCoreNum;
+    int64_t pureCopy; // 1=整体恒等搬运(sDim==1, 不读 seqlen)
+    int64_t dtypeSize;
 };
 } // namespace ReverseSequence
 #endif

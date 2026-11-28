@@ -9,15 +9,15 @@
  */
 
 /*!
- * \file reverse_sequence_apt.cpp
+ * \file reverse_sequence.cpp
  * \brief
  */
-#include "./arch35/reverse_sequence_simt.h"
-#include "./arch35/reverse_sequence_bsa.h"
-#include "./arch35/reverse_sequence_bas.h"
-#include "./arch35/reverse_sequence_bs.h"
-#include "./arch35/reverse_sequence_sba.h"
-#include "./arch35/reverse_sequence_tiling_key.h"
+#include "./reverse_sequence_simt.h"
+#include "./reverse_sequence_bsa.h"
+#include "./reverse_sequence_bas.h"
+#include "./reverse_sequence_bs.h"
+#include "./reverse_sequence_sba.h"
+#include "./reverse_sequence_tiling_key.h"
 
 #define TEST_FIRST_KEY 101
 #define REVERSE_SEQUENCE_BSA 200001

@@ -27,6 +27,17 @@ namespace optiling {
 using namespace ReverseSequence;
 
 static constexpr int64_t SBA_RESERVED_SIZE = 131072; // 128k
+static constexpr int64_t TYPE_A1SBA = 9;
+
+bool ReverseSequenceA1SBATiling::IsCapable()
+{
+    // 本类按 4 元 [A1,S,B,A] 布局处理, 仅接 A1SBA 形态;
+    // 3 元 SBA 布局 [S,B,A] 交由 SBATiling 左移归一化处理, 避免本类越位读取未填充的 inputDim[DIM_A]
+    if (inputData_.comBineType != TYPE_A1SBA) {
+        return false;
+    }
+    return ReverseSequenceSBACommonTiling::IsCapable();
+}
 
 void ReverseSequenceA1SBATiling::InitializationVars()
 {

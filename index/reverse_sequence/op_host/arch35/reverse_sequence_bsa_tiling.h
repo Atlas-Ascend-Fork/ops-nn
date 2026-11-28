@@ -66,6 +66,9 @@ private:
     void CalcSplitDimB();
     void CalcGatherMode();
     std::string TilingDataToString();
+    bool DoDmaTiling();
+    void SetDmaTilingData();
+    std::string DmaTilingDataToString();
 
     int64_t blockFactor_{0};
     int64_t blockTail_{0};
@@ -84,8 +87,12 @@ private:
     int64_t splitMode_{0};
     int64_t dtypeSize_{0};
     int64_t gatherUbSize_{0};
+    int64_t dmaDataUbBytes_{0};
+    int64_t dmaOffsetUbBytes_{0};
     ReverseInputInfo inputData_;
     bool isZero_ = false;
+    bool isArch92_ = false;
+    bool dmaUsed_ = false;
 };
 
 } // namespace optiling

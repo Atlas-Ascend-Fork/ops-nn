@@ -86,6 +86,7 @@ private:
     int64_t addrRange_ = 0;
     ReverseInputInfo inputData_;
     bool isZero_ = false;
+    bool isArch92_ = false;
 };
 
 } // namespace optiling

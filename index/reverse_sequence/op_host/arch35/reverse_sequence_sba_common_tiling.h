@@ -57,6 +57,8 @@ protected:
     virtual void CalcSplitDimB();
     virtual void SetTilingData();
     virtual void InitializationVars();
+    bool DoDmaTiling();
+    void SetDmaTilingData();
 
     uint64_t coreNum_ = 1;
     uint64_t ubSize_ = 0;
@@ -79,6 +81,10 @@ protected:
     int64_t dtypeSize_{0};
     ReverseInputInfo inputData_;
     int64_t addrRange_ = 0;
+    int64_t dmaDataUbBytes_{0};
+    int64_t dmaOffsetUbBytes_{0};
+    bool isArch92_ = false;
+    bool dmaUsed_ = false;
 };
 
 } // namespace optiling

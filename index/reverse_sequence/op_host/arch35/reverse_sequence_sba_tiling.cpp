@@ -31,6 +31,18 @@ static constexpr int64_t DIM_S = 1;
 static constexpr int64_t DIM_B = 2;
 static constexpr int64_t DIM_A = 3;
 static constexpr int64_t SBA_RESERVED_SIZE = 131072; // 128k
+static constexpr int64_t TYPE_A1SBA = 9;
+
+bool ReverseSequenceSBATiling::IsCapable()
+{
+    // 本类 InitializationVars 的左移归一化仅适配 3 元 SBA 布局 [S,B,A],
+    // 禁止接手 A1SBA 形态(应由 A1SBATiling 处理), 否则 A1SBATiling 拒绝的
+    // A1SBA 形状会以错乱维度(aDim/bDim/sDim 错位)进入 DMA 路径, 导致 kernel 输出错误
+    if (inputData_.comBineType == TYPE_A1SBA) {
+        return false;
+    }
+    return ReverseSequenceSBACommonTiling::IsCapable();
+}
 
 void ReverseSequenceSBATiling::InitializationVars()
 {

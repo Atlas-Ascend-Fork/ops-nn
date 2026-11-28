@@ -17,6 +17,7 @@
 #include <array>
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
+#include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_info.h"
 #include "error_util.h"
 #include "../../op_kernel/arch35/reverse_sequence_struct.h"
@@ -42,6 +43,7 @@ static constexpr int64_t UB_RESERVED_SIZE = 512;
 static constexpr int64_t BLOCK_SPLIT_THRESHOLD = 8192;
 const uint32_t WS_SYS_SIZE = 16U * 1024U * 1024U;
 static constexpr int64_t TEMPLATE_MODE = 3;
+static constexpr int64_t TYPE_SB = 0;
 static constexpr int64_t TYPE_BS = 1;
 static constexpr int64_t TYPE_ABS = 3;
 
@@ -58,6 +60,16 @@ static std::string ToString(const T* value, size_t size)
 
 bool ReverseSequenceBSTiling::IsCapable()
 {
+    if (inputData_.comBineType == TYPE_SB && inputData_.inputDim[1] == 1 && isArch92_) {
+        // 2D SB 退化形态(B==1): [S,1] 与 [1,S] 内存布局等价(均为 S 个连续元素),
+        // seqlen 语义同为 seqGm[0] 对行内前 L 个元素反转, 重映射为 BS 布局走本模板行级反转,
+        // 避免 SIMT 逐元素重排; 仅 960 开启(950 未验证保持现网行为)
+        inputData_.inputDim[0] = 1;
+        inputData_.inputDim[1] = inputData_.seqDim;
+        inputData_.comBineType = TYPE_BS;
+        inputData_.seqAxis = 1;
+        inputData_.batchAxis = 0;
+    }
     if (inputData_.comBineType != TYPE_BS && inputData_.comBineType != TYPE_ABS) {
         return false;
     }
@@ -308,6 +320,11 @@ void ReverseSequenceBSTiling::DumpTilingInfo()
 }
 ge::graphStatus ReverseSequenceBSTiling::GetPlatformInfo()
 {
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    auto npuArch = ascendcPlatform.GetCurNpuArch();
+    isArch92_ = (npuArch == NpuArch::DAV_9201) || (npuArch == NpuArch::DAV_9202);
     return GetReverseSequencePlatformInfo(context_, ubSize_, coreNum_);
 }
 

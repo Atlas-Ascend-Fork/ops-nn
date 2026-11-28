@@ -16,6 +16,7 @@
 #include "reverse_sequence_bsa_tiling.h"
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
+#include "tiling/platform/platform_ascendc.h"
 #include "platform/platform_info.h"
 #include "error_util.h"
 #include "index/reverse_sequence/op_kernel/arch35/reverse_sequence_struct.h"
@@ -51,7 +52,22 @@ static constexpr int64_t DIM_S = 1;
 static constexpr int64_t DIM_A = 2;
 const uint32_t WS_SYS_SIZE = 16U * 1024U * 1024U;
 static constexpr int64_t TEMPLATE_MODE = 1;
+static constexpr int64_t TEMPLATE_MODE_DMA = 5;
 static constexpr int64_t TYPE_BSA = 2;
+
+// 960(arch92) Scatter DMA 路径参数
+static constexpr int64_t UB_BLOCK_BYTES = 32;
+static constexpr int64_t OFFSET_TYPE_BYTES = 8;        // ScatterDataCopy 偏移数组 int64, 每行 8B
+static constexpr int64_t SCATTER_DMA_MAX_BLOCK = 4095; // 单次离散搬运行数上限
+static constexpr int64_t MIN_ROWS_DMA = 12;            // 单次行数下限, 低于回退旧路径
+// Scatter DMA 收益判据(实测交叉数据): bDim/sDim 并行度较大且行宽较小时 DMA 稳定收益,
+// 低并行度或大行宽(离散搬运收益被吞吐差抵消)回退 gather 路径
+static constexpr int64_t BSA_DMA_MIN_BDIM = 16;
+static constexpr int64_t BSA_DMA_MIN_SLEN = 128;
+static constexpr int64_t BSA_DMA_MAX_ALEN_BYTES = 256;
+// 960 bank 消减: 组内 4bank x 256B 段式, 行距为 1KB 倍数时相位锁死同 bank, +256B 错到组内相邻 bank
+static constexpr int64_t BANK_CYCLE_BYTES = 1024;
+static constexpr int64_t BANK_AVOID_BYTES = 256;
 
 bool ReverseSequenceBSATiling::IsCapable()
 {
@@ -248,8 +264,101 @@ void ReverseSequenceBSATiling::DoUBTiling()
     } while (availableUb_ > ubStep);
 }
 
+bool ReverseSequenceBSATiling::DoDmaTiling()
+{
+    if (inputData_.inputDim[DIM_B] < BSA_DMA_MIN_BDIM || inputData_.inputDim[DIM_S] < BSA_DMA_MIN_SLEN ||
+        inputData_.inputDim[DIM_A] * inputData_.xDtypeSize > BSA_DMA_MAX_ALEN_BYTES) {
+        // 低并行度/大行宽形态 Scatter DMA 无收益, 回退 gather 路径
+        return false;
+    }
+    int64_t aLenBytes = inputData_.inputDim[DIM_A] * inputData_.xDtypeSize;
+    if (aLenBytes < UB_BLOCK_BYTES) {
+        // 行字节不足一个 block, 离散搬运碎片化, 回退旧路径
+        return false;
+    }
+    int64_t srcStrideBytes = Ops::Base::CeilAlign(aLenBytes, UB_BLOCK_BYTES);
+    if (srcStrideBytes % BANK_CYCLE_BYTES == 0) {
+        srcStrideBytes += BANK_AVOID_BYTES;
+    }
+    int64_t ubPerBuf = static_cast<int64_t>(ubSize_ - UB_RESERVED_SIZE) / DOUBLE_BUFFER;
+    int64_t rows = ubPerBuf / (srcStrideBytes + OFFSET_TYPE_BYTES);
+    if (rows > inputData_.inputDim[DIM_S]) {
+        rows = inputData_.inputDim[DIM_S];
+    }
+    if (rows > SCATTER_DMA_MAX_BLOCK) {
+        rows = SCATTER_DMA_MAX_BLOCK;
+    }
+    if (rows < MIN_ROWS_DMA) {
+        return false;
+    }
+
+    bLoop_ = inputData_.inputDim[DIM_B];
+    ubFactorS_ = rows;
+    sLoop_ = Ops::Base::CeilDiv(inputData_.inputDim[DIM_S], rows);
+    aLoop_ = 1;
+    int64_t totalLoop = bLoop_ * sLoop_;
+    blockFactor_ = totalLoop / static_cast<int64_t>(coreNum_);
+    blockTail_ = totalLoop - blockFactor_ * static_cast<int64_t>(coreNum_);
+    usedCoreNum_ = blockFactor_ == 0 ? blockTail_ : static_cast<int64_t>(coreNum_);
+    dmaDataUbBytes_ = rows * srcStrideBytes;
+    dmaOffsetUbBytes_ = rows * OFFSET_TYPE_BYTES;
+    return true;
+}
+
+void ReverseSequenceBSATiling::SetDmaTilingData()
+{
+    ReverseSequence::ReverseSequenceBSADmaTilingData*
+        tilingData = context_->GetTilingData<ReverseSequence::ReverseSequenceBSADmaTilingData>();
+
+    int64_t aLenBytes = inputData_.inputDim[DIM_A] * inputData_.xDtypeSize;
+    int64_t srcStrideBytes = Ops::Base::CeilAlign(aLenBytes, UB_BLOCK_BYTES);
+    if (srcStrideBytes % BANK_CYCLE_BYTES == 0) {
+        srcStrideBytes += BANK_AVOID_BYTES;
+    }
+    tilingData->bDim = inputData_.inputDim[DIM_B];
+    tilingData->sDim = inputData_.inputDim[DIM_S];
+    tilingData->aDim = inputData_.inputDim[DIM_A];
+    tilingData->blockFactor = blockFactor_;
+    tilingData->blockTail = blockTail_;
+    tilingData->usedCoreNum = usedCoreNum_;
+    tilingData->bLoop = bLoop_;
+    tilingData->sLoop = sLoop_;
+    tilingData->ubFactorS = ubFactorS_;
+    tilingData->dataUbBytes = dmaDataUbBytes_;
+    tilingData->offsetUbBytes = dmaOffsetUbBytes_;
+    tilingData->aLenBytes = aLenBytes;
+    tilingData->srcStrideBytes = srcStrideBytes;
+    tilingData->dtypeSize = inputData_.xDtypeSize;
+}
+
+std::string ReverseSequenceBSATiling::DmaTilingDataToString()
+{
+    ReverseSequence::ReverseSequenceBSADmaTilingData*
+        tilingData = context_->GetTilingData<ReverseSequence::ReverseSequenceBSADmaTilingData>();
+    std::string str = " bDim:" + std::to_string(tilingData->bDim);
+    str += " sDim:" + std::to_string(tilingData->sDim);
+    str += " aDim:" + std::to_string(tilingData->aDim);
+    str += " blockFactor:" + std::to_string(tilingData->blockFactor);
+    str += " blockTail:" + std::to_string(tilingData->blockTail);
+    str += " usedCoreNum:" + std::to_string(tilingData->usedCoreNum);
+    str += " bLoop:" + std::to_string(tilingData->bLoop);
+    str += " sLoop:" + std::to_string(tilingData->sLoop);
+    str += " ubFactorS:" + std::to_string(tilingData->ubFactorS);
+    str += " dataUbBytes:" + std::to_string(tilingData->dataUbBytes);
+    str += " offsetUbBytes:" + std::to_string(tilingData->offsetUbBytes);
+    str += " aLenBytes:" + std::to_string(tilingData->aLenBytes);
+    str += " srcStrideBytes:" + std::to_string(tilingData->srcStrideBytes);
+    str += " dtypeSize:" + std::to_string(tilingData->dtypeSize);
+    return str;
+}
+
 ge::graphStatus ReverseSequenceBSATiling::DoOpTiling()
 {
+    if (isArch92_ && DoDmaTiling()) {
+        dmaUsed_ = true;
+        SetDmaTilingData();
+        return ge::GRAPH_SUCCESS;
+    }
     DoUBTiling();
     CalcGatherMode();
     DoBlockTiling();
@@ -262,7 +371,8 @@ ge::graphStatus ReverseSequenceBSATiling::DoLibApiTiling() { return ge::GRAPH_SU
 uint64_t ReverseSequenceBSATiling::GetTilingKey() const
 {
     OP_LOGD("ReverseSequenceBSATiling::GetTilingKey begin");
-    const uint64_t tilingKey = GET_TPL_TILING_KEY(TEMPLATE_MODE, inputData_.xDtypeSize, 1);
+    const uint64_t tilingKey = dmaUsed_ ? GET_TPL_TILING_KEY(TEMPLATE_MODE_DMA, inputData_.xDtypeSize, 1) :
+                                          GET_TPL_TILING_KEY(TEMPLATE_MODE, inputData_.xDtypeSize, 1);
     OP_LOGD(context_->GetNodeName(), "tilingKey is: [%lu]", tilingKey);
     return tilingKey;
 }
@@ -333,11 +443,20 @@ std::string ReverseSequenceBSATiling::TilingDataToString()
 
 void ReverseSequenceBSATiling::DumpTilingInfo()
 {
+    if (dmaUsed_) {
+        OP_LOGI(context_, "ReverseSequenceBSA DMA tilingInfo is :%s", DmaTilingDataToString().c_str());
+        return;
+    }
     OP_LOGI(context_, "ReverseSequenceBSA tilingInfo is :%s", TilingDataToString().c_str());
 }
 
 ge::graphStatus ReverseSequenceBSATiling::GetPlatformInfo()
 {
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    auto npuArch = ascendcPlatform.GetCurNpuArch();
+    isArch92_ = (npuArch == NpuArch::DAV_9201) || (npuArch == NpuArch::DAV_9202);
     return GetReverseSequencePlatformInfo(context_, ubSize_, coreNum_);
 }
 
