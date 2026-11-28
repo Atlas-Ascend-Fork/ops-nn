@@ -140,6 +140,15 @@ static bool CheckGammaAndRstdShape(AddRmsNormInputTensor& inputTensor, AddRmsNor
                          xDimNum),
                  return false);
 
+        // 仅空进空出（gamma 与 x1 同空，「支持空Tensor」的合法 no-op 形态，issue #8743）放行，
+        // 且置于秩检查之后：带 0 维的高秩空 gamma（如 [2,8,0]）不得绕过秩护栏进入 l0op 的
+        // shape 推导挂死窗口（检视意见，issue #9873/#8744 链）；x1 非空 + gamma 空的违约组合
+        // 落入下方严格尾维比对按 161002 拒绝——regbase 上 GWS 的空 gamma 校验会被
+        // isRegbaseReduceEmpty 豁免，不构成兜底，不能依赖
+        if (inputTensor.gamma->IsEmpty() && inputTensor.x1->IsEmpty()) {
+            return true;
+        }
+
         op::Shape expectedGammaShape;
         op::Shape expectedRstdShape;
         const size_t normStartDim = xDimNum - gammaDimNum;
@@ -187,9 +196,10 @@ static bool CheckShapeDim(AddRmsNormInputTensor& inputTensor, AddRmsNormOutputTe
     if (mode == AddRmsNormACLNN::POST_RMS_NORM_MODE) {
         OP_CHECK_MAX_DIM(inputTensor.gamma, DIM_TWO, return false);
     }
-    if (Ops::NN::AclnnUtil::IsRegbase()) {
-        CHECK_RET(CheckGammaAndRstdShape(inputTensor, outputTensor, mode), false);
-    }
+    // CheckGammaAndRstdShape 对全平台生效（issue #9873）：A2/A3 上 gamma 秩大于 x1 秩时，
+    // 非法输入进入 l0op 的 shape 推导会挂死不返回（DoS 级），rank/尾维检查必须先于 l0op；
+    // gamma/rstd 形状错配修复前由 tiling 以资料外内部码拒绝，现统一为首段 161002。
+    CHECK_RET(CheckGammaAndRstdShape(inputTensor, outputTensor, mode), false);
     return true;
 }
 

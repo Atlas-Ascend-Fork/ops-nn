@@ -291,20 +291,38 @@ TEST_F(l2_add_rms_norm_test, legacy_soc_optional_output_modes_success)
     }
 }
 
-// A2 上 x1 非空而 gamma 为空违反资料组合表约束（gamma 须与 x1 后几维一致，「支持空Tensor」
-// 的合法形态是空进空出 no-op）：修复前空早退判据含 gamma 空即静默成功、输出全部未写
-// （issue #8743），现首段按 161002 拒绝。显式切换 ASCEND910B：本 fixture 缺省注入 950，
-// 950 下 CheckGammaAndRstdShape 的形状校验会先行以 161002 拒绝，无法归因到新增的空 gamma 校验
-TEST_F(l2_add_rms_norm_test, ascend910b_gamma_empty_with_nonempty_x_rejected)
+// x1 非空而 gamma 为空违反资料组合表约束（gamma 须与 x1 后几维一致，「支持空Tensor」
+// 的合法形态是空进空出 no-op）：修复前空豁免按「gamma 空即放行」跳过形状比对，违约组合
+// 在 regbase 上被 GWS 的 isRegbaseReduceEmpty 豁免、进 tiling 报资料外内部码（561103 一类，
+// issue #8744）；现豁免收紧为「gamma 与 x1 同空」后落入严格尾维比对，首段按 161002 拒绝。
+// 缺省 fixture 即 950（regbase），正好覆盖检视意见指出的失败链路
+TEST_F(l2_add_rms_norm_test, gamma_empty_with_nonempty_x_rejected)
 {
-    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
     CommonTest({8, 64}, {0}, {8, 1}, ACL_FLOAT16, ACLNN_ERR_PARAM_INVALID);
 }
 
-// 对照：空进空出 no-op（x1 与 gamma 同为空）是「支持空Tensor」的合法形态，保持放行。
-// 显式切换 ASCEND910B 的理由同上：950 下 gamma={0} 与 x1 尾维 {64} 不符会先被形状校验拒绝
+// 带 0 维的高秩空 gamma（[2,8,0]，秩 3 > x1 秩 2）：空 tensor 不豁免秩检查——修复前
+// 「gamma 空即放行」的宽豁免会让其绕过秩护栏进入 l0op 的 shape 推导挂死（检视意见，
+// issue #9873/#8744 链），现秩检查前置、首段按 161002 拒绝
+TEST_F(l2_add_rms_norm_test, gamma_empty_high_rank_rejected)
+{
+    CommonTest({8, 64}, {2, 8, 0}, {8, 1}, ACL_FLOAT16, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 对照：空进空出 no-op（x1 与 gamma 同空）是「支持空Tensor」的合法形态，豁免收紧后仍放行。
+// 显式切换 ASCEND910B 覆盖 A2 路径（缺省 fixture 为 950）
 TEST_F(l2_add_rms_norm_test, ascend910b_all_empty_no_op_success)
 {
     op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
     CommonTest({0, 64}, {0}, {0, 1}, ACL_FLOAT16, ACLNN_SUCCESS);
+}
+
+// A2 上 gamma 秩大于 x1 秩（[2,8,64] vs [8,64]）应首段 161002 拒绝：修复前
+// CheckGammaAndRstdShape 仅在 regbase 分支调用，非法输入进入 l0op 的 shape 推导
+// 导致进程挂死不返回（DoS 级，issue #9873）；秩检查现已置于空豁免之前、全平台生效，
+// 显式切换 ASCEND910B 覆盖 A2 路径
+TEST_F(l2_add_rms_norm_test, ascend910b_gamma_rank_exceeds_x1_rejected)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    ShapeTest({8, 64}, {8, 64}, {2, 8, 64}, {8, 64}, {8, 1}, {8, 64}, ACLNN_ERR_PARAM_INVALID);
 }

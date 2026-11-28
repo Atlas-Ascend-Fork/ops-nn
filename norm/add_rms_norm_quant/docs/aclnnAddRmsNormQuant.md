@@ -194,7 +194,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>公式中的输入eps，用于防止除0错误，数据类型为double。须为有限正数，负值、0或非有限值（NaN/±Inf）时返回161002；建议传较小的正数。</td>
+      <td>公式中的输入eps，用于防止除0错误，须为有限正数；建议传较小的正数。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -311,7 +311,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，输入或输出之间的shape不匹配，或可选参数组合不受当前产品支持。</td>
+      <td>输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，输入或输出之间的shape不匹配，epsilon为负值、0或非有限值（NaN/±Inf），或可选参数组合不受当前产品支持。</td>
     </tr>
     </tbody></table>
 
