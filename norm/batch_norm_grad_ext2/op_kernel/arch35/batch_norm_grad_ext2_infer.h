@@ -35,6 +35,13 @@ static constexpr int64_t UB_ADD_BUF = 3 * 1024; // ub间二分累加固定buf
 static constexpr int64_t RS_MAX_A_DIM = 8;
 // R1 跨核切分至少需要的 r1 行数：太少则切完每核不足一行、并行度反而不如按 A 切。
 static constexpr int64_t RS_MIN_R1 = 16;
+// R0 跨核切分（r1Dim 很小、aDim 很小、r0 很长的形状，如 L1_170 NCHW 1x1x26843545x1）的最小 r0 长度：
+// 旧路径 blockNum = aDim = 1，2680 万元素单核跑 ≈11.6ms（msprof: 71 block 只有 1 个在干活）。
+static constexpr int64_t RS_MIN_R0 = 8192;
+// R0 跨核切分允许的最大 r1 行数（原实现只放行 r1Dim==1）。r1 只有 2~8 时按 r1 切核也只有
+// aDim*r1Dim 个核有活（L1_245 r1=2,a=2 -> 2 核），按 r0 切核才吃得满。必须与 tiling 侧
+// batch_norm_grad_ext2_tiling_infer.cpp 的同名常量保持一致。
+static constexpr int64_t RS_MAX_R1_SMALL = 8;
 
 template <typename DY_TYPE, typename WEIGHT_TYPE, int BUFFER_NUM = 1, bool EN_DGAMMA = true, bool EN_DBETA = true>
 class BatchNormGradExt2InferDgammaDbetaSplitR0 {
@@ -66,11 +73,24 @@ public:
         //    （非 rSplit 时 tiling 的 blockNum 恒 <= aDim，故 blockNum_ > aDim_ 是可靠判据。）
         useRSplit_ = EN_DGAMMA && EN_DBETA && !useChannelLane_ && (blockNum_ > aDim_) && (aDim_ <= RS_MAX_A_DIM) &&
                      (r1Dim_ >= RS_MIN_R1) && (aDim_ * static_cast<int64_t>(FOUR) <= blockNum_);
-        gmOffset_ = useRSplit_ ? 0 :
-                                 (GetBlockIdx() < tilingData->tailBlockNum ?
-                                      (GetBlockIdx() * tilingData->tailBlockDim) :
-                                      (tilingData->tailBlockNum * tilingData->tailBlockDim +
-                                       (GetBlockIdx() - tilingData->tailBlockNum) * tilingData->formerBlockDim));
+        // 3) R0 跨核切分：r1Dim 很小（aDim 也小）而 r0 很长时，旧路径 blockNum = aDim（r1Dim==1 时
+        //    只有 1 个核），整条张量压在一两个核上（L1_170/105 单核 11.6ms，L1_245 2 核 0.5ms）。
+        //    这里按 r0 分段、每核算全部通道与全部 r1 行，复用同一套 workspace partial +
+        //    SyncAll 跨核补偿合并。条件必须与 tiling 侧完全一致（见 tiling_infer.cpp 的 rSplitR0）。
+        // fp16 也走这条路径。曾经为了 L1_rangebound_highpre_341（x 全 +Inf、rstd=0、r0=31.58M）
+        // 把条件收成"仅 fp32"：那种全 +Inf 输入下每个部分和都饱和成 -Inf，而 dd 累加器的低字残差
+        // 在 Inf 上是 NaN，跨核合并 CompAddPair<float> 会把 NaN 带进高字（Inf + NaN = NaN），
+        // 与默认路径/golden 的 -Inf 形态不一致。根因已在 ReduceAndFinalizeRSplit 里修掉
+        // （SanitizeInLowWord：高字非有限时先丢掉低字），所以这里重新放行 fp16 —— 否则 fp16 的
+        // a==1 长 r0 形状（L1_022/129/139/159/211/260/264/291）会退回单核串行，慢 5~30 倍。
+        useRSplitR0_ = EN_DGAMMA && EN_DBETA && !useChannelLane_ && !useRSplit_ && (blockNum_ > aDim_) &&
+                       (aDim_ <= RS_MAX_A_DIM) && (r1Dim_ <= RS_MAX_R1_SMALL) && (r0Dim_ >= RS_MIN_R0);
+        gmOffset_ = (useRSplit_ || useRSplitR0_) ?
+                        0 :
+                        (GetBlockIdx() < tilingData->tailBlockNum ?
+                             (GetBlockIdx() * tilingData->tailBlockDim) :
+                             (tilingData->tailBlockNum * tilingData->tailBlockDim +
+                              (GetBlockIdx() - tilingData->tailBlockNum) * tilingData->formerBlockDim));
         /* ub切r0相关参数，涉及ub间二分累加 */
         ubRDimFactor_ = tilingData->ubRDimFactor;
         ubRDimLoopNum_ = tilingData->ubRDimLoopNum;
@@ -103,7 +123,7 @@ public:
             InitChannelLaneBuffers();
             return;
         }
-        if (useRSplit_) {
+        if (useRSplit_ || useRSplitR0_) {
             InitRSplitBuffers(workspace);
             return;
         }
@@ -132,6 +152,10 @@ public:
         }
         if (useRSplit_) {
             ProcessRSplit();
+            return;
+        }
+        if (useRSplitR0_) {
+            ProcessRSplitR0();
             return;
         }
         for (int64_t i = 0; i < aDimPerCore_; i++) {
@@ -691,10 +715,12 @@ public:
                    static_cast<int64_t>(sizeof(float));
         aDimPad64_ = (aDim_ + static_cast<int64_t>(VL_FP32) - 1) / static_cast<int64_t>(VL_FP32) *
                      static_cast<int64_t>(VL_FP32);
-        rowsPerCore_ = (r1Dim_ + blockNum_ - 1) / blockNum_;
+        const int64_t splitDim = useRSplitR0_ ? r0Dim_ : r1Dim_; // 待切分的维（r1 或 r0）
+        rowsPerCore_ = (splitDim + blockNum_ - 1) / blockNum_;
         r1Begin_ = GetBlockIdx() * rowsPerCore_;
-        r1End_ = r1Begin_ + rowsPerCore_ > r1Dim_ ? r1Dim_ : r1Begin_ + rowsPerCore_;
-        activeCores_ = (r1Dim_ + rowsPerCore_ - 1) / rowsPerCore_;
+        r1End_ = r1Begin_ + rowsPerCore_ > splitDim ? splitDim : r1Begin_ + rowsPerCore_;
+        elemsPerCore_ = useRSplitR0_ ? (r1End_ - r1Begin_) : (r1End_ - r1Begin_) * r0Dim_;
+        activeCores_ = (splitDim + rowsPerCore_ - 1) / rowsPerCore_;
         if (activeCores_ > blockNum_) {
             activeCores_ = blockNum_;
         }
@@ -739,11 +765,76 @@ public:
         }
     }
 
+    // R0 跨核切分（r1Dim 很小）：本核处理 r0 的 [r1Begin_, r1End_) 段、全部 aDim 个通道
+    // 和全部 r1Dim 行。与 ProcessRSplit 共用 workspace 布局与跨核合并
+    // （InitReduceBuffersRSplit / ReduceAndFinalizeRSplit）。
+    // 原实现只放行 r1Dim==1；推广到 r1Dim<=RS_MAX_R1_SMALL：r1 只有 2~8 行时按 r1 切核
+    // 只有 r1Dim 个核有活（L1_245 r1=2,a=2：2 核 ≈0.5ms），改按 r0 切核可吃满 72 核。
+    __aicore__ inline void ProcessRSplitR0()
+    {
+        if (r1End_ > r1Begin_) {
+            LocalTensor<float> outT = partOutQue_.template AllocTensor<float>();
+            __local_mem__ float* out = (__local_mem__ float*)outT.GetPhyAddr();
+            for (int64_t c = 0; c < aDim_; ++c) {
+                InitCompAcc();
+                for (int64_t q = 0; q < r1Dim_; ++q) {
+                    // 元素偏移 = r1*a*r0 + c*r0 + r0 段起点；r1Dim==1 时退化成原来的 c*r0Dim_
+                    const int64_t base = q * aDim_ * r0Dim_ + c * r0Dim_;
+                    for (int64_t p = r1Begin_; p < r1End_; p += static_cast<int64_t>(ubRDimFactor_)) {
+                        int64_t len = r1End_ - p;
+                        if (len > static_cast<int64_t>(ubRDimFactor_)) {
+                            len = static_cast<int64_t>(ubRDimFactor_);
+                        }
+                        ProcessChunk(base + p, static_cast<uint32_t>(len));
+                    }
+                }
+                ReduceLanesToPartial(c, out);
+            }
+            partOutQue_.EnQue(outT);
+            outT = partOutQue_.template DeQue<float>();
+            DataCopyExtParams params;
+            params.blockCount = 1;
+            params.blockLen = static_cast<uint32_t>(aDim_ * sizeof(float));
+            params.srcStride = 0;
+            params.dstStride = 0;
+            const int64_t wsStride = blockNum_ * aDim_;
+            for (int64_t w = 0; w < FOUR; ++w) {
+                DataCopyPad(wsGm_[w * wsStride + GetBlockIdx() * aDim_], outT[static_cast<uint32_t>(w * aDimPad_)],
+                            params);
+            }
+            partOutQue_.FreeTensor(outT);
+        }
+        PipeBarrier<PIPE_ALL>();
+        SyncAll();
+        if (GetBlockIdx() == 0) {
+            pipe_->Reset();
+            InitReduceBuffersRSplit();
+            ReduceAndFinalizeRSplit();
+        }
+    }
+
+    // 处理一个 r0 段（长度 <= ubRDimFactor_）：搬 dy/x 并累加 S0/S1 到 lane 累加器
+    __aicore__ inline void ProcessChunk(int64_t offset1, uint32_t len)
+    {
+        CopyInDyOne(offset1, len);
+        LocalTensor<DY_TYPE> dyLocal = dyInQue_.template DeQue<DY_TYPE>();
+        if constexpr (EN_DBETA || EN_DGAMMA) {
+            AccumDbeta(dyLocal, static_cast<int64_t>(len), 0);
+        }
+        if constexpr (EN_DGAMMA) {
+            CopyInXOne(offset1, len);
+            LocalTensor<DY_TYPE> xLocal = xInQue_.template DeQue<DY_TYPE>();
+            AccumDgamma(dyLocal, xLocal, static_cast<int64_t>(len), 0);
+            xInQue_.FreeTensor(xLocal);
+        }
+        dyInQue_.FreeTensor(dyLocal);
+    }
+
     // 两字 lane 累加器 -> lane0 的 4 个字，按 [word][channel] 写进 out（out 是 VECOUT 队列缓冲）
     __aicore__ inline void ReduceLanesToPartial(int64_t c, __local_mem__ float* out)
     {
         __local_mem__ float* acc = CompAccAddr();
-        const uint32_t laneCount = Comp::CompLaneBound((r1End_ - r1Begin_) * r0Dim_);
+        const uint32_t laneCount = Comp::CompLaneBound(elemsPerCore_);
         const uint32_t ch = static_cast<uint32_t>(c);
         const uint32_t aPad = static_cast<uint32_t>(aDimPad_);
         __VEC_SCOPE__
@@ -827,12 +918,20 @@ public:
             MicroAPI::DataCopy(lo0, part + wordStride);
             MicroAPI::DataCopy(hi1, part + DIGIT_TWO * wordStride);
             MicroAPI::DataCopy(lo1, part + DIGIT_THREE * wordStride);
+            // 高字一旦饱和成 +-Inf，该核的低字残差就只是 Inf 相减后的 NaN：先丢掉，否则
+            // CompAddPair 的第二个 TwoSum(-Inf, NaN) 会把高字也变成 NaN。默认路径（单核累加后
+            // 直接 finalize）本来就是这个语义（CompFinalizeDgammaDbeta 在 |hi|>FLT_MAX 时清零低字），
+            // fp16 的 L1_rangebound_highpre_341（x 全 +Inf）曾是这条路径唯一的 NaN/Inf 形态差异。
+            Comp::SanitizeInLowWord<half>(hi0, lo0, pregMask);
+            Comp::SanitizeInLowWord<half>(hi1, lo1, pregMask);
             for (uint16_t i = 1; i < nCores; ++i) {
                 MicroAPI::DataCopy(ph, part + static_cast<uint32_t>(i) * aPad);
                 MicroAPI::DataCopy(pl, part + wordStride + static_cast<uint32_t>(i) * aPad);
+                Comp::SanitizeInLowWord<half>(ph, pl, pregMask);
                 Comp::CompAddPair<float>(hi0, lo0, ph, pl, pregMask);
                 MicroAPI::DataCopy(ph, part + DIGIT_TWO * wordStride + static_cast<uint32_t>(i) * aPad);
                 MicroAPI::DataCopy(pl, part + DIGIT_THREE * wordStride + static_cast<uint32_t>(i) * aPad);
+                Comp::SanitizeInLowWord<half>(ph, pl, pregMask);
                 Comp::CompAddPair<float>(hi1, lo1, ph, pl, pregMask);
             }
             LoadOneTensor<float>(meanPtr, meanReg, pregMask, 0);
@@ -861,6 +960,8 @@ private:
     int64_t r1End_{0};
     int64_t rowsPerCore_{0};
     int64_t activeCores_{1};
+    int64_t elemsPerCore_{0}; // 本核负责的元素数（r1 模式 = 行数×r0；r0 模式 = r0 段长）
+    bool useRSplitR0_{false};
     int64_t aDimPad_{8};
     int64_t aDimPad64_{64};
     TQue<QuePosition::VECOUT, 1> partOutQue_;

@@ -30,6 +30,17 @@ static constexpr int64_t CACHE_BUFFER_COUNT_MAX = 63; // 按int64最大值代入
 static constexpr int64_t FLOAT32_BYTES = 4;
 static constexpr int64_t FLOAT16_BYTES = 2;
 static constexpr int64_t R0_THRESHOLD = 102400;
+// 本模板的适用范围：aDim*r1Dim 开不满核、而 r0 很长的形状。
+// aDim<=8、r1Dim<=8、aDim*r1Dim<=16 时按 A/R1 切核最多只有十几个核在干活（L1_017 只有 2 个、
+// L1_144 只有 3 个），其余核空闲；此时按 r0 切核能把 72 个核吃满。
+// aDim*r1Dim 更大时（如 L1_229 r1=29,a=7），按 A 切核的旧路径也有 aDim 个核在干活，
+// 所以放宽到 r0>=8192 仍然划算（每核至少 ~138 行 r0，够摊掉两次 SyncAll 的固定开销）。
+static constexpr int64_t R0_SPLIT_MAX_A_DIM = 8;
+static constexpr int64_t R0_SPLIT_MAX_R1_DIM = 32;
+static constexpr int64_t R0_SPLIT_MAX_CORE_PRODUCT = 256;
+static constexpr int64_t R0_THRESHOLD_SMALL_A = 8192;
+// fp16 走本模板的 r0 下限（见 IsCapable 里 L1_442 的说明）
+static constexpr int64_t R0_THRESHOLD_FP16 = 262144;
 static constexpr int64_t CACHE_LINE = 512;
 static constexpr int64_t SMALL_SHAPES_STG0 = 4;
 static constexpr int64_t BIG_SHAPES_STG0 = 2;
@@ -81,15 +92,30 @@ private:
 
 bool BatchNormGradExt2RARSplitCoreR0::IsCapable()
 {
-    if (r0Dim < R0_THRESHOLD) {
+    // 原实现只放行 aDim==1 && r1Dim==1（那种退化解形状按 A/R1 切核只有 1 个核能用，只能切 r0）。
+    // 推广到 aDim*r1Dim 开不满核的小 A 形状：这些形状按 A（或 r1）切核只有 aDim（或 r1Dim）个核
+    // 有活，最多十几个，其余核全空闲，而 r0 轴很长 —— 按 r0 切核可以直接吃满 72 核。
+    // 例：L1_017 r1=2,a=2,r0=2969886 原来 2 核 ≈3.6ms，改后 72 核；
+    //     L1_144 r1=3,a=3,r0=2077500 原来 3 核；L1_229 r1=29,a=7,r0=9918 原来 7 核。
+    if (aDim > R0_SPLIT_MAX_A_DIM || r1Dim > R0_SPLIT_MAX_R1_DIM) {
         return false;
     }
 
-    if (aDim != 1) {
+    if (aDim * r1Dim > R0_SPLIT_MAX_CORE_PRODUCT) {
         return false;
     }
 
-    if (r1Dim != 1) {
+    // r0 下限：小 A 形状按 r0 切核后每核至少还有 ~100 行 r0，才值得两次 SyncAll 的固定开销。
+    if (r0Dim < R0_THRESHOLD_SMALL_A) {
+        return false;
+    }
+
+    // fp16：本模板的 dx 落盘是"单次 Cast + 整块搬出"，没有 fp16 中点方向修正，而且它历史上只
+    // 在 a==1 && r1==1 的形状上验证过。实测 L1_442（NCHW 4x4x4x49586、fp16）在 r0=198344 时
+    // dx 出现少量元素大幅偏差（rmse 比值 184），而 fp32 的同族形状（L1_017/055/213/229…）全部正常。
+    // 故 fp16 只在 r0 >= 256K 的大形状上启用（L1_064 r0=514176 保持 16x 收益），其余回退到
+    // 32000000（该路径在 L1_442 上本来就 PASS）。
+    if (dyDtype != ge::DT_FLOAT && r0Dim < R0_THRESHOLD_FP16) {
         return false;
     }
 

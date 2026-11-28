@@ -32,6 +32,9 @@ static constexpr int64_t BNG_PER_CORE_PROCESS_MIN_UB_SIZE = 1024;
 // 与 kernel batch_norm_grad_ext2_infer.h 的 RS_MAX_A_DIM / RS_MIN_R1 保持一致
 static constexpr int64_t RS_MAX_A_DIM = 8;
 static constexpr int64_t RS_MIN_R1 = 16;
+static constexpr int64_t RS_MIN_R0 = 8192;
+// R0 跨核切分允许的最大 r1 行数（与 kernel batch_norm_grad_ext2_infer.h 的 RS_MAX_R1_SMALL 一致）
+static constexpr int64_t RS_MAX_R1_SMALL = 8;
 
 class BatchNormGradExt2InferTiling : public BatchNormGradExt2InferBase {
 public:
@@ -267,9 +270,17 @@ ge::graphStatus BatchNormGradExt2InferTiling::DoOpTilingForStage1()
     // ≈1ms。改为按 r1 切核：blockNum 提到满核数，每核处理 r1 的一段、全部通道，把每核每通道 4 个 dd
     // 字（s0hi/s0lo/s1hi/s1lo，workspace 已按该口径预留）落盘，SyncAll 后 0 号核补偿合并 + finalize
     // （kernel：同文件的 useRSplit_ 分支，条件必须与 kernel 侧完全一致）。
-    rSplitMode = enableDgamma && enableDbeta && (aDim <= RS_MAX_A_DIM) &&
-                 (aDim < static_cast<int64_t>(aicoreParams_.numBlocks)) && (r1Dim >= RS_MIN_R1) &&
-                 (aDim * FOUR <= static_cast<int64_t>(aicoreParams_.numBlocks));
+    const int64_t numBlocksAll = static_cast<int64_t>(aicoreParams_.numBlocks);
+    const bool rSplitR1 = enableDgamma && enableDbeta && (aDim <= RS_MAX_A_DIM) && (aDim < numBlocksAll) &&
+                          (r1Dim >= RS_MIN_R1) && (aDim * FOUR <= numBlocksAll);
+    // r1Dim 很小（aDim==1 的退化解形状，如 L1_170 NCHW 1x1x26843545x1）：旧实现 blockNum = aDim = 1，
+    // 2680 万元素单核归约 ≈11.6ms（msprof：71 个 block 只有 1 个在干活）。改为按 r0 切分。
+    // 推广到 r1Dim<=RS_MAX_R1_SMALL（L1_245 r1=2,a=2,r0=299512：按 r1 切核只有 2 个核，522us）。
+    // 条件必须与 kernel 侧 useRSplitR0_ 完全一致（含 fp16：非有限形态的差异已在 kernel 的
+    // ReduceAndFinalizeRSplit 里用 SanitizeInLowWord 修掉，见该处注释与 L1_rangebound_highpre_341）。
+    const bool rSplitR0 = enableDgamma && enableDbeta && (aDim <= RS_MAX_A_DIM) && (aDim < numBlocksAll) &&
+                          (r1Dim <= RS_MAX_R1_SMALL) && (r0Dim >= RS_MIN_R0);
+    rSplitMode = rSplitR1 || rSplitR0;
     if (rSplitMode) {
         subTilingKey = BNG_RAR_RECOMPUTE_SPLIT_R0_INFER;
     }

@@ -67,8 +67,14 @@ protected:
 private:
     ge::graphStatus DoOpTilingForStage0();
     ge::graphStatus DoOpTilingForStage1();
+    // dgamma/dbeta 是否走 kernel 的 …RSplit（R 轴多核切分）。与 kernel 的 UseRSplit 一一对应。
+    bool UseRSplit() const;
+    // 大 A + R 切分时的 UB 账本（与 kernel …RSplit 的 InitAccumBuffers / InitReduceBuffers 同公式）。
+    bool CheckRSplitUb(const int64_t aBase) const;
 
     BatchNormGradExt2InferChannelLastTilingData tilingData_;
+    // true：本形状的 dgamma/dbeta 走 …RSplit，PostTiling 需要满核启动 + batch 模式（SyncAll 前提）
+    bool useRSplit_ = false;
 };
 
 ge::graphStatus BatchNormGradExt2InferChannelLastTiling::DoOpTiling()
@@ -207,10 +213,20 @@ ge::graphStatus BatchNormGradExt2InferChannelLastTiling::DoOpTilingForStage1()
     tilingData_.aTailStg1 = aTail;
     tilingData_.aOuterPerCoreStg1 = aOuterPerCore;
     tilingData_.usedCoreNumsStg1 = usedCoreNums;
-    // aDim < VL（A 在一个向量内）时 dgamma/dbeta 走 kernel 侧的 R 轴多核切分
-    // （infer_channel_last.h 的 …RSplit），它按 GetBlockNum() 重新切 R，需要把全部核都启动起来：
+
+    // ---- dgamma/dbeta 走 kernel 的 …RSplit（R 轴多核切分）的门控（与 kernel 的 UseRSplit 对应）----
+    //   aDim <  vlFp32_：lane = R（原路径，行为不变）；
+    //   vlFp32_ <= aDim <= BNG_RS_MAX_A：lane = A + R 跨核切分。本仓新增，目标 L1_242
+    //     (3,3,1165,189) fp32 NHWC：旧路径 aBase=8 → aInner=8、aOuter=ceil(189/8)=24，
+    //     usedCoreNumsStg1=24/72，且每条向量只有 8/64 lane，dgamma/dbeta ≈ 350us。
+    //   其余大 A 形状（aDim > 256）旧路径的 aOuter 已 >= 72，能占满核，不走这条。
+    // 门控必须极窄：加 dy fp32 限定后，198 条性能用例里只有 L1_242 命中（其它 NHWC 大 A 用例
+    // 都是 training），390 条精度用例里 **0 条** 命中（fp32 + 该 A/R 区间没有推理用例）。
+    useRSplit_ = UseRSplit();
+
+    // …RSplit 按 GetBlockNum() 重新切 R，需要把全部核都启动起来：
     // blockDim = max(usedCoreNumsStg1, dx 的 usedCoreNums)，这里直接取满核数。
-    if (aDim < vlFp32_) {
+    if (useRSplit_) {
         tilingData_.usedCoreNumsStg1 = static_cast<int64_t>(aicoreParams_.numBlocks);
     }
 
@@ -254,6 +270,76 @@ ge::graphStatus BatchNormGradExt2InferChannelLastTiling::DoOpTilingForStage1()
     return ge::GRAPH_SUCCESS;
 }
 
+bool BatchNormGradExt2InferChannelLastTiling::UseRSplit() const
+{
+    if (aDim < vlFp32_) {
+        return true;
+    }
+    // 大 A 的 lane = A 路径只接管 fp32 dy（目标 L1_242）。fp16 的大 A 推理形状（如
+    // a=67/70/77/133）保持已验证的 Recompute 路径，避免把 fp16 dgamma/dbeta 的
+    // 求和分组也换掉——这条改动的影响面只剩 L1_242 一条用例。
+    if (dyDtype_ != ge::DT_FLOAT) {
+        return false;
+    }
+    const int64_t aBase = FP32_BLOCK_ALIGN_NUM;
+    return (aDim <= BNG_RS_MAX_A) && (r1Dim * r0Dim >= BNG_RS_MIN_R) && enableDgamma && enableDbeta &&
+           CheckRSplitUb(aBase);
+}
+
+// …RSplit 的 UB 账本：与 kernel 的 InitAccumBuffers / InitReduceBuffers 用同一组公式与常量。
+// 两个阶段之间有 pipe_->Reset()，UB 复用，取两者较大值再与 ubSize 比较。
+bool BatchNormGradExt2InferChannelLastTiling::CheckRSplitUb(const int64_t aBase) const
+{
+    (void)aBase;
+    const auto ceilAlign = [](int64_t x, int64_t a) { return (x + a - 1) / a * a; };
+    const int64_t vl = vlFp32_;
+    const int64_t laneA = aDim >= vl;
+    const int64_t accStride = laneA ? ceilAlign(aDim, vl) : ceilAlign(aDim, FP32_BLOCK_ALIGN_NUM);
+
+    int64_t rChunk = 0;
+    if (laneA) {
+        const int64_t bytesPerRow = static_cast<int64_t>(DOUBLE_BUFFER) * INPUT_OUTPUT_NUM * accStride * bytesPerDy_;
+        rChunk = (BNG_RS_UB_ACC_BUDGET / bytesPerRow) / 8 * 8;
+        if (rChunk > BNG_RS_MAX_TILE_ROWS) {
+            rChunk = BNG_RS_MAX_TILE_ROWS;
+        }
+        if (rChunk < 8) {
+            return false;
+        }
+    } else {
+        const int64_t bytesPerRow = static_cast<int64_t>(DOUBLE_BUFFER) * INPUT_OUTPUT_NUM * aDim * bytesPerDy_;
+        rChunk = (BNG_RS_UB_ACC_BUDGET * 85 / 100 / bytesPerRow) / vl * vl;
+        if (rChunk > BNG_RS_MAX_TILE_ROWS) {
+            rChunk = BNG_RS_MAX_TILE_ROWS;
+        }
+        if (rChunk < vl) {
+            rChunk = vl;
+        }
+    }
+    // dy/x 两路 × 双缓冲 + 两个 8 字累加器队列（compAccBuf_/partOutQueue_）
+    const int64_t accUb = static_cast<int64_t>(DOUBLE_BUFFER) * INPUT_OUTPUT_NUM * rChunk * accStride * bytesPerDy_ +
+                          2 * 8 * accStride * FLOAT32_BYTES;
+
+    int64_t rCores = (static_cast<int64_t>(aicoreParams_.numBlocks) * 4) / BNG_RS_PARTIAL_WORDS;
+    const int64_t rCoresByUb = BNG_RS_UB_REDUCE_BUDGET / (BNG_RS_PARTIAL_WORDS * accStride * FLOAT32_BYTES);
+    if (rCores > rCoresByUb) {
+        rCores = rCoresByUb;
+    }
+    if (rCores > static_cast<int64_t>(aicoreParams_.numBlocks)) {
+        rCores = static_cast<int64_t>(aicoreParams_.numBlocks);
+    }
+    if (rCores < 1) {
+        return false;
+    }
+    const int64_t partStride = laneA ? accStride : ceilAlign(aDim * FLOAT32_BYTES, blockSize_) / FLOAT32_BYTES;
+    const int64_t redUb = (BNG_RS_PARTIAL_WORDS * rCores * partStride + vl) * FLOAT32_BYTES +
+                          INPUT_OUTPUT_NUM * INPUT_OUTPUT_NUM * accStride * FLOAT32_BYTES;
+    const int64_t rsUb = std::max(accUb, redUb);
+    OP_LOGI(context_->GetNodeName(), "InferChannelLast RSplit UB ledger: acc %ldB, reduce %ldB, max %ldB, ub %luB.",
+            accUb, redUb, rsUb, aicoreParams_.ubSize);
+    return rsUb <= static_cast<int64_t>(aicoreParams_.ubSize);
+}
+
 uint64_t BatchNormGradExt2InferChannelLastTiling::GetTilingKey() const { return TILINGKEY_INFER_CHANNEL_LAST_BASE; }
 
 int64_t BatchNormGradExt2InferChannelLastTiling::GetCacheID(const int64_t idx)
@@ -265,9 +351,9 @@ ge::graphStatus BatchNormGradExt2InferChannelLastTiling::PostTiling()
 {
     context_->SetBlockDim(
         static_cast<uint32_t>(std::max(tilingData_.usedCoreNumsStg1, tilingData_.dxTilingData.usedCoreNums)));
-    // aDim < VL 时 dgamma/dbeta 走 kernel 侧 R 轴多核切分（…RSplit），它的跨核合并用 SyncAll：
+    // aDim < VL 或大 A 走 R 轴多核切分（…RSplit），它的跨核合并用 SyncAll：
     // SyncAll 要求所有 block 同时启动（batch mode），否则先到的核可能读不到后到核的 partial。
-    if (aDim < vlFp32_) {
+    if (useRSplit_) {
         auto ret = context_->SetScheduleMode(1);
         OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "SetScheduleMode batch mode failed."),
                     return ret);

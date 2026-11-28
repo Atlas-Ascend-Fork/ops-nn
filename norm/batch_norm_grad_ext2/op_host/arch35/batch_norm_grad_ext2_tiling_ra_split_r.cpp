@@ -39,6 +39,35 @@ constexpr int64_t CONST_ONE = 1;
 constexpr int64_t CONST_FUOR = 4;
 constexpr int64_t RECOMPUTE_OR_SPLITR_SHAPE = 1024;
 
+// ---------------------------------------------------------------------------------------------
+// kernel 侧 dgamma/dbeta "lane = r" 归约的门控（必须与
+// op_kernel/arch35/batch_norm_grad_ext2_ra_split_r_regbase.h 的 kRLane* / EnableRLaneDd
+// 逐字一致；kernel 里的 r0Dim == 1 由本模板 IsCapable 保证，所以这里多一个 r0Dim 判断、
+// 语义等价）。
+//
+// 为什么只给"通道极少、R 极长"的形状：旧 stage0 把 lane 当通道用，a = 3 时一条 64-lane 向量
+// 只有 3 条有效（4.7%），L1_168（NHWC (5758,84,3,3)、fp32、is_training=true，融合后
+// r1 = 1,451,016 / a = 3 / r0 = 1）实测 588.8us、aiv_vec_ratio = 0.951（纯向量受限）。
+// 新路径把 r 放进 lane，每元素指令数约降 21×。
+//
+// host 不需要改 tilingKey / workspace / stage1：新路径的 partial 仍是
+// workspace [word][core][channel]（6 段 hi/lo/sat × usedCoreNum × aDim，见 WORKSPACE_NUM），
+// 这里用同一判据做两件事：(1) 按同一 UB 预算校验 kernel 的 stage0 tile 放得下；(2) 日志。
+// ---------------------------------------------------------------------------------------------
+static constexpr int64_t BNG_RLANE_MAX_A_DIM = 8;
+static constexpr int64_t BNG_RLANE_MIN_R1 = 65536;
+static constexpr int64_t BNG_RLANE_CORE_FACTOR = 4;
+static constexpr int64_t BNG_RLANE_TILE_BUDGET_BYTES = 128 * 1024;
+static constexpr int64_t BNG_RLANE_CHUNK_CAP = 4096;
+
+static bool EnableRLaneDd(int64_t aDimV, int64_t r0DimV, int64_t r1DimV, int64_t usedCoreNumV)
+{
+    // aDimV >= 2：a==1 的形状保持旧路径（见 kernel 侧同名函数的注释：L1_rangebound_highpre_341
+    // 在 lane=r 归约下 dgamma 出现 NaN/Inf 不匹配）。
+    return (aDimV >= 2) && (aDimV <= BNG_RLANE_MAX_A_DIM) && (r0DimV == 1) && (r1DimV >= BNG_RLANE_MIN_R1) &&
+           (aDimV * r1DimV >= BNG_RLANE_CORE_FACTOR * usedCoreNumV);
+}
+
 bool BatchNormGradExt2TilingRASplitR::IsCapable()
 {
     if (r0Dim != 1 || r1Dim < R_LOOP_FACTOR || r1Dim < aDim) {
@@ -63,6 +92,9 @@ ge::graphStatus BatchNormGradExt2TilingRASplitR::DoOpTiling()
     blockFactor_ = std::max(R_LOOP_FACTOR, blockFactor);
     usedCoreNum_ = Ops::Base::CeilDiv(r1Dim, blockFactor_);
     tailBlockFactor_ = (r1Dim % blockFactor_ == 0) ? blockFactor_ : r1Dim % blockFactor_;
+    // dgamma/dbeta 归约路径（kernel 内分支，不改 tilingKey）：见文件头的 EnableRLaneDd。
+    // dy 必须 fp32 —— 与 kernel 的 IsSameType<DY_TYPE, float> 一一对应（fp16 形状保持旧路径）。
+    rLaneDd_ = (dyDtype == ge::DT_FLOAT) && EnableRLaneDd(aDim, r0Dim, r1Dim, usedCoreNum_);
     aFactor_ = std::min(Ops::Base::GetVRegSize(context_) / dyTypeSize_, aDim);
     aFactorAlign_ = Ops::Base::CeilAlign(aFactor_, static_cast<int64_t>(blockSize / dyTypeSize_));
     aLoopTimes_ = Ops::Base::CeilDiv(aDim, aFactorAlign_);
@@ -104,6 +136,24 @@ ge::graphStatus BatchNormGradExt2TilingRASplitR::Stage0Stage1UbTiling()
     OP_CHECK_IF(ubSize < oneStepUbSize,
                 OP_LOGE_WITHOUT_REPORT(context_, "ubSize %lu less than oneStepUbSize: %lu.", ubSize, oneStepUbSize),
                 return ge::GRAPH_FAILED);
+    if (rLaneDd_) {
+        // kernel 的新 stage0：dy/x 各双缓冲 [aDim][chunk]，chunk 由固定 UB 预算推出
+        // （与 kernel 的 ComputeRLaneChunk 同一公式：预算 / (2 张量 × 2 缓冲 × sizeof) / aDim，
+        //   向下取整到整向量 VL），外加每通道 6 段的持久 lane 累加器。
+        const int64_t elemBudget = BNG_RLANE_TILE_BUDGET_BYTES / (2 * 2 * dyTypeSize_);
+        int64_t chunk = elemBudget / aDim;
+        chunk = chunk / vlFp32 * static_cast<int64_t>(vlFp32);
+        chunk = std::min(chunk, BNG_RLANE_CHUNK_CAP);
+        chunk = std::max(chunk, static_cast<int64_t>(vlFp32));
+        const int64_t rLaneTileUb = 2 * 2 * aDim * chunk * dyTypeSize_;
+        const int64_t rLaneAccUb = 6 * aDim * static_cast<int64_t>(vlFp32) * FLOAT_BYTE_SIZE;
+        OP_CHECK_IF(ubSize < rLaneTileUb + rLaneAccUb,
+                    OP_LOGE_WITHOUT_REPORT(context_, "rLaneDd ubSize %lu less than tile %ld + acc %ld.", ubSize,
+                                           rLaneTileUb, rLaneAccUb),
+                    return ge::GRAPH_FAILED);
+        OP_LOGI(context_->GetNodeName(), "rLaneDd enabled: aDim %ld, r1Dim %ld, usedCoreNum %ld, rChunk %ld", aDim,
+                r1Dim, usedCoreNum_, chunk);
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -148,14 +198,14 @@ void BatchNormGradExt2TilingRASplitR::PrintTilingData()
             "binaryFoldPoint is %ld, binaryBlockTail is %ld, lastCoreBlockCnt is %ld, lastCoreFoldPoint is %ld, "
             "lastCoreLoopTail is %ld, aFactor %ld, aFactorAlign is %ld, aFactorTail is %ld, aLoopTimes is %ld, "
             "dxLoopFactor %ld, dxLoopTail is %ld, dxLoopTimes %ld, dxLastCoreFactor %ld, dxLastCoreTail is %ld, "
-            "dxLastCoreTimes %ld, cacheBuffCnt is %ld, tilingKey is %ld",
+            "dxLastCoreTimes %ld, cacheBuffCnt is %ld, rLaneDd is %d, tilingKey is %ld",
             usedCoreNum_, tilingData_.rDim, tilingData_.aDim, tilingData_.blockFactor, tilingData_.tailBlockFactor,
             tilingData_.rLoopFactor, tilingData_.binaryBlockCnt, tilingData_.binaryFoldPoint,
             tilingData_.binaryBlockTail, tilingData_.lastCoreBlockCnt, tilingData_.lastCoreFoldPoint,
             tilingData_.lastCoreLoopTail, tilingData_.aFactor, tilingData_.aFactorAlign, tilingData_.aFactorTail,
             tilingData_.aLoopTimes, tilingData_.dxLoopFactor, tilingData_.dxLoopTail, tilingData_.dxLoopTimes,
             tilingData_.dxLastCoreFactor, tilingData_.dxLastCoreTail, tilingData_.dxLastCoreTimes,
-            tilingData_.cacheBuffCnt, GetTilingKey());
+            tilingData_.cacheBuffCnt, static_cast<int32_t>(rLaneDd_), GetTilingKey());
     return;
 }
 

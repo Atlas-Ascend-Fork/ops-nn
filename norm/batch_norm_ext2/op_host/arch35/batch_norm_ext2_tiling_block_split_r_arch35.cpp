@@ -165,9 +165,17 @@ ge::graphStatus BatchNormExt2BlockSplitRTiling::DoOpTiling()
                                   Ops::Base::CeilAlign(static_cast<int64_t>(aicoreParams_.blockDim),
                                                        fp32EleNumPerBlock) *
                                   aAlignSize;
-    int64_t ubSizeCanUse = aicoreParams_.ubSize - blockDimAlignSize - rFactorMaxAlignSize - allCoreLowAlignSize -
+    int64_t ubSizeCanUse = static_cast<int64_t>(aicoreParams_.ubSize) - blockDimAlignSize - rFactorMaxAlignSize -
+                           allCoreLowAlignSize -
                            aAlignSize * (runningMeanVarNodeNum + gammaBetaNodeNum + BATCH_MEAN_VAR_NODE_NUM) -
                            aAlignSize * MEAN_LOW_EXTRA_NODE_NUM - UB_RESERVE_SIZE;
+    // 固定开销（含 32KB 余量与两块 all-core 低位肢）逼近 ubSize 时 ubSizeCanUse 可能非正：
+    // 此时 FloorDiv 得到负的 rUbFactor，下游 rGroups / usedCoreNums_ 会连带算成负值，直到末尾
+    // 的 rUbFactor <= 0 才拦下，且日志仍按 "rUbFactor == 0" 打印，掩盖真实成因。与 RAR 模板
+    // 同口径在这里显式拦下并交回框架（GRAPH_PARAM_INVALID 即"换下一个模板"的信号）。
+    OP_CHECK_IF(ubSizeCanUse <= 0,
+                OP_LOGI(context_->GetNodeName(), "BatchNormExt2BlockSplitRTiling ubSizeCanUse is not positive."),
+                return ge::GRAPH_PARAM_INVALID);
     int64_t rUbFactor = Ops::Base::FloorDiv(ubSizeCanUse, aAlignSize * (inOutNodeNum + TBUF_NODE_NUM));
     rUbFactor = std::min(rUbFactor, batchNormTilingData.get_patternR());
     rUbFactor = Ops::Base::FloorAlign(rUbFactor, RA_BINARY_ADD_THRESHOLD);

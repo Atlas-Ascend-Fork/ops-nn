@@ -1938,7 +1938,7 @@ private:
                     Add(saveVar, saveVar, runningVar, pregLoop);
                 }
 
-                StoreTensorForDtypeT<T2>(runningVarOutUbAddr, saveVar, pregLoop, k * VL_FP32);
+                StoreTensorForDtypeT<T2>(runningVarOutUbAddr, saveVar, pregLoop, k * VL_F32);
 
                 // running mean
                 LoadAlign(mean, ((__ubuf__ float*)batchMeanTensorAddr + k * VL_F32));
