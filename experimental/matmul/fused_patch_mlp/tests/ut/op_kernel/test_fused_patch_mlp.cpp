@@ -190,7 +190,7 @@ void RunOneCase(const std::string& dtype, uint64_t tilingKey, uint32_t elementSi
     AscendC::GmFree(y);
     AscendC::GmFree(workspace);
     AscendC::GmFree(rawTiling);
-    kernel_ut::RunCompareData(directory, {"'" + dtype + "'"});
+    ASSERT_TRUE(kernel_ut::RunCompareData(directory, {"'" + dtype + "'"}));
 }
 
 TEST_F(FusedPatchMlpKernelTest, Float16RowWise) { RunOneCase("float16", 1, 2, 0, 64); }
