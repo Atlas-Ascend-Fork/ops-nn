@@ -72,6 +72,7 @@ ge::graphStatus QuantMaxRegbase::GetPlatform()
     size_t usrSize = 2097152;
     uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);
     currentWorkspace[0] = usrSize + sysWorkspaceSize;
 
     return ge::GRAPH_SUCCESS;

@@ -107,8 +107,11 @@ ge::graphStatus FakeQuantAffineCachemaskTiling::Init()
     OP_LOGD(tilingContext->GetNodeName(), "Tiling initing.");
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
     size_t* currentWorkSpace = tilingContext->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, currentWorkSpace);
     currentWorkSpace[0] = sysWorkspaceSize;
-    auto xShape = tilingContext->GetInputShape(0)->GetStorageShape();
+    auto xStorageShape = tilingContext->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, xStorageShape);
+    auto xShape = xStorageShape->GetStorageShape();
     totalLength = xShape.GetShapeSize();
     // 0 维（标量）x 无 GetDim(0) 可读，视为单通道
     headNum = (xShape.GetDimNum() == 0) ? 1 : xShape.GetDim(0);
@@ -121,6 +124,7 @@ ge::graphStatus FakeQuantAffineCachemaskTiling::Init()
             totalLength);
 
     auto compileInfo = tilingContext->GetCompileInfo<FakeQuantAffineCachemaskCompileInfo>();
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, compileInfo);
     coreNum = static_cast<uint32_t>(compileInfo->totalCoreNum);
     OP_LOGD(tilingContext->GetNodeName(), "coreNum %u.", coreNum);
     if (coreNum == 0) {
@@ -128,12 +132,15 @@ ge::graphStatus FakeQuantAffineCachemaskTiling::Init()
     }
     ubSizePlatForm = compileInfo->ubSizePlatForm;
     OP_LOGD(tilingContext->GetNodeName(), "ub_size_platform is %lu.", ubSizePlatForm);
-    auto dType = tilingContext->GetInputDesc(0)->GetDataType();
+    auto xDesc = tilingContext->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, xDesc);
+    auto dType = xDesc->GetDataType();
     coreNum = GetNeedCoreNum(coreNum, dType);
     loopNum = headNum / coreNum;
     remainNum = headNum % coreNum;
 
     auto attrs = tilingContext->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, attrs);
     // A2/A3（非 regbase）路径的 kernel 按 axis=0 的 [headNum, calcLength] 布局索引
     // scale/zero_point，TilingData 无 axis 字段；axis 指向非 0 维时若继续执行会
     // 静默按 axis=0 计算并返回成功。此处显式拒绝非 0 维 axis（aclnn 入口已通过
