@@ -342,15 +342,17 @@ aclnnStatus aclnnAddRmsNormDynamicMxQuantV2(
       <td>When outputRstd is True, the passed-in rstdOut is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_INNER_NULLPTR</td>
-      <td rowspan="9">561103</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>When x3Optional is not a null pointer and all dimensions of x1 except the last one are non-zero, the shape or data type of x3Optional is inconsistent with x1.</td>
+    </tr>
+    <tr>
+      <td rowspan="8">ACLNN_ERR_INNER_NULLPTR</td>
+      <td rowspan="8">561103</td>
       <td>The number of dimensions and data type of the input or output parameters are out of range, or the data types of dstType and yOut do not match.</td>
     </tr>
     <tr>
       <td>The shapes of inputs x1 and x2 and outputs yOut and xOut are not exactly the same.</td>
-    </tr>
-    <tr>
-      <td>When x3Optional is not a null pointer, the shape or data type of x3Optional is inconsistent with that of x1.</td>
     </tr>
     <tr>
       <td>The shapes of gamma and beta (if present) are not exactly the same, or the number of their dimensions is not 1, or the axis length is not equal to the size of the trailing axis of x1, or their types are different.</td>

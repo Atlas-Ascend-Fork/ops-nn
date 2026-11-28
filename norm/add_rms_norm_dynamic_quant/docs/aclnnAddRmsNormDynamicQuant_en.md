@@ -310,6 +310,11 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>161002</td>
       <td>The data type of the input or output is not within the supported range.</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>The shape of the input or output does not meet the constraints, for example, the number of dimensions is out of the supported range.</td>
+    </tr>
   </tbody></table>
 
 ## aclnnAddRmsNormDynamicQuant

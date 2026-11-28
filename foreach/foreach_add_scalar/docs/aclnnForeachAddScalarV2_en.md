@@ -196,8 +196,14 @@ aclnnStatus aclnnForeachAddScalarV2(
     <tr>
       <td>The dimensions of tensors in x or out exceed 8.</td>
     </tr>
-    </tr>
   </tbody></table>
+
+  <!-- npu="950" id13 -->
+  > **NOTE**
+  >
+  > <term>Ascend 950PR&950DT products</term>: When the length of the tensorList of `x` (the number of tensors it contains) is smaller than that of the tensorList of `out` (the number of tensors it contains), the return code and error code are ACLNN_ERR_INNER_TILING_ERROR and 561002.
+
+  <!-- end id13 -->
 
 ## aclnnForeachAddScalarV2
 
