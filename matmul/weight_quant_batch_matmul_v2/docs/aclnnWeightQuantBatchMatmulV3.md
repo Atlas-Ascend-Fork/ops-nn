@@ -767,7 +767,7 @@ A16MxFp4调用示例。
   }
 
   extern "C" aclnnStatus aclnnConvertWeightToINT4PackGetWorkspaceSize(
-      const aclTensor* weight, const aclTensor* weightInt4Pack, uint64_t* workspaceSize, aclOpExecutor** executor);
+      const aclTensor* weight, aclTensor* weightInt4Pack, uint64_t* workspaceSize, aclOpExecutor** executor);
 
   extern "C" aclnnStatus aclnnConvertWeightToINT4Pack(
       void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream);
