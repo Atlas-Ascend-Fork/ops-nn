@@ -72,6 +72,8 @@ struct KDTLGLogTargetTrue {
 template <typename U, typename T = float>
 struct KDTLGLogTargetFalse {
     constexpr static int CAST_MODE_RINT = 1;
+    constexpr static int COMPARE_MODE_EQ = 2;
+    constexpr static int SEL_MODE = 2;
     using OpCopyGrad = Bind<Vec::CopyInBrc<U>, Placeholder::In0<U>>;   // gradOutput
     using OpCopySelf = Bind<Vec::CopyInBrc<U>, Placeholder::In1<U>>;   // self
     using OpCopyTarget = Bind<Vec::CopyInBrc<U>, Placeholder::In2<U>>; // target
@@ -96,8 +98,13 @@ struct KDTLGLogTargetFalse {
     using OpCustom = Bind<Vec::Add<T>, OpLogSubGrad, OpGradMulTargetDivTarget>; // gradOutput * log(target) - gradOutput
                                                                                 // * self + gradOutput * target / target
 
+    using ConstZero = MAKE_CONST(T, 0);
+    using DupZero = Bind<Vec::Duplicate<T>, ConstZero>;
+    using OpGradIsZero = Bind<Vec::Compare<uint8_t, T, COMPARE_MODE_EQ>, OpCopyGradCast, ConstZero>;
+    using OpCustomMasked = Bind<Vec::Select<uint8_t, T, SEL_MODE>, OpGradIsZero, DupZero, OpCustom>;
+
     // 转换回输出类型
-    using OpRes = Bind<Vec::Cast<U, T, CAST_MODE_RINT>, OpCustom>;
+    using OpRes = Bind<Vec::Cast<U, T, CAST_MODE_RINT>, OpCustomMasked>;
 
     using OpCopyYOut = Bind<Vec::CopyOut<U>, Placeholder::Out0<U>, OpRes>;
 
