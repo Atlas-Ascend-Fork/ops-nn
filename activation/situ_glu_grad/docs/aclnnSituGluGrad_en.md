@@ -237,7 +237,7 @@ aclnnStatus aclnnSituGluGrad(
 
 - **Return Value**
 
-  aclnnStatus: return value of status codes. For details, see [aclnn Return Codes](../../../docs/zh/context/aclnn_return_code.md).
+  aclnnStatus: return value of status codes. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -329,7 +329,7 @@ aclnnStatus aclnnSituGluGrad(
 
 ## Example
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/zh/context/compile_and_run_sample.md).
+The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```cpp
   #include <iostream>

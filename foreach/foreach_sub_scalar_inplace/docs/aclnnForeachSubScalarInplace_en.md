@@ -224,7 +224,7 @@ aclnnStatus aclnnForeachSubScalarInplace(
 
 ## Example
 
-The following is sample code for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/zh/context/compile_and_run_sample.md).
+The following is sample code for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>

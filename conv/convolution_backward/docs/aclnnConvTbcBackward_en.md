@@ -116,7 +116,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>self</td>
      <td>Input</td>
      <td>Gradient of the output tensor y with respect to L in the formula. It is the input of the backward convolution.</td>
-     <td>       <ul><li>Supports empty tensors.</li><li>The shape is (N,C<sub>out</sub>,H<sub>out</sub>).</li><li>The data type must meet the data type derivation rule together with the data type of weight (see also <a href="../../../docs/zh/context/deduction_relationship.md">deduction relationship</a>).</li></ul>
+     <td>       <ul><li>Supports empty tensors.</li><li>The shape is (N,C<sub>out</sub>,H<sub>out</sub>).</li><li>The data type must meet the data type derivation rule together with the data type of weight (see also <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
@@ -130,7 +130,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>       <ul>
         <li>Supports empty tensors.</li>
         <li>Shape is (N,C<sub>in</sub>,H<sub>in</sub>).</li>
-        <li>The data type must satisfy the data type derivation rule with the data type of weight (see also <a href="../../../docs/zh/context/deduction_relationship.md">derivation relationship</a>).</li></ul>
+        <li>The data type must satisfy the data type derivation rule with the data type of weight (see also <a href="../../../docs/en/context/deduction_relationship.md">derivation relationship</a>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnConvTbcBackward(
      <td>       <ul>
         <li>Supports empty tensors.</li>
         <li>Shape is (C<sub>out</sub>,C<sub>in</sub>,K).</li>
-        <li>The data type must satisfy the data type derivation rule with the data types of input and self (see also <a href="../../../docs/zh/context/deduction_relationship.md">derivation relationship</a>).</li>
+        <li>The data type must satisfy the data type derivation rule with the data types of input and self (see also <a href="../../../docs/en/context/deduction_relationship.md">derivation relationship</a>).</li>
       </ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>

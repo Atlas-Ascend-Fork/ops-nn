@@ -119,7 +119,7 @@ aclnnStatus aclnnSoftplusBackward(
       <td>threshold(aclScalar*)</td>
       <td>Input</td>
       <td>Threshold in the formula. Values above this threshold revert to a linear function.</td>
-      <td><ul><li>Data types must comply with the data type deduction rules (see <a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>Supports types convertible to FLOAT.</li></ul></td>
+      <td><ul><li>Data types must comply with the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>Supports types convertible to FLOAT.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

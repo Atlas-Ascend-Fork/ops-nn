@@ -40,7 +40,7 @@
 
 ## Function Prototype
 
-Each operator is divided into [two-phase interfaces](../../../docs/zh/context/two_phase_api.md). You must first call the "aclnnKlDivBackwardGetWorkspaceSize" interface to obtain the workspace size required for computation and the executor containing the operator computation flow, and then call the "aclnnKlDivBackward" interface to perform the computation.
+Each operator is divided into [two-phase interfaces](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnKlDivBackwardGetWorkspaceSize" interface to obtain the workspace size required for computation and the executor containing the operator computation flow, and then call the "aclnnKlDivBackward" interface to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnKlDivBackwardGetWorkspaceSize(
@@ -92,7 +92,7 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">gradOutput (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Gradient input of the backward propagation.</td>
-      <td class="tg-0pky">The shape must be able to broadcast to the result shape of <a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcasting</a> self and target.</td>
+      <td class="tg-0pky">The shape must be able to broadcast to the result shape of <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcasting</a> self and target.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -102,7 +102,7 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">self (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Input tensor, the target for which the gradient is computed.</td>
-      <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with target, and must be the same as the shape of out.</td>
+      <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with target, and must be the same as the shape of out.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -112,7 +112,7 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">target (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Ground-truth label.</td>
-      <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with self.</td>
+      <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship with self.</td>
       <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -172,7 +172,7 @@ aclnnStatus aclnnKlDivBackward(
 
 - **Return Value:**
 
-  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/zh/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-stage interface performs input parameter validation and reports an error in the following scenarios:
 
@@ -202,10 +202,10 @@ aclnnStatus aclnnKlDivBackward(
       <td class="tg-0pky">The data types of self and out are inconsistent.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">The shape of gradOutput cannot <a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a> to self or target.</td>
+      <td class="tg-0pky">The shape of gradOutput cannot <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to self or target.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">The shapes of target and self do not satisfy the <a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship.</td>
+      <td class="tg-0pky">The shapes of target and self do not satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> relationship.</td>
     </tr>
     <tr>
       <td class="tg-0lax">The shape of self is different from the shape of out.</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnKlDivBackward(
 
 - **Return Value:**
 
-  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/zh/context/aclnn_return_code.md).
+  aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
@@ -268,7 +268,7 @@ aclnnStatus aclnnKlDivBackward(
 
 ## Example
 
-The following example code is for reference only. For details about compilation and execution, see [Compilation and Running Example](../../../docs/zh/context/compile_and_run_sample.md).
+The following example code is for reference only. For details about compilation and execution, see [Compilation and Running Example](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>

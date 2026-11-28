@@ -221,7 +221,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 ## Example
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/zh/context/compile_and_run_sample.md).
+The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
