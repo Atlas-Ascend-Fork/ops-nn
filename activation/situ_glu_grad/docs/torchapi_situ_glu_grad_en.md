@@ -44,7 +44,7 @@
 
 - Description:
 
-  Backward gradient operator of [situ_glu](../../situ_glu/docs/torchapi_situ_glu.md). Given the forward output gradient `grad_y` and the forward input `x`, this operator differentiates `x` using the SiTU gated linear unit formula and returns the input gradient `grad_x`. The underlying implementation encapsulates `aclnnSituGluGrad`.
+  Backward gradient operator of [situ_glu](../../situ_glu/docs/torchapi_situ_glu_en.md). Given the forward output gradient `grad_y` and the forward input `x`, this operator differentiates `x` using the SiTU gated linear unit formula and returns the input gradient `grad_x`. The underlying implementation encapsulates `aclnnSituGluGrad`.
 
 - Formula:
 
