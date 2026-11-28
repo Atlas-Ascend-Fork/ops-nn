@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: along the given axis, the operator computes the quantization scale mxscale corresponding to each group of blocksize elements, divides each element of the group by mxscale, converts the result to the corresponding dst_type according to round_mode, and obtains the quantized result y. When dst_type is FLOAT8_E4M3FN or FLOAT8_E5M2, the value of scale_alg specifies the different algorithms for computing mxscale.
+- Operator function: along the given axis, the operator computes the quantization scale mxscale corresponding to each group of blocksize elements, divides each element of the group by mxscale, converts the result to the corresponding dst_type according to round_mode, and obtains the quantized result y. Depending on the value of scale_alg, the operator uses different algorithms for quantization.
 
 ## Parameters
 
@@ -38,8 +38,8 @@ English | [简体中文](./README.md)
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Data to be quantized.</td>
-      <td>FLOAT16, BFLOAT16</td>
+      <td>Data to be quantized. FLOAT input requires blocksize=32 and a quantization axis dimension of at least 32; scale_alg=3 supports only FLOAT16 or BFLOAT16.</td>
+      <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -78,6 +78,20 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>dst_type_max</td>
+      <td>Optional attribute</td>
+      <td>Upper bound used for scale calculation. Defaults to 0.0. Supports 0.0 or a value in [6.0, 12.0]; must be 0.0 when scale_alg=3.</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>max_low_bound</td>
+      <td>Optional attribute</td>
+      <td>Lower bound for the maximum absolute value used for scale calculation. Defaults to 0.0. Must be finite and non-negative when scale_alg=1 or 3; must be 0.0 when scale_alg=0 or 2.</td>
+      <td>FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>y</td>
       <td>Output</td>
       <td>Corresponding result after the input x is quantized</td>
@@ -87,8 +101,8 @@ English | [简体中文](./README.md)
     <tr>
       <td>mxscale</td>
       <td>Output</td>
-      <td>Quantization scale corresponding to each group</td>
-      <td>FLOAT8_E8M0</td>
+      <td>Scale shared by the elements in each group</td>
+      <td>FLOAT8_E8M0 (scale_alg=0/1/2); FLOAT8_E4M3FN (scale_alg=3)</td>
       <td>ND</td>
     </tr>
   </tbody></table>
@@ -106,4 +120,6 @@ English | [简体中文](./README.md)
 
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | Invokes the DynamicMxQuant operator through the [aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant_en.md) API. |
+| aclnn V1 invocation | [test_aclnn_dynamic_mx_quant](./examples/arch35/test_aclnn_dynamic_mx_quant.cpp) | Calls [aclnnDynamicMxQuant](./docs/aclnnDynamicMxQuant_en.md), which supports scale_alg=0/1. |
+| aclnn V2 invocation | [test_aclnn_dynamic_mx_quant_v2](./examples/arch35/test_aclnn_dynamic_mx_quant_v2.cpp) | Calls [aclnnDynamicMxQuantV2](./docs/aclnnDynamicMxQuantV2_en.md), which supports scale_alg=0/1/2. |
+| aclnn V3 invocation | [test_aclnn_dynamic_mx_quant_v3](./examples/arch35/test_aclnn_dynamic_mx_quant_v3.cpp) | Calls [aclnnDynamicMxQuantV3](./docs/aclnnDynamicMxQuantV3_en.md), which supports scale_alg=0/1/2/3. |

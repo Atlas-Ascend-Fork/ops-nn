@@ -229,8 +229,22 @@ def _mx_quantize_to_element_format(fp_array, share_exp, mx_ele_dtype, round_mode
     else:
         raise ValueError(f"mx element dtype [{mx_ele_dtype}] is not recognized.")
 
-    ret = fp_array / (2**share_exp)
-    private_exp = np.floor(np.log2(np.abs(ret.astype(np.float32)) + (ret == 0))).astype(
+    # FP4 floor multiplies by the reciprocal scale at input precision.
+    # This also flushes a tiny FP32 intermediate before FP4 floor rounding.
+    if mx_dtype in ("float4_e2m1", "float4_e1m2") and round_mode == "floor":
+        reciprocal = np.asarray(2 ** (-share_exp), dtype=fp_array.dtype)
+        ret = np.multiply(fp_array, reciprocal)
+    else:
+        ret = fp_array / (2**share_exp)
+    ret_abs = np.abs(ret.astype(np.float32))
+    # FP32 log2 can round a value just below 2**n up to n (e.g. nextafter(8, 0)).
+    # frexp gives the exact binary exponent for finite nonzero values.
+    _, binary_exp = np.frexp(ret_abs)
+    private_exp = np.where(
+        ret_abs == 0, np.where(ret == 0, 0.0, -np.inf), binary_exp - 1
+    )
+    private_exp = np.where(np.isinf(ret_abs), np.inf, private_exp)
+    private_exp = np.where(np.isnan(ret_abs), np.nan, private_exp).astype(
         fp_array.dtype, copy=False
     )
     min_exp = 0 if "float4_e1m2" in mx_dtype else -(2 ** (exp_bits - 1)) + 2

@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: MX quantization with destination data types in the FLOAT4 and FLOAT8 classes. On the given axis, for each blocksize count of numbers, calculate the quantization scale mxscale corresponding to the group as the corresponding part of the output mxscaleOut. Then divide each number in the group by mxscale, convert it to the corresponding dstType according to round_mode, and obtain the quantized result y as the corresponding part of the output yOut. When dstType is FLOAT8_E4M3FN or FLOAT8_E5M2, the value of scaleAlg specifies different algorithms for calculating mxscale. Compared with aclnnDynamicMxQuantV2, this API adds the maxLowBound parameter, which can be used to set the lower clamp value of the maximum absolute value calculated for each block.
+- Description: MX quantization with destination data types in the FLOAT4 and FLOAT8 classes. On the given axis, for each blocksize count of numbers, calculate the quantization scale mxscale corresponding to the group as the corresponding part of the output mxscaleOut. Then divide each number in the group by mxscale, convert it to the corresponding dstType according to round_mode, and obtain the quantized result y as the corresponding part of the output yOut. The scaleAlg parameter selects the scale calculation algorithm. When scaleAlg=3, quantization uses blocksize=16. The output is FLOAT4_E2M1 and the scale is FLOAT8_E4M3FN; other supported algorithms output a FLOAT8_E8M0 scale. Compared with aclnnDynamicMxQuantV2, this API adds the maxLowBound parameter, which can be used to set the lower clamp value of the maximum absolute value calculated for each block, and adds the quantization algorithm for scaleAlg=3.
 
 - Formula:
   - Scenario 1, when scaleAlg is 0:
@@ -102,6 +102,36 @@
       - Apply to the final quantization step. For each element within a block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^n)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ represents the block scale factor, i.e., $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ represents the quantized data within the block.
       - The quantized $P_{i}$ form the output yOut at the positions of corresponding $V_{i}$, and mxscale forms the output mxscaleOut according to the group composition on the corresponding axis dimension.
 
+  - Scenario 4: When scaleAlg is 3, the destination type is FLOAT4_E2M1:
+    - Group the input x along its last axis into blocks of $k=16$ elements. $b$ identifies a block along the last axis, $i$ identifies a valid position within block $b$, and $V_i$ is the input value at that position. Elements in a block share one scale. The input type is FLOAT16 or BFLOAT16; use only valid elements if the last block contains fewer than 16 elements.
+    - Find the maximum absolute input value $A_b$ in block $b$:
+      $$
+      A_b = \max_{i \in b}|V_i|.
+      $$
+    - When $A_b>0$, clamp $A_b$ from below by maxLowBound, multiply it by $1/6$, then convert it to FLOAT8_E4M3FN using round-to-nearest-even and saturation. The result $S_b$ is the scale actually stored and shared within block $b$. When $A_b=0$, $S_b=0$:
+      $$
+      S_b=\begin{cases}
+      0, & A_b=0, \\
+      \operatorname{cast}_{\mathrm{E4M3FN},\mathrm{rint},\mathrm{sat}}\!\left(\max(A_b,\mathrm{maxLowBound})\times\frac{1}{6}\right), & A_b>0
+      \end{cases}
+      $$
+    - Convert the stored $S_b$ to FP32 and take its reciprocal to obtain the FP32 quantization multiplier $R_b$ for the block. Set $R_b$ to 0 when $A_b=0$:
+      $$
+      R_b=\begin{cases}
+      0, & A_b=0, \\
+      1/\operatorname{FP32}(S_b), & A_b>0
+      \end{cases}
+      $$
+    - Convert each $V_i$ in the block to FP32 and multiply it by $R_b$, then convert the product to the BF16 intermediate $T_i$. Preserve whether discarded mantissa bits were nonzero (sticky) during this conversion:
+      $$
+      T_i=\operatorname{bf16}_{\mathrm{sticky}}\!\left(\operatorname{FP32}(V_i)\times R_b\right).
+      $$
+    - Convert $T_i$ to FLOAT4_E2M1 using the rounding mode specified by roundModeOptional to obtain the quantized value $P_i$:
+      $$
+      P_i=\operatorname{cast}_{\mathrm{E2M1},\mathrm{roundModeOptional}}(T_i).
+      $$
+    - The $P_i$ values form yOut at the positions corresponding to the original input, and the $S_b$ values form mxscaleOut in block order along the last axis.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnDynamicMxQuantV3GetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the operator computation process, and then call the "aclnnDynamicMxQuantV3" API to execute the computation.
@@ -160,7 +190,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Represents input x, corresponding to Vi and di in the formula.</td>
-      <td><ul><li>If the destination type is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of x must be an even number.</li><li>If the type of x is FLOAT, only blocksize=32 is supported, and the dimension of the quantization axis cannot be less than 32.</li></ul></td>
+      <td><ul><li>If the destination type is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of x must be an even number.</li><li>If the type of x is FLOAT, only blocksize=32 is supported, and the dimension of the quantization axis cannot be less than 32.</li><li>When scaleAlg=3, x must be FLOAT16 or BFLOAT16, and its last dimension must be even.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-7</td>
@@ -170,7 +200,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>axis (int64_t)</td>
       <td>Input</td>
       <td>Axis on which quantization is performed, corresponding to axis in the formula.</td>
-      <td><ul><li>The value range is [-D, D-1], where D is the number of dimensions of the shape of x.</li></ul></td>
+      <td><ul><li>The value range is [-D, D-1], where D is the number of dimensions of the shape of x.</li><li>When scaleAlg=3, only the last axis is supported (axis=-1 or D-1).</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>-</td>
@@ -200,7 +230,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>blocksize (int64_t)</td>
       <td>Input</td>
       <td>Indicates the count of elements to be quantized each time, corresponding to blocksize in the formula.</td>
-      <td><ul><li>Only multiples of 32 are supported. The value cannot be 0 or exceed 1024.</li><li>When scaleAlg is 2, blocksize must be 32.</li><li>When the data type of x is FLOAT, blocksize must be 32.</li></ul></td>
+      <td><ul><li>When scaleAlg=3, blocksize must be 16. Otherwise, blocksize must be a nonzero multiple of 32 and cannot exceed 1024.</li><li>When scaleAlg is 2, blocksize must be 32.</li><li>When the data type of x is FLOAT, blocksize must be 32.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>-</td>
@@ -210,7 +240,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>scaleAlg (int64_t)</td>
       <td>Input</td>
       <td>Indicates the calculation method of mxscaleOut, corresponding to scaleAlg in the formula.</td>
-      <td><ul><li>Supports values 0, 1, and 2. A value of 0 represents scenario 1, 1 represents scenario 2, and 2 represents scenario 3.</li><li>When dstType is FLOAT4_E1M2, only the value 0 is supported; when dstType is FLOAT4_E2M1, only the values 0 and 2 are supported; when dstType is FLOAT8, only the values 0 and 1 are supported.</li></ul></td>
+      <td><ul><li>Supports 0, 1, 2, and 3, corresponding to scenarios 1, 2, 3, and 4.</li><li>When dstType is FLOAT4_E1M2, only 0 is supported; when dstType is FLOAT4_E2M1, 0, 2, and 3 are supported; when dstType is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>-</td>
@@ -220,7 +250,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>dstTypeMax (double)</td>
       <td>Input</td>
       <td>Indicates the value of maxType, corresponding to Amax(DType) in the formula.</td>
-      <td><ul><li>Supports 0.0 and 6.0-12.0. The value 0.0 indicates that Amax(DType) is the maximum value of the quantized output data type; the value 6.0-12.0 indicates that Amax(DType) is the passed-in value. This value can be set only when FP4E2M1 is used and blocksize is 32.</li></ul></td>
+      <td><ul><li>Supports 0.0 and 6.0-12.0. The value 0.0 indicates that Amax(DType) is the maximum value of the quantized output data type; the value 6.0-12.0 indicates that Amax(DType) is the passed-in value. A nonzero value can be specified only for FLOAT4_E2M1 with blocksize=32. When scaleAlg=3, dstTypeMax must be 0.0.</li></ul></td>
       <td>DOUBLE</td>
       <td>ND</td>
       <td>-</td>
@@ -230,7 +260,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>maxLowBound (double)</td>
       <td>Input</td>
       <td>Indicates the lower-bound clamp value of the maximum absolute value calculated for each block, corresponding to maxLowBound in the formula.</td>
-      <td><ul><li>Takes effect only when scaleAlg=1. Must be 0.0 when scaleAlg is not 1.</li><li>The value is a non-negative number. When maxLowBound > 0, the maximum absolute value of each block is set to the larger of itself and maxLowBound, that is, $Amax = max(Amax, maxLowBound)$.</li></ul></td>
+      <td><ul><li>Takes effect when scaleAlg=1 or 3; otherwise, it must be 0.0. See Constraints below for the permitted values.</li><li>When maxLowBound > 0, use $Amax = max(Amax, maxLowBound)$ for scale calculation; with scaleAlg=3, all-zero blocks retain a zero scale and all-NaN blocks produce a NaN scale.</li></ul></td>
       <td>DOUBLE</td>
       <td>ND</td>
       <td>-</td>
@@ -250,8 +280,8 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>mxscaleOut (aclTensor*)</td>
       <td>Output</td>
       <td>Quantization scale of each group, corresponding to mxscale and Sb in the formula.</td>
-      <td><ul><li>The shape on the axis dimension is the value of the corresponding axis of x divided by blocksize, rounded up, and then even-padded, with a pad value of 0.</li><li>When axis is a non-tail axis, the mxscaleOut output needs to be interleaved every two rows.</li></ul></td>
-      <td>FLOAT8_E8M0</td>
+      <td><ul><li>The shape on the axis dimension is the value of the corresponding axis of x divided by blocksize, rounded up, and then even-padded, with a pad value of 0.</li><li>When axis is a non-tail axis, the mxscaleOut output needs to be interleaved every two rows.</li><li>When scaleAlg=3, the scale is E4M3FN and the unused member of the final scale pair is zero.</li></ul></td>
+      <td>FLOAT8_E8M0 (scaleAlg=0/1/2); FLOAT8_E4M3FN (scaleAlg=3)</td>
       <td>ND</td>
       <td>1-8</td>
       <td>×</td>
@@ -315,7 +345,7 @@ aclnnStatus aclnnDynamicMxQuantV3(
       <td>axis, roundModeOptional, dstType, blocksize, scaleAlg, and dstTypeMax do not match the currently supported values.</td>
     </tr>
     <tr>
-      <td>maxLowBound is not 0.0 but scaleAlg is not 1, or maxLowBound is a negative number.</td>
+      <td>maxLowBound is not 0.0 but scaleAlg is neither 1 nor 3; maxLowBound is negative; or, when scaleAlg=1 or 3, its FLOAT32 value is not finite.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
@@ -377,15 +407,31 @@ aclnnStatus aclnnDynamicMxQuantV3(
   - mxscaleOut.shape[axis_change] = (ceil(x.shape[axis] / blocksize) + 2 - 1) / 2.
   - mxscaleOut.shape[-1] = 2.
   - Other dimensions are consistent with input x.
+  - For example, with scaleAlg=3, x.shape=(2, 34) and blocksize=16, the three blocks per row give yOut.shape=(2, 34) and mxscaleOut.shape=(2, 2, 2); the fourth scale value in each row is zero.
+- When scaleAlg=3 (NVFP4):
+  - x must be FLOAT16 or BFLOAT16, with rank 1 to 7 and an even last dimension. Only the last axis (axis=-1 or rank(x)-1) is supported.
+  - blocksize=16, dstType=40 (FLOAT4_E2M1), and dstTypeMax=0.0 are required. The scale output must be FLOAT8_E4M3FN. The origin and storage formats of x, yOut, and mxscaleOut must be ND.
+  - roundModeOptional supports "rint", "round", and "floor".
 - When the data type of x is FLOAT:
   - blocksize must be 32.
   - The dimension of the quantization axis cannot be less than 32.
 - The constraints on maxLowBound are as follows:
-  - Takes effect only when scaleAlg=1. If scaleAlg is not 1, maxLowBound must be 0.0.
-  - maxLowBound must be non-negative.
-  - When maxLowBound > 0, the maximum absolute value calculated for each block is compared with maxLowBound, and the larger value is used for scale calculation.
+  - Takes effect when scaleAlg=1 or 3. For scaleAlg=0 or 2, maxLowBound must be 0.0.
+  - When scaleAlg=1 or 3, maxLowBound must be finite and non-negative after conversion to FLOAT32.
+  - When maxLowBound > 0, the maximum absolute value calculated for each nonzero block is compared with maxLowBound, and the larger value is used for scale calculation. With scaleAlg=3, an all-NaN block produces a NaN scale, and a block with a defined maximum absolute value of zero produces a zero scale.
 
 ## Example
+
+For NVFP4, use the following parameters and output tensors. The C++ example below runs FP8. To adapt it for NVFP4, update the parameters and output types and shapes as shown, and adjust the FP4 output buffer allocation, initialization, and readback to the packed byte count. The example's `CreateAclTensor` helper and output readback assume one byte per output element, so changing only the types and shapes is insufficient.
+
+| Parameter or tensor | Example value for NVFP4 |
+| :-- | :-- |
+| x | FLOAT16, shape=(2, 34) |
+| axis, roundModeOptional | -1, "rint" |
+| dstType, blocksize, scaleAlg | 40 (FLOAT4_E2M1), 16, 3 |
+| dstTypeMax, maxLowBound | 0.0, 0.0 |
+| yOut | FLOAT4_E2M1, logical shape=(2, 34); 68 logical elements packed into 34 bytes (17 bytes per row) |
+| mxscaleOut | FLOAT8_E4M3FN, shape=(2, 2, 2), occupying 8 bytes; the last scale in each row is zero padding |
 
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
@@ -575,3 +621,9 @@ int main()
     return 0;
 }
 ```
+
+## Revision History
+
+| Date | Contributor | Change |
+| :-- | :-- | :-- |
+| 2026-11-25 | F0rty-tw0 | Document scaleAlg=3 computation, constraints, and output types. |
