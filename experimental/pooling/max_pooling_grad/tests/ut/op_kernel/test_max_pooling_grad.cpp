@@ -111,5 +111,5 @@ TEST_F(MaxPoolingGradTest, test_case_float16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./max_pooling_grad_data", {"float16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./max_pooling_grad_data", {"float16"}));
 }
