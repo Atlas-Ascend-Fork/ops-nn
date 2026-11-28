@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Backward calculation of the [aclnnElu](../../elu/docs/aclnnElu&aclnnInplaceElu.md) activation function. Outputs the gradient of the forward input of the ELU activation function.
+- Description: Backward calculation of the [aclnnElu](../../elu/docs/aclnnElu&aclnnInplaceElu_en.md) activation function. Outputs the gradient of the forward input of the ELU activation function.
 
 - Formula: $x$ is an element in selfOrResult.
 

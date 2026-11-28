@@ -25,7 +25,7 @@
 
 ## Function
 
-Description: Backward propagation of [aclnnHardsigmoid](../../hard_sigmoid/docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid.md).
+Description: Backward propagation of [aclnnHardsigmoid](../../hard_sigmoid/docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid_en.md).
 
 ## Function Prototype
 

@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Description: backward propagation operator of the [Gelu](../gelu/README.md) activation function, used to compute the gradient of the Gelu activation function.
+- Description: backward propagation operator of the [Gelu](../gelu/README_en.md) activation function, used to compute the gradient of the Gelu activation function.
 - Formula:
   - Forward formula
 

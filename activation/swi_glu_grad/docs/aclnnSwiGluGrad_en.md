@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Computes the backward propagation of [aclnnSwiGlu](../../swi_glu/docs/aclnnSwiGlu.md), that is, the SwiGlu backward gradient of x.
+- Description: Computes the backward propagation of [aclnnSwiGlu](../../swi_glu/docs/aclnnSwiGlu_en.md), that is, the SwiGlu backward gradient of x.
 
 - Formula:
 

@@ -25,7 +25,7 @@
 
 ## Function
 
-Backward computation of [FastGelu](../../fast_gelu/docs/aclnnFastGelu.md).
+Backward computation of [FastGelu](../../fast_gelu/docs/aclnnFastGelu_en.md).
 FastGeluBackward is defined as follows:
 
 $$

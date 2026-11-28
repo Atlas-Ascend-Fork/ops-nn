@@ -25,7 +25,7 @@
 
 ## Function
 
-Description: Backward propagation of the [aclnnLeakyRelu](../../leaky_relu/docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu.md) activation function.
+Description: Backward propagation of the [aclnnLeakyRelu](../../leaky_relu/docs/aclnnLeakyRelu&aclnnInplaceLeakyRelu_en.md) activation function.
 Formula:
 
 $$

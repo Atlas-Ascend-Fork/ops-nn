@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: The backward propagation of [aclnnLogSigmoid](../../log_sigmoid/docs/aclnnLogSigmoid.md). Computes gradInput based on the gradient propagated from the previous layer and the forward input of LogSigmoid.
+- Description: The backward propagation of [aclnnLogSigmoid](../../log_sigmoid/docs/aclnnLogSigmoid_en.md). Computes gradInput based on the gradient propagated from the previous layer and the forward input of LogSigmoid.
 
 - Formula:
 

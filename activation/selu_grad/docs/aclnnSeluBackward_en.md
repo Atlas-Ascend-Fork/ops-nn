@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Performs backward propagation of [aclnnSelu](../../selu/docs/aclnnSelu&aclnnInplaceSelu.md).
+- Description: Performs backward propagation of [aclnnSelu](../../selu/docs/aclnnSelu&aclnnInplaceSelu_en.md).
 
 - Formula:
 

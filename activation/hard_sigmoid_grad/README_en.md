@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: This is the backward operator of [HardSigmoid](../hard_sigmoid/README.md). It computes the backpropagation gradient grad_input.
+- Operator function: This is the backward operator of [HardSigmoid](../hard_sigmoid/README_en.md). It computes the backpropagation gradient grad_input.
 
 - Formula:
 
