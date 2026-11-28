@@ -21,6 +21,25 @@ def parse_str_to_shape_list(shape_str):
     return np.array(shape_list), shape_list
 
 
+def cleanup_generated_bin_files():
+    output_suffixes = (
+        "input_x1",
+        "input_x2",
+        "input_bias",
+        "input_gamma",
+        "input_beta",
+        "golden_y",
+        "golden_mean",
+        "golden_rstd",
+        "golden_x",
+    )
+    for data_type in ("float32", "float16", "bfloat16_t"):
+        for suffix in output_suffixes:
+            file_name = f"{data_type}_{suffix}.bin"
+            if os.path.exists(file_name):
+                os.remove(file_name)
+
+
 def add_layer_norm(
     input_x1,
     input_x2,
@@ -88,6 +107,8 @@ def gen_data_and_golden(input_x_shape_str, input_gamma_shape_str, d_type="float3
     tmp_rstd_golden = np.array(rstd_golden).astype(np.float32)
     tmp_x_golden = np.array(x_golden).astype(np_type)
 
+    cleanup_generated_bin_files()
+
     # input
     tmp_input_x1.astype(np_type).tofile(f"{d_type}_input_x1.bin")
     tmp_input_x2.astype(np_type).tofile(f"{d_type}_input_x2.bin")
@@ -105,6 +126,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 4:
         print("Param num must be 4, actually is ", len(sys.argv))
         exit(1)
-    # 清理bin文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2], sys.argv[3])
