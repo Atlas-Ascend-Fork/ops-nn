@@ -145,6 +145,7 @@ ge::graphStatus SiluMulArch35Tiling::RunTiling()
     FillTilingKey();
 
     auto srcShape = tilingContext->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, srcShape);
     inputShape = srcShape->GetOriginShape();
     size_t inputShapeDim = inputShape.GetDimNum();
     OP_CHECK_IF((inputShapeDim < static_cast<size_t>(2)),
@@ -163,6 +164,7 @@ ge::graphStatus SiluMulArch35Tiling::RunTiling()
     int32_t needCoreNum = GetNeedCoreNum(platformInfo.GetCoreNumAiv());
 
     size_t* currentWorkspace = tilingContext->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, currentWorkspace);
     currentWorkspace[0] = static_cast<size_t>(workspaceSize_);
     OP_CHECK_IF((ShapeCheck() == ge::GRAPH_FAILED), OP_LOGE(tilingContext->GetNodeName(), "ShapeCheck failed!"),
                 return ge::GRAPH_FAILED);
