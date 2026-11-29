@@ -110,16 +110,18 @@ ge::graphStatus RmsNormHiF4QuantRegbaseTilingBase::CheckInputDtype()
     std::set<ge::DataType> supportedXDtypes = {Ops::NN::DT_FLOAT16, Ops::NN::DT_BF16};
     std::set<ge::DataType> supportedGammaDtypes = {Ops::NN::DT_FLOAT16, Ops::NN::DT_BF16, Ops::NN::DT_FLOAT};
 
-    OP_CHECK_IF(context_->GetInputTensor(X_INDEX) == nullptr,
+    const auto* xDesc = context_->GetInputDesc(X_INDEX);
+    const auto* gammaDesc = context_->GetInputDesc(GAMMA_INDEX);
+    OP_CHECK_IF(xDesc == nullptr,
                 Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
-                                                    "Missing tiling context object: context_->GetInputTensor(X_INDEX)"),
+                                                    "Missing tiling context object: context_->GetInputDesc(X_INDEX)"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context_->GetInputTensor(GAMMA_INDEX) == nullptr,
+    OP_CHECK_IF(gammaDesc == nullptr,
                 Ops::NN::ErrorReport::TilingFailure(
-                    context_->GetNodeName(), "Missing tiling context object: context_->GetInputTensor(GAMMA_INDEX)"),
+                    context_->GetNodeName(), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)"),
                 return ge::GRAPH_FAILED);
-    ge::DataType xDtype = context_->GetInputTensor(X_INDEX)->GetDataType();
-    ge::DataType gammaDtype = context_->GetInputTensor(GAMMA_INDEX)->GetDataType();
+    ge::DataType xDtype = xDesc->GetDataType();
+    ge::DataType gammaDtype = gammaDesc->GetDataType();
 
     if (supportedXDtypes.count(xDtype) == 0) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x",
@@ -134,7 +136,13 @@ ge::graphStatus RmsNormHiF4QuantRegbaseTilingBase::CheckInputDtype()
         return ge::GRAPH_FAILED;
     }
     if (betaFlag_) {
-        ge::DataType betaDtype = context_->GetInputTensor(BETA_INDEX)->GetDataType();
+        const auto* betaDesc = context_->GetOptionalInputDesc(BETA_INDEX);
+        OP_CHECK_IF(
+            betaDesc == nullptr,
+            Ops::NN::ErrorReport::TilingFailure(
+                context_->GetNodeName(), "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)"),
+            return ge::GRAPH_FAILED);
+        ge::DataType betaDtype = betaDesc->GetDataType();
         if (gammaDtype != betaDtype) {
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                 context_->GetNodeName(), "gamma, beta",
