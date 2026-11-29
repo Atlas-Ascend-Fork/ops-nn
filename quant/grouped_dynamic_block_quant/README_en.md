@@ -28,7 +28,7 @@ English | [简体中文](./README.md)
   $$
 
   $$
-    y = cast\_to\_[HiF8/FP8](input/scale)
+    y = cast\_to\_\lbrack HiF8/FP8\rbrack (input/scale)
   $$
 
 ## Parameters
