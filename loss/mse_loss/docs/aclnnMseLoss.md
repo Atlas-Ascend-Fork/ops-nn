@@ -250,6 +250,7 @@ aclnnStatus aclnnMseLoss(
 
 - 确定性计算：
     - aclnnMseLoss默认确定性实现。
+- 输出精度：中间结果先按`self`与`target`推导出的数据类型生成，再转换为`out`的数据类型。若`out`的数据类型精度更高，该转换不会恢复中间结果按推导类型舍入时损失的精度。
 - 空Tensor输入（元素个数为0）的输出语义：
     - reduction为0('none')时，输出为空Tensor，不写入任何元素。
     - reduction为1('mean')时，输出为NaN。
