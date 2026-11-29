@@ -218,6 +218,7 @@ aclnnStatus aclnnForeachCos(
 
 ## 约束说明
 
+- x/out中单个Tensor列表的Tensor数量不能超过256。
 - 输入值域在[-65504, 65504]范围内满足功能精度要求，超过数值范围无法保证精度。
 - 确定性计算：
   - aclnnForeachCos默认确定性实现。

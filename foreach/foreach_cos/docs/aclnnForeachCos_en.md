@@ -222,6 +222,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 ## Constraints
 
+- The number of tensors in a single tensor list of x/out cannot exceed 256.
 - When the input value range is within [-65504, 65504], the functional precision requirement is met. Precision cannot be guaranteed beyond this range.
 - deterministic computation:
   - aclnnForeachCos defaults to a deterministic implementation.
