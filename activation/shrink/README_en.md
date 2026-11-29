@@ -27,7 +27,7 @@ English | [简体中文](./README.md)
   \end{cases}
   $$
 
-  Here, `lambd` is the threshold parameter (default 0.5), and `bias` is the offset parameter (default 0.0). When `lambd < 0`, the behavior is path-dependent: in Kernel/GEIR (graph mode), it is internally clamped to 0 at the tiling stage before computation; for the aclnn invocation (aclnnShrink), the parameter validation rejects it and returns 161002 (see [aclnnShrink](./docs/aclnnShrink.md)).
+  Here, `lambd` is the threshold parameter (default 0.5), and `bias` is the offset parameter (default 0.0). When `lambd < 0`, the behavior is path-dependent: in Kernel/GEIR (graph mode), it is internally clamped to 0 at the tiling stage before computation; for the aclnn invocation (aclnnShrink), the parameter validation rejects it and returns 161002 (see [aclnnShrink](./docs/aclnnShrink_en.md)).
 
   **dtype semantics**: for FLOAT16 inputs, `lambd`/`bias` are first converted to FLOAT16 (`static_cast<T>`) before participating in the threshold comparison and addition/subtraction — near the threshold, the result may differ from a reference implementation constructed with the real-number formula (for example, with `x=fp16(0.5009765625)` and `lambd=0.5008`, the real-number formula outputs about 0.50098 in the positive region, while the device outputs 0 for the dead zone); FLOAT inputs do not have this difference.
 
