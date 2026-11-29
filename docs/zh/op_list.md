@@ -1130,6 +1130,16 @@
   </tr>
   <tr>
     <td>conv</td>
+    <td><a href="../../conv/extend_conv2d/README.md">extend_conv2d</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>实现2D卷积功能，卷积输出按通道scale缩放为y0/y1双路输出，支持可选relu，用于量化推理场景。</td>
+  </tr>
+  <tr>
+    <td>conv</td>
     <td><a href="../../conv/extend_conv_transpose/README.md">extend_conv_transpose</a></td>
     <td>✓</td>
     <td>✓</td>
@@ -1137,6 +1147,26 @@
     <td>✓</td>
     <td>AI Core</td>
     <td>计算三维转置卷积（反卷积），用于量化推理场景。</td>
+  </tr>
+  <tr>
+    <td>conv</td>
+    <td><a href="../../conv/quant_conv2d/README.md">quant_conv2d</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>实现2D量化卷积功能，卷积计算结果乘以scale缩放因子输出，支持空洞卷积、分组卷积。</td>
+  </tr>
+  <tr>
+    <td>conv</td>
+    <td><a href="../../conv/quant_conv3d/README.md">quant_conv3d</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>实现3D量化卷积功能，卷积计算结果乘以scale缩放因子输出，支持空洞卷积、分组卷积。</td>
   </tr>
   <tr>
     <td>foreach</td>
