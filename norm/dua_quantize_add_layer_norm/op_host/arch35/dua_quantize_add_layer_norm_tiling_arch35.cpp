@@ -690,8 +690,63 @@ static bool DuaQuantizeAddLayerNormBaseTiling(gert::TilingContext* context,
             "the base branch tiling data buffer is null or too small; check the TilingContext construction");
         return false;
     }
+    // rowblock 门控：base AR（W>1）且整行驻留（rLoopCntTotal==1）。其余 base（ARA/W==1）保持原解。
+    // R 轴切分（rUbFactor/rUbFactorAlign/rLoopCntTotal）沿用基线结果不重算，只按 UB 预算重解 A 行块。
+    constexpr int64_t kRowBlockReserveBytes = 4 * 1024;
+    const int64_t rbDtypeSize = GetDTypeSizeOf(context);
+    const int64_t rbRAlign = v.rUbFactorAlign * v.innerRProdAlign;
+    bool rbGate = (pp.axisNum == 2) && (pp.rDim > 1) && (v.rLoopCntTotal == 1) && (rbRAlign > 0);
+    int64_t rbAub = v.aUbFactor;
+    int64_t rbPrefetch = 0;
+    // 同卡实测 break-even（device 1, Ascend950PR_9579@1650MHz, 2026-11-27）：
+    // rowblock 的固定开销只在 tile 有足够工作时被摊薄——多行 tile 的 padded 元素数 >=200，
+    // 或 1 行 tile 的单行 R>=1000 时才走快路；否则 isRowBlock=0 回退原 BaseKernel。
+    constexpr int64_t kRowBlockMinTileElems = 200;
+    constexpr int64_t kRowBlockMinSingleRowRDim = 1000;
+    if (rbGate) {
+        const int64_t rbPerRowNoPf = 12 * rbRAlign + 3 * rbDtypeSize * rbRAlign + 2 * rbDtypeSize * rbRAlign +
+                                     CeilAlign(rbRAlign, ci.blockSize) + rbDtypeSize * rbRAlign;
+        const int64_t rbPerRowPf = rbPerRowNoPf + 3 * rbDtypeSize * rbRAlign;
+        const int64_t rbAvail = ci.ubSize - kCacheBufBytes - kRowBlockReserveBytes;
+        const int64_t rbRowCap = std::max<int64_t>(1, (pp.aDim + ci.coreNum - 1) / ci.coreNum);
+        auto rbSolve = [&](int64_t perRow) -> int64_t {
+            int64_t a = (perRow > 0) ? (rbAvail / perRow) : 1;
+            a = std::min(a, pp.aDim);
+            a = std::min(a, rbRowCap);
+            return std::max<int64_t>(a, 1);
+        };
+        const int64_t rbAubPf = rbSolve(rbPerRowPf);
+        const int64_t rbAubNoPf = rbSolve(rbPerRowNoPf);
+        // 预取只在不会降低 aUbFactor 时启用（同为最大行数时优先预取）；否则单 stage。
+        rbPrefetch = (rbAubPf >= 2 && rbAubPf >= rbAubNoPf) ? 1 : 0;
+        rbAub = (rbPrefetch != 0) ? rbAubPf : rbAubNoPf;
+        const int64_t rbTileElems = rbAub * rbRAlign;
+        const bool rbProfitable = ((rbAub >= 2) && (rbTileElems >= kRowBlockMinTileElems)) ||
+                                  ((rbAub == 1) && (pp.rDim >= kRowBlockMinSingleRowRDim));
+        if (!rbProfitable) {
+            rbGate = false;
+            rbPrefetch = 0;
+            rbAub = v.aUbFactor;
+        } else if (rbAub != v.aUbFactor) {
+            v.aUbFactor = rbAub;
+            v.aUnit = rbAub * v.innerAProdAlign;
+            v.aSplitChunkCnt = (rbAub > 0) ? ((pp.aDim + rbAub - 1) / rbAub) : 1;
+            MultiCoreSplit(ci.coreNum, v);
+        }
+    }
     FillTilingData(td, pp, v, epsilon, hasZp1, hasZp2);
+    td->isRowBlock = rbGate ? 1 : 0;
+    td->rbPrefetch = static_cast<uint8_t>(rbPrefetch);
+    td->rbYRowStride = rbGate ? CeilAlign(rbRAlign, ci.blockSize) : 0;
+    td->rbXfBufSize = rbGate ? rbAub * rbRAlign * static_cast<int64_t>(sizeof(float)) : 0;
+    td->rbPreResBufSize = td->rbXfBufSize;
+    td->rbPreTailBufSize = td->rbXfBufSize;
     LogPlatformInfo(context, ci);
+    OP_LOGI(context,
+            "DuaQuantizeAddLayerNorm rowblock: isRowBlock=%d rbPrefetch=%ld aUbFactor=%ld rUbFactor=%ld "
+            "rUbFactorAlign=%ld usedCoreNum=%d yRowStride=%ld",
+            static_cast<int32_t>(td->isRowBlock), ToLong(rbPrefetch), ToLong(td->aUbFactor), ToLong(td->rUbFactor),
+            ToLong(td->rUbFactorAlign), td->usedCoreNum, ToLong(td->rbYRowStride));
     LogTilingData(context, td, /*isGroup=*/false, isMulMode);
     context->SetBlockDim(static_cast<uint32_t>(v.usedCoreNum > 0 ? v.usedCoreNum : 1));
     context->SetTilingKey(GET_TPL_TILING_KEY(0, 0, isMulMode ? 1 : 0)); // 0 / 4

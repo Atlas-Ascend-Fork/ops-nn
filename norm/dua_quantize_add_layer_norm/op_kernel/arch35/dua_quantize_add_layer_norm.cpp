@@ -43,8 +43,19 @@ __global__ __aicore__ void dua_quantize_add_layer_norm(GM_ADDR x1, GM_ADDR x2, G
         op.ProcessGroup();
     } else { // C1 (0,0,0)=0 / C2 (0,0,1)=4
         GET_TILING_DATA_WITH_STRUCT(DuaQuantizeAddLayerNormTilingData, td, tiling);
-        DuaQuantizeAddLayerNormBaseKernel<DTYPE_X1, isMulMode> op;
-        op.Init(x1, x2, gamma, beta, bias, scales1, scales2, zero_points1, zero_points2, y1, y2, x, &td, &pipe);
-        op.Process();
+        // isRowBlock=1 走行块快路，=0 保持原 BaseKernel；分派体在文件末尾的 rowblock 头（冻结 scope 内入口接线）。
+        __aicore__ __attribute__((noinline)) void DuaQuantizeAddLayerNormRowBlockDispatch(
+            GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR, GM_ADDR,
+            const DuaQuantizeAddLayerNormTilingData*, AscendC::TPipe*, bool);
+        if (td.isRowBlock != 0) {
+            DuaQuantizeAddLayerNormRowBlockDispatch(x1, x2, gamma, beta, bias, scales1, scales2, zero_points1,
+                                                    zero_points2, y1, y2, x, &td, &pipe, isMulMode);
+        } else {
+            DuaQuantizeAddLayerNormBaseKernel<DTYPE_X1, isMulMode> op;
+            op.Init(x1, x2, gamma, beta, bias, scales1, scales2, zero_points1, zero_points2, y1, y2, x, &td, &pipe);
+            op.Process();
+        }
     }
-}
+} // end of dua_quantize_add_layer_norm
+#include "dua_quantize_add_layer_norm_rowblock.h"
+namespace dua_quantize_add_layer_norm_rb_tail {}
