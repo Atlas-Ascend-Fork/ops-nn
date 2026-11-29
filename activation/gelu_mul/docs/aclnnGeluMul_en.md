@@ -68,7 +68,7 @@ Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md).
 ```Cpp
 aclnnStatus aclnnGeluMulGetWorkspaceSize(
   const aclTensor *input,
-  char            *approximateOptional,
+  const char      *approximateOptional,
   const aclTensor *out,
   uint64_t        *workspaceSize,
   aclOpExecutor  **executor)
@@ -119,7 +119,7 @@ aclnnStatus aclnnGeluMul(
       <td>√</td>
     </tr>
       <tr>
-      <td>approximateOptional (char*)</td>
+      <td>approximateOptional (const char*)</td>
       <td>Input</td>
       <td>Gelu computation mode.</td>
       <td>Only "none" and "tanh" are supported, corresponding to the erf mode and tanh mode of GELU, respectively. The value is "none" when the input is a null pointer.</td>

@@ -66,7 +66,7 @@
 ```Cpp
 aclnnStatus aclnnGeluMulGetWorkspaceSize(
   const aclTensor *input,
-  char            *approximateOptional,
+  const char      *approximateOptional,
   const aclTensor *out,
   uint64_t        *workspaceSize,
   aclOpExecutor  **executor)
@@ -117,7 +117,7 @@ aclnnStatus aclnnGeluMul(
       <td>√</td>
     </tr>
       <tr>
-      <td>approximateOptional（char*）</td>
+      <td>approximateOptional（const char*）</td>
       <td>输入</td>
       <td>GELU计算的模式。</td>
       <td>只支持“none”和“tanh”，分别对应GELU的erf模式和tanh模式，输入为空指针时为“none”。</td>
