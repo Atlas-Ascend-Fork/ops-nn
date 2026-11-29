@@ -30,6 +30,27 @@ protected:
     static void TearDownTestCase() { cout << "clipped_swiglu_test TearDown\n" << endl; }
 };
 
+static bool ReadClippedSwigluTestData(const std::string& path, size_t& inputByteSize, uint8_t* x,
+                                      size_t& groupIndexByteSize, uint8_t* groupIndex, size_t& tilingDataSize,
+                                      uint8_t* tiling)
+{
+    return ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize) &&
+           ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex,
+                    groupIndexByteSize) &&
+           ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+}
+
+static void FreeClippedSwigluTestData(uint8_t* x, uint8_t* groupIndex, uint8_t* y, uint8_t* workspace, uint8_t* tiling,
+                                      char* path)
+{
+    AscendC::GmFree((void*)x);
+    AscendC::GmFree((void*)groupIndex);
+    AscendC::GmFree((void*)y);
+    AscendC::GmFree((void*)workspace);
+    AscendC::GmFree((void*)tiling);
+    free(path);
+}
+
 TEST_F(clipped_swiglu_test, test_case_bf16_half_ungrouped_shortH)
 {
     size_t inputByteSize = 40 * 2880 * 2 * sizeof(half);
@@ -58,20 +79,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_half_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_half_ungrouped_shortH)
@@ -102,20 +120,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_half_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_half_ungrouped_shortH)
@@ -146,20 +161,17 @@ TEST_F(clipped_swiglu_test, test_case_fp32_half_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_ungrouped_shortH)
@@ -190,20 +202,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_ungrouped_shortH)
@@ -234,20 +243,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_ungrouped_shortH)
@@ -278,20 +284,17 @@ TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_ungrouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, nullptr, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_bf16_half_grouped_shortH)
@@ -322,20 +325,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_half_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_half_grouped_shortH)
@@ -366,20 +366,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_half_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_half_grouped_shortH)
@@ -410,20 +407,17 @@ TEST_F(clipped_swiglu_test, test_case_fp32_half_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_grouped_shortH)
@@ -454,20 +448,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_grouped_shortH)
@@ -498,20 +489,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_grouped_shortH)
@@ -542,20 +530,17 @@ TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_grouped_shortH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_bf16_half_grouped_longH)
@@ -586,20 +571,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_half_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_half_grouped_longH)
@@ -630,20 +612,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_half_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_half_grouped_longH)
@@ -674,20 +653,17 @@ TEST_F(clipped_swiglu_test, test_case_fp32_half_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_grouped_longH)
@@ -718,20 +694,17 @@ TEST_F(clipped_swiglu_test, test_case_bf16_interleaved_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_grouped_longH)
@@ -762,20 +735,17 @@ TEST_F(clipped_swiglu_test, test_case_fp16_interleaved_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
 
 TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_grouped_longH)
@@ -806,18 +776,15 @@ TEST_F(clipped_swiglu_test, test_case_fp32_interleaved_grouped_longH)
     char* path_ = get_current_dir_name();
     string path(path_);
 
-    ReadFile(path + "/clipped_swiglu_data/input_x.bin", inputByteSize, x, inputByteSize);
-    ReadFile(path + "/clipped_swiglu_data/input_group_index.bin", groupIndexByteSize, groupIndex, groupIndexByteSize);
-    ReadFile(path + "/clipped_swiglu_data/tiling.bin", tilingDataSize, tiling, tilingDataSize);
+    if (!ReadClippedSwigluTestData(path, inputByteSize, x, groupIndexByteSize, groupIndex, tilingDataSize, tiling)) {
+        FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
+        ADD_FAILURE() << "Failed to read ClippedSwiglu test inputs";
+        return;
+    }
 
     ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(clipped_swiglu, blockDim, x, groupIndex, y, workspace, tiling);
 
-    AscendC::GmFree((void*)x);
-    AscendC::GmFree((void*)groupIndex);
-    AscendC::GmFree((void*)y);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    free(path_);
+    FreeClippedSwigluTestData(x, groupIndex, y, workspace, tiling, path_);
 }
