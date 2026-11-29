@@ -200,4 +200,4 @@ __aicore__ inline void ForeachOneScalarTernary<T, P, op, bufferNum, paramsCount,
 } // namespace OpKernel
 } // namespace Common
 
-#endif // KERNEL_FOREACH_ONE_SCALAR_TERNARY_H
+#endif // FOREACH_ONE_SCALAR_TERNARY_H

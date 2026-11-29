@@ -357,4 +357,4 @@ __aicore__ inline void ForeachOneScalarBinaryLevelZeroApi<T, P, op, bufferNum, p
 } // namespace OpKernel
 } // namespace Common
 
-#endif // KERNEL_FOREACH_ONE_SCALAR_BINARY_LEVEL_ZERO_API
+#endif // FOREACH_ONE_SCALAR_BINARY_LEVEL_ZERO_API

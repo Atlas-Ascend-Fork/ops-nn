@@ -193,4 +193,4 @@ __aicore__ inline void ForeachOneScalarQuaternary<T, P, op, bufferNum, paramsCou
 } // namespace OpKernel
 } // namespace Common
 
-#endif // KERNEL_FOREACH_ONE_SCALAR_QUATERNARY_H
+#endif // FOREACH_ONE_SCALAR_QUATERNARY_H

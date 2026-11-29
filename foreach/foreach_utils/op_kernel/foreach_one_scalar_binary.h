@@ -174,4 +174,4 @@ __aicore__ inline void ForeachOneScalarBinary<T, P, op, bufferNum, paramsCount, 
 } // namespace OpKernel
 } // namespace Common
 
-#endif // KERNEL_FOREACH_ONE_SCALAR_BINARY_H
+#endif // FOREACH_ONE_SCALAR_BINARY_H

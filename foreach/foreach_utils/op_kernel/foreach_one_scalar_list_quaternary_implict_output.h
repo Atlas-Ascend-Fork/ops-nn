@@ -207,4 +207,4 @@ __aicore__ inline void ForeachOneScalarListQuaternaryImplictOutput<T, op, buffer
 } // namespace OpKernel
 } // namespace Common
 
-#endif // KERNEL_FOREACH_ONE_SCALAR_LIST_QUATERNARY_IMPLICT_OUTPUT_H
+#endif // FOREACH_ONE_SCALAR_LIST_QUATERNARY_IMPLICT_OUTPUT_H
