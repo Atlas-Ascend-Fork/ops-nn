@@ -93,5 +93,5 @@ TEST_F(TanhGradTest, test_case_float32_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./tanh_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./tanh_grad_data", {"float32"}));
 }
