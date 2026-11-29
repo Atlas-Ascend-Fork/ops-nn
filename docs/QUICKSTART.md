@@ -205,7 +205,7 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
 - **printf**
 
-  该接口支持打印Scalar类型数据，如整数、字符型、布尔型等，详细介绍请参见[《Ascend C API》](https://hiascend.com/document/redirect/CannCommunityAscendCApi)中“算子调测API > printf”。
+  该接口支持打印Scalar类型数据，如整数、字符型、布尔型等，详细介绍请参见《[Ascend C API](https://hiascend.com/document/redirect/CannCommunityAscendCApi)》中“算子调测API > printf”。
 
   在`AddExample<T>::Init`函数中，紧接`ubLength_ = tilingData->ubFactor;`语句之后添加打印：
 
@@ -216,7 +216,7 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
 - **DumpTensor**
 
-  该接口支持Dump指定Tensor的内容，同时支持打印自定义附加信息，比如当前行号等，详细介绍请参见[《Ascend C API》](https://hiascend.com/document/redirect/CannCommunityAscendCApi)中“算子调测API > DumpTensor”。
+  该接口支持Dump指定Tensor的内容，同时支持打印自定义附加信息，比如当前行号等，详细介绍请参见《[Ascend C API](https://hiascend.com/document/redirect/CannCommunityAscendCApi)》中“算子调测API > DumpTensor”。
 
   ```cpp
   // 在Compute中，对已有的zLocal打印Tensor信息
@@ -245,7 +245,7 @@ __aicore__ inline void AddExample<T>::Compute(int64_t currentNum)
 
     执行后会直接打印算子基础信息（如Op Name、Op Type、Task Duration、Block Dim等）和性能瓶颈提示。
 
-采集结果保存在项目`ops-nn/build/`目录下的`OPPROF_*`文件夹中，命令执行完后会自动解析并导出性能数据文件。如需进一步解读各项性能指标（如流水占比、带宽利用率等），请参见[《msProf工具使用指南》](https://www.hiascend.com/document/redirect/CannCommunityToolMsprof)。
+采集结果保存在项目`ops-nn/build/`目录下的`OPPROF_*`文件夹中，命令执行完后会自动解析并导出性能数据文件。如需进一步解读各项性能指标（如流水占比、带宽利用率等），请参见《[msProf工具使用指南](https://www.hiascend.com/document/redirect/CannCommunityToolMsprof)》。
 
 ## 四、算子验证
 
