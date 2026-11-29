@@ -229,7 +229,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>dstTypeMax (double)</td>
       <td>Input</td>
       <td>Represents the value of maxType, corresponding to Amax(Dtype) in the formula.</td>
-      <td><ul><li>The current value supports 0.0 and [1.75, 3.5) (FLOAT4_E1M2), as well as 0.0 and [6.0, 12.0](FLOAT4_E2M1). This value can be set only for FP4.</li><li>A value of 0.0 indicates that Amax(Dtype) is the maximum value of the quantized result data type; a value of [1.75, 3.5) or [6.0, 12.0] indicates that Amax(Dtype) is the input value.</li></ul></td>
+      <td><ul><li>The current value supports 0.0 and [1.75, 3.5) (FLOAT4_E1M2), as well as 0.0 and [6.0, 12.0] (FLOAT4_E2M1). This value can be set only for FP4.</li><li>A value of 0.0 indicates that Amax(Dtype) is the maximum value of the quantized result data type; a value of [1.75, 3.5) or [6.0, 12.0] indicates that Amax(Dtype) is the input value.</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>

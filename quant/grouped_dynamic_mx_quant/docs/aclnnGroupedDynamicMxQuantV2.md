@@ -227,7 +227,7 @@ aclnnStatus aclnnGroupedDynamicMxQuantV2(
       <td>dstTypeMax (double)</td>
       <td>输入</td>
       <td>表示dstTypeMax的取值，对应公式中的Amax(DType)。</td>
-      <td><ul><li>当前取值支持0.0和[1.75, 3.5)(FLOAT4_E1M2)、0.0和[6.0, 12.0](FLOAT4_E2M1)。仅支持在FP4时设置该值。</li><li>取值为0.0代表Amax(DType)为量化结果数据类型的最大值；取值为[1.75, 3.5)或[6.0, 12.0]代表Amax(DType)为传入值。</li></ul></td>
+      <td><ul><li>当前取值支持0.0和[1.75, 3.5)(FLOAT4_E1M2)、0.0和[6.0, 12.0] (FLOAT4_E2M1)。仅支持在FP4时设置该值。</li><li>取值为0.0代表Amax(DType)为量化结果数据类型的最大值；取值为[1.75, 3.5)或[6.0, 12.0]代表Amax(DType)为传入值。</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
