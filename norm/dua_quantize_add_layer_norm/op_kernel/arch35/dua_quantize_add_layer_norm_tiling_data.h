@@ -62,6 +62,14 @@ struct DuaQuantizeAddLayerNormTilingData {
     float epsilon;   // attr，加到方差上
     uint8_t hasZp1;  // zero_points1 存在标志（1=搬入，0=缺省按 0）
     uint8_t hasZp2;  // zero_points2 存在标志
+
+    // rowblock（arch35 base AR 单 R chunk 快路门控与 UB 预算；isRowBlock=0 时以下字段均为 0，旧路径不读）
+    uint8_t isRowBlock;       // 1=行块 kernel（base AR 且 rLoopCntTotal==1 且 W>1）
+    uint8_t rbPrefetch;       // 1=x1/x2/bias 双 stage 预取
+    int64_t rbYRowStride;     // y1/y2 UB 行距（字节，CeilAlign(rUbFactorAlign, blockSize)）
+    int64_t rbXfBufSize;      // xf 常驻 fp32 单份字节数 = aUbFactor×rUbFactorAlign×4
+    int64_t rbPreResBufSize;  // xc²/norm 复用 scratch 字节数（同 rbXfBufSize）
+    int64_t rbPreTailBufSize; // ReduceSum sharedTmpBuffer 字节数（同 rbXfBufSize）
 };
 
 // empty 独立（最小字段集）
