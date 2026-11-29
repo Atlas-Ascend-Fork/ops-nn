@@ -35,10 +35,12 @@ protected:
 TEST_F(foreach_pow_scalar_list_test, test_case_float_1)
 {
     std::vector<std::vector<uint64_t>> shapeInfos = {{128, 64}, {16, 128}, {32, 128}};
-    system("cp -rf "
-           "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./");
-    system("chmod -R 755 ./pow_scalar_list_data/");
-    system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'float32'");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./pow_scalar_list_data/"), 0);
+    ASSERT_EQ(
+        system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'float32'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -68,16 +70,18 @@ TEST_F(foreach_pow_scalar_list_test, test_case_float_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'float32'");
+    ASSERT_EQ(system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'float32' 3"), 0);
 }
 
 TEST_F(foreach_pow_scalar_list_test, test_case_float16_2)
 {
     std::vector<std::vector<uint64_t>> shapeInfos = {{128, 64}, {16, 128}, {32, 128}};
-    system("cp -rf "
-           "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./");
-    system("chmod -R 755 ./pow_scalar_list_data/");
-    system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'float16'");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./pow_scalar_list_data/"), 0);
+    ASSERT_EQ(
+        system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'float16'"), 0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -107,16 +111,18 @@ TEST_F(foreach_pow_scalar_list_test, test_case_float16_2)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'float16'");
+    ASSERT_EQ(system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'float16' 3"), 0);
 }
 
 TEST_F(foreach_pow_scalar_list_test, test_case_int32_3)
 {
     std::vector<std::vector<uint64_t>> shapeInfos = {{128, 64}, {16, 128}, {32, 128}};
-    system("cp -rf "
-           "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./");
-    system("chmod -R 755 ./pow_scalar_list_data/");
-    system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'int32'");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../foreach/foreach_pow_scalar_list/tests/ut/op_kernel/pow_scalar_list_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./pow_scalar_list_data/"), 0);
+    ASSERT_EQ(system("cd ./pow_scalar_list_data/ && python3 gen_data.py '{{128, 64}, {16, 128}, {32, 128}}' 3 'int32'"),
+              0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     uint32_t blockDim = 4;
     size_t sysWorkspaceSize = 16 * 1024 * 1024;
@@ -146,5 +152,5 @@ TEST_F(foreach_pow_scalar_list_test, test_case_int32_3)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'int32'");
+    ASSERT_EQ(system("cd ./pow_scalar_list_data/ && python3 compare_data.py 'int32' 3"), 0);
 }
