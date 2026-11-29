@@ -12,8 +12,8 @@
  * \file dynamic_quant_update_scatter_v2_base.h
  * \brief
  */
-#ifndef DYNAMIC_QUANT_BASE_H
-#define DYNAMIC_QUANT_BASE_H
+#ifndef DYNAMIC_QUANT_UPDATE_SCATTER_V2_BASE_H
+#define DYNAMIC_QUANT_UPDATE_SCATTER_V2_BASE_H
 
 #include "kernel_tiling/kernel_tiling.h"
 #include "kernel_operator.h"
@@ -174,4 +174,4 @@ protected:
     GlobalTensor<int32_t> indicesGm;
 };
 } // namespace DynamicQuantUpdateScatterV2NDOpt
-#endif // DynamicQuantUpdateScatterV2Base
+#endif // DYNAMIC_QUANT_UPDATE_SCATTER_V2_BASE_H

@@ -167,4 +167,4 @@ private:
     GlobalTensor<float> offsetGm;
 };
 } // namespace DynamicQuantUpdateScatterV2NDOpt
-#endif // DYNAMIC_QUANT
+#endif // DYNAMIC_QUANT_UPDATE_SCATTER_V2_H
