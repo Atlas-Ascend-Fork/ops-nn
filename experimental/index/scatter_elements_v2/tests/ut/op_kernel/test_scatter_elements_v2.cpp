@@ -52,6 +52,11 @@ TEST_F(scatter_elements_v2_test, test_case_fp32)
     size_t output_size = data_size * sizeof(float);
     size_t tiling_data_size = sizeof(ScatterElementsV2TilingData);
 
+    ASSERT_TRUE(kernel_ut::SetupTestEnvironment("index/scatter_elements_v2/tests/ut/op_kernel/scatter_elements_v2_data",
+                                                "scatter_elements_v2_data"));
+    ASSERT_TRUE(kernel_ut::RunGenData("./scatter_elements_v2_data", {"float32"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scatter_elements_v2_data", {}));
+
     uint8_t* var = (uint8_t*)AscendC::GmAlloc(var_size);
     uint8_t* indices = (uint8_t*)AscendC::GmAlloc(indices_size);
     uint8_t* src = (uint8_t*)AscendC::GmAlloc(src_size);
@@ -59,11 +64,6 @@ TEST_F(scatter_elements_v2_test, test_case_fp32)
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(1024 * 16 * 1024);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
     uint32_t blockDim = 32;
-
-    kernel_ut::SetupTestEnvironment("index/scatter_elements_v2/tests/ut/op_kernel/scatter_elements_v2_data",
-                                    "scatter_elements_v2_data");
-    kernel_ut::RunGenData("./scatter_elements_v2_data", {"float32"});
-    kernel_ut::RunGenTiling("./scatter_elements_v2_data", {});
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scatter_elements_v2_data/var.bin", var_size, var, var_size);
