@@ -119,4 +119,4 @@ private:
 };
 } // namespace geluquantregbase
 } // namespace optiling
-#endif // GELU_QUANT_REGBASE_TILING_H
+#endif // GELU_QUANT_TILING_ARCH35_H

@@ -527,4 +527,4 @@ __aicore__ inline void LogSoftmaxV2AR<T_in, T_out>::CopyOutY(const LocalTensor<T
 }
 
 } // namespace LogSoftmaxV2Ops
-#endif // SOFTMAX_V2_AR_FULL_LOAD_H
+#endif // LOG_SOFTMAX_V2_AR_FULL_LOAD_H
