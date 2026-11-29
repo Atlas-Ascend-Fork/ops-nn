@@ -56,24 +56,22 @@ def _swish_overflow(data_input, scale, dtype, **kwargs):
         data_input = data_input.astype(np.float32)
 
     if short_soc_version in ("Ascend950",):
-        scale_arr = np.array([scale], dtype=data_input.dtype)
+        scale_arr = np.array(scale, dtype=data_input.dtype)
         multi = data_input * scale_arr * -1.0
         exp = np.exp(multi)
         add = exp + 1.0
         res = np.divide(data_input, add)
     else:
-        scale_arr = np.array([scale], dtype=data_input.dtype)
+        scale_arr = np.array(scale, dtype=data_input.dtype)
         scale_input = np.multiply(data_input, scale_arr)
         abs_scale_input = np.abs(scale_input)
-        minus_abs = np.multiply(
-            abs_scale_input, np.array([-1.0], dtype=data_input.dtype)
-        )
+        minus_abs = np.multiply(abs_scale_input, np.array(-1.0, dtype=data_input.dtype))
         sign_diff = np.add(scale_input, minus_abs)
-        half_sign_diff = np.multiply(sign_diff, np.array([0.5], dtype=data_input.dtype))
+        half_sign_diff = np.multiply(sign_diff, np.array(0.5, dtype=data_input.dtype))
 
         exp_top = np.exp(half_sign_diff)
         exp_bottom = np.exp(minus_abs)
-        one_plus_exp = np.add(exp_bottom, np.array([1.0], dtype=data_input.dtype))
+        one_plus_exp = np.add(exp_bottom, np.array(1.0, dtype=data_input.dtype))
 
         input_mul_exp = np.multiply(data_input, exp_top)
         res = np.divide(input_mul_exp, one_plus_exp)
