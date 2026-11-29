@@ -9,12 +9,12 @@
  */
 
 /*!
- * \file adam_apply_one_tiling_def.h
+ * \file adam_apply_one_tiling_data.h
  * \brief adam_apply_one_tiling_def
  */
 
-#ifndef ADAM_APPLY_ONE_TILING_DEF_H
-#define ADAM_APPLY_ONE_TILING_DEF_H
+#ifndef ADAM_APPLY_ONE_TILING_DATA_H
+#define ADAM_APPLY_ONE_TILING_DATA_H
 
 #include <stdint.h>
 struct AdamApplyOneTilingData {
