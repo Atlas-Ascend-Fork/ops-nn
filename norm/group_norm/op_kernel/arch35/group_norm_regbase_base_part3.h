@@ -136,7 +136,6 @@ __aicore__ inline void CopyGammaAndBeta2UB(const GlobalTensor<T>& gammaGm, const
     DataCopyPadExtParams<T> padParams;
     padParams.isPad = true;
     padParams.paddingValue = static_cast<T>(0.0);
-    padParams.rightPadding = 0;
     padParams.rightPadding = copyLenAlign - copyLen;
 
     DataCopyExtParams dataCopyParams;
