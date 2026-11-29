@@ -87,4 +87,4 @@ protected:
     InplaceIndexAddSimtTilingData tilingData_;
 };
 } // namespace optiling
-#endif // AIR_CXX_RUNTIME_V2_OP_IMPL_INPLACE_INDEX_ADD_TILING_H_
+#endif // INPLACE_INDEX_ADD_SIMT_TILING_H_
