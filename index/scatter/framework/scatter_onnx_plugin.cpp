@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file npu_scatter_onnx_plugin.cpp
+ * \file scatter_onnx_plugin.cpp
  * \brief
  */
 
@@ -31,9 +31,14 @@ static Status ParseParamsNPUScatter(const Message* op_src, ge::Operator& op_dest
 
     // The initialization of required attribute count
     int req_attr_count = 0;
+    bool has_dim_attr = false;
 
     for (const auto& attr : node->attribute()) {
-        if (attr.name() == "dim" && attr.type() == ge::onnx::AttributeProto::INT) {
+        if (attr.name() != "dim") {
+            continue;
+        }
+        has_dim_attr = true;
+        if (attr.type() == ge::onnx::AttributeProto::INT) {
             int dim = attr.i();
             op_dest.SetAttr("dimension", dim);
             ++req_attr_count;
@@ -42,7 +47,9 @@ static Status ParseParamsNPUScatter(const Message* op_src, ge::Operator& op_dest
 
     // Node must have required attribute dim
     if (req_attr_count != REQ_ATTR_NUM) {
-        OP_LOGE(GetOpName(op_dest).c_str(), "Node must have attr dim.");
+        std::string reason = has_dim_attr ? "The attribute 'dim' of the ONNX node must be a single INT attribute" :
+                                            "The required INT attribute 'dim' is missing from the ONNX node";
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(GetOpName(op_dest).c_str(), "dim", reason.c_str());
         return FAILED;
     }
 

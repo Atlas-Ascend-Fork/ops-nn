@@ -192,7 +192,7 @@ ge::graphStatus ScatterTiling::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, reducePtr);
     std::string reduce(reducePtr);
     if (reduce != "update" && reduce != "none" && reduce != "") {
-        OP_LOGE_WITH_INVALID_ATTR(context_->GetNodeName(), "reduce", reduce.c_str(), "'update', 'none' or empty");
+        OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "reduce", reduce.c_str(), "'update', 'none' or empty");
         return ge::GRAPH_FAILED;
     }
 
@@ -416,7 +416,8 @@ ge::graphStatus ScatterTiling::GetTilingParam()
         return DoSimdTiling();
     }
     int64_t totalDims = updatesNewShape[DIM0] * updatesNewShape[DIM1] * updatesNewShape[DIM2] * updatesNewShape[DIM3];
-    if (totalDims > MAX_INT32_NUM) {
+    int64_t dataSize = inputNewShape.GetShapeSize();
+    if (totalDims > MAX_INT32_NUM || dataSize > MAX_INT32_NUM) {
         isUint64 = true;
     }
     if (totalDims <= MIN_FACTOR) {
@@ -695,7 +696,7 @@ void ScatterTiling::InitTilingKeyMap()
 
 uint64_t ScatterTiling::setSimtTilingKey(uint64_t& tilingKey) const
 {
-    if (oneCoreTemp) {
+    if (oneCoreTemp && !isUint64) {
         uint64_t factorStart = 300;
         tilingKey = factorStart + tilingKey;
     }

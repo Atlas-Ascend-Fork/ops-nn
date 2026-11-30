@@ -62,6 +62,15 @@ constexpr uint32_t IDX_OFFSET_INT32_SIZE = 4;
 constexpr uint32_t CONST_BUF_RESERVED_SIZE = 128;
 constexpr uint32_t DMA_OFFSET_NUM_LIMIT = 4088;
 constexpr uint32_t HALF_UB_PROCESS_INDICES_SIZE = 32768;
+
+inline void ReportPlatformUbSizeNotSupported(const char* opName, uint64_t ubSize, uint32_t dcacheSize)
+{
+    const std::string reason = "Platform UB size " + std::to_string(ubSize) + " is not greater than DCache size " +
+                               std::to_string(dcacheSize) + "; the current SoC is not supported by kernel ScatterNd";
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1009", keys, values);
+}
 } // namespace
 
 static const std::unordered_map<ge::DataType, uint64_t> INDICE_DATA_TYPE_TO_INT{{ge::DataType::DT_INT32, 100},
@@ -91,7 +100,7 @@ ge::graphStatus ScatterNdTiling::GetPlatformInfo()
     coreNum_ = aivNum;
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE), OP_LOGE(opName, "ub size less than Dcache Size. please check"),
+    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE), ReportPlatformUbSizeNotSupported(opName, ubSizePlatForm, DCACHE_SIZE),
                 return ge::GRAPH_FAILED);
     // UB Size Need reserve space for Dcache / CCEC Compile Stack.
     ubSize_ = static_cast<uint32_t>(ubSizePlatForm);

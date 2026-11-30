@@ -33,8 +33,9 @@ constexpr uint32_t DCACHE_SIZE = 128 * 1024;
 constexpr int64_t MIN_PER_CORE = 1024;
 constexpr int32_t MAX_TENSOR_NUM = 256;
 constexpr size_t MAX_DIM_NUM = 8U;
-constexpr int64_t SIMT_THREAD_NUM = 1024;
-constexpr int32_t TILE_MAX_ELEMS = 64 * 1024;
+// Large-list / large-tensor fallback to the per-tensor path.
+constexpr int64_t FLAT_MAX_TOTAL = 4 * 1024 * 1024;
+constexpr int64_t LEGACY_MIN_TENSOR_ELEMS = 64 * 1024;
 
 struct ForeachExpCompileInfo {};
 
@@ -208,6 +209,7 @@ static ge::graphStatus ForeachExpTilingFunc(gert::TilingContext* context)
 
     tiling->tensorCount = static_cast<int32_t>(tensorNum);
     int64_t totalElements = 0;
+    int64_t maxTensorElements = 0;
 
     for (uint64_t i = 0; i < tensorNum; i++) {
         auto shapePtr = context->GetDynamicInputShape(INPUT_IDX_0, i);
@@ -220,25 +222,24 @@ static ge::graphStatus ForeachExpTilingFunc(gert::TilingContext* context)
         auto storageShape = shapePtr->GetStorageShape();
         int64_t numel = storageShape.GetShapeSize();
         totalElements += numel;
+        maxTensorElements = std::max(maxTensorElements, numel);
         tiling->prefix[i + 1] = totalElements;
     }
     tiling->totalElements = totalElements;
+    tiling->useLegacy = (totalElements > FLAT_MAX_TOTAL || maxTensorElements >= LEGACY_MIN_TENSOR_ELEMS) ? 1 : 0;
 
-    int64_t needCoreNum = 1;
-    if (totalElements > 0) {
-        needCoreNum = std::min(coreNum, Ops::Base::CeilDiv(totalElements, MIN_PER_CORE));
+    if (totalElements == 0) {
+        tiling->needCoreNum = 1;
+        context->SetBlockDim(1);
+    } else {
+        int64_t needCoreNum = std::min(coreNum, Ops::Base::CeilDiv(totalElements, MIN_PER_CORE));
+        tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
+        context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
     }
-    tiling->needCoreNum = static_cast<int32_t>(needCoreNum);
-    context->SetBlockDim(static_cast<uint32_t>(needCoreNum));
 
-    const int64_t idealTile = Ops::Base::CeilDiv(totalElements, needCoreNum);
-    const int64_t alignedTile = (idealTile / SIMT_THREAD_NUM) * SIMT_THREAD_NUM;
-    int64_t tileElems = std::max<int64_t>(SIMT_THREAD_NUM, alignedTile);
-    tileElems = std::min<int64_t>(static_cast<int64_t>(TILE_MAX_ELEMS), tileElems);
-    tiling->tileElements = static_cast<int32_t>(tileElems);
-
-    OP_LOGI(context, "ForeachExp tiling: tensorNum=%lu, totalElements=%ld, tileElements=%d, blockDim=%d", tensorNum,
-            totalElements, tiling->tileElements, tiling->needCoreNum);
+    OP_LOGI(context,
+            "ForeachExp tiling: tensorNum=%lu, totalElements=%ld, maxTensorElements=%ld, useLegacy=%d, blockDim=%d",
+            tensorNum, totalElements, maxTensorElements, tiling->useLegacy, tiling->needCoreNum);
 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);

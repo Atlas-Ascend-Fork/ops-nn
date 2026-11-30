@@ -10,7 +10,7 @@
 
 /*!
  * \file foreach_exp_simt.h
- * \brief SIMT kernel implementation for foreach_exp
+ * \brief flat-slice SIMT kernel implementation for foreach_exp
  */
 
 #ifndef FOREACH_EXP_SIMT_H
@@ -82,93 +82,77 @@ __simt_callee__ inline void ComputeExp(__gm__ X_T* xData, __gm__ Y_T* yData, int
     yData[idx] = static_cast<Y_T>(yFloat);
 }
 
-/**
- * \brief 最大 i 满足 prefix[i] <= flat（跳过空 tensor）
- */
-__simt_callee__ inline int32_t FindTensorId(__gm__ int64_t* prefix, int32_t tensorCount, int64_t flat)
+template <typename X_T, typename Y_T>
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpSingleTensor(int32_t tensorId, int64_t offset,
+                                                                                     int64_t len, GM_ADDR xList,
+                                                                                     GM_ADDR yList)
 {
-    int32_t lo = 0;
-    int32_t hi = tensorCount - 1;
+    __gm__ X_T* xData = SimtGetTensorAddr<X_T>(xList, tensorId);
+    __gm__ Y_T* yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
+    const int64_t threadIdx = static_cast<int64_t>(AscendC::Simt::GetThreadIdx());
+    const int64_t threadStride = static_cast<int64_t>(THREAD_NUM);
+    for (int64_t i = threadIdx; i < len; i += threadStride) {
+        ComputeExp<X_T, Y_T>(xData, yData, offset + i);
+    }
+}
+
+template <typename X_T, typename Y_T>
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpMultiTensor(int32_t firstTensor,
+                                                                                    int32_t lastTensor,
+                                                                                    int64_t sliceBegin, int64_t len,
+                                                                                    GM_ADDR xList, GM_ADDR yList,
+                                                                                    GM_ADDR prefixAddr)
+{
+    __gm__ int64_t* prefix = reinterpret_cast<__gm__ int64_t*>(prefixAddr);
+    const int64_t sliceEnd = sliceBegin + len;
+    const int64_t threadIdx = static_cast<int64_t>(AscendC::Simt::GetThreadIdx());
+    const int64_t threadStride = static_cast<int64_t>(THREAD_NUM);
+    int64_t off = sliceBegin + threadIdx;
+    if (off >= sliceEnd) {
+        return;
+    }
+    int32_t lo = firstTensor;
+    int32_t hi = lastTensor;
     while (lo < hi) {
         int32_t mid = (lo + hi + 1) >> 1;
-        if (prefix[mid] <= flat) {
+        if (prefix[mid] <= off) {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
-    return lo;
+    int32_t tensorId = lo;
+    int64_t tensorBegin = prefix[tensorId];
+    int64_t tensorEnd = prefix[tensorId + 1];
+    __gm__ X_T* xData = SimtGetTensorAddr<X_T>(xList, tensorId);
+    __gm__ Y_T* yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
+    while (off < sliceEnd) {
+        while (off >= tensorEnd) {
+            ++tensorId;
+            tensorBegin = tensorEnd;
+            tensorEnd = prefix[tensorId + 1];
+            xData = SimtGetTensorAddr<X_T>(xList, tensorId);
+            yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
+        }
+        ComputeExp<X_T, Y_T>(xData, yData, off - tensorBegin);
+        off += threadStride;
+    }
 }
 
-/**
- * \brief block-cyclic tile：block b 处理 tile b, b+blockDim, ...，一轮下来所有 block
- *        合起来覆盖一段连续窗口；tile 落在一张 tensor 内时走无 mapping 快速路径。
- */
 template <typename X_T, typename Y_T>
-__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpTiled(int64_t totalElements,
-                                                                              int32_t tensorCount, int32_t tileElements,
-                                                                              GM_ADDR xList, GM_ADDR yList,
-                                                                              GM_ADDR prefixAddr)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachExpPerTensor(int32_t tensorId, int64_t count,
+                                                                                  GM_ADDR xList, GM_ADDR yList)
 {
-    if (tensorCount <= 0 || tileElements <= 0) {
-        return;
-    }
-    __gm__ int64_t* prefix = reinterpret_cast<__gm__ int64_t*>(prefixAddr);
-    const int64_t blockNum = static_cast<int64_t>(AscendC::Simt::GetBlockNum());
-    const int64_t blockIdx = static_cast<int64_t>(AscendC::Simt::GetBlockIdx());
-    const int64_t threadIdx = static_cast<int64_t>(AscendC::Simt::GetThreadIdx());
-    const int64_t threadStride = static_cast<int64_t>(THREAD_NUM);
-    const int64_t tileElems = static_cast<int64_t>(tileElements);
-    const int64_t numTiles = (totalElements + tileElems - 1) / tileElems;
-    for (int64_t tile = blockIdx; tile < numTiles; tile += blockNum) {
-        int64_t tileBegin = tile * tileElems;
-        int64_t tileEnd = tileBegin + tileElems;
-        if (tileEnd > totalElements) {
-            tileEnd = totalElements;
-        }
-        if (tileBegin >= tileEnd) {
-            continue;
-        }
-
-        const int32_t tileTensor = FindTensorId(prefix, tensorCount, tileBegin);
-        const int64_t tileTensorEnd = prefix[tileTensor + 1];
-        if (tileEnd <= tileTensorEnd) {
-            __gm__ X_T* xData = SimtGetTensorAddr<X_T>(xList, tileTensor);
-            __gm__ Y_T* yData = SimtGetTensorAddr<Y_T>(yList, tileTensor);
-            const int64_t localBegin = tileBegin - prefix[tileTensor];
-            const int64_t tileLen = tileEnd - tileBegin;
-            for (int64_t i = threadIdx; i < tileLen; i += threadStride) {
-                ComputeExp<X_T, Y_T>(xData, yData, localBegin + i);
-            }
-            continue;
-        }
-
-        int64_t off = tileBegin + threadIdx;
-        if (off >= tileEnd) {
-            continue;
-        }
-        int32_t tensorId = FindTensorId(prefix, tensorCount, off);
-        int64_t tensorBegin = prefix[tensorId];
-        int64_t tensorEnd = prefix[tensorId + 1];
-        __gm__ X_T* xData = SimtGetTensorAddr<X_T>(xList, tensorId);
-        __gm__ Y_T* yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
-        while (off < tileEnd) {
-            while (off >= tensorEnd) {
-                ++tensorId;
-                tensorBegin = tensorEnd;
-                tensorEnd = prefix[tensorId + 1];
-                xData = SimtGetTensorAddr<X_T>(xList, tensorId);
-                yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
-            }
-            ComputeExp<X_T, Y_T>(xData, yData, off - tensorBegin);
-            off += threadStride;
-        }
+    __gm__ X_T* xData = SimtGetTensorAddr<X_T>(xList, tensorId);
+    __gm__ Y_T* yData = SimtGetTensorAddr<Y_T>(yList, tensorId);
+    const int64_t tid = static_cast<int64_t>(AscendC::Simt::GetBlockIdx()) * static_cast<int64_t>(THREAD_NUM) +
+                        static_cast<int64_t>(AscendC::Simt::GetThreadIdx());
+    const int64_t stride = static_cast<int64_t>(THREAD_NUM) * static_cast<int64_t>(AscendC::Simt::GetBlockNum());
+    for (int64_t idx = tid; idx < count; idx += stride) {
+        ComputeExp<X_T, Y_T>(xData, yData, idx);
     }
 }
 
-/**
- * \brief Process entry: 所有列表统一走自适应 block-cyclic tile
- */
 template <typename X_T, typename Y_T>
 __aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const ForeachExpTilingData* tilingGm, GM_ADDR tilingRaw)
 {
@@ -176,8 +160,48 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const ForeachExpTilingData*
     if (totalElements <= 0) {
         return;
     }
-    AscendC::Simt::VF_CALL<OpForeachExpTiled<X_T, Y_T>>(AscendC::Simt::Dim3(THREAD_NUM), totalElements,
-                                                        tilingGm->tensorCount, tilingGm->tileElements, x, y, tilingRaw);
+    if (tilingGm->useLegacy != 0) {
+        for (int32_t tensorId = 0; tensorId < tilingGm->tensorCount; ++tensorId) {
+            const int64_t count = tilingGm->prefix[tensorId + 1] - tilingGm->prefix[tensorId];
+            if (count <= 0) {
+                continue;
+            }
+            AscendC::Simt::VF_CALL<OpForeachExpPerTensor<X_T, Y_T>>(AscendC::Simt::Dim3(THREAD_NUM), tensorId, count, x,
+                                                                    y);
+        }
+        return;
+    }
+    const int64_t blockNum = static_cast<int64_t>(AscendC::GetBlockNum());
+    const int64_t blockIdx = static_cast<int64_t>(AscendC::GetBlockIdx());
+    const int64_t sliceLen = (totalElements + blockNum - 1) / blockNum;
+    const int64_t sliceBegin = blockIdx * sliceLen;
+    if (sliceBegin >= totalElements) {
+        return;
+    }
+    const int64_t sliceEnd = (sliceBegin + sliceLen < totalElements) ? (sliceBegin + sliceLen) : totalElements;
+
+    const int32_t tensorCount = tilingGm->tensorCount;
+    int32_t firstTensor = 0;
+    int32_t lastTensor = 0;
+    const int64_t lastElement = sliceEnd - 1;
+    for (int32_t i = 0; i < tensorCount; ++i) {
+        if (tilingGm->prefix[i] <= sliceBegin && sliceBegin < tilingGm->prefix[i + 1]) {
+            firstTensor = i;
+        }
+        if (tilingGm->prefix[i] <= lastElement && lastElement < tilingGm->prefix[i + 1]) {
+            lastTensor = i;
+        }
+    }
+
+    if (firstTensor == lastTensor) {
+        AscendC::Simt::VF_CALL<OpForeachExpSingleTensor<X_T, Y_T>>(AscendC::Simt::Dim3(THREAD_NUM), firstTensor,
+                                                                   sliceBegin - tilingGm->prefix[firstTensor],
+                                                                   sliceEnd - sliceBegin, x, y);
+    } else {
+        AscendC::Simt::VF_CALL<OpForeachExpMultiTensor<X_T, Y_T>>(AscendC::Simt::Dim3(THREAD_NUM), firstTensor,
+                                                                  lastTensor, sliceBegin, sliceEnd - sliceBegin, x, y,
+                                                                  tilingRaw);
+    }
 }
 
 } // namespace NsForeachExp

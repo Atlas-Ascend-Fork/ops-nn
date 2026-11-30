@@ -23,7 +23,7 @@ struct ForeachExpTilingData {
     int32_t needCoreNum = 0;
     int32_t tensorCount = 0;
     int64_t totalElements = 0;
-    int32_t tileElements = 0;
+    int32_t useLegacy = 0;
 };
 
 #endif // FOREACH_EXP_TILING_DATA_H
