@@ -286,6 +286,7 @@ void ConvBase::updatePlatformInfoFromOpInfo()
     platformInfo_.l0aSize = opInfo_->l0aSize;
     platformInfo_.l0bSize = opInfo_->l0bSize;
     platformInfo_.l0cSize = opInfo_->l0cSize;
+    platformInfo_.npuArch = opInfo_->npuArch;
 }
 
 void ConvBase::SetParams(uint64_t l2Rate) { l2Rate_ = l2Rate; }
