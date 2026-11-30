@@ -104,7 +104,7 @@ TEST_F(HuberLossGradTest, test_case_float32_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./huber_loss_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./huber_loss_grad_data", {"float32"}));
 }
 
 // ============================================================================
@@ -168,7 +168,7 @@ TEST_F(HuberLossGradTest, test_case_float16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./huber_loss_grad_data", {"float16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./huber_loss_grad_data", {"float16"}));
 }
 
 // ============================================================================
@@ -232,5 +232,5 @@ TEST_F(HuberLossGradTest, test_case_bfloat16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./huber_loss_grad_data", {"bfloat16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./huber_loss_grad_data", {"bfloat16"}));
 }
