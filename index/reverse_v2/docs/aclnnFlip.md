@@ -30,7 +30,17 @@
   \operatorname{out}(i_0, i_1, \ldots, i_{n-1}) = \operatorname{input}(j_0, j_1, \ldots, j_{n-1})
   $$
 
-  其中，$n$是输入张量的维度，$j_k = \operatorname{dimSize}(k) - 1 - i_k$，$\operatorname{dimSize}(k)$表示第$k$个轴的长度。
+  其中，$n$是输入张量的维度，$\operatorname{dimSize}(k)$是第$k$个轴的长度，$\mathcal{D}$是将dims中的负数轴号转换为非负轴号后得到的轴集合。
+
+  $$
+  j_k =
+  \begin{cases}
+  \operatorname{dimSize}(k) - 1 - i_k, & k \in \mathcal{D} \\
+  i_k, & k \notin \mathcal{D}
+  \end{cases}
+  $$
+
+  当dims为空数组时，所有轴均保持原顺序。
 
 ## 函数原型
 

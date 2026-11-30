@@ -59,8 +59,8 @@
   \end{cases}
   $$
 
-  - 将过滤后的结果按sortedIndices还原到原始顺序。
-  $$out[b][v] = sortedValue[b][sortedIndices[b][v]]$$
+  - 将过滤后的结果按sortedIndices还原到原始顺序。sortedIndices[b][v]表示第b个batch排序后第v个元素在原输入中的索引。
+  $$out[b][sortedIndices[b][v]] = sortedValue[b][v]$$
   其中$0 \le b \lt logits.size(0), 0 \le v \lt logits.size(1)$。
 
 ## 函数原型

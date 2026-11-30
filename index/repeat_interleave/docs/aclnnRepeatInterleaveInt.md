@@ -112,7 +112,7 @@ aclnnStatus aclnnRepeatInterleaveInt(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>功能说明中数据复制完成的输出 tensor。</td>
-        <td>支持空Tensor。<br>数据类型需要与self一致。<br>shape为1D Tensor，shape大小与 outputSize相同。</td>
+        <td>支持空Tensor。<br>数据类型需要与self一致。<br>shape为一维，元素个数与outputSize相同。</td>
         <td>UINT8、UINT16、UINT32、UINT64、INT8、INT16、INT32、INT64、BOOL、FLOAT16、BFLOAT16、FLOAT</td>
         <td>ND</td>
         <td>1</td>
@@ -348,7 +348,7 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. 释放 aclTensor 和 aclScalar，需要根据具体 API 的接口定义修改
+  // 6. 释放 self 和 out 对应的 aclTensor
   aclDestroyTensor(self);
   aclDestroyTensor(out);
 

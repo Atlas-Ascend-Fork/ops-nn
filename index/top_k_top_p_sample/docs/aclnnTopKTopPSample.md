@@ -47,7 +47,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   TopK采样
 
   1. 按分段长度v采用分段topK归并排序，用{s-1}块的topK对当前{s}块的输入进行预筛选，渐进更新单batch的topK，减少冗余数据和计算。
-  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(voc_size[batch], 1024)，如果top[K]超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
+  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(voc_size[batch], 1024)，如果topK[batch]超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
 
   * 对当前batch分割为若干子段，滚动计算topKValue[b]：
 
@@ -84,7 +84,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   sortedValue[b][v]=
   \begin{cases}
   -Inf & \text{topKMask[b][v]=true} \\
-  sortedValue[b][v] & \text{topKMask[b][v]=false} &
+  sortedValue[b][v] & \text{topKMask[b][v]=false}
   \end{cases}
   $$
 
@@ -439,10 +439,10 @@ aclnnStatus aclnnTopKTopPSample(
 - 对于所有采样参数，它们的尺寸必须满足，batch>0，0<voc_size<=2^20。
 - topK和topP只接受非负值作为合法输入；传入0和负数不会跳过相应batch的采样，反而会引起预期之外的错误。
 - logits、q、logitsTopKPSelect的尺寸和维度必须完全一致。
-- logits、topK、topP、logitsSelectIdx除最后一维以外的所有维度必须顺序和大小完全一致。目前logits只能是2维，topK、topP、logitsSelectIdx必须是1维非空Tensor。logits、topK、topP不允许空Tensor作为输入，如需跳过相应模块，需按相应规则设置输入。
-- 如果需要单独跳过topK模块，请传入[batch, 1]大小的Tensor，并使每个元素均为无效值。
+- logits必须为形状[batch, voc_size]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。logits、topK、topP不允许传入空Tensor；如需跳过相应模块，需按下述规则设置输入。
+- 如果需要单独跳过topK模块，请传入形状为[batch]的一维Tensor，并按下一条规则设置每个元素。
 - 如果1024<topK[batch]<voc_size[batch]，则视为选择当前batch的全部有效元素并跳过topK采样。
-- 如果需要单独跳过topP模块，请传入[batch, 1]大小的Tensor，并使每个元素均≥1。
+- 如果需要单独跳过topP模块，请传入形状为[batch]的一维Tensor，并使每个元素均≥1。
 - 如果需要单独跳过sample模块，传入`q=nullptr`即可；如需使用sample模块，则必须传入尺寸为[batch, voc_size]的Tensor。
 
 ## 调用示例

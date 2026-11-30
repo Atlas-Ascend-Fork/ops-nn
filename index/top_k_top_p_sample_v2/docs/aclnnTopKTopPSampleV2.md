@@ -51,7 +51,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   TopK采样
 
   1. 按分段长度v采用分段topK归并排序，用{s-1}块的topK对当前{s}块的输入进行预筛选，渐进更新单batch的topK，减少冗余数据和计算。
-  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(voc_size[batch], ks_max)，如果topK超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
+  2. topK[batch]对应当前batch采样的k值，有效范围为1≤topK[batch]≤min(voc_size[batch], ks_max)，如果topK[batch]超出有效范围，则视为跳过当前batch的topK采样阶段，也同样会跳过当前batch的排序，将输入logits[batch]直接传入下一模块。
   * 根据输入`topK[b]`的数值，本模块的处理策略如下：
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
@@ -392,7 +392,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
         <td><ul><li>shape需要与`logits`前n-1维保持一致，数据类型需要与`logits`保持一致。</li></ul></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
-        <td>2</td>
+        <td>1</td>
         <td>√</td>
       </tr>
       <tr>
@@ -482,7 +482,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
         <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`一致。</li></ul></td>
         <td>INT64</td>
         <td>ND</td>
-        <td>1</td>
+        <td>2</td>
         <td>√</td>
       </tr>
       <tr>
@@ -492,7 +492,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
         <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`一致。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
-        <td>1</td>
+        <td>2</td>
         <td>√</td>
       </tr>
       <tr>
@@ -615,18 +615,19 @@ aclnnStatus aclnnTopKTopPSampleV2(
     - 对于logits，它的元素应确保通过$exp(*)$运算后，对应结果不小于FLOAT32的最小有效值，否则对应的safe_softmax结果将为0，可能继而导致算子的非预期输出。
     - topK只接受非负值作为合法输入；传入0和负数会跳过相应batch的采样。
   - 输入shape限制：
-    - logits、q、logitsTopKPSelect、logitsIdx、logitsSortMasked的尺寸和维度必须完全一致。
-    - logits、topK、topP、minPs、logitsSelectIdx、logitsIdx、logitsSortMasked除最后一维以外的所有维度必须顺序和大小完全一致。目前logits只能是2维，topK、topP、logitsSelectIdx必须是1维非空Tensor。logits、topK、topP不允许空Tensor作为输入，如需跳过相应模块，需按相应规则设置输入。
+    - logits必须为形状[batch, voc_size]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。minPs为非nullptr时，其形状也必须为[batch]。
+    - q为非nullptr时，其形状必须与logits一致。启用对应输出时，logitsTopKPSelect、logitsIdx和logitsSortMasked的形状必须分别与logits一致。
+    - logits、topK、topP不允许传入空Tensor；如需跳过相应模块，需按下述规则设置输入。
 
   - Q-Sample约束：
       - 输入张量q的索引，总是按元素逐一对齐到相应batch进行后续处理时输入的$\text{probs}[b]$。
       - $\text{probs}[b]$输入必定紧凑排布，即有效元素集中在当前batch前段。
       - 如果当前batch的前序topK或topP采样至少开启其一，则$\text{probs}[b]$的元素还将满足降序排列。
   - 其他限制：
-    - 如果需要单独跳过topK模块，请传入[batch, 1]大小的Tensor，并使每个元素均为无效值。
+    - 如果需要单独跳过topK模块，请传入形状为[batch]的一维Tensor，并按下一条规则设置每个元素。
     - 如果min(ksMaxAligned, 1024)<topK[batch]<vocSize[batch]，则视为选择当前batch的全部有效元素并跳过topK采样。其中ksMaxAligned为ksMax向上对齐到8的整数倍，ksMax的值域为[1, 1024]。
-    - 如果需要单独跳过topP模块，请传入[batch, 1]大小的Tensor，并使每个元素均≥1。
-    - 如果需要单独跳过minP模块，请传入`minPs=nullptr`或者传入[batch, 1]大小的Tensor，并使每个元素均≤0。
+    - 如果需要单独跳过topP模块，请传入形状为[batch]的一维Tensor，并使每个元素均≥1。
+    - 如果需要单独跳过minP模块，请传入`minPs=nullptr`或者传入形状为[batch]的一维Tensor，并使每个元素均≤0。
     - 如果需要单独跳过sample模块，传入`q=nullptr`即可；如需使用sample模块，则必须传入尺寸为[batch, vocSize]的Tensor。
     - 如果需要输出中间结果，isNeedSampleResult设为true，并且传入`q=nullptr`。此时仍须传入非空的`logitsSelectIdx`输出Tensor，但算子不生成有效索引值，调用方不得读取其内容。
 
@@ -811,6 +812,9 @@ int main() {
     aclDestroyTensor(q);
     aclDestroyTensor(logitsSelectIdx);
     aclDestroyTensor(logitsTopKPSelect);
+    aclDestroyTensor(minPs);
+    aclDestroyTensor(logitsIdx);
+    aclDestroyTensor(logitsSortMasked);
     // 7. 释放Device资源，需要根据具体API的接口定义修改
     aclrtFree(logitsDeviceAddr);
     aclrtFree(topKDeviceAddr);
@@ -818,6 +822,9 @@ int main() {
     aclrtFree(qDeviceAddr);
     aclrtFree(logitsSelectIdxDeviceAddr);
     aclrtFree(logitsTopKPSelectDeviceAddr);
+    aclrtFree(minPsDeviceAddr);
+    aclrtFree(logitsIdxDeviceAddr);
+    aclrtFree(logitsSortMaskedDeviceAddr);
     if (workspaceSize > 0) {
         aclrtFree(workspaceAddr);
     }

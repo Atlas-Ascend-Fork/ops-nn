@@ -32,7 +32,7 @@
 
     - 当mode为sum模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset ? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为includeLastOffset ? (bagOffsets - 1) : (bagOffsets,)
@@ -41,7 +41,7 @@
 
     - 当mode为mean模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为includeLastOffset ? (bagOffsets - 1) : (bagOffsets,)
@@ -50,7 +50,7 @@
 
     - 当mode为max模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset ? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为includeLastOffset ? (bagOffsets - 1) : (bagOffsets,)
@@ -63,7 +63,7 @@
 
     - 当mode为sum模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset ? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为(bagOffsets,)
@@ -72,7 +72,7 @@
 
     - 当mode为mean模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为(bagOffsets,)
@@ -81,7 +81,7 @@
 
     - 当mode为max模式：
 
-    ```bash
+    ```text
     output的shape为includeLastOffset ? (bagOffsets - 1, embeddingDim) : (bagOffsets, embeddingDim)
     offset2bag的shape为(bagIndices,)
     bagSize的shape为(bagOffsets,)
@@ -211,10 +211,10 @@ aclnnStatus aclnnEmbeddingBag(
         <td>perSampleWeights</td>
         <td>输入</td>
         <td>指定样本权重。</td>
-        <td> -</td>
+        <td>非nullptr时，数据类型需与weight一致，元素个数需与indices一致。各产品的维度和模式限制见表后说明。</td>
         <td>FLOAT、FLOAT16、BFLOAT16</td>
         <td>-</td>
-        <td>0-2</td>
+        <td>1-2</td>
         <td>-</td>
       </tr>
       <tr>
@@ -261,7 +261,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>bagSize</td>
         <td>输出</td>
         <td>每个bag的大小。</td>
-        <td>offset2bag的数据类型和indices与offsets中精度高的一致。</td>
+        <td>bagSize的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-1</td>
@@ -270,11 +270,11 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
         <td>maxIndices</td>
         <td>输出</td>
-        <td>当mode为max时，词嵌入向量最大值所在的行。</td>
-        <td>offset2bag的数据类型和indices与offsets中精度高的一致。</td>
+        <td>当mode为max时，记录每个bag中各嵌入分量的最大值对应的行索引。</td>
+        <td>maxIndices的shape按功能说明中的规则推导，数据类型由调用方在支持范围内指定。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
-        <td>1</td>
+        <td>max模式为2维；sum、mean模式为1维。</td>
         <td>√</td>
       </tr>
       <tr>
@@ -304,6 +304,9 @@ aclnnStatus aclnnEmbeddingBag(
   - indices和offsets的数据类型至少一个为INT32或INT64；当数据类型为INT16、INT8、UINT8时，接口内部会转换为INT32进行计算。
 
   <!-- end id9 -->
+  <!-- npu="950" id10 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：indices支持0-2维，非nullptr的perSampleWeights支持1-2维。
+  <!-- end id10 -->
 
 - **返回值**
 
@@ -334,16 +337,16 @@ aclnnStatus aclnnEmbeddingBag(
       <td>weight数据类型不在支持范围内，weight维度不是2维。</td>
       </tr>
       <tr>
-      <td>indices数据类型不在支持范围内，indices维度不是1维。</td>
+      <td>indices的数据类型或维度超出当前产品的支持范围。</td>
       </tr>
       <tr>
-      <td>offsets数据类型不在支持范围内，offsets维度不是1维。</td>
+      <td>offsets的数据类型不在支持范围内，或维度超过1维。</td>
       </tr>
       <tr>
       <td>indices和offsets的数据类型都不是INT32或INT64。</td>
       </tr>
       <tr>
-      <td>perSampleWeights在传入非nullptr的情况下，数据类型与weight不一致，perSampleWeights不是1维，perSampleWeights元素数量与indices不相等，在非sum模式下，perSampleWeights不是nullptr。</td>
+      <td>perSampleWeights非nullptr时，数据类型与weight不一致、维度超出当前产品的支持范围、元素个数与indices不同，或在当前产品不支持传入perSampleWeights的模式下传入该参数。</td>
       </tr>
       <tr>
       <td>output数据类型与weight不一致，shape与定义不符。</td>

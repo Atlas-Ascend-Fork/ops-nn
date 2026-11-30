@@ -30,7 +30,7 @@
     那么最后生成的tensor为tensor([[a<sub>1</sub>, b<sub>1</sub> + c<sub>1</sub>, d<sub>1</sub> + e<sub>1</sub>, f<sub>1</sub>], [a<sub>2</sub>, b<sub>2</sub> + c<sub>2</sub>, d<sub>2</sub> + e<sub>2</sub>, f<sub>2</sub>]])。将tensor yGrad的axis轴按照repeats做ReduceSum。
 
     假设tensor yGrad是([[a<sub>1</sub>, b<sub>1</sub>, c<sub>1</sub>, d<sub>1</sub>, e<sub>1</sub>, f<sub>1</sub>], [a<sub>2</sub>, b<sub>2</sub>, c<sub>2</sub>, d<sub>2</sub>, e<sub>2</sub>, f<sub>2</sub>]]), repeats为([2])，axis为1。
-    那么最后生成的tensor为tensor([[a<sub>1</sub> + b<sub>1</sub>, c<sub>1</sub> + d<sub>1</sub>, e<sub>1</sub> + f<sub>1</sub>], [a<sub>2</sub> + b<sub>2</sub>, c<sub>2</sub> + d<sub>2</sub>, e<sub>2</sub> + f<sub>2</sub>]])。将tensor yGrad的axis轴按照repeats的值，每2个轴做ReduceSum。
+    那么最后生成的tensor为tensor([[a<sub>1</sub> + b<sub>1</sub>, c<sub>1</sub> + d<sub>1</sub>, e<sub>1</sub> + f<sub>1</sub>], [a<sub>2</sub> + b<sub>2</sub>, c<sub>2</sub> + d<sub>2</sub>, e<sub>2</sub> + f<sub>2</sub>]])。沿yGrad的axis轴，每两个连续元素为一组做ReduceSum。
     注意：该场景等效于repeats为(2)。
 
 ## 函数原型
@@ -238,8 +238,8 @@
 - 如果repeats为0D Tensor或者size为1的1D Tensor，那么repeats的元素值必须为yGrad在axis上维数的约数。
     如果为1D tensor且size大于1，那么repeats的元素之和必须为yGrad在axis上的维数。
     repeats tensor中的值必须为自然数。
-- out的shape大小满足yGrad的axis轴ReduceSum后的shape大小。
-    例如，yGrad的shape为[64]、repeats为[2]、axis为0，out的shape可以为[32]、[2, 16]、[2, 4, 4]等，只需满足out的shape大小为32即可。
+- out的shape应与对yGrad沿axis轴执行分组ReduceSum后的shape一致，其他轴的大小保持不变。
+    例如，yGrad的shape为[64]、repeats为[2]、axis为0时，out的shape应为[32]。
 
 ## 调用示例
 
