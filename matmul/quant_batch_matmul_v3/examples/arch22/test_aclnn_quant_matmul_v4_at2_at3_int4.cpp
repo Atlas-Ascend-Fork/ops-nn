@@ -62,7 +62,7 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor)
 {
-    // 通过hostData获取申请和拷贝的内存byte数
+    // 通过hostData获取申请和拷贝的内存字节数
     auto size = hostData.size() * sizeof(T);
     // 调用aclrtMalloc申请device侧内存
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -125,7 +125,7 @@ int aclnnQuantMatmulV4Test(int32_t deviceId, aclrtStream& stream)
     aclTensor* pertokenScale = nullptr;
     aclTensor* out = nullptr;
     std::vector<int8_t> x1HostData(m * k / 2, 17); // int8: 0001 0001
-    std::vector<int8_t> x2HostData(k * n, 1);
+    std::vector<int32_t> x2HostData(k * n, 1);
     std::vector<int8_t> x2Int4PackHostData(n * k / 2, 1);
     std::vector<int32_t> biasHostData(n, 1);
     std::vector<float> scaleHostData(n, 1);
@@ -152,7 +152,8 @@ int aclnnQuantMatmulV4Test(int32_t deviceId, aclrtStream& stream)
     std::unique_ptr<void, aclError (*)(void*)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建quantParam aclTensor
-    ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+    std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+    ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> quantParamTensorPtr(quantParam, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);

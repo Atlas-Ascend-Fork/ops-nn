@@ -25,7 +25,7 @@
 
 ## 功能说明
 
-- 接口功能：完成量化的矩阵乘计算，最小支持输入维度为2维，最大支持输入维度为6维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度），支持T-C && T-T[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
+- 接口功能：完成量化的矩阵乘计算，最小支持输入维度为2维，ND格式最大支持输入维度为6维，x2为NZ格式时存储shape最大支持8维。相似接口有aclnnMm（仅支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatMul（仅支持三维的矩阵乘，其中第一维是Batch维度），支持T-C && T-T[量化模式](../../../docs/zh/context/quant_mode_introduction.md)。
 - 计算公式：
   - 无bias：
 
@@ -638,7 +638,7 @@ aclnnStatus aclnnQuantMatmulV3(
   ```
 
 <!-- npu="A3,910b" id20 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x2为NZ场景的示例代码如下(transposeX2=false)，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x2为NZ场景的示例代码如下(transposeX2=true)，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
   #include <cstdint>
@@ -768,7 +768,7 @@ aclnnStatus aclnnQuantMatmulV3(
 
       // 2. 构造输入与输出，需要根据API的接口自定义构造
       std::vector<int64_t> x1Shape = {5, 2};
-      std::vector<int64_t> x2Shape = {2, 3};
+      std::vector<int64_t> x2Shape = {3, 2};
       std::vector<int64_t> biasShape = {3};
       std::vector<int64_t> offsetShape = {3};
       std::vector<int64_t> scaleShape = {3};
@@ -810,7 +810,8 @@ aclnnStatus aclnnQuantMatmulV3(
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // 创建quantParam aclTensor
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -831,7 +832,7 @@ aclnnStatus aclnnQuantMatmulV3(
       std::unique_ptr<void, aclError (*)(void *)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       bool transposeX1 = false;
-      bool transposeX2 = false;
+      bool transposeX2 = true;
 
       // 3. 调用CANN算子库API，需要修改为具体的API名称
       uint64_t workspaceSize = 0;
@@ -982,7 +983,7 @@ aclnnStatus aclnnQuantMatmulV3(
   int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &shape, void **deviceAddr,
                       aclDataType dataType, aclTensor **tensor)
   {
-      // 通过hostData获取申请和拷贝的内存byte数
+      // 通过hostData获取申请和拷贝的内存字节数
       auto size = hostData.size() * sizeof(T);
       // 调用aclrtMalloc申请device侧内存
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -1045,7 +1046,7 @@ aclnnStatus aclnnQuantMatmulV3(
       aclTensor *offset = nullptr;
       aclTensor *out = nullptr;
       std::vector<int8_t> x1HostData(m * k / 2, 17);  // int8: 0001 0001
-      std::vector<int8_t> x2HostData(k * n, 1);
+      std::vector<int32_t> x2HostData(k * n, 1);
       std::vector<int8_t> x2Int4PackHostData(n * k / 2, 1);
       std::vector<int32_t> biasHostData(n, 1);
       std::vector<float> scaleHostData(n, 1);
@@ -1074,7 +1075,8 @@ aclnnStatus aclnnQuantMatmulV3(
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // 创建quantParam aclTensor
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -1366,7 +1368,8 @@ aclnnStatus aclnnQuantMatmulV3(
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // 创建quantParam aclTensor
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);

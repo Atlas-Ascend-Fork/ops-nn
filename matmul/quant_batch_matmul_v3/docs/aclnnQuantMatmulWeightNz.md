@@ -200,7 +200,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>可选输入</td>
         <td>可选的量化参数，公式中的输入x1Scale。</td>
         <td><ul> <li>x1Scale是FLOAT8_E8M0时，各个维度表示：transposeX1为false时为(batch, m, ceil(k / 64), 2)，transposeX1为true时为(batch, ceil(k / 64), m, 2)，batch与x1的batch维度保持一致。</li> <li>非分组量化中，x1Scale为FLOAT32时shape为(m,)，m与x1的m一致；G-B、B-B等分组模式的shape见<a href="#约束说明">约束说明</a>。</li> <li>未使用左矩阵量化scale的场景传入nullptr；分组量化等需要该参数的场景必须提供，具体见<a href="#约束说明">约束说明</a>。</li></ul></td>
-        <td>FLOAT32<sup>1</sup>、FLOAT8_E8M0<sup>1、2</sup></td>
+        <td>FLOAT32、FLOAT8_E8M0<sup>1、2</sup></td>
         <td>ND</td>
         <td>1～7</td>
         <td>√</td>
@@ -210,7 +210,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>输入</td>
         <td>表示量化参数，公式中的输入x2Scale。</td>
         <td><ul> <li>x2Scale是FLOAT8_E8M0且为ND格式时，各个维度表示：transposeX2为false时为(batch, ceil(k / 64), n, 2)，transposeX2为true时为(batch, n, ceil(k / 64), 2)，batch与x2的batch维度保持一致。</li> <li>x2Scale是FLOAT8_E8M0且为NZ格式时（ScaleNZ），逻辑shape固定为(batch, ceil(k / 64), n, 2)，存储shape为(batch, ceil(n / 16), ceil(k / 64), 16, 2)，不随transposeX2改变。支持范围及限制见<a href="#scalenz约束">ScaleNZ约束</a>。</li> <li>非分组量化中，x2Scale为其他数据类型时shape为(1,)或(n,)，n与x2的n一致；分组模式及T-CG场景的shape见<a href="#约束说明">约束说明</a>。</li> <li>当x1、x2的数据类型为HIFLOAT8且x2为NZ格式时，静态量化场景下x2Scale支持UINT64、INT64；动态量化场景下x1Scale和x2Scale均支持FLOAT32。</li> <li>当原始输入类型不满足<a href="#约束说明">约束说明</a>中类型组合时，需提前调用TransQuantParamV2算子的aclnn接口来将scale转成INT64、UINT64数据类型。</li> </ul></td>
-        <td>UINT64、INT64、FLOAT32<sup>1</sup>、BFLOAT16<sup>1</sup>、FLOAT8_E8M0<sup>1、2</sup>、FLOAT16<sup>1、2</sup></td>
+        <td>UINT64、INT64、FLOAT32、BFLOAT16<sup>1</sup>、FLOAT8_E8M0<sup>1、2</sup>、FLOAT16<sup>1、2</sup></td>
         <td>ND、FRACTAL_NZ</td>
         <td>1～7（ND）<br/>3～7（NZ逻辑shape）<br/>4～8（NZ存储shape）</td>
         <td>√</td>
@@ -260,7 +260,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
         <td>可选输入</td>
         <td>可选参数，公式中的输入bias。</td>
         <td><ul> <li>shape支持1维(n, )或3维(batch, 1, n)，n与x2的n一致。</li> <li>当out的shape为2、4、5、6维时，bias的shape只支持1维(n, )。</li> <li>不使用偏置时传入nullptr。</li></ul></td>
-        <td>INT32、BFLOAT16<sup>1</sup>、FLOAT16<sup>1</sup>、FLOAT32<sup>1</sup></td>
+        <td>INT32、BFLOAT16<sup>1</sup>、FLOAT16<sup>1</sup>、FLOAT32</td>
         <td>ND</td>
         <td>1、3</td>
         <td>√</td>
@@ -1097,7 +1097,8 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // 创建quantParam aclTensor
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
@@ -1395,7 +1396,8 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       std::unique_ptr<void, aclError (*)(void *)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
       // 创建quantParam aclTensor
-      ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+      std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+      ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> quantParamTensorPtr(quantParam,
                                                                                         aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void *)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);

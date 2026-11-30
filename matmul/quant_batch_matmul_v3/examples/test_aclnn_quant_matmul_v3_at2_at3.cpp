@@ -130,7 +130,7 @@ int aclnnQuantMatmulV3Test(int32_t deviceId, aclrtStream& stream)
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     std::vector<int64_t> x1Shape = {5, 2};
-    std::vector<int64_t> x2Shape = {2, 3};
+    std::vector<int64_t> x2Shape = {3, 2};
     std::vector<int64_t> biasShape = {3};
     std::vector<int64_t> offsetShape = {3};
     std::vector<int64_t> scaleShape = {3};
@@ -171,7 +171,8 @@ int aclnnQuantMatmulV3Test(int32_t deviceId, aclrtStream& stream)
     std::unique_ptr<void, aclError (*)(void*)> scaleDeviceAddrPtr(scaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建quantParam aclTensor
-    ret = CreateAclTensor(scaleHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
+    std::vector<uint64_t> quantParamHostData(GetShapeSize(scaleShape), 0);
+    ret = CreateAclTensor(quantParamHostData, scaleShape, &quantParamDeviceAddr, aclDataType::ACL_UINT64, &quantParam);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> quantParamTensorPtr(quantParam, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> quantParamDeviceAddrPtr(quantParamDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
@@ -191,7 +192,7 @@ int aclnnQuantMatmulV3Test(int32_t deviceId, aclrtStream& stream)
     std::unique_ptr<void, aclError (*)(void*)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     bool transposeX1 = false;
-    bool transposeX2 = false;
+    bool transposeX2 = true;
 
     // 3. 调用CANN算子库API，需要修改为具体的Api名称
     uint64_t workspaceSize = 0;
