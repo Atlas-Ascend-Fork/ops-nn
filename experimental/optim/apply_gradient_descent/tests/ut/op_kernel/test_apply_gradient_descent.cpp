@@ -57,7 +57,7 @@ static void RunKernelCase(const char* dtypeStr, uint64_t tilingKey, size_t elemB
     system(cpCmd.c_str());
     system("chmod -R 755 ./apply_gradient_descent_data/");
     std::string genCmd = std::string("cd ./apply_gradient_descent_data/ && python3 gen_data.py ") + dtypeStr;
-    system(genCmd.c_str());
+    ASSERT_EQ(system(genCmd.c_str()), 0) << "Failed to generate test data for dtype " << dtypeStr;
 
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
 
