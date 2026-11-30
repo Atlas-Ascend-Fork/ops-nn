@@ -94,7 +94,7 @@ aclnnStatus aclnnTransposeBatchMatMul(
             <li>数据类型需要与x2满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
             <li>数据类型支持BFLOAT16、FLOAT16、FLOAT32。</li>
             <li>不支持输入x1、x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
-            <li>不支持输入x1,x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
+            <li>不支持输入x1、x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
           </ul>
         </td>
         <td>BFLOAT16、FLOAT16、FLOAT32</td>
@@ -112,7 +112,7 @@ aclnnStatus aclnnTransposeBatchMatMul(
             <li>x2的Reduce维度需要与x1的Reduce维度大小相等。</li>
             <li>数据类型支持BFLOAT16、FLOAT16、FLOAT32。</li>
             <li>不支持输入x1、x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
-            <li>不支持输入x1,x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
+            <li>不支持输入x1、x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
         </ul>
         </td>
         <td>BFLOAT16、FLOAT16、FLOAT32</td>
@@ -275,7 +275,7 @@ aclnnStatus aclnnTransposeBatchMatMul(
       <td>x1、x2或out的数据类型不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>x1的第二维和x2的第一维不相等。</td>
+      <td>x1的Reduce维度（K）和x2的Reduce维度（K）不相等。</td>
     </tr>
     <tr>
       <td>x1或x2的维度大小不等于3。</td>

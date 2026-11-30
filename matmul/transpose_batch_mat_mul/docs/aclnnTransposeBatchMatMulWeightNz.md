@@ -92,8 +92,8 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
         <td>
           <ul>
             <li>数据类型需要与x2满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
-            <li>不支持输入x1,x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
-            <li>不支持输入x1,x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
+            <li>不支持输入x1、x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
+            <li>不支持输入x1、x2分别为BFLOAT16和FLOAT32的数据类型推导。</li>
           </ul>
         </td>
         <td>BFLOAT16、FLOAT16</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
         <ul>
             <li>数据类型需要与x1满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
             <li>x2的Reduce维度需要与x1的Reduce维度大小相等。</li>
-            <li>不支持输入x1,x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
+            <li>不支持输入x1、x2分别为BFLOAT16和FLOAT16的数据类型推导。</li>
             <li>NZ格式各个维度表示：（b，n1，k1，k0，n0），其中k0 = 16，n0为16。x1 shape中的k和x2 shape中的k1需要满足以下关系：ceil(k, k0) = k1，x2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。</li>
         </ul>
         </td>
@@ -299,7 +299,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <td>permX1、permX2或permY的长度不等于3，或其取值不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>x1的第二维和x2的第一维不相等，或x1和x2的batch维度不相等。</td>
+      <td>x1的Reduce维度和x2的Reduce维度不相等，或x1和x2的batch维度不相等。</td>
     </tr>
     <tr>
       <td>x1或x2为空tensor。</td>

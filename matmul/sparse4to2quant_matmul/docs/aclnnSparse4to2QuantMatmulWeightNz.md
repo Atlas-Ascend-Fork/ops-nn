@@ -103,7 +103,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
         <td>sparseWeight（const aclTensor*）</td>
         <td>输入</td>
         <td>aclnnTransSparse4to2Para返回的稀疏权重。</td>
-        <td><ul><li>不支持空Tensor。ViewShape为（n，k_half），其中k_half=ceil（k / 8）* 8 / 2。</li><li>StorageShape为（ceil（k_half / 32），ceil（n / 16），16，32），由aclnnTransSparse4to2Para的sparseWeightDims和sparseWeightDimsNum返回。</li><li>数据须按FRACTAL_NZ布局存储。可按示例使用ND格式创建aclTensor，并设置上述ViewShape和StorageShape。接口不进行数据重排。</li></ul></td>
+        <td><ul><li>不支持空Tensor。ViewShape为（n，k_half），其中k_half=ceil（k / 8）* 8 / 2。</li><li>StorageShape为（ceil（k_half / 32），ceil（n / 16），16，32），由aclnnTransSparse4to2Para的sparseWeightDims和sparseWeightDimsNum返回。</li><li>数据须按FRACTAL_NZ布局存储。可按示例使用FRACTAL_NZ格式创建aclTensor，并设置上述ViewShape和StorageShape。接口不进行数据重排。</li></ul></td>
         <td>INT8</td>
         <td>FRACTAL_NZ</td>
         <td>2</td>
@@ -337,8 +337,8 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       std::unique_ptr<void, aclError (*)(void*)> deviceAddr##Ptr(deviceAddr, aclrtFree);                  \
       CHECK_RET(ret == ACL_SUCCESS, return ret)
 
-  #define CREATE_SPARSE_TENSOR(hostData, weightShape, storageShape, deviceAddr, dataType, tensor)          \
-      ret = CreateSparseTensor(hostData, weightShape, storageShape, &deviceAddr, dataType, &tensor);       \
+  #define CREATE_SPARSE_TENSOR(hostData, weightShape, storageShape, deviceAddr, dataType, format, tensor)  \
+      ret = CreateSparseTensor(hostData, weightShape, storageShape, &deviceAddr, dataType, format, &tensor); \
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> tensor##Ptr(tensor, aclDestroyTensor); \
       std::unique_ptr<void, aclError (*)(void*)> deviceAddr##Ptr(deviceAddr, aclrtFree);                  \
       CHECK_RET(ret == ACL_SUCCESS, return ret)
@@ -367,7 +367,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
   template <typename T>
   int CreateSparseTensor(
       const T* sparseWeightData, const std::vector<int64_t>& viewShape, const std::vector<int64_t>& storageShape,
-      void** deviceAddr, aclDataType dataType, aclTensor** tensor)
+      void** deviceAddr, aclDataType dataType, aclFormat format, aclTensor** tensor)
   {
       auto size = static_cast<uint64_t>(GetShapeSize(storageShape)) * sizeof(T);
 
@@ -386,7 +386,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 
       // 调用aclCreateTensor接口创建aclTensor
       *tensor = aclCreateTensor(
-          viewShape.data(), viewShape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, storageShape.data(),
+          viewShape.data(), viewShape.size(), dataType, strides.data(), 0, format, storageShape.data(),
           storageShape.size(), *deviceAddr);
       return 0;
   }
@@ -518,10 +518,12 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
       auto sparseWeightStorageShape = GenStorageShape(sparseWeightDims, sparseWeightDimsNum);
       CREATE_SPARSE_TENSOR(
           sparseWeightHostData, weightShape, sparseWeightStorageShape, sparseWeightDeviceAddr, aclDataType::ACL_INT8,
-          sparseWeight);
+          aclFormat::ACL_FORMAT_FRACTAL_NZ, sparseWeight);
 
       auto indexStorageShape = GenStorageShape(indexDims, indexDimsNum);
-      CREATE_SPARSE_TENSOR(indexHostData, indexShape, indexStorageShape, indexDeviceAddr, aclDataType::ACL_UINT8, index);
+      CREATE_SPARSE_TENSOR(
+          indexHostData, indexShape, indexStorageShape, indexDeviceAddr, aclDataType::ACL_UINT8,
+          aclFormat::ACL_FORMAT_ND, index);
       CREATE_TENSOR(biasHostData, biasShape, biasDeviceAddr, aclDataType::ACL_BF16, bias);
       CREATE_TENSOR(xScaleHostData, xScaleShape, xScaleDeviceAddr, aclDataType::ACL_FLOAT, xScale);
       CREATE_TENSOR(weightScaleHostData, weightScaleShape, weightScaleDeviceAddr, aclDataType::ACL_FLOAT, weightScale);
