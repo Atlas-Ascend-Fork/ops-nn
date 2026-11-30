@@ -195,17 +195,52 @@ private:
 
     __aicore__ inline void TransTile(LocalTensor<Weight5HDT> nd, LocalTensor<Weight5HDT> nz, uint64_t tileCnt)
     {
+        if constexpr (IS_HIF8) {
+            TransTileHif8(nd, nz, tileCnt);
+        } else if constexpr (IS_FP32) {
+            TransTileFp32(nd, nz, tileCnt);
+        } else {
+            TransTileFp16(nd, nz, tileCnt);
+        }
+    }
+
+    __aicore__ inline void TransTileHif8(LocalTensor<Weight5HDT> nd, LocalTensor<Weight5HDT> nz, uint64_t tileCnt)
+    {
         TransDataTo5HDParams transParams;
         transParams.srcHighHalf = false;
         transParams.dstHighHalf = false;
         transParams.repeatTimes = static_cast<uint16_t>(alignedHW_ / K0);
         const bool singleRepeat = (transParams.repeatTimes == 1U);
         transParams.srcRepStride = singleRepeat ? 0U : 1U;
+        transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_32;
 
         uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
         uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
-        if constexpr (IS_HIF8) {
-            transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_32;
+        if (singleRepeat && (tileCnt > 1U)) {
+            const uint16_t tileRepStride = static_cast<uint16_t>(nzTileElems_ * sizeof(Weight5HDT) / C0_SIZE);
+            transParams.srcRepStride = tileRepStride;
+            transParams.dstRepStride = tileRepStride;
+            for (uint64_t base = 0; base < tileCnt; base += WEIGHT_5HD_REPEAT_MAX) {
+                const uint64_t cur = (tileCnt - base < WEIGHT_5HD_REPEAT_MAX) ? (tileCnt - base) :
+                                                                                WEIGHT_5HD_REPEAT_MAX;
+                transParams.repeatTimes = static_cast<uint8_t>(cur);
+                for (uint64_t chHalf = 0; chHalf < 2; chHalf++) { // 2 = dst 高/低半区数，hif8 单次 trans 搬一个半区
+                    for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; i++) {
+                        srcList[i] = static_cast<uint64_t>(
+                            nd[(base * K0 + chHalf * WEIGHT_5HD_ADDR_LIST_SIZE + i) * alignedHW_].GetPhyAddr());
+                    }
+                    for (uint64_t posHalf = 0; posHalf < 2; posHalf++) { // 2 = src 高/低半区数
+                        transParams.srcHighHalf = (posHalf == 1);
+                        transParams.dstHighHalf = (chHalf == 1);
+                        for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; i++) {
+                            dstList[i] = static_cast<uint64_t>(
+                                nz[base * nzTileElems_ + (posHalf * WEIGHT_5HD_ADDR_LIST_SIZE + i) * K0].GetPhyAddr());
+                        }
+                        TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
+                    }
+                }
+            }
+        } else {
             for (uint64_t c1 = 0; c1 < tileCnt; c1++) {
                 const uint64_t dstTile = c1 * nzTileElems_;
                 for (uint64_t chHalf = 0; chHalf < 2; chHalf++) { // 2 = dst 高/低半区数，hif8 单次 trans 搬一个半区
@@ -224,13 +259,50 @@ private:
                     }
                 }
             }
-        } else if constexpr (IS_FP32) {
-            transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_8;
-            const uint64_t c1Pairs = CeilDiv(tileCnt, 2); // 2 = fp32 单次 trans 打包相邻 2 个 c1（k0=8，2×8=16 通道）
+        }
+    }
+
+    __aicore__ inline void TransTileFp32(LocalTensor<Weight5HDT> nd, LocalTensor<Weight5HDT> nz, uint64_t tileCnt)
+    {
+        TransDataTo5HDParams transParams;
+        transParams.srcHighHalf = false;
+        transParams.dstHighHalf = false;
+        transParams.repeatTimes = static_cast<uint16_t>(alignedHW_ / K0);
+        const bool singleRepeat = (transParams.repeatTimes == 1U);
+        transParams.srcRepStride = singleRepeat ? 0U : 1U;
+        transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_8;
+
+        uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
+        uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
+        const uint64_t c1Pairs = CeilDiv(tileCnt, 2); // 2 = fp32 单次 trans 打包相邻 2 个 c1（k0=8，2×8=16 通道）
+        if (singleRepeat && (c1Pairs > 1U)) {
+            transParams.srcRepStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * alignedHW_ *
+                                                             sizeof(Weight5HDT) / C0_SIZE);
+            // 2 = 每对打包 2 个 c1
+            transParams.dstRepStride = static_cast<uint16_t>(2 * nzTileElems_ * sizeof(Weight5HDT) / C0_SIZE);
+            for (uint64_t base = 0; base < c1Pairs; base += WEIGHT_5HD_REPEAT_MAX) {
+                const uint64_t cur = (c1Pairs - base < WEIGHT_5HD_REPEAT_MAX) ? (c1Pairs - base) :
+                                                                                WEIGHT_5HD_REPEAT_MAX;
+                transParams.repeatTimes = static_cast<uint8_t>(cur);
+                const uint64_t c1A = base * 2; // 每对跨 2 个 c1
+                const uint64_t c1B = c1A + 1;
+                for (uint64_t j = 0; j < WEIGHT_5HD_ADDR_HALF_LIST_SIZE; j++) { // 16 项地址 = 8 对：偶 c1A / 奇 c1B
+                    dstList[2 * j] = static_cast<uint64_t>(
+                        nz[c1A * nzTileElems_ + j * K0].GetPhyAddr()); // 偶数项取 c1A
+                    dstList[2 * j + 1] = static_cast<uint64_t>(
+                        nz[c1B * nzTileElems_ + j * K0].GetPhyAddr()); // 奇数项取 c1B
+                }
+                for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; i++) {
+                    srcList[i] = static_cast<uint64_t>(
+                        nd[(base * WEIGHT_5HD_ADDR_LIST_SIZE + i) * alignedHW_].GetPhyAddr());
+                }
+                TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
+            }
+        } else {
             for (uint64_t p = 0; p < c1Pairs; p++) {
                 const uint64_t c1A = p * 2; // 每对跨 2 个 c1
                 const uint64_t c1B = c1A + 1;
-                for (uint64_t j = 0; j < WEIGHT_5HD_ADDR_HALF_LIST_SIZE; j++) { // 16 项地址 = 8 对
+                for (uint64_t j = 0; j < WEIGHT_5HD_ADDR_HALF_LIST_SIZE; j++) { // 16 项地址 = 8 对：偶 c1A / 奇 c1B
                     dstList[2 * j] = static_cast<uint64_t>(
                         nz[c1A * nzTileElems_ + j * K0].GetPhyAddr()); // 偶数项取 c1A
                     dstList[2 * j + 1] = static_cast<uint64_t>(        // 奇数项取 c1B
@@ -242,8 +314,36 @@ private:
                 }
                 TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
             }
+        }
+    }
+
+    __aicore__ inline void TransTileFp16(LocalTensor<Weight5HDT> nd, LocalTensor<Weight5HDT> nz, uint64_t tileCnt)
+    {
+        TransDataTo5HDParams transParams;
+        transParams.srcHighHalf = false;
+        transParams.dstHighHalf = false;
+        transParams.repeatTimes = static_cast<uint16_t>(alignedHW_ / K0);
+        const bool singleRepeat = (transParams.repeatTimes == 1U);
+        transParams.srcRepStride = singleRepeat ? 0U : 1U;
+        transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_16;
+
+        uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
+        uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
+        if (singleRepeat && (tileCnt > 1U)) {
+            const uint16_t tileRepStride = static_cast<uint16_t>(nzTileElems_ * sizeof(Weight5HDT) / C0_SIZE);
+            transParams.srcRepStride = tileRepStride;
+            transParams.dstRepStride = tileRepStride;
+            for (uint64_t base = 0; base < tileCnt; base += WEIGHT_5HD_REPEAT_MAX) {
+                const uint64_t cur = (tileCnt - base < WEIGHT_5HD_REPEAT_MAX) ? (tileCnt - base) :
+                                                                                WEIGHT_5HD_REPEAT_MAX;
+                transParams.repeatTimes = static_cast<uint8_t>(cur);
+                for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; i++) {
+                    srcList[i] = static_cast<uint64_t>(nd[(base * K0 + i) * alignedHW_].GetPhyAddr());
+                    dstList[i] = static_cast<uint64_t>(nz[base * nzTileElems_ + i * K0].GetPhyAddr());
+                }
+                TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
+            }
         } else {
-            transParams.dstRepStride = singleRepeat ? 0U : WEIGHT_5HD_DST_REP_STRIDE_16;
             for (uint64_t c1 = 0; c1 < tileCnt; c1++) {
                 const uint64_t dstTile = c1 * nzTileElems_;
                 for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; i++) {

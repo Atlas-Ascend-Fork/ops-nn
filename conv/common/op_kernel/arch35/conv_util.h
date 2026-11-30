@@ -182,6 +182,7 @@ constexpr static uint64_t WEIGHT_5HD_ADDR_LIST_SIZE = 16;
 constexpr static uint16_t WEIGHT_5HD_DST_REP_STRIDE_8 = 8;
 constexpr static uint16_t WEIGHT_5HD_DST_REP_STRIDE_16 = 16;
 constexpr static uint16_t WEIGHT_5HD_DST_REP_STRIDE_32 = 32;
+constexpr static uint16_t WEIGHT_5HD_REPEAT_MAX = 255;
 
 // Load3d parameters offset
 const static uint8_t MSTEP_OFFSET = 16;
