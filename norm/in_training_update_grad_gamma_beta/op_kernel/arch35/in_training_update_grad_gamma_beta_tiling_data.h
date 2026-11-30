@@ -23,6 +23,13 @@
 // compress after every insertion, before this scratch slot is needed again.
 constexpr uint32_t IN_TRAINING_UPDATE_GRAD_GAMMA_BETA_MAX_PARTIALS = 13U;
 
+namespace InGradSplit {
+constexpr uint32_t TILE_FLOATS = 32768;
+constexpr uint32_t MAX_ROWS_PER_TILE = 256;
+constexpr uint32_t MERGE_FAN_IN = 64;
+constexpr uint32_t PARTIAL_FLOATS = 6;
+} // namespace InGradSplit
+
 struct INTrainingUpdateGradGammaBetaTilingData {
     int64_t reduceCount;
     int64_t outputElements;
@@ -35,6 +42,9 @@ struct INTrainingUpdateGradGammaBetaTilingData {
     float safeMagnitude;
     float inputScale;
     float outputScale;
+    uint32_t splitLanes;
+    uint32_t splitPitch;
+    uint32_t splitHeight;
 };
 
 #endif // IN_TRAINING_UPDATE_GRAD_GAMMA_BETA_TILING_DATA_H_
