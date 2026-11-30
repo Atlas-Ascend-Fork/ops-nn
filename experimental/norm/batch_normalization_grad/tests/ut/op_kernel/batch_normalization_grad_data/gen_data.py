@@ -20,15 +20,32 @@ import sys
 import os
 import numpy as np
 
+MANAGED_OUTPUT_FILES = {
+    f"{d_type}_{name}_t_batch_normalization_grad.bin"
+    for d_type in ("float32", "float16", "bfloat16")
+    for name in (
+        "grad_output",
+        "input",
+        "weight",
+        "bias",
+        "save_mean",
+        "save_invstd",
+        "golden_grad_input",
+        "golden_grad_weight",
+        "golden_grad_bias",
+    )
+}
+
 
 def parse_str_to_shape_list(shape_str):
-    shape_str = shape_str.strip('(').strip(')')
+    shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return np.array(shape_list)
 
 
-def batch_normalization_grad_golden(grad_output, input_data, weight, bias,
-                                     save_mean, save_invstd, epsilon=1e-5):
+def batch_normalization_grad_golden(
+    grad_output, input_data, weight, bias, save_mean, save_invstd, epsilon=1e-5
+):
     """纯 numpy 实现 batch_normalization_grad golden 计算。
 
     公式（per-channel）：
@@ -59,8 +76,8 @@ def batch_normalization_grad_golden(grad_output, input_data, weight, bias,
     grad_bias = np.zeros(C, dtype=np.float32)
 
     for c in range(C):
-        go_c = grad_output[:, c, :, :]        # [N, H, W]
-        in_c = input_data[:, c, :, :]          # [N, H, W]
+        go_c = grad_output[:, c, :, :]  # [N, H, W]
+        in_c = input_data[:, c, :, :]  # [N, H, W]
 
         xhat = (in_c - save_mean[c]) * save_invstd[c]
         g_bar = np.mean(go_c)
@@ -118,38 +135,74 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     save_invstd_fp32 = save_invstd.astype(np.float32)
 
     golden_gi, golden_gw, golden_gb = batch_normalization_grad_golden(
-        grad_out_fp32, input_fp32, weight_fp32, bias_fp32,
-        save_mean_fp32, save_invstd_fp32
+        grad_out_fp32,
+        input_fp32,
+        weight_fp32,
+        bias_fp32,
+        save_mean_fp32,
+        save_invstd_fp32,
     )
 
     if d_type == "bfloat16":
-        pack_as_bf16(grad_out).tofile("bfloat16_grad_output_t_batch_normalization_grad.bin")
-        pack_as_bf16(input_data).tofile("bfloat16_input_t_batch_normalization_grad.bin")
-        pack_as_bf16(weight).tofile("bfloat16_weight_t_batch_normalization_grad.bin")
-        pack_as_bf16(bias).tofile("bfloat16_bias_t_batch_normalization_grad.bin")
-        pack_as_bf16(save_mean).tofile("bfloat16_save_mean_t_batch_normalization_grad.bin")
-        pack_as_bf16(save_invstd).tofile("bfloat16_save_invstd_t_batch_normalization_grad.bin")
-
-        pack_as_bf16(golden_gi).tofile("bfloat16_golden_grad_input_t_batch_normalization_grad.bin")
-        pack_as_bf16(golden_gw).tofile("bfloat16_golden_grad_weight_t_batch_normalization_grad.bin")
-        pack_as_bf16(golden_gb).tofile("bfloat16_golden_grad_bias_t_batch_normalization_grad.bin")
+        output_data = {
+            "bfloat16_grad_output_t_batch_normalization_grad.bin": pack_as_bf16(
+                grad_out
+            ),
+            "bfloat16_input_t_batch_normalization_grad.bin": pack_as_bf16(input_data),
+            "bfloat16_weight_t_batch_normalization_grad.bin": pack_as_bf16(weight),
+            "bfloat16_bias_t_batch_normalization_grad.bin": pack_as_bf16(bias),
+            "bfloat16_save_mean_t_batch_normalization_grad.bin": pack_as_bf16(
+                save_mean
+            ),
+            "bfloat16_save_invstd_t_batch_normalization_grad.bin": pack_as_bf16(
+                save_invstd
+            ),
+            "bfloat16_golden_grad_input_t_batch_normalization_grad.bin": pack_as_bf16(
+                golden_gi
+            ),
+            "bfloat16_golden_grad_weight_t_batch_normalization_grad.bin": pack_as_bf16(
+                golden_gw
+            ),
+            "bfloat16_golden_grad_bias_t_batch_normalization_grad.bin": pack_as_bf16(
+                golden_gb
+            ),
+        }
     else:
-        grad_out.astype(np_type).tofile(f"{d_type}_grad_output_t_batch_normalization_grad.bin")
-        input_data.astype(np_type).tofile(f"{d_type}_input_t_batch_normalization_grad.bin")
-        weight.astype(np_type).tofile(f"{d_type}_weight_t_batch_normalization_grad.bin")
-        bias.astype(np_type).tofile(f"{d_type}_bias_t_batch_normalization_grad.bin")
-        save_mean.astype(np_type).tofile(f"{d_type}_save_mean_t_batch_normalization_grad.bin")
-        save_invstd.astype(np_type).tofile(f"{d_type}_save_invstd_t_batch_normalization_grad.bin")
+        output_data = {
+            f"{d_type}_grad_output_t_batch_normalization_grad.bin": grad_out.astype(
+                np_type
+            ),
+            f"{d_type}_input_t_batch_normalization_grad.bin": input_data.astype(
+                np_type
+            ),
+            f"{d_type}_weight_t_batch_normalization_grad.bin": weight.astype(np_type),
+            f"{d_type}_bias_t_batch_normalization_grad.bin": bias.astype(np_type),
+            f"{d_type}_save_mean_t_batch_normalization_grad.bin": save_mean.astype(
+                np_type
+            ),
+            f"{d_type}_save_invstd_t_batch_normalization_grad.bin": save_invstd.astype(
+                np_type
+            ),
+            f"{d_type}_golden_grad_input_t_batch_normalization_grad.bin": golden_gi.astype(
+                np_type
+            ),
+            f"{d_type}_golden_grad_weight_t_batch_normalization_grad.bin": golden_gw.astype(
+                np_type
+            ),
+            f"{d_type}_golden_grad_bias_t_batch_normalization_grad.bin": golden_gb.astype(
+                np_type
+            ),
+        }
 
-        golden_gi.astype(np_type).tofile(f"{d_type}_golden_grad_input_t_batch_normalization_grad.bin")
-        golden_gw.astype(np_type).tofile(f"{d_type}_golden_grad_weight_t_batch_normalization_grad.bin")
-        golden_gb.astype(np_type).tofile(f"{d_type}_golden_grad_bias_t_batch_normalization_grad.bin")
+    for file_name in MANAGED_OUTPUT_FILES:
+        if os.path.exists(file_name):
+            os.remove(file_name)
+    for file_name, data in output_data.items():
+        data.tofile(file_name)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
