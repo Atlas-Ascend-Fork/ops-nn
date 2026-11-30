@@ -27,11 +27,11 @@ namespace ge {
 * y = gamma*((x - mean) * rstd) + beta
 
 * @par Inputs:
-* Four inputs, including:
+* Two required inputs and two optional inputs:
 * @li x: A ND Tensor. Must be one of the following types: float16, float32, bfloat16.
 * @li normalized_shape: A ND Tensor. Must be one of the following types: int32, int64
-* @li gamma: A ND Tensor. Must be one of the following types: float16, float32, bfloat16. Shape is normalized_shape.
-* @li beta: A ND Tensor. Must be one of the following types: float16, float32, bfloat16. Shape is normalized_shape.\n
+* @li gamma: An optional ND Tensor of shape normalized_shape and type float16, float32, or bfloat16.
+* @li beta: An optional ND Tensor of shape normalized_shape and type float16, float32, or bfloat16.\n
 
 * @par Attributes:
 * @li epsilon: An optional attribute, the type is float32. Defaults to 1e-5 . \n
