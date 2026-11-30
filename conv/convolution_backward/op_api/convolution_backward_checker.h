@@ -205,6 +205,8 @@ public:
 
     bool CheckCubeMathTypeConvBackward();
 
+    bool CheckTensorDimConsistent();
+
     bool CheckConvShape();
 
     bool CheckConvChannelAndGroup();

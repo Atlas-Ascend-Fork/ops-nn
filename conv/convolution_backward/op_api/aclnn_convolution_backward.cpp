@@ -926,13 +926,35 @@ static aclnnStatus OutputPostProcessWithoutTransdata(const aclTensor*& outputTen
     return ACLNN_SUCCESS;
 }
 
+static const aclTensor* AlignResultViewFormat(const aclTensor* resultTensor, const aclTensor* outputTensor,
+                                              aclOpExecutor* executor, const string& tensorName)
+{
+    if (resultTensor->GetViewFormat() == outputTensor->GetViewFormat()) {
+        return resultTensor;
+    }
+    auto alignedTensor = l0op::ReFormat(resultTensor, outputTensor->GetViewFormat(), executor);
+    OP_CHECK(
+        alignedTensor != nullptr,
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "The output postprocess failed, %s with ReFormat return nullptr.", tensorName.c_str()),
+        return nullptr);
+    return alignedTensor;
+}
+
 static aclnnStatus OutputViewProcess(ConvolutionBackwardResult& ResultTensor, ConvolutionBackwardOutput& outputTensor,
                                      const aclBoolArray* outputMask, aclOpExecutor* executor)
 {
     // API进行ViewCopy处理最终输出
     // Index 为 0：ViewCopy gradInput
     if ((*outputMask)[0]) {
-        auto result = l0op::ViewCopy(ResultTensor.gradInput, outputTensor.gradInput, executor);
+        auto alignedGradInput = AlignResultViewFormat(ResultTensor.gradInput, outputTensor.gradInput, executor,
+                                                      "gradInput");
+        OP_CHECK(alignedGradInput != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "The output viewprocess failed, gradInput with AlignResultViewFormat return nullptr."),
+                 return ACLNN_ERR_INNER_NULLPTR);
+        auto result = l0op::ViewCopy(alignedGradInput, outputTensor.gradInput, executor);
         OP_CHECK(result != nullptr,
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                         "The output viewprocess failed, gradInput with ViewCopy return nullptr."),
@@ -940,7 +962,14 @@ static aclnnStatus OutputViewProcess(ConvolutionBackwardResult& ResultTensor, Co
     }
     // Index 为 1：ViewCopy gradWeight
     if ((*outputMask)[1]) {
-        auto result = l0op::ViewCopy(ResultTensor.gradWeight, outputTensor.gradWeight, executor);
+        auto alignedGradWeight = AlignResultViewFormat(ResultTensor.gradWeight, outputTensor.gradWeight, executor,
+                                                       "gradWeight");
+        OP_CHECK(alignedGradWeight != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "The output viewprocess failed, gradWeight with AlignResultViewFormat return nullptr."),
+                 return ACLNN_ERR_INNER_NULLPTR);
+        auto result = l0op::ViewCopy(alignedGradWeight, outputTensor.gradWeight, executor);
         OP_CHECK(result != nullptr,
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                         "The output viewprocess failed, gradWeight with ViewCopy return nullptr."),
@@ -948,7 +977,14 @@ static aclnnStatus OutputViewProcess(ConvolutionBackwardResult& ResultTensor, Co
     }
     // Index 为 2：ViewCopy gradBias
     if ((*outputMask)[2]) {
-        auto result = l0op::ViewCopy(ResultTensor.gradBias, outputTensor.gradBias, executor);
+        auto alignedGradBias = AlignResultViewFormat(ResultTensor.gradBias, outputTensor.gradBias, executor,
+                                                     "gradBias");
+        OP_CHECK(alignedGradBias != nullptr,
+                 OP_LOGE_WITHOUT_REPORT(
+                     ACLNN_ERR_INNER_NULLPTR,
+                     "The output viewprocess failed, gradBias with AlignResultViewFormat return nullptr."),
+                 return ACLNN_ERR_INNER_NULLPTR);
+        auto result = l0op::ViewCopy(alignedGradBias, outputTensor.gradBias, executor);
         OP_CHECK(result != nullptr,
                  OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
                                         "The output viewprocess failed, gradBias with ViewCopy return nullptr."),

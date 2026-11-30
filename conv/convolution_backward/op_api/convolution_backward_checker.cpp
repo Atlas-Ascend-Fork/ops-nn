@@ -667,7 +667,8 @@ bool ConvolutionBackwardChecker::CheckCubeMathTypeConvBackward()
     return CheckCubeMathTypeConvBackwardCommon(promoteType, params_.cubeMathType);
 }
 
-bool ConvolutionBackwardChecker::CheckConvShape()
+// 校验gradOutput/input/weight三者维数一致
+bool ConvolutionBackwardChecker::CheckTensorDimConsistent()
 {
     auto gradOutputDim = inputTensor_.gradOutput->GetViewShape().GetDimNum();
     auto inputDim = inputTensor_.input->GetViewShape().GetDimNum();
@@ -686,6 +687,15 @@ bool ConvolutionBackwardChecker::CheckConvShape()
                                                   (std::to_string(inputDim) + "," + std::to_string(weightDim)).c_str(),
                                                   "the shape dim of [input, weight] must be the same"),
         return false);
+    return true;
+}
+
+bool ConvolutionBackwardChecker::CheckConvShape()
+{
+    if (!CheckTensorDimConsistent()) {
+        return false;
+    }
+    auto inputDim = inputTensor_.input->GetViewShape().GetDimNum();
     // 检查gradOutput和weight是否为空tensor
     OP_CHECK(inputTensor_.gradOutput->Size() != 0 && inputTensor_.weight->Size() != 0,
              OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
@@ -1279,6 +1289,11 @@ bool ConvolutionBackwardChecker::CheckShapeEmpty()
 bool ConvolutionBackwardChecker::CheckEmptyTensor()
 {
     // 空tensor场景check
+    // 空tensor场景下主路径的CheckConvShape被短路跳过，这里同样要求维数一致，
+    // 避免后续按input维数索引weightShape时读到未初始化值
+    if (!CheckTensorDimConsistent()) {
+        return false;
+    }
     // 空tensor场景且需要计算gradBias, biasSizes不能为nullptr
     if ((*params_.outputMask)[2]) {
         OP_CHECK(params_.biasSizes != nullptr, OP_LOGE_WITH_INVALID_INPUT(ACLNN_CONVOLUTION_BACKWARD_NAME, "biasSizes"),

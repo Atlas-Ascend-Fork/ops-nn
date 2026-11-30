@@ -134,7 +134,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The data format must be consistent with input and gradInput.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>NCL, NCHW, NCDHW</td>
+      <td>ND, NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
     </tr>
@@ -148,7 +148,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The data format must be the same as that of gradOutput and gradInput.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>NCL, NCHW, NCDHW</td>
+      <td>ND, NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints</a>.</td>
       <td>√</td>
     </tr>
@@ -162,7 +162,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The data format must be the same as that of gradWeight.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>NCL, NCHW, NCDHW</td>
+      <td>ND, NCL, NCHW, NCDHW</td>
       <td>See <a href="#constraints" target="_blank">Constraints.</a></td>
       <td>√</td>
     </tr>
@@ -287,7 +287,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The data format must be the same as those of input and gradOutput.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>NCL, NCHW, NCDHW</td>
+      <td>ND, NCL, NCHW, NCDHW</td>
       <td>-</td>
       <td>×</td>
     </tr>
@@ -299,7 +299,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>The data format must be the same as that of weight.</li></ul>
       </td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>NCL, NCHW, NCDHW</td>
+      <td>ND, NCL, NCHW, NCDHW</td>
       <td>-</td>
       <td>×</td>
     </tr>
@@ -536,6 +536,12 @@ aclnnStatus aclnnConvolutionBackward(
      <td>        HIFLOAT8 and FLOAT8_E4M3FN are not supported.
      </td>
      <td>        BFLOAT16, HIFLOAT8, and FLOAT8_E4M3FN are not supported.
+     </td>
+   </tr>
+   <tr>
+     <th scope="row">Format constraint</th>
+     <td colspan="3">
+        The ND format is supported only in 1D convolution backward scenarios (that is, the tensor has 3 dimensions) and is processed as the NCL format. In 2D scenarios, only the NCHW format is supported. In 3D scenarios, only the NCDHW format is supported.
      </td>
    </tr>
    <tr>

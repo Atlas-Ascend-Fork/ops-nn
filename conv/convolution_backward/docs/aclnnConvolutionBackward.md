@@ -133,7 +133,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>数据格式需要与input、gradInput一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>NCL、NCHW、NCDHW</td>
+      <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
     </tr>
@@ -148,7 +148,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>数据格式需要与gradOutput、gradInput一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>NCL、NCHW、NCDHW</td>
+      <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
     </tr>
@@ -163,7 +163,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>数据格式需要与gradWeight一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>NCL、NCHW、NCDHW</td>
+      <td>ND、NCL、NCHW、NCDHW</td>
       <td>参见<a href="#约束说明" target="_blank">约束说明</a></td>
       <td>√</td>
     </tr>
@@ -298,7 +298,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>数据格式需要与input、gradOutput一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>NCL、NCHW、NCDHW</td>
+      <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
       <td>×</td>
     </tr>
@@ -311,7 +311,7 @@ aclnnStatus aclnnConvolutionBackward(
        <li>数据格式需要与weight一致。</li></ul>
       </td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>NCL、NCHW、NCDHW</td>
+      <td>ND、NCL、NCHW、NCDHW</td>
       <td>-</td>
       <td>×</td>
     </tr>
@@ -572,6 +572,12 @@ aclnnStatus aclnnConvolutionBackward(
      </td>
      <td>
         不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。
+     </td>
+   </tr>
+   <tr>
+     <th scope="row">数据格式约束</th>
+     <td colspan="3">
+        ND格式仅1D卷积反向（Tensor维度为3）场景支持，此时按NCL格式处理；2D场景仅支持NCHW格式，3D场景仅支持NCDHW格式。
      </td>
    </tr>
    <tr>
