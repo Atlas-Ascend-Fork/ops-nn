@@ -113,7 +113,7 @@ int main()
     const char* dataFormat = "NCHW";
     double eps = 1e-5;
 
-    // 创建self aclTensor
+    // 创建aclTensor
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     ret = CreateAclTensor(gammaHostData, weightShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT, &gamma);
@@ -127,7 +127,7 @@ int main()
     ret = CreateAclTensor(varianceHostData, reduceShape, &varianceDeviceAddr, aclDataType::ACL_FLOAT, &variance);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // aclnnInstanceNorm接口调用示例
+    // 3. 调用CANN算子库API，需要修改为具体的Api名称
     // 调用aclnnInstanceNorm第一段接口
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
@@ -179,7 +179,7 @@ int main()
     ret = aclrtMemcpy(resultDataVar.data(), resultDataVar.size() * sizeof(resultDataVar[0]), varianceDeviceAddr,
                       outputVarSize * sizeof(resultDataVar[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-    LOG_PRINT("==== InstanceNorm with gamma and beta: rstd output");
+    LOG_PRINT("==== InstanceNorm with gamma and beta: variance output");
     for (int64_t i = 0; i < outputVarSize; i++) {
         LOG_PRINT("result[%ld] is: %f\n", i, resultDataVar[i]);
     }
