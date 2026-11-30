@@ -59,4 +59,4 @@ struct HardtanhGradDag {
 };
 } // namespace HardtanhGradOp
 
-#endif // CANN_CUSTOM_OPS_HARD_TANHGRAD_DAG_H
+#endif // CANN_CUSTOM_OPS_HARDTANH_GRAD_DAG_H

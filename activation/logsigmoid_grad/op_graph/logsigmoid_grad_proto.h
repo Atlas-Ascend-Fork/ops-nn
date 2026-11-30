@@ -43,4 +43,4 @@ REG_OP(LogSigmoidGrad)
     .OUTPUT(backprops, TensorType({DT_FLOAT16, DT_FLOAT, DT_BF16}))
     .OP_END_FACTORY_REG(LogSigmoidGrad)
 } // namespace ge
-#endif // LOG_SIGMOID_PROTO_H_
+#endif // LOGSIGMOID_GRAD_PROTO_H_
