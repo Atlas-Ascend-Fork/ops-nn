@@ -6,17 +6,15 @@
  * All Rights Reserved.
  *
  * Authors (accounts):
-
  * - Tu Yuanhang <@TuYHAAAAAA>
  * - Su Tonghua <@sutonghua>
  *
- * This program is free software: you can redistribute it and/or modify it.
- * Licensed under the CANN Open Software License Agreement Version 2.0 (the "License").
- * You may not use this file except in compliance with the License.
- * See the LICENSE file at the root of the repository for the full text of the License.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED,
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
  */
 
 /*!
@@ -37,7 +35,7 @@ using namespace Ops::NN::OpTiling;
 const uint32_t BLOCK_SIZE = 32;
 const uint32_t BUFFER_NUM = 2;
 const uint32_t BLOCK_DIM = 8;
-const uint32_t DOUBLE = 2; //倍增的参数
+const uint32_t DOUBLE = 2; // 倍增的参数
 static inline uint64_t AlignUp(uint64_t x, uint64_t a)
 {
     if (a == 0) {
@@ -115,10 +113,12 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
                 OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    auto xTensor = context->GetInputTensor(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xTensor);
-    const auto xShape = context->GetInputTensor(0)->GetOriginShape();
-    const auto inputDataType = context->GetInputTensor(0)->GetDataType();
+    auto xStorageShape = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xStorageShape);
+    const auto xShape = xStorageShape->GetOriginShape();
+    auto xDesc = context->GetInputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    const auto inputDataType = xDesc->GetDataType();
     auto attrs = context->GetAttrs();
     int32_t dim = 3; // 默认值
     if (attrs) {
@@ -138,32 +138,32 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
         default: // 不支持的数据类型
             return ge::GRAPH_FAILED;
     }
-    //第一个输入 ->得到输入的形状 -> 每个维度相乘
-    uint32_t totalLengthx = context->GetInputShape(0)->GetOriginShape().GetShapeSize();
+    // 第一个输入 ->得到输入的形状 -> 每个维度相乘
+    uint32_t totalLengthx = xShape.GetShapeSize();
     uint32_t totalLengthz = totalLengthx;
     int32_t dimNum = xShape.GetDimNum();
     int dimarr[dimNum] = {};
-    //八维存储
+    // 八维存储
     for (int i = 0; i < dimNum; i++) {
         dimarr[i] = xShape.GetDim(i);
     }
     uint32_t rows = 1;
-    //总的行数
+    // 总的行数
     for (int i = 0; i < dimNum - 1; i++) {
         rows = rows * dimarr[i];
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    //第一次求和的空间大小--除开选择的维度其余的相乘
+    // 第一次求和的空间大小--除开选择的维度其余的相乘
     uint32_t sumspace = totalLengthx / dimarr[dim];
     uint32_t sumspacerows = sumspace / dimarr[dimNum - 1];
 
-    //核间划分
+    // 核间划分
     uint32_t big_core_num = rows % BLOCK_DIM;
     uint32_t small_core_num = BLOCK_DIM - big_core_num;
-    uint32_t small_tile_length = rows / BLOCK_DIM;   //小核分到的行数
-    uint32_t big_tile_length = rows / BLOCK_DIM + 1; //大核分到的行数
+    uint32_t small_tile_length = rows / BLOCK_DIM;   // 小核分到的行数
+    uint32_t big_tile_length = rows / BLOCK_DIM + 1; // 大核分到的行数
 
-    //核内划分
+    // 核内划分
     int64_t core_tile_x1 = 1; // 对行维度进行划分
     // ub内的数据划分-- 考虑temp就是第一次循环需要求和的数量
     auto FitsUB = [&](int64_t tile_x1) -> bool {
@@ -175,7 +175,7 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
     };
 
     while (FitsUB(core_tile_x1) && core_tile_x1 * DOUBLE < big_tile_length) { // 调整核内分块参数以适应UB
-        core_tile_x1 *= DOUBLE;                                               //倍增
+        core_tile_x1 *= DOUBLE;                                               // 倍增
     }
     if (core_tile_x1 != 1) {    // 判断是否倍增了
         core_tile_x1 /= DOUBLE; // 溯到倍增前的结果
@@ -199,10 +199,10 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
         big_tail_num = core_tile_x1;
     }
 
-    //求和的次数
+    // 求和的次数
     uint32_t sumtimes = dimarr[dim];
-    //求和空间的份数
-    //如果为零 则默认为1 ，否则为之前维度的乘积，
+    // 求和空间的份数
+    // 如果为零 则默认为1 ，否则为之前维度的乘积，
     uint32_t partnum = 1;
     if (dim == 0) {
         partnum = 1;
@@ -211,8 +211,8 @@ static ge::graphStatus SoftmaxV2TilingFunc(gert::TilingContext* context)
             partnum = partnum * dimarr[i];
         }
     }
-    //每次可以搬的元素个数
-    //如果为最后一个，则每次搬运一个，否则为之后所有维度的乘积
+    // 每次可以搬的元素个数
+    // 如果为最后一个，则每次搬运一个，否则为之后所有维度的乘积
     uint32_t elenum = 1;
     if (dim == dimNum - 1) {
         elenum = 1;
