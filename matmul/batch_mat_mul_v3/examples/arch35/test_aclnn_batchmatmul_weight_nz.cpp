@@ -59,7 +59,7 @@ float Fp16ToFloat(uint16_t h)
         }
         // Denormals
         float sig = f / 1024.0f;
-        float result = sig * pow(2, -24);
+        float result = sig * pow(2, -14);
         return s ? -result : result;
     } else if (e == 31) {
         // Infinity or NaN
@@ -163,7 +163,7 @@ int AclnnBatchMatMulWeightNZTest(int32_t deviceId, aclrtStream& stream)
     // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT16, &self);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建other aclTensor
+    // 创建mat2 aclTensor
     ret = CreateAclTensor(mat2HostData, mat2Shape, &mat2DeviceAddr, aclDataType::ACL_FLOAT16, &mat2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建out aclTensor
@@ -185,9 +185,11 @@ int AclnnBatchMatMulWeightNZTest(int32_t deviceId, aclrtStream& stream)
     void* workspaceAddr = nullptr;
     void* workspaceAddrMm = nullptr;
     // 计算目标tensor的shape和format
-    ret = aclnnNpuFormatCastCalculateSizeAndFormat(mat2, 29, additionalDtype, &dstShape, &dstShapeSize, &actualFormat);
+    ret = aclnnNpuFormatCastCalculateSizeAndFormat(mat2, ACL_FORMAT_FRACTAL_NZ, additionalDtype, &dstShape,
+                                                   &dstShapeSize, &actualFormat);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastCalculateSizeAndFormat failed. ERROR: %d\n", ret);
               return ret);
+    std::unique_ptr<int64_t[]> dstShapePtr(dstShape);
 
     ret = CreateAclTensorWithFormat(mat2HostData, mat2Shape, &dstShape, &dstShapeSize, &dstDeviceAddr, srcDtype,
                                     &mat2NZ, static_cast<aclFormat>(actualFormat));
@@ -246,6 +248,14 @@ int AclnnBatchMatMulWeightNZTest(int32_t deviceId, aclrtStream& stream)
     if (workspaceSizeMm > 0) {
         aclrtFree(workspaceAddrMm);
     }
+    aclDestroyTensor(self);
+    aclDestroyTensor(mat2);
+    aclDestroyTensor(out);
+    aclDestroyTensor(mat2NZ);
+    aclrtFree(selfDeviceAddr);
+    aclrtFree(mat2DeviceAddr);
+    aclrtFree(outDeviceAddr);
+    aclrtFree(dstDeviceAddr);
     return ACL_SUCCESS;
 }
 int main()

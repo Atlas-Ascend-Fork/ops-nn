@@ -113,7 +113,7 @@ aclnnStatus aclnnBatchMatMulWeightNz(
       <td><ul><li>数据类型需要与self与mat2推导之后的数据类型满足推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li>
       <li>各个维度表示：（b, m，n），m与self的m一致，n与mat2的n1以及n0满足ceil(n / n0) = n1的关系，b要与self的b和mat2的b经过broadcast推导后一致。</li>
       </ul></td>
-      <td>BFLOAT16、FLOAT16</td>
+      <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
       <td>3</td>
       <td>-</td>
@@ -295,7 +295,7 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
       }
       // Denormals
       float sig = f / 1024.0f;
-      float result = sig * pow(2, -24);
+      float result = sig * pow(2, -14);
       return s ? -result : result;
     } else if (e == 31) {
         // Infinity or NaN
@@ -396,7 +396,7 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
     // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT16, &self);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建other aclTensor
+    // 创建mat2 aclTensor
     ret = CreateAclTensorWeight(mat2HostData, mat2Shape, &mat2DeviceAddr, aclDataType::ACL_FLOAT16, &mat2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建out aclTensor
@@ -522,7 +522,7 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
       }
       // Denormals
       float sig = f / 1024.0f;
-      float result = sig * pow(2, -24);
+      float result = sig * pow(2, -14);
       return s ? -result : result;
     } else if (e == 31) {
         // Infinity or NaN
@@ -621,7 +621,7 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
     // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT16, &self);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建other aclTensor
+    // 创建mat2 aclTensor
     ret = CreateAclTensor(mat2HostData, mat2Shape, &mat2DeviceAddr, aclDataType::ACL_FLOAT16, &mat2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建out aclTensor
@@ -643,9 +643,10 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
     void* workspaceAddr = nullptr;
     void* workspaceAddrMm = nullptr;
     // 计算目标tensor的shape和format
-    ret = aclnnNpuFormatCastCalculateSizeAndFormat(mat2, 29, additionalDtype, &dstShape, &dstShapeSize, &actualFormat);
+    ret = aclnnNpuFormatCastCalculateSizeAndFormat(mat2, ACL_FORMAT_FRACTAL_NZ, additionalDtype, &dstShape, &dstShapeSize, &actualFormat);
     CHECK_RET(
         ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastCalculateSizeAndFormat failed. ERROR: %d\n", ret); return ret);
+    std::unique_ptr<int64_t[]> dstShapePtr(dstShape);
 
     ret = CreateAclTensorWithFormat(
         mat2HostData, mat2Shape, &dstShape, &dstShapeSize, &dstDeviceAddr, srcDtype, &mat2NZ,
@@ -705,11 +706,13 @@ self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如�
     aclDestroyTensor(self);
     aclDestroyTensor(mat2);
     aclDestroyTensor(out);
+    aclDestroyTensor(mat2NZ);
 
     // 8. 释放device资源，需要根据具体API的接口定义修改
     aclrtFree(selfDeviceAddr);
     aclrtFree(mat2DeviceAddr);
     aclrtFree(outDeviceAddr);
+    aclrtFree(dstDeviceAddr);
 
     if (workspaceSize > 0) {
       aclrtFree(workspaceAddr);

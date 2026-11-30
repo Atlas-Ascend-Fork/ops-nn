@@ -37,7 +37,7 @@
 
 - 示例：
 
-  self的shape是[1, M, K]，batch1@batch2的shape是[A, M, 1]，计算输出out的shape是[A, M, K]。每一维度的数字需要相同或其中一个为1。此处若self的shape是[2, M, K]，则不满足broadcast条件，报错。
+  self的shape是[1, M, N]，batch1@batch2的shape是[A, M, N]，self在batch维度broadcast后，输出out的shape是[A, M, N]。若batch1@batch2的shape是[A, M, 1]，self的shape是[1, M, N]，则不能将矩阵乘结果的N维从1扩展为N，输出out的shape不能是[A, M, N]，否则会报错。
 
 ## 函数原型
 
@@ -168,7 +168,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>out</td>
       <td>输出</td>
       <td>公式中的输出out。</td>
-      <td><ul><li>数据类型需要与self保持一致。</li><li>shape要求与batch1@batch2的shape保持一致。</li><li>format需要与self、batch1@batch2保持一致。</li>
+      <td><ul><li>数据类型需要与self保持一致。</li><li>shape需要与batch1@batch2的shape保持一致，仅self通过broadcast扩展为该shape，不允许batch1@batch2向外扩展。</li><li>format需要与self、batch1@batch2保持一致。</li>
       </ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
@@ -370,7 +370,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>batch1</td>
       <td>输入</td>
       <td>公式中的输入batch1。</td>
-      <td><ul><li>数据类型与self、batch2的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>shape需要与batch2满足bmm输入约束关系。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>数据类型与selfRef、batch2的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>shape需要与batch2满足bmm输入约束关系。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -380,7 +380,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>batch2</td>
       <td>输入</td>
       <td>公式中的输入batch2。</td>
-      <td><ul><li>数据类型与self、batch1的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>shape需要与batch1满足bmm输入约束关系。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>数据类型与selfRef、batch1的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。</li><li>shape需要与batch1满足bmm输入约束关系。</li><li>支持空Tensor。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -682,10 +682,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建alpha aclScalar
   alpha = aclCreateScalar(&alphaValue,aclDataType::ACL_FLOAT);
-  CHECK_RET(alpha != nullptr, return ret);
+  CHECK_RET(alpha != nullptr, return -1);
   // 创建beta aclScalar
   beta = aclCreateScalar(&betaValue,aclDataType::ACL_FLOAT);
-  CHECK_RET(beta != nullptr, return ret);
+  CHECK_RET(beta != nullptr, return -1);
   // 创建out aclTensor
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);

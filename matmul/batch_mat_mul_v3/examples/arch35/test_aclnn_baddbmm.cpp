@@ -166,10 +166,10 @@ int AclnnBaddbmmTest(int32_t deviceId, aclrtStream& stream)
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建alpha aclScalar
     alpha = aclCreateScalar(&alphaValue, aclDataType::ACL_BF16);
-    CHECK_RET(alpha != nullptr, return ret);
+    CHECK_RET(alpha != nullptr, return -1);
     // 创建beta aclScalar
     beta = aclCreateScalar(&betaValue, aclDataType::ACL_BF16);
-    CHECK_RET(beta != nullptr, return ret);
+    CHECK_RET(beta != nullptr, return -1);
     std::unique_ptr<aclScalar, aclnnStatus (*)(const aclScalar*)> alphaTensorPtr(alpha, aclDestroyScalar);
     std::unique_ptr<aclScalar, aclnnStatus (*)(const aclScalar*)> betaTensorPtr(beta, aclDestroyScalar);
     // 创建out aclTensor
