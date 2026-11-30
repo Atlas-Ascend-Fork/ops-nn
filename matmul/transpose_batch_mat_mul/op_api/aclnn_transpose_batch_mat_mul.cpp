@@ -81,6 +81,7 @@ static const std::vector<std::vector<op::DataType>> DTYPE_SUPPORT_LIST_WEIGHTNZ 
     {DataType::DT_BF16, DataType::DT_BF16, DataType::DT_UNDEFINED, DataType::DT_INT8},
 };
 static constexpr size_t EXPECTED_DIM = 3;
+static constexpr size_t BIAS_RANK_2D = 2;
 static constexpr int EXPECTED_NZ_DIM = 5;
 
 static constexpr int SUPPORTED_INNER_AXIS = 65536;
@@ -369,7 +370,7 @@ static bool CheckBias(const aclTensor* x1, const aclTensor* x2, const aclTensor*
     const auto& shape = bias->GetViewShape();
     const int64_t n = x2->GetViewShape().GetDim((*perm_x2)[2]);
     if (!((shape.GetDimNum() == 1 && shape.GetDim(0) == n) ||
-          (shape.GetDimNum() == 2 && shape.GetDim(0) == 1 && shape.GetDim(1) == n))) {
+          (shape.GetDimNum() == BIAS_RANK_2D && shape.GetDim(0) == 1 && shape.GetDim(1) == n))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bias shape must be (N,) or (1,N).");
         return false;
     }

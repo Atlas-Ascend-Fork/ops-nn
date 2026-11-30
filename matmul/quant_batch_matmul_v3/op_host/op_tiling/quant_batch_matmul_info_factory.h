@@ -18,7 +18,7 @@
 #include <pthread.h>
 #include <shared_mutex>
 
-#include "quant_batch_matmul_v3_tiling.h"
+#include "quant_batch_matmul_v3_tiling_base.h"
 
 namespace optiling {
 class QuantBatchMatmulInfoFactory {

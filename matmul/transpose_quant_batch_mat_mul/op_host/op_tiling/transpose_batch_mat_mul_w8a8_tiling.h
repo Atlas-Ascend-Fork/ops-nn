@@ -70,6 +70,7 @@ inline uint64_t Gcd(uint64_t a, uint64_t b)
 }
 inline uint32_t VectorRows(uint32_t m, uint32_t n, uint64_t ub)
 {
+    constexpr uint32_t kRowHalve = 2U;
     uint32_t rows = std::min(m, 64U);
     while (rows) {
         const uint64_t alignedRows = (rows + 7U) / 8U * 8U;
@@ -77,7 +78,7 @@ inline uint32_t VectorRows(uint32_t m, uint32_t n, uint64_t ub)
         if (bytes <= ub) {
             return rows;
         }
-        rows /= 2;
+        rows /= kRowHalve;
     }
     return 0;
 }
@@ -163,7 +164,7 @@ inline Tile SelectNd(uint32_t m, uint32_t b, uint32_t k, uint32_t n, const Capac
     const uint64_t l0c = cap.l0c ? cap.l0c : 131072ULL;
     const uint64_t ub = cap.ub ? cap.ub : 196608ULL;
 
-    auto pack = [&](uint32_t tm, uint32_t tn, uint32_t buffers) -> Tile {
+    auto pack = [&l0c, &m, &n, &ub, &b, &aic](uint32_t tm, uint32_t tn, uint32_t buffers) -> Tile {
         Tile tile;
         if (tm == 0 || tn == 0 || buffers == 0) {
             return tile;
@@ -195,7 +196,7 @@ inline Tile SelectNd(uint32_t m, uint32_t b, uint32_t k, uint32_t n, const Capac
         return tile;
     };
 
-    auto take = [&](const Tile& candidate) {
+    auto take = [&best](const Tile& candidate) {
         if (candidate.m != 0 && candidate.cost < best.cost) {
             best = candidate;
         }
@@ -231,7 +232,7 @@ constexpr uint32_t W8A8_INT8_N_ALIGN = 16;
 constexpr uint32_t W8A8_M_ALIGN = 16;
 constexpr uint32_t W8A8_A2_BATCH_K_LIMIT = 65536;
 
-bool IsW8A8Mode(gert::TilingContext* context);
+bool IsW8A8Mode(const gert::TilingContext* context);
 ge::graphStatus TransposeBatchMatMulW8A8DoTiling(gert::TilingContext* context);
 
 } // namespace transpose_batch_mat_mul

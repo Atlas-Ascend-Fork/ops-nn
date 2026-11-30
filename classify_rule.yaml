@@ -1229,8 +1229,28 @@ matmul-c@ops-nn:
         - ops/ops-nn/matmul/sparse4to2quant_matmul/examples/
         - ops/ops-nn/matmul/quant_matmul_reduce_sum/examples/
         - ops/ops-nn/matmul/quant_batch_matmul_inplace_add/examples/
+        - ops/ops-nn/matmul/einsum/tests/
+        - ops/ops-nn/matmul/einsum/examples/
       non_delivery:
         - ops/ops-nn/matmul/common/cmct
+        - ops/ops-nn/matmul/fused_weight_quant_mat_mul
+        - ops/ops-nn/matmul/quant_batch_matmul_inplace_add
+        - ops/ops-nn/matmul/quant_matmul_activation_quant
+        - ops/ops-nn/matmul/gemm_syrk
+        - ops/ops-nn/matmul/gemm_symm
+        - ops/ops-nn/matmul/mat_mul_v3/op_kernel/arch31
+        - ops/ops-nn/matmul/mat_mul_v3/op_host/op_tiling/arch31
+        - ops/ops-nn/matmul/confidence_head_fused
+        - ops/ops-nn/matmul/rotate_quant/
+        - ops/ops-nn/matmul/quant_batch_matmul_v4/op_kernel/arch31
+        - ops/ops-nn/matmul/quant_batch_matmul_v4/op_host/op_tiling/arch31
+        - ops/ops-nn/matmul/fused_linear_cross_entropy_loss_grad
+        - ops/ops-nn/matmul/sparse4to2quant_matmul
+        - ops/ops-nn/matmul/flat_quant
+        - ops/ops-nn/matmul/fused_linear_online_max_sum
+        - ops/ops-nn/matmul/sparse_tensor_dense_mat_mul
+        - ops/ops-nn/matmul/common/op_kernel/arch35
+        - ops/ops-nn/matmul/transpose_quant_batch_mat_mul/op_host/op_tiling/arch35
       open_source: null
 
 matmul@ops-nn:

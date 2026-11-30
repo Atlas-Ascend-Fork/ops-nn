@@ -17,7 +17,6 @@
 #include <memory>
 #include <ctime>
 #include <cstdint>
-#include <cstring>
 #include <cmath>
 #include <iostream>
 #include <map>
@@ -25,6 +24,7 @@
 #include <vector>
 
 #include "array_ops.h"
+#include "securec.h"
 #include "ge_api.h"
 #include "ge_api_types.h"
 #include "ge_error_codes.h"
@@ -37,6 +37,11 @@
 
 #define GEIR_FAILED -1
 #define GEIR_SUCCESS 0
+
+constexpr int32_t FP16_EXP_BIAS = 15;
+constexpr int32_t FP16_EXP_MAX = 31;
+constexpr uint32_t FP16_MANTISSA_BITS = 10;
+constexpr uint32_t FP16_TO_FP32_MANTISSA_SHIFT = 13;
 
 using namespace ge;
 using std::map;
@@ -67,23 +72,27 @@ uint32_t GetDataTypeSize(DataType dt)
 uint16_t FloatToHalfBits(float value)
 {
     uint32_t bits;
-    memcpy(&bits, &value, sizeof(bits));
+    if (memcpy_s(&bits, sizeof(bits), &value, sizeof(value)) != EOK) {
+        return 0;
+    }
     uint32_t sign = (bits >> 16) & 0x8000;
-    int32_t exp = static_cast<int32_t>((bits >> 23) & 0xFF) - 127 + 15;
-    uint32_t mant = (bits >> 13) & 0x3FF;
+    int32_t exp = static_cast<int32_t>((bits >> 23) & 0xFF) - 127 + FP16_EXP_BIAS;
+    uint32_t mant = (bits >> FP16_TO_FP32_MANTISSA_SHIFT) & 0x3FF;
     if (exp <= 0) {
         return static_cast<uint16_t>(sign);
     }
-    if (exp >= 31) {
+    if (exp >= FP16_EXP_MAX) {
         return static_cast<uint16_t>(sign | 0x7C00);
     }
-    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | mant);
+    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << FP16_MANTISSA_BITS) | mant);
 }
 
 uint16_t FloatToBFloat16Bits(float value)
 {
     uint32_t bits;
-    memcpy(&bits, &value, sizeof(bits));
+    if (memcpy_s(&bits, sizeof(bits), &value, sizeof(value)) != EOK) {
+        return 0;
+    }
     uint32_t sign = (bits >> 16) & 0x8000;
     uint32_t mant = (bits >> 16) & 0x007F;
     return static_cast<uint16_t>(sign | mant); // bf16: 截取fp32高16位(符号+8位指数+7位尾数)
@@ -151,17 +160,20 @@ int32_t CompareWithGolden(uint8_t* output_data, int64_t outSize, DataType data_t
                 fBits = static_cast<uint32_t>(bits) << 16; // bf16: 高16位即fp32布局
             } else {
                 const uint32_t sign = static_cast<uint32_t>((bits >> 15) & 0x1) << 31;
-                const int32_t exp = (bits >> 10) & 0x1F;
+                const int32_t exp = (bits >> FP16_MANTISSA_BITS) & 0x1F;
                 const uint32_t mant = bits & 0x3FF;
                 if (exp == 0) {
                     fBits = sign;
-                } else if (exp == 31) {
-                    fBits = sign | 0x7F800000 | (mant << 13);
+                } else if (exp == FP16_EXP_MAX) {
+                    fBits = sign | 0x7F800000 | (mant << FP16_TO_FP32_MANTISSA_SHIFT);
                 } else {
-                    fBits = sign | (static_cast<uint32_t>(exp - 15 + 127) << 23) | (mant << 13);
+                    fBits = sign | (static_cast<uint32_t>(exp - FP16_EXP_BIAS + 127) << 23) |
+                            (mant << FP16_TO_FP32_MANTISSA_SHIFT);
                 }
             }
-            memcpy(&outputValue, &fBits, sizeof(outputValue));
+            if (memcpy_s(&outputValue, sizeof(outputValue), &fBits, sizeof(fBits)) != EOK) {
+                return GEIR_FAILED;
+            }
         } else if (data_type == ge::DT_INT32) {
             outputValue = static_cast<float>(reinterpret_cast<int32_t*>(output_data)[i]);
         } else {
@@ -201,7 +213,7 @@ int32_t CompareWithGolden(uint8_t* output_data, int64_t outSize, DataType data_t
     graph.AddOp(placeholder##inputIndex);                                                                              \
     tmpOp.set_dynamic_input_x((inputIndex) - 1, placeholder##inputIndex);                                              \
     tmpOp.update_dynamic_input_desc_x((inputIndex) - 1, placeholder##inputIndex##_desc);                               \
-    inputOps.push_back(placeholder##inputIndex);
+    inputOps.push_back(placeholder##inputIndex)
 
 int32_t CreateEinsumInGraph(std::vector<ge::Tensor>& inputTensors, std::vector<Operator>& inputOps,
                             std::vector<Operator>& outputOps, Graph& graph)

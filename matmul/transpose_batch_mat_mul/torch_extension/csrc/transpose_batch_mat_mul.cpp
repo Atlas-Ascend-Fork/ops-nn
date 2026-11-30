@@ -20,6 +20,7 @@ namespace cann_ops_nn {
 namespace matmul {
 namespace {
 constexpr int64_t kExpectedDim = 3;
+constexpr int64_t kKAxis = 2;
 constexpr size_t kPermSize = 3;
 constexpr int64_t kDefaultBatchSplitFactor = 1;
 constexpr int8_t kKeepDtype = 0;
@@ -125,7 +126,7 @@ at::Tensor transpose_batch_mat_mul(const at::Tensor& x1, const at::Tensor& x2, c
     if (is_bmn) {
         TORCH_CHECK(!has_scale_or_batch_split, "bmn output does not support scale or batch split");
     }
-    if (perm_x1_value[1] == 2) {
+    if (perm_x1_value[1] == kKAxis) {
         TORCH_CHECK(is_bmn, "transposed A requires bmn output");
     }
     if (perm_x2_value[0] == 1) {
