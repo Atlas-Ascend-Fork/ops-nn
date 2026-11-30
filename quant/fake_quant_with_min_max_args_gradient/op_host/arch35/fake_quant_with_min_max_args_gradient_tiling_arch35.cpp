@@ -86,10 +86,11 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::GetOpParam()
                     return ge::GRAPH_FAILED);
     }
     // spec.yaml rank_range [0,8]：tiling 门禁独立拒绝超秩输入
-    OP_CHECK_IF((xS.GetDimNum() > 8),
-                OP_LOGE(context_->GetNodeName(), "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.",
-                        xS.GetDimNum()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (xS.GetDimNum() > 8),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xS.GetDimNum()).c_str(),
+                                                 "the rank of x must be in [0, 8]"),
+        return ge::GRAPH_FAILED);
 
     // 逐维累乘防溢出：各维 ≤ int64 极限时朴素累乘有符号溢出为 UB，先乘后查不可靠
     totalLen_ = 1;
@@ -285,14 +286,22 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::WriteTilingData()
 
 ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::DoTiling()
 {
-    OP_CHECK_IF((GetCompileInfo() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetCompileInfo failed."),
+    OP_CHECK_IF((GetCompileInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s",
+                                       "GetCompileInfo failed, see the previously reported error"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((GetOpParam() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetOpParam failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CalcNudge() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CalcNudge failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CalcTiling() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CalcTiling failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (GetOpParam() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "GetOpParam failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CalcNudge() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "CalcNudge failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CalcTiling() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "CalcTiling failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
     return WriteTilingData();
 }
 

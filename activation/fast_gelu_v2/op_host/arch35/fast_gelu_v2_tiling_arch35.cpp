@@ -149,18 +149,22 @@ static ge::graphStatus FastGeluV2TilingFunc(gert::TilingContext* context)
     uint64_t ubSize;
     int64_t coreNum;
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "%s", "GetPlatformInfo failed, see the previously reported error"),
+                return ge::GRAPH_FAILED);
 
     int64_t totalIdx;
     ge::DataType dataType;
     OP_CHECK_IF(GetShapeAttrsInfo(context, totalIdx, dataType) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "GetShapeAttrsInfo error"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "%s", "GetShapeAttrsInfo failed, see the previously reported error"),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
+    OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "%s", "GetWorkspaceSize failed, see the previously reported error"),
                 return ge::GRAPH_FAILED);
 
     FastGeluV2TilingData* tiling = nullptr;
-    OP_CHECK_IF(InitTilingData(context, tiling) != ge::GRAPH_SUCCESS, OP_LOGE(context, "InitTilingData error"),
+    OP_CHECK_IF(InitTilingData(context, tiling) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context, "%s", "InitTilingData failed, see the previously reported error"),
                 return ge::GRAPH_FAILED);
 
     if (totalIdx == 0) {

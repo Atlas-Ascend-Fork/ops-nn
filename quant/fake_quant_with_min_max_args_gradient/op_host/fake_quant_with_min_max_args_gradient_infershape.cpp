@@ -83,15 +83,17 @@ static graphStatus InferShapeForFakeQuantWithMinMaxArgsGradient(gert::InferShape
                                                               .c_str(),
                                                           "gradients and x must have identical rank"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        xShape->GetDimNum() > MAX_RANK,
-        OP_LOGE(context, "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.", xShape->GetDimNum()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xShape->GetDimNum() > MAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x",
+                                                         std::to_string(xShape->GetDimNum()).c_str(),
+                                                         "the rank of x must be in [0, 8]"),
+                return ge::GRAPH_FAILED);
     // x为未知rank时跳过了rank相等校验，gradients的超秩须在此独立拦截（Host门禁）
-    OP_CHECK_IF(
-        !gradUnknownRank && gradShape->GetDimNum() > MAX_RANK,
-        OP_LOGE(context, "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.", gradShape->GetDimNum()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!gradUnknownRank && gradShape->GetDimNum() > MAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "gradients",
+                                                         std::to_string(gradShape->GetDimNum()).c_str(),
+                                                         "the rank of gradients must be in [0, 8]"),
+                return ge::GRAPH_FAILED);
     if (!gradUnknownRank && !xUnknownRank) {
         for (size_t i = 0; i < xShape->GetDimNum(); ++i) {
             // 未知维（-1）视为通配，仅双侧已知且不等时才判定不一致
@@ -107,7 +109,9 @@ static graphStatus InferShapeForFakeQuantWithMinMaxArgsGradient(gert::InferShape
         }
     }
     OP_CHECK_IF((ValidateAttrsForFakeQuantWithMinMaxArgsGradient(context) != ge::GRAPH_SUCCESS),
-                OP_LOGE(context->GetNodeName(), "attribute validation failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s",
+                                       "attribute validation failed, see the previously reported error"),
+                return ge::GRAPH_FAILED);
 
     // y has same shape as x.
     *yShape = *xShape;
