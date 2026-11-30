@@ -33,6 +33,7 @@
 // =============================================================================
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -60,6 +61,7 @@ constexpr int32_t MIN_AXIS_NUM = 2;                // 合轴后轴数下限（AR
 constexpr int32_t MAX_AXIS_NUM = MAX_PATTERN_RANK; // 合轴后轴数上限 = 9
 constexpr int32_t MAX_INPUT_RANK = 8;              // 契约 1D–8D
 constexpr int64_t CACHE_BUF_BYTES = 16 * 1024;     // cacheBuf（二分缓存树）固定 16KB
+constexpr uint32_t SIMT_DCACHE_BYTES = 32 * 1024;  // Minimum data cache for a mixed SIMD/SIMT kernel
 constexpr int64_t FP32_BYTES = 4;                  // fp32 单元素字节数（中间精度）
 constexpr float DEFAULT_EPS = 1e-4f;               // attr eps 默认值（canndev IR 一致）
 
@@ -136,6 +138,10 @@ ge::graphStatus ReportIntegerOverflow(gert::TilingContext* context, const char* 
 
 // tiling 全程工作状态：一次 TilingFunc 调用内的全部中间量，按生产阶段分区
 struct L2NormalizeCtx {
+    uint32_t layoutDims[5] = {};
+    uint32_t layoutElements = 0;
+    uint32_t pointwiseElements = 0;
+    uint32_t shortSlices = 0;
     // ── 平台参数（GetPlatformInfo 填充）──
     int64_t coreNum = 0;
     int64_t ubSize = 0;
@@ -204,11 +210,13 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, L2Normalize
 
     uint64_t ub = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ub);
-    ctx.ubSize = static_cast<int64_t>(ub);
-    OP_CHECK_IF(ctx.ubSize == 0,
+    OP_CHECK_IF(ub <= SIMT_DCACHE_BYTES || ub > std::numeric_limits<uint32_t>::max(),
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "platform.ubSize",
-                                                         "GetCoreMemSize(UB) returned 0"),
+                                                         "invalid UB capacity for a mixed SIMD/SIMT kernel"),
                 return ge::GRAPH_FAILED);
+    ctx.ubSize = static_cast<uint32_t>(ub) - SIMT_DCACHE_BYTES;
+    OP_CHECK_IF(context->SetDynUBufSize(static_cast<uint32_t>(ctx.ubSize)) != ge::GRAPH_SUCCESS,
+                OP_LOGE(context->GetNodeName(), "Failed to set dynamic UB size"), return ge::GRAPH_FAILED);
 
     ctx.blockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));
     ctx.cacheLineSize = static_cast<int64_t>(Ops::Base::GetCacheLineSize(context));
@@ -836,6 +844,13 @@ static ge::graphStatus ExpandAIfRFullyLoaded(gert::TilingContext* context, L2Nor
     OP_CHECK_IF(SolveAUnitMax(context, ctx, aUnitMax) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     aUnitMax = std::min(aUnitMax, totalA);
     aUnitMax = std::min(aUnitMax, cacheLaneLimit);
+    if (totalA >= 256 && !ctx.pointwiseElements && !ctx.shortSlices) {
+        const int64_t parallelRows = Ops::Base::CeilAlign(Ops::Base::CeilDiv(totalA, ctx.coreNum), bsElem);
+        aUnitMax = std::min(aUnitMax, parallelRows);
+    }
+    if (ctx.axisNum == 2 && ctx.xDtype == ge::DT_FLOAT16 && aUnitMax >= 64 && totalA > aUnitMax) {
+        aUnitMax = Ops::Base::FloorAlign(aUnitMax, static_cast<int64_t>(64));
+    }
     if (aUnitMax <= 0) {
         return ge::GRAPH_SUCCESS;
     }
@@ -1062,6 +1077,45 @@ static ge::graphStatus ComputeGroupP2(gert::TilingContext* context, const L2Norm
     return ge::GRAPH_SUCCESS;
 }
 
+static void SelectDenseLayout(L2NormalizeCtx& ctx)
+{
+    constexpr int64_t maxElements = 1LL << 28;
+    int64_t elements = 1;
+    for (auto size : ctx.axisShape) {
+        if (size > maxElements / elements) {
+            return;
+        }
+        elements *= size;
+    }
+    if (ctx.axisNum == 3 && ctx.axisShape[1] == 1 && std::isfinite(ctx.eps)) {
+        ctx.pointwiseElements = elements;
+        return;
+    }
+    if (ctx.xDtype == ge::DT_FLOAT16 && ctx.axisNum <= 3 && ctx.axisShape[1] <= 8 && elements >= 65536 &&
+        std::isfinite(ctx.eps)) {
+        ctx.shortSlices = elements / ctx.axisShape[1];
+        return;
+    }
+    if (ctx.axisNum < 3 || ctx.axisNum > 5 || elements < 65536) {
+        return;
+    }
+    int64_t rows = 1;
+    int64_t reduce = 1;
+    for (int32_t index = 0; index < ctx.axisNum; ++index) {
+        (index % 2 == 0 ? rows : reduce) *= ctx.axisShape[index];
+    }
+    if (reduce < 16 || (ctx.axisShape.back() > 32 && !ctx.isTailR)) {
+        return;
+    }
+    std::fill_n(ctx.layoutDims, 5, 1U);
+    std::copy(ctx.axisShape.begin(), ctx.axisShape.end(), ctx.layoutDims);
+    ctx.layoutElements = elements;
+    ctx.axisShape = {rows, reduce};
+    ctx.isReduceAxis = {false, true};
+    ctx.axisNum = 2;
+    ctx.isTailR = true;
+}
+
 // ---------------------------------------------------------------------------
 // SetWorkspaceSize — workspace 申报（padded 槽位精化）
 //   group：partial 区 rGroupCnt × aTotal × 4B（valid dense）+ denom 区
@@ -1118,6 +1172,10 @@ static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, const L2No
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     const size_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
+    const size_t layoutBytes = (static_cast<size_t>(ctx.layoutElements) * ctx.dtypeSize + 511) / 512 * 512;
+    if (!CheckedAddSize(usrSize, layoutBytes * 2, usrSize)) {
+        return ReportIntegerOverflow(context, "dense layout workspace");
+    }
     if (!CheckedAddSize(usrSize, sysWorkspaceSize, currentWorkspace[0])) {
         return ReportIntegerOverflow(context, "total workspace size");
     }
@@ -1166,6 +1224,11 @@ static ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const 
     td->cacheBufUbSize = CACHE_BUF_BYTES;
     td->rGroupCnt = ctx.rGroupCnt; // base 路径填 0
     td->eps = ctx.eps;
+    std::copy_n(ctx.layoutDims, 5, td->layoutDims);
+    td->layoutElements = ctx.layoutElements;
+    td->pointwiseElements = ctx.pointwiseElements;
+    td->shortSlices = ctx.shortSlices;
+    td->normFloor = ctx.eps > 0.0f ? std::sqrt(ctx.eps) : 0.0f;
 
     // OP_LOGI 全量打印（范式约束：每个字段必须打印；数组字段拼接为字符串）
     std::string shapeStr = "[";
@@ -1232,10 +1295,23 @@ static ge::graphStatus TilingFuncL2Normalize(gert::TilingContext* context)
         ctx.isReduceAxis[static_cast<size_t>(reduceAxis)] = true;
     }
     OP_CHECK_IF(PreprocessPattern(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
+    SelectDenseLayout(ctx);
 
     // ── 1) UB 切分（§4 三步）──
     OP_CHECK_IF(ComputeAUbFactor(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     OP_CHECK_IF(ComputeRUbFactor(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
+    if (ctx.axisNum == 2 && ctx.axisShape[0] == 1 && ctx.axisShape[1] >= 4096) {
+        constexpr int64_t minRowsPerCore = 512;
+        const int64_t minChunks = Ops::Base::CeilDiv(ctx.axisShape[1], ctx.rUbFactor);
+        const int64_t coreTiles = Ops::Base::CeilAlign(minChunks, ctx.coreNum);
+        const int64_t chunk = std::max(
+            minRowsPerCore,
+            Ops::Base::CeilAlign(Ops::Base::CeilDiv(ctx.axisShape[1], coreTiles), ctx.blockSize / ctx.dtypeSize));
+        if (chunk < ctx.rUbFactor) {
+            ctx.rUbFactor = chunk;
+            ctx.rUbFactorAlign = chunk;
+        }
+    }
     OP_CHECK_IF(ExpandAIfRFullyLoaded(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 
     // ── 2) 多核切分（§5）──
@@ -1245,6 +1321,8 @@ static ge::graphStatus TilingFuncL2Normalize(gert::TilingContext* context)
     // ── 3) Group 判定（§6；base / group 二选一，对非空输入完备划分）──
     if (ShouldUseGroup(ctx)) {
         OP_CHECK_IF(ComputeGroupSplit(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
+    }
+    if (ctx.isGroup || ctx.layoutElements != 0) {
         // group 模板使用 SyncAll 做 Phase 1→Phase 2 全核同步，host 必须设置（防多核同步挂死）
         OP_CHECK_IF(context->SetScheduleMode(1) != ge::GRAPH_SUCCESS,
                     OP_LOGE(context->GetNodeName(), "Failed to set ScheduleMode!"), return ge::GRAPH_FAILED);
@@ -1260,7 +1338,11 @@ static ge::graphStatus TilingFuncL2Normalize(gert::TilingContext* context)
                                                   static_cast<uint64_t>(0U));
     context->SetTilingKey(tilingKey);
     OP_LOGI(context->GetNodeName(), "L2Normalize tiling: isGroup=%d, isEmptyTensor=0", static_cast<int>(ctx.isGroup));
-    context->SetBlockDim(static_cast<uint32_t>(std::max(ctx.usedCoreNum, 1)));
+    const int64_t blocks = ctx.pointwiseElements ?
+                               std::min<int64_t>((ctx.pointwiseElements + 255) / 256, ctx.coreNum) :
+                               ((ctx.layoutElements && !ctx.isGroup) || ctx.shortSlices ? ctx.coreNum :
+                                                                                          std::max(ctx.usedCoreNum, 1));
+    context->SetBlockDim(static_cast<uint32_t>(blocks));
     return ge::GRAPH_SUCCESS;
 }
 

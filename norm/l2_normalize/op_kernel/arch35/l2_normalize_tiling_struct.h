@@ -65,6 +65,11 @@ struct L2NormalizeTilingData {
 
     // ─── 算子自定义字段（范式约定：追加在末尾）───
     float eps = 0.0f; // attr eps（默认 1e-4）：kernel 侧 clamp_eps 用（分母 = sqrt(max(s, eps))）
+    uint32_t layoutDims[5] = {};
+    uint32_t layoutElements = 0;
+    uint32_t pointwiseElements = 0;
+    uint32_t shortSlices = 0;
+    float normFloor = 0.0f;
 };
 
 struct L2NormalizeEmptyTilingData {
