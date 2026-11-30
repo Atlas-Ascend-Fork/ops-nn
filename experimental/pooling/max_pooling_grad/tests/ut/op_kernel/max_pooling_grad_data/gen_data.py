@@ -17,6 +17,7 @@
 
 
 import sys
+import glob
 import os
 import numpy as np
 
@@ -87,6 +88,8 @@ def gen_data_and_golden(shape_str, d_type="float32"):
 
     # 保存文件
     op_name = "max_pooling_grad"
+    for bin_file in glob.glob("*.bin"):
+        os.remove(bin_file)
     tmp_dy.astype(np_type).tofile(f"{d_type}_dy_t_{op_name}.bin")
     tmp_x.astype(np_type).tofile(f"{d_type}_x_t_{op_name}.bin")
     tmp_y.astype(np_type).tofile(f"{d_type}_y_t_{op_name}.bin")
@@ -98,5 +101,4 @@ if __name__ == "__main__":
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
     # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
