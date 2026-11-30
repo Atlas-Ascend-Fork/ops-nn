@@ -72,4 +72,4 @@ private:
 } // namespace Conv
 } // namespace NN
 } // namespace Ops
-#endif // CONV3D_DW_BASIC_BLOCK_TILING_H
+#endif // CONV3D_DW_STREAM_K_TILING_H
