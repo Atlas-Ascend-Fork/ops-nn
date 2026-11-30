@@ -137,7 +137,7 @@ TEST_F(LayerNormalizationGradTest, test_case_float32_1)
     AscendC::GmFree((void*)tl);
 
     // 8. 比对结果
-    kernel_ut::RunCompareData("./layer_normalization_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./layer_normalization_grad_data", {"float32"}));
 }
 
 // ============================================================================
@@ -225,7 +225,7 @@ TEST_F(LayerNormalizationGradTest, test_case_float16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./layer_normalization_grad_data", {"float16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./layer_normalization_grad_data", {"float16"}));
 }
 
 // ============================================================================
@@ -313,5 +313,5 @@ TEST_F(LayerNormalizationGradTest, test_case_bfloat16_1)
     AscendC::GmFree((void*)ws);
     AscendC::GmFree((void*)tl);
 
-    kernel_ut::RunCompareData("./layer_normalization_grad_data", {"bfloat16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./layer_normalization_grad_data", {"bfloat16"}));
 }
