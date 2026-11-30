@@ -16,9 +16,9 @@
 # argv: <x_dtype> <scales_dtype> <zp_dtype> <y_dtype> <mode:pt|pc> <has_zp:0|1> <saturate:0|1> <shape_csv> <axis>
 
 import sys
-import os
 import numpy as np
 import ml_dtypes
+from pathlib import Path
 
 DT = {
     "float32": np.float32,
@@ -35,6 +35,13 @@ YRANGE = {
 }
 
 
+def clean_generated_bin_files():
+    for output_file in ("x.bin", "scales.bin", "zp.bin", "golden.bin"):
+        path = Path(output_file)
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+
+
 def main():
     x_dt, s_dt, z_dt, y_dt, mode = (
         sys.argv[1],
@@ -47,7 +54,6 @@ def main():
     shape = [int(v) for v in sys.argv[8].split(",")]
     axis = int(sys.argv[9])
 
-    os.system("rm -rf *.bin")
     rank = len(shape)
     a = axis if axis >= 0 else axis + rank
     total = int(np.prod(shape)) if shape else 1
@@ -87,11 +93,17 @@ def main():
     lo, hi = YRANGE[y_dt]
     g = np.clip(g, lo, hi).astype(DT[y_dt])
 
-    x.tofile("x.bin")
-    scales.tofile("scales.bin")
+    generated_data = {
+        "x.bin": x,
+        "scales.bin": scales,
+        "golden.bin": g,
+    }
     if has_zp:
-        zp.tofile("zp.bin")
-    g.tofile("golden.bin")
+        generated_data["zp.bin"] = zp
+
+    clean_generated_bin_files()
+    for output_file, data in generated_data.items():
+        data.tofile(output_file)
     print(
         "gen_data:",
         x_dt,
