@@ -189,7 +189,7 @@ aclnnStatus aclnnQuantMatmul(
       <td>x1和x2的输入shape不满足矩阵乘关系。</td>
     </tr>
     <tr>
-      <td>x2与bias的shape不一致。</td>
+      <td>bias的shape(n,)中的n与x2的最后一维不一致。</td>
     </tr>
     <tr>
       <td>bias存在且m和n均不为0但k为0的空tensor。</td>
@@ -259,7 +259,7 @@ aclnnStatus aclnnQuantMatmul(
 - 输入x1、x2、bias可以直接转为aclnnQuantMatmulV4接口中的x1、x2、bias。
 - 输入deqScale为FLOAT型，将这个FLOAT数构造成shape为（1，）的FLOAT型aclTensor（参考[调用示例](#调用示例)中的CreateAclTensor），再利用aclnnTransQuantParamV2转为shape为（1，）的uint64_t的aclTensor（参考[aclnnQuantMatmulV4调用示例](../../quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md#调用示例)），记为**scale**，对标aclnnQuantMatmulV4接口中的scale。
 - aclnnQuantMatmulV4接口中的可选输入offset/pertokenScaleOptional设置为nullptr，transposeX1和transposeX2均设置为false。
-- 接口参数设置为`aclnnQuantMatmulV4GetWorkspaceSize(x1, x2, scale, nullptr, nullptr, bias, false, false, out, workspaceSize, executor)`。
+- 接口参数设置为`aclnnQuantMatmulV4GetWorkspaceSize(x1, x2, scale, nullptr, nullptr, bias, false, false, out, &workspaceSize, &executor)`。
 
 ## 调用示例
 
@@ -366,7 +366,7 @@ int aclnnQuantMatmulTest(int32_t deviceId, aclrtStream &stream) {
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x1TensorPtr(x1, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
-  // 创建other aclTensor
+  // 创建x2 aclTensor
   ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_INT8, &x2);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> x2TensorPtr(x2, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
@@ -405,12 +405,12 @@ int aclnnQuantMatmulTest(int32_t deviceId, aclrtStream &stream) {
 
   // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
   auto size = GetShapeSize(outShape);
-  std::vector<float> resultData(size, 0);
+  std::vector<aclFloat16> resultData(size, aclFloatToFloat16(0.0F));
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+    LOG_PRINT("result[%ld] is: %f\n", i, aclFloat16ToFloat(resultData[i]));
   }
 
   return ACL_SUCCESS;

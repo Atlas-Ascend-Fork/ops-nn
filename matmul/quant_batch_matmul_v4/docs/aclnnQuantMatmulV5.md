@@ -1754,7 +1754,7 @@ x1为INT8，x2为INT32，x1Scale为FLOAT32，x2Scale为UINT64。
       std::vector<int64_t> yoffsetShape = {1024};
 
       std::vector<int64_t> x1ScaleShape = {1,1};
-      std::vector<int64_t> x2ScaleShape = {32, 1024}; // x2ScaleShape = [KShape / groupsize, N]
+      std::vector<int64_t> x2ScaleShape = {32, 1024}; // x2ScaleShape = [KShape / groupSize, N]
       std::vector<int64_t> outShape = {1, 1024};
 
       void *x1DeviceAddr = nullptr;
@@ -1772,8 +1772,8 @@ x1为INT8，x2为INT32，x1Scale为FLOAT32，x2Scale为UINT64。
       aclTensor *out = nullptr;
       std::vector<int8_t> x1HostData(GetShapeSize(x1Shape), 1);
       std::vector<int32_t> x2HostData(GetShapeSize(x2Shape), 1);
-      std::vector<int32_t> yoffsetHostData(GetShapeSize(yoffsetShape), 1);
-      std::vector<int32_t> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1);
+      std::vector<float> yoffsetHostData(GetShapeSize(yoffsetShape), 1.0f);
+      std::vector<float> x1ScaleHostData(GetShapeSize(x1ScaleShape), 1.0f);
       float tmp = 1;
       uint64_t x2ScaleValue = static_cast<uint64_t>(*reinterpret_cast<int32_t*>(&tmp));
       std::vector<int64_t> x2ScaleHostData(GetShapeSize(x2ScaleShape), x2ScaleValue);

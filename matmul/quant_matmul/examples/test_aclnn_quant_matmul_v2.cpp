@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdlib>
 #include <memory>
 #include <iostream>
 #include <vector>
@@ -140,10 +141,11 @@ int aclnnQuantMatmulV2Test(int32_t deviceId, aclrtStream& stream)
     uint64_t* deqScaleArray = nullptr;
     uint64_t deqScaleSize = 0;
     ret = aclnnTransQuantParam(scaleArray, scaleSize, offsetArray, offsetSize, &deqScaleArray, &deqScaleSize);
-    std::unique_ptr<uint64_t> deqScaleArrayPtr(deqScaleArray);
+    std::unique_ptr<uint64_t, decltype(&std::free)> deqScaleArrayPtr(deqScaleArray, &std::free);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransQuantParam failed. ERROR: %d\n", ret); return ret);
 
     std::vector<uint64_t> deqScaleVector(deqScaleArray, deqScaleArray + deqScaleSize);
+    // aclnnTransQuantParam返回按16对齐的元素个数；n=3时deqScaleSize为16，满足deqScale的shape要求。
     std::vector<int64_t> deqScaleShape = {deqScaleSize};
     void* deqScaleDeviceAddr = nullptr;
     aclTensor* deqScale = nullptr;
@@ -182,7 +184,7 @@ int aclnnQuantMatmulV2Test(int32_t deviceId, aclrtStream& stream)
                       size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
     for (int64_t i = 0; i < size; i++) {
-        LOG_PRINT("result[%ld] is: %ld\n", i, resultData[i]);
+        LOG_PRINT("result[%ld] is: %hu\n", i, resultData[i]);
     }
 
     return ACL_SUCCESS;
