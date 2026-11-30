@@ -18,4 +18,4 @@ const std::array<const aclTensor*, 2> NLLLoss(const aclTensor* x, const aclTenso
                                               aclOpExecutor* executor);
 }
 
-#endif // OP_API_INC_LEVEL0_OP_ADD_OP_H_
+#endif // OP_API_INC_LEVEL0_OP_NLL_LOSS_OP_H_
