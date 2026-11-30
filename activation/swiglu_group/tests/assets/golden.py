@@ -20,10 +20,14 @@ token count so every row is produced and the all-rows golden matches.
 import numpy as np
 
 from ttk.utilities.dtypes import (
-    numpy_bfloat16,
     numpy_to_torch_tensor,
     torch_to_numpy_tensor,
 )
+
+try:
+    from ttk.utilities.dtypes import numpy_bfloat16
+except ImportError:  # local TTK 未导出该符号时从 ml_dtypes 取等价 dtype
+    from ml_dtypes import bfloat16 as numpy_bfloat16
 
 
 __golden__ = {
@@ -42,8 +46,24 @@ DEFAULT_CLAMP_LIMIT = -1.0
 # 6.10e-5 = fp16 smallest normal, 5.96e-8 = fp16 smallest denormal. The golden computes
 # SwiGLU in numpy, which propagates inf/nan IEEE-consistently with the kernel.
 EDGE_VALUES = np.array(
-    [np.inf, -np.inf, np.nan, 0.0, -0.0, 1.0, -1.0, 2.0, -2.0,
-     65504.0, -65504.0, 6.10e-5, -6.10e-5, 5.96e-8, 1.0e4, -1.0e4],
+    [
+        np.inf,
+        -np.inf,
+        np.nan,
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        2.0,
+        -2.0,
+        65504.0,
+        -65504.0,
+        6.10e-5,
+        -6.10e-5,
+        5.96e-8,
+        1.0e4,
+        -1.0e4,
+    ],
     dtype=np.float32,
 )
 
@@ -101,8 +121,10 @@ def _use_clamp(clamp_limit):
 def _compute_swiglu(x, weight=None, clamp_limit=None):
     x = _to_numpy(x).astype(np.float32)
     orig_shape = x.shape
-    x = x.reshape(-1, orig_shape[-1])
     hidden = orig_shape[-1] // 2
+    if x.size == 0:
+        return np.empty((*orig_shape[:-1], hidden), dtype=np.float32)
+    x = x.reshape(-1, orig_shape[-1])
     x0 = x[:, :hidden]
     x1 = x[:, hidden:]
 
@@ -151,13 +173,17 @@ def _fill_group_index(x, group_index):
 # --------------------------------------------------------------------------- #
 # Kernel level (numpy)
 # --------------------------------------------------------------------------- #
-def swiglu_group_golden(x, weight, group_index, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs):
+def swiglu_group_golden(
+    x, weight, group_index, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs
+):
     """Golden for swiglu_group. Parameters follow swiglu_group_def.cpp (no outputs)."""
     del group_index, kwargs
     return _cast_like(_compute_swiglu(x, weight, clamp_limit), x)
 
 
-def swiglu_group_input(x, weight, group_index, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs):
+def swiglu_group_input(
+    x, weight, group_index, clamp_limit=DEFAULT_CLAMP_LIMIT, **kwargs
+):
     del clamp_limit
     if _is_edge_case(kwargs):
         _fill_edge(x, weight)
@@ -168,14 +194,20 @@ def swiglu_group_input(x, weight, group_index, clamp_limit=DEFAULT_CLAMP_LIMIT, 
 # --------------------------------------------------------------------------- #
 # ACLNN level (torch)
 # --------------------------------------------------------------------------- #
-def aclnn_swiglu_group_golden(x, weightOptional, groupIndexOptional, clampLimit, yOut, **kwargs):
+def aclnn_swiglu_group_golden(
+    x, weightOptional, groupIndexOptional, clampLimit, yOut, **kwargs
+):
     """Golden for aclnnSwigluGroup. Parameters follow aclnn_swiglu_group.h."""
     del groupIndexOptional, yOut
     use_torch = kwargs.get("use_torch", False)
-    return _maybe_to_torch(_cast_like(_compute_swiglu(x, weightOptional, clampLimit), x), use_torch)
+    return _maybe_to_torch(
+        _cast_like(_compute_swiglu(x, weightOptional, clampLimit), x), use_torch
+    )
 
 
-def aclnn_swiglu_group_input(x, weightOptional, groupIndexOptional, clampLimit, yOut, **kwargs):
+def aclnn_swiglu_group_input(
+    x, weightOptional, groupIndexOptional, clampLimit, yOut, **kwargs
+):
     del clampLimit, yOut
     if _is_edge_case(kwargs):
         _fill_edge(x, weightOptional)

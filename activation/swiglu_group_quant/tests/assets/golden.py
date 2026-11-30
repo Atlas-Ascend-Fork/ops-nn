@@ -211,6 +211,8 @@ def _group_counts(group_index, group_list_type, quant_mode):
 def _merge_output_buffer(value, output_tensor, token_num, real_bs):
     if value is None:
         return None
+    if value.size == 0:
+        return value.copy()
     if output_tensor is not None:
         merged = _to_numpy(output_tensor).copy()
         if real_bs > 0:
