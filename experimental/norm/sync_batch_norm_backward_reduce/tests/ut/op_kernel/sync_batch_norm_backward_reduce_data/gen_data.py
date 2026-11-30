@@ -11,6 +11,7 @@
 # ----------------------------------------------------------------------------
 
 import sys
+import glob
 import os
 import numpy as np
 
@@ -45,6 +46,8 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     sum_dy_xmu = sum_dy_dx_pad_f - mean_f * sum_dy_f
     y = sum_dy_xmu * invert_std_f
 
+    for bin_file in glob.glob("*.bin"):
+        os.remove(bin_file)
     sum_dy.astype(np_type).tofile(f"{d_type}_input_sum_dy.bin")
     sum_dy_dx_pad.astype(np_type).tofile(f"{d_type}_input_sum_dy_dx_pad.bin")
     mean.astype(np_type).tofile(f"{d_type}_input_mean.bin")
@@ -57,5 +60,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("Param num must be 3.")
         exit(1)
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
