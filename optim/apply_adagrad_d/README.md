@@ -26,16 +26,12 @@ $$
 
 ## 参数说明
 
-**约束说明**：
-- 输入张量var、accum和grad必须具有相同的形状和数据类型。
-- 输入张量lr必须是标量。
-
-<table style="undefined;table-layout: fixed; width: 820px"><colgroup>
-  <col style="width: 100px">
-  <col style="width: 150px">
-  <col style="width: 190px">
-  <col style="width: 260px">
-  <col style="width: 120px">
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -65,7 +61,7 @@ $$
       <td>输入</td>
       <td>学习率标量。与"var"具有相同类型。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>标量</td>
+      <td>ND</td>
     </tr>
     <tr>
       <td>grad</td>
@@ -77,14 +73,14 @@ $$
     <tr>
       <td>var</td>
       <td>输出</td>
-      <td>可变张量。</td>
+      <td>更新后的var张量。输出语义见"约束说明"。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>accum</td>
       <td>输出</td>
-      <td>可变张量。与"var"具有相同类型。</td>
+      <td>更新后的accum张量。输出语义见"约束说明"。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -104,11 +100,29 @@ $$
     </tr>
   </tbody></table>
 
+## 约束说明
+
+- **形状约束**：输入张量var、accum和grad必须具有完全相同的形状和数据类型；输入张量lr必须为标量，即元素数为1的张量（如shape为[]或[1]）。
+- **Rank约束**：张量rank范围为[0, 8]，rank超过8的输入会被拒绝；rank=0的标量张量与含零长度维的空张量均可作为输入（空张量输出亦为空张量）。
+- **动态Shape/Rank**：算子声明支持动态Shape（未知维以-1表示）与动态Rank（以-2表示，此时shape按输入var推导），图执行前形状须已具体化。
+- **格式约束**：全部张量均为ND格式；输入必须为连续存储张量，非连续输入需要调用方先行连续化。
+- **原地更新语义**：GE图执行时输出var/accum与对应输入复用Device内存（in-place更新），输入原值在调用后不保留；accum被更新当且仅当update_slots=true，update_slots=false时accum输出等于accum输入，var始终基于更新后的accum计算。
+- **数值行为**：FLOAT16/BFLOAT16输入在内部以FLOAT32累加与除法计算后按原类型回写（舍入到最近偶数）；NaN/Inf输入按IEEE语义传播；accum=0且grad≠0时结果为±Inf，accum=0且grad=0时结果为NaN。
+- **异常拒绝场景**：lr非标量、各张量dtype不一致或var dtype不在FLOAT16/BFLOAT16/FLOAT32范围内时，算子在Tiling/编译阶段拒绝并报错。
+
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| 图模式 | [test_geir_apply_adagrad_d.cpp](examples/test_geir_apply_adagrad_d.cpp)  | 通过[算子IR](op_graph/apply_adagrad_d_proto.h)构图方式调用ApplyAdagradD算子。         |
+| GE图模式 | [test_geir_apply_adagrad_d.cpp](examples/test_geir_apply_adagrad_d.cpp)  | 通过[算子IR](op_graph/apply_adagrad_d_proto.h)构图方式调用ApplyAdagradD算子。         |
+
+样例运行方式（需已安装CANN开发环境）：
+
+```bash
+bash build.sh --run_example apply_adagrad_d graph --soc=ascend950
+```
+
+样例使用固定的输入形状与全1输入数据进行功能演示（var/accum/grad形状为{2, 3}，lr为标量，dtype默认bfloat16，可在样例源码中修改），不含精度验证，仅验证构图与图执行链路是否连通；精度验证请使用`tests/st`下的ST用例。
 
 ## 适用场景
 

@@ -29,7 +29,6 @@ using namespace ge;
 using namespace ApplyAdagradDTilingData;
 
 namespace optiling {
-const size_t ASCEND_WORKSPACE = 16777216; // 16MB
 const int32_t VAR_INDEX = 0;
 const int32_t ACCUM_INDEX = 1;
 const int32_t LR_INDEX = 2;
@@ -58,7 +57,7 @@ ge::graphStatus ApplyAdagradDTiling::SetTilingData()
 {
     OP_LOGD(tilingContext_->GetNodeName(), "Enter SetTilingData");
     schMode = tiling_->baseTiling.scheMode;
-    const uint64_t tilingKey = GET_TPL_TILING_KEY(schMode, updateSlots, dType);
+    const uint64_t tilingKey = GET_TPL_TILING_KEY(schMode, updateSlots);
     OP_LOGD(tilingContext_->GetNodeName(), "[TilingData] : tilingKey=%lu", tilingKey);
     tilingContext_->SetTilingKey(tilingKey);
     tilingContext_->SetBlockDim(tiling_->baseTiling.blockNum);
@@ -68,7 +67,10 @@ ge::graphStatus ApplyAdagradDTiling::SetTilingData()
 
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, currentWorkspace);
-    currentWorkspace[0] = ASCEND_WORKSPACE;
+    fe::PlatFormInfos* platformInfoPtr = tilingContext_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    currentWorkspace[0] = static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize());
     return ge::GRAPH_SUCCESS;
 }
 
@@ -158,19 +160,16 @@ ge::graphStatus ApplyAdagradDTiling::DoUpdateSlotsTiling()
     ElewiseBaseTiling eleBaseTiling(tilingContext_);
     updateSlots = static_cast<uint64_t>(UPDATE_SLOTS_TPL_TRUE);
     if (this->varDtype_ == ge::DT_FLOAT16) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_FP16);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradDUpdateSlots<half>::OpDag>(
                         tiling_->baseTiling) != ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for fp16/bf16 with updates_slots"),
                     return ge::GRAPH_FAILED);
     } else if (this->varDtype_ == ge::DT_BF16) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_BF16);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradDUpdateSlots<bfloat16_t>::OpDag>(
                         tiling_->baseTiling) != ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for fp16/bf16 with updates_slots"),
                     return ge::GRAPH_FAILED);
     } else if (this->varDtype_ == ge::DT_FLOAT) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_FP32);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradDUpdateSlots<float>::OpDag>(
                         tiling_->baseTiling) != ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for fp32 with updates_slots"),
@@ -188,17 +187,14 @@ ge::graphStatus ApplyAdagradDTiling::DoNonUpdateSlotsTiling()
     ElewiseBaseTiling eleBaseTiling(tilingContext_);
     updateSlots = static_cast<uint64_t>(UPDATE_SLOTS_TPL_FALSE);
     if (this->varDtype_ == ge::DT_FLOAT16) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_FP16);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradD<half>::OpDag>(tiling_->baseTiling) !=
                         ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for fp16."), return ge::GRAPH_FAILED);
     } else if (this->varDtype_ == ge::DT_BF16) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_BF16);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradD<bfloat16_t>::OpDag>(tiling_->baseTiling) !=
                         ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for bf16."), return ge::GRAPH_FAILED);
     } else if (this->varDtype_ == ge::DT_FLOAT) {
-        dType = static_cast<uint64_t>(APPLY_ADAGRAD_D_TPL_FP32);
         OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdagradDOp::ApplyAdagradD<float>::OpDag>(tiling_->baseTiling) !=
                         ge::GRAPH_SUCCESS,
                     OP_LOGE(tilingContext_->GetNodeName(), "Do tiling failed for fp32."), return ge::GRAPH_FAILED);

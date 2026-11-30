@@ -22,7 +22,7 @@
 using namespace AscendC;
 using namespace ApplyAdagradDTilingData;
 
-template <uint64_t schMode, uint64_t updateSlots, uint64_t dType>
+template <uint64_t schMode, uint64_t updateSlots>
 __global__ __aicore__ void apply_adagrad_d(GM_ADDR var, GM_ADDR accum, GM_ADDR lr, GM_ADDR grad, GM_ADDR var_out,
                                            GM_ADDR accum_out, GM_ADDR workspace, GM_ADDR tiling)
 {

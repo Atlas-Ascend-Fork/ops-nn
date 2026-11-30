@@ -27,7 +27,7 @@ struct ApplyAdagradDCompileInfo {
 
 class ApplyAdagradDTiling {
 public:
-    explicit ApplyAdagradDTiling(gert::TilingContext* context) : tilingContext_(context){};
+    explicit ApplyAdagradDTiling(gert::TilingContext* context) : tilingContext_(context) {};
 
     ge::graphStatus RunTiling();
 
@@ -45,7 +45,6 @@ private:
     gert::TilingContext* tilingContext_;
     uint64_t schMode = 0;
     uint64_t updateSlots = 0;
-    uint64_t dType = 0;
     bool updateSlots_ = false;
 };
 } // namespace optiling
