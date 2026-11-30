@@ -283,7 +283,7 @@ aclnnStatus aclnnFusedMatmul(
         <td>The data types of x1 and x2 cannot be mutually derived.</td>
       </tr>
       <tr>
-        <td>When the passed-in fusedOpType is one of "", "add", "mul", or "relu" and the input data type is float32, cubeMathType supports only 3.</td>
+        <td>When the passed-in fusedOpType is one of "", "add", "mul", or "relu" and the input data type is FLOAT32, products other than Atlas A2 and Atlas A3 support only cubeMathType=3. For Atlas A2 and Atlas A3, refer to the product constraints.</td>
       </tr>
   </tbody></table>
 
@@ -348,7 +348,7 @@ aclnnStatus aclnnFusedMatmul(
   - <term>Atlas A2 products</term>: When fusedOpType is relu, the implementation is deterministic by default.
   <!-- end id10 -->
 
-- When fusedOpType is "gelu_erf" or "gelu_tanh", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and only 2D x1, x2, and y are supported. When fusedOpType is "" or "relu", the data types of x1 and x2 must be FLOAT32 (only cubeMathType 3 is supported), BFLOAT16, or FLOAT16. When fusedOpType is "16cast32", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and 2D x1, x2, and y, or 3D tensors with a batch axis of 1, are supported. When fusedOpType is "add" or "mul", the data types of x1, x2, and x3 must be FLOAT32 (only cubeMathType 3 is supported), BFLOAT16, or FLOAT16.
+- When fusedOpType is "gelu_erf" or "gelu_tanh", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and only 2D x1, x2, and y are supported. When fusedOpType is "" or "relu", the data types of x1 and x2 must be FLOAT32 (products other than Atlas A2 and Atlas A3 support only cubeMathType=3), BFLOAT16, or FLOAT16. When fusedOpType is "16cast32", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and 2D x1, x2, and y, or 3D tensors with a batch axis of 1, are supported. When fusedOpType is "add" or "mul", the data types of x1, x2, and x3 must be FLOAT32 (products other than Atlas A2 and Atlas A3 support only cubeMathType=3), BFLOAT16, or FLOAT16.
 - When fusedOpType is "", "relu", "add", or "mul", in multi-dimensional use cases where broadcast is not applicable, the batch dimensions must remain consistent.
 - When fusedOpType is "add" or "mul", in the BMM (3D) use case, x1, x2, and y support 3D tensors; x3 supports 2D or 3D tensors. A 2D x3 can be broadcast as a matrix for 3D output, and the batch axis of a 3D x3 must remain consistent with that of y or be 1.
 - When fusedOpType is "16cast32", the data type of output y must be FLOAT32.
