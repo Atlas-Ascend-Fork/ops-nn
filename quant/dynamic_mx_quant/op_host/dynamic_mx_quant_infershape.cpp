@@ -43,6 +43,8 @@ constexpr size_t INDEX_ATTR_AXIS = 0;
 constexpr size_t INDEX_ATTR_DST_TYPE = 2;
 constexpr size_t INDEX_ATTR_BLOCK_SIZE = 3;
 constexpr size_t INDEX_ATTR_SCALE_ALG = 4;
+constexpr int64_t SCALE_ALG_PER_TOKEN = 3; // scale_alg = 3: NVFP4 per-token-scale mode
+constexpr int64_t NVFP4_BLOCK_SIZE = 16;   // NVFP4 per-token-scale fixed block size
 constexpr int64_t ALIGN_NUM = 2;
 constexpr size_t MAX_DIM_NUM = 7;
 static const std::initializer_list<ge::DataType> Y_SUPPORT_DTYPE_SET = {ge::DT_FLOAT4_E2M1, ge::DT_FLOAT4_E1M2,
@@ -77,17 +79,17 @@ graphStatus InferShapeForDynamicMxQuant(gert::InferShapeContext* context)
 
     auto attrsPtr = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrsPtr);
-    const int32_t* axis = attrsPtr->GetAttrPointer<int32_t>(INDEX_ATTR_AXIS);
+    const int64_t* axis = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_AXIS);
     OP_CHECK_NULL_WITH_CONTEXT(context, axis);
     size_t dim = (*axis >= 0) ? static_cast<size_t>(*axis) : static_cast<size_t>(*axis + xShape->GetDimNum());
-    const int32_t* blockSize = attrsPtr->GetAttrPointer<int32_t>(INDEX_ATTR_BLOCK_SIZE);
+    const int64_t* blockSize = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_BLOCK_SIZE);
     OP_CHECK_NULL_WITH_CONTEXT(context, blockSize);
 
     OP_CHECK_IF(dim >= xShape->GetDimNum() || *blockSize <= 0,
                 OP_LOGE(context->GetNodeName(), "Invalid axis or blocksize"), return ge::GRAPH_FAILED);
     const auto* scaleAlg = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
-    if (scaleAlg != nullptr && *scaleAlg == 3) {
-        OP_CHECK_IF(dim + 1 != xShape->GetDimNum() || *blockSize != 16 ||
+    if (scaleAlg != nullptr && *scaleAlg == SCALE_ALG_PER_TOKEN) {
+        OP_CHECK_IF(dim + 1 != xShape->GetDimNum() || *blockSize != NVFP4_BLOCK_SIZE ||
                         (xShape->GetDim(dim) >= 0 && xShape->GetDim(dim) % 2 != 0),
                     OP_LOGE(context->GetNodeName(), "NVFP4 requires tail axis, block16 and even K"),
                     return ge::GRAPH_FAILED);
@@ -96,7 +98,7 @@ graphStatus InferShapeForDynamicMxQuant(gert::InferShapeContext* context)
     if (xShape->GetDim(dim) == UNKNOWN_DIM_VALUE_) {
         dimSize = UNKNOWN_DIM_VALUE_;
     } else {
-        dimSize = Ops::Base::CeilDiv(xShape->GetDim(dim), static_cast<int64_t>(*blockSize));
+        dimSize = Ops::Base::CeilDiv(xShape->GetDim(dim), *blockSize);
         dimSize = (dimSize + ALIGN_NUM - 1) / ALIGN_NUM;
     }
 
@@ -115,7 +117,7 @@ ge::graphStatus InferDataTypeForDynamicMxQuant(gert::InferDataTypeContext* conte
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeForDynamicMxQuant");
     auto attrsPtr = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrsPtr);
-    const int32_t* dstDtype = attrsPtr->GetAttrPointer<int32_t>(INDEX_ATTR_DST_TYPE);
+    const int64_t* dstDtype = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_DST_TYPE);
     OP_CHECK_NULL_WITH_CONTEXT(context, dstDtype);
     ge::DataType outDtype = static_cast<ge::DataType>(*dstDtype);
     OP_CHECK_IF(
@@ -125,7 +127,7 @@ ge::graphStatus InferDataTypeForDynamicMxQuant(gert::InferDataTypeContext* conte
         return ge::GRAPH_FAILED);
     context->SetOutputDataType(0, outDtype);
     const auto* scaleAlg = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
-    const bool nvfp4 = scaleAlg != nullptr && *scaleAlg == 3;
+    const bool nvfp4 = scaleAlg != nullptr && *scaleAlg == SCALE_ALG_PER_TOKEN;
     OP_CHECK_IF(nvfp4 && (outDtype != ge::DT_FLOAT4_E2M1 || (context->GetInputDataType(0) != ge::DT_FLOAT16 &&
                                                              context->GetInputDataType(0) != ge::DT_BF16)),
                 OP_LOGE(context->GetNodeName(), "NVFP4 requires FP16/BF16 to E2M1"), return ge::GRAPH_FAILED);

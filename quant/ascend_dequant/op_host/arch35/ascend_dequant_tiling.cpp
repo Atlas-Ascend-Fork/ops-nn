@@ -356,7 +356,8 @@ static void BroadcastMergeAxis(std::vector<int64_t>& maximumBroShape,
 static void FindSplitAxis(const std::vector<int64_t>& maxBroShape, int64_t dtypeSize, int64_t ubPerCore,
                           int64_t physNodes, int64_t ubBlockSize, SplitResult& out)
 {
-    const int64_t perBufBytes = (ubPerCore / physNodes) & ~(ubBlockSize - 1);
+    const int64_t perBufBytes = static_cast<int64_t>(static_cast<uint64_t>(ubPerCore / physNodes) &
+                                                     ~static_cast<uint64_t>(ubBlockSize - 1));
     const int64_t perBufElems = perBufBytes / dtypeSize;
     const int64_t rank = static_cast<int64_t>(maxBroShape.size());
     int64_t inner = 1;
@@ -478,7 +479,6 @@ public:
         // effective_shape 维度决定，必须在 BroadcastMergeAxis（合轴）之前取定；
         // 合轴只影响切分坐标系，不改变分支归属。
         const int64_t keyRank = static_cast<int64_t>(maxBroShape_.size());
-
         // ⑦ rank_ <= RANK_8（防模板数组负索引）
         if (keyRank > ascend_dequant::RANK_8) {
             OP_LOGE(ctx_->GetNodeName(), "shape_mismatch: rank after PadAndSqueeze (%ld) exceeds RANK_8 (%ld)",
@@ -492,7 +492,8 @@ public:
         }
 
         // §10 perBufBytes：单个 buffer 字节数（两条路径都落盘）
-        perBufBytes_ = (ubSize_ / kPhysNodes) & ~(ubBlockSize_ - 1);
+        perBufBytes_ = static_cast<int64_t>(static_cast<uint64_t>(ubSize_ / kPhysNodes) &
+                                            ~static_cast<uint64_t>(ubBlockSize_ - 1));
 
         if (isEmpty_) {                 // ⑨ 空 tensor 短路：不合轴、不切分、无任何计算
             multicore_.usedCoreNum = 0; // 其余字段保持 NSDMI 初值
@@ -666,7 +667,7 @@ private:
     }
 
     // ③ attr dtype ∈ {0,1}：0 → float32 输出，1 → float16 输出
-    ge::graphStatus CheckAttrValueRange()
+    ge::graphStatus CheckAttrValueRange() const
     {
         if (dtypeAttr_ != ascend_dequant::kDtypeAttrFloat32 && dtypeAttr_ != ascend_dequant::kDtypeAttrFloat16) {
             OP_LOGE(ctx_->GetNodeName(),
@@ -759,7 +760,7 @@ private:
     // LogTilingData<R> — 维测：外部参数 + TilingData 全量（INFO 级）
     // -----------------------------------------------------------------------
     template <int64_t R>
-    void LogTilingData(const AscendDequantTilingData<R>* td)
+    void LogTilingData(const AscendDequantTilingData<R>* td) const
     {
         OP_LOGI(ctx_->GetNodeName(), "[AscendDequant] split: ubSplitIdx=%ld, ubFactor=%ld, ubOuter=%ld, ubTail=%ld",
                 static_cast<long>(td->split.ubSplitIdx), static_cast<long>(td->split.ubFactor),

@@ -94,22 +94,22 @@ constexpr int32_t kUnaryInputXIdx = 0;
 constexpr int32_t kNodeOutputIdx = 0;
 
 // erf input-order variant bits: add/mul0/mul1 may swap their two inputs independently (Add/Mul are commutative)
-constexpr int32_t kAddConstFirstBit = 0x1;
-constexpr int32_t kMul0FirstBit = 0x2;
-constexpr int32_t kMul1FirstBit = 0x4;
-constexpr int32_t kOrderVariantCount = 0x8;
+constexpr uint32_t kAddConstFirstBit = 0x1U;
+constexpr uint32_t kMul0FirstBit = 0x2U;
+constexpr uint32_t kMul1FirstBit = 0x4U;
+constexpr uint32_t kOrderVariantCount = 0x8U;
 
 // tanh variant bits: the kappa/beta/one const positions and the outer mul orders.
 // cubeMul keeps the left-assoc order Mul(squareMul, inputX), innerAdd keeps the reading order
 // Add(inputX, kappaMul) and the 0.5 const keeps the first-binding family (mul0): every known
 // onnx exporter writes the formula as 0.5*x*(1+tanh(...)), no producer binds the 0.5 last.
 // These are fixed to the dominant export forms to keep the pattern count at 32
-constexpr int32_t kKappaConstFirstBit = 0x1;
-constexpr int32_t kBetaConstFirstBit = 0x2;
-constexpr int32_t kTanhAddConstFirstBit = 0x4;
-constexpr int32_t kTanhMul0FirstBit = 0x8;
-constexpr int32_t kTanhMul1FirstBit = 0x10;
-constexpr int32_t kTanhVariantCount = 0x20;
+constexpr uint32_t kKappaConstFirstBit = 0x1U;
+constexpr uint32_t kBetaConstFirstBit = 0x2U;
+constexpr uint32_t kTanhAddConstFirstBit = 0x4U;
+constexpr uint32_t kTanhMul0FirstBit = 0x8U;
+constexpr uint32_t kTanhMul1FirstBit = 0x10U;
+constexpr uint32_t kTanhVariantCount = 0x20U;
 
 // the outer mul chain variant: where the 0.5 const sits and the operand orders of both muls
 struct OuterMulVariant {
@@ -295,7 +295,7 @@ ge::fusion::PatternUniqPtr CapturePatternOutputs(std::unique_ptr<ge::Graph> grap
 
 // build one erf pattern variant: gelu(inputX) = 0.5 * inputX * (1 + erf(inputX / sqrt(2))).
 // div keeps inputX on input 0 and the const on input 1, so RealDiv is never commutatively swapped
-ge::fusion::PatternUniqPtr MakeGeluErfPattern(const GeluTopology topology, const int32_t orderVariant)
+ge::fusion::PatternUniqPtr MakeGeluErfPattern(const GeluTopology topology, const uint32_t orderVariant)
 {
     const bool isTrueDiv = (topology == GeluTopology::kTrueDivMul0Const);
     const bool addConstFirst = (orderVariant & kAddConstFirstBit) != 0;
@@ -333,7 +333,7 @@ ge::fusion::PatternUniqPtr MakeGeluErfPattern(const GeluTopology topology, const
 // cubeMul = Mul(squareMul, inputX) (left-assoc), innerAdd = Add(inputX, kappaMul) (reading order) and the
 // 0.5 const family (mul0, first binding) are fixed to the dominant export forms to keep the pattern count
 // at 32; kappaMul/betaMul/add const positions and the outer mul orders vary per tanhVariant
-ge::fusion::PatternUniqPtr MakeGeluTanhPattern(const int32_t tanhVariant)
+ge::fusion::PatternUniqPtr MakeGeluTanhPattern(const uint32_t tanhVariant)
 {
     const bool kappaConstFirst = (tanhVariant & kKappaConstFirstBit) != 0;
     const bool betaConstFirst = (tanhVariant & kBetaConstFirstBit) != 0;
@@ -584,12 +584,12 @@ std::vector<ge::fusion::PatternUniqPtr> GeluV2ONNXFusionPass::Patterns()
 {
     OPS_LOG_D(kPassName.c_str(), "Enter Patterns for GeluV2ONNXFusionPass");
     std::vector<ge::fusion::PatternUniqPtr> patterns;
-    for (int32_t orderVariant = 0; orderVariant < kOrderVariantCount; ++orderVariant) {
+    for (uint32_t orderVariant = 0; orderVariant < kOrderVariantCount; ++orderVariant) {
         AppendGeluPattern(patterns, MakeGeluErfPattern(GeluTopology::kRealDivMul0Const, orderVariant));
         AppendGeluPattern(patterns, MakeGeluErfPattern(GeluTopology::kRealDivMul1Const, orderVariant));
         AppendGeluPattern(patterns, MakeGeluErfPattern(GeluTopology::kTrueDivMul0Const, orderVariant));
     }
-    for (int32_t tanhVariant = 0; tanhVariant < kTanhVariantCount; ++tanhVariant) {
+    for (uint32_t tanhVariant = 0; tanhVariant < kTanhVariantCount; ++tanhVariant) {
         AppendGeluPattern(patterns, MakeGeluTanhPattern(tanhVariant));
     }
     return patterns;

@@ -12,20 +12,16 @@
 // =============================================================================
 // ascend_dequant_package/op_kernel/arch35/ascend_dequant_kernel.h
 // =============================================================================
-//
 // ROLE: device-side kernel for AscendDequant on arch35 (DAV_3510, Broadcast
 //   Standard template, single-buffered TBuf pipeline).
-//
 //   y[i] = cast_to_y(relu^r(x[i] · s[i]) · (q ? s[i] : 1))
 //   s = reinterpret_f32(low 32 bits of deq_scale)   (high 32 bits ignored;
 //       s[i] is the element selected by deq_scale's numpy broadcast to x)
-//
 //   r = relu_flag, q = sqrt_mode: both enter as compile-time VF template
 //   arguments, so every (relu, sqrt) combination is one fixed instruction
 //   sequence. The output dtype is a runtime tiling-data field (outDtype), so
 //   one binary covers the float16 and float32 output combinations the op
 //   prototype declares.
-//
 // CONTENTS:
 //   - DequantScaleVF<HAS_RELU, HAS_SQRT>  : register chain Mul -> [Maxs] -> [Mul],
 //                                           entered only through asc_vf_call.
@@ -33,21 +29,18 @@
 //     FillNdDmaLoopInfo                  : tiling-coordinate helpers.
 //   - AscendDequantKernel<T, RANK>       : Init / Process / CopyInBrc / CastIn /
 //                                          Compute / CastOut / CopyOut.
-//
 // MEMORY: kPhysNodes single-buffered TBuf slots. Slots are re-roled mid-tile so
 //   at most kPhysNodes are live; each is sized for 4-byte elements, which covers
 //   fp32 x32 / scale / out and the 2-byte fp16 y.
 //     B0 = x -> out32, B1 = s32 (bit view), B2 = x32 -> y16
 //   B2 always receives the float16 result; the float32-output path reads out32
 //   directly, so it never narrows.
-//
 // RANK=8: one NDDMA instruction covers at most ND=5 dimensions, so the axes that
 //   precede the innermost five (d < RANK-ND) cannot be expressed in a single
 //   descriptor. Those axes are carried by an outer loop inside CopyInBrc: each
 //   iteration issues one NDDMA into the next dense UB segment. The split axis
 //   contributes its per-tile length (ubFactor / ubTail), the axes before it are
 //   fixed by the flat tile coordinate.
-//
 // SYNC: no SetFlag/WaitFlag. One Mutex id serialises the MTE2 / V / MTE3
 //   critical sections, which covers MTE2_V, V_MTE3, V_MTE2 and MTE3_MTE2.
 // =============================================================================
@@ -66,7 +59,6 @@ constexpr int64_t kBufB2 = 2; // x32 (fp32) -> released after CastOut, reused as
 
 // ---------------------------------------------------------------------------
 // GetCoreRange — flat tile range [start, end) owned by one core.
-//
 // The first multicore.mainCoreNum cores take mainTiles tiles, the rest take
 // mainTiles - 1, so per-core tile counts differ by at most one.
 // ---------------------------------------------------------------------------
@@ -92,7 +84,6 @@ __aicore__ inline int64_t GetUBSplitRange(int64_t flat, const SplitResult& split
 
 // ---------------------------------------------------------------------------
 // FlatToEffectiveCoord — flat tile index -> start coordinate in maxBroShape.
-//
 // flat = outer * ubOuter + a_o_off: a_o_off selects the split-axis segment,
 // outer enumerates the axes before the split axis in row-major order. Axes
 // after the split axis start at 0 because a tile always covers them in full.
@@ -132,7 +123,6 @@ __aicore__ inline int64_t CalcOffset(const int64_t (&coord)[RANK], const int64_t
 
 // ---------------------------------------------------------------------------
 // FillNdDmaLoopInfo — NDDMA five-field descriptor of one input.
-//
 // NDDMA dim 0 is the innermost axis (nd = RANK - 1 - d). loopSize is the
 // target (post-broadcast) size, loopSrcStride carries the GM stride of that
 // input (0 on a broadcast axis, so the hardware re-reads one element), and
@@ -158,7 +148,6 @@ __aicore__ inline void FillNdDmaLoopInfo(AscendC::NdDmaLoopInfo<DIMS>& info, con
 // ---------------------------------------------------------------------------
 // DequantScaleVF — fp32 register chain of one tile:
 //   prod = x32 · s ;  [prod = max(prod, 0)] ;  [prod = prod · s]  (s² , not sqrt)
-//
 // HAS_RELU / HAS_SQRT are compile-time so no branch is taken inside the VF.
 // Mask length follows the reference-counting decrement of UpdateMask, the last
 // repeat is closed automatically by the tail element count.
@@ -191,10 +180,8 @@ __simd_vf__ inline void DequantScaleVF(__ubuf__ float* dstAddr, __ubuf__ float* 
 
 // ===========================================================================
 // AscendDequantKernel<T, RANK>
-//
 //   T    — element type of x (int32_t; the prototype only declares int32 x)
 //   RANK — 4 (effective shape rank <= 4) or 8 (rank 5-8)
-//
 // One tile executes CopyInBrc -> CastIn -> Compute -> CastOut -> CopyOut in
 // strict order; tiles of one core are executed in flat-index order.
 // ===========================================================================
@@ -283,7 +270,6 @@ public:
 private:
     // -----------------------------------------------------------------------
     // CopyInBrc — GM -> UB for x (B0) and deq_scale (B1) with NDDMA broadcast.
-    //
     // The descriptor is narrowed to one tile: the split axis carries this
     // iteration's element count, axes outside the split axis carry 1 because
     // the flat tile index already fixed their coordinates. GM start offsets come
