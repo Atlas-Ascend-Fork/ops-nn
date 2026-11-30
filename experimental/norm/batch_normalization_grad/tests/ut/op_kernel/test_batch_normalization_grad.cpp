@@ -62,28 +62,28 @@ TEST_F(BatchNormalizationGradTest, test_case_float32_1)
     size_t channelByteSize = channelElems * sizeof(float);
 
     uint8_t* grad_out = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_grad_output_t_batch_normalization_grad.bin",
-             spatialByteSize, grad_out, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_grad_output_t_batch_normalization_grad.bin", spatialByteSize,
+             grad_out, spatialByteSize);
 
     uint8_t* input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_input_t_batch_normalization_grad.bin",
-             spatialByteSize, input, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_input_t_batch_normalization_grad.bin", spatialByteSize, input,
+             spatialByteSize);
 
     uint8_t* weight = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_weight_t_batch_normalization_grad.bin",
-             channelByteSize, weight, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_weight_t_batch_normalization_grad.bin", channelByteSize, weight,
+             channelByteSize);
 
     uint8_t* bias = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_bias_t_batch_normalization_grad.bin",
-             channelByteSize, bias, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_bias_t_batch_normalization_grad.bin", channelByteSize, bias,
+             channelByteSize);
 
     uint8_t* save_mean = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_save_mean_t_batch_normalization_grad.bin",
-             channelByteSize, save_mean, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_save_mean_t_batch_normalization_grad.bin", channelByteSize,
+             save_mean, channelByteSize);
 
     uint8_t* save_invstd = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float32_save_invstd_t_batch_normalization_grad.bin",
-             channelByteSize, save_invstd, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float32_save_invstd_t_batch_normalization_grad.bin", channelByteSize,
+             save_invstd, channelByteSize);
 
     // 3. 分配 3 个输出 buffer
     uint8_t* grad_input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
@@ -94,8 +94,7 @@ TEST_F(BatchNormalizationGradTest, test_case_float32_1)
     uint8_t* tl = (uint8_t*)AscendC::GmAlloc(sizeof(BatchNormalizationGradTilingData));
 
     // 4. 手动构造 TilingData（[16,16,64,2] 整空间单核模式）
-    BatchNormalizationGradTilingData* tilingData =
-        reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
+    BatchNormalizationGradTilingData* tilingData = reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
     tilingData->numChannels = 16;
     tilingData->numBatches = 16;
     tilingData->numSpatial = 128;
@@ -122,21 +121,19 @@ TEST_F(BatchNormalizationGradTest, test_case_float32_1)
     // 5. lambda 包装模板实例化，blockDim=1
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b,
-                  GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
-                  GM_ADDR gb, GM_ADDR ws, GM_ADDR tl) {
-        ::batch_normalization_grad<0>(go, in, w, b, sm, si, gi, gw, gb, ws, tl);
-    };
-    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean,
-                save_invstd, grad_input, grad_weight, grad_bias, ws, tl);
+    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b, GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
+                 GM_ADDR gb, GM_ADDR ws,
+                 GM_ADDR tl) { ::batch_normalization_grad<0>(go, in, w, b, sm, si, gi, gw, gb, ws, tl); };
+    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean, save_invstd, grad_input, grad_weight, grad_bias, ws,
+                tl);
 
     // 6. 写出 3 个输出 bin
-    WriteFile("./batch_normalization_grad_data/float32_output_grad_input_t_batch_normalization_grad.bin",
-              grad_input, spatialByteSize);
-    WriteFile("./batch_normalization_grad_data/float32_output_grad_weight_t_batch_normalization_grad.bin",
-              grad_weight, channelByteSize);
-    WriteFile("./batch_normalization_grad_data/float32_output_grad_bias_t_batch_normalization_grad.bin",
-              grad_bias, channelByteSize);
+    WriteFile("./batch_normalization_grad_data/float32_output_grad_input_t_batch_normalization_grad.bin", grad_input,
+              spatialByteSize);
+    WriteFile("./batch_normalization_grad_data/float32_output_grad_weight_t_batch_normalization_grad.bin", grad_weight,
+              channelByteSize);
+    WriteFile("./batch_normalization_grad_data/float32_output_grad_bias_t_batch_normalization_grad.bin", grad_bias,
+              channelByteSize);
 
     // 7. 释放所有 GM 内存
     AscendC::GmFree((void*)grad_out);
@@ -152,7 +149,7 @@ TEST_F(BatchNormalizationGradTest, test_case_float32_1)
     AscendC::GmFree((void*)tl);
 
     // 8. 比对结果
-    kernel_ut::RunCompareData("./batch_normalization_grad_data", {"float32"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./batch_normalization_grad_data", {"float32"}));
 }
 
 // ============================================================================
@@ -171,28 +168,28 @@ TEST_F(BatchNormalizationGradTest, test_case_float16_1)
     size_t channelByteSize = channelElems * sizeof(half);
 
     uint8_t* grad_out = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_grad_output_t_batch_normalization_grad.bin",
-             spatialByteSize, grad_out, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_grad_output_t_batch_normalization_grad.bin", spatialByteSize,
+             grad_out, spatialByteSize);
 
     uint8_t* input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_input_t_batch_normalization_grad.bin",
-             spatialByteSize, input, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_input_t_batch_normalization_grad.bin", spatialByteSize, input,
+             spatialByteSize);
 
     uint8_t* weight = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_weight_t_batch_normalization_grad.bin",
-             channelByteSize, weight, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_weight_t_batch_normalization_grad.bin", channelByteSize, weight,
+             channelByteSize);
 
     uint8_t* bias = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_bias_t_batch_normalization_grad.bin",
-             channelByteSize, bias, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_bias_t_batch_normalization_grad.bin", channelByteSize, bias,
+             channelByteSize);
 
     uint8_t* save_mean = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_save_mean_t_batch_normalization_grad.bin",
-             channelByteSize, save_mean, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_save_mean_t_batch_normalization_grad.bin", channelByteSize,
+             save_mean, channelByteSize);
 
     uint8_t* save_invstd = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/float16_save_invstd_t_batch_normalization_grad.bin",
-             channelByteSize, save_invstd, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/float16_save_invstd_t_batch_normalization_grad.bin", channelByteSize,
+             save_invstd, channelByteSize);
 
     // 3. 分配 3 个输出 buffer
     uint8_t* grad_input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
@@ -204,8 +201,7 @@ TEST_F(BatchNormalizationGradTest, test_case_float16_1)
 
     // 4. 手动构造 TilingData（[16,16,64,2] 整空间单核模式）
     //    float16: 2B/elem, elementsPerBlock=32/2=16
-    BatchNormalizationGradTilingData* tilingData =
-        reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
+    BatchNormalizationGradTilingData* tilingData = reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
     tilingData->numChannels = 16;
     tilingData->numBatches = 16;
     tilingData->numSpatial = 128;
@@ -232,21 +228,19 @@ TEST_F(BatchNormalizationGradTest, test_case_float16_1)
     // 5. lambda 包装模板实例化，blockDim=1
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b,
-                  GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
-                  GM_ADDR gb, GM_ADDR ws, GM_ADDR tl) {
-        ::batch_normalization_grad<1>(go, in, w, b, sm, si, gi, gw, gb, ws, tl);
-    };
-    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean,
-                save_invstd, grad_input, grad_weight, grad_bias, ws, tl);
+    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b, GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
+                 GM_ADDR gb, GM_ADDR ws,
+                 GM_ADDR tl) { ::batch_normalization_grad<1>(go, in, w, b, sm, si, gi, gw, gb, ws, tl); };
+    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean, save_invstd, grad_input, grad_weight, grad_bias, ws,
+                tl);
 
     // 6. 写出 3 个输出 bin
-    WriteFile("./batch_normalization_grad_data/float16_output_grad_input_t_batch_normalization_grad.bin",
-              grad_input, spatialByteSize);
-    WriteFile("./batch_normalization_grad_data/float16_output_grad_weight_t_batch_normalization_grad.bin",
-              grad_weight, channelByteSize);
-    WriteFile("./batch_normalization_grad_data/float16_output_grad_bias_t_batch_normalization_grad.bin",
-              grad_bias, channelByteSize);
+    WriteFile("./batch_normalization_grad_data/float16_output_grad_input_t_batch_normalization_grad.bin", grad_input,
+              spatialByteSize);
+    WriteFile("./batch_normalization_grad_data/float16_output_grad_weight_t_batch_normalization_grad.bin", grad_weight,
+              channelByteSize);
+    WriteFile("./batch_normalization_grad_data/float16_output_grad_bias_t_batch_normalization_grad.bin", grad_bias,
+              channelByteSize);
 
     // 7. 释放所有 GM 内存
     AscendC::GmFree((void*)grad_out);
@@ -262,7 +256,7 @@ TEST_F(BatchNormalizationGradTest, test_case_float16_1)
     AscendC::GmFree((void*)tl);
 
     // 8. 比对结果
-    kernel_ut::RunCompareData("./batch_normalization_grad_data", {"float16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./batch_normalization_grad_data", {"float16"}));
 }
 
 // ============================================================================
@@ -281,28 +275,28 @@ TEST_F(BatchNormalizationGradTest, test_case_bfloat16_1)
     size_t channelByteSize = channelElems * sizeof(bfloat16_t);
 
     uint8_t* grad_out = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_grad_output_t_batch_normalization_grad.bin",
-             spatialByteSize, grad_out, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_grad_output_t_batch_normalization_grad.bin", spatialByteSize,
+             grad_out, spatialByteSize);
 
     uint8_t* input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_input_t_batch_normalization_grad.bin",
-             spatialByteSize, input, spatialByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_input_t_batch_normalization_grad.bin", spatialByteSize, input,
+             spatialByteSize);
 
     uint8_t* weight = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_weight_t_batch_normalization_grad.bin",
-             channelByteSize, weight, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_weight_t_batch_normalization_grad.bin", channelByteSize, weight,
+             channelByteSize);
 
     uint8_t* bias = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_bias_t_batch_normalization_grad.bin",
-             channelByteSize, bias, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_bias_t_batch_normalization_grad.bin", channelByteSize, bias,
+             channelByteSize);
 
     uint8_t* save_mean = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_save_mean_t_batch_normalization_grad.bin",
-             channelByteSize, save_mean, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_save_mean_t_batch_normalization_grad.bin", channelByteSize,
+             save_mean, channelByteSize);
 
     uint8_t* save_invstd = (uint8_t*)AscendC::GmAlloc(channelByteSize);
-    ReadFile("./batch_normalization_grad_data/bfloat16_save_invstd_t_batch_normalization_grad.bin",
-             channelByteSize, save_invstd, channelByteSize);
+    ReadFile("./batch_normalization_grad_data/bfloat16_save_invstd_t_batch_normalization_grad.bin", channelByteSize,
+             save_invstd, channelByteSize);
 
     // 3. 分配 3 个输出 buffer
     uint8_t* grad_input = (uint8_t*)AscendC::GmAlloc(spatialByteSize);
@@ -314,8 +308,7 @@ TEST_F(BatchNormalizationGradTest, test_case_bfloat16_1)
 
     // 4. 手动构造 TilingData（[16,16,64,2] 整空间单核模式）
     //    bfloat16: 2B/elem, elementsPerBlock=32/2=16
-    BatchNormalizationGradTilingData* tilingData =
-        reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
+    BatchNormalizationGradTilingData* tilingData = reinterpret_cast<BatchNormalizationGradTilingData*>(tl);
     tilingData->numChannels = 16;
     tilingData->numBatches = 16;
     tilingData->numSpatial = 128;
@@ -342,21 +335,19 @@ TEST_F(BatchNormalizationGradTest, test_case_bfloat16_1)
     // 5. lambda 包装模板实例化，blockDim=1
     ICPU_SET_TILING_KEY(0);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b,
-                  GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
-                  GM_ADDR gb, GM_ADDR ws, GM_ADDR tl) {
-        ::batch_normalization_grad<2>(go, in, w, b, sm, si, gi, gw, gb, ws, tl);
-    };
-    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean,
-                save_invstd, grad_input, grad_weight, grad_bias, ws, tl);
+    auto kf = [](GM_ADDR go, GM_ADDR in, GM_ADDR w, GM_ADDR b, GM_ADDR sm, GM_ADDR si, GM_ADDR gi, GM_ADDR gw,
+                 GM_ADDR gb, GM_ADDR ws,
+                 GM_ADDR tl) { ::batch_normalization_grad<2>(go, in, w, b, sm, si, gi, gw, gb, ws, tl); };
+    ICPU_RUN_KF(kf, 1, grad_out, input, weight, bias, save_mean, save_invstd, grad_input, grad_weight, grad_bias, ws,
+                tl);
 
     // 6. 写出 3 个输出 bin
-    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_input_t_batch_normalization_grad.bin",
-              grad_input, spatialByteSize);
-    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_weight_t_batch_normalization_grad.bin",
-              grad_weight, channelByteSize);
-    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_bias_t_batch_normalization_grad.bin",
-              grad_bias, channelByteSize);
+    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_input_t_batch_normalization_grad.bin", grad_input,
+              spatialByteSize);
+    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_weight_t_batch_normalization_grad.bin", grad_weight,
+              channelByteSize);
+    WriteFile("./batch_normalization_grad_data/bfloat16_output_grad_bias_t_batch_normalization_grad.bin", grad_bias,
+              channelByteSize);
 
     // 7. 释放所有 GM 内存
     AscendC::GmFree((void*)grad_out);
@@ -372,5 +363,5 @@ TEST_F(BatchNormalizationGradTest, test_case_bfloat16_1)
     AscendC::GmFree((void*)tl);
 
     // 8. 比对结果
-    kernel_ut::RunCompareData("./batch_normalization_grad_data", {"bfloat16"});
+    ASSERT_TRUE(kernel_ut::RunCompareData("./batch_normalization_grad_data", {"bfloat16"}));
 }
