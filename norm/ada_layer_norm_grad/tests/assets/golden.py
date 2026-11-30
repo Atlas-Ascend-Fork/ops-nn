@@ -46,6 +46,8 @@ __spec__ = {
     "aclnnAdaLayerNormBackward": "AdaLayerNormGradAclnnSpec",
 }
 
+import math
+
 import numpy as np
 import torch
 
@@ -148,6 +150,165 @@ _TOL = {
 }
 
 
+def _torch_work_dtype(dy, x, rstd, mean, scale, weight, bias):
+    """Widen Torch arithmetic when the operand ranges cannot fit intermediate FP32 products."""
+    operands = (dy, x, rstd, mean, scale, weight, bias)
+    dtype = _compute_dtype(*operands)
+    if dtype == torch.float64 or not x.numel():
+        return dtype
+    # A sufficient fast-path bound for this backward expression. Taking extrema
+    # uses reductions on the input views, not full-size FP64 copies.
+    extrema = []
+    for t in operands:
+        if t.numel() > 1 and all(v == 0 for v in t.stride()):
+            t = t[(0,) * t.ndim]
+        low, high = torch.aminmax(t)
+        extrema.append(torch.maximum(low.abs(), high.abs()).float())
+    g, v, r, m, s, w, b = torch.stack(extrema).tolist()
+    if not all(math.isfinite(a) for a in (g, v, r, m, s, w, b)):
+        return dtype
+    y = (v + m) * r
+    gain = 1 + s
+    h = x.shape[-1]
+    seq = x.shape[-2] if x.ndim > 1 else 1
+    rows = x.numel() // h
+    grad = g * w * gain
+    bound = max(
+        y,
+        y * w,
+        g * w,
+        grad * h,
+        grad * y * h,
+        grad * (2 + y * y) * r,
+        g * (w * y + b) * seq,
+        g * seq,
+        g * gain * rows,
+        g * gain * y * rows,
+    )
+    return torch.float64 if bound > torch.finfo(torch.float32).max else dtype
+
+
+def _torch_reference(dy, x, rstd, mean, scale, gamma, beta, output_types):
+    """Evaluate Torch expressions in FP32, with bounded temporaries for large reductions."""
+    dtype = _torch_work_dtype(dy, x, rstd, mean, scale, gamma, beta)
+    tile_elements = 4 * 1024 * 1024
+    if x.numel() <= tile_elements or x.ndim < 2 or x.numel() == 0:
+        outputs = _compute(
+            *(t.to(dtype) for t in (dy, x, rstd, mean, scale, gamma, beta))
+        )
+        return [
+            v.to(dt) if dt is not None else None for v, dt in zip(outputs, output_types)
+        ]
+
+    # Keep final results on the host; the remote executor serializes them to NumPy.
+    seq, hidden = x.shape[-2:]
+    batches = x.numel() // (seq * hidden)
+    shapes = (x.shape, scale.shape, scale.shape, gamma.shape, beta.shape)
+    outputs = [
+        torch.empty(shape, dtype=dt, device="cpu") if dt is not None else None
+        for shape, dt in zip(shapes, output_types)
+    ]
+    dx, ds, dt, dw, db = outputs
+    x, dy = (v.reshape(batches, seq, hidden) for v in (x, dy))
+    rstd, mean = (v.reshape(batches, seq, 1) for v in (rstd, mean))
+    scale = scale.reshape(batches, 1, hidden)
+    batch_step = max(1, tile_elements // (seq * hidden))
+    seq_step = max(1, min(seq, tile_elements // (batch_step * hidden)))
+    col_step = min(hidden, tile_elements)
+    for col in range(0, hidden, col_step):
+        c = slice(col, min(hidden, col + col_step))
+        width = c.stop - col
+        weight, bias = gamma[c].to(dtype), beta[c].to(dtype)
+        # Combine independent partial sums in FP64 before the final output cast.
+        weight_sum = (
+            torch.zeros(width, device=x.device, dtype=torch.float64)
+            if dw is not None
+            else None
+        )
+        bias_sum = (
+            torch.zeros_like(weight_sum)
+            if dw is not None and db is not None
+            else (
+                torch.zeros(width, device=x.device, dtype=torch.float64)
+                if db is not None
+                else None
+            )
+        )
+        for base in range(0, batches, batch_step):
+            b = slice(base, min(base + batch_step, batches))
+            block_shape = (b.stop - base, width)
+            scale_sum = (
+                torch.zeros(block_shape, device=x.device, dtype=torch.float64)
+                if ds is not None
+                else None
+            )
+            shift_sum = (
+                torch.zeros(block_shape, device=x.device, dtype=torch.float64)
+                if dt is not None
+                else None
+            )
+            gain = 1 + scale[b, :, c].to(dtype)
+            for start in range(0, seq, seq_step):
+                s = slice(start, min(start + seq_step, seq))
+                g = dy[b, s, c].to(dtype)
+                inv = rstd[b, s].to(dtype)
+                y = (x[b, s, c].to(dtype) - mean[b, s].to(dtype)) * inv
+                if ds is not None:
+                    scale_sum.add_((g * (weight * y + bias)).sum(1, dtype=dtype))
+                if dt is not None:
+                    shift_sum.add_(g.sum(1, dtype=dtype))
+                if dw is not None:
+                    weight_sum.add_((g * gain * y).sum((0, 1), dtype=dtype))
+                if db is not None:
+                    bias_sum.add_((g * gain).sum((0, 1), dtype=dtype))
+                if dx is not None and col_step == hidden:
+                    v = g * weight * gain
+                    dx.view_as(x)[b, s, c].copy_(
+                        (
+                            v
+                            - v.mean(-1, keepdim=True)
+                            - y * (v * y).mean(-1, keepdim=True)
+                        )
+                        * inv
+                    )
+            if ds is not None:
+                ds.view(batches, hidden)[b, c].copy_(scale_sum)
+            if dt is not None:
+                dt.view(batches, hidden)[b, c].copy_(shift_sum)
+        if dw is not None:
+            dw[c].copy_(weight_sum)
+        if db is not None:
+            db[c].copy_(bias_sum)
+
+    if dx is not None and col_step < hidden:
+        # For a row wider than the memory budget the two row means span multiple column tiles.
+        for b in range(batches):
+            for s in range(seq):
+                inv, mu = rstd[b, s].to(dtype), mean[b, s].to(dtype)
+                totals = torch.zeros(2, device=x.device, dtype=torch.float64)
+                for col in range(0, hidden, col_step):
+                    c = slice(col, col + col_step)
+                    y = (x[b, s, c].to(dtype) - mu) * inv
+                    v = (
+                        dy[b, s, c].to(dtype)
+                        * gamma[c].to(dtype)
+                        * (1 + scale[b, 0, c].to(dtype))
+                    )
+                    totals[0].add_(v.sum(dtype=dtype))
+                    totals[1].add_((v * y).sum(dtype=dtype))
+                avg, avg_y = (totals / hidden).to(dtype).unbind()
+                for col in range(0, hidden, col_step):
+                    c = slice(col, col + col_step)
+                    y = (x[b, s, c].to(dtype) - mu) * inv
+                    v = (
+                        dy[b, s, c].to(dtype)
+                        * gamma[c].to(dtype)
+                        * (1 + scale[b, 0, c].to(dtype))
+                    )
+                    dx.view_as(x)[b, s, c].copy_((v - avg - y * avg_y) * inv)
+    return outputs
+
+
 class _Compose:
     """三方竞品：torch 按算法语义拼接。远端 GPU 上执行；属性喂 __init__，张量喂 __call__。
 
@@ -158,14 +319,9 @@ class _Compose:
         pass
 
     def __call__(self, dy, x, rstd, mean, scale, gamma, beta):
-        outs = _compute(dy, x, rstd, mean, scale, gamma, beta)
-        # 输出 dtype 对齐契约：pd_x/pd_scale/pd_shift 同 dy，pd_gamma/pd_beta 同 gamma
-        o0 = outs[0].to(dy.dtype)
-        o1 = outs[1].to(dy.dtype)
-        o2 = outs[2].to(dy.dtype)
-        o3 = outs[3].to(gamma.dtype)
-        o4 = outs[4].to(gamma.dtype)
-        return [o0, o1, o2, o3, o4]
+        return _torch_reference(
+            dy, x, rstd, mean, scale, gamma, beta, [dy.dtype] * 3 + [gamma.dtype] * 2
+        )
 
 
 class AdaLayerNormGradKernelSpec:
@@ -198,9 +354,13 @@ def _fill_affine(input, weight, bias, grad_weight_dtype, grad_bias_dtype):
         grad_weight_dtype or grad_bias_dtype or torch.float32,
     )
     if weight is None:
-        weight = torch.ones(input.shape[-1:], dtype=dtype, device=input.device)
+        weight = torch.ones((), dtype=dtype, device=input.device).expand(
+            input.shape[-1:]
+        )
     if bias is None:
-        bias = torch.zeros(input.shape[-1:], dtype=dtype, device=input.device)
+        bias = torch.zeros((), dtype=dtype, device=input.device).expand(
+            input.shape[-1:]
+        )
     return weight, bias
 
 
@@ -234,11 +394,88 @@ class _AclnnCompose(_Compose):
         weight, bias = _fill_affine(
             input, weightOptional, biasOptional, grad_weight_dtype, grad_bias_dtype
         )
-        outs = super().__call__(gradOut, input, rstd, mean, scale, weight, bias)
-        return [
-            out.to(dtype) if dtype is not None else out
-            for out, dtype in zip(outs, output_types)
-        ]
+        if output_dtypes is None:
+            output_types = [gradOut.dtype] * 3 + [weight.dtype] * 2
+        return _torch_reference(
+            gradOut, input, rstd, mean, scale, weight, bias, output_types
+        )
+
+
+def _aclnn_oracle(operands, masks, tile_elements=2 * 1024 * 1024):
+    """Evaluate the FP64 oracle with bounded intermediates and only materialize requested outputs."""
+    if all(mask is None for mask in masks):
+        return [None] * len(masks)
+    dy, x, inv, mu, scale, weight, bias = operands
+    if x.ndim < 2 or x.numel() <= tile_elements:
+        result = _compute(*(v.double() for v in operands))
+        return [v if mask is not None else None for v, mask in zip(result, masks)]
+
+    seq, hidden = x.shape[-2:]
+    batch = x.numel() // (seq * hidden)
+    x, dy = (t.reshape(batch, seq, hidden) for t in (x, dy))
+    inv, mu = (t.reshape(batch, seq, 1) for t in (inv, mu))
+    scale = scale.reshape(batch, hidden)
+    outputs = [
+        torch.zeros(mask.shape, dtype=torch.float64, device=x.device)
+        if mask is not None
+        else None
+        for mask in masks
+    ]
+    dx, ds, dt, dw, db = outputs
+    if dx is not None:
+        dx = dx.view_as(x)
+    if ds is not None:
+        ds = ds.reshape(batch, hidden)
+    if dt is not None:
+        dt = dt.reshape(batch, hidden)
+
+    col_step = min(hidden, tile_elements)
+    seq_step = min(seq, max(1, tile_elements // col_step))
+    batch_step = min(batch, max(1, tile_elements // (col_step * seq_step)))
+    for bi in range(0, batch, batch_step):
+        b = slice(bi, min(batch, bi + batch_step))
+        for si in range(0, seq, seq_step):
+            t = slice(si, min(seq, si + seq_step))
+            r, m = inv[b, t].double(), mu[b, t].double()
+            if dx is not None and hidden > col_step:
+                sum_v, sum_vy = torch.zeros_like(r), torch.zeros_like(r)
+            for ci in range(0, hidden, col_step):
+                c = slice(ci, ci + col_step)
+                g = dy[b, t, c].double()
+                y = (x[b, t, c].double() - m) * r
+                gain = 1 + scale[b, c].double().unsqueeze(1)
+                w = weight[c].double()
+                if ds is not None:
+                    ds[b, c].add_((g * (w * y + bias[c].double())).sum(1))
+                if dt is not None:
+                    dt[b, c].add_(g.sum(1))
+                if dw is not None:
+                    dw[c].add_((g * gain * y).sum((0, 1)))
+                if db is not None:
+                    db[c].add_((g * gain).sum((0, 1)))
+                if dx is not None:
+                    v = g * w * gain
+                    if hidden == col_step:
+                        dx[b, t, c] = (
+                            v
+                            - v.mean(-1, keepdim=True)
+                            - y * (v * y).mean(-1, keepdim=True)
+                        ) * r
+                    else:
+                        sum_v.add_(v.sum(-1, keepdim=True))
+                        sum_vy.add_((v * y).sum(-1, keepdim=True))
+            if dx is not None and hidden > col_step:
+                mean_v, mean_vy = sum_v / hidden, sum_vy / hidden
+                for ci in range(0, hidden, col_step):
+                    c = slice(ci, ci + col_step)
+                    y = (x[b, t, c].double() - m) * r
+                    v = (
+                        dy[b, t, c].double()
+                        * weight[c].double()
+                        * (1 + scale[b, c].double().unsqueeze(1))
+                    )
+                    dx[b, t, c] = (v - mean_v - y * mean_vy) * r
+    return outputs
 
 
 class AdaLayerNormGradAclnnSpec:
@@ -297,24 +534,6 @@ class AdaLayerNormGradAclnnSpec:
                     "the caller did not pass arguments in C header order"
                 )
 
-        # 输出 dtype 兜底：aclnn 通路不传 output_dtypes，只传 tensor_dtypes（长度=全部
-        # 张量），输出槽固定为末尾 5 项；序列形态的 dtype 项需先取元素再 str。
-        def _dtype_name(d):
-            if isinstance(d, (list, tuple)):
-                d = d[0] if d else None
-            return str(d) if d else None
-
-        od = [_dtype_name(d) for d in (kwargs.get("output_dtypes") or [])]
-        if not od:
-            td = list(kwargs.get("tensor_dtypes") or [])
-            if len(td) < 5:
-                # 不足 5 项说明不是全张量 dtype 表，静默取尾会错位，显式报错。
-                raise ValueError(
-                    "[aclnnAdaLayerNormBackward] golden needs the full tensor dtype list "
-                    f"(>=5 entries; outputs are the last 5) but got {len(td)}: {td!r}"
-                )
-            od = [_dtype_name(d) for d in td[-5:]]
-
         weightOptional, biasOptional = _fill_affine(
             input,
             weightOptional,
@@ -325,22 +544,22 @@ class AdaLayerNormGradAclnnSpec:
         # 先提升到计算精度再算（Promote 用 fp64，否则 fp32）：直接按 b16 算会在
         # pd_gamma/pd_beta 的抵消处放大舍入误差而必然 FAIL。
         operands = [gradOut, input, rstd, mean, scale, weightOptional, biasOptional]
-        compute = _compute_dtype(*operands)
-        outs = _compute(*[t.to(compute) for t in operands])
-        # 出口 cast 回输出张量自身 dtype（对应 C++ GenOutWithMask 的 Cast）：取
-        # mask.dtype 不依赖 tensor_dtypes 的槽位形态，兜底才回落 od。
+        # Output tensors are presence masks. Cross-check needs the unrounded
+        # reference; the ACLNN runner keeps these masks in the declared dtype
+        # even when it promotes every operand.
         masks = (gradInputOut, gradScaleOut, gradShiftOut, gradWeightOut, gradBiasOut)
-        cast_outs = []
-        for i, (out, mask) in enumerate(zip(outs, masks)):
-            if isinstance(mask, torch.Tensor):
-                cast_outs.append(out.to(mask.dtype))
-            elif i < len(od) and od[i] in _TORCH_DTYPE:
-                cast_outs.append(out.to(_TORCH_DTYPE[od[i]]))
-            else:
-                cast_outs.append(out)
-        # 输出张量为 None 时算子不产出，golden 按位返回 None，避免 NO_OUTPUT 误判。
-        # 全部输出均为 None 是合法用例状态（如 L2_exc_dtype_007），不得回填或报错。
-        return [o if m is not None else None for o, m in zip(cast_outs, masks)]
+        outs = _aclnn_oracle(operands, masks)
+        for out, mask in zip(outs, masks):
+            if mask is not None and out.dtype != mask.dtype:
+                # Keep finite reference values unrounded, but apply IEEE output
+                # overflow at the same round-to-nearest boundary as the API cast.
+                info = torch.finfo(mask.dtype)
+                exponent = math.frexp(info.max)[1]
+                threshold = info.max + math.ldexp(info.eps, exponent - 2)
+                for chunk in out.reshape(-1).split(2 * 1024 * 1024):
+                    chunk.masked_fill_(chunk >= threshold, math.inf)
+                    chunk.masked_fill_(chunk <= -threshold, -math.inf)
+        return [out if mask is not None else None for out, mask in zip(outs, masks)]
 
     xpu_output_dtypes = True
     third_party = {"torch": _AclnnCompose}

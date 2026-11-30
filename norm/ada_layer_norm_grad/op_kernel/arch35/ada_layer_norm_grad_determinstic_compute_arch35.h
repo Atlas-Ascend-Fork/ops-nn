@@ -17,7 +17,7 @@
 #define ADA_LAYER_NORM_GRAD_DETERMINSTIC_COMPUTE_ARCH35
 
 #include "kernel_operator.h"
-#include "ada_layer_norm_grad_utils.h"
+#include "ada_layer_norm_grad_common_arch35.h"
 
 namespace AdaLayerNormGrad {
 using namespace AscendC;
@@ -136,7 +136,12 @@ private:
 
 #if __CCE_AICORE__ == 220 || __CCE_AICORE__ == 310
         if ASCEND_IS_AIV {
-            copyInWithPad(offset, colSize, rowSize, rightPad, dstStrideValue);
+            // DataCopyExtParams encodes the inter-row gap in bytes in a uint32.
+            if (static_cast<uint64_t>(colAlignV_ * workspaceNum_ - colSize) <= UINT32_MAX / sizeof(float)) {
+                copyInWithPad(offset, colSize, rowSize, rightPad, dstStrideValue);
+            } else {
+                copyInByRow(offset, colSize, rowSize, rightPad);
+            }
         }
 #else
         if (static_cast<uint64_t>(srcStrideValue) <= UINT16_MAX_VALUE &&
@@ -224,25 +229,26 @@ private:
         SetFlag<HardEvent::MTE3_V>(eventId1);
         WaitFlag<HardEvent::MTE3_V>(eventId1);
         GetTPipePtr()->ReleaseEventID<HardEvent::MTE3_V>(eventId1);
-        Duplicate(buffer2_, static_cast<float>(0.0), COL_TEMPLATE);
-        PipeBarrier<PIPE_V>();
-        uint64_t mask = colSize;
-        uint8_t repeatTimes = MAX_REPEAT_TIMES;
-        BinaryRepeatParams binaryRepeatParams;
-        binaryRepeatParams.dstBlkStride = 1;
-        binaryRepeatParams.src0BlkStride = 1;
-        binaryRepeatParams.src1BlkStride = 1;
-        binaryRepeatParams.dstRepStride = 0;
-        binaryRepeatParams.src0RepStride = B32_REPEAT_STRIDE;
-        binaryRepeatParams.src1RepStride = 0;
-        int64_t rowRepeatTimes = (rowSize + MAX_REPEAT_TIMES - 1) / MAX_REPEAT_TIMES;
-        for (int64_t i = 0; i < rowRepeatTimes; i++) {
-            if (i == rowRepeatTimes - 1) {
-                repeatTimes = rowSize - (rowRepeatTimes - 1) * MAX_REPEAT_TIMES;
-            }
-            Add(buffer2_, buffer1_[i * MAX_REPEAT_TIMES], buffer2_, mask, repeatTimes, binaryRepeatParams);
+        if (rowIndex == 0) {
+            Duplicate(buffer2_, 0.0f, COL_TEMPLATE);
+            Duplicate(buffer4_, 0.0f, COL_TEMPLATE);
             PipeBarrier<PIPE_V>();
         }
+        auto rows = (__ubuf__ float*)buffer1_.GetPhyAddr();
+        auto sum = (__ubuf__ float*)buffer2_.GetPhyAddr();
+        auto correction = (__ubuf__ float*)buffer4_.GetPhyAddr();
+        __VEC_SCOPE__
+        {
+            uint32_t count = colSize;
+            MaskReg mask = UpdateMask<float>(count);
+            RegTensor<float> value;
+            for (uint16_t row = 0; row < static_cast<uint16_t>(rowSize); ++row) {
+                LoadTensor(value, rows + row * COL_TEMPLATE, mask);
+                AddWithCorrection(sum, correction, value, mask);
+                LocalMemBar<MemType::VEC_STORE, MemType::VEC_LOAD>();
+            }
+        }
+        PipeBarrier<PIPE_V>();
     }
 
     template <typename OUT>
