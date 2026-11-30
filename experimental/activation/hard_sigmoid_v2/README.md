@@ -149,8 +149,10 @@ aclnnStatus aclnnInplaceHardsigmoidV2(
 先确保 custom run 包已经安装，并加载 CANN 环境：
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
-export LD_LIBRARY_PATH=/usr/local/Ascend/cann/opp/vendors/customize_nn/op_api/lib:${LD_LIBRARY_PATH}
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
+export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize_nn/op_api/lib:${LD_LIBRARY_PATH}"
 cd <ops-nn-repo>/experimental/activation/hard_sigmoid_v2/examples
 bash run.sh
 ```
@@ -162,7 +164,9 @@ bash run.sh
 ### 1. op_api 单元测试
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 cd <ops-nn-repo>
 bash build.sh --experimental --ops=hard_sigmoid_v2 -u --opapi -j8 -O2
 ```
@@ -171,7 +175,9 @@ bash build.sh --experimental --ops=hard_sigmoid_v2 -u --opapi -j8 -O2
 
 ```bash
 export ATK_BIND_CPU_TYPE=2
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 source /root/src/kernel/ascend-kernel/.venv/bin/activate
 cd /root/src/testcase
 atk node --backend npu --devices 2 \

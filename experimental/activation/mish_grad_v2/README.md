@@ -120,8 +120,10 @@ aclnnStatus aclnnMishBackwardV2(
 ## Example 运行
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
-export LD_LIBRARY_PATH=/usr/local/Ascend/cann/opp/vendors/customize_nn/op_api/lib:${LD_LIBRARY_PATH}
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
+export LD_LIBRARY_PATH="${ASCEND_HOME_PATH}/opp/vendors/customize_nn/op_api/lib:${LD_LIBRARY_PATH}"
 cd <ops-nn-repo>/experimental/activation/mish_grad_v2/examples
 bash run.sh
 ```
@@ -129,7 +131,9 @@ bash run.sh
 ## Tests 运行
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 cd <ops-nn-repo>
 bash build.sh --experimental --ops=mish_grad_v2 -u --opapi -j8 -O2
 ```

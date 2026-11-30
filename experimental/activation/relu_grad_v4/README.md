@@ -140,7 +140,9 @@ aclnnStatus aclnnReluGradV4(
 加载 CANN 环境后，使用代码仓标准方式编译并运行样例：
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 cd <ops-nn-repo>
 bash build.sh --run_example relu_grad_v4 eager cust --vendor_name=custom --experimental
 ```
@@ -150,7 +152,9 @@ bash build.sh --run_example relu_grad_v4 eager cust --vendor_name=custom --exper
 ### 1. op_api 单元测试
 
 ```bash
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 cd <ops-nn-repo>
 bash build.sh --experimental --ops=relu_grad_v4 -u --opapi -j8 -O2
 ```
@@ -159,7 +163,9 @@ bash build.sh --experimental --ops=relu_grad_v4 -u --opapi -j8 -O2
 
 ```bash
 export ATK_BIND_CPU_TYPE=2
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 source /root/src/kernel/ascend-kernel/.venv/bin/activate
 cd /root/src/testcase
 atk node --backend npu --devices 2 \

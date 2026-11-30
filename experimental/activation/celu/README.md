@@ -65,7 +65,9 @@ celu/
 
 ```bash
 # 1. 设置环境变量
-source /usr/local/Ascend/cann/set_env.sh
+# 将 CANN_HOME 改为本机 set_env.sh 所在的目录。
+CANN_HOME=/usr/local/Ascend/cann
+source "$CANN_HOME/set_env.sh"
 
 # 2. 编译并安装算子包（仅支持 Ascend950）
 bash build.sh --pkg --experimental --soc=ascend950 --ops=celu -j8
