@@ -8,11 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 /*!
- * \file dynamic_qunat_v2_proto.h
+ * \file dynamic_quant_v2_proto.h
  * \brief
  */
-#ifndef OPS_BUILT_IN_OP_PROTO_INC_NN_QUANTIZE_H_
-#define OPS_BUILT_IN_OP_PROTO_INC_NN_QUANTIZE_H_
+#ifndef OPS_BUILT_IN_OP_PROTO_INC_NN_DYNAMIC_QUANT_V2_H_
+#define OPS_BUILT_IN_OP_PROTO_INC_NN_DYNAMIC_QUANT_V2_H_
 #include "graph/operator_reg.h"
 
 namespace ge {
@@ -72,4 +72,4 @@ REG_OP(DynamicQuantV2)
     .OP_END_FACTORY_REG(DynamicQuantV2)
 } // namespace ge
 
-#endif // OPS_BUILT_IN_OP_PROTO_INC_NN_QUANTIZE_H_
+#endif // OPS_BUILT_IN_OP_PROTO_INC_NN_DYNAMIC_QUANT_V2_H_
