@@ -26,6 +26,7 @@
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "../../../../op_host/arch35/index_put_with_sort_v2_tiling_arch35.h"
+#include "../../../../op_host/arch35/index_put_with_sort_v2_simd_tiling_arch35.h"
 
 using namespace ut_util;
 using namespace std;
@@ -160,4 +161,230 @@ TEST_F(IndexPutWithSortV2ImportTiling, index_put_with_sort_v2_tiling_001)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     // todo check tiling result
     // dlog_setlevel((0, 3, 0));
+}
+
+namespace {
+ge::graphStatus RunIndexPutWithSortV2Tiling(const gert::StorageShape& selfShape,
+                                            const gert::StorageShape& linearIndexShape,
+                                            const gert::StorageShape& posIdxShape,
+                                            const gert::StorageShape& valuesShape, const gert::StorageShape& outShape,
+                                            const std::vector<int64_t>& indexedSizes)
+{
+    string compileInfoString = R"({
+      "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                        "Intrinsic_fix_pipe_l0c2out": false,
+                        "Intrinsic_data_move_l12ub": true,
+                        "Intrinsic_data_move_l0c2ub": true,
+                        "Intrinsic_data_move_out2l1_nd2nz": false,
+                        "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                        "CORE_NUM": 64}
+                        })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    IndexPutWithSortV2CompileInfo compileInfo;
+
+    std::string opType("IndexPutWithSortV2");
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    if (opImpl == nullptr || opImpl->tiling == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(4, 1)
+                            .Inputs(
+                                {const_cast<char*>(compileInfoString.c_str()), reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    auto parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+    if (parseContext == nullptr || parseContext->GetPlatformInfo() == nullptr ||
+        !parseContext->GetPlatformInfo()->Init()) {
+        return ge::GRAPH_FAILED;
+    }
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (opImpl->tiling_parse != nullptr &&
+        opImpl->tiling_parse(kernelHolder.GetContext<gert::KernelContext>()) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    if (param == nullptr || workspace == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+
+    gert::StorageShape self = selfShape;
+    gert::StorageShape linearIndex = linearIndexShape;
+    gert::StorageShape posIdx = posIdxShape;
+    gert::StorageShape values = valuesShape;
+    gert::StorageShape out = outShape;
+    std::vector<int64_t> sizes = indexedSizes;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&self, &linearIndex, &posIdx, &values})
+                      .OutputShapes({&out})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeAttrs({{"indexed_sizes", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(sizes)},
+                                  {"accumulate", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(workspace)
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    if (context == nullptr || context->GetPlatformInfo() == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    return opImpl->tiling(context);
+}
+} // namespace
+
+TEST_F(IndexPutWithSortV2ImportTiling, tiling_rejects_self_rank_above_max_dim)
+{
+    gert::StorageShape selfShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+
+    EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape, {1, 0}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutWithSortV2ImportTiling, tiling_rejects_indexed_sizes_above_max_dim)
+{
+    gert::StorageShape selfShape = {{8, 128}, {8, 128}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{8, 128}, {8, 128}};
+
+    EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape,
+                                          {1, 0, 0, 0, 0, 0, 0, 0, 0}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutWithSortV2ImportTiling, simd_is_capable_rejects_self_dim_num_above_max_dim)
+{
+    gert::StorageShape selfShape = {{8, 128}, {8, 128}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{8, 128}, {8, 128}};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    IndexPutWithSortV2CompileInfo compileInfo;
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(param, nullptr);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("IndexPutWithSortV2")
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&selfShape, &linearIndexShape, &posIdxShape, &valuesShape})
+                      .OutputShapes({&outShape})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+
+    optiling::IndexPutWithSortV2SIMDTiling tiling(context);
+    tiling.selfDimNum_ = 9;
+    tiling.indexedDimSize_ = 2;
+    EXPECT_FALSE(tiling.IsCapable());
+}
+
+TEST_F(IndexPutWithSortV2ImportTiling, simd_check_indexed_sizes_pattern_rejects_missing_input_shape)
+{
+    gert::StorageShape selfShape = {{8, 128}, {8, 128}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{8, 128}, {8, 128}};
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    IndexPutWithSortV2CompileInfo compileInfo;
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(param, nullptr);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("IndexPutWithSortV2")
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&selfShape, &linearIndexShape, &posIdxShape, &valuesShape})
+                      .OutputShapes({&outShape})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    auto* nodeInfo = reinterpret_cast<gert::ComputeNodeInfo*>(const_cast<void*>(context->context_.compute_node_info));
+    ASSERT_NE(nodeInfo, nullptr);
+    nodeInfo->inputs_num_ = 0;
+    ASSERT_EQ(context->GetInputShape(0), nullptr);
+
+    optiling::IndexPutWithSortV2SIMDTiling tiling(context);
+    tiling.selfDimNum_ = 2;
+    EXPECT_FALSE(tiling.CheckIndexedSizesPattern());
+}
+
+TEST_F(IndexPutWithSortV2ImportTiling, tiling_rejects_empty_indexed_sizes)
+{
+    gert::StorageShape selfShape = {{8, 128}, {8, 128}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{8, 128}, {8, 128}};
+
+    EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape,
+                                          std::vector<int64_t>{}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutWithSortV2ImportTiling, tiling_rejects_indexed_sizes_longer_than_self_rank)
+{
+    gert::StorageShape selfShape = {{8, 128}, {8, 128}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{8, 128}, {8, 128}};
+
+    EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape, {1, 0, 0}),
+              ge::GRAPH_FAILED);
 }

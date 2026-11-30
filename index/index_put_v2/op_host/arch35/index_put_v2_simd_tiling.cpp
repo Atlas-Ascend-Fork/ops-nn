@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 #include "op_common/op_host/util/math_util.h"
@@ -92,9 +93,13 @@ bool IndexPutV2SimdTiling::CheckInputDtype()
     std::set<ge::DataType> atomicAddSupportType = {ge::DT_INT8, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT32,
                                                    ge::DT_FLOAT};
     auto const attrs = context_->GetAttrs();
-    auto* accumulateMode = attrs->GetAttrPointer<bool>(0);
+    auto* accumulateMode = (attrs == nullptr) ? nullptr : attrs->GetAttrPointer<bool>(0);
     auto inputDesc = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
+    if (attrs == nullptr || accumulateMode == nullptr || inputDesc == nullptr) {
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "x",
+                                                 "context attrs, accumulate attr or input desc must not be nullptr");
+        return false;
+    }
     auto inputDtype = inputDesc->GetDataType();
     // accu为true，此时要检查数据类型, 累加场景支持五种数据类型
     if (*accumulateMode) {
@@ -119,6 +124,11 @@ ge::graphStatus IndexPutV2SimdTiling::GetShapeAttrsInfo()
     auto const inShapeVal = inputShape->GetStorageShape();
     inputLength_ = inShapeVal.GetShapeSize();
     const size_t inputRank = inShapeVal.GetDimNum();
+    if (inputRank > MAX_DIM_NUM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(inputRank) + "D",
+                                                 "the rank of x must be less than or equal to 8");
+        return ge::GRAPH_FAILED;
+    }
     inputDimNum_ = inputRank;
     for (size_t i = 0; i < inputRank; ++i) {
         inputShapes_[i] = inShapeVal.GetDim(i);
@@ -137,6 +147,11 @@ ge::graphStatus IndexPutV2SimdTiling::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, indexedSizes);
     auto const indexedSizesShape = indexedSizes->GetShape();
     indexedSizesNum_ = indexedSizesShape.GetDim(0);
+    if (indexedSizesNum_ <= 0 || indexedSizesNum_ > static_cast<int64_t>(MAX_DIM_NUM)) {
+        OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "indexed_sizes", std::to_string(indexedSizesNum_),
+                                      "[1, 8]");
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGI("IndexPutV2Simd", "input indexed_sizes size: %ld", indexedSizesNum_);
 
     // 获取indexedSize的值

@@ -162,6 +162,11 @@ ge::graphStatus IndexPutWithSortV2Tiling::CheckInputsShape()
     }
 
     selfDimNum_ = storageShape0.GetDimNum();
+    if (selfDimNum_ == 0 || selfDimNum_ > MAX_DIM_NUM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "self", std::to_string(selfDimNum_) + "D",
+                                                 "the rank of self must be in [1, 8]");
+        return ge::GRAPH_FAILED;
+    }
     for (uint32_t i = 0; i < selfDimNum_; i++) {
         selfDims_[i] = storageShape0.GetDim(i);
     }
@@ -200,8 +205,15 @@ ge::graphStatus IndexPutWithSortV2Tiling::GetShapeAttrsInfo()
     }
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
-    auto indexedSizesPtr = attrs->GetListInt(0);             // CheckNull
+    auto indexedSizesPtr = attrs->GetListInt(0); // CheckNull
+    OP_CHECK_NULL_WITH_CONTEXT(context_, indexedSizesPtr);
     int64_t indexedSizesDimNum = indexedSizesPtr->GetSize(); // check和selfDimNum_是否一致
+    if (indexedSizesDimNum <= 0 || indexedSizesDimNum > static_cast<int64_t>(selfDimNum_)) {
+        OP_LOGE_FOR_INVALID_LISTSIZE_WITH_REASON(context_->GetNodeName(), "indexed_sizes",
+                                                 std::to_string(indexedSizesDimNum),
+                                                 "the size of indexed_sizes must be in [1, rank of self]");
+        return ge::GRAPH_FAILED;
+    }
     for (int64_t i = 0; i < indexedSizesDimNum; i++) {
         indexedSizes_[i] = indexedSizesPtr->GetData()[i];
     }

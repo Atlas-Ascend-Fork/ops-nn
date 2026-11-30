@@ -147,8 +147,8 @@ SimdTilingResult RunSimdTiling(std::initializer_list<int64_t> xDims, std::initia
         .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeInputTd(4, indexDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeOutputTd(0, valueDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeAttrs({{"accumulate", Ops::NN::AnyValue::CreateFrom<bool>(accumulate)}})
+        .NodeOutputTd(0, valueDtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .ConstInput(constTensors)
         .TilingData(provideTilingData ? rawTilingData.get() : nullptr)
         .Workspace(workspace)
@@ -620,4 +620,55 @@ TEST_F(IndexPutV2Tiling, SimtUpdateTilingDataFailsWithoutConstIndexedSizes)
     ASSERT_NE(opImpl, nullptr);
     ASSERT_NE(opImpl->tiling, nullptr);
     EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutV2Tiling, SimdRejectsRankAboveMaxDim)
+{
+    auto result = RunSimdTiling({2, 2, 2, 2, 2, 2, 2, 2, 2}, {1, 2}, {1, 0}, 1, ge::DT_FLOAT, false);
+
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutV2Tiling, SimdRejectsIndexedSizesAboveMaxDim)
+{
+    auto result = RunSimdTiling({8, 128}, {4, 128}, {1, 0, 0, 0, 0, 0, 0, 0, 0}, 4, ge::DT_FLOAT16, false);
+
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(IndexPutV2Tiling, CheckInputDtypeRejectsMissingInputDesc)
+{
+    optiling::IndexCompileInfo compileInfo{};
+    compileInfo.core_num = DEFAULT_CORE_NUM;
+    compileInfo.ubSize = DEFAULT_UB_SIZE;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto rawTilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(rawTilingData, nullptr);
+    ASSERT_NE(workspaceHolder, nullptr);
+    gert::StorageShape x({8, 128}, {8, 128});
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("IndexPutV2")
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x})
+                      .OutputShapes({&x})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"accumulate", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(rawTilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    auto* nodeInfo = reinterpret_cast<gert::ComputeNodeInfo*>(const_cast<void*>(context->context_.compute_node_info));
+    ASSERT_NE(nodeInfo, nullptr);
+    nodeInfo->inputs_num_ = 0;
+    ASSERT_EQ(context->GetInputDesc(0), nullptr);
+
+    optiling::IndexPutV2SimdTiling tiling(context);
+    EXPECT_FALSE(tiling.CheckInputDtype());
 }
