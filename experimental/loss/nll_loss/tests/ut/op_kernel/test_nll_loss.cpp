@@ -113,5 +113,5 @@ TEST_F(NllLossTest, test_case_float32_mean)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./nll_loss_data/ && python3 compare_data.py 'float32'");
+    ASSERT_EQ(system("cd ./nll_loss_data/ && python3 compare_data.py 'float32'"), 0);
 }
