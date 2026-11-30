@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file conv3dv2_proto.h
+ * \file conv3d_v2_proto.h
  * \brief
  */
 
