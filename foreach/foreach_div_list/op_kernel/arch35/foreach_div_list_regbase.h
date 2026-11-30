@@ -41,15 +41,10 @@
 namespace NsForeachDivList {
 using namespace AscendC;
 
-// Hardware vdiv (1 ULP, FTZ) is the fast path; subnormal operands are scaled
-// into the normal range before the divide and the quotient is scaled back, so
-// the reviewer's 0x0014440B/0x0053E3CF pair yields 0.2416 instead of 0/0=NaN
-// without paying the long software IEEE-754 sequence per tile.
-constexpr AscendC::Reg::DivSpecificMode FOREACH_DIV_LIST_FAST_DIV = {AscendC::Reg::MaskMergeMode::ZEROING, false,
-                                                                     AscendC::DivAlgo::PRECISION_1ULP_FTZ_TRUE};
-constexpr float FOREACH_DIV_MIN_NORMAL = 1.1754943508222875e-38f; // 2^-126
-constexpr float FOREACH_DIV_SCALE_UP = 16777216.0f;               // 2^24
-constexpr float FOREACH_DIV_SCALE_DOWN = 5.9604644775390625e-08f; // 2^-24
+// High-precision divide (same mode as quant/dynamic_quant RegBase): the result is
+// bit-identical to the 0-ULP reference, so the CPU golden matches without any
+// subnormal pre-normalization. Subnormal operands are out of scope for this op.
+constexpr AscendC::Reg::DivSpecificMode FOREACH_DIV_LIST_HIGH_PRECISION = {AscendC::Reg::MaskMergeMode::ZEROING, true};
 
 template <typename T>
 struct DivListPolicy {
@@ -72,52 +67,14 @@ struct DivListPolicy {
         __VEC_SCOPE__
         {
             Reg::MaskReg mask;
-            Reg::MaskReg all = Reg::CreateMask<float, Reg::MaskPattern::ALL>();
             Reg::RegTensor<float, Reg::RegTraitNumOne> x1Reg;
             Reg::RegTensor<float, Reg::RegTraitNumOne> x2Reg;
             Reg::RegTensor<float, Reg::RegTraitNumOne> outReg;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> abs1Reg;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> abs2Reg;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> x1Scaled;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> x2Scaled;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> scale1;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> scale2;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> outScale;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> oneReg;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> scaleUpReg;
-            Reg::RegTensor<float, Reg::RegTraitNumOne> scaleDownReg;
-            Reg::Duplicate(oneReg, 1.0f, all);
-            Reg::Muls(scaleUpReg, oneReg, FOREACH_DIV_SCALE_UP, all);
-            Reg::Muls(scaleDownReg, oneReg, FOREACH_DIV_SCALE_DOWN, all);
             for (uint16_t i = 0; i < repeatTimes; ++i) {
                 mask = Reg::UpdateMask<float, Reg::RegTraitNumOne>(sreg);
                 ops::LoadOneTensorForDtypeT<T>(x1Addr, x1Reg, mask, i * VL);
                 ops::LoadOneTensorForDtypeT<T>(x2Addr, x2Reg, mask, i * VL);
-                // Normalize subnormal operands by 2^24; the common normal path
-                // keeps scale=1 and runs the single hardware vdiv.
-                Reg::Abs(abs1Reg, x1Reg, mask);
-                Reg::Abs(abs2Reg, x2Reg, mask);
-                Reg::MaskReg sub1;
-                Reg::MaskReg sub2;
-                Reg::MaskReg not1;
-                Reg::MaskReg not2;
-                Reg::MaskReg only1;
-                Reg::MaskReg only2;
-                Reg::Compares<float, CMPMODE::LT>(sub1, abs1Reg, FOREACH_DIV_MIN_NORMAL, mask);
-                Reg::Compares<float, CMPMODE::LT>(sub2, abs2Reg, FOREACH_DIV_MIN_NORMAL, mask);
-                Reg::Select(scale1, scaleUpReg, oneReg, sub1);
-                Reg::Select(scale2, scaleUpReg, oneReg, sub2);
-                Reg::Mul(x1Scaled, x1Reg, scale1, mask);
-                Reg::Mul(x2Scaled, x2Reg, scale2, mask);
-                Reg::Div<float, &FOREACH_DIV_LIST_FAST_DIV>(outReg, x1Scaled, x2Scaled, mask);
-                // Restore the quotient: only-x1-scaled -> x 2^-24, only-x2-scaled -> x 2^24.
-                Reg::Not(not1, sub1, mask);
-                Reg::Not(not2, sub2, mask);
-                Reg::And(only1, sub1, not2, mask);
-                Reg::And(only2, not1, sub2, mask);
-                Reg::Select(outScale, scaleDownReg, oneReg, only1);
-                Reg::Select(outScale, scaleUpReg, outScale, only2);
-                Reg::Mul(outReg, outReg, outScale, mask);
+                Reg::Div<float, &FOREACH_DIV_LIST_HIGH_PRECISION>(outReg, x1Reg, x2Reg, mask);
                 ops::StoreOneTensorForDtypeT<T>(outAddr, outReg, mask, i * VL);
             }
         }
