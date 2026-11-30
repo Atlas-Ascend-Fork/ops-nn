@@ -27,14 +27,34 @@ using namespace strategy;
 constexpr uint64_t FIXPIPE_N_ALIGN_ELEMENTS = 32UL;
 
 MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3BasicStreamKTiling, DAV_3510, BATCH_STREAM_K);
+MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3BasicStreamKTiling, DAV_9201, BATCH_STREAM_K);
+MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3BasicStreamKTiling, DAV_9202, BATCH_STREAM_K);
 
-MatMulV3L0C2Out BatchMatMulV3BasicStreamKTiling::GetL0C2OutFlag() const
+MatMulV3L0C2Out GetL0C2OutFlagDefault(const MatMulV3Args& /* args */) { return MatMulV3L0C2Out::ON_THE_FLY; }
+
+MatMulV3L0C2Out GetL0C2OutFlagDav3510(const MatMulV3Args& args)
 {
-    if (args_.nValue > BASIC_BLOCK_SIZE_64 && args_.nValue % BASIC_BLOCK_SIZE_16 != 0 && args_.mValue > NUM_TWO &&
-        args_.mValue * args_.nValue >= BASIC_BLOCK_SIZE_256) {
+    if (args.nValue > BASIC_BLOCK_SIZE_64 && args.nValue % BASIC_BLOCK_SIZE_16 != 0 && args.mValue > NUM_TWO &&
+        args.mValue * args.nValue >= BASIC_BLOCK_SIZE_256) {
         return MatMulV3L0C2Out::ND_FIXPIPE_1_2;
     }
     return MatMulV3L0C2Out::ON_THE_FLY;
+}
+
+using GetL0C2OutFlagFunc = MatMulV3L0C2Out (*)(const MatMulV3Args&);
+
+const static std::map<NpuArch, GetL0C2OutFlagFunc> GetL0C2OutFlagFuncMap = {
+    {NpuArch::DAV_3510, GetL0C2OutFlagDav3510},
+    {NpuArch::DAV_9201, GetL0C2OutFlagDefault},
+    {NpuArch::DAV_9202, GetL0C2OutFlagDefault},
+};
+
+MatMulV3L0C2Out BatchMatMulV3BasicStreamKTiling::GetL0C2OutFlag() const
+{
+    auto iter = (GetL0C2OutFlagFuncMap.find(compileInfo_.npuArch) == GetL0C2OutFlagFuncMap.end()) ?
+                    GetL0C2OutFlagDefault :
+                    GetL0C2OutFlagFuncMap.at(compileInfo_.npuArch);
+    return iter(args_);
 }
 
 bool BatchMatMulV3BasicStreamKTiling::CheckStreamKSKTiling() const
@@ -93,8 +113,9 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
         OP_LOGD(args_.opName, "Non-contiguous transpose does not support StreamK.");
         return false;
     }
-    if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
-        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * 2");
+    uint64_t aivToAicRatio = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
+    if (compileInfo_.aivNum != compileInfo_.aicNum * aivToAicRatio) {
+        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * %lu", aivToAicRatio);
         return false;
     }
     return CheckStreamKSKTiling();
@@ -144,6 +165,10 @@ std::vector<size_t> BatchMatMulV3BasicStreamKTiling::GetWorkspaceSize() const
 {
     size_t workspaceSize = compileInfo_.aicNum * runInfo_.baseM *
                            ops::CeilAlign(runInfo_.baseN, FIXPIPE_N_ALIGN_ELEMENTS) * DATA_SIZE_FP32;
+    // 9201/9202 StreamK 需要额外的 RPC workspace
+    if (compileInfo_.npuArch == NpuArch::DAV_9201 || compileInfo_.npuArch == NpuArch::DAV_9202) {
+        workspaceSize += RPC_WORKSIZE * MB_SIZE;
+    }
     OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu", workspaceSize);
     return {workspaceSize};
 }
