@@ -135,7 +135,7 @@ aclnnStatus aclnnGatherV3(
         <td>mode</td>
         <td>输入</td>
         <td>计算模式。</td>
-        <td>取值范围在[0, 2]内。<ul><li>0：索引散列场景性能优化。</li><li>1：索引聚集场景性能优化。</li><li>2：支持索引越界，当前只支持1。</li></ul></td>
+        <td>取值范围在[0, 2]内。<ul><li>0：索引散列场景性能优化。</li><li>1：索引聚集场景性能优化。</li><li>2：支持索引越界。</li></ul></td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -174,9 +174,12 @@ aclnnStatus aclnnGatherV3(
     </tbody></table>
 
   <!-- npu="A3,910b" id7 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>: dim当前仅支持0，batchDims当前仅支持0。
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：dim当前仅支持0，batchDims当前仅支持0，mode当前仅支持1（传非1取值报错）。
 
   <!-- end id7 -->
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：mode参数当前暂不生效，传入的任意取值（含越界值）将被忽略且不报错，行为等同mode=1。
+  <!-- end id8 -->
 
 - **返回值**
 
