@@ -263,6 +263,7 @@ __aicore__ inline void CubeProject(AscendC::GlobalTensor<float> xGM, AscendC::Gl
                 }
                 SingleLayerLstmCube::DrainToUB(cub, c, mNow, nCur, SingleLayerLstmFwd::SPLIT);
                 SingleLayerLstmSync::CubeSignalVec();
+                SingleLayerLstmSync::WaitFixToM();
             }
         }
     }
