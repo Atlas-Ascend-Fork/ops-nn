@@ -2600,6 +2600,16 @@
   </tr>
   <tr>
     <td>index</td>
+    <td><a href="../../index/unique/README.md">unique</a></td>
+    <td>✗</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>AI Core/AI CPU</td>
+    <td>全局去重接口，返回输入张量中的唯一元素，可选择返回原输入到去重结果的索引，aclnnUnique2还可返回每个唯一元素的出现次数。</td>
+  </tr>
+  <tr>
+    <td>index</td>
     <td><a href="../../index/unique_consecutive/README.md">unique_consecutive</a></td>
     <td>✓</td>
     <td>✓</td>
