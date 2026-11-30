@@ -85,10 +85,28 @@ TEST_F(gemm_v2_test, gemm_v2_test_1)
 
     char* path_ = get_current_dir_name();
     string path(path_);
-    ReadFile(path + "/gemm_v2_data/shape_a.bin", shape_a, aGM, shape_a);
-    ReadFile(path + "/gemm_v2_data/shape_b.bin", shape_b, bGM, shape_b);
-    ReadFile(path + "/gemm_v2_data/shape_c.bin", shape_c, ref_c, shape_c);
-    ReadFile(path + "/gemm_v2_data/shape_output.bin", shape_output, output, shape_output);
+    auto cleanup = [&]() {
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+        AscendC::GmFree((void*)aGM);
+        AscendC::GmFree((void*)bGM);
+        AscendC::GmFree((void*)ref_c);
+        AscendC::GmFree((void*)alphaGM);
+        AscendC::GmFree((void*)betaGM);
+        AscendC::GmFree((void*)output);
+        AscendC::GmFree((void*)contextGM);
+        free(path_);
+    };
+
+    bool fileReadSucceeded = ReadFile(path + "/gemm_v2_data/shape_a.bin", shape_a, aGM, shape_a);
+    fileReadSucceeded = ReadFile(path + "/gemm_v2_data/shape_b.bin", shape_b, bGM, shape_b) && fileReadSucceeded;
+    fileReadSucceeded = ReadFile(path + "/gemm_v2_data/shape_c.bin", shape_c, ref_c, shape_c) && fileReadSucceeded;
+    fileReadSucceeded = ReadFile(path + "/gemm_v2_data/shape_output.bin", shape_output, output, shape_output) &&
+                        fileReadSucceeded;
+    if (!fileReadSucceeded) {
+        cleanup();
+        FAIL() << "Failed to read gemm_v2 test data files";
+    }
     *alphaGM = 1;
     *betaGM = 1;
 
@@ -144,10 +162,5 @@ TEST_F(gemm_v2_test, gemm_v2_test_1)
         ::gemm_v2<0, 0, 0, 1, 0, 0>(aGM, bGM, alpha, beta, ref_c, cGM, workspaceGM, tilingGM);
     };
     ICPU_RUN_KF(wrapper, 1, aGM, bGM, alphaGM, betaGM, ref_c, output, workspace, tiling);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
-    AscendC::GmFree((void*)aGM);
-    AscendC::GmFree((void*)bGM);
-    AscendC::GmFree((void*)output);
-    free(path_);
+    cleanup();
 }
