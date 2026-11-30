@@ -42,6 +42,7 @@ constexpr uint32_t USED_THREAD = 512;
 constexpr uint32_t USED_THREAD1024 = 1024;
 constexpr uint32_t VECTOR_LENGTH = platform::GetVRegSize();
 constexpr uint32_t VL_B32 = VECTOR_LENGTH / sizeof(uint32_t);
+constexpr uint32_t VL_B16 = VECTOR_LENGTH / sizeof(half);
 constexpr uint32_t PARAM_DIM5_NUM = 8;
 constexpr uint32_t PARAM_DIM6_NUM = 10;
 constexpr uint32_t PARAM_DIM7_NUM = 12;
@@ -156,6 +157,31 @@ __simd_vf__ inline void CastToOriginVf(__ubuf__ CAST_T* srcAddr, __ubuf__ DATA_T
             Reg::StoreAlign<DATA_T, Reg::StoreDist::DIST_PACK4_B32>(dstAddr + VL_B32 * j,
                                                                     (Reg::RegTensor<DATA_T>&)srcValue, preg);
         }
+    }
+}
+
+template <typename DATA_T, typename CAST_T>
+__simd_vf__ inline void CastBoolToOriginVf(__ubuf__ CAST_T* srcAddr, __ubuf__ DATA_T* dstAddr, uint32_t dataLen,
+                                           uint16_t loopTimes)
+{
+    Reg::RegTensor<CAST_T> srcValue;
+    Reg::RegTensor<CAST_T> zeroHalf;
+    Reg::RegTensor<uint16_t> zeroValue;
+    Reg::RegTensor<uint16_t> oneValue;
+    Reg::RegTensor<uint16_t> dstValue;
+    Reg::MaskReg preg;
+    Reg::MaskReg cmpMask;
+    Reg::Duplicate(zeroHalf, static_cast<CAST_T>(0));
+    Reg::Duplicate(zeroValue, static_cast<uint16_t>(0));
+    Reg::Duplicate(oneValue, static_cast<uint16_t>(1));
+    uint32_t sregMask = dataLen;
+    for (uint16_t j = 0; j < loopTimes; j++) {
+        preg = Reg::UpdateMask<CAST_T>(sregMask);
+        Reg::LoadAlign<CAST_T, Reg::LoadDist::DIST_NORM>(srcValue, srcAddr + VL_B16 * j);
+        Reg::Compare<CAST_T, CMPMODE::NE>(cmpMask, srcValue, zeroHalf, preg);
+        Reg::Select<uint16_t>(dstValue, oneValue, zeroValue, cmpMask);
+        Reg::StoreAlign<DATA_T, Reg::StoreDist::DIST_PACK_B16>(dstAddr + VL_B16 * j, (Reg::RegTensor<DATA_T>&)dstValue,
+                                                               preg);
     }
 }
 
