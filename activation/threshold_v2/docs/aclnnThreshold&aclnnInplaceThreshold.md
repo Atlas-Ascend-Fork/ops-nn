@@ -30,6 +30,8 @@ $$
 out(x) = \begin{cases} value, & x \le threshold \\ x, & otherwise \end{cases}
 $$
 
+- 对浮点输入，若`x`为NaN，则`x <= threshold`为false，因此结果为`x`（保留NaN）。
+
 ## 函数原型
 
 - aclnnThreshold和aclnnInplaceThreshold实现相同的功能，使用区别如下，请根据自身实际场景选择合适的算子。
@@ -371,6 +373,8 @@ aclnnStatus aclnnInplaceThreshold(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 浮点特殊值：`+∞`和`-∞`按上述比较公式处理；`-0.0`与`+0.0`在比较时相等，只有`-0.0 <= threshold`时才返回`value`。
 
 - 确定性计算：
   - aclnnThreshold&aclnnInplaceThreshold默认确定性实现。
