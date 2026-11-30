@@ -13,6 +13,8 @@
 |  <term>kirin X90处理器系列产品</term>    |     √    |
 |  <term>Kirin 9030处理器系列产品</term>    |     √    |
 
+上表为算子的整体支持情况。通过 `aclnnGeluQuant` 调用时，Atlas A2 和 Atlas A3 系列产品不支持；请以[接口产品支持情况](./docs/aclnnGeluQuant.md)为准。
+
 ## 功能说明
 
 - 接口功能：将GeluV2与DynamicQuant/AscendQuantV2进行融合，对输入的数据self进行GELU激活后，对激活的结果进行量化，输出量化后的结果。

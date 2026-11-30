@@ -15,6 +15,8 @@ English | [简体中文](./README.md)
 |  <term>kirin X90 processor series products</term>    |     √    |
 |  <term>Kirin 9030 processor series products</term>    |     √    |
 
+The table describes overall operator support. `aclnnGeluQuant` is not supported on Atlas A2 or Atlas A3 products; see the [API support information](./docs/aclnnGeluQuant_en.md).
+
 ## Function
 
 - Description: fuses GeluV2 with DynamicQuant/AscendQuantV2. After GELU activation is performed on the input data self, the activation result is quantized, and the quantized result is output.
