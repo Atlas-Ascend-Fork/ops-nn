@@ -175,7 +175,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float16_1)
     auto tilingRet = ExecuteTiling(tilingContextPara, tilingInfo);
     EXPECT_EQ(tilingRet, true);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(128, 64)' 'float16' '1.0'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(128, 64)' 'float16' '1.0'"), 0);
     uint32_t dataCount = 128 * 64;
     size_t inputByteSize = dataCount * sizeof(half);
 
@@ -206,7 +206,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float16_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 compare_data.py 'float16'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 compare_data.py 'float16'"), 0);
 }
 
 TEST_F(SmoothL1LossV2Test, test_case_float32_1)
@@ -225,7 +225,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float32_1)
     auto tilingRet = ExecuteTiling(tilingContextPara, tilingInfo);
     EXPECT_EQ(tilingRet, true);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(256, 33)' 'float32' '1.0'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(256, 33)' 'float32' '1.0'"), 0);
     uint32_t dataCount = 256 * 33;
     size_t inputByteSize = dataCount * sizeof(float);
 
@@ -256,7 +256,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float32_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 compare_data.py 'float32'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 compare_data.py 'float32'"), 0);
 }
 
 TEST_F(SmoothL1LossV2Test, test_case_float32_sum)
@@ -275,7 +275,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float32_sum)
     auto tilingRet = ExecuteTiling(tilingContextPara, tilingInfo);
     EXPECT_EQ(tilingRet, true);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(128, 32)' 'float32' '1.0'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(128, 32)' 'float32' '1.0'"), 0);
     uint32_t dataCount = 128 * 32;
     size_t inputByteSize = dataCount * sizeof(float);
 
@@ -329,7 +329,7 @@ TEST_F(SmoothL1LossV2Test, test_case_float32_mean)
     auto tilingRet = ExecuteTiling(tilingContextPara, tilingInfo);
     EXPECT_EQ(tilingRet, true);
 
-    system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(64, 64)' 'float32' '1.0'");
+    ASSERT_EQ(system("cd ./smooth_l1_loss_v2_data/ && python3 gen_data.py '(64, 64)' 'float32' '1.0'"), 0);
     uint32_t dataCount = 64 * 64;
     size_t inputByteSize = dataCount * sizeof(float);
 
