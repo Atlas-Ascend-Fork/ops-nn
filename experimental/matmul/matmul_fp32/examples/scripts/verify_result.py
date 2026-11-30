@@ -22,33 +22,31 @@ error_tol = 1e-4
 def verify_result(output, golden):
     output = np.fromfile(output, dtype=np.float32).reshape(-1)
     golden = np.fromfile(golden, dtype=np.float32).reshape(-1)
-    different_element_results = np.isclose(output,
-                                           golden,
-                                           rtol=relative_tol,
-                                           atol=absolute_tol,
-                                           equal_nan=True)
-    different_element_indexes = np.where(different_element_results == False)[0]
+    different_element_results = np.isclose(
+        output, golden, rtol=relative_tol, atol=absolute_tol, equal_nan=True
+    )
+    different_element_indexes = np.flatnonzero(~different_element_results)
+    different_output = output[different_element_indexes]
+    different_golden = golden[different_element_indexes]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        relative_errors = np.abs(different_output - different_golden) / np.abs(
+            different_golden
+        )
 
-    out_tolerance_num = 0
-    for index in range(len(different_element_indexes)):
-        real_index = different_element_indexes[index]
-        golden_data = golden[real_index]
-        output_data = output[real_index]
-        rdiff = abs(output_data - golden_data) / golden_data
+    out_of_tolerance = ~np.isfinite(relative_errors) | (relative_errors > error_tol)
+    for index, relative_error in zip(
+        different_element_indexes[:101], relative_errors[:101]
+    ):
         print(
             "data index: %06d, expected: %-.9f, actual: %-.9f, rdiff: %-.6f"
-            % (real_index, golden_data, output_data, rdiff)
+            % (index, golden[index], output[index], relative_error)
         )
-        if rdiff > error_tol:
-            out_tolerance_num += 1
-        if index == 100:
-            break
-    error_ratio = float(out_tolerance_num) / golden.size
+    error_ratio = np.count_nonzero(out_of_tolerance) / golden.size
     print("error ratio: %.4f, tolerance: %.4f" % (error_ratio, error_tol))
     return error_ratio <= error_tol
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     try:
         res = verify_result(sys.argv[1], sys.argv[2])
         if not res:
