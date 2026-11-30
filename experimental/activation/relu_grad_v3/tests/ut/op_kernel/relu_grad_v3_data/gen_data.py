@@ -17,14 +17,25 @@
 
 
 import sys
-import os
 import numpy as np
+from pathlib import Path
 
 
 def parse_str_to_shape_list(shape_str):
     shape_str = shape_str.strip("(").strip(")").strip()
     shape_list = [int(x.strip()) for x in shape_str.split(",") if x.strip()]
     return np.array(shape_list)
+
+
+def clean_generated_bin_files():
+    patterns = (
+        "*_x_t_relu_grad_v3.bin",
+        "*_y_t_relu_grad_v3.bin",
+        "*_golden_z_t_relu_grad_v3.bin",
+    )
+    for pattern in patterns:
+        for generated_file in Path.cwd().glob(pattern):
+            generated_file.unlink()
 
 
 def relu_grad_v3_golden(x, y):
@@ -73,24 +84,29 @@ def gen_data_and_golden(shape_str, d_type="float32", y_shape_str=None):
     if d_type == "bfloat16":
         # golden 在 float32 下计算
         golden = relu_grad_v3_golden(tmp_x.astype(np.float32), tmp_y.astype(np.float32))
-        pack_as_bf16(tmp_x).tofile("bfloat16_x_t_relu_grad_v3.bin")
-        pack_as_bf16(tmp_y).tofile("bfloat16_y_t_relu_grad_v3.bin")
-        pack_as_bf16(golden).tofile("bfloat16_golden_z_t_relu_grad_v3.bin")
+        generated_data = (
+            ("bfloat16_x_t_relu_grad_v3.bin", pack_as_bf16(tmp_x)),
+            ("bfloat16_y_t_relu_grad_v3.bin", pack_as_bf16(tmp_y)),
+            ("bfloat16_golden_z_t_relu_grad_v3.bin", pack_as_bf16(golden)),
+        )
     else:
         tmp_x = tmp_x.astype(np_type)
         tmp_y = tmp_y.astype(np_type)
         golden = relu_grad_v3_golden(tmp_x.astype(np.float32), tmp_y.astype(np.float32))
+        generated_data = (
+            (f"{d_type}_x_t_relu_grad_v3.bin", tmp_x),
+            (f"{d_type}_y_t_relu_grad_v3.bin", tmp_y),
+            (f"{d_type}_golden_z_t_relu_grad_v3.bin", golden.astype(np_type)),
+        )
 
-        tmp_x.tofile(f"{d_type}_x_t_relu_grad_v3.bin")
-        tmp_y.tofile(f"{d_type}_y_t_relu_grad_v3.bin")
-        golden.astype(np_type).tofile(f"{d_type}_golden_z_t_relu_grad_v3.bin")
+    clean_generated_bin_files()
+    for file_name, data in generated_data:
+        data.tofile(file_name)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type> [y_shape_str]")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     y_shape_str = sys.argv[3] if len(sys.argv) > 3 else None
     gen_data_and_golden(sys.argv[1], sys.argv[2], y_shape_str)
