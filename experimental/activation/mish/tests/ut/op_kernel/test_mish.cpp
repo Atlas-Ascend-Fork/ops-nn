@@ -1,12 +1,11 @@
 /**
- * This program is free software, you can redistribute it and/or modify it.
  * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING
- * BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
- * See LICENSE in the root of the software repository for the full text of the License.
+ * BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
+ * the software repository for the full text of the License.
  */
 
 /*!
@@ -75,12 +74,24 @@ TEST_F(MishTest, test_case_float16_1)
     std::string fileName = "./mish_data/float16_input_t_mish.bin";
     ;
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(CeilAlign(inputByteSize, 32));
-    ReadFile(fileName, inputByteSize, x, inputByteSize);
     size_t outputByteSize = dataCount * sizeof(half);
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(CeilAlign(outputByteSize, 32));
 
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(tilingInfo.workspaceSizes[0]);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingInfo.tilingDataSize);
+    auto freeTestData = [&]() {
+        AscendC::GmFree((void*)(x));
+        AscendC::GmFree((void*)(y));
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+    };
+
+    if (!ReadFile(fileName, inputByteSize, x, inputByteSize)) {
+        freeTestData();
+        ADD_FAILURE() << "Failed to read Mish FP16 test input file";
+        return;
+    }
+
     std::memcpy(tiling, tilingInfo.tilingData.get(), tilingInfo.tilingDataSize);
     ICPU_SET_TILING_KEY(tilingInfo.tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
@@ -89,10 +100,7 @@ TEST_F(MishTest, test_case_float16_1)
     fileName = "./mish_data/float16_output_t_mish.bin";
     WriteFile(fileName, y, outputByteSize);
 
-    AscendC::GmFree((void*)(x));
-    AscendC::GmFree((void*)(y));
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
+    freeTestData();
 
     system("cd ./mish_data/ && python3 compare_data.py 'float16'");
 }
@@ -118,12 +126,24 @@ TEST_F(MishTest, test_case_float32_1)
     std::string fileName = "./mish_data/float32_input_t_mish.bin";
     ;
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(CeilAlign(inputByteSize, 32));
-    ReadFile(fileName, inputByteSize, x, inputByteSize);
     size_t outputByteSize = dataCount * sizeof(float);
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(CeilAlign(outputByteSize, 32));
 
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(tilingInfo.workspaceSizes[0]);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingInfo.tilingDataSize);
+    auto freeTestData = [&]() {
+        AscendC::GmFree((void*)(x));
+        AscendC::GmFree((void*)(y));
+        AscendC::GmFree((void*)workspace);
+        AscendC::GmFree((void*)tiling);
+    };
+
+    if (!ReadFile(fileName, inputByteSize, x, inputByteSize)) {
+        freeTestData();
+        ADD_FAILURE() << "Failed to read Mish FP32 test input file";
+        return;
+    }
+
     std::memcpy(tiling, tilingInfo.tilingData.get(), tilingInfo.tilingDataSize);
     ICPU_SET_TILING_KEY(tilingInfo.tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
@@ -132,10 +152,7 @@ TEST_F(MishTest, test_case_float32_1)
     fileName = "./mish_data/float32_output_t_mish.bin";
     WriteFile(fileName, y, outputByteSize);
 
-    AscendC::GmFree((void*)(x));
-    AscendC::GmFree((void*)(y));
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
+    freeTestData();
 
     system("cd ./mish_data/ && python3 compare_data.py 'float32'");
 }
