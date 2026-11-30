@@ -21,10 +21,14 @@
 #include "opdev/framework_op.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/tensor_view_utils.h"
+#include "opdev/platform.h"
 #include "op_api/aclnn_util.h"
 #include "bucketize_v2.h"
 #include "level0/fill.h"
 #include "aclnn_bucketize.h"
+#include "base/err_msg.h"
+#include <string>
+#include <vector>
 
 using namespace op;
 #ifdef __cplusplus
@@ -117,7 +121,12 @@ aclnnStatus aclnnBucketizeGetWorkspaceSize(const aclTensor* self, const aclTenso
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
 
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
-        OP_LOGE(ACLNN_ERR_INNER, "BucketizeV2 Op not support this Soc Version!");
+        auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
+        const std::string reason = std::string("Unsupported SoC=") + ToString(socVersion).GetString() +
+                                   "; supported: Regbase; kernel=BucketizeV2";
+        const std::vector<const char*> keys = {"opName", "reason"};
+        const std::vector<const char*> values = {"BucketizeV2", reason.c_str()};
+        REPORT_PREDEFINED_ERR_MSG("EZ1009", keys, values);
         return ACLNN_ERR_INNER;
     }
 
