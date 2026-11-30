@@ -41,4 +41,4 @@ ACLNN_API aclnnStatus aclnnLSTM(void* workspace, uint64_t workspaceSize, aclOpEx
 }
 #endif
 
-#endif // OP_API_INC_LEVEL2_ACLNN_MAX_POOL3D_WITH_ARGMAX_H_
+#endif // OP_API_INC_LEVEL2_ACLNN_LSTM_H_
