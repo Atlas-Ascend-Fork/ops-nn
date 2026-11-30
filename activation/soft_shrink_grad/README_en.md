@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: Backward operator of [Softshrink](../softshrink/README.md), which computes the gradient of backpropagation. The operator provides NaN protection: when input_x is NaN, the gradient is passed through directly (aligned with the PyTorch behavior).
+- Operator function: Backward operator of [Softshrink](../softshrink/README_en.md), which computes the gradient of backpropagation. The operator provides NaN protection: when input_x is NaN, the gradient is passed through directly (aligned with the PyTorch behavior).
 
 - Formula:
 

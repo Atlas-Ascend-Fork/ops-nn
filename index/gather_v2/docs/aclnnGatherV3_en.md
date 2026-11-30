@@ -137,7 +137,7 @@ aclnnStatus aclnnGatherV3(
         <td>mode</td>
         <td>Input</td>
         <td>Calculation mode.</td>
-        <td>Value range: [0, 2].<ul><li>0: Performance optimization for the scattered-index use case;</li><li>1: Performance optimization for the gathered-index use case.</li><li>2: Supports out-of-bound indices. Currently, only 1 is supported.</li></ul></td>
+        <td>Value range: [0, 2].<ul><li>0: Performance optimization for the scattered-index use case;</li><li>1: Performance optimization for the gathered-index use case.</li><li>2: Supports out-of-bound indices.</li></ul></td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -176,9 +176,12 @@ aclnnStatus aclnnGatherV3(
     </tbody></table>
 
   <!-- npu="A3,910b" id7 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Currently, only 0 is supported for dim and batchDims.
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Currently, only 0 is supported for dim and batchDims, and only 1 is supported for mode (non-1 values trigger an error).
 
   <!-- end id7 -->
+  <!-- npu="950" id8 -->
+  - <term>Ascend 950PR&950DT products</term>: The mode parameter is currently not effective. Any value passed in (including out-of-range values) is ignored without an error, and the behavior is the same as mode=1.
+  <!-- end id8 -->
 
 - **Return Value**
 

@@ -93,7 +93,7 @@ aclnnStatus aclnnGatherV2(
         <td>Input</td>
         <td>Input aclTensor.</td>
         <td>-</td>
-        <td>FLOAT, FLOAT16, INT64, INT32, INT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
+        <td>FLOAT, FLOAT16, INT64, INT32, INT16, UINT16, INT8, UINT8, BOOL, DOUBLE, COMPLEX64, COMPLEX128, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>
@@ -154,6 +154,10 @@ aclnnStatus aclnnGatherV2(
     - <term>Atlas inference products</term>, <term>Atlas training products</term>: The BFLOAT16 data type is not supported.
 
     <!-- end id7 -->
+    <!-- npu="A3,910b,310p,910" id8 -->
+    - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>, and
+      <term>Atlas training products</term>: The UINT16 data type is not supported.
+    <!-- end id8 -->
 
 - **Return Value**
 

@@ -43,13 +43,13 @@ extern "C" {
  * @brief aclnnGatherV2的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  * @param [in] self: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、INT64、INT32、INT16、UINT16、INT8、UINT8、BOOL、DOUBLE、
  * COMPLEX64、COMPLEX128、BFLOAT16，支持非连续的Tensor，数据格式支持ND，数据维度不支持8维以上。
  * @param [in] dim: host侧的整数，数据类型支持INT64。
  * @param [in] index: npu
  * device侧的aclTensor，数据类型支持INT64、INT32，支持非连续的Tensor，数据格式支持ND，数据维度不支持 8维以上。
  * @param [in] out: npu
- * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、INT64、INT32、INT16、INT8、UINT8、BOOL、DOUBLE、
+ * device侧的aclTensor，数据类型支持FLOAT、FLOAT16、INT64、INT32、INT16、UINT16、INT8、UINT8、BOOL、DOUBLE、
  * COMPLEX64、COMPLEX128、BFLOAT16，数据类型需要与self一致，维数等于self维数与index维数之和减一，除dim维扩展为跟index的shape
  * 一样外，其他维长度与self相应维一致，数据格式支持ND。
  * @param [out] workspace_size: 返回用户需要在npu device侧申请的workspace大小。
