@@ -29,10 +29,10 @@ struct SyncBNTrainingUpdateDag {
 
     using castMean = Bind<Vec::Cast<float, T, 0>, inputMean>;
     using castRunningMean = Bind<Vec::Cast<float, T, 0>, inputRunningMean>;
+    // Var 槽位按首次出现顺序编号，调换下面两行顺序会导致 SetVar 索引错位。
     using mulPart1 = Bind<Vec::Muls<float>, castMean, Placeholder::Var<float, 0>>;
-    using mulPart2 = Bind<Vec::Muls<float>, castRunningMean, Placeholder::Var<float, 0>>;
-    using mulPart2Sub = Bind<Vec::Sub<float>, castRunningMean, mulPart2>;
-    using res = Bind<Vec::Add<float>, mulPart1, mulPart2Sub>;
+    using mulPart2 = Bind<Vec::Muls<float>, castRunningMean, Placeholder::Var<float, 1>>;
+    using res = Bind<Vec::Add<float>, mulPart1, mulPart2>;
     using resCast = Bind<Vec::Cast<T, float, 1>, res>;
     using opCopyOut = Bind<Vec::CopyOut<T>, Placeholder::Out0<T>, resCast>;
     using Output = Elems<opCopyOut>;
