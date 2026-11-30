@@ -91,7 +91,7 @@
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用"aclnnSituGluGroupGetWorkspaceSize"接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用"aclnnSituGluGroup"接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSituGluGroupGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSituGluGroup”接口执行计算。
 
 ```cpp
 aclnnStatus aclnnSituGluGroupGetWorkspaceSize(
@@ -99,8 +99,8 @@ aclnnStatus aclnnSituGluGroupGetWorkspaceSize(
     const aclTensor *weightOptional,
     const aclTensor *groupIndexOptional,
     int64_t          dim,
-    double           beta,
-    double           linearBeta,
+    float            beta,
+    float            linearBeta,
     bool             activateLeft,
     int64_t          groupListType,
     const aclTensor *out,
@@ -183,20 +183,20 @@ aclnnStatus aclnnSituGluGroup(
       <td>-</td>
     </tr>
     <tr>
-      <td>beta（double）</td>
+      <td>beta（float）</td>
       <td>输入</td>
       <td>公式中的输入beta，SiTU门控部分的缩放系数。</td>
-      <td>必须为非零值，传入0会返回参数校验失败。</td>
+      <td>必须为有限非零值。beta为float类型，取值须在float32范围内（|beta| ≤ 3.4028e38）；超出该范围会变为±inf，传入0或非有限值（±inf/NaN）均返回参数校验失败。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>linearBeta（double）</td>
+      <td>linearBeta（float）</td>
       <td>输入</td>
       <td>公式中的输入linearBeta，up路径线性tanh的缩放系数。小于等于0时up路径不进行变换。</td>
-      <td>-</td>
+      <td>必须为有限值。linearBeta为float类型，取值须在float32范围内（|linearBeta| ≤ 3.4028e38）；超出该范围会变为±inf，传入非有限值（±inf/NaN）返回参数校验失败；小于等于0时up路径不进行变换。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -279,8 +279,8 @@ aclnnStatus aclnnSituGluGroup(
       <td>x、out存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>x或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -299,6 +299,9 @@ aclnnStatus aclnnSituGluGroup(
       <td>beta的取值为0（公式中会除以beta）。</td>
     </tr>
     <tr>
+      <td>beta或linearBeta为非有限值（超出float32值域，即±inf或NaN）。</td>
+    </tr>
+    <tr>
       <td>weight的数据类型不为FLOAT，或weight元素个数不等于x在dim轴之前各维的乘积。</td>
     </tr>
     <tr>
@@ -306,6 +309,9 @@ aclnnStatus aclnnSituGluGroup(
     </tr>
     <tr>
       <td>groupListType不为0或1。</td>
+    </tr>
+    <tr>
+      <td>out为非连续Tensor。</td>
     </tr>
   </tbody></table>
 
@@ -355,7 +361,7 @@ aclnnStatus aclnnSituGluGroup(
 ## 约束说明
 
 - 确定性说明：aclnnSituGluGroup默认确定性实现。
-- beta必须为非零值，传入0会返回参数校验失败；weightOptional、groupIndexOptional为可选输入，不传时置nullptr。
+- beta必须为有限非零值、linearBeta必须为有限值，且两者均须在float32范围内（|v| ≤ 3.4028e38）；传入0或非有限值（±inf/NaN）会返回参数校验失败；weightOptional、groupIndexOptional为可选输入，不传时置nullptr。
 - groupListType支持0（cumsum模式）和1（count模式），默认0；传入其他值会返回参数校验失败。
 - groupIndexOptional传入时，元素值必须大于等于0：count模式下总量为sum(group_index)，cumsum模式下总量为group_index[-1]（中间元素不参与计算，不要求单调）。总量为0时realBs=0，不写出任何行，输出内容全部未定义；总量大于行数时按行数截断。仅前realBs行写出，其余行内容未定义，调用方需自行掩码。
 - 本算子同时支持Ascend 950与Ascend 350（两者共用arch35实现，支持情况相同）。
@@ -451,8 +457,8 @@ int main()
                                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     int64_t dim = -1;
-    double beta = 1.0;
-    double linear_beta = 0.0;
+    float beta = 1.0f;
+    float linear_beta = 0.0f;
     bool activate_left = true;
     // group_list_type: 0为cumsum模式，1为count模式。
     int64_t group_list_type = 1;

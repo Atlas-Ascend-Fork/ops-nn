@@ -150,7 +150,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Non-contiguous tensors are supported.
+- Input tensors (x/weight/group_index) support non-contiguous layouts; the output `out` must be contiguous — a non-contiguous `out` returns a parameter validation failure (161002).
 - weight and group_index are optional inputs.
 - When group_index is passed, its elements must be greater than or equal to 0: the total is sum(group_index) in count mode, and the last element in cumsum mode (intermediate elements are not used and monotonicity is not required). A zero total means realBs = 0: no row is written and the whole output is undefined. If the total exceeds the row count, realBs is clamped to the row count. Only the first realBs rows are written; the content of the remaining rows is undefined, and the caller must apply masking.
 - group_list_type supports 0 (cumsum mode) and 1 (count mode); the default is 0. It has no effect when group_index is not passed; callers passing count-semantics data must explicitly pass 1. Any other value returns a parameter validation failure.
