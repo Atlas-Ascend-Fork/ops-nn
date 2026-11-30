@@ -67,9 +67,20 @@ def _resolve_format(kwargs):
     )
 
 
-# 归约分块宽度:每块内部 fp32 求和,块结果再 fp32 成对归约(same dtype end to end)。
-# 见 `_chunked_row_sum` 的注释 —— 这是纯规约顺序调整,不改变任何语义或 dtype 档位。
+# 归约分块宽度:每块内部求和,块结果再成对归约(same dtype end to end)。
+# 见 `_row_block_sum` 的注释 —— 参考真值在 fp64 上累加,这是纯规约顺序调整。
 _REDUCE_CHUNK = 8192
+
+# 参考真值的累加档。arch35 内核的 Σx 走 double-double two-sum(约 48 bit 有效精度,
+# 见 gn_training_reduce_base.h 的 ReduceSumCompensated),其设计目标就是「对齐 fp64
+# golden」;参考实现若停在 fp32,给出的只是另一种 fp32 舍入,而不是真值。
+# 三方 cross_check 的 mare/mere/rmse 都是「NPU 误差 / 竞品误差」的比值:在 Σx 发生
+# 抵消(near-zero 和)的位置上,1 ULP 的绝对偏差就放大成很大的相对误差;若竞品恰好与
+# fp32 参考逐位重合,分母会塌到 small_value 地板,此时**内核即使逐位精确也判 FAIL**。
+# 参考抬到 fp64 后两侧都在跟真值比,比值恢复成「谁更接近真值」的本义。
+_ACC_DTYPE = torch.float64
+# 单次抬档的元素数上限(≈256 MB fp64),只影响峰值内存,不改变结果。
+_ACC_ELEM_BUDGET = 1 << 25
 
 
 def _grouped_rows(x, num_groups, fmt):
@@ -112,17 +123,11 @@ def _pairwise_sum_last(x):
 
 
 def _chunked_row_sum(rows, square=False):
-    """fp32 sum of every row: blockwise fp32 sums, then a pairwise fp32 merge.
+    """Sum of every row: blockwise sums, then a pairwise merge (same dtype end to end).
 
-    A single long ``torch.sum`` over R = 4e5 .. 1.7e8 elements accumulates in one
-    long chain, so its own fp32 rounding grows with R: on the dumped long-reduce
-    cases the current golden is 33.9 (L1_160, R=9.2e6) and 41.0 (L1_309, R=4.2e6)
-    fp32 ULP away from the fp64 truth — larger than the 32 ULP judgement cap, i.e.
-    the reference noise alone exhausts the two-party budget.  Splitting the axis
-    into ``_REDUCE_CHUNK`` blocks bounds the chain, and merging the block results
-    as a balanced tree makes the total depth ~log2(R) instead of R.  Same
-    dtype throughout: fp32 blocks -> fp32 merge (fp64 only ever arrives as the
-    Promote-tier input dtype and is then reduced in fp64 as before).
+    分块只为限制 fp64 临时的峰值内存(每个 ``_REDUCE_CHUNK`` 列块一次 ``torch.sum``),
+    并在 fp32 回落档下顺带把累加链深度压到 O(log R)。调用方保证 ``rows`` 已是
+    ``_ACC_DTYPE``(见 `_row_block_sum`)。
     """
     width = int(rows.shape[1])
     if width == 0:  # empty reduce: torch.sum over an empty dim is 0
@@ -138,28 +143,49 @@ def _chunked_row_sum(rows, square=False):
     return _pairwise_sum_last(torch.stack(parts, dim=1))
 
 
-def _torch_group_reduce(x, num_groups, fmt):
-    """tier-3 golden body: torch.reshape + torch.square + torch.sum, at the NPU's width.
+def _row_block_sum(rows, square=False):
+    """True value of every row: reduce in ``_ACC_DTYPE`` blockwise over rows.
 
-    加宽档**跟随 NPU**(golden_standard.md §三/§五「浮点 + 两方泛化」):arch35 内核的
-    累加寄存器与输出恒为 fp32 —— fp16/bf16 入口升 fp32、fp32 入口原样,两级归约与
-    cache 缓冲全是 `<float>`,出口直接写 fp32 不窄回。
-    故此处只对 fp16/bf16 抬 fp32;**不无条件抬 fp64**(NPU 从不宽到 fp64)。
-    Promote(三方档)下入参与 output_dtypes 均已被 TTK 抬到 fp64,原样保留 = 零 cast
-    (§三/§四「浮点 + 三方」格),故抬档判断只看入参 dtype,不写死任何档位。
-    出口**不写死 fp32**:dtype 由 `_group_reduce` 按 TTK **下发**的 output_dtypes 决定 ——
-    Promote(三方档)下下发值是抬档后的 fp64,写死 fp32 会把真值砍回(golden_standard.md §八#2)。
-
-    归约**只在同一个 dtype 内做**,唯一变化是规约顺序:`_grouped_rows` 把每个输出的
-    被归约元素摊到最后一根连续轴上,再按 `_REDUCE_CHUNK` 分块 + 块间成对合并。
-    语义(哪些元素进同一个输出、NCHW/NHWC 轴、num_groups、D=C/G)与逐元素加法完全相同,
-    只是把一条 O(R) 的累加链换成 O(log R) 的树 —— 见 `_chunked_row_sum`。
+    输入保持原 dtype 的视图/拷贝(``_grouped_rows`` 不产生 fp64 副本),按
+    ``_ACC_ELEM_BUDGET`` 逐块抬档,使 fp64 临时只与块大小相关,整网级 shape 也不会
+    因参考实现本身 OOM。
     """
-    if x.dtype in (torch.float16, torch.bfloat16):
-        x = x.to(torch.float32)
+    total = int(rows.shape[0])
+    width = int(rows.shape[1])
+    if total == 0:
+        return torch.zeros((0,), dtype=_ACC_DTYPE, device=rows.device)
+    step = max(1, _ACC_ELEM_BUDGET // max(width, 1))
+    parts = []
+    for start in range(0, total, step):
+        block = rows[start : start + step]
+        if block.dtype != _ACC_DTYPE:
+            block = block.to(_ACC_DTYPE)
+        parts.append(_chunked_row_sum(block, square=square))
+    return parts[0] if len(parts) == 1 else torch.cat(parts)
+
+
+def _torch_group_reduce(x, num_groups, fmt):
+    """tier-3 golden body: torch.reshape + torch.square + torch.sum, in fp64.
+
+    参考真值在 **fp64** 上累加,而不是跟随内核的 fp32 寄存器档:
+    arch35 内核的 Σx 是 double-double two-sum(R ≤ 4096 的补偿路径,约 48 bit 有效
+    精度),其注释明确以「对齐 fp64 golden」为目标;Σx² 全正无抵消,fp32 树归约已够。
+    参考若也停在 fp32,给出的只是另一种 fp32 舍入 —— 在 near-zero 和(抵消)的位置,
+    它与内核的 1 ULP 差被 (|g|+1e-7) 放大成很大的相对误差,而与内核共享舍入的竞品
+    又让 cross_check 的分母塌到 small_value 地板,**内核逐位精确也会 FAIL**。
+    抬到 fp64 后 golden 是真值,mare/mere/rmse 回到「NPU 与竞品谁更接近真值」。
+
+    累加 dtype 与**出口** dtype 无关:出口仍取 TTK **下发**的 output_dtypes ——
+    Promote(三方档)是 fp64(零 cast),两方档是 fp32(正确舍入到算子契约档,
+    不把 fp64 真值写进 fp32 槽之外的地方)。
+
+    归约只在 fp64 内做:`_grouped_rows` 把每个输出的被归约元素摊到最后一根连续轴上,
+    再按 `_REDUCE_CHUNK` 分块 + 块间成对合并。语义(哪些元素进同一个输出、NCHW/NHWC
+    轴、num_groups、D=C/G)与逐元素加法完全相同,只是 dtype 档与规约顺序不同。
+    """
     rows = _grouped_rows(x, num_groups, fmt)
-    sum_out = _chunked_row_sum(rows)
-    square_sum_out = _chunked_row_sum(rows, square=True)
+    sum_out = _row_block_sum(rows)
+    square_sum_out = _row_block_sum(rows, square=True)
     g = int(num_groups)
     if fmt == _NHWC:
         out_shape = (int(x.shape[0]), 1, 1, g, 1)

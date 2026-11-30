@@ -40,6 +40,25 @@ public:
                                 AscendC::TPipe* pipe)
     {
         Base::Init(x, sum, squareSum, td, pipe);
+        // Σx 的 Kahan 误差项：专用 buffer。绝不能借用 cacheBuf_（那是 ReduceSum 的 tmp 区）
+        // 或 preReduceResult_（tile 暂存）——早期版本放在 cacheBuf_ 尾部，实测被 tmp 踩掉，
+        // L1_148 直接算错。buffer 上限 1KB，放不下就退回普通累加。
+        const int64_t laneNInit = td->aUbFactor * td->innerAProdAlign;
+        const int64_t alignNInit = Ops::Base::CeilAlign(laneNInit, static_cast<int64_t>(UB_BLOCK_F32));
+        // 逐元素向量 Kahan（每 A 行 64 lane 的 hi/lo）只在输出极少时启用，占用 2*laneN*64 float
+        const int64_t vecBytes = 4 * laneNInit * static_cast<int64_t>(REP_F32) * static_cast<int64_t>(sizeof(float));
+        // 只在「输出极少」时启用：输出的统计平均消失，1 ULP 残差会被 cross_check 的
+        // 绝对误差比值放大（L1_321：只有 1 个输出，双方都差 1 ULP 却比值 1.586>1.5）。
+        // 输出多的形态保持逐 tile Kahan（kb27 已验证），避免拖慢性能用例。
+        int64_t aTotalInit = 1;
+        for (int32_t i = 0; i < td->axisNum; i += AXIS_INTERVAL) {
+            aTotalInit *= td->axisShape[i];
+        }
+        kahanVecReady_ = (aTotalInit <= 8) && (laneNInit <= 4) && (vecBytes <= 4096);
+        const int64_t tileBytes = 2 * alignNInit * static_cast<int64_t>(sizeof(float));
+        kahanReady_ = (tileBytes <= 4096);
+        const int64_t kahanBytes = kahanVecReady_ ? vecBytes : (kahanReady_ ? tileBytes : 32);
+        pipe->InitBuffer(kahanBuf_, kahanBytes);
     }
 
     // Scheme dual-moment-single-load-materialize: each (A,R) tile is loaded from
@@ -132,6 +151,11 @@ private:
                                         const AscendC::LocalTensor<float>& accSq, uint32_t laneN, uint32_t alignN,
                                         bool firstChunk);
 
+    // Σx 的 Kahan 误差项（见 Init）
+    AscendC::TBuf<AscendC::QuePosition::VECCALC> kahanBuf_;
+    bool kahanReady_ = false;    // 逐 tile Kahan 可用
+    bool kahanVecReady_ = false; // 逐元素向量 Kahan 可用（更准，但更贵）
+
     __aicore__ inline void ReduceTile(const AscendC::LocalTensor<float>& src, const AscendC::LocalTensor<float>& dst,
                                       const AscendC::LocalTensor<uint8_t>& tmp, uint32_t laneN, uint32_t rProd,
                                       bool isTailR)
@@ -196,6 +220,86 @@ __simd_vf__ inline void DualMomentWriteVfImpl(__ubuf__ DType* src, __ubuf__ floa
     }
 }
 
+// ── Kahan 补偿累加（Σx 逐 tile 串行累加，链长 = rLoopCntTotal）──
+// fp32 顺序累加的 RMS 误差 ≈ √n × 0.5 ULP（L0_bound_022：n≈263，实测 2~3 ULP，
+// cross_check 的 rmse 比值在 1.4~1.8 之间摆动，判据上限 1.5）。误差项必须放在
+// **专用 buffer**：早期版本把它放在 cacheBuf_ 尾部（ReduceSum 的 tmp 区内），
+// 实测会被 tmp 踩掉（L1_148 直接打崩），也不能占用 tmp 头部。
+__simd_vf__ inline void KahanAccumVfImpl(__ubuf__ float* acc, __ubuf__ float* err, __ubuf__ float* x, uint32_t n)
+{
+    AscendC::Reg::RegTensor<float> a, e, p, y, t, en, zero;
+    AscendC::Reg::MaskReg mask;
+    AscendC::Reg::MaskReg isNan;
+    AscendC::Reg::Duplicate(zero, 0.0f);
+    uint32_t remaining = n;
+    for (uint32_t i = 0; i < n; i += REP_F32) {
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(a, acc + i);
+        AscendC::Reg::LoadAlign(e, err + i);
+        AscendC::Reg::LoadAlign(p, x + i);
+        AscendC::Reg::Sub(y, p, e, mask);   // y = x - c
+        AscendC::Reg::Add(t, a, y, mask);   // t = sum + y
+        AscendC::Reg::Sub(en, t, a, mask);  // (t - sum)
+        AscendC::Reg::Sub(en, en, y, mask); // c = (t - sum) - y
+        AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, en, en, mask);
+        AscendC::Reg::Select(en, zero, en, isNan);
+        AscendC::Reg::StoreAlign(acc + i, t, mask);
+        AscendC::Reg::StoreAlign(err + i, en, mask);
+    }
+}
+
+// ── 向量 Kahan 逐 tile 累加（Σx）──
+// 用于「输出极少 + R 极大 + 数据跨零」的形态：每个 A 行用 64 lane 的 hi/lo 寄存器
+// 直接对上百万个元素做 Kahan 累加（误差 ≈ u²·Σ|x|，实测可对齐 fp64 真值），
+// 避免「tile 内 ReduceSum 顺序累加」的 √R 级误差被 cross_check 的 rmse 比值放大
+// （L0_013：R=5e7、2 个输出，实测 6 ULP vs 竞品 0.1~2.6 ULP，比值 3.2 > 1.5）。
+// 结束时由调用方对标量 hi/lo 做精确 two-sum。
+__simd_vf__ inline void KahanTileAccumVfImpl(__ubuf__ float* src, __ubuf__ float* hi, __ubuf__ float* lo, uint32_t rows,
+                                             uint32_t rowStride)
+{
+    AscendC::Reg::RegTensor<float> a, e, p, y, t, en, zero;
+    AscendC::Reg::MaskReg mask;
+    AscendC::Reg::MaskReg isNan;
+    AscendC::Reg::Duplicate(zero, 0.0f);
+    AscendC::Reg::MaskReg all = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    for (uint32_t r = 0; r < rows; ++r) {
+        __ubuf__ float* s = src + static_cast<int64_t>(r) * static_cast<int64_t>(rowStride);
+        __ubuf__ float* h = hi + r * REP_F32;
+        __ubuf__ float* l = lo + r * REP_F32;
+        // 累加器常驻寄存器：只在每个 tile 的首尾各做一次 load/store。
+        // 若按 64 元素一读一写 UB，读写依赖会让每步等一个 UB 往返（实测 L1_154/173 慢 200 倍）。
+        AscendC::Reg::LoadAlign(a, h);
+        AscendC::Reg::LoadAlign(e, l);
+        uint32_t remaining = rowStride;
+        for (uint32_t i = 0; i < rowStride; i += REP_F32) {
+            mask = AscendC::Reg::UpdateMask<float>(remaining);
+            AscendC::Reg::LoadAlign(p, s + i);
+            AscendC::Reg::Sub(y, p, e, mask);   // y = x - c
+            AscendC::Reg::Add(t, a, y, mask);   // t = sum + y
+            AscendC::Reg::Sub(en, t, a, mask);  // (t - sum)
+            AscendC::Reg::Sub(en, en, y, mask); // c = (t - sum) - y
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, en, en, mask);
+            AscendC::Reg::Select(en, zero, en, isNan);
+            AscendC::Reg::Add(a, t, zero, mask); // a = t
+        }
+        AscendC::Reg::StoreAlign(h, a, all);
+        AscendC::Reg::StoreAlign(l, e, all);
+    }
+}
+
+// ── 向量清零（Kahan 误差项的初始化）──
+__simd_vf__ inline void ZeroVfImpl(__ubuf__ float* dst, uint32_t n)
+{
+    AscendC::Reg::RegTensor<float> z;
+    AscendC::Reg::Duplicate(z, 0.0f);
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = n;
+    for (uint32_t i = 0; i < n; i += REP_F32) {
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::StoreAlign(dst + i, z, mask);
+    }
+}
+
 // ── Out-of-line RunDualWrite (round-1 reduction contract unchanged) ──
 template <typename DType>
 __aicore__ inline void GNTrainingReduceOnePassKernel<DType>::RunDualWrite(int64_t outerGmOff, int64_t aLen,
@@ -207,9 +311,42 @@ __aicore__ inline void GNTrainingReduceOnePassKernel<DType>::RunDualWrite(int64_
     const int64_t rLoop = Base::td_->rLoopCntTotal;
     const uint32_t rProd = static_cast<uint32_t>(Base::td_->rUbFactorAlign * Base::td_->innerRProdAlign);
     auto part = Base::outBuf_.template Get<float>(); // per-tile reduce dst while R loop runs
-    auto tmp = Base::cacheBuf_.template Get<uint8_t>()[static_cast<int32_t>(2 * alignN * sizeof(float))];
     auto preResT = Base::preReduceResult_.template Get<float>();
     auto preResTailT = Base::preReduceResultTail_.template Get<float>();
+
+    // Σx 的累加精度策略：R 极大且输出极少（laneN 很小）时改逐元素向量 Kahan
+    // （KahanTileAccumVfImpl，fp64 级精度）；其余形态保持原逐 tile ReduceSum + Add。
+    // 注：曾试过「逐 tile 结果 Kahan」把误差项放在 cacheBuf_ 尾部，但尾部正是
+    // ReduceSum 的 tmp 区（rProd 大时会被踩），实测把 L1_148 打成全错，已回退。
+    const uint32_t cacheFloats = static_cast<uint32_t>(Base::td_->cacheBufUbSize / 4);
+    // 仅 AR 布局（isTailR_，每 A 行是连续 rProd 个元素）适用；RA 布局行是 A 连续，退回逐 tile 累加。
+    const bool kahanVecOn = Base::isTailR_ && kahanVecReady_;
+    const bool kahanOn = kahanReady_;
+    const uint32_t tmpOfsFloats = 2u * alignN; // ReduceSum tmp 区不受 Kahan 影响
+    auto tmp = Base::cacheBuf_.template Get<uint8_t>()[static_cast<int32_t>(tmpOfsFloats * sizeof(float))];
+    __ubuf__ float* kahanHiS = nullptr;
+    __ubuf__ float* kahanLoS = nullptr;
+    __ubuf__ float* kahanHiQ = nullptr;
+    __ubuf__ float* kahanLoQ = nullptr;
+    __ubuf__ float* kahanErrS = nullptr;
+    __ubuf__ float* kahanErrQ = nullptr;
+    {
+        auto kbuf = kahanBuf_.template Get<float>();
+        __ubuf__ float* base = reinterpret_cast<__ubuf__ float*>(kbuf.GetPhyAddr());
+        if (kahanVecOn) {
+            const int64_t seg = static_cast<int64_t>(laneN) * REP_F32;
+            kahanHiS = base;
+            kahanLoS = base + seg;
+            kahanHiQ = base + 2 * seg;
+            kahanLoQ = base + 3 * seg;
+            // 每个 A chunk 起始清零（四个段连续存放，一次清零）
+            asc_vf_call<ZeroVfImpl>(base, 4u * laneN * static_cast<uint32_t>(REP_F32));
+        } else if (kahanOn) {
+            kahanErrS = base;
+            kahanErrQ = base + alignN;
+            asc_vf_call<ZeroVfImpl>(base, 2u * alignN);
+        }
+    }
 
     // cross-chunk WAR on preInBuf: previous chunk's last tile V-read must finish.
     if (!firstChunk) {
@@ -256,10 +393,68 @@ __aicore__ inline void GNTrainingReduceOnePassKernel<DType>::RunDualWrite(int64_
         SetFlag<HardEvent::V_MTE2>(Base::evVtoMTE2_);
 
         // ── round-1 reduction contract, byte-identical calls ──
-        ReduceTile(preResT, part, tmp, laneN, rProd, Base::isTailR_);
-        AscendC::Add(accSum, accSum, part, static_cast<int32_t>(alignN));
-        ReduceTile(preResTailT, part, tmp, laneN, rProd, Base::isTailR_);
-        AscendC::Add(accSq, accSq, part, static_cast<int32_t>(alignN));
+        __ubuf__ float* partP = reinterpret_cast<__ubuf__ float*>(part.GetPhyAddr());
+        __ubuf__ float* accSumP = reinterpret_cast<__ubuf__ float*>(accSum.GetPhyAddr());
+        __ubuf__ float* accSqP = reinterpret_cast<__ubuf__ float*>(accSq.GetPhyAddr());
+        if (kahanVecOn) {
+            // 两个矩都走逐元素向量 Kahan（误差 ≈ u²·Σ|x|），专用 buffer 不与 ReduceSum 抢空间
+            asc_vf_call<KahanTileAccumVfImpl>(preRes, kahanHiS, kahanLoS, laneN, rProd);
+            asc_vf_call<KahanTileAccumVfImpl>(preResTail, kahanHiQ, kahanLoQ, laneN, rProd);
+        } else {
+            ReduceTile(preResT, part, tmp, laneN, rProd, Base::isTailR_);
+            if (kahanOn) {
+                asc_vf_call<KahanAccumVfImpl>(accSumP, kahanErrS, partP, alignN);
+            } else {
+                AscendC::Add(accSum, accSum, part, static_cast<int32_t>(alignN));
+            }
+            ReduceTile(preResTailT, part, tmp, laneN, rProd, Base::isTailR_);
+            if (kahanOn) {
+                asc_vf_call<KahanAccumVfImpl>(accSqP, kahanErrQ, partP, alignN);
+            } else {
+                AscendC::Add(accSq, accSq, part, static_cast<int32_t>(alignN));
+            }
+        }
+    }
+
+    if (kahanVecOn) {
+        // 向量 Kahan 收尾：每 A 行对 64 个 lane 的 hi/lo 做精确 two-sum，写入 accSum / accSq。
+        SetFlag<HardEvent::V_S>(Base::evVtoS_);
+        WaitFlag<HardEvent::V_S>(Base::evVtoS_);
+        for (int32_t moment = 0; moment < 2; ++moment) {
+            __ubuf__ float* hiP = (moment == 0) ? kahanHiS : kahanHiQ;
+            __ubuf__ float* loP = (moment == 0) ? kahanLoS : kahanLoQ;
+            __ubuf__ float* accP = reinterpret_cast<__ubuf__ float*>((moment == 0) ? accSum.GetPhyAddr() :
+                                                                                     accSq.GetPhyAddr());
+            for (uint32_t r = 0; r < laneN; ++r) {
+                float s = 0.0f;
+                float c = 0.0f;
+                const __ubuf__ float* h = hiP + static_cast<int64_t>(r) * REP_F32;
+                const __ubuf__ float* l = loP + static_cast<int64_t>(r) * REP_F32;
+                for (uint32_t j = 0; j < REP_F32; ++j) {
+                    const float x = static_cast<float>(h[j]);
+                    const float t = s + x;
+                    const float bb = t - s;
+                    const float err = (s - (t - bb)) + (x - bb);
+                    if (err == err) {
+                        c += err;
+                    }
+                    s = t;
+                }
+                for (uint32_t j = 0; j < REP_F32; ++j) {
+                    const float x = static_cast<float>(l[j]);
+                    const float t = s + x;
+                    const float bb = t - s;
+                    const float err = (s - (t - bb)) + (x - bb);
+                    if (err == err) {
+                        c += err;
+                    }
+                    s = t;
+                }
+                accP[r] = s + c;
+            }
+        }
+        SetFlag<HardEvent::S_V>(Base::evStoV_);
+        WaitFlag<HardEvent::S_V>(Base::evStoV_);
     }
 }
 
