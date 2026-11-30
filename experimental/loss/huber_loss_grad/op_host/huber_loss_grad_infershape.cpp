@@ -33,6 +33,7 @@ using namespace ge;
 namespace ops {
 
 static constexpr int64_t IDX_0 = 0;
+static constexpr int64_t IDX_1 = 1;
 
 static ge::graphStatus InferShapeHuberLossGrad(gert::InferShapeContext* context)
 {
@@ -54,8 +55,14 @@ static ge::graphStatus InferDataTypeHuberLossGrad(gert::InferDataTypeContext* co
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeHuberLossGrad");
 
-    ge::DataType inputDataType = context->GetInputDataType(IDX_0);
-    context->SetOutputDataType(IDX_0, inputDataType);
+    ge::DataType predictionsDataType = context->GetInputDataType(IDX_0);
+    ge::DataType targetsDataType = context->GetInputDataType(IDX_1);
+    OP_CHECK_IF(predictionsDataType != targetsDataType,
+                OP_LOGE(context, "predictions and targets dtype mismatch: %d vs %d",
+                        static_cast<int>(predictionsDataType), static_cast<int>(targetsDataType)),
+                return ge::GRAPH_FAILED);
+
+    context->SetOutputDataType(IDX_0, predictionsDataType);
 
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeHuberLossGrad");
     return GRAPH_SUCCESS;

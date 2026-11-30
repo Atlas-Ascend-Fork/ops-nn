@@ -52,3 +52,24 @@ TEST_F(HuberLossGradInfershape, huber_loss_grad_infershape_test1)
     auto output = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
     ASSERT_EQ(Ops::Base::ToString(*output), "[1, -1, -1, 64]");
 }
+
+TEST_F(HuberLossGradInfershape, rejects_mismatched_input_dtypes)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("HuberLossGrad");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferDataTypeFunc = opImpl->infer_datatype;
+    ASSERT_NE(inferDataTypeFunc, nullptr);
+
+    auto holder = gert::InferDataTypeContextFaker()
+                      .SetOpType("HuberLossGrad")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(inferDataTypeFunc(context), ge::GRAPH_FAILED);
+}

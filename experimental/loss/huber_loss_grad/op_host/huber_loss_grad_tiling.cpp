@@ -179,6 +179,17 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 
 static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
 {
+    auto predictionsDesc = context->GetInputDesc(0);
+    auto targetsDesc = context->GetInputDesc(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictionsDesc);
+    OP_CHECK_NULL_WITH_CONTEXT(context, targetsDesc);
+    auto dt = predictionsDesc->GetDataType();
+    auto targetsDt = targetsDesc->GetDataType();
+    OP_CHECK_IF(dt != targetsDt,
+                OP_LOGE(context, "predictions and targets dtype mismatch: %d vs %d", static_cast<int>(dt),
+                        static_cast<int>(targetsDt)),
+                return ge::GRAPH_FAILED);
+
     // 1. 获取平台运行时信息
     uint64_t ubSize;
     int64_t coreNum;
@@ -186,7 +197,6 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     // 2. 获取输入信息
-    auto dt = context->GetInputDesc(0)->GetDataType();
     uint32_t inputNum = context->GetInputShape(0)->GetStorageShape().GetShapeSize();
     uint32_t typeLength = 0;
     ge::TypeUtils::GetDataTypeLength(dt, typeLength);
