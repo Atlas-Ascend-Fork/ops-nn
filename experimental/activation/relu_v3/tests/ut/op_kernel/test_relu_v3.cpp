@@ -53,6 +53,11 @@ protected:
 
 TEST_F(relu_v3_test, test_case_0)
 {
+    auto x_type = GetTorchType<DTYPE_X>();
+    auto x_shape = "(25, 7, 20, 8, 16)";
+    auto x_range = "(-2.0, 2.0)";
+    ASSERT_EQ(ExecuteCommand("python", "gen_data.py", x_type, x_shape, x_range), 0) << "gen_data.py failed";
+
     size_t x_size = 448000 * sizeof(DTYPE_X);
     size_t y_size = 448000 * sizeof(DTYPE_Y);
     size_t mask_size = 56000 * sizeof(DTYPE_MASK);
@@ -71,12 +76,13 @@ TEST_F(relu_v3_test, test_case_0)
     ICPU_SET_TILING_KEY(0);
     SetKernelMode(KernelMode::AIV_MODE);
 
-    auto x_type = GetTorchType<DTYPE_X>();
-    auto x_shape = "(25, 7, 20, 8, 16)";
-    auto x_range = "(-2.0, 2.0)";
-    ExecuteCommand("python", "gen_data.py", x_type, x_shape, x_range);
-
-    ReadFile("x.bin", x_size, x, x_size);
+    if (!ReadFile("x.bin", x_size, x, x_size)) {
+        GmFree(x);
+        GmFree(y);
+        GmFree(mask);
+        GmFree(tiling);
+        FAIL() << "x.bin is missing or incomplete";
+    }
 
     ICPU_RUN_KF(relu_v3<0>, block_dim, x, y, mask, workspace, tiling);
 
