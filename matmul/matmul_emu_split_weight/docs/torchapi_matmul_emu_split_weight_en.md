@@ -40,11 +40,11 @@
 - Offline weight splitting formula:
 
   $$
-  W_{high} = \text{BF16}(W_{fp32})
+  W_{high} = \text{BF16}(W_{FP32})
   $$
 
   $$
-  W_{low} = \text{BF16}\left(\frac{W_{fp32} - W_{high}.float()}{scale}\right)
+  W_{low} = \text{BF16}\left(\frac{W_{FP32} - W_{high}.float()}{scale}\right)
   $$
 
 ## Function Prototype
@@ -154,7 +154,7 @@ cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low, *, w_low_scale=0.00390625,
 
 - This API supports use in inference scenarios.
 - x, w_high, and w_low must be of bfloat16 data type. Only ND data format is supported.
-- x, w_high, w_low, and y must be 2-dimensional.
+- x, w_high, w_low, and result must be 2-dimensional.
 - The shape of x is (M, K), the shape of w_high is (K, N), and the shape of w_low must be exactly the same as w_high.
 - The K dimension of x must match the K dimension of w_high/w_low.
 - M, K, and N are in the range (0, INT32_MAX].
@@ -175,11 +175,13 @@ Defaults to a deterministic computation.
   import torch_npu
   import cann_ops_nn
 
+  # Single-operator mode call example: dual-path BF16 GEMM fusion emulating FP32-precision matrix multiplication
   M, K, N = 128, 256, 128
-  x = torch.randn(M, K, dtype=torch.bfloat16).npu()
-  w_high = torch.randn(K, N, dtype=torch.bfloat16).npu()
-  w_low = torch.randn(K, N, dtype=torch.bfloat16).npu()
+  x = torch.randn(M, K, dtype=torch.bfloat16).npu()       # Activation matrix, (M, K)
+  w_high = torch.randn(K, N, dtype=torch.bfloat16).npu()  # High-order weight, (K, N)
+  w_low = torch.randn(K, N, dtype=torch.bfloat16).npu()   # Low-order residual weight, (K, N); the shape must be exactly the same as w_high
 
   result = cann_ops_nn.matmul_emu_split_weight(x, w_high, w_low)
+  # Expected output: result is a float32 matrix of shape (M, N)
   print("result: ", result)
   ```

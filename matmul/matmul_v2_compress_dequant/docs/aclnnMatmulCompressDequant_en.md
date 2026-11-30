@@ -120,7 +120,7 @@ aclnnStatus aclnnMatmulCompressDequant(
     <tr>
       <td>bias</td>
       <td>Input</td>
-      <td>Bias term in the matrix multiplication computation.</td>
+      <td>Required bias term in the matrix multiplication computation. Pass a non-null pointer.</td>
       <td>n is a multiple of 64 and greater than or equal to 128.</td>
       <td>INT32</td>
       <td>ND</td>

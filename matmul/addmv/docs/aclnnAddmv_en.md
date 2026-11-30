@@ -156,7 +156,8 @@ aclnnStatus aclnnAddmv(
         <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
         <li>1: ALLOW_FP32_DOWN_PRECISION, allows downgrading the input data precision for computation.</li>
         <li>2: USE_FP16, allows downgrading the input precision to FLOAT16 for computation.</li>
-        <li>3: USE_HF32, allows downgrading the input precision to the data type HFLOAT32 for computation.</li></ul>
+        <li>3: USE_HF32, allows downgrading the input precision to the data type HFLOAT32 for computation.</li>
+        <li>4: USE_FP32_ADD. Atlas A2 products treat this value as 0 (KEEP_DTYPE).</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>

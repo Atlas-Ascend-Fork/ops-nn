@@ -65,7 +65,7 @@
   <tr>
     <td>bias</td>
     <td>输入张量</td>
-    <td>偏置项，支持空指针传入。</td>
+    <td>偏置项，不支持空指针传入。</td>
     <td>INT32</td>
     <td>ND</td>
   </tr>

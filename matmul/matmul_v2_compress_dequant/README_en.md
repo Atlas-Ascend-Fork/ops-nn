@@ -67,7 +67,7 @@ English | [简体中文](./README.md)
   <tr>
     <td>bias</td>
     <td>Input tensor</td>
-    <td>The bias term. Passing a null pointer is supported.</td>
+    <td>The bias term. Passing a null pointer is not supported.</td>
     <td>INT32</td>
     <td>ND</td>
   </tr>
