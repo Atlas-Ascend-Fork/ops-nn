@@ -20,6 +20,8 @@
 namespace GroupNormV2 {
 using namespace AscendC;
 using namespace AscendC::Reg;
+
+constexpr int64_t SECOND_TO_LAST_LOOP_OFFSET = 2;
 using AscendC::Reg::MaskReg;
 using AscendC::Reg::RegTensor;
 using AscendC::Reg::UnalignRegForLoad;

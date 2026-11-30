@@ -64,7 +64,8 @@ public:
                 numPerCoreOneLoop = numPerCoreTail;
             }
             isLastNormalizeCall = (i == numPerCoreLoop - 1);
-            isTailCallSingleChunk = (i == numPerCoreLoop - 2) && (numPerCoreTail <= onceNumPerCore);
+            isTailCallSingleChunk = (i == numPerCoreLoop - SECOND_TO_LAST_LOOP_OFFSET) &&
+                                    (numPerCoreTail <= onceNumPerCore);
             CalNormalize(i * innerNumPerCore, numPerCoreOneLoop, eventIDVToMte2, eventIDVToMte2Ping,
                          eventIDVToMte2Pong);
             ProcessMeanAndRstd<T1>(meanTensor, meanOutTensor, meanGm, rstdTensor, rstdOutTensor, rstdGm,

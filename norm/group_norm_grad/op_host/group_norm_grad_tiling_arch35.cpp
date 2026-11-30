@@ -383,7 +383,7 @@ ge::graphStatus GroupNormGradRegBaseMixTiling::Stage2Mode2Tiling()
 
         int64_t cTileNum = 0;
         cTileNum = (commonParams.ubSizePlatForm - FLOAT16_DTYPE_BYTES * UB_COPIES_4) /
-                   (CONST_THREE * nTileNum + CONST_TWO + cacheBufferCount) / sizeof(float);
+                   (CONST_THREE * nTileNum + CONST_TWO + cacheBufferCount + CONST_ONE) / sizeof(float);
         cTileNum = cTileNum / cTileNumBase * cTileNumBase;
 
         if ((cTileNum < cBlockFactor && nTileNum != nTileNumList[0]) || cTileNum <= 0) {
