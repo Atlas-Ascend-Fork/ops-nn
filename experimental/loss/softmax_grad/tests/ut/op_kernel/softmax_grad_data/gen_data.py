@@ -20,9 +20,15 @@ import sys
 import os
 import numpy as np
 
+MANAGED_OUTPUT_FILES = {
+    f"{d_type}_{name}_t_softmax_grad.bin"
+    for d_type in ("float32", "float16", "bfloat16")
+    for name in ("y", "dy", "golden_dx")
+}
+
 
 def parse_str_to_shape_list(shape_str):
-    shape_str = shape_str.strip('(').strip(')')
+    shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return np.array(shape_list)
 
@@ -63,31 +69,32 @@ def gen_data_and_golden(shape_str, d_type="float32"):
         golden = softmax_grad_golden(
             tmp_y.astype(np.float32), tmp_dy.astype(np.float32)
         )
-        pack_as_bf16(tmp_y).tofile(
-            "bfloat16_y_t_softmax_grad.bin"
-        )
-        pack_as_bf16(tmp_dy).tofile(
-            "bfloat16_dy_t_softmax_grad.bin"
-        )
-        pack_as_bf16(golden).tofile(
-            "bfloat16_golden_dx_t_softmax_grad.bin"
-        )
+        output_data = {
+            "bfloat16_y_t_softmax_grad.bin": pack_as_bf16(tmp_y),
+            "bfloat16_dy_t_softmax_grad.bin": pack_as_bf16(tmp_dy),
+            "bfloat16_golden_dx_t_softmax_grad.bin": pack_as_bf16(golden),
+        }
     else:
         tmp_y = tmp_y.astype(np_type)
         tmp_dy = tmp_dy.astype(np_type)
         golden = softmax_grad_golden(
             tmp_y.astype(np.float32), tmp_dy.astype(np.float32)
         )
+        output_data = {
+            f"{d_type}_y_t_softmax_grad.bin": tmp_y,
+            f"{d_type}_dy_t_softmax_grad.bin": tmp_dy,
+            f"{d_type}_golden_dx_t_softmax_grad.bin": golden.astype(np_type),
+        }
 
-        tmp_y.tofile(f"{d_type}_y_t_softmax_grad.bin")
-        tmp_dy.tofile(f"{d_type}_dy_t_softmax_grad.bin")
-        golden.astype(np_type).tofile(f"{d_type}_golden_dx_t_softmax_grad.bin")
+    for file_name in MANAGED_OUTPUT_FILES:
+        if os.path.exists(file_name):
+            os.remove(file_name)
+    for file_name, data in output_data.items():
+        data.tofile(file_name)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
