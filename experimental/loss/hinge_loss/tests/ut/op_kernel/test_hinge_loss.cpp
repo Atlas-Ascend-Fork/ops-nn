@@ -43,8 +43,8 @@ class HingeLossTest : public testing::Test {
 protected:
     static void SetUpTestCase()
     {
-        kernel_ut::SetupTestEnvironment("experimental/loss/hinge_loss/tests/ut/op_kernel/hinge_loss_data",
-                                        "hinge_loss_data");
+        ASSERT_TRUE(kernel_ut::SetupTestEnvironment("experimental/loss/hinge_loss/tests/ut/op_kernel/hinge_loss_data",
+                                                    "hinge_loss_data"));
     }
 
     template <uint32_t schMode>
