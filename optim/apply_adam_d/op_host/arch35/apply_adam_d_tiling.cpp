@@ -26,7 +26,6 @@
 using namespace ge;
 
 namespace optiling {
-const uint64_t SYS_WORKSPACE = 32; // 16M
 
 constexpr int32_t VAR_INDEX = 0;
 constexpr int32_t M_INDEX = 1;
@@ -43,6 +42,8 @@ constexpr int32_t VAR_OUT_INDEX = 0;
 constexpr int32_t M_OUT_INDEX = 1;
 constexpr int32_t V_OUT_INDEX = 2;
 constexpr int32_t OUTPUT_NUM = 3;
+constexpr const char* kInputNames[] = {"var", "m",     "v",     "beta1_power", "beta2_power",
+                                       "lr",  "beta1", "beta2", "epsilon",     "grad"};
 
 class ApplyAdamDTiling {
 public:
@@ -53,7 +54,6 @@ public:
 
 protected:
     ge::graphStatus SetTilingData();
-    bool CheckIsScalar(int32_t inputIdx);
     ge::graphStatus CheckShape();
     ge::graphStatus CheckDtype();
 
@@ -76,7 +76,13 @@ ge::graphStatus ApplyAdamDTiling::SetTilingData()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, rawTilingData);
 
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    currentWorkspace[0] = SYS_WORKSPACE;
+    OP_CHECK_IF(currentWorkspace == nullptr,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing tiling currentWorkspace"),
+                return ge::GRAPH_FAILED);
+    fe::PlatFormInfos* platformInfoPtr = tilingContext_->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    currentWorkspace[0] = static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize());
 
     if (this->varDtype_ == ge::DT_FLOAT16) {
         tilingContext_->SetTilingKey(101UL);
@@ -96,8 +102,6 @@ ge::graphStatus ApplyAdamDTiling::CheckDtype()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, varDesc);
 
     this->varDtype_ = varDesc->GetDataType();
-    static const char* kInputNames[] = {"var", "m",     "v",     "beta1_power", "beta2_power",
-                                        "lr",  "beta1", "beta2", "epsilon",     "grad"};
     static const char* kOutputNames[] = {"var", "m", "v"};
 
     for (int32_t inputIdx = M_INDEX; inputIdx < INPUT_NUM; inputIdx++) {
@@ -134,31 +138,44 @@ ge::graphStatus ApplyAdamDTiling::CheckDtype()
     return ge::GRAPH_SUCCESS;
 }
 
-bool ApplyAdamDTiling::CheckIsScalar(int32_t inputIdx)
-{
-    auto inputShape = tilingContext_->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
-    auto storageShape = inputShape->GetStorageShape();
-    if (storageShape.IsScalar() || storageShape.GetShapeSize() == 1) {
-        return true;
-    }
-    return false;
-}
-
 ge::graphStatus ApplyAdamDTiling::CheckShape()
 {
-    OP_CHECK_IF(!CheckIsScalar(BETA1_POWER_INDEX),
-                OP_LOGE(tilingContext_->GetNodeName(), "Input beta1_power must be scalar."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckIsScalar(BETA2_POWER_INDEX),
-                OP_LOGE(tilingContext_->GetNodeName(), "Input beta2_power must be scalar."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckIsScalar(LR_INDEX), OP_LOGE(tilingContext_->GetNodeName(), "Input lr must be scalar."),
+    const auto* varShapePtr = tilingContext_->GetInputShape(VAR_INDEX);
+    OP_CHECK_IF(varShapePtr == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(tilingContext_->GetNodeName(), kInputNames[VAR_INDEX]),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckIsScalar(BETA1_INDEX), OP_LOGE(tilingContext_->GetNodeName(), "Input beta1 must be scalar."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckIsScalar(BETA2_INDEX), OP_LOGE(tilingContext_->GetNodeName(), "Input beta2 must be scalar."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckIsScalar(EPSILON_INDEX), OP_LOGE(tilingContext_->GetNodeName(), "Input epsilon must be scalar."),
-                return ge::GRAPH_FAILED);
+    const auto& varShape = varShapePtr->GetStorageShape();
+
+    constexpr int32_t tensorInputs[] = {M_INDEX, V_INDEX, GRAD_INDEX};
+    for (int32_t inputIdx : tensorInputs) {
+        const auto* inputShape = tilingContext_->GetInputShape(inputIdx);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(tilingContext_->GetNodeName(), kInputNames[inputIdx]),
+                    return ge::GRAPH_FAILED);
+        const auto& shape = inputShape->GetStorageShape();
+        if (shape != varShape) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext_->GetNodeName(), kInputNames[inputIdx],
+                                                  Ops::Base::ToString(shape).c_str(),
+                                                  "Expected the same shape as input var");
+            return ge::GRAPH_FAILED;
+        }
+    }
+
+    constexpr int32_t scalarInputs[] = {BETA1_POWER_INDEX, BETA2_POWER_INDEX, LR_INDEX,
+                                        BETA1_INDEX,       BETA2_INDEX,       EPSILON_INDEX};
+    for (int32_t inputIdx : scalarInputs) {
+        const auto* inputShape = tilingContext_->GetInputShape(inputIdx);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(tilingContext_->GetNodeName(), kInputNames[inputIdx]),
+                    return ge::GRAPH_FAILED);
+        const auto& shape = inputShape->GetStorageShape();
+        if (!shape.IsScalar() && shape.GetShapeSize() != 1) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext_->GetNodeName(), kInputNames[inputIdx],
+                                                  Ops::Base::ToString(shape).c_str(),
+                                                  "Expected a scalar or a tensor with one element");
+            return ge::GRAPH_FAILED;
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 

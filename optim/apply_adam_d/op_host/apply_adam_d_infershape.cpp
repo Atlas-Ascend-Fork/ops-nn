@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file apply_adam_d_inershape.cpp
+ * \file apply_adam_d_infershape.cpp
  * \brief
  */
 #include "log/log.h"
