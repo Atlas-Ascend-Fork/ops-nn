@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: The backward API of [aclnnHardshrink](../../hard_shrink/docs/aclnnHardshrink.md). It computes the gradient gradInput for backward propagation.
+- Description: The backward API of [aclnnHardshrink](../../hard_shrink/docs/aclnnHardshrink_en.md). It computes the gradient gradInput for backward propagation.
 - Formula:
 
   $$
