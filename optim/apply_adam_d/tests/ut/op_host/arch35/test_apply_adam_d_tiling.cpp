@@ -74,7 +74,8 @@ static void RunApplyAdamDTilingCase(ge::DataType varDtype, bool useNesterov, int
     EXPECT_EQ(tilingInfo.tilingKey, expectTilingKey);
     EXPECT_EQ(tilingInfo.blockNum, 58);
     ASSERT_EQ(tilingInfo.workspaceSizes.size(), 1u);
-    EXPECT_EQ(tilingInfo.workspaceSizes[0], 32u);
+    // GetLibApiWorkSpaceSize() 于 UT faker 平台(ascend950)返回 16MB
+    EXPECT_EQ(tilingInfo.workspaceSizes[0], 16777216u);
     std::string tilingDataStr;
     for (size_t i = 0; i < tilingInfo.tilingDataSize / sizeof(int64_t); ++i) {
         tilingDataStr += std::to_string(reinterpret_cast<const int64_t*>(tilingInfo.tilingData.get())[i]);
@@ -106,4 +107,26 @@ TEST_F(ApplyAdamDTilingTest, apply_adam_d_tiling_float16_nesterov)
 TEST_F(ApplyAdamDTilingTest, apply_adam_d_tiling_float_nesterov)
 {
     RunApplyAdamDTilingCase(ge::DT_FLOAT, true, 103, "204800 18691697672256 3584 58 1 1 3584 512 4352 1 0 1 ");
+}
+
+// 负例: var 多元素而 m 为单元素。框架 IsSameElewiseShape 的标量豁免会放行该组合,
+// 算子自身 CheckShape 必须拒绝: kernel 按 var 形状连续访问 m 的输入/输出缓冲会导致越界读写。
+TEST_F(ApplyAdamDTilingTest, apply_adam_d_tiling_reject_m_single_element_vs_multi_var)
+{
+    optiling::ApplyAdamDCompileInfo compileInfo = {64, 245760};
+    auto para = MakeTilingPara(ge::DT_FLOAT16, false, &compileInfo);
+    para.inputTensorDesc_[1].shape_ = gert::StorageShape{{1}, {1}}; // m: {1} vs var: {64,10,10,32}
+    TilingInfo tilingInfo;
+    ASSERT_FALSE(ExecuteTiling(para, tilingInfo));
+}
+
+// 负例: var 单元素而 m/v/grad 多元素。同样必须拒绝, 否则输出仅 1 个元素被写入,
+// 其余保持未初始化, 静默产出错误结果。
+TEST_F(ApplyAdamDTilingTest, apply_adam_d_tiling_reject_single_element_var_vs_multi_tensors)
+{
+    optiling::ApplyAdamDCompileInfo compileInfo = {64, 245760};
+    auto para = MakeTilingPara(ge::DT_FLOAT16, false, &compileInfo);
+    para.inputTensorDesc_[0].shape_ = gert::StorageShape{{1}, {1}}; // var: {1} vs m/v/grad: {64,10,10,32}
+    TilingInfo tilingInfo;
+    ASSERT_FALSE(ExecuteTiling(para, tilingInfo));
 }

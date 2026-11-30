@@ -15,10 +15,12 @@
 
 - 算子功能：根据Adam算法更新变量"var"。此算子与ApplyAdam计算逻辑相同，但额外输出更新后的m和v。
 
+- 算子状态：算子IR定义（[apply_adam_d_proto.h](./op_graph/apply_adam_d_proto.h)）沿袭TensorFlow（TF）语义标注本算子已废弃、建议使用ApplyAdam替代；昇腾GE图模式下本算子作为ApplyAdam经融合规则转换生成的独立输出变体交付。
+
 - 计算公式：
 
   $$
-  lr = learning\_rate \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
+  lr\_t = lr \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
   $$
 
   $$
@@ -32,13 +34,13 @@
   - 若use_nesterov = True:
 
     $$
-    var = var - lr \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
+    var = var - lr\_t \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
     $$
 
   - 若use_nesterov = False:
 
     $$
-    var = var - lr \times \frac{m}{\epsilon + \sqrt{v}}
+    var = var - lr\_t \times \frac{m}{\epsilon + \sqrt{v}}
     $$
 
 ## 参数说明
@@ -132,7 +134,7 @@
     <tr>
     <td>use_locking</td>
     <td>属性</td>
-    <td>是否使用锁机制保护更新操作，默认为False。</td>
+    <td>是否在更新时加锁，默认为False。当前实现不强制互斥锁，仅作语义占位。</td>
     <td>Bool</td>
     <td>-</td>
     </tr>
@@ -168,10 +170,18 @@
 
 ## 约束说明
 
-输入张量必须具有相同的形状。
+- var、m、v、grad输入张量必须具有相同的形状，支持动态Shape（维值未知以-1表示）与动态Rank（rank未知以-2表示）；除形状需一致外，对rank及每维取值无额外约束。
+- beta1_power、beta2_power、lr、beta1、beta2、epsilon为标量输入（标量或shape大小为1的张量）。
+- 全部输入与输出的数据类型必须与var一致。
+- var、m、v、grad仅支持ND格式的连续Tensor。
+- 不支持空Tensor（任一输入张量的元素个数为0）。
+- 输出var/m/v为独立输出，调用后输入张量保持不变。
+- FP16/BF16输入升精度至FP32计算，输出按舍入方式（RINT）写回原数据类型。
+- beta1_power=1时（1-beta1_power）为0，除法按IEEE 754浮点标准产生Inf/NaN；v为负时sqrt(v)产生NaN；NaN/Inf输入按浮点运算规则传播。
+- 违反上述约束的输入（dtype不一致、标量参数非标量、形状不一致等）在Tiling阶段被拒绝，图执行失败并输出对应错误日志。
 
 ## 调用说明
 
-| 调用方式 | 调用样例                                                                   | 说明                                                           |
+| 调用方式 | 样例代码 | 说明 |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| 图模式调用 | [test_geir_apply_adam_d](./examples/test_geir_apply_adam_d.cpp)   | 通过[算子IR](./op_graph/apply_adam_d_proto.h)构图方式调用ApplyAdamD算子。 |
+| GE图模式 | [test_geir_apply_adam_d](./examples/test_geir_apply_adam_d.cpp) | 通过[算子IR](./op_graph/apply_adam_d_proto.h)构图方式调用ApplyAdamD算子。样例经`bash build.sh --run_example apply_adam_d graph`编译并执行，运行无需传入参数。 |

@@ -257,6 +257,15 @@ def apply_adam_d_golden(
     """
     out_dtypes = (np.asarray(var).dtype, np.asarray(m).dtype, np.asarray(v).dtype)
 
+    # Empty-input contract (layered):
+    # - GEIR path: GE short-circuits empty inputs BEFORE the operator (no
+    #   tiling, no kernel task) and returns empty outputs; this early-return
+    #   branch mirrors that behavior, so a GEIR case with an empty var gets a
+    #   matching empty triple for comparison.
+    # - Kernel-direct path: no such short-circuit exists; an empty tensor
+    #   reaches tiling and is rejected there, so the golden is never reached
+    #   for comparison on that path.
+    # Public docs declare "empty Tensors are not supported" (README.md).
     if np.asarray(var).size == 0:
         return [
             np.asarray(src).astype(dt, copy=True)
