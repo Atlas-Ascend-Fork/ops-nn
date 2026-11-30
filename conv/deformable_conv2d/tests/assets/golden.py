@@ -415,4 +415,9 @@ def deformable_conv2d_golden(
 __golden__ = {
     "aclnn": {"aclnnDeformableConv2d": "deformable_conv2d_golden"},
     "e2e": {"torch_npu.npu_deformable_conv2d": "deformable_conv2d_golden"},
+    "kernel": {"deformable_conv2_d": "deformable_conv2d_kernel_golden"},
 }
+
+# GEIR/kernel pathway reuses the spec golden (one numeric implementation); the name
+# differs from the aclnn/e2e entry above so both stay addressable from __golden__.
+deformable_conv2d_kernel_golden = DeformableConv2DTestSpec.golden

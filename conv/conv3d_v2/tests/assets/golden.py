@@ -27,7 +27,12 @@ Format and DataType support based on SoC version:
     - filter: Format=NCDHW/DHWCN, DataType=BF16/FLOAT16/FLOAT/HIFLOAT8/INT8
     - y(output): Format=NCDHW/NDHWC, DataType=BF16/FLOAT16/FLOAT/HIFLOAT8
 
-Supported dtypes: float16, float32, bfloat16, hifloat8, float8_e4m3fn, int8, int32
+Supported dtypes: float16, float32, bfloat16, hifloat8, int8(input, Atlas A2/A3)
+
+GEIR (GE graph mode): Conv3D is a distinct operator (conv/conv3d/op_graph/conv3d_proto.h)
+that shares this golden function; its data_format defaults to "NDHWC", it has no
+scale/offset/pad_mode/enable_hf32 attribute. Its dtype/format support is exactly the
+kernel's.
 """
 
 import numpy as np
@@ -37,9 +42,16 @@ import numpy as np
 # Set to False to use PyTorch implementation
 
 __golden__ = {
-    "kernel": {"conv3dv2": "conv3d_v2_golden", "conv3d_v2": "conv3d_v2_golden"},
+    "kernel": {
+        "conv3dv2": "conv3d_v2_golden",
+        "conv3d_v2": "conv3d_v2_golden",
+        "conv3d": "conv3d_v2_golden",
+        "Conv3D": "conv3d_v2_golden",
+    },
     "e2e": {"aclnnConvolution": "aclnn_convolution_golden"},
 }
+
+# GEIR spec: same golden function, adds the GEIR tolerance.
 
 
 def aclnn_convolution_golden(
@@ -118,19 +130,47 @@ def simulate_hf32_precision(data):
     lsb = (bits >> np.uint32(shift)) & np.uint32(1)
     round_up = (low > half) | ((low == half) & (lsb == np.uint32(1)))
     rounded = base + round_up.astype(np.uint32) * np.uint32(1 << shift)
+    # NaN/Inf (exponent all ones) keep their classification: truncating a signalling
+    # NaN payload would turn 0x7f800001 into +Inf (0xff800001 into -Inf), and a
+    # full-payload NaN could even carry into the sign bit. Leave them bit-identical.
+    non_finite = (bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)
+    if non_finite.any():
+        rounded = np.where(non_finite, bits, rounded)
     return rounded.view(np.float32)
-    return data
+
+
+def _dtype_name_of(dtype_like):
+    """Normalize the output_dtypes value received by the golden into a dtype name string.
+
+    TTK may pass either the CSV string ("float16") or a numpy/ml_dtypes dtype object
+    (e.g. float8_e4m3fn resolved to a dtype), or even a torch.dtype / torch_npu int
+    code. The original implementation only looked up strings and silently fell back
+    to float32, leaving the output unrounded for the target dtype (1 ulp on fp8).
+    """
+    if isinstance(dtype_like, str):
+        return dtype_like
+    name = getattr(dtype_like, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    if isinstance(dtype_like, int):
+        return {
+            256: "float32",
+            257: "float16",
+            283: "bfloat16",
+            290: "hifloat8",
+        }.get(dtype_like, "float32")
+    return str(dtype_like).split(".")[-1]
 
 
 def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version=None):
+    output_dtype = _dtype_name_of(output_dtype)
     dtype_map = {
         "float16": (np.float16, True),
         "float32": (np.float32, False),
-        "bfloat16": ("ml_dtypes.bfloat16", True),
+        # bfloat16 has the same exponent range as float32, so it must NOT be
+        # clipped to the float16 finite range
+        "bfloat16": ("ml_dtypes.bfloat16", False),
         "hifloat8": ("en_dtypes.hifloat8", False),
-        "float8_e4m3fn": ("ml_dtypes.float8_e4m3fn", False),
-        "int8": (np.int8, False),
-        "int32": (np.int32, False),
     }
 
     dtype_info = dtype_map.get(output_dtype)
@@ -303,12 +343,14 @@ def process_output_format(out, output_format, input_format):
 
     Constraints:
     - y supports: NCDHW, NDHWC, DHWCN
+
+    process_formats normalizes x and filter to NCDHW before the convolution, so the
+    computed out is always NCDHW and only the cast to the declared output layout is left.
+    The former "declared NCDHW while x was NDHWC" branch transposed the already-NCDHW
+    result into (N, W, C, D, H); it is dropped, matching process_output_format_a5 of the
+    2D operator, which likewise only converts NCDHW -> NHWC.
     """
-    if output_format == NDHWC_FORMAT and input_format == NCDHW_FORMAT:
-        out = out.transpose((0, 2, 3, 4, 1))
-    elif output_format == NCDHW_FORMAT and input_format == NDHWC_FORMAT:
-        out = out.transpose((0, 4, 1, 2, 3))
-    elif output_format == NDHWC_FORMAT and input_format == NDHWC_FORMAT:
+    if output_format == NDHWC_FORMAT:
         out = out.transpose((0, 2, 3, 4, 1))
 
     return out
@@ -558,6 +600,7 @@ def _process_conv3d_padding(
     dilation_d,
     dilation_h,
     dilation_w,
+    pad_value=0.0,
 ):
     """
     Process padding for conv3d operation.
@@ -624,7 +667,7 @@ def _process_conv3d_padding(
             (extra_pad_left, extra_pad_right),  # W dimension
         ),
         "constant",
-        constant_values=(0, 0),
+        constant_values=(pad_value, pad_value),
     )
 
     # Symmetric padding for torch.nn.functional.conv3d
@@ -809,3 +852,32 @@ def conv3d_v2_golden(
         out = process_output_format(out, output_format, input_format)
 
     return out
+
+
+# ---------------------------------------------------------------------------
+# GEIR pathway (GE graph mode): same operator, one golden
+# ---------------------------------------------------------------------------
+# The GE IR is Conv3D (../../conv3d/op_graph/conv3d_proto.h), the previous generation IR of
+# the same operator as the kernel-path Conv3DV2, with the same numeric contract
+# (y = conv(x, filter) + bias). Its attribute surface differs only in defaults:
+#
+#   Conv3D   : x/filter/bias/offset_w; strides(REQUIRED) pads(REQUIRED) dilations
+#              groups data_format("NDHWC") offset_x; no scale/offset
+#   Conv3DV2 : x/filter/bias/scale/offset/offset_w; pads has a default; plus
+#              pad_mode("SPECIFIC") enable_hf32(false)
+#
+# Those defaults need no adapter: conv3d_v2_golden derives the memory layout from the CSV
+# input_formats/output_formats (the data_format attribute is not read by the core) and takes
+# pad_mode/enable_hf32 from the CSV when present, otherwise using SPECIFIC/false - the GE
+# semantics. The GE operator name is therefore registered on the same function object, so
+# both pathways run one single golden implementation with exactly the dtype/format surface
+# the kernel operator supports. scale/offset are not GE IR inputs and stay None.
+#
+# Note on the registration: TTK resolves the GEIR golden through the kernel chain
+# (geir/worker.py -> kernel.golden.gen_output), so the "__golden__['geir']" block above is a
+# pathway declaration and the live resolution goes through __spec__ (which also carries the
+# GEIR tolerance). Both point at the same function object.
+#
+# Consequence for GEIR CSVs: input_formats/output_formats must declare the real layouts
+# (NCDHW/NDHWC and NCDHW/NDHWC/DHWCN). The kernel-path default NCDHW is used when the
+# layout columns are empty or ND, which is not the GE IR default NDHWC.

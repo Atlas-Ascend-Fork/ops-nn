@@ -24,12 +24,21 @@ Format and DataType support (DAV_3510 only):
 - y(output): Format=NCHW/NHWC, DataType=BF16/FLOAT16/FLOAT/HIFLOAT8
 
 Supported dtypes: float16, float32, bfloat16, hifloat8, float8_e4m3fn, int8, int32
+
+GEIR (GE graph mode): ExtendConv2D is a distinct operator
+(conv/extend_conv2d/op_graph/extend_conv2d_proto.h) whose input/attribute surface
+matches the kernel operator item by item, so both share this golden function.
 """
 
 import numpy as np
 import torch
 
-__golden__ = {"kernel": {"extend_conv2d": "extend_conv2d_golden"}}
+__golden__ = {
+    "kernel": {
+        "extend_conv2d": "extend_conv2d_golden",
+        "ExtendConv2D": "extend_conv2d_golden",
+    },
+}
 
 FP32_STR = "float32"
 NCHW_FORMAT = "NCHW"
@@ -54,11 +63,56 @@ def simulate_hf32_precision(data):
     lsb = (bits >> np.uint32(shift)) & np.uint32(1)
     round_up = (low > half) | ((low == half) & (lsb == np.uint32(1)))
     rounded = base + round_up.astype(np.uint32) * np.uint32(1 << shift)
+    # NaN/Inf (exponent all ones) keep their classification: truncating a signalling
+    # NaN payload would turn 0x7f800001 into +Inf (0xff800001 into -Inf), and a
+    # full-payload NaN could even carry into the sign bit. Leave them bit-identical.
+    non_finite = (bits & np.uint32(0x7F800000)) == np.uint32(0x7F800000)
+    if non_finite.any():
+        rounded = np.where(non_finite, bits, rounded)
     return rounded.view(np.float32)
-    return data
 
 
-def convert_output_dtype(out, output_dtype, enable_hf32=False):
+def _dtype_name_of(dtype_like):
+    """Normalize the output_dtypes value received by the golden into a dtype name string.
+
+    TTK may pass either the CSV string ("float16") or a numpy/ml_dtypes dtype object
+    (e.g. float8_e4m3fn resolved to a dtype), or even a torch.dtype / torch_npu int
+    code. The original implementation only looked up strings and silently fell back
+    to float32, leaving the output unrounded for the target dtype (1 ulp on fp8).
+    """
+    if isinstance(dtype_like, str):
+        return dtype_like
+    name = getattr(dtype_like, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    if isinstance(dtype_like, int):
+        return {
+            256: "float32",
+            257: "float16",
+            258: "int8",
+            283: "bfloat16",
+            290: "hifloat8",
+            292: "float8_e4m3fn",
+        }.get(dtype_like, "float32")
+    return str(dtype_like).split(".")[-1]
+
+
+def _round_to_int8(out, round_mode="rint"):
+    """Cast the accumulated output to int8 following the fixpipe rounding mode.
+
+    round_mode "rint" (default, and the only legal mode for non-hifloat8 outputs)
+    rounds half to even; "round" / "hybrid" round half away from zero, matching the
+    hardware CAST_RINT / half-to-away behaviour. The result saturates to int8.
+    """
+    mode = str(round_mode or "rint").strip().lower()
+    if mode in ("round", "hybrid"):
+        rounded = np.floor(np.abs(out) + 0.5) * np.sign(out)
+    else:
+        rounded = np.rint(out)
+    return np.clip(rounded, -128, 127)
+
+
+def convert_output_dtype(out, output_dtype, enable_hf32=False, round_mode="rint"):
     """
     Convert output array to target dtype with overflow handling.
 
@@ -70,10 +124,13 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False):
     Returns:
         numpy array with target dtype
     """
+    output_dtype = _dtype_name_of(output_dtype)
     dtype_map = {
         "float16": (np.float16, True, False),
         "float32": (np.float32, False, False),
-        "bfloat16": ("ml_dtypes.bfloat16", True, False),
+        # bfloat16 has the same exponent range as float32, so it must NOT be
+        # clipped to the float16 finite range
+        "bfloat16": ("ml_dtypes.bfloat16", False, False),
         "hifloat8": ("en_dtypes.hifloat8", False, True),
         "float8_e4m3fn": ("ml_dtypes.float8_e4m3fn", False, True),
         "int8": (np.int8, False, False),
@@ -103,6 +160,11 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False):
     if need_overflow:
         out = due_fp16_overflow(out)
 
+    if dtype_name == "int8":
+        # the hardware rounds (CAST_RINT) and saturates; a plain astype would truncate
+        # toward zero, which is inconsistent with the device
+        out = _round_to_int8(out, round_mode)
+
     if isinstance(dtype_ref, str):
         module_name, dtype_cls_name = dtype_ref.split(".")
         try:
@@ -118,8 +180,9 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False):
     else:
         out = out.astype(dtype_ref)
 
-    # 注意: HF32截断已在输入端完成(见extend_conv2d_golden中的enable_hf32处理),
-    # 此处不再对输出做HF32截断(输出是fp32累加结果, 不在HF32网格上)
+    # Note: HF32 truncation is already done on the inputs (see the enable_hf32 handling in
+    # extend_conv2d_golden); the output is not truncated again (it is an fp32 accumulation
+    # result and not on the HF32 grid).
 
     return out
 
@@ -149,22 +212,27 @@ def process_input_format(x, filter, input_formats):
     return x, filter
 
 
-def process_output_format(out, output_format, input_format):
+def process_output_format(out, output_format, input_format=None):
     """
     Convert output tensor to target format.
+
+    The computation (torch conv2d) is always done in NCHW, so the output layout depends
+    **only on output_format**: an NHWC target needs one NCHW->NHWC transpose, while an
+    NCHW target stays as is.
+    (The original implementation also used input_format as a condition: output=NHWC with
+    input=NHWC did not transpose, while output=NCHW with input=NHWC transposed twice, so
+    both combinations were wrong.)
 
     Args:
         out: Output tensor in computation format (NCHW)
         output_format: Target output format ("NCHW" or "NHWC")
-        input_format: Original input format for reference
+        input_format: kept for signature compatibility, no longer used
 
     Returns:
         Output tensor in target format
     """
-    if output_format == NHWC_FORMAT and input_format == NCHW_FORMAT:
+    if output_format == NHWC_FORMAT:
         out = out.transpose((0, 2, 3, 1))
-    elif output_format == NCHW_FORMAT and input_format == NHWC_FORMAT:
-        out = out.transpose((0, 3, 1, 2))
 
     return out
 
@@ -312,13 +380,18 @@ def extend_conv2d_golden(
 
     x_np, filter_np = process_input_format(x, filter, input_formats)
 
-    calc_dtype = np.float64 if x_dtype_str == FP32_STR else np.float32
+    # int8 is accumulated as integers; float32 represents integers only up to 2^24 exactly, so large tap counts / bias lose low bits
+    if x_dtype_str in ("float32", "int8", "uint8", "int16"):
+        calc_dtype = np.float64
+    else:
+        calc_dtype = np.float32
     x_np = x_np.astype(calc_dtype)
     filter_np = filter_np.astype(calc_dtype)
 
-    # HF32截断在输入端做(与NPU的SetHF32Mode一致: L0A/L0B中的FP32数据
-    # 在矩阵乘之前被舍入到HF32, 即只影响cube operand即fmap/weight;
-    # bias不走cube路径, 在fixpipe以FP32精度参与累加, 不截断)
+    # HF32 truncation is done on the inputs (matching the NPU SetHF32Mode: the FP32 data in
+    # L0A/L0B is rounded to HF32 before the matrix multiply, i.e. only the cube operands
+    # (fmap/weight) are affected; bias does not go through the cube path and is accumulated
+    # in FP32 on the fixpipe, so it is not truncated).
     if enable_hf32 and x_dtype_str == FP32_STR:
         x_np = simulate_hf32_precision(x_np.astype(np.float32)).astype(calc_dtype)
         filter_np = simulate_hf32_precision(filter_np.astype(np.float32)).astype(
@@ -330,7 +403,7 @@ def extend_conv2d_golden(
     scale0_np = None
     if scale0 is not None:
         scale0_arr = scale0 if isinstance(scale0, np.ndarray) else np.array(scale0)
-        # NPU fixpipe取bits[31:13]共19位作为fp32做dequant
+        # The NPU fixpipe takes bits[31:13] (19 bits) as the fp32 dequant value
         # (set_quant_pre: "bits[31:13] is deq value of fp32")
         scale0_np = np.bitwise_and(
             scale0_arr.astype(np.uint32), np.uint32(0xFFFFE000)
@@ -420,8 +493,8 @@ def extend_conv2d_golden(
         output_formats = kwargs.get("output_formats", [NCHW_FORMAT, NCHW_FORMAT])
         input_format = input_formats[0]
 
-        out0 = convert_output_dtype(out0, output_dtypes[0])
-        out1 = convert_output_dtype(out1, output_dtypes[1])
+        out0 = convert_output_dtype(out0, output_dtypes[0], round_mode=round_mode)
+        out1 = convert_output_dtype(out1, output_dtypes[1], round_mode=round_mode)
 
         out0 = process_output_format(out0, output_formats[0], input_format)
         out1 = process_output_format(out1, output_formats[1], input_format)
@@ -443,13 +516,50 @@ def extend_conv2d_golden(
         output_formats = kwargs.get("output_formats", [NCHW_FORMAT])
         input_format = input_formats[0]
 
-        out = convert_output_dtype(out, output_dtypes[0])
+        out = convert_output_dtype(out, output_dtypes[0], round_mode=round_mode)
         out = process_output_format(out, output_formats[0], input_format)
 
         return out, None
 
 
 _FP8_COMPARE_DTYPES = ("float8_e5m2", "float8_e4m3fn", "float8_e8m0", "hifloat8")
+
+
+def _is_fp8_dtype(dtype):
+    """Whether this is an fp8/hifloat8 dtype family (must be aligned to the target dtype when comparing)."""
+    name = getattr(dtype, "name", None)
+    if isinstance(name, str):
+        return name in _FP8_COMPARE_DTYPES
+    return any(token in str(dtype) for token in _FP8_COMPARE_DTYPES)
+
+
+def _align_fp8_golden_for_compare(arrays):
+    """fp8/hif8 outputs: quantize the golden side to the real dtype of the NPU output
+    first, then upcast both sides to fp32 for the comparison.
+
+    Background: under Promote mode the golden inputs and output_dtypes are upcast to
+    fp32, so the golden returns unquantized exact values while the NPU output is already
+    quantized to fp8/hifloat8; one minimum-precision ulp can be 6.25%~12.5%, which sits
+    right on the rtol / max-abs-error limits of mix_tolerance and produces false
+    failures. The aclnn pathway golden casts by the real output dtype from
+    tensor_dtypes; the kernel/GEIR pathway does not receive an un-promoted dtype, so it
+    derives it from the device output tensor dtype (hook arguments are the NPU outputs
+    first and the goldens second, split in half) and aligns the golden before the
+    numeric comparison.
+    """
+    arrays = list(arrays)
+    half = len(arrays) // 2
+    for idx in range(half):
+        target = arrays[idx]
+        gi = half + idx
+        if target is None or gi >= len(arrays) or arrays[gi] is None:
+            continue
+        if not _is_fp8_dtype(target.dtype):
+            continue
+        golden = arrays[gi]
+        if not _is_fp8_dtype(golden.dtype) and golden.dtype != target.dtype:
+            arrays[gi] = np.asarray(golden).astype(target.dtype)
+    return [_upcast_fp8_for_compare(arr) for arr in arrays]
 
 
 def _upcast_fp8_for_compare(arr):
@@ -468,7 +578,15 @@ def _upcast_fp8_for_compare(arr):
 
 
 class ExtendConv2DSpec:
-    """pre_compare hook: upcast fp8/hifloat8 arrays to float32 (lossless).
+    """ExtendConv2D test spec (the kernel and GEIR pathways share the same compute core).
+
+    The input/attribute surface of the GE IR ExtendConv2D matches the kernel mode item by
+    item (see _def.cpp and the extend_conv2d_golden signature in this file), so the golden
+    points directly at the kernel golden function itself (the same function object, not a
+    copy); this class used to carry only pre_compare, and after the golden attribute was
+    added for the GEIR pathway both kernel and GEIR resolve to the same implementation.
+
+    pre_compare hook: upcast fp8/hifloat8 arrays to float32 (lossless).
 
     numpy raises DTypePromotionError inside np.isclose on fp8 arrays
     (fp8 has no common dtype with float16), which crashes the stock
@@ -478,7 +596,7 @@ class ExtendConv2DSpec:
 
     @staticmethod
     def pre_compare(*arrays, **kwargs):
-        return [_upcast_fp8_for_compare(arr) for arr in arrays]
+        return _align_fp8_golden_for_compare(arrays)
 
 
 __spec__ = {"extend_conv2d": "ExtendConv2DSpec"}
