@@ -121,8 +121,8 @@ aclnnStatus aclnnBatchNorm(
     </tr>
     <tr>
       <td>runningMean (aclTensor*)</td>
-      <td>Input</td>
-      <td>Indicates the mean used during inference, corresponding to `E(x)` in the formula.</td>
+      <td>Input/Output in training, Input in inference</td>
+      <td>When provided, the running mean is updated in place using momentum during training with non-empty input. In inference, it corresponds to `E(x)` in the formula.</td>
       <td><ul><li>Empty tensors are not supported.</li><li>Optional parameter.</li><li>The shape length equals the length of the channel axis in input parameter `input`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -131,8 +131,8 @@ aclnnStatus aclnnBatchNorm(
     </tr>
     <tr>
       <td>runningVar (aclTensor*)</td>
-      <td>Input</td>
-      <td>Indicates the variance used during inference, corresponding to `Var(x)` in the formula.</td>
+      <td>Input/Output in training, Input in inference</td>
+      <td>When provided, the running variance is updated in place using momentum during training with non-empty input. In inference, it corresponds to `Var(x)` in the formula.</td>
       <td><ul><li>Empty tensors are not supported.</li><li>Optional parameter. The value is a non-negative number.</li><li>The shape length is equal to the length of the channel axis in the input parameter `input`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
