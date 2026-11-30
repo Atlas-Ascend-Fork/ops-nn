@@ -62,4 +62,4 @@ ACLNN_API aclnnStatus aclnnNLLLoss(void* workspace, uint64_t workspaceSize, aclO
 }
 #endif
 
-#endif // OP_API_INC_ADD_H_
+#endif // OP_API_INC_NLL_LOSS_H_
