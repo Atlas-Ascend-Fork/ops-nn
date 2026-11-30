@@ -164,12 +164,26 @@ TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_float32_success)
 
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_float16_success)
 {
-    DoTilingCase({64, 10, 10, 32}, ge::DT_FLOAT16, ge::DT_FLOAT, nullptr, ge::GRAPH_SUCCESS);
+    // Scalars share the state dtype (TF all-same-T): fp16 state + fp16 scalars.
+    DoTilingCase({64, 10, 10, 32}, ge::DT_FLOAT16, ge::DT_FLOAT16, nullptr, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_bfloat16_success)
 {
-    DoTilingCase({64, 10, 10, 32}, ge::DT_BF16, ge::DT_FLOAT, nullptr, ge::GRAPH_SUCCESS);
+    // Scalars share the state dtype (TF all-same-T): bf16 state + bf16 scalars.
+    DoTilingCase({64, 10, 10, 32}, ge::DT_BF16, ge::DT_BF16, nullptr, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_mixed_with_fp32_scalar_reject)
+{
+    // Mixed dtype is no longer a legal combo: fp16 state + fp32 scalar -> reject.
+    DoTilingCase({64, 10, 10, 32}, ge::DT_FLOAT16, ge::DT_FLOAT, nullptr, ge::GRAPH_FAILED);
+}
+
+TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_mixed_with_bf16_scalar_reject)
+{
+    // Mixed dtype is no longer a legal combo: fp32 state + bf16 scalar -> reject.
+    DoTilingCase({64, 10, 10, 32}, ge::DT_FLOAT, ge::DT_BF16, nullptr, ge::GRAPH_FAILED);
 }
 
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_rank0_scalar_success)
@@ -199,15 +213,15 @@ TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_unsupported_tensor_dtype_re
 // ---------------------------------------------------------------------------
 // Exception cases: scalar dtype, rank-9, shape mismatch.
 // ---------------------------------------------------------------------------
-TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_not_float_reject)
+TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_mismatch_var_reject)
 {
-    // Scalar inputs must be DT_FLOAT; FP16 scalar -> reject.
+    // Scalars must share the state dtype: fp32 state + fp16 scalar -> reject.
     DoTilingCase({4, 8}, ge::DT_FLOAT, ge::DT_FLOAT16, nullptr, ge::GRAPH_FAILED);
 }
 
 TEST_F(TestInplaceApplyAdamWithAmsgradTiling, tiling_scalar_dtype_int8_reject)
 {
-    // Scalar inputs must be DT_FLOAT; INT8 scalar -> reject.
+    // Scalars must share the state dtype: fp32 state + INT8 scalar -> reject.
     DoTilingCase({4, 8}, ge::DT_FLOAT, ge::DT_INT8, nullptr, ge::GRAPH_FAILED);
 }
 
