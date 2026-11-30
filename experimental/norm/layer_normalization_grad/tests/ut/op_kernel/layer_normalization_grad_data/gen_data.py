@@ -20,6 +20,21 @@ import sys
 import os
 import numpy as np
 
+MANAGED_OUTPUT_FILES = {
+    f"{d_type}_{name}_t_layer_normalization_grad.bin"
+    for d_type in ("float32", "float16", "bfloat16")
+    for name in (
+        "dy",
+        "x",
+        "gamma",
+        "mean",
+        "rstd",
+        "golden_dx",
+        "golden_dgamma",
+        "golden_dbeta",
+    )
+}
+
 
 def parse_str_to_shape_list(shape_str):
     shape_str = shape_str.strip("(").strip(")")
@@ -121,43 +136,49 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     )
 
     if d_type == "bfloat16":
-        pack_as_bf16(dy).tofile("bfloat16_dy_t_layer_normalization_grad.bin")
-        pack_as_bf16(x).tofile("bfloat16_x_t_layer_normalization_grad.bin")
-        pack_as_bf16(gamma).tofile("bfloat16_gamma_t_layer_normalization_grad.bin")
-        pack_as_bf16(mean).tofile("bfloat16_mean_t_layer_normalization_grad.bin")
-        pack_as_bf16(rstd).tofile("bfloat16_rstd_t_layer_normalization_grad.bin")
-
-        pack_as_bf16(golden_dx).tofile(
-            "bfloat16_golden_dx_t_layer_normalization_grad.bin"
-        )
-        pack_as_bf16(golden_dgamma).tofile(
-            "bfloat16_golden_dgamma_t_layer_normalization_grad.bin"
-        )
-        pack_as_bf16(golden_dbeta).tofile(
-            "bfloat16_golden_dbeta_t_layer_normalization_grad.bin"
-        )
+        output_data = {
+            "bfloat16_dy_t_layer_normalization_grad.bin": pack_as_bf16(dy),
+            "bfloat16_x_t_layer_normalization_grad.bin": pack_as_bf16(x),
+            "bfloat16_gamma_t_layer_normalization_grad.bin": pack_as_bf16(gamma),
+            "bfloat16_mean_t_layer_normalization_grad.bin": pack_as_bf16(mean),
+            "bfloat16_rstd_t_layer_normalization_grad.bin": pack_as_bf16(rstd),
+            "bfloat16_golden_dx_t_layer_normalization_grad.bin": pack_as_bf16(
+                golden_dx
+            ),
+            "bfloat16_golden_dgamma_t_layer_normalization_grad.bin": pack_as_bf16(
+                golden_dgamma
+            ),
+            "bfloat16_golden_dbeta_t_layer_normalization_grad.bin": pack_as_bf16(
+                golden_dbeta
+            ),
+        }
     else:
-        dy.astype(np_type).tofile(f"{d_type}_dy_t_layer_normalization_grad.bin")
-        x.astype(np_type).tofile(f"{d_type}_x_t_layer_normalization_grad.bin")
-        gamma.astype(np_type).tofile(f"{d_type}_gamma_t_layer_normalization_grad.bin")
-        mean.astype(np_type).tofile(f"{d_type}_mean_t_layer_normalization_grad.bin")
-        rstd.astype(np_type).tofile(f"{d_type}_rstd_t_layer_normalization_grad.bin")
+        output_data = {
+            f"{d_type}_dy_t_layer_normalization_grad.bin": dy.astype(np_type),
+            f"{d_type}_x_t_layer_normalization_grad.bin": x.astype(np_type),
+            f"{d_type}_gamma_t_layer_normalization_grad.bin": gamma.astype(np_type),
+            f"{d_type}_mean_t_layer_normalization_grad.bin": mean.astype(np_type),
+            f"{d_type}_rstd_t_layer_normalization_grad.bin": rstd.astype(np_type),
+            f"{d_type}_golden_dx_t_layer_normalization_grad.bin": golden_dx.astype(
+                np_type
+            ),
+            f"{d_type}_golden_dgamma_t_layer_normalization_grad.bin": golden_dgamma.astype(
+                np_type
+            ),
+            f"{d_type}_golden_dbeta_t_layer_normalization_grad.bin": golden_dbeta.astype(
+                np_type
+            ),
+        }
 
-        golden_dx.astype(np_type).tofile(
-            f"{d_type}_golden_dx_t_layer_normalization_grad.bin"
-        )
-        golden_dgamma.astype(np_type).tofile(
-            f"{d_type}_golden_dgamma_t_layer_normalization_grad.bin"
-        )
-        golden_dbeta.astype(np_type).tofile(
-            f"{d_type}_golden_dbeta_t_layer_normalization_grad.bin"
-        )
+    for file_name in MANAGED_OUTPUT_FILES:
+        if os.path.exists(file_name):
+            os.remove(file_name)
+    for file_name, data in output_data.items():
+        data.tofile(file_name)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
