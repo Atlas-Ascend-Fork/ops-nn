@@ -96,9 +96,9 @@ aclnnStatus aclnnMm(
       <td><ul><li>The data type must satisfy the data type deduction rules with self (see also <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The Reduce dimension of mat2 must be the same size as the Reduce dimension of self.</li> </ul>
       </td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
-      <td>ND</td>
-      <td>2</td>
-      <td>√</td>
+      <td>ND; for products supporting NZ, see <a href="#constraints">Constraints</a></td>
+      <td>2 logical dimensions</td>
+      <td>ND: √. For NZ, see the transpose view in <a href="#constraints">Constraints</a>.</td>
     </tr>
     <tr>
       <td>out</td>
@@ -266,6 +266,18 @@ aclnnStatus aclnnMm(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- self and out support only ND format.
+
+<!-- npu="950,A3,910b,310p" id13 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, and <term>Atlas inference products</term>: mat2 supports ND or NZ format. For NZ input, the data type and cubeMathType must satisfy the constraints for the corresponding product. The storage shape of mat2 must also meet the NZ block alignment requirements of the data type used for computation.
+- When mat2 uses NZ format, its logical view remains two-dimensional [K, N], matching the logical shapes [M, K] of self and [M, N] of out. Its physical storage format is `ACL_FORMAT_FRACTAL_NZ`, and its storage shape is the four-dimensional NZ block shape for the corresponding data type, including padding required for block alignment. The input data must already have undergone the actual ND-to-NZ layout conversion. Changing only the format label or storage shape does not convert the data layout.
+- For NZ mat2, the standard non-transposed view has logical strides [N, 1]. A transpose view of the full matrix can use logical strides [1, K]. The physical NZ data and storage shape must match the view. For example, a non-transposed FLOAT16 or BFLOAT16 mat2 has storage shape [ceil(N / 16), ceil(K / 16), 16, 16] in [n1, k1, k0, n0] order. A transposed mat2 has storage shape [ceil(K / 16), ceil(N / 16), 16, 16] in [k1, n1, n0, k0] order.
+<!-- end id13 -->
+
+<!-- npu="310p" id14 -->
+- <term>Atlas inference products</term> support FLOAT16 ND × NZ → ND computation when K and N are multiples of 16.
+<!-- end id14 -->
 
 - Deterministic computation:
 
