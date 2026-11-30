@@ -27,8 +27,9 @@ export DDK_PATH=$_ASCEND_INSTALL_PATH
 export NPU_HOST_LIB=$_ASCEND_INSTALL_PATH/$(arch)-$(uname -s | tr '[:upper:]' '[:lower:]')/devlib
 
 function main {
-    # 1. 清除遗留生成文件和日志文件
-    rm -rf $HOME/ascend/log/*
+    cd "$CURRENT_DIR" || return 1
+
+    # 1. 清除样例生成的输入输出文件
     rm ./input/*.bin
     rm ./output/*.bin
 
