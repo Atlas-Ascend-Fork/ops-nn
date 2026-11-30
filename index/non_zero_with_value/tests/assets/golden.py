@@ -39,6 +39,8 @@ Semantics (transpose=true 坐标主序):
 TTK 默认整块比对 buffer，会把这段未定义尾部算进判定（通过率恰好退化成非零密度），
 故本文件同时提供 NonZeroWithValueSpec.compare：只比有效前缀 [0:N]，由 TTK 调用并
 据其返回值输出该 case 的最终 PASS/FAIL。golden 仍对尾部补 0，仅为形状对齐。
+pre_compare 在精度比对及确定性哈希前分别按两侧自己的 count 清零无效尾部，
+保留有效数据和 count 的原始位型；使用副本，不改写原始输出。
 
 Canonical IO order (non_zero_with_value_def.cpp):
     input : x（严格 2D，dtype-generic）
@@ -207,6 +209,36 @@ class NonZeroWithValueSpec:
 
     def golden(x, **kwargs):
         return _golden_impl(x, **kwargs)
+
+    @staticmethod
+    def pre_compare(
+        npu_value, npu_index, npu_count, gold_value, gold_index, gold_count, **kwargs
+    ):
+        """统一精度与确定性的有效区口径，保留原始输出及 count 差异。"""
+        normalized = []
+        for value, index, count in (
+            (npu_value, npu_index, npu_count),
+            (gold_value, gold_index, gold_count),
+        ):
+            value = np.array(value, copy=True)
+            index = np.array(index, copy=True)
+            count = np.array(count, copy=True)
+            numel = value.size
+            if count.size != 1 or count.dtype.kind not in "iu":
+                raise ValueError("NonZeroWithValue count must be one integer")
+            n = int(count.reshape(-1)[0])
+            if not 0 <= n <= numel:
+                raise ValueError(f"NonZeroWithValue count {n} is outside [0, {numel}]")
+            if index.size != 2 * numel:
+                raise ValueError(
+                    "NonZeroWithValue index size must equal 2 * value size"
+                )
+
+            value.reshape(-1)[n:] = 0
+            index.reshape(-1)[n:numel] = 0
+            index.reshape(-1)[numel + n :] = 0
+            normalized.extend((value, index, count))
+        return normalized
 
     def compare(*outputs, **kwargs):
         """只比有效前缀 [0:N];尾部预留区在 NPU 上未定义,不参与判定。
