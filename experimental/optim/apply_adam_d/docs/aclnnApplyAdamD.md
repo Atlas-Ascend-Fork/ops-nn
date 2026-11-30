@@ -107,8 +107,8 @@ aclnnStatus aclnnApplyAdamD(
 | ACLNN_ERR_PARAM_INVALID | 161002 | 输入/输出 dtype 与 `var` 不一致。 |
 | ACLNN_ERR_PARAM_INVALID | 161002 | `m`、`v`、`grad` 或输出 shape 与 `var` 不一致。 |
 | ACLNN_ERR_PARAM_INVALID | 161002 | `beta1Power`、`beta2Power`、`lr`、`beta1`、`beta2`、`epsilon` 的 shape size 不为 1。 |
-| ACLNN_ERR_INNER_CREATE_EXECUTOR | 361001 | 创建执行器失败。 |
-| ACLNN_ERR_INNER_NULLPTR | 361002 | 内部 contiguous、L0 调用或 ViewCopy 失败。 |
+| ACLNN_ERR_INNER_CREATE_EXECUTOR | 561101 | 创建执行器失败。 |
+| ACLNN_ERR_INNER_NULLPTR | 561103 | 内部 contiguous、L0 调用或 ViewCopy 失败。 |
 
 ## aclnnApplyAdamD
 
