@@ -54,4 +54,4 @@ REG_OP(AntiMxQuant)
     .OP_END_FACTORY_REG(AntiMxQuant)
 } // namespace ge
 
-#endif // QUANTIZE_ANTI_DYNAMIC_MX_QUANT_PROTO_H
+#endif // QUANTIZE_ANTI_MX_QUANT_PROTO_H
