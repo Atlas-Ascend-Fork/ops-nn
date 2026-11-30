@@ -113,7 +113,7 @@ aclnnStatus aclnnDynamicQuant(
     <tr>
       <td>smoothScalesOptional（aclTensor*）</td>
       <td>输入</td>
-      <td>算子输入的smoothScales。对应公式描述中的`smoothScalesOptional`。</td>
+      <td>算子输入的smoothScales。对应公式中的`smoothScalesOptional`。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型要和x保持一致。</li><li>shape维度与x的最后一维相同。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnDynamicQuant(
   - yOut的数据类型为INT32时，需满足x的最后一维能被8整除。
 <!-- end id9 -->
 <!-- npu="910,310p" id10 -->
-- <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：输入x的最后一维需满足被32整除，暂时只支持对称量化，不支持BFLOAT16数据类型。
+- <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：输入x的最后一维需满足能被32整除，暂时只支持对称量化，不支持BFLOAT16数据类型。
 - 确定性计算：
   - aclnnDynamicQuant默认确定性实现。
 <!-- end id10 -->

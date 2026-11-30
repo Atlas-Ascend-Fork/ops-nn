@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：将selfRef视为一维张量，把index张量中元素值作为索引，如果accumulate为True，把source中元素和selfRef对应的位置上的元素做累加操作；如果accumulate为false，把source中元素替换掉selfRef对应位置上的元素。
+- 接口功能：将selfRef视为一维张量，把index张量中元素值作为索引，如果accumulate为True，把source中元素和selfRef对应的位置上的元素做累加操作；如果accumulate为False，把source中元素替换掉selfRef对应位置上的元素。
 - 计算公式：
 
   - accumulate = True:

@@ -232,7 +232,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
   </tbody>
   </table>
 
-- **返回值：**
+- **返回值**：
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
@@ -241,7 +241,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
 - 确定性计算：
   - aclnnScaledMaskedSoftmax默认确定性实现。
 
-- x的第四维需要在$(0,4096]$。
+- x的第四维需要在$(0,4096]$范围内。
 - mask的shape支持前两维和x不同，但需要满足[broadcast关系](../../../docs/zh/context/broadcast_relationship.md)。
 
 ## 调用示例

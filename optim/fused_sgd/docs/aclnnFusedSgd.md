@@ -126,7 +126,7 @@ aclnnStatus aclnnFusedSgd(
       <tr>
       <td>gradsRef</td>
       <td>输入/输出</td>
-      <td>更新梯度</td>
+      <td>更新梯度。</td>
       <td>不支持空Tensor。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
@@ -136,7 +136,7 @@ aclnnStatus aclnnFusedSgd(
       <tr>
       <td>momentumBufferListOptionalRef</td>
       <td>输入/输出</td>
-      <td>更新动量</td>
+      <td>更新动量。</td>
       <td>支持空Tensor。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
@@ -146,7 +146,7 @@ aclnnStatus aclnnFusedSgd(
       <tr>
       <td>gradScaleOptional</td>
       <td>输入</td>
-      <td>梯度缩放值</td>
+      <td>梯度缩放值。</td>
       <td>支持空Tensor。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
@@ -286,7 +286,7 @@ aclnnStatus aclnnFusedSgd(
 
 ## aclnnFusedSgd
 
-* **参数说明**：
+- **参数说明**
 
 <div style="overflow-x: auto;">
     <table style="undefined;table-layout: fixed; width: 900px"><colgroup>
@@ -324,7 +324,7 @@ aclnnStatus aclnnFusedSgd(
     </tbody></table>
     </div>
 
-* **返回值**：
+- **返回值**
   返回aclnnStatus状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明

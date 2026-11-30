@@ -241,7 +241,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>activateLeft（bool）</td>
       <td>输入</td>
-      <td>表示是否对输入的左半部分做swiglu激活。</td>
+      <td>表示是否对输入的左半部分做SwiGLU激活。</td>
       <td><ul><li>当值为false时，对输入的右半部分做激活。如果swigluMode为1，对x的偶数索引部分做激活（此参数不生效）。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -251,8 +251,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>swigluMode（int64_t）</td>
       <td>输入</td>
-      <td>表示swiglu的计算模式。</td>
-      <td><ul><li>取值范围为：[0, 3]。</li><li>0：表示传统swiglu计算方式。</li><li>1：表示swiglu的变种，使用奇偶分块方式，并支持clampLimit、激活系数以及偏差。</li><li>2：表示swiglu的变种，使用前后分半方式，先clamp再sigmoid(alpha)激活，并支持偏差。此模式要求axis=-1。</li><li>3：表示swiglu的变种，使用前后分半方式，先sigmoid激活（alpha固定为1）再clamp，不支持偏差。此模式要求axis=-1。</li><li>当activateDim为非最后一维时，swigluMode不能为1。</li></ul></td>
+      <td>表示SwiGLU的计算模式。</td>
+      <td><ul><li>取值范围为：[0, 3]。</li><li>0：表示传统SwiGLU计算方式。</li><li>1：表示SwiGLU的变种，使用奇偶分块方式，并支持clampLimit、激活系数以及偏差。</li><li>2：表示SwiGLU的变种，使用前后分半方式，先clamp再sigmoid(alpha)激活，并支持偏差。此模式要求axis=-1。</li><li>3：表示SwiGLU的变种，使用前后分半方式，先sigmoid激活（alpha固定为1）再clamp，不支持偏差。此模式要求axis=-1。</li><li>当activateDim为非最后一维时，swigluMode不能为1。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -261,8 +261,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>clampLimit（double）</td>
       <td>输入</td>
-      <td>表示变体swiglu使用的门限值。</td>
-      <td><ul><li>该参数为可选参数。</li><li>用于对输入进行裁剪，其值需大于0且小于无穷，避免过大数值影响swiglu计算稳定性。</li></ul></td>
+      <td>表示变体SwiGLU使用的门限值。</td>
+      <td><ul><li>该参数为可选参数。</li><li>用于对输入进行裁剪，其值需大于0且小于无穷，避免过大数值影响SwiGLU计算稳定性。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -271,7 +271,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>gluAlpha（double）</td>
       <td>输入</td>
-      <td>表示变体swiglu使用的缩放参数。</td>
+      <td>表示变体SwiGLU使用的缩放参数。</td>
       <td><ul><li>该参数为可选参数。</li><li>用于调整glu激活函数中线性部分的缩放。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -281,8 +281,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>gluBias（double）</td>
       <td>输入</td>
-      <td>表示变体swiglu使用的偏差参数。</td>
-      <td><ul><li>该参数为可选参数。</li><li>用于在swiglu的线性计算中增加偏移。</li></ul></td>
+      <td>表示变体SwiGLU使用的偏差参数。</td>
+      <td><ul><li>该参数为可选参数。</li><li>用于在SwiGLU的线性计算中增加偏移。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -505,7 +505,7 @@ aclnnStatus aclnnSwigluMxQuant(
 - 输出yOut/mxscaleOut由调用方按接口推导的形状分配内存，算子将量化结果完整写回输出Tensor；超出groupIndexOptional所有元素之和覆盖范围的输出部分不清理，为垃圾数据。
 - 输入与输出的内存空间不能重叠，不支持原地修改（inplace）场景。
 - 算子执行过程中不修改任何输入数据。
-- 当activateDim为非last轴，或者axis为非last轴，groupIndexOptional存在时，x的输入必须为2维。
+- 当activateDim为非尾轴，或者axis为非尾轴，groupIndexOptional存在时，输入x必须为2维。
 - 当输出yOut的数据类型为FLOAT8_E4M3FN、FLOAT8_E5M2时，roundModeOptional必须为rint。
 - 不支持空Tensor：x、groupIndexOptional、yOut、mxscaleOut的shape中任一维度为0（元素数为0）时，接口校验失败，返回ACLNN_ERR_PARAM_INVALID。
 - x必须为2-7维，不支持rank=0标量Tensor。

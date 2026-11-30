@@ -107,7 +107,7 @@ aclnnStatus aclnnTransQuantParamV3(
         <td>scale（const aclTensor*）</td>
         <td>输入</td>
         <td>量化中的scale值。对应公式中的<code>scale</code>。</td>
-        <td><ul><li>不支持空Tensor，数据不能包含NaN或Inf。</li><li>shape支持一维(t,)或二维(1,n)，t=1或n；分组场景的二维shape限制见<a href="#约束说明">约束说明</a>。</li></ul></td>
+        <td><ul><li>不支持空Tensor，数据不能包含NaN或Inf。</li><li>shape支持1维(t,)或2维(1, n)，t=1或n；分组场景的2维shape限制见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1-2</td>
@@ -263,8 +263,8 @@ aclnnStatus aclnnTransQuantParamV3(
     <!-- end id10 -->
   - 当有offset时，仅作为matmul类算子输入（如[aclnnQuantMatmulV4](../../../matmul/quant_batch_matmul_v3/docs/aclnnQuantMatmulV4.md)）：
     - offset、scale、out的shape支持1维(1,)、(n,)或2维(1, n)，其中n与matmul计算中右矩阵（对应参数x2）的shape n一致。
-    - scale与offset均为一维时，out为一维，元素数为二者元素数的最大值；二者元素数都大于1时必须相等。
-    - scale与offset均为二维时，out为(1,n)，与广播后的结果一致。建议先统一scale与offset的维数，避免混用(n,)与(1,n)。
+    - scale与offset均为1维时，out为1维，元素数为二者元素数的最大值；二者元素数都大于1时必须相等。
+    - scale与offset均为2维时，out为(1,n)，与广播后的结果一致。建议先统一scale与offset的维数，避免混用(n,)与(1,n)。
 - 确定性计算：
   - aclnnTransQuantParamV3默认确定性实现。
 

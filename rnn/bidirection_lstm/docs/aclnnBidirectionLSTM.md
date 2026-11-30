@@ -120,7 +120,7 @@ aclnnStatus aclnnBidirectionLSTM(
       <tr>
       <td>initH（aclTensor*）</td>
       <td>输入</td>
-      <td>初始化hidden状态，公式中的h。</td>
+      <td>初始化隐藏状态，公式中的h。</td>
       <td><ul><li>支持空Tensor。</li><li>shape支持三维（num_layers, batch_size, hidden_size）或者当bidirection为True时（2 * num_layers, batch_size, hidden_size）。其中，`num_layers`对应参数`numLayers`，表示LSTM层数；`hidden_size`表示隐藏状态的特征数量。</li></ul></td>
       <td>FLOAT16</td>
       <td>ND</td>

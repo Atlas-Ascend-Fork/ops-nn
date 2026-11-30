@@ -28,7 +28,7 @@
 - 对固定的上游梯度，等价于对标量
   $S=\langle output,dy\rangle+\langle hy,dh\rangle+\langle cy,dc\rangle$
   求导，返回$(\partial S/\partial input,\partial S/\partial h_0,\partial S/\partial c_0,\partial S/\partial params)$。这里的内积表示对应元素乘积之和。
-- 七个保存列表来自同一次train=True正向，对应关系如下：列表内张量始终采用time-first的[time_step, batch_size, hidden_size]，不随batchFirst改变。
+- 七类保存列表来自同一次train=True正向，对应关系如下：列表内张量始终采用time-first的[time_step, batch_size, hidden_size]，不随batchFirst改变。
 
 | 正向输出列表 | 本接口输入列表 | 内容 |
 | --- | --- | --- |
@@ -47,7 +47,7 @@
 
 以下用标量$L$表示上文的$S$。将同一门的输入权重和循环权重按列拼接为$\mathbf{W}_*$，将两份偏置相加为$\mathbf{b}_*$。
 
-**前向传播公式**
+**正向传播公式**
 
 | 组件 | 公式 |
 |------|------|
@@ -80,7 +80,7 @@ $$
 \delta\mathbf{h}_{\text{next}} = \mathrm{dh}, \quad \delta\mathbf{c}_{\text{next}} = \mathrm{dc}
 $$
 
-以下以单层单向LSTM的单个batch样本为例，向量采用列向量，时间步从0编号；`hx`中的`h_0/c_0`提供第0步之前的状态。`I`为输入特征数，`H`为隐藏状态特征数。`dh/dc`在公式中省略shape为1的首维。权重和偏置梯度从零开始累加，并对所有batch样本求和。
+以下以单层单向LSTM的单个batch为例，向量采用列向量，时间步从0编号；`hx`中的`h_0/c_0`提供第0步之前的状态。`I`为输入特征数，`H`为隐藏状态特征数。`dh/dc`在公式中省略shape为1的首维。权重和偏置梯度从零开始累加，并对所有batch样本求和。
 
 按$t = T - 1, T - 2, \ldots, 0$的顺序，对每个时间步执行以下步骤：
 
@@ -389,7 +389,7 @@ aclnnStatus aclnnLstmBackward(
     <tr>
       <td>g</td>
       <td>输入</td>
-      <td>LSTM正向中每层输出的候选cell状态的激活值。对应公式中的g。</td>
+      <td>LSTM正向中每层输出的候选细胞状态的激活值。对应公式中的g。</td>
       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCL</td>
@@ -429,7 +429,7 @@ aclnnStatus aclnnLstmBackward(
     <tr>
       <td>c</td>
       <td>输入</td>
-      <td>LSTM正向中每层每个时间步的cell状态。</td>
+      <td>LSTM正向中每层每个时间步的细胞状态。</td>
       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCL</td>
@@ -439,7 +439,7 @@ aclnnStatus aclnnLstmBackward(
     <tr>
       <td>tanhc</td>
       <td>输入</td>
-      <td>LSTM正向中每层每个时间步的cell状态经过tanh激活函数后的输出。</td>
+      <td>LSTM正向中每层每个时间步的细胞状态经过tanh激活函数后的输出。</td>
       <td><ul><li>列表长度为D * num_layers。</li><li>多层双向时tensor间按先双向后多层排布。</li><li>数据类型与input一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCL</td>

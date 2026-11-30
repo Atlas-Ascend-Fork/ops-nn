@@ -168,7 +168,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
     <tr>
       <td>predictedLogits (aclTensor*)</td>
       <td>输出</td>
-      <td>target对应的logit减去global_max的结果，公式中的predictedLogits。</td>
+      <td>target对应的logit减去globalLogitsMax的结果，公式中的predictedLogits。</td>
       <td>shape同target；target不在当前rank分片内时对应位置为0。</td>
       <td>FLOAT</td>
       <td>ND</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
     <tr>
       <td>sumExpLogits (aclTensor*)</td>
       <td>输出</td>
-      <td>本地exp(logits - global_max) 沿最后一维的求和，公式中的sumExpLogits。</td>
+      <td>本地exp(logits - globalLogitsMax) 沿最后一维的求和，公式中的sumExpLogits。</td>
       <td>shape同target。</td>
       <td>FLOAT</td>
       <td>ND</td>

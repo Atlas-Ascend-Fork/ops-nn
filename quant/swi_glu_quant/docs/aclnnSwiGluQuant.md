@@ -22,7 +22,7 @@
 <!-- end id6 -->
 ## 功能说明
 
-- 接口功能：在SwiGlu激活函数后添加quant操作，实现输入x的SwiGluQuant计算。
+- 接口功能：在SwiGLU激活函数后添加quant操作，实现输入x的SwiGluQuant计算。
 - 算子支持范围：当前SwiGluQuant**仅支持MoE场景**，SwiGluQuant的输入x和group_index来自于GroupedMatMul算子和MoeInitRouting的输出，通过group_index入参实现MoE分组动态量化、静态per_tensor量化、静态per_channel量化功能。
 - 动态量化计算公式：
 
@@ -116,7 +116,7 @@ aclnnStatus aclnnSwiGluQuant(
       <td>smoothScalesOptional（aclTensor*）</td>
       <td>输入</td>
       <td>量化的smooth_scales，公式中的smooth_scales。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape支持[G, N]，[G, ]，其中G代表groupIndex分组数量，N为计算输入x的最后一维大小的二分之一，当前版本下不支持用户传入空指针。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape支持[G, N]，[G, ]，其中G代表group_index分组数量，N为计算输入x的最后一维大小的二分之一，当前版本下不支持用户传入空指针。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>-</td>

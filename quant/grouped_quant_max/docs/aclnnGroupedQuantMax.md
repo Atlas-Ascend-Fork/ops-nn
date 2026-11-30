@@ -41,7 +41,7 @@
     amax[g] = \max(|x\_g|)
     $$
 
-    其中，$x$表示输入张量，$x\_g$表示输入张量的第g组数据，g = 0时下界为0；$scale$表示量化缩放因子，$amax[g]$为输入张量对应group组绝对值的最大值，$\text{dst\_type}$指定输出类型，$\text{round\_mode}$指定舍入模式。
+    其中，$x$表示输入张量，$x\_g$表示输入张量的第g组数据，g = 0时下界为0；$scale$表示量化缩放因子，$amax[g]$为输入张量对应group绝对值的最大值，$\text{dst\_type}$指定输出类型，$\text{round\_mode}$指定舍入模式。
 
 ## 函数原型
 

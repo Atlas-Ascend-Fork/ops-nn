@@ -109,7 +109,7 @@ aclnnStatus aclnnUniqueConsecutive(
     <tr>
       <td>dim（int64_t）</td>
       <td>输入</td>
-      <td>表示进行去重的维度。取值范围为[-self.dim(), self.dim())，传入 1000 表示不指定维度（展平模式，将输入展平后去重）</td>
+      <td>表示进行去重的维度。取值范围为[-self.dim(), self.dim())，传入 1000 表示不指定维度（展平模式，将输入展平后去重）。</td>
       <td>-</td>
       <td>int64</td>
       <td>-</td>
@@ -129,7 +129,7 @@ aclnnStatus aclnnUniqueConsecutive(
     <tr>
       <td>inverseOut（aclTensor*）</td>
       <td>输出</td>
-      <td>第二个输出张量，当 returnInverse 为 True 时有意义，返回 self 中各元素在 valueOut 中对应元素的位置下标。</td>
+      <td>第二个输出张量，当`returnInverse`为True时有意义，返回`self`中各元素在`valueOut`中对应元素的位置下标。</td>
       <td>inverseOut 和 countsOut 的数据类型须一致。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
@@ -139,11 +139,11 @@ aclnnStatus aclnnUniqueConsecutive(
     <tr>
       <td>countsOut（aclTensor*）</td>
       <td>输出</td>
-      <td>第三个输出张量，当 returnCounts 为 True 时有意义，返回 valueOut 中各元素在 self 中连续重复出现的次数。</td>
+      <td>第三个输出张量，当`returnCounts`为True时有意义，返回`valueOut`中各元素在`self`中连续重复出现的次数。</td>
       <td>inverseOut 和 countsOut 的数据类型须一致。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
-      <td>一维，缓冲区按self展平后的元素总数分配；实际输出长度为去重后的元素个数（returnCounts为true）或1（returnCounts为false），由算子执行后动态回写</td>
+      <td>一维，缓冲区按self展平后的元素总数分配；实际输出长度为去重后的元素个数（`returnCounts`为True）或1（`returnCounts`为False），由算子执行后动态回写</td>
       <td>√</td>
     </tr>
     <tr>

@@ -167,7 +167,7 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
     <tr>
       <td>groupListType (int64_t)</td>
       <td>输入</td>
-      <td>表示group_list的功能类型。</td>
+      <td>表示groupList的功能类型。</td>
       <td>当前支持取值为0，对应cumsum模式。</td>
       <td>INT64</td>
       <td>-</td>

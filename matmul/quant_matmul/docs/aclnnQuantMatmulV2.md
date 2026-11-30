@@ -210,7 +210,7 @@ aclnnStatus aclnnQuantMatmulV2(
       <td>bias、deqScale的shape不是1维。</td>
     </tr>
     <tr>
-      <td>deqScale的大小不是x2中的n大小按照16向上取整后的值。</td>
+      <td>deqScale的大小不是x2中的n的大小按照16向上取整后的值。</td>
     </tr>
     <tr>
       <td>bias存在且m和n均不为0但k为0的空tensor。</td>
