@@ -484,7 +484,9 @@ int aclnnQuantMaxV2Test(int32_t deviceId, aclrtStream& stream)
 
     // x 的值选择可以覆盖多种情况
     std::vector<float> xHostData = {1.0f, -2.0f, 3.0f, -4.0f, 5.0f, -6.0f, 7.0f, -8.0f,
-                                    0.5f, -0.5f, 0.0f, 448.0f, -448.0f, 0.125f, -0.125f, 2.5f};
+                                    0.5f, -0.5f, 0.0f, 448.0f, -448.0f, 0.125f, -0.125f, 2.5f,
+                                    2.0f, 4.0f, 6.0f, 8.0f, 1.0f, 3.0f, 5.0f, 7.0f,
+                                    9.0f, 8.0f, 7.0f, 6.0f, 5.0f, 4.0f, 3.0f, 2.0f};
     std::vector<int64_t> groupListHostData = {4, 8};
 
     // 输出 y 初始化为 0（dstType = 36 对应 FLOAT8_E4M3FN）
