@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file threshold_relu_proto.h
+ * \file threshold_v2_proto.h
  * \brief
  */
-#ifndef OP_GRAPH_THREASHOLD_V2_OPS_H_
-#define OP_GRAPH_THREASHOLD_V2_OPS_H_
+#ifndef OP_GRAPH_THRESHOLD_V2_OPS_H_
+#define OP_GRAPH_THRESHOLD_V2_OPS_H_
 #include "graph/operator_reg.h"
 
 namespace ge {
@@ -43,4 +43,4 @@ REG_OP(ThresholdV2)
     .OP_END_FACTORY_REG(ThresholdV2);
 } // namespace ge
 
-#endif // OP_GRAPH_THREASHOLD_V2_OPS_H_
+#endif // OP_GRAPH_THRESHOLD_V2_OPS_H_
