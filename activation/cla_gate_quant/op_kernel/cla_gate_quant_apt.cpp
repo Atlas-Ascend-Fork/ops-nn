@@ -68,7 +68,7 @@ __global__ __aicore__ void cla_gate_quant(GM_ADDR global_attn, GM_ADDR local_att
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
 
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     int64_t oriOverflowMode = AscendC::GetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>();
 #endif
 
@@ -82,7 +82,7 @@ __global__ __aicore__ void cla_gate_quant(GM_ADDR global_attn, GM_ADDR local_att
     op.Init(global_attn, local_attn, global_gate_logits, local_gate_logits, row_data, row_scale, col_data, col_scale);
     op.Process();
 
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(oriOverflowMode);
 #endif
 }

@@ -26,7 +26,7 @@ extern "C" __global__ __aicore__ void squared_relu(GM_ADDR input, GM_ADDR output
     GM_ADDR userWs = nullptr;
 
 #if __CCE_AICORE__ == 220 || (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3003 || __NPU_ARCH__ == 3113)) || \
-    __CCE_AICORE__ == 310
+    __CCE_AICORE__ == 310 || (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
     if (TILING_KEY_IS(1)) {
         SquaredReluND<half> op;
         op.Init(input, output, userWs, &tilingData);

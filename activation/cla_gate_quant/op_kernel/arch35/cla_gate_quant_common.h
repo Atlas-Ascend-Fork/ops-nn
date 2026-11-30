@@ -300,7 +300,7 @@ __aicore__ inline void ClaGateQuantCommonBase<xDtype, rowDataDtype, roundMode, s
     GM_ADDR globalOut, GM_ADDR localOut, GM_ADDR globalGate, GM_ADDR localGate, GM_ADDR rowData, GM_ADDR rowScale,
     GM_ADDR colData, GM_ADDR colScale)
 {
-#if (__NPU_ARCH__ == 3510)
+#if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(0);
 #endif
 

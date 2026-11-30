@@ -26,6 +26,8 @@
 #include "opdev/op_log.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/tensor_view_utils.h"
+#include "op_api/aclnn_util.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
 #ifdef __cplusplus
@@ -40,8 +42,8 @@ static const std::initializer_list<op::DataType> DTYPE_CAST_LIST = {op::DataType
 
 static inline bool CheckSocVersionGe910B(void)
 {
-    return GetCurrentPlatformInfo().GetSocVersion() >= SocVersion::ASCEND910B &&
-           GetCurrentPlatformInfo().GetSocVersion() <= SocVersion::ASCEND910E;
+    const auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return curArch == Ops::Base::DAV_2201 || Ops::NN::AclnnUtil::IsRegbase(curArch);
 }
 
 static bool CheckNotNull(const aclTensor* self, const aclTensor* out)
@@ -111,9 +113,7 @@ aclnnStatus aclnnHardswishGetWorkspaceSize(const aclTensor* self, const aclTenso
     CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto selfCast = selfContiguous;
-    if (!(GetCurrentPlatformInfo().GetSocVersion() >= SocVersion::ASCEND910B &&
-          GetCurrentPlatformInfo().GetSocVersion() <= SocVersion::ASCEND910E) &&
-        CheckType(selfContiguous->GetDataType(), DTYPE_CAST_LIST)) {
+    if (!CheckSocVersionGe910B() && CheckType(selfContiguous->GetDataType(), DTYPE_CAST_LIST)) {
         auto castDtype = op::DataType::DT_FLOAT16;
         // 调用cast转换float16等类型
         selfCast = l0op::Cast(selfContiguous, castDtype, uniqueExecutor.get());
