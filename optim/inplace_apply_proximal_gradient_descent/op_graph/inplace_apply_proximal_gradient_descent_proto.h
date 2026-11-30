@@ -27,8 +27,10 @@ namespace ge {
  *   var_out = sign(prox_v) / (1 + alpha * l2) * max(|prox_v| - alpha * l1, 0)
  *
  *@attention Constraints:
- *  var and delta must have the same shape.
- *  alpha, l1 and l2 must be scalars (0-D or shape=[1]).
+ *@li var and delta must have the same shape.
+ *@li alpha, l1 and l2 must be scalars (0-D or shape=[1]).
+ *@li This operator will be deprecated on Ascend 950PR&950DT products in the future.
+ *@li Please do not use.
  *
  *@par Inputs:
  *@li var: A mutable tensor. The variable to be updated.

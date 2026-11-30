@@ -13,14 +13,12 @@
  * \brief
  */
 #include "register/register.h"
-#include "framework/plugin_util.h" /* ShouldUseInplaceOpMapping */
 
 namespace domi {
 // ApplyProximalGradientDescent maps directly from the TensorFlow op of the same name; auto operator mapping suffices.
-static bool gUseInplaceOpMapping = ShouldUseInplaceOpMapping();
-
-static OpReceiver registerApplyOp = OpRegistrationData(gUseInplaceOpMapping ? "InplaceApplyProximalGradientDescent" :
-                                                                              "ApplyProximalGradientDescent")
+// InplaceApplyProximalGradientDescent will be deprecated on Ascend 950PR&950DT products, so the mapping stays
+// on the built-in ApplyProximalGradientDescent for every SoC.
+static OpReceiver registerApplyOp = OpRegistrationData("ApplyProximalGradientDescent")
                                         .FrameworkType(TENSORFLOW)
                                         .OriginOpType(std::vector<ge::AscendString>{
                                             "ApplyProximalGradientDescent", "ResourceApplyProximalGradientDescent"})
