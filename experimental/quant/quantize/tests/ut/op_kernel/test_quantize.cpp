@@ -150,7 +150,7 @@ void CompareGolden(const KernelIO& io)
 {
     std::vector<Y> golden(io.total);
     size_t goldenBytes = static_cast<size_t>(io.total) * sizeof(Y);
-    ReadFile("./golden.bin", goldenBytes, golden.data(), goldenBytes);
+    ASSERT_TRUE(ReadFile("./golden.bin", goldenBytes, golden.data(), goldenBytes));
     const Y* yout = reinterpret_cast<const Y*>(io.y);
     int mismatch = 0;
     for (int64_t i = 0; i < io.total; ++i) {
