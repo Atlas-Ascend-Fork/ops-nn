@@ -17,8 +17,8 @@
 
 
 import sys
-import os
 import numpy as np
+from pathlib import Path
 
 
 def parse_str_to_shape_list(shape_str):
@@ -46,6 +46,19 @@ def pack_as_bf16(arr_fp32):
     return bf16_u16
 
 
+def clean_generated_bin_files():
+    suffixes = (
+        "predictions_t_huber_loss_grad",
+        "targets_t_huber_loss_grad",
+        "golden_t_huber_loss_grad",
+    )
+    for d_type in ("float32", "float16", "bfloat16"):
+        for suffix in suffixes:
+            output_file = Path(f"{d_type}_{suffix}.bin")
+            if output_file.is_file() or output_file.is_symlink():
+                output_file.unlink()
+
+
 def gen_data_and_golden(shape_str, d_type="float32", delta=1.0):
     d_type_dict = {
         "float32": np.float32,
@@ -66,9 +79,11 @@ def gen_data_and_golden(shape_str, d_type="float32", delta=1.0):
         golden = huber_loss_grad_golden(
             tmp_pred.astype(np.float32), tmp_targets.astype(np.float32), delta
         )
-        pack_as_bf16(tmp_pred).tofile("bfloat16_predictions_t_huber_loss_grad.bin")
-        pack_as_bf16(tmp_targets).tofile("bfloat16_targets_t_huber_loss_grad.bin")
-        pack_as_bf16(golden).tofile("bfloat16_golden_t_huber_loss_grad.bin")
+        generated_data = {
+            "bfloat16_predictions_t_huber_loss_grad.bin": pack_as_bf16(tmp_pred),
+            "bfloat16_targets_t_huber_loss_grad.bin": pack_as_bf16(tmp_targets),
+            "bfloat16_golden_t_huber_loss_grad.bin": pack_as_bf16(golden),
+        }
     else:
         tmp_pred = tmp_pred.astype(np_type)
         tmp_targets = tmp_targets.astype(np_type)
@@ -76,16 +91,20 @@ def gen_data_and_golden(shape_str, d_type="float32", delta=1.0):
             tmp_pred.astype(np.float32), tmp_targets.astype(np.float32), delta
         )
 
-        tmp_pred.tofile(f"{d_type}_predictions_t_huber_loss_grad.bin")
-        tmp_targets.tofile(f"{d_type}_targets_t_huber_loss_grad.bin")
-        golden.astype(np_type).tofile(f"{d_type}_golden_t_huber_loss_grad.bin")
+        generated_data = {
+            f"{d_type}_predictions_t_huber_loss_grad.bin": tmp_pred,
+            f"{d_type}_targets_t_huber_loss_grad.bin": tmp_targets,
+            f"{d_type}_golden_t_huber_loss_grad.bin": golden.astype(np_type),
+        }
+
+    clean_generated_bin_files()
+    for output_file, data in generated_data.items():
+        data.tofile(output_file)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type> [delta]")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     delta_val = float(sys.argv[3]) if len(sys.argv) >= 4 else 1.0
     gen_data_and_golden(sys.argv[1], sys.argv[2], delta_val)
