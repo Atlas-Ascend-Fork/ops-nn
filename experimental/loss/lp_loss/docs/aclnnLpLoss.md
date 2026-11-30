@@ -1,4 +1,4 @@
-# aclnnLpLoss
+# aclnnL1Loss
 
 ## 产品支持情况
 
@@ -8,9 +8,9 @@
 
 ## 功能说明
 
-计算预测值与标签值之间的 Lp 范数损失。`reduction` 指定损失的规约方式，支持 `"none"`、`"mean"`、`"sum"`。`"none"` 表示输出逐元素损失，`"mean"` 表示输出所有元素损失的平均值，`"sum"` 表示输出所有元素损失的求和值。
+计算预测值与标签值之间的 Lp 范数损失。`reduction` 指定损失的规约方式。`0`（none）表示输出逐元素损失，`1`（mean）表示输出所有元素损失的平均值，`2`（sum）表示输出所有元素损失的求和值。
 
-当前仅支持 `p=1`，此时逐元素损失计算公式为：
+Lp 范数的阶数固定为 1，逐元素损失计算公式为：
 
 $$
 loss_i = |predict_i - label_i|
@@ -20,28 +20,27 @@ $$
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnLpLossGetWorkspaceSize”接口获取计算所需 workspace 大小以及包含了算子计算流程的执行器，再调用“aclnnLpLoss”接口执行计算。
+每个算子分为[两段式接口](../../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnL1LossGetWorkspaceSize”接口获取计算所需 workspace 大小以及包含了算子计算流程的执行器，再调用“aclnnL1Loss”接口执行计算。
 
 ```Cpp
-aclnnStatus aclnnLpLossGetWorkspaceSize(
-    const aclTensor* predict,
-    const aclTensor* label,
-    int64_t          p,
-    const char*      reduction,
-    const aclTensor* out,
+aclnnStatus aclnnL1LossGetWorkspaceSize(
+    const aclTensor* self,
+    const aclTensor* target,
+    int64_t          reduction,
+    aclTensor*       out,
     uint64_t*        workspaceSize,
     aclOpExecutor**  executor)
 ```
 
 ```Cpp
-aclnnStatus aclnnLpLoss(
+aclnnStatus aclnnL1Loss(
     void*           workspace,
     uint64_t        workspaceSize,
     aclOpExecutor*  executor,
     aclrtStream     stream)
 ```
 
-## aclnnLpLossGetWorkspaceSize
+## aclnnL1LossGetWorkspaceSize
 
 - **参数说明**：
 
@@ -66,38 +65,29 @@ aclnnStatus aclnnLpLoss(
     </tr></thead>
   <tbody>
     <tr>
-      <td>predict（aclTensor*）</td>
+      <td>self（aclTensor*）</td>
       <td>输入</td>
       <td>预测值输入。</td>
-      <td>shape 需要与 `label` 完全一致。数据类型需与 `label`、`out` 保持一致。</td>
+      <td>shape 需与 `target` 满足广播规则，数据类型需与 `target` 可推导。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>任意维</td>
     </tr>
     <tr>
-      <td>label（aclTensor*）</td>
+      <td>target（aclTensor*）</td>
       <td>输入</td>
       <td>标签值输入。</td>
-      <td>shape 需要与 `predict` 完全一致。数据类型需与 `predict`、`out` 保持一致。</td>
+      <td>shape 需与 `self` 满足广播规则，数据类型需与 `self` 可推导。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>与 `predict` 一致</td>
+      <td>任意维</td>
     </tr>
     <tr>
-      <td>p（int64_t）</td>
-      <td>输入</td>
-      <td>Lp 范数的阶数。</td>
-      <td>当前仅支持 `1`。</td>
-      <td>INT64</td>
-      <td>-</td>
-      <td>-</td>
-    </tr>
-    <tr>
-      <td>reduction（const char*）</td>
+      <td>reduction（int64_t）</td>
       <td>输入</td>
       <td>指定要应用到输出的规约方式。</td>
-      <td>支持 `"none"`、`"mean"`、`"sum"`。</td>
-      <td>STRING</td>
+      <td>支持 `0`（none）、`1`（mean）、`2`（sum）。</td>
+      <td>INT64</td>
       <td>-</td>
       <td>-</td>
     </tr>
@@ -105,10 +95,10 @@ aclnnStatus aclnnLpLoss(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>损失计算结果。</td>
-      <td>当 `reduction="none"` 时，`out` 的 shape 需与 `predict` 一致；当 `reduction="mean"` 或 `"sum"` 时，`out` 需为标量。</td>
+      <td>当 `reduction=0` 时，`out` 的 shape 需与输入广播后的 shape 一致；当 `reduction=1` 或 `2` 时，`out` 需为标量。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>`predict` 同 shape 或标量</td>
+      <td>输入广播后的 shape 或标量</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -136,13 +126,13 @@ aclnnStatus aclnnLpLoss(
 
   第一段接口完成入参校验，常见报错场景包括：
 
-  - `predict`、`label` 或 `out` 是空指针。
-  - `predict`、`label` 或 `out` 的数据类型不在支持范围内，或三者数据类型不一致。
-  - `predict` 与 `label` 的 shape 不一致。
-  - `reduction="none"` 时 `out` 的 shape 与输入不一致，或 `reduction="mean"`、`"sum"` 时 `out` 不是标量。
-  - `p` 不等于 `1`，或 `reduction` 取值不在支持范围内。
+  - `self`、`target` 或 `out` 是空指针。
+  - 输入数据类型无法推导、推导结果不在支持范围内，或无法转换为 `out` 的数据类型。
+  - `self` 与 `target` 的 shape 无法广播。
+  - `reduction=0` 时 `out` 的 shape 与输入广播后的 shape 不一致，或 `reduction=1`、`2` 时 `out` 不是标量。
+  - `reduction` 取值不在支持范围内。
 
-## aclnnLpLoss
+## aclnnL1Loss
 
 - **参数说明：**
 
@@ -166,7 +156,7 @@ aclnnStatus aclnnLpLoss(
       <tr>
         <td>workspaceSize</td>
         <td>输入</td>
-        <td>在 Device 侧申请的 workspace 大小，由第一段接口 aclnnLpLossGetWorkspaceSize 获取。</td>
+        <td>在 Device 侧申请的 workspace 大小，由第一段接口 aclnnL1LossGetWorkspaceSize 获取。</td>
       </tr>
       <tr>
         <td>executor</td>
@@ -187,22 +177,21 @@ aclnnStatus aclnnLpLoss(
 
 ## 约束说明
 
-- 输入张量 `predict` 和 `label` 的 shape 必须完全一致，不支持广播。
-- 输入张量 `predict`、`label` 与输出张量 `out` 的数据类型必须一致。
+- 输入张量 `self` 和 `target` 的 shape 需满足广播规则，输入维度均不能超过 8。
+- `self` 和 `target` 的数据类型需能够推导，推导结果需能转换为 `out` 的数据类型。
 - 数据格式仅支持 `ND`。
-- 属性 `p` 当前仅支持 `1`。
-- `reduction` 仅支持 `"none"`、`"mean"`、`"sum"`。
-- 当 `reduction="none"` 时，输出 `out` 的 shape 与输入一致；当 `reduction="mean"` 或 `"sum"` 时，输出 `out` 为标量。
+- `reduction` 仅支持 `0`（none）、`1`（mean）、`2`（sum）。
+- 当 `reduction=0` 时，输出 `out` 的 shape 与输入广播后的 shape 一致；当 `reduction=1` 或 `2` 时，输出 `out` 为标量。
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../../docs/zh/context/compile_and_run_sample.md)。
+运行前请先安装实验 LpLoss 所在的自定义算子包。示例的编译和执行过程请参考[编译与运行样例](../../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```Cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnnop/aclnn_lp_loss.h"
+#include "aclnnop/aclnn_l1_loss.h"
 
  #define CHECK_RET(cond, return_expr) \
   do {                              \
@@ -305,16 +294,15 @@ int main()
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // 准备 Attribute
-  int64_t p = 1;
-  const char* reduction = "mean";
+  int64_t reduction = 1;
 
   // 3. 调用 CANN 算子库 API
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
 
   // 获取 Workspace 大小
-  ret = aclnnLpLossGetWorkspaceSize(predict, label, p, reduction, y, &workspaceSize, &executor);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnLpLossGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+  ret = aclnnL1LossGetWorkspaceSize(predict, label, reduction, y, &workspaceSize, &executor);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnL1LossGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
   // 申请 workspace
   void* workspaceAddr = nullptr;
@@ -324,8 +312,8 @@ int main()
     }
 
   // 执行算子
-  ret = aclnnLpLoss(workspaceAddr, workspaceSize, executor, stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnLpLoss failed. ERROR: %d\n", ret); return ret);
+  ret = aclnnL1Loss(workspaceAddr, workspaceSize, executor, stream);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnL1Loss failed. ERROR: %d\n", ret); return ret);
 
   // 4. （固定写法）同步等待任务执行结束
   ret = aclrtSynchronizeStream(stream);

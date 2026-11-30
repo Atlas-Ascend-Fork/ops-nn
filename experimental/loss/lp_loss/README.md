@@ -87,7 +87,7 @@ $$
 
 | 调用方式 | 调用样例                                                               | 说明                                                   |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------|
-| aclnn调用 | [test_aclnn_lp_loss.cpp](./examples/test_aclnn_lp_loss.cpp) | 通过[aclnnLpLoss](./docs/aclnnLpLoss.md)接口方式调用LpLoss算子。 |
+| aclnn调用 | [test_aclnn_lp_loss.cpp](./examples/test_aclnn_lp_loss.cpp) | 通过[aclnnL1Loss](./docs/aclnnLpLoss.md)接口方式调用LpLoss算子。 |
 
 ## 贡献说明
 
