@@ -28,7 +28,7 @@
 - 计算公式：向量的范数计算公式如下，其中p为normType指定的范数值：
 
   $$
-  ||X||_{p}=\sqrt[p]{\sum_{i=1}^nx_{i}^p}
+  ||X||_{p}=\sqrt[p]{\sum_{i=1}^n |x_{i}|^p}
   $$
 
   $$
@@ -93,7 +93,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>selfRef（aclTensor*）</td>
         <td>输入/输出</td>
         <td>待进行renorm计算的入参（原地修改），公式中的x，计算结果写回selfRef。</td>
-        <td>-</td>
+        <td>支持空Tensor。</td>
         <td>FLOAT32、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -103,7 +103,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>indices（aclTensor*）</td>
         <td>输入</td>
         <td>selfRef中第0维上待进行renorm计算的索引。</td>
-        <td>indices中的索引数据不支持越界。</td>
+        <td><ul><li>支持空Tensor。</li><li>indices中的索引数据不支持越界。</li></ul></td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-8</td>

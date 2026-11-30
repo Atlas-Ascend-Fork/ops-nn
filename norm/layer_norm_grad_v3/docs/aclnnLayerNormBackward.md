@@ -27,10 +27,6 @@
 - 计算公式：
 
   $$
-  res\_for\_gamma = (input - mean) \times rstd
-  $$
-
-  $$
   dy\_g = gradOut \times weightOptional
   $$
 

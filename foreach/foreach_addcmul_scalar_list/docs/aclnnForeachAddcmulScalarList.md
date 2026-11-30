@@ -190,7 +190,7 @@ aclnnStatus aclnnForeachAddcmulScalarList(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入列表的Tensor个数超过上限128。</td>
+      <td>x1、x2、x3或out的TensorList中Tensor个数超过约束值。</td>
     </tr>
   </tbody></table>
 
@@ -239,7 +239,12 @@ aclnnStatus aclnnForeachAddcmulScalarList(
 
 ## 约束说明
 
-- 列表的Tensor个数上限为128。
+<!-- npu="950" id7 -->
+- <term>Ascend 950PR&950DT系列产品</term>：参数x1、x2、x3、out的TensorList中Tensor的个数不超过128。
+<!-- end id7 -->
+<!-- npu="A3,910b" id8 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：参数x1、x2、x3、out的TensorList中Tensor的个数不超过256。
+<!-- end id8 -->
 - 确定性计算：
   - aclnnForeachAddcmulScalarList默认确定性实现。
 

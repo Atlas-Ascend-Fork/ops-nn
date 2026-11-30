@@ -138,7 +138,7 @@ aclnnStatus aclnnDeformableConv2d(
       <td>x</td>
       <td>输入</td>
       <td>表示输入的原始数据。对应公式中的`input`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape为[N, inC, inH, inW]，其中inH * inW不能超过2147483647。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape为[N, inC, inH, inW]，其中inH * inW不能超过2147483647。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCHW</td>
       <td>4</td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnDeformableConv2d(
       <td>weight</td>
       <td>输入</td>
       <td>表示可学习过滤器的4D张量，对应公式中的`weight`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>shape为[outC, inC/groups, K_H, K_W]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>shape为[outC, inC/groups, K_H, K_W]。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCHW</td>
       <td>4</td>
@@ -158,7 +158,7 @@ aclnnStatus aclnnDeformableConv2d(
       <td>offset</td>
       <td>输入</td>
       <td>表示x-y坐标偏移和掩码的4D张量。对应公式中的`offset`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>当`modulated`为true时，shape为[N, 3 * deformableGroups * K_H * K_W, outH, outW]；当`modulated`为False时，shape为[N, 2 * deformableGroups * K_H * K_W, outH, outW]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型、数据格式与入参`x`保持一致。</li><li>当`modulated`为true时，shape为[N, 3 * deformableGroups * K_H * K_W, outH, outW]；当`modulated`为False时，shape为[N, 2 * deformableGroups * K_H * K_W, outH, outW]。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NCHW</td>
       <td>4</td>

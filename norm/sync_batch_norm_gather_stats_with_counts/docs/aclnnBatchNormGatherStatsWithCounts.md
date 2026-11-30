@@ -133,7 +133,7 @@ aclnnStatus aclnnBatchNormGatherStatsWithCounts(
       <td>runningMean（aclTensor*）</td>
       <td>输入</td>
       <td>可选参数，表示用于跟踪整个训练过程中的均值，对应公式中的`runningMean`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>元素值要求均大于0，小于等于0时，精度不做保证。</li><li>当`runningMean`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>当`runningMean`非空指针时，shape支持1维，size需要与`input`的Channel轴size一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
