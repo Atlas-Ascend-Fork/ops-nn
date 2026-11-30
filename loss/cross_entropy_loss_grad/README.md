@@ -108,12 +108,12 @@
 
 ## 参数说明
 
-<table style="undefined;table-layout: fixed; width: 1576px"><colgroup>
+<table style="table-layout: fixed; width: 1576px"><colgroup>
   <col style="width: 170px">
   <col style="width: 170px">
-  <col style="width: 312px">
-  <col style="width: 213px">
-  <col style="width: 100px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -141,8 +141,8 @@
     <tr>
       <td>target</td>
       <td>输入</td>
-      <td><ul>类索引，公式中的target。</ul></td>
-      <td>INT64</td>
+      <td><ul><li>类索引，公式中的target。</li><li>取值范围为[0, C)。当ignoreIndex大于或等于0时，取值也可以等于ignoreIndex。</li></ul></td>
+      <td>INT64、INT32</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -155,14 +155,14 @@
     <tr>
       <td>gradZloss</td>
       <td>可选输入</td>
-      <td><ul><li>正向输出zloss的梯度，公式中的gradZloss。</li><li>当前暂不支持。</li></ul></td>
+      <td><ul><li>正向输出zloss的梯度，公式中的gradZloss。</li><li>预留参数，当前不生效，建议不传入。</li></ul></td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>lseForZloss</td>
       <td>可选输入</td>
-      <td><ul><li>zloss相关输入，如果lse_square_scale_for_zloss非0，正向额外输出的lse_for_zloss中间结果给反向用于计算lse，公式中的lseForZloss。</li><li>当前暂不支持。</li></ul></td>
+      <td><ul><li>zloss相关输入，如果lseSquareScaleForZloss非0，正向额外输出的lseForZloss中间结果给反向用于计算lse，公式中的lseForZloss。</li><li>预留参数，当前不生效，建议不传入。</li></ul></td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -183,15 +183,15 @@
     <tr>
       <td>labelSmoothing</td>
       <td>可选属性</td>
-      <td><ul><li>表示计算loss时的平滑量。</li><li>当前仅支持输入0.0。</li></ul></td>
-      <td>DOUBLE</td>
+      <td><ul><li>表示计算loss时的平滑量。</li><li>取值范围为[0.0, 1.0]，0.0表示不做平滑。</li><li>默认值为0.0。</li></ul></td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>lseSquareScaleForZloss</td>
       <td>可选属性</td>
-      <td><ul><li>表示zloss计算所需的scale。</li><li>当前暂不支持。</li></ul></td>
-      <td>DOUBLE</td>
+      <td><ul><li>表示zloss计算所需的scale。</li><li>预留参数，当前不生效，传入0.0即可。</li><li>默认值为0.0。</li></ul></td>
+      <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
@@ -203,15 +203,25 @@
     </tr>
   </tbody></table>
 
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：target仅支持INT64。
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：labelSmoothing仅支持0.0。
+
 ## 约束说明
 
   - target仅支持类标签索引，不支持概率输入。
   - <term>Ascend 950PR&950DT系列产品</term>：当target为int32类型时，ignoreIndex取值不能大于2147483647，超出时返回校验失败。
-  - gradLoss、logProb、gradZlossOptional、lseForZlossOptional、xGradOut数据类型需保持一致。
-  - 当前暂不支持zloss功能，传入相关输入，即gradZlossOptional、lseForZlossOptional、lseSquareScaleForZloss，不会生效。
+  - grad、logProb、gradZloss、lseForZloss、out数据类型需保持一致。
+  - weight的shape需与logProb的第二维（即C）相等，不传入时按全1处理。
+  - ignoreIndex仅在取值大于或等于0时生效。取值小于0时不屏蔽任何行，此时target的取值仍须落在[0, C)范围内。
+  - 预留参数当前不生效：传入gradZloss、lseForZloss，或将lseSquareScaleForZloss设置为非0.0，均不会改变计算结果。
+  - 空Tensor：当logProb的元素数为0（N为0或C为0）时，算子走空Tensor早退路径直接返回，out为与logProb同形的空Tensor，不做计算；此时grad/target须满足各自shape约束（N为0时二者相应为空Tensor），不参与计算。
+  - 非连续Tensor：全部输入支持非连续Tensor，算子内部自动转换为连续内存后计算；输出要求为连续Tensor。
+  - 动态shape：<term>Ascend 950PR&950DT系列产品</term>支持未知维（-1）与未知rank（-2）的输入描述，具体化后仍须满足参数说明中各参数的shape约束。
+  - 取值域：输入要求为有限值。当grad、logProb、weight中包含inf、nan或浮点类型边界值（如类型最大值、最小正规数）时，输出不保证与参考实现一致。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_cross_entropy_loss_grad](examples/test_aclnn_cross_entropy_loss_grad.cpp) | 通过[aclnnCrossEntropyLossGrad](docs/aclnnCrossEntropyLossGrad.md)接口方式调用CrossEntropyLossGrad算子。 |
+| aclnn API  | [test_aclnn_cross_entropy_loss_grad](examples/test_aclnn_cross_entropy_loss_grad.cpp) | 通过[aclnnCrossEntropyLossGrad](docs/aclnnCrossEntropyLossGrad.md)接口方式调用CrossEntropyLossGrad算子。 |
+| GE图模式  | -                                                                                     | 通过[算子IR](op_graph/cross_entropy_loss_grad_proto.h)构图方式调用CrossEntropyLossGrad算子。 |
