@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file nn_quantize.h
+ * \file group_quant_proto.h
  * \brief
  */
 #ifndef OPS_BUILT_IN_OP_PROTO_INC_GROUP_QUANT_H_
