@@ -18,7 +18,7 @@
 - 计算公式：
 
   $$
-  lr = learning\_rate \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
+  lr_t = lr \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
   $$
 
   $$
@@ -32,13 +32,13 @@
   - 若use_nesterov = True:
 
     $$
-    var = var - lr \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
+    var = var - lr_t \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
     $$
 
   - 若use_nesterov = False:
 
     $$
-    var = var - lr \times \frac{m}{\epsilon + \sqrt{v}}
+    var = var - lr_t \times \frac{m}{\epsilon + \sqrt{v}}
     $$
 
 ## 参数说明
@@ -68,15 +68,15 @@
     </tr>
     <tr>
     <td>m</td>
-    <td>输入</td>
-    <td>一阶矩估计，应来自Variable。</td>
+    <td>输入/输出</td>
+    <td>一阶矩估计，应来自Variable。输入同时也是输出，更新后的m_t会原地写入m。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>v</td>
-    <td>输入</td>
-    <td>二阶矩估计，应来自Variable。</td>
+    <td>输入/输出</td>
+    <td>二阶矩估计，应来自Variable。输入同时也是输出，更新后的v_t会原地写入v。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
     </tr>
@@ -84,42 +84,42 @@
     <td>beta1_power</td>
     <td>输入</td>
     <td>beta1的幂次，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta2_power</td>
     <td>输入</td>
     <td>beta2的幂次，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>lr</td>
     <td>输入</td>
     <td>学习率，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta1</td>
     <td>输入</td>
     <td>一阶矩估计的衰减率，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta2</td>
     <td>输入</td>
     <td>二阶矩估计的衰减率，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>epsilon</td>
     <td>输入</td>
     <td>用于数值稳定性的小常数，标量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
@@ -130,9 +130,16 @@
     <td>ND</td>
     </tr>
     <tr>
+    <td>var</td>
+    <td>输出</td>
+    <td>更新后的参数张量。</td>
+    <td>BFLOAT16、FLOAT16、FLOAT</td>
+    <td>ND</td>
+    </tr>
+    <tr>
     <td>use_locking</td>
     <td>属性</td>
-    <td>是否使用锁机制保护更新操作，默认为False。</td>
+    <td>是否在更新时加锁。默认false。当前实现不强制互斥锁，仅作语义占位。</td>
     <td>Bool</td>
     <td>-</td>
     </tr>
@@ -143,21 +150,15 @@
     <td>Bool</td>
     <td>-</td>
     </tr>
-    <tr>
-    <td>var</td>
-    <td>输出</td>
-    <td>更新后的参数张量。</td>
-    <td>BFLOAT16、FLOAT16、FLOAT</td>
-    <td>ND</td>
-    </tr>
 </tbody></table>
 
 ## 约束说明
 
-输入张量必须具有相同的形状。
+var、m、v、grad输入张量必须具有相同的形状；beta1_power、beta2_power、lr、beta1、beta2、epsilon为标量输入，shape大小为1。
 
 ## 调用说明
 
-| 调用方式 | 调用样例                                                                   | 说明                                                           |
+| 调用方式 | 样例代码 | 说明 |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| 图模式调用 | [test_geir_apply_adam](./examples/test_geir_apply_adam.cpp)   | 通过[算子IR](./op_graph/apply_adam_proto.h)构图方式调用ApplyAdam算子。 |
+| GE图模式 | [test_geir_apply_adam](./examples/test_geir_apply_adam.cpp) | 通过[算子IR](./op_graph/apply_adam_proto.h)构图方式调用ApplyAdam算子。 |
+| aclnn API | [test_aclnn_apply_adam](./examples/arch35/test_aclnn_apply_adam.cpp) | 通过aclnnApplyAdam两段式接口调用，接口文档见[aclnnApplyAdam](./docs/aclnnApplyAdam.md)。 |

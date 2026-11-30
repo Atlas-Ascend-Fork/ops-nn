@@ -20,7 +20,7 @@ English | [简体中文](./README.md)
 - Computation formula:
 
   $$
-  lr = learning\_rate \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
+  lr_t = lr \times \frac{\sqrt{1 - beta2\_power}}{1 - beta1\_power}
   $$
 
   $$
@@ -34,13 +34,13 @@ English | [简体中文](./README.md)
   - If use_nesterov = True:
 
     $$
-    var = var - lr \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
+    var = var - lr_t \times \frac{m \times beta1 + (1 - beta1) \times grad}{\epsilon + \sqrt{v}}
     $$
 
   - If use_nesterov = False:
 
     $$
-    var = var - lr \times \frac{m}{\epsilon + \sqrt{v}}
+    var = var - lr_t \times \frac{m}{\epsilon + \sqrt{v}}
     $$
 
 ## Parameters
@@ -70,15 +70,15 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
     <td>m</td>
-    <td>Input</td>
-    <td>First-moment estimate, which should come from Variable.</td>
+    <td>Input/Output</td>
+    <td>First-moment estimate, which should come from Variable. The input also serves as an output: the updated m_t is written in-place to m.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>v</td>
-    <td>Input</td>
-    <td>Second-moment estimate, which should come from Variable.</td>
+    <td>Input/Output</td>
+    <td>Second-moment estimate, which should come from Variable. The input also serves as an output: the updated v_t is written in-place to v.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
@@ -86,42 +86,42 @@ English | [简体中文](./README.md)
     <td>beta1_power</td>
     <td>Input</td>
     <td>Power of beta1, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta2_power</td>
     <td>Input</td>
     <td>Power of beta2, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>lr</td>
     <td>Input</td>
     <td>Learning rate, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta1</td>
     <td>Input</td>
     <td>Decay rate of the first-moment estimate, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>beta2</td>
     <td>Input</td>
     <td>Decay rate of the second-moment estimate, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>epsilon</td>
     <td>Input</td>
     <td>Small constant for numerical stability, scalar.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
@@ -132,9 +132,16 @@ English | [简体中文](./README.md)
     <td>ND</td>
     </tr>
     <tr>
+    <td>var</td>
+    <td>Output</td>
+    <td>Updated parameter tensor.</td>
+    <td>BFLOAT16, FLOAT16, FLOAT</td>
+    <td>ND</td>
+    </tr>
+    <tr>
     <td>use_locking</td>
     <td>Attribute</td>
-    <td>Whether to use a lock mechanism to protect the update operation. The default value is False.</td>
+    <td>Whether to lock during the update. Defaults to false. The current implementation does not enforce a mutual-exclusion lock; the attribute serves as a semantic placeholder only.</td>
     <td>Bool</td>
     <td>-</td>
     </tr>
@@ -145,21 +152,15 @@ English | [简体中文](./README.md)
     <td>Bool</td>
     <td>-</td>
     </tr>
-    <tr>
-    <td>var</td>
-    <td>Output</td>
-    <td>Updated parameter tensor.</td>
-    <td>BFLOAT16, FLOAT16, FLOAT</td>
-    <td>ND</td>
-    </tr>
 </tbody></table>
 
 ## Constraints
 
-The input tensors must have the same shape.
+The var, m, v, and grad input tensors must have the same shape; beta1_power, beta2_power, lr, beta1, beta2, and epsilon are scalar inputs whose shape size is 1.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                           |
+| Invocation method | Sample code | Description |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| Graph-mode invocation | [test_geir_apply_adam](./examples/test_geir_apply_adam.cpp)   | Calls the ApplyAdam operator by constructing a graph through the [operator IR](./op_graph/apply_adam_proto.h). |
+| GE graph mode | [test_geir_apply_adam](./examples/test_geir_apply_adam.cpp) | Calls the ApplyAdam operator by constructing a graph through the [operator IR](./op_graph/apply_adam_proto.h). |
+| aclnn API | [test_aclnn_apply_adam](./examples/arch35/test_aclnn_apply_adam.cpp) | Invokes the ApplyAdam operator through the two-segment [aclnnApplyAdam](./docs/aclnnApplyAdam_en.md) interface. |

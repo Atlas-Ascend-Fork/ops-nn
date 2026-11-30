@@ -42,11 +42,13 @@
   $$
 
   If useNesterov = true:
+
   $$
   var_t = var_{t-1} - lr_t \times \frac{\beta_1 \times m_t + (1 - \beta_1) \times g_t}{\sqrt{v_t} + \epsilon}
   $$
 
   If useNesterov = false:
+
   $$
   var_t = var_{t-1} - lr_t \times \frac{m_t}{\sqrt{v_t} + \epsilon}
   $$
@@ -111,31 +113,31 @@ aclnnStatus aclnnApplyAdam(
       <td class="tg-0lax">varRef (aclTensor*)</td>
       <td class="tg-0lax">Input/Output</td>
       <td class="tg-0lax">The weight to be computed is both the input and output, corresponding to var in the formula.</td>
-      <td class="tg-0lax"></td>
+      <td class="tg-0lax">Empty Tensors are not supported.</td>
       <td class="tg-0lax">FLOAT16, BFLOAT16, FLOAT32</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1-8</td>
-      <td class="tg-0lax">√</td>
+      <td class="tg-0lax">×</td>
     </tr>
     <tr>
       <td class="tg-0lax">m (aclTensor*)</td>
-      <td class="tg-0lax">Input</td>
-      <td class="tg-0lax">The m parameter in the Adam optimizer, corresponding to m in the formula.</td>
-      <td class="tg-0lax">The shape requirements and input varRef must remain consistent.</td>
+      <td class="tg-0lax">Input/Output</td>
+      <td class="tg-0lax">The m parameter in the Adam optimizer, corresponding to m in the formula. The input also serves as an output: the updated m_t is written in-place to m.</td>
+      <td class="tg-0lax">Empty Tensors are not supported. The shape requirements and input varRef must remain consistent.</td>
       <td class="tg-0lax">Remains consistent with varRef</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1-8</td>
-      <td class="tg-0lax">√</td>
+      <td class="tg-0lax">×</td>
     </tr>
     <tr>
       <td class="tg-0pky">v(aclTensor*)</td>
-      <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">The v parameter in the Adam optimizer, that is, v in the formula.</td>
-      <td class="tg-0pky">The shape requirements and input varRef remain consistent.</td>
+      <td class="tg-0pky">Input/Output</td>
+      <td class="tg-0pky">The v parameter in the Adam optimizer, that is, v in the formula. The input also serves as an output: the updated v_t is written in-place to v.</td>
+      <td class="tg-0pky">Empty Tensors are not supported. The shape requirements and input varRef remain consistent.</td>
       <td class="tg-0pky">Remains consistent with varRef</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
-      <td class="tg-0pky">√</td>
+      <td class="tg-0pky">×</td>
     </tr>
     <tr>
       <td class="tg-0pky">beta1Power (aclTensor*)</td>
@@ -201,7 +203,7 @@ aclnnStatus aclnnApplyAdam(
       <td class="tg-0lax">grad (aclTensor*)</td>
       <td class="tg-0lax">Input</td>
       <td class="tg-0lax">Gradient data, g in the formula.</td>
-      <td class="tg-0lax">shape requirements and input varRef remain consistent.</td>
+      <td class="tg-0lax">Empty Tensors are not supported. shape requirements and input varRef remain consistent.</td>
       <td class="tg-0lax">Remain consistent with varRef</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1-8</td>
@@ -210,7 +212,7 @@ aclnnStatus aclnnApplyAdam(
     <tr>
       <td class="tg-0lax">useLocking (bool)</td>
       <td class="tg-0lax">Input</td>
-      <td class="tg-0lax">Whether to use the lock mechanism.</td>
+      <td class="tg-0lax">Whether to lock during the update. The current implementation does not enforce a mutual-exclusion lock; the attribute serves as a semantic placeholder only.</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">bool</td>
       <td class="tg-0lax">-</td>
