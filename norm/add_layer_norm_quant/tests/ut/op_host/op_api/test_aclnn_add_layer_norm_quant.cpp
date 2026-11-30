@@ -188,6 +188,72 @@ TEST_F(l2_add_layer_norm_quant_test, static_outer_axis_empty)
     EXPECT_EQ(workspaceSize, 0);
 }
 
+static aclnnStatus GetWorkspaceSizeWithQuantMode(const char* quantMode, bool isDynQuant)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto tensor_desc_x1 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_x2 = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_gamma = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_beta = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_s1 = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto tensor_desc_s2 = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto tensor_desc_y1 = TensorDesc({8, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_y2 = TensorDesc({8, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto tensor_desc_x = TensorDesc({8, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    // dyn 为逐行量化，outScales 形状为 x1 去掉最后一维；static 为逐量化参数，形状为 {1}
+    auto tensor_desc_os1 = isDynQuant ? TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND) :
+                                        TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto tensor_desc_os2 = isDynQuant ? TensorDesc({8}, ACL_FLOAT, ACL_FORMAT_ND) :
+                                        TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnAddLayerNormQuant,
+        INPUT(tensor_desc_x1, tensor_desc_x2, tensor_desc_gamma, tensor_desc_beta, (aclTensor*)nullptr, tensor_desc_s1,
+              tensor_desc_s2, (aclTensor*)nullptr, (aclTensor*)nullptr, quantMode, 1e-5, true, true),
+        OUTPUT(tensor_desc_y1, tensor_desc_y2, tensor_desc_x, tensor_desc_os1, tensor_desc_os2));
+
+    uint64_t workspaceSize = 0;
+    return ut.TestGetWorkspaceSize(&workspaceSize);
+}
+
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_valid_dynamic)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("dynamic", true), ACL_SUCCESS);
+}
+
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_valid_static)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("static", false), ACL_SUCCESS);
+}
+
+// 修复前按前缀匹配，带后缀的字符串会被误判为合法并进入对应分支
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_invalid_dynamic_suffix)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("dynamic_xxx", true), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_invalid_static_suffix)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("staticity", false), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_invalid_empty)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("", true), ACLNN_ERR_PARAM_INVALID);
+}
+
+// 取值大小写敏感，"Dynamic" 不是合法取值
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_invalid_case_sensitive)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode("Dynamic", true), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_add_layer_norm_quant_test, quant_mode_invalid_nullptr)
+{
+    EXPECT_EQ(GetWorkspaceSizeWithQuantMode(nullptr, true), ACLNN_ERR_PARAM_NULLPTR);
+}
+
 // static场景：归一化轴为空（如 x = [2, 0]），输出同样必为空，无需下发算子
 TEST_F(l2_add_layer_norm_quant_test, static_normalized_axis_empty)
 {
