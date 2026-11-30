@@ -111,6 +111,6 @@
 
 | Invocation Method | Sample Code | Description |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn API | [test_aclnn_dequant_bias](./examples/test_aclnn_dequant_bias.cpp) | Invoke the DequantBias operator via the [aclnnDequantBias](./docs/aclnnDequantBias.md) interface. |
+| aclnn API | [test_aclnn_dequant_bias](./examples/test_aclnn_dequant_bias.cpp) | Invoke the DequantBias operator via the [aclnnDequantBias](./docs/aclnnDequantBias_en.md) interface. |
 | GE graph mode | - | Invoke the DequantBias operator by constructing a graph with the [operator IR](./op_graph/dequant_bias_proto.h). |
 | PyTorch API | - | Invoked via the `torch.ops.npu.npu_dequant_bias` interface registered by the torch_npu plugin (implemented in op-plugin; ge.dequant_bias graph conversion registered in torchair); for sample construction, refer to the aclnn sample. |
