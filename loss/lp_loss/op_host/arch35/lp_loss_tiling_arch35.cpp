@@ -178,7 +178,9 @@ ge::graphStatus LpLossTiling::RunTiling(const ReduceOpCompileInfo* compileInfo)
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext, P);
     OP_CHECK_IF(*P != 1, OP_LOGE_FOR_INVALID_VALUE(tilingContext->GetNodeName(), "p", std::to_string(*P).c_str(), "1"),
                 return ge::GRAPH_FAILED);
-    const string reductionStr = string(attrs->GetAttrPointer<char>(1));
+    const char* reductionName = attrs->GetAttrPointer<char>(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, reductionName);
+    const string reductionStr(reductionName);
     auto iter = STR_2_INT.find(reductionStr);
     OP_CHECK_IF(
         iter == STR_2_INT.end(),
