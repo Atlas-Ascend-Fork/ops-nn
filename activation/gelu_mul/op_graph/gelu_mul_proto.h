@@ -9,12 +9,12 @@
  */
 
 /*!
- * \file nn_activation.h
+ * \file gelu_mul_proto.h
  * \brief
  */
 
-#ifndef OPS_BUILT_IN_OP_PROTO_INC_NN_ACTIVATION_H_
-#define OPS_BUILT_IN_OP_PROTO_INC_NN_ACTIVATION_H_
+#ifndef OPS_BUILT_IN_OP_PROTO_INC_GELU_MUL_PROTO_H_
+#define OPS_BUILT_IN_OP_PROTO_INC_GELU_MUL_PROTO_H_
 
 #include "graph/operator_reg.h"
 
@@ -42,4 +42,4 @@ REG_OP(GeluMul)
     .OP_END_FACTORY_REG(GeluMul)
 
 } // namespace ge
-#endif // OPS_BUILT_IN_OP_PROTO_INC_NN_ACTIVATION_H_
+#endif // OPS_BUILT_IN_OP_PROTO_INC_GELU_MUL_PROTO_H_
