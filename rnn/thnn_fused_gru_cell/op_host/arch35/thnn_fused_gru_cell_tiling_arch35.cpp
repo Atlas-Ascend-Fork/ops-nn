@@ -183,16 +183,49 @@ static int64_t DtypeElemBytes(ge::DataType dtype) { return (dtype == ge::DT_FLOA
 // 非 32B 对齐 H 由 kernel 侧行对齐填充（paddedHidden）处理，不再强制退化到形态 A
 // 形态 B 的 aI 上限 ceil(B/coreNum) 保证 totalTiles ≥ coreNum，充分利用多核并行
 // 产出的 axis 已是 RANK=4 maxBroShape 坐标系内的最终值
-// 3-buffer pipeline UB budget (per-element bytes)
-//   fp32: 3 fp32 TBufs (work0/work1/work2), each tileElems × 4 bytes → 12 bytes/elem
-//   bf16/fp16: 3 fp32 TBufs + 1 T TBuf (cast input), → 14 bytes/elem
+// 4-buffer pipeline UB budget (per-element bytes)
+//   fp32: 4 fp32 TBufs (rg / hn_inner / n_sum(rg·hn 的 FMA 累加器) / a=gi_n+b1_n),
+//         each tileElems × 4 bytes → 16 bytes/elem
+//   bf16/fp16: 4 fp32 TBufs + 1 T TBuf (cast input), → 18 bytes/elem
 //   bias loaded into same bufs (reused), no separate overhead
-constexpr int64_t PIPELINE_BUF_COUNT = 3;
+constexpr int64_t PIPELINE_BUF_COUNT = 4;
 constexpr int64_t FP32_TILE_BYTES_PER_ELEM = PIPELINE_BUF_COUNT * FP32_BYTES;
 constexpr int64_t FP16_TILE_BYTES_PER_ELEM = FP32_TILE_BYTES_PER_ELEM + FP16_BYTES;
 static int64_t PerTileElemBytes(ge::DataType dtype)
 {
     return (dtype == ge::DT_FLOAT) ? FP32_TILE_BYTES_PER_ELEM : FP16_TILE_BYTES_PER_ELEM;
+}
+
+// 多核 makespan 代价模型（batch 切分口径）：每核最大 tile 数 × 单 tile 行数。
+// tile 总数不是核数整数倍时，多分到 1 个 tile 的核成为临界路径——该代价如实反映
+// (B=512, aI=6 → 86 tiles/64 核: 22 核 2 tile vs 42 核 1 tile) 这类失衡。
+static int64_t BatchSplitCost(int64_t batch, int64_t aI, int64_t coreNum)
+{
+    const int64_t tiles = (batch + aI - 1) / aI;
+    return ((tiles + coreNum - 1) / coreNum) * aI;
+}
+
+// 在 [1, aIMax] 内挑代价最小的 aI：严格更小才替换 → 同代价保留更大 aI（tile 更大，固定开销摊薄）
+static int64_t PickBalancedBatchTile(int64_t batch, int64_t aIMax, int64_t coreNum)
+{
+    int64_t best = aIMax;
+    int64_t bestCost = BatchSplitCost(batch, aIMax, coreNum);
+    for (int64_t cand = aIMax - 1; cand >= 1; --cand) {
+        const int64_t cost = BatchSplitCost(batch, cand, coreNum);
+        if (cost < bestCost) {
+            best = cand;
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
+// H 切分代价模型（axis=3 单行 tile 口径）：每核最大 tile 数 × 单 tile 列数
+static int64_t HiddenSplitCost(int64_t batch, int64_t hidden, int64_t aO, int64_t coreNum)
+{
+    const int64_t tiles = batch * aO;
+    const int64_t aI = (hidden + aO - 1) / aO;
+    return ((tiles + coreNum - 1) / coreNum) * aI;
 }
 
 static bool FindSplitAxis(const std::vector<int64_t>& maxBroShape, int64_t elemBytes, int64_t ubPerCore,
@@ -214,6 +247,30 @@ static bool FindSplitAxis(const std::vector<int64_t>& maxBroShape, int64_t elemB
         out.aO = (hidden + out.aI - 1) / out.aI;                // 外轴 tile 数
         const int64_t rem = hidden % out.aI;
         out.aITail = (rem == 0) ? out.aI : rem; // 尾块
+        // 均衡化：aO 增大提升多核利用率（tiles = B·aO），但单 tile 变窄、固定开销上升。
+        // 在 [aO, 4·aO] 内按 makespan 取最优；同代价保留更小 aO（tile 更大）。
+        // 约束：aI ≤ perBufElems（UB 容量）且段宽 ≥ MIN_HSPLIT_TILE_BYTES（避免 DMA 过碎）。
+        const int64_t aOBase = out.aO;
+        const int64_t aOCap = (aOBase > hidden / 4) ? hidden : aOBase * 4;
+        int64_t bestAO = aOBase;
+        int64_t bestCost = HiddenSplitCost(batch, hidden, aOBase, coreNum);
+        for (int64_t aO = aOBase + 1; aO <= aOCap; ++aO) {
+            const int64_t aI = (hidden + aO - 1) / aO;
+            if (aI > perBufElems || aI * elemBytes < MIN_HSPLIT_TILE_BYTES) {
+                continue;
+            }
+            const int64_t cost = HiddenSplitCost(batch, hidden, aO, coreNum);
+            if (cost < bestCost) {
+                bestAO = aO;
+                bestCost = cost;
+            }
+        }
+        if (bestAO != aOBase) {
+            out.aI = (hidden + bestAO - 1) / bestAO;
+            out.aO = bestAO;
+            const int64_t remNew = hidden % out.aI;
+            out.aITail = (remNew == 0) ? out.aI : remNew;
+        }
     } else if (batch * paddedHidden > perBufElems) {
         // 形态 B：沿 B 切、多行 tile（axis=2）
         // aI 上限 1：UB 容量约束 floor(P/paddedHidden)
@@ -225,6 +282,8 @@ static bool FindSplitAxis(const std::vector<int64_t>& maxBroShape, int64_t elemB
         if (out.aI < 1) {
             out.aI = 1; // 防御：极小 batch 时 aI 至少 1
         }
+        // 均衡化：在 UB/多核上限内挑 makespan 最小的 aI（tiles 非核数整数倍会被 1.45× 拖慢）
+        out.aI = PickBalancedBatchTile(batch, out.aI, coreNum);
         out.aO = (batch + out.aI - 1) / out.aI;
         const int64_t rem = batch % out.aI;
         out.aITail = (rem == 0) ? out.aI : rem;
@@ -240,6 +299,7 @@ static bool FindSplitAxis(const std::vector<int64_t>& maxBroShape, int64_t elemB
         if (out.aI < 1) {
             out.aI = 1;
         }
+        out.aI = PickBalancedBatchTile(batch, out.aI, coreNum);
         out.aO = (batch + out.aI - 1) / out.aI;
         const int64_t rem = batch % out.aI;
         out.aITail = (rem == 0) ? out.aI : rem;
@@ -766,7 +826,7 @@ private:
                                                  tiling->multicore)) {
             return ge::GRAPH_FAILED;
         }
-        tiling->perBufBytes = thnn_fused_gru_cell::AlignDownUbBytes(ubPerCore / PHYS_NODES); // 3 fp32 work bufs
+        tiling->perBufBytes = thnn_fused_gru_cell::AlignDownUbBytes(ubPerCore / PHYS_NODES); // 4 fp32 work bufs
         tiling->tileElems = ubPerCore / thnn_fused_gru_cell::PerTileElemBytes(dtype_);
         tiling->paddedHidden = paddedHidden;
 

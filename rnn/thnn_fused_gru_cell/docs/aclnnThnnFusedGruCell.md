@@ -222,18 +222,24 @@ aclnnStatus aclnnThnnFusedGruCell(
       <td>inputGates、hiddenGates、hx、hyOut、storageOut或executor存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>输入的数据类型不在支持范围内，如数据类型不是BFLOAT16、FLOAT16、FLOAT之一，或各张量数据类型不一致。</td>
     </tr>
     <tr>
       <td>输入shape的rank不满足约束，如门控矩阵、hx、hyOut、storageOut的rank不等于2，或bias的rank不等于1。</td>
     </tr>
     <tr>
-      <td>门控矩阵（inputGates与hiddenGates）的第二维不等于3H。</td>
+      <td>门控矩阵（inputGates与hiddenGates）形状不满足：两者形状必须相同，且等于以hx推导的（B, 3H），即第0维等于hx的第0维、第1维等于hx第1维的3倍。</td>
+    </tr>
+    <tr>
+      <td>输出张量形状不满足：hyOut的shape不等于（B, H）（与hx相同），或storageOut的shape不等于（B, 5H）。</td>
     </tr>
     <tr>
       <td>bias（inputBiasOptional与hiddenBiasOptional）非空时元素个数不等于3H。</td>
+    </tr>
+    <tr>
+      <td>输入或输出的数据格式不是ND。</td>
     </tr>
   </tbody></table>
 
@@ -278,7 +284,7 @@ aclnnStatus aclnnThnnFusedGruCell(
 #include <cstdio>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnn_thnn_fused_gru_cell.h"
+#include "aclnnop/aclnn_thnn_fused_gru_cell.h"
 
 #define CHECK_ACL(call)                                                          \
     do {                                                                         \

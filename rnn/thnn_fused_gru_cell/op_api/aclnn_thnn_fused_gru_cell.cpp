@@ -68,7 +68,8 @@ static bool CheckDtypeValid(const aclTensor* inputGates, const aclTensor* hidden
 
 // shape 契约：以 hx 为锚点，inputGates == (B, 3H)、hx == hyOut == (B, H)、storageOut == (B, 5H)，
 // 在位 bias 为 rank 1 且 numel == 3H；空 Tensor（B == 0 或 H == 0）为合法 shape，由调用方短路处理。
-// 注：storage format 不校验——ND 语义即支持任意 format，非连续布局由 Contiguous/ViewCopy 归一
+// 注：本函数只校验 shape，不校验 storage format；format 由 CheckInputFormat/CheckOutputFormat
+// （及 tiling 侧 format 校验）负责，非连续布局由 Contiguous/ViewCopy 归一
 static bool CheckShape(const aclTensor* inputGates, const aclTensor* hiddenGates, const aclTensor* hx,
                        const aclTensor* inputBiasOptional, const aclTensor* hiddenBiasOptional, const aclTensor* hyOut,
                        const aclTensor* storageOut)
@@ -128,6 +129,37 @@ static bool CheckShape(const aclTensor* inputGates, const aclTensor* hiddenGates
     return true;
 }
 
+// 输入 format 校验：5 个输入必须是 ND（接口文档：输入与输出仅支持 ND）。
+// 空张量在 GetWorkspaceSize 会提前短路、不进入 tiling，因此在 op_api 侧统一校验。
+static bool CheckInputFormat(const aclTensor* inputGates, const aclTensor* hiddenGates, const aclTensor* hx,
+                             const aclTensor* inputBiasOptional, const aclTensor* hiddenBiasOptional)
+{
+    for (const aclTensor* in : {inputGates, hiddenGates, hx, inputBiasOptional, hiddenBiasOptional}) {
+        if (in == nullptr) {
+            continue;
+        }
+        OP_CHECK(in->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor format(%d) must be ND.",
+                         static_cast<int>(in->GetStorageFormat())),
+                 return false);
+    }
+    return true;
+}
+
+// 输出 format 校验：hyOut / storageOut 必须是 ND（接口文档：输入与输出仅支持 ND）。
+// 输入侧由 tiling 拦截；输出在 aclnn 路径不经过 tiling（内部 ND 输出 + ViewCopy），
+// 故在接口层显式校验，与 GEIR/文档保持一致。
+static bool CheckOutputFormat(const aclTensor* hyOut, const aclTensor* storageOut)
+{
+    for (const aclTensor* out : {hyOut, storageOut}) {
+        OP_CHECK(out->GetStorageFormat() == op::Format::FORMAT_ND,
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Output tensor format(%d) must be ND.",
+                         static_cast<int>(out->GetStorageFormat())),
+                 return false);
+    }
+    return true;
+}
+
 // 参数检查总入口：空指针 → dtype → shape
 static aclnnStatus CheckParams(const aclTensor* inputGates, const aclTensor* hiddenGates, const aclTensor* hx,
                                const aclTensor* inputBiasOptional, const aclTensor* hiddenBiasOptional,
@@ -138,6 +170,9 @@ static aclnnStatus CheckParams(const aclTensor* inputGates, const aclTensor* hid
               ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShape(inputGates, hiddenGates, hx, inputBiasOptional, hiddenBiasOptional, hyOut, storageOut),
               ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckInputFormat(inputGates, hiddenGates, hx, inputBiasOptional, hiddenBiasOptional),
+              ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckOutputFormat(hyOut, storageOut), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 

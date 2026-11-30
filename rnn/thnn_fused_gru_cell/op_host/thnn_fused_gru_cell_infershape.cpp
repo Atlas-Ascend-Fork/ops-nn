@@ -14,6 +14,8 @@
 
 #include <cstdint>
 
+#include "error_util.h"
+
 #include "op_common/op_host/util/shape_util.h"
 
 using namespace ge;
@@ -65,7 +67,43 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
     gert::Shape* hy = context->GetOutputShape(HY_IDX);
     gert::Shape* storage = context->GetOutputShape(STORAGE_IDX);
     if (inputGates == nullptr || hiddenGates == nullptr || hx == nullptr || hy == nullptr || storage == nullptr) {
+        OP_LOGE(context->GetNodeName(), "required input or output shape is null.");
         return GRAPH_FAILED;
+    }
+
+    // dtype：锚点 input_gates 白名单，其余在位输入与锚点一致（与 op_api CheckDtypeValid 对齐）
+    const auto* anchorDesc = context->GetInputDesc(INPUT_GATES_IDX);
+    if (anchorDesc != nullptr) {
+        const ge::DataType anchorDtype = anchorDesc->GetDataType();
+        if (anchorDtype != ge::DT_FLOAT && anchorDtype != ge::DT_FLOAT16 && anchorDtype != ge::DT_BF16) {
+            OP_LOGE(context->GetNodeName(), "input_gates dtype(%d) not in {float32, float16, bfloat16}.",
+                    static_cast<int>(anchorDtype));
+            return GRAPH_FAILED;
+        }
+        for (size_t idx = HIDDEN_GATES_IDX; idx <= HIDDEN_BIAS_IDX; ++idx) {
+            const auto* desc = context->GetInputDesc(idx);
+            if (desc == nullptr) {
+                continue;
+            }
+            if (desc->GetDataType() != anchorDtype) {
+                OP_LOGE(context->GetNodeName(), "input[%zu] dtype(%d) != input_gates dtype(%d).", idx,
+                        static_cast<int>(desc->GetDataType()), static_cast<int>(anchorDtype));
+                return GRAPH_FAILED;
+            }
+        }
+    }
+
+    // 输入/输出仅支持 ND（与 op_api 的 CheckInputFormat/CheckOutputFormat 对齐）
+    for (size_t idx = 0U; idx < 5U; ++idx) {
+        const auto* inputDesc = context->GetInputDesc(idx);
+        if (inputDesc == nullptr) {
+            continue; // 未连接的可选 bias
+        }
+        if (inputDesc->GetOriginFormat() != ge::FORMAT_ND) {
+            OP_LOGE(context->GetNodeName(), "input[%zu] format(%d) must be ND.", idx,
+                    static_cast<int>(inputDesc->GetOriginFormat()));
+            return GRAPH_FAILED;
+        }
     }
 
     // 未知 rank 的 hx 无法锚定：两输出传播 UNKNOWN_RANK
@@ -77,6 +115,7 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
 
     // hx 为 (B, H) 输出分配锚点，必须 rank 2
     if (hx->GetDimNum() != 2U) {
+        OP_LOGE(context->GetNodeName(), "hx rank(%zu) must be 2.", hx->GetDimNum());
         return GRAPH_FAILED;
     }
     const int64_t batch = hx->GetDim(0);
@@ -88,6 +127,7 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
             continue;
         }
         if (gates->GetDimNum() != 2U) {
+            OP_LOGE(context->GetNodeName(), "gates rank(%zu) must be 2.", gates->GetDimNum());
             return GRAPH_FAILED;
         }
     }
@@ -96,6 +136,8 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
     if (!Ops::Base::IsUnknownRank(*inputGates) && !Ops::Base::IsUnknownRank(*hiddenGates)) {
         for (size_t i = 0; i < 2U; ++i) {
             if (!DimsCompatible(inputGates->GetDim(i), hiddenGates->GetDim(i))) {
+                OP_LOGE(context->GetNodeName(), "hiddenGates dim[%zu](%ld) != inputGates dim(%ld).", i,
+                        hiddenGates->GetDim(i), inputGates->GetDim(i));
                 return GRAPH_FAILED;
             }
         }
@@ -107,11 +149,14 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
         }
         // batch 维一致
         if (!DimsCompatible(gates->GetDim(0), batch)) {
+            OP_LOGE(context->GetNodeName(), "gates batch(%ld) != hx batch(%ld).", gates->GetDim(0), batch);
             return GRAPH_FAILED;
         }
         // 列数 == 3H，门控三等分与 H 对齐
         if (IsKnownDim(hidden)) {
             if (!DimsCompatible(gates->GetDim(1), GATE_CNT_PER_HIDDEN * hidden)) {
+                OP_LOGE(context->GetNodeName(), "gates width(%ld) != 3*H(%ld).", gates->GetDim(1),
+                        GATE_CNT_PER_HIDDEN * hidden);
                 return GRAPH_FAILED;
             }
         }
@@ -123,9 +168,12 @@ static ge::graphStatus InferShapeForThnnFusedGruCell(gert::InferShapeContext* co
             continue;
         }
         if (bias->GetDimNum() != 1U) {
+            OP_LOGE(context->GetNodeName(), "bias rank(%zu) must be 1.", bias->GetDimNum());
             return GRAPH_FAILED;
         }
         if (IsKnownDim(hidden) && !DimsCompatible(bias->GetDim(0), GATE_CNT_PER_HIDDEN * hidden)) {
+            OP_LOGE(context->GetNodeName(), "bias numel(%ld) != 3*H(%ld).", bias->GetDim(0),
+                    GATE_CNT_PER_HIDDEN * hidden);
             return GRAPH_FAILED;
         }
     }

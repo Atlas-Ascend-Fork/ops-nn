@@ -41,8 +41,10 @@ namespace ThnnFusedGruCellHmajorOp {
 
 // 数值配置与原算子一致（逐字复用，仅常量名按 hmajor 档重命名，值恒等）
 constexpr AscendC::TanhConfig THNN_FUSED_GRU_CELL_HMAJOR_TANH_SUBSECTION = {AscendC::TanhAlgo::SUBSECTION_COMPENSATION};
-constexpr AscendC::Reg::DivSpecificMode THNN_FUSED_GRU_CELL_HMAJOR_DIV_0ULP = {AscendC::Reg::MaskMergeMode::ZEROING,
-                                                                               false, AscendC::DivAlgo::INTRINSIC};
+constexpr AscendC::Reg::ExpSpecificMode THNN_FUSED_GRU_CELL_HMAJOR_EXP_1ULP = {
+    AscendC::Reg::MaskMergeMode::ZEROING, AscendC::ExpAlgo::PRECISION_1ULP_FTZ_FALSE};
+constexpr AscendC::Reg::DivSpecificMode THNN_FUSED_GRU_CELL_HMAJOR_DIV_0ULP = {
+    AscendC::Reg::MaskMergeMode::ZEROING, false, AscendC::DivAlgo::PRECISION_0ULP_FTZ_FALSE};
 
 // SigmoidVF: gate = 1 / (1 + exp(−x)) —— 预缩放真除法寄存器链（与原算子逐字一致）
 template <typename T>
@@ -59,11 +61,10 @@ __simd_vf__ inline void SigmoidVF(__ubuf__ T* dstAddr, __ubuf__ T* srcAddr, uint
         mask = AscendC::Reg::UpdateMask<T>(count);
         AscendC::Reg::LoadAlign(srcReg, srcAddr, aReg);
         AscendC::Reg::Muls(dstReg, srcReg, -1.0f, mask);
-        AscendC::Reg::Exp(tmpReg, dstReg, mask);
+        AscendC::Reg::Exp<T, &THNN_FUSED_GRU_CELL_HMAJOR_EXP_1ULP>(tmpReg, dstReg, mask);
         AscendC::Reg::Adds(tmpReg, tmpReg, 1.0f, mask);
-        AscendC::Reg::Duplicate(dstReg, 8388608.0f, mask);
+        AscendC::Reg::Duplicate(dstReg, 1.0f, mask);
         AscendC::Reg::Div<T, &THNN_FUSED_GRU_CELL_HMAJOR_DIV_0ULP>(dstReg, dstReg, tmpReg, mask);
-        AscendC::Reg::Muls(dstReg, dstReg, 1.1920928955078125e-7f, mask);
         AscendC::Reg::StoreAlign(dstAddr, dstReg, aReg, mask);
     }
 }
@@ -449,16 +450,22 @@ __aicore__ inline void ThnnFusedGruCellHmajorKernel<T, RANK>::Process()
         for (int64_t q = 0; q < H; q++) {
             AscendC::Adds(megaF()[(hnRow + q) * R], ghF()[(2 * H + q) * R], biasF()[b2FOff_ + 2 * H + q], (int32_t)R);
         }
-        // r_hn = rg × hn → ghP rows [2H,3H)（gh_n 段已消费）
-        AscendC::Mul(ghF()[2 * H * R], giF()[0], megaF()[hnRow * R], spanH);
-        // nsum = (gi_n + b1_n) + r_hn → giP rows [2H,3H)（gi_n in-place 加标量）
+        // nsum = (gi_n + b1_n) + rg·hn：FMA 单次舍入（与竞品 nvcc 的 FADD+FADD+FFMA 同构）
         for (int64_t q = 0; q < H; q++) {
             AscendC::Adds(giF()[(2 * H + q) * R], giF()[(2 * H + q) * R], biasF()[2 * H + q], (int32_t)R);
         }
-        AscendC::Add(giF()[2 * H * R], giF()[2 * H * R], ghF()[2 * H * R], spanH);
+        AscendC::MulAddDst(giF()[2 * H * R], giF()[0], megaF()[hnRow * R], spanH);
         // ng = tanh(nsum) → mega rows [2H,3H)
         AscendC::Tanh<float, false, THNN_FUSED_GRU_CELL_HMAJOR_TANH_SUBSECTION>(megaF()[nRow * R], giF()[2 * H * R],
                                                                                 spanH);
+        // |nsum| ≥ 0.55 段用 1−2u/(1+u) 覆盖厂商 tanh（与标准路径 TanhFixVF 一致）
+        {
+            uint32_t fixCnt = static_cast<uint32_t>(spanH);
+            uint16_t fixRep = static_cast<uint16_t>(
+                AscendC::CeilDivision(static_cast<int32_t>(fixCnt), static_cast<int32_t>(VL)));
+            asc_vf_call<TanhFixVF<float>>((__ubuf__ float*)megaF()[nRow * R].GetPhyAddr(),
+                                          (__ubuf__ float*)giF()[2 * H * R].GetPhyAddr(), fixCnt, VL, fixRep);
+        }
         // rg/zg 回写 mega rows [0,2H)（SigmoidVF 输出在 giP，storage 段需要激活后的值）
         AscendC::Adds(megaF()[rRow * R], giF()[0], (float)0.0, (int32_t)(2 * H * R));
         // hx 原样进 storage 段 → mega rows [3H,4H)
