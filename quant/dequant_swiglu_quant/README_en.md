@@ -262,7 +262,7 @@ English | [简体中文](./README.md)
       <td>y</td>
       <td>Output</td>
       <td>-</td>
-      <td>INT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
+      <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -278,7 +278,7 @@ English | [简体中文](./README.md)
   - Input `x`: The data type does not support BFLOAT16.
   - Input `bias`: The data type does not support BFLOAT16.
   - Input `quant_scale`: The data type does not support FLOAT16.
-  - Output `y`: The data type does not support FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, or FLOAT4_E1M2.
+  - Output `y`: The data type does not support HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, or FLOAT4_E1M2.
 
 ## Constraints
 
