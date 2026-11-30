@@ -1269,3 +1269,414 @@ TEST_F(ScatterUpdateTilingTest, tiling_updates_var_shape_mismatch)
 
     EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
 }
+
+TEST_F(ScatterUpdateTilingTest, tiling_view_offset_float_int32_2d)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varViewShape = {{4, 4}, {8, 4}};
+    gert::StorageShape indicesViewShape = {{2}, {2}};
+    gert::StorageShape updatesViewShape = {{2, 4}, {2, 4}};
+    gert::StorageShape outputShape = {{4, 4}, {4, 4}};
+    gert::StorageFormat storageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType());
+    gert::Stride varStride;
+    varStride.AppendStride(4);
+    varStride.AppendStride(1);
+    gert::TensorV2 varView(varViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr, nullptr,
+                           varStride, 2);
+    gert::TensorV2 indicesView(indicesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr,
+                               nullptr);
+    gert::TensorV2 updatesView(updatesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr,
+                               nullptr);
+    std::vector<gert::TensorV2*> inputTensors = {&varView, &indicesView, &updatesView};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    auto* computeNodeInfo = tilingContext->GetComputeNodeInfo();
+    ASSERT_NE(computeNodeInfo, nullptr);
+    computeNodeInfo->MutableInputTdInfo(0)->SetDataType(ge::DT_FLOAT);
+    computeNodeInfo->MutableInputTdInfo(0)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(0)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetDataType(ge::DT_INT32);
+    computeNodeInfo->MutableInputTdInfo(1)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetDataType(ge::DT_FLOAT);
+    computeNodeInfo->MutableInputTdInfo(2)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetStorageFormat(ge::FORMAT_ND);
+
+    EXPECT_TRUE(tilingContext->InputIsView(0));
+    EXPECT_EQ(tilingContext->GetInputOffset(0), 2);
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_view_offset_unaligned_float16_2d)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varViewShape = {{4, 8}, {8, 8}};
+    gert::StorageShape indicesViewShape = {{2}, {2}};
+    gert::StorageShape updatesViewShape = {{2, 8}, {2, 8}};
+    gert::StorageShape outputShape = {{4, 8}, {4, 8}};
+    gert::StorageFormat storageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType());
+    gert::Stride varStride;
+    varStride.AppendStride(8);
+    varStride.AppendStride(1);
+    gert::TensorV2 varView(varViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr,
+                           nullptr, varStride, 1);
+    gert::TensorV2 indicesView(indicesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr,
+                               nullptr);
+    gert::TensorV2 updatesView(updatesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr,
+                               nullptr);
+    std::vector<gert::TensorV2*> inputTensors = {&varView, &indicesView, &updatesView};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    auto* computeNodeInfo = tilingContext->GetComputeNodeInfo();
+    ASSERT_NE(computeNodeInfo, nullptr);
+    computeNodeInfo->MutableInputTdInfo(0)->SetDataType(ge::DT_FLOAT16);
+    computeNodeInfo->MutableInputTdInfo(0)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(0)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetDataType(ge::DT_INT32);
+    computeNodeInfo->MutableInputTdInfo(1)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetDataType(ge::DT_FLOAT16);
+    computeNodeInfo->MutableInputTdInfo(2)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetStorageFormat(ge::FORMAT_ND);
+
+    EXPECT_TRUE(tilingContext->InputIsView(0));
+    EXPECT_EQ(tilingContext->GetInputOffset(0), 1);
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_int8_lastaxis2_improve_2byte)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varShape = {{4, 2}, {4, 2}};
+    gert::StorageShape indicesShape = {{2}, {2}};
+    gert::StorageShape updatesShape = {{2, 2}, {2, 2}};
+    gert::StorageShape outputShape = {{4, 2}, {4, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&varShape, &indicesShape, &updatesShape})
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+
+static void Init960Platform(map<string, string>& socVersionInfos, map<string, string>& npuArch)
+{
+    socVersionInfos = {{"Short_SoC_version", "Ascend960DT"}, {"NpuArch", "9201"}};
+    npuArch = {{"NpuArch", "9201"}};
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_960dt_float16_improve_16byte)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+    map<string, string> socVersionInfos;
+    map<string, string> npuArch;
+    Init960Platform(socVersionInfos, npuArch);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuArch);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varShape = {{4, 8}, {4, 8}};
+    gert::StorageShape indicesShape = {{2}, {2}};
+    gert::StorageShape updatesShape = {{2, 8}, {2, 8}};
+    gert::StorageShape outputShape = {{4, 8}, {4, 8}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&varShape, &indicesShape, &updatesShape})
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", npuArch);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_960dt_view_stride_unaligned_float16_2d)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+    map<string, string> socVersionInfos;
+    map<string, string> npuArch;
+    Init960Platform(socVersionInfos, npuArch);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", npuArch);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varViewShape = {{4, 8}, {8, 8}};
+    gert::StorageShape indicesViewShape = {{2}, {2}};
+    gert::StorageShape updatesViewShape = {{2, 8}, {2, 8}};
+    gert::StorageShape outputShape = {{4, 8}, {4, 8}};
+    gert::StorageFormat storageFormat(ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType());
+    gert::Stride varStride;
+    varStride.AppendStride(3);
+    varStride.AppendStride(1);
+    gert::TensorV2 varView(varViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr,
+                           nullptr, varStride, 0);
+    gert::TensorV2 indicesView(indicesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr,
+                               nullptr);
+    gert::TensorV2 updatesView(updatesViewShape, storageFormat, gert::TensorPlacement::kOnHost, ge::DT_FLOAT16, nullptr,
+                               nullptr);
+    std::vector<gert::TensorV2*> inputTensors = {&varView, &indicesView, &updatesView};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", npuArch);
+    auto* computeNodeInfo = tilingContext->GetComputeNodeInfo();
+    ASSERT_NE(computeNodeInfo, nullptr);
+    computeNodeInfo->MutableInputTdInfo(0)->SetDataType(ge::DT_FLOAT16);
+    computeNodeInfo->MutableInputTdInfo(0)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(0)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetDataType(ge::DT_INT32);
+    computeNodeInfo->MutableInputTdInfo(1)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(1)->SetStorageFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetDataType(ge::DT_FLOAT16);
+    computeNodeInfo->MutableInputTdInfo(2)->SetOriginFormat(ge::FORMAT_ND);
+    computeNodeInfo->MutableInputTdInfo(2)->SetStorageFormat(ge::FORMAT_ND);
+
+    EXPECT_TRUE(tilingContext->InputIsView(0));
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+}

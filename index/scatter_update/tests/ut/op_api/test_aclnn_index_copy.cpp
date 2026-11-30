@@ -21,6 +21,7 @@
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
 #include <cstdlib>
 #include <ctime>
 
@@ -198,4 +199,31 @@ TEST_F(l2_index_copy_test, Ascend950PR_9598_aclnnIndexCopy_base_case_2)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 
     ut.TestPrecision();
+}
+TEST_F(l2_index_copy_test, aclnnIndexCopy_self_source_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    const vector<int64_t>& selfShape = {5, 3};
+    const vector<int64_t>& selfStorageShape = {6, 3};
+    aclDataType selfDtype = ACL_INT32;
+    aclFormat selfFormat = ACL_FORMAT_ND;
+    const vector<int64_t>& indexShape = {3};
+    aclDataType indexDtype = ACL_INT64;
+    aclFormat indexFormat = ACL_FORMAT_ND;
+    const vector<int64_t>& sourceShape = {3, 3};
+    const vector<int64_t>& sourceStorageShape = {4, 3};
+    aclDataType sourceDtype = selfDtype;
+    aclFormat sourceFormat = ACL_FORMAT_ND;
+
+    auto selfTensorDesc = TensorDesc(selfShape, selfDtype, selfFormat, {}, 3, selfStorageShape);
+    auto indexTensorDesc = TensorDesc(indexShape, indexDtype, indexFormat).Value(vector<int32_t>{0, 4, 2});
+    auto sourceTensorDesc = TensorDesc(sourceShape, sourceDtype, sourceFormat, {}, 1, sourceStorageShape);
+    auto outTensorDesc = TensorDesc(selfShape, selfDtype, selfFormat);
+
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(selfTensorDesc, 0, indexTensorDesc, sourceTensorDesc),
+                        OUTPUT(outTensorDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
