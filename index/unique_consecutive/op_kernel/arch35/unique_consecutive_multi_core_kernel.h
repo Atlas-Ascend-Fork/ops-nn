@@ -72,8 +72,8 @@ public:
         }
 
         int64_t coreCollectNums = 0;
-        int64_t firstUniqueIdx = (coreIdx_ == 0) ? 0 : -1;
-        ProcessCollecting(coreCollectNums, firstUniqueIdx);
+        int64_t lastUniqueIdx = (coreIdx_ == 0) ? 0 : -1;
+        ProcessCollecting(coreCollectNums, lastUniqueIdx);
 
         PipeBarrier<PIPE_ALL>();
         SyncAll();
@@ -83,28 +83,32 @@ public:
         }
 
         int64_t yOffset = 0;
-        int64_t nextUniqueIdx = totalSize_;
-        FindOffset(yOffset, nextUniqueIdx);
+        int64_t prevLastHead = 0;
+        FindOffset(yOffset, prevLastHead);
 
         if (coreCollectNums > 0) {
-            ProcessMerging(yOffset, nextUniqueIdx, coreCollectNums);
+            ProcessMerging(yOffset, prevLastHead, coreCollectNums);
         }
 
         if (isFinalCore_) {
+            if constexpr (COUNT_OUT) {
+                if (coreCollectNums == 0) {
+                    CopyOutLastCount(yOffset - 1, totalSize_ - prevLastHead);
+                }
+            }
             coreCollectNums += yOffset;
             CopyOutShape(coreCollectNums, coreCollectNums);
         }
     }
 
-    __aicore__ inline void ProcessMerging(int64_t copyOutOffset, int64_t nextUniqueIdx, int64_t coreCollectNums)
+    __aicore__ inline void ProcessMerging(int64_t copyOutOffset, int64_t prevLastHead, int64_t coreCollectNums)
     {
         int64_t ubLoops = CEIL_DIV(coreTileLength_, ubTileLength_) - 1;
         int64_t ubTailLength = coreTileLength_ - ubTileLength_ * ubLoops;
 
         int64_t offsetXGm = 0;
         int64_t gatherCnt = 0;
-        int64_t prevBoundary = -1;
-        int64_t lastHeadIdx = (coreIdx_ == 0) ? 0 : -1;
+        int64_t prevBoundary = prevLastHead - 1;
         int64_t remainingCandidates = coreCollectNums - ((coreIdx_ == 0) ? 1 : 0);
 
         for (int64_t i = 0; i <= ubLoops; ++i) {
@@ -113,23 +117,18 @@ public:
             int64_t actualLen = (i == ubLoops) ? ubTailLength : ubTileLength_;
             int64_t windowLen = CopyInWindow(offsetXGm, actualLen, !addFirst, sourceStart);
             if (addFirst) {
-                CollectUniqueAndCount<true>(sourceStart, windowLen, gatherCnt, prevBoundary, lastHeadIdx, copyOutOffset,
-                                            nextUniqueIdx, remainingCandidates);
+                CollectUniqueAndCount<true>(sourceStart, windowLen, gatherCnt, prevBoundary, copyOutOffset,
+                                            remainingCandidates);
             } else {
-                CollectUniqueAndCount<false>(sourceStart, windowLen, gatherCnt, prevBoundary, lastHeadIdx,
-                                             copyOutOffset, nextUniqueIdx, remainingCandidates);
+                CollectUniqueAndCount<false>(sourceStart, windowLen, gatherCnt, prevBoundary, copyOutOffset,
+                                             remainingCandidates);
             }
             offsetXGm += ubTileLength_;
             copyOutOffset += gatherCnt;
         }
-        if constexpr (COUNT_OUT) {
-            if (coreIdx_ == 0 && coreCollectNums == 1) {
-                CopyOutLastCount(copyOutOffset - 1, nextUniqueIdx - lastHeadIdx);
-            }
-        }
     }
 
-    __aicore__ inline void ProcessCollecting(int64_t& coreCollectNums, int64_t& firstUniqueIdx)
+    __aicore__ inline void ProcessCollecting(int64_t& coreCollectNums, int64_t& lastUniqueIdx)
     {
         int64_t ubLoops = CEIL_DIV(coreTileLength_, ubTileLength_) - 1;
         int64_t ubTailLength = coreTileLength_ - ubTileLength_ * ubLoops;
@@ -143,20 +142,20 @@ public:
             int64_t actualLen = (i == ubLoops) ? ubTailLength : ubTileLength_;
             int64_t windowLen = CopyInWindow(offsetXGm, actualLen, !addFirst, sourceStart);
             if (addFirst) {
-                CollectNumsAndFirstIdx<true>(sourceStart, windowLen, gatherCnt, firstUniqueIdx);
+                CollectNumsAndLastIdx<true>(sourceStart, windowLen, gatherCnt, lastUniqueIdx);
             } else {
-                CollectNumsAndFirstIdx<false>(sourceStart, windowLen, gatherCnt, firstUniqueIdx);
+                CollectNumsAndLastIdx<false>(sourceStart, windowLen, gatherCnt, lastUniqueIdx);
             }
             offsetXGm += ubTileLength_;
             coreCollectNums += gatherCnt;
         }
 
-        CopyOutCnt2Workspace(coreCollectNums, firstUniqueIdx);
+        CopyOutCnt2Workspace(coreCollectNums, lastUniqueIdx);
     }
 
     template <bool ADD_FIRST>
-    __aicore__ inline void CollectNumsAndFirstIdx(int64_t sourceStart, int64_t nums, int64_t& gatherCnt,
-                                                  int64_t& firstUniqueIdx)
+    __aicore__ inline void CollectNumsAndLastIdx(int64_t sourceStart, int64_t nums, int64_t& gatherCnt,
+                                                 int64_t& lastUniqueIdx)
     {
         LocalTensor<T> xLocal = xQueue_.template DeQue<T>();
         LocalTensor<int32_t> outTensor = yQueue_.template AllocTensor<int32_t>();
@@ -176,9 +175,7 @@ public:
                         LocalTensor<int64_t> idxLocalInt64 = idxLocal.template ReinterpretCast<int64_t>();
                         CastAndAddsOffsets(idxLocalInt64, idxLocal, candidateCount, alignPosition, sourceStart);
                         SimpleNativePipeSync<HardEvent::V_S>();
-                        if (firstUniqueIdx < 0) {
-                            firstUniqueIdx = idxLocalInt64.GetValue(0) + 1;
-                        }
+                        lastUniqueIdx = idxLocalInt64.GetValue(candidateCount - 1) + 1;
                     }
                     idxQueue_.FreeTensor(idxLocal);
                 } else {
@@ -188,9 +185,7 @@ public:
                                                 candidateCount, START_POSITION);
                     if (candidateCount > 0) {
                         SimpleNativePipeSync<HardEvent::V_S>();
-                        if (firstUniqueIdx < 0) {
-                            firstUniqueIdx = static_cast<int64_t>(idxLocal.GetValue(0)) + 1;
-                        }
+                        lastUniqueIdx = static_cast<int64_t>(idxLocal.GetValue(candidateCount - 1)) + 1;
                     }
                     idxQueue_.FreeTensor(idxLocal);
                 }
@@ -218,13 +213,13 @@ public:
         return windowLen;
     }
 
-    __aicore__ inline void CopyOutCnt2Workspace(int64_t coreCollectNums, int64_t firstUniqueIdx)
+    __aicore__ inline void CopyOutCnt2Workspace(int64_t coreCollectNums, int64_t lastUniqueIdx)
     {
         LocalTensor<int64_t> countLocal = collectingCntBuf_.Get<int64_t>();
         countLocal.SetValue(0, coreCollectNums);
         int64_t copyNums = 1;
         if constexpr (COUNT_OUT) {
-            countLocal.SetValue(1, firstUniqueIdx);
+            countLocal.SetValue(1, lastUniqueIdx);
             copyNums = 2;
         }
         SimpleNativePipeSync<HardEvent::S_MTE3>();
@@ -235,7 +230,7 @@ public:
     {
         DataCopyPadExtParams<int64_t> padParams{false, 0, 0, 0};
         DataCopyExtParams dataCopyParams;
-        dataCopyParams.blockCount = GetBlockNum();
+        dataCopyParams.blockCount = coreIdx_ + 1;
         dataCopyParams.blockLen = sizeof(int64_t);
         dataCopyParams.srcStride = MAGIC_GM_PAGE_SIZE - sizeof(int64_t);
         dataCopyParams.dstStride = 0;
@@ -243,7 +238,7 @@ public:
         DataCopyPad<int64_t, PaddingMode::Compact>(countLocal, coreCollectWorkspaceGm_, dataCopyParams, padParams);
     }
 
-    __aicore__ inline void FindOffset(int64_t& yOffset, int64_t& nextUniqueIdx)
+    __aicore__ inline void FindOffset(int64_t& yOffset, int64_t& prevLastHead)
     {
         LocalTensor<int64_t> countLocal = collectingCntBuf_.Get<int64_t>();
         LocalTensor<int64_t> offsetLocal = offsetCntBuf_.Get<int64_t>();
@@ -253,81 +248,63 @@ public:
         SimpleNativePipeSync<HardEvent::V_S>();
         yOffset = offsetLocal.GetValue(0);
         if constexpr (COUNT_OUT) {
-            nextUniqueIdx = totalSize_;
-            for (int64_t i = coreIdx_ + 1; i < GetBlockNum(); ++i) {
+            prevLastHead = 0;
+            for (int64_t i = coreIdx_ - 1; i >= 0; i--) {
                 int64_t coreCount = countLocal.GetValue(i);
                 if (coreCount != 0) {
-                    CopyInCoreFirst(i, nextUniqueIdx);
+                    CopyInCoreFinal(i, prevLastHead);
                     break;
                 }
             }
         }
-        PipeBarrier<PIPE_ALL>();
     }
 
-    __aicore__ inline void CopyInCoreFirst(int64_t nextCoreIdx, int64_t& nextUniqueIdx)
+    __aicore__ inline void CopyInCoreFinal(int64_t prevCoreIdx, int64_t& prevLastHead)
     {
-        LocalTensor<int64_t> nextIdxLocal = prevIdxBuf_.Get<int64_t>();
+        LocalTensor<int64_t> prevIdxLocal = prevIdxBuf_.Get<int64_t>();
         DataCopyPadExtParams<int64_t> padParams{false, 0, 0, 0};
         DataCopyExtParams dataCopyParams;
         dataCopyParams.blockCount = 1;
         dataCopyParams.blockLen = sizeof(int64_t);
         dataCopyParams.srcStride = 0;
         dataCopyParams.dstStride = 0;
-        DataCopyPad(nextIdxLocal,
-                    coreCollectWorkspaceGm_[CORE_COLLECT_NUM_OFFSET * nextCoreIdx + CORE_FIRST_UNIQUE_IDX_OFFSET],
+        DataCopyPad(prevIdxLocal,
+                    coreCollectWorkspaceGm_[CORE_COLLECT_NUM_OFFSET * prevCoreIdx + CORE_LAST_UNIQUE_IDX_OFFSET],
                     dataCopyParams, padParams);
         SimpleNativePipeSync<HardEvent::MTE2_S>();
-        nextUniqueIdx = nextIdxLocal.GetValue(0);
+        prevLastHead = prevIdxLocal.GetValue(0);
     }
 
     template <typename COUNT_TYPE>
     __aicore__ inline void ProcessCount(LocalTensor<COUNT_TYPE>& idxLocal, uint64_t candidateCount,
-                                        int64_t copyOutOffset, int64_t& prevBoundary, int64_t& lastHeadIdx,
-                                        int64_t nextUniqueIdx, int64_t& remainingCandidates)
+                                        int64_t copyOutOffset, int64_t& prevBoundary, int64_t& remainingCandidates)
     {
         if (candidateCount == 0) {
             return;
         }
 
         remainingCandidates -= candidateCount;
-        bool writeLast = (remainingCandidates == 0);
+        bool writeLast = isFinalCore_ && (remainingCandidates == 0);
         COUNT_TYPE lastBoundary = idxLocal.GetValue(candidateCount - 1);
-        lastHeadIdx = static_cast<int64_t>(lastBoundary) + 1;
-        if (coreIdx_ == 0 || prevBoundary >= 0) {
-            COUNT_TYPE firstValue = idxLocal.GetValue(0) - static_cast<COUNT_TYPE>(prevBoundary);
-            LocalTensor<COUNT_TYPE> outCount = countQueue_.template AllocTensor<COUNT_TYPE>();
-            PostAdjDiff<COUNT_TYPE>(outCount, idxLocal, firstValue, candidateCount, START_POSITION);
-            int64_t copyNums = candidateCount;
-            if (writeLast) {
-                outCount.SetValue(copyNums, static_cast<COUNT_TYPE>(nextUniqueIdx - lastHeadIdx));
-                copyNums += 1;
-            }
-            countQueue_.EnQue(outCount);
-            CopyOutCount((copyOutOffset == 0) ? 0 : copyOutOffset - 1, copyNums);
-        } else {
-            if (candidateCount > 1 || writeLast) {
-                LocalTensor<COUNT_TYPE> outCount = countQueue_.template AllocTensor<COUNT_TYPE>();
-                if (candidateCount > 1) {
-                    COUNT_TYPE firstValue = idxLocal.GetValue(1) - idxLocal.GetValue(0);
-                    PostAdjDiff<COUNT_TYPE, true>(outCount, idxLocal, firstValue, candidateCount, START_POSITION);
-                }
-                int64_t copyNums = candidateCount - 1;
-                if (writeLast) {
-                    outCount.SetValue(copyNums, static_cast<COUNT_TYPE>(nextUniqueIdx - lastHeadIdx));
-                    copyNums += 1;
-                }
-                countQueue_.EnQue(outCount);
-                CopyOutCount(copyOutOffset, copyNums);
-            }
+        int64_t lastHeadIdx = static_cast<int64_t>(lastBoundary) + 1;
+        COUNT_TYPE firstValue = idxLocal.GetValue(0) - static_cast<COUNT_TYPE>(prevBoundary);
+        LocalTensor<COUNT_TYPE> outCount = countQueue_.template AllocTensor<COUNT_TYPE>();
+        PostAdjDiff<COUNT_TYPE>(outCount, idxLocal, firstValue, candidateCount, START_POSITION);
+        int64_t copyNums = candidateCount;
+        if (writeLast) {
+            outCount.SetValue(copyNums, static_cast<COUNT_TYPE>(totalSize_ - lastHeadIdx));
+            copyNums += 1;
         }
+        SimpleNativePipeSync<HardEvent::S_MTE3>();
+        countQueue_.EnQue(outCount);
+        CopyOutCount((copyOutOffset == 0) ? 0 : copyOutOffset - 1, copyNums);
         prevBoundary = static_cast<int64_t>(lastBoundary);
     }
 
     template <bool ADD_FIRST>
     __aicore__ inline void CollectUniqueAndCount(int64_t sourceStart, int64_t nums, int64_t& gatherCnt,
-                                                 int64_t& prevBoundary, int64_t& lastHeadIdx, int64_t copyOutOffset,
-                                                 int64_t nextUniqueIdx, int64_t& remainingCandidates)
+                                                 int64_t& prevBoundary, int64_t copyOutOffset,
+                                                 int64_t& remainingCandidates)
     {
         LocalTensor<T> xLocal = xQueue_.template DeQue<T>();
         LocalTensor<T> outTensor = yQueue_.template AllocTensor<T>();
@@ -349,8 +326,8 @@ public:
                         LocalTensor<int64_t> idxLocalInt64 = idxLocal.template ReinterpretCast<int64_t>();
                         CastAndAddsOffsets(idxLocalInt64, idxLocal, candidateCount, alignPosition, sourceStart);
                         SimpleNativePipeSync<HardEvent::V_S>();
-                        ProcessCount<int64_t>(idxLocalInt64, candidateCount, copyOutOffset, prevBoundary, lastHeadIdx,
-                                              nextUniqueIdx, remainingCandidates);
+                        ProcessCount<int64_t>(idxLocalInt64, candidateCount, copyOutOffset, prevBoundary,
+                                              remainingCandidates);
                     }
                     idxQueue_.FreeTensor(idxLocal);
                 } else {
@@ -360,8 +337,8 @@ public:
                                                 candidateCount, START_POSITION);
                     if (candidateCount > 0) {
                         SimpleNativePipeSync<HardEvent::V_S>();
-                        ProcessCount<int32_t>(idxLocal, candidateCount, copyOutOffset, prevBoundary, lastHeadIdx,
-                                              nextUniqueIdx, remainingCandidates);
+                        ProcessCount<int32_t>(idxLocal, candidateCount, copyOutOffset, prevBoundary,
+                                              remainingCandidates);
                     }
                     idxQueue_.FreeTensor(idxLocal);
                 }
@@ -374,6 +351,7 @@ public:
     {
         LocalTensor<DTYPE_COUNT> outCount = countQueue_.template AllocTensor<DTYPE_COUNT>();
         outCount.SetValue(0, static_cast<DTYPE_COUNT>(countValue));
+        SimpleNativePipeSync<HardEvent::S_MTE3>();
         countQueue_.EnQue(outCount);
         CopyOutCount(offset, 1);
     }
