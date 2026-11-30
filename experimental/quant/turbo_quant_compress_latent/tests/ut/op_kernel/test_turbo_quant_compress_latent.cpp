@@ -28,6 +28,7 @@ namespace {
 constexpr uint32_t HEAD_DIM = 512;
 constexpr uint32_t SLOT_SIZE = 320;
 constexpr uint32_t COMPACT_SLOT_SIZE = 258;
+constexpr uint8_t EMPTY_SLOT_GUARD = 0xA5;
 constexpr uint32_t N_CENT = 16;
 constexpr size_t WORKSPACE_SIZE = 32;
 constexpr char DATA_DIR[] = "./turbo_quant_compress_latent_data";
@@ -61,6 +62,9 @@ static void RunCase(uint32_t numTokens, uint32_t tokensPerCore, uint32_t tokensP
     uint8_t* latent = (uint8_t*)AscendC::GmAlloc(latentByteSize == 0 ? 1 : latentByteSize);
     uint8_t* centroids = (uint8_t*)AscendC::GmAlloc(centByteSize);
     uint8_t* slot = (uint8_t*)AscendC::GmAlloc(slotByteSize == 0 ? 1 : slotByteSize);
+    if (slotByteSize == 0) {
+        slot[0] = EMPTY_SLOT_GUARD;
+    }
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(WORKSPACE_SIZE);
     uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(TurboQuantCompressLatentTilingData));
 

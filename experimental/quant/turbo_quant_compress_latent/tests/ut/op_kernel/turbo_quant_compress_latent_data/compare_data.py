@@ -13,6 +13,8 @@ import numpy as np
 
 from golden import HEAD_DIM, SCALE_BYTES, slot_size
 
+EMPTY_OUTPUT_GUARD = 0xA5
+
 
 def main():
     num_tokens = int(sys.argv[1]) if len(sys.argv) > 1 else 33
@@ -26,6 +28,13 @@ def main():
         if exp.size != 0:
             print(
                 f"[FAILED] golden for an empty tensor should be empty, got {exp.size} bytes"
+            )
+            sys.exit(1)
+        got = np.fromfile("output_slot.bin", dtype=np.uint8)
+        if got.size != 1 or got[0] != EMPTY_OUTPUT_GUARD:
+            print(
+                f"[FAILED] empty tensor output guard changed: expected [0x{EMPTY_OUTPUT_GUARD:02X}], "
+                f"got {got.tolist()}"
             )
             sys.exit(1)
         print("[SUCCESS] empty tensor produced no output")
