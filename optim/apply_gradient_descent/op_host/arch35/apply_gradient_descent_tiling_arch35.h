@@ -30,7 +30,7 @@ struct ApplyGradientDescentCompileInfo {
 
 class ApplyGradientDescentTiling {
 public:
-    explicit ApplyGradientDescentTiling(gert::TilingContext* context) : tilingContext(context){};
+    explicit ApplyGradientDescentTiling(gert::TilingContext* context) : tilingContext(context) {};
     ge::graphStatus RunTiling();
     ApplyGradientDescentNs::ApplyGradientDescentTilingData* tiling = nullptr;
 

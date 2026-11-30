@@ -4710,16 +4710,6 @@
   </tr>
   <tr>
     <td>optim</td>
-    <td><a href="../../optim/apply_gradient_descent/README.md">apply_gradient_descent</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>用于在梯度下降训练过程中更新模型参数。</td>
-  </tr>
-  <tr>
-    <td>optim</td>
     <td><a href="../../optim/apply_fused_ema_adam/README.md">apply_fused_ema_adam</a></td>
     <td>✓</td>
     <td>✓</td>
