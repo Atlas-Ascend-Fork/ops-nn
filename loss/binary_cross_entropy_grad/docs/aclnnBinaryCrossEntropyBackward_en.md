@@ -49,9 +49,18 @@
   $$
 
   $$
-  out = grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)} \\
-  out = mean(grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)}) \ if \ reduction = mean
+  \begin{aligned}
+  grad\_input &= grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)} \\
+  out &=
+  \begin{cases}
+  grad\_input & \text{if reduction = 0 (none)} \\
+  \frac{1}{N} \cdot grad\_input & \text{if reduction = 1 (mean)} \\
+  grad\_input & \text{if reduction = 2 (sum)}
+  \end{cases}
+  \end{aligned}
   $$
+
+  where $N$ is the total number of elements of self after flattening. The mean branch is an element-wise scaling (the output shape is unchanged), and the sum branch is identical to none (no aggregation); the denominator $x(1-x)$ is clamped to a minimum of 1e-12 as described in Constraints.
 
 ## Function Prototype
 
@@ -147,7 +156,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>reduction (int64_t)</td>
       <td>Input</td>
       <td>Represents the reduce operation applied to the gradient computation result of binary cross entropy backward propagation.</td>
-      <td><ul>Only 0 (none), 1 (mean), and 2 (sum) are supported:<li>0: no operation is performed.</li><li>1: computes the mean of the results.</li><li>2: computes the sum of the results.</li></ul></td>
+      <td><ul>Only 0 (none), 1 (mean), and 2 (sum) are supported:<li>0: no operation is performed.</li><li>1: multiplies the output element-wise by 1/N (N is the total number of elements of self after flattening; the output shape is unchanged).</li><li>2: identical to none (no aggregation).</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -156,7 +165,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
     <tr>
       <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>Stores the gradient computation result. The shape is the same as self.</td>
+      <td>Stores the gradient computation result. The computed result is the element-wise gradient of the broadcast of self, target, and gradOutput; the aclnn entry requires the shape of out to be exactly the same as that of self (a mismatch returns error code 161002).</td>
       <td>-</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>-</td>
@@ -214,9 +223,9 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>The passed gradOutput, self, target, and out are null pointers.</td>
       </tr>
       <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
-      <td>The data types of gradOutput, self, target, and weightOptional are out of the supported range.</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>The data types of gradOutput, self, target, weightOptional, or out are out of the supported range.</td>
       </tr>
       <tr>
       <td>The use case where self is a scalar but gradOutput is a non-scalar is not supported.</td>
@@ -225,10 +234,16 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>The shapes of gradOutput, target, and weightOptional cannot be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self.</td>
       </tr>
       <tr>
+      <td>The shape of out does not match the shape of self.</td>
+      </tr>
+      <tr>
+      <td>The data formats of self, target, and weightOptional are inconsistent.</td>
+      </tr>
+      <tr>
       <td>The value of reduction is not 0, 1, or 2.</td>
       </tr>
       <tr>
-      <td>The shape dimensions of gradOutput, self, target, and weightOptional are greater than 8.</td>
+      <td>The shape dimensions of gradOutput, self, target, weightOptional, or out are greater than 8.</td>
       </tr>
     </tbody>
     </table>
@@ -280,6 +295,32 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
 - Deterministic computation:
   - aclnnBinaryCrossEntropyBackward defaults to a deterministic implementation.
+
+- Numerical stability and value range:
+  - The denominator x(1-x) in the formula is clamped to a minimum of 1e-12 to avoid division by zero.
+  - Although the mathematical formula expects x∈[0,1] and target∈{0,1}, the implementation does not validate input value ranges. Users should ensure the inputs fall within appropriate domains to avoid undefined behavior.
+
+- Input and output constraints:
+  - Empty tensor behavior (differs by input role):
+    - When self is an empty tensor: the aclnn API returns success early without performing any computation, and the content of out remains uninitialized.
+    - When self is not empty while any of gradOutput/target/weightOptional is an empty tensor: rejected by the broadcast equality check (error code 161002).
+    - In graph mode with reduction=mean and a zero-valued dimension in the output: an error is reported at the tiling stage.
+  - The output dtype is consistent with self (independent of the dtypes of gradOutput/target/weightOptional).
+  - The computed result is the element-wise gradient of the broadcast of self, target, and gradOutput, and the reduction attribute does not change the output shape; the aclnn entry requires the shape of out to be exactly the same as that of self (a mismatch returns error code 161002).
+  - The data formats of self, target, and weightOptional must be consistent (the data format of gradOutput is not validated).
+
+- Dynamic shape/rank support:
+  - Dynamic shapes are supported (a value of -1 in the shape indicates a dimension determined at run time).
+  - Dynamic ranks are supported (the shape=[-2] marker indicates a rank determined at run time).
+  - The per-dimension value range of the input tensor shapes is [0, INT64_MAX].
+
+- Default behavior of weightOptional:
+  - When weightOptional is a null pointer, the weight is treated as all ones.
+
+- Framework routing constraints (PyTorch eager mode):
+  - When invoked through the PyTorch eager route, torch_npu infers the storage format from the tensor rank.
+  - If the rank of self is higher than that of gradOutput/target and a broadcast relationship exists, the call may be rejected due to inconsistent formats (ACLNN error code 161002: "Format of self and target can't be different").
+  - In PyTorch invocation paths, keep the ranks of self, gradOutput, and target consistent, or explicitly specify the storage format to avoid this issue.
 
 ## Example
 

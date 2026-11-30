@@ -23,22 +23,25 @@ namespace ge {
 
 * @par Inputs:
 * Four inputs, including:
-* @li x: A 1D or 2D Tensor of type bfloat16, float16 or float32, specifying a predictive value.
-* @li y: A 1D or 2D Tensor of type bfloat16, float16 or float32, indicating a tag.
-* @li grad_output: A 1D or 2D Tensor of type bfloat16, float16 or float32, specifying the backpropagation gradient.
-* @li weight: An optional 1D or 2D Tensor of type bfloat16, float16 or float32, specifying the weight . \n
+* @li x: A Tensor of type bfloat16, float16 or float32, specifying a predictive value. Supports 0-8 dimensions.
+* @li y: A Tensor of type bfloat16, float16 or float32, indicating a tag. Supports 0-8 dimensions.
+* @li grad_output: A Tensor of type bfloat16, float16 or float32, specifying the backpropagation gradient. Supports 0-8
+dimensions.
+* @li weight: An optional Tensor of type bfloat16, float16 or float32, specifying the weight. Supports 0-8 dimensions .
+\n
 
 * @par Attributes:
 * reduction: A character string from "none", "mean", and "sum", specifying the gradient output mode. Defaults to "mean"
 . \n
 
 * @par Outputs:
-* output: A 1D or 2D Tensor. When "reduction" is set to "none", a Tensor with the same size as "x" is output. Otherwise,
-a Scalar is output . \n
+* output: A Tensor with the broadcast shape of x, y and grad_output, regardless of the "reduction" attribute
+value (aclnn entries additionally require out to have the same shape as x) . \n
 
 * @attention Constraints:
-* @li The value of "x" must range from 0 to 1.
-* @li The value of "y" must be "0" or "1" . \n
+* @li For numerical stability, the denominator x(1-x) in the computation formula is clamped to a minimum of 1e-12.
+* @li While the formula mathematically expects x∈[0,1] and y∈{0,1}, the implementation does not validate input value
+ranges; users should ensure inputs fall within appropriate domains to avoid undefined behavior . \n
 
 * @par Third-party framework compatibility
 * Compatible with PyTorch operator BCELossGrad.

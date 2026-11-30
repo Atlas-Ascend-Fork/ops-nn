@@ -31,7 +31,7 @@ struct BinaryCrossEntropyGradCompileInfo {
 
 class BinaryCrossEntropyGradTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
-    explicit BinaryCrossEntropyGradTiling(gert::TilingContext* context) : TilingBaseClass(context){};
+    explicit BinaryCrossEntropyGradTiling(gert::TilingContext* context) : TilingBaseClass(context) {};
 
 protected:
     bool IsCapable() override;
