@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <string_view>
 #include "aclnn_add_layer_norm_quant.h"
 #include "add_layer_norm_quant.h"
 #include "aclnn_kernels/cast.h"
@@ -78,14 +79,14 @@ static bool CheckNotNull(const aclTensor* x1, const aclTensor* x2, const aclTens
     return true;
 }
 
-static bool IsDynamicQuant(const char* quantMode) { return (strncmp(quantMode, "dynamic", strlen("dynamic")) == 0); }
+static bool IsDynamicQuant(const char* quantMode) { return (std::string_view(quantMode) == "dynamic"); }
 
 static bool GetQuantMode(const char* quantMode, bool& isDynQuant)
 {
     // 检查参数 quantMode 是否合法
     OP_LOGD("GetQuantMode: quantMode: %s", quantMode);
-    bool isValidquantMode = strncmp(quantMode, "dynamic", strlen("dynamic")) == 0 ||
-                            strncmp(quantMode, "static", strlen("static")) == 0;
+    std::string_view quantModeView(quantMode);
+    bool isValidquantMode = quantModeView == "dynamic" || quantModeView == "static";
     OP_CHECK(isValidquantMode, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Got quantMode neither \"dynamic\" nor \"static\"."),
              return false);
     isDynQuant = IsDynamicQuant(quantMode);

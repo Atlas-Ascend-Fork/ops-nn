@@ -47,7 +47,6 @@ TEST_P(AddLayerNormQuantReporting, RejectsInvalidInput)
     }
     auto faker = gert::InferShapeContextFaker();
     faker.SetOpType("AddLayerNormQuant")
-        .NodeIoNum(9, 5)
         .IrInstanceNum(instances, {1, 1, 1, 1, 1})
         .InputShapes(inputs)
         .OutputShapes({&y, &y2, &sum, &scale, &scale2});
