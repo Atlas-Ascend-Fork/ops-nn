@@ -15,7 +15,7 @@ e2e = torch.ops.aten.native_group_norm（torch）。真值为 CPU aten.native_gr
 
 x 通道为 dim[1]（与 data_format 属性取值无关）；gamma/beta 可选（缺省全 1/全 0）；
 支持 x fp16/bf16 + gamma/beta fp32 混合精度。mean/rstd 输出形状：
-kernel op 为 (N*group,) 一维，aclnn/e2e 为 (N, group)。"""
+kernel/aclnn/e2e 三条路径统一为 (N, group) 二维。"""
 
 import numpy as np
 import torch
@@ -84,7 +84,7 @@ def _aten_group_norm(xv, w, b, n, c, hw, group, eps):
 
 
 class GroupNormV2Spec:
-    """kernel/GEIR 流程：numpy 入/出；mean/rstd 为 (N*group,) 一维。"""
+    """kernel/GEIR 流程：numpy 入/出；mean/rstd 为 (N, group) 二维。"""
 
     def golden(
         x,
@@ -125,12 +125,10 @@ class GroupNormV2Spec:
         for i, result in enumerate((y, mean, rstd)):
             target = out_dtypes[i] if i < len(out_dtypes) else defaults[i]
             outputs.append(_torch_to_numpy(result, target))
-        outputs[1] = outputs[1].reshape(-1)
-        outputs[2] = outputs[2].reshape(-1)
         return outputs
 
     class ThirdPartyImpl:
-        """torch 三方标杆：num_groups → group 适配，mean/rstd 折叠为一维。"""
+        """torch 三方标杆：num_groups → group 适配，mean/rstd 为 (N, group) 二维。"""
 
         def __init__(self, *, num_groups=None, eps=1e-5, **kwargs):
             self.group = int(num_groups) if num_groups is not None else 1
@@ -144,11 +142,11 @@ class GroupNormV2Spec:
             y, mean, rstd = torch.ops.aten.native_group_norm(
                 x, gamma, beta, n, c, hw, self.group, self.eps
             )
-            # 三输出均为 x dtype，mean/rstd 为一维
+            # 三输出均为 x dtype，mean/rstd 为 (N, group) 二维
             return [
                 y.to(orig_dtype),
-                mean.to(orig_dtype).reshape(-1),
-                rstd.to(orig_dtype).reshape(-1),
+                mean.to(orig_dtype),
+                rstd.to(orig_dtype),
             ]
 
     third_party = {"torch": ThirdPartyImpl}
