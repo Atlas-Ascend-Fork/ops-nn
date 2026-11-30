@@ -124,8 +124,8 @@ int main()
                                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     int64_t dim = -1;
-    double beta = 1.0;
-    double linear_beta = 0.0;
+    float beta = 1.0f;
+    float linear_beta = 0.0f;
     bool activate_left = true;
     // group_list_type: 0=cumsum, 1=count.
     int64_t group_list_type = 1;

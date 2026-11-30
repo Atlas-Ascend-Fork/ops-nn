@@ -148,7 +148,7 @@
 
 ## 约束说明
 
-- 支持非连续Tensor。
+- 输入（x/weight/group_index）支持非连续Tensor；输出out必须为连续Tensor，非连续out返回参数校验失败（161002）。
 - weight与group_index为可选输入。
 - group_index传入时，元素值必须大于等于0：count模式下总量为sum(group_index)，cumsum模式下总量为最后一个元素（中间元素不参与计算，不要求单调）。总量为0时realBs=0，不写出任何行，输出内容全部未定义；总量大于行数时按行数截断。仅前realBs行写出，其余行内容未定义，调用方需自行掩码。
 - group_list_type支持0（cumsum模式）和1（count模式），默认0；不传group_index时该属性无影响，传入count语义数据时必须显式传1。传入其他值会返回参数校验失败。

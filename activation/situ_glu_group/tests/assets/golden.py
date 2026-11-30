@@ -121,6 +121,21 @@ def _empty_like_shape(x_np, d, target):
     return [_cast_out(np.empty(_out_shape(x_np.shape, d), dtype=np.float32), target)]
 
 
+_F32_MIN_NORMAL = float(np.finfo(np.float32).tiny)
+
+
+def _f32_sigmoid_subnormal_mask(gate):
+    """回算子 fp32 sigmoid 的次正规/下溢掩码（1/(1+exp(-x)) 全程 fp32）。
+
+    算子 kernel 按 fp32 计算 sigmoid，当 |sigmoid| < fp32 最小正规数时被 flush-to-zero，
+    进而 situ_a=0、y=0；若 weight=±inf 则 0×inf=NaN。golden 主计算保留 float64，这里仅
+    用 fp32 结果判定该下溢区，用于与算子该边界行为对齐（见 weight=-inf 用例）。
+    """
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        sig32 = np.float32(1.0) / (np.float32(1.0) + np.exp(-gate.astype(np.float32)))
+    return np.abs(sig32) < _F32_MIN_NORMAL
+
+
 def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
     """float32 CPU reference shared by all paths. Returns [y] as numpy."""
     x_np = _to_np(x)
@@ -142,7 +157,12 @@ def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
     gate, up = (first, second) if activate_left else (second, first)
 
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        # 用 fp32 sigmoid 的下溢掩码复现算子边界：算子按 fp32 算 sigmoid，|sigmoid| 落入
+        # fp32 次正规/下溢区时 flush-to-zero → situ_a=0 → y=0；此时若 weight=±inf，则
+        # 0×inf=NaN。float64 golden 会保留这些极小值并算出 ±inf，需在此处置 0 才能与算子
+        # 一致（见 weight=-inf 用例）。其余量级仍用 float64 sigmoid 保持精度。
         sig = 1.0 / (1.0 + np.exp(-gate))
+        sig = np.where(_f32_sigmoid_subnormal_mask(gate), 0.0, sig)
         situ_a = beta * np.tanh(gate / beta) * sig
         up2 = linear_beta * np.tanh(up / linear_beta) if linear_beta > 0 else up
         y = situ_a * up2
@@ -150,7 +170,8 @@ def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
     w = _to_np(weight)
     if w is not None:
         wshape = tuple(xf.shape[:d]) + (1,) * (nd - d)
-        y = y * w.astype(np.float64).reshape(wshape)
+        with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+            y = y * w.astype(np.float64).reshape(wshape)
 
     return [_cast_out(y, target)]
 
@@ -280,6 +301,17 @@ def _fill_group_index(
     )
     n = gi.size
     if n == 0:
+        return
+    if hasattr(group_index, "stride") and any(s == 0 for s in group_index.stride()):
+        # broadcast（stride-0）张量：所有视图元素共享同一存储位，copy_ 写入重叠内存会直
+        # 接报错，只能写入单一共享值。golden 与算子读取同一视图，两侧语义一致：cumsum
+        # 模式总量即该共享值；count 模式总量为 numel*共享值（整除向下取整，若因此触发截
+        # 断，由 _apply_group_truncation / pre_compare 统一裁剪比对）。
+        if _resolve_group_list_type(group_list_type) == GROUP_LIST_TYPE_CUMSUM:
+            shared = target
+        else:
+            shared = max(1, target // max(1, group_index.numel()))
+        group_index.fill_(shared)
         return
     base = target // n
     gi[:] = base
