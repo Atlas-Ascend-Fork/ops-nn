@@ -23,6 +23,7 @@
 #include "log/log.h"
 #include "../../../../norm_common/op_host/norm_tiling_check_common.h"
 #include "../../../../norm_common/op_host/norm_error_report.h"
+#include "platform/platform_info.h"
 #include "ut_op_util.h"
 #include "../../../op_graph/add_rms_norm_dynamic_quant_proto.h"
 
@@ -573,4 +574,62 @@ TEST_F(AddRmsNormDynamicQuant, UnsupportedCapabilityFormatsRegisteredExecutionMe
         << message;
     EXPECT_EQ(message.find("%s"), std::string::npos) << message;
     manager.GetRawErrorMessages();
+}
+
+namespace {
+class GeAscend950Scope {
+public:
+    GeAscend950Scope()
+    {
+        auto& manager = fe::PlatformInfoManager::GeInstance();
+        savedLegacy_ = manager.opti_compilation_info_;
+        savedOptions_ = manager.opti_compilation_infos_;
+        fe::PlatformInfo platformInfo;
+        platformInfo.soc_info.ai_core_cnt = 64;
+        platformInfo.str_info.short_soc_version = "Ascend950";
+        manager.platform_info_map_[kKey] = platformInfo;
+        fe::OptionalInfo optiInfo;
+        optiInfo.soc_version = kKey;
+        manager.SetOptionalCompilationInfo(optiInfo);
+    }
+
+    ~GeAscend950Scope()
+    {
+        auto& manager = fe::PlatformInfoManager::GeInstance();
+        manager.opti_compilation_info_ = savedLegacy_;
+        manager.opti_compilation_infos_ = savedOptions_;
+        manager.platform_info_map_.erase(kKey);
+    }
+
+private:
+    static constexpr const char* kKey = "AddRmsNormDynamicQuantRegbaseUt";
+    fe::OptionalInfo savedLegacy_;
+    fe::OptionalInfos savedOptions_;
+};
+} // namespace
+
+TEST_F(AddRmsNormDynamicQuant, AddRmsNormDynamicQuant_infershape_regbase_ascend950)
+{
+    GeAscend950Scope scope;
+    ge::op::AddRmsNormDynamicQuant op;
+    op.UpdateInputDesc("x1", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("x2", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("gamma", create_desc({64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("smooth_scale1", create_desc({64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("smooth_scale2", create_desc({64}, ge::DT_FLOAT16));
+
+    op.SetAttr("epsilon", static_cast<float>(1e-6));
+    std::vector<bool> outMask = {true, true};
+    op.SetAttr("output_mask", outMask);
+    op.SetAttr("dst_type", 2);
+    Runtime2TestParam param{{"epsilon", "output_mask", "dst_type"}, {}, {}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+
+    std::vector<int64_t> expectedYShape = {8, 64};
+    std::vector<int64_t> expectedScaleShape = {8};
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), expectedYShape);
+    EXPECT_EQ(op.GetOutputDesc(1).GetShape().GetDims(), expectedYShape);
+    EXPECT_EQ(op.GetOutputDesc(2).GetShape().GetDims(), expectedYShape);
+    EXPECT_EQ(op.GetOutputDesc(3).GetShape().GetDims(), expectedScaleShape);
+    EXPECT_EQ(op.GetOutputDesc(4).GetShape().GetDims(), expectedScaleShape);
 }
