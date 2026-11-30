@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Computes the backward propagation gradient of [Softshrink](../../softshrink/docs/aclnnSoftshrink.md). `gradOutput` is the upstream gradient, and `self` is the input of the Softshrink forward computation.
+- Description: Computes the backward propagation gradient of [Softshrink](../../softshrink/docs/aclnnSoftshrink_en.md). `gradOutput` is the upstream gradient, and `self` is the input of the Softshrink forward computation.
 - Formula:
   - Softshrink forward computation formula:
 
