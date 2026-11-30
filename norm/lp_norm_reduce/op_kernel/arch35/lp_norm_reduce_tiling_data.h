@@ -88,6 +88,9 @@ struct LpNormReduceTilingData {
     int64_t rGroupCnt = 0; // Phase 1 分组数 = Phase 2 workspace R 维大小（base 不读）
 
     // ─── 算子自定义字段（本算子唯一追加）───
+    float powerLower = 0;
+    float powerSafe = 0;
+    float powerUpper = 0;
     int64_t pOrder = 0; // 范数阶数 p 原值（attr p；+inf 哨兵 2147483647 / -inf 哨兵 -2147483648），
                         // kernel 据此运行时分发：max / min / 非零计数 / abs 求和 / 二进制快速幂幂和
 };

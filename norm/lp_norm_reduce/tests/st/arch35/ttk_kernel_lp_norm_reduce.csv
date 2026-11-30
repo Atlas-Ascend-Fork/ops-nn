@@ -17,3 +17,5 @@ lpnorm_power16_f32,lp_norm_reduce,"((1,1,64),)","('float32',)","((1,64),)","('fl
 lpnorm_power3_overflow_boundary_f32,lp_norm_reduce,"((1,1,8),)","('float32',)","((1,8),)","('float32',)","{'p':3,'axes':[1]}","((6981463572480,6981463572480),)"
 lpnorm_power16_overflow_f32,lp_norm_reduce,"((2,32),)","('float32',)","((2,),)","('float32',)","{'p':16,'axes':[1]}","((1000,1000),)"
 infnan_power16_f32,lp_norm_reduce,"((2,33),)","('float32',)","((2,),)","('float32',)","{'p':16,'axes':[1]}","((1,1),)"
+infnan_large_power_ra,lp_norm_reduce,"((16,128),)","('float32',)","((128,),)","('float32',)","{'p':930,'axes':[0]}","((0.998,1.002),)"
+lpnorm_narrow_min_tail,lp_norm_reduce,"((513,3),)","('float32',)","((3,),)","('float32',)","{'p':-2147483648,'axes':[0]}","((-2,2),)"
