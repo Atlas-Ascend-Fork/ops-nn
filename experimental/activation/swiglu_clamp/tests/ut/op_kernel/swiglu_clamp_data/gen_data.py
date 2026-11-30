@@ -27,6 +27,12 @@ import sys
 import os
 import numpy as np
 
+MANAGED_OUTPUT_FILES = {
+    f"{d_type}_{name}_t_swiglu_clamp.bin"
+    for d_type in ("float32", "float16")
+    for name in ("input", "golden")
+}
+
 
 def parse_shape(shape_str):
     shape_str = shape_str.strip("(").strip(")")
@@ -81,13 +87,20 @@ def gen(shape_str, dtype_str, limit_str):
     up_c = np.clip(up, -limit, limit)  # up bidirectional clamp
     golden = (s * up_c).astype(np_dtype)
 
-    x.astype(np_dtype).tofile("{0}_input_t_swiglu_clamp.bin".format(dtype_str))
-    golden.astype(np_dtype).tofile("{0}_golden_t_swiglu_clamp.bin".format(dtype_str))
+    output_data = {
+        f"{dtype_str}_input_t_swiglu_clamp.bin": x.astype(np_dtype),
+        f"{dtype_str}_golden_t_swiglu_clamp.bin": golden.astype(np_dtype),
+    }
+
+    for file_name in MANAGED_OUTPUT_FILES:
+        if os.path.exists(file_name):
+            os.remove(file_name)
+    for file_name, data in output_data.items():
+        data.tofile(file_name)
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         print("usage: gen_data.py '<shape>' <float16|float32> <limit>")
         exit(1)
-    os.system("rm -rf *.bin")
     gen(sys.argv[1], sys.argv[2], sys.argv[3])
