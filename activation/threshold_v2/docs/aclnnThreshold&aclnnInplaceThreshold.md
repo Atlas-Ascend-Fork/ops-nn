@@ -374,8 +374,7 @@ aclnnStatus aclnnInplaceThreshold(
 
 - 确定性计算：
   - aclnnThreshold&aclnnInplaceThreshold默认确定性实现。
-
-- 当输入是INT32类型时，数值不在[-16777216, 16777216]范围内，会存在精度误差。
+- 特殊值：当x或threshold为NaN时，`x <= threshold`为false，结果按otherwise分支原样返回x。正负无穷按`<=`比较结果处理；当threshold为+0.0或-0.0时，-0.0满足`<=`分支。
 
 ## 调用示例
 

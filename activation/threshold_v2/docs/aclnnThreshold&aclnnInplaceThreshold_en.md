@@ -382,8 +382,7 @@ aclnnStatus aclnnInplaceThreshold(
 
 - Deterministic computation:
   - aclnnThreshold&aclnnInplaceThreshold default to a deterministic implementation.
-
-- When the input is of the INT32 type and the value is outside the range [-16777216, 16777216], precision errors may occur.
+- Special values: If x or threshold is NaN, `x <= threshold` is false and the otherwise branch returns x unchanged. Positive and negative infinity follow the `<=` comparison. When threshold is +0.0 or -0.0, an input of -0.0 satisfies the `<=` branch.
 
 ## Example
 
