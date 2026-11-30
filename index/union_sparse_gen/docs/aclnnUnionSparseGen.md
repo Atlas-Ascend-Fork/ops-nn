@@ -160,13 +160,13 @@ aclnnStatus：返回状态码，参见[aclnn返回码](../../../docs/zh/context/
 
 ## 约束说明
 
-- 仅支持`blockShape=[1,Y]`, `Y∈{4,8,16,128}`、`unionSize=8`、`maskType∈{0,1}`、`layoutSparsePattern=4`、`isInputIdxSorted=true/false`、`residualBlockMode=0/1`；不开放窗口或Union消费mask模式。blockShape非空且恰有两个元素。
+- 仅支持`blockShape=[1,Y]`，`Y∈{4,8,16,128}`、`unionSize=8`、`maskType∈{0,1}`、`layoutSparsePattern=4`、`isInputIdxSorted=true/false`、`residualBlockMode=0/1`；不开放窗口或Union消费mask模式。blockShape非空且恰有两个元素。
 - cu前缀为INT64，其余输入、输出Tensor为INT32，均位于同一Device，数据格式为ND。`K>0`，维度非负，输入输出的维度及INT32字节范围均须能由INT64表示。
 - 支持非连续输入，ACLNN在计算前将其转连续；支持各元素存储位置不重叠的非连续输出，按输出的shape、stride和storageOffset回写。调用方须提供合法的stride及足够的底层存储。
-- sparseBlockIdx为[H,T,K]，sparseBlockCount为[H,T]。`isInputIdxSorted=true`时每行有效前缀须非降序；false允许无序，两者均允许重复。块ID相对于请求的KV起点；负ID及超过该请求有效KV逻辑域的ID忽略。`residual=0` 保留合法显式块。`residual=1` 按 query 选择块：显式块仅保留完整位于可见范围内的块（`d < floor(max(V,0)/Y)`），并在 `V>0` 且 `V%Y!=0` 时加入不完整尾块 `floor(V/Y)`，然后合并去重；尾块同时参与 unionSparseIdx、unionSparseCount 和 exactMask。`maskType=1` 时 `V=KV-Q+query局部位置+1`，`maskType=0` 时 V 为该请求实际有效 KV 长度。完整尾块不自动补入，已选择的尾块不会重复计数。
+- sparseBlockIdx为[H,T,K]，sparseBlockCount为[H,T]。`isInputIdxSorted=true`时每行有效前缀须非降序；false允许无序，两者均允许重复。块编号相对于请求的KV起点；负编号及超过该请求有效KV逻辑域的编号忽略。`residual=0`保留合法显式块。`residual=1`按`query`选择块：显式块仅保留完整位于可见范围内的块（`d < floor(max(V,0)/Y)`），并在`V>0`且`V%Y!=0`时加入不完整尾块`floor(V/Y)`，然后合并去重；尾块同时参与`unionSparseIdx`、`unionSparseCount`和`exactMask`。`maskType=1`时`V=KV-Q+query局部位置+1`，`maskType=0`时V为该请求实际有效KV长度。完整尾块不自动补入，已选择的尾块不会重复计数。
 - cuSqlenQOptional非空时为[B+1]，从0开始、非降序、末项为T；请求存储起点为cuQ[b]，Q容量为相邻差分。seqUsedQOptional非空时为[B]，其值须在对应Q容量内。
 
-  Q、KV 独立选择长度来源：seqUsed 优先，其次为 cu 相邻差分；对应 cu、seqUsed 任意一个非空时，max 的任意 int64 值均被忽略。两者均为空时才使用 max 作为每个请求的定长有效长度，要求 `max≥0`。
+  Q、KV 独立选择长度来源：`seqUsed`优先，其次为`cu`相邻差分；对应`cu`、`seqUsed`任意一个非空时，`max`的任意`int64`值均被忽略。两者均为空时才使用`max`作为每个请求的定长有效长度，要求`max≥0`。
 
   | cuX | seqUsedX | 有效长度 | maxX |
   | --- | --- | --- | --- |

@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-将tensor updates中的值按指定的索引indices逐个更新tensor varRef中的值。
+将Tensor updates中的值按指定的索引indices逐个更新Tensor varRef中的值。
 
 ## 函数原型
 

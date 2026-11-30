@@ -101,7 +101,7 @@ aclnnStatus aclnnGeluBackward(
       <tr>
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
-      <td>求梯度时的权重，即为了将正向输出的tensor变为标量所相乘的权重tensor。</td>
+      <td>求梯度时的权重，即为了将正向输出的Tensor变为标量所相乘的权重Tensor。</td>
       <td><ul><li>shape需要和正向self的shape满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。</li><li>dtype与self的dtype满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md" target="_blank">互推导关系</a>）。</li><li>支持空Tensor。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -121,7 +121,7 @@ aclnnStatus aclnnGeluBackward(
        <tr>
       <td>gradInput（aclTensor*）</td>
       <td>输出</td>
-      <td>backward计算的输出，为GELU正向入参的梯度值，即对输入进行求导后的结果。</td>
+      <td>反向计算的输出，为Gelu正向入参的梯度值，即对输入进行求导后的结果。</td>
       <td><ul><li>dtype与self和gradOutput进行数据类型推导后的可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）一致。</li><li>shape与gradOutput和self进行broadcast后的shape一致。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>

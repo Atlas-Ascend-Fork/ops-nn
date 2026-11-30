@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：完成[aclnnSwiGlu](../../swi_glu/docs/aclnnSwiGlu.md)的反向计算，完成x的SwiGlu反向梯度计算。
+- 接口功能：完成[aclnnSwiGlu](../../swi_glu/docs/aclnnSwiGlu.md)的反向计算，即完成x的SwiGLU反向梯度计算。
 
 - 计算公式：
 
@@ -33,7 +33,7 @@
   <p style="text-align: center">
   out<sub>B</sub> = yGrad<sub>i</sub>*sigmoid(A)*A
   </p>
-  其中，A表示输入x根据指定dim维度一分为二后的前部分张量，B表示x均分后的后半部分张量。out<sub>A</sub>和out<sub>B</sub>合并为out。
+  其中，A表示输入x根据指定dim维度对半切分后的前半部分张量，B表示x对半切分后的后半部分张量。out<sub>A</sub>和out<sub>B</sub>合并为out。
 
 ## 函数原型
 
@@ -86,7 +86,7 @@ aclnnStatus aclnnSwiGluGrad(
       <tr>
       <td>yGrad（aclTensor*）</td>
       <td>输入</td>
-      <td>反向传播中梯度的输入，求梯度时的权重，即为了将正向输出的tensor变为标量所相乘的权重tensor，公式中的yGrad<sub>i</sub>。</td>
+      <td>反向传播中梯度的输入，求梯度时的权重，即为了将正向输出的Tensor变为标量所相乘的权重Tensor，公式中的yGrad<sub>i</sub>。</td>
       <td><ul><li>不支持空Tensor。</li><li>数据类型与计算输入x的类型一致。</li><li>shape中除dim维外，其它维的大小跟x一样，dim维的大小是x的一半。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>

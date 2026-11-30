@@ -135,7 +135,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>gradsRef（aclTensorList*）</td>
         <td>输入/输出</td>
-        <td><ul><li>不支持空Tensor。</li><li>梯度数据列表，公式中的g<sub>t</sub>，仅在gradScale输入非空的时候会更新梯度。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>梯度数据列表，公式中的g<sub>t</sub>，仅在gradScaleOptional输入非空的时候会更新梯度。</li></ul></td>
         <td>-</td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
@@ -383,7 +383,7 @@ aclnnStatus aclnnFusedAdam(
 
 - stateSteps类型为tensorList，支持INT64、FLOAT32，其tensor个数必须和paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致；amsgrad为true时，maxExpAvgSqsRef也必须与这些tensorList的tensor个数一致。每个stateSteps tensor元素个数至少为1，如果元素个数大于1则取第0个元素的值作为stateSteps的值。
 
-- amsgrad为false时，maxExpAvgSqsRef可为空；amsgrad为true时，maxExpAvgSqsRef必选tensor数量，每个tensor的shape和dtype必须与paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致。
+- amsgrad为false时，maxExpAvgSqsRef可为空；amsgrad为true时，maxExpAvgSqsRef必选，其tensor数量，每个tensor的shape和dtype必须与paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致。
 
 - 确定性计算：
   - aclnnFusedAdam默认确定性实现。

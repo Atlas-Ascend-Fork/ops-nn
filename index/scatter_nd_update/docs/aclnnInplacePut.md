@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：将selfRef视为一维张量，把index张量中元素值作为索引，如果accumulate为true，把source中元素和selfRef对应的位置上元素做累加操作；如果accumulate为false，把source中元素替换掉selfRef对应位置上的元素。
+- 接口功能：将selfRef视为一维张量，把index张量中元素值作为索引，如果accumulate为True，把source中元素和selfRef对应的位置上的元素做累加操作；如果accumulate为false，把source中元素替换掉selfRef对应位置上的元素。
 - 计算公式：
 
   - accumulate = True:
@@ -154,7 +154,7 @@ aclnnStatus aclnnInplacePut(
     <!-- end id7 -->
 
     <!-- npu="910b,A3,950" id8 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当accumulate为true时，数据类型不支持BFLOAT16。
+    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：当accumulate为True时，数据类型不支持BFLOAT16。
 
     <!-- end id8 -->
 
@@ -192,7 +192,7 @@ aclnnStatus aclnnInplacePut(
       <td>source和index的元素数量不等。</td>
       </tr>
       <tr>
-      <td>selfRef是空tensor，index不是空tensor。</td>
+      <td>selfRef是空Tensor，index不是空Tensor。</td>
       </tr>
     </tbody>
     </table>

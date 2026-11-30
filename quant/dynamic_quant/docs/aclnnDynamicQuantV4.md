@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：为输入张量进行动态量化。在MOE场景下，每个专家的smoothScalesOptional是不同的，根据输入的groupIndexOptional进行区分。支持对称/非对称量化。支持pertoken/pertensor/perchannel量化模式。相较aclnnDynamicQuantV3，新增了可选dstTypeMax入参，用来指定量化结果范围。
+- 接口功能：为输入张量进行动态量化。在MoE场景下，每个专家的smoothScalesOptional是不同的，根据输入的groupIndexOptional进行区分。支持对称/非对称量化。支持pertoken/pertensor/perchannel量化模式。相较aclnnDynamicQuantV3，新增了可选dstTypeMax入参，用来指定量化结果范围。
 
 - 计算公式：
   - 对称量化：

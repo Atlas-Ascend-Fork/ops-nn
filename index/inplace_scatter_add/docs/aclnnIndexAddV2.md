@@ -122,7 +122,7 @@ aclnnStatus aclnnIndexAddV2(
         <td>alpha（aclScalar*）</td>
         <td>输入</td>
         <td>缩放因子。</td>
-        <td>数据类型可转换成self与source<a href="../../../docs/zh/context/deduction_relationship.md">推导</a>后的数据类型。<br>浮点类型alpha与整型self的组合受理：alpha数值按向self数据类型转换的语义截断（如0.5按整型self转换为0）；alpha数值超出self数据类型可表示范围时（如整型self时alpha为inf、nan或超出表示范围的浮点值）行为无定义。<br>self为BOOL时，alpha仅支持BOOL类型（BOOL仅支持单向转换为其他数据类型，数值/浮点类型无法转换为BOOL）。<br>在非确定性计算场景下且mode取值为0，alpha不参与累加，但仍须满足非空指针和数据类型要求。</td>
+        <td>数据类型可转换成self与source<a href="../../../docs/zh/context/deduction_relationship.md">推导</a>后的数据类型。<br>浮点类型alpha与整型self的组合处理：alpha数值按向self数据类型转换的语义截断（如0.5按整型self转换为0）；alpha数值超出self数据类型可表示范围时（如整型self时alpha为inf、nan或超出表示范围的浮点值）行为无定义。<br>self为BOOL时，alpha仅支持BOOL类型（BOOL仅支持单向转换为其他数据类型，数值/浮点类型无法转换为BOOL）。<br>在非确定性计算场景下且mode取值为0，alpha不参与累加，但仍须满足非空指针和数据类型要求。</td>
         <td>标量类型（需可转换成self的数据类型，不支持复数类型）</td>
         <td>-</td>
         <td>-</td>
@@ -272,14 +272,14 @@ aclnnStatus aclnnIndexAddV2(
 
 - 确定性计算：
   - aclnnIndexAddV2默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
-- index取值范围
+- index取值范围：
   - 期望index取值范围在[0, self.shape[dim])范围内；接口第一段不校验index的取值范围，负值索引在kernel侧被守卫静默跳过（不参与累加），越界索引行为未定义（经InplaceIndexAdd路径执行时可能触发执行期异常）。
-- 空Tensor
+- 空Tensor：
   - source为空Tensor时，接口将self拷贝至out（不进行累加）；self为空Tensor时，out为空Tensor。
 - 高性能模式（未启用确定性计算且mode=0）在进行累加时有以下额外限制：
   - dim取值为0或-2。
   - self数据类型为FLOAT、FLOAT16、INT32、INT16或BFLOAT16。
-  - self是二维tensor。
+  - self是二维Tensor。
   - 进入高性能累加路径时，如果不满足上述限制，第一段接口返回ACLNN_ERR_PARAM_INVALID。
 
 ## 调用示例
