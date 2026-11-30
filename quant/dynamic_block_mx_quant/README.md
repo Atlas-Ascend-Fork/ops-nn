@@ -69,12 +69,12 @@
   | ----- | ----- |----- |----- |----- |
   | x | 输入 | 表示输入x，对应公式中$V_i$。<br>当dst_type为FLOAT4_E2M1、FLOAT4_E1M2时，x的最后一维必须是偶数。 | FLOAT16、BFLOAT16 | ND |
   | round_mode  | 可选属性 | 表示数据转换的模式，对应公式中的round_mode。<br>当dst_type为40/41，对应输出y的数据类型为FLOAT4_E2M1/FLOAT4_E1M2时，支持{"rint", "floor", "round"}；<br>当dst_type为35/36，对应输出y的数据类型为FLOAT8_E5M2/FLOAT8_E4M3FN时，仅支持{"rint"}；<br>传入空指针时，采用"rint"模式。 | STRING | - |
-  | dst_type | 输入 | 表示指定数据转换后y的类型。<br>输入范围为{35, 36, 40, 41}，分别对应输出y1和y2的数据类型为{35:FLOAT8_E5M2, 36:FLOAT8_E4M3FN, 40:FLOAT4_E2M1, 41:FLOAT4_E1M2} | INT64 | - |
-  | scale_alg | 输入 | 表示scale的计算方法。<br>当前仅支持取值0和2，分别代表OCP Microscaling Formats (Mx) Specification和Dynamic Dtype Range实现。 | INT64 | - |
-  | dst_type_max | 输入 | 表示max_type为目标数据类型的最大值。<br>在scale_alg=2，dst_type为FLOAT4_E2M1时生效，需要按照传入的数值计算scale。<br>有效值当前支持取值为0.0/6.0/7.0，只支持在FLOAT4_E2M1场景设置该值。 | FLOAT | - |
+  | dst_type | 可选属性 | 表示指定数据转换后y的类型。输入范围为{35, 36, 40, 41}，分别对应FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2；默认值为40（DT_FLOAT4_E2M1）。 | INT64 | - |
+  | scale_alg | 可选属性 | 表示scale的计算方法。当前支持取值0和2，分别代表OCP Microscaling Formats (Mx) Specification和Dynamic Dtype Range实现；默认值为0。 | INT64 | - |
+  | dst_type_max | 可选属性 | 表示scale_alg=2且dst_type为FLOAT4_E2M1时使用的最大类型值。有效值为0.0、6.0、7.0；默认值0.0表示采用目标数据类型的最大值。 | FLOAT | - |
   | y | 输出 | 表示输入x量化后的对应结果，对应公式中的$P_i$。<br>shape和输入x一致。 | FLOAT4_E2M1、FLOAT4_E1M2、FLOAT8_E4M3FN、FLOAT8_E5M2 | ND |
-  | scale1 | 输出 | 表示-1轴每个分组对应的量化尺度，对应公式中的scale广播的scale1。<br>shape为x的-1轴的值除以32向上取整，并对其进行偶数pad，pad填充值为0。 | FLOAT8_E8M0 | ND |
-  | scale2 | 输出 | 表示-2轴每个分组对应的量化尺度，对应公式中的scale广播的scale2。 <br>shape为x的-2轴的值除以32向上取整，并对其进行偶数pad，pad填充值为0； <br>scale2输出需要对每两行数据进行交织处理。| FLOAT8_E8M0 | ND |
+  | scale1 | 输出 | 表示-1轴每个32元素块对应的量化尺度；shape为x.shape[:-1] + [ceil(ceil(x.shape[-1]/32)/2), 2]，其中末两维用于成对存放相邻块的scale，不足偶数块时补0。 | FLOAT8_E8M0 | ND |
+  | scale2 | 输出 | 表示-2轴每个32元素块对应的量化尺度；shape为x.shape[:-2] + [ceil(ceil(x.shape[-2]/32)/2), x.shape[-1], 2]，其中末维用于成对存放相邻块的scale，不足偶数块时补0；输出需要对每两行数据进行交织处理。 | FLOAT8_E8M0 | ND |
 
 ## 约束说明
 
