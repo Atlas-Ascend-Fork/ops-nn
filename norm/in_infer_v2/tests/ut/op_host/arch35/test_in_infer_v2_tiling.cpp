@@ -31,7 +31,9 @@ namespace {
 
 constexpr int64_t DEFAULT_CORE_NUM = 64;
 constexpr int64_t DEFAULT_UB_SIZE = 245760;
-constexpr int64_t RESERVED_UB = 11840;
+// 与 in_infer_v2_tiling_arch35.cpp 的 RESERVED_UB 保持一致：
+// PIPE_META_RESERVE(8512) + 4*CHUNK_PLANES*4B + CHUNK_PLANES*4B + MISC_RESERVE(2048)，CHUNK_PLANES=512
+constexpr int64_t RESERVED_UB = 20800;
 constexpr size_t DEFAULT_TILING_CAPACITY = 4096;
 
 struct TilingCase {

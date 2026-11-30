@@ -49,8 +49,8 @@ using namespace ge;
 
 namespace optiling {
 
-static constexpr int64_t VL = 64;           // fp32 向量寄存器宽度
-static constexpr int64_t CHUNK_PLANES = 64; // 统计量 staging 粒度（每份 64 × 4B = 256B）
+static constexpr int64_t VL = 64;            // fp32 向量寄存器宽度
+static constexpr int64_t CHUNK_PLANES = 512; // 统计量 staging 粒度（每份 512 × 4B = 2KB）；与 kernel 侧常量一致
 static constexpr int64_t FLOAT_BYTES = 4;
 static constexpr size_t MIN_RANK = 2;
 static constexpr size_t MAX_RANK = 8;
