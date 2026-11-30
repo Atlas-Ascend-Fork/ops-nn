@@ -11,14 +11,40 @@
 # ----------------------------------------------------------------------------
 
 import sys
-import os
 import numpy as np
+from pathlib import Path
 
 
 def parse_str_to_shape_list(shape_str):
     shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return tuple(shape_list)
+
+
+def clean_generated_bin_files():
+    prefixes = (
+        "input_var",
+        "input_m",
+        "input_v",
+        "input_grad",
+        "input_max_grad_norm",
+        "input_beta1_power",
+        "input_beta2_power",
+        "input_lr",
+        "input_weight_decay",
+        "input_beta1",
+        "input_beta2",
+        "input_eps",
+        "golden_var_out",
+        "golden_m_out",
+        "golden_v_out",
+        "golden_max_grad_norm_out",
+    )
+    for d_type in ("float32", "float16"):
+        for prefix in prefixes:
+            output_file = Path(f"{prefix}_{d_type}_apply_adam_w.bin")
+            if output_file.is_file() or output_file.is_symlink():
+                output_file.unlink()
 
 
 def apply_adam_w_golden(
@@ -95,7 +121,9 @@ def gen_data_and_golden(shape_str, d_type="float32", amsgrad=True, maximize=True
         "float32": np.float32,
         "float16": np.float16,
     }
-    np_type = d_type_dict.get(d_type, np.float32)
+    if d_type not in d_type_dict:
+        raise ValueError(f"Unsupported dtype: {d_type}")
+    np_type = d_type_dict[d_type]
     shape = parse_str_to_shape_list(shape_str)
 
     # 1. 主干 Tensor: 随机生成，注意 v 和 max_grad_norm 需要是正数
@@ -135,28 +163,30 @@ def gen_data_and_golden(shape_str, d_type="float32", amsgrad=True, maximize=True
     # 4. 保存为 bin 文件供 C++ 侧读取
     suffix = f"{d_type}_apply_adam_w.bin"
 
-    # 保存 Input
-    var.tofile(f"input_var_{suffix}")
-    m.tofile(f"input_m_{suffix}")
-    v.tofile(f"input_v_{suffix}")
-    grad.tofile(f"input_grad_{suffix}")
+    generated_data = {
+        f"input_var_{suffix}": var,
+        f"input_m_{suffix}": m,
+        f"input_v_{suffix}": v,
+        f"input_grad_{suffix}": grad,
+        f"input_beta1_power_{suffix}": beta1_power,
+        f"input_beta2_power_{suffix}": beta2_power,
+        f"input_lr_{suffix}": lr,
+        f"input_weight_decay_{suffix}": weight_decay,
+        f"input_beta1_{suffix}": beta1,
+        f"input_beta2_{suffix}": beta2,
+        f"input_eps_{suffix}": epsilon,
+        f"golden_var_out_{suffix}": var_out,
+        f"golden_m_out_{suffix}": m_out,
+        f"golden_v_out_{suffix}": v_out,
+    }
     if amsgrad:
-        max_grad_norm.tofile(f"input_max_grad_norm_{suffix}")
-
-    beta1_power.tofile(f"input_beta1_power_{suffix}")
-    beta2_power.tofile(f"input_beta2_power_{suffix}")
-    lr.tofile(f"input_lr_{suffix}")
-    weight_decay.tofile(f"input_weight_decay_{suffix}")
-    beta1.tofile(f"input_beta1_{suffix}")
-    beta2.tofile(f"input_beta2_{suffix}")
-    epsilon.tofile(f"input_eps_{suffix}")
-
-    # 保存 Output Golden
-    var_out.tofile(f"golden_var_out_{suffix}")
-    m_out.tofile(f"golden_m_out_{suffix}")
-    v_out.tofile(f"golden_v_out_{suffix}")
+        generated_data[f"input_max_grad_norm_{suffix}"] = max_grad_norm
     if amsgrad and max_grad_norm_out is not None:
-        max_grad_norm_out.tofile(f"golden_max_grad_norm_out_{suffix}")
+        generated_data[f"golden_max_grad_norm_out_{suffix}"] = max_grad_norm_out
+
+    clean_generated_bin_files()
+    for output_file, data in generated_data.items():
+        data.tofile(output_file)
 
     print(f"Data generated successfully for shape {shape_str}, dtype {d_type}")
     print(f"Mode: amsgrad={amsgrad}, maximize={maximize}")
@@ -170,9 +200,6 @@ if __name__ == "__main__":
 
     shape_input = sys.argv[1]
     dtype_input = sys.argv[2] if len(sys.argv) > 2 else "float32"
-
-    # 清理遗留 bin 文件
-    os.system("rm -rf *.bin")
 
     # 默认生成开启 amsgrad 和 maximize 模式的数据
     gen_data_and_golden(shape_input, dtype_input, amsgrad=True, maximize=True)
