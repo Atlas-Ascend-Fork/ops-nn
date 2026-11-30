@@ -61,6 +61,9 @@ struct TilingCase {
     bool hasYOrigin = false;
     bool hasGroupIndex = false;
     gert::Shape weightShape = {};
+    uint32_t outputNum = 2;
+    bool useCustomGradWeightShape = false;
+    gert::Shape gradWeightShape = {};
     ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS;
     std::string expectErrorId;
     std::map<std::string, std::string> expectErrorArgs;
@@ -146,7 +149,9 @@ void ExecuteTilingCase(const TilingCase& testCase)
     gradXStorageShape.MutableOriginShape() = gradXStorageShape.MutableStorageShape();
     gert::StorageShape gradWeightStorageShape;
     if (testCase.hasWeight) {
-        gradWeightStorageShape.MutableStorageShape() = weightStorageShape.MutableStorageShape();
+        gradWeightStorageShape.MutableStorageShape() = testCase.useCustomGradWeightShape ?
+                                                           testCase.gradWeightShape :
+                                                           weightStorageShape.MutableStorageShape();
         gradWeightStorageShape.MutableOriginShape() = gradWeightStorageShape.MutableStorageShape();
     }
 
@@ -155,22 +160,28 @@ void ExecuteTilingCase(const TilingCase& testCase)
                                       testCase.hasWeight ? &weightStorageShape : nullptr,
                                       testCase.hasYOrigin ? &yOriginStorageShape : nullptr,
                                       testCase.hasGroupIndex ? &groupIndexStorageShape : nullptr};
+    std::vector<void*> outputShapes = {&gradXStorageShape};
+    if (testCase.outputNum > 1) {
+        outputShapes.push_back(&gradWeightStorageShape);
+    }
 
     gert::TilingContextFaker contextFaker;
     contextFaker.SetOpType(kOpType)
-        .NodeIoNum(inputShapes.size(), 2)
+        .NodeIoNum(inputShapes.size(), testCase.outputNum)
         .IrInstanceNum(inputInstanceNum)
         .InputShapes(inputShapes)
-        .OutputShapes({&gradXStorageShape, &gradWeightStorageShape})
+        .OutputShapes(outputShapes)
         .CompileInfo(&compileInfo)
         .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
         .NodeInputTd(0, testCase.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeInputTd(1, testCase.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeOutputTd(0, testCase.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-        .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
         .NodeAttrs({{"clamp_limit", Ops::NN::AnyValue::CreateFrom<float>(testCase.clampLimit)}})
         .TilingData(tilingData.get())
         .Workspace(workspaceSizes);
+    if (testCase.outputNum > 1) {
+        contextFaker.NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
     if (testCase.hasWeight) {
         contextFaker.NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
     }
@@ -221,6 +232,83 @@ TEST_F(SwigluGroupGradTilingTest, tiling_all_optional_inputs)
     testCase.hasWeight = true;
     testCase.hasYOrigin = true;
     testCase.hasGroupIndex = true;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_only_grad_weight_ok)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_only_grad_weight_missing)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    testCase.outputNum = 1;
+    testCase.expectedStatus = ge::GRAPH_FAILED;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_only_grad_weight_rank_wrong)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    testCase.useCustomGradWeightShape = true;
+    testCase.gradWeightShape = gert::Shape({4, 1, 1});
+    testCase.expectedStatus = ge::GRAPH_FAILED;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_only_grad_weight_shape_wrong)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    testCase.useCustomGradWeightShape = true;
+    testCase.gradWeightShape = gert::Shape({4, 2});
+    testCase.expectedStatus = ge::GRAPH_FAILED;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_and_y_origin_grad_weight_ok)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    testCase.hasYOrigin = true;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_weight_and_y_origin_grad_weight_missing)
+{
+    TilingCase testCase;
+    testCase.hasWeight = true;
+    testCase.hasYOrigin = true;
+    testCase.outputNum = 1;
+    testCase.expectedStatus = ge::GRAPH_FAILED;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_no_weight_no_y_origin_ok)
+{
+    TilingCase testCase;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, simt_common_y_origin_only_rejected)
+{
+    TilingCase testCase;
+    testCase.hasYOrigin = true;
+    testCase.expectedStatus = ge::GRAPH_FAILED;
+    ExecuteTilingCase(testCase);
+}
+
+TEST_F(SwigluGroupGradTilingTest, tiling_regbase_path_with_weight_without_y_origin)
+{
+    TilingCase testCase;
+    testCase.gradYShape = {64, 128};
+    testCase.xShape = {64, 256};
+    testCase.hasWeight = true;
     ExecuteTilingCase(testCase);
 }
 
@@ -322,11 +410,10 @@ TEST_F(SwigluGroupGradTilingTest, tiling_rejects_mismatched_outer_numel)
     ExecuteTilingCase(testCase);
 }
 
-TEST_F(SwigluGroupGradTilingTest, tiling_rejects_unpaired_weight)
+TEST_F(SwigluGroupGradTilingTest, tiling_accepts_weight_without_y_origin)
 {
     TilingCase testCase;
     testCase.hasWeight = true;
-    testCase.expectedStatus = ge::GRAPH_FAILED;
     ExecuteTilingCase(testCase);
 }
 
@@ -400,15 +487,15 @@ TEST_F(SwigluGroupGradTilingTest, errmsg_x_last_dim_mismatch_ez0015)
     ExecuteTilingCase(testCase);
 }
 
-TEST_F(SwigluGroupGradTilingTest, errmsg_weight_without_y_origin_ez0037)
+TEST_F(SwigluGroupGradTilingTest, errmsg_y_origin_without_weight_ez0037)
 {
     TilingCase testCase;
-    testCase.hasWeight = true;
+    testCase.hasYOrigin = true;
     testCase.expectedStatus = ge::GRAPH_FAILED;
     testCase.expectErrorId = "EZ0037";
-    testCase.expectErrorArgs = {{"param_name", "weight, y_origin"},
+    testCase.expectErrorArgs = {{"param_name", "weight"},
                                 {"op_name", "SwigluGroupGrad"},
-                                {"reason", "weight and y_origin must be provided together"}};
+                                {"reason", "weight must be provided when y_origin is present"}};
     ExecuteTilingCase(testCase);
 }
 
