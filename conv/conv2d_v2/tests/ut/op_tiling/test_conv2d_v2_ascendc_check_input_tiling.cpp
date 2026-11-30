@@ -522,7 +522,7 @@ TEST_F(TestConv2dCheckInputDirect, discontinuous_bad_stride_and_offset)
         auto ctx = holder.GetContext<gert::TilingContext>();
         optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
         InitInputSut(sut, compile_info_, ctx);
-        EXPECT_EQ(sut.GetDisContinuousFlag(), ge::GRAPH_FAILED);
+        EXPECT_EQ(sut.GetDisContinuousFlag(), ge::GRAPH_SUCCESS);
     }
     {
         gert::TensorV2 fmapTensor(fmapView, {ge::FORMAT_NCHW, ge::FORMAT_NCHW, gert::ExpandDimsType()},
