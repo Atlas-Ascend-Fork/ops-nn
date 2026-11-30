@@ -22,6 +22,7 @@ extern "C" {
 #endif
 
 static constexpr const char* ACLNN_CONVOLUTION_BACKWARD_NAME = "aclnnConvolutionBackwardGetWorkspaceSize";
+static constexpr int64_t PAD_SIDE_MULTIPLIER = 2;
 // 工具方法----------------------------------------------------------------------------------------------------------
 
 // transposed=false时按README约束不支持8bit
@@ -169,7 +170,7 @@ static int64_t GetSpatialPadSize(const aclIntArray* padding, int64_t dimOrder)
         return dimOrder == 0 ? (*padding)[kPadding4UpIdx] + (*padding)[kPadding4DownIdx] :
                                (*padding)[kPadding4LeftIdx] + (*padding)[kPadding4RightIdx];
     }
-    return 2 * (*padding)[dimOrder];
+    return PAD_SIDE_MULTIPLIER * (*padding)[dimOrder];
 }
 
 // 2D卷积输出维度的期望值，4维padding按上、下（或左、右）分别求和

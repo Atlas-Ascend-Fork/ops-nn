@@ -58,6 +58,7 @@ constexpr int64_t GROUP_MIN_R_LOOP_CNT = 2;    // group 判定：rLoopCntTotal �
 constexpr size_t OUTPUT_NUM = 5;                              // 输出总数：门梯度×2 + grad_hx + bias×2
 constexpr size_t BIAS_OUTPUT_START = 3;                       // 两路 bias 输出的起始 index
 constexpr int64_t OUTPUT_RANKS[OUTPUT_NUM] = {2, 2, 2, 1, 1}; // 各输出期望 rank
+constexpr int64_t OUTPUT_MATRIX_RANK = 2;
 
 // ─── 二分缓存树深度 ───
 // FindNearestPower2 = 「严格小于入参的最大 2 幂」
@@ -244,7 +245,7 @@ ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, ThnnFusedGruCell
 //     tiling 阶段要求全量具体：输出 desc/shape 必须存在（缺失即拒绝），
 //     dtype 必须已设置且 == grad_hy，shape 必须与派生期望逐维相等——与仓内
 //     先例（cross_entropy 判空拒绝 + 输出 dtype 硬判等）口径一致。───
-ge::graphStatus ValidateOutputs(gert::TilingContext* context, const ThnnFusedGruCellGradTiling& tiling)
+ge::graphStatus ValidateOutputs(const gert::TilingContext* context, const ThnnFusedGruCellGradTiling& tiling)
 {
     for (size_t i = 0; i < OUTPUT_NUM; ++i) {
         // has_bias=false：kernel 对两路 bias 输出零写入（aclnn 侧槽位免检、可传
@@ -284,7 +285,7 @@ ge::graphStatus ValidateOutputs(gert::TilingContext* context, const ThnnFusedGru
             }
             actualShape += "]";
             std::string expectedShape = "[" + std::to_string(expDims[i][0]);
-            if (OUTPUT_RANKS[i] == 2) {
+            if (OUTPUT_RANKS[i] == OUTPUT_MATRIX_RANK) {
                 expectedShape += ", " + std::to_string(expDims[i][1]);
             }
             expectedShape += "]";

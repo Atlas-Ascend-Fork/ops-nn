@@ -91,7 +91,8 @@ static gert::StorageShape MakeUtStorageShape(const vector<int64_t>& dims)
 // 调用 IMPL_OP_OPTILING 注册的 TilingFunc，返回执行是否成功并回填 tilingKey
 static bool RunGruGradTiling(const vector<int64_t>& gradHyShape, const vector<int64_t>& storageShape,
                              ge::DataType gradHyDtype, ge::DataType storageDtype, bool hasBias, uint64_t* tilingKey,
-                             int64_t coreNum = 48, int64_t ubSize = 262144)
+                             int64_t coreNum = 48, int64_t ubSize = 262144,
+                             const vector<int64_t>* hxShapeOverride = nullptr)
 {
     gert::StorageShape gradHy = MakeUtStorageShape(gradHyShape);
     gert::StorageShape storage = MakeUtStorageShape(storageShape);
@@ -99,7 +100,7 @@ static bool RunGruGradTiling(const vector<int64_t>& gradHyShape, const vector<in
     const int64_t B = (gradHyShape.size() == 2) ? gradHyShape[0] : 4;
     const int64_t H = (gradHyShape.size() == 2) ? gradHyShape[1] : 8;
     gert::StorageShape gates = MakeUtStorageShape({B, 3 * H});
-    gert::StorageShape hx = MakeUtStorageShape({B, H});
+    gert::StorageShape hx = MakeUtStorageShape(hxShapeOverride == nullptr ? vector<int64_t>{B, H} : *hxShapeOverride);
     gert::StorageShape bias = MakeUtStorageShape({3 * H});
 
     fe::PlatFormInfos platformInfo;
@@ -268,6 +269,15 @@ TEST_F(ThnnFusedGruCellGradTiling, thnn_fused_gru_cell_grad_reject_dtype_fp64)
 {
     uint64_t tilingKey = 0;
     EXPECT_FALSE(RunGruGradTiling({4, 8}, {4, 40}, ge::DT_DOUBLE, ge::DT_DOUBLE, true, &tilingKey));
+}
+
+// 拒绝：grad_hx 输出 shape 与 grad_hy 派生值不一致
+TEST_F(ThnnFusedGruCellGradTiling, thnn_fused_gru_cell_grad_reject_output_shape_mismatch)
+{
+    uint64_t tilingKey = 0;
+    const vector<int64_t> invalidHxShape = {4, 9};
+    EXPECT_FALSE(
+        RunGruGradTiling({4, 8}, {4, 40}, ge::DT_FLOAT, ge::DT_FLOAT, true, &tilingKey, 48, 262144, &invalidHxShape));
 }
 
 // ─── SelectGroupRUbFactor 看护（rUbFactor 关键路径择优，精确值断言）───
