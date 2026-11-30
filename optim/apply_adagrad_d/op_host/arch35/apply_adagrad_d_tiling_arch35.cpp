@@ -215,6 +215,7 @@ ge::graphStatus ApplyAdagradDTiling::RunTiling()
 
     // FR-001 fix: early return for empty tensors (no kernel launch needed)
     auto varStorageShape = tilingContext_->GetInputShape(VAR_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, varStorageShape);
     const gert::Shape& varShape = EnsureNotScalar(varStorageShape->GetStorageShape());
     if (varShape.GetShapeSize() == 0) {
         return ge::GRAPH_SUCCESS;
