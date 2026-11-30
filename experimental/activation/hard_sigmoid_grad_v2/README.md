@@ -30,9 +30,10 @@ grad_input = 0                      其他情况
 
 ## 目标芯片
 
-- **芯片型号**：Ascend910B
-- **架构**：arch22
-- **CANN 版本**：9.0.0
+- **芯片型号**：Ascend910B、Atlas A3
+- **配置平台**：ascend910b（Ascend910B）、ascend910_93（Atlas A3）
+- **架构**：arch22（Ascend910B）
+- **CANN 版本**：9.0.0（Ascend910B 示例环境）
 
 ## 编译与安装
 
