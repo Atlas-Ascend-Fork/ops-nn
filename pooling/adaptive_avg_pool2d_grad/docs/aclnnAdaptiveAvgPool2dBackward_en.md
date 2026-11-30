@@ -25,7 +25,7 @@
 
 ## Function
 
-Backward computation of [aclnnAdaptiveAvgPool2d](../../../pooling/adaptive_avg_pool2d/docs/aclnnAdaptiveAvgPool2d.md).
+Backward computation of [aclnnAdaptiveAvgPool2d](../../../pooling/adaptive_avg_pool2d/docs/aclnnAdaptiveAvgPool2d_en.md).
 
 ## Function Prototype
 
