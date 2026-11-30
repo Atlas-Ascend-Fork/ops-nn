@@ -25,5 +25,12 @@ static ge::graphStatus InferShape4ApplyAdam(gert::InferShapeContext* context)
     return Ops::Base::InferShape4Elewise(context);
 }
 
-IMPL_OP_INFERSHAPE(ApplyAdam).InferShape(InferShape4ApplyAdam);
+static ge::graphStatus InferDataType4ApplyAdam(gert::InferDataTypeContext* context)
+{
+    const ge::DataType dtype = context->GetInputDataType(0);
+    context->SetOutputDataType(0, dtype);
+    return ge::GRAPH_SUCCESS;
+}
+
+IMPL_OP_INFERSHAPE(ApplyAdam).InferShape(InferShape4ApplyAdam).InferDataType(InferDataType4ApplyAdam);
 } // namespace ops

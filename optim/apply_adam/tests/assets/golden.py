@@ -94,31 +94,6 @@ def _scalar_calc(x, calc_dtype):
     return np.asarray(arr, dtype=calc_dtype).reshape(-1)[0]
 
 
-def _tf_apply_adam(var32, m32, v32, b1p, b2p, lr, b1, b2, eps, grad32, nesterov):
-    """Reference update via tf.raw_ops.ApplyAdam, computed in FP32.
-
-    Runs in an isolated tf.Graph + tf.compat.v1.Session with reference
-    (non-resource) variables created via tf.compat.v1.Variable(...,
-    use_resource=False). No global tf.compat.v1.disable_eager_execution() and
-    no global resource-variable switch: the eager mode of the TTK process and
-    of the other goldens stays untouched — the v1 session only lives inside
-    this function's `with` blocks.
-
-    State handling: var / m / v are initialized from the case's own inputs
-    (independent per-case state). The ApplyAdam node is executed, then the
-    updated `var` is read back — `upd` is fetched together with `var` in the
-    same run and asserted equal, which proves the update node actually ran
-    (rather than the initial state being read by mistake).
-
-    Op-type proof: the built graph's update node type is checked to be
-    'ApplyAdam' (see self-smoke) — the computation path is exactly the
-    specified raw op, not ResourceApplyAdam and not a numpy formula.
-    """
-    return _tf_apply_adam_full(
-        var32, m32, v32, b1p, b2p, lr, b1, b2, eps, grad32, nesterov
-    )[0]
-
-
 _TF_WORKER_FLAG = "--tensorflow-worker"
 
 
@@ -127,9 +102,10 @@ def _tf_apply_adam_full(var32, m32, v32, b1p, b2p, lr, b1, b2, eps, grad32, nest
 
     ApplyAdam has ref semantics: executing the node updates all three reference
     variables in place, so m / v are read back from the very same run as var —
-    no second oracle and no numpy formula is introduced for them. Used by the
-    torch E2E pathway, whose schema returns three tensors; the kernel / ACLNN
-    pathways declare a single explicit output and take only ``var``.
+    no second oracle and no numpy formula is introduced for them. Used by every
+    triple-returning pathway: the torch E2E schema returns three tensors, and
+    the kernel / ACLNN st CSVs declare three compared outputs (var, m, v) with
+    output_inplace_indexes=(0, 1, 2).
 
     Where it runs: in-process normally, in a short-lived child process once
     ``torch_npu`` is loaded. torch_npu and TensorFlow cannot share one
@@ -277,7 +253,7 @@ def apply_adam_golden(
     Interface mapping (@apply_adam_def.cpp inputs -> ApplyAdam args):
         var, m, v, beta1_power, beta2_power, lr, beta1, beta2, epsilon, grad
         attributes: use_locking, use_nesterov
-    Update rule (single explicit output `var`):
+    Update rule:
         m      = beta1 * m + (1 - beta1) * grad
         v      = beta2 * v + (1 - beta2) * grad * grad
         lr_hat = lr * sqrt(1 - beta2_power) / (1 - beta1_power)   (beta-power bias correction)
@@ -290,17 +266,32 @@ def apply_adam_golden(
     The kernel up-casts BF16/FP16 state to FP32, computes in FP32, then casts
     the result back. This golden mirrors that: var/m/v/grad are up-cast to
     FP32, the six scalars stay FP32 (never demoted to the tensor dtype), the
-    FP32 ApplyAdam runs, and the `var` result is cast back to the output dtype.
+    FP32 ApplyAdam runs, and each result is cast back to its own input dtype.
 
     Output convention:
-        The op def declares a single explicit output `var` (m / v are in-place
-        device state, NOT additional compared outputs), so this golden returns
-        ONLY the updated `var` — never three tensors, never extra m / v returns.
+        The op def declares a single explicit output `var`; m / v are updated
+        in place (ref semantics). The st CSV declares three compared outputs
+        (var, m, v) with output_inplace_indexes=(0, 1, 2), so this golden
+        returns the updated (var, m, v) as a list of three tensors, each cast
+        back to its own input dtype.
     """
     out_dtype = var.dtype
 
+    # Empty-input contract (layered):
+    # - GEIR path: GE short-circuits empty inputs BEFORE the operator (no
+    #   tiling, no kernel task) and returns empty outputs; this early-return
+    #   branch mirrors that behavior, so a GEIR case with an empty var gets a
+    #   matching empty triple for comparison.
+    # - Kernel-direct / aclnn paths: no such short-circuit exists; an empty
+    #   tensor reaches tiling and is rejected there, so the golden is never
+    #   reached for comparison on those paths.
+    # Public docs declare "empty Tensors are not supported" (aclnnApplyAdam.md).
     if var.size == 0:
-        return var.astype(out_dtype)
+        return [
+            var.astype(out_dtype),
+            m.astype(out_dtype),
+            v.astype(out_dtype),
+        ]
 
     calc_dtype = (
         np.dtype(np.float64)
@@ -319,10 +310,14 @@ def apply_adam_golden(
     b2 = _scalar_calc(beta2, calc_dtype)
     eps = _scalar_calc(epsilon, calc_dtype)
 
-    var_out = _tf_apply_adam(
+    var_out, m_out, v_out = _tf_apply_adam_full(
         var32, m32, v32, b1p, b2p, lr_s, b1, b2, eps, grad32, use_nesterov
     )
-    return var_out.astype(out_dtype)
+    return [
+        var_out.astype(out_dtype),
+        m_out.astype(m.dtype),
+        v_out.astype(v.dtype),
+    ]
 
 
 def _ref_var(var, m, v, b1p, b2p, lr, b1, b2, eps, grad, nesterov):
@@ -446,8 +441,8 @@ class _ApplyAdamTorchCompose:
 
     Binds by parameter name against the operator's own input / attribute
     names. torch tensors are used where they are — the GPU leg stays on its
-    device, with no .cpu() detour and no numpy arithmetic. Returns the single
-    explicit output ``var``.
+    device, with no .cpu() detour and no numpy arithmetic. Returns the
+    updated (var, m, v) triple: m / v are in-place compared outputs too.
     """
 
     def __call__(
@@ -475,8 +470,10 @@ class _ApplyAdamTorchCompose:
         def s32(x):
             return _torch_scalar(f32(x))
 
-        out_dtype = (var if isinstance(var, torch.Tensor) else _np_to_torch(var)).dtype
-        var_out, _, _ = _adam_formula(
+        srcs = [
+            x if isinstance(x, torch.Tensor) else _np_to_torch(x) for x in (var, m, v)
+        ]
+        outs = _adam_formula(
             f32(var),
             f32(m),
             f32(v),
@@ -490,7 +487,7 @@ class _ApplyAdamTorchCompose:
             bool(use_nesterov),
             torch.sqrt,
         )
-        return [var_out.to(out_dtype)]
+        return [res.to(src.dtype) for res, src in zip(outs, srcs)]
 
 
 def _tf_native_f32(tf, x):
@@ -527,7 +524,8 @@ class _ApplyAdamTfCompose:
     Composes TF tensor ops rather than calling tf.raw_ops.ApplyAdam, so it is
     an independent reference relative to the golden oracle. All arithmetic runs
     on the input tf.Tensor's device; numpy carriers are only bridged when the
-    caller is local/CPU. Returns the single explicit output ``var``.
+    caller is local/CPU. Returns the updated (var, m, v) triple: m / v are
+    in-place compared outputs too.
     """
 
     def __call__(
@@ -547,8 +545,8 @@ class _ApplyAdamTfCompose:
         **kwargs,
     ):
         tf = _tf()
-        out_tf_dtype = _tf_native_state_dtype(tf, var)
-        var_out, _, _ = _adam_formula(
+        out_tf_dtypes = [_tf_native_state_dtype(tf, x) for x in (var, m, v)]
+        outs = _adam_formula(
             _tf_native_f32(tf, var),
             _tf_native_f32(tf, m),
             _tf_native_f32(tf, v),
@@ -562,16 +560,18 @@ class _ApplyAdamTfCompose:
             bool(use_nesterov),
             tf.sqrt,
         )
-        return [tf.cast(var_out, out_tf_dtype)]
+        return [
+            tf.cast(res, out_tf_dtype) for res, out_tf_dtype in zip(outs, out_tf_dtypes)
+        ]
 
 
 class _ApplyAdamAclnnTorchCompose:
     """ACLNN torch third-party provider.
 
     Binds the aclnn entry names (varRef/m/v/beta1Power/beta2Power/useLocking/
-    useNesterov, see docs/aclnnApplyAdam.md), not the kernel names. varRef is
-    the only non-const tensor, so the provider returns only ``var``. Torch
-    tensors stay on their device.
+    useNesterov, see docs/aclnnApplyAdam.md), not the kernel names. m / v are
+    updated in place besides varRef, so the provider returns the updated
+    (var, m, v) triple. Torch tensors stay on their device.
     """
 
     def __call__(
@@ -599,10 +599,11 @@ class _ApplyAdamAclnnTorchCompose:
         def s32(x):
             return _torch_scalar(f32(x))
 
-        out_dtype = (
-            varRef if isinstance(varRef, torch.Tensor) else _np_to_torch(varRef)
-        ).dtype
-        var_out, _, _ = _adam_formula(
+        srcs = [
+            x if isinstance(x, torch.Tensor) else _np_to_torch(x)
+            for x in (varRef, m, v)
+        ]
+        outs = _adam_formula(
             f32(varRef),
             f32(m),
             f32(v),
@@ -616,11 +617,11 @@ class _ApplyAdamAclnnTorchCompose:
             bool(useNesterov),
             torch.sqrt,
         )
-        return [var_out.to(out_dtype)]
+        return [res.to(src.dtype) for res, src in zip(outs, srcs)]
 
 
 class _ApplyAdamAclnnTfCompose:
-    """ACLNN TF third-party provider (aclnn names, single ``var`` output)."""
+    """ACLNN TF third-party provider (aclnn names, in-place var / m / v)."""
 
     def __call__(
         self,
@@ -639,8 +640,8 @@ class _ApplyAdamAclnnTfCompose:
         **kwargs,
     ):
         tf = _tf()
-        out_tf_dtype = _tf_native_state_dtype(tf, varRef)
-        var_out, _, _ = _adam_formula(
+        out_tf_dtypes = [_tf_native_state_dtype(tf, x) for x in (varRef, m, v)]
+        outs = _adam_formula(
             _tf_native_f32(tf, varRef),
             _tf_native_f32(tf, m),
             _tf_native_f32(tf, v),
@@ -654,7 +655,9 @@ class _ApplyAdamAclnnTfCompose:
             bool(useNesterov),
             tf.sqrt,
         )
-        return [tf.cast(var_out, out_tf_dtype)]
+        return [
+            tf.cast(res, out_tf_dtype) for res, out_tf_dtype in zip(outs, out_tf_dtypes)
+        ]
 
 
 class _ApplyAdamE2ETorchCompose:
@@ -766,9 +769,10 @@ _TP_E2E = {"torch": _ApplyAdamE2ETorchCompose, "tf": _ApplyAdamE2ETfCompose}
 class ApplyAdamKernelSpec:
     """Kernel / GEIR spec registered by CSV ``op_name`` (numpy carrier).
 
-    Single explicit output ``var`` — matching @apply_adam_def.cpp
-    (one Output("var")) and the st CSV (one output, output_inplace_indexes=()).
-    m / v are in-place device state, not compared outputs.
+    Single explicit output ``var`` registered by @apply_adam_def.cpp (one
+    Output("var")); m / v are updated in place (ref semantics). The st CSV
+    declares three compared outputs (var, m, v) with
+    output_inplace_indexes=(0, 1, 2), so golden returns the full triple.
     """
 
     def golden(
@@ -786,7 +790,7 @@ class ApplyAdamKernelSpec:
         use_nesterov: bool = False,
         **kwargs,
     ):
-        return [
+        return list(
             apply_adam_golden(
                 var,
                 m,
@@ -801,7 +805,7 @@ class ApplyAdamKernelSpec:
                 use_locking,
                 use_nesterov,
             )
-        ]
+        )
 
     third_party = _TP_ALL
     tolerance = _TOLERANCE
@@ -811,8 +815,9 @@ class ApplyAdamAclnnSpec:
     """ACLNN spec registered by CSV ``api_name`` "aclnnApplyAdam" (torch carrier).
 
     Parameter names follow aclnnApplyAdamGetWorkspaceSize exactly (see
-    docs/aclnnApplyAdam.md): ``varRef`` is the only non-const tensor, hence the
-    single returned output; the beta powers keep the aclnn camelCase spelling.
+    docs/aclnnApplyAdam.md): varRef / m / v are all updated in place (ref
+    semantics), the st CSV declares the three in-place compared outputs
+    (varRef, m, v), and the beta powers keep the aclnn camelCase spelling.
     """
 
     def golden(
@@ -832,7 +837,7 @@ class ApplyAdamAclnnSpec:
     ):
         import torch
 
-        var_out = _tf_benchmark_triple(
+        outs = _tf_benchmark_triple(
             varRef,
             m,
             v,
@@ -844,9 +849,12 @@ class ApplyAdamAclnnSpec:
             epsilon,
             grad,
             bool(useNesterov),
-        )[0]
-        src = varRef if isinstance(varRef, torch.Tensor) else _np_to_torch(varRef)
-        return [_np_to_torch(var_out).to(src.dtype)]
+        )
+        srcs = [
+            x if isinstance(x, torch.Tensor) else _np_to_torch(x)
+            for x in (varRef, m, v)
+        ]
+        return [_np_to_torch(res).to(src.dtype) for res, src in zip(outs, srcs)]
 
     third_party = _TP_ACLNN
     tolerance = _TOLERANCE
@@ -1028,8 +1036,10 @@ if __name__ == "__main__":
             use_nesterov=nesterov,
         )
         ref = _ref_var(var, m, v, b1p, b2p, lr, b1, b2, eps, grad, nesterov)
-        assert out.shape == var.shape and out.dtype == var.dtype, "shape/dtype mismatch"
-        assert np.allclose(out.astype(np.float64), ref, rtol=1e-5, atol=1e-6), (
+        assert out[0].shape == var.shape and out[0].dtype == var.dtype, (
+            "shape/dtype mismatch"
+        )
+        assert np.allclose(out[0].astype(np.float64), ref, rtol=1e-5, atol=1e-6), (
             f"TF-vs-fp64 mismatch nesterov={nesterov}"
         )
 
@@ -1067,12 +1077,17 @@ if __name__ == "__main__":
         grad,
         use_nesterov=True,
     )
-    assert not np.allclose(o_f, o_t), "nesterov branch produced identical result"
-
-    # Single explicit output: golden returns one tensor, not (var, m, v).
-    assert isinstance(o_f, np.ndarray) and o_f.shape == var.shape, (
-        "must return 1 tensor"
+    assert any(not np.allclose(f, t) for f, t in zip(o_f, o_t)), (
+        "nesterov branch produced identical result"
     )
+
+    # Three compared outputs (var + in-place m, v): golden returns a list of
+    # three tensors, one per st CSV output (var, m, v).
+    assert isinstance(o_f, list) and len(o_f) == 3, "must return 3 tensors"
+    for name, o, src in zip(("var", "m", "v"), o_f, (var, m, v)):
+        assert isinstance(o, np.ndarray) and o.shape == src.shape, (
+            f"{name} output shape"
+        )
 
     # Zero gradient still updates var via decayed moments (non-zero m/v).
     o0 = apply_adam_golden(
@@ -1087,14 +1102,16 @@ if __name__ == "__main__":
         a(1e-8),
         np.zeros_like(var),
     )
-    assert o0.shape == var.shape, "zero-grad shape"
+    assert o0[0].shape == var.shape, "zero-grad shape"
 
     # State isolation: repeated golden calls with the same inputs must return
     # identical results (each call builds a fresh graph + fresh variables).
     o_rep = apply_adam_golden(
         var, m, v, a(0.5), a(0.9), a(0.1), a(0.9), a(0.999), a(1e-8), grad
     )
-    assert np.array_equal(o_rep, o_f), "state leaked across golden calls"
+    assert all(np.array_equal(r, f) for r, f in zip(o_rep, o_f)), (
+        "state leaked across golden calls"
+    )
 
     # Low-precision path: fp16 tensors, FP32 scalars (scalars not demoted).
     o16 = apply_adam_golden(
@@ -1109,7 +1126,7 @@ if __name__ == "__main__":
         a(1e-8),
         grad.astype("float16"),
     )
-    assert o16.dtype == np.dtype("float16"), "fp16 output dtype"
+    assert o16[0].dtype == np.dtype("float16"), "fp16 output dtype"
 
     # Eager execution of the host process is untouched by the v1 sessions.
     assert tf.executing_eagerly(), "global eager mode was disabled"
@@ -1129,12 +1146,15 @@ if __name__ == "__main__":
     _sm = np.array([0.1, 0.2], np.float32)
     _svv = np.array([0.3, 0.4], np.float32)
     _sg = np.array([0.5, 0.6], np.float32)
-    _ref = apply_adam_golden(_sv, _sm, _svv, *[np.float32(_c) for _c in _cs], _sg)
+    # Baseline: the same golden with 0-d scalar coefficients. The legs below
+    # pass the coefficients as (), (1,) and (1, 1) shaped arrays; they must
+    # reproduce this baseline value — that is the contract under regression.
+    _baseline = apply_adam_golden(_sv, _sm, _svv, *[np.float32(_c) for _c in _cs], _sg)
     for _shape in ((), (1,), (1, 1)):
         _co = [np.full(_shape, _c, np.float32) for _c in _cs]
         _g = apply_adam_golden(_sv, _sm, _svv, *_co, _sg)
-        assert _g.shape == _sv.shape, (
-            f"golden shape {_g.shape} for coefficient {_shape}"
+        assert _g[0].shape == _sv.shape, (
+            f"golden shape {_g[0].shape} for coefficient {_shape}"
         )
         _legs = (
             ("kernel/torch", _ApplyAdamTorchCompose()(_sv, _sm, _svv, *_co, _sg)),
@@ -1149,7 +1169,7 @@ if __name__ == "__main__":
                 assert tuple(_o.shape) == _sv.shape, (
                     f"{_name}: coefficient {_shape} broadcast var into {tuple(_o.shape)}"
                 )
-            assert np.allclose(_outs[0].numpy(), _ref, rtol=1e-6, atol=1e-7), (
+            assert np.allclose(_outs[0].numpy(), _baseline[0], rtol=1e-6, atol=1e-7), (
                 f"{_name}: value mismatch for coefficient {_shape}"
             )
 

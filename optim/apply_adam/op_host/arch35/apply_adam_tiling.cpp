@@ -26,7 +26,6 @@
 using namespace ge;
 
 namespace optiling {
-const uint64_t SYS_WORKSPACE = 32;
 
 constexpr int32_t VAR_INDEX = 0;
 constexpr int32_t M_INDEX = 1;
@@ -85,7 +84,8 @@ ge::graphStatus ApplyAdamTiling::SetTilingData()
     OP_CHECK_IF(currentWorkspace == nullptr,
                 OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing tiling currentWorkspace"),
                 return ge::GRAPH_FAILED);
-    currentWorkspace[0] = SYS_WORKSPACE;
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(tilingContext_->GetPlatformInfo());
+    currentWorkspace[0] = static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize());
 
     if (this->varDtype_ == ge::DT_FLOAT16) {
         tilingContext_->SetTilingKey(KEY_FP16);
@@ -169,6 +169,27 @@ ge::graphStatus ApplyAdamTiling::CheckDtype()
 
 ge::graphStatus ApplyAdamTiling::CheckShape()
 {
+    const auto* varShapePtr = tilingContext_->GetInputShape(VAR_INDEX);
+    OP_CHECK_IF(varShapePtr == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(tilingContext_->GetNodeName(), kInputNames[VAR_INDEX]),
+                return ge::GRAPH_FAILED);
+    const auto& varShape = varShapePtr->GetStorageShape();
+
+    constexpr int32_t tensorInputs[] = {M_INDEX, V_INDEX, GRAD_INDEX};
+    for (int32_t inputIdx : tensorInputs) {
+        const auto* inputShape = tilingContext_->GetInputShape(inputIdx);
+        OP_CHECK_IF(inputShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(tilingContext_->GetNodeName(), kInputNames[inputIdx]),
+                    return ge::GRAPH_FAILED);
+        const auto& shape = inputShape->GetStorageShape();
+        if (shape != varShape) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext_->GetNodeName(), kInputNames[inputIdx],
+                                                  Ops::Base::ToString(shape).c_str(),
+                                                  "Expected the same shape as input var");
+            return ge::GRAPH_FAILED;
+        }
+    }
+
     constexpr int32_t scalarInputs[] = {BETA1_POWER_INDEX, BETA2_POWER_INDEX, LR_INDEX,
                                         BETA1_INDEX,       BETA2_INDEX,       EPSILON_INDEX};
     for (int32_t inputIdx : scalarInputs) {

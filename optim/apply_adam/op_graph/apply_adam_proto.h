@@ -44,10 +44,8 @@ namespace ge {
  *@li grad: A Tensor of the same type as "var", for the gradient.
  *
  *@par Attributes:
- *@li use_locking: An optional bool. Defaults to "False".
- *     If "True", updating of the "var", m", and "v" tensors will be protected
- *     by a lock; otherwise the behavior is undefined, but may exhibit less
- *     contention.
+ *@li use_locking: An optional bool. Defaults to "False". Semantic placeholder;
+ *     the current implementation does not enforce a mutual-exclusion lock.
  *@li use_nesterov: An optional bool. Defaults to "False".
  *     If "True", uses the nesterov update.
  *
