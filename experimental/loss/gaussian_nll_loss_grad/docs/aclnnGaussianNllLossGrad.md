@@ -5,6 +5,7 @@
 | 产品 | 是否支持 |
 | :--- | :---: |
 | Atlas A2系列产品 | √ |
+| Atlas A3系列产品 | √ |
 
 ## 功能说明
 
@@ -79,7 +80,7 @@ aclnnStatus aclnnGaussianNllLossGrad(
 
 ## 约束说明
 
-- 仅支持 Atlas A2、ND、FLOAT/FLOAT16/BFLOAT16，所有张量 dtype 必须一致。
+- 支持Atlas A2系列产品和Atlas A3系列产品，数据格式为ND，数据类型为FLOAT/FLOAT16/BFLOAT16；所有张量dtype必须一致。
 - `target` 支持同 shape 或恰好一个 size-1 维广播。
 - `var` 支持同 shape、最后一维为 1、缺少最后一维或单元素。
 - `eps>0`，`var` 值非负；clamp 对梯度透明。
