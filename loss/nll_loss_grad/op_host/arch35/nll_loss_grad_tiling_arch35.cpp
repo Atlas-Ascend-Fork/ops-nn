@@ -170,7 +170,8 @@ ge::graphStatus NLLLossGradSimtTiling::DoLibApiTiling() { return ge::GRAPH_SUCCE
 
 ge::graphStatus NLLLossGradSimtTiling::GenerateTilingKey()
 {
-    auto paramsDtype = context_->GetInputDesc(0)->GetDataType();
+    auto paramsDesc = context_->GetInputDesc(0);
+    auto paramsDtype = paramsDesc == nullptr ? ge::DT_UNDEFINED : paramsDesc->GetDataType();
     if (paramsDtype == ge::DT_FLOAT) {
         tilingKey_ = DTYPE_F32;
     } else if (paramsDtype == ge::DT_BF16) {
@@ -182,7 +183,8 @@ ge::graphStatus NLLLossGradSimtTiling::GenerateTilingKey()
                                   "FLOAT, FLOAT16 or BF16");
         return ge::GRAPH_FAILED;
     }
-    auto targetDtype = context_->GetInputDesc(INPUT_TARGET_IDX)->GetDataType();
+    auto targetDesc = context_->GetInputDesc(INPUT_TARGET_IDX);
+    auto targetDtype = targetDesc == nullptr ? ge::DT_UNDEFINED : targetDesc->GetDataType();
     if (targetDtype != ge::DT_INT64 && targetDtype != ge::DT_INT32 && targetDtype != ge::DT_UINT8) {
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "target", ToString(targetDtype).c_str(),
                                   "INT32, INT64 or UINT8");
