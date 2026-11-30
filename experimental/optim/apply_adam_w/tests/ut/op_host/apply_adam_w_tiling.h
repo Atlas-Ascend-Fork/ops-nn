@@ -9,12 +9,12 @@
  */
 
 /*!
- * \file apply_adam_w_tiling_def.h
+ * \file apply_adam_w_tiling.h
  * \brief
  */
 
-#ifndef APPLY_ADAM_W_TILING_DEF_H
-#define APPLY_ADAM_W_TILING_DEF_H
+#ifndef APPLY_ADAM_W_TILING_H
+#define APPLY_ADAM_W_TILING_H
 
 #include "register/tilingdata_base.h"
 
@@ -26,4 +26,4 @@ struct ApplyAdamWCompileInfo {
 };
 } // namespace optiling
 
-#endif // APPLY_ADAM_W_TILING_DEF_H
+#endif // APPLY_ADAM_W_TILING_H
