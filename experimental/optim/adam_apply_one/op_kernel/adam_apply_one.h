@@ -304,4 +304,4 @@ __aicore__ inline void AdamApplyOne<T>::Process()
     CopyOut(loopCount - 1);
 }
 } // namespace NsAdamApplyOne
-#endif // AdamApplyOne_H
+#endif // ADAM_APPLY_ONE_H
