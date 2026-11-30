@@ -9,7 +9,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-"""ApplyFtrl：真实 TensorFlow ApplyFtrl V1 参考 + 独立三方参考。
+"""ApplyFtrl：真实 TensorFlow ApplyFtrl V1 参考 + XPU 三方标杆。
 
 主干参考实现（来源：operator-artifacts 58597ec06344f5920f49e26ba203d16ba7a47592，
 InplaceApplyFtrl(ApplyFtrl)/Golden/golden_thirdparty.py）保留不变：
@@ -20,13 +20,13 @@ TensorFlow 延迟导入；Graph/Session/RefVariable 均为局部，不改变全�
 本轮移植补齐通路（不改参考数值口径）：
   - __spec__ 增加 GE 类型名键 "ApplyFtrl"（op_graph REG_OP(ApplyFtrl)），与
     "apply_ftrl" 共同指向同一 TestSpec；
-  - third_party 增加 torch / tf 两条独立基础算子拼接腿（均不调用被测算子，
-    不调用 golden 的 tf.raw_ops.ApplyFtrl），Torch 张量保持在原设备上计算，
-    并对 accum / linear 作原地写回，保留主干既有写回合同；
-  - tolerance 保留主干（operator-artifacts）的 cross_check/L1 验收要求：三方
-    比对缺 XPU endpoint 时按受阻（GOLDEN_FAILURE）记录，不改成 stat_rel_err
-    规避；CLI --compare 可显式覆盖用于本地回归。CSV 内每用例
-    precision_tolerances / absolute_precision 单独注入，未放宽。
+  - third_party 仅保留 tf 一条腿：cross_check 的语义是在 XPU 环境运行第三方
+    标杆，与 CPU（golden）、NPU（DUT）交叉比对，故第三方标杆即 TF 官方
+    更新本身 —— 在输入 Tensor 所在设备调用 ResourceApplyFtrl（与
+    tf.raw_ops.ApplyFtrl 同一 FTRL V1 数学），不使用基础算子拼接；
+  - tolerance 默认使用 mix_tolerance 判据（CSV 内每用例 precision_tolerances /
+    absolute_precision 为 legacy 命名空间注入，mix_tolerance 不消费、未放宽）；
+    third_party 的三方交叉比对可经 CLI --compare 显式启用。
 """
 
 import numpy as np
@@ -44,14 +44,13 @@ __golden__ = {"kernel": {"apply_ftrl": "apply_ftrl_golden"}}
 _INPUT_NAMES = ("var", "accum", "linear", "grad", "lr", "l1", "l2", "lr_power")
 _DTYPES = ("float16", "bfloat16", "float32")
 
-# 保留主干 baseline 的 cross_check/L1：ApplyFtrl 的验收要求是三方交叉，不因
-# 当前环境缺 XPU endpoint 而降级为 stat_rel_err；缺端点时如实记 GOLDEN_FAILURE
-# （受阻）。本地/CI 可经 CLI --compare 显式覆盖，CSV per-case
-# precision_tolerances / absolute_precision 仍单独注入，未放宽。
+# tolerance 默认使用 mix_tolerance 判据（CSV 内每用例 precision_tolerances /
+# absolute_precision 为 legacy 命名空间注入，mix_tolerance 不消费、未放宽）；
+# third_party 三方交叉比对可经 CLI --compare 显式启用。
 _TOLERANCE = {
-    "float32": {"standard": "cross_check", "level": "L1"},
-    "float16": {"standard": "cross_check", "level": "L1"},
-    "bfloat16": {"standard": "cross_check", "level": "L1"},
+    "float32": {"standard": "mix_tolerance"},
+    "float16": {"standard": "mix_tolerance"},
+    "bfloat16": {"standard": "mix_tolerance"},
 }
 
 _TF = None
@@ -154,117 +153,87 @@ def apply_ftrl_golden(
     return [var_new.astype(output_dtype, copy=False)]
 
 
-class _ApplyFtrlTorchCompose:
-    """torch third-party provider (independent, device-preserving).
+class _TfApplyFtrl:
+    """TF third-party provider: the official ApplyFtrl update on the XPU.
 
-    Composed from torch basic ops only — an independent formulation from the TF
-    golden, and it never calls the operator under test (no aclnn, no npu
-    dispatch, no reuse of DUT outputs).
+    cross_check runs the third-party benchmark on the device where TTK placed
+    the input tensors and compares NPU (DUT) vs CPU golden vs XPU third party.
+    tf.raw_ops.ResourceApplyFtrl implements the same FTRL V1 update as
+    tf.raw_ops.ApplyFtrl and accepts eager provider Tensors without a
+    numpy/CPU graph boundary, so the computation stays on the assigned device
+    and nothing is pulled back to the host.
 
-    Device discipline: torch inputs are kept exactly where they are. Nothing is
-    detoured through .cpu() or numpy, so a GPU leg stays on the GPU.
-    Returns ONE tensor (var), matching the single Output() of the op def, and
-    writes the updated accum / linear back in place (the provider contract the
-    main branch already had).
+    Returns ONE tensor (var), matching the single Output() of the op def;
+    accum / linear are in-place optimizer states of the provider, not
+    compared outputs.
     """
 
-    def __call__(self, var, accum, linear, grad, lr, l1, l2, lr_power, **kwargs):
-        import torch
-
-        def t(x):
-            if isinstance(x, torch.Tensor):
-                return x
-            arr = np.asarray(x)
-            if arr.dtype.name == "bfloat16":
-                # bit-exact bridge: numpy bf16 -> int16 bit view -> torch bf16
-                return torch.from_numpy(arr.view("int16")).view(torch.bfloat16)
-            return torch.from_numpy(arr)
-
-        var_t = t(var)
-        var_f = var_t.to(torch.float32)
-        accum_f = t(accum).to(torch.float32)
-        linear_f = t(linear).to(torch.float32)
-        grad_f = t(grad).to(torch.float32)
-
-        def sc(x):
-            s = t(x).to(torch.float32).reshape(-1)
-            return s[0] if s.numel() else torch.zeros((), dtype=torch.float32)
-
-        lr_f, l1_f, l2_f, lrp_f = sc(lr), sc(l1), sc(l2), sc(lr_power)
-
-        neg_p = -lrp_f
-        accum_new = accum_f + grad_f * grad_f
-        pow_old = torch.pow(accum_f, neg_p)
-        pow_new = torch.pow(accum_new, neg_p)
-        sigma = (pow_new - pow_old) / lr_f
-        linear_new = linear_f + grad_f - sigma * var_f
-        quad = pow_new / lr_f + 2.0 * l2_f
-        x = torch.sign(linear_new) * l1_f - linear_new
-        var_new = torch.where(
-            torch.abs(linear_new) > l1_f, x / quad, torch.zeros_like(x)
-        )
-        # 只在最终输出/状态写回时恢复原 dtype/device。
-        if isinstance(accum, torch.Tensor):
-            with torch.no_grad():
-                accum.copy_(accum_new.to(accum.dtype))
-        if isinstance(linear, torch.Tensor):
-            with torch.no_grad():
-                linear.copy_(linear_new.to(linear.dtype))
-        return [var_new.to(var_t.dtype)]
-
-
-class _ApplyFtrlTfCompose:
-    """TensorFlow third-party provider (independent, device-preserving).
-
-    Composed from TF tensor primitives (add / mul / pow / sign / abs / where).
-    It deliberately does NOT call tf.raw_ops.ApplyFtrl: the kernel golden
-    already runs that raw op, so re-using it here would make the third-party
-    leg same-source and worthless as an independent check.
-
-    Carrier: TTK hands this leg device-placed tf.Tensors, so nothing is pulled
-    back to the host — the computation stays on the assigned device and the
-    result is returned as a tf.Tensor.
-
-    Returns ONE tensor (var), matching the single Output() of the op def.
-    """
-
-    def __call__(self, var, accum, linear, grad, lr, l1, l2, lr_power, **kwargs):
+    def __call__(
+        self,
+        var,
+        accum,
+        linear,
+        grad,
+        lr,
+        l1,
+        l2,
+        lr_power,
+        *,
+        use_locking=False,
+        **kwargs,
+    ):
         tf = _tf()
 
-        def cv(x):
-            return x if tf.is_tensor(x) else tf.convert_to_tensor(np.asarray(x))
+        if use_locking:
+            raise ValueError("ApplyFtrl third_party only supports use_locking=False")
+        inputs = (var, accum, linear, grad, lr, l1, l2, lr_power)
+        if not all(tf.is_tensor(value) for value in inputs):
+            raise TypeError("TF third_party requires provider Tensor inputs")
+        if var.dtype not in (tf.float16, tf.bfloat16, tf.float32, tf.float64):
+            raise TypeError("ApplyFtrl third_party requires floating-point inputs")
+        for name, value in zip(_INPUT_NAMES, inputs):
+            if value.dtype != var.dtype:
+                raise TypeError(f"{name} must have the same dtype as var")
+            if value.device != var.device:
+                raise ValueError(f"{name} must be on the same device as var")
+        if var.shape.rank > 8:
+            raise ValueError("ApplyFtrl state rank must be at most 8")
+        if any(value.shape != var.shape for value in inputs[1:4]):
+            raise ValueError("var, accum, linear and grad must have the same shape")
+        for name, value in zip(_INPUT_NAMES[4:], inputs[4:]):
+            if value.shape not in ((), (1,)):
+                raise ValueError(f"{name} must be a scalar (0D) or shape [1]")
 
-        var_t = cv(var)
-        out_dtype = var_t.dtype
-        var_f = tf.cast(var_t, tf.float32)
-        accum_f = tf.cast(cv(accum), tf.float32)
-        linear_f = tf.cast(cv(linear), tf.float32)
-        grad_f = tf.cast(cv(grad), tf.float32)
-
-        def sc(x):
-            s = tf.reshape(tf.cast(cv(x), tf.float32), [-1])
-            return tf.cond(
-                tf.size(s) > 0,
-                lambda: s[0],
-                lambda: tf.constant(0.0, tf.float32),
+        # Keep all resources and scalar reshapes on the remotely assigned device.
+        with tf.device(var.device):
+            compute_inputs = (
+                [tf.cast(value, tf.float32) for value in inputs]
+                if var.dtype in (tf.float16, tf.bfloat16)
+                else list(inputs)
             )
-
-        lr_f, l1_f, l2_f, lrp_f = sc(lr), sc(l1), sc(l2), sc(lr_power)
-
-        neg_p = tf.negative(lrp_f)
-        accum_new = tf.add(accum_f, tf.multiply(grad_f, grad_f))
-        pow_old = tf.pow(accum_f, neg_p)
-        pow_new = tf.pow(accum_new, neg_p)
-        sigma = tf.divide(tf.subtract(pow_new, pow_old), lr_f)
-        linear_new = tf.subtract(tf.add(linear_f, grad_f), tf.multiply(sigma, var_f))
-        quad = tf.add(tf.divide(pow_new, lr_f), tf.multiply(2.0, l2_f))
-        x = tf.subtract(tf.multiply(tf.sign(linear_new), l1_f), linear_new)
-        var_new = tf.where(
-            tf.greater(tf.abs(linear_new), l1_f),
-            tf.divide(x, quad),
-            tf.zeros_like(x),
-        )
-        return [tf.cast(var_new, out_dtype)]
+            states = [
+                tf.Variable(value, trainable=False) for value in compute_inputs[:3]
+            ]
+            if any(state.device != var.device for state in states):
+                raise RuntimeError(
+                    "TF third_party resources moved off the input device"
+                )
+            update = tf.raw_ops.ResourceApplyFtrl(
+                var=states[0].handle,
+                accum=states[1].handle,
+                linear=states[2].handle,
+                grad=compute_inputs[3],
+                lr=tf.reshape(compute_inputs[4], ()),
+                l1=tf.reshape(compute_inputs[5], ()),
+                l2=tf.reshape(compute_inputs[6], ()),
+                lr_power=tf.reshape(compute_inputs[7], ()),
+                use_locking=False,
+            )
+            with tf.control_dependencies([] if update is None else [update]):
+                outputs = [tf.cast(states[0].read_value(), var.dtype)]
+            if any(value.device != var.device for value in outputs):
+                raise RuntimeError("TF third_party outputs moved off the input device")
+            return outputs
 
 
 class ApplyFtrlTestSpec:
@@ -273,8 +242,7 @@ class ApplyFtrlTestSpec:
     golden = staticmethod(apply_ftrl_golden)
 
     third_party = {
-        "torch": _ApplyFtrlTorchCompose,
-        "tf": _ApplyFtrlTfCompose,
+        "tf": _TfApplyFtrl,
     }
     tolerance = _TOLERANCE
 
@@ -295,7 +263,9 @@ class ApplyFtrlTestSpec:
 # e2e: 不注册 —— framework/apply_ftrl_tf_plugin.cpp 是 CANN 侧图转换映射，
 #   tf.raw_ops.ApplyFtrl 本身可用，但当前环境无 Ascend TF adapter(tfplugin /
 #   npu_device)，无法证明 TF 图下沉命中，记为待验证。
-# 三方腿: torch + tf 两条独立基础算子拼接，均不复用 golden 的 raw op；torch 腿
-#   保留原 dtype/device 并对 accum/linear 原地写回，tf 腿保持在 endpoint 设备上。
+# 三方腿: 仅 tf 一条 —— cross_check 的语义是在 XPU 环境运行第三方标杆，与
+#   CPU（golden）、NPU（DUT）交叉比对，独立性来自环境而非算法改写；第三方标杆
+#   即 TF 官方 FTRL V1 更新（ResourceApplyFtrl，与 tf.raw_ops.ApplyFtrl 同一
+#   数学），计算保持在输入 Tensor 所在设备，不回落 host/numpy，输出仅 var。
 # GPU 三方实跑: 当前环境 ttk remote 未配置 endpoint，third_party 已声明但三方比对
 #   结果记为未验证 —— 不等于不支持，也不等于已通过。

@@ -122,27 +122,35 @@ English | [简体中文](./README.md)
     <td>ND</td>
     </tr>
     <tr>
-    <td>use_locking</td>
-    <td>Attribute</td>
-    <td>Whether to use the lock mechanism to protect the update operation. The default is False. Only False is supported.</td>
-    <td>Bool</td>
-    <td>-</td>
-    </tr>
-    <tr>
     <td>var</td>
     <td>Output</td>
     <td>Updated parameter tensor.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
+    <tr>
+    <td>use_locking</td>
+    <td>Attribute</td>
+    <td>Whether to use the lock mechanism to protect the update operation. The default is False. Only False is supported.</td>
+    <td>Bool</td>
+    <td>-</td>
+    </tr>
 </tbody></table>
 
 ## Constraints
 
-`var`, `accum`, `linear`, and `grad` must have the same shape; `lr`, `l1`, `l2`, and `lr_power` must be scalars or single-element tensors (0D and shape `[1]` are supported). All input tensors must have the same data type.
+- `var`, `accum`, `linear`, and `grad` must have the same shape.
+- `lr`, `l1`, `l2`, and `lr_power` must be scalars or single-element tensors (0D and shape `[1]` are supported).
+- All input tensors must have the same data type.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                           |
-|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| Graph-mode invocation | [test_geir_apply_ftrl](./examples/test_geir_apply_ftrl.cpp)   | Invokes the ApplyFtrl operator through the operator IR-based [graph construction](./op_graph/apply_ftrl_proto.h) method. |
+| Invocation method | Sample code | Description |
+|:---------|:---------|:-----|
+| GE graph mode | [test_geir_apply_ftrl](./examples/test_geir_apply_ftrl.cpp) | Invokes the ApplyFtrl operator through the operator IR-based [graph construction](./op_graph/apply_ftrl_proto.h) method. |
+
+For the graph-mode invocation description in [Operator Invocation](../../docs/zh/invocation/quick_op_invocation.md), install the operator package and run:
+
+```bash
+bash build.sh --run_example apply_ftrl graph --soc=ascend950
+```
