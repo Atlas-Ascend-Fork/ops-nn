@@ -8,11 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 /*!
- * \file quantize_ops.h
+ * \file ascend_quant_v2_proto.h
  * \brief
  */
-#ifndef OPS_BUILT_IN_OP_PROTO_INC_QUANTIZE_OPS_H_
-#define OPS_BUILT_IN_OP_PROTO_INC_QUANTIZE_OPS_H_
+#ifndef OPS_BUILT_IN_OP_PROTO_INC_ASCEND_QUANT_V2_H_
+#define OPS_BUILT_IN_OP_PROTO_INC_ASCEND_QUANT_V2_H_
 #include "graph/operator_reg.h"
 
 namespace ge {
@@ -69,4 +69,4 @@ REG_OP(AscendQuantV2)
 
 } // namespace ge
 
-#endif // OPS_BUILT_IN_OP_PROTO_INC_QUANTIZE_OPS_H_
+#endif // OPS_BUILT_IN_OP_PROTO_INC_ASCEND_QUANT_V2_H_
