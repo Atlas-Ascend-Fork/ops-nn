@@ -28,7 +28,7 @@
 - 计算公式：
 
 $$
-out = \sum_{i=0}^{batch}(x1_i @ x2_i) * x1Scale * x2Scale
+out = \sum_{i=0}^{batch-1}\left((x1_i @ x2_i) * x1Scale_i * x2Scale\right)
 $$
 
 ## 函数原型
@@ -518,7 +518,7 @@ aclnnStatus aclnnQuantMatmulReduceSumWeightNz(
       return ACL_SUCCESS;
   }
 
-  int aclnnQuantMatmulWeightNzTest(int32_t deviceId, aclrtStream &stream)
+  int aclnnQuantMatmulReduceSumWeightNzTest(int32_t deviceId, aclrtStream &stream)
   {
       auto ret = Init(deviceId, &stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
@@ -590,7 +590,7 @@ aclnnStatus aclnnQuantMatmulReduceSumWeightNz(
       dims = aclCreateIntArray(dimsData.data(), dimsData.size());
       CHECK_RET(dims != nullptr, return ret);
 
-      // 3. 调用CANN算子库API，需要修改为具体的API名称
+      // 3. 调用CANN算子库API
       uint64_t workspaceSize = 0;
       aclOpExecutor *executor = nullptr;
       // 调用aclnnQuantMatmulReduceSumWeightNz第一段接口
@@ -635,8 +635,8 @@ aclnnStatus aclnnQuantMatmulReduceSumWeightNz(
       // 根据自己的实际device填写deviceId
       int32_t deviceId = 0;
       aclrtStream stream;
-      auto ret = aclnnQuantMatmulWeightNzTest(deviceId, stream);
-      CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulWeightNzTest failed. ERROR: %d\n", ret);
+      auto ret = aclnnQuantMatmulReduceSumWeightNzTest(deviceId, stream);
+      CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantMatmulReduceSumWeightNzTest failed. ERROR: %d\n", ret);
                     return ret);
 
       Finalize(deviceId, stream);

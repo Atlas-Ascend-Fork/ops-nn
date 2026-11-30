@@ -565,7 +565,7 @@ int main()
                   isMx ? "FLOAT8_E8M0" : "FLOAT");
 
         // 2. 构造输入与输出，需要根据API的接口自定义构造
-        // 所有输入行共用一个二维旋转矩阵，取K=N，直接计算x @ rotation后量化。
+        // 所有输入行共用一个二维旋转矩阵，本例取K=64、N=256（N为K的整数倍），x按K分段与rotation相乘后量化。
         // x: (M, N), rot: (K, K), y: (M, N)
         // INT scale: (M,); MX scale: (M, CeilDiv(N, 64), 2)
         const int64_t M = 1024;
