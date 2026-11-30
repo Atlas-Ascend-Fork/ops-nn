@@ -11,6 +11,7 @@
 # ----------------------------------------------------------------------------
 
 import sys
+import glob
 import os
 import numpy as np
 
@@ -45,6 +46,8 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     y = loss.sum() / total_weight if total_weight > 0 else np.float32(0.0)
     golden = np.array([y], dtype=np_type)
 
+    for bin_file in glob.glob("*.bin"):
+        os.remove(bin_file)
     x.astype(np_type).tofile(f"{d_type}_input_x_nll_loss.bin")
     target.astype(np.int32).tofile("int32_input_target_nll_loss.bin")
     golden.astype(np_type).tofile(f"{d_type}_golden_y_nll_loss.bin")
@@ -54,5 +57,4 @@ if __name__ == "__main__":
     if len(sys.argv) != 3:
         print("Param num must be 3.")
         exit(1)
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
