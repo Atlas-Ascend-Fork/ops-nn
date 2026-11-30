@@ -51,4 +51,4 @@ ACLNN_API aclnnStatus aclnnFastGeluBackward(void* workspace, uint64_t workspaceS
 }
 #endif
 
-#endif /* OP_API_INC_LEVEL2_ACLNN_FAST_GELU_H_ */
+#endif /* OP_API_INC_LEVEL2_ACLNN_FAST_GELU_GRAD_H_ */
