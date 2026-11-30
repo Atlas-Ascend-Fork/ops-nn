@@ -322,8 +322,9 @@ aclnnStatus aclnnThnnFusedLstmCell(
 
 - Deterministic computation: aclnnThnnFusedLstmCell defaults to a deterministic implementation.
 - The data types of all input and output parameters must be consistent.
-- Dynamic shapes and dynamic ranks are supported: in graph mode, -1 in a shape denotes an unknown dimension and [-2] denotes an unknown rank. The actual shape and rank are derived at execution time and must still satisfy the shape constraints in the parameter description. Tensors passed in through direct calls of this API must have specific non-negative dimensions; literal negative values in a shape (such as -1 or -2) cause the API to return an error, and no computation is performed.
-- The BFLOAT16 data type is supported only on Ascend 950PR&950DT products; Atlas A3 training/inference products and Atlas A2 training/inference products do not support it.
+<!-- npu="A3,910b" id9 -->
+- <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: The data type BFLOAT16 is not supported.
+<!-- end id9 -->
 
 ## Example
 

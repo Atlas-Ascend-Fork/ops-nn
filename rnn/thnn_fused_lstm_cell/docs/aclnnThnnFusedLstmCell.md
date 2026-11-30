@@ -320,8 +320,9 @@ aclnnStatus aclnnThnnFusedLstmCell(
 
 - 确定性说明：aclnnThnnFusedLstmCell默认确定性实现。
 - 所有输入、输出参数的数据类型需保持一致。
-- 支持动态shape与动态rank：图模式下shape中的-1表示未知维、[-2]表示未知rank，实际shape与rank在执行期推导，推导结果仍须满足参数说明中的shape约束；本接口直调时传入的Tensor须为具体的非负维度，shape中含字面负值（如-1、-2）时接口报错，不执行计算。
-- BFLOAT16数据类型仅<term>Ascend 950PR&950DT系列产品</term>支持，<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>不支持。
+<!-- npu="A3,910b" id9 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：数据类型不支持BFLOAT16。
+<!-- end id9 -->
 
 ## 调用示例
 
