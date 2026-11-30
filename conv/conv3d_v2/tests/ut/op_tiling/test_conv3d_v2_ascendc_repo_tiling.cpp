@@ -500,6 +500,7 @@ TEST_F(Conv3DTilingRepoTranslate, translate_hw_mode_tiling)
     EXPECT_EQ(sut_->tilingData_.nL1DivBlockSize, 1u);
     EXPECT_GT(sut_->tilingData_.aL1SpaceSize, 0u);
     EXPECT_FALSE(sut_->flagInfo_.mSplitModeFlag);
+    EXPECT_EQ(sut_->tilingData_.outputOrder, 0u);
     EXPECT_FALSE(sut_->flagInfo_.isKernelSplit);
 }
 
@@ -508,6 +509,7 @@ TEST_F(Conv3DTilingRepoTranslate, translate_m_mode_tiling)
     tunner_->mMode = 1;
     ASSERT_TRUE(sut_->TranslateRepoTiling(tiling_));
     EXPECT_TRUE(sut_->flagInfo_.mSplitModeFlag);
+    EXPECT_EQ(sut_->tilingData_.outputOrder, 1u);
     EXPECT_EQ(sut_->tilingData_.mStep, 16u);
     EXPECT_GT(sut_->tilingData_.aL1SpaceSize, 0u);
 }
