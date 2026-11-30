@@ -17,12 +17,12 @@
 
 
 import sys
-import os
 import numpy as np
+from pathlib import Path
 
 
 def parse_str_to_shape_list(shape_str):
-    shape_str = shape_str.strip('(').strip(')')
+    shape_str = shape_str.strip("(").strip(")")
     shape_list = [int(x) for x in shape_str.split(",")]
     return np.array(shape_list)
 
@@ -44,6 +44,20 @@ def pack_as_bf16(arr_fp32):
     return bf16_u16
 
 
+def clean_generated_bin_files():
+    suffixes = (
+        "predict_t_hinge_loss_grad",
+        "target_t_hinge_loss_grad",
+        "grad_output_t_hinge_loss_grad",
+        "golden_grad_input_t_hinge_loss_grad",
+    )
+    for d_type in ("float32", "float16", "bfloat16"):
+        for suffix in suffixes:
+            output_file = Path(f"{d_type}_{suffix}.bin")
+            if output_file.is_file() or output_file.is_symlink():
+                output_file.unlink()
+
+
 def gen_data_and_golden(shape_str, d_type="float32"):
     d_type_dict = {
         "float32": np.float32,
@@ -60,25 +74,20 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     tmp_target = np.random.choice(val_pool, size=size).reshape(shape)
     tmp_grad_output = np.random.choice(val_pool, size=size).reshape(shape)
 
+    generated_data = {}
     if d_type == "bfloat16":
         # golden 在 float32 下计算
         golden = hinge_loss_grad_golden(
             tmp_predict.astype(np.float32),
             tmp_target.astype(np.float32),
-            tmp_grad_output.astype(np.float32)
+            tmp_grad_output.astype(np.float32),
         )
-        pack_as_bf16(tmp_predict).tofile(
-            "bfloat16_predict_t_hinge_loss_grad.bin"
-        )
-        pack_as_bf16(tmp_target).tofile(
-            "bfloat16_target_t_hinge_loss_grad.bin"
-        )
-        pack_as_bf16(tmp_grad_output).tofile(
-            "bfloat16_grad_output_t_hinge_loss_grad.bin"
-        )
-        pack_as_bf16(golden).tofile(
-            "bfloat16_golden_grad_input_t_hinge_loss_grad.bin"
-        )
+        generated_data = {
+            "bfloat16_predict_t_hinge_loss_grad.bin": pack_as_bf16(tmp_predict),
+            "bfloat16_target_t_hinge_loss_grad.bin": pack_as_bf16(tmp_target),
+            "bfloat16_grad_output_t_hinge_loss_grad.bin": pack_as_bf16(tmp_grad_output),
+            "bfloat16_golden_grad_input_t_hinge_loss_grad.bin": pack_as_bf16(golden),
+        }
     else:
         tmp_predict = tmp_predict.astype(np_type)
         tmp_target = tmp_target.astype(np_type)
@@ -86,19 +95,23 @@ def gen_data_and_golden(shape_str, d_type="float32"):
         golden = hinge_loss_grad_golden(
             tmp_predict.astype(np.float32),
             tmp_target.astype(np.float32),
-            tmp_grad_output.astype(np.float32)
+            tmp_grad_output.astype(np.float32),
         )
 
-        tmp_predict.tofile(f"{d_type}_predict_t_hinge_loss_grad.bin")
-        tmp_target.tofile(f"{d_type}_target_t_hinge_loss_grad.bin")
-        tmp_grad_output.tofile(f"{d_type}_grad_output_t_hinge_loss_grad.bin")
-        golden.astype(np_type).tofile(f"{d_type}_golden_grad_input_t_hinge_loss_grad.bin")
+        generated_data = {
+            f"{d_type}_predict_t_hinge_loss_grad.bin": tmp_predict,
+            f"{d_type}_target_t_hinge_loss_grad.bin": tmp_target,
+            f"{d_type}_grad_output_t_hinge_loss_grad.bin": tmp_grad_output,
+            f"{d_type}_golden_grad_input_t_hinge_loss_grad.bin": golden.astype(np_type),
+        }
+
+    clean_generated_bin_files()
+    for output_file, data in generated_data.items():
+        data.tofile(output_file)
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
-    # 清理旧 bin 文件
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
