@@ -129,7 +129,7 @@ TEST_F(SoftplusV2GradTest, test_case_float16_1)
     std::string gen_cmd = "cd ./softplus_v2_grad_data/ && python3 gen_data.py '(" + to_string(dim0) + "," +
                           to_string(dim1) + ")' '" + dtype + "' " + to_string(beta_val) + " " +
                           to_string(threshold_val);
-    system(gen_cmd.c_str());
+    ASSERT_EQ(system(gen_cmd.c_str()), 0) << "Failed to generate test data";
 
     // ========== 3. 文件路径配置 ==========
     std::string gradOutputFile = "./softplus_v2_grad_data/" + dtype + "_gradOutput_softplus_backward.bin";
