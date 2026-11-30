@@ -110,6 +110,10 @@ ge::graphStatus ApplyGradientDescentTiling::CheckShape()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext, varStorageShape);
     const gert::Shape& varShape = EnsureNotScalar(varStorageShape->GetStorageShape());
 
+    auto alphaStorageShape = tilingContext->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, alphaStorageShape);
+    const gert::Shape& alphaShape = EnsureNotScalar(alphaStorageShape->GetStorageShape());
+
     auto deltaStorageShape = tilingContext->GetInputShape(2);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext, deltaStorageShape);
     const gert::Shape& deltaShape = EnsureNotScalar(deltaStorageShape->GetStorageShape());
@@ -125,6 +129,12 @@ ge::graphStatus ApplyGradientDescentTiling::CheckShape()
                      Ops::Base::ToString(outputShape))
                         .c_str(),
                     "The shapes of input var, delta and output var must be the same"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(alphaShape.GetShapeSize() != 1,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "input alpha",
+                                                       (Ops::Base::ToString(alphaShape)).c_str(),
+                                                       "The shape size of input alpha must be 1, because alpha is "
+                                                       "a scalar"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

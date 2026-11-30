@@ -18,7 +18,7 @@ namespace domi {
 // ApplyGradientDescent maps directly from the TensorFlow op of the same name; auto operator mapping suffices.
 REGISTER_CUSTOM_OP("ApplyGradientDescent")
     .FrameworkType(TENSORFLOW)
-    .OriginOpType("ApplyGradientDescent")
+    .OriginOpType(std::vector<ge::AscendString>{"ApplyGradientDescent", "ResourceApplyGradientDescent"})
     .ParseParamsByOperatorFn(AutoMappingByOpFn)
     .ImplyType(ImplyType::TVM);
 } // namespace domi

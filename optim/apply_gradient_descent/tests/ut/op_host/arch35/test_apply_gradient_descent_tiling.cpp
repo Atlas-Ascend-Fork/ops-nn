@@ -65,7 +65,7 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 static void DoApplyGradientDescentTilingCase(std::initializer_list<int64_t>& inputShape1,
                                              std::initializer_list<int64_t>& inputShape2,
                                              std::initializer_list<int64_t>& outputShape, ge::DataType inputDtype,
-                                             std::string& expectStr)
+                                             std::string& expectStr, ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     // init platform
     fe::PlatFormInfos platFormInfo;
@@ -134,7 +134,11 @@ static void DoApplyGradientDescentTilingCase(std::initializer_list<int64_t>& inp
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_func(tiling_context), expectedStatus);
+
+    if (expectedStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
 
     auto tiling_data_result = TilingData2Str(tiling_context->GetRawTilingData());
     EXPECT_EQ(tiling_data_result, expectStr);
@@ -149,4 +153,27 @@ TEST_F(ApplyGradientDescentTilingTest, apply_gradient_descent_david_tiling1)
 
     std::string expectStr = "98304 43980465111104 1536 64 1 1 1536 1536 10240 1 ";
     DoApplyGradientDescentTilingCase(inputShape1, inputShape2, outputShape, ge::DT_FLOAT /*inputdtype*/, expectStr);
+}
+
+TEST_F(ApplyGradientDescentTilingTest, apply_gradient_descent_alpha_one_element_tiling_success)
+{
+    // FLOAT, alpha shape (1,): one element satisfies the scalar constraint and tiling succeeds
+    std::initializer_list<int64_t> inputShape1 = {2048, 1, 48};
+    std::initializer_list<int64_t> inputShape2 = {1};
+    std::initializer_list<int64_t> outputShape = {2048, 1, 48};
+
+    std::string expectStr = "98304 43980465111104 1536 64 1 1 1536 1536 10240 1 ";
+    DoApplyGradientDescentTilingCase(inputShape1, inputShape2, outputShape, ge::DT_FLOAT /*inputdtype*/, expectStr);
+}
+
+TEST_F(ApplyGradientDescentTilingTest, apply_gradient_descent_alpha_multi_element_tiling_failed)
+{
+    // FLOAT, alpha has the same shape as var (more than one element): rejected by the scalar check
+    std::initializer_list<int64_t> inputShape1 = {2048, 1, 48};
+    std::initializer_list<int64_t> inputShape2 = {2048, 1, 48};
+    std::initializer_list<int64_t> outputShape = {2048, 1, 48};
+
+    std::string expectStr;
+    DoApplyGradientDescentTilingCase(inputShape1, inputShape2, outputShape, ge::DT_FLOAT /*inputdtype*/, expectStr,
+                                     ge::GRAPH_FAILED);
 }
