@@ -301,6 +301,8 @@ aclnnStatus aclnnCtcLoss(
   - The value range of `inputLengths` must be $[1, T]$, where $T$ represents the 0th dimension of `logProbs`, i.e., the input length.
   - The value range of `targetlengths` must be greater than or equal to 1.
   - Each element in `targetlengths` must be less than or equal to the corresponding element in `inputLengths`.
+  - The value range of `blank` must be $[0, C)$.
+  - The array lengths of `inputLengths` and `targetlengths` must both be equal to $N$.
 
   If the first three value range constraints are not met, out-of-bounds behavior may occur on CPU/GPU, causing the computation results of negLogLikelihoodOut and logAlphaOut to potentially differ from those on CPU/GPU. If the fourth value range constraint is not met, the computation result of logAlphaOut on the corresponding batch will differ from that on CPU/GPU.
 

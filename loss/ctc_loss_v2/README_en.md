@@ -44,15 +44,12 @@ English | [简体中文](./README.md)
 
 ## Parameters
 
-<table style="undefined;table-layout: fixed; width: 1480px"><colgroup>
-    <col style="width: 177px">
-    <col style="width: 120px">
-    <col style="width: 273px">
-    <col style="width: 292px">
-    <col style="width: 152px">
-    <col style="width: 110px">
-    <col style="width: 151px">
-    <col style="width: 145px">
+<table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
+    <col style="width: 170px">
+    <col style="width: 170px">
+    <col style="width: 352px">
+    <col style="width: 213px">
+    <col style="width: 100px">
   </colgroup>
     <thead>
       <tr>
@@ -66,7 +63,7 @@ English | [简体中文](./README.md)
       <tr>
       <td>log_probs</td>
       <td>Input</td>
-      <td>Denotes the log probabilities of the output, y in the formula. </td>
+      <td>Denotes the log probabilities of the output, y in the formula. The shape is (T, N, C) or (T, C), where T is the input length, N is the batch size, and C is the number of classes (including the blank symbol).</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -80,15 +77,15 @@ English | [简体中文](./README.md)
     <tr>
       <td>input_lengths</td>
       <td>Input</td>
-      <td>Denotes the actual lengths of the input sequences, where T in the formula is an element of inputLengths.</td>
-      <td>int64_t</td>
+      <td>Denotes the actual lengths of the input sequences, where T in the formula is an element of input_lengths. The number of elements is N.</td>
+      <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>target_lengths</td>
       <td>Input</td>
-      <td>Denotes the actual lengths of the target sequences, where the length of l in the formula is an element of targetLengths.</td>
-      <td>int64_t</td>
+      <td>Denotes the actual lengths of the target sequences, where the length of l in the formula is an element of target_lengths. The number of elements is N.</td>
+      <td>INT32, INT64</td>
       <td>ND</td>
     </tr>
     <tr>

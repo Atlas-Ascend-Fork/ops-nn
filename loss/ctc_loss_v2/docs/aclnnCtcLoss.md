@@ -299,6 +299,8 @@ aclnnStatus aclnnCtcLoss(
   - `inputLengths`的值域要求为$[1, T]$，其中$T$代表`logProbs`中的第0维，代表输入长度。
   - `targetlengths`的值域要求为大于等于1。
   - `targetlengths`中的元素要求小于等于`inputLengths`中对应的元素。
+  - `blank`的值域要求为$[0, C)$。
+  - `inputLengths`与`targetlengths`的数组长度均要求等于$N$。
 
   若不满足前三条值域约束，Device侧可能存在越界行为，导致negLogLikelihoodOut和logAlphaOut的计算结果可能与CPU/GPU存在差异。若不满足第四条值域约束，logAlphaOut在对应batch上的计算结果与CPU/GPU存在差异。
 

@@ -139,9 +139,9 @@
 ## 约束说明
 
 * grad_out的元素数量必须为N。
-* log_probs的shape为(T, N, C)，？其中T >= max( input_lengths )。
+* log_probs的shape为(T, N, C)，其中T >= max( input_lengths )。
 * targets的shape为(N, S)或者( sum( target_lengths ),)。
-* input_lengths的元素数量必须为N。
+* input_lengths的元素数量必须为N，数组中每个值不大于T。
 * target_lengths的元素数量必须为N。
 * neg_log_likelihood的shape必须为1维(N)。
 * log_alpha的shape必须为3维(N, T, X)，其中X = ( 2 * S + 1 )。

@@ -143,7 +143,7 @@ Let $y_{k}^{t}$ denote the probability that the real character is $k$ at time $t
 * The number of elements of grad_out must be N.
 * The shape of log_probs is (T, N, C), where T >= max( input_lengths ).
 * The shape of targets is (N, S) or ( sum( target_lengths ),).
-* The number of elements of input_lengths must be N.
+* The number of elements of input_lengths must be N, and each value is less than or equal to T.
 * The number of elements of target_lengths must be N.
 * The shape of neg_log_likelihood must be 1D (N).
 * The shape of log_alpha must be 3D (N, T, X), where X = ( 2 * S + 1 ).
