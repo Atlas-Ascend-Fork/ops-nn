@@ -50,6 +50,12 @@ def compare_data(golden_file_lists, output_file_lists, d_type):
         else:
             tmp_out = np.fromfile(out, np_dtype)
             tmp_gold = np.fromfile(gold, np_dtype)
+        if tmp_out.size == 0 or tmp_out.size != tmp_gold.size:
+            print(
+                f"FAILED! {out} has {tmp_out.size} elements; {gold} has {tmp_gold.size}"
+            )
+            data_same = False
+            continue
         diff_res = np.isclose(tmp_out, tmp_gold, precision, 0, True)
         diff_idx = np.where(~diff_res)[0]
         if diff_idx.size > 0:
@@ -64,16 +70,24 @@ def compare_data(golden_file_lists, output_file_lists, d_type):
     return data_same
 
 
-def get_file_lists(dtype):
-    golden_file_lists = sorted(glob.glob(curr_dir + "/*golden*.bin"))
-    output_file_lists = sorted(glob.glob(curr_dir + "/*output*.bin"))
-    return golden_file_lists, output_file_lists
+def get_files(dtype, role):
+    prefix = f"{dtype}_{role}_t_foreach_log1p_"
+    paths = glob.glob(os.path.join(curr_dir, f"{prefix}*.bin"))
+    return {os.path.basename(path)[len(prefix) : -4]: path for path in paths}
 
 
 def process(d_type):
-    golden_file_lists, output_file_lists = get_file_lists(d_type)
-    data_same = compare_data(golden_file_lists, output_file_lists, d_type)
-    if not data_same:
+    golden = get_files(d_type, "golden")
+    output = get_files(d_type, "output")
+    if not golden or golden.keys() != output.keys():
+        print(
+            f"FAILED! {d_type} expected case IDs {sorted(golden)}, got {sorted(output)}"
+        )
+        sys.exit(1)
+    case_ids = sorted(golden)
+    if not compare_data(
+        [golden[case] for case in case_ids], [output[case] for case in case_ids], d_type
+    ):
         sys.exit(1)
 
 
