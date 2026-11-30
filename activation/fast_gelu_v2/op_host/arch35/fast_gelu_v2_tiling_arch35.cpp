@@ -22,6 +22,8 @@
 #include "../../op_kernel/arch35/fast_gelu_v2_tiling_data.h"
 #include "../../op_kernel/arch35/fast_gelu_v2_tiling_key.h"
 
+#include <graph/utils/type_utils.h>
+
 namespace optiling {
 
 using Ops::Base::CeilAlign;
@@ -72,8 +74,11 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     auto outShapeY = EnsureNotScalar(outY->GetStorageShape());
 
     OP_CHECK_IF(inputShapeX.GetShapeSize() != outShapeY.GetShapeSize(),
-                OP_LOGE(context, "FastGeluV2: input and output shape size mismatch: x=%ld, y=%ld",
-                        inputShapeX.GetShapeSize(), outShapeY.GetShapeSize()),
+                OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context->GetNodeName(), "x and y",
+                                                           ("x=" + std::to_string(inputShapeX.GetShapeSize()) +
+                                                            ", y=" + std::to_string(outShapeY.GetShapeSize()))
+                                                               .c_str(),
+                                                           "input x and output y must have identical shape size"),
                 return ge::GRAPH_FAILED);
 
     totalIdx = inputShapeX.GetShapeSize();
@@ -83,7 +88,9 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     dataType = inputDesc->GetDataType();
     if (supportedDtype.count(dataType) == 0) {
-        OP_LOGE(context, "invalid dtype");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x",
+                                              ge::TypeUtils::DataTypeToSerialString(dataType).c_str(),
+                                              "supported dtypes are FLOAT, FLOAT16 and BF16");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
