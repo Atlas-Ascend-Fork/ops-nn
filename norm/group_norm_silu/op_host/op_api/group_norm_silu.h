@@ -18,4 +18,4 @@ const std::tuple<aclTensor*, aclTensor*, aclTensor*> GroupNormSilu(const aclTens
                                                                    bool activateSilu, aclOpExecutor* executor);
 }
 
-#endif // OP_API_INC_LEVEL0_OP_GROUP_NORM_SILU_OP_H_
+#endif // PTA_NPU_OP_API_INC_LEVEL0_OP_GROUP_NORM_SILU_OP_H_
