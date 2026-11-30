@@ -293,7 +293,7 @@ __aicore__ inline void CollectPostUniqueValue(LocalTensor<VALUE_TYPE>& dstValue,
 
 template <int REP_LENGTH, typename T>
 static __aicore__ inline void VFPostAdjDiff(__ubuf__ T* dstIdxAddr, __ubuf__ T* srcIdxAddr, uint32_t repeatTimes,
-                                            uint32_t totalNums, uint16_t hasTail, uint16_t dstOffset)
+                                            uint32_t totalNums, uint16_t hasTail)
 {
     Reg::RegTensor<T> idxPrev;
     Reg::RegTensor<T> idxCur;
@@ -307,7 +307,7 @@ static __aicore__ inline void VFPostAdjDiff(__ubuf__ T* dstIdxAddr, __ubuf__ T* 
     uint32_t sreg0 = totalNums;
     uint32_t tailLen = totalNums % REP_LENGTH;
 
-    auto curtDstAddr = dstIdxAddr + dstOffset;
+    auto curtDstAddr = dstIdxAddr + 1;
 
     // main block
     for (uint16_t i = 0; i < (uint16_t)repeatTimes; ++i) {
@@ -339,7 +339,7 @@ static __aicore__ inline void VFPostAdjDiff(__ubuf__ T* dstIdxAddr, __ubuf__ T* 
     dstIdx[i] = dstIdx[i] - dstIdx[i - 1], for i > 0
     consider compute dstIdx[0] in VF......
 */
-template <typename T, bool SKIP_FIRST = false>
+template <typename T>
 __aicore__ inline void PostAdjDiff(LocalTensor<T>& dstIdx, LocalTensor<T>& srcIdx, T firstValue, uint32_t nums,
                                    uint64_t position)
 {
@@ -353,11 +353,8 @@ __aicore__ inline void PostAdjDiff(LocalTensor<T>& dstIdx, LocalTensor<T>& srcId
     uint32_t repTimes = totalNums / repNums;
     uint16_t hasTail = (totalNums % repNums == 0) ? 0 : 1;
 
-    AscendC::VF_CALL<VFPostAdjDiff<repNums, T>>(dstIdxAddr, srcIdxAddr, repTimes, totalNums, hasTail,
-                                                SKIP_FIRST ? 0 : 1);
-    if constexpr (!SKIP_FIRST) {
-        dstIdx.SetValue(position, firstValue);
-    }
+    AscendC::VF_CALL<VFPostAdjDiff<repNums, T>>(dstIdxAddr, srcIdxAddr, repTimes, totalNums, hasTail);
+    dstIdx.SetValue(position, firstValue);
 }
 
 template <int REP_LENGTH>

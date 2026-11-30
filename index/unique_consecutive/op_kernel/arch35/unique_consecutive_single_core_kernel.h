@@ -47,7 +47,7 @@ public:
             pipe_->InitBuffer(countQueue_, BUFFER_NUM, countQueueSize_);
         } else {
             countQueueSize_ = CEIL_DIV(totalLength_ * sizeof(int32_t), blockSize_) * blockSize_;
-            pipe_->InitBuffer(countQueue_, BUFFER_NUM, totalLength_ * sizeof(int32_t));
+            pipe_->InitBuffer(countQueue_, BUFFER_NUM, countQueueSize_);
         }
 
         pipe_->InitBuffer(idxBuf_, CEIL_DIV(totalLength_ * sizeof(int32_t), blockSize_) * blockSize_);
@@ -99,19 +99,24 @@ public:
             if constexpr (sizeof(DTYPE_COUNT) == sizeof(int64_t)) {
                 LocalTensor<int32_t> countLocal = countQueue_.template AllocTensor<int32_t>();
                 uint64_t alignPosition = countQueueSize_ / DOUBLE_OFFSET / sizeof(int32_t);
+                SimpleNativePipeSync<HardEvent::V_S>();
                 PostAdjDiff<int32_t>(countLocal, idxTensor, idxTensor.GetValue(0) + 1, reduceCntIdx, alignPosition);
                 LocalTensor<int64_t> outCount = countLocal.template ReinterpretCast<int64_t>();
                 Cast(outCount, countLocal[alignPosition], RoundMode::CAST_NONE, reduceCntIdx);
+                SimpleNativePipeSync<HardEvent::S_MTE3>();
                 countQueue_.EnQue(outCount);
             } else {
                 LocalTensor<int32_t> outCount = countQueue_.template AllocTensor<int32_t>();
+                SimpleNativePipeSync<HardEvent::V_S>();
                 PostAdjDiff<int32_t>(outCount, idxTensor, idxTensor.GetValue(0) + 1, reduceCntIdx, START_POSITION);
+                SimpleNativePipeSync<HardEvent::S_MTE3>();
                 countQueue_.EnQue(outCount);
             }
         }
 
         xQueue_.FreeTensor(xLocal);
 
+        SimpleNativePipeSync<HardEvent::S_MTE3>();
         yQueue_.EnQue(outTensor);
 
         CopyOut(reduceCntValue, reduceCntIdx);
