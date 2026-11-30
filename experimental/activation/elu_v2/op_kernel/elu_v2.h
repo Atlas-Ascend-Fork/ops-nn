@@ -150,4 +150,4 @@ __aicore__ inline void EluV2<T>::Process()
 }
 
 } // namespace NsEluV2
-#endif // ELU_V2_H
+#endif // __ELU_V2_H__
