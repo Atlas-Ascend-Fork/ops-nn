@@ -30,11 +30,11 @@
   \text{loss} = - \sum_i y_i \cdot \log(\text{softmax}(x_i))
   $$
 
-$$
-\text{backprop} = \text{softmax}(x_i) - y_i
-$$
+  $$
+  \text{backprop} = \text{softmax}(x_i) - y_i
+  $$
 
-其中，$x_i$对应输入的features，$y_i$对应输入的labels。
+  其中，$x_i$对应输入的features，$y_i$对应输入的labels。
 
 ## 函数原型
 
@@ -98,7 +98,7 @@ aclnnStatus aclnnSoftmaxCrossEntropyWithLogits(
       <td>labels（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入的labels，公式中y_i。</td>
-      <td><ul><li>shape和数据类型与features保持一致。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>数据类型与features一致。</li><li>shape必须与features相同。</li><li>支持空Tensor。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -157,10 +157,10 @@ aclnnStatus aclnnSoftmaxCrossEntropyWithLogits(
 
   第一段接口会完成入参校验，出现以下场景时报错：
 
-  <table style="undefined;table-layout: fixed;width: 979px"><colgroup>
-  <col style="width: 272px">
-  <col style="width: 103px">
-  <col style="width: 604px">
+  <table style="table-layout: fixed; width: 1000px"><colgroup>
+  <col style="width: 300px">
+  <col style="width: 150px">
+  <col style="width: 550px">
   </colgroup>
   <thead>
     <tr>
@@ -176,9 +176,21 @@ aclnnStatus aclnnSoftmaxCrossEntropyWithLogits(
       <td>传入的features、labels、loss或backprop是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="1">161002</td>
-      <td>features和labels的数据类型不在支持的范围之内，或二者的shape不一致。</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
+      <td>features、labels、loss或backprop的数据类型不在支持的范围之内。</td>
+    </tr>
+    <tr>
+      <td>loss或backprop的数据类型与features不一致。</td>
+    </tr>
+    <tr>
+      <td>features、labels或backprop的维度不为2，或loss的维度不为1。</td>
+    </tr>
+    <tr>
+      <td>features和labels的shape不一致。</td>
+    </tr>
+    <tr>
+      <td>loss的shape与[features第0维大小]不一致，或backprop的shape与features不一致。</td>
     </tr>
   </tbody></table>
 
@@ -227,6 +239,9 @@ aclnnStatus aclnnSoftmaxCrossEntropyWithLogits(
 
 ## 约束说明
 
+- 输入维度：features与labels的维度固定为2（[N, C]，其中N为批大小，C为类别数）且两者shape必须完全相同，不满足时返回161002错误码。本接口不支持features与labels之间的广播。
+- 空输入：features为空Tensor（元素个数为0）时不执行计算，接口返回成功。
+- 非连续Tensor：输入支持非连续Tensor，接口内部自动进行连续化处理。
 - 确定性计算：
   - aclnnSoftmaxCrossEntropyWithLogits默认确定性实现。
 
