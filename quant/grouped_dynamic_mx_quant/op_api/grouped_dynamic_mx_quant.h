@@ -19,4 +19,4 @@ std::tuple<aclTensor*, aclTensor*> GroupedDynamicMxQuant(const aclTensor* x, con
                                                          int64_t scaleAlg, float dstTypeMax, aclOpExecutor* executor);
 } // namespace l0op
 
-#endif // OP_API_INC_LEVEL0_GROUP_QUANT_H_
+#endif // OP_API_INC_LEVEL0_GROUPED_DYNAMIC_MX_QUANT_QUANT_H_
