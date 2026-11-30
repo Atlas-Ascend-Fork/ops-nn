@@ -5,6 +5,7 @@
 | 产品 | 是否支持 |
 | ---- | :------: |
 | Atlas 800T A2 | √ |
+| Atlas A3 | √ |
 | Atlas 300V Pro | √ |
 
 ## 功能说明
@@ -27,8 +28,8 @@ $$
 
 | 类别 | 名称 | shape | 数据类型 | 格式 |
 | ---- | ---- | ----- | -------- | :--: |
-| 输入 | `gradOutput` | `[N, C, H_out, W_out]` | float32、float16；910B 支持 bfloat16 | NCHW |
-| 输入 | `self` | `[N, C, H_in, W_in]` | float32、float16；910B 支持 bfloat16 | NCHW |
+| 输入 | `gradOutput` | `[N, C, H_out, W_out]` | float32、float16；Atlas 800T A2 和 Atlas A3 支持 bfloat16 | NCHW |
+| 输入 | `self` | `[N, C, H_in, W_in]` | float32、float16；Atlas 800T A2 和 Atlas A3 支持 bfloat16 | NCHW |
 | 输入 | `indices` | `[N, C, kH*kW, (ceil(H_out*W_out/16)+1)*2*16]` | int8 | NCHW |
 | 属性 | `kernelSize` | 长度 1 或 2 | int64 | - |
 | 属性 | `stride` | 长度 0、1 或 2 | int64 | - |
@@ -41,7 +42,7 @@ $$
 
 ## 约束说明
 
-- 输入和输出的 dtype 必须一致；Atlas 300V Pro 支持 float32、float16，Atlas 800T A2 额外支持 bfloat16。
+- 输入和输出的 dtype 必须一致；Atlas 300V Pro 支持 float32、float16，Atlas 800T A2 和 Atlas A3 支持 bfloat16。
 - `gradInput` 的 shape、dtype 和 format 必须与 `self` 一致。
 - `gradOutput` 的 H/W 必须与正向输出 shape 一致。
 - `kernelSize` 中每个值必须大于 0。

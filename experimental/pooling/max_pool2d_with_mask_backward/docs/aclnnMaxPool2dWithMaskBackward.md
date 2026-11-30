@@ -5,6 +5,7 @@
 | 产品 | 是否支持 |
 | ---- | :------: |
 | Atlas 800T A2 | √ |
+| Atlas A3 | √ |
 | Atlas 300V Pro | √ |
 
 ## 功能说明
@@ -56,15 +57,15 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
 
 | 参数名 | 输入/输出 | 描述 | 使用说明 | 数据类型 | 数据格式 | 维度 | 非连续 Tensor |
 | ------ | :-------: | ---- | -------- | -------- | :------: | :--: | :-----------: |
-| `gradOutput` | 输入 | 正向输出对应的上游梯度。 | shape 应与正向输出 `[N, C, H_out, W_out]` 一致，且 dtype 与 `self` 相同。 | FLOAT32、FLOAT16；910B 额外支持 BFLOAT16 | NCHW | 4 | √ |
-| `self` | 输入 | 正向输入张量。 | shape 应与 `gradInput` 一致，dtype 应与 `gradOutput` 相同。 | FLOAT32、FLOAT16；910B 额外支持 BFLOAT16 | NCHW | 4 | √ |
+| `gradOutput` | 输入 | 正向输出对应的上游梯度。 | shape 应与正向输出 `[N, C, H_out, W_out]` 一致，且 dtype 与 `self` 相同。 | FLOAT32、FLOAT16；Atlas 800T A2 和 Atlas A3 额外支持 BFLOAT16 | NCHW | 4 | √ |
+| `self` | 输入 | 正向输入张量。 | shape 应与 `gradInput` 一致，dtype 应与 `gradOutput` 相同。 | FLOAT32、FLOAT16；Atlas 800T A2 和 Atlas A3 额外支持 BFLOAT16 | NCHW | 4 | √ |
 | `indices` | 输入 | 正向 `aclnnMaxPool2dWithMask` 输出的 INT8 mask 容器。 | 必须直接使用对应正向输出，不应在 Host 侧改写；其 shape 为 `[N, C, kH*kW, (ceil(H_out*W_out/16)+1)*2*16]`。 | INT8 | NCHW | 4 | √ |
 | `kernelSize` | 输入 | 池化窗口大小。 | 长度为 1 或 2，所有值必须大于 0。 | INT64 | - | - | - |
 | `stride` | 输入 | 池化窗口移动步长。 | 长度为 0、1 或 2；长度为 0 时取 `kernelSize`，非空时所有值必须大于 0。 | INT64 | - | - | - |
 | `padding` | 输入 | 输入的高度和宽度方向填充量。 | 长度为 1 或 2；值必须非负且不大于对应方向 `kernelSize / 2`。 | INT64 | - | - | - |
 | `dilation` | 输入 | 窗口内元素间隔。 | 长度为 1 或 2，当前所有值仅支持 1。 | INT64 | - | - | - |
 | `ceilMode` | 输入 | 是否使用向上取整规则计算正向输出 shape。 | `true` 表示 ceil 模式，`false` 表示 floor 模式。 | BOOL | - | - | - |
-| `gradInput` | 输出 | 反向传播得到的输入梯度。 | shape 和 format 应与 `self` 一致，dtype 应与 `gradOutput` 相同。 | FLOAT32、FLOAT16；910B 额外支持 BFLOAT16 | NCHW | 4 | √ |
+| `gradInput` | 输出 | 反向传播得到的输入梯度。 | shape 和 format 应与 `self` 一致，dtype 应与 `gradOutput` 相同。 | FLOAT32、FLOAT16；Atlas 800T A2 和 Atlas A3 额外支持 BFLOAT16 | NCHW | 4 | √ |
 | `workspaceSize` | 输出 | 返回 Device 侧需要申请的 workspace 大小。 | - | `uint64_t*` | - | - | - |
 | `executor` | 输出 | 返回包含算子计算流程的执行器。 | - | `aclOpExecutor**` | - | - | - |
 
@@ -125,7 +126,7 @@ Kernel 直调时，只有无重叠、完整覆盖输出且不需要清零/同步
 - `gradOutput` 的 H/W 必须与 `self` 和池化属性推导出的正向输出 shape 一致。
 - `indices` 必须使用匹配的正向算子输出，其 shape 和内容都不能由业务侧重新定义。
 - `gradOutput`、`self` 和 `gradInput` 的 dtype 必须一致。Atlas 300V Pro 支持
-  FLOAT32/FLOAT16；Atlas 800T A2 额外支持 BFLOAT16。
+  FLOAT32/FLOAT16；Atlas 800T A2 和 Atlas A3 额外支持 BFLOAT16。
 - 当前 `dilation` 仅支持 1；`padding` 必须为非负的对称填充。
 - 输入数据暂不支持 NaN 和 -Inf。
 - 重叠窗口的写回按累加语义处理。默认采用非确定性实现，支持通过
