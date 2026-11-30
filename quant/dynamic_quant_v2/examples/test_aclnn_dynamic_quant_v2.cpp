@@ -116,8 +116,8 @@ int main()
     aclTensor* scale = nullptr;
     aclTensor* offset = nullptr;
 
-    std::vector<float> xHostData;
-    std::vector<float> smoothHostData;
+    std::vector<aclFloat16> xHostData;
+    std::vector<aclFloat16> smoothHostData;
     // groupIndex中保存的是每个专家负责的累计行数，最后一个元素需等于x的总行数
     std::vector<int32_t> groupHostData = {1, 2, 3, rowNum};
     std::vector<int8_t> yHostData;

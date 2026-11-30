@@ -123,10 +123,16 @@ int main()
     aclOpExecutor* executor;
 
     const char* roundMode = "rint";
+    // 参与scaleOut计算的最小scale值，取值不小于0
+    double minScale = 0;
+    // 行分块大小，A2/A3系列产品仅支持取值1
+    int64_t rowBlockSize = 1;
+    // 列分块大小，A2/A3系列产品仅支持取值128
+    int64_t colBlockSize = 128;
 
     // 调用aclnnDynamicBlockQuant第一段接口
-    ret = aclnnDynamicBlockQuantGetWorkspaceSize(x, 0, (char*)roundMode, aclDataType::ACL_INT8, 1, 128, y, scale,
-                                                 &workspaceSize, &executor);
+    ret = aclnnDynamicBlockQuantGetWorkspaceSize(x, minScale, (char*)roundMode, aclDataType::ACL_INT8, rowBlockSize,
+                                                 colBlockSize, y, scale, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnDynamicBlockQuantGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
 
