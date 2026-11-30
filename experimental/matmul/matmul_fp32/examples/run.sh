@@ -65,8 +65,7 @@ function main {
     cd $CURRENT_DIR/output
     echo "[INFO]: Execute op!"
     file_path=output_msg.txt
-    ./execute_matmul_fp32_op | tee $file_path
-    if [ $? -ne 0 ]; then
+    if ! (set -o pipefail; ./execute_matmul_fp32_op | tee "$file_path"); then
         echo "[ERROR]: Acl executable run failed! please check your project!"
         return 1
     fi
