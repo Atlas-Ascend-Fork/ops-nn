@@ -308,4 +308,4 @@ private:
 
 } // namespace LayerNormV4
 
-#endif // LAYER_NORM_CUSTOM_ONE_H
+#endif // LAYER_NORM_V4_ONE_H

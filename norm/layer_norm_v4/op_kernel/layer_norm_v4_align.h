@@ -363,4 +363,4 @@ private:
 
 } // namespace LayerNormV4
 
-#endif // LAYER_NORM_CUSTOM_ALIGN_H
+#endif // LAYER_NORM_V4_ALIGN_H

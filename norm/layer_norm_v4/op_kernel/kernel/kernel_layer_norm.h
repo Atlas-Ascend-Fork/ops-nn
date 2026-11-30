@@ -363,4 +363,4 @@ protected:
 };
 } // namespace NormKernel
 
-#endif // LAYER_NORM_COPY_IN_BLOCK_H
+#endif // KERNEL_LAYER_NORM_H
