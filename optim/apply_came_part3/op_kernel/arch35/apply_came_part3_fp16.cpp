@@ -113,10 +113,6 @@ __aicore__ inline void ApplyCamePart3FP16<T>::InitBuffers(CamePart3InOut camePar
 
     pipe.InitBuffer(detBuf, DET_WORKSPACE_BYTE);
     ubDetWorkspace = detBuf.Get<int32_t>(DET_WORKSPACE_SIZE);
-
-#if defined(DETERMINISTIC_MODE) && DETERMINISTIC_MODE == 1
-    InitDetermineComputeWorkspace(gmDetWorkspace, ubDetWorkspace);
-#endif
 }
 
 template <typename T>
@@ -258,16 +254,6 @@ __aicore__ inline void ApplyCamePart3FP16<T>::ProcessNormal()
             ProcessOneLoop(mIdx, nIdx);
         }
     }
-
-#if defined(DETERMINISTIC_MODE) && DETERMINISTIC_MODE == 1
-    if (cCoreNum > 1) {
-        int64_t detLoop = maxMLoop * maxNLoop - nLoop * mLoop;
-        for (int64_t detIdx = 0; detIdx < detLoop; detIdx++) {
-            WaitPreBlock(gmDetWorkspace, ubDetWorkspace);
-            NotifyNextBlock(gmDetWorkspace, ubDetWorkspace);
-        }
-    }
-#endif
 }
 
 template <typename T>
@@ -776,11 +762,6 @@ __aicore__ inline void ApplyCamePart3FP16<T>::CopyOut(GlobalTensor<float>& outGl
 {
     auto tmp = outQueue.DeQue<float>();
 
-#if defined(DETERMINISTIC_MODE) && DETERMINISTIC_MODE == 1
-    if (cCoreNum > 1) {
-        WaitPreBlock(gmDetWorkspace, ubDetWorkspace);
-    }
-#endif
     if (size == 1) {
         event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
         SetFlag<HardEvent::V_S>(eventIdVToS);
@@ -799,11 +780,6 @@ __aicore__ inline void ApplyCamePart3FP16<T>::CopyOut(GlobalTensor<float>& outGl
         }
         SetAtomicNone();
     }
-#if defined(DETERMINISTIC_MODE) && DETERMINISTIC_MODE == 1
-    if (cCoreNum > 1) {
-        NotifyNextBlock(gmDetWorkspace, ubDetWorkspace);
-    }
-#endif
 
     outQueue.FreeTensor(tmp);
 }
