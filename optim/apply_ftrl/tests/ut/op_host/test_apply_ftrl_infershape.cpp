@@ -38,11 +38,11 @@ TEST_F(ApplyFtrl, ApplyFtrl_infershape_case_0)
     gert::StorageShape lrPowerShape = {{1}, {1}};
 
     auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(8, 3)
+                      .NodeIoNum(8, 1)
                       .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1})
                       .InputShapes({&varShape, &accumShape, &linearShape, &gradShape, &lrShape, &l1Shape, &l2Shape,
                                     &lrPowerShape})
-                      .OutputShapes({&varShape, &accumShape, &linearShape})
+                      .OutputShapes({&varShape})
                       .Build();
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);

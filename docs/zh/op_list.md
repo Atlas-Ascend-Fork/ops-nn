@@ -5913,7 +5913,7 @@
     <td><a href="../../optim/apply_ftrl/README.md">apply_ftrl</a></td>
     <td>✓</td>
     <td>✓</td>
-    <td>✓</td>
+    <td>✗</td>
     <td>✓</td>
     <td>AI Core</td>
     <td>实现ftrl优化器功能。</td>

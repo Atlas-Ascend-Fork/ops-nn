@@ -26,7 +26,7 @@ using namespace Ops::Base;
 using namespace ApplyFtrlOpTiling;
 class ApplyFtrlRegbaseTiling {
 public:
-    explicit ApplyFtrlRegbaseTiling(gert::TilingContext* context) : tilingContext_(context){};
+    explicit ApplyFtrlRegbaseTiling(gert::TilingContext* context) : tilingContext_(context) {};
 
     ge::graphStatus RunTiling();
     ApplyFtrlRegbaseTilingData* tiling_ = nullptr;

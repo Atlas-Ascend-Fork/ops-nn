@@ -120,27 +120,35 @@
     <td>ND</td>
     </tr>
     <tr>
-    <td>use_locking</td>
-    <td>属性</td>
-    <td>是否使用锁机制保护更新操作，默认为False。仅支持False。</td>
-    <td>Bool</td>
-    <td>-</td>
-    </tr>
-    <tr>
     <td>var</td>
     <td>输出</td>
     <td>更新后的参数张量。</td>
     <td>BFLOAT16、FLOAT16、FLOAT</td>
     <td>ND</td>
     </tr>
+    <tr>
+    <td>use_locking</td>
+    <td>属性</td>
+    <td>是否使用锁机制保护更新操作，默认为False。仅支持False。</td>
+    <td>Bool</td>
+    <td>-</td>
+    </tr>
 </tbody></table>
 
 ## 约束说明
 
-`var`、`accum`、`linear`、`grad` 必须具有相同的形状；`lr`、`l1`、`l2`、`lr_power` 必须为标量或单元素张量（支持 0D 和形状 `[1]`）。所有输入张量的数据类型必须相同。
+- `var`、`accum`、`linear`、`grad`必须具有相同的形状。
+- `lr`、`l1`、`l2`、`lr_power`必须为标量或单元素张量（支持0D和形状`[1]`）。
+- 所有输入张量的数据类型必须相同。
 
 ## 调用说明
 
-| 调用方式 | 调用样例                                                                   | 说明                                                           |
-|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| 图模式调用 | [test_geir_apply_ftrl](./examples/test_geir_apply_ftrl.cpp)   | 通过[算子IR](./op_graph/apply_ftrl_proto.h)构图方式调用ApplyFtrl算子。 |
+| 调用方式 | 样例代码 | 说明 |
+|:---------|:---------|:-----|
+| GE图模式 | [test_geir_apply_ftrl](./examples/test_geir_apply_ftrl.cpp) | 通过[算子IR](./op_graph/apply_ftrl_proto.h)构图方式调用ApplyFtrl算子。 |
+
+参考[算子调用](../../docs/zh/invocation/quick_op_invocation.md)中的图模式调用说明，安装算子包后执行：
+
+```bash
+bash build.sh --run_example apply_ftrl graph --soc=ascend950
+```
