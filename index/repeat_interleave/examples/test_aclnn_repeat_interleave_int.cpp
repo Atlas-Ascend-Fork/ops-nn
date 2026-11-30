@@ -128,7 +128,7 @@ int main()
         LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+    // 6. 释放 self 和 out 对应的 aclTensor
     aclDestroyTensor(self);
     aclDestroyTensor(out);
 

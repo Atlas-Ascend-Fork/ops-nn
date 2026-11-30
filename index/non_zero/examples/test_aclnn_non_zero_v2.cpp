@@ -81,7 +81,7 @@ int main()
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     std::vector<int64_t> selfShape = {4, 2};
-    // 实际使用按照“self元素总数”作为最大的N值，申请out内存
+    // 按self的元素总数确定N的上限，并为out分配内存。
     std::vector<int64_t> outShape = {2, 8};
     void* selfDeviceAddr = nullptr;
     void* outDeviceAddr = nullptr;
@@ -117,13 +117,22 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
     // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-    auto size = GetShapeSize(outShape);
-    std::vector<int64_t> resultData(size, 0);
-    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
-                      size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-    for (int64_t i = 0; i < size; i++) {
-        LOG_PRINT("result[%ld] is: %ld\n", i, resultData[i]);
+    int64_t* viewDims = nullptr;
+    uint64_t viewDimsNum = 0;
+    ret = aclGetViewShape(out, &viewDims, &viewDimsNum);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclGetViewShape failed. ERROR: %d\n", ret); return ret);
+    std::vector<int64_t> actualOutShape(viewDims, viewDims + viewDimsNum);
+    delete[] viewDims;
+    auto size = GetShapeSize(actualOutShape);
+    if (size > 0) {
+        std::vector<int64_t> resultData(size, 0);
+        ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
+                          size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+                  return ret);
+        for (int64_t i = 0; i < size; i++) {
+            LOG_PRINT("result[%ld] is: %ld\n", i, resultData[i]);
+        }
     }
 
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改

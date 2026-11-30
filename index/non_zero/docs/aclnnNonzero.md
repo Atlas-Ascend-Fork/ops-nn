@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-算子功能：找出`self`中非零元素的位置，设self的维度为D，self中非零元素的个数为N，则返回`out`的shape为N * D，每一列表示一个非零元素的位置坐标。
+算子功能：找出`self`中非零元素的位置，设self的维度为D，self中非零元素的个数为N，则返回`out`的shape为N * D，每一行表示一个非零元素的位置坐标。
 
 ## 函数原型
 
@@ -205,7 +205,11 @@ aclnnStatus aclnnNonzero(
 - 确定性计算：
   - aclnnNonzero默认确定性实现。
 
-- 接口的输出size需要按照最大的输出size申请（即全部非0的场景，实测输出size不能超过2G），同时该接口使用的workspace也比较大，需要关注是否超过device内存大小。
+- 通常按输入元素全部非零时的最大输出大小申请内存（实测输出大小不能超过2GB）。申请时还需考虑workspace大小，避免超过Device可用内存。
+
+<!-- npu="A3,910b" id10 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：对于参数说明中列出的指定输入类型，在已知实际非零元素个数N时，可按[N, D]申请out。
+<!-- end id10 -->
 
 ## 调用示例
 
