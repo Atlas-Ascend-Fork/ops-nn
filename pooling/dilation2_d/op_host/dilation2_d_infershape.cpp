@@ -97,10 +97,15 @@ static ge::graphStatus InferShapeDilation2D(gert::InferShapeContext* context)
         return GRAPH_SUCCESS;
     }
 
-    OP_CHECK_IF(xShape->GetDimNum() != X_DIM_NUM,
-                OP_LOGE(context, "Dilation2D: x must be 4D, got %zu", xShape->GetDimNum()), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xShape->GetDimNum() != X_DIM_NUM,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", (std::to_string(xShape->GetDimNum()) + "D").c_str(),
+                                     (std::to_string(X_DIM_NUM) + "D").c_str()),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(filterShape->GetDimNum() != FILTER_DIM_NUM,
-                OP_LOGE(context, "Dilation2D: filter must be 3D, got %zu", filterShape->GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "filter",
+                                             (std::to_string(filterShape->GetDimNum()) + "D").c_str(),
+                                             (std::to_string(FILTER_DIM_NUM) + "D").c_str()),
                 return ge::GRAPH_FAILED);
 
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
@@ -137,26 +142,41 @@ static ge::graphStatus InferShapeDilation2D(gert::InferShapeContext* context)
         filterC = filterShape->GetDim(FILTER_DIM_FC_NHWC);
     }
 
-    OP_CHECK_IF(IsDimConflict(filterC, C),
-                OP_LOGE(context, "Dilation2D: filter channels (%ld) must match x channels (%ld)", filterC, C),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsDimConflict(filterC, C),
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "x and filter",
+                                                  (std::to_string(C) + " and " + std::to_string(filterC)).c_str(),
+                                                  "filter channels must match x channels"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(N) && !IsKnownDimInRange(N, 0),
-                OP_LOGE(context, "Dilation2D: N (%ld) must be in [0, %ld]", N, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", ("N=" + std::to_string(N)).c_str(),
+                    ("must be in [0, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(H) && !IsKnownDimInRange(H, 0),
-                OP_LOGE(context, "Dilation2D: H (%ld) must be in [0, %ld]", H, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", ("H=" + std::to_string(H)).c_str(),
+                    ("must be in [0, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(W) && !IsKnownDimInRange(W, 0),
-                OP_LOGE(context, "Dilation2D: W (%ld) must be in [0, %ld]", W, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", ("W=" + std::to_string(W)).c_str(),
+                    ("must be in [0, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(C) && !IsKnownDimInRange(C, 0),
-                OP_LOGE(context, "Dilation2D: C (%ld) must be in [0, %ld]", C, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", ("C=" + std::to_string(C)).c_str(),
+                    ("must be in [0, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(filterH) && !IsKnownDimInRange(filterH, 1),
-                OP_LOGE(context, "Dilation2D: filterH (%ld) must be in [1, %ld]", filterH, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "filter", ("filterH=" + std::to_string(filterH)).c_str(),
+                    ("must be in [1, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!IsDimUnknown(filterW) && !IsKnownDimInRange(filterW, 1),
-                OP_LOGE(context, "Dilation2D: filterW (%ld) must be in [1, %ld]", filterW, INT32_POSITIVE_MAX),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "filter", ("filterW=" + std::to_string(filterW)).c_str(),
+                    ("must be in [1, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
                 return ge::GRAPH_FAILED);
 
     auto stridesVec = attrs->GetListInt(ATTR_STRIDES);
@@ -204,14 +224,19 @@ static ge::graphStatus InferShapeDilation2D(gert::InferShapeContext* context)
     int64_t rateH = isNCHW ? ratesData[NCHW_H_IDX] : ratesData[1];
     int64_t rateW = isNCHW ? ratesData[NCHW_W_IDX] : ratesData[NHWC_W_IDX];
 
-    OP_CHECK_IF(strideH <= 0 || strideW <= 0 || strideH > INT32_POSITIVE_MAX || strideW > INT32_POSITIVE_MAX,
-                OP_LOGE(context, "Dilation2D: H/W strides must be in [1, %ld], got strideH=%ld, strideW=%ld",
-                        INT32_POSITIVE_MAX, strideH, strideW),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(rateH <= 0 || rateW <= 0 || rateH > INT32_POSITIVE_MAX || rateW > INT32_POSITIVE_MAX,
-                OP_LOGE(context, "Dilation2D: H/W rates must be in [1, %ld], got rateH=%ld, rateW=%ld",
-                        INT32_POSITIVE_MAX, rateH, rateW),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        strideH <= 0 || strideW <= 0 || strideH > INT32_POSITIVE_MAX || strideW > INT32_POSITIVE_MAX,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "strides",
+            ("[" + std::to_string(strideH) + "," + std::to_string(strideW) + "]").c_str(),
+            ("H and W dimensions of strides must be in [1, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        rateH <= 0 || rateW <= 0 || rateH > INT32_POSITIVE_MAX || rateW > INT32_POSITIVE_MAX,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "rates", ("[" + std::to_string(rateH) + "," + std::to_string(rateW) + "]").c_str(),
+            ("H and W dimensions of rates must be in [1, " + std::to_string(INT32_POSITIVE_MAX) + "]").c_str()),
+        return ge::GRAPH_FAILED);
 
     int64_t oH = UNKNOWN_DIM_VALUE;
     int64_t oW = UNKNOWN_DIM_VALUE;

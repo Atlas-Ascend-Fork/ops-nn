@@ -17,6 +17,7 @@
 #include "util/shape_util.h"
 
 #include <cmath>
+#include <graph/utils/type_utils.h>
 
 using namespace ge;
 
@@ -42,19 +43,23 @@ static graphStatus ValidateAttrsForFakeQuantWithMinMaxArgsGradient(gert::InferSh
     OP_CHECK_NULL_WITH_CONTEXT(context, attrMax);
     OP_CHECK_NULL_WITH_CONTEXT(context, attrNumBits);
 
-    OP_CHECK_IF(
-        (std::isnan(*attrMin) || std::isnan(*attrMax) || std::isinf(*attrMin) || std::isinf(*attrMax)),
-        OP_LOGE(context->GetNodeName(), "FakeQuantWithMinMaxArgsGradient requires finite min/max, got min=%f max=%f.",
-                *attrMin, *attrMax),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((std::isnan(*attrMin) || std::isnan(*attrMax) || std::isinf(*attrMin) || std::isinf(*attrMax)),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "min and max",
+                    ("min=" + std::to_string(*attrMin) + ", max=" + std::to_string(*attrMax)).c_str(),
+                    "min and max must be finite"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF((*attrMin >= *attrMax),
-                OP_LOGE(context->GetNodeName(),
-                        "FakeQuantWithMinMaxArgsGradient requires min < max, got min=%f max=%f.", *attrMin, *attrMax),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "min and max",
+                    ("min=" + std::to_string(*attrMin) + ", max=" + std::to_string(*attrMax)).c_str(),
+                    "min must be less than max"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((*attrNumBits < 2 || *attrNumBits > 16),
-                OP_LOGE(context->GetNodeName(), "FakeQuantWithMinMaxArgsGradient num_bits must be in [2,16], got %ld.",
-                        *attrNumBits),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (*attrNumBits < 2 || *attrNumBits > 16),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "num_bits", std::to_string(*attrNumBits).c_str(),
+                                              "num_bits must be in [2, 16]"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -72,26 +77,41 @@ static graphStatus InferShapeForFakeQuantWithMinMaxArgsGradient(gert::InferShape
     const bool gradUnknownRank = Ops::Base::IsUnknownRank(*gradShape);
     const bool xUnknownRank = Ops::Base::IsUnknownRank(*xShape);
     OP_CHECK_IF(!gradUnknownRank && !xUnknownRank && gradShape->GetDimNum() != xShape->GetDimNum(),
-                OP_LOGE(context, "gradients and x must have identical shape."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        xShape->GetDimNum() > MAX_RANK,
-        OP_LOGE(context, "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.", xShape->GetDimNum()),
-        return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "gradients and x",
+                                                          ("rank " + std::to_string(gradShape->GetDimNum()) +
+                                                           " vs rank " + std::to_string(xShape->GetDimNum()))
+                                                              .c_str(),
+                                                          "gradients and x must have identical rank"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xShape->GetDimNum() > MAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x",
+                                                         std::to_string(xShape->GetDimNum()).c_str(),
+                                                         "the rank of x must be in [0, 8]"),
+                return ge::GRAPH_FAILED);
     // x为未知rank时跳过了rank相等校验，gradients的超秩须在此独立拦截（Host门禁）
-    OP_CHECK_IF(
-        !gradUnknownRank && gradShape->GetDimNum() > MAX_RANK,
-        OP_LOGE(context, "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.", gradShape->GetDimNum()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!gradUnknownRank && gradShape->GetDimNum() > MAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "gradients",
+                                                         std::to_string(gradShape->GetDimNum()).c_str(),
+                                                         "the rank of gradients must be in [0, 8]"),
+                return ge::GRAPH_FAILED);
     if (!gradUnknownRank && !xUnknownRank) {
         for (size_t i = 0; i < xShape->GetDimNum(); ++i) {
             // 未知维（-1）视为通配，仅双侧已知且不等时才判定不一致
             OP_CHECK_IF(gradShape->GetDim(i) != xShape->GetDim(i) && gradShape->GetDim(i) != ge::UNKNOWN_DIM &&
                             xShape->GetDim(i) != ge::UNKNOWN_DIM,
-                        OP_LOGE(context, "gradients and x must have identical shape."), return ge::GRAPH_FAILED);
+                        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                            context->GetNodeName(), "gradients and x",
+                            ("dim " + std::to_string(i) + ": " + std::to_string(gradShape->GetDim(i)) + " vs " +
+                             std::to_string(xShape->GetDim(i)))
+                                .c_str(),
+                            "gradients and x must have identical shape"),
+                        return ge::GRAPH_FAILED);
         }
     }
     OP_CHECK_IF((ValidateAttrsForFakeQuantWithMinMaxArgsGradient(context) != ge::GRAPH_SUCCESS),
-                OP_LOGE(context->GetNodeName(), "attribute validation failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s",
+                                       "attribute validation failed, see the previously reported error"),
+                return ge::GRAPH_FAILED);
 
     // y has same shape as x.
     *yShape = *xShape;
@@ -108,10 +128,12 @@ static ge::graphStatus InferDataTypeForFakeQuantWithMinMaxArgsGradient(gert::Inf
     // 两门禁独立拦截契约：Host 门禁独立拒绝非 float32 输入，而非仅由 tiling 兜底
     OP_CHECK_IF((context->GetInputDataType(INPUT_IDX_GRAD) != ge::DT_FLOAT ||
                  context->GetInputDataType(INPUT_IDX_X) != ge::DT_FLOAT),
-                OP_LOGE(context->GetNodeName(),
-                        "FakeQuantWithMinMaxArgsGradient only supports float32 inputs, got gradients=%d x=%d.",
-                        static_cast<int>(context->GetInputDataType(INPUT_IDX_GRAD)),
-                        static_cast<int>(context->GetInputDataType(INPUT_IDX_X))),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "gradients and x",
+                    ("gradients=" + ge::TypeUtils::DataTypeToSerialString(context->GetInputDataType(INPUT_IDX_GRAD)) +
+                     ", x=" + ge::TypeUtils::DataTypeToSerialString(context->GetInputDataType(INPUT_IDX_X)))
+                        .c_str(),
+                    "only float32 inputs are supported"),
                 return ge::GRAPH_FAILED);
     context->SetOutputDataType(OUTPUT_IDX_Y, ge::DT_FLOAT);
     return ge::GRAPH_SUCCESS;

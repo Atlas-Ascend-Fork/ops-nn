@@ -25,6 +25,8 @@
 #include <cstring>
 #include <limits>
 
+#include <graph/utils/type_utils.h>
+
 #include "../../op_kernel/arch35/fake_quant_with_min_max_args_gradient_struct.h"
 
 using namespace FakeQuantWithMinMaxArgsGradientOp;
@@ -68,20 +70,27 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::GetOpParam()
     const gert::Shape& gS = gShape->GetStorageShape();
     const gert::Shape& xS = xShape->GetStorageShape();
     OP_CHECK_IF((gS.GetDimNum() != xS.GetDimNum()),
-                OP_LOGE(context_->GetNodeName(), "gradients and x must have identical shape, got rank %zu vs %zu.",
-                        gS.GetDimNum(), xS.GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context_->GetNodeName(), "gradients and x",
+                    ("rank " + std::to_string(gS.GetDimNum()) + " vs rank " + std::to_string(xS.GetDimNum())).c_str(),
+                    "gradients and x must have identical rank"),
                 return ge::GRAPH_FAILED);
     for (size_t i = 0; i < xS.GetDimNum(); ++i) {
         OP_CHECK_IF((gS.GetDim(i) != xS.GetDim(i)),
-                    OP_LOGE(context_->GetNodeName(), "gradients and x must have identical shape, dim %zu: %ld vs %ld.",
-                            i, gS.GetDim(i), xS.GetDim(i)),
+                    OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                        context_->GetNodeName(), "gradients and x",
+                        ("dim " + std::to_string(i) + ": " + std::to_string(gS.GetDim(i)) + " vs " +
+                         std::to_string(xS.GetDim(i)))
+                            .c_str(),
+                        "gradients and x must have identical shape"),
                     return ge::GRAPH_FAILED);
     }
     // spec.yaml rank_range [0,8]：tiling 门禁独立拒绝超秩输入
-    OP_CHECK_IF((xS.GetDimNum() > 8),
-                OP_LOGE(context_->GetNodeName(), "FakeQuantWithMinMaxArgsGradient supports rank in [0,8], got %zu.",
-                        xS.GetDimNum()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (xS.GetDimNum() > 8),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xS.GetDimNum()).c_str(),
+                                                 "the rank of x must be in [0, 8]"),
+        return ge::GRAPH_FAILED);
 
     // 逐维累乘防溢出：各维 ≤ int64 极限时朴素累乘有符号溢出为 UB，先乘后查不可靠
     totalLen_ = 1;
@@ -98,7 +107,12 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::GetOpParam()
     OP_CHECK_NULL_WITH_CONTEXT(context_, gDesc);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
     OP_CHECK_IF((gDesc->GetDataType() != ge::DT_FLOAT || xDesc->GetDataType() != ge::DT_FLOAT),
-                OP_LOGE(context_->GetNodeName(), "FakeQuantWithMinMaxArgsGradient only supports float32 inputs."),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context_->GetNodeName(), "gradients and x",
+                    ("gradients=" + ge::TypeUtils::DataTypeToSerialString(gDesc->GetDataType()) +
+                     ", x=" + ge::TypeUtils::DataTypeToSerialString(xDesc->GetDataType()))
+                        .c_str(),
+                    "only float32 inputs are supported"),
                 return ge::GRAPH_FAILED);
 
     auto* attrs = context_->GetAttrs();
@@ -114,17 +128,21 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::GetOpParam()
     numBits_ = (attrNumBits != nullptr) ? *attrNumBits : 8;
     narrowRange_ = (attrNarrowRange != nullptr) ? *attrNarrowRange : false;
 
-    OP_CHECK_IF((std::isnan(fMin_) || std::isnan(fMax_) || std::isinf(fMin_) || std::isinf(fMax_)),
-                OP_LOGE(context_->GetNodeName(),
-                        "FakeQuantWithMinMaxArgsGradient requires finite min/max, got min=%f max=%f.", fMin_, fMax_),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((fMin_ >= fMax_),
-                OP_LOGE(context_->GetNodeName(),
-                        "FakeQuantWithMinMaxArgsGradient requires min < max, got min=%f max=%f.", fMin_, fMax_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (std::isnan(fMin_) || std::isnan(fMax_) || std::isinf(fMin_) || std::isinf(fMax_)),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "min and max",
+            ("min=" + std::to_string(fMin_) + ", max=" + std::to_string(fMax_)).c_str(), "min and max must be finite"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (fMin_ >= fMax_),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "min and max",
+            ("min=" + std::to_string(fMin_) + ", max=" + std::to_string(fMax_)).c_str(), "min must be less than max"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF((numBits_ < 2 || numBits_ > 16),
-                OP_LOGE(context_->GetNodeName(), "FakeQuantWithMinMaxArgsGradient num_bits must be in [2,16], got %ld.",
-                        numBits_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "num_bits",
+                                                      std::to_string(numBits_).c_str(), "num_bits must be in [2, 16]"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -268,14 +286,22 @@ ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::WriteTilingData()
 
 ge::graphStatus FakeQuantWithMinMaxArgsGradientTiling::DoTiling()
 {
-    OP_CHECK_IF((GetCompileInfo() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetCompileInfo failed."),
+    OP_CHECK_IF((GetCompileInfo() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s",
+                                       "GetCompileInfo failed, see the previously reported error"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((GetOpParam() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "GetOpParam failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CalcNudge() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CalcNudge failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF((CalcTiling() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "CalcTiling failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (GetOpParam() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "GetOpParam failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CalcNudge() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "CalcNudge failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (CalcTiling() != ge::GRAPH_SUCCESS),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "%s", "CalcTiling failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
     return WriteTilingData();
 }
 
