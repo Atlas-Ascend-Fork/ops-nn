@@ -50,4 +50,4 @@ REG_OP(SoftShrinkGrad)
 
 } // namespace ge
 
-#endif // OPS_OP_PROTO_INC_SOFTSHRINK_GRAD_H_
+#endif // OPS_OP_PROTO_INC_SOFT_SHRINK_GRAD_H_
