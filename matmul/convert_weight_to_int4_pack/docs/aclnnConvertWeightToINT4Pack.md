@@ -693,6 +693,7 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
 
     return 0;
   }
+  ```
 
 <!-- end id12 -->
 <!-- npu="950" id13 -->

@@ -695,6 +695,7 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
 
     return 0;
   }
+  ```
 
 <!-- end id12 -->
 <!-- npu="950" id13 -->
@@ -1241,7 +1242,6 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
       LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    ```
     // 8. (Boilerplate) Release the stream and other resources. The aclTensor and device memory are automatically released by unique_ptr.
     aclrtDestroyStream(stream);
     aclrtResetDevice(deviceId);
