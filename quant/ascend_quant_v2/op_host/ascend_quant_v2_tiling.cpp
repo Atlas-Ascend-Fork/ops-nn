@@ -511,7 +511,7 @@ void AscendQuantV2::CalcUBFactor(int64_t cacheLineNum)
     int64_t availableUb = static_cast<int64_t>(ubSize_) - static_cast<int64_t>(reserveUb_);
     int64_t maxBase = CalcMaxBaseLen(availableUb);
     maxBase = Ops::Base::FloorAlign(maxBase, cacheLineNum);
-    // block cut axis 0, means all dim 1 is continous, else each core handle blockFactor
+    // block cut axis 0, means all dim 1 is continuous, else each core handle blockFactor
     int64_t blockBase = blockAxis_ == 0 ? xInputShape_.GetDim(1) : blockFactor_;
     blockBase = Ops::Base::CeilAlign(blockBase, cacheLineNum);
     if (blockBase <= maxBase / g_HalfBase) {

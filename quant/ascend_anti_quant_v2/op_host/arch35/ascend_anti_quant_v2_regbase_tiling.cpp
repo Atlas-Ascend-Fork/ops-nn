@@ -484,7 +484,7 @@ void AscendAntiQuantV2Regbase::CalcPerChannelUBFactor(int64_t numPerCache)
     int64_t availableUb = static_cast<int64_t>(ubSize_) - reserveUb_;
     int64_t maxBase = CalcMaxBaseLen(availableUb);         // 一个UB能算的数
     maxBase = Ops::Base::FloorAlign(maxBase, numPerCache); // 用cacheLine对齐
-    // block cut axis 0, means all dim 1 is continous, else each core handle blockFactor
+    // block cut axis 0, means all dim 1 is continuous, else each core handle blockFactor
     int64_t blockBase = blockAxis_ == 0 ? xInputShape_.GetDim(1) : blockFactor_; // block的宽度，n方向
     blockBase = Ops::Base::CeilAlign(blockBase, numPerCache);                    // 用cacheLine对齐
     // 至少能放下2行时走第一分支
