@@ -69,6 +69,24 @@ def pack_as_bf16(arr_fp32):
     return bf16_u16
 
 
+def clean_generated_bin_files():
+    dtypes = ("float32", "float16", "bfloat16")
+    suffixes = (
+        "x_t_group_normalization_grad",
+        "dy_t_group_normalization_grad",
+        "gamma_t_group_normalization_grad",
+        "mean_t_group_normalization_grad",
+        "rstd_t_group_normalization_grad",
+        "golden_t_group_normalization_grad",
+        "output_t_group_normalization_grad",
+    )
+    for d_type in dtypes:
+        for suffix in suffixes:
+            file_name = f"{d_type}_{suffix}.bin"
+            if os.path.isfile(file_name):
+                os.remove(file_name)
+
+
 def gen_data_and_golden(shape_str, d_type="float32"):
     d_type_dict = {
         "float32": np.float32,
@@ -90,6 +108,8 @@ def gen_data_and_golden(shape_str, d_type="float32"):
     golden = group_normalization_grad_golden(
         tmp_x, tmp_dy, tmp_gamma, tmp_mean, tmp_rstd
     )
+
+    clean_generated_bin_files()
 
     if d_type == "bfloat16":
         pack_as_bf16(tmp_x).tofile("bfloat16_x_t_group_normalization_grad.bin")
@@ -117,5 +137,4 @@ if __name__ == "__main__":
     if len(sys.argv) < 3:
         print("Usage: gen_data.py <shape_str> <d_type>")
         exit(1)
-    os.system("rm -rf *.bin")
     gen_data_and_golden(sys.argv[1], sys.argv[2])
