@@ -17,7 +17,7 @@
 
 - Operator function: the input `x` can be grouped by `group_list` (when `group_list` is absent the whole tensor is treated as a single group, i.e. Per-Tensor). For each group the maximum absolute value `amax` of `|x|` is computed, and the quantized result `y` is produced. Passing `scale` selects static quantization; omitting it selects dynamic quantization, in which case the quantization coefficient `y_scale` is additionally output. `amax` is a required output.
 
-  Compared with [GroupedQuantMax](../grouped_quant_max/README.md), V2 provides three extra capabilities: "optional scale coefficient, optional group_list grouping, and y_scale output for dynamic quantization"; `amax` is upgraded to a required output, and the new attribute `dst_type_max` is added.
+  Compared with [GroupedQuantMax](../grouped_quant_max/README_en.md), V2 provides three extra capabilities: "optional scale coefficient, optional group_list grouping, and y_scale output for dynamic quantization"; `amax` is upgraded to a required output, and the new attribute `dst_type_max` is added.
 
   | `scale` | `group_list` | Mode | Output |
 | :----------------: | :----------------: |  ---------------- | ------------------------------------------------- |
