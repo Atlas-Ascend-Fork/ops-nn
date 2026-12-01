@@ -30,6 +30,9 @@ Preprocesses the input weight data to convert the layout of low-bit data from sp
 <!-- npu="A3,910b" id7 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Weight input data of the INT32 data type is packed into tightly packed INT4 data.
 <!-- end id7 -->
+<!-- npu="A3" id17 -->
+- <term>Atlas A3 products</term> also support packing FLOAT weight into tightly packed FLOAT4_E2M1 data.
+<!-- end id17 -->
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT products</term>: Packs the weight of the INT32 type into tightly packed INT4, and packs the weight of the FLOAT type into tightly packed FLOAT4_E2M1.
 
@@ -85,7 +88,7 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
       <td>Input</td>
       <td>Low-bit quantized weight of Matmul-like operators, where the 32-bit type carries 4-bit weight values.</td>
       <td>-</td>
-      <td>INT32</td>
+      <td>INT32 or FLOAT (see Constraints for applicable products)</td>
       <td>ND</td>
       <td>2-3</td>
       <td>-</td>
@@ -95,7 +98,7 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
       <td>Output</td>
       <td>Low-bit quantized weight of Matmul-like operators, where the weight values are 4-bit and tightly packed.</td>
       <td>-</td>
-      <td>INT4,INT32</td>
+      <td>INT4, INT32, or FLOAT4_E2M1 (see Constraints for applicable products)</td>
       <td>ND,FRACTAL_NZ</td>
       <td>-</td>
       <td>-</td>
@@ -223,6 +226,14 @@ aclnnStatus aclnnConvertWeightToINT4Pack(
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>: aclnnConvertWeightToINT4Pack defaults to a deterministic implementation.
 
   <!-- end id9 -->
+
+<!-- npu="A3" id18 -->
+- <term>Atlas A3 products</term> also support FLOAT weight with FLOAT4_E2M1 weightInt4Pack.
+<!-- end id18 -->
+
+<!-- npu="A3,910b" id16 -->
+- On <term>Atlas A2 products</term> and <term>Atlas A3 products</term>, for a three-dimensional weight with logical shape [g, dim0, dim1], the FRACTAL_NZ storage shape is [g, ⌈dim1/64⌉, ⌈dim0/16⌉, 16, 64] for INT4 output, or [g, ⌈dim1/64⌉, ⌈dim0/16⌉, 16, 8] for INT32 output. g is the group dimension, and each group is padded and packed independently.
+<!-- end id16 -->
 
 - The relationships between data types and data formats of parameters are as follows:
 
