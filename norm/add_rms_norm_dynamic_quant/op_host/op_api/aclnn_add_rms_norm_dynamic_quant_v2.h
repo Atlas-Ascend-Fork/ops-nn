@@ -55,19 +55,19 @@ extern "C" {
  * 支持非连续的Tensor，数据格式支持ND。
  * @param [in] epsilon: double 类型，层归一化中用到的防止除0的参数。
  * @param [in] outputMask: 数据类型支持支持传空指针或长度为2的BOOL数组，表示输出的掩码。
- * @param [in] y1Out:
+ * @param [out] y1Out:
  * 公式中的输出`y1`，数据类型支持INT8,INT4，shape需要与x1一致。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] y2Out:
+ * @param [out] y2Out:
  * 公式中的输出`y2`，数据类型支持INT8,INT4，shape需要与x1一致。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] xOut:
+ * @param [out] xOut:
  * 公式中的输出`x`，数据类型支持BFLOAT、FLOAT16且需要与x1一致，shape需要与x1一致。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] scale1Out:
+ * @param [out] scale1Out:
  * 公式中的输出`scale1`，数据类型支持FLOAT，shape需要与x1除最后一维一致。
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] scale2Out:
+ * @param [out] scale2Out:
  * 公式中的输出`scale2`，数据类型支持FLOAT，shape需要与x1除最后一维一致。
  * 支持非连续的Tensor，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
