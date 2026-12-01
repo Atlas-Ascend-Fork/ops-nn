@@ -106,6 +106,12 @@ pip install cann_ops_nn_custom-*.whl
 pip uninstall cann-ops-nn-custom
 ```
 
+**注意事项：**
+
+- **子包公开入口需挂标记**：子包算子的Python公开入口末尾必须添加`<接口名>._cann_ops_nn_public_entry_ = True`（见开发规范3.2节）。缺标记时，顶层调用`cann_ops_nn.<接口名>`退回dispatcher裸句柄（走整包旧schema），而`cann_ops_nn.ops.<接口名>`走子包新入口，两条路径行为不一致。
+- **dispatcher注册是进程级的**：schema与kernel在import时注册，进程内不可修改。安装/升级子包（含修改同名算子的schema，如新增参数）后必须**重启进程**，运行中的长驻进程感知不到新装的包。
+- **覆盖仅在自动发现链路内生效**：子包优先级来自`ops/__init__.py`的entry point发现；直接`import`整包旧模块路径会绕过覆盖，导致同名算子重复注册（后import者在`@impl`处抛RuntimeError，且仅记DEBUG日志，默认日志级别下静默）。
+
 ## 目录结构
 
 ```
@@ -145,9 +151,10 @@ import cann_ops_nn
 # 初始化 NPU 张量
 x = torch.randn(16, 32, dtype=torch.float16).npu()
 
-# 调用算子（两种方式等价）
+# 调用算子（两种方式均经 dispatcher 调度；调用路径说明见
+# docs/torch_extension_guidelines.md 3.5 节）
 result = cann_ops_nn.swiglu_group(x)
-result = cann_ops_nn.ops.swiglu_group(x)
+result = torch.ops.cann_ops_nn.swiglu_group(x)
 
 print(result.shape)  # torch.Size([16, 16])
 ```

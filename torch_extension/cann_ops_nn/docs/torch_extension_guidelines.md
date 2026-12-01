@@ -211,8 +211,9 @@ nn仓的算子采用**分布式目录结构**：每个算子的torch_extension�
 4. **对外接口**：提供面向用户的函数，负责参数整理、默认值处理等，最终调用`torch.ops.cann_ops_nn.<算子名>(...)`通过dispatcher调度。
 5. **对外api必须书写注释（docstring）**：每个对外导出的接口都要有docstring，至少覆盖「功能说明、各参数含义/shape/dtype/取值范围、返回值说明」。
 6. Meta实现、dispatcher、对外函数三者的参数顺序与默认值必须与schema一致。
+7. **公开入口必须挂标记**：对外接口函数末尾必须添加`<接口名>._cann_ops_nn_public_entry_ = True`。包根`cann_ops_nn/__init__.py`解析顶层属性（如`cann_ops_nn.swiglu_group`）时，仅把带该标记的函数识别为公开入口并优先导出；缺标记时退回dispatcher裸句柄（`torch.ops.cann_ops_nn.<算子名>`），入口层的类型拦截/参数校验被绕过，且`cann_ops_nn.<接口名>`与`cann_ops_nn.ops.<接口名>`两条调用路径行为不一致（详见[3.5](#35-顶层属性解析与运行时注意事项)）。
 
-   Python前端的典型骨架（参考`swiglu_group.py`）：
+   Python前端的典型骨架（完整范例参考`add_rms_norm_dynamic_quant.py`）：
 
    ```python
    import torch
@@ -244,9 +245,21 @@ nn仓的算子采用**分布式目录结构**：每个算子的torch_extension�
 
 
    @impl(get_as_library(), builder.name, "PrivateUse1")
-   def swiglu_group(x, *, weight=None, group_index=None, clamp_limit=-1.0):
+   def _swiglu_group_npu(x, *, weight=None, group_index=None, clamp_limit=-1.0):
        op_module = builder.load()
        return op_module.swiglu_group(x, weight, group_index, clamp_limit)
+
+
+   def swiglu_group(x, *, weight=None, group_index=None, clamp_limit=-1.0):
+       """SwigluGroup fused operator on NPU."""
+       return torch.ops.cann_ops_nn.swiglu_group(
+           x, weight=weight, group_index=group_index, clamp_limit=clamp_limit
+       )
+
+
+   # 顶层属性解析依据该标记优先导出本入口（而非 dispatcher 裸句柄），缺标记时
+   # cann_ops_nn.<接口名> 与 cann_ops_nn.ops.<接口名> 行为不一致
+   swiglu_group._cann_ops_nn_public_entry_ = True
    ```
 
 ### 3.3 图模式Converter（`graph_convert_${op_api}.py`）
@@ -278,6 +291,19 @@ nn仓的算子采用**分布式目录结构**：每个算子的torch_extension�
    ```
 
    `cann_ops_nn/__init__.py`（包根层）通过`from . import ops`触发所有算子的自动发现与加载，用户可通过`cann_ops_nn.<接口名>`直接访问。
+
+### 3.5 顶层属性解析与运行时注意事项
+
+`cann_ops_nn.<接口名>`（包根顶层属性）的解析规则，与`cann_ops_nn.ops.<接口名>`（`ops`子模块属性）可能解析到**不同对象**：
+
+1. 优先返回带`_cann_ops_nn_public_entry_`标记的公开入口：入口先做原始类型拦截，再委托`torch.ops.cann_ops_nn.<算子名>`调度；
+2. 无标记或不可调用时，退回dispatcher裸句柄。此时入口层校验被绕过，且与`cann_ops_nn.ops.<接口名>`（自动发现绑定的函数）行为不一致。**子包算子尤其注意**：漏挂标记时，顶层调用走旧schema裸句柄、`ops`路径走新入口，表现为"同一个算子两条路径行为不同"。
+
+其他运行时注意事项：
+
+- **dispatcher注册是进程级的**：schema与kernel在import时注册，进程内不可变更。安装/升级整包或子包（含修改schema，如新增参数）后必须**重启进程**才生效，运行中的长驻进程感知不到新装的包。
+- **同名算子禁止双源加载**：子包对整包同名算子的覆盖仅在算子自动发现链路（`ops/__init__.py`的entry point/目录扫描）内生效；直接`import`旧模块路径会绕过覆盖，造成同名算子重复注册——后import的模块在`@impl`处抛RuntimeError，且该异常仅记DEBUG日志（默认日志级别下**静默**），dispatcher中保留先注册者的schema与kernel。
+- **排查手段**：排查加载问题时先`logging.basicConfig(level=logging.DEBUG)`观察`Op '<name>' failed to load`；用`torch.ops.cann_ops_nn.<算子名>._schema`确认进程内注册的schema，用`torch._C._dispatch_dump("cann_ops_nn::<算子名>")`确认kernel注册来源。
 
 ## 4. 文档规范（`docs/zh/${op_api}.md`）
 

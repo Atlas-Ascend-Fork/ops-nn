@@ -211,8 +211,9 @@ The Python frontend manages JIT compilation, schema/meta registration, and publi
 4. **Public API**: provide user-facing functions that handle parameter arrangement, default value processing, and so on, and finally call `torch.ops.cann_ops_nn.<operator name>(...)` for dispatcher scheduling.
 5. **Public APIs must carry docstrings**: every exported public API needs a docstring that covers at least the function description, the meaning/shape/dtype/value range of each parameter, and the return value description.
 6. The parameter order and default values of the Meta implementation, the dispatcher, and the public function must match the schema.
+7. **The public entry must carry the marker**: append `<API name>._cann_ops_nn_public_entry_ = True` at the end of the public API function. When the package root `cann_ops_nn/__init__.py` resolves a top-level attribute (such as `cann_ops_nn.swiglu_group`), only functions carrying this marker are recognized as public entries and exported with priority; without the marker, resolution falls back to the raw dispatcher handle (`torch.ops.cann_ops_nn.<operator name>`), bypassing the type interception/parameter validation of the entry, and `cann_ops_nn.<API name>` and `cann_ops_nn.ops.<API name>` behave inconsistently (see [3.5](#35-top-level-attribute-resolution-and-runtime-notes)).
 
-   Typical skeleton of the Python frontend (see `swiglu_group.py`):
+   Typical skeleton of the Python frontend (for a complete example, see `add_rms_norm_dynamic_quant.py`):
 
    ```python
    import torch
@@ -244,9 +245,22 @@ The Python frontend manages JIT compilation, schema/meta registration, and publi
 
 
    @impl(get_as_library(), builder.name, "PrivateUse1")
-   def swiglu_group(x, *, weight=None, group_index=None, clamp_limit=-1.0):
+   def _swiglu_group_npu(x, *, weight=None, group_index=None, clamp_limit=-1.0):
        op_module = builder.load()
        return op_module.swiglu_group(x, weight, group_index, clamp_limit)
+
+
+   def swiglu_group(x, *, weight=None, group_index=None, clamp_limit=-1.0):
+       """SwigluGroup fused operator on NPU."""
+       return torch.ops.cann_ops_nn.swiglu_group(
+           x, weight=weight, group_index=group_index, clamp_limit=clamp_limit
+       )
+
+
+   # The top-level attribute resolution uses this marker to export this entry with
+   # priority (instead of the raw dispatcher handle). Without the marker,
+   # cann_ops_nn.<API name> and cann_ops_nn.ops.<API name> behave inconsistently.
+   swiglu_group._cann_ops_nn_public_entry_ = True
    ```
 
 ### 3.3 Graph-mode Converter (`graph_convert_${op_api}.py`)
@@ -278,6 +292,19 @@ Public export has two levels:
    ```
 
    `cann_ops_nn/__init__.py` (the package root layer) triggers automatic discovery and loading of all operators through `from . import ops`. Users can access them directly through `cann_ops_nn.<API name>`.
+
+### 3.5 Top-level Attribute Resolution and Runtime Notes
+
+`cann_ops_nn.<API name>` (a package-root top-level attribute) and `cann_ops_nn.ops.<API name>` (an `ops` submodule attribute) may resolve to **different objects**:
+
+1. A public entry carrying the `_cann_ops_nn_public_entry_` marker is returned with priority: the entry performs raw type interception first and then delegates to `torch.ops.cann_ops_nn.<operator name>` for scheduling.
+2. Without the marker (or if not callable), resolution falls back to the raw dispatcher handle. The entry-layer validation is bypassed, and the behavior differs from `cann_ops_nn.ops.<API name>` (the function bound by automatic discovery). **Sub-package operators take special note**: with a missing marker, the top-level call goes through the old-schema raw handle while the `ops` path goes through the new entry, manifesting as "the same operator behaves differently on two call paths".
+
+Other runtime notes:
+
+- **Dispatcher registration is process-level**: schemas and kernels are registered at import time and cannot be changed within a process. After installing/upgrading the full package or a sub-package (including schema modifications such as adding parameters), the **process must be restarted** for the changes to take effect; a long-running process is not aware of newly installed packages.
+- **Same-named operators must not be loaded from two sources**: the sub-package override of a same-named full-package operator only takes effect within the automatic discovery chain (`ops/__init__.py` entry point / directory scan); directly `import`ing an old module path bypasses the override and causes duplicate registration of the same-named operator — the module imported later raises a RuntimeError at `@impl`, and the exception is only logged at DEBUG level (**silent** under the default log level), leaving the first registrant's schema and kernel in the dispatcher.
+- **Troubleshooting**: first run `logging.basicConfig(level=logging.DEBUG)` and watch for `Op '<name>' failed to load`; use `torch.ops.cann_ops_nn.<operator name>._schema` to check the schema registered in the process, and `torch._C._dispatch_dump("cann_ops_nn::<operator name>")` to check the kernel registration source.
 
 ## 4. Documentation Guidelines (`docs/zh/${op_api}.md`)
 

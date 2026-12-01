@@ -108,6 +108,12 @@ pip install cann_ops_nn_custom-*.whl
 pip uninstall cann-ops-nn-custom
 ```
 
+**Notes:**
+
+- **Sub-package public entries must carry the marker**: append `<API name>._cann_ops_nn_public_entry_ = True` at the end of the Python public entry of a sub-package operator (see section 3.2 of the development guidelines). Without the marker, the top-level call `cann_ops_nn.<API name>` falls back to the raw dispatcher handle (using the old schema of the full package), while `cann_ops_nn.ops.<API name>` goes through the new sub-package entry — the two paths behave inconsistently.
+- **Dispatcher registration is process-level**: schemas and kernels are registered at import time and cannot be changed within a process. After installing/upgrading a sub-package (including schema modifications to a same-named operator, such as adding parameters), the **process must be restarted**; a long-running process is not aware of the newly installed package.
+- **The override only takes effect within the automatic discovery chain**: the sub-package priority comes from the entry point discovery in `ops/__init__.py`; directly `import`ing an old module path of the full package bypasses the override and causes duplicate registration of the same-named operator (the module imported later raises a RuntimeError at `@impl`, which is only logged at DEBUG level and is silent under the default log level).
+
 ## Directory Structure
 
 ```
@@ -147,9 +153,10 @@ import cann_ops_nn
 # Initialize an NPU tensor
 x = torch.randn(16, 32, dtype=torch.float16).npu()
 
-# Call the operator (the two methods are equivalent)
+# Call the operator (both forms go through the dispatcher; see section 3.5 of
+# docs/torch_extension_guidelines_en.md for details on call paths)
 result = cann_ops_nn.swiglu_group(x)
-result = cann_ops_nn.ops.swiglu_group(x)
+result = torch.ops.cann_ops_nn.swiglu_group(x)
 
 print(result.shape)  # torch.Size([16, 16])
 ```
