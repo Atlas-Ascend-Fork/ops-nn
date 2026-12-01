@@ -25,7 +25,7 @@
 
 - 接口功能：
 
-  对输入`x`执行SwiGLU后进行分组低比特量化，支持Block FP8、MX FP8、HiFloat8静态量化和HiFloat8动态量化。`group_list_type=2`底层调用`aclnnSwigluGroupQuantV3`。默认`group_list_type=1`时，`quant_mode=5`调用`aclnnSwigluGroupQuantV2`，其余模式调用`aclnnSwigluGroupQuant`。
+  对输入`x`执行SwiGLU后进行分组低比特量化，支持Block FP8（`quant_mode=0`）、MX FP8（`quant_mode=1`）、HiFloat8静态量化（`quant_mode=2`）、HiFloat8动态量化（`quant_mode=3`）和MX V2 FP8（`quant_mode=5`）五种量化模式。`group_list_type=2`底层调用`aclnnSwigluGroupQuantV3`。默认`group_list_type=1`时，`quant_mode=5`调用`aclnnSwigluGroupQuantV2`，其余模式调用`aclnnSwigluGroupQuant`。
 
 - 计算流程：
 
@@ -63,14 +63,14 @@ cann_ops_nn.swiglu_group_quant(
 | `x` | Tensor | 必选 | SwiGLU输入，最后一维会被均分为两部分。 | `torch.float16`、`torch.bfloat16`（quant_mode为2/3时额外支持`torch.float32`） | quant_mode=5仅支持2维；其他模式为2-8维（quant_mode为1时为2-7维） |
 | `weight` | Tensor | 可选 | 逐token权重，非空时乘到SwiGLU结果上，加权后的结果用于量化。 | quant_mode=5支持`torch.float16`、`torch.bfloat16`、`torch.float32`，其他模式仅支持`torch.float32` | 1-8维，元素个数等于`x`除最后一维外的元素个数 |
 | `group_index` | Tensor | 可选 | 每组的token数。二元组格式只读取第二列count。 | `torch.int64` | `[G]`或`[E, 2]` |
-| `scale` | Tensor | 可选 | HiFloat8静态量化使用的scale，仅quant_mode为2时使用。 | `torch.float32` | 1维 |
+| `scale` | Tensor | 可选（`quant_mode=2`时必选） | HiFloat8静态量化使用的scale，仅`quant_mode=2`时使用。 | `torch.float32` | 1维 |
 | `dst_type` | int | 可选 | 目标量化类型的torch dtype编码，默认`291`。 | - | - |
 | `quant_mode` | int | 可选 | 量化模式，支持`0`、`1`、`2`、`3`、`5`。其中`1`为原MX公式，`5`为MX V2公式。 | - | - |
 | `block_size` | int | 可选 | 量化块大小，`0`表示使用模式默认值。 | - | - |
-| `round_scale` | bool | 可选 | MX量化是否将scale舍入为2的幂。 | - | - |
+| `round_scale` | bool | 可选 | MX量化是否将scale舍入为2的幂，默认`False`；`quant_mode=1/5`时必须为`True`。 | - | - |
 | `clamp_limit` | float | 可选 | SwiGLU计算前的截断阈值，默认`-1.0`表示不启用截断。 | - | - |
-| `dst_type_max` | float | 可选 | HiFloat8动态量化计算scale时使用的最大有限值。 | - | - |
-| `output_origin` | bool | 可选 | 是否返回weight加权前的SwiGLU结果。 | - | - |
+| `dst_type_max` | float | 可选 | HiFloat8动态量化计算scale时使用的最大有限值，默认`15.0`，须为正有限值；仅`quant_mode=3`生效。 | - | - |
+| `output_origin` | bool | 可选 | 是否返回weight加权前的SwiGLU结果，默认`False`。 | - | - |
 | `alpha` | float | 可选 | Sigmoid输入的缩放系数，默认值为`1.0`，仅`quant_mode=5`生效。 | - | - |
 | `bias` | float | 可选 | SwiGLU第二分支的加法偏置，默认值为`0.0`，仅`quant_mode=5`生效。 | - | - |
 | `group_list_type` | int | 可选 | `1`（默认）使用一维count列表`[G]`。`2`要求传入`[E, 2]`的`[group_id, count]`二元组。 | - | - |
@@ -101,8 +101,8 @@ cann_ops_nn.swiglu_group_quant(
 
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
-| `y` | Tensor | 量化输出。 | 参见`quant_mode 与 dst_type` | `x.shape[:-1] + [D/2]` |
-| `y_scale` | Tensor | 量化scale输出。 | 参见`quant_mode 与 dst_type` | `quant_mode=0`为`x.shape[:-1] + [ceil((D/2)/128)]`；`quant_mode=1/5`为`x.shape[:-1] + [ceil(ceil((D/2)/32)/2), 2]`；`quant_mode=2`为`[0]`；`quant_mode=3`为`[group_index.shape[0]]`或`[1]` |
+| `y` | Tensor | 量化输出。 | 参见“quant_mode 与 dst_type”章节 | `x.shape[:-1] + [D/2]` |
+| `y_scale` | Tensor | 量化scale输出。 | 参见“quant_mode 与 dst_type”章节 | `quant_mode=0`为`x.shape[:-1] + [ceil((D/2)/128)]`；`quant_mode=1/5`为`x.shape[:-1] + [ceil(ceil((D/2)/32)/2), 2]`；`quant_mode=2`为`[0]`；`quant_mode=3`为`[group_index.shape[0]]`或`[1]` |
 | `y_origin` | Tensor | weight加权前的SwiGLU结果或占位Tensor。 | 与`x`相同 | `output_origin=True`时为`x.shape[:-1] + [D/2]`，否则为`[0]` |
 
 其中`D = x.shape[-1]`。
@@ -111,8 +111,8 @@ cann_ops_nn.swiglu_group_quant(
 
 - 该接口支持单算子模式和TorchAir图模式调用。
 - `x`、`weight`、`group_index`、`scale`均需为NPU Tensor；可选Tensor可以传`None`。
-- quant_mode=5时输入`x`仅支持二维`[T,D]`，高于二维直接报错；其他模式为2-8维（quant_mode为1时为2-7维）。quant_mode=5时最后一维`D`必须大于等于64且能被64整除；其他模式仍要求`D`大于等于256且能被256整除。
-- `dst_type`支持FP8和HiFloat8对应的torch dtype编码，详见`dst_type 编码说明`。
+- quant_mode=5时输入`x`仅支持二维`[T,D]`，高于二维直接报错；其他模式为2-8维（quant_mode为1时为2-7维）。最后一维`D`的约束按量化模式区分：quant_mode=0时`D`必须大于等于256且能被256整除；quant_mode=1/5时`D`必须大于等于64且能被64整除；quant_mode=2/3时`D`必须为正偶数。
+- `dst_type`支持FP8和HiFloat8对应的torch dtype编码，详见“dst_type 编码说明”章节。
 - `quant_mode=0`时仅支持FP8输出，`dst_type`支持`23`、`24`、`291`、`292`，`block_size`支持`0`或`128`。
 - `quant_mode=1`时支持FP8输出，`dst_type`支持`23`、`24`、`291`、`292`，`block_size`支持`0`或`32`，`round_scale`必须为`True`。
 - `quant_mode=5`时使用MX V2量化公式，仅支持FP8输出；`block_size`支持`0`或`32`，`round_scale`必须为`True`，要求`group_list_type=1`且`group_index`和`scale`为`None`。
@@ -139,7 +139,11 @@ cann_ops_nn.swiglu_group_quant(
   import torch_npu
   import cann_ops_nn.ops
 
+  # 单算子模式调用: Block FP8量化示例
+  # x: [8, 512] float16 NPU Tensor, 最后一维512将被均分为两部分(每部分256)
   x = torch.randn(8, 512, dtype=torch.float16).npu()
+  # dst_type=291: torch_npu.float8_e5m2; block_size=128: Block FP8量化块大小
+  # 返回三元组: y为量化输出[8, 256]; y_scale为float32量化scale; y_origin为占位Tensor(output_origin=False时为空)
   y, y_scale, y_origin = torch.ops.cann_ops_nn.swiglu_group_quant(
       x,
       dst_type=291,
@@ -156,6 +160,7 @@ cann_ops_nn.swiglu_group_quant(
   import torchair
   import cann_ops_nn.ops
 
+  # 图模式(torchair)调用: 与单算子模式等价的Block FP8量化, 经torch.compile整图编译执行
   class Model(torch.nn.Module):
       def forward(self, x):
           y, y_scale, _ = torch.ops.cann_ops_nn.swiglu_group_quant(

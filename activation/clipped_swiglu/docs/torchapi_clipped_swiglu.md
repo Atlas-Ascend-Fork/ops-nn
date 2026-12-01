@@ -63,7 +63,7 @@
      A = x[ : , : h], \quad B = x[ : , h : ]
      $$
 
-  4. 根据 `alpha`、`limit`、`bias`、`clamp_mode` 进行变体 SwiGLU 计算：
+  4. 根据 `alpha`、`limit`、`bias`、`clamp_mode` 进行变体 SwiGLU 计算（`alpha`、`bias` 仅在 `clamp_mode=0` 时生效，`clamp_mode=1` 时二者不参与计算）：
 
      当 `clamp_mode=0`（clamp 操作在 silu 之前）：
 
@@ -126,9 +126,9 @@ cann_ops_nn.clipped_swiglu(
 | `x` | Tensor | 必选 | 公式中的输入 `x`，在 `dim` 对应维度上必须为偶数。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8 维 |
 | `group_index` | Tensor | 可选 | 公式中的 `group_index`。第 `i` 个元素代表第 `i` 组需要处理 `x` 的 batch 数量。传入 `None` 表示不分组。 | `torch.int64` | 1 维，每个元素必须为大于等于 0 的整数，所有元素之和必须大于 0，且必须小于等于 `x` 的 shape 中 `dim` 轴之前所有维度的乘积（即总行数）；当 `dim=0` 时，`dim` 轴之前无维度，该乘积视为 1，所有元素之和必须大于 0 且小于等于 1。支持的 group 分组数量由 UB 空间大小决定。 |
 | `dim` | int | 可选 | 对 `x` 进行合轴以及切分的维度序号，取值范围 `[-x.dim(), x.dim()-1]`。默认值 `-1`。 | - | - |
-| `alpha` | float | 可选 | 变体 SwiGLU 的缩放参数，建议值 `1.702`。默认值 `1.702`。 | - | - |
+| `alpha` | float | 可选 | 变体 SwiGLU 的缩放参数，建议值 `1.702`。默认值 `1.702`。仅 `clamp_mode=0` 时生效。 | - | - |
 | `limit` | float | 可选 | 变体 SwiGlu 的门限值，必须大于 0，建议值 `7.0`。默认值 `7.0`。 | - | - |
-| `bias` | float | 可选 | 变体 SwiGlu 的偏差参数，建议值 `1.0`。默认值 `1.0`。 | - | - |
+| `bias` | float | 可选 | 变体 SwiGlu 的偏差参数，建议值 `1.0`。默认值 `1.0`。仅 `clamp_mode=0` 时生效。 | - | - |
 | `interleaved` | bool | 可选 | 切分 `x` 的方式。`True` 表示奇偶切分，`False` 表示前后切分。默认值 `True`。 | - | - |
 | `clamp_mode` | int | 可选 | clamp 操作与 silu 操作的先后顺序。`0` 表示 clamp 在 silu 之前，`1` 表示 clamp 在 silu 之后。默认值 `0`。 | - | - |
 
@@ -136,7 +136,7 @@ cann_ops_nn.clipped_swiglu(
 
 | 参数名 | 参数类型 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- |
-| `y` | Tensor | ClippedSwiGLU 激活结果。 | 与 `x` 相同 | 与 `x` 相同，但 `dim` 对应维度上为 `x.shape[dim] // 2` |
+| `y` | Tensor | ClippedSwiGLU 激活结果。 | 与 `x` 相同 | 未传 `group_index` 时与 `x` 相同，但 `dim` 对应维度上为 `x.shape[dim] // 2`；传入 `group_index` 时输出 shape 不变，仅前 `sum(group_index)` 行参与计算，未覆盖行由 kernel 补零 |
 
 ## 约束说明
 
@@ -157,11 +157,16 @@ cann_ops_nn.clipped_swiglu(
   import torch_npu
   import cann_ops_nn
 
+  # 单算子模式调用: ClippedSwiGLU示例, clamp_mode=1(clamp在silu之后, 需底层V2接口支持)
+  # x: [32, 128] float16 NPU Tensor, 最后一维128均分为A/B两部分(各64)
+  # group_index: [2] int64, 每个元素为一组的token数(随机生成1-9), 未覆盖的行不参与计算
   x = torch.randn(32, 128, dtype=torch.float16).npu()
   group_index = torch.randint(1, 10, (2, ), dtype=torch.int64).npu()
 
+  # dim=-1沿最后一维切分; limit=7.0为clamp阈值; clamp_mode=1时alpha/bias不生效
   y = cann_ops_nn.clipped_swiglu(x, group_index=group_index, dim=-1, alpha=1.702, limit=7.0, bias=1.0, interleaved=True, clamp_mode=1)
 
+  # 预期输出: y.shape为(32, 64), dtype与x一致
   print("y:============", y.shape, y.cpu())
   ```
 
@@ -173,8 +178,7 @@ cann_ops_nn.clipped_swiglu(
   import torchair
   import cann_ops_nn
 
-  npu_backend = "npu"
-
+  # 图模式(torchair)调用: 与单算子模式等价的ClampedSwiglu计算, 经torch.compile整图编译执行
   class NetModel(torch.nn.Module):
       def __init__(self):
           super().__init__()

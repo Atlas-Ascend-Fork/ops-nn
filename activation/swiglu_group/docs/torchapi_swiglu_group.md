@@ -35,7 +35,7 @@
   y = silu(A) \times B = \frac{A}{1 + e^{-A}} \times B
   $$
 
-  当`clamp_limit > 0`时，先对`A`和`B`做截断；当`weight`非空时，对结果逐token乘以 `weight`。
+  当`clamp_limit > 0`时，先对`A`和`B`分别截断到`[-clamp_limit, clamp_limit]`；当`weight`非空时，对结果逐token乘以 `weight`。
 
 ## 函数原型
 
@@ -55,7 +55,7 @@ cann_ops_nn.swiglu_group(
 | --- | --- | --- | --- | --- | --- |
 | `x` | Tensor | 必选 | SwiGLU输入，最后一维会被均分为两部分。 | `torch.float16`、`torch.bfloat16`、`torch.float32` | 1-8维，最后一维为偶数 |
 | `weight` | Tensor | 可选 | 逐token权重，非空时乘到SwiGLU结果上。 | `torch.float32` | 1-8维，元素个数等于`x`除最后一维外的元素个数 |
-| `group_index` | Tensor | 可选 | count模式分组token数。 | `torch.int64` | 1维 |
+| `group_index` | Tensor | 可选 | count模式分组token数，第`i`个元素表示第`i`个group包含的token数，元素个数等于分组数，所有元素之和等于`x`除最后一维外的元素个数；每个元素需大于等于0；不传时为`None`，表示不按分组处理。 | `torch.int64` | 1维 |
 | `clamp_limit` | float | 可选 | 在激活前对A、B进行截断，默认值-1.0，传入-1.0表示不进行截断，启用截断时必须传入大于0的值。 | - | - |
 
 ## 返回值说明
@@ -86,12 +86,18 @@ cann_ops_nn.swiglu_group(
   import torch_npu
   import cann_ops_nn.ops
 
+  # 单算子模式调用: SwiGLU分组示例
+  # x: [8, 512] float16 NPU Tensor, 最后一维512均分为A/B两部分(各256)
+  # weight: [8] float32, 元素个数等于x除最后一维外的元素个数, 逐token乘到结果上
+  # group_index: [4, 4] int64, 两个分组各4个token(和为8, 与x行数一致)
   x = torch.randn(8, 512, dtype=torch.float16).npu()
   weight = torch.ones(8, dtype=torch.float32).npu()
   group_index = torch.tensor([4, 4], dtype=torch.int64).npu()
 
+  # clamp_limit=-1.0: 取默认值, 不启用截断
   y = torch.ops.cann_ops_nn.swiglu_group(
       x, weight=weight, group_index=group_index, clamp_limit=-1.0)
+  # 预期输出: y.shape为(8, 256), y.dtype与x一致
   print(y.shape, y.dtype)
   ```
 
@@ -103,6 +109,7 @@ cann_ops_nn.swiglu_group(
   import torchair
   import cann_ops_nn.ops
 
+  # 图模式(torchair)调用: 与单算子模式等价的SwiGLU计算, 经torch.compile整图编译执行
   class Model(torch.nn.Module):
       def forward(self, x):
           return torch.ops.cann_ops_nn.swiglu_group(x, clamp_limit=-1.0)

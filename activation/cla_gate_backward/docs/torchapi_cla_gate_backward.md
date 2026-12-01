@@ -109,7 +109,7 @@ cann_ops_nn.cla_gate_backward(
   import torch_npu
   import cann_ops_nn
 
-  # 构造输入：三路 TND 输入 [T, N, D]，两路 gate logits [T, N]，dtype 必须一致
+  # 构造输入: 三路 TND 输入 [T, N, D], 两路 gate logits [T, N], dtype 必须一致
   grad_merged = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()
   global_attn = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()
   local_attn = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()
