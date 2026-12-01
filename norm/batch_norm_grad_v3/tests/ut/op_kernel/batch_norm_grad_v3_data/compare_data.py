@@ -26,6 +26,11 @@ def compare_data(dx_dtype):
         dx = np.fromfile("./cce_cpu_dx.bin", np.float32)
         golden_dx = np.fromfile("./dx_golden.bin", np.float32)
 
+    if dx.size != golden_dx.size:
+        raise RuntimeError(
+            f"dx element count mismatch: output={dx.size}, golden={golden_dx.size}"
+        )
+
     check_dx = np.allclose(dx, golden_dx, 0.005, 0.005)
     if not check_dx:
         raise RuntimeError("dx compare failed")
