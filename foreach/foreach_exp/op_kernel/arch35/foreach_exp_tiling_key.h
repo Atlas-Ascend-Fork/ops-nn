@@ -25,15 +25,24 @@
 #define FOREACH_EXP_TPL_SCH_MODE_INT8 4
 #define FOREACH_EXP_TPL_SCH_MODE_UINT8 5
 
-ASCENDC_TPL_ARGS_DECL(ForeachExp, ASCENDC_TPL_UINT_DECL(schMode, 6, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_SCH_MODE_FLOAT,
-                                                        FOREACH_EXP_TPL_SCH_MODE_FLOAT16, FOREACH_EXP_TPL_SCH_MODE_BF16,
-                                                        FOREACH_EXP_TPL_SCH_MODE_INT16, FOREACH_EXP_TPL_SCH_MODE_INT8,
-                                                        FOREACH_EXP_TPL_SCH_MODE_UINT8));
+// The route is selected by the host tiling and decides which part of the tiling data the
+// kernel copies: FULL copies the whole struct for the legacy / flat paths, TENSOR_OWNED copies
+// only the header for the tensor-owned path.
+#define FOREACH_EXP_TPL_ROUTE_FULL 0
+#define FOREACH_EXP_TPL_ROUTE_TENSOR_OWNED 1
 
-ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_SCH_MODE_FLOAT,
-                                                          FOREACH_EXP_TPL_SCH_MODE_FLOAT16,
-                                                          FOREACH_EXP_TPL_SCH_MODE_BF16, FOREACH_EXP_TPL_SCH_MODE_INT16,
-                                                          FOREACH_EXP_TPL_SCH_MODE_INT8,
-                                                          FOREACH_EXP_TPL_SCH_MODE_UINT8)));
+ASCENDC_TPL_ARGS_DECL(ForeachExp,
+                      ASCENDC_TPL_UINT_DECL(schMode, 6, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_SCH_MODE_FLOAT,
+                                            FOREACH_EXP_TPL_SCH_MODE_FLOAT16, FOREACH_EXP_TPL_SCH_MODE_BF16,
+                                            FOREACH_EXP_TPL_SCH_MODE_INT16, FOREACH_EXP_TPL_SCH_MODE_INT8,
+                                            FOREACH_EXP_TPL_SCH_MODE_UINT8),
+                      ASCENDC_TPL_UINT_DECL(route, 1, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_ROUTE_FULL,
+                                            FOREACH_EXP_TPL_ROUTE_TENSOR_OWNED));
+
+ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(
+    ASCENDC_TPL_UINT_SEL(schMode, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_SCH_MODE_FLOAT, FOREACH_EXP_TPL_SCH_MODE_FLOAT16,
+                         FOREACH_EXP_TPL_SCH_MODE_BF16, FOREACH_EXP_TPL_SCH_MODE_INT16, FOREACH_EXP_TPL_SCH_MODE_INT8,
+                         FOREACH_EXP_TPL_SCH_MODE_UINT8),
+    ASCENDC_TPL_UINT_SEL(route, ASCENDC_TPL_UI_LIST, FOREACH_EXP_TPL_ROUTE_FULL, FOREACH_EXP_TPL_ROUTE_TENSOR_OWNED)));
 
 #endif // FOREACH_EXP_TILING_KEY_H
