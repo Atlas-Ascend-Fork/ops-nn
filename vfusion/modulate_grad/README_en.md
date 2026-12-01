@@ -112,4 +112,4 @@ None
 
 | Invocation method | Invocation sample | Description |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_modulatebackward](./examples/test_aclnn_modulatebackward.cpp) | Invokes the ModulateGrad operator through the [aclnnModulateBackward](../../vfusion/modulate_grad/docs/aclnnModulateBackward.md) API. |
+| aclnn invocation | [test_aclnn_modulatebackward](./examples/test_aclnn_modulatebackward.cpp) | Invokes the ModulateGrad operator through the [aclnnModulateBackward](../../vfusion/modulate_grad/docs/aclnnModulateBackward_en.md) API. |
