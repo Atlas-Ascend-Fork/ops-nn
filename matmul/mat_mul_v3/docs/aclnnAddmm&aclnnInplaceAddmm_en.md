@@ -348,7 +348,7 @@ aclnnStatus aclnnInplaceAddmm(
       <td>Input</td>
       <td>Refers to the input self and out in the formula.</td>
       <td><ul><li>The data type must satisfy the data type deduction rules with mat2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
-      <li>The shape of self must be the same as that of mat1@mat2.</li></ul></td>
+      <li>The shape of selfRef must be the same as that of mat1@mat2.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2</td>
@@ -358,7 +358,7 @@ aclnnStatus aclnnInplaceAddmm(
       <td>mat1</td>
       <td>Input</td>
       <td>Denotes the first matrix of the matrix multiplication, mat1 in the formula.</td>
-      <td><ul><li>The data type must satisfy the data type inference rules with selfRef (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The Reduce dimension of mat1 must have the same dimension size as the Reduce dimension of mat2.</li><li>Must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with mat2.</li> </ul></td>
+      <td><ul><li>The data type must satisfy the data type inference rules with selfRef (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The Reduce dimension of mat1 must have the same dimension size as the Reduce dimension of mat2.</li><li>The shape of mat1@mat2 must be the same as that of selfRef.</li> </ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2</td>
@@ -368,7 +368,7 @@ aclnnStatus aclnnInplaceAddmm(
       <td>mat2</td>
       <td>Input</td>
       <td>Denotes the second matrix of matrix multiplication, i.e., mat2 in the formula.</td>
-      <td><ul><li>The data type must satisfy the data type inference rules with selfRef (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The Reduce dimension of mat2 must have the same dimension size as the Reduce dimension of mat1.</li><li>Must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with mat1.</li> </ul>
+      <td><ul><li>The data type must satisfy the data type inference rules with selfRef (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The Reduce dimension of mat2 must have the same dimension size as the Reduce dimension of mat1.</li><li>The shape of mat1@mat2 must be the same as that of selfRef.</li> </ul>
       </td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -476,7 +476,7 @@ aclnnStatus aclnnInplaceAddmm(
         <tr>
           <td>ACLNN_ERR_PARAM_NULLPTR</td>
           <td>161001</td>
-          <td>The input selfRef, mat1, or mat2 is a null pointer.</td>
+          <td>The input selfRef, mat1, mat2, beta, or alpha is a null pointer.</td>
         </tr>
         <tr>
           <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
@@ -540,8 +540,11 @@ aclnnStatus aclnnInplaceAddmm(
 - Deterministic computation:
 
   <!-- npu="910,310p" id13 -->
-  - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnAddmm&aclnnInplaceAddmm defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtCtxSetSysParamOpt.
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>: aclnnAddmm&aclnnInplaceAddmm defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id13 -->
+  <!-- npu="A3,910b" id17 -->
+  - <term>Atlas A2 products</term> and <term>Atlas A3 products</term> support enabling deterministic computation through the process-level aclrtSetSysParamOpt API. When this runtime option has not been configured, its process-level default is `ACL_OPT_DETERMINISTIC=0` (disabled). Before calling the operator, set `ACL_OPT_DETERMINISTIC=1` when deterministic computation is required.
+  <!-- end id17 -->
   <!-- npu="950" id14 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnAddmm&aclnnInplaceAddmm default to a deterministic implementation.
 
@@ -571,12 +574,14 @@ aclnnStatus aclnnInplaceAddmm(
   <!-- npu="910,310p" id16 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - When the strong consistency computation feature is enabled, the computation result is deterministic, and multiple executions produce the same output. In addition, the computation result is independent of the data location.
-    - aclnnAddmm&aclnnInplaceAddmm default to a non-deterministic implementation. You can enable consistency by calling aclrtCtxSetSysParamOpt.
+    - aclnnAddmm&aclnnInplaceAddmm default to a non-deterministic implementation. You can enable consistency by calling aclrtSetSysParamOpt.
     - For example, during Matrix Multiplication, the accumulation order of different basic blocks may vary, which can cause slight differences in the computation results of the same data across different rows. However, when deterministic computation is enabled, the computation results will be identical as long as the inputs are the same, even across different rows.
 
   <!-- end id16 -->
 
 ## Example
+
+The following example calls both aclnnAddmm and aclnnInplaceAddmm. For aclnnInplaceAddmm, self is passed as selfRef with shape [2, 4]. After execution and stream synchronization, the result is copied from selfDeviceAddr to the host.
 
 The sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
