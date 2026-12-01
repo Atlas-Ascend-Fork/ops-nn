@@ -769,9 +769,9 @@ summarize_op_results() {
     local passed_cases=0
     while IFS=',' read -r csv_op csv_testcase csv_type csv_result csv_status; do
         if [[ "${csv_op}" == "${op_name}" && "${csv_type}" == "${test_type}" ]]; then
-            ((total_cases++))
+            total_cases=$((total_cases + 1))
             if [[ "${csv_status}" == "PASS" ]]; then
-                ((passed_cases++))
+                passed_cases=$((passed_cases + 1))
             fi
         fi
     done < <(tail -n +2 "${summary_file}")
