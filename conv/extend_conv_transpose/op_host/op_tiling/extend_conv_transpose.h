@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file entend_conv_transpose_tiling.h
+ * \file extend_conv_transpose.h
  * \brief
  */
 #ifndef EXTEND_CONV_TRANSPOSE_TILING_ADVANCE_H
