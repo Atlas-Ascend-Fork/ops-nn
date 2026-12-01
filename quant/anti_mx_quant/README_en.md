@@ -60,7 +60,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>axis</td>
       <td>Attribute</td>
-      <td>Specifies the dequantization axis.</td>
+      <td>Specifies the dequantization axis. Only the tail axis is supported, that is, -1 or the equivalent rank(x)-1.</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -84,8 +84,8 @@ English | [简体中文](./README.md)
 
 - The shape constraints of x and mxscale are described as follows:
   - If the data type of the input x is float4_e2m1 or float4_e1m2, x.shape[-1] must be an even number.
-  - axis_change = axis if axis >= 0 else axis + rank(x).
-  - mxscale.shape[axis_change] = (ceil(x.shape[axis] / 32) + 2 - 1) / 2.
+  - Only the tail axis is supported for axis: axis = -1 or the equivalent axis = rank(x) - 1. If any other axis is passed, Host-side tiling returns a failure.
+  - mxscale.shape[rank(x) - 1] = (ceil(x.shape[-1] / 32) + 2 - 1) / 2.
   - mxscale.shape[-1] = 2.
   - rank(mxscale) = rank(x) + 1.
   - The other dimensions are consistent with the input x.
