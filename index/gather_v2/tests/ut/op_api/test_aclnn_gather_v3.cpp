@@ -170,3 +170,26 @@ TEST_F(l2GatherV3Test, case_7_out_dimNum_boundary_8d)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+// Ascend950(Regbase)架构 + weight为带offset的视图输入, 覆盖IsRegbase分支CreateView透传offset
+TEST_F(l2GatherV3Test, case_8_regbase_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    vector<int64_t> weightDims = {10, 3};
+    vector<int64_t> weightStorageDims = {11, 3};
+    auto tensorWeightDesc = TensorDesc(weightDims, ACL_FLOAT, ACL_FORMAT_ND, {}, 3, weightStorageDims);
+    auto tensorIndicesDesc = TensorDesc({4}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{1, 2, 3, 4});
+    auto tensorOutDesc = TensorDesc({4, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    int64_t dim = 0;
+    int64_t batchDims = 0;
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnGatherV3, // host api第二段接口名称
+                        INPUT(tensorWeightDesc, dim, tensorIndicesDesc, batchDims, mode), // host api输入
+                        OUTPUT(tensorOutDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
