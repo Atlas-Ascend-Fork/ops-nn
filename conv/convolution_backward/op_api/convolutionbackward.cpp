@@ -69,7 +69,6 @@ constexpr int64_t N2H_W_IN_FORTY = 40;
 constexpr int64_t STRIDEH_TRANSPOSE_LIMIT = 2;
 constexpr int64_t BASEM_TRANSPOSE_LIMIT = 256;
 constexpr int64_t BATCH_TRANSPOSE_LIMIT = 2;
-constexpr int64_t MMAD_COVER_MTE2_960_LIMIT = 2048;
 constexpr int64_t C_IN_TRANSPOSE_LIMIT_MIN = 16;
 constexpr int64_t C_IN_TRANSPOSE_LIMIT_MAX = 256;
 constexpr float MAX_CIN_MULTIPLIER = 1.5f;
@@ -1244,8 +1243,7 @@ static bool CheckStrideTransposeConstraint(int64_t strideH, op::DataType dataTyp
     }
     // 16bit只支持dk>1且di>1
     bool isTrans16bit = dataType != op::DataType::DT_FLOAT && (dk <= 1 || di <= 1);
-    bool isMmadCoverMte2 = IsSocVersion960() ? hi * wi >= MMAD_COVER_MTE2_960_LIMIT :
-                                               hi * wi >= BASEM_TRANSPOSE_LIMIT && batch <= BATCH_TRANSPOSE_LIMIT;
+    bool isMmadCoverMte2 = !IsSocVersion960() && hi * wi >= BASEM_TRANSPOSE_LIMIT && batch <= BATCH_TRANSPOSE_LIMIT;
     if (isTrans16bit || isMmadCoverMte2) {
         return false;
     }
