@@ -39,7 +39,7 @@ def write_json_file(file_path, merged_data):
 def merge_json_files(config_path):
     config_path = os.path.normpath(config_path)
     pattern = os.path.join(glob.escape(config_path), "*.json")
-    files = glob.glob(pattern)
+    files = sorted(glob.glob(pattern))
     result_file = os.path.join(
         config_path, os.path.basename(config_path) + "_binary.json"
     )

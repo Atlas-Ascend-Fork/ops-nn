@@ -30,6 +30,46 @@ MAIN_FUNC_RE = re.compile(r"--main_func=([^&\s]+)")
 EXE_TIME_RE = re.compile(r"exe_time:\s*(\d+)\s*s")
 
 
+# 纯 Python 解析 CMakeCache.txt（格式通常为 KEY:TYPE=VALUE），参考 ops-transformer 的实现
+def parse_cmake_cache(filepath, key):
+    try:
+        with open(filepath, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                # 跳过注释和空行
+                if not line or line.startswith("#"):
+                    continue
+
+                # 检查是否以目标 key 开头
+                if line.startswith(f"{key}="):
+                    # 分割一次，防止 VALUE 中包含等号
+                    parts = line.split("=", 1)
+                    if len(parts) == 2:
+                        return parts
+    except FileNotFoundError:
+        print(f"Error find CMakeCache.txt file {filepath}")
+    return None
+
+
+def get_group_trans_op_name():
+    """读取 CMakeCache 中持久化的拆模板分组规格（op=N-M;op=N-M），
+    构建算子名 -> "op,N-M" 的映射，与 ops-transformer 的 CSV 分组显示口径一致。"""
+    group_trans_op_name = {}
+    value = parse_cmake_cache(
+        os.path.join(build_dir, "CMakeCache.txt"), "ASCEND_KERNEL_GROUPS:STRING"
+    )
+    if not value:
+        return group_trans_op_name
+
+    for entry in value[1].split(";"):
+        if not entry or "=" not in entry:
+            continue
+        op_name, group_spec = entry.split("=", 1)
+        if op_name and re.match(r"^[0-9]+-[0-9]+$", group_spec):
+            group_trans_op_name[op_name] = f"{op_name},{group_spec}"
+    return group_trans_op_name
+
+
 # 计算区间并集的总时长（墙钟时间，不含任务间空闲）
 def union_duration(intervals):
     total = 0.0
@@ -153,6 +193,8 @@ for log_dir_path in log_dirs:
                             pass
             stats["obj_size_bytes"] = total_size
 
+group_trans_op_name = get_group_trans_op_name()
+
 for soc_name, op_dict in all_stats.items():
     csv_rows = []
     for op, data in op_dict.items():
@@ -170,9 +212,11 @@ for soc_name, op_dict in all_stats.items():
             sum_duration_s = 0
             max_duration_s = 0
 
+        # 拆模板编译时将算子名注释为 op,N-M 分组形式（参考 ops-transformer 的处理方式）
+        real_op_name = group_trans_op_name.get(op, op)
         csv_rows.append(
             {
-                "op": op,
+                "op": real_op_name,
                 "duration(s)": duration_s,
                 "sum_duration(s)": sum_duration_s,
                 "max_duration(s)": max_duration_s,

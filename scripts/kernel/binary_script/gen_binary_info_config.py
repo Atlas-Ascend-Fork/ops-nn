@@ -329,7 +329,7 @@ def correct_optional_op_params_info(config):
                     binary_info_config.json".format(op_type)
             )
             if config.get(op_type) is not None:
-                del config[op_type]
+                config[op_type].pop("params", None)
         else:
             if (
                 config.get(op_type) is not None

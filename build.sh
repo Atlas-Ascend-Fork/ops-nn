@@ -165,6 +165,8 @@ usage() {
         echo "    --soc=soc_version      Compile for specified Ascend SoC (comma-separated for multiple)"
         echo "    --vendor_name=name     Specify custom operator pkg vendor name"
         echo "    --ops=op1,op2,...      Compile specified operators (comma-separated for multiple)"
+        echo "                           Split-template: --ops='op,N-M' compiles only the M-th of N"
+        echo "                           kernel groups of a large operator (distributed multi-machine build)"
         echo "    -j[n]                  Compile thread nums, default is CPU core count"
         echo "    -O[n]                  Compile optimization options, support [O0 O1 O2 O3]"
         echo "    --asan                 Enable ASAN (Address Sanitizer) on the host side"
@@ -198,6 +200,8 @@ usage() {
         echo "    --opkernel             Build binary kernel"
         echo "    --soc=soc_version      Compile for specified Ascend SoC (comma-separated for multiple)"
         echo "    --ops=op1,op2,...      Compile specified operators (comma-separated for multiple)"
+        echo "                           Split-template: --ops='op,N-M' compiles only the M-th of N"
+        echo "                           kernel groups of a large operator (distributed multi-machine build)"
         echo "    --build-type=<Type>    Specify build-type (Type options: Release/Debug), Default:Release"
         echo "    --ccache=<VALUE>       Enable or disable ccache (VALUE: on/off/true/false/disable), Default: on"
         echo "    --mssanitizer          Build with mssanitizer mode on the kernel side"
@@ -222,6 +226,8 @@ usage() {
         echo "    --opkernel_aicpu       Build AICPU kernel"
         echo "    --soc=soc_version      Compile for specified Ascend SoC (comma-separated for multiple)"
         echo "    --ops=op1,op2,...      Compile specified operators (comma-separated for multiple)"
+        echo "                           Split-template: --ops='op,N-M' compiles only the M-th of N"
+        echo "                           kernel groups of a large operator (distributed multi-machine build)"
         echo "    --build-type=<Type>    Specify build-type (Type options: Release/Debug), Default:Release"
         echo "    --ccache=<VALUE>       Enable or disable ccache (VALUE: on/off/true/false/disable), Default: on"
         echo "    --mssanitizer          Build with mssanitizer mode on the kernel side"
@@ -872,7 +878,9 @@ checkopts() {
           exit 0
           ;;
         ops=*)
-          COMPILED_OPS=${OPTARG#*=}
+          extract_kernel_groups "${OPTARG#*=}"
+          COMPILED_OPS="${COMPILED_OPS_CLEANED}"
+          export ASCEND_KERNEL_GROUPS
           ENABLE_CUSTOM=TRUE
           ENABLE_BINARY=TRUE
           ;;
@@ -1062,12 +1070,53 @@ set_example_opt() {
   fi
 }
 
+# 拆模板分布式编译: 从 --ops 值中提取 "op,N-M" 组规格到 ASCEND_KERNEL_GROUPS
+# (供 kernel 任务生成侧 build_binary_opc_gen_task.sh 过滤本机组),
+# 并将剥离 N-M 标记后的纯算子名列表(逗号分隔)写入 COMPILED_OPS_CLEANED。
+# 配对语义与 ops-transformer 一致: N-M 必须紧跟其所属算子名。
+# 注意: 直接调用(勿放于 $() 子shell), 副作用通过全局变量传递。
+extract_kernel_groups() {
+  local input="$1"
+  ASCEND_KERNEL_GROUPS=""
+  COMPILED_OPS_CLEANED=""
+  local cleaned=""
+  local prev_op=""
+  local IFS_BAK=$IFS
+  IFS=','
+  local item
+  for item in ${input}; do
+    if [[ "${item}" =~ ^[0-9]+-[0-9]+$ && -n "${prev_op}" ]]; then
+      if [[ -n "${ASCEND_KERNEL_GROUPS}" ]]; then
+        ASCEND_KERNEL_GROUPS="${ASCEND_KERNEL_GROUPS};${prev_op}=${item}"
+      else
+        ASCEND_KERNEL_GROUPS="${prev_op}=${item}"
+      fi
+      prev_op=""
+    else
+      if [[ -z "${cleaned}" ]]; then
+        cleaned="${item}"
+      else
+        cleaned="${cleaned},${item}"
+      fi
+      prev_op="${item}"
+    fi
+  done
+  IFS=$IFS_BAK
+  COMPILED_OPS_CLEANED="${cleaned}"
+}
+
 custom_cmake_args() {
   if [[ -n $COMPILED_OPS ]]; then
     COMPILED_OPS="${COMPILED_OPS//,/;}"
     CMAKE_ARGS="$CMAKE_ARGS -DASCEND_OP_NAME=${COMPILED_OPS}"
   else
     CMAKE_ARGS="$CMAKE_ARGS -UASCEND_OP_NAME"
+  fi
+  # 拆模板分组规格写入 CMakeCache，供 scripts/ci/analyze_ops_time.py 注释 CSV 算子名（op,N-M）
+  if [[ -n "${ASCEND_KERNEL_GROUPS}" ]]; then
+    CMAKE_ARGS="$CMAKE_ARGS -DASCEND_KERNEL_GROUPS:STRING=${ASCEND_KERNEL_GROUPS}"
+  else
+    CMAKE_ARGS="$CMAKE_ARGS -UASCEND_KERNEL_GROUPS"
   fi
   if [[ -n $VENDOR_NAME ]]; then
     CMAKE_ARGS="$CMAKE_ARGS -DVENDOR_NAME=${VENDOR_NAME}"

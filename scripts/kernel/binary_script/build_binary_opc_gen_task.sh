@@ -316,6 +316,31 @@ main() {
 
     for ((i = 0; i < ${thread_num}; i = i + 1)); do
       {
+        # 拆模板分布式编译: 按 ASCEND_KERNEL_GROUPS 中该算子的 N-M 组规格过滤本机 kernel 任务。
+        # N=组数, M=起始组号, 仅生成满足 (kernel序号-M)%N==0 且 kernel序号>=M 的任务行;
+        # 多机组号互斥、并集为全集; 同一算子存在多个规格时取并集。
+        # i 为该算子 _binary.json 枚举的 kernel 顺序号, 与各机组分配一一对应。
+        if [[ -n "${ASCEND_KERNEL_GROUPS}" ]]; then
+          _kg_hit=0
+          _kg_has_spec=0
+          for _kg_entry in ${ASCEND_KERNEL_GROUPS//;/ }; do
+            _kg_key="${_kg_entry%%=*}"
+            if [[ "${_kg_key}" != "${op_name}" ]]; then
+              continue
+            fi
+            _kg_has_spec=1
+            _kg_spec="${_kg_entry#*=}"
+            _kg_step="${_kg_spec%%-*}"
+            _kg_start="${_kg_spec#*-}"
+            if (( i >= _kg_start && (i - _kg_start) % _kg_step == 0 )); then
+              _kg_hit=1
+              break
+            fi
+          done
+          if (( _kg_has_spec == 1 && _kg_hit == 0 )); then
+            continue
+          fi
+        fi
         new_file="${binary_config_new_full_path}_${i}"
         if [[ "${val}" == "${impl_mode}" ]] || [[ "${is_optional}" == "true" ]]; then
           impl_mode_default="${impl_mode},optional"

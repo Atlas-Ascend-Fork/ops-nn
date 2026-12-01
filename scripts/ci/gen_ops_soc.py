@@ -15,7 +15,7 @@ import re
 
 def should_skip_directory(dir_name):
     """
-    判断是否应该跳过该目录
+    判断该目录是否应该跳过
     """
     skip_dirs = {
         "build",
@@ -202,70 +202,35 @@ def extract_ai_core_configs(file_path):
         return []
 
 
-def ceil_div(a, b):
-    return (a + b - 1) // b
-
-
-def split_list_by_num_groups(lst, num_groups):
-    avg = ceil_div(len(lst), num_groups)
-    out = []
-    last = 0.0
-    for _ in range(num_groups):
-        val = int(round(last + avg))
-        out.append(lst[int(last) : val])
-        last = val
-    return out
-
-
-GROUPING_CONFIGS = {
-    "default": {
-        0: ["mat_mul_v3"],
-        1: ["gemm_v3"],
-        2: ["quant_batch_matmul_v3", "conv3d_v2"],
-        3: ["weight_quant_batch_matmul_v2", "batch_mat_mul_v3", "apply_adam_w_v2"],
-        4: [
-            "scatter_elements_v2",
-            "add_layer_norm",
-            "layer_norm_grad_v3",
-            "masked_softmax_with_rel_pos_bias",
-            "group_norm_grad",
-            "group_norm_swish",
-            "scatter_list",
-            "group_norm_swish_grad",
-        ],
+# 拆模板分组字典：需要按 kernel 拆分到多台机器编译的大算子，对应 soc 下该算子的拆分组数。
+# 分组数为初始经验值，需按实测编译耗时校准（与 ops-transformer 的 group_op_dict 同机制）。
+group_op_dict = {
+    "ascend350": {
+        "lp_norm_v2": 5,
+        "quant_batch_matmul_v3": 8,
     },
     "ascend950": {
-        0: ["add_rms_norm_quant"],
-        1: ["scatter_elements_v2"],
-        2: ["quant_batch_matmul_v3"],
-        3: ["extend_conv2d", "conv3d_v2"],
-        4: ["conv2d_v2", "conv3d_transpose_v2"],
-        5: ["quant_conv3d", "conv3d_backprop_input_v2", "apply_adam_w_v2"],
-        6: [
-            "batch_norm_grad_v3",
-            "cross_entropy_loss_grad",
-            "ascend_quant_v2",
-            "dequant_swiglu_quant",
-        ],
-        7: [
-            "mat_mul_v3",
-            "cross_entropy_loss",
-            "weight_quant_batch_matmul_v2",
-            "group_norm_grad",
-        ],
+        "lp_norm_v2": 5,
+        "quant_batch_matmul_v3": 8,
+    },
+    "ascend960dt": {
+        "lp_norm_v2": 5,
+        "quant_batch_matmul_v3": 8,
+        "extend_conv2d": 9,
+    },
+    "ascend960pr": {
+        "lp_norm_v2": 5,
+        "quant_batch_matmul_v3": 8,
+        "extend_conv2d": 9,
     },
 }
 
 
-def grouped(repository_path, soc, group_size):
-    if soc in ("950", "ascend950"):
-        config = GROUPING_CONFIGS.get("ascend950")
-    else:
-        config = GROUPING_CONFIGS.get("default")
-    result = [[] for _ in range(len(config))]
-    remain = []
-    zero_tensor_num = 0
-
+def collect_ops_by_soc(repository_path, soc):
+    """
+    遍历仓内 *_def.cpp，返回在该 soc 上有 AICore 配置的算子名列表（排序去重）
+    """
+    init_oplist = []
     for root, dirs, files in os.walk(repository_path):
         # 过滤掉不需要的目录
         dirs[:] = [d for d in dirs if not should_skip_directory(d)]
@@ -277,31 +242,35 @@ def grouped(repository_path, soc, group_size):
 
                 # 提取 AICore 配置
                 ai_core_configs = extract_ai_core_configs(full_path)
-                current_path = full_path
-                for _ in range(3):
-                    current_path = os.path.dirname(current_path)
-
                 if soc in ai_core_configs:
-                    matched = False
-                    for idx, op_list in config.items():
-                        if op_name in op_list:
-                            result[idx].append(op_name)
-                            matched = True
-                            break
-                    if not matched:
-                        remain.append(op_name)
+                    init_oplist.append(op_name)
 
-    filtered_result = []
-    len_size = len(result)
-    for i in range(len_size):
-        if len(result[i]) == 0:
-            zero_tensor_num += 1
+    return sorted(set(init_oplist))
+
+
+def grouped(repository_path, soc, group_size):
+    """
+    生成拆模板编译任务行，行为风格与 ops-transformer 的 gen_ops_soc.py 对齐：
+      - group_op_dict 中的大算子：拆为 op,N-i 形式的行（N=组数, i=组号, 取值 [0,N)），
+        kernel 侧按 (kernel序号 - i) % N == 0 选取，多机行集合互斥且并集为全集
+      - 其余算子：整算子一行
+    行按 round-robin 分配到 group_size 个机器组
+    """
+    op_rows = []
+    for op_name in collect_ops_by_soc(repository_path, soc):
+        op_group_size = group_op_dict.get(soc, {}).get(op_name, 0)
+        if op_group_size > 0:
+            # 不按机器数截断：同算子多行落同一台机器时，由 kernel 生成侧
+            # (build_binary_opc_gen_task.sh) 的多规格并集逻辑保证正确合并
+            for i in range(op_group_size):
+                op_rows.append(f"{op_name},{op_group_size}-{i}")
         else:
-            filtered_result.append(result[i])
+            op_rows.append(op_name)
 
-    remain = sorted(remain)
-    remain = split_list_by_num_groups(remain, group_size - len_size + zero_tensor_num)
-    result.extend(remain)
+    result = [[] for _ in range(group_size)]
+    for idx, row in enumerate(op_rows):
+        result[idx % group_size].append(row)
+
     return result
 
 
