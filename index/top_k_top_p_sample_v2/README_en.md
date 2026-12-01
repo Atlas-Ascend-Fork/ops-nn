@@ -318,15 +318,15 @@ The following formulas use b and v to denote the indices along the batch and voc
       </tr>
       <tr>
         <td>q</td>
-        <td>Input</td>
-        <td>Indicates the exponential sampling matrix output by topK-topP sampling. Its dimensions and size must be consistent with `logits`.</td>
+        <td>Optional input</td>
+        <td>Indicates the exponential sampling matrix output by topK-topP sampling. When provided, its dimensions and size must match `logits`. If nullptr is passed, the sample module is skipped.</td>
         <td>FLOAT32</td>
         <td>ND</td>
       </tr>
       <tr>
         <td>minPs</td>
-        <td>Input</td>
-        <td>Indicates the minP value sampled for each batch.</td>
+        <td>Optional input</td>
+        <td>Indicates the minP value sampled for each batch. When provided, it must be a one-dimensional tensor of shape [batch], with the same data type as `logits`. If nullptr is passed, the minP module is skipped.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>-</td>
       </tr>
@@ -409,8 +409,8 @@ The following formulas use b and v to denote the indices along the batch and voc
     * For all parameters, their sizes must satisfy batch>0 and 0<vocSize<=2^20.
     * The value range of ksMax is [1, 1024].
   * Input shape restrictions:
-    * The size and dimensions of logits, q, logitsTopKPselect, logitsIdx, and logitsSortMasked must be exactly the same. Currently only two dimensions are supported.
-    * All dimensions except the last one of llogits, topK, topP, minPs, logitsSelectIdx, logitsIdx, and logitsSortMasked must be exactly the same in order and size. Currently logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-empty tensors. Empty tensors are not allowed as inputs of logits, topK, and topP. To skip the corresponding module, set the inputs according to the corresponding rules.
+    * The size and dimensions of logits, logitsTopKPselect, logitsIdx, and logitsSortMasked must be exactly the same. When q is not nullptr, its size and dimensions must also match logits. Currently only two dimensions are supported.
+    * All dimensions except the last one of logits, topK, topP, minPs, logitsSelectIdx, logitsIdx, and logitsSortMasked must be exactly the same in order and size. Currently logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-empty tensors. Empty tensors are not allowed as inputs of logits, topK, and topP. To skip the corresponding module, set the inputs according to the corresponding rules. When minPs is not nullptr, it must have shape [batch].
   * Q-Sample constraints:
     * The indices of the input tensor q are always aligned element by element to the $\text{probs}[b]$ input during the follow-up processing of the corresponding batch.
     * The $\text{probs}[b]$ input must be densely arranged, that is, valid elements are concentrated at the front of the current batch.
@@ -419,7 +419,7 @@ The following formulas use b and v to denote the indices along the batch and voc
     * To skip the topK module alone, pass in a tensor of size [batch, 1] and make each element an invalid value.
     * If min(ksMaxAligned, 1024)<topK[batch]<vocSize[batch], the operator regards this as selecting all valid elements of the current batch and skips topK sampling. Here ksMaxAligned is ksMax aligned upward to an integer multiple of 8.
     * To skip the topP module alone, pass in a tensor of size [batch, 1] and make each element ≥1.
-    * To skip the minP module alone, pass in `minPs=nullptr` or pass in a tensor of size [batch, 1] and make each element ≤0
+    * To skip the minP module alone, pass in `minPs=nullptr` or pass in a tensor of size [batch] and make each element ≤0
     * To skip the sample module alone, simply pass in `q=nullptr`. To use the sample module, you must pass in a tensor of size [batch, vocSize].
     * To output intermediate results, set isNeedSampleResult to true and pass in `q=nullptr`. In this case, you must still pass in a non-empty `logitsSelectIdx` output tensor (INT64, whose shape must be consistent with the first n-1 dimensions of `logits`). The operator does not write valid index values, and the caller must not read the tensor content.
 

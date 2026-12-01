@@ -377,9 +377,9 @@ aclnnStatus aclnnTopKTopPSampleV2(
       </tr>
       <tr>
         <td>q</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>表示topK-topP-minP采样输出的指数采样矩阵。对应公式中的`q`。</td>
-        <td><ul><li>shape需要与`logits`保持一致。</li></ul></td>
+        <td><ul><li>非nullptr时，shape需要与`logits`保持一致；传入nullptr时跳过sample模块。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
@@ -387,9 +387,9 @@ aclnnStatus aclnnTopKTopPSampleV2(
       </tr>
       <tr>
         <td>minPs</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>表示每个batch采样的minP值。对应公式中的`minPs[b]`。</td>
-        <td><ul><li>shape需要与`logits`前n-1维保持一致，数据类型需要与`logits`保持一致。</li></ul></td>
+        <td><ul><li>非nullptr时，必须为形状[batch]的一维Tensor，数据类型需要与`logits`保持一致；传入nullptr时跳过minP模块。</li></ul></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>1</td>

@@ -377,9 +377,9 @@ aclnnStatus aclnnTopKTopPSampleV2(
       </tr>
       <tr>
         <td>q</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>Indicates the exponential sampling matrix output by topK-topP-minP sampling. Corresponds to `q` in the formula.</td>
-        <td><ul><li>shape needs to remain consistent with `logits`.</li></ul></td>
+        <td><ul><li>When provided, its shape must be consistent with `logits`. If nullptr is passed, the sample module is skipped.</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
@@ -387,12 +387,12 @@ aclnnStatus aclnnTopKTopPSampleV2(
       </tr>
       <tr>
         <td>minPs</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>Indicates the minP value for sampling in each batch. It is `minPs[b]` in the corresponding formula.</td>
-        <td><ul><li>The shape needs to remain consistent with the first n-1 dimensions of `logits`, and the data type needs to remain consistent with `logits`.</li></ul></td>
+        <td><ul><li>When provided, it must be a one-dimensional tensor of shape [batch], with the same data type as `logits`. If nullptr is passed, the minP module is skipped.</li></ul></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
-        <td>2</td>
+        <td>1</td>
         <td>√</td>
       </tr>
       <tr>
@@ -615,8 +615,8 @@ aclnnStatus aclnnTopKTopPSampleV2(
     - For logits, ensure that the value of each element after the $exp(*)$ operation is not smaller than the minimum valid value of FLOAT32. Otherwise, the corresponding Safe_softmax result will be 0, which may cause unexpected output of the operator.
     - topK accepts only non-negative values as valid input. Passing 0 or a negative value skips sampling for the corresponding batch.
   - Input shape constraints:
-    - The sizes and dimensions of logits, q, logitsTopKPselect, logitsIdx, and logitsSortMasked must be exactly the same.
-    - All dimensions except the last one of logits, topK, topP, minPs, logitsSelectIdx, logitsIdx, and logitsSortMasked must be exactly the same in order and size. Currently, logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-empty tensors. logits, topK, and topP do not allow empty tensors as input. To skip the corresponding module, set the input according to the corresponding rules.
+    - The sizes and dimensions of logits, logitsTopKPselect, logitsIdx, and logitsSortMasked must be exactly the same. When q is not nullptr, its shape must also match logits.
+    - All dimensions except the last one of logits, topK, topP, minPs, logitsSelectIdx, logitsIdx, and logitsSortMasked must be exactly the same in order and size. Currently, logits can only be 2-dimensional, and topK, topP, and logitsSelectIdx must be 1-dimensional non-empty tensors. logits, topK, and topP do not allow empty tensors as input. To skip the corresponding module, set the input according to the corresponding rules. When minPs is not nullptr, it must have shape [batch].
 
   - Q-Sample constraints:
       - The indices of input tensor q are always aligned to the corresponding batch element by element as input to the $\text{probs}[b]$ for subsequent processing.
@@ -626,7 +626,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
     - To skip the topK module individually, pass a tensor of size [batch, 1] with each element set to an invalid value.
     - If min(ksMaxAligned, 1024) < topK[batch] < vocSize[batch], all valid elements of the current batch are selected and topK sampling is skipped. ksMaxAligned is ksMax rounded up to the nearest multiple of 8, and the value range of ksMax is [1, 1024].
     - To skip the topP module individually, pass a tensor of size [batch, 1] with each element ≥ 1.
-    - To skip the minP module, pass `minPs=nullptr` or pass a tensor of size [batch, 1] with each element ≤ 0.
+    - To skip the minP module, pass `minPs=nullptr` or pass a tensor of size [batch] with each element ≤ 0.
     - To skip the sample module, pass `q=nullptr`. To use the sample module, pass a tensor of size [batch, vocSize].
     - To output intermediate results, set isNeedSampleResult to true and pass `q=nullptr`. In this case, logitsSelectIdx is not output.
 
