@@ -39,6 +39,12 @@ extern "C" {
  * tensor，数据类型与weight一致，仅在sum可以不是null。
  * @param [in] includeLastOffset: bool数据类型，控制是否包含最后的偏移。
  * @param [in] paddingIdx: int64类型，取值范围是[-n,n-1]，其中n是weigit第一维元素个数。
+ * @param [out] output: npu device侧的aclTensor，词嵌入矩阵聚合后的结果，数据类型与weight一致。
+ * @param [out] offset2bag: npu device侧的aclTensor，记录indices中各索引所属的bag编号，数据类型支持INT32、INT64，
+ * 与indices、offsets中精度较高的数据类型一致。
+ * @param [out] bagSize: npu device侧的aclTensor，每个bag的大小，数据类型支持INT32、INT64，由调用方在支持范围内指定。
+ * @param [out] maxIndices: npu device侧的aclTensor，当mode为max时，记录每个bag中各嵌入分量的最大值对应的行索引，
+ * 数据类型支持INT32、INT64，由调用方在支持范围内指定。
  * @param [out] workspaceSize: 返回用户需要在npu侧申请的workspace大小。
  * @param [out] executor: 返回op执行器。
  * @return aclnnStatus: 返回状态码。
