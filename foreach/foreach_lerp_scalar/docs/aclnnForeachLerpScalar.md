@@ -44,7 +44,7 @@ aclnnStatus aclnnForeachLerpScalarGetWorkspaceSize(
   const aclTensorList *x1,
   const aclTensorList *x2,
   const aclScalar     *weight,
-  const aclTensorList *out,
+  aclTensorList       *out,
   uint64_t            *workspaceSize,
   aclOpExecutor      **executor)
 ```
