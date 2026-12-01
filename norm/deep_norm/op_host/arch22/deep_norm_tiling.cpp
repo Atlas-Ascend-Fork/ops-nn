@@ -162,7 +162,11 @@ static ge::graphStatus Tiling4DeepNorm(gert::TilingContext* context)
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, maxUbSize);
     auto maxCoreNum = ascendcPlatform.GetCoreNumAiv();
     // Get basic info
-    const gert::Shape xShape = context->GetInputShape(0)->GetStorageShape();
+    const auto* checkedGetInputShape0 = context->GetInputShape(0);
+    if (checkedGetInputShape0 == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    const gert::Shape xShape = checkedGetInputShape0->GetStorageShape();
     size_t gammaIndex = 3;
     const gert::Shape gammaShape = context->GetInputShape(gammaIndex)->GetStorageShape();
     uint32_t numCol = gammaShape.GetShapeSize();
