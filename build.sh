@@ -1579,7 +1579,11 @@ build_single_example() {
       usage "run_example"
       exit 1
     fi
-    local arch=$(cmake -P ${BASE_PATH}/cmake/query.cmake Func get_npu_arch_by_soc_version ${unit} 2>&1)
+    local arch
+    if ! arch=$(cmake -P "${BASE_PATH}/cmake/query.cmake" Func get_npu_arch_by_soc_version "$unit" 2>&1); then
+      printf '[ERROR] Simulator architecture query failed for %s: %s\n' "$unit" "$arch" >&2
+      return 1
+    fi
     if [[ "${arch}x" == "x" ]]; then
       usage "run_example"
       exit 1
