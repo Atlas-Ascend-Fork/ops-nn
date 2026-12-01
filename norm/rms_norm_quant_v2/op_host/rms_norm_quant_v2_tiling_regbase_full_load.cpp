@@ -39,9 +39,10 @@ bool RmsNormQuantV2RegbaseTilingFullLoad::IsCapable()
     int64_t tmpPower = std::floor(std::log(tilingParams.rXDtypeAlign - 1) / std::log(LOG_2));
     tilingParams.binaryAdd = std::pow(LOG_2, tmpPower); // 二分累加折叠点
 
-    int64_t tmpUBSize = Ops::Base::CeilDiv(Ops::Base::CeilDiv(tilingParams.binaryAdd, tilingParams.vecLength),
-                                           tilingParams.ubBlockSize) *
-                        tilingParams.ubBlockSize;
+    // Each partial reduction is float; account for the same byte-aligned row as the kernel.
+    int64_t tmpUBSize = Ops::Base::CeilAlign(
+        Ops::Base::CeilDiv(tilingParams.binaryAdd, tilingParams.vecLength) * static_cast<int64_t>(sizeof(float)),
+        tilingParams.ubBlockSize);
 
     int64_t betaNum = tilingParams.hasBeta ? CONST_ONE : CONST_ZERO;
     int64_t scalesNum = tilingParams.hasScales2 ? CONST_TWO : CONST_ONE;
