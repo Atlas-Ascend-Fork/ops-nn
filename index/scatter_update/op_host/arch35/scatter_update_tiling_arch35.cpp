@@ -108,6 +108,23 @@ static const std::unordered_map<uint64_t, uint32_t> DTYPE_SIZE_KEY = {{VAR_DTYPE
                                                                       {VAR_DTYPE_SIZE_BTYE8, 4},
                                                                       {VAR_DTYPE_SIZE_BTYE16, 5}};
 
+ge::graphStatus ScatterUpdateTiling::GetTensorInfo(gert::Shape& shape, size_t idx, uint64_t& offset)
+{
+    offset = 0;
+    auto inputShape = context_->GetInputShape(idx);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, inputShape);
+    if (context_->InputIsView(idx)) {
+        int64_t viewOffset = context_->GetInputOffset(idx);
+        OP_CHECK_IF((viewOffset < 0), OP_LOGE(opName, "input %zu view offset %ld is invalid.", idx, viewOffset),
+                    return ge::GRAPH_FAILED);
+        shape = inputShape->GetShape();
+        offset = static_cast<uint64_t>(viewOffset);
+    } else {
+        shape = inputShape->GetStorageShape();
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus ScatterUpdateTiling::GetPlatformInfo()
 {
     const char* opName_ = "ScatterUpdate";
@@ -177,22 +194,20 @@ std::string ShapeToString(const std::initializer_list<gert::Shape>& shapes)
 ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
 {
     const char* opName_ = "ScatterUpdate";
-    auto var = context_->GetInputShape(VAR_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, var);
+    gert::Shape varShape;
+    auto ret = GetTensorInfo(varShape, VAR_IDX, varOffset_);
+    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "get var tensor info failed."), return ret);
 
     auto varViewStride = context_->GetInputStride(VAR_IDX);
-    gert::Shape varShape;
 
     // 非连续三个条件：InputIsView为true varViewStride不为空 varViewStride.GetDimNum()不为0
     if (context_->InputIsView(VAR_IDX) && varViewStride != nullptr && varViewStride->GetDimNum() != 0) {
-        varShape = var->GetShape();
         OP_LOGD(opName_, "start processing noncontinuous scenario shape.");
         varStride_ = varViewStride->GetStride(0);
         varSize_ = varShape.GetShapeSize();
         varShape_[0] = varShape.GetDim(0);
         varShape_[1] = varShape_[0] == 0 ? varShape_[1] : varSize_ / varShape_[0];
     } else {
-        varShape = var->GetStorageShape();
         if (varShape.GetShapeSize() == 0) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName_, "var", ShapeToString(varShape),
                                                   "the parameter var cannot be zero");
@@ -218,9 +233,9 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
     indiceShape = Ops::Base::EnsureNotScalar(indiceShape);
     indicesSize_ = indiceShape.GetShapeSize();
 
-    auto updates = context_->GetInputShape(UPDATES_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, updates);
-    auto updateShape = updates->GetStorageShape();
+    gert::Shape updateShape;
+    ret = GetTensorInfo(updateShape, UPDATES_IDX, updateOffset_);
+    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "get updates tensor info failed."), return ret);
     if (updateShape.GetShapeSize() == 0) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName_, "updates", ShapeToString(updateShape),
                                               "the parameter updates cannot be zero");
@@ -283,6 +298,10 @@ ge::graphStatus ScatterUpdateTiling::CheckShapeForHif4()
     varShape_[1] = varShape_[1] / DOUBLE; // HIFLOAT4在kernel按int8进行搬运，尾轴长度减半
     varStride_ = varStride_ / DOUBLE;
     varTypeSize_ = VAR_DTYPE_SIZE_BTYE1; // DtypeSize固定为int8的位宽
+    // offset 与尾轴/stride 同单位折算到 int8：偶数元素 offset 折半为真实字节偏移；奇数元素 offset
+    // 的真实字节偏移含 0.5 分量，任何 >=2 字节的位宽提升都无法对齐——保持奇数值使整除判据全部不通过
+    varOffset_ = (varOffset_ % DOUBLE == 0) ? varOffset_ / DOUBLE : varOffset_;
+    updateOffset_ = (updateOffset_ % DOUBLE == 0) ? updateOffset_ / DOUBLE : updateOffset_;
     return ge::GRAPH_SUCCESS;
 }
 
@@ -585,9 +604,14 @@ void ScatterUpdateTiling::VarDtypeImprove()
     }
 
     uint64_t lastAxisByte = varShape_[1] * varTypeSize_;
+    uint64_t varOffsetByte = varOffset_ * varTypeSize_;
+    uint64_t updateOffsetByte = updateOffset_ * varTypeSize_;
+    uint64_t varStrideByte = varStride_ * varTypeSize_;
     uint32_t improveRatio = 1;
     if (isAscend960DT_) {
-        if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE16) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE16 == 0)) {
+        if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE16) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE16 == 0) &&
+            (varOffsetByte % VAR_DTYPE_SIZE_BTYE16 == 0) && (updateOffsetByte % VAR_DTYPE_SIZE_BTYE16 == 0) &&
+            (varStrideByte % VAR_DTYPE_SIZE_BTYE16 == 0)) {
             OP_LOGD("ScatterUpdateSimt", "XDtypeImprove lastAxisByte %ld, improve to VAR_DTYPE_SIZE_BTYE16",
                     lastAxisByte);
             improveRatio = VAR_DTYPE_SIZE_BTYE16 / varTypeSize_;
@@ -597,15 +621,21 @@ void ScatterUpdateTiling::VarDtypeImprove()
             return;
         }
     }
-    if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE8) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE8 == 0)) {
+    if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE8) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE8 == 0) &&
+        (varOffsetByte % VAR_DTYPE_SIZE_BTYE8 == 0) && (updateOffsetByte % VAR_DTYPE_SIZE_BTYE8 == 0) &&
+        (varStrideByte % VAR_DTYPE_SIZE_BTYE8 == 0)) {
         OP_LOGD("ScatterUpdateSimt", "XDtypeImprove lastAxisByte %ld, improve to VAR_DTYPE_SIZE_BTYE8", lastAxisByte);
         improveRatio = VAR_DTYPE_SIZE_BTYE8 / varTypeSize_;
         varTypeSize_ = VAR_DTYPE_SIZE_BTYE8;
-    } else if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE4) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE4 == 0)) {
+    } else if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE4) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE4 == 0) &&
+               (varOffsetByte % VAR_DTYPE_SIZE_BTYE4 == 0) && (updateOffsetByte % VAR_DTYPE_SIZE_BTYE4 == 0) &&
+               (varStrideByte % VAR_DTYPE_SIZE_BTYE4 == 0)) {
         OP_LOGD("ScatterUpdateSimt", "XDtypeImprove lastAxisByte %ld, improve to VAR_DTYPE_SIZE_B4", lastAxisByte);
         improveRatio = VAR_DTYPE_SIZE_BTYE4 / varTypeSize_;
         varTypeSize_ = VAR_DTYPE_SIZE_BTYE4;
-    } else if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE2) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE2 == 0)) {
+    } else if ((varTypeSize_ < VAR_DTYPE_SIZE_BTYE2) && (lastAxisByte % VAR_DTYPE_SIZE_BTYE2 == 0) &&
+               (varOffsetByte % VAR_DTYPE_SIZE_BTYE2 == 0) && (updateOffsetByte % VAR_DTYPE_SIZE_BTYE2 == 0) &&
+               (varStrideByte % VAR_DTYPE_SIZE_BTYE2 == 0)) {
         OP_LOGD("ScatterUpdateSimt", "XDtypeImprove lastAxisByte %ld, improve to VAR_DTYPE_SIZE_BTYE2", lastAxisByte);
         improveRatio = VAR_DTYPE_SIZE_BTYE2 / varTypeSize_;
         varTypeSize_ = VAR_DTYPE_SIZE_BTYE2;

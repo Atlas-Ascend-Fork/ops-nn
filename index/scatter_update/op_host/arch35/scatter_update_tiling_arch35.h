@@ -83,6 +83,7 @@ protected:
     ge::graphStatus CheckNpuArch();
     ge::graphStatus CheckShapeForHif4();
     void VarDtypeImprove();
+    ge::graphStatus GetTensorInfo(gert::Shape& shape, size_t idx, uint64_t& offset);
     void ProcessSimdNonSortScatterDMA();
 
 private:
@@ -100,6 +101,7 @@ private:
     uint64_t totalCoreNum_ = 1;
     uint64_t usedCoreNum_ = 0;
     uint64_t varShape_[2] = {1, 1};
+    uint64_t varOffset_ = 0;
     uint64_t ubSize_ = 0;
     uint64_t tilingKey_ = 0;
     bool isSimt_ = false;
@@ -107,6 +109,7 @@ private:
     uint64_t isMask_ = 0;
     uint64_t updatesSize_ = 0;
     uint64_t updateShape_[2] = {1, 1};
+    uint64_t updateOffset_ = 0;
     uint64_t indicesDtypeSize_ = 0;
     uint64_t normBlockColNum_ = 0;
     uint64_t normBlockRowNum_ = 0;
