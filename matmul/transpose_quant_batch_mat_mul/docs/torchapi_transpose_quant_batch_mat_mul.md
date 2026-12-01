@@ -94,8 +94,8 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
-| x1 | Tensor | 必选 | 矩阵乘运算中的左矩阵，shape为(M, B, K)。MXFP4场景Tensor最后一维为FP4拼包后的物理长度K/2；HIFP8场景存储类型为torch.uint8，通过x1_dtype指定为HIFLOAT8。 | torch.float8_e4m3fn/torch.float8_e5m2/torch.int8；MXFP4、HIFP8场景为实际存储类型（如torch.uint8），并通过x1_dtype指定逻辑类型 | 3维，(M, B, K) |
-| x2 | Tensor | 必选 | 矩阵乘运算中的右矩阵，数据类型与x1一致，K轴长度与x1一致。perm_x2为[0, 1, 2]时shape为(B, K, N)；perm_x2为[0, 2, 1]时shape为(B, N, K)。MXFP4场景Tensor最后一维为FP4拼包后的物理长度（N/2或K/2）。 | 同x1 | 3维 |
+| x1 | Tensor | 必选 | 矩阵乘运算中的左矩阵，shape为(M, B, K)。MXFP4场景Tensor最后一维为FP4拼包后的物理长度K/2；HIFP8场景存储类型为torch.uint8，通过x1_dtype指定为HIFLOAT8。 | MXFP8场景为torch.float8_e4m3fn；FP8（K-C）场景支持torch.float8_e4m3fn与torch.float8_e5m2可任意组合；INT8 W8A8场景为torch.int8；MXFP4、HIFP8场景为实际存储类型（如torch.uint8），并通过x1_dtype指定逻辑类型 | 3维，(M, B, K) |
+| x2 | Tensor | 必选 | 矩阵乘运算中的右矩阵，K轴长度与x1一致。FP8（K-C）场景下x2的数据类型支持torch.float8_e4m3fn与torch.float8_e5m2，可与x1不同（如x1取e4m3、x2取e5m2）；其余场景下x2的数据类型与x1一致。perm_x2为[0, 1, 2]时shape为(B, K, N)；perm_x2为[0, 2, 1]时shape为(B, N, K)。MXFP4场景Tensor最后一维为FP4拼包后的物理长度（N/2或K/2）。 | MXFP8场景为torch.float8_e4m3fn；FP8（K-C）场景为torch.float8_e4m3fn或torch.float8_e5m2；INT8 W8A8场景为torch.int8；MXFP4、HIFP8场景与x1的实际存储类型一致 | 3维 |
 | dtype | int | 必选 | 输出y的数据类型枚举值：1表示torch.float16，27表示torch.bfloat16，34表示HIFLOAT8（仅T-C量化支持，torch侧以torch.uint8承载）。INT8 W8A8 仅支持 27。 | int64 | - |
 | bias | Tensor | 可选 | 矩阵乘运算后累加的偏置。预留参数，当前暂不支持，必须传入None。 | - | - |
 | x1_scale | Tensor | 可选 | x1的量化缩放因子。MX场景必选；FP8（K-C）场景必选，为per-token缩放因子；INT8 W8A8必选，shape为(M, B)；HIFP8场景不参与计算，可传可不传。 | MX：torch.float8_e8m0fnu；FP8、INT8 W8A8：torch.float32 | MX：4维，(M, B, K/64, 2)；FP8：1维，(M,)；INT8 W8A8：2维，(M, B) |
@@ -105,11 +105,10 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 | perm_x2 | List[int] | 可选 | x2的转置序列，支持[0, 1, 2]和[0, 2, 1]，默认值[0, 1, 2]。FP8（K-C）与 INT8 W8A8 仅支持[0, 1, 2]。 | int64 | - |
 | perm_y | List[int] | 可选 | 输出矩阵的转置序列，仅支持[1, 0, 2]，默认值[1, 0, 2]。 | int64 | - |
 | batch_split_factor | int | 可选 | 输出矩阵B维的切分大小，当前仅支持取值1，默认值1。 | int64 | - |
-| x1_dtype | int | 可选 | x1的数据类型枚举值，不传入时根据x1的数据类型自动推导。MXFP4场景必须传入该参数指定为torch_npu.float4_e2m1fn_x2；HIFP8场景必须传入该参数指定为torch_npu.hifloat8。 | int64 | - |
-| x2_dtype | int | 可选 | x2的数据类型枚举值，不传入时根据x2的数据类型自动推导。MXFP4场景必须传入该参数指定为torch_npu.float4_e2m1fn_x2；HIFP8场景必须传入该参数指定为torch_npu.hifloat8。 | int64 | - |
-| x1_scale_dtype | int | 可选 | x1_scale的数据类型枚举值，不传入时根据x1_scale的数据类型自动推导。 | int64 | - |
-| x2_scale_dtype | int | 可选 | x2_scale的数据类型枚举值，不传入时根据x2_scale的数据类型自动推导。 | int64 | - |
-
+| x1_dtype | int | 可选 | x1的逻辑数据类型覆盖值，不传入时根据x1的Tensor数据类型自动推导。仅MXFP4、HIFP8等以uint8承载逻辑类型、无法从Tensor数据类型推导的场景需要传入：MXFP4场景传torch_npu.float4_e2m1fn_x2，HIFP8场景传torch_npu.hifloat8；FP8（K-C）、MXFP8、INT8 W8A8场景无需传入。 | int64 | - |
+| x2_dtype | int | 可选 | x2的逻辑数据类型覆盖值，不传入时根据x2的Tensor数据类型自动推导。仅MXFP4、HIFP8等以uint8承载逻辑类型、无法从Tensor数据类型推导的场景需要传入：MXFP4场景传torch_npu.float4_e2m1fn_x2，HIFP8场景传torch_npu.hifloat8；FP8（K-C）、MXFP8、INT8 W8A8场景无需传入。 | int64 | - |
+| x1_scale_dtype | int | 可选 | x1_scale的数据类型覆盖值，不传入时根据x1_scale的Tensor数据类型自动推导，常规场景无需手动指定。仅在scale需按特定数据类型位模式解释时才需覆盖，取值与x1_dtype一致。 | int64 | - |
+| x2_scale_dtype | int | 可选 | x2_scale的数据类型覆盖值，不传入时根据x2_scale的Tensor数据类型自动推导，常规场景无需手动指定。仅在scale需按特定数据类型位模式解释时才需覆盖，取值与x2_dtype一致。 | int64 | - |
 
 ## 返回值说明
 
@@ -341,7 +340,6 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
     import torchair
     import cann_ops_nn
 
-
     class MixedMX(torch.nn.Module):
         def forward(self, x1_mxfp8, x2_mxfp8, s1_mxfp8, s2_mxfp8,
                     x1_mxfp4, x2_mxfp4, s1_mxfp4, s2_mxfp4):
@@ -358,7 +356,6 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
                 x2_dtype=torch_npu.float4_e2m1fn_x2,
             )
             return y_mxfp8, y_mxfp4
-
 
     M, B, K, N = 64, 16, 128, 256
     # 两路输入及 scale 均在图外构造、转换并搬到 NPU。

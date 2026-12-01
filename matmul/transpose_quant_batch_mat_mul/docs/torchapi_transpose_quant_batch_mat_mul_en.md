@@ -96,8 +96,8 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 
 | Name | Type | Type | Description | Data Type | Dimension (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| x1 | Tensor | Required | Left matrix in the matrix multiplication, with shape (M, B, K). In MXFP4 use cases, the last dimension is the physical length K/2 after FP4 packing. In HIFP8 use cases, the storage type is torch.uint8 and x1_dtype is set to HIFLOAT8. | torch.float8_e4m3fn/torch.float8_e5m2/torch.int8; in MXFP4 and HIFP8 use cases, the actual storage type (such as torch.uint8), with the logical type specified by x1_dtype | 3D, (M, B, K) |
-| x2 | Tensor | Required | Right matrix in the matrix multiplication, with the same data type and K-axis length as x1. The shape is (B, K, N) when perm_x2 is [0, 1, 2] and (B, N, K) when perm_x2 is [0, 2, 1]. In MXFP4 use cases, the last dimension is the physical length (N/2 or K/2) after FP4 packing. | Same as x1 | 3D |
+| x1 | Tensor | Required | Left matrix in the matrix multiplication, with shape (M, B, K). In MXFP4 use cases, the last dimension is the physical length K/2 after FP4 packing. In HIFP8 use cases, the storage type is torch.uint8 and x1_dtype is set to HIFLOAT8. | MXFP8: torch.float8_e4m3fn; FP8 (K-C): torch.float8_e4m3fn and torch.float8_e5m2 in any combination; INT8 W8A8: torch.int8; MXFP4 and HIFP8: the actual storage type (such as torch.uint8), with the logical type specified by x1_dtype | 3D, (M, B, K) |
+| x2 | Tensor | Required | Right matrix in the matrix multiplication, with the same K-axis length as x1. In FP8 (K-C) use cases, x2 supports torch.float8_e4m3fn and torch.float8_e5m2 and may differ from x1 (for example, x1 is e4m3 and x2 is e5m2); in other use cases, the data type of x2 is the same as that of x1. The shape is (B, K, N) when perm_x2 is [0, 1, 2] and (B, N, K) when perm_x2 is [0, 2, 1]. In MXFP4 use cases, the last dimension is the physical length (N/2 or K/2) after FP4 packing. | MXFP8: torch.float8_e4m3fn; FP8 (K-C): torch.float8_e4m3fn or torch.float8_e5m2; INT8 W8A8: torch.int8; MXFP4 and HIFP8: the same actual storage type as x1 | 3D |
 | dtype | int | Required | Data type enumeration value of output y: 1 indicates torch.float16, 27 indicates torch.bfloat16, and 34 indicates HIFLOAT8 (supported only in T-C quantization; carried as torch.uint8 on the torch side). INT8 W8A8 supports only 27. | int64 | - |
 | bias | Tensor | Optional | Bias added after the matrix multiplication. Reserved parameter, currently not supported. You must pass in None. | - | - |
 | x1_scale | Tensor | Optional | Quantization scale factor of x1. Required in MX use cases; required in FP8 (K-C) use cases as the per-token scale; required in INT8 W8A8 use cases with shape (M, B); not used in HIFP8 use cases, optional (can be passed or not). | MX: torch.float8_e8m0fnu; FP8 and INT8 W8A8: torch.float32 | MX: 4D, (M, B, K/64, 2); FP8: 1D, (M,); INT8 W8A8: 2D, (M, B) |
@@ -107,11 +107,10 @@ cann_ops_nn.transpose_quant_batch_mat_mul(
 | perm_x2 | List[int] | Optional | Transpose order of x2. [0, 1, 2] and [0, 2, 1] are supported. Default value: [0, 1, 2]. FP8 (K-C) and INT8 W8A8 support only [0, 1, 2]. | int64 | - |
 | perm_y | List[int] | Optional | Transpose order of the output matrix. Only [1, 0, 2] is supported. Default value: [1, 0, 2]. | int64 | - |
 | batch_split_factor | int | Optional | Split size of dimension B of the output matrix. Currently only the value 1 is supported. Default value: 1. | int64 | - |
-| x1_dtype | int | Optional | Data type enumeration value of x1. When not passed, it is auto-inferred according to the data type of x1. In MXFP4 use cases, this parameter must be passed in and set to torch_npu.float4_e2m1fn_x2; in HIFP8 use cases, this parameter must be passed in and set to torch_npu.hifloat8. | int64 | - |
-| x2_dtype | int | Optional | Data type enumeration value of x2. When not passed, it is auto-inferred according to the data type of x2. In MXFP4 use cases, this parameter must be passed in and set to torch_npu.float4_e2m1fn_x2; in HIFP8 use cases, this parameter must be passed in and set to torch_npu.hifloat8. | int64 | - |
-| x1_scale_dtype | int | Optional | Data type enumeration value of x1_scale. When not passed, it is auto-inferred according to the data type of x1_scale. | int64 | - |
-| x2_scale_dtype | int | Optional | Data type enumeration value of x2_scale. When not passed, it is auto-inferred according to the data type of x2_scale. | int64 | - |
-
+| x1_dtype | int | Optional | Logical data type override of x1. When not passed, it is auto-inferred from the data type of the x1 tensor. It is required only in use cases where the logical type is carried by uint8 and cannot be inferred from the tensor data type, such as MXFP4 and HIFP8: pass torch_npu.float4_e2m1fn_x2 in MXFP4 use cases and torch_npu.hifloat8 in HIFP8 use cases. It is not required in FP8 (K-C), MXFP8, or INT8 W8A8 use cases. | int64 | - |
+| x2_dtype | int | Optional | Logical data type override of x2. When not passed, it is auto-inferred from the data type of the x2 tensor. It is required only in use cases where the logical type is carried by uint8 and cannot be inferred from the tensor data type, such as MXFP4 and HIFP8: pass torch_npu.float4_e2m1fn_x2 in MXFP4 use cases and torch_npu.hifloat8 in HIFP8 use cases. It is not required in FP8 (K-C), MXFP8, or INT8 W8A8 use cases. | int64 | - |
+| x1_scale_dtype | int | Optional | Data type override of x1_scale. When not passed, it is auto-inferred from the data type of the x1_scale tensor and usually does not need to be specified. Override it only when the scale must be interpreted with a specific data type bit pattern; the value follows x1_dtype. | int64 | - |
+| x2_scale_dtype | int | Optional | Data type override of x2_scale. When not passed, it is auto-inferred from the data type of the x2_scale tensor and usually does not need to be specified. Override it only when the scale must be interpreted with a specific data type bit pattern; the value follows x2_dtype. | int64 | - |
 
 ## Return Values
 
@@ -221,4 +220,169 @@ Defaults to a deterministic computation.
         x2_dtype=torch_npu.float4_e2m1fn_x2,
     )
     print(y.shape, y.dtype)
+    ```
+
+  - FP8 (K-C) use case example:
+
+    ```python
+    import torch
+    import torch_npu
+    import cann_ops_nn
+
+    M, B, K, N = 64, 2, 512, 128
+    x1 = torch.randn(M, B, K).to(torch.float8_e4m3fn).npu()
+    x2 = torch.randn(B, K, N).to(torch.float8_e5m2).npu()  # e4m3 and e5m2 can be combined arbitrarily
+    x1_scale = torch.rand(M).to(torch.float32).npu()       # per-token (M,)
+    x2_scale = torch.rand(N).to(torch.float32).npu()       # per-channel (N,)
+
+    y = cann_ops_nn.transpose_quant_batch_mat_mul(
+        x1,
+        x2,
+        dtype=1,
+        x1_scale=x1_scale,
+        x2_scale=x2_scale,
+        group_sizes=[0, 0, 0],
+    )
+    print(y.shape, y.dtype)
+    ```
+
+  - HIFP8 use case example:
+
+    ```python
+    import torch
+    import torch_npu
+    import cann_ops_nn
+
+    M, B, K, N = 64, 16, 128, 96
+    # HIFLOAT8 is stored as uint8, and the logical type is specified by x1_dtype/x2_dtype.
+    x1 = torch.randint(0, 128, (M, B, K), dtype=torch.uint8).npu()
+    x2 = torch.randint(0, 128, (B, K, N), dtype=torch.uint8).npu()
+    # x2_scale is the bit-mode data obtained by converting the per-channel FLOAT32 scaling
+    # factors with torch_npu.npu_trans_quant_param. It is interpreted bitwise rather than as
+    # a numeric value. HIFP8 does not use offset, so offset is not passed in.
+    scale = torch.rand(N, dtype=torch.float32)
+    x2_scale = torch_npu.npu_trans_quant_param(scale.npu())
+
+    y = cann_ops_nn.transpose_quant_batch_mat_mul(
+        x1,
+        x2,
+        dtype=1,
+        x2_scale=x2_scale,
+        group_sizes=[0, 0, 0],
+        x1_dtype=torch_npu.hifloat8,
+        x2_dtype=torch_npu.hifloat8,
+    )
+    print(y.shape, y.dtype)
+    ```
+
+- Graph mode (TorchAir) call
+
+  Graph mode uses the same interface parameters and constraints as single-operator mode (for example, batch_split_factor supports only 1; see "Constraints"). During execution, TorchAir converts the call into the `TransposeQuantBatchMatMul` graph operator through the GE Converter.
+
+  - FP8 (K-C) use case example:
+
+    ```python
+    import torch
+    import torch_npu
+    import cann_ops_nn
+
+    @torch.compile(backend="npu")
+    def func(x1, x2, x1_scale, x2_scale):
+        return cann_ops_nn.transpose_quant_batch_mat_mul(
+            x1,
+            x2,
+            dtype=1,
+            x1_scale=x1_scale,
+            x2_scale=x2_scale,
+            group_sizes=[0, 0, 0],
+        )
+
+    M, B, K, N = 64, 2, 512, 128
+    x1 = torch.randn(M, B, K).to(torch.float8_e4m3fn).npu()
+    x2 = torch.randn(B, K, N).to(torch.float8_e5m2).npu()
+    x1_scale = torch.rand(M).to(torch.float32).npu()
+    x2_scale = torch.rand(N).to(torch.float32).npu()
+    y = func(x1, x2, x1_scale, x2_scale)
+    print(y.shape, y.dtype)
+    ```
+
+  - HIFP8 use case example:
+
+    ```python
+    import torch
+    import torch_npu
+    import cann_ops_nn
+
+    @torch.compile(backend="npu")
+    def func(x1, x2, x2_scale):
+        return cann_ops_nn.transpose_quant_batch_mat_mul(
+            x1,
+            x2,
+            dtype=1,
+            x2_scale=x2_scale,
+            group_sizes=[0, 0, 0],
+            x1_dtype=torch_npu.hifloat8,
+            x2_dtype=torch_npu.hifloat8,
+        )
+
+    M, B, K, N = 64, 16, 128, 96
+    x1 = torch.randint(0, 128, (M, B, K), dtype=torch.uint8).npu()
+    x2 = torch.randint(0, 128, (B, K, N), dtype=torch.uint8).npu()
+    # x2_scale is converted from the per-channel FLOAT32 scaling factors with
+    # torch_npu.npu_trans_quant_param.
+    scale = torch.rand(N, dtype=torch.float32)
+    x2_scale = torch_npu.npu_trans_quant_param(scale.npu())
+    y = func(x1, x2, x2_scale)
+    print(y.shape, y.dtype)
+    ```
+
+  - Mixed MXFP8 and MXFP4 use case example:
+
+    ```python
+    import torch
+    import torch_npu
+    import torchair
+    import cann_ops_nn
+
+    class MixedMX(torch.nn.Module):
+        def forward(self, x1_mxfp8, x2_mxfp8, s1_mxfp8, s2_mxfp8,
+                    x1_mxfp4, x2_mxfp4, s1_mxfp4, s2_mxfp4):
+            y_mxfp8 = cann_ops_nn.transpose_quant_batch_mat_mul(
+                x1_mxfp8, x2_mxfp8, dtype=27,
+                x1_scale=s1_mxfp8, x2_scale=s2_mxfp8,
+                group_sizes=[1, 1, 32],
+            )
+            y_mxfp4 = cann_ops_nn.transpose_quant_batch_mat_mul(
+                x1_mxfp4, x2_mxfp4, dtype=27,
+                x1_scale=s1_mxfp4, x2_scale=s2_mxfp4,
+                group_sizes=[1, 1, 32],
+                x1_dtype=torch_npu.float4_e2m1fn_x2,
+                x2_dtype=torch_npu.float4_e2m1fn_x2,
+            )
+            return y_mxfp8, y_mxfp4
+
+    M, B, K, N = 64, 16, 128, 256
+    # Both input paths and their scales are constructed, converted, and moved to the NPU
+    # outside the graph.
+    x1_mxfp8 = torch.randn(M, B, K).to(torch.float8_e4m3fn).npu()
+    x2_mxfp8 = torch.randn(B, K, N).to(torch.float8_e4m3fn).npu()
+    s1_mxfp8 = torch.ones(M, B, K // 64, 2, dtype=torch.float8_e8m0fnu).npu()
+    s2_mxfp8 = torch.ones(B, K // 64, N, 2, dtype=torch.float8_e8m0fnu).npu()
+    # Two FP4 elements are stored packed, so the physical last dimension is half the logical
+    # length.
+    x1_mxfp4 = torch.randint(0, 256, (M, B, K // 2), dtype=torch.uint8).npu()
+    x2_mxfp4 = torch.randint(0, 256, (B, K, N // 2), dtype=torch.uint8).npu()
+    s1_mxfp4 = torch.ones(M, B, K // 64, 2, dtype=torch.float8_e8m0fnu).npu()
+    s2_mxfp4 = torch.ones(B, K // 64, N, 2, dtype=torch.float8_e8m0fnu).npu()
+    inputs = (x1_mxfp8, x2_mxfp8, s1_mxfp8, s2_mxfp8,
+              x1_mxfp4, x2_mxfp4, s1_mxfp4, s2_mxfp4)
+    model = torch.compile(
+        MixedMX().npu().eval(),
+        backend=torchair.get_npu_backend(),
+        fullgraph=True,
+        dynamic=False,
+    )
+    y_mxfp8, y_mxfp4 = model(*inputs)
+    torch.npu.synchronize()
+    print(y_mxfp8.shape, y_mxfp8.dtype, y_mxfp4.shape, y_mxfp4.dtype)
     ```
