@@ -173,6 +173,7 @@ done
 
 #自定义算子包验证
 
+packages_staged=false
 for name in "${ops_name[@]}"
 do
     rm -rf build
@@ -188,17 +189,22 @@ do
     do
         if [[ "$dir" == "$name" ]]; then
             echo "--------------------------------"
-            mkdir -p ${WORKSPACE}/single
-            cp build_out/cann-ops-nn-${name}_linux*.run ${WORKSPACE}/single/
+            mkdir -p "${WORKSPACE}/single" || exit 1
+            cp build_out/cann-ops-nn-${name}_linux*.run "${WORKSPACE}/single/" || { echo "ERROR: package for $name was not staged" >&2; exit 1; }
+            packages_staged=true
             break
         fi
     done
 done
 
 echo "==============================="
-cd "${WORKSPACE}"
+if [[ "$packages_staged" == false ]]; then
+    echo "No example packages selected"
+    exit 0
+fi
+cd "${WORKSPACE}" || exit 1
 ls
-tar -zcf single.tar.gz single/
+tar -zcf single.tar.gz single/ || { echo "ERROR: could not create single.tar.gz" >&2; exit 1; }
 ls
 
 # #自定义算子包验证(ascend950)
