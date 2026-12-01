@@ -43,6 +43,10 @@ static const std::initializer_list<DataType> addmvDtypeSupportList = {
 static const std::initializer_list<DataType> matmulDtypeSupportList = {DataType::DT_FLOAT, DataType::DT_FLOAT16,
                                                                        DataType::DT_BF16};
 
+// Only exact zero/one may disable a term or omit a multiplication.
+// ToDouble preserves these distinctions for every supported scalar dtype.
+static bool IsScalarEqualTo(const aclScalar* scalar, double value) { return scalar->ToDouble() == value; }
+
 static aclnnStatus FillZeroOutput(aclTensor* out, aclOpExecutor* executor)
 {
     if (out->IsEmpty()) {
@@ -126,7 +130,7 @@ static bool CheckPromoteType(const aclTensor* self, const aclTensor* mat, const 
 
     // 检查alpha和mat/vec能否做数据类型推导
     DataType promoteType2 = promoteType;
-    if (std::abs(alpha->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsScalarEqualTo(alpha, 1.0)) {
         promoteType2 = PromoteType(alpha->GetDataType(), promoteType);
         if (promoteType2 == DataType::DT_UNDEFINED) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Alpha dtype %s and Mat/Vec dtype %s cannot be promoted.",
@@ -137,7 +141,7 @@ static bool CheckPromoteType(const aclTensor* self, const aclTensor* mat, const 
 
     // 检查self和beta能否做数据类型推导
     DataType promoteType3 = self->GetDataType();
-    if (std::abs(beta->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsScalarEqualTo(beta, 1.0)) {
         promoteType3 = PromoteType(beta->GetDataType(), self->GetDataType());
         if (promoteType3 == DataType::DT_UNDEFINED) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Self dtype %s and Beta dtype %s cannot be promoted.",
@@ -179,7 +183,7 @@ static bool CheckTensorDimAndSize(const aclTensor* self, const aclTensor* mat, c
 
     if ((matShape.GetDim(1) != vecShape.GetDim(0)) || (matShape.GetDim(0) != outShape.GetDim(0)) ||
         (selfShape.GetDimNum() != 0 && matShape.GetDim(0) != selfShape.GetDim(0) &&
-         (selfShape.GetDim(0) != 1 || std::abs(alpha->ToFloat() - 0.0f) <= std::numeric_limits<float>::epsilon()))) {
+         (selfShape.GetDim(0) != 1 || IsScalarEqualTo(alpha, 0.0)))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "Input tensor shape does not satisfy, current shape: self [%s], mat [%s], vec [%s], out [%s].",
                 op::ToString(selfShape).GetString(), op::ToString(matShape).GetString(),
@@ -293,7 +297,7 @@ const aclTensor* GetMatMulResult(const aclTensor* mat, const aclTensor* vec, int
     auto vecResult = l0op::SqueezeNd(matMulOut, vecToMatShape, executor);
     CHECK_RET(vecResult != nullptr, nullptr);
     // 当alpha!=1 需要做一个乘法
-    if (std::abs(alpha->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsScalarEqualTo(alpha, 1.0)) {
         vecResult = MulScalar(alpha, vecResult, executor);
         CHECK_RET(vecResult != nullptr, nullptr);
     }
@@ -337,7 +341,7 @@ const aclTensor* GetMulResult(const aclTensor* mat, const aclTensor* vec, const 
     }
 
     CHECK_RET(vecResult != nullptr, nullptr);
-    if (std::abs(alpha->ToFloat() - 1.0f) > std::numeric_limits<float>::epsilon()) {
+    if (!IsScalarEqualTo(alpha, 1.0)) {
         vecResult = MulScalar(alpha, vecResult, executor);
     }
     OP_CHECK_NULL(vecResult, return nullptr);
@@ -380,8 +384,7 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     }
 
     // Both terms are disabled: fill zeros without propagating NaN/Inf from the inputs.
-    if (std::abs(alpha->ToFloat()) <= std::numeric_limits<float>::epsilon() &&
-        std::abs(beta->ToFloat()) <= std::numeric_limits<float>::epsilon()) {
+    if (IsScalarEqualTo(alpha, 0.0) && IsScalarEqualTo(beta, 0.0)) {
         auto zeroRet = FillZeroOutput(out, uniqueExecutor.get());
         CHECK_RET(zeroRet == ACLNN_SUCCESS, zeroRet);
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
@@ -390,8 +393,7 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     }
 
     const aclTensor* matMulRet = nullptr;
-    if (std::abs(alpha->ToFloat() - 0.0f) > std::numeric_limits<float>::epsilon() &&
-        (!(mat->IsEmpty() || vec->IsEmpty()))) {
+    if (!IsScalarEqualTo(alpha, 0.0) && (!(mat->IsEmpty() || vec->IsEmpty()))) {
         if (IsMatMulSupportDtype(mat, vec)) {
             matMulRet = GetMatMulResult(mat, vec, cubeMathType, alpha, uniqueExecutor.get());
         } else {
@@ -401,10 +403,10 @@ aclnnStatus aclnnAddmvGetWorkspaceSize(const aclTensor* self, const aclTensor* m
     }
 
     const aclTensor* mulRet = nullptr;
-    if (matMulRet == nullptr || std::abs(beta->ToFloat() - 0.0f) > std::numeric_limits<float>::epsilon()) {
+    if (matMulRet == nullptr || !IsScalarEqualTo(beta, 0.0)) {
         auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
         CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        if (std::abs(beta->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) {
+        if (IsScalarEqualTo(beta, 1.0)) {
             mulRet = selfContiguous;
         } else {
             mulRet = MulScalar(beta, selfContiguous, uniqueExecutor.get());

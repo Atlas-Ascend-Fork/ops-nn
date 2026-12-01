@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include "opdev/platform.h"
 #include <array>
 #include <vector>
 #include "gtest/gtest.h"
@@ -337,4 +338,25 @@ TEST_F(l2_addmv_test, mat_empty_use_fp32_add)
 
     // SAMPLE: precision simulate
     ut.TestPrecision();
+}
+
+// Regression coverage: addmv-exact-coefficients
+TEST_F(l2_addmv_test, ascend910B2_small_nonzero_coefficients)
+{
+    SocVersionManager soc(SocVersion::ASCEND910B);
+    for (double small : {1e-8, -1e-8}) {
+        for (bool scaleMat : {false, true}) {
+            auto self = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{scaleMat ? 0.0f : 1e10f});
+            auto mat = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{scaleMat ? 1e10f : 0.0f});
+            auto vec = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{1.0f});
+            auto alpha = ScalarDesc(scaleMat ? small : 0.0);
+            auto beta = ScalarDesc(scaleMat ? 0.0 : small);
+            auto out = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+            auto ut = OP_API_UT(aclnnAddmv, INPUT(self, mat, vec, alpha, beta), OUTPUT(out), int8_t{0});
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+    // TestPrecision() is a no-op in this harness. Numerical assertions live in
+    // tests/st/aclnnAddmv/test_scalar_coefficients.py and require native execution.
 }
