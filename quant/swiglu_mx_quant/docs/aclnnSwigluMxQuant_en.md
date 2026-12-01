@@ -214,7 +214,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Input data to be processed, corresponding to x in the formula.</td>
-      <td><ul><li>The shape is [X1,X2,...Xn,2H], with at most 7 dimensions and at least 2 dimensions.</li><li>The dimension of input x corresponding to activateDim must be a multiple of 2.</li></ul></td>
+      <td><ul><li>The shape is [X1,X2,...Xn,2H], with at most 7 dimensions and at least 2 dimensions.</li><li>The dimension of input x corresponding to activateDim must be a multiple of 2.</li><li>Non-contiguous tensors are supported: any stride view, offset view, or sliced input is accepted. The operator is registered with automatic contiguous conversion, so non-contiguous inputs are automatically copied into contiguous tensors by the framework before computation. No pre-contiguization is required.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-7</td>
@@ -222,9 +222,9 @@ aclnnStatus aclnnSwigluMxQuant(
     </tr>
       <tr>
       <td>groupIndexOptional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>group_index required for MoE grouping.</td>
-      <td><ul><li>shape supports a 1-dimensional tensor with shape [groupNum], where groupNum is greater than or equal to 1 and less than or equal to 256.</li><li>Each value in data must be an integer greater than or equal to 0, and the sum of all values must be less than or equal to the total number of rows in x to be quantized.</li><li>Optional parameter. A null pointer is supported.</li><li>When this input exists and either activateDim or axis is a non-tail axis, the shape of input x must be 2-dimensional.</li></ul></td>
+      <td><ul><li>shape supports a 1-dimensional tensor with shape [groupNum], where groupNum is greater than or equal to 1 and less than or equal to 256.</li><li>Each value in data must be an integer greater than or equal to 0. The sum of all values must be greater than 0 and less than or equal to the total number of rows in x after the SwiGLU operation (that is, the total number of rows in the SwiGLU output yOut: when activateDim is the last axis, it equals the product of the sizes of all axes of x except the last axis; when activateDim is not the last axis, it equals half of the total number of rows of x).</li><li>Optional parameter. A null pointer is supported.</li><li>When this input exists and either activateDim or axis is a non-tail axis, the shape of input x must be 2-dimensional.</li><li>Non-contiguous tensors are supported and are handled the same way as x (automatically made contiguous by the framework).</li></ul></td>
       <td>INT32, INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -234,7 +234,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>activateDim (int64_t)</td>
       <td>Input</td>
       <td>Specifies the split axis for the swish computation.</td>
-      <td><ul><li>The value range of activateDim is [-1, -2, xDim - 2, xDim - 1] (where xDim is the number of dimensions of input x).</li><li>If activateDim is not the last axis, swigluMode must be 0.</li></ul></td>
+      <td><ul><li>The value range of activateDim is [-1, -2, xDim - 2, xDim - 1] (where xDim is the number of dimensions of input x).</li><li>If activateDim is not the last axis, swigluMode must not be 1.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -294,7 +294,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>groupMode (int64_t)</td>
       <td>Input</td>
       <td>Specifies the mode corresponding to groupIndexOptional.</td>
-      <td><ul><li>Value range: [0, 1].</li><li>0: count mode.</li><li>1: cumsum mode.</li></ul></td>
+      <td><ul><li>Value range: [0, 1].</li><li>0: count mode.</li><li>1: cumsum mode.</li><li>Currently, only the value 0 is supported.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -334,7 +334,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>scaleAlg (int64_t)</td>
       <td>Input</td>
       <td>Specifies the calculation method of mxscaleOut, corresponding to scaleAlg in the formula.</td>
-      <td><ul><li>The value range of scaleAlg is [0, 1, 2]. A value of 0 indicates use case 1, and a value of 1 indicates use case 2.</li><li>When dstType is FLOAT4_E2M1/FLOAT4_E1M2, only the value 0 is supported.</li><li>Currently, only 0 and 1 are supported.</li></ul></td>
+      <td><ul><li>The value range of scaleAlg is [0, 1, 2]. A value of 0 indicates the OCP algorithm (use case 1), a value of 1 indicates the cuBLAS algorithm (use case 2), and a value of 2 is RNE (reserved).</li><li>When dstType is FLOAT4_E2M1/FLOAT4_E1M2, only the value 0 is supported.</li><li>Currently, only 0 and 1 are supported.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -358,7 +358,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
       <td>ND</td>
       <td>2-7</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td>mxscaleOut(aclTensor*)</td>
@@ -368,7 +368,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3-8</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
        <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -399,10 +399,10 @@ aclnnStatus aclnnSwigluMxQuant(
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
-  <table style="undefined;table-layout: fixed;width: 979px"><colgroup>
-  <col style="width: 272px">
-  <col style="width: 103px">
-  <col style="width: 604px">
+  <table style="table-layout: fixed; width: 1000px"><colgroup>
+  <col style="width: 300px">
+  <col style="width: 150px">
+  <col style="width: 550px">
   </colgroup>
   <thead>
     <tr>
@@ -454,10 +454,10 @@ aclnnStatus aclnnSwigluMxQuant(
 ## aclnnSwigluMxQuant
 
 - **Parameters:**
-  <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
-  <col style="width: 173px">
-  <col style="width: 112px">
-  <col style="width: 668px">
+  <table style="table-layout: fixed; width: 1000px"><colgroup>
+  <col style="width: 180px">
+  <col style="width: 120px">
+  <col style="width: 700px">
   </colgroup>
   <thead>
     <tr>
@@ -499,14 +499,18 @@ aclnnStatus aclnnSwigluMxQuant(
   - aclnnSwigluMxQuant defaults to a deterministic implementation.
 
 - The dimension of input x corresponding to activateDim must be a multiple of 2, and the number of dimensions of x must be greater than 1.
-- If activateDim is not the last axis, swigluMode must be 0.
+- If activateDim is not the last axis, swigluMode must not be 1.
 - If swigluMode is 2 or 3, axis must be -1 (only last-axis quantization is supported).
 - When the data type of output yOut is FLOAT4_E2M1 or FLOAT4_E1M2, the last dimension of yOut must be a multiple of 2.
 - If the data type of output yOut is FLOAT4_E2M1 or FLOAT4_E1M2, scaleAlg must be 0.
-- Each element of groupIndexOptional must be an integer greater than or equal to 0, and the sum of all elements must not exceed the total number of rows of x to be quantized (that is, the product of the remaining axes of input x excluding the last axis).
+- Each element of groupIndexOptional must be an integer greater than or equal to 0. The sum of all elements must be greater than 0 and less than or equal to the total number of rows of x after the SwiGLU operation (that is, the total number of rows in the SwiGLU output yOut: when activateDim is the last axis, it equals the product of the sizes of all axes of x except the last axis; when activateDim is not the last axis, it equals half of the total number of rows of x).
 - The portion of outputs yOut and mxscaleOut beyond the sum of all elements of groupIndexOptional is not cleared. This portion of memory contains garbage data.
 - If activateDim is not the last axis, or axis is not the last axis, and groupIndexOptional is provided, input x must be 2-dimensional.
 - If the data type of output yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, roundModeOptional must be rint.
+- Dynamic shapes are supported: unknown dimensions (represented by -1) are allowed in the shape of input x, and the corresponding dimensions of outputs yOut and mxscaleOut remain -1. The constraints above (for example, the dimension corresponding to activateDim must be divisible by 2, and the dimension range is 2-7) are checked after the shape is materialized.
+- Dynamic rank is supported: input x supports UnknownRank (shape represented as (-2,)), in which case both outputs yOut and mxscaleOut are UnknownRank (-2,). After the rank is materialized, the dimension constraints above must be satisfied.
+- Special-value semantics: when all elements in a quantization block are 0, log2(0) is undefined; in this case, mxscaleOut of the block outputs E8M0 byte 0 (corresponding to 2^-127), and the elements of the block in output yOut are all 0. When the block contains NaN or Inf (or the maximum absolute value of the block exceeds the exponent range representable by mxscaleOut), mxscaleOut of the block outputs NaN (E8M0 byte 255), and the elements of the block in output yOut are set to +0.
+- Input x and optional input groupIndexOptional support non-contiguous tensors (including stride views, offset views, and slices), which are automatically made contiguous by the operator within the framework. Outputs yOut and mxscaleOut do not support non-contiguous tensors and must be contiguous.
 
 ## Example
 
