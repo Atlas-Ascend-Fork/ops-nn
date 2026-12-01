@@ -28,7 +28,7 @@ namespace ge {
 
 * @par Attributes:
 * One Attribute, including:
-* @li momentum: A optional float. Defaults to 0.01. \n
+* @li momentum: A optional float. Defaults to 0.1. \n
 
 * @par Outputs:
 * include:
