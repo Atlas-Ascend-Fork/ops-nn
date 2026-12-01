@@ -68,6 +68,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     // 调用aclCreateTensor接口创建aclTensor
     *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                               shape.data(), shape.size(), *deviceAddr);
+    if (*tensor == nullptr) {
+        LOG_PRINT("aclCreateTensor failed.\n");
+        aclrtFree(*deviceAddr);
+        *deviceAddr = nullptr;
+        return ACL_ERROR_FAILURE;
+    }
     return 0;
 }
 
@@ -117,37 +123,38 @@ int main()
 
     // 创建dy aclTensor
     ret = CreateAclTensor(dyHostData, xShape, &dyDeviceAddr, aclDataType::ACL_FLOAT, &dy);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for dy failed. ERROR: %d\n", ret); return ret);
     // 创建x aclTensor
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT, &x);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for x failed. ERROR: %d\n", ret); return ret);
     // 创建normalizedShape aclIntArray
     norm = aclCreateIntArray(normData.data(), 1);
-    CHECK_RET(norm != nullptr, LOG_PRINT("aclCreate failed.\n"); return ACL_ERROR_FAILURE);
+    CHECK_RET(norm != nullptr, LOG_PRINT("aclCreateIntArray failed.\n"); return ACL_ERROR_FAILURE);
     // 创建mean aclTensor
     ret = CreateAclTensor(meanHostData, meanShape, &meanDeviceAddr, aclDataType::ACL_FLOAT, &mean);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for mean failed. ERROR: %d\n", ret); return ret);
     // 创建rstd aclTensor
     ret = CreateAclTensor(rstdHostData, meanShape, &rstdDeviceAddr, aclDataType::ACL_FLOAT, &rstd);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for rstd failed. ERROR: %d\n", ret); return ret);
     // 创建weight aclTensor
     ret = CreateAclTensor(weightHostData, normShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for weight failed. ERROR: %d\n", ret); return ret);
     // 创建bias aclTensor
     ret = CreateAclTensor(biasHostData, normShape, &biasDeviceAddr, aclDataType::ACL_FLOAT, &bias);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for bias failed. ERROR: %d\n", ret); return ret);
     // 创建outputMask aclBoolArray
     bool maskData[3] = {true, true, true};
     mask = aclCreateBoolArray(&(maskData[0]), 3);
+    CHECK_RET(mask != nullptr, LOG_PRINT("aclCreateBoolArray failed.\n"); return ACL_ERROR_FAILURE);
     // 创建out aclTensor
     ret = CreateAclTensor(outHostData, xShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for out failed. ERROR: %d\n", ret); return ret);
     // 创建dw aclTensor
     ret = CreateAclTensor(dwHostData, normShape, &dwDeviceAddr, aclDataType::ACL_FLOAT, &dw);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for dw failed. ERROR: %d\n", ret); return ret);
     // 创建db aclTensor
     ret = CreateAclTensor(dbHostData, normShape, &dbDeviceAddr, aclDataType::ACL_FLOAT, &db);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor for db failed. ERROR: %d\n", ret); return ret);
 
     // 3. 调用CANN算子库API，需要修改为具体的API名称
     uint64_t workspaceSize = 0;

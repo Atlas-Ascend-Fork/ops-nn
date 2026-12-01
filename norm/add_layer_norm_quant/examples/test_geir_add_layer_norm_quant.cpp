@@ -22,7 +22,6 @@
 #include <string>
 #include <map>
 #include "assert.h"
-#include "securec.h"
 
 #include "graph.h"
 #include "types.h"
@@ -53,8 +52,8 @@ using std::vector;
     placeholder##intputIndex##_desc.SetPlacement(ge::kPlacementHost);                                                 \
     placeholder##intputIndex##_desc.SetFormat(FORMAT_ND);                                                             \
     Tensor tensor_placeholder##intputIndex;                                                                           \
-    ret = GenOnesData(placeholder##intputIndex##_shape, tensor_placeholder##intputIndex,                              \
-                      placeholder##intputIndex##_desc, 2);                                                            \
+    ret = GenOnesDataFloat32(placeholder##intputIndex##_shape, tensor_placeholder##intputIndex,                       \
+                             placeholder##intputIndex##_desc, 2.0F);                                                  \
     if (ret != SUCCESS) {                                                                                             \
         printf("%s - ERROR - [XIR]: Generate input data failed\n", GetTime().c_str());                                \
         return FAILED;                                                                                                \
@@ -76,8 +75,8 @@ using std::vector;
     placeholder##intputIndex##_desc.SetPlacement(ge::kPlacementHost);                                               \
     placeholder##intputIndex##_desc.SetFormat(FORMAT_ND);                                                           \
     Tensor tensor_placeholder##intputIndex;                                                                         \
-    ret = GenOnesData(placeholder##intputIndex##_shape, tensor_placeholder##intputIndex,                            \
-                      placeholder##intputIndex##_desc, 2);                                                          \
+    ret = GenOnesDataFloat32(placeholder##intputIndex##_shape, tensor_placeholder##intputIndex,                     \
+                             placeholder##intputIndex##_desc, 2.0F);                                                \
     if (ret != SUCCESS) {                                                                                           \
         printf("%s - ERROR - [XIR]: Generate input data failed\n", GetTime().c_str());                              \
         return FAILED;                                                                                              \
@@ -159,31 +158,6 @@ int32_t GenOnesDataFloat32(vector<int64_t> shapes, Tensor& input_tensor, TensorD
     return SUCCESS;
 }
 
-int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& input_tensor_desc, int value)
-{
-    input_tensor_desc.SetRealDimCnt(shapes.size());
-    size_t size = 1;
-    for (uint32_t i = 0; i < shapes.size(); i++) {
-        size *= shapes[i];
-    }
-    size_t data_len = size * sizeof(uint16_t);
-    uint16_t* pData = new (std::nothrow) uint16_t[size];
-    if (pData == nullptr) {
-        return FAILED;
-    }
-    float floatValue = static_cast<float>(value);
-    uint32_t bits = 0;
-    if (memcpy_s(&bits, sizeof(bits), &floatValue, sizeof(floatValue)) != EOK) {
-        delete[] pData;
-        return FAILED;
-    }
-    for (uint32_t i = 0; i < size; ++i) {
-        *(pData + i) = static_cast<uint16_t>(bits >> 16);
-    }
-    input_tensor = Tensor(input_tensor_desc, reinterpret_cast<uint8_t*>(pData), data_len);
-    return SUCCESS;
-}
-
 int32_t WriteDataToFile(string bin_file, uint64_t data_size, uint8_t* inputData)
 {
     if (inputData == nullptr) {
@@ -250,7 +224,7 @@ int main(int argc, char* argv[])
 
     char* endptr;
 
-    DataType inDtype = DT_BF16;
+    DataType inDtype = DT_FLOAT;
 
     std::cout << inDtype << std::endl;
 
@@ -332,17 +306,8 @@ int main(int argc, char* argv[])
         }
         DataType outDtype = output[i].GetTensorDesc().GetDataType();
         for (int64_t j = 0; j < output_shape; j++) {
-            if (outDtype == ge::DT_FLOAT) {
-                LOG_PRINT("result[%ld] is: %f\n", j, reinterpret_cast<float*>(output_data_i)[j]);
-            } else if (outDtype == ge::DT_INT8) {
+            if (outDtype == ge::DT_INT8) {
                 LOG_PRINT("result[%ld] is: %d\n", j, static_cast<int>(reinterpret_cast<int8_t*>(output_data_i)[j]));
-            } else if (outDtype == ge::DT_BF16) {
-                uint32_t bits = static_cast<uint32_t>(reinterpret_cast<uint16_t*>(output_data_i)[j]) << 16;
-                float bf16Value = 0.0f;
-                if (memcpy_s(&bf16Value, sizeof(bf16Value), &bits, sizeof(bits)) != EOK) {
-                    break;
-                }
-                LOG_PRINT("result[%ld] is: %f\n", j, bf16Value);
             } else {
                 LOG_PRINT("result[%ld] is: %f\n", j, reinterpret_cast<float*>(output_data_i)[j]);
             }
