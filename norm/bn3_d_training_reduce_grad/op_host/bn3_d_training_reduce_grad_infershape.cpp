@@ -62,13 +62,22 @@ static ge::graphStatus InferShape4BN3DTrainingReduceGrad(gert::InferShapeContext
 {
     // GetInputShape(0/1): grads 与 x 的 shape。
     const gert::Shape* grads_shape = context->GetInputShape(kGradsIndex);
-    OP_CHECK_NULL_WITH_CONTEXT(context, grads_shape);
+    if (grads_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "grads");
+        return ge::GRAPH_FAILED;
+    }
     const gert::Shape* x_shape = context->GetInputShape(kXIndex);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    if (x_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "x");
+        return ge::GRAPH_FAILED;
+    }
 
     // GetOutputShape(0): output y's shape descriptor.
     gert::Shape* output_shape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output_shape);
+    if (output_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
+        return ge::GRAPH_FAILED;
+    }
 
     // y.shape 依赖未知 rank 输入时传播 UNKNOWN_RANK（动态签名场景）。
     if (IsUnknownRank(grads_shape)) {
@@ -83,7 +92,10 @@ static ge::graphStatus InferShape4BN3DTrainingReduceGrad(gert::InferShapeContext
     // 参数张量必须 1D（未知秩参数跳过，运行时由 tiling 复核）。
     for (size_t i = 0; i < kParamNum; ++i) {
         const gert::Shape* param_shape = context->GetInputShape(kParamBegin + i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, param_shape);
+        if (param_shape == nullptr) {
+            OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), kParamNames[i].c_str());
+            return ge::GRAPH_FAILED;
+        }
         if (IsUnknownRank(param_shape)) {
             continue;
         }
@@ -134,7 +146,10 @@ static ge::graphStatus InferShape4BN3DTrainingReduceGrad(gert::InferShapeContext
     if (IsKnownDim(channel)) {
         for (size_t i = 0; i < kParamNum; ++i) {
             const gert::Shape* param_shape = context->GetInputShape(kParamBegin + i);
-            OP_CHECK_NULL_WITH_CONTEXT(context, param_shape);
+            if (param_shape == nullptr) {
+                OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), kParamNames[i].c_str());
+                return ge::GRAPH_FAILED;
+            }
             if (IsUnknownRank(param_shape)) {
                 continue;
             }

@@ -152,7 +152,7 @@ ge::graphStatus ClippedSwigluTiling::PostTiling()
         // 非 group 路径核间无依赖，保持默认调度，避免多余的同步开销
         uint32_t batchMode = static_cast<uint32_t>(BATCH_MODE);
         auto scheduleRet = context_->SetScheduleMode(batchMode);
-        OP_CHECK_IF(scheduleRet != ge::GRAPH_SUCCESS, OP_LOGE(context_, "SetScheduleMode error"),
+        OP_CHECK_IF(scheduleRet != ge::GRAPH_SUCCESS, ReportTilingError(context_, "SetScheduleMode error"),
                     return ge::GRAPH_FAILED);
     }
     size_t* workspaces = context_->GetWorkspaceSizes(1);

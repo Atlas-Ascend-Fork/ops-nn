@@ -13,6 +13,9 @@
  * \brief
  */
 
+#include <string>
+#include <vector>
+
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
@@ -24,6 +27,16 @@ static constexpr size_t INPUT_X_IDX = 0;
 static constexpr size_t INPUT_SEGMENTS_ID_IDX = 1;
 static constexpr size_t INPUT_NUM_SEGMENTS_IDX = 2;
 constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
+
+static void ReportInferenceFailure(const char* opName, const std::string& reason)
+{
+    const std::string opNameStr(opName == nullptr ? "nil" : opName);
+    const std::string msg = "Failed to execute operator " + opNameStr + ". Reason: " + reason + ".";
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opNameStr.c_str(), reason.c_str()};
+    OP_LOGE_WITHOUT_REPORT(opNameStr.c_str(), "%s", msg.c_str());
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", msgKey, msgValue);
+}
 
 static ge::graphStatus UnsortedSegmentInferShapeImpl(const int64_t& first_dim, const gert::Shape* x_shape,
                                                      const gert::Shape* segment_ids_shape, gert::Shape* output_shape)
@@ -45,13 +58,31 @@ static graphStatus InferShape4UnsortedSegment(gert::InferShapeContext* context)
     OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
     OP_LOGD(context->GetNodeName(), "Begin to do unsortedSegmentInferShape");
     const gert::Shape* x_shape = context->GetInputShape(INPUT_X_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    OP_CHECK_IF(x_shape == nullptr,
+                ReportInferenceFailure(
+                    context->GetNodeName(),
+                    "Input shape x is unavailable; check InferShape context construction and operator registration"),
+                return ge::GRAPH_FAILED);
     const gert::Shape* segment_ids_shape = context->GetInputShape(INPUT_SEGMENTS_ID_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, segment_ids_shape);
+    OP_CHECK_IF(
+        segment_ids_shape == nullptr,
+        ReportInferenceFailure(
+            context->GetNodeName(),
+            "Input shape segment_ids is unavailable; check InferShape context construction and operator registration"),
+        return ge::GRAPH_FAILED);
     const gert::Shape* num_segments_tensor = context->GetInputShape(INPUT_NUM_SEGMENTS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, num_segments_tensor);
+    OP_CHECK_IF(
+        num_segments_tensor == nullptr,
+        ReportInferenceFailure(
+            context->GetNodeName(),
+            "Input shape num_segments is unavailable; check InferShape context construction and operator registration"),
+        return ge::GRAPH_FAILED);
     gert::Shape* output_shape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output_shape);
+    OP_CHECK_IF(output_shape == nullptr,
+                ReportInferenceFailure(
+                    context->GetNodeName(),
+                    "Output shape y is unavailable; check InferShape context construction and operator registration"),
+                return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(num_segments_tensor->GetShapeSize() > 1,
                 OP_LOGE_FOR_INVALID_SHAPESIZE(context->GetNodeName(), "num_segments",

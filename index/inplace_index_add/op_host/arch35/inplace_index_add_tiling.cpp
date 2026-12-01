@@ -17,6 +17,7 @@
 #include <string>
 #include "inplace_index_add_tiling_arch35.h"
 #include "util/platform_util.h"
+#include "error_util.h"
 
 using namespace ge;
 
@@ -89,7 +90,8 @@ static bool InitRunningInfo(InplaceIndexAddTilingData* params, const gert::Shape
 {
     params->block_num = 0;
     params->indices_num = indices_shape_val.GetShapeSize();
-    OP_CHECK_IF(params->indices_num == 0, OP_LOGE("InplaceIndexAdd", "indices num cannot be 0."), return false);
+    OP_CHECK_IF(params->indices_num == 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE("InplaceIndexAdd", "indices", "0", "greater than 0"), return false);
     params->outer_loop = 1;
     params->full_num_per_block = 0;
     params->tail_num = 0;
@@ -140,7 +142,7 @@ static bool CalRunningInfo(const InplaceIndexAddCompileInfo* compile_info, Inpla
         CalRunningCaseBF16(params);
     } else if ((soc_version == SOC_VERSION_MULTI_ATOMIC_ADD) && (atomic_add == SUPPORT_ATOMIC_ADD)) {
         OP_CHECK_IF(!CalRunningCaseAtomicAdd(compile_info, params),
-                    OP_LOGE("InplaceIndexAdd", "CalRunningCaseAtomicAdd failed."), return false);
+                    OP_LOGE_WITHOUT_REPORT("InplaceIndexAdd", "CalRunningCaseAtomicAdd failed."), return false);
         params->updates_ub_size = (compile_info->ub_size -
                                    params->indices_ub_size * static_cast<int64_t>(sizeof(int64_t))) /
                                   (TENSOR_NUM * static_cast<int64_t>(sizeof(float)));
@@ -161,17 +163,21 @@ ge::graphStatus TilingPrepareInplaceIndexAddForAscendC(gert::TilingParseContext*
 {
     OP_LOGD(context->GetNodeName(), "TilingPrepareInplaceIndexAddForAscendC entering.");
     auto compileInfo = context->GetCompiledInfo<InplaceIndexAddCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    if (compileInfo == nullptr) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "compile info storage is null in TilingParse");
+    }
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo, "platform info is null in TilingParse");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo->coreNum <= 0), OP_LOGE(context->GetNodeName(), "Failed to get core num."),
+    OP_CHECK_IF((compileInfo->coreNum <= 0),
+                ReportTilingExecutionFailure(context->GetNodeName(), "failed to get core num in TilingParse"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo->ubSize <= 0), OP_LOGE(context->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF((compileInfo->ubSize <= 0),
+                ReportTilingExecutionFailure(context->GetNodeName(), "failed to get ub size in TilingParse"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

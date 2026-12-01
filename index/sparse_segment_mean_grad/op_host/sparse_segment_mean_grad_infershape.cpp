@@ -55,7 +55,10 @@ static ge::graphStatus CheckRanksForSparseSegmentMeanGrad(const gert::InferShape
 {
     // x is already known to have a known rank here: the caller returns early on unknown rank.
     const gert::Shape* xShape = context->GetInputShape(kXInputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    if (xShape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "x");
+        return ge::GRAPH_FAILED;
+    }
     if (IsRankInvalid(*xShape, kXMinRank, true)) {
         const std::string xDim = std::to_string(xShape->GetDimNum()) + "D";
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", xDim.c_str(), "at least 1D");
@@ -63,7 +66,10 @@ static ge::graphStatus CheckRanksForSparseSegmentMeanGrad(const gert::InferShape
     }
 
     const gert::Shape* indicesShape = context->GetInputShape(kIndicesInputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, indicesShape);
+    if (indicesShape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "indices");
+        return ge::GRAPH_FAILED;
+    }
     if (IsRankInvalid(*indicesShape, kIndicesRank, false)) {
         const std::string indicesDim = std::to_string(indicesShape->GetDimNum()) + "D";
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "indices", indicesDim.c_str(), "1D");
@@ -71,7 +77,10 @@ static ge::graphStatus CheckRanksForSparseSegmentMeanGrad(const gert::InferShape
     }
 
     const gert::Shape* segmentIdsShape = context->GetInputShape(kSegmentIdsInputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, segmentIdsShape);
+    if (segmentIdsShape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "segment_ids");
+        return ge::GRAPH_FAILED;
+    }
     if (IsRankInvalid(*segmentIdsShape, kIndicesRank, false)) {
         const std::string segmentIdsDim = std::to_string(segmentIdsShape->GetDimNum()) + "D";
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "segment_ids", segmentIdsDim.c_str(), "1D");
@@ -79,7 +88,10 @@ static ge::graphStatus CheckRanksForSparseSegmentMeanGrad(const gert::InferShape
     }
 
     const gert::Shape* outputDim0Shape = context->GetInputShape(kOutputDim0InputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outputDim0Shape);
+    if (outputDim0Shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "output_dim0");
+        return ge::GRAPH_FAILED;
+    }
     if (IsRankInvalid(*outputDim0Shape, kOutputDim0Rank, false)) {
         const std::string outputDim0Dim = std::to_string(outputDim0Shape->GetDimNum()) + "D";
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "output_dim0", outputDim0Dim.c_str(), "0D");
@@ -102,9 +114,12 @@ static ge::graphStatus CheckInputShapesForSparseSegmentMeanGrad(const gert::Infe
         return GRAPH_SUCCESS;
     }
     if (IsDimConflict(indicesShape->GetDim(0), segmentIdsShape->GetDim(0))) {
-        OP_LOGE(context->GetNodeName(), "segment_ids dim(0)[%ld] must be equal to indices dim(0)[%ld].",
-                segmentIdsShape->GetDim(0), indicesShape->GetDim(0));
-        return GRAPH_FAILED;
+        const std::string mismatchShapes = "[" + std::to_string(segmentIdsShape->GetDim(0)) + "] and [" +
+                                           std::to_string(indicesShape->GetDim(0)) + "]";
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "segment_ids and indices",
+                                               mismatchShapes.c_str(),
+                                               "segment_ids dim(0) must be equal to indices dim(0)");
+        return ge::GRAPH_FAILED;
     }
     return GRAPH_SUCCESS;
 }
@@ -114,9 +129,15 @@ static ge::graphStatus InferShapeForSparseSegmentMeanGrad(gert::InferShapeContex
     OP_LOGD(context->GetNodeName(), "Begin InferShapeForSparseSegmentMeanGrad");
 
     const gert::Shape* xShape = context->GetInputShape(kXInputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    if (xShape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "x");
+        return ge::GRAPH_FAILED;
+    }
     gert::Shape* yShape = context->GetOutputShape(kYOutputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    if (yShape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
+        return ge::GRAPH_FAILED;
+    }
 
     // dynamic -2: nothing can be derived, keep the unknown rank.
     if (IsUnknownRank(*xShape)) {

@@ -17,6 +17,7 @@
 #include "inplace_index_add_tiling.h"
 #include "inplace_index_add_simt_sort_tiling.h"
 #include "util/platform_util.h"
+#include "error_util.h"
 
 namespace optiling {
 constexpr int64_t ALIGN_SIZE = 32;
@@ -176,7 +177,9 @@ ge::graphStatus InplaceIndexAddSimtSortTiling::GetWorkspaceSize()
 ge::graphStatus InplaceIndexAddSimtSortTiling::PostTiling()
 {
     auto workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    if (workspaces == nullptr) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "workspace sizes is null");
+    }
     workspaces[0] = workspaceSize_;
     tilingKey_ = GetTilingKey();
     context_->SetTilingKey(tilingKey_);
@@ -184,7 +187,8 @@ ge::graphStatus InplaceIndexAddSimtSortTiling::PostTiling()
     auto res = context_->SetLocalMemorySize(ubSize_);
     context_->SetBlockDim(usedCoreNum_);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize ubSize = %ld failed.", ubSize_),
+                ReportTilingExecutionFailure(context_->GetNodeName(),
+                                             "SetLocalMemorySize ubSize = " + std::to_string(ubSize_) + " failed"),
                 return ge::GRAPH_FAILED);
     tilingData_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());

@@ -15,6 +15,7 @@
 #include "../../op_kernel/arch35/bn3d_training_reduce_grad_tiling_data.h" // BN3DTrainingReduceGradTilingData / SplitResult / MultiCoreResult / 常量
 #include "../../op_kernel/arch35/bn3_d_training_reduce_grad_struct.h" // BN3_D_TRAINING_REDUCE_GRAD_RANK_4/8、GET_TPL_TILING_KEY
 #include "bn3_d_training_reduce_grad_tiling_arch35.h" // BN3DTrainingReduceGradCompileInfo、公共 Tiling 纯公式接口
+#include "error_util.h"
 
 #include <algorithm>
 #include <cstring>
@@ -641,11 +642,13 @@ public:
         int64_t mapped = (rank_ <= 4) ? 4 : 8;
         if (mapped == 4) {
             ret = DoTilingAndSet<4>();
-            OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_->GetNodeName(), "DoTilingAndSet<4> failed"), return ret);
+            OP_CHECK_IF(ret != ge::GRAPH_SUCCESS,
+                        OP_LOGE_WITHOUT_REPORT(ctx_->GetNodeName(), "DoTilingAndSet<4> failed"), return ret);
             ctx_->SetTilingKey(GET_TPL_TILING_KEY(BN3_D_TRAINING_REDUCE_GRAD_RANK_4));
         } else {
             ret = DoTilingAndSet<8>();
-            OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_->GetNodeName(), "DoTilingAndSet<8> failed"), return ret);
+            OP_CHECK_IF(ret != ge::GRAPH_SUCCESS,
+                        OP_LOGE_WITHOUT_REPORT(ctx_->GetNodeName(), "DoTilingAndSet<8> failed"), return ret);
             ctx_->SetTilingKey(GET_TPL_TILING_KEY(BN3_D_TRAINING_REDUCE_GRAD_RANK_8));
         }
         return ret;
@@ -678,7 +681,8 @@ private:
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(node, "epsilon", "out of range", "epsilon must be > 0");
                 break;
             default:
-                OP_LOGE(node, "unknown public tiling error %d", static_cast<int32_t>(err));
+                ReportTilingExecutionFailure(
+                    node, "unknown public tiling error " + std::to_string(static_cast<int32_t>(err)));
                 break;
         }
     }
@@ -694,14 +698,17 @@ private:
     ge::graphStatus GetShapeInfo()
     {
         fe::PlatFormInfos* platformInfo = ctx_->GetPlatformInfo();
-        OP_CHECK_NULL_WITH_CONTEXT(ctx_, platformInfo);
+        if (platformInfo == nullptr) {
+            return ReportTilingExecutionFailure(ctx_->GetNodeName(), "platform info is null");
+        }
         auto ap = platform_ascendc::PlatformAscendC(platformInfo);
         coreNum_ = static_cast<int64_t>(ap.GetCoreNumAiv());
         ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
         // 返回值非 0 校验
         OP_CHECK_IF(coreNum_ == 0 || ubSize_ == 0,
-                    OP_LOGE(ctx_->GetNodeName(), "invalid platform info: coreNum=%ld ubSize=%lu", coreNum_,
-                            static_cast<unsigned long>(ubSize_)),
+                    ReportTilingExecutionFailure(ctx_->GetNodeName(),
+                                                 "invalid platform info: coreNum=" + std::to_string(coreNum_) +
+                                                     " ubSize=" + std::to_string(ubSize_)),
                     return ge::GRAPH_FAILED);
 
         static const char* kInputNames[7] = {"grads", "x",          "diff_scale",    "diff_offset",
@@ -709,7 +716,10 @@ private:
         PublicTilingInputs in{};
         for (int32_t i = 0; i < 7; i++) {
             auto shape = ctx_->GetInputShape(i);
-            OP_CHECK_NULL_WITH_CONTEXT(ctx_, shape);
+            if (shape == nullptr) {
+                OP_LOGE_WITH_INVALID_INPUT(ctx_->GetNodeName(), kInputNames[i]);
+                return ge::GRAPH_FAILED;
+            }
             gert::Shape s = shape->GetStorageShape();
             // cpp-secure 3.1/1.2：拷贝前校验外部输入 rank 上界（shapes[8][5] 行宽 5），
             // 超限直接拒绝——与公共校验同 shape_mismatch 错误码。
@@ -721,13 +731,19 @@ private:
             for (size_t d = 0; d < s.GetDimNum(); d++)
                 in.shapes[i][d] = s.GetDim(d);
             auto desc = ctx_->GetInputDesc(i);
-            OP_CHECK_NULL_WITH_CONTEXT(ctx_, desc);
+            if (desc == nullptr) {
+                OP_LOGE_WITH_INVALID_INPUT(ctx_->GetNodeName(), kInputNames[i]);
+                return ge::GRAPH_FAILED;
+            }
             in.dtypes[i] = desc->GetDataType();
             in.formats[i] = desc->GetOriginFormat(); // 原样透传，公共校验严格双格式（NCDHW/NDHWC）
         }
         {
             auto shape = ctx_->GetOutputShape(0);
-            OP_CHECK_NULL_WITH_CONTEXT(ctx_, shape);
+            if (shape == nullptr) {
+                OP_LOGE_WITH_INVALID_INPUT(ctx_->GetNodeName(), "y");
+                return ge::GRAPH_FAILED;
+            }
             gert::Shape s = shape->GetStorageShape();
             // cpp-secure 3.1/1.2：拷贝前校验输出 rank 上界（同输入侧，防 shapes[8][5] 越界写）。
             OP_CHECK_IF(s.GetDimNum() > 5,
@@ -738,7 +754,10 @@ private:
             for (size_t d = 0; d < s.GetDimNum(); d++)
                 in.shapes[7][d] = s.GetDim(d);
             auto desc = ctx_->GetOutputDesc(0);
-            OP_CHECK_NULL_WITH_CONTEXT(ctx_, desc);
+            if (desc == nullptr) {
+                OP_LOGE_WITH_INVALID_INPUT(ctx_->GetNodeName(), "y");
+                return ge::GRAPH_FAILED;
+            }
             in.dtypes[7] = desc->GetDataType();
             in.formats[7] = desc->GetOriginFormat();
         }
@@ -798,7 +817,9 @@ private:
     ge::graphStatus DoTilingAndSet()
     {
         auto* tiling = ctx_->GetTilingData<BN3DTrainingReduceGradTilingData<R>>();
-        OP_CHECK_NULL_WITH_CONTEXT(ctx_, tiling);
+        if (tiling == nullptr) {
+            return ReportTilingExecutionFailure(ctx_->GetNodeName(), "tiling data is null");
+        }
         // 平台信息已在 GetShapeInfo 运行时读取
 
         int64_t ubPerCore = static_cast<int64_t>(ubSize_);
@@ -903,7 +924,9 @@ static ge::graphStatus TilingFuncBN3DTrainingReduceGrad(gert::TilingContext* con
     if (ret != ge::GRAPH_SUCCESS)
         return ret;
     size_t* workspaces = context->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
+    if (workspaces == nullptr) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "workspace sizes is null");
+    }
     workspaces[0] = 0; // ws[0] = 0：Broadcast 不用 workspace
     return ge::GRAPH_SUCCESS;
 }
@@ -917,15 +940,20 @@ ge::graphStatus TilingPrepareForBN3DTrainingReduceGrad(gert::TilingParseContext*
 {
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     auto compileInfo = context->GetCompiledInfo<BN3DTrainingReduceGradCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    if (platformInfo == nullptr) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "platform info is null in TilingParse");
+    }
+    if (compileInfo == nullptr) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "compile info storage is null in TilingParse");
+    }
     auto ap = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ap.GetCoreNumAiv();
     ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
     // 返回值非 0 校验
     OP_CHECK_IF(compileInfo->coreNum == 0 || compileInfo->ubSize == 0,
-                OP_LOGE("TilingPrepareForBN3DTrainingReduceGrad", "invalid platform info: coreNum=%lu ubSize=%lu",
-                        compileInfo->coreNum, compileInfo->ubSize),
+                ReportTilingExecutionFailure(context->GetNodeName(),
+                                             "invalid platform info: coreNum=" + std::to_string(compileInfo->coreNum) +
+                                                 " ubSize=" + std::to_string(compileInfo->ubSize)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

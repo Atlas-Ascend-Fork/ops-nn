@@ -215,23 +215,35 @@ static ge::graphStatus SortedSparseSegmentMeanGradCheck(const gert::InferShapeCo
 {
     OP_LOGI(context->GetNodeName(), "Begin to do InferShapeForSortedSparseSegmentMeanGrad check");
     const gert::Shape* x_shape = context->GetInputShape(kInputIndex0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    if (x_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "x");
+        return ge::GRAPH_FAILED;
+    }
     gert::Shape unused_shape;
     if (WithRankAtLeast(x_shape, kRank1, &unused_shape, context->GetNodeName()) != GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     const gert::Shape* indices_shape = context->GetInputShape(kInputIndex1);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, indices_shape);
+    if (indices_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "sorted_indices");
+        return ge::GRAPH_FAILED;
+    }
     if (WithRank(indices_shape, kRank1, &unused_shape, context->GetNodeName()) != GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     const gert::Shape* location_shape = context->GetInputShape(kInputIndex2);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, location_shape);
+    if (location_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "pre_location_indices");
+        return ge::GRAPH_FAILED;
+    }
     if (WithRank(location_shape, kRank1, &unused_shape, context->GetNodeName()) != GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     const gert::Shape* out_dim_0_shape = context->GetInputShape(kInputIndex4);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, out_dim_0_shape);
+    if (out_dim_0_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "output_dim0");
+        return ge::GRAPH_FAILED;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -242,9 +254,15 @@ static ge::graphStatus InferShapeForSortedSparseSegmentMeanGrad(gert::InferShape
         return ge::GRAPH_FAILED;
     }
     const gert::Shape* x_shape = context->GetInputShape(kInputIndex0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    if (x_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "x");
+        return ge::GRAPH_FAILED;
+    }
     gert::Shape* y_shape = context->GetOutputShape(kOutputIndex0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context, y_shape);
+    if (y_shape == nullptr) {
+        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "y");
+        return ge::GRAPH_FAILED;
+    }
     gert::Shape const_shape;
     bool can_get_output_dim0 = Ops::Base::GetConstIntToShape(context, kInputIndex4, const_shape);
     if (IsUnknownRank(*x_shape)) {
@@ -270,7 +288,10 @@ static ge::graphStatus InferShapeForSortedSparseSegmentMeanGrad(gert::InferShape
         }
         gert::Shape dim0_shape;
         const gert::Tensor* out_dim_0_tensor = context->GetInputTensor(kInputIndex4);
-        OPS_CHECK_NULL_WITH_CONTEXT(context, out_dim_0_tensor);
+        if (out_dim_0_tensor == nullptr) {
+            OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "output_dim0");
+            return ge::GRAPH_FAILED;
+        }
         int32_t dims0_data = *(out_dim_0_tensor->GetData<int32_t>());
         dim0_shape = gert::Shape({dims0_data});
         gert::Shape out;

@@ -435,3 +435,143 @@ TEST_F(SortedSparseSegmentMeanGradTiling,
     RunTilingTest(x, sorted_indices, pre_location_indices, segment_ids, output_dim0, y, ge::DT_FLOAT, ge::DT_INT32,
                   ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, ge::DT_INT32, 4, false, constTensors);
 }
+
+// 可配置faker选项：用于构造输入desc/shape缺失、compileInfo缺失等错误分支场景
+struct SortedSparseFakerOptions {
+    bool setInputDesc[5] = {true, true, true, true, true}; // 各输入desc是否设置
+    int64_t nullFromIndex = -1;                            // 从该输入开始(含)置空shape：-1表示不置空
+    bool setConstInput = true;                             // 是否设置output_dim0常量输入tensor
+};
+
+static void RunSortedSparseNullCase(const SortedSparseFakerOptions& opt, bool nullWorkspace = false)
+{
+    gert::StorageShape xShape = {{8, 64}, {8, 64}};
+    gert::StorageShape sortedIndicesShape = {{8}, {8}};
+    gert::StorageShape preLocationIndicesShape = {{8}, {8}};
+    gert::StorageShape segmentIdsShape = {{8}, {8}};
+    gert::StorageShape outputDim0Shape = {{1}, {1}};
+    gert::StorageShape yShape = {{4, 64}, {4, 64}};
+    ge::DataType xDtype = ge::DT_FLOAT;
+    ge::DataType sortedIndicesDtype = ge::DT_INT32;
+    ge::DataType preLocationIndicesDtype = ge::DT_INT32;
+    ge::DataType segmentIdsDtype = ge::DT_INT32;
+    ge::DataType yDtype = ge::DT_FLOAT;
+    ge::DataType outputDim0Dtype = ge::DT_INT32;
+    int32_t outputDim0Value = 4;
+
+    string compile_info_string = R"({
+            "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                            "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                            "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                            "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                            "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                            "CORE_NUM": 64}
+                            })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend910_95"}};
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::SortedSparseSegmentMeanGradCompileInfo compile_info;
+
+    std::string op_type("SortedSparseSegmentMeanGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    if (opt.setConstInput) {
+        int32_t outputDim0Data[1] = {outputDim0Value};
+        SetConstInput(4, outputDim0Dtype, outputDim0Data, 1, constTensors);
+    }
+
+    gert::StorageShape* shapePtrs[5] = {&xShape, &sortedIndicesShape, &preLocationIndicesShape, &segmentIdsShape,
+                                        &outputDim0Shape};
+    gert::StorageShape* inputPtrs[5];
+    for (int i = 0; i < 5; i++) {
+        inputPtrs[i] = (opt.nullFromIndex >= 0 && i >= opt.nullFromIndex) ? nullptr : shapePtrs[i];
+    }
+    gert::StorageShape* yShapePtr = &yShape;
+
+    gert::TilingContextFaker tilingFaker;
+    tilingFaker.SetOpType(op_type)
+        .NodeIoNum(5, 1)
+        .IrInstanceNum({1, 1, 1, 1, 1})
+        .InputShapes({inputPtrs[0], inputPtrs[1], inputPtrs[2], inputPtrs[3], inputPtrs[4]})
+        .OutputShapes({yShapePtr})
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .TilingData(param.get())
+        .CompileInfo(&compile_info);
+    if (!nullWorkspace) {
+        tilingFaker.Workspace(ws_size);
+    }
+    if (opt.setConstInput) {
+        tilingFaker.ConstInput(constTensors);
+    }
+    ge::DataType inputDtypes[5] = {xDtype, sortedIndicesDtype, preLocationIndicesDtype, segmentIdsDtype,
+                                   outputDim0Dtype};
+    for (int i = 0; i < 5; i++) {
+        if (i >= opt.nullFromIndex) {
+            continue;
+        }
+        tilingFaker.NodeInputTd(i, inputDtypes[i], ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    tilingFaker.NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+    auto holder = tilingFaker.Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_x_shape_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    opt.nullFromIndex = 0;
+    RunSortedSparseNullCase(opt);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_sorted_indices_shape_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    opt.nullFromIndex = 1;
+    RunSortedSparseNullCase(opt);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_segment_ids_shape_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    opt.nullFromIndex = 3;
+    RunSortedSparseNullCase(opt);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_output_dim0_shape_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    opt.nullFromIndex = 4;
+    RunSortedSparseNullCase(opt);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_output_dim0_tensor_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    opt.setConstInput = false;
+    RunSortedSparseNullCase(opt);
+}
+
+TEST_F(SortedSparseSegmentMeanGradTiling, sorted_sparse_tiling_workspace_null_failed)
+{
+    SortedSparseFakerOptions opt;
+    RunSortedSparseNullCase(opt, true);
+}

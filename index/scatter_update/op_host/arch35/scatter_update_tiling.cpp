@@ -17,6 +17,7 @@
 #include "platform/platform_info.h"
 #include "tiling/tiling_api.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 
 namespace optiling {
 
@@ -31,24 +32,30 @@ ge::graphStatus TilingPrepareScatterUpdateForAscendC(gert::TilingParseContext* c
 {
     OP_LOGD(context->GetNodeName(), "Start init ScatterUpdate Tiling.");
     auto compile_info = context->GetCompiledInfo<ScatterUpdateCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compile_info);
+    if (compile_info == nullptr) {
+        return ReportTilingExecutionFailure(context->GetNodeName(), "compile info storage is null in TilingParse");
+    }
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo, "platform info is null in TilingParse");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compile_info->core_num = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compile_info->core_num <= 0), OP_LOGE(context->GetNodeName(), "Failed to get core num."),
+    OP_CHECK_IF((compile_info->core_num <= 0),
+                ReportTilingExecutionFailure(context->GetNodeName(), "failed to get core num in TilingParse"),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compile_info->ub_size = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compile_info->ub_size <= 0), OP_LOGE(context->GetNodeName(), "Failed to get ub size."),
+    OP_CHECK_IF((compile_info->ub_size <= 0),
+                ReportTilingExecutionFailure(context->GetNodeName(), "failed to get ub size in TilingParse"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus TilingPrepare4ScatterUpdate(gert::TilingParseContext* context)
 {
-    TilingPrepareScatterUpdateForAscendC(context);
+    if (TilingPrepareScatterUpdateForAscendC(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context->GetNodeName(), "AscendC TilingPrepare4ScatterUpdate success.");
     return ge::GRAPH_SUCCESS;
 }
