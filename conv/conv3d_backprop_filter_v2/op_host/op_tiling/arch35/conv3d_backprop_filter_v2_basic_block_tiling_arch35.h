@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file conv3d_backprop_filter_v2_basic_block_tiling.h
+ * \file conv3d_backprop_filter_v2_basic_block_tiling_arch35.h
  * \brief
  */
 #ifndef CONV3D_DW_BASIC_BLOCK_TILING_ADVANCE_H
