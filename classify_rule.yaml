@@ -2419,7 +2419,6 @@ VC6@ops-nn:
   src:
     release:
       style:
-        - ops/ops-nn/index/non_zero/op_api/
         - ops/ops-nn/index/non_zero/op_graph/
         - ops/ops-nn/index/non_zero/op_host/arch35/
         - ops/ops-nn/index/non_zero/op_host/non_zero_def.cpp
