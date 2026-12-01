@@ -612,7 +612,11 @@ ge::graphStatus AvgPool3dGradTiling::Init()
 
 ge::graphStatus AvgPool3dGradTiling::InitBaseParams(gert::Shape& gradShape, ge::DataType& dtype)
 {
-    gradShape = tilingContext_->GetInputShape(1)->GetStorageShape();
+    const auto* checkedGetInputShape1 = tilingContext_->GetInputShape(1);
+    if (checkedGetInputShape1 == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    gradShape = checkedGetInputShape1->GetStorageShape();
     dtype = tilingContext_->GetInputDesc(1)->GetDataType();
     auto attrs = tilingContext_->GetAttrs();
 
