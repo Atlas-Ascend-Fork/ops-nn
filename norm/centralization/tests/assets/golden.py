@@ -15,7 +15,6 @@
 import math
 
 import numpy as np
-import torch
 
 
 def _normalized_axes(axes, rank):
@@ -39,6 +38,8 @@ def _normalized_axes(axes, rank):
 
 
 def _centralize(x, axes):
+    import torch
+
     if x.dtype not in (torch.float16, torch.float32):
         raise TypeError(f"Centralization expects FP16 or FP32 input, got {x.dtype}")
     normalized = _normalized_axes(axes, x.dim())
@@ -166,5 +167,23 @@ class CentralizationSpec:
     }
 
 
-__spec__ = {"centralization": "CentralizationSpec"}
+class CentralizationTfSpec:
+    @staticmethod
+    def golden(x, axes, **kwargs):
+        if not isinstance(axes, (list, tuple, np.ndarray)) or np.ndim(axes) != 1:
+            raise TypeError("axes must be a one-dimensional sequence of integers")
+        # TTK can pass a TF list(int) attribute as a tuple of integral floats.
+        axes = [
+            int(axis)
+            if isinstance(axis, (float, np.floating)) and axis.is_integer()
+            else axis
+            for axis in axes
+        ]
+        return centralization_golden(x, axes=axes, **kwargs)
+
+
+__spec__ = {
+    "centralization": "CentralizationSpec",
+    "npu_device.npu_device.gen_npu_ops.Centralization": "CentralizationTfSpec",
+}
 __golden__ = {"kernel": {"centralization": "centralization_golden"}}
