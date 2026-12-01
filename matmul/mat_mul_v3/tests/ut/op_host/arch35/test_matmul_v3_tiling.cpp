@@ -143,7 +143,7 @@ struct TilingTestParam {
     bool trans_a;
     bool trans_b;
     int32_t offset_x;
-    int64_t opImplMode; // 0x40 for hf32, 0x4 for enable_force_grp_acc_for_fp32.
+    int64_t opImplMode; // 0x40 for hf32, 0x20 for enable_force_grp_acc_for_fp32.
     std::initializer_list<int64_t> x1_shape;
     std::initializer_list<int64_t> x2_shape;
     std::initializer_list<int64_t> y_shape;
@@ -1529,7 +1529,7 @@ static TilingTestParam dav3510_cases_params[] = {
      false,
      false,
      0,
-     4,
+     0x20,
      {1, 4096},
      {4096, 4096},
      {1, 4096},
@@ -1640,7 +1640,7 @@ static TilingTestParam dav3510_cases_params[] = {
      false,
      true,
      0,
-     4,
+     0x20,
      {10, 4096},
      {192, 4096},
      {10, 192},
@@ -1671,7 +1671,7 @@ static TilingTestParam dav3510_cases_params[] = {
      true,
      true,
      0,
-     4,
+     0x20,
      {351, 8},
      {229678, 351},
      {8, 229678},
@@ -2789,7 +2789,7 @@ static TilingTestParam dav9201_cases_params[] = {
      false,
      false,
      0,
-     4,
+     0x20,
      {1, 4096},
      {4096, 4096},
      {1, 4096},
@@ -2900,7 +2900,7 @@ static TilingTestParam dav9201_cases_params[] = {
      false,
      true,
      0,
-     4,
+     0x20,
      {10, 4096},
      {192, 4096},
      {10, 192},
@@ -2931,7 +2931,7 @@ static TilingTestParam dav9201_cases_params[] = {
      true,
      true,
      0,
-     4,
+     0x20,
      {351, 8},
      {229678, 351},
      {8, 229678},
@@ -3989,7 +3989,7 @@ static TilingTestParam dav9202_cases_params[] = {
      false,
      false,
      0,
-     4,
+     0x20,
      {1, 4096},
      {4096, 4096},
      {1, 4096},
@@ -4100,7 +4100,7 @@ static TilingTestParam dav9202_cases_params[] = {
      false,
      true,
      0,
-     4,
+     0x20,
      {10, 4096},
      {192, 4096},
      {10, 192},
@@ -4131,7 +4131,7 @@ static TilingTestParam dav9202_cases_params[] = {
      true,
      true,
      0,
-     4,
+     0x20,
      {351, 8},
      {229678, 351},
      {8, 229678},
@@ -4171,7 +4171,7 @@ static TilingTestParam dav9202_cases_params[] = {
      false,
      true,
      0,
-     4,
+     0x20,
      {1, 4096},
      {4096, 4096},
      {1, 4096},
@@ -4202,7 +4202,7 @@ static TilingTestParam dav9202_cases_params[] = {
      false,
      true,
      0,
-     4,
+     0x20,
      {1, 4096},
      {4096, 4096},
      {1, 4096},
@@ -7938,7 +7938,7 @@ protected:
             .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(transA)},
                         {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(transB)},
                         {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                        {"opImplMode", Ops::NN::AnyValue::CreateFrom<int64_t>(0x4)}})
+                        {"opImplMode", Ops::NN::AnyValue::CreateFrom<int64_t>(0x20)}})
             .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
             .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
             .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)

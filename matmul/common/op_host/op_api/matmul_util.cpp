@@ -368,7 +368,11 @@ static MmOpInfo GetMatmulOpInfoWithTrans(const aclTensor* self, const aclTensor*
     auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
     mmOpInfo.enableForceGrpAccForFp32 = cubeMathType == USE_FP32_ADD &&
                                         (npuArch == NpuArch::DAV_2201 || IsNpuArch3510Series());
-    mmOpInfo.opImplModeEnum = mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1);
+    // A5（3510系列）及其之后的芯片版本：0x20 为 fp32 vector 高精度模式，0x2 为 fp32 cube 高性能模式；
+    // 其他平台沿用原有取值
+    mmOpInfo.opImplModeEnum = IsNpuArch3510Series() ?
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x20 : 0x2)) :
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1));
     OP_LOGD("opImplModeEnum=%ld, enableHf32=%d, enableForceGrpAccForFp32=%d cubeMathType=%d", mmOpInfo.opImplModeEnum,
             mmOpInfo.enableHf32, mmOpInfo.enableForceGrpAccForFp32, cubeMathType);
 
@@ -1149,7 +1153,11 @@ MmOpInfo GetMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, const acl
     auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
     mmOpInfo.enableForceGrpAccForFp32 = cubeMathType == USE_FP32_ADD &&
                                         (npuArch == NpuArch::DAV_2201 || IsNpuArch3510Series());
-    mmOpInfo.opImplModeEnum = mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1);
+    // A5（3510系列）及其之后的芯片版本：0x20 为 fp32 vector 高精度模式，0x2 为 fp32 cube 高性能模式；
+    // 其他平台沿用原有取值
+    mmOpInfo.opImplModeEnum = IsNpuArch3510Series() ?
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x20 : 0x2)) :
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1));
     OP_LOGD("opImplModeEnum=%ld, enableHf32=%d, enableForceGrpAccForFp32=%d cubeMathType=%d, inputFp32Flag= %d",
             mmOpInfo.opImplModeEnum, mmOpInfo.enableHf32, mmOpInfo.enableForceGrpAccForFp32, cubeMathType,
             inputFp32Flag);
@@ -1219,7 +1227,11 @@ aclnnStatus CreateMatmulOpInfo(const aclTensor* self, const aclTensor* mat2, con
     auto npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
     mmOpInfo.enableForceGrpAccForFp32 = cubeMathType == USE_FP32_ADD &&
                                         (npuArch == NpuArch::DAV_2201 || IsNpuArch3510Series());
-    mmOpInfo.opImplModeEnum = mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1);
+    // A5（3510系列）及其之后的芯片版本：0x20 为 fp32 vector 高精度模式，0x2 为 fp32 cube 高性能模式；
+    // 其他平台沿用原有取值
+    mmOpInfo.opImplModeEnum = IsNpuArch3510Series() ?
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x20 : 0x2)) :
+                                  (mmOpInfo.enableHf32 ? 0x40 : (mmOpInfo.enableForceGrpAccForFp32 ? 0x4 : 0x1));
     OP_LOGD("opImplModeEnum=%ld, enableHf32=%d, enableForceGrpAccForFp32=%d cubeMathType=%d, inputFp32Flag= %d",
             mmOpInfo.opImplModeEnum, mmOpInfo.enableHf32, mmOpInfo.enableForceGrpAccForFp32, cubeMathType,
             inputFp32Flag);

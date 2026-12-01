@@ -12,9 +12,12 @@
 #include "platform/platform_info.h"
 #include <cstdio>
 
+// 测试注入开关：置 true 时模拟 aclplatformGetDeviceInfo 查询 NPU ARCH 失败，覆盖调用方的失败分支
+bool gAclPlatformArchQueryFailForTest = false;
+
 aclError aclplatformGetDeviceInfo(aclplatformDevInfo infoType, char* value, uint32_t maxLen)
 {
-    if (infoType != ACL_PLATFORM_NPU_ARCH || value == nullptr || maxLen == 0) {
+    if (infoType != ACL_PLATFORM_NPU_ARCH || value == nullptr || maxLen == 0 || gAclPlatformArchQueryFailForTest) {
         return static_cast<aclError>(-1);
     }
     value[0] = '\0';

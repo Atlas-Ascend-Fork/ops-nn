@@ -35,6 +35,12 @@ constexpr int32_t kV3OffsetWIdx = 3;
 constexpr int32_t kMatMulIrInputNum = 3;
 constexpr int32_t kBatchMatMulIrInputNum = 2;
 constexpr uint64_t kHf32EnableBit = 0x40UL;
+// torchair hidden attr marking that the matmul node requires the fp32 vector high precision mode.
+constexpr char kAttrFp32HighPrecision[] = "_op_fp32_high_precision";
+// op_impl_mode_enum values on A5 (3510 series) and later SoCs: 0x20 selects the fp32 vector
+// high precision mode (enable_float_32_execution), 0x2 selects the fp32 cube high performance mode.
+constexpr int64_t kFp32VectorHighPrecisionMode = 0x20;
+constexpr int64_t kFp32CubeHighPerformanceMode = 0x2;
 
 bool IsBatchMatMulType(const GNode& node)
 {
@@ -256,6 +262,24 @@ std::unique_ptr<Graph> MatMulToMatmulV3FusionPass::Replacement(const std::unique
     int64_t opImplModeEnum = 0;
     FUSION_PASS_CHECK(!GetMatchedNodeAttrs(matchedNode, isBatch, transX1, transX2, opImplModeEnum, enableHf32),
                       OPS_LOG_E(kPassName, "Get matched node attrs failed."), return nullptr);
+
+    // On A5 (3510 series) and later SoCs, the fp32 matmul execution mode is decided by the torchair
+    // hidden attr "_op_fp32_high_precision" and the existing "_op_impl_mode_enum": when
+    // "_op_fp32_high_precision" exists and is true, or "_op_impl_mode_enum" exists and equals
+    // the fp32 vector high precision mode (0x20), the fused MatMulV3 uses the fp32 vector high
+    // precision mode (0x20); otherwise the fp32 cube high performance mode (0x2). The hf32 bit
+    // (0x40) derived from the global allow_hf32 config is kept.
+    if (IsNpuArch3510Series()) {
+        bool fp32HighPrecision = false;
+        const graphStatus isTorchAttr = matchedNode.GetAttr(kAttrFp32HighPrecision, fp32HighPrecision);
+        if (opImplModeEnum == kFp32VectorHighPrecisionMode && isTorchAttr != GRAPH_SUCCESS) {
+            fp32HighPrecision = true;
+        }
+        opImplModeEnum = enableHf32 ? static_cast<int64_t>(kHf32EnableBit) :
+                                      (fp32HighPrecision ? kFp32VectorHighPrecisionMode : kFp32CubeHighPerformanceMode);
+        FUSION_PASS_CHECK(matchedNode.SetAttr("_op_impl_mode_enum", opImplModeEnum) != GRAPH_SUCCESS,
+                          OPS_LOG_E(kPassName, "Set _op_impl_mode_enum failed."), return nullptr);
+    }
 
     std::vector<ge::fusion::SubgraphInput> subgraphInputs;
     matchResult->ToSubgraphBoundary()->GetAllInputs(subgraphInputs);
