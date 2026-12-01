@@ -12,8 +12,8 @@
  * \file dynamic_rnn_proto.h
  * \brief
  */
-#ifndef OPS_OP_PROTO_INC_IS_FINITE_H_
-#define OPS_OP_PROTO_INC_IS_FINITE_H_
+#ifndef OPS_OP_PROTO_INC_DYNAMIC_RNN_H_
+#define OPS_OP_PROTO_INC_DYNAMIC_RNN_H_
 
 #include "graph/operator_reg.h"
 
@@ -109,4 +109,4 @@ REG_OP(DynamicRNN)
 
 } // namespace ge
 
-#endif // OPS_OP_PROTO_INC_IS_FINITE_H_
+#endif // OPS_OP_PROTO_INC_DYNAMIC_RNN_H_
