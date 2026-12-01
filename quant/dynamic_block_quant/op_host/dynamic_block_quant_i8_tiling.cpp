@@ -91,7 +91,7 @@ ge::graphStatus DynamicBlockQuantI8::CheckParams(DynamicBlockQuantTilingParam& t
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus DynamicBlockQuantI8::CheckDtype()
+ge::graphStatus DynamicBlockQuantI8::CheckDtype() const
 {
     auto inputXPtr = context->GetInputDesc(0);
     OP_CHECK_IF(inputXPtr == nullptr,
@@ -209,7 +209,7 @@ ge::graphStatus DynamicBlockQuantI8::GetAttr(DynamicBlockQuantTilingParam& tilin
     return GetAttrBlock(tilingParam);
 }
 
-ge::graphStatus DynamicBlockQuantI8::GetAttrBlock(DynamicBlockQuantTilingParam& tilingParam)
+ge::graphStatus DynamicBlockQuantI8::GetAttrBlock(DynamicBlockQuantTilingParam& tilingParam) const
 {
     auto* attrs = context->GetAttrs();
     // 与GetAttr一致先校验属性容器: 若GetAttrs()返回空, 后续解引用将在任何业务校验前崩溃
@@ -244,7 +244,7 @@ ge::graphStatus DynamicBlockQuantI8::GetAttrBlock(DynamicBlockQuantTilingParam& 
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus DynamicBlockQuantI8::CheckShape(DynamicBlockQuantTilingParam& tilingParam)
+ge::graphStatus DynamicBlockQuantI8::CheckShape(DynamicBlockQuantTilingParam& tilingParam) const
 {
     auto outputYPtr = context->GetOutputShape(0);
     OP_CHECK_IF(outputYPtr == nullptr,
