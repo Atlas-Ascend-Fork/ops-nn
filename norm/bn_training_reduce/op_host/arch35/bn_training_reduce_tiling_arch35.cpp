@@ -185,7 +185,7 @@ bool NormalizeOutputShape(const gert::Shape& outputShape, const BNTrainingReduce
     return true;
 }
 
-static bool PopulateInputTensorInfo(gert::TilingContext* context, BNTrainingReducePublicInputs& inputs,
+static bool PopulateInputTensorInfo(const gert::TilingContext* context, BNTrainingReducePublicInputs& inputs,
                                     ge::Format& storageFormat)
 {
     const auto* inputShape = context->GetInputShape(0);
