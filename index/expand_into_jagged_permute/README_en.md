@@ -76,7 +76,7 @@ $$
       <td>output_size</td>
       <td>Attribute</td>
       <td><ul><li>Length of the output result.</li></ul></td>
-      <td>INT32, INT64</td>
+      <td>INT64</td>
       <td>-</td>
     </tr>
   </tbody></table>
@@ -84,11 +84,15 @@ $$
 ## Constraints
 
 Let P be the length of permute. The lengths of input_offsets and output_offsets must both be P+1.
-When P is 0, output_size must be 0. When P is greater than 0, output_size must be greater than or equal to P.
 
-input_offsets and output_offsets must start at 0 and, when P is greater than 0, must be strictly increasing.
-The last value of input_offsets equals the total number of input-side elements.
-The last value of output_offsets must equal output_size.
+- `output_size` is a required attribute. It must be 0 when P is 0 and greater than or equal to P when P is greater than 0. Its value range is:
+  - <term>Ascend 950PR&950DT products</term> (arch35): [0, INT32_MAX].
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term> (arch22): nonnegative.
+- input_offsets and output_offsets must start with 0 and be strictly increasing when P is greater than 0. The last value of input_offsets equals the total number of input-side elements, and the last value of output_offsets equals output_size.
+- ND in the parameter table is the internal primary format. ACLNN normalizes default-format metadata such as NCHW to ND. Private formats such as FRACTAL_NZ are not supported.
+- Non-contiguous tensors: the three inputs of the aclnn API support non-contiguous tensors and are converted to contiguous tensors before computation. For `out`:
+  - <term>Ascend 950PR&950DT products</term>: one-dimensional non-contiguous tensors are supported. The storage offset and element stride must be nonnegative, the stride must be greater than 0 when output_size is greater than 1, and the physical address computed from output_size, storage offset, and stride must not overflow.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: only contiguous tensors are supported.
 
 ## Invocation Description
 

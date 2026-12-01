@@ -58,7 +58,8 @@
 
 ## 约束说明
 
-- inplace操作的输入/输出不支持非连续Tensor。
+- aclnn接口在支持的产品上支持非连续Tensor，接口先将输入view连续化，计算后再回写原view；shape、stride和offset保持不变，view范围之外的storage数据保持不变。
+- 图模式（GE/IR）和Kernel直调仅支持连续Tensor。
 - TensorList中的所有Tensor必须使用相同的数据类型。
 - 图模式（GE/IR）不支持成员数为0的空TensorList，单个Tensor列表中Tensor的数量不超过256个。
 

@@ -90,7 +90,7 @@ aclnnStatus aclnnForeachZeroInplace(
       <td>FLOAT32, FLOAT16, BFLOAT16, INT16, INT32</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
@@ -201,6 +201,7 @@ aclnnStatus aclnnForeachZeroInplace(
 ## Constraints
 
 - All tensors in the TensorList must use the same data type.
+- On supported products, aclnnForeachZeroInplace supports in-place zeroing of non-contiguous tensors. Only the elements in each tensor's logical view are updated. The shape, stride, and offset remain unchanged, and storage outside the view is preserved.
 - If x is an empty TensorList or all tensors in x are empty, the API returns success without performing computation.
 - Deterministic computation:
   - aclnnForeachZeroInplace defaults to a deterministic implementation.

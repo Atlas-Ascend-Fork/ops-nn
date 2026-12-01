@@ -84,57 +84,57 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
     </tr></thead>
     <tbody>
     <tr>
-        <td>permute</td>
+        <td>permute（const aclTensor *）</td>
         <td>输入</td>
         <td>公式中的输入permute，代表表级别的置换索引。</td>
-        <td>要求为一维的Tensor，取值范围为[0,inputLen-1]。</td>
+        <td>shape为(inputLen,)，空Tensor约束见约束说明。</td>
         <td>INT32</td>
         <td>ND</td>
         <td>inputLen</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>inputOffsets</td>
+        <td>inputOffsets（const aclTensor *）</td>
         <td>输入</td>
         <td>公式中的inputOffsets，代表表级别长度的互斥偏移量。</td>
-        <td>要求为一维Tensor，首值为0；permute非空时值严格单调递增，末值等于输入侧总元素数。</td>
+        <td>shape为(inputLen+1,)，值约束见约束说明。</td>
         <td>与permute一致。</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputOffsets</td>
+        <td>outputOffsets（const aclTensor *）</td>
         <td>输入</td>
         <td>公式中的outputOffsets，表示目标段在展平输出空间中的互斥偏移量。</td>
-        <td>要求为一维Tensor，首值为0；permute非空时值严格单调递增，且最后一个值等于outputSize。</td>
+        <td>shape为(inputLen+1,)，值约束见约束说明。</td>
         <td>与permute一致。</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputSize</td>
+        <td>outputSize（int64_t）</td>
         <td>输入</td>
         <td>代表输出结果的长度。</td>
-        <td>-</td>
-        <td>INT32、INT64</td>
+        <td>必选。Ascend 950PR&950DT：[0, INT32_MAX]；Atlas A3/A2：非负。</td>
+        <td>INT64</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
     </tr>
     <tr>
-        <td>out</td>
+        <td>out（const aclTensor *）</td>
         <td>输出</td>
         <td>公式中的输出。</td>
-        <td>shape为(outputSize)，仅支持连续Tensor。</td>
+        <td>shape为(outputSize,)，空Tensor约束见约束说明。</td>
         <td>与permute一致。</td>
         <td>ND</td>
-        <td>-</td>
-        <td>×</td>
+        <td>outputSize</td>
+        <td>Ascend 950PR&950DT：√；Atlas A3/A2：×</td>
     </tr>
     <tr>
-        <td>workspaceSize</td>
+        <td>workspaceSize（uint64_t *）</td>
         <td>输出</td>
         <td>返回需要在Device侧申请的workspace大小。</td>
         <td>-</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
         <td>-</td>
     </tr>
     <tr>
-        <td>executor</td>
+        <td>executor（aclOpExecutor **）</td>
         <td>输出</td>
         <td>返回op执行器，包含了算子计算流程。</td>
         <td>-</td>
@@ -212,21 +212,21 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
             </thead>
             <tbody>
                 <tr>
-                <td>workspace</td>
+                <td>workspace（void *）</td>
                 <td>输入</td>
                 <td>在Device侧申请的workspace内存地址。</td>
                 </tr>
                 <tr>
-                <td>workspaceSize</td>
+                <td>workspaceSize（uint64_t）</td>
                 <td>输入</td>
                 <td>在Device侧申请的workspace大小，由第一段接口aclnnExpandIntoJaggedPermuteGetWorkspaceSize获取。</td>
                 </tr>
                 <tr>
-                <td>executor</td>
+                <td>executor（aclOpExecutor *）</td>
                 <td>输入</td><td> op执行器，包含了算子计算流程。</td>
                 </tr>
                 <tr>
-                <td>stream</td>
+                <td>stream（aclrtStream）</td>
                 <td>输入</td>
                 <td> 指定执行任务的Stream。</td>
                 </tr>
@@ -250,7 +250,15 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
 
 4. 设P为permute的长度。P=0时outputSize必须为0；P>0时outputSize必须大于等于P。
 
-5. out不支持非连续Tensor，仅支持连续Tensor。
+5. 空Tensor仅允许P=0场景：permute和out为空，inputOffsets和outputOffsets均为[0]，outputSize为0；P>0时所有输入和输出不允许为空Tensor。
+
+6. 参数表中的ND为进入Tiling后的内部主格式；ACLNN将NCHW等默认格式元数据规范化为ND，不支持FRACTAL_NZ等私有格式。
+
+- 非连续Tensor：
+  - permute、inputOffsets、outputOffsets支持非连续Tensor，接口计算前转换为连续Tensor。
+  <!-- npu="950" id7 -->
+  - out支持一维非连续Tensor；storage offset和元素stride必须非负，outputSize大于1时stride必须大于0，且按outputSize、storage offset和stride计算的物理地址不得溢出。
+  <!-- end id7 -->
 
 ## 调用示例
 

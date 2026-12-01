@@ -60,12 +60,14 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The input/output of the inplace operation does not support non-contiguous tensors.
+- On supported products, the aclnn API supports non-contiguous tensors by materializing a contiguous tensor and copying the result back to the original view. The shape, stride, and offset remain unchanged, and storage outside the view is preserved.
+- Graph mode (GE/IR) and direct Kernel invocation require contiguous tensors.
 
 ## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn invocation  | [test_aclnn_foreach_zero_inplace](examples/test_aclnn_foreach_zero_inplace.cpp) | Invokes the ForeachZeroInplace operator through the [aclnnForeachZeroInplace](docs/aclnnForeachZeroInplace_en.md) API. |
-| Graph mode | -  | Invokes the ForeachZeroInplace operator by constructing the graph through the [operator IR](op_graph/foreach_zero_inplace_proto.h).         |
-| PyTorch API | - | The `torch._foreach_zero_` interface registered by the torch_npu plugin is called (the op-plugin repository has already implemented it)。 |
+| Graph mode | [ForeachZeroInplace IR](op_graph/foreach_zero_inplace_proto.h) | Constructs a graph through the [operator IR](op_graph/foreach_zero_inplace_proto.h); the dynamic ref output `x` observes the in-place updated data. |
+| Kernel validation | [Ascend C Kernel](op_kernel/arch35/foreach_zero_inplace.cpp) | Directly validates dynamic, static, and binary kernels through TTK Kernel mode. |
+| PyTorch API | - | The `torch._foreach_zero_` interface registered by the torch_npu plugin is called (the op-plugin repository has already implemented it). |

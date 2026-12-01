@@ -37,6 +37,26 @@ _SAMPLE_SLOT_BUDGET = 262_144
 _SAMPLE_BLOCK_LIMIT = 4_096
 
 
+def _fma_f32(a: torch.Tensor, b: torch.Tensor, c: torch.Tensor) -> torch.Tensor:
+    """Simulate the device FFMA boundary arithmetic (single f32 rounding).
+
+    bisheng compiles the kernel's ``(rintf(y2)+1)*scale - start`` and
+    ``start + k*bin`` boundary chains into FFMA.fp32 with one rounding
+    (SASS evidence: 0x1938/0x1940/0x1a28/0x1a98/0x1b18/0x1b90 plus the
+    reuse-kernel twins; ``-ffp-contract=off`` is inert in ``-x cce`` mode),
+    while torch CPU/GPU evaluates them op-by-op with two roundings. The extra
+    rounding flips floor/ceil when the exact boundary sits within half an ulp
+    of an integer (issue #2 d_b_020/d_b_076 and the integer-boundary probe).
+    f32*f32 is exact in f64, so one f64 add plus one f32 cast reproduces the
+    device FFMA bit-for-bit; the double-rounding hazard requires the exact
+    value within ~2^-53 relative of an f32 midpoint, far below this operator's
+    coordinate resolution.
+    """
+    return (a.to(torch.float64) * b.to(torch.float64) + c.to(torch.float64)).to(
+        torch.float32
+    )
+
+
 def _kernel_bound(
     value: torch.Tensor,
     upper: int,
@@ -268,32 +288,34 @@ def _psroi_pooling_v2_torch_core(
     scale = torch.as_tensor(spatial_scale, dtype=torch.float32, device=rois.device)
     roi_start_w = rounded[:, 1, :] * scale
     roi_start_h = rounded[:, 2, :] * scale
-    roi_end_w = (rounded[:, 3, :] + 1.0) * scale
-    roi_end_h = (rounded[:, 4, :] + 1.0) * scale
     minimum_extent = torch.as_tensor(0.1, dtype=torch.float32, device=x.device)
-    width_delta = roi_end_w - roi_start_w
-    height_delta = roi_end_h - roi_start_h
+    # end*scale - start 在设备上被编译成单次舍入的 FFMA（SASS 0x1938/0x1940）；
+    # torch 逐算子两次舍入，整数边界附近会翻转 floor/ceil（issue #2），故按设备
+    # FFMA 舍入纪律模拟。start 乘法保持原样（设备为独立 FMUL，已逐位一致）。
+    width_delta = _fma_f32(rounded[:, 3, :] + 1.0, scale, -roi_start_w)
+    height_delta = _fma_f32(rounded[:, 4, :] + 1.0, scale, -roi_start_h)
     roi_w = torch.where(width_delta > minimum_extent, width_delta, minimum_extent)
     roi_h = torch.where(height_delta > minimum_extent, height_delta, minimum_extent)
     bin_w = roi_w / group_size
     bin_h = roi_h / group_size
 
-    grid = torch.arange(
-        group_size,
-        dtype=torch.float32,
-        device=x.device,
-    )
+    grid = torch.arange(group_size, dtype=torch.float32, device=x.device)
+    # 4 个 bin 边界同样被编译成 FFMA（SASS 0x1a28/0x1a98/0x1b18/0x1b90），同步模拟
     hstart = _kernel_bound(
-        roi_start_h.unsqueeze(-1) + grid * bin_h.unsqueeze(-1), h, torch.floor
+        _fma_f32(grid, bin_h.unsqueeze(-1), roi_start_h.unsqueeze(-1)), h, torch.floor
     )
     hend = _kernel_bound(
-        roi_start_h.unsqueeze(-1) + (grid + 1.0) * bin_h.unsqueeze(-1), h, torch.ceil
+        _fma_f32(grid + 1.0, bin_h.unsqueeze(-1), roi_start_h.unsqueeze(-1)),
+        h,
+        torch.ceil,
     )
     wstart = _kernel_bound(
-        roi_start_w.unsqueeze(-1) + grid * bin_w.unsqueeze(-1), w, torch.floor
+        _fma_f32(grid, bin_w.unsqueeze(-1), roi_start_w.unsqueeze(-1)), w, torch.floor
     )
     wend = _kernel_bound(
-        roi_start_w.unsqueeze(-1) + (grid + 1.0) * bin_w.unsqueeze(-1), w, torch.ceil
+        _fma_f32(grid + 1.0, bin_w.unsqueeze(-1), roi_start_w.unsqueeze(-1)),
+        w,
+        torch.ceil,
     )
 
     output = _target_region_means(
@@ -449,27 +471,30 @@ def _reference_roi_bins(
     scale = torch.as_tensor(spatial_scale, dtype=torch.float32, device=rois.device)
     start_w = rounded[:, 1, :] * scale
     start_h = rounded[:, 2, :] * scale
-    end_w = (rounded[:, 3, :] + 1.0) * scale
-    end_h = (rounded[:, 4, :] + 1.0) * scale
+    minimum_extent = torch.as_tensor(0.1, dtype=torch.float32, device=rois.device)
+    # 与 _psroi_pooling_v2_torch_core 同步：按设备 FFMA 单次舍入模拟（SASS 证据
+    # 见 runtime-evidence/boundary-cce/sass/），理由与注释同上。
     roi_w = torch.maximum(
-        end_w - start_w, torch.as_tensor(0.1, dtype=torch.float32, device=rois.device)
+        _fma_f32(rounded[:, 3, :] + 1.0, scale, -start_w), minimum_extent
     )
     roi_h = torch.maximum(
-        end_h - start_h, torch.as_tensor(0.1, dtype=torch.float32, device=rois.device)
+        _fma_f32(rounded[:, 4, :] + 1.0, scale, -start_h), minimum_extent
     )
     grid = torch.arange(group_size, dtype=torch.float32, device=rois.device)
     h_start = _reference_clamp_floor(
-        start_h.unsqueeze(-1) + grid * (roi_h / group_size).unsqueeze(-1), height
+        _fma_f32(grid, (roi_h / group_size).unsqueeze(-1), start_h.unsqueeze(-1)),
+        height,
     )
     h_end = _reference_clamp_ceil(
-        start_h.unsqueeze(-1) + (grid + 1.0) * (roi_h / group_size).unsqueeze(-1),
+        _fma_f32(grid + 1.0, (roi_h / group_size).unsqueeze(-1), start_h.unsqueeze(-1)),
         height,
     )
     w_start = _reference_clamp_floor(
-        start_w.unsqueeze(-1) + grid * (roi_w / group_size).unsqueeze(-1), width
+        _fma_f32(grid, (roi_w / group_size).unsqueeze(-1), start_w.unsqueeze(-1)), width
     )
     w_end = _reference_clamp_ceil(
-        start_w.unsqueeze(-1) + (grid + 1.0) * (roi_w / group_size).unsqueeze(-1), width
+        _fma_f32(grid + 1.0, (roi_w / group_size).unsqueeze(-1), start_w.unsqueeze(-1)),
+        width,
     )
     return valid_rois, batch_ids, h_start, h_end, w_start, w_end
 

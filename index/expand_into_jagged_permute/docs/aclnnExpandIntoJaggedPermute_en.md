@@ -5,7 +5,7 @@
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Not supported
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
 - <term>Atlas A3 products</term>: Supported
@@ -86,57 +86,57 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
     </tr></thead>
     <tbody>
     <tr>
-        <td>permute</td>
+        <td>permute (const aclTensor *)</td>
         <td>Input</td>
         <td>The input permute in the formula, representing the table-level permutation index.</td>
-        <td>Required to be a one-dimensional tensor, with a value range of [0,inputLen-1].</td>
+        <td>Shape is (inputLen,). For empty-tensor constraints, see Constraints.</td>
         <td>INT32</td>
         <td>ND</td>
         <td>inputLen</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>inputOffsets</td>
+        <td>inputOffsets (const aclTensor *)</td>
         <td>Input</td>
         <td>The inputOffsets in the formula, representing the mutually exclusive offset of table-level lengths.</td>
-        <td>Required to be a one-dimensional tensor starting at 0. When permute is non-empty, its values must be strictly increasing, and the last value must equal the total number of input-side elements.</td>
+        <td>Shape is (inputLen+1,). For value constraints, see Constraints.</td>
         <td>Consistent with permute</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputOffsets</td>
+        <td>outputOffsets (const aclTensor *)</td>
         <td>Input</td>
         <td>outputOffsets in the formula, indicating the target offset in the flattened output space.</td>
-        <td>Required to be a one-dimensional tensor starting at 0. When permute is non-empty, its values must be strictly increasing, and the last value must equal outputSize.</td>
+        <td>Shape is (inputLen+1,). For value constraints, see Constraints.</td>
         <td>Consistent with permute</td>
         <td>ND</td>
         <td>inputLen+1</td>
         <td>√</td>
     </tr>
     <tr>
-        <td>outputSize</td>
+        <td>outputSize (int64_t)</td>
         <td>Input</td>
         <td>Represents the length of the output.</td>
-        <td>-</td>
-        <td>INT32, INT64</td>
+        <td>Required. Ascend 950PR&950DT: [0, INT32_MAX]; Atlas A3/A2: nonnegative.</td>
+        <td>INT64</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
     </tr>
     <tr>
-        <td>out</td>
+        <td>out (const aclTensor *)</td>
         <td>Output</td>
         <td>Output in the formula.</td>
-        <td>The shape is (outputSize). Only contiguous tensors are supported.</td>
+        <td>Shape is (outputSize,). For empty-tensor constraints, see Constraints.</td>
         <td>Consistent with permute.</td>
         <td>ND</td>
-        <td>-</td>
-        <td>×</td>
+        <td>outputSize</td>
+        <td>Ascend 950PR&950DT: √; Atlas A3/A2: ×</td>
     </tr>
     <tr>
-        <td>workspaceSize</td>
+        <td>workspaceSize (uint64_t *)</td>
         <td>Output</td>
         <td>Returns the workspace size that needs to be applied on the Device side.</td>
         <td>-</td>
@@ -146,7 +146,7 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
         <td>-</td>
     </tr>
     <tr>
-        <td>executor</td>
+        <td>executor (aclOpExecutor **)</td>
         <td>Output</td>
         <td>Returns the op executor that contains the operator computation flow.</td>
         <td>-</td>
@@ -214,21 +214,21 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
             </thead>
             <tbody>
                 <tr>
-                <td>workspace</td>
+                <td>workspace (void *)</td>
                 <td>Input</td>
                 <td>The workspace memory address applied on the Device side.</td>
                 </tr>
                 <tr>
-                <td>workspaceSize</td>
+                <td>workspaceSize (uint64_t)</td>
                 <td>Input</td>
                 <td>The workspace size applied on the Device side, obtained by the first-phase API aclnnExpandIntoJaggedPermuteGetWorkspaceSize.</td>
                 </tr>
                 <tr>
-                <td>executor</td>
+                <td>executor (aclOpExecutor *)</td>
                 <td>Input</td><td> op executor containing the operator computation flow.</td>
                 </tr>
                 <tr>
-                <td>stream</td>
+                <td>stream (aclrtStream)</td>
                 <td>Input</td>
                 <td> Stream that specifies the task to be executed.</td>
                 </tr>
@@ -255,7 +255,20 @@ aclnnStatus aclnnExpandIntoJaggedPermute(
 4. Let P be the length of permute. When P is 0, outputSize must be 0. When P is greater than 0, outputSize must be
    greater than or equal to P.
 
-5. out does not support non-contiguous tensors and must be a contiguous tensor.
+5. Empty tensors are allowed only when P is 0: permute and out are empty, inputOffsets and outputOffsets are both
+   [0], and outputSize is 0. When P is greater than 0, no input or output tensor may be empty.
+
+6. ND in the parameter table is the internal primary format seen by Tiling. ACLNN normalizes default-format
+   metadata such as NCHW to ND. Private formats such as FRACTAL_NZ are not supported.
+
+- Non-contiguous tensors:
+  - permute, inputOffsets, and outputOffsets support non-contiguous tensors. The API converts them to contiguous
+    tensors before computation.
+  <!-- npu="950" id7 -->
+  - out supports one-dimensional non-contiguous tensors. The storage offset and element stride must be nonnegative,
+    the stride must be greater than 0 when outputSize is greater than 1, and the physical address computed from
+    outputSize, storage offset, and stride must not overflow.
+  <!-- end id7 -->
 
 ## Example
 
@@ -343,12 +356,12 @@ bool WriteFile(const std::string &filePath, int64_t size, std::vector<T>& hostDa
 void PrintOutResult(std::vector<int64_t>& shape, void** deviceAddr)
 {
     auto size = GetShapeSize(shape);
-    std::vector<float> resultData(size, 0);
+    std::vector<int32_t> resultData(size, 0);
     auto ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), *deviceAddr,
                            size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
-    for (int64_t i = 0; i < 10; i++) {
-        LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
     }
 }
 
