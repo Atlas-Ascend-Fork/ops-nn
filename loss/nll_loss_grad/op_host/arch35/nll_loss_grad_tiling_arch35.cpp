@@ -44,7 +44,10 @@ constexpr uint32_t SUM_MODE = 2;
 constexpr uint32_t INPUT_X_ONE_DIM = 1;
 constexpr uint32_t INPUT_X_TWO_DIM = 2;
 constexpr uint32_t INPUT_X_FOUR_DIM = 4;
+constexpr uint32_t INPUT_Y_GRAD_IDX = 1;
 constexpr uint32_t INPUT_TARGET_IDX = 2;
+constexpr uint32_t INPUT_WEIGHT_IDX = 3;
+constexpr uint32_t INPUT_TOTAL_WEIGHT_IDX = 4;
 constexpr int64_t TILING_OFFSET = 10;
 constexpr uint32_t DCACHE_SIZE = 32 * 1024;
 
@@ -64,6 +67,11 @@ ge::graphStatus NLLLossGradSimtTiling::GetShapeAttrsInfo()
     ge::graphStatus attrStatus = ProcessAttributesInfo();
     if (attrStatus != ge::GRAPH_SUCCESS) {
         return attrStatus;
+    }
+
+    ge::graphStatus checkStatus = CheckShapes();
+    if (checkStatus != ge::GRAPH_SUCCESS) {
+        return checkStatus;
     }
 
     OP_LOGD("NLLLossGrad Simt", "ignoreIndex: %ld", tilingData_.get_ignoreIdx());
@@ -138,6 +146,102 @@ ge::graphStatus NLLLossGradSimtTiling::ProcessAttributesInfo()
     return ge::GRAPH_SUCCESS;
 }
 
+ge::graphStatus NLLLossGradSimtTiling::CheckShapes()
+{
+    auto const xShape = context_->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xShape);
+    const gert::Shape& xShapeVal = xShape->GetStorageShape();
+    int64_t xShapeSize = xShapeVal.GetShapeSize();
+    OP_CHECK_IF(xShapeSize <= 0,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x", ToString(xShapeVal).c_str(),
+                                                       "x must be greater than 0; empty tensor is not supported "
+                                                       "by NLLLossGrad"),
+                return ge::GRAPH_FAILED);
+
+    auto const xGradShape = context_->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xGradShape);
+    const gert::Shape& xGradShapeVal = xGradShape->GetStorageShape();
+    bool isXGradShapeSameAsX = xGradShapeVal.GetDimNum() == xShapeVal.GetDimNum();
+    for (size_t i = 0; isXGradShapeSameAsX && i < xShapeVal.GetDimNum(); ++i) {
+        isXGradShapeSameAsX = xGradShapeVal.GetDim(i) == xShapeVal.GetDim(i);
+    }
+    if (!isXGradShapeSameAsX) {
+        std::string reasonMsg = "The shape of output x_grad must be the same as input x";
+        std::string shapeMsg = ToString(xGradShapeVal) + " and " + ToString(xShapeVal);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x_grad and x", shapeMsg.c_str(),
+                                               reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    const int64_t productOfNHW = static_cast<int64_t>(batchNum_) * static_cast<int64_t>(height_) *
+                                 static_cast<int64_t>(width_);
+    const int64_t classNum = static_cast<int64_t>(tilingData_.get_classNum());
+
+    auto const targetShape = context_->GetInputShape(INPUT_TARGET_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, targetShape);
+    int64_t targetShapeSize = targetShape->GetStorageShape().GetShapeSize();
+    OP_CHECK_IF(
+        targetShapeSize < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "target",
+                                      ToString(targetShape->GetStorageShape()).c_str(), "greater than or equal to 0"),
+        return ge::GRAPH_FAILED);
+    if (targetShapeSize < productOfNHW) {
+        std::string reasonMsg = "The element count of input target must be greater than or equal to " +
+                                std::to_string(productOfNHW) + " (N * H * W of input x), but current is " +
+                                std::to_string(targetShapeSize);
+        std::string shapeMsg = ToString(targetShape->GetStorageShape()) + " and " + ToString(xShapeVal);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "target and x", shapeMsg.c_str(),
+                                               reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    auto const weightShape = context_->GetInputShape(INPUT_WEIGHT_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, weightShape);
+    int64_t weightShapeSize = weightShape->GetStorageShape().GetShapeSize();
+    OP_CHECK_IF(
+        weightShapeSize < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "weight",
+                                      ToString(weightShape->GetStorageShape()).c_str(), "greater than or equal to 0"),
+        return ge::GRAPH_FAILED);
+    if (weightShapeSize != classNum) {
+        std::string reasonMsg = "The element count of input weight must be equal to the C-dimension of input x (" +
+                                std::to_string(classNum) + "), but current is " + std::to_string(weightShapeSize);
+        std::string shapeMsg = ToString(weightShape->GetStorageShape()) + " and " + ToString(xShapeVal);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "weight and x", shapeMsg.c_str(),
+                                               reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    auto const yGradShape = context_->GetInputShape(INPUT_Y_GRAD_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, yGradShape);
+    int64_t yGradShapeSize = yGradShape->GetStorageShape().GetShapeSize();
+    OP_CHECK_IF(
+        yGradShapeSize < 0,
+        OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "y_grad",
+                                      ToString(yGradShape->GetStorageShape()).c_str(), "greater than or equal to 0"),
+        return ge::GRAPH_FAILED);
+    int64_t requiredYGradSize = tilingData_.get_reductionMode() == NONE_MODE ? productOfNHW : 1;
+    if (yGradShapeSize < requiredYGradSize) {
+        std::string reasonMsg = "The element count of input y_grad must be greater than or equal to " +
+                                std::to_string(requiredYGradSize) + " for current reduction mode, but current is " +
+                                std::to_string(yGradShapeSize);
+        std::string shapeMsg = ToString(yGradShape->GetStorageShape()) + " and " + ToString(xShapeVal);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "y_grad and x", shapeMsg.c_str(),
+                                               reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+
+    auto const totalWeightShape = context_->GetInputShape(INPUT_TOTAL_WEIGHT_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, totalWeightShape);
+    int64_t totalWeightShapeSize = totalWeightShape->GetStorageShape().GetShapeSize();
+    OP_CHECK_IF(totalWeightShapeSize < 1,
+                OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "total_weight",
+                                              ToString(totalWeightShape->GetStorageShape()).c_str(),
+                                              "greater than or equal to 1"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus NLLLossGradSimtTiling::GetPlatformInfo()
 {
     auto platformInfo = this->context_->GetPlatformInfo();
@@ -145,6 +249,9 @@ ge::graphStatus NLLLossGradSimtTiling::GetPlatformInfo()
                 return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     this->aivCoreNum_ = ascendcPlatform.GetCoreNumAiv();
+    OP_CHECK_IF(this->aivCoreNum_ <= 0,
+                OP_LOGE(context_->GetNodeName(), "aivCoreNum must be positive, but got %ld", this->aivCoreNum_),
+                return ge::GRAPH_FAILED);
 
     OP_LOGW("NLLLossGrad Simt", "Get aivCoreNum: %ld", this->aivCoreNum_);
     return ge::GRAPH_SUCCESS;

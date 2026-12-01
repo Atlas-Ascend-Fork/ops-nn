@@ -80,6 +80,7 @@ private:
 
     ge::graphStatus ProcessShapeInfo();
     ge::graphStatus ProcessAttributesInfo();
+    ge::graphStatus CheckShapes();
 };
 
 struct NLLLossGradCompileInfo {
