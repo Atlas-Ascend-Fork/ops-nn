@@ -43,12 +43,12 @@
 //   - MatmulQuantToFixpipeFusionPass 实现额外依赖 OriginDataType 公共 API（同版本号的不同 CANN 包
 //     API 可用性可能不同），桩单独复刻弱符号探测
 // 白名单说明（对照 opbase 仓 scripts/fusion_config/fusion_pass/config/support_fusion_pass.json，
-// 实际生效以部署环境 OPP 白名单为准）：68 个中 64 个在 3510(ascend950) 名单内、正常生效；
+// 实际生效以部署环境 OPP 白名单为准）：69 个中 64 个在 3510(ascend950) 名单内、正常生效；
 // 其余 4 个（仅 5102 名单的 Conv2DTransposeWeightTransFusionPass，及名单暂未收录的
 // QuantBatchMatmulV3TransposeLimitFusionPass、WeightQuantBatchMatmulV2TransposeNZFusionPass、FIXPIPEFUSIONPASS）
 // fe 会 force close 跳过，待白名单侧补录后生效，故保留登记
 
-// ===== 编译门槛 9.0 组（22 个）：实现无编译守卫或守卫为 90000000 =====
+// ===== 编译门槛 9.0 组（23 个）：实现无编译守卫或守卫为 90000000 =====
 STUB_REG_PASS("AInplaceAddFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("AInplaceSubFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("AInplaceUpdateFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
@@ -68,6 +68,9 @@ STUB_REG_PASS("MaxPoolWithArgmaxV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90
 STUB_REG_PASS("QuantBatchMatmulV4ToV3FusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("TensorScatterAddFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("TensorScatterUpdateFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
+// TfTagNoConstFoldingFusionPass：canndev 注册类型为 BUILT_IN_TF_TAG_NO_CONST_FODING_GRAPH_PASS
+// （kStagePrepare 阶段、常量折叠之前执行，桥接时机由老 pass type 表驱动），attr 照抄 SINGLE_SCENE_OPEN
+STUB_REG_PASS("TfTagNoConstFoldingFusionPass", fe::BUILT_IN_TF_TAG_NO_CONST_FODING_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("UniqueSortFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("WhereFusionPass", fe::BUILT_IN_GRAPH_PASS, 0x01, 90000000);
 STUB_REG_PASS("ZZMatMulTOQBMMV3FusionPass", fe::SECOND_ROUND_BUILT_IN_GRAPH_PASS, 0x04, 90000000);
