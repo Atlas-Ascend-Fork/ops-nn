@@ -621,14 +621,17 @@ ge::graphStatus Tiling4EmbeddingDenseGradSimd(gert::TilingContext* context, uint
     context->SetScheduleMode(1);
 
     SetTilingData(tiling, tilingParams);
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    auto rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
 
     size_t usrSize = (tilingParams.isFullLoad == false) ?
                          tilingParams.numWeights * tilingParams.indicesDtypeSize +
                              tilingParams.numWeights * tilingParams.embeddingDim * sizeof(float) :
                          0;
     size_t* workspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
     workspace[0] = usrSize + ASCENDC_TOOLS_WORKSPACE;
     OP_LOGD(context->GetNodeName(), "Tiling4EmbeddingDenseGradSimd ended");
     return ge::GRAPH_SUCCESS;
