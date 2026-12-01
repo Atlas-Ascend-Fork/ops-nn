@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file log_sigmoid_grad_struct.h
+ * \file logsigmoid_grad_struct.h
  * \brief log_sigmoid_grad_struct
  */
 #ifndef LOGSIGMOID_GRAD_STRUCT_H_
