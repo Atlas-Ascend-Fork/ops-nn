@@ -662,6 +662,8 @@ aclnnStatus ComputeGroupNormBackwardEmptyInput(const aclTensor* gradOutContiguou
     if ((meanContiguous->IsEmpty() || rstdContiguous->IsEmpty()) == false) {
         meanReshape = l0op::Reshape(meanContiguous, {N, group}, uniqueExecutor.get());
         rstdReshape = l0op::Reshape(rstdContiguous, {N, group}, uniqueExecutor.get());
+        CHECK_RET(meanReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        CHECK_RET(rstdReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
     auto gammaReshape = l0op::Reshape(gammaContiguous,
                                       {
@@ -674,10 +676,13 @@ aclnnStatus ComputeGroupNormBackwardEmptyInput(const aclTensor* gradOutContiguou
     // 创建输出Tensor
     aclTensor* dx_output = uniqueExecutor.get()->AllocTensor(gradOutContiguous->GetViewShape(),
                                                              gradOutContiguous->GetDataType(), op::Format::FORMAT_ND);
+    CHECK_RET(dx_output != nullptr, ACLNN_ERR_INNER_NULLPTR);
     aclTensor* dgamma_output = uniqueExecutor.get()->AllocTensor(gammaReshape->GetViewShape(),
                                                                  gammaReshape->GetDataType(), op::Format::FORMAT_ND);
+    CHECK_RET(dgamma_output != nullptr, ACLNN_ERR_INNER_NULLPTR);
     aclTensor* dbeta_output = uniqueExecutor.get()->AllocTensor(gammaReshape->GetViewShape(),
                                                                 gammaReshape->GetDataType(), op::Format::FORMAT_ND);
+    CHECK_RET(dbeta_output != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     auto GroupNormGradOut = l0op::GroupNormGrad(gradOutContiguous, meanReshape, rstdReshape, inputContiguous,
                                                 gammaReshape, group, data_format, (*outputMask)[AXIS_ZERO],
@@ -685,15 +690,19 @@ aclnnStatus ComputeGroupNormBackwardEmptyInput(const aclTensor* gradOutContiguou
                                                 dgamma_output, dbeta_output, uniqueExecutor.get());
 
     // 将 dgamma 输出
-    auto dgamma = std::get<OUTPUT_DGAMMA_INDEX>(GroupNormGradOut);
-    CHECK_RET(dgamma != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto dgammaViewCopyResult = l0op::ViewCopy(dgamma, gradGammaOut, uniqueExecutor.get());
-    CHECK_RET(dgammaViewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if ((*outputMask)[AXIS_ONE]) {
+        auto dgamma = std::get<OUTPUT_DGAMMA_INDEX>(GroupNormGradOut);
+        CHECK_RET(dgamma != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto dgammaViewCopyResult = l0op::ViewCopy(dgamma, gradGammaOut, uniqueExecutor.get());
+        CHECK_RET(dgammaViewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
     // 将 dbeta 输出
-    auto dbeta = std::get<OUTPUT_DBETA_INDEX>(GroupNormGradOut);
-    CHECK_RET(dbeta != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    auto dbetaViewCopyResult = l0op::ViewCopy(dbeta, gradBetaOut, uniqueExecutor.get());
-    CHECK_RET(dbetaViewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if ((*outputMask)[AXIS_TWO]) {
+        auto dbeta = std::get<OUTPUT_DBETA_INDEX>(GroupNormGradOut);
+        CHECK_RET(dbeta != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto dbetaViewCopyResult = l0op::ViewCopy(dbeta, gradBetaOut, uniqueExecutor.get());
+        CHECK_RET(dbetaViewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);
     return ACLNN_SUCCESS;

@@ -822,6 +822,89 @@ TEST_F(l2_group_norm_backward_test, case_empty_input_dgamma_dbeta_fill_zero)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// Regbase平台走空输入ComputeGroupNormBackwardEmptyInput分支：接口契约（CheckMaskNotNull）允许
+// mask为false的输出传nullptr且不应被写；空输入下dx无回写、dgamma/dbeta空集求和为0经ViewCopy返回。
+class l2_group_norm_backward_regbase_test : public testing::Test {
+protected:
+    SocVersionManager platform_{SocVersion::ASCEND950};
+};
+
+TEST_F(l2_group_norm_backward_regbase_test, case_empty_input_mask_dx_only_nullptr_outputs)
+{
+    const int64_t N = 0;
+    const int64_t C = 4;
+    const int64_t HxW = 4;
+    const int64_t group = 2;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, false, false});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, (aclTensor*)nullptr, (aclTensor*)nullptr));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_group_norm_backward_regbase_test, case_empty_input_mask_all_true)
+{
+    const int64_t N = 0;
+    const int64_t C = 4;
+    const int64_t HxW = 4;
+    const int64_t group = 2;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
+
+TEST_F(l2_group_norm_backward_regbase_test, case_empty_input_hw_zero_reshape_mean_rstd)
+{
+    const int64_t N = 2;
+    const int64_t C = 4;
+    const int64_t HxW = 0;
+    const int64_t group = 2;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}
 TEST_F(l2_group_norm_backward_test, case_3510_cperg_over_8000_abnormal)
 {
     // 950(DAV_3510)平台：C/group超过8000时aclnn层返回161002
