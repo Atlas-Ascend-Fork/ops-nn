@@ -351,7 +351,7 @@ ge::graphStatus LpNormV2Tiling::GetAndCheckReduceAxis()
     std::set<int64_t> dimSet;
     for (int i = 0; i < static_cast<int>(axisListPtr->GetSize()); i++) {
         int64_t dim = axisListPtr->GetData()[i];
-        if (dim < -xShapeDimNum || dim > xShapeDimNum) {
+        if (dim < -xShapeDimNum || dim >= xShapeDimNum) {
             std::string reasonMsg = "Each value of attr axes depends on the number of shape axes of input x";
             std::string axesMsg = getAxesVector(axisListPtr);
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext_->GetNodeName(), "axes", axesMsg.c_str(),
