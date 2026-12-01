@@ -362,8 +362,8 @@ enum class LNGTemplateKey : int {
 };
 
 // tiling_base.cpp内实现的通用校验函数, 供各tiling模板复用
-bool CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex, const size_t rightIndex,
-                    const bool isLeftInput, const bool isRightInput);
+ge::graphStatus CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex, const size_t rightIndex,
+                               const bool isLeftInput, const bool isRightInput);
 ge::graphStatus InputDtypeCheck(gert::TilingContext* context_, ge::DataType dyDtype, ge::DataType xDtype,
                                 ge::DataType rstdDtype, ge::DataType meanDtype, ge::DataType gammaDtype);
 

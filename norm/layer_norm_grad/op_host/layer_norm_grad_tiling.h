@@ -284,6 +284,7 @@ public:
 protected:
     ge::graphStatus InputDtypeCheck(ge::DataType dyDtype, ge::DataType xDtype, ge::DataType varianceDtype,
                                     ge::DataType meanDtype, ge::DataType gammaDtype);
+    bool CheckShapeRelations();
     bool CheckShapeSame(const size_t leftIndex, const size_t rightIndex, const bool isLeftInput,
                         const bool isRightInput);
     ge::graphStatus GetShapeAttrsInfo() override;

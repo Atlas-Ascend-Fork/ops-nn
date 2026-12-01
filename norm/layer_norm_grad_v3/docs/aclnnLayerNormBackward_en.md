@@ -282,8 +282,8 @@ aclnnStatus aclnnLayerNormBackward(
       <td>outputMask[2] is True and gradBiasOut is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>The data type of gradOut, input, mean, rstd, weightOptional (when non-null), or biasOptional (when non-null) is not within the supported range.</td>
     </tr>
     <tr>
@@ -293,10 +293,10 @@ aclnnStatus aclnnLayerNormBackward(
       <td>The dimension of normalizedShape is less than 1.</td>
     </tr>
     <tr>
-      <td>The product of the shape of mean is not equal to the product of the dimensions of input from axis 0 to axis len(input) - len(normalizedShape).</td>
+      <td>The shape of mean does not match [A1,...,Ai,1,...,1].</td>
     </tr>
     <tr>
-      <td>The product of the rstd shape is not equal to the product of the input shape from axis 0 to axis len(input) - len(normalizedShape).</td>
+      <td>The shape of rstd does not match [A1,...,Ai,1,...,1].</td>
     </tr>
     <tr>
       <td>weightOptional is non-null and its shape is not equal to normalizedShape.</td>
@@ -315,6 +315,12 @@ aclnnStatus aclnnLayerNormBackward(
     </tr>
     <tr>
       <td> The shape dimension of gradOut, input, mean, rstd, weightOptional (when non-null), biasOptional (when non-null), gradInputOut (when non-null), gradWeightOut (when non-null), or gradBiasOut (when non-null) exceeds 8 dimensions.</td>
+    </tr>
+    <tr>
+      <td>mean and rstd have different data types, or their bit width is lower than that of input.</td>
+    </tr>
+    <tr>
+      <td>An enabled gradInputOut has a different shape from input, or an enabled gradWeightOut or gradBiasOut has a different shape from normalizedShape.</td>
     </tr>
   </tbody></table>
 

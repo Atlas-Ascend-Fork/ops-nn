@@ -54,7 +54,7 @@ bool LayerNormGradTilingBase::CheckShapeSame(const size_t leftIndex, const size_
                     OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), leftName.c_str(),
                                                              "the input shape is missing in the tiling context; check "
                                                              "that the graph node provides all required inputs"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     } else {
         leftShape = context_->GetOutputShape(leftIndex);
         leftName = "output " + outputIdx[leftIndex];
@@ -62,7 +62,7 @@ bool LayerNormGradTilingBase::CheckShapeSame(const size_t leftIndex, const size_
                     ReportTilingStageError(context_->GetNodeName(),
                                            "the output shape is missing in the tiling context; check that InferShape "
                                            "executed and the framework propagated the output shapes"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     }
     if (isRightInput) {
         rightShape = context_->GetInputShape(rightIndex);
@@ -71,7 +71,7 @@ bool LayerNormGradTilingBase::CheckShapeSame(const size_t leftIndex, const size_
                     OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), rightName.c_str(),
                                                              "the input shape is missing in the tiling context; check "
                                                              "that the graph node provides all required inputs"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     } else {
         rightShape = context_->GetOutputShape(rightIndex);
         rightName = "output " + outputIdx[rightIndex];
@@ -79,7 +79,7 @@ bool LayerNormGradTilingBase::CheckShapeSame(const size_t leftIndex, const size_
                     ReportTilingStageError(context_->GetNodeName(),
                                            "the output shape is missing in the tiling context; check that InferShape "
                                            "executed and the framework propagated the output shapes"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     }
 
     // get storage shape
@@ -93,6 +93,29 @@ bool LayerNormGradTilingBase::CheckShapeSame(const size_t leftIndex, const size_
         std::string reasonMsg = "The shapes of " + rightName + " and " + leftName + " must be the same";
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), paramMsg.c_str(), shapeMsg.c_str(),
                                                reasonMsg.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool LayerNormGradTilingBase::CheckShapeRelations()
+{
+    const auto& dy = context_->GetInputShape(INPUT_IDX_ZERO)->GetStorageShape();
+    const auto& gamma = context_->GetInputShape(INPUT_IDX_FOUR)->GetStorageShape();
+    if (gamma.GetDimNum() == 0 || gamma.GetDimNum() > dy.GetDimNum()) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context_->GetNodeName(), "gamma",
+                                                  std::to_string(gamma.GetDimNum()).c_str(),
+                                                  "gamma rank must be between 1 and dy rank");
+        return false;
+    }
+    auto expected = dy;
+    for (size_t i = dy.GetDimNum() - gamma.GetDimNum(); i < dy.GetDimNum(); ++i) {
+        expected.SetDim(i, 1);
+    }
+    const auto& variance = context_->GetInputShape(INPUT_IDX_TWO)->GetStorageShape();
+    if (variance != expected) {
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "variance", ToString(variance).c_str(),
+                                              ("expected " + ToString(expected)).c_str());
         return false;
     }
     return true;
@@ -134,13 +157,15 @@ ge::graphStatus LayerNormGradTilingBase::InputDtypeCheck(ge::DataType dyDtype, g
 ge::graphStatus LayerNormGradTilingBase::GetShapeAttrsInfo()
 {
     // check dy and x and pdx shape must be the same
-    CheckShapeSame(INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true);
-    CheckShapeSame(INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true), , return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false), , return ge::GRAPH_FAILED);
     // check variance and mean shape must be the same
-    CheckShapeSame(INPUT_IDX_TWO, INPUT_IDX_THREE, true, true);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_TWO, INPUT_IDX_THREE, true, true), , return ge::GRAPH_FAILED);
     // check gamma and pdbeta and pdgamma shape must be the same
-    CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
-    CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false), , return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false), , return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF(!CheckShapeRelations(), , return ge::GRAPH_FAILED);
 
     // get input
     auto dyDesc = context_->GetInputDesc(INPUT_IDX_ZERO);
@@ -206,13 +231,6 @@ ge::graphStatus LayerNormGradTilingBase::GetShapeAttrsInfo()
     auto gammaShape = gamma->GetStorageShape();
     int64_t gammaDimNum = gammaShape.GetDimNum();
 
-    if (dyDimNum < gammaDimNum) {
-        std::string dimsMsg = std::to_string(dyDimNum) + " and " + std::to_string(gammaDimNum);
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            context_->GetNodeName(), "dy and gamma", dimsMsg.c_str(),
-            "The shape dim of input dy must be greater than or equal to that of input gamma");
-        return ge::GRAPH_FAILED;
-    }
     // fuse dims
     int64_t row = 1;
     int64_t col = 1;

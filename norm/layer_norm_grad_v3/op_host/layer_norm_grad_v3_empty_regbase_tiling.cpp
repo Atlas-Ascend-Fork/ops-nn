@@ -47,13 +47,18 @@ constexpr static int64_t N_ALIGN_BLOCK_BYTES = 512;        // nAlign按512B向�
 ge::graphStatus LayerNormGradV3EmptyRegBaseTiling::GetShapeAttrsInfo()
 {
     // check dy and x and pdx shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true);
-    CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
     // check rstd and mean shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
     // check gamma and pdbeta and pdgamma shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
-    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
 
     // get input
     auto dyDesc = context_->GetInputDesc(INPUT_IDX_ZERO);
