@@ -22,8 +22,9 @@ constexpr size_t INDICES_INDEX = 1;
 constexpr size_t MASK_INDEX = 0;
 constexpr size_t Y_INDEX = 0;
 
-ge::graphStatus ParseIndicesMask(gert::InferShapeContext* context, const gert::TypedContinuousVector<int64_t>& mask,
-                                 size_t xRank, size_t indicesNum, size_t& insertAxis)
+ge::graphStatus ParseIndicesMask(const gert::InferShapeContext* context,
+                                 const gert::TypedContinuousVector<int64_t>& mask, size_t xRank, size_t indicesNum,
+                                 size_t& insertAxis)
 {
     size_t firstAxis = 0;
     size_t lastAxis = 0;
@@ -54,7 +55,7 @@ ge::graphStatus ParseIndicesMask(gert::InferShapeContext* context, const gert::T
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus BroadcastIndices(gert::InferShapeContext* context, size_t indicesNum, gert::Shape& replacement)
+ge::graphStatus BroadcastIndices(const gert::InferShapeContext* context, size_t indicesNum, gert::Shape& replacement)
 {
     std::vector<const gert::Shape*> indicesShapes;
     for (size_t i = 0; i < indicesNum; ++i) {
