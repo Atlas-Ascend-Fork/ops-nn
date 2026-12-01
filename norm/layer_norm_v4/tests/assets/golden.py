@@ -87,7 +87,7 @@ def aclnn_layer_norm_golden(
     outputs = _layer_norm_golden_impl(
         input, normalizedShape, weightOptional, biasOptional, eps
     )
-    res = [outputs[0].to(out.dtype)]
+    res = [outputs[0].to(input.dtype).to(out.dtype)]
     if meanOutOptional is not None:
         res.append(outputs[1].to(meanOutOptional.dtype))
     if rstdOutOptional is not None:

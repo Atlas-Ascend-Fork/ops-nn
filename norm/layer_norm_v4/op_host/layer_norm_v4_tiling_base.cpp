@@ -180,7 +180,7 @@ ge::graphStatus LayerNormV4TilingBase::GetShapeAttrsInfo()
                                                  std::to_string(xShape.GetDimNum()).c_str(), reasonMsg.c_str());
         return ge::GRAPH_FAILED;
     }
-    OP_CHECK_IF(static_cast<int64_t>(normalizedShapeLen) < 0,
+    OP_CHECK_IF(normalizedShapeLen == 0,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context_->GetNodeName(), "normalized_shape", ToString(normalizedShape).c_str(),
                     "The 0th dimension of input normalized_shape must be greater than 0"),
