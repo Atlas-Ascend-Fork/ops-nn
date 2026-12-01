@@ -1198,7 +1198,7 @@ __aicore__ inline void AvgPoolDivNormChannelBroadCast(__ubuf__ T* dstAddr, __ubu
             Reg::Pack((Reg::RegTensor<uint16_t>&)res, (Reg::RegTensor<uint32_t>&)res);
             Reg::StoreUnAlign(curDstAddr, res, u1, tailNum);
         }
-        Reg::StoreUnAlignPost(curDstAddr, u0, 0);
+        Reg::StoreUnAlignPost(curDstAddr, u1, 0);
     }
 }
 
