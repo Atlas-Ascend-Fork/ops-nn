@@ -126,7 +126,7 @@ int main()
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
-    std::vector<float> x2HostData = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    std::vector<int8_t> x2HostData = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
     std::vector<float> outHostData = {
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -163,7 +163,7 @@ int main()
     // diagonalMatrixData
     uint64_t n = 32;
     uint64_t diagonalMatrixSize = n * n;
-    int8_t* diagonalMatrixData = (int8_t*)calloc(diagonalMatrixSize, sizeof(int32_t));
+    int8_t* diagonalMatrixData = (int8_t*)calloc(diagonalMatrixSize, sizeof(int8_t));
     for (int64_t i = 0; i < n; i++) {
         diagonalMatrixData[i * n + i] = 1;
     }
@@ -331,7 +331,7 @@ int main()
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // fp16 to fp 32
+    // fp16 to fp32
     ret = aclnnCastGetWorkspaceSize(outFp16, aclDataType::ACL_FLOAT, out, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCastGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
     if (workspaceSize > 0) {
@@ -368,11 +368,11 @@ int main()
     }
     if (deqOffsetData != nullptr) {
         free(deqOffsetData);
-        diagonalMatrixData = nullptr;
+        deqOffsetData = nullptr;
     }
     if (deqScaleData != nullptr) {
         free(deqScaleData);
-        diagonalMatrixData = nullptr;
+        deqScaleData = nullptr;
     }
     return 0;
 }

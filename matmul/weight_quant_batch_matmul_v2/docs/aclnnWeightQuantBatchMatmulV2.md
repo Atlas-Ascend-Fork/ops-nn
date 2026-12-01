@@ -416,8 +416,8 @@ aclnnStatus aclnnWeightQuantBatchMatmulV2(
   - `quantScaleOptional`（aclTensor *,计算输入）：预留参数，暂未使用，固定传入空指针。
   - `quantOffsetOptional`（aclTensor *,计算输入）：预留参数，暂未使用，固定传入空指针。
   - `biasOptional`（aclTensor *,计算输入）：数据类型支持FLOAT16。维度支持1~6维，带batch时，输入shape需要为(batch，1，n)，batch要与x和weight的batch维度broadcast后的batch保持一致，不带batch时，输入shape需要为(n,)或(1, n)。
-  - `antiquantGroupSize`（int,计算输入）：数据类型支持FLOAT16。维度支持2~6维，shape支持(batch, m, n)，batch可不存在，支持x与weight的batch维度broadcast，输出batch与broadcast之后的batch一致，m与x的m一致，n与weight的n一致。
-  - `y`（aclTensor *,计算输出）。
+  - `antiquantGroupSize`（int,计算输入）：表示在伪量化pergroup[量化模式](../../../docs/zh/context/quant_mode_introduction.md)下，对输入`weight`进行反量化计算的groupSize输入，描述一组反量化参数对应的待反量化数据量在Reduce方向的大小。当伪量化算法不为pergroup时传入0；当伪量化算法为pergroup时传入值的范围为[32, k-1]且值要求是32的倍数。
+  - `y`（aclTensor *,计算输出）：数据类型支持FLOAT16。维度支持2~6维，shape支持(batch, m, n)，batch可不存在，支持x与weight的batch维度broadcast，输出batch与broadcast之后的batch一致，m与x的m一致，n与weight的n一致。
 
 </details>
 <!-- end id11 -->
@@ -646,7 +646,7 @@ A16W8调用示例：
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> xTensorPtr(x, aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void*)> xDeviceAddrPtr(xDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
-      // 创建other aclTensor，可选ACL_INT8/ACL_FLOAT8_E8M0/ACL_HIFLOAT8类型
+      // 创建weight aclTensor，可选ACL_INT8/ACL_FLOAT8_E4M3FN/ACL_HIFLOAT8类型
       ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_INT8, &weight);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> weightTensorPtr(weight, aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void*)> weightDeviceAddrPtr(weightDeviceAddr, aclrtFree);

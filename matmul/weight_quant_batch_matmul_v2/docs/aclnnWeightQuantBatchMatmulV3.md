@@ -157,8 +157,8 @@ aclnnStatus aclnnWeightQuantBatchMatmulV3(
       <tr>
         <td>quantScaleOptional</td>
         <td>输入</td>
-        <td>实现输出量化计算的量化参数，对应量化公式中的`quantScale`和`quantOffset`，由`aclnnTransQuantParam`接口转化得到</td>
-        <td>由量化公式中的`quantScale`和`quantOffset`的数据通过`aclnnTransQuantParam`接口转化得到。</td>
+        <td>实现输出量化计算的量化参数，对应量化公式中的<code>quantScale</code>，由<code>aclnnTransQuantParam</code>接口转化得到</td>
+        <td>由量化公式中的<code>quantScale</code>的数据通过<code>aclnnTransQuantParam</code>接口转化得到。</td>
         <td>UINT64<sup>1</sup></td>
         <td>ND</td>
         <td>

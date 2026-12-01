@@ -115,7 +115,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
         <td>weight</td>
         <td>输入</td>
         <td>矩阵乘的右输入矩阵，公式中的输入<code>weight</code>。</td>
-        <td>支持转置、非转置。</td>
+        <td>INT8支持转置、非转置；INT4/FLOAT4_E2M1/INT32/FLOAT仅支持非转置。</td>
         <td>INT4、FLOAT4_E2M1、INT32、FLOAT、INT8</td>
         <td>FRACTAL_NZ</td>
         <td>4</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
       <tr>
         <td>quantScaleOptional</td>
         <td>可选输入</td>
-        <td>预留参数，暂未使用，固定传入空指针。</td>
+        <td>预留参数，当前版本不支持输出量化，固定传入空指针；功能说明中的输出量化公式暂不生效。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -154,7 +154,7 @@ aclnnStatus aclnnWeightQuantBatchMatmulNz(
       <tr>
         <td>quantOffsetOptional</td>
         <td>可选输入</td>
-        <td>预留参数，暂未使用，固定传入空指针。</td>
+        <td>预留参数，当前版本不支持输出量化，固定传入空指针；功能说明中的输出量化公式暂不生效。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
