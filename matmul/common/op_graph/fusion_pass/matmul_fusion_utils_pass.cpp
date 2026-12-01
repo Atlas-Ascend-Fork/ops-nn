@@ -185,6 +185,17 @@ bool CopyOtherAttrs(const GNode& matchedNode, GNode& v3Node, const std::string& 
         }
     }
 
+    // torchair hidden attr: marks that the matmul node requires the fp32 vector high precision
+    // mode, consumed by MatMulToMatmulV3FusionPass on A5 (3510 series). Keep it across node
+    // rebuilds so preceding matmul fusions do not drop it.
+    bool fp32HighPrecision = false;
+    if (matchedNode.GetAttr("_op_fp32_high_precision", fp32HighPrecision) == GRAPH_SUCCESS) {
+        if (v3Node.SetAttr("_op_fp32_high_precision", fp32HighPrecision) != GRAPH_SUCCESS) {
+            OPS_LOG_E(passName.c_str(), "Set _op_fp32_high_precision failed.");
+            return false;
+        }
+    }
+
     // copy fixed_shift_value
     int64_t fixedShiftValue = 0;
     if (matchedNode.GetAttr("fixed_shift_value", fixedShiftValue) == GRAPH_SUCCESS) {
