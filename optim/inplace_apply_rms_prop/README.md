@@ -159,4 +159,4 @@ $$
 | :--- | :--- | :--- |
 | GE图模式 | [test_geir_inplace_apply_rms_prop](./examples/test_geir_inplace_apply_rms_prop.cpp) | 通过GE图模式调用，算子IR定义见[算子IR](./op_graph/inplace_apply_rms_prop_proto.h)。 |
 
-当前不提供ACLNN、PyTorch、ONNX或融合规则接口；TensorFlow原生RMSProp接口与本算子的三显式输出原型不一致，因此不作为有效调用通路。
+提供TensorFlow调用通路：在Ascend 950PR&950DT系列产品上，TF插件将`ApplyRMSProp`/`ResourceApplyRMSProp`映射为本算子，`var`、`ms`、`mom`三个状态通过本算子的显式输出更新。当前不提供ACLNN、PyTorch、ONNX或融合规则接口。

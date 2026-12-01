@@ -162,4 +162,4 @@ is the numerical stability constant.
 | :--- | :--- | :--- |
 | GE graph mode | [test_geir_inplace_apply_rms_prop](./examples/test_geir_inplace_apply_rms_prop.cpp) | Invokes the operator in GE graph mode. For the operator IR definition, see [operator IR](./op_graph/inplace_apply_rms_prop_proto.h). |
 
-Currently, no ACLNN, PyTorch, ONNX, or fusion rule interface is provided. The TensorFlow native RMSProp interface is inconsistent with the three-explicit-output prototype of this operator, so it does not serve as a valid invocation path.
+TensorFlow invocation is supported: on Ascend 950PR&950DT products, the TF plugin maps `ApplyRMSProp`/`ResourceApplyRMSProp` to this operator, and the three states `var`, `ms`, and `mom` are updated through its explicit outputs. No ACLNN, PyTorch, ONNX, or fusion rule interface is currently provided.
