@@ -272,6 +272,9 @@ static uint64_t GetOptionalInputTensorSize(const gert::TilingContext* context,
         return 0;
     }
     auto compileInfo = context->GetCompileInfo<GroupNormSiluQuantRegbaseCompileInfo>();
+    if (compileInfo == nullptr) {
+        return 0;
+    }
     uint32_t blockSize = compileInfo->blockSizePlatform;
     auto dtypeSize = ge::GetSizeByDataType(tensorDesc->GetDataType());
     if (specifiedValue != 0) {
@@ -279,7 +282,9 @@ static uint64_t GetOptionalInputTensorSize(const gert::TilingContext* context,
     }
 
     auto storageShape = context->GetOptionalInputShape(index);
-    OP_CHECK_NULL_WITH_CONTEXT(context, storageShape);
+    if (storageShape == nullptr) {
+        return 0;
+    }
     auto shape = storageShape->GetStorageShape();
     uint64_t num = 1;
     for (uint64_t i = 0; i < shape.GetDimNum(); i++) {
@@ -885,6 +890,9 @@ static void SetTilingParams(const gert::TilingContext* context, GroupNormSiluQua
 static void SetBlockTiling(const gert::TilingContext* context, GroupNormSiluQuantRegbaseTilingData& tilingData)
 {
     auto compileInfo = context->GetCompileInfo<GroupNormSiluQuantRegbaseCompileInfo>();
+    if (compileInfo == nullptr) {
+        return;
+    }
     auto xShape = context->GetInputShape(INPUT_IDX_X)->GetStorageShape();
     uint64_t shapeN = xShape.GetDim(DIM_0);
     tilingData.set_numPerCore(CeilDiv(shapeN * tilingData.get_numGroups(), compileInfo->totalCoreNum));
@@ -1025,7 +1033,12 @@ static ge::graphStatus CheckEmptyTensorParams(const gert::TilingContext* context
 
 ge::graphStatus Tiling4GroupNormSiluQuantRegBase(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context->GetNodeName(), "Start running Tiling4GroupNormSiluQuant.");
+    auto compileInfo = context->GetCompileInfo<GroupNormSiluQuantRegbaseCompileInfo>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     // check input && attrs params
     OP_CHECK_IF((CheckInputParams(context) != ge::GRAPH_SUCCESS),
                 OP_LOGE(context->GetNodeName(), "InputParams is invalid."), return ge::GRAPH_FAILED);
@@ -1096,6 +1109,7 @@ ge::graphStatus Tiling4GroupNormSiluQuantRegBase(gert::TilingContext* context)
                     OP_LOGE(context->GetNodeName(), "SetScheduleMode failed."), return ge::GRAPH_FAILED);
     }
     size_t* workspaces = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
     workspaces[0] = sysWorkspaceSize + splitUserWs;
 
     return ge::GRAPH_SUCCESS;

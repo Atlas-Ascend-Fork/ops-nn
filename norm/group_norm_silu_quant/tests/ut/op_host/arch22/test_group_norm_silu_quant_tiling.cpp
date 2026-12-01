@@ -390,3 +390,60 @@ TEST_F(GroupNormSiluQuantTiling, group_norm_silu_quant_tiling_bf16_pertensor)
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 1031);
 }
+
+TEST_F(GroupNormSiluQuantTiling, group_norm_silu_quant_tiling_null_compile_info)
+{
+    gert::StorageShape x_shape = {{384, 320, 16, 16}, {384, 320, 16, 16}};
+    gert::StorageShape gamma_shape = {{320}, {320}};
+    gert::StorageShape beta_shape = {{320}, {320}};
+    gert::StorageShape quantScale_shape = {{1}, {1}};
+    gert::StorageShape y_shape = {{384, 320, 16, 16}, {384, 320, 16, 16}};
+    gert::StorageShape mean_shape = {{12288}, {12288}};
+    gert::StorageShape rstd_shape = {{12288}, {12288}};
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::GroupNormSiluQuantCompileInfo compile_info{};
+
+    std::string op_type("GroupNormSiluQuant");
+    const auto* op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(op_impl, nullptr);
+    auto tiling_func = op_impl->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(4, 3)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&x_shape, &gamma_shape, &beta_shape, &quantScale_shape})
+                      .OutputShapes({&y_shape, &mean_shape, &rstd_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"num_groups", Ops::NN::AnyValue::CreateFrom<int64_t>(32)},
+                                  {"eps", Ops::NN::AnyValue::CreateFrom<float>(0.00001)},
+                                  {"activate_silu", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    gert::KernelContext* kernel_context = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(tiling_context, nullptr);
+    ASSERT_NE(kernel_context, nullptr);
+    ASSERT_NE(tiling_context->GetComputeNodeInfo(), nullptr);
+    const size_t compile_info_slot = tiling_context->GetComputeNodeInfo()->GetInputsNum() +
+                                     tiling_context->GetComputeNodeInfo()->GetOutputsNum();
+    ASSERT_NE(kernel_context->MutableInput(compile_info_slot), nullptr);
+    kernel_context->MutableInput(compile_info_slot)->Set(nullptr, nullptr);
+    ASSERT_EQ(tiling_context->GetCompileInfo(), nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}

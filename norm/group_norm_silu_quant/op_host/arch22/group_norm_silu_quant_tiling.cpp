@@ -205,6 +205,7 @@ static ge::graphStatus SetBlockTiling(const gert::TilingContext* context, GroupN
         return ge::GRAPH_FAILED;
     }
     auto compileInfo = context->GetCompileInfo<GroupNormSiluQuantCompileInfo>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     auto xShape = context->GetDynamicInputShape(INPUT_IDX_X, 0)->GetStorageShape();
     uint64_t shapeN = xShape.GetDim(DIM_0);
     tilingData.set_numPerCore(CeilDiv(shapeN * tilingData.get_numGroups(), compileInfo->totalCoreNum));
@@ -248,7 +249,12 @@ static ge::graphStatus SetTiling(const gert::TilingContext* context, GroupNormSi
 
 static ge::graphStatus Tiling4GroupNormSiluQuant(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     OP_LOGD(context, "Start running Tiling4GroupNormSiluQuant.");
+    auto compileInfo = context->GetCompileInfo<GroupNormSiluQuantCompileInfo>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     // check input && attrs params
     OP_CHECK_IF((CheckInputParams(context) != ge::GRAPH_SUCCESS),
                 OP_LOGE(context->GetNodeType(), "InputParams is invalid."), return ge::GRAPH_FAILED);
@@ -287,6 +293,7 @@ static ge::graphStatus Tiling4GroupNormSiluQuant(gert::TilingContext* context)
     context->SetBlockDim(tilingData.get_realCoreNum());
     context->SetTilingKey(tilingData.get_tilingKey());
     size_t* workspaces = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
     workspaces[0] = sysWorkspaceSize;
 
     return ge::GRAPH_SUCCESS;

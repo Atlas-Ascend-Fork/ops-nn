@@ -69,12 +69,10 @@ static gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
 // its graphStatus. On GRAPH_SUCCESS, tilingKey is filled with the produced tiling key.
 // gamma/beta/quantScale shapes and dtypes are passed explicitly so the negative legality tests can
 // feed mismatched values.
-static ge::graphStatus RunGnsqArch35TilingShapes(const std::vector<int64_t>& xDims,
-                                                 const std::vector<int64_t>& gammaDims,
-                                                 const std::vector<int64_t>& betaDims,
-                                                 const std::vector<int64_t>& quantScaleDims, int64_t numGroups,
-                                                 ge::DataType xDt, ge::DataType gammaDt, ge::DataType betaDt,
-                                                 bool activateSilu, uint64_t ubSize, int64_t& tilingKey)
+static ge::graphStatus RunGnsqArch35TilingShapes(
+    const std::vector<int64_t>& xDims, const std::vector<int64_t>& gammaDims, const std::vector<int64_t>& betaDims,
+    const std::vector<int64_t>& quantScaleDims, int64_t numGroups, ge::DataType xDt, ge::DataType gammaDt,
+    ge::DataType betaDt, bool activateSilu, uint64_t ubSize, int64_t& tilingKey, bool nullCompileInfo = false)
 {
     std::string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -161,13 +159,31 @@ static ge::graphStatus RunGnsqArch35TilingShapes(const std::vector<int64_t>& xDi
                       .Build();
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
-    if (tiling_context->GetPlatformInfo() == nullptr) {
+    if (tiling_context == nullptr || tiling_context->GetPlatformInfo() == nullptr) {
         return ge::GRAPH_FAILED;
     }
     tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    if (nullCompileInfo) {
+        auto* kernel_context = holder.GetContext<gert::KernelContext>();
+        if (kernel_context == nullptr || tiling_context->GetComputeNodeInfo() == nullptr) {
+            ADD_FAILURE() << "failed to get kernel or compute node info";
+            return ge::GRAPH_SUCCESS;
+        }
+        const size_t compile_info_slot = tiling_context->GetComputeNodeInfo()->GetInputsNum() +
+                                         tiling_context->GetComputeNodeInfo()->GetOutputsNum();
+        if (kernel_context->MutableInput(compile_info_slot) == nullptr) {
+            ADD_FAILURE() << "compileInfo input slot is null";
+            return ge::GRAPH_SUCCESS;
+        }
+        kernel_context->MutableInput(compile_info_slot)->Set(nullptr, nullptr);
+        if (tiling_context->GetCompileInfo() != nullptr) {
+            ADD_FAILURE() << "expected nullptr compileInfo";
+            return ge::GRAPH_SUCCESS;
+        }
+    }
 
     auto status = tiling_func(tiling_context);
     if (status == ge::GRAPH_SUCCESS) {
@@ -303,5 +319,13 @@ TEST_F(GroupNormSiluQuantTilingArch35, arch35_reject_x_dims_above_max)
     // x 维度 > 8 -> 拒绝(与 A2 一致,支持范围 2-8 维)
     int64_t key = -1;
     auto status = RunGnsqArch35({2, 32, 1, 1, 1, 1, 1, 1, 1}, 4, ge::DT_FLOAT16, true, true, key);
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+}
+
+TEST_F(GroupNormSiluQuantTilingArch35, arch35_reject_null_compile_info)
+{
+    int64_t key = -1;
+    auto status = RunGnsqArch35TilingShapes({4, 320, 16, 16}, {320}, {320}, {320}, 32, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                            ge::DT_FLOAT16, true, UB_SIZE_256K, key, true);
     EXPECT_EQ(status, ge::GRAPH_FAILED);
 }
