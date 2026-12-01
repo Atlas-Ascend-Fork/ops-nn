@@ -313,13 +313,34 @@ static int64_t DeriveUbFactor(uint64_t ubSize, bool isSplitD, int64_t vlElems)
     return (f < alignVL) ? alignVL : f;
 }
 
+// FULL_LOAD's two temporary reduction buffers scale with the number of rows
+// in the tile. The generic estimate above only reserves one VL per buffer,
+// which undercounts once ubFactorN exceeds vlElems.
+static int64_t DeriveFullLoadUbFactor(uint64_t ubSize, int64_t dimLen, int64_t vlElems)
+{
+    const int64_t ubAvail = static_cast<int64_t>(ubSize) - UB_RESERVED;
+    const int64_t colsAlignVL = CeilDiv(dimLen, vlElems) * vlElems;
+    int64_t factor = DeriveUbFactor(ubSize, false, vlElems);
+    while (factor >= colsAlignVL) {
+        const int64_t rows = factor / colsAlignVL;
+        const int64_t reduceBytes = rows * colsAlignVL * FLOAT_BYTE;
+        const int64_t tmpBytes = CeilDiv(rows, vlElems) * vlElems * FLOAT_BYTE;
+        const int64_t totalBytes = STRIDED_BUF_NUM * BUFFER_NUM * factor * FLOAT_BYTE + 2 * reduceBytes + 2 * tmpBytes;
+        if (totalBytes <= ubAvail) {
+            return factor;
+        }
+        factor -= vlElems;
+    }
+    return factor;
+}
+
 // inner == 1:整行能否常驻 UB,决定 full_load(7000) 还是 split_d(7010)。
 static void SelectInner1Template(int64_t dimLen, uint64_t ubSize, int64_t vlElems, uint32_t& tilingKey,
                                  int64_t& ubFactorElems)
 {
     // full_load 能否装下由**实际 ubSize 反推**:一行对齐到 1VL 后须放得进 ubFactor。
     // 行宽对齐必须与内核一致(内核按 colsAlignVL 开 reduce buffer),否则选路与实际分配两套算法。
-    const int64_t fullFactor = DeriveUbFactor(ubSize, false, vlElems);
+    const int64_t fullFactor = DeriveFullLoadUbFactor(ubSize, dimLen, vlElems);
     const int64_t rowAlignVL = CeilDiv(dimLen, vlElems) * vlElems;
     tilingKey = (rowAlignVL <= fullFactor) ? FULL_LOAD_KEY : SPLIT_D_KEY;
     ubFactorElems = (tilingKey == FULL_LOAD_KEY) ? fullFactor : DeriveUbFactor(ubSize, true, vlElems);
