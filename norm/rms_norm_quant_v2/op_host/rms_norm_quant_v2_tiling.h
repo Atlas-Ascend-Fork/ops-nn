@@ -120,7 +120,6 @@ struct RmsNormQuantV2RegbaseTilingParams {
     bool hasZeroPoints2{false};
     bool hasBeta{false};
     bool hasY2{false};
-    bool needGetCompileInfo{false};
     uint32_t rstdFlag{0};
 };
 
