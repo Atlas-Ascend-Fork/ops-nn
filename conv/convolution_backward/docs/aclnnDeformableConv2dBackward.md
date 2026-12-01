@@ -71,6 +71,8 @@
 
     其中，偏移量梯度的计算涉及双线性插值的反向传播，需要计算输入值对偏移量的偏导数，该偏导数反映了偏移量变化对采样点位置的影响。
 
+    当modulated为True时，gradOffset的通道顺序与offset保持一致，分为dx、dy、mask三个块；当modulated为False时，仅有dx、dy两个块。其中dx段和dy段的梯度计算时需乘以掩码mask的值，mask段的梯度计算时不乘以掩码mask的值。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnDeformableConv2dBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnDeformableConv2dBackward”接口执行计算。
@@ -175,7 +177,7 @@ aclnnStatus aclnnDeformableConv2dBackward(
       <td>offset</td>
       <td>输入</td>
       <td>表示前向传播的x-y坐标偏移和掩码。</td>
-      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式与input保持一致。</li><li>当modulated为True时，shape为[N, 3 * deformableGroups * K<sub>H</sub> * K<sub>W</sub>, H<sub>out</sub>, W<sub>out</sub>]。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>数据类型、数据格式与input保持一致。</li><li>当modulated为True时，shape为[N, 3 * deformableGroups * K<sub>H</sub> * K<sub>W</sub>, H<sub>out</sub>, W<sub>out</sub>]。</li><li>当modulated为True时，C维由dx、dy、mask三个连续的块组成；当modulated为False时，C维仅由dx、dy两个块组成。块顺序为x方向偏移（dx）、y方向偏移（dy）、掩码（mask）。每个块包含deformableGroups * K<sub>H</sub> * K<sub>W</sub>个通道，块内通道索引为dg * K<sub>H</sub> * K<sub>W</sub> + kh * K<sub>W</sub> + kw，其中dg、kh、kw分别为可变形组、K<sub>H</sub>方向、K<sub>W</sub>方向的索引。第一个块（dx）作用在W方向，第二个块（dy）作用在H方向。</li></ul></td>
       <td>与input保持一致</td>
       <td>NCHW</td>
       <td>4</td>
@@ -339,8 +341,8 @@ aclnnStatus aclnnDeformableConv2dBackward(
       <td>传入的input、gradOutput、offsetOut、weight、offset、gradInput、gradWeight、gradBias、gradOffset是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>input、gradOutput、offsetOut、weight、offset、gradInput、gradWeight、gradBias、gradOffset的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -357,6 +359,9 @@ aclnnStatus aclnnDeformableConv2dBackward(
     </tr>
     <tr>
       <td>modulated参数不等于true。</td>
+    </tr>
+    <tr>
+      <td>当前平台不支持该接口，npuarch不匹配。</td>
     </tr>
     <tr>
      <td>ACLNN_ERR_INNER_NULLPTR</td>
@@ -410,8 +415,11 @@ aclnnStatus aclnnDeformableConv2dBackward(
 
 ## 约束说明
 
+- 采样点越界规则：
+  - 当采样点在H方向越界（posH ≤ -1或posH ≥ inH）或在W方向越界（posW ≤ -1或posW ≥ inW）时，该采样点对应的gradOffset的dx、dy、mask三段梯度均置0，且不向gradInput散射梯度。
+
 - 确定性计算：
-  - aclnnDeformableConv2dBackward默认确定性实现。
+  - aclnnDeformableConv2dBackward非确定性实现，不支持确定性计算（开启ACL_OPT_DETERMINISTIC开关无效）。
 
 ## 调用示例
 
