@@ -128,11 +128,11 @@ aclnnStatus aclnnEmbeddingDenseBackward(
         <td>out</td>
         <td>输出</td>
         <td>梯度求和的结果输出。</td>
-        <td>-</td>
-        <td>与grad类型相同</td>
+        <td>数据类型可与grad不同，结果最终转换为out的数据类型。</td>
+        <td>BFLOAT16、FLOAT16、FLOAT</td>
         <td>ND</td>
         <td>2<br>首轴大小为numWeights，尾轴大小与grad尾轴相同</td>
-        <td>-</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
