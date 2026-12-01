@@ -169,3 +169,30 @@ TEST_F(SparseToDenseInfershapeTest, InferShapeFailedWhenOutputShapeNot1d)
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
+
+TEST_F(SparseToDenseInfershapeTest, InferShapeFailedWhenOutputShapeUnavailable)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseToDense")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape indicesShape = {2, 2};
+    gert::Shape valuesShape = {2};
+    gert::Shape defaultValueShape = {};
+    gert::Shape yShape = {};
+
+    // 从output_shape开始置空shape：框架按展平数组读取，目标输入的GetInputShape将返回空
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(kInputNum, kOutputNum)
+                      .IrInstanceNum({1, 1, 1, 1})
+                      .InputShapes({&indicesShape, nullptr, nullptr, nullptr})
+                      .OutputShapes({&yShape})
+                      .NodeInputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}

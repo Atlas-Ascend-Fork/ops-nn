@@ -166,7 +166,7 @@ ge::graphStatus SortedSparseSegmentMeanGradSimtTiling::GetWorkspaceSize()
     sysWorkspace += ((inputData.segmentNum + 1) * WORKSPACE_INPUT_NUM + inputData.outputDim0 + 1) * sizeof(int64_t);
 
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, currentWorkspace, "workspace sizes is null");
     currentWorkspace[0] = sysWorkspace;
 
     return ge::GRAPH_SUCCESS;

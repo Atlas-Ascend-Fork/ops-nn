@@ -223,7 +223,7 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
     }
 
     auto indices = context_->GetInputShape(INDICES_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, indices);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, indices, "indices");
     auto indiceShape = indices->GetStorageShape();
     if (indiceShape.GetShapeSize() == 0) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName_, "indices", ShapeToString(indiceShape),
@@ -271,7 +271,7 @@ ge::graphStatus ScatterUpdateTiling::GetShapeAttrsInfo()
 ge::graphStatus ScatterUpdateTiling::CheckNpuArch()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     isAscend960DT_ = ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9201 ||
                      ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
@@ -304,7 +304,9 @@ ge::graphStatus ScatterUpdateTiling::CheckShapeForHif4()
 ge::graphStatus ScatterUpdateTiling::CheckInputDtype()
 {
     const char* opName_ = "ScatterUpdate";
-    CheckNpuArch();
+    if (CheckNpuArch() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     auto indicesPtr = context_->GetInputDesc(INDICES_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, indicesPtr);
     indicesDtype_ = indicesPtr->GetDataType();
@@ -1208,7 +1210,7 @@ ge::graphStatus ScatterUpdateTiling::PostTiling()
 {
     const char* opName_ = "ScatterUpdate";
     auto workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, workspaces, "workspace sizes is null");
     workspaces[0] = workspaceSize_;
     context_->SetBlockDim(usedCoreNum_);
     if (isDeterministic_) {

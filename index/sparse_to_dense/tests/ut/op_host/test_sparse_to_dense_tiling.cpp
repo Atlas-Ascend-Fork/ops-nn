@@ -97,7 +97,7 @@ static void ExecuteTestCase(ge::DataType indices_dtype, ge::DataType output_shap
                             gert::StorageShape values_shape, gert::StorageShape default_value_shape,
                             gert::StorageShape output_shape, bool validate_indices, uint64_t tilingKeyValue,
                             string expectTilingData, T* output_shape_value, int64_t output_dim,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, bool indicesShapeNull = false)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -153,24 +153,25 @@ static void ExecuteTestCase(ge::DataType indices_dtype, ge::DataType output_shap
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(op_type)
-                      .NodeIoNum(4, 1)
-                      .IrInstanceNum({1, 1, 1, 1})
-                      .InputShapes({&indices_shape, &output_shape_shape, &values_shape, &default_value_shape})
-                      .OutputShapes({&output_shape})
-                      .CompileInfo(&compile_info)
-                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, indices_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, output_shape_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, values_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, default_value_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, output_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"validate_indices", Ops::NN::AnyValue::CreateFrom<bool>(validate_indices)}})
-                      .ConstInput(const_tensors)
-                      .TilingData(param.get())
-                      .Workspace(ws_size)
-                      .Build();
+    gert::TilingContextFaker tilingFaker;
+    tilingFaker.SetOpType(op_type)
+        .NodeIoNum(4, 1)
+        .IrInstanceNum({1, 1, 1, 1})
+        .InputShapes(
+            {indicesShapeNull ? nullptr : &indices_shape, &output_shape_shape, &values_shape, &default_value_shape})
+        .OutputShapes({&output_shape})
+        .CompileInfo(&compile_info)
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .NodeInputTd(0, indices_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, output_shape_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, values_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(3, default_value_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, output_dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs({{"validate_indices", Ops::NN::AnyValue::CreateFrom<bool>(validate_indices)}})
+        .ConstInput(const_tensors)
+        .TilingData(param.get())
+        .Workspace(ws_size);
+    auto holder = tilingFaker.Build();
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
@@ -463,4 +464,58 @@ TEST_F(SparseToDenseTiling, test_tiling_ascendc_normal_scalar)
     ExecuteTestCase<int32_t>(ge::DT_INT32, ge::DT_INT32, ge::DT_INT16, ge::DT_INT16, ge::DT_INT16, shape1, shape2,
                              shape3, shape4, outputshape, false, tilingKeyValue, expectTilingData, output_shape_value,
                              output_dim, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(SparseToDenseTiling, test_tiling_ascendc_error_indices_shape_null)
+{
+    gert::StorageShape shape1 = {{3}, {3}};
+    gert::StorageShape shape2 = {{1}, {1}};
+    gert::StorageShape shape3 = {{}, {}};
+    gert::StorageShape shape4 = {{1}, {1}};
+    gert::StorageShape outputshape = {{12}, {12}};
+    int64_t output_dim = 1;
+    int32_t output_shape_value[output_dim] = {12};
+    string expectTilingData = "";
+    uint64_t tilingKeyValue = 1000000;
+
+    ExecuteTestCase<int32_t>(ge::DT_INT32, ge::DT_INT32, ge::DT_INT16, ge::DT_INT16, ge::DT_INT16, shape1, shape2,
+                             shape3, shape4, outputshape, true, tilingKeyValue, expectTilingData, output_shape_value,
+                             output_dim, ge::GRAPH_FAILED, true);
+}
+
+TEST_F(SparseToDenseTiling, test_tiling_parse_core_num_zero_failed)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 0}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    platform_info.SetPlatformRes("SoCInfo", soc_infos);
+    platform_info.SetPlatformRes("AICoreSpec", aicore_spec);
+    platform_info.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    optiling::SparseToDenseCompileInfo compile_info;
+
+    std::string op_type("SparseToDense");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    gert::TilingParseContextFaker parseFaker;
+    parseFaker.KernelIONum(2, 1);
+    parseFaker.Inputs({const_cast<char*>(compile_info_string.c_str()), reinterpret_cast<void*>(&platform_info)});
+    parseFaker.Outputs({&compile_info});
+    auto kernelHolder = parseFaker.Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+
+    EXPECT_NE(tiling_parse_func(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 }

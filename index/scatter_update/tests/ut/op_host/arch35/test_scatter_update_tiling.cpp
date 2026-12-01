@@ -54,6 +54,140 @@ static void InitPlatform(fe::PlatFormInfos& platformInfo, map<string, string>& s
     platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 }
 
+struct ScatterUpdateFakerOptions {
+    bool setPlatform = true;       // tiling上下文是否设置PlatformInfo
+    bool setWorkspace = true;      // 是否设置Workspace
+    bool setVarDesc = true;        // 是否设置var输入desc
+    bool setIndicesDesc = true;    // 是否设置indices输入desc
+    bool setUpdatesDesc = true;    // 是否设置updates输入desc
+    bool indicesShapeNull = false; // indices输入shape为nullptr
+};
+
+static void RunScatterUpdateTilingCase(const ScatterUpdateFakerOptions& opt, ge::graphStatus expected)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    gert::StorageShape varShape = {{8, 4}, {8, 4}};
+    gert::StorageShape indicesShape = {{5}, {5}};
+    gert::StorageShape updatesShape = {{5, 4}, {5, 4}};
+    gert::StorageShape outputShape = {{8, 4}, {8, 4}};
+    // 从indices开始置空shape：框架按展平数组读取，目标输入的GetInputShape将返回空
+    gert::StorageShape* indicesShapePtr = opt.indicesShapeNull ? nullptr : &indicesShape;
+    gert::StorageShape* updatesShapePtr = opt.indicesShapeNull ? nullptr : &updatesShape;
+
+    gert::TilingContextFaker tilingFaker;
+    tilingFaker.SetOpType("ScatterUpdate")
+        .NodeIoNum(3, 1)
+        .IrInstanceNum({1, 1, 1})
+        .InputShapes({&varShape, indicesShapePtr, updatesShapePtr})
+        .OutputShapes({&outputShape})
+        .CompileInfo(&compileInfo);
+    if (opt.setPlatform) {
+        tilingFaker.PlatformInfo(reinterpret_cast<char*>(&platformInfo));
+    }
+    if (opt.setVarDesc) {
+        tilingFaker.NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    if (opt.setIndicesDesc) {
+        tilingFaker.NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    if (opt.setUpdatesDesc) {
+        tilingFaker.NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    tilingFaker.NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    tilingFaker.NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}});
+    tilingFaker.TilingData(param.get());
+    if (opt.setWorkspace) {
+        tilingFaker.Workspace(wsSize);
+    }
+    auto holder = tilingFaker.Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext, nullptr);
+    if (opt.setPlatform) {
+        ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                    intrinsics);
+    }
+
+    EXPECT_EQ(tilingFunc(tilingContext), expected);
+}
+
+static void RunScatterUpdateParseCase(bool setPlatform, bool setCompileOutput)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::ScatterUpdateCompileInfo compileInfo;
+
+    gert::TilingParseContextFaker parseFaker;
+    parseFaker.KernelIONum(2, 1);
+    if (setPlatform) {
+        parseFaker.Inputs({const_cast<char*>(compile_info_string.c_str()), reinterpret_cast<void*>(&platformInfo)});
+    }
+    if (setCompileOutput) {
+        parseFaker.Outputs({&compileInfo});
+    }
+    auto kernelHolder = parseFaker.Build();
+
+    if (setPlatform) {
+        ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    }
+
+    EXPECT_NE(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_indices_shape_null_failed)
+{
+    ScatterUpdateFakerOptions opt;
+    opt.indicesShapeNull = true;
+    RunScatterUpdateTilingCase(opt, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_workspace_null_failed)
+{
+    ScatterUpdateFakerOptions opt;
+    opt.setWorkspace = false;
+    RunScatterUpdateTilingCase(opt, ge::GRAPH_FAILED);
+}
+
+TEST_F(ScatterUpdateTilingTest, tiling_parse_compile_info_null_failed) { RunScatterUpdateParseCase(true, false); }
+
 TEST_F(ScatterUpdateTilingTest, tiling_float_int32_2d)
 {
     std::string opType("ScatterUpdate");

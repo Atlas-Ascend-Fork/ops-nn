@@ -73,7 +73,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetPlatformInfo()
 ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetXInfoAndCheck()
 {
     auto inputX = context_->GetInputShape(INPUT_X);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, inputX);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, inputX, "x");
     xShape_ = Ops::Base::EnsureNotScalar(inputX->GetStorageShape());
     if (xShape_.GetDimNum() < 1) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x",
@@ -115,7 +115,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetXInfoAndCheck()
 ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetYInfoAndCheck()
 {
     auto outputDesc = context_->GetOutputDesc(0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDesc, "y");
     if (outputDesc->GetDataType() != inputData.inputDtype) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "x, y",
                                                (std::to_string(static_cast<int32_t>(inputData.inputDtype)) + ", " +
@@ -126,7 +126,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetYInfoAndCheck()
     }
 
     auto outputY = context_->GetOutputShape(OUTPUT_Y);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, outputY);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputY, "y");
     auto yShape = Ops::Base::EnsureNotScalar(outputY->GetStorageShape());
     auto yShapeDimNum = yShape.GetDimNum();
     if (xShape_.GetDimNum() != yShapeDimNum) {
@@ -153,7 +153,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetIndicesInfoAndCheck()
 {
     // inputIndices信息获取
     auto inputIndices = context_->GetInputShape(INPUT_INDICES);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, inputIndices);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, inputIndices, "sorted_indices");
     indicesShape_ = Ops::Base::EnsureNotScalar(inputIndices->GetStorageShape());
     if (indicesShape_.GetDimNum() != 1) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "indices",
@@ -185,7 +185,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetSegmentIdsInfoAndCheck
 {
     // inputSegmentIds信息获取
     auto inputSegmentIds = context_->GetInputShape(INPUT_SEGMENT_IDS);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, inputSegmentIds);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, inputSegmentIds, "segment_ids");
     auto segmentIdsShape = Ops::Base::EnsureNotScalar(inputSegmentIds->GetStorageShape());
     if (indicesShape_.GetShapeSize() != segmentIdsShape.GetShapeSize()) {
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
@@ -218,7 +218,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetOutputDim0InfoAndCheck
 {
     // outputDim0信息获取
     auto outputDim0 = context_->GetInputShape(OUTPUT_DIM0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, outputDim0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDim0, "output_dim0");
     auto outputDim0Shape = Ops::Base::EnsureNotScalar(outputDim0->GetStorageShape());
     if (outputDim0Shape.GetShapeSize() != 1 || outputDim0Shape.GetDimNum() != 1) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "outputDim0",
@@ -234,8 +234,8 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetOutputDim0InfoAndCheck
                                   "DT_INT32");
         return ge::GRAPH_FAILED;
     }
-    const gert::Tensor* outputDim0Tensor = context_->GetInputTensor(OUTPUT_DIM0);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, outputDim0Tensor);
+    auto outputDim0Tensor = context_->GetInputTensor(OUTPUT_DIM0);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDim0Tensor, "output_dim0");
     inputData.outputDim0 = static_cast<int32_t>(outputDim0Tensor->GetData<int32_t>()[0]);
 
     return ge::GRAPH_SUCCESS;
@@ -245,7 +245,7 @@ ge::graphStatus SortedSparseSegmentMeanGradBaseTiling::GetIndicesLocationInfoAnd
 {
     // inputIndicesLocation信息获取
     auto inputIndicesLocation = context_->GetInputShape(INPUT_INDICES_LOCATION);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, inputIndicesLocation);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, inputIndicesLocation, "pre_location_indices");
     auto indicesLocationShape = Ops::Base::EnsureNotScalar(inputIndicesLocation->GetStorageShape());
     if (indicesShape_.GetShapeSize() != indicesLocationShape.GetShapeSize()) {
         OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(

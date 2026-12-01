@@ -131,7 +131,7 @@ ge::graphStatus ScatterAddTiling::getRestAvailableSize(uint64_t sampleNum, uint6
                                                        uint64_t originalSize, uint64_t postAxisSize,
                                                        ge::DataType idType) const
 {
-    uint64_t indicesDtypeSize = ge::GetSizeByDataType(idType);
+    int64_t indicesDtypeSize = ge::GetSizeByDataType(idType);
     OP_CHECK_IF(indicesDtypeSize <= 0, OP_LOGE(opName_, "get indicesType size fail."), return ge::GRAPH_FAILED);
     auto ubBlock = Ops::Base::GetUbBlockSize(context_);
     uint64_t occupy = sampleNum * Ops::Base::CeilAlign(valueTypeBytes * postAxisSize, static_cast<uint64_t>(ubBlock)) +

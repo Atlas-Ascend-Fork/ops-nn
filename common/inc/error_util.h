@@ -18,6 +18,34 @@
 #include "log/log.h"
 #include "graph/operator.h"
 
+inline ge::graphStatus ReportTilingExecutionFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
+// 判空并按“输入/输出名为name”上报EZ0004后返回失败，单行等价于：
+//   if ((ptr) == nullptr) { OP_LOGE_WITH_INVALID_INPUT((context)->GetNodeName(), name); return ge::GRAPH_FAILED; }
+#define OP_CHECK_NULL_WITH_INVALID_INPUT(context, ptr, name)              \
+    do {                                                                  \
+        if ((ptr) == nullptr) {                                           \
+            OP_LOGE_WITH_INVALID_INPUT((context)->GetNodeName(), (name)); \
+            return ge::GRAPH_FAILED;                                      \
+        }                                                                 \
+    } while (0)
+
+// 判空并经ReportTilingExecutionFailure上报EZ1008后返回失败，单行等价于：
+//   if ((ptr) == nullptr) { return ReportTilingExecutionFailure((context)->GetNodeName(), reason); }
+#define OP_CHECK_NULL_EXEC_FAILURE(context, ptr, reason)                             \
+    do {                                                                             \
+        if ((ptr) == nullptr) {                                                      \
+            return ReportTilingExecutionFailure((context)->GetNodeName(), (reason)); \
+        }                                                                            \
+    } while (0)
+
 #define CUBE_INNER_ERR_REPORT(opName, errMsg, ...)                                                             \
     do {                                                                                                       \
         OP_LOGE_WITHOUT_REPORT(opName, errMsg, ##__VA_ARGS__);                                                 \
