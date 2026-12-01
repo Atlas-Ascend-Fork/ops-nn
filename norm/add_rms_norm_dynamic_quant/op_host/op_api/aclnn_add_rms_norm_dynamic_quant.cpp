@@ -211,6 +211,20 @@ static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, const a
 }
 } // namespace AddRmsNormDynamicQuantACLNN
 
+static bool CheckOutputMatchesInput(const aclTensor* output, const char* name, const aclTensor* x1)
+{
+    const auto& actual = output->GetViewShape();
+    const auto& expected = x1->GetViewShape();
+    if (actual == expected) {
+        return true;
+    }
+    // The error-report macro keeps const char* arguments; pass named strings, never a temporary's pointer.
+    const std::string actualStr = op::ToString(actual).GetString();
+    const std::string expectedStr = std::string("Expected x1 shape ") + op::ToString(expected).GetString();
+    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnAddRmsNormDynamicQuant", name, actualStr.c_str(), expectedStr.c_str());
+    return false;
+}
+
 static aclnnStatus ComputeAddRmsNormDynamicQuant(const aclTensor* x1, const aclTensor* x2, const aclTensor* gamma,
                                                  const aclTensor* smoothScale1Optional,
                                                  const aclTensor* smoothScale2Optional, double epsilon,
@@ -308,6 +322,14 @@ aclnnStatus aclnnAddRmsNormDynamicQuantGetWorkspaceSize(const aclTensor* x1, con
     auto ret = AddRmsNormDynamicQuantACLNN::CheckParams(x1, x2, gamma, smoothScale1Optional, smoothScale2Optional,
                                                         y1Out, y2Out, xOut, scale1Out, scale2Out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
+
+    // 输出形状校验需先于空tensor早退；仅在 RegBase 场景（Ascend 950）校验，错误输出形状按约定返回561002。
+    // 非 RegBase 平台保持既有行为，不新增首段拒绝。
+    if (Ops::NN::AclnnUtil::IsRegbase()) {
+        CHECK_RET(CheckOutputMatchesInput(y1Out, "y1Out", x1) && CheckOutputMatchesInput(xOut, "xOut", x1) &&
+                      (smoothScale2Optional == nullptr || CheckOutputMatchesInput(y2Out, "y2Out", x1)),
+                  ACLNN_ERR_INNER_TILING_ERROR);
+    }
 
     // 支持空tensor
     bool hasEmptyTensor = x1->IsEmpty() || gamma->IsEmpty() || y2Out->IsEmpty();

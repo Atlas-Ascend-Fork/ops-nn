@@ -60,4 +60,107 @@ INSTANTIATE_TEST_SUITE_P(
                     InvalidDynamicQuantShape{"Smooth1ShapeMismatch", {2, 8}, {2, 8}, {8}, {9}, {8}},
                     InvalidDynamicQuantShape{"Smooth2ShapeMismatch", {2, 8}, {2, 8}, {8}, {8}, {9}}),
     [](const testing::TestParamInfo<InvalidDynamicQuantShape>& info) { return info.param.name; });
+
+enum class ReshapedOutput { Y1, Y2, X };
+class AddRmsNormDynamicQuantOutputShape : public testing::TestWithParam<ReshapedOutput> {};
+
+TEST_P(AddRmsNormDynamicQuantOutputShape, RejectsTransposedShapeWithSameElementCount)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> inputShape{2, 8};
+    const std::vector<int64_t> reshaped{8, 2};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(GetParam() == ReshapedOutput::Y1 ? reshaped : inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(GetParam() == ReshapedOutput::Y2 ? reshaped : inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(GetParam() == ReshapedOutput::X ? reshaped : inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+INSTANTIATE_TEST_SUITE_P(ErrorReporting, AddRmsNormDynamicQuantOutputShape,
+                         testing::Values(ReshapedOutput::Y1, ReshapedOutput::Y2, ReshapedOutput::X));
+
+class AddRmsNormDynamicQuantEmptyOutputShape : public testing::TestWithParam<ReshapedOutput> {};
+
+// 空输入走早退路径前仍须校验活动输出形状，错误形状返回561002
+TEST_P(AddRmsNormDynamicQuantEmptyOutputShape, RejectsMismatchedShapeBeforeEmptyEarlyReturn)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> emptyShape{0, 8};
+    const std::vector<int64_t> mismatched{1, 8};
+    auto x1 = TensorDesc(emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(GetParam() == ReshapedOutput::Y1 ? mismatched : emptyShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(GetParam() == ReshapedOutput::Y2 ? mismatched : emptyShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(GetParam() == ReshapedOutput::X ? mismatched : emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
+
+INSTANTIATE_TEST_SUITE_P(ErrorReporting, AddRmsNormDynamicQuantEmptyOutputShape,
+                         testing::Values(ReshapedOutput::Y1, ReshapedOutput::Y2, ReshapedOutput::X));
+
+// 合法空输入保持早退成功，workspace为0
+TEST(AddRmsNormDynamicQuantEmptyOutputShape, AcceptsMatchingEmptyOutputs)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    const std::vector<int64_t> emptyShape{0, 8};
+    auto x1 = TensorDesc(emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(emptyShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(emptyShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(emptyShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 99;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0U);
+}
+
+// 输出形状校验仅在 RegBase（Ascend 950）场景生效：非 RegBase 平台不受本次校验影响，
+// 同样的错误输出形状不得由该首段校验返回 561002。
+TEST_P(AddRmsNormDynamicQuantOutputShape, SkipsOutputShapeCheckOnNonRegbase)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    const std::vector<int64_t> inputShape{2, 8};
+    const std::vector<int64_t> reshaped{8, 2};
+    auto x1 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth1 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto smooth2 = TensorDesc({8}, ACL_BF16, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(GetParam() == ReshapedOutput::Y1 ? reshaped : inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(GetParam() == ReshapedOutput::Y2 ? reshaped : inputShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(GetParam() == ReshapedOutput::X ? reshaped : inputShape, ACL_BF16, ACL_FORMAT_ND);
+    auto scale1 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto scale2 = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+    double epsilon = 1e-5;
+    auto ut = OP_API_UT(aclnnAddRmsNormDynamicQuant, INPUT(x1, x2, gamma, smooth1, smooth2, epsilon),
+                        OUTPUT(y1, y2, xOut, scale1, scale2));
+    uint64_t workspaceSize = 0;
+    EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_INNER_TILING_ERROR);
+}
 } // namespace
