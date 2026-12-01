@@ -19,6 +19,24 @@ from atk.tasks.api_execute.base_api import BaseApi
 from atk.tasks.dataset.base_dataset import OpsDataset
 
 
+def _resolve_api(api_name: str):
+    if not isinstance(api_name, str) or not api_name:
+        raise ValueError(f"Invalid api_name: {api_name!r}")
+    parts = api_name.split(".")
+    if any(not part.isidentifier() for part in parts):
+        raise ValueError(f"Unsafe api_name: {api_name!r}")
+    if parts[0] != "torch":
+        raise ValueError(f"Unsupported api_name root: {parts[0]!r}")
+    obj = torch
+    for attr in parts[1:]:
+        if attr.startswith("__"):
+            raise ValueError(f"Disallowed dunder attribute in api_name: {api_name!r}")
+        obj = getattr(obj, attr)
+    if not callable(obj):
+        raise ValueError(f"Resolved api_name is not callable: {api_name!r}")
+    return obj
+
+
 @register("aclnn_fake_quant_per_channel_affine_cachemask")
 class MethodTorchNnFakeQuantAffineCachemaskApi(BaseApi):
     def __init__(self, task_result: TaskResult):
@@ -49,7 +67,7 @@ class MethodTorchNnFakeQuantAffineCachemaskApi(BaseApi):
         input_data.kwargs["zeroPoint"] = input_data.kwargs["zeroPoint"].to(device)
 
     def __call__(self, input_data: InputDataset, with_output: bool = False):
-        func = eval(self.api_name)
+        func = _resolve_api(self.api_name)
         output = mask = None
         if with_output:
             output, mask = func(
