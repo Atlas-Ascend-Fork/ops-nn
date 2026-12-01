@@ -94,7 +94,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>x1（aclTensor*）</td>
       <td>输入</td>
       <td>表示用于Add计算的第一个输入。对应公式中的`x1`。</td>
-      <td>支持空Tensor。</td>
+      <td><ul><li>支持空Tensor。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -104,7 +104,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>x2（aclTensor*）</td>
       <td>输入</td>
       <td>表示用于Add计算的第二个输入。对应公式中的`x2`。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与`x1`的shape和数据类型保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与`x1`的shape和数据类型保持一致。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -114,7 +114,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
       <td>表示RmsNorm的缩放因子（权重）。对应公式中的`gamma`。</td>
-      <td><ul><li>支持空Tensor。</li><li>数据类型与`x1`的数据类型保持一致。</li><li>shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型与`x1`的数据类型保持一致。</li><li>shape需要与`x1`后几维保持一致，后几维为`x1`需要norm的维度。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -226,6 +226,11 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
       <td>输入和输出不符合上述参数说明内的要求。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>传入描述符不一致的Tensor视图（如storageDims与strides不匹配）等非法描述符。</td>
     </tr>
   </tbody></table>
 
