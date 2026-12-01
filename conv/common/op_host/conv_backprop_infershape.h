@@ -89,7 +89,7 @@ constexpr BpParamIdx MakeBpParamIdx(const std::array<const char*, layoutSize>& l
 }
 
 int32_t AttrIndexIn(const char* const* layout, size_t layoutSize, const char* attrName);
-ge::graphStatus CheckOutputPaddingListSize(gert::InferShapeContext* context, const BpParamIdx& bpParamIdx);
+ge::graphStatus CheckOutputPaddingListSize(const gert::InferShapeContext* context, const BpParamIdx& bpParamIdx);
 const bool* GetFromDepthwiseAttr(const gert::RuntimeAttrs* runtimeAttrs, const BpParamIdx& bpParamIdx);
 
 } // namespace Conv

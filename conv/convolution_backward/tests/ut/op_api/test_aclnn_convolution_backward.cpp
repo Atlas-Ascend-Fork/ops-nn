@@ -2757,6 +2757,74 @@ TEST_F(convolution_backward_test, test_Conv2DTransposeBackward_Fp32_outputPaddin
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
+// 4元素padding[padT,padB,padL,padR]按维取成对和参与形状推导: H用[0]+[1]=3、W用[2]+[3]=3,
+// gradOutput[2,16,7,7]与input[2,16,8,8]按对和口径自洽(旧取[0]/[1]对称口径曾误拦为期望[2,16,7,9])
+TEST_F(convolution_backward_test, test_Conv2DTransposeBackward_Fp32_padding4dimPairSum)
+{
+    auto input_tensor_desc = TensorDesc({2, 16, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto weight_tensor_desc = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto grad_output_tensor_desc = TensorDesc({2, 16, 7, 7}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto bias_sizes_desc = IntArrayDesc(vector<int64_t>{16});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{1, 2, 0, 3});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    bool transposed = true;
+    auto output_padding_desc = IntArrayDesc(vector<int64_t>{0, 0});
+    int groups = 1;
+    auto output_mask = BoolArrayDesc(vector<bool>{false, true, false});
+    auto gradInput = TensorDesc({2, 16, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradWeight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradBias = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    int8_t cubeMathType = 0;
+
+    auto ut = OP_API_UT(
+        aclnnConvolutionBackward,
+        INPUT(grad_output_tensor_desc, input_tensor_desc, weight_tensor_desc, bias_sizes_desc, stride_desc,
+              padding_desc, dilation_desc, transposed, output_padding_desc, groups, output_mask, cubeMathType),
+        OUTPUT(gradInput, gradWeight, gradBias));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 4元素outputPadding形状推导只取每对首个(H=[0]=0、W=[2]=1, 与转换层下发口径一致),
+// 第二元素[padB]=1不进形状、仅由CheckOutputPadding逐元素值域校验(每个<max(stride,dilation)=2);
+// 组合4元素padding[2,0,1,3]按对和(H=2+0=2、W=1+3=4, 与转换层逐元素下发口径一致):
+// gradOutput H=(8-1)*2-2+1*2+1+0=15, W=(8-1)*2-4+1*2+1+1=14
+TEST_F(convolution_backward_test, test_Conv2DTransposeBackward_Fp32_outputPadding4dim2ndElemValueOnly)
+{
+    auto input_tensor_desc = TensorDesc({2, 16, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto weight_tensor_desc = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto grad_output_tensor_desc = TensorDesc({2, 16, 15, 14}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto bias_sizes_desc = IntArrayDesc(vector<int64_t>{16});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{2, 2});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{2, 0, 1, 3});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    bool transposed = true;
+    auto output_padding_desc = IntArrayDesc(vector<int64_t>{0, 1, 1, 0});
+    int groups = 1;
+    auto output_mask = BoolArrayDesc(vector<bool>{false, true, false});
+    auto gradInput = TensorDesc({2, 16, 8, 8}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradWeight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradBias = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    int8_t cubeMathType = 0;
+
+    auto ut = OP_API_UT(
+        aclnnConvolutionBackward,
+        INPUT(grad_output_tensor_desc, input_tensor_desc, weight_tensor_desc, bias_sizes_desc, stride_desc,
+              padding_desc, dilation_desc, transposed, output_padding_desc, groups, output_mask, cubeMathType),
+        OUTPUT(gradInput, gradWeight, gradBias));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 TEST_F(convolution_backward_test, test_Conv2DTransposeBackward_Fp32_outputPadding4dimHwPin)
 {
     auto input_tensor_desc = TensorDesc({1, 16, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);

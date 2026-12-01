@@ -62,7 +62,7 @@ int32_t AttrIndexIn(const char* const* layout, size_t layoutSize, const char* at
 
 // geir通路的output_padding元素个数校验：模板未声明该属性、或属性总数不足模板(旧def或L0直调布局)时
 // 该槽位非真实列表，跳过；个数不符按outputPaddingSize拦截
-ge::graphStatus CheckOutputPaddingListSize(gert::InferShapeContext* context, const BpParamIdx& bpParamIdx)
+ge::graphStatus CheckOutputPaddingListSize(const gert::InferShapeContext* context, const BpParamIdx& bpParamIdx)
 {
     if (bpParamIdx.layout == nullptr) {
         return ge::GRAPH_SUCCESS;
