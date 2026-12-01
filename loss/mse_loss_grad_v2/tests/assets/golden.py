@@ -154,6 +154,11 @@ class MseLossGradV2KernelSpec:
     tolerance = _TOL
 
 
+class _AclnnTorchRef:
+    def __call__(ref, gradOutput, self, target, reduction=None, **kwargs):
+        return _compute(self, target, gradOutput, reduction)
+
+
 class MseLossGradV2AclnnSpec:
     """aclnn 通路。golden 收 torch.Tensor，返 torch.Tensor。
 
@@ -174,7 +179,7 @@ class MseLossGradV2AclnnSpec:
         return outs
 
     # 【预留】aclnn 通路三方：TTK 版本支持即自动生效，不生效也无副作用。
-    third_party = {"torch": _TorchRef}
+    third_party = {"torch": _AclnnTorchRef}
     tolerance = _TOL
 
 
