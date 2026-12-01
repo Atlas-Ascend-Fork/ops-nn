@@ -83,13 +83,70 @@ __simt_callee__ __aicore__ inline float ScanBinForMax(__gm__ T* x_gm, int64_t xB
     return maxVal;
 }
 
+// ========== per-k 上下文（rois 行级缓存）==========
+// grid-stride 下同一线程的连续元素约每 strideN/totalThreads 个才更换一次 k（rois 行），
+// rois 读取、roundf、ROI 尺寸、binSize 等 per-k 不变量缓存于线程本地，仅在 k 变更时重算。
+// batchIdx 越界时置 -1，此时其余字段不被读取。
+struct RoiRowContext {
+    int64_t k;
+    int64_t batchIdx;
+    int64_t roiStartW;
+    int64_t roiStartH;
+    int64_t roiWidth;
+    int64_t roiHeight;
+    float binSizeW;
+    float binSizeH;
+};
+
+template <typename T>
+__simt_callee__ __aicore__ inline void LoadRoiRowContext(int64_t k, int64_t N, int64_t pooledH, int64_t pooledW,
+                                                         float spatialScaleH, float spatialScaleW, __gm__ T* rois_gm,
+                                                         RoiRowContext& ctx)
+{
+    ctx.k = k;
+    // 读取 rois 行，提升到 float
+    float roiBatchF = ToFloat(rois_gm[k * ROI_COLS + 0]);
+    ctx.batchIdx = static_cast<int64_t>(roiBatchF);
+    if (ctx.batchIdx < 0 || ctx.batchIdx >= N) {
+        ctx.batchIdx = -1; // 越界双侧保护：本行输出全 0，其余字段不读取
+        return;
+    }
+    float roiX1 = ToFloat(rois_gm[k * ROI_COLS + 1]);
+    float roiY1 = ToFloat(rois_gm[k * ROI_COLS + 2]);
+    float roiX2 = ToFloat(rois_gm[k * ROI_COLS + 3]);
+    float roiY2 = ToFloat(rois_gm[k * ROI_COLS + 4]);
+
+    // ROI 坐标映射（roundf 取整为 int，无 +1 偏移）：
+    //   +1 偏移在 roi_width 上（Fast R-CNN 标准），不在坐标上；
+    //   y 方向用 spatialScaleH，x 方向用 spatialScaleW
+    ctx.roiStartW = static_cast<int64_t>(roundf(roiX1 * spatialScaleW));
+    ctx.roiStartH = static_cast<int64_t>(roundf(roiY1 * spatialScaleH));
+    const int64_t roiEndW = static_cast<int64_t>(roundf(roiX2 * spatialScaleW));
+    const int64_t roiEndH = static_cast<int64_t>(roundf(roiY2 * spatialScaleH));
+
+    // ROI 尺寸（int64 运算，malformed 强制非空）
+    ctx.roiWidth = roiEndW - ctx.roiStartW + 1;
+    ctx.roiHeight = roiEndH - ctx.roiStartH + 1;
+    if (ctx.roiWidth < 1)
+        ctx.roiWidth = 1;
+    if (ctx.roiHeight < 1)
+        ctx.roiHeight = 1;
+
+    // Bin 大小：必须用 0ULP（IEEE 正确舍入）除法。
+    // 普通 "/" 下沉为 1ULP 硬件除法（div_full_ftz，见 SIMD API div 文档 INTRINSIC 算法），
+    // 对个别商（如 3/335、6/335）存在 1ulp 上偏，会使 ceil((ph+1)*binSize) 越过整数边界、
+    // 最后一个 bin 多扫一行，导致与 golden（x86 IEEE）在 ph=pooledH-1 行精度失配。
+    ctx.binSizeW = __builtin_cce_div_rn_f32(static_cast<float>(ctx.roiWidth), static_cast<float>(pooledW));
+    ctx.binSizeH = __builtin_cce_div_rn_f32(static_cast<float>(ctx.roiHeight), static_cast<float>(pooledH));
+}
+
 // ========== 处理单个输出元素 ==========
 template <typename T>
 __simt_callee__ __aicore__ inline void ProcessOneOutputElement(int64_t idx, int64_t N, int64_t C, int64_t H, int64_t W,
                                                                int64_t pooledH, int64_t pooledW, float spatialScaleH,
                                                                float spatialScaleW, int64_t strideC, int64_t strideN,
                                                                int64_t xStrideC, int64_t xStrideN, __gm__ T* x_gm,
-                                                               __gm__ T* rois_gm, __gm__ T* y_gm)
+                                                               __gm__ T* rois_gm, __gm__ T* y_gm, RoiRowContext& ctx)
 {
     // ============ 1. 索引分解：idx → (n, c, ph, pw) ============
     // N/C/pooledH/pooledW 均为 int64_t，全程 int64 运算，无截断
@@ -100,43 +157,21 @@ __simt_callee__ __aicore__ inline void ProcessOneOutputElement(int64_t idx, int6
     int64_t ph = rem2 / pooledW;
     int64_t pw = rem2 - ph * pooledW;
 
-    // ============ 2. 读取 rois 行，提升到 float ============
-    float roiBatchF = ToFloat(rois_gm[n * ROI_COLS + 0]);
-    float roiX1 = ToFloat(rois_gm[n * ROI_COLS + 1]);
-    float roiY1 = ToFloat(rois_gm[n * ROI_COLS + 2]);
-    float roiX2 = ToFloat(rois_gm[n * ROI_COLS + 3]);
-    float roiY2 = ToFloat(rois_gm[n * ROI_COLS + 4]);
+    // ============ 2. per-k 缓存：仅 rois 行变更时重算行级不变量 ============
+    if (n != ctx.k) {
+        LoadRoiRowContext<T>(n, N, pooledH, pooledW, spatialScaleH, spatialScaleW, rois_gm, ctx);
+    }
 
     // ============ 3. batchIdx 越界双侧保护 ============
-    int64_t batchIdx = static_cast<int64_t>(roiBatchF);
-    if (batchIdx < 0 || batchIdx >= N) {
+    if (ctx.batchIdx < 0) {
         y_gm[idx] = FromFloat<T>(0.0f);
         return;
     }
-
-    // ============ 4. ROI 坐标映射（roundf 取整为 int，无 +1 偏移）============
-    //   roi_start = round(coord * spatial_scale)  ← int64 类型
-    //   roi_end   = round(coord * spatial_scale)  ← int64 类型，无 +1 偏移
-    //   +1 偏移在 roi_width 上（见步骤5），不在坐标上
-    //   y 方向用 spatialScaleH，x 方向用 spatialScaleW
-    int64_t roiStartW = static_cast<int64_t>(roundf(roiX1 * spatialScaleW));
-    int64_t roiStartH = static_cast<int64_t>(roundf(roiY1 * spatialScaleH));
-    int64_t roiEndW = static_cast<int64_t>(roundf(roiX2 * spatialScaleW)); // ← 无 +1 偏移
-    int64_t roiEndH = static_cast<int64_t>(roundf(roiY2 * spatialScaleH)); // ← 无 +1 偏移
-
-    // ============ 5. ROI 尺寸（int64 运算，malformed 强制非空）============
-    //   +1 偏移在这里（Fast R-CNN 标准），不在坐标上
-    //   roiEndW/roiStartW 均为 int64_t，减法+1 不会溢出。
-    int64_t roiWidth = roiEndW - roiStartW + 1;
-    int64_t roiHeight = roiEndH - roiStartH + 1;
-    if (roiWidth < 1)
-        roiWidth = 1;
-    if (roiHeight < 1)
-        roiHeight = 1;
-
-    // ============ 6. Bin 大小（float，基于 int64 roi_width）============
-    float binSizeW = static_cast<float>(roiWidth) / static_cast<float>(pooledW);
-    float binSizeH = static_cast<float>(roiHeight) / static_cast<float>(pooledH);
+    const int64_t batchIdx = ctx.batchIdx;
+    const int64_t roiStartW = ctx.roiStartW;
+    const int64_t roiStartH = ctx.roiStartH;
+    const float binSizeW = ctx.binSizeW;
+    const float binSizeH = ctx.binSizeH;
 
     // ============ 7. Bin 边界 floor/ceil → int64 → + roiStart → clip ============
     int64_t binX1 = ClipInt(static_cast<int64_t>(floorf(static_cast<float>(pw) * binSizeW)) + roiStartW, W);
@@ -168,11 +203,14 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpRoiPoolingSim
     const int64_t xStrideC = H * W;
     const int64_t xStrideN = C * xStrideC;
 
-    // Grid-Stride 循环：每个线程独占处理一个输出元素
+    // Grid-Stride 循环：每个线程独占处理一个输出元素；
+    // ctx 为线程本地 per-k 缓存（k=-1 触发首元素加载），跨迭代存活于循环作用域
+    RoiRowContext ctx;
+    ctx.k = -1;
     for (int64_t idx = static_cast<int64_t>(blockIdx.x * blockDim.x + threadIdx.x); idx < totalElements;
          idx += static_cast<int64_t>(blockDim.x * gridDim.x)) {
         ProcessOneOutputElement<T>(idx, N, C, H, W, pooledH, pooledW, spatialScaleH, spatialScaleW, strideC, strideN,
-                                   xStrideC, xStrideN, x_gm, rois_gm, y_gm);
+                                   xStrideC, xStrideN, x_gm, rois_gm, y_gm, ctx);
     }
 }
 
