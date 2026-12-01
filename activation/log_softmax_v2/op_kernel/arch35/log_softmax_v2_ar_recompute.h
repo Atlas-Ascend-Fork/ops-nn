@@ -13,8 +13,8 @@
  * \brief
  */
 
-#ifndef SOFTMAX_V2_AR_RECOMPUTE_H
-#define SOFTMAX_V2_AR_RECOMPUTE_H
+#ifndef LOG_SOFTMAX_V2_AR_RECOMPUTE_H
+#define LOG_SOFTMAX_V2_AR_RECOMPUTE_H
 
 #include "kernel_tiling/kernel_tiling.h"
 #include "kernel_operator.h"
@@ -477,4 +477,4 @@ __aicore__ inline void LogSoftmaxV2ArRecompute<Tx, Ty>::UpdateCache(const LocalT
     }
 }
 } // namespace LogSoftmaxV2Ops
-#endif // SOFTMAX_V2_AR_RECOMPUTE_H
+#endif // LOG_SOFTMAX_V2_AR_RECOMPUTE_H
