@@ -159,7 +159,9 @@ static ge::graphStatus ForeachMinimumScalarListTilingFunc(gert::TilingContext* c
     } else if (dataType == ge::DT_BF16) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_MINIMUM_SCALAR_LIST_TPL_SCH_MODE_BF16);
     } else {
-        OP_LOGE(context, "unsupported dtype for foreach_minimum_scalar_list");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x",
+                                              ge::TypeUtils::DataTypeToSerialString(dataType).c_str(),
+                                              "unsupported dtype, only FLOAT/FLOAT16/INT32/BF16 are supported");
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);

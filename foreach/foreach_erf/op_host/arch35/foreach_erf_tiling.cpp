@@ -77,10 +77,8 @@ static ge::graphStatus CheckTensorListConsistency(gert::TilingContext* context, 
         auto instanceDesc = context->GetDynamicInputDesc(INPUT_IDX_0, i);
         OP_CHECK_NULL_WITH_CONTEXT(context, instanceDesc);
         OP_CHECK_IF(instanceDesc->GetDataType() != dataType,
-                    OP_LOGE(context,
-                            "The dtypes of all tensors in the tensor list must be the same, but the "
-                            "dtype of the %lu-th tensor differs from that of the first.",
-                            i),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input", std::to_string(i).c_str(),
+                                                          "all tensors in the tensor list must have the same dtype"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -138,7 +136,9 @@ static ge::graphStatus GetTilingKeyByDtype(gert::TilingContext* context, ge::Dat
     } else if (dataType == ge::DT_BF16) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_ERF_TPL_SCH_MODE_BF16);
     } else {
-        OP_LOGE(context, "unsupported dtype for foreach_erf: %d", static_cast<int>(dataType));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
+                                              std::to_string(static_cast<int>(dataType)).c_str(),
+                                              "unsupported dtype for foreach_erf:");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
