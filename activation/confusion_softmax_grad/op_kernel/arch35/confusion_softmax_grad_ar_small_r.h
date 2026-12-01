@@ -108,9 +108,13 @@ public:
         int64_t xOffset = beginIdx * tilingData_->tileA0Len * tilingData_->totalRLen;
         bool isLastTile = (beginIdx == tilingData_->totalTiles - 1);
         uint32_t curTileA0Len = isLastTile ? tilingData_->tileA0Tail : tilingData_->tileA0Len;
+        uint32_t nextTileA0Len = tilingData_->tileA0Len;
         CopyInAndTransPose(xOffset, curTileA0Len, tilingData_->totalRLen);
 
         for (curIdx = beginIdx; curIdx < endIdx - 1; curIdx++) {
+            if (curIdx + 1 == (tilingData_->totalTiles - 1)) {
+                nextTileA0Len = tilingData_->tileA0Tail;
+            }
             int64_t xOffsetPreLoad = (curIdx + 1) * tilingData_->tileA0Len * tilingData_->totalRLen;
             xOffset = curIdx * tilingData_->tileA0Len * tilingData_->totalRLen;
             LocalTensor<T> x0Tensor = x0Queue_.DeQue<T>();
@@ -119,7 +123,7 @@ public:
             __ubuf__ T* x0Local = (__ubuf__ T*)x0Tensor.GetPhyAddr();
             __ubuf__ T* x1Local = (__ubuf__ T*)x1Tensor.GetPhyAddr();
             CalcReduceSum(x0Local, x1Local, curTileA0Len);
-            CopyInAndTransPose(xOffsetPreLoad, curTileA0Len, tilingData_->totalRLen);
+            CopyInAndTransPose(xOffsetPreLoad, nextTileA0Len, tilingData_->totalRLen);
             x1Queue_.FreeTensor(x1Tensor);
             CalcOutput(x0Local, curTileA0Len, false);
             CalcTranspose(curTileA0Len, tilingData_->rAligned);
