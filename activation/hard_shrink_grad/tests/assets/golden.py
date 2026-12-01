@@ -128,10 +128,18 @@ class HardshrinkBackwardCompose:
         self.lambd = float(lambd)
 
     def __call__(self, *args, **kwargs):
-        grad = kwargs.get("gradOutput", kwargs.get("gradients", kwargs.get("grad_out")))
-        x = kwargs.get("self", kwargs.get("features"))
-        if x is None and args:
-            x = args[0]
+        # 位置参数按输入序取（gradOutput、self）；只有单个位置参数时它是
+        # self 名输入（self= 与实例位冲突，不经 kwargs 送达），其余按名取。
+        if len(args) > 1:
+            grad, x = args[0], args[1]
+        else:
+            grad = kwargs.get(
+                "gradOutput",
+                kwargs.get(
+                    "grad_output", kwargs.get("gradients", kwargs.get("grad_out"))
+                ),
+            )
+            x = args[0] if args else kwargs.get("self", kwargs.get("features"))
         import torch
 
         return [torch.ops.aten.hardshrink_backward(grad, x, self.lambd)]
