@@ -307,7 +307,7 @@ aclnnStatus aclnnFastLayerNorm(
 ## Constraints
 
 <!-- npu="A3,910b" id7 -->
-- <term>Atlas A3 series products</term> and <term>Atlas A2 series products</term>: The data type of `out` must be the same as that of `input`.
+- <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: The data type of `out` must be the same as that of `input`.
 <!-- end id7 -->
 
 - The shape of input, normalizedShape, weightOptional (when non-null), biasOptional (when non-null), out, meanOutOptional (when non-null), or rstdOutOptional (when non-null) does not exceed 8 dimensions.

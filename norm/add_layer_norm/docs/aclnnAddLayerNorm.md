@@ -339,7 +339,13 @@ aclnnStatus aclnnAddLayerNorm(
 
 ## 约束说明
 
-- 空Tensor支持：支持空进空出；<term>Ascend 950PR&950DT系列产品</term>支持空入非空出。
+- 空Tensor支持：
+  <!-- npu="A3,910b,310p" id13 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：支持空进空出。
+  <!-- end id13 -->
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：支持空入非空出。
+  <!-- end id14 -->
 
 - **功能维度**
   - 数据类型支持

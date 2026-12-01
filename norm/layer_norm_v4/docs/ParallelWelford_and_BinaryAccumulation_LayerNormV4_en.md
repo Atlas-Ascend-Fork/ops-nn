@@ -14,7 +14,7 @@ Before reading this document, familiarize yourself with the mathematical definit
 
 | Concept | Description |
 |------|------|
-| **Ascend 950** | A model of Huawei Ascend AI processors. The precision optimization features of LayerNormV4 described in this document are designed for the hardware architecture of this chip, and may differ from the Ascend 910B and 910C series chips in parameters such as vector unit width and UB capacity. |
+| **Ascend 950** | A model of Ascend AI processors. The precision optimization features of LayerNormV4 described in this document are designed for the hardware architecture of this chip, and may differ from the Ascend 910B and 910C series chips in parameters such as vector unit width and UB capacity. |
 | **arch35** | The internal architecture code name corresponding to Ascend 950. In CANN source code, kernel code bound to a specific hardware architecture is placed under the `op_kernel/arch35/` path, indicating that this implementation applies only to the arch35 (that is, Ascend 950) architecture. Different arch values represent different hardware generations, so do not mistake this for an independent term. |
 | **V4 suffix** | Indicates the fourth-generation implementation of the LayerNorm operator. In CANN, the same operator may have multiple versions (V1/V2/V3/V4), and each major version iteration usually introduces new algorithms or optimization strategies. The core upgrade of V4 is the introduction of the Parallel Welford and binary accumulation algorithms to improve precision. |
 

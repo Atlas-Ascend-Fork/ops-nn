@@ -75,7 +75,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Inputs and outputs support non-contiguous tensors.
-- <term>Ascend 950PR&950DT series products</term>: a single aclnn API or GE graph mode call supports 1 to 256 groups of tensors; if the number exceeds 256, call the API in batches.
+- <term>Ascend 950PR&950DT products</term>: a single aclnn API or GE graph mode call supports 1 to 256 groups of tensors; if the number exceeds 256, call the API in batches.
 
 ## Invocation Description
 

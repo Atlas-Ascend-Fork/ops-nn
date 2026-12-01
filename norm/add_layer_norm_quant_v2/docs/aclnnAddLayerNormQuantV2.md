@@ -675,7 +675,6 @@ int main()
 
     std::vector<int64_t> xShape = {1, 32};
     std::vector<int64_t> gammaShape = {1, 32};
-    // scales/zeroPoints 需与 gamma 同形（per-channel 量化），A5 上 AddLayerNormQuant kernel 要求该约束
     std::vector<int64_t> scaleShape = {1, 32};
 
     std::vector<int64_t> reduceShape = {1};

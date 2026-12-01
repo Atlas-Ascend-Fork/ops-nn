@@ -216,7 +216,9 @@ aclnnStatus aclnnForeachTan(
 
 - The number of tensors in x and out must be the same, and the shapes of tensors at corresponding positions must be exactly equal.
 - The number of tensors in x or out must not exceed 256.
+<!-- npu="A3,910b" id7 -->
 - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>: When the input value range is within [-65504, 65504], the functional precision requirement is met. Precision cannot be guaranteed beyond this range.
+<!-- end id7 -->
 - Deterministic computation:
   - aclnnForeachTan defaults to a deterministic implementation.
 
