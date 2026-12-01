@@ -81,7 +81,7 @@ $$
 ## Constraints
 
 - The maximum number of dimensions of input x is 8 (rank ≤ 8, consistent with the aclnn interface). When the number of dimensions exceeds 8, both InferShape and Tiling/GetWorkspaceSize refuse to execute.
-- The total number of elements (the product of all dimensions) of input x must be within the range representable by int64, and the total byte count must not overflow int64; on overflow, Tiling refuses to execute. A single dimension may exceed INT32_MAX (TilingData and the Kernel index with int64 end to end).
+- The total number of elements (the product of all dimensions) and the total byte count of input x must both be within the range representable by int64; on overflow, Tiling refuses to execute. A single dimension may exceed INT32_MAX (TilingData and the Kernel index with int64 end to end).
 - Scalar (0-dimensional) input is processed as 1 element, and an empty tensor (with 0 elements) is returned directly.
 
 ## Invocation Description
