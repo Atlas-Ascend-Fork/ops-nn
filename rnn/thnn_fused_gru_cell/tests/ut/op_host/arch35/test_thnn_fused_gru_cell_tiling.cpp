@@ -29,9 +29,9 @@ using namespace std;
 
 namespace {
 using TensorDesc = gert::TilingContextPara::TensorDescription;
-// Ascend950 平台常量（AIV 64 核 / UB 245760B），与 TilingParse 产物一致
+// Ascend950 平台常量（AIV 64 核 / UB 253952B），与上板 TilingParse 产物一致（perBufBytes=63488×4）
 constexpr uint64_t UT_CORE_NUM = 64;
-constexpr uint64_t UT_UB_SIZE = 245760;
+constexpr uint64_t UT_UB_SIZE = 253952;
 constexpr uint64_t UT_TILING_DATA_SIZE = 4096;
 } // namespace
 
@@ -192,6 +192,20 @@ TEST_F(ThnnFusedGruCellTiling, thnn_fused_gru_cell_hmajor_route_succ)
 TEST_F(ThnnFusedGruCellTiling, thnn_fused_gru_cell_hmajor_not_routed_small_batch)
 {
     RunThnnFusedGruCellTilingNormal(255, 5, ge::DT_FLOAT16, false, false, ge::GRAPH_SUCCESS, 0);
+}
+
+// 正例8: 形态 B（B·paddedHidden > P）tile 均衡化：B=512,H=2048 fp32
+// aI 上限由 UB/多核约束得 7（74 tiles/64 核，22 核需跑 2 tile），按 makespan 代价收敛到 4（128 tiles/64 核）
+TEST_F(ThnnFusedGruCellTiling, thnn_fused_gru_cell_balance_form_b_succ)
+{
+    RunThnnFusedGruCellTilingNormal(512, 2048, ge::DT_FLOAT, false, false, ge::GRAPH_SUCCESS, 0);
+}
+
+// 正例9: 形态 A（paddedHidden > P）H 切分均衡化：B=1,H=20000 fp32
+// aO 基础值 2（2 tiles 只用 2 核），按 makespan 代价收敛到 8（8 tiles / 单核段宽 2500 元素）
+TEST_F(ThnnFusedGruCellTiling, thnn_fused_gru_cell_balance_form_a_succ)
+{
+    RunThnnFusedGruCellTilingNormal(1, 20000, ge::DT_FLOAT, false, false, ge::GRAPH_SUCCESS, 0);
 }
 
 // ==================== 负例 ====================

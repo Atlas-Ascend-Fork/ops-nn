@@ -52,7 +52,7 @@
   $$
 
 - 公式变量：B为batch维大小，H为隐藏维大小；gi、gh、b1、b2分别为input_gates、hidden_gates、input_bias、hidden_bias按门序三等分后的分段；hx为上一步隐状态；hy为新隐状态；storage为反向复用中间量，五段[rg、zg、ng、hx、gh_n+b2_n]沿最后一维拼接，每段H列。input_bias与hidden_bias缺省（传入空指针）时等价于全零bias。
-- 精度说明：FLOAT16、BFLOAT16输入在float32中间精度下完成sigmoid、tanh与乘加计算，计算结果舍入回原数据类型；输出数据类型与输入一致。
+- 精度说明：FLOAT16、BFLOAT16输入在FLOAT32中间精度下完成sigmoid、tanh与乘加计算，计算结果舍入回原数据类型；输出数据类型与输入一致。
 
 ## 函数原型
 
@@ -222,18 +222,24 @@ aclnnStatus aclnnThnnFusedGruCell(
       <td>inputGates、hiddenGates、hx、hyOut、storageOut或executor存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>输入的数据类型不在支持范围内，如数据类型不是BFLOAT16、FLOAT16、FLOAT之一，或各张量数据类型不一致。</td>
     </tr>
     <tr>
       <td>输入shape的rank不满足约束，如门控矩阵、hx、hyOut、storageOut的rank不等于2，或bias的rank不等于1。</td>
     </tr>
     <tr>
-      <td>门控矩阵（inputGates与hiddenGates）的第二维不等于3H。</td>
+      <td>门控矩阵（inputGates与hiddenGates）形状不满足：两者形状必须相同，且等于以hx推导的（B, 3H），即第0维等于hx的第0维、第1维等于hx第1维的3倍。</td>
+    </tr>
+    <tr>
+      <td>输出张量形状不满足：hyOut的shape不等于（B, H）（与hx相同），或storageOut的shape不等于（B, 5H）。</td>
     </tr>
     <tr>
       <td>bias（inputBiasOptional与hiddenBiasOptional）非空时元素个数不等于3H。</td>
+    </tr>
+    <tr>
+      <td>输入或输出的数据格式不是ND。</td>
     </tr>
   </tbody></table>
 
@@ -278,7 +284,7 @@ aclnnStatus aclnnThnnFusedGruCell(
 #include <cstdio>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnn_thnn_fused_gru_cell.h"
+#include "aclnnop/aclnn_thnn_fused_gru_cell.h"
 
 #define CHECK_ACL(call)                                                          \
     do {                                                                         \

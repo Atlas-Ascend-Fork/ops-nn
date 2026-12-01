@@ -525,3 +525,51 @@ TEST_F(l2_thnn_fused_gru_cell_test, ascend950_bias_dim_invalid)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// 负例11: 输入 hx 为非 ND 格式（NCHW），期望 ACLNN_ERR_PARAM_INVALID
+TEST_F(l2_thnn_fused_gru_cell_test, ascend950_input_format_not_nd)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    int64_t B = 3;
+    int64_t H = 5;
+    vector<int64_t> gatesShape = {B, 3 * H};
+    vector<int64_t> commonShape = {B, H};
+    vector<int64_t> storageShape = {B, 5 * H};
+
+    auto inputGates = TensorDesc(gatesShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto hiddenGates = TensorDesc(gatesShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto hx = TensorDesc(commonShape, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto hyOut = TensorDesc(commonShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto storageOut = TensorDesc(storageShape, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnThnnFusedGruCell, INPUT(inputGates, hiddenGates, hx, nullptr, nullptr),
+                        OUTPUT(hyOut, storageOut));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 负例12: 输出 storageOut 为非 ND 格式（NCHW），期望 ACLNN_ERR_PARAM_INVALID
+TEST_F(l2_thnn_fused_gru_cell_test, ascend950_output_format_not_nd)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    int64_t B = 3;
+    int64_t H = 5;
+    vector<int64_t> gatesShape = {B, 3 * H};
+    vector<int64_t> commonShape = {B, H};
+    vector<int64_t> storageShape = {B, 5 * H};
+
+    auto inputGates = TensorDesc(gatesShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto hiddenGates = TensorDesc(gatesShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto hx = TensorDesc(commonShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto hyOut = TensorDesc(commonShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto storageOut = TensorDesc(storageShape, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnThnnFusedGruCell, INPUT(inputGates, hiddenGates, hx, nullptr, nullptr),
+                        OUTPUT(hyOut, storageOut));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

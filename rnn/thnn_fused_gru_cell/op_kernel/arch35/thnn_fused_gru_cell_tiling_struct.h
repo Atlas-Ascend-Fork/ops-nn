@@ -18,7 +18,8 @@
 constexpr int64_t
     MAX_INPUT_SLOTS = 5; // 输入张量数：input_gates / hidden_gates / hx / input_bias(可选) / hidden_bias(可选)
 constexpr int64_t MAX_OUTPUT_SLOTS = 2; // 输出张量数：hy(槽 0) / storage(槽 1)
-constexpr int64_t PHYS_NODES = 3; // fp32 计算域工作缓冲数（rgBuf / zgBuf / tmpBuf），双缓冲 gate 数据由 TQue 管理
+constexpr int64_t
+    PHYS_NODES = 4; // fp32 计算域工作缓冲数（rg / zg / hn_inner / n_sum-acc），双缓冲 gate 数据由 TQue 管理
 constexpr int64_t REQUIRED_INPUT_COUNT = 3; // 必选输入数：input_gates / hidden_gates / hx（bias 为可选）
 constexpr int64_t INPUT_BIAS_FLAG = 0x1; // biasFlags bit0：input_bias 在位（槽 3），Host 编码 / Kernel 解码共享
 constexpr int64_t HIDDEN_BIAS_FLAG = 0x2; // biasFlags bit1：hidden_bias 在位（槽 4），Host 编码 / Kernel 解码共享
