@@ -221,7 +221,7 @@ int32_t CreateEinsumInGraph(std::vector<ge::Tensor>& inputTensors, std::vector<O
     Status ret = GEIR_SUCCESS;
     auto tmpOp = op::Einsum("einsum");
     // pattern 005: abc,cd->abd, einsum_fusion_pass分解为BatchMatMul(无转置)
-    const std::string equation = "abc,cd->abd";
+    const char* const equation = "abc,cd->abd";
     constexpr uint32_t inputNum = 2;
     std::vector<int64_t> x1Shape = {2, 16, 32};
     std::vector<int64_t> x2Shape = {32, 48};

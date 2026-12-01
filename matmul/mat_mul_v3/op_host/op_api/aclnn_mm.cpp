@@ -74,6 +74,15 @@ inline static aclnnStatus CheckMmInputParams(const aclTensor* self, const aclTen
     // 1. 检查参数是否为空指针
     CHECK_RET(CheckNotNull(self, mat2, out), ACLNN_ERR_PARAM_NULLPTR);
 
+    if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
+        const auto selfFormat = ge::GetPrimaryFormat(self->GetStorageFormat());
+        const auto outFormat = ge::GetPrimaryFormat(out->GetStorageFormat());
+        OP_CHECK(selfFormat != Format::FORMAT_FRACTAL_NZ && outFormat != Format::FORMAT_FRACTAL_NZ,
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                         "aclnnMm does not support FRACTAL_NZ storage for self or out on Atlas A2/A3."),
+                 return ACLNN_ERR_PARAM_INVALID);
+    }
+
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验。
     auto archRule = BuildRule();
     CHECK_RET(archRule != nullptr, ACLNN_ERR_INNER_NULLPTR);
