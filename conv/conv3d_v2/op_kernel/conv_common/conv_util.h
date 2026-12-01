@@ -68,4 +68,4 @@ enum class IterateMNOrder {
     UNDEF,
 };
 } // namespace conv
-#endif // __CONV3D_UTIL_H__
+#endif // CONV_UTIL_H
