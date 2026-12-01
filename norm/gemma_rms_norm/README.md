@@ -71,7 +71,7 @@
     <tr>
       <td>rstd</td>
       <td>输出</td>
-      <td><ul><li>x的标准差倒数，对应公式中`Rms(x)`的倒数。</li><li>shape支持1-8维度，shape与入参`x`的shape前几维保持一致，前几维指`x`的维度减去`gamma`的维度，表示不需要norm的维度。</li></ul></td>
+      <td><ul><li>x的均方根倒数，对应公式中`Rms(x)`的倒数。</li><li>shape支持1-8维度。非归一化维度与`x`一致，归一化维度可保留为1。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>

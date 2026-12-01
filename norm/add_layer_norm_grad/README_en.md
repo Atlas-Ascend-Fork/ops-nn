@@ -43,35 +43,37 @@ English | [简体中文](./README.md)
     x= inputx1 + inputx2
     $$
 
+    Flatten $x$ into $N$ rows with $D$ elements normalized per row. $i$ and $j$ index elements within a row, and $r$ indexes rows. The $dxOut$ formulas omit the row index. Use the saved forward mean and $rstd$ for each row. When $dsumOptional$ is omitted, use 0.
+
     $$
-    dxOut = \sum_{i}{inputdy_i * \gamma_i * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}} + dsumOptional
+    dxOut_i = \sum_{j=1}^{D}{inputdy_j * \gamma_j * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}} + dsumOptional_i
     $$
 
     $$
-    dgammaOut = \sum_{j}{inputdy_i * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}}
+    dgammaOut_i = \sum_{r=1}^{N}{inputdy_{r,i} * \hat{x}_{r,i}}
     $$
 
     $$
-    dbetaOut = \sum_{j}{inputdy_i}
+    dbetaOut_i = \sum_{r=1}^{N}{inputdy_{r,i}}
     $$
 
     Where:
     - $\hat{x_j}$:
 
       $$
-      \hat{x_j}=({x_i-\operatorname{E}(x)}) * {rstd}
+      \hat{x_j}=({x_j-\operatorname{E}(x)}) * {rstd}
       $$
 
     - $rstd$:
 
       $$
-      rstd=\frac {1}{\sqrt{\operatorname{Var}(x)}}
+      rstd=\frac {1}{\sqrt{\operatorname{Var}(x)+eps}}
       $$
 
     - $\frac{{\rm d}\hat{x_j}}{{\rm d}x_i}$:
 
       $$
-      \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}=(\delta_{ij} - \frac{{\rm d}\operatorname{E}(x)}{{\rm d}  x_i}) * \frac{1}{\sqrt{\operatorname{Var}(x)}}-\frac{1}{\operatorname{Var}(x)}  (x_j-\operatorname{E}(x))\frac{\rm d \operatorname{Var}(x)}{\rm dx}
+      \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}=(\delta_{ij} - \frac{{\rm d}\operatorname{E}(x)}{{\rm d}  x_i}) * rstd-\frac{rstd^3}{2}(x_j-\operatorname{E}(x))\frac{\rm d \operatorname{Var}(x)}{\rm dx_i}
       $$
 
       Here $\delta_{ij}$=1 when i=j, and $\delta_{ij}$=0 when i!=j.
@@ -84,16 +86,16 @@ English | [简体中文](./README.md)
 
       Here D is the number of elements of x that participate in the mean computation.
 
-    - $\frac{\rm d \operatorname{Var}(x)}{\rm dx}$:
+    - $\frac{\rm d \operatorname{Var}(x)}{\rm dx_i}$:
 
       $$
-      \frac{\rm d \operatorname{Var}(x)}{\rm dx}=\frac{1}{D}\frac{1}{\sqrt{\operatorname{Var}(x)}}(x_i-\operatorname{E}(x))
+      \frac{\rm d \operatorname{Var}(x)}{\rm dx_i}=\frac{2}{D}(x_i-\operatorname{E}(x))
       $$
 
     - Simplified $dxOut$:
 
       $$
-      dxOut = rstd * ({inputdy_i * \gamma_j} - \frac{1}{D} * (\sum_{j}{inputdy_i * \gamma_j} + \hat {x_j} * \sum_{j}{inputdy_i * \gamma_j * \hat{x_j}})) + dsumOptional
+      dxOut_i = rstd * (inputdy_i * \gamma_i - \frac{1}{D} * (\sum_{j=1}^{D}{inputdy_j * \gamma_j} + \hat {x_i} * \sum_{j=1}^{D}{inputdy_j * \gamma_j * \hat{x_j}})) + dsumOptional_i
       $$
 
 ## Parameters

@@ -41,35 +41,37 @@
     x= inputx1 + inputx2
     $$
 
+    将$x$展平为$N$行，每行有$D$个参与归一化的元素。$i$、$j$为行内索引，$r$为行索引。$dxOut$的公式省略行下标，使用当前行正向保存的均值和$rstd$。未传入$dsumOptional$时取0。
+
     $$
-    dxOut = \sum_{i}{inputdy_i * \gamma_i * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}} + dsumOptional
+    dxOut_i = \sum_{j=1}^{D}{inputdy_j * \gamma_j * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}} + dsumOptional_i
     $$
 
     $$
-    dgammaOut = \sum_{j}{inputdy_i * \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}}
+    dgammaOut_i = \sum_{r=1}^{N}{inputdy_{r,i} * \hat{x}_{r,i}}
     $$
 
     $$
-    dbetaOut = \sum_{j}{inputdy_i}
+    dbetaOut_i = \sum_{r=1}^{N}{inputdy_{r,i}}
     $$
 
     其中：
     - $\hat{x_j}$：
 
       $$
-      \hat{x_j}=({x_i-\operatorname{E}(x)}) * {rstd}
+      \hat{x_j}=({x_j-\operatorname{E}(x)}) * {rstd}
       $$
 
     - $rstd$：
 
       $$
-      rstd=\frac {1}{\sqrt{\operatorname{Var}(x)}}
+      rstd=\frac {1}{\sqrt{\operatorname{Var}(x)+eps}}
       $$
 
     - $\frac{{\rm d}\hat{x_j}}{{\rm d}x_i}$：
 
       $$
-      \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}=(\delta_{ij} - \frac{{\rm d}\operatorname{E}(x)}{{\rm d}  x_i}) * \frac{1}{\sqrt{\operatorname{Var}(x)}}-\frac{1}{\operatorname{Var}(x)}  (x_j-\operatorname{E}(x))\frac{\rm d \operatorname{Var}(x)}{\rm dx}
+      \frac{{\rm d}\hat{x_j}}{{\rm d}x_i}=(\delta_{ij} - \frac{{\rm d}\operatorname{E}(x)}{{\rm d}  x_i}) * rstd-\frac{rstd^3}{2}(x_j-\operatorname{E}(x))\frac{\rm d \operatorname{Var}(x)}{\rm dx_i}
       $$
 
       其中，当i=j时，$\delta_{ij}$=1；当i!=j时，$\delta_{ij}$=0。
@@ -82,16 +84,16 @@
 
       其中，D为x中参加均值计算的数量。
 
-    - $\frac{\rm d \operatorname{Var}(x)}{\rm dx}$：
+    - $\frac{\rm d \operatorname{Var}(x)}{\rm dx_i}$：
 
       $$
-      \frac{\rm d \operatorname{Var}(x)}{\rm dx}=\frac{1}{D}\frac{1}{\sqrt{\operatorname{Var}(x)}}(x_i-\operatorname{E}(x))
+      \frac{\rm d \operatorname{Var}(x)}{\rm dx_i}=\frac{2}{D}(x_i-\operatorname{E}(x))
       $$
 
     - 化简后的$dxOut$：
 
       $$
-      dxOut = rstd * ({inputdy_i * \gamma_j} - \frac{1}{D} * (\sum_{j}{inputdy_i * \gamma_j} + \hat {x_j} * \sum_{j}{inputdy_i * \gamma_j * \hat{x_j}})) + dsumOptional
+      dxOut_i = rstd * (inputdy_i * \gamma_i - \frac{1}{D} * (\sum_{j=1}^{D}{inputdy_j * \gamma_j} + \hat {x_i} * \sum_{j=1}^{D}{inputdy_j * \gamma_j * \hat{x_j}})) + dsumOptional_i
       $$
 
 ## 参数说明

@@ -16,6 +16,7 @@
 #include <iostream>
 #include <vector>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_add_layer_norm_quant_v2.h"
@@ -27,9 +28,9 @@
         }                            \
     } while (0)
 
-#define LOG_PRINT(message, ...)         \
-    do {                                \
-        printf(message, ##__VA_ARGS__); \
+#define LOG_PRINT(message, ...)              \
+    do {                                     \
+        std::printf(message, ##__VA_ARGS__); \
     } while (0)
 
 int64_t GetShapeSize(const std::vector<int64_t>& shape)
@@ -133,7 +134,7 @@ int main()
 
     std::vector<int64_t> xShape = {1, 32};
     std::vector<int64_t> gammaShape = {1, 32};
-    // scales/zeroPoints 需与 gamma 同形（per-channel 量化），A5 上 AddLayerNormQuant kernel 要求该约束
+    // 本例使用逐通道量化，scale和zeroPoint与gamma同形。逐张量量化时，两者的shape为{1}。
     std::vector<int64_t> scaleShape = {1, 32};
 
     std::vector<int64_t> reduceShape = {1};

@@ -104,7 +104,7 @@ int main()
     aclTensor* zeroPoints1 = nullptr;
     aclTensor* y1 = nullptr;
     aclTensor* y2 = nullptr;
-    aclTensor* x = nullptr;
+    aclTensor* xOut = nullptr;
     std::vector<int16_t> x1HostData(xShapeSize, 0);
     std::vector<int16_t> x2HostData(xShapeSize, 0);
     std::vector<int16_t> gammaHostData(gammaShapeSize, 0);
@@ -142,15 +142,16 @@ int main()
     // 创建y2 aclTensor
     ret = CreateAclTensor(y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建x aclTensor
-    ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
+    // 创建xOut aclTensor
+    ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &xOut);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 3. 调用CANN算子库API，需要修改为具体的API
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // 调用aclnnAddRmsNormQuantV2第一段接口
+    // 本例只启用第一路量化，y2为占位输出，rmsNormOut传nullptr。
     ret = aclnnAddRmsNormQuantV2GetWorkspaceSize(x1, x2, gamma, scales1, nullptr, zeroPoints1, nullptr, beta, axis,
-                                                 epsilon, divMode, y1, y2, x, nullptr, &workspaceSize, &executor);
+                                                 epsilon, divMode, y1, y2, xOut, nullptr, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantV2GetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
     // 根据第一段接口计算出的workspaceSize申请device内存
@@ -184,7 +185,7 @@ int main()
     aclDestroyTensor(zeroPoints1);
     aclDestroyTensor(y1);
     aclDestroyTensor(y2);
-    aclDestroyTensor(x);
+    aclDestroyTensor(xOut);
 
     // 7. 释放device资源，需要根据具体API的接口定义修改
     aclrtFree(x1DeviceAddr);

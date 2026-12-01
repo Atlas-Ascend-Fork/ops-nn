@@ -448,6 +448,10 @@ aclnnStatus aclnnAddRmsNormQuant(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
+<!-- npu="310p" id16 -->
+本示例的归一化轴长度为2。<term>Atlas推理系列产品</term>需按[约束说明](#约束说明)调整相应张量的shape。
+<!-- end id16 -->
+
 ```Cpp
 #include <iostream>
 #include <vector>
