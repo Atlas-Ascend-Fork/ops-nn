@@ -73,7 +73,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>rstd</td>
       <td>Output</td>
-      <td><ul><li>Reciprocal of the standard deviation of x, corresponding to the reciprocal of `Rms(x)` in the formula.</li><li>The shape supports 1D to 8D and is consistent with the leading dimensions of the shape of input parameter `x`. The leading dimensions refer to the dimensions of `x` minus the dimensions of `gamma`, indicating the dimensions that do not need normalization.</li></ul></td>
+      <td><ul><li>Reciprocal of the root mean square of x, corresponding to the reciprocal of `Rms(x)` in the formula.</li><li>The shape supports 1D to 8D. The non-normalized dimensions match those of `x`. The normalized dimensions can be retained with size 1.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>

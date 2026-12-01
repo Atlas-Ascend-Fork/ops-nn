@@ -155,7 +155,7 @@ aclnnStatus aclnnBatchNormElemt(
       <td>invstd（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入数据标准差倒数，参与计算（见计算公式）。</td>
-      <td><ul><li>支持空Tensor。</li><li>支持元素值均大于0的场景。</li><li>数据类型与`input`的数据类型保持一致（部分产品允许统计量为FLOAT16/BFLOAT16，内部统一按FLOAT32计算，见约束说明）。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>支持元素值均大于0的场景，其他取值见<a href="#约束说明">约束说明</a>。</li><li>数据类型与`input`的数据类型保持一致（部分产品允许统计量为FLOAT16/BFLOAT16，内部统一按FLOAT32计算，见约束说明）。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>

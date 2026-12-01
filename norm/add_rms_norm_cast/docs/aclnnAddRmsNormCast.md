@@ -131,7 +131,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>-</td>
     </tr>
     <tr>
-      <td>y1Out（aclTensor*）</td>
+      <td>y1Out（const aclTensor*）</td>
       <td>输出</td>
       <td>表示归一化后的输出数据。对应公式中的`y1Out`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape、数据格式需要与入参`x1`保持一致。</li></ul></td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>×</td>
     </tr>
     <tr>
-      <td>y2Out（aclTensor*）</td>
+      <td>y2Out（const aclTensor*）</td>
       <td>输出</td>
       <td>表示归一化后经过类型转换的输出数据。对应公式中的`y2Out`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape、数据格式、数据类型均需要与入参`x1`保持一致。</li></ul></td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>×</td>
     </tr>
     <tr>
-      <td>rstdOut（aclTensor*）</td>
+      <td>rstdOut（const aclTensor*）</td>
       <td>输出</td>
       <td>表示归一化后的标准差的倒数。对应公式中`Rms(x)`的倒数。</td>
       <td><ul><li>支持空Tensor。</li><li>需要与入参`x1`的数据格式保持一致。</li><li>维度数与入参`x1`保持一致，其中不需要norm的维度（`x1`的维度减去`gamma`的维度后的前几维）与`x1`对应维度保持一致，需要norm的维度（与`gamma`维度数相同的后几维）均为1。`rstdOut` shape与`x1` shape、`gamma` shape关系举例：若`x1` shape为(2,3,4,8)，`gamma` shape为(8)，则`rstdOut` shape为(2,3,4,1)；若`x1` shape为(2,3,4,8)，`gamma` shape为(4,8)，则`rstdOut` shape为(2,3,1,1)。</li></ul></td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>×</td>
     </tr>
     <tr>
-      <td>xOut（aclTensor*）</td>
+      <td>xOut（const aclTensor*）</td>
       <td>输出</td>
       <td>表示Add计算的结果。对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape、数据格式、数据类型均需要与入参`x1`保持一致。</li></ul></td>
