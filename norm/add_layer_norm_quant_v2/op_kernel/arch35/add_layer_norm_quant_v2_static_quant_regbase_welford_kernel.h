@@ -100,16 +100,10 @@ public:
         CONST_CONDITIONAL_EXPR(IS_OFFSET2_EXIST, pipe_->InitBuffer(zeroOffset2Queue_, BUFFER_NUM,
                                                                    (colsPerLoopAlign_ * sizeof(SCALE_TYPE))));
 
-        pipe_->InitBuffer(meanBuf_, colsPerLoopAlign_ * sizeof(float));
-        pipe_->InitBuffer(varBuf_, colsPerLoopAlign_ * sizeof(float));
-
         pipe_->InitBuffer(meanTmpBuf_, blockSize_);
         pipe_->InitBuffer(rstdTmpBuf_, blockSize_);
-
-        int64_t binaryAddBufSize = BLOCK_ALIGN((binaryAddNum_ / vlFp32_) * sizeof(float), blockSize_);
-        if (binaryAddBufSize > 0) {
-            pipe_->InitBuffer(binaryAddBuf_, binaryAddBufSize);
-        }
+        // 精确行和的逐 lane 补偿累加：[0,VL) accHi；[VL,2VL) accLo；[2VL] 中心化基准 x0
+        pipe_->InitBuffer(meanAccBuf_, (9 * vlFp32_ + 24) * sizeof(float));
     }
 
     __aicore__ inline void CopyInputsToUB(LocalTensor<X1_TYPE> x1Local, LocalTensor<X1_TYPE> x2Local,
@@ -137,6 +131,15 @@ public:
         dataCopyParams.dstStride = 0;
 
         DataCopyPad(xGm_[xOffset], xLocal, dataCopyParams);
+    }
+
+    __aicore__ inline void CopyXFromGm(LocalTensor<X1_TYPE> xLocal, int64_t xOffset, int32_t copyLen)
+    {
+        // 读回 pass1 已写出的 x 输出（fp32 原值逐位一致），供第二遍/y 复用，省掉 x1/x2(+bias) 重读
+        DataCopyPadExtParams<X1_TYPE> padParams = MakeZeroPadParams<X1_TYPE>(copyLen, blockSize_);
+        DataCopyExtParams dataCopyParams = MakeDataCopyParams<X1_TYPE>(copyLen);
+        DataCopyPad(xLocal, xGm_[xOffset], dataCopyParams, padParams);
+        x1Queue_.EnQue(xLocal);
     }
 
     __aicore__ inline void CopyLayernormResToGm(LocalTensor<X1_TYPE> resLocal, int64_t resOffset, int32_t copyLen)
@@ -192,31 +195,35 @@ public:
         }
     }
 
-    static __aicore__ inline void VFCalcYQuant(LocalTensor<X1_TYPE>& x1Local, LocalTensor<X1_TYPE>& x2Local,
-                                               LocalTensor<X1_TYPE>& biasLocal, LocalTensor<X1_TYPE>& betaLocal,
-                                               LocalTensor<X1_TYPE>& gammaLocal, LocalTensor<SCALE_TYPE>& scale1Local,
-                                               LocalTensor<SCALE_TYPE>& scale2Local,
-                                               LocalTensor<SCALE_TYPE>& offset1Local,
-                                               LocalTensor<SCALE_TYPE>& offset2Local, float mean, float rstd,
-                                               LocalTensor<X1_TYPE>& yOutLocal, LocalTensor<int8_t>& y1Local,
-                                               LocalTensor<int8_t>& y2Local, uint32_t colsCount, uint32_t vlFp32,
-                                               __ubuf__ X1_TYPE* layernormResAddr = nullptr)
+    // FROM_X=true：x1Local 里已是 pass1 写出的精确 fp32 x（x1+x2+bias 原值），只装载这一张量；
+    // x2/bias 不申请、不解引用。仅 fp32 + 需要 x 输出时启用（见 Process）。数值与重读完全一致。
+    template <bool FROM_X>
+    static __aicore__ inline void VFCalcYQuant(
+        LocalTensor<X1_TYPE>& x1Local, LocalTensor<X1_TYPE>& x2Local, LocalTensor<X1_TYPE>& biasLocal,
+        LocalTensor<X1_TYPE>& betaLocal, LocalTensor<X1_TYPE>& gammaLocal, LocalTensor<SCALE_TYPE>& scale1Local,
+        LocalTensor<SCALE_TYPE>& scale2Local, LocalTensor<SCALE_TYPE>& offset1Local,
+        LocalTensor<SCALE_TYPE>& offset2Local, float mean, float rstd, float x0Shift, LocalTensor<X1_TYPE>& yOutLocal,
+        LocalTensor<int8_t>& y1Local, LocalTensor<int8_t>& y2Local, uint32_t colsCount, uint32_t vlFp32,
+        __ubuf__ X1_TYPE* layernormResAddr = nullptr)
     {
         __ubuf__ X1_TYPE* x1Addr = (__ubuf__ X1_TYPE*)x1Local[0].GetPhyAddr();
-        __ubuf__ X1_TYPE* x2Addr = (__ubuf__ X1_TYPE*)x2Local[0].GetPhyAddr();
+        __ubuf__ X1_TYPE* x2Addr = nullptr;
         __ubuf__ X1_TYPE* betaAddr = (__ubuf__ X1_TYPE*)betaLocal[0].GetPhyAddr();
         __ubuf__ X1_TYPE* gammaAddr = (__ubuf__ X1_TYPE*)gammaLocal[0].GetPhyAddr();
         __ubuf__ SCALE_TYPE* scale1Addr = (__ubuf__ SCALE_TYPE*)scale1Local[0].GetPhyAddr();
         __ubuf__ int8_t* quant1OutAddr = (__ubuf__ int8_t*)y1Local[0].GetPhyAddr();
 
-        __ubuf__ X1_TYPE* biasAddr;
+        __ubuf__ X1_TYPE* biasAddr = nullptr;
         __ubuf__ int8_t* quant2OutAddr;
         __ubuf__ SCALE_TYPE* scale2Addr;
         __ubuf__ SCALE_TYPE* offset1Addr;
         __ubuf__ SCALE_TYPE* offset2Addr;
 
-        if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
-            biasAddr = (__ubuf__ X1_TYPE*)biasLocal[0].GetPhyAddr();
+        if constexpr (!FROM_X) {
+            x2Addr = (__ubuf__ X1_TYPE*)x2Local[0].GetPhyAddr();
+            if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                biasAddr = (__ubuf__ X1_TYPE*)biasLocal[0].GetPhyAddr();
+            }
         }
         CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, quant2OutAddr, (__ubuf__ int8_t*)y2Local[0].GetPhyAddr());
         CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, scale2Addr, (__ubuf__ SCALE_TYPE*)scale2Local[0].GetPhyAddr());
@@ -253,8 +260,12 @@ public:
             uint32_t sreg0 = colsCount;
             for (uint16_t i = 0; i < colsLoopCount; i++) {
                 pregLoop = UpdateMask<float>(sreg0);
-                LoadInputsToRegX1X2First<X1_TYPE, X1_TYPE, X1_TYPE, TILING_KEY>(x1Addr, x2Addr, biasAddr, x, pregLoop,
-                                                                                i * vlFp32, i * vlFp32, i * vlFp32);
+                if constexpr (FROM_X) {
+                    LoadInputToFp32V2<X1_TYPE>(x1Addr, i * vlFp32, x, pregLoop);
+                } else {
+                    LoadInputsToRegX1X2First<X1_TYPE, X1_TYPE, X1_TYPE, TILING_KEY>(
+                        x1Addr, x2Addr, biasAddr, x, pregLoop, i * vlFp32, i * vlFp32, i * vlFp32);
+                }
                 LoadGammaBeta(gammaAddr, betaAddr, gamma, beta, pregLoop, i * vlFp32);
                 if constexpr (!IS_PER_TENSOR_SCALE) {
                     LoadQuantParams(scale1Addr, scale1, pregLoop, i * vlFp32);
@@ -265,10 +276,14 @@ public:
                                            LoadQuantParams(offset2Addr, offset2, pregLoop, i * vlFp32));
                 }
 
+                // dev = (x - x0) - mean(x-x0)：两段减法均精确（x0 为本行首元素，与 golden 的
+                // xd = x - x[:, :1] 同域）；直接用 x - mean(x) 在 |x| >> 行内波动时会灾难性消去。
+                Adds(x, x, -x0Shift, pregLoop);
                 Adds(x, x, mean, pregLoop);
                 Muls(y, x, rstd, pregLoop);
                 Mul(y, y, gamma, pregLoop);
                 Add(y, y, beta, pregLoop); // LayerNorm result
+                SaturateFiniteToOutputRange<X1_TYPE>(y, pregLoop);
                 if constexpr (IS_LAYERNORM_RES_EXIST) {
                     StoreRegToOutput<X1_TYPE>(layernormResAddr, y, pregLoop, i * vlFp32);
                 }
@@ -304,15 +319,21 @@ public:
             eIdMte3ToVecRes = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE3_V>());
         }
 
+        // 仅 fp32 且需要 x 输出时复用 pass1 写出的 x（原值逐位一致）：第二遍与 y 阶段改读它，
+        // 省掉 x1/x2(+bias) 的两次 GM 重读。其他 dtype 的 x 输出会经历窄化 Cast，不能复用。
+        bool fromX = false;
+        if constexpr (IsSameType<X1_TYPE, float>::value) {
+            fromX = outputX_;
+        }
+        [[maybe_unused]] event_t eIdMte3ToMte2X{};
+        if (fromX) {
+            eIdMte3ToMte2X = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE3_MTE2>());
+        }
+
         int64_t inputOffset = 0;
         int64_t outputOffset = 0;
 
-        LocalTensor<float> tmpMeanLocal = meanBuf_.Get<float>();
-        LocalTensor<float> tmpVarLocal = varBuf_.Get<float>();
-        LocalTensor<float> binaryAddLocal = binaryAddBuf_.Get<float>();
-
         for (int64_t i = 0; i < rowsPerCore_; i++) {
-            int64_t count = 0;
             int64_t inputOffsetTemp = inputOffset;
             int64_t outputOffsetTemp = outputOffset;
             int64_t biasOffset = 0;
@@ -322,6 +343,7 @@ public:
 
             LocalTensor<float> meanLocal = meanTmpBuf_.Get<float>();
             LocalTensor<float> rstdLocal = rstdTmpBuf_.Get<float>();
+            LocalTensor<float> meanAccLocal = meanAccBuf_.Get<float>();
 
             for (int64_t j = 0; j < colsLoopCount_; j++) {
                 int32_t copyLen = (j == colsLoopCount_ - 1) ? colsTail_ : colsPerLoop_;
@@ -344,16 +366,16 @@ public:
 
                 LocalTensor<X1_TYPE> xLocal = xQueue_.template AllocTensor<X1_TYPE>();
 
-                count += 1;
                 uint16_t loopCount = CEIL_DIV(copyLen, vlFp32_);
-                float scale = static_cast<float>(1.0) / static_cast<float>(count);
 
                 if (j == 0) {
-                    VFWelfordParallelUpdateCommon<true, X1_TYPE, TILING_KEY>(
-                        x1Local, x2Local, biasLocal, xLocal, tmpMeanLocal, tmpVarLocal, copyLen, loopCount, scale);
+                    VFWelfordParallelUpdateCommon<true, X1_TYPE, TILING_KEY>(x1Local, x2Local, biasLocal, xLocal,
+                                                                             copyLen, loopCount, meanAccLocal,
+                                                                             static_cast<float>(cols_));
                 } else {
-                    VFWelfordParallelUpdateCommon<false, X1_TYPE, TILING_KEY>(
-                        x1Local, x2Local, biasLocal, xLocal, tmpMeanLocal, tmpVarLocal, copyLen, loopCount, scale);
+                    VFWelfordParallelUpdateCommon<false, X1_TYPE, TILING_KEY>(x1Local, x2Local, biasLocal, xLocal,
+                                                                              copyLen, loopCount, meanAccLocal,
+                                                                              static_cast<float>(cols_));
                 }
 
                 // copy out x
@@ -380,23 +402,90 @@ public:
                 biasOffset += copyLen;
             }
 
-            float reduceScale = float(1.0) / static_cast<float>(cols_);
-            if (colsTail_ != colsPerLoop_) {
-                VFWelfordParallelFinalizeNonAlign(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, binaryAddLocal,
-                                                  colsPerLoop_, binaryAddNum_, binaryAddK_, binaryAddLastNum_, 0,
-                                                  colsTail_, reduceScale, count - 1, eps_);
-            } else {
-                float scale = float(1.0) / static_cast<float>(colsPerLoop_);
-                VFWelfordParallelFinalizeAlign(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, binaryAddLocal,
-                                               colsPerLoop_, binaryAddNum_, binaryAddK_, binaryAddLastNum_, 0,
-                                               reduceScale, scale, count, eps_);
+            if (fromX) {
+                // pass1 的 x 输出由 MTE3 写出；第二遍/y 用 MTE2 读回，必须等写完成
+                SetFlag<HardEvent::MTE3_MTE2>(eIdMte3ToMte2X);
+                WaitFlag<HardEvent::MTE3_MTE2>(eIdMte3ToMte2X);
             }
+
+            // 用逐 lane 补偿累加结果重算 mean / rstd（等价参考侧 fp64 统计量），见 VFRefineStatsFromAcc 注释
+            VFRefineStatsFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, 1, static_cast<float>(cols_),
+                                          static_cast<uint32_t>(cols_), eps_);
+
+            // 第二遍：用精修 mean 重算 var = fl32(Σ fl32(dev²)/n) 并据此得 rstd（参考侧同式），
+            // 见 VFAccVarFromX / VFRefineVarFromAcc 注释。x 不驻留 UB，需再读一遍输入。
+            inputOffsetTemp = inputOffset;
+            biasOffset = 0;
+            if constexpr (IS_BIAS_ELEWISE) {
+                biasOffset = inputOffsetTemp;
+            }
+            {
+                __ubuf__ float* meanAddr = (__ubuf__ float*)meanLocal[0].GetPhyAddr();
+                __ubuf__ float* accAddr = (__ubuf__ float*)meanAccLocal.GetPhyAddr();
+                for (int64_t j = 0; j < colsLoopCount_; j++) {
+                    int32_t copyLen = (j == colsLoopCount_ - 1) ? colsTail_ : colsPerLoop_;
+                    LocalTensor<X1_TYPE> x1Local = x1Queue_.template AllocTensor<X1_TYPE>();
+                    LocalTensor<X1_TYPE> x2Local;
+                    LocalTensor<X1_TYPE> biasLocal;
+                    if (fromX) {
+                        CopyXFromGm(x1Local, inputOffsetTemp, copyLen);
+                        x1Local = x1Queue_.template DeQue<X1_TYPE>();
+                    } else {
+                        x2Local = x2Queue_.template AllocTensor<X1_TYPE>();
+                        if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                            biasLocal = biasQueue_.template AllocTensor<X1_TYPE>();
+                        }
+                        CopyInputsToUB(x1Local, x2Local, biasLocal, inputOffsetTemp, biasOffset, copyLen);
+                        x1Local = x1Queue_.template DeQue<X1_TYPE>();
+                        x2Local = x2Queue_.template DeQue<X1_TYPE>();
+                        if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                            biasLocal = biasQueue_.template DeQue<X1_TYPE>();
+                        }
+                    }
+                    __ubuf__ X1_TYPE* biasAddr = nullptr;
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        if (!fromX) {
+                            biasAddr = (__ubuf__ X1_TYPE*)biasLocal[0].GetPhyAddr();
+                        }
+                    }
+                    if constexpr (IsSameType<X1_TYPE, float>::value) {
+                        if (fromX) {
+                            VFAccVarFromX<X1_TYPE, TILING_KEY, true>(
+                                (__ubuf__ X1_TYPE*)x1Local[0].GetPhyAddr(), nullptr, nullptr, meanAddr, accAddr,
+                                static_cast<uint64_t>(copyLen), CEIL_DIV(copyLen, vlFp32_), j == 0, vlFp32_);
+                        } else {
+                            VFAccVarFromX<X1_TYPE, TILING_KEY, false>(
+                                (__ubuf__ X1_TYPE*)x1Local[0].GetPhyAddr(), (__ubuf__ X1_TYPE*)x2Local[0].GetPhyAddr(),
+                                biasAddr, meanAddr, accAddr, static_cast<uint64_t>(copyLen), CEIL_DIV(copyLen, vlFp32_),
+                                j == 0, vlFp32_);
+                        }
+                    } else {
+                        VFAccVarFromX<X1_TYPE, TILING_KEY, false>((__ubuf__ X1_TYPE*)x1Local[0].GetPhyAddr(),
+                                                                  (__ubuf__ X1_TYPE*)x2Local[0].GetPhyAddr(), biasAddr,
+                                                                  meanAddr, accAddr, static_cast<uint64_t>(copyLen),
+                                                                  CEIL_DIV(copyLen, vlFp32_), j == 0, vlFp32_);
+                    }
+                    x1Queue_.FreeTensor(x1Local);
+                    if (!fromX) {
+                        x2Queue_.FreeTensor(x2Local);
+                        if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                            biasQueue_.FreeTensor(biasLocal);
+                        }
+                    }
+                    inputOffsetTemp += copyLen;
+                    biasOffset += copyLen;
+                }
+            }
+            VFRefineVarFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, static_cast<float>(cols_),
+                                        static_cast<uint32_t>(cols_), eps_);
 
             event_t eventId = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
             SetFlag<HardEvent::V_S>(eventId);
             WaitFlag<HardEvent::V_S>(eventId);
             float mean = meanLocal(0) * float(-1.0);
             float rstd = rstdLocal(0);
+            // 中心化基准 x0（VFRefineStatsFromAcc 从 meanAccBuf_ 转存到 meanLocal(1)）
+            float x0Shift = meanLocal(1);
 
             // calc y with VF
             inputOffsetTemp = inputOffset;
@@ -409,10 +498,13 @@ public:
             for (int64_t j = 0; j < colsLoopCount_; j++) {
                 int32_t copyLen = (j == colsLoopCount_ - 1) ? colsTail_ : colsPerLoop_;
                 LocalTensor<X1_TYPE> x1Local = x1Queue_.template AllocTensor<X1_TYPE>();
-                LocalTensor<X1_TYPE> x2Local = x2Queue_.template AllocTensor<X1_TYPE>();
+                LocalTensor<X1_TYPE> x2Local;
                 LocalTensor<X1_TYPE> biasLocal;
-                if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
-                    biasLocal = biasQueue_.template AllocTensor<X1_TYPE>();
+                if (!fromX) {
+                    x2Local = x2Queue_.template AllocTensor<X1_TYPE>();
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasLocal = biasQueue_.template AllocTensor<X1_TYPE>();
+                    }
                 }
                 LocalTensor<X1_TYPE> gammaLocal = gammaQueue_.template AllocTensor<X1_TYPE>();
                 LocalTensor<X1_TYPE> betaLocal = betaQueue_.template AllocTensor<X1_TYPE>();
@@ -427,8 +519,12 @@ public:
                 CONST_CONDITIONAL_ASSIGN(IS_OFFSET2_EXIST, offset2Local,
                                          zeroOffset2Queue_.template AllocTensor<SCALE_TYPE>());
 
-                // copy in x1, x2, bias
-                CopyInputsToUB(x1Local, x2Local, biasLocal, inputOffsetTemp, biasOffset, copyLen);
+                // copy in x1, x2, bias（fromX 时只从 x 输出读回单张量）
+                if (fromX) {
+                    CopyXFromGm(x1Local, inputOffsetTemp, copyLen);
+                } else {
+                    CopyInputsToUB(x1Local, x2Local, biasLocal, inputOffsetTemp, biasOffset, copyLen);
+                }
                 // copy in gamma, beta
                 CopyGammaAndBetaToUBCommon(gammaLocal, betaLocal, gammaGm_, betaGm_, gammaQueue_, betaQueue_,
                                            inputOffsetGamma, copyLen, blockSize_);
@@ -436,10 +532,11 @@ public:
                 CopyQuantParams2UB(scale1Local, scale2Local, offset1Local, offset2Local, inputOffsetGamma, copyLen);
 
                 x1Local = x1Queue_.template DeQue<X1_TYPE>();
-                x2Local = x2Queue_.template DeQue<X1_TYPE>();
-
-                if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
-                    biasLocal = biasQueue_.template DeQue<X1_TYPE>();
+                if (!fromX) {
+                    x2Local = x2Queue_.template DeQue<X1_TYPE>();
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasLocal = biasQueue_.template DeQue<X1_TYPE>();
+                    }
                 }
 
                 gammaLocal = gammaQueue_.template DeQue<X1_TYPE>();
@@ -464,8 +561,21 @@ public:
                     layernormResAddr = (__ubuf__ X1_TYPE*)layernormResLocal[0].GetPhyAddr();
                 }
 
-                VFCalcYQuant(x1Local, x2Local, biasLocal, betaLocal, gammaLocal, scale1Local, scale2Local, offset1Local,
-                             offset2Local, mean, rstd, x1Local, y1Local, y2Local, copyLen, vlFp32_, layernormResAddr);
+                if constexpr (IsSameType<X1_TYPE, float>::value) {
+                    if (fromX) {
+                        VFCalcYQuant<true>(x1Local, x2Local, biasLocal, betaLocal, gammaLocal, scale1Local, scale2Local,
+                                           offset1Local, offset2Local, mean, rstd, x0Shift, x1Local, y1Local, y2Local,
+                                           copyLen, vlFp32_, layernormResAddr);
+                    } else {
+                        VFCalcYQuant<false>(x1Local, x2Local, biasLocal, betaLocal, gammaLocal, scale1Local,
+                                            scale2Local, offset1Local, offset2Local, mean, rstd, x0Shift, x1Local,
+                                            y1Local, y2Local, copyLen, vlFp32_, layernormResAddr);
+                    }
+                } else {
+                    VFCalcYQuant<false>(x1Local, x2Local, biasLocal, betaLocal, gammaLocal, scale1Local, scale2Local,
+                                        offset1Local, offset2Local, mean, rstd, x0Shift, x1Local, y1Local, y2Local,
+                                        copyLen, vlFp32_, layernormResAddr);
+                }
 
                 // copy out y
                 y1Queue_.EnQue(y1Local);
@@ -484,9 +594,11 @@ public:
                 }
 
                 x1Queue_.FreeTensor(x1Local);
-                x2Queue_.FreeTensor(x2Local);
-                if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
-                    biasQueue_.FreeTensor(biasLocal);
+                if (!fromX) {
+                    x2Queue_.FreeTensor(x2Local);
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasQueue_.FreeTensor(biasLocal);
+                    }
                 }
 
                 betaQueue_.FreeTensor(betaLocal);
@@ -526,12 +638,9 @@ private:
     TQue<QuePosition::VECOUT, BUFFER_NUM> y2Queue_;
     TQue<QuePosition::VECOUT, BUFFER_NUM> xQueue_;
 
-    TBuf<TPosition::VECCALC> meanBuf_;
-    TBuf<TPosition::VECCALC> varBuf_;
-    TBuf<TPosition::VECCALC> binaryAddBuf_;
-
     TBuf<TPosition::VECCALC> meanTmpBuf_;
     TBuf<TPosition::VECCALC> rstdTmpBuf_;
+    TBuf<TPosition::VECCALC> meanAccBuf_;
 
     GlobalTensor<X1_TYPE> x1Gm_;
     GlobalTensor<X1_TYPE> x2Gm_;

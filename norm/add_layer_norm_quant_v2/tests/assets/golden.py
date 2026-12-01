@@ -197,14 +197,21 @@ def _compute(*tensors, **kwargs):
     # 非法域先于任何计算显式报错（dynamic+perTensor），避免以 reshape 崩溃呈现
     _validate_contract(x1, gamma, quant_mode)
 
-    x = x1 + x2 if bias is None else x1 + x2 + bias
+    # 全通路 fp32 计算：kernel 把输入 Cast 到 fp32 后做全部运算，只在出口窄回输出 dtype。
+    # 参考侧若在输入 dtype 里算统计量，rstd 会被量化到 fp16(~5e-4)/bf16(~4e-3) 的相对误差，
+    # 输出零点穿越处（|y|≈0）直接被放大成超差（bf16 尤甚）。故这里统一升到 fp32。
+    xf32 = x1.to(torch.float32) + x2.to(torch.float32)
+    if bias is not None:
+        xf32 = xf32 + bias.to(torch.float32)
+    # x 输出与 kernel 同口径：fp32 相加后窄回输入 dtype
+    x = xf32.to(x1.dtype)
     if x.numel() == 0 or gamma.numel() == 0:
         return _empty_outputs(
             x, gamma, quant_mode, scales2 is not None, additional_output
         )
 
     row = int(gamma.reshape(-1).numel())
-    xf = x.reshape(-1, row)
+    xf = xf32.reshape(-1, row)
     # 统计量按「先除后求和」两遍归约（与内核 VFCalcMeanVar 及三方参考同算法）：
     # 直接 xf.mean() 是先求和再除，x1 接近 dtype 上界时 n*|x1| 会在 fp32 里溢出成 inf，
     # 继而使 (x-mean)=nan、整行输出失真（实测 L0_005: x1≡3.39e38、row=286 → 820624/820624 行 inf）。
@@ -213,14 +220,19 @@ def _compute(*tensors, **kwargs):
     nf = float(row)
     xd = xf - xf[:, :1]
     # 统计量取「fp64 精确行和 → 窄回 fp32」：与 kernel 侧 welford 补偿累加 / full-load 精化同口径
-    # 先除以行宽再精确求和（与 kernel 的 Div→Reduce 同口径）：累加原始和会在行值接近 dtype
-    # 上限时于 fp32 溢出（n*|x| > FLT_MAX）
-    x_mean = _exact_row_sum(xd / nf).to(torch.float32)
+    # 先求和再除以行宽（与 kernel 的「逐 lane 精确行和 → 一次双字除法」同口径）：逐元素先除会
+    # 多出 n 次舍入，两侧 mean/var 差 ~0.5 ULP；输出零点穿越处（y≈0、|golden|≈1e-7 而地板同量级）
+    # 这点偏差就足以让 stat_rel_err 的 mare 超差（L1_005 实测 1.78e-3 > 1.22e-3）。
+    x_mean = (_exact_row_sum(xd) / nf).to(torch.float32)
     x_dev = xd - x_mean
-    x_var = _exact_row_sum((x_dev * x_dev) / nf).to(torch.float32)
+    x_var = (_exact_row_sum(x_dev * x_dev) / nf).to(torch.float32)
     g = gamma.reshape(1, -1).to(xf.dtype)
     b = beta.reshape(1, -1).to(xf.dtype)
-    y = x_dev / torch.sqrt(x_var + epsilon) * g + b
+    # y 口径：先算 rstd = round(1/round(sqrt(var+eps)))，再 (dev·rstd)·g + b。
+    # 与 kernel 的 Muls→Mul→Add 序列逐位一致；写成 dev/sqrt 会多一次除法舍入，
+    # 零点穿越处 1 ULP 的差就超差（kernel 用 rstd 乘法是 LayerNorm 的常规写法）。
+    rstd = 1.0 / torch.sqrt(x_var + epsilon)
+    y = (x_dev * rstd) * g + b
     y = y.reshape(x.shape)
     # layernorm_res 出口饱和（kernel 同口径）：仅钳有限值，±inf/NaN 原样保留
     y = _saturate_finite_inplace(y, _ln_res_sat_kwargs(kwargs))

@@ -247,8 +247,8 @@
 
   - <term>Ascend 950PR&950DT系列产品</term>：
     - 支持`quant_mode`取值"static"或"dynamic"；`quant_mode="dynamic"`时`gamma`支持2-8维。
-    - 支持perChannel与perTensor两种量化模式：perChannel时`scales1`、`scales2`、`zero_points1`、`zero_points2`的shape与`gamma`一致；perTensor时上述输入的shape为`[1]`，`gamma`为`[1, x1的最后一维]`。
-    - `scales1`、`scales2`、`zero_points1`、`zero_points2`的数据类型可为与`x1`一致，或为FLOAT32（`x1`为FLOAT16/BFLOAT16时）。
+    - `quant_mode="static"`支持perChannel与perTensor两种量化模式：perChannel时`scales1`、`scales2`、`zero_points1`、`zero_points2`的shape与`gamma`一致；perTensor时上述输入的shape为`[1]`，`gamma`为`[1, x1的最后一维]`。`quant_mode="dynamic"`仅支持perChannel模式。
+    - `quant_mode="static"`时，`scales1`、`scales2`、`zero_points1`、`zero_points2`的数据类型可为与`x1`一致，或为FLOAT32（`x1`为FLOAT16/BFLOAT16时）；`quant_mode="dynamic"`时须与`x1`一致（FLOAT16或BFLOAT16）。
 
   - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
     - 当前场景仅支持`quant_mode`、`additional_output`、`div_mode`分别取值为`static`、`false`、`false`。

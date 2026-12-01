@@ -186,7 +186,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
       <td>表示层归一化中的gamma参数。对应公式中的gamma。</td>
-      <td><ul><li>支持空Tensor。</li><li>当quantMode = "static"时，shape支持1-8维度。</li><li>当quantMode = "dynamic"时，shape支持2-8维度。</li><li>数据类型需要与x1保持一致。</li><li>数据维度需要和x1的最后几维相同或者为[1, x1的最后一维]，perTensor模式下shape为[1, x1的最后一维]；gamma的维度数不能超过x1的维度数。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>当quantMode = "static"时，shape支持1-8维度。</li><li>当quantMode = "dynamic"时，shape支持2-8维度。</li><li>数据类型需要与x1保持一致。</li><li>perChannel模式下shape需与x1的最后几维组成的shape相同；perTensor模式下shape为[1, x1的最后一维]；gamma的维度数不能超过x1的维度数。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -206,7 +206,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>biasOptional（aclTensor*）</td>
       <td>输入</td>
       <td>可选输入参数，可以传入满足下述约束的aclTensor，或使用nullptr占位表示该可选输入不存在。表示AddLayerNorm中加法计算的输入，将会在算子内做x1 + x2 + biasOptional的计算并对计算结果做层归一化。对应公式中的biasOptional。</td>
-      <td><ul><li>支持空Tensor。</li><li>当quantMode = "static"时，shape支持1-8维度。</li><li>当quantMode = "dynamic"时，shape支持2-8维度。</li><li>数据类型需要与x1保持一致。</li><li>shape可以和gamma或x1一致，perTensor模式下shape与x1一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>当quantMode = "static"时，shape支持1-8维度。</li><li>当quantMode = "dynamic"时，shape支持2-8维度。</li><li>数据类型需要与x1保持一致。</li><li>shape需与x1或gamma一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>scales1Optional（aclTensor*）</td>
       <td>输入</td>
       <td>可选输入参数，表示第一个被融合的量化算子中的scale/smooth输入。对应公式中的scales1Optional。</td>
-      <td><ul><li>支持空Tensor。</li><li>shape可以与gamma保持一致或为[1]，perTensor模式下shape为[1]。</li><li>可选输入参数传入时，数据类型以及取值约束参见<a href="#约束说明">约束说明</a>。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>perChannel模式下shape需与gamma一致；perTensor模式下shape为[1]。</li><li>可选输入参数传入时，数据类型以及取值约束参见<a href="#约束说明">约束说明</a>。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -478,8 +478,8 @@ aclnnStatus aclnnAddLayerNormQuantV2(
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
     - 支持`quantMode`取值"static"或"dynamic"；`quantMode="dynamic"`时`gamma`支持2-8维。
-    - 支持perChannel与perTensor两种量化模式：perChannel时`scales1Optional`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的shape与`gamma`一致；perTensor时上述输入的shape为`[1]`，`gamma`为[1, x1的最后一维]。
-    - `scales1Optional`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的数据类型可与`x1`一致，或为FLOAT32（`x1`为FLOAT16/BFLOAT16时）。
+    - `quantMode="static"`支持perChannel与perTensor两种量化模式，`quantMode="dynamic"`仅支持perChannel模式。perChannel时`scales1Optional`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的shape与`gamma`一致；perTensor时上述输入的shape为`[1]`，`gamma`为[1, x1的最后一维]。
+    - `quantMode="static"`时，`scales1Optional`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`的数据类型可与`x1`一致，或为FLOAT32；`quantMode="dynamic"`时须与`x1`一致（FLOAT16或BFLOAT16）。
   <!-- end id7 -->
 
   <!-- npu="A3,910b" id8 -->

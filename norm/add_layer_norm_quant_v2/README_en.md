@@ -249,8 +249,8 @@ English | [简体中文](./README.md)
 
   - <term>Ascend 950PR&950DT products</term>:
     - `quant_mode` supports "static" or "dynamic"; when `quant_mode="dynamic"`, `gamma` supports 2 to 8 dimensions.
-    - Both perChannel and perTensor quantization modes are supported: in perChannel mode, the shapes of `scales1`, `scales2`, `zero_points1`, and `zero_points2` are the same as `gamma`; in perTensor mode, the shapes of the preceding inputs are `[1]`, and `gamma` is `[1, the last dimension of x1]`.
-    - The data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` can be the same as `x1`, or FLOAT32 (when `x1` is FLOAT16/BFLOAT16).
+    - For `quant_mode="static"`, both perChannel and perTensor quantization modes are supported: in perChannel mode, the shapes of `scales1`, `scales2`, `zero_points1`, and `zero_points2` are the same as `gamma`; in perTensor mode, the shapes of the preceding inputs are `[1]`, and `gamma` is `[1, the last dimension of x1]`. `quant_mode="dynamic"` supports perChannel mode only.
+    - For `quant_mode="static"`, the data types of `scales1`, `scales2`, `zero_points1`, and `zero_points2` can be the same as `x1`, or FLOAT32 (when `x1` is FLOAT16/BFLOAT16); for `quant_mode="dynamic"`, they must be the same as `x1` (FLOAT16 or BFLOAT16).
 
   - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
     - The current scenario supports only "static", "false", and "false" for `quant_mode`, `additional_output`, and `div_mode` respectively.
