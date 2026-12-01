@@ -187,14 +187,20 @@ static ge::graphStatus FatreluMulCheckInput(const gert::TilingContext* ctx, cons
                         ge::TypeUtils::DataTypeToSerialString(xDtype).c_str()),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(tDtype != xDtype,
-                OP_LOGE(ctx->GetNodeName(), "threshold dtype %s must equal x dtype %s",
-                        ge::TypeUtils::DataTypeToSerialString(tDtype).c_str(),
-                        ge::TypeUtils::DataTypeToSerialString(xDtype).c_str()),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    ctx->GetNodeName(), "x",
+                    (std::string(ge::TypeUtils::DataTypeToSerialString(tDtype).c_str()) + ", " +
+                     std::string(ge::TypeUtils::DataTypeToSerialString(xDtype).c_str()))
+                        .c_str(),
+                    "threshold dtype must equal x dtype"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(yDtype != xDtype,
-                OP_LOGE(ctx->GetNodeName(), "y dtype %s must equal x dtype %s",
-                        ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
-                        ge::TypeUtils::DataTypeToSerialString(xDtype).c_str()),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    ctx->GetNodeName(), "x",
+                    (std::string(ge::TypeUtils::DataTypeToSerialString(yDtype).c_str()) + ", " +
+                     std::string(ge::TypeUtils::DataTypeToSerialString(xDtype).c_str()))
+                        .c_str(),
+                    "y dtype must equal x dtype"),
                 return ge::GRAPH_FAILED);
 
     // 2) format：x / threshold / y 三 IO 均 ND（运行时 StorageFormat）
@@ -208,11 +214,15 @@ static ge::graphStatus FatreluMulCheckInput(const gert::TilingContext* ctx, cons
     // 3) 维度：rank(x) ≥ 2；rank(y) == rank(x)；threshold 单元素（0-d 或总元素数 1）
     const int64_t rankX = static_cast<int64_t>(xShape.size());
     OP_CHECK_IF(rankX < FATRELUMUL_MIN_RANK,
-                OP_LOGE(ctx->GetNodeName(), "x rank %ld must be >= 2", static_cast<long>(rankX)),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    ctx->GetNodeName(), "x", std::to_string(static_cast<long>(rankX)).c_str(), "x rank must be >= 2"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(static_cast<int64_t>(yShape.size()) != rankX,
-                OP_LOGE(ctx->GetNodeName(), "y rank %ld must equal x rank %ld", static_cast<long>(yShape.size()),
-                        static_cast<long>(rankX)),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    ctx->GetNodeName(), "x",
+                    (std::to_string(static_cast<long>(yShape.size())) + ", " + std::to_string(static_cast<long>(rankX)))
+                        .c_str(),
+                    "y rank must equal x rank"),
                 return ge::GRAPH_FAILED);
     int64_t thresholdNumel = 1;
     for (size_t i = 0; i < thresholdShape.size(); ++i) {
@@ -228,17 +238,23 @@ static ge::graphStatus FatreluMulCheckInput(const gert::TilingContext* ctx, cons
     // 5) shape（非 broadcast 型 → 一致性校验变体）：x 末维为偶数；
     //    y.shape == x.shape[:-1] + (x末维/2,)
     const int64_t lastDim = xShape[rankX - 1];
-    OP_CHECK_IF(lastDim % FATRELUMUL_LAST_DIM_DIVISOR != 0,
-                OP_LOGE(ctx->GetNodeName(), "x last dim %ld must be even (2d)", static_cast<long>(lastDim)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        lastDim % FATRELUMUL_LAST_DIM_DIVISOR != 0,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            ctx->GetNodeName(), "x", std::to_string(static_cast<long>(lastDim)).c_str(), "x last dim must be even"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(yShape[rankX - 1] != lastDim / FATRELUMUL_LAST_DIM_DIVISOR,
                 OP_LOGE(ctx->GetNodeName(), "y last dim %ld must equal x last dim / 2 (%ld)",
                         static_cast<long>(yShape[rankX - 1]), static_cast<long>(lastDim / FATRELUMUL_LAST_DIM_DIVISOR)),
                 return ge::GRAPH_FAILED);
     for (int64_t i = 0; i < rankX - 1; ++i) {
         OP_CHECK_IF(yShape[i] != xShape[i],
-                    OP_LOGE(ctx->GetNodeName(), "y dim[%ld] %ld must equal x dim %ld", static_cast<long>(i),
-                            static_cast<long>(yShape[i]), static_cast<long>(xShape[i])),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        ctx->GetNodeName(), "x",
+                        (std::to_string(static_cast<long>(i)) + ", " + std::to_string(static_cast<long>(yShape[i])) +
+                         ", " + std::to_string(static_cast<long>(xShape[i])))
+                            .c_str(),
+                        "y dim must equal x dim"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;

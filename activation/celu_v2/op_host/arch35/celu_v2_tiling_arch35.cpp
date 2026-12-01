@@ -64,7 +64,8 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
     dataType = inputDesc->GetDataType();
     if (supportedDtype.count(dataType) == 0) {
-        OP_LOGE(context, "invalid dtype");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
+                                              std::to_string(static_cast<int>(dataType)).c_str(), "unsupported dtype");
         return ge::GRAPH_FAILED;
     }
     // Output dtype domain gate: the registered output face (def.cpp TensorType

@@ -70,7 +70,9 @@ static ge::graphStatus InferShape4FatreluMul(gert::InferShapeContext* context)
     // would underflow GetDim(xDimNum-1)). -1/-2 dynamic dims keep their dedicated
     // propagation branches above and are unaffected by this guard.
     const int64_t xRank = static_cast<int64_t>(xDimNum);
-    OP_CHECK_IF(xRank < MIN_RANK, OP_LOGE(context->GetNodeName(), "The rank of x should be >= 2, but is %ld.", xRank),
+    OP_CHECK_IF(xRank < MIN_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(xRank).c_str(),
+                                                         "rank of x should be >= 2"),
                 return ge::GRAPH_FAILED);
     yShape->SetDimNum(xDimNum);
 
