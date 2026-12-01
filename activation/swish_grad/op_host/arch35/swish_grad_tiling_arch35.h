@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file swish_grad_regbase_optiling.h
+ * \file swish_grad_tiling_arch35.h
  * \brief
  */
 #ifndef OPS_BUILD_IN_OP_TILING_RUNTIME_SWISHGRAD_REGBASE_OPTILING
@@ -24,7 +24,7 @@ using namespace Ops::Base;
 
 class SwishGradTiling {
 public:
-    explicit SwishGradTiling(gert::TilingContext* context) : tilingContext(context){};
+    explicit SwishGradTiling(gert::TilingContext* context) : tilingContext(context) {};
     ge::graphStatus RunTiling();
     SwishGradTilingData* tiling = nullptr;
 
