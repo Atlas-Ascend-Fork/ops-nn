@@ -23,10 +23,12 @@ using Conv2DTilingData = Ops::NN::Conv2dV2::Conv2DTilingData;
 #include "../conv2d_v2/arch35/conv2d_v2.h"
 #include "../conv2d_v2/arch35/conv2d_v2_group.h"
 #include "../conv2d_v2/arch35/conv2d_v2_tilingkey.h"
+#if defined(FORMAT_FILTER) && (FORMAT_FILTER == FORMAT_FRACTAL_Z)
 #include "../conv2d_v2/arch35/small_case_opt/full_load/full_load_pipeline.h"
 #include "../conv2d_v2/arch35/small_case_opt/cin_split/cin_split_pipeline.h"
 #include "../conv2d_v2/arch35/small_case_opt/fm_partload/fm_partload_pipeline.h"
 #include "../conv2d_v2/arch35/small_case_opt/weight_partload/weight_partload_pipeline.h"
+#endif
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
 #include "../conv2d_v2/arch51/conv2d_v2_instr_impl_arch51.h"
 #include "../common/arch51/conv_common_func_arch51.h"
@@ -131,8 +133,10 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
 
     ExtendParams extendParams(scale0, relu_weight0, clip_value0, scale1, relu_weight1, clip_value1, y1);
 
-    // Weight partload (dedicated key, NZ weight only; not arch-gated — every build that
-    // can instantiate the key must also compile its dispatch branch).
+#if defined(FORMAT_FILTER) && (FORMAT_FILTER == FORMAT_FRACTAL_Z)
+    // Small-kernel pipelines (FRACTAL_Z/NZ weight only). The guard matches the include
+    // guard above: only these builds can instantiate the keys, so other formats skip the
+    // whole dispatch chain and fall through to the base/group kernel below.
     if constexpr (SmallKernel == CONV_SMALL_KERNEL_WEIGHT_PARTLOAD) {
         if constexpr (weightFormat == ConvFormat::FRACTAL_Z) {
             constexpr bool isNHWCin = (fmapFormat == ConvFormat::NHWC);
@@ -207,7 +211,9 @@ __global__ __aicore__ void extend_conv2d(GM_ADDR x, GM_ADDR filter, GM_ADDR bias
                 op;
             op(tilingData, x, filter, bias, y0, &extendParams);
         }
-    } else {
+    } else
+#endif
+    {
         if constexpr (GroupType == CONV_GROUP_TYPE_NORMAL_CONV) {
             Conv2dBase<fmapType, weightType, outputType, biasType, scaleType,
                        Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder, GroupType,
