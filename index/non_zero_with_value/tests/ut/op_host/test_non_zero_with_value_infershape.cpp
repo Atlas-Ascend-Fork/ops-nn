@@ -58,6 +58,50 @@ TEST_F(NonZeroWithValueProtoTest, infershape_static_2d)
     ASSERT_EQ(Ops::Base::ToString(*ctx->GetOutputShape(2)), Ops::Base::ToString(expected_count));
 }
 
+// Unknown dimensions must stay unknown rather than enter max-size arithmetic.
+TEST_F(NonZeroWithValueProtoTest, infershape_dynamic_and_zero_dimensions)
+{
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("NonZeroWithValue");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferShapeFunc = opImpl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    struct ShapeCase {
+        gert::Shape input;
+        gert::Shape value;
+        gert::Shape index;
+    };
+    const ShapeCase cases[] = {
+        {{6500, -1}, {-1}, {-1}}, {{1256, -1}, {-1}, {-1}}, {{-1, 3106}, {-1}, {-1}},
+        {{-1, -1}, {-1}, {-1}},   {{0, -1}, {-1}, {-1}},    {{-1, 0}, {-1}, {-1}},
+        {{0, 8}, {0}, {0}},       {{4, 0}, {0}, {0}},       {{0, 0}, {0}, {0}},
+    };
+    const gert::Shape expectedCount = {1};
+    for (auto shapeCase : cases) {
+        SCOPED_TRACE(Ops::Base::ToString(shapeCase.input));
+        gert::Shape valueShape;
+        gert::Shape indexShape;
+        gert::Shape countShape;
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(1, 3)
+                          .IrInputNum({1})
+                          .InputShapes({&shapeCase.input})
+                          .OutputShapes({&valueShape, &indexShape, &countShape})
+                          .NodeAttrs({{"transpose", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                      {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(3)}})
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .Build();
+        auto context = holder.GetContext<gert::InferShapeContext>();
+        ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(shapeCase.value));
+        EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(1)), Ops::Base::ToString(shapeCase.index));
+        EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(2)), Ops::Base::ToString(expectedCount));
+    }
+}
+
 // unknown rank → 三个输出都设为 unknown rank
 TEST_F(NonZeroWithValueProtoTest, infershape_unknown_rank)
 {

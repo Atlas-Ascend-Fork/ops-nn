@@ -54,13 +54,15 @@ graphStatus InferShape4NonZeroWithValue(gert::InferShapeContext* context)
                                                          "NonZeroWithValue requires 2D input"),
                 return ge::GRAPH_FAILED);
 
-    const int64_t numel = xShape->GetDim(0) * xShape->GetDim(1);
+    const bool hasUnknownDim = IsUnknownShape(*xShape);
+    const int64_t numel = hasUnknownDim ? ge::UNKNOWN_DIM : xShape->GetDim(0) * xShape->GetDim(1);
 
     valueShape->SetDimNum(1);
     valueShape->SetDim(0, numel); // value = [numel]
 
     indexShape->SetDimNum(1);
-    indexShape->SetDim(0, INDEX_COORD_FACTOR * numel); // index = [2*numel] 坐标主序展平
+    // Unknown dimensions are sentinels and must not participate in size arithmetic.
+    indexShape->SetDim(0, hasUnknownDim ? ge::UNKNOWN_DIM : INDEX_COORD_FACTOR * numel);
 
     countShape->SetDimNum(1);
     countShape->SetDim(0, 1); // count = [1]
