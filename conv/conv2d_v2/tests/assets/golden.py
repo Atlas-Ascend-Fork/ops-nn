@@ -35,6 +35,7 @@ import numpy as np
 __golden__ = {
     "kernel": {
         "conv2dv2": "conv2d_v2_golden",
+        "Conv2DV2": "conv2d_v2_golden",
         "conv2d_v2": "conv2d_v2_golden",
         "conv2d": "conv2d_v2_golden",
         "Conv2D": "conv2d_v2_golden",
