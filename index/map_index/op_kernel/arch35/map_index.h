@@ -18,13 +18,17 @@
 #include "kernel_operator.h"
 #include "kernel_operator_intf.h"
 #include "kernel_tiling/kernel_tiling.h"
+#include "op_kernel/platform_util.h"
 
 namespace MapIndexOp {
 
 using namespace AscendC;
 constexpr uint32_t BLOCK_INT8 = 8;
-constexpr uint32_t VF_LEN_INT32 = 64;
-constexpr uint32_t ONE_BLOCK_NUM = 32;
+constexpr uint32_t VF_LEN_INT32 = Ops::Base::GetVRegSize() / sizeof(int32_t);
+constexpr uint32_t BITS_PER_BYTE = 8U;
+constexpr uint32_t MASK_BYTES = Ops::Base::GetVRegSize() / BITS_PER_BYTE;
+static_assert(MASK_BYTES <= BLOCK_INT8 * sizeof(int32_t), "mask buffer capacity mismatch");
+constexpr uint32_t ALL_MATCH_MASK = static_cast<uint32_t>((1ULL << MASK_BYTES) - 1ULL);
 constexpr uint8_t MASK_RESULT = 17; // 00010001
 class MapIndex {
 public:
@@ -160,7 +164,7 @@ __aicore__ inline void MapIndex::ProcessOneRow(LocalTensor<int32_t>& xLocalRes, 
     LocalTensor<uint8_t> maskRes = maskBuf_.Get<uint8_t>();
     ComputeOneRowMask(xLocalRes, dataSeqLocalRes, maskRes, Dim1SizeAlign_);
     inDataSeqQueue_.FreeTensor(dataSeqLocalRes);
-    Compare(compareResultMask, compareRes, maskRes, CMPMODE::EQ, ONE_BLOCK_NUM);
+    Compare(compareResultMask, compareRes, maskRes, CMPMODE::EQ, MASK_BYTES);
 }
 
 __aicore__ inline void MapIndex::Process()
@@ -171,7 +175,7 @@ __aicore__ inline void MapIndex::Process()
     CopyInX(Dim1Size_);
     LocalTensor<uint8_t> compareRes = compareBuf_.Get<uint8_t>();
     LocalTensor<uint8_t> compareResultMask = compareResultBuf_.Get<uint8_t>();
-    Duplicate<uint8_t>(compareRes, static_cast<uint8_t>(MASK_RESULT), ONE_BLOCK_NUM); // 00010001
+    Duplicate<uint8_t>(compareRes, static_cast<uint8_t>(MASK_RESULT), MASK_BYTES); // 00010001
     LocalTensor<int32_t> xLocalRes = inXQueue_.DeQue<int32_t>();
     int64_t loopNum = curCoreProcessNum_;
     for (int64_t loopIndex = 0; loopIndex < loopNum; loopIndex++) {
@@ -180,7 +184,7 @@ __aicore__ inline void MapIndex::Process()
         SetFlag<HardEvent::V_S>(eventIDVToS);
         WaitFlag<HardEvent::V_S>(eventIDVToS);
         uint32_t a = compareResultMask.ReinterpretCast<uint32_t>().GetValue(0);
-        if (a == static_cast<uint32_t>(0xFFFFFFFF)) {
+        if ((a & ALL_MATCH_MASK) == ALL_MATCH_MASK) {
             LocalTensor<int32_t> outYLocal = outYQueue_.AllocTensor<int32_t>();
             Duplicate<int32_t>(outYLocal, static_cast<int32_t>(loopIndex + blockIdx_ * normalCoreProcessNum_),
                                BLOCK_INT8);
@@ -196,10 +200,7 @@ __aicore__ inline void MapIndex::ComputeOneRowMask(LocalTensor<int32_t>& xLocalR
                                                    LocalTensor<int32_t>& dataSeqLocalRes, LocalTensor<uint8_t>& maskRes,
                                                    int32_t calCount)
 {
-    uint32_t dtypeSize = sizeof(int32_t);
-    uint32_t vl = VECTOR_REG_WIDTH / dtypeSize;
-    uint16_t loopNum = (calCount + vl - 1) / vl;
-    uint32_t vlSize = vl;
+    uint16_t loopNum = (calCount + VF_LEN_INT32 - 1) / VF_LEN_INT32;
     __ubuf__ int32_t* xAddr = (__ubuf__ int32_t*)xLocalRes.GetPhyAddr();
     __ubuf__ int32_t* dataSeqAddr = (__ubuf__ int32_t*)dataSeqLocalRes.GetPhyAddr();
     __ubuf__ uint8_t* maskAddr = (__ubuf__ uint8_t*)maskRes.GetPhyAddr();
@@ -214,10 +215,10 @@ __aicore__ inline void MapIndex::ComputeOneRowMask(LocalTensor<int32_t>& xLocalR
         AscendC::Reg::MaskReg pregResultMask = AscendC::Reg::CreateMask<int32_t, AscendC::Reg::MaskPattern::ALL>();
 
         uint32_t sreg0 = calCount;
-        for (uint16_t i = 0; i < loopNum; i++) { // 256B
+        for (uint16_t i = 0; i < loopNum; i++) {
             preg0 = AscendC::Reg::UpdateMask<int32_t>(sreg0);
-            AscendC::Reg::LoadAlign(xReg, xAddr + i * vl);
-            AscendC::Reg::LoadAlign(dataSeqReg, dataSeqAddr + i * vl);
+            AscendC::Reg::LoadAlign(xReg, xAddr + i * VF_LEN_INT32);
+            AscendC::Reg::LoadAlign(dataSeqReg, dataSeqAddr + i * VF_LEN_INT32);
             AscendC::Reg::Compare<int32_t, CMPMODE::EQ>(preg2, xReg, dataSeqReg, preg0);
             AscendC::Reg::And(pregResultMask, pregResultMask, preg2, preg0);
         }
