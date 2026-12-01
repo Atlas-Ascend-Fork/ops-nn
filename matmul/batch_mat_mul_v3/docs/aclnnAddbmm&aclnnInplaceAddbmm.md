@@ -538,6 +538,9 @@ aclnnStatus aclnnInplaceAddbmm(
 
 ## 约束说明
 
+- alpha和beta先转换为FLOAT32标量，再传入相应的标量乘法或乘加计算。在分别计算两个加数的路径中，self为BFLOAT16时，先转换为FLOAT32计算beta与self的乘积。该乘积与batch1@batch2沿batch维求和的结果进行数据类型推导后执行加法或乘加，最终结果转换为out的数据类型。aclnnInplaceAddbmm的结果写回selfRef。
+- alpha和beta的可转换数据类型约束不保证转换或计算结果为有限值。标量超出FLOAT32或参与运算的数据类型的可表示范围时，转换或运算可能产生Inf/NaN。接口包装层未对标量进行范围校验或饱和裁剪。为获得有限结果，alpha、beta及各中间计算结果应处于相应数据类型的有限可表示范围内。
+
 - 确定性说明：
 
   <!-- npu="910,310p" id11 -->

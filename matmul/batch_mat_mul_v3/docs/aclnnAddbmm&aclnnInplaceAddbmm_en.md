@@ -540,6 +540,9 @@ aclnnStatus aclnnInplaceAddbmm(
 
 ## Constraints
 
+- alpha and beta are converted to FLOAT32 scalars before being passed to the corresponding scalar multiplication or multiply-add operation. In the path that computes the two addends separately, BFLOAT16 self is cast to FLOAT32 before multiplication by beta. The product and the batch-wise sum of batch1@batch2 undergo data type deduction before addition or multiply-add. The final result is cast to the data type of out. aclnnInplaceAddbmm writes the result back to selfRef.
+- The convertible data type requirements for alpha and beta do not guarantee finite conversion or computation results. If a scalar exceeds the representable range of FLOAT32 or the data type used by an operation, conversion or computation may produce Inf/NaN. The API wrapper does not check the scalar range or apply saturation. To obtain finite results, alpha, beta, and intermediate results should remain within the finite representable ranges of the corresponding data types.
+
 - Deterministic computation description:
 
   <!-- npu="910,310p" id11 -->
