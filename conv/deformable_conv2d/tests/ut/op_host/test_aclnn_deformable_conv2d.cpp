@@ -50,7 +50,7 @@ TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_float32)
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    // EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
 
 TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_float16)
@@ -83,7 +83,7 @@ TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_float16)
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    // EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
 
 TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_bfloat16)
@@ -116,7 +116,7 @@ TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_bfloat16)
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    // EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
 
 TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_nullptr_deformable_out)
@@ -149,7 +149,7 @@ TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_nullptr_deformable_
 
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    // EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
+    EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
 
 TEST_F(l2DeformableConv2dTest, ascend910B2_deformable_conv2d_nullptr_x)
