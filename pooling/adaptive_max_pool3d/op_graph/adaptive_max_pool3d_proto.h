@@ -9,11 +9,11 @@
  */
 
 /*!
- * \file adaptive_avg_pool3d_proto.h
+ * \file adaptive_max_pool3d_proto.h
  * \brief
  */
-#ifndef OPS_POOLING_ADAPTIVE_AVG_POOL3D_PROTO_H_
-#define OPS_POOLING_ADAPTIVE_AVG_POOL3D_PROTO_H_
+#ifndef OPS_POOLING_ADAPTIVE_MAX_POOL3D_PROTO_H_
+#define OPS_POOLING_ADAPTIVE_MAX_POOL3D_PROTO_H_
 
 #include "graph/operator_reg.h"
 #include "graph/operator.h"
@@ -52,4 +52,4 @@ REG_OP(AdaptiveMaxPool3d)
 
 } // namespace ge
 
-#endif // OPS_POOLING_ADAPTIVE_AVG_POOL3D_PROTO_H_
+#endif // OPS_POOLING_ADAPTIVE_MAX_POOL3D_PROTO_H_
