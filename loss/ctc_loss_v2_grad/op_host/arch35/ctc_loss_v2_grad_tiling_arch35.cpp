@@ -340,7 +340,10 @@ ge::graphStatus CTCLossV2GradTiling4AscendC::Init()
 bool CTCLossV2GradTiling4AscendC::InitGrad()
 {
     auto const gradShape = context_->GetOutputShape(OUTPUT_GRAD_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradShape);
+    OP_CHECK_IF(gradShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context_->GetNodeName(), "grad", "failed to get the output shape of grad from the tiling context"),
+                return false);
     auto const gradStorageShape = gradShape->GetStorageShape();
     OP_CHECK_IF(gradStorageShape.GetDimNum() != GRAD_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "grad",
@@ -355,7 +358,11 @@ bool CTCLossV2GradTiling4AscendC::InitGrad()
 bool CTCLossV2GradTiling4AscendC::InitLogAlpha()
 {
     auto const logAlphaShape = context_->GetInputShape(INPUT_LOG_ALPHA_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, logAlphaShape);
+    OP_CHECK_IF(
+        logAlphaShape == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "log_alpha",
+                                                 "failed to get the input shape of log_alpha from the tiling context"),
+        return false);
     auto const logAlphaShapeVal = logAlphaShape->GetStorageShape();
     OP_CHECK_IF(logAlphaShapeVal.GetDimNum() != LOG_ALPHA_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "log_alpha",
@@ -371,7 +378,11 @@ bool CTCLossV2GradTiling4AscendC::InitLogAlpha()
 bool CTCLossV2GradTiling4AscendC::InitNegLogLikelihood()
 {
     auto const lossShape = context_->GetInputShape(INPUT_LOSS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, lossShape);
+    OP_CHECK_IF(lossShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context_->GetNodeName(), "neg_log_likelihood",
+                    "failed to get the input shape of neg_log_likelihood from the tiling context"),
+                return false);
     auto const lossShapeVal = lossShape->GetStorageShape();
     OP_CHECK_IF(lossShapeVal.GetDimNum() != LOSS_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "neg_log_likelihood",
@@ -384,7 +395,11 @@ bool CTCLossV2GradTiling4AscendC::InitNegLogLikelihood()
 bool CTCLossV2GradTiling4AscendC::InitTargetLengths()
 {
     auto const targetLengthsShape = context_->GetInputShape(INPUT_TARGET_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, targetLengthsShape);
+    OP_CHECK_IF(targetLengthsShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context_->GetNodeName(), "target_lengths",
+                    "failed to get the input shape of target_lengths from the tiling context"),
+                return false);
     auto const targetLengthsStorageShape = targetLengthsShape->GetStorageShape();
     OP_CHECK_IF(targetLengthsStorageShape.GetDimNum() != TARGET_LENGTHS_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "target_lengths",
@@ -397,7 +412,11 @@ bool CTCLossV2GradTiling4AscendC::InitTargetLengths()
 bool CTCLossV2GradTiling4AscendC::InitInputLengths()
 {
     auto const inputLengthsShape = context_->GetInputShape(INPUT_INPUT_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputLengthsShape);
+    OP_CHECK_IF(inputLengthsShape == nullptr,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context_->GetNodeName(), "input_lengths",
+                    "failed to get the input shape of input_lengths from the tiling context"),
+                return false);
     auto const inputLengthsStorageShape = inputLengthsShape->GetStorageShape();
     OP_CHECK_IF(inputLengthsStorageShape.GetDimNum() != INPUT_LENGTHS_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "input_lengths",
@@ -410,7 +429,11 @@ bool CTCLossV2GradTiling4AscendC::InitInputLengths()
 bool CTCLossV2GradTiling4AscendC::InitTargets()
 {
     auto const targetsShape = context_->GetInputShape(INPUT_TRAGETS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, targetsShape);
+    OP_CHECK_IF(
+        targetsShape == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "targets",
+                                                 "failed to get the input shape of targets from the tiling context"),
+        return false);
     auto const targetsStorageShape = targetsShape->GetStorageShape();
     targetsDimNum = targetsStorageShape.GetDimNum();
     OP_CHECK_IF(targetsDimNum != TARGETS_DIM_NUM_ONE && targetsDimNum != TARGETS_DIM_NUM_TWO,
@@ -428,7 +451,11 @@ bool CTCLossV2GradTiling4AscendC::InitTargets()
 bool CTCLossV2GradTiling4AscendC::InitParamLogProbs()
 {
     auto const logProbsShape = context_->GetInputShape(INPUT_LOG_PROB_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, logProbsShape);
+    OP_CHECK_IF(
+        logProbsShape == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "log_probs",
+                                                 "failed to get the input shape of log_probs from the tiling context"),
+        return false);
     auto const logProbsStorageShape = logProbsShape->GetStorageShape();
     OP_CHECK_IF(logProbsStorageShape.GetDimNum() != GRAD_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "log_probs",
@@ -443,7 +470,11 @@ bool CTCLossV2GradTiling4AscendC::InitParamLogProbs()
 bool CTCLossV2GradTiling4AscendC::InitParmaGradOut()
 {
     auto const gradOutShape = context_->GetInputShape(INPUT_GRAD_OUT_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradOutShape);
+    OP_CHECK_IF(
+        gradOutShape == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "grad_out",
+                                                 "failed to get the input shape of grad_out from the tiling context"),
+        return false);
     auto const gradOutStoreShape = gradOutShape->GetStorageShape();
     OP_CHECK_IF(gradOutStoreShape.GetDimNum() != GRAD_OUT_DIM_NUM,
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "grad_out",
