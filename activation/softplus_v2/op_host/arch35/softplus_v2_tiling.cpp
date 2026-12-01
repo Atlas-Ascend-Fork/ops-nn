@@ -182,10 +182,10 @@ static ge::graphStatus GetInputInfo(gert::TilingContext* context, int64_t& total
             "the dim num of x must be less than or equal to 8"),
         return ge::GRAPH_FAILED);
     auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
-    // Reject out-of-range axes up front: a dim product that overflows int64 is
-    // reported by GetShapeSize() as the negative kInvalidDimValue sentinel, and
-    // a single dim beyond INT32_MAX cannot produce a supported tensor anyway.
-    constexpr int64_t kMaxSingleDim = static_cast<int64_t>(INT32_MAX);
+    // A dim product that overflows int64 is reported by GetShapeSize() as the
+    // negative kInvalidDimValue sentinel and rejected below; single dims beyond
+    // INT32_MAX are valid (TilingData/Kernel index with int64 end to end), so
+    // only unresolved dynamic markers are rejected here.
     for (size_t i = 0; i < inputShapeX.GetDimNum(); i++) {
         int64_t dim = inputShapeX.GetDim(i);
         // Unresolved dynamic markers (-1/-2) must be materialized into concrete
@@ -194,14 +194,6 @@ static ge::graphStatus GetInputInfo(gert::TilingContext* context, int64_t& total
             dim < 0,
             OP_LOGE(context, "dim[%zu] of x is %ld (unresolved dynamic marker); tiling requires a concrete shape", i,
                     dim),
-            return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            dim > kMaxSingleDim,
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                ((context) != nullptr && (context)->GetNodeName() != nullptr ? (context)->GetNodeName() : "SoftplusV2"),
-                "x", Ops::Base::ToString(inputShapeX).c_str(),
-                ("dim[" + std::to_string(i) + "] of x is " + std::to_string(dim) + ", exceeding INT32_MAX (2147483647)")
-                    .c_str()),
             return ge::GRAPH_FAILED);
     }
     totalLength = inputShapeX.GetShapeSize();
