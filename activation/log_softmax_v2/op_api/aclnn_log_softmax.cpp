@@ -100,16 +100,6 @@ static bool CheckShape(const aclTensor* self, const aclTensor* out)
     return true;
 }
 
-static bool CheckFormat(const aclTensor* self, const aclTensor* out)
-{
-    if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
-        return false;
-    }
-    return true;
-}
-
 static aclnnStatus CheckLogSoftmaxParams(const aclTensor* self, int64_t dim, const aclTensor* out)
 {
     // 检查参数是否为空指针
@@ -123,9 +113,6 @@ static aclnnStatus CheckLogSoftmaxParams(const aclTensor* self, int64_t dim, con
 
     // 检查self和out能否做数据类型推导以及推导的数据类型能否转换为输出数据类型
     CHECK_RET(CheckPromoteType(self, out, out->GetDataType()), ACLNN_ERR_PARAM_INVALID);
-
-    // 检查输入输出的数据格式是否为私有格式
-    CHECK_RET(CheckFormat(self, out), ACLNN_ERR_PARAM_INVALID);
 
     // 检查shape是否一致
     CHECK_RET(CheckShape(self, out), ACLNN_ERR_PARAM_INVALID);

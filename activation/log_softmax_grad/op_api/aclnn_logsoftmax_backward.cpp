@@ -90,19 +90,6 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* output, con
     return true;
 }
 
-static bool CheckFormat(const aclTensor* gradOutput, const aclTensor* output, const aclTensor* out)
-{
-    if (op::IsPrivateFormat(gradOutput->GetStorageFormat()) || op::IsPrivateFormat(output->GetStorageFormat()) ||
-        op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, gradOutput [%s], output [%s], out [%s].",
-                op::ToString(gradOutput->GetStorageFormat()).GetString(),
-                op::ToString(output->GetStorageFormat()).GetString(),
-                op::ToString(out->GetStorageFormat()).GetString());
-        return false;
-    }
-    return true;
-}
-
 static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclTensor* output, int64_t dim, aclTensor* out)
 {
     // 1. 检查参数是否为空指针
@@ -116,13 +103,10 @@ static aclnnStatus CheckParams(const aclTensor* gradOutput, const aclTensor* out
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(gradOutput, output), ACLNN_ERR_PARAM_INVALID);
 
-    // 3. 检查输入输出的数据格式是否为私有格式
-    CHECK_RET(CheckFormat(gradOutput, output, out), ACLNN_ERR_PARAM_INVALID);
-
-    // 4. 检查输入shape和输出shape是否一致PReluGrad
+    // 3. 检查输入shape和输出shape是否一致PReluGrad
     CHECK_RET(CheckShape(gradOutput, output, out), ACLNN_ERR_PARAM_INVALID);
 
-    // 5. 检查指定dim是否在gradOutput的维度范围内
+    // 4. 检查指定dim是否在gradOutput的维度范围内
     CHECK_RET(CheckDim(gradOutput, dim), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }

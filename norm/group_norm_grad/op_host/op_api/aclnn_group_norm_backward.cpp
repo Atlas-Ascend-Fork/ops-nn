@@ -261,24 +261,6 @@ static bool CheckShape(const aclTensor* gradOut, const aclTensor* input, const a
     return true;
 }
 
-static bool CheckFormat(const aclTensor* gradOut, const aclTensor* input, const aclTensor* mean, const aclTensor* rstd,
-                        const aclTensor* gamma, const aclTensor* gradInput, const aclTensor* gradGammaOut,
-                        const aclTensor* gradBetaOut)
-{
-    const aclTensor* tensors[] = {gradOut, input, mean, rstd, gamma, gradInput, gradGammaOut, gradBetaOut};
-    for (const aclTensor* tensor : tensors) {
-        if (tensor == nullptr) {
-            continue;
-        }
-        if (op::IsPrivateFormat(tensor->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, format [%s].",
-                    op::ToString(tensor->GetStorageFormat()).GetString());
-            return false;
-        }
-    }
-    return true;
-}
-
 static aclnnStatus CheckParams(const aclTensor* gradOut, const aclTensor* input, const aclTensor* mean,
                                const aclTensor* rstd, const aclTensor* gamma, int64_t N, int64_t C, int64_t HxW,
                                int64_t group, const aclBoolArray* outputMask, const aclTensor* gradInput,
@@ -294,14 +276,10 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclTensor* input,
     CHECK_RET(CheckDtypeValid(gradOut, input, mean, rstd, gamma, gradInput, gradGammaOut, gradBetaOut, outputMask),
               ACLNN_ERR_PARAM_INVALID);
 
-    // 4. 检查输入输出的数据格式是否为私有格式
-    CHECK_RET(CheckFormat(gradOut, input, mean, rstd, gamma, gradInput, gradGammaOut, gradBetaOut),
-              ACLNN_ERR_PARAM_INVALID);
-
-    // 5. 检查对应属性
+    // 4. 检查对应属性
     CHECK_RET(CheckAttr(C, group), ACLNN_ERR_PARAM_INVALID);
 
-    // 6. 检查是否shape一致
+    // 5. 检查是否shape一致
     CHECK_RET(CheckShape(gradOut, input, mean, rstd, gamma, N, C, HxW, group, outputMask, gradInput, gradGammaOut,
                          gradBetaOut),
               ACLNN_ERR_PARAM_INVALID);

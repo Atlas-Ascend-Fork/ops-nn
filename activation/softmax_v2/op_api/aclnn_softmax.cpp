@@ -67,16 +67,6 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* out)
     return true;
 }
 
-static bool CheckFormat(const aclTensor* self, const aclTensor* out)
-{
-    if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
-        return false;
-    }
-    return true;
-}
-
 static bool CheckDim(const aclTensor* self, int64_t dim)
 {
     // 检查指定dim是否在self的维度范围内
@@ -109,10 +99,7 @@ static aclnnStatus CheckParams(const aclTensor* self, int64_t dim, aclTensor* ou
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(self, out), ACLNN_ERR_PARAM_INVALID);
 
-    // 3. 检查输入输出的数据格式是否为私有格式
-    CHECK_RET(CheckFormat(self, out), ACLNN_ERR_PARAM_INVALID);
-
-    // 4. 检查指定dim是否在self的维度范围内
+    // 3. 检查指定dim是否在self的维度范围内
     CHECK_RET(CheckDim(self, dim), ACLNN_ERR_PARAM_INVALID);
 
     // 空tensor直接返回（先完成上述dtype与dim校验，非法入参在空张量下同样报错，再对合法空张量放行）
@@ -120,7 +107,7 @@ static aclnnStatus CheckParams(const aclTensor* self, int64_t dim, aclTensor* ou
         return ACLNN_SUCCESS;
     }
 
-    // 5. 检查输入shape与输出shape是否一致
+    // 4. 检查输入shape与输出shape是否一致
     CHECK_RET(CheckShape(self, out), ACLNN_ERR_PARAM_INVALID);
 
     return ACLNN_SUCCESS;

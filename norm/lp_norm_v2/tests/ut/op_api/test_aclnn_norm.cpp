@@ -484,18 +484,3 @@ TEST_F(l2_norm_test, case_diff_type_double)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
-
-TEST_F(l2_norm_test, case_format_fractal_nz_invalid)
-{
-    auto selfDesc = TensorDesc({3, 3, 4}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ);
-    auto resultDesc = TensorDesc({3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
-    auto pDesc = ScalarDesc(2.0f);
-    vector<int64_t> inpDims = {1};
-    auto dims = IntArrayDesc(inpDims);
-    bool keepdim = true;
-
-    auto ut = OP_API_UT(aclnnNorm, INPUT(selfDesc, pDesc, dims, keepdim), OUTPUT(resultDesc));
-    uint64_t workspace_size = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}

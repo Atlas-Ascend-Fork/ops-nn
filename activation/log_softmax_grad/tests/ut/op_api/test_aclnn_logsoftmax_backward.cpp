@@ -298,17 +298,3 @@ TEST_F(l2_logsoftmax_backward_test, ascend910B2_case_BF16_910b)
 
     // ut.TestPrecision();
 }
-
-TEST_F(l2_logsoftmax_backward_test, case_format_fractal_nz_invalid)
-{
-    auto gradOutput = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ);
-    auto output = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
-    auto out = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
-    int64_t dim = 0;
-
-    auto ut = OP_API_UT(aclnnLogSoftmaxBackward, INPUT(gradOutput, output, dim), OUTPUT(out));
-
-    uint64_t workspaceSize = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}

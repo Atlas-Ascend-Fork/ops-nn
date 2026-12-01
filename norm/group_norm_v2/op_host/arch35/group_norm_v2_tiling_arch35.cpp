@@ -34,34 +34,6 @@ static const int32_t FLOAT32_BYTES = 4;
 static const int64_t INPUT_IDX_X = 0;
 static const int64_t INPUT_IDX_GAMMA = 1;
 static const int64_t INPUT_IDX_BETA = 2;
-
-static bool IsPrivateFormat(ge::Format format)
-{
-    if (format == ge::FORMAT_NC1HWC0 || format == ge::FORMAT_FRACTAL_Z || format == ge::FORMAT_NDC1HWC0 ||
-        format == ge::FORMAT_FRACTAL_Z_3D || format == ge::FORMAT_FRACTAL_NZ || format == ge::FORMAT_NC1HWC0_C04 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_16 || format == ge::FORMAT_FRACTAL_NZ_C0_32 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_2 || format == ge::FORMAT_FRACTAL_NZ_C0_4 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_8) {
-        return true;
-    }
-    return false;
-}
-
-static ge::graphStatus CheckTensorFormat(const gert::TilingContext* context, int64_t index, const char* name,
-                                         bool isInput)
-{
-    auto desc = isInput ? context->GetInputDesc(index) : context->GetOutputDesc(index);
-    if (desc == nullptr) {
-        return ge::GRAPH_SUCCESS;
-    }
-    const auto format = desc->GetStorageFormat();
-    OP_CHECK_IF(
-        IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(format))),
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), name, ge::TypeUtils::FormatToSerialString(format).c_str(),
-                                   "a non-private storage format"),
-        return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
 static const int64_t PROCESSSIZE = 8192;
 static const int64_t RESERVED_WORKSPACE_SIZE_950 = 0;
 // Welford 预算固定预留：tiling 预算与 kernel 布局公式独立演进时的工程冗余，避免布局漂移直接踩到 UB 上限
@@ -165,15 +137,6 @@ static ge::graphStatus CheckMixType(const ge::DataType& xDtype, const ge::DataTy
 
 static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
 {
-    OP_CHECK_IF(CheckTensorFormat(context, INPUT_IDX_X, "x", true) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context, INPUT_IDX_GAMMA, "gamma", true) != ge::GRAPH_SUCCESS, ,
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context, INPUT_IDX_BETA, "beta", true) != ge::GRAPH_SUCCESS, ,
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context, 0, "y", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context, 1, "mean", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context, 2, "rstd", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-
     // check x
     auto inputX = context->GetInputTensor(INPUT_IDX_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputX);

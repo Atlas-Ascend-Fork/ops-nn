@@ -12,14 +12,9 @@
  * \brief
  */
 #include "group_norm_grad_tiling_arch35.h"
-#include <graph/utils/type_utils.h>
 #include "op_host/tiling_templates_registry.h"
 
 namespace optiling {
-static constexpr uint16_t INPUT_IDX_MEAN = 1;
-static constexpr uint16_t INPUT_IDX_RSTD = 2;
-static constexpr uint16_t INPUT_IDX_X = 3;
-static constexpr uint16_t INPUT_IDX_GAMMA = 4;
 static constexpr uint16_t INPUT_IDX_DY = 0;
 static constexpr uint16_t DX_IS_REQUIRE_IDX = 2;
 static constexpr uint16_t DGAMMA_IS_REQUIRE_IDX = 3;
@@ -46,48 +41,8 @@ static constexpr int16_t CONST_FOUR = 4;
 static constexpr int16_t CONST_SIXTY_THREE = 63;
 static constexpr int16_t CONST_SIXTY_FOUR = 64;
 
-static bool IsPrivateFormat(ge::Format format)
-{
-    if (format == ge::FORMAT_NC1HWC0 || format == ge::FORMAT_FRACTAL_Z || format == ge::FORMAT_NDC1HWC0 ||
-        format == ge::FORMAT_FRACTAL_Z_3D || format == ge::FORMAT_FRACTAL_NZ || format == ge::FORMAT_NC1HWC0_C04 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_16 || format == ge::FORMAT_FRACTAL_NZ_C0_32 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_2 || format == ge::FORMAT_FRACTAL_NZ_C0_4 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_8) {
-        return true;
-    }
-    return false;
-}
-
-static ge::graphStatus CheckTensorFormat(const gert::TilingContext* context, uint16_t index, const char* name,
-                                         bool isInput)
-{
-    auto desc = isInput ? context->GetInputDesc(index) : context->GetOutputDesc(index);
-    if (desc == nullptr) {
-        return ge::GRAPH_SUCCESS;
-    }
-    const auto format = desc->GetStorageFormat();
-    OP_CHECK_IF(
-        IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(format))),
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), name, ge::TypeUtils::FormatToSerialString(format).c_str(),
-                                   "a non-private storage format"),
-        return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
-
 ge::graphStatus GroupNormGradRegBaseMixTiling::GetShapeAttrsInfo()
 {
-    OP_CHECK_IF(CheckTensorFormat(context_, INPUT_IDX_DY, "dy", true) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, INPUT_IDX_MEAN, "mean", true) != ge::GRAPH_SUCCESS, ,
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, INPUT_IDX_RSTD, "rstd", true) != ge::GRAPH_SUCCESS, ,
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, INPUT_IDX_X, "x", true) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, INPUT_IDX_GAMMA, "gamma", true) != ge::GRAPH_SUCCESS, ,
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, 0, "dx", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, 1, "dgamma", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckTensorFormat(context_, 2, "dbeta", false) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-
     auto dyDesc = context_->GetInputDesc(INPUT_IDX_DY);
     OP_CHECK_NULL_WITH_CONTEXT(context_, dyDesc);
     commonParams.tTypeStr = dyDesc->GetDataType();

@@ -29,19 +29,6 @@ using namespace AscendC;
 namespace optiling {
 
 const gert::Shape g_vec_1_shape = {1};
-
-static bool IsPrivateFormat(ge::Format format)
-{
-    if (format == ge::FORMAT_NC1HWC0 || format == ge::FORMAT_FRACTAL_Z || format == ge::FORMAT_NDC1HWC0 ||
-        format == ge::FORMAT_FRACTAL_Z_3D || format == ge::FORMAT_FRACTAL_NZ || format == ge::FORMAT_NC1HWC0_C04 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_16 || format == ge::FORMAT_FRACTAL_NZ_C0_32 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_2 || format == ge::FORMAT_FRACTAL_NZ_C0_4 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_8) {
-        return true;
-    }
-    return false;
-}
-
 /**
  * Ensure that the returned shape is non-scalar.
  * When the dim num of shape is 0, this shape is considered to express a scalar.
@@ -80,29 +67,6 @@ std::string SoftmaxV2TilingBase::VectorToString(const int64_t* s, int64_t size)
         }
     }
     return ss.str();
-}
-
-ge::graphStatus SoftmaxV2TilingBase::CheckFormatValid()
-{
-    auto xDesc = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
-    const auto xFormat = xDesc->GetStorageFormat();
-    OP_CHECK_IF(
-        IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(xFormat))),
-        OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "x", ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
-                                   "a non-private storage format"),
-        return ge::GRAPH_FAILED);
-
-    auto yDesc = context_->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDesc);
-    const auto yFormat = yDesc->GetStorageFormat();
-    OP_CHECK_IF(
-        IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(yFormat))),
-        OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "y", ge::TypeUtils::FormatToSerialString(yFormat).c_str(),
-                                   "a non-private storage format"),
-        return ge::GRAPH_FAILED);
-
-    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus SoftmaxV2TilingBase::GetAndCheckDtypes()
@@ -241,7 +205,6 @@ ge::graphStatus SoftmaxV2TilingBase::GetShapeAttrsInfo()
     OP_LOGD(context_->GetNodeName(), "deterministic_level=%d", context_->GetDeterministicLevel());
 
     OP_CHECK_IF(GetAndCheckDtypes() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckFormatValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetDimsAndCheckShapeValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetAndCheckAxes() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 

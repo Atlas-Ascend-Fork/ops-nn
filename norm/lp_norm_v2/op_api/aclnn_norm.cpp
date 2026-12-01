@@ -220,16 +220,6 @@ static float CalculateValP(const aclScalar* pScalar)
     }
 }
 
-static bool CheckFormat(const aclTensor* self, const aclTensor* out)
-{
-    if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
-        return false;
-    }
-    return true;
-}
-
 static aclnnStatus CheckParams(const aclTensor* self, const aclScalar* pScalar, const aclIntArray* dim, bool keepdim,
                                const aclTensor* out)
 {
@@ -241,9 +231,6 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclScalar* pScalar, 
 
     // 检查到输入输出dtype不同时，精度转换是否合理
     CHECK_RET(CheckPromoteType(self, out), ACLNN_ERR_PARAM_INVALID);
-
-    // 检查输入输出的数据格式是否为私有格式
-    CHECK_RET(CheckFormat(self, out), ACLNN_ERR_PARAM_INVALID);
 
     // 4. 检查reduce的轴是否超出self维度范围
     CHECK_RET(CheckDimValid(self, dim), ACLNN_ERR_PARAM_INVALID);

@@ -19,7 +19,6 @@
 #include "aclnn_kernels/contiguous.h"
 #include "op_api/op_api_def_nn.h"
 #include "aclnn/aclnn_base.h"
-#include "opdev/format_utils.h"
 #include "opdev/common_types.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
@@ -216,16 +215,6 @@ struct InputParams {
     bool keepDims;
 };
 
-static bool CheckFormat(const aclTensor* self, const aclTensor* out)
-{
-    if (op::IsPrivateFormat(self->GetStorageFormat()) || op::IsPrivateFormat(out->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Private format is not supported, self [%s], out [%s].",
-                op::ToString(self->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
-        return false;
-    }
-    return true;
-}
-
 static aclnnStatus CheckParams(InputParams& inputParams)
 {
     CHECK_RET(CheckNotNull(inputParams.self, inputParams.ord, inputParams.dims, inputParams.out),
@@ -233,7 +222,6 @@ static aclnnStatus CheckParams(InputParams& inputParams)
     CHECK_RET(CheckDtypeValid(inputParams.self, op::ToOpDataType(inputParams.dtype), inputParams.out),
               ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckPromoteType(inputParams.self, inputParams.out), ACLNN_ERR_PARAM_INVALID);
-    CHECK_RET(CheckFormat(inputParams.self, inputParams.out), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckDimsValue(inputParams.self, inputParams.dims), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShape(inputParams.self, inputParams.out, inputParams.dims, inputParams.keepDims),
               ACLNN_ERR_PARAM_INVALID);

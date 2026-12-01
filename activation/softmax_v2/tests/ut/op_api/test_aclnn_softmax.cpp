@@ -294,29 +294,3 @@ TEST_F(l2_softmax_test, case_float64_aicpu)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
-
-TEST_F(l2_softmax_test, case_format_fractal_nz_invalid)
-{
-    auto self = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ);
-    auto out = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
-    int64_t dim = 0;
-
-    auto ut = OP_API_UT(aclnnSoftmax, INPUT(self, dim), OUTPUT(out));
-
-    uint64_t workspaceSize = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}
-
-TEST_F(l2_softmax_test, case_output_format_fractal_nz_invalid)
-{
-    auto self = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_ND);
-    auto out = TensorDesc({2, 3}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ);
-    int64_t dim = 0;
-
-    auto ut = OP_API_UT(aclnnSoftmax, INPUT(self, dim), OUTPUT(out));
-
-    uint64_t workspaceSize = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}

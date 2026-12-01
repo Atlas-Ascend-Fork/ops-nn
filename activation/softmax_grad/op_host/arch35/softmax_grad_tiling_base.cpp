@@ -9,7 +9,6 @@
  */
 
 #include "softmax_grad_tiling.h"
-#include <graph/utils/type_utils.h>
 #include "util/platform_util.h"
 #include "atvoss/elewise/elewise_tiling.h"
 #include "atvoss/broadcast/broadcast_tiling.h"
@@ -19,18 +18,6 @@ using namespace AscendC;
 using namespace Ops::Base;
 using Ops::NN::Optiling::TilingRegistry;
 namespace optiling {
-
-static bool IsPrivateFormat(ge::Format format)
-{
-    if (format == ge::FORMAT_NC1HWC0 || format == ge::FORMAT_FRACTAL_Z || format == ge::FORMAT_NDC1HWC0 ||
-        format == ge::FORMAT_FRACTAL_Z_3D || format == ge::FORMAT_FRACTAL_NZ || format == ge::FORMAT_NC1HWC0_C04 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_16 || format == ge::FORMAT_FRACTAL_NZ_C0_32 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_2 || format == ge::FORMAT_FRACTAL_NZ_C0_4 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_8) {
-        return true;
-    }
-    return false;
-}
 
 std::string SoftmaxGradTilingBase::VectorToString(const std::vector<int64_t>& s)
 {
@@ -54,38 +41,6 @@ std::string SoftmaxGradTilingBase::VectorToString(const int64_t* s, int64_t size
         }
     }
     return ss.str();
-}
-
-ge::graphStatus SoftmaxGradTilingBase::CheckFormatValid()
-{
-    auto xDesc = context_->GetInputDesc(CONST_ZERO);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
-    const auto xFormat = xDesc->GetStorageFormat();
-    OP_CHECK_IF(IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(xFormat))),
-                OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "softmax",
-                                           ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
-                                           "a non-private storage format"),
-                return ge::GRAPH_FAILED);
-
-    auto xDesc1 = context_->GetInputDesc(CONST_ONE);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc1);
-    const auto x1Format = xDesc1->GetStorageFormat();
-    OP_CHECK_IF(IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(x1Format))),
-                OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "grad_softmax",
-                                           ge::TypeUtils::FormatToSerialString(x1Format).c_str(),
-                                           "a non-private storage format"),
-                return ge::GRAPH_FAILED);
-
-    auto yDesc = context_->GetOutputDesc(CONST_ZERO);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDesc);
-    const auto yFormat = yDesc->GetStorageFormat();
-    OP_CHECK_IF(IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(yFormat))),
-                OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "grad_x",
-                                           ge::TypeUtils::FormatToSerialString(yFormat).c_str(),
-                                           "a non-private storage format"),
-                return ge::GRAPH_FAILED);
-
-    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus SoftmaxGradTilingBase::GetAndCheckDtypes()
@@ -218,7 +173,6 @@ ge::graphStatus SoftmaxGradTilingBase::GetShapeAttrsInfo()
     OP_CHECK_IF(context_ == nullptr, OP_LOGE("SoftmaxGradTilingBase", "context is nullptr."), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(GetAndCheckDtypes() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckFormatValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetDimsAndCheckShapeValid() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
     OP_CHECK_IF(GetAndCheckAxes() != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 

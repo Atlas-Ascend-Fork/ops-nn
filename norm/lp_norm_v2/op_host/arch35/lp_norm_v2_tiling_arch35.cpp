@@ -26,18 +26,6 @@
 #include "norm/lp_norm_v2/op_kernel/arch35/lp_norm_v2_tiling_key.h"
 
 namespace optiling {
-
-static bool IsPrivateFormat(ge::Format format)
-{
-    if (format == ge::FORMAT_NC1HWC0 || format == ge::FORMAT_FRACTAL_Z || format == ge::FORMAT_NDC1HWC0 ||
-        format == ge::FORMAT_FRACTAL_Z_3D || format == ge::FORMAT_FRACTAL_NZ || format == ge::FORMAT_NC1HWC0_C04 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_16 || format == ge::FORMAT_FRACTAL_NZ_C0_32 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_2 || format == ge::FORMAT_FRACTAL_NZ_C0_4 ||
-        format == ge::FORMAT_FRACTAL_NZ_C0_8) {
-        return true;
-    }
-    return false;
-}
 using namespace LpNormV2;
 
 static const int32_t ATTR_INDEX_P = 0;
@@ -405,21 +393,6 @@ ge::graphStatus LpNormV2Tiling::RunTiling(const ReduceOpCompileInfo* compileInfo
     tilingData_ = tilingContext_->GetTilingData<LpNormV2TilingData>();
 
     OP_CHECK_IF(GetAndCheckDtypes() != ge::GRAPH_SUCCESS, OP_LOGE("LpNormV2Tiling", "get and check dtypes failed."),
-                return ge::GRAPH_FAILED);
-
-    auto xDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, xDesc);
-    const auto xFormat = xDesc->GetStorageFormat();
-    OP_CHECK_IF(IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(xFormat))),
-                OP_LOGE_FOR_INVALID_FORMAT(tilingContext_->GetNodeName(), "x", ToString(xFormat).c_str(),
-                                           "a non-private storage format"),
-                return ge::GRAPH_FAILED);
-    auto yDesc = tilingContext_->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, yDesc);
-    const auto yFormat = yDesc->GetStorageFormat();
-    OP_CHECK_IF(IsPrivateFormat(static_cast<ge::Format>(ge::GetPrimaryFormat(yFormat))),
-                OP_LOGE_FOR_INVALID_FORMAT(tilingContext_->GetNodeName(), "y", ToString(yFormat).c_str(),
-                                           "a non-private storage format"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(GetAndCheckReduceAxis() != ge::GRAPH_SUCCESS,
