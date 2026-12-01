@@ -12,3 +12,4 @@
 add_subdirectory(op_host)
 add_subdirectory(op_graph)
 add_subdirectory(framework)
+add_subdirectory(op_kernel)

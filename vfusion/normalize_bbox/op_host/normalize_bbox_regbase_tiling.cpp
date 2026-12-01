@@ -28,6 +28,7 @@ namespace optiling {
 static constexpr uint64_t BLOCK_SIZE = 32;
 static constexpr uint64_t VREPEAT_SIZE = 256;
 static constexpr uint64_t UB_RESERVE = 32 * 1024; // Div reserved UB + queue metadata margin
+static constexpr int64_t MAX_SHORT_BATCH_FRAMES = 128;
 static constexpr uint64_t MAX_TILE_LEN = 8192;
 static constexpr uint64_t INPUT_BOXES = 0;
 static constexpr uint64_t INPUT_SHAPE_HW = 1;
@@ -327,10 +328,15 @@ ge::graphStatus NormalizeBBoxTilingForRegbase::DoOpTiling()
 // 4. high-level api tiling (none)
 ge::graphStatus NormalizeBBoxTilingForRegbase::DoLibApiTiling() { return ge::GRAPH_SUCCESS; }
 
-// 5. tiling key (dtype driven by DTYPE_BOXES compile axis; reversedBox via TPL)
+bool NormalizeBBoxTilingForRegbase::UseShortBatch() const
+{
+    return tilingData_.batch > 1 && tilingData_.num > 0 && tilingData_.num <= MAX_SHORT_BATCH_FRAMES &&
+           tilingData_.totalElements <= std::numeric_limits<int32_t>::max();
+}
+
 uint64_t NormalizeBBoxTilingForRegbase::GetTilingKey() const
 {
-    uint64_t tilingKey = GET_TPL_TILING_KEY(reversedBox_);
+    uint64_t tilingKey = GET_TPL_TILING_KEY(reversedBox_, UseShortBatch());
     OP_LOGD(opName_, "tilingKey=%lu reversedBox=%d.", tilingKey, static_cast<int>(reversedBox_));
     return tilingKey;
 }
@@ -354,7 +360,7 @@ ge::graphStatus NormalizeBBoxTilingForRegbase::PostTiling()
 
     auto res = context_->SetBlockDim(static_cast<uint32_t>(blockDim_));
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetBlockDim failed."), return ge::GRAPH_FAILED);
-    res = context_->SetLocalMemorySize(ubSize_);
+    res = context_->SetLocalMemorySize(UseShortBatch() ? 0 : ubSize_);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetLocalMemorySize failed."), return ge::GRAPH_FAILED);
 
     auto* tilingData = context_->GetTilingData<NormalizeBBoxTilingData>();
