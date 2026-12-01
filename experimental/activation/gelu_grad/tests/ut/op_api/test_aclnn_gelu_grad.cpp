@@ -383,3 +383,39 @@ TEST_F(l2_gelu_backward_test, gelu_backward_testcase_022_normal_broadcast_shape)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2_gelu_backward_test, gelu_backward_testcase_023_exception_int8_dtype_not_supported)
+{
+    auto gradOutputDesc = TensorDesc({1, 16, 1, 1}, ACL_INT8, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({1, 16, 1, 1}, ACL_INT8, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    auto ut = OP_API_UT(aclnnGeluBackward, INPUT(gradOutputDesc, selfDesc), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_gelu_backward_test, gelu_backward_testcase_024_exception_int32_dtype_not_supported)
+{
+    auto gradOutputDesc = TensorDesc({1, 16, 1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({1, 16, 1, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    auto ut = OP_API_UT(aclnnGeluBackward, INPUT(gradOutputDesc, selfDesc), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_gelu_backward_test, gelu_backward_testcase_025_exception_bool_dtype_not_supported)
+{
+    auto gradOutputDesc = TensorDesc({1, 16, 1, 1}, ACL_BOOL, ACL_FORMAT_ND);
+    auto selfDesc = TensorDesc({1, 16, 1, 1}, ACL_BOOL, ACL_FORMAT_ND);
+    auto gradInputDesc = TensorDesc(gradOutputDesc);
+    auto ut = OP_API_UT(aclnnGeluBackward, INPUT(gradOutputDesc, selfDesc), OUTPUT(gradInputDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

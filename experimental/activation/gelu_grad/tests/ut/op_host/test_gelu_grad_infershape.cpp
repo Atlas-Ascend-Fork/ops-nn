@@ -148,3 +148,120 @@ TEST_F(gelugrad, gelugrad_infershape_310b_test)
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
+
+// Current behavior: infershape copies dy shape to z without validation.
+// This test records existing behavior with unknown dimensions, not a semantic
+// expectation. Update this test when broadcast/rank validation is implemented.
+TEST_F(gelugrad, gelugrad_infershape_910b_unknown_dim_current_behavior)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 64;
+    platformInfo.str_info.short_soc_version = "Ascend910B";
+    optiCompilationInfo.soc_version = "Ascend910B";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GeluGrad")->infer_shape;
+
+    gert::Shape input_shape_dy = {-1, 16};
+    gert::Shape input_shape_x = {-1, 16};
+    gert::Shape input_shape_y = {-1, 16};
+    gert::Shape output_shape_z = {-1, 16};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&input_shape_dy, &input_shape_x, &input_shape_y})
+                      .OutputShapes({&output_shape_z})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto ctx = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(ctx), ge::GRAPH_SUCCESS);
+    auto out_shape = ctx->GetOutputShape(0);
+    ASSERT_EQ(out_shape->GetDimNum(), 2);
+    ASSERT_EQ(out_shape->GetDim(0), -1);
+    ASSERT_EQ(out_shape->GetDim(1), 16);
+}
+
+// Current behavior: infershape copies dy shape to z without validation.
+// This test records existing behavior with dynamic rank (-2), not a semantic
+// expectation. Update this test when broadcast/rank validation is implemented.
+TEST_F(gelugrad, gelugrad_infershape_910b_dynamic_rank_current_behavior)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 64;
+    platformInfo.str_info.short_soc_version = "Ascend910B";
+    optiCompilationInfo.soc_version = "Ascend910B";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GeluGrad")->infer_shape;
+
+    gert::Shape input_shape_dy = {-2};
+    gert::Shape input_shape_x = {-2};
+    gert::Shape input_shape_y = {-2};
+    gert::Shape output_shape_z = {-2};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&input_shape_dy, &input_shape_x, &input_shape_y})
+                      .OutputShapes({&output_shape_z})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto ctx = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(ctx), ge::GRAPH_SUCCESS);
+    auto out_shape = ctx->GetOutputShape(0);
+    ASSERT_EQ(out_shape->GetDimNum(), 1);
+    ASSERT_EQ(out_shape->GetDim(0), -2);
+}
+
+// Current behavior: infershape copies dy shape to z without rank/broadcast
+// validation. This test records existing behavior with mismatched input ranks,
+// not a semantic expectation. Update this test when broadcast/rank validation
+// is implemented.
+TEST_F(gelugrad, gelugrad_infershape_910b_mismatch_rank_current_behavior)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 64;
+    platformInfo.str_info.short_soc_version = "Ascend910B";
+    optiCompilationInfo.soc_version = "Ascend910B";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("GeluGrad")->infer_shape;
+
+    gert::Shape input_shape_dy = {2, 4};
+    gert::Shape input_shape_x = {2, 4, 8};
+    gert::Shape input_shape_y = {2, 4};
+    gert::Shape output_shape_z = {2, 4};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&input_shape_dy, &input_shape_x, &input_shape_y})
+                      .OutputShapes({&output_shape_z})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    auto ctx = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShapeFunc(ctx), ge::GRAPH_SUCCESS);
+    auto out_shape = ctx->GetOutputShape(0);
+    ASSERT_EQ(out_shape->GetDimNum(), 2);
+    ASSERT_EQ(out_shape->GetDim(0), 2);
+    ASSERT_EQ(out_shape->GetDim(1), 4);
+}

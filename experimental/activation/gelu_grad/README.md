@@ -41,6 +41,12 @@
 
 ### 运行验证
 
+> **前置说明**：
+> - `--run_example` 依赖外部 `libopapi_math` 库，当前环境未安装该库时，链接阶段即会失败。
+> - cust 模式还需先构建出 `libcust_opapi`，否则同样无法链接。
+> - 默认构建选项 `ENABLE_BINARY=FALSE / ENABLE_PACKAGE=FALSE / ENABLE_OP_KERNEL=FALSE` 下不会产出自定义算子库，需先调整构建选项。
+> - 上述链接失败属于构建前置依赖缺失，尚未进入 aclnn 调用阶段，不代表算子实现本身存在缺陷。
+
 ```bash
 bash build.sh --run_example gelu_grad eager cust --vendor_name=custom --experimental
 ```
