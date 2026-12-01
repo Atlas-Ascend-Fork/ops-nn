@@ -150,7 +150,7 @@ aclnnStatus aclnnRmsNormQuant(
       <td>y (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the final quantization output tensor, corresponding to `y` in the formula.</td>
-      <td><ul><li>Does not support null tensor.</li><li>The shape must remain consistent with input `x`.</li></ul></td>
+      <td><ul><li>Does not support null tensor.</li><li>For output types other than INT32, the shape must match input `x`. For INT32 output, `y` must have the same rank as `x`, all non-last dimensions must match, and the last dimension must be 1/8 of the last dimension of `x`.</li></ul></td>
       <td>INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
       <td>ND</td>
       <td>1-8</td>
@@ -274,7 +274,7 @@ aclnnStatus aclnnRmsNormQuant(
 - <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT4, the last dimension of <code>x</code>, <code>gamma</code>, and <code>beta</code> must be an even number.
 <!-- end id10 -->
 <!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT32, the last dimension of <code>y</code> must be 1/8 of the last dimension of <code>x</code>.
+- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT32, the last dimension of <code>x</code> must be divisible by 8. <code>y</code> must have the same rank as <code>x</code>, all non-last dimensions must match, and the last dimension of <code>y</code> must be 1/8 of the last dimension of <code>x</code>.
 <!-- end id11 -->
 - Supported data types for each product model:
 

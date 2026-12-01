@@ -148,7 +148,7 @@ aclnnStatus aclnnRmsNormQuant(
       <td>y（aclTensor*）</td>
       <td>输出</td>
       <td>表示最终量化输出Tensor，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>数据类型不为INT32时，shape需要与输入`x`一致；数据类型为INT32时，shape要求见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据类型不为INT32时，shape需要与输入`x`一致；数据类型为INT32时，维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8。</li></ul></td>
       <td>INT32、INT8、INT4、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
       <td>ND</td>
       <td>1-8</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnRmsNormQuant(
   - <term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：入参`x`、`gamma`、`beta`、`scale`的数据类型仅支持FLOAT16；`scale`的shape为`[1]`；出参`y`的数据类型仅支持INT8。
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：入参`x`、`gamma`、`beta`、`scale`的数据类型仅支持FLOAT16、BFLOAT16；`offset`仅支持INT8；`scale`的shape为`[1]`；出参`y`的数据类型仅支持INT8、INT32（INT4量化结果通过INT32承载，此时`y`的最后一维为`x`最后一维的1/8，不支持直接以INT4数据类型声明输出）。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：入参`x`、`gamma`、`beta`、`scale`的数据类型仅支持FLOAT16、BFLOAT16；`offset`仅支持INT8；`scale`的shape为`[1]`；出参`y`的数据类型仅支持INT8、INT32（INT4量化结果通过INT32承载，此时`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8，不支持直接以INT4数据类型声明输出）。
   <!-- end id8 -->
 
   <!-- npu="950" id15 -->
@@ -280,10 +280,10 @@ aclnnStatus aclnnRmsNormQuant(
 - <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
 <!-- end id10 -->
 <!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`y`的最后一维必须是`x`最后一维的1/8。
+- <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT32时，`x`的尾轴大小必须是8的倍数；`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8。
 <!-- end id11 -->
 <!-- npu="A3,910b" id18 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：INT4量化结果须以INT32数据类型声明，此时`y`的最后一维必须是`x`最后一维的1/8；不支持直接以INT4数据类型声明输出。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：INT4量化结果须以INT32数据类型声明，`x`的尾轴大小必须是8的倍数；`y`的维度数与`x`一致，除尾轴外的各维大小与`x`一致，尾轴大小为`x`尾轴大小的1/8；不支持直接以INT4数据类型声明输出。
 <!-- end id18 -->
 - 各产品型号支持数据类型说明：
 
