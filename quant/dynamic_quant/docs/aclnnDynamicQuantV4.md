@@ -277,6 +277,11 @@ aclnnStatus aclnnDynamicQuantV4(
       <td>参数的数据类型、数据格式、维度等不在支持的范围内。</td>
     </tr>
     <tr>
+      <td>ACLNN_ERR_INNER</td>
+      <td>561000</td>
+      <td>当前平台不支持该算子（如 Atlas A2/910B 系列），第一阶段入参校验前即返回该错误码，此时 161001/161002 参数校验不执行。</td>
+    </tr>
+    <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
       <td>561101</td>
       <td>内部创建aclOpExecutor失败。</td>
