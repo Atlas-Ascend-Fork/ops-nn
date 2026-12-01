@@ -465,3 +465,594 @@ TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_5)
         EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
     }
 }
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_target_too_small)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{16}, {16}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_weight_mismatch)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{3}, {3}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_ygrad_too_small_none)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("none")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_total_weight_empty)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{0}, {0}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_empty_tensor)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{0, 2}, {0, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{0}, {0}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{0, 2}, {0, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_empty_input_nonempty_output)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{0, 2}, {0, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{0}, {0}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_output_shape_mismatch)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{2, 32}, {2, 32}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_empty_output_nonempty_input)
+{
+    std::string op_type("NLLLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    string compile_info_string = R"({
+                                            "hardware_info": {
+                                                "BT_SIZE": 0,
+                                                "load3d_constraints": "1",
+                                                "Intrinsic_fix_pipe_l0c2out": false,
+                                                "Intrinsic_data_move_l12ub": true,
+                                                "Intrinsic_data_move_l0c2ub": true,
+                                                "Intrinsic_data_move_out2l1_nd2nz": false,
+                                                "UB_SIZE": 196608,
+                                                "L2_SIZE": 33554432,
+                                                "L1_SIZE": 524288,
+                                                "L0A_SIZE": 65536,
+                                                "L0B_SIZE": 65536,
+                                                "L0C_SIZE": 131072,
+                                                "CORE_NUM": 64
+                                            }
+                                        })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{0, 2}, {0, 2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_NE(tiling_func, nullptr);
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
