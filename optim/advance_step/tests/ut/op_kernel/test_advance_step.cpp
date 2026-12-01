@@ -35,12 +35,13 @@ protected:
 
 TEST_F(advance_step_test, test_advance_step_int_0)
 {
-    system("cp -rf "
-           "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./"),
+              0);
 
-    system("chmod -R 755 ./advance_step_data/");
+    ASSERT_EQ(system("chmod -R 755 ./advance_step_data/"), 0);
     // aiv_num 与下方 needCoreNum 一致（ascend910B1 为 40，ascend950pr_9599 为 56）
-    system("cd ./advance_step_data/ && python3 gen_data.py '(16, 1)' '(8, 1)' 'int64' 40");
+    ASSERT_EQ(system("cd ./advance_step_data/ && python3 gen_data.py '(16, 1)' '(8, 1)' 'int64' 40"), 0);
     size_t M = 16;
     size_t N = 8;
     size_t D = N / 2;
@@ -122,11 +123,12 @@ TEST_F(advance_step_test, test_advance_step_int_0)
 // 对应 issue「AdvanceStep kernel 内存越界」的修复验证
 TEST_F(advance_step_test, test_advance_step_int_1)
 {
-    system("cp -rf "
-           "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./");
-    system("chmod -R 755 ./advance_step_data/");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./advance_step_data/"), 0);
     // aiv_num 与下方 needCoreNum 一致（ascend910B1 为 40，ascend950pr_9599 为 56）
-    system("cd ./advance_step_data/ && python3 gen_data.py v1oob 40");
+    ASSERT_EQ(system("cd ./advance_step_data/ && python3 gen_data.py v1oob 40"), 0);
     size_t M = 16;
     size_t N = 8;
 
@@ -207,12 +209,13 @@ TEST_F(advance_step_test, test_advance_step_int_1)
 // numQueries<aivNum 的切分一致），数据与 golden 与单核用例完全相同——见证分区不改变输出
 TEST_F(advance_step_test, test_advance_step_int_4)
 {
-    system("cp -rf "
-           "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./"),
+              0);
 
-    system("chmod -R 755 ./advance_step_data/");
+    ASSERT_EQ(system("chmod -R 755 ./advance_step_data/"), 0);
     // aiv_num 与下方 needCoreNum 一致（ascend910B1 为 40，ascend950pr_9599 为 56）
-    system("cd ./advance_step_data/ && python3 gen_data.py '(16, 1)' '(8, 1)' 'int64' 40");
+    ASSERT_EQ(system("cd ./advance_step_data/ && python3 gen_data.py '(16, 1)' '(8, 1)' 'int64' 40"), 0);
     size_t M = 16;
     size_t N = 8;
 
@@ -295,10 +298,11 @@ static void RunV2Case(bool vectorGather)
     const size_t blockTablesStride = 1000;
     const int64_t blockSize = 128;
 
-    system("cp -rf "
-           "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./");
-    system("chmod -R 755 ./advance_step_data/");
-    system("cd ./advance_step_data/ && python3 gen_data.py v2");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./advance_step_data/"), 0);
+    ASSERT_EQ(system("cd ./advance_step_data/ && python3 gen_data.py v2"), 0);
 
     size_t stateSize = numSeqs * tokenEachReqs * sizeof(int64_t);
     size_t sampledTokenSize = numSeqs * tokenEachReqs * sizeof(int64_t);
@@ -397,10 +401,11 @@ static void RunV2Spec1Case(bool vectorGather)
     const size_t blockTablesStride = 1000;
     const int64_t blockSize = 128;
 
-    system("cp -rf "
-           "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./");
-    system("chmod -R 755 ./advance_step_data/");
-    system("cd ./advance_step_data/ && python3 gen_data.py v2spec1");
+    ASSERT_EQ(system("cp -rf "
+                     "../../../../optim/advance_step/tests/ut/op_kernel/advance_step_data ./"),
+              0);
+    ASSERT_EQ(system("chmod -R 755 ./advance_step_data/"), 0);
+    ASSERT_EQ(system("cd ./advance_step_data/ && python3 gen_data.py v2spec1"), 0);
 
     size_t stateSize = numSeqs * tokenEachReqs * sizeof(int64_t);
     size_t sampledTokenSize = numSeqs * tokenEachReqs * sizeof(int64_t);
