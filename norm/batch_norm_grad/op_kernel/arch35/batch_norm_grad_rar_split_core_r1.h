@@ -55,8 +55,7 @@ public:
         dbetaGm_.SetGlobalBuffer((__gm__ WEIGHT_DTYPE*)(dbeta));
 
         dbetaTmpGm_.SetGlobalBuffer((__gm__ float*)(workspace));
-        dgammaTmpGm_.SetGlobalBuffer((__gm__ float*)(workspace) +
-                                     tilingData_->usedCoreNums * tilingData_->aDimAligned * sizeof(float));
+        dgammaTmpGm_.SetGlobalBuffer((__gm__ float*)(workspace) + tilingData_->usedCoreNums * tilingData_->aDimAligned);
 
         // stg0、stg2相同
         int64_t dyOffset = blkIdx_ * tilingData_->r1Inner * tilingData_->r0Dim * tilingData_->aDim;
