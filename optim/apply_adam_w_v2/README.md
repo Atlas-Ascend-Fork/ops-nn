@@ -40,11 +40,19 @@
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  if(amsgrad) : maxGradNorm = max(maxGradNorm,v_{t})
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t-1}
+  \hat{maxGradNorm}_{t}=\frac{maxGradNorm}{1-\beta_{2}^{t}}
+  $$
+
+  $$
+  if(amsgrad) : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{maxGradNorm}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  $$
+
+  $$
+  otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## 参数说明
@@ -87,13 +95,6 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>maxGradNormOptionalRef</td>
-      <td>输入/输出</td>
-      <td>保存v参数的最大值，公式中的maxGradNorm。</td>
-      <td>FLOAT16、BFLOAT16、FLOAT</td>
-      <td>ND</td>
-    </tr>
-     <tr>
       <td>grad</td>
       <td>输入</td>
       <td>梯度数据，公式中的输入g。</td>
@@ -105,6 +106,13 @@
       <td>输入</td>
       <td>迭代次数，公式中的t。</td>
       <td>INT64、FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>maxGradNormOptionalRef</td>
+      <td>可选输入/输出</td>
+      <td>保存v参数的最大值，公式中的maxGradNorm。此参数在amsgrad为true时必选，在amsgrad为false时可选。</td>
+      <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -160,10 +168,19 @@
 
 ## 约束说明
 
-无
+- 输入张量varRef、mRef、vRef、grad以及maxGradNormOptionalRef（若提供）的shape必须一致；step的元素个数必须为1。
+- 输入张量varRef、mRef、vRef的数据类型必须一致；grad与maxGradNormOptionalRef（若提供）的数据类型必须一致。当varRef、mRef、vRef与grad、maxGradNormOptionalRef的数据类型不一致时，仅支持varRef、mRef、vRef为FLOAT32且grad、maxGradNormOptionalRef为FLOAT16或BFLOAT16的混合精度组合。
+- 当amsgrad为true时，maxGradNormOptionalRef必选，且其shape必须与varRef一致；当amsgrad为false时，maxGradNormOptionalRef可选。
+- max_grad_norm在图侧原型中声明为可选输入（OPTIONAL_INPUT），aclnn接口在amsgrad为true时将其作为条件必选参数处理。
+- 空Tensor：aclnn接口对空的varRef直接返回ACLNN_SUCCESS且不写回结果（workspaceSize置0）；其余张量参数的空Tensor未声明支持；Kernel/图侧（arch35通路）在输入维度为0时tiling阶段返回失败。
+- 支持动态Shape（-1）与动态Rank（-2）。
+- 未声明支持跨参数内存重叠或别名（如varRef与grad同址），调用方应保证各输入张量的存储地址互不重叠。
+- lr、beta1、beta2、weightDecay的取值范围(0,1)为说明性范围，未作为拒绝条件。
+- Kernel/图侧对输入张量的rank未做显式声明；对inf、NaN、次正规数等特殊值未声明特殊处理。
+- Kernel/图侧（GE通路）的入参校验在tiling阶段进行，校验失败返回GRAPH_FAILED，具体错误码未定义；aclnn接口的返回码参见《aclnnApplyAdamWV2》文档。
 
 ## 调用说明
 
-| 调用方式 | 调用样例                                                                   | 说明                                                             |
+| 调用方式 | 样例代码                                                                   | 说明                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn调用 | [test_aclnn_apply_adam_w_v2](./examples/test_aclnn_apply_adam_w_v2.cpp) | 通过[aclnnApplyAdamWV2](./docs/aclnnApplyAdamWV2.md)接口方式调用ApplyAdamWV2算子。    |
+| aclnn API | [test_aclnn_apply_adam_w_v2](./examples/test_aclnn_apply_adam_w_v2.cpp) | 通过[aclnnApplyAdamWV2](./docs/aclnnApplyAdamWV2.md)接口方式调用ApplyAdamWV2算子。    |

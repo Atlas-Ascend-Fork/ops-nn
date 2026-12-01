@@ -28,6 +28,10 @@
 - 计算公式：
 
   $$
+  if(maximize) : g_{t} = - g_{t}
+  $$
+
+  $$
   m_{t}=\beta_{1} m_{t-1}+\left(1-\beta_{1}\right) g_{t} \\
   $$
 
@@ -44,7 +48,19 @@
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  if(amsgrad) : maxGradNorm = max(maxGradNorm, v_{t})
+  $$
+
+  $$
+  \hat{maxGradNorm}_{t}=\frac{maxGradNorm}{1-\beta_{2}^{t}}
+  $$
+
+  $$
+  if(amsgrad) : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{maxGradNorm}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  $$
+
+  $$
+  otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## 函数原型
@@ -108,7 +124,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>varRef（aclTensor*）</td>
         <td>输入/输出</td>
         <td>待计算的权重输入同时也是输出，公式中的θ。</td>
-        <td>-</td>
+        <td>支持空Tensor，直接返回成功，不写回结果。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -277,15 +293,12 @@ aclnnStatus aclnnApplyAdamWV2(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的varRef、mRef、vRef、maxGradNormOptionalRef、grad、step是空指针时。</td>
+      <td>传入的varRef、mRef、vRef、grad、step是空指针时；当amsgrad为true时，传入的maxGradNormOptionalRef是空指针时。</td>
       </tr>
       <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>varRef、mRef、vRef、maxGradNormOptionalRef、grad、step的数据类型不在支持的范围内时。</td>
-      </tr>
-      <tr>
-      <td>varRef、mRef、vRef、maxGradNormOptionalRef、grad、step的数据格式不在支持的范围内时。</td>
       </tr>
       <tr>
       <td>mRef、vRef、grad和varRef的shape不一致时。</td>
@@ -344,8 +357,14 @@ aclnnStatus aclnnApplyAdamWV2(
 
 ## 约束说明
 
-- 输入张量中varRef、mRef、vRef、grad的数据类型必须一致，且数据类型支持FLOAT16、BFLOAT16、FLOAT32。
-- 输入张量中varRef、mRef、vRef、grad的shape必须保持一致。
+- 输入张量中varRef、mRef、vRef的数据类型必须一致；grad与maxGradNormOptionalRef（若提供）的数据类型必须一致。当varRef、mRef、vRef与grad、maxGradNormOptionalRef的数据类型不一致时，仅支持varRef、mRef、vRef为FLOAT32且grad、maxGradNormOptionalRef为FLOAT16或BFLOAT16的混合精度组合。varRef、mRef、vRef、grad、maxGradNormOptionalRef支持的数据类型为FLOAT16、BFLOAT16、FLOAT32。
+- 输入张量中varRef、mRef、vRef、grad以及maxGradNormOptionalRef（若提供）的shape必须保持一致。
+- 当amsgrad为true时，maxGradNormOptionalRef必选，且其shape必须与varRef一致；当amsgrad为false时，maxGradNormOptionalRef可选。max_grad_norm在图侧原型中声明为可选输入（OPTIONAL_INPUT），aclnn接口在amsgrad为true时将其作为条件必选参数处理。
+- 空Tensor：aclnn接口对空的varRef直接返回ACLNN_SUCCESS且不写回结果（workspaceSize置0）；其余张量参数的空Tensor未声明支持；Kernel/图侧（arch35通路）在输入维度为0时tiling阶段返回失败。
+- 支持动态Shape（-1）与动态Rank（-2）。
+- 未声明支持跨参数内存重叠或别名（如varRef与grad同址），调用方应保证各输入张量的存储地址互不重叠。
+- 对inf、NaN、次正规数等特殊值未声明特殊处理；未声明误差容差（精度比较准则）。
+- ACLNN测试用例集（CaseSet）的有限值上界未做覆盖声明，超出该上界的取值行为未做保证。
 - 确定性计算：
   - aclnnApplyAdamWV2默认确定性实现。
 
