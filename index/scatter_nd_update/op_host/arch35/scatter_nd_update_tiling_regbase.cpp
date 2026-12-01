@@ -83,12 +83,17 @@ ge::graphStatus ScatterNdUpdateTiling::GetPlatformInfo()
     OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(opName, "fail to get platform info"), return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     auto aivNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((aivNum <= 0), OP_LOGE(opName, "ScatterNdUpdateTiling fail to get totalCoreNum_."),
+    OP_CHECK_IF((aivNum <= 0),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "core_num", std::to_string(aivNum).c_str(),
+                                                      "the core num obtained from the platform must be positive"),
                 return ge::GRAPH_FAILED);
     totalCoreNum_ = aivNum;
     uint64_t ubSizePlatForm;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE), OP_LOGE(opName, "ub size less than Dcache Size. please check"),
+    OP_CHECK_IF((ubSizePlatForm <= DCACHE_SIZE),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "ub_size", std::to_string(ubSizePlatForm).c_str(),
+                                                      "the UB size obtained from the platform must be greater than "
+                                                      "the Dcache size"),
                 return ge::GRAPH_FAILED);
     // UB Size Need reserve space for Dcache / CCEC Compile Stack.
     ubSize_ = ubSizePlatForm - DCACHE_SIZE;
@@ -268,8 +273,8 @@ ge::graphStatus ScatterNdUpdateTiling::CalculateDerivedParams(const gert::Shape&
     varStorageInAxis_ = outputStorageShapeSize_ / afterAxis_;
     sliceSize = static_cast<uint64_t>(afterAxis_);
 
-    OP_CHECK_IF(CheckShapeForHif4(varDtype_) != ge::GRAPH_SUCCESS, OP_LOGE(opName, "var type hifloat4 check fail."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckShapeForHif4(varDtype_) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(opName, "var type hifloat4 check fail."), return ge::GRAPH_FAILED);
 
     if (context_->GetDeterministic() == 1 && indicesAxis_ > 1) {
         OP_CHECK_IF(!Ops::NN::OpTiling::IsSimtSupported(context_),
@@ -315,7 +320,9 @@ ge::graphStatus ScatterNdUpdateTiling::CheckShapeForHif4(ge::DataType varDtype)
     OP_CHECK_IF(CheckNpuArch() != ge::GRAPH_SUCCESS, OP_LOGE(opName, "npu 960DT check fail."), return ge::GRAPH_FAILED);
     // hif4 仅支持连续输入：非连续分支的 outputStorageShapeSize_ 为首维行数语义（不随两两打包折半）
     // aclnn 侧 CheckContiguousSupport 保持一致，tiling 层对称拦截
-    OP_CHECK_IF(IsContiguous_ != 1, OP_LOGE(opName, "The var of hifloat4 dtype only support contiguous input."),
+    OP_CHECK_IF(IsContiguous_ != 1,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "var", "non-contiguous",
+                                                      "the var of hifloat4 dtype only supports contiguous input"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(isAscend960DT_ && afterAxis_ % TWO != 0,
                 OP_LOGE(opName, "The number of vars in each line must be an even number."), return ge::GRAPH_FAILED);
@@ -342,7 +349,8 @@ ge::graphStatus ScatterNdUpdateTiling::GetShapeAttrsInfo()
 
     // 验证和获取 var 的基本信息
     ge::graphStatus status = ValidateVarInfo(var, varOriginShape);
-    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "ValidateVarInfo failed"), return status);
+    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "ValidateVarInfo failed"),
+                    return status);
 
     const gert::Tensor* indices = context_->GetInputTensor(INPUT_IDX_INDICES);
     OP_CHECK_NULL_WITH_CONTEXT(context_, indices);
@@ -351,22 +359,25 @@ ge::graphStatus ScatterNdUpdateTiling::GetShapeAttrsInfo()
 
     // 验证和获取 indices 的基本信息
     status = ValidateIndicesInfo(indices, indiceShape, indiceDims);
-    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "ValidateIndicesInfo failed"), return status);
+    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "ValidateIndicesInfo failed"),
+                    return status);
 
     // 处理内存连续性
     if (context_->InputIsView(INPUT_IDX_VAR)) {
         auto varViewStride = context_->GetInputStride(INPUT_IDX_VAR);
         if (varViewStride != nullptr && varViewStride->GetDimNum() != 0) {
             status = HandleNonContiguousCase(var, varOriginShape);
-            OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "HandleNonContiguousCase failed"),
-                            return status);
+            OP_TILING_CHECK(status != ge::GRAPH_SUCCESS,
+                            OP_LOGE_WITHOUT_REPORT(opName, "HandleNonContiguousCase failed"), return status);
         } else {
             status = HandleContiguousCase();
-            OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "HandleContiguousCase failed"), return status);
+            OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "HandleContiguousCase failed"),
+                            return status);
         }
     } else {
         status = HandleContiguousCase();
-        OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "HandleContiguousCase failed"), return status);
+        OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "HandleContiguousCase failed"),
+                        return status);
     }
 
     const gert::Tensor* updates = context_->GetInputTensor(INPUT_IDX_UPDATES);
@@ -375,11 +386,13 @@ ge::graphStatus ScatterNdUpdateTiling::GetShapeAttrsInfo()
 
     // 验证和获取 updates 的基本信息
     status = ValidateUpdatesInfo(updates, updateShape);
-    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "ValidateUpdatesInfo failed"), return status);
+    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "ValidateUpdatesInfo failed"),
+                    return status);
 
     // 计算派生参数
     status = CalculateDerivedParams(varOriginShape, indiceShape, updateShape);
-    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE(opName, "CalculateDerivedParams failed"), return status);
+    OP_TILING_CHECK(status != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName, "CalculateDerivedParams failed"),
+                    return status);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -420,7 +433,10 @@ ge::graphStatus ScatterNdUpdateTiling::CheckScatterNdUpdateTensorShape(const ger
 void ScatterNdUpdateTiling::BlockTiling()
 {
     auto typeSize = ge::GetSizeByDataType(updateDtype_);
-    OP_CHECK_IF(typeSize == 0, OP_LOGE(opName, "typeSize is 0"), return);
+    OP_CHECK_IF(typeSize == 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "updateDtype", Ops::Base::ToString(updateDtype_).c_str(),
+                                                      "the byte size of the update dtype must be positive"),
+                return);
     alignFactor = Ops::Base::GetUbBlockSize(context_) / typeSize;
     auto blockFactor = Ops::Base::CeilDiv(updateShapeSize, static_cast<uint64_t>(totalCoreNum_));
     auto blockAlignFactor = Ops::Base::CeilDiv(blockFactor, alignFactor) * alignFactor;
@@ -443,14 +459,19 @@ ge::graphStatus ScatterNdUpdateTiling::UbTiling()
     auto indiceNum = indiceShapeSize / rankSize_;
     sliceSize = updateShapeSize / indiceNum;
     OP_CHECK_IF(sliceSize == static_cast<uint64_t>(0),
-                OP_LOGE(opName, "sliceSize %lu is zero. please check.", sliceSize), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "sliceSize", std::to_string(sliceSize).c_str(),
+                                                      "the number of update elements per index must be greater than 0"),
+                return ge::GRAPH_FAILED);
     auto updateTypeSize = ge::GetSizeByDataType(updateDtype_);
     indiceDtype_ = context_->GetInputDesc(INPUT_IDX_INDICES)->GetDataType();
     auto indiceTypeSize = ge::GetSizeByDataType(indiceDtype_);
     // sliceUb : the required size of UB for one scatter operation;
     auto sliceUb = sliceSize * updateTypeSize + rankSize_ * indiceTypeSize;
     sliceUb = Ops::Base::CeilDiv(static_cast<uint64_t>(sliceUb), alignFactor) * alignFactor;
-    OP_CHECK_IF(updateTypeSize == 0, OP_LOGE(opName, "updateTypeSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(updateTypeSize == 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "updateDtype", Ops::Base::ToString(updateDtype_).c_str(),
+                                                      "the byte size of the update dtype must be positive"),
+                return ge::GRAPH_FAILED);
     if (sliceUb > halfUbSize) {
         // for scatter operator. At least  rank size index need to be move in UB.
         ubTilingSize = (halfUbSize - rankSize_ * indiceTypeSize) / updateTypeSize;
@@ -469,7 +490,9 @@ ge::graphStatus ScatterNdUpdateTiling::SortTiling()
         return ge::GRAPH_SUCCESS;
     }
     OP_CHECK_IF(sliceSize == static_cast<uint64_t>(0),
-                OP_LOGE(opName, "sliceSize %lu is zero. please check.", sliceSize), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "sliceSize", std::to_string(sliceSize).c_str(),
+                                                      "the number of update elements per index must be greater than 0"),
+                return ge::GRAPH_FAILED);
     int64_t ubBlockSize = Ops::Base::GetUbBlockSize(context_);
 
     // 分核策略：每个核平分行数
@@ -1037,7 +1060,8 @@ ge::graphStatus ScatterNdUpdateTiling::DoOpTiling()
         }
     }
     ge::graphStatus status = SetStride();
-    OP_CHECK_IF(ge::GRAPH_SUCCESS != status, OP_LOGE(opName, "SetStride failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ge::GRAPH_SUCCESS != status, OP_LOGE_WITHOUT_REPORT(opName, "SetStride failed."),
+                return ge::GRAPH_FAILED);
     SetTilingData();
     return ge::GRAPH_SUCCESS;
 }
