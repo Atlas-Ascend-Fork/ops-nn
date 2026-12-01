@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <algorithm>
 #include "log/log.h"
 #include "op_common/log/log.h"
 #include "util/shape_util.h"
@@ -210,7 +211,10 @@ ge::graphStatus InferShapeRange4BroadcastGradientArgs(gert::InferShapeRangeConte
 
     int64_t x1Max = (x1_range->GetMax()->GetDimNum() == 0U) ? 0 : x1_range->GetMax()->GetDim(0);
     int64_t x2Max = (x2_range->GetMax()->GetDimNum() == 0U) ? 0 : x2_range->GetMax()->GetDim(0);
-    int64_t outMax = x1Max > x2Max ? x1Max : x2Max;
+    int64_t outMax = (Ops::Base::IsUnknownRank(*x1_range->GetMax()) || Ops::Base::IsUnknownRank(*x2_range->GetMax()) ||
+                      x1Max == UNKNOWN_DIM || x2Max == UNKNOWN_DIM) ?
+                         UNKNOWN_DIM :
+                         std::max(x1Max, x2Max);
 
     y1_range->GetMax()->SetDimNum(1);
     y1_range->GetMax()->SetDim(0, outMax);
