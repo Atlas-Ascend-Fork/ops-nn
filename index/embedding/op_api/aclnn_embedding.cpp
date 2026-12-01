@@ -19,6 +19,7 @@
 #include "opdev/common_types.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/format_utils.h"
+#include "opdev/framework_op.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_log.h"
@@ -275,6 +276,7 @@ aclnnStatus aclnnEmbeddingGetWorkspaceSize(const aclTensor* weight, const aclTen
     }
 
     const aclTensor* embeddingResult = nullptr;
+    bool copyToUnalignedOut = false;
     if (IsUseNoContiguous(weight, indices, out)) {
         embeddingResult = CalNoContiguous(weight, indices, uniqueExecutor.get());
     } else {
@@ -293,7 +295,15 @@ aclnnStatus aclnnEmbeddingGetWorkspaceSize(const aclTensor* weight, const aclTen
                                                          uniqueExecutor.get());
         } else {
             if (CheckEmbeddingKernel(weight, indices)) {
-                embeddingResult = l0op::Embedding(weightContiguous, indicesContiguous, uniqueExecutor.get());
+                auto weightView = uniqueExecutor->CreateView(
+                    weightContiguous, weightContiguous->GetViewShape(), weightContiguous->GetStorageShape(),
+                    weightContiguous->GetViewStrides(), weightContiguous->GetViewOffset());
+                CHECK_RET(weightView != nullptr, ACLNN_ERR_INNER_NULLPTR);
+                // Keep the tiling TensorV2 offset consistent with the ACL view on older CANN packages.
+                weightView->GetTensor()->SetOffset(weightView->GetViewOffset());
+                embeddingResult = l0op::Embedding(weightView, indicesContiguous, uniqueExecutor.get());
+                copyToUnalignedOut = IsContiguous(out) &&
+                                     (out->GetViewOffset() * op::TypeSize(out->GetDataType())) % sizeof(uint64_t) != 0;
             } else {
                 embeddingResult = l0op::GatherV2(weightContiguous, EMBEDDING_DIM, indicesContiguous,
                                                  uniqueExecutor.get());
@@ -303,8 +313,14 @@ aclnnStatus aclnnEmbeddingGetWorkspaceSize(const aclTensor* weight, const aclTen
     CHECK_RET(embeddingResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     // 如果出参out是非连续Tensor，需要把计算完的连续Tensor转非连续
-    auto viewCopyResult = l0op::ViewCopy(embeddingResult, out, uniqueExecutor.get());
-    CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (copyToUnalignedOut) {
+        // ViewCopy can alias the result to out after tiling; preserve the aligned SIMT output buffer.
+        auto copyRet = op::CopyNpuToNpu(embeddingResult, out, uniqueExecutor.get());
+        CHECK_RET(copyRet == ACLNN_SUCCESS, copyRet);
+    } else {
+        auto viewCopyResult = l0op::ViewCopy(embeddingResult, out, uniqueExecutor.get());
+        CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
 
     // 固定写法，获取计算过程中需要使用的workspace大小
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();

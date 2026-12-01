@@ -28,6 +28,23 @@ protected:
     static void TearDownTestCase() { cout << "embedding_test TearDown" << endl; }
 };
 
+TEST_F(l2_embedding_test, regbase_contiguous_weight_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    for (int64_t offset : {1, 2, 4, 8}) {
+        SCOPED_TRACE(offset);
+        for (int64_t outputOffset : {0, 1, 2, 4, 8}) {
+            SCOPED_TRACE(outputOffset);
+            auto weightDesc = TensorDesc({7, 8}, ACL_INT8, ACL_FORMAT_ND, {8, 1}, offset, {8, 16});
+            auto indicesDesc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{0, 3, 6});
+            auto outDesc = TensorDesc({3, 8}, ACL_INT8, ACL_FORMAT_ND, {8, 1}, outputOffset, {4, 16});
+            auto ut = OP_API_UT(aclnnEmbedding, INPUT(weightDesc, indicesDesc), OUTPUT(outDesc));
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+}
+
 // normal
 TEST_F(l2_embedding_test, case_1)
 {
