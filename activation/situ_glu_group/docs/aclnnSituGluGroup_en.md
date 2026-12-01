@@ -99,8 +99,8 @@ aclnnStatus aclnnSituGluGroupGetWorkspaceSize(
     const aclTensor *weightOptional,
     const aclTensor *groupIndexOptional,
     int64_t          dim,
-    float            beta,
-    float            linearBeta,
+    double           beta,
+    double           linearBeta,
     bool             activateLeft,
     int64_t          groupListType,
     const aclTensor *out,
@@ -183,20 +183,20 @@ aclnnStatus aclnnSituGluGroup(
       <td>-</td>
     </tr>
     <tr>
-      <td>beta (float)</td>
+      <td>beta (double)</td>
       <td>Input</td>
       <td>The beta input in the formula, the scaling factor of the SiTU gated part.</td>
-      <td>It must be a finite non-zero value. beta is of type float and must be within the float32 range (|beta| ≤ 3.4028e38); values outside this range become ±inf, and passing 0 or a non-finite value (±inf/NaN) returns a parameter validation failure.</td>
+      <td>It must be a non-zero value.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>linearBeta (float)</td>
+      <td>linearBeta (double)</td>
       <td>Input</td>
       <td>linearBeta in the formula, the scaling coefficient of linear tanh in the up path. If the value is less than or equal to 0, no transformation is performed on the up path.</td>
-      <td>It must be a finite value. linearBeta is of type float and must be within the float32 range (|linearBeta| ≤ 3.4028e38); values outside this range become ±inf, and passing a non-finite value (±inf/NaN) returns a parameter validation failure. If the value is less than or equal to 0, no transformation is performed on the up path.</td>
+      <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -279,8 +279,8 @@ aclnnStatus aclnnSituGluGroup(
       <td>x or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of x or out is not within the supported range.</td>
     </tr>
     <tr>
@@ -296,12 +296,6 @@ aclnnStatus aclnnSituGluGroup(
       <td>The data type of out does not match that of x.</td>
     </tr>
     <tr>
-      <td>The value of beta is 0 (the formula divides by beta).</td>
-    </tr>
-    <tr>
-      <td>beta or linearBeta is a non-finite value (outside the float32 range, i.e. ±inf or NaN).</td>
-    </tr>
-    <tr>
       <td>The data type of weight is not FLOAT, or the number of weight elements is not equal to the product of the dimensions of x before the dim axis.</td>
     </tr>
     <tr>
@@ -309,9 +303,6 @@ aclnnStatus aclnnSituGluGroup(
     </tr>
     <tr>
       <td>groupListType is not 0 or 1.</td>
-    </tr>
-    <tr>
-      <td>out is a non-contiguous tensor.</td>
     </tr>
   </tbody></table>
 
@@ -361,7 +352,7 @@ aclnnStatus aclnnSituGluGroup(
 ## Constraints
 
 - Deterministic computation: aclnnSituGluGroup defaults to a deterministic implementation.
-- beta must be a finite non-zero value and linearBeta must be a finite value, and both must be within the float32 range (|v| ≤ 3.4028e38); passing 0 or a non-finite value (±inf/NaN) returns a parameter validation failure. weightOptional and groupIndexOptional are optional inputs; set them to nullptr if not passed.
+- beta must be a non-zero value. weightOptional and groupIndexOptional are optional inputs; set them to nullptr if not passed.
 - groupListType supports 0 (cumsum mode) and 1 (count mode); the default is 0. Any other value returns a parameter validation failure.
 - When groupIndexOptional is passed, its elements must be greater than or equal to 0: the total is sum(group_index) in count mode, and group_index[-1] in cumsum mode (intermediate elements are not used and monotonicity is not required). A zero total means realBs = 0: no row is written and the whole output is undefined. If the total exceeds the row count, realBs is clamped to the row count. Only the first realBs rows are written; the content of the remaining rows is undefined, and the caller must apply masking.
 - This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
@@ -457,8 +448,8 @@ int main()
                                       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     int64_t dim = -1;
-    float beta = 1.0f;
-    float linear_beta = 0.0f;
+    double beta = 1.0;
+    double linear_beta = 0.0;
     bool activate_left = true;
     // group_list_type: 0 is cumsum mode; 1 is count mode.
     int64_t group_list_type = 1;

@@ -129,11 +129,18 @@ def _f32_sigmoid_subnormal_mask(gate):
 
     算子 kernel 按 fp32 计算 sigmoid，当 |sigmoid| < fp32 最小正规数时被 flush-to-zero，
     进而 situ_a=0、y=0；若 weight=±inf 则 0×inf=NaN。golden 主计算保留 float64，这里仅
-    用 fp32 结果判定该下溢区，用于与算子该边界行为对齐（见 weight=-inf 用例）。
+    用 fp32 结果判定该下溢区，用于与算子该边界行为对齐（见 weight=±inf 用例）。
     """
     with np.errstate(over="ignore", under="ignore", invalid="ignore"):
         sig32 = np.float32(1.0) / (np.float32(1.0) + np.exp(-gate.astype(np.float32)))
     return np.abs(sig32) < _F32_MIN_NORMAL
+
+
+def _as_f32_attr(value):
+    """beta/linearBeta 在算子侧按 float32 承载；这里做同样的收窄（超 float32 值域溢出为
+    ±inf），使 golden 与算子的非有限属性行为一致（不再按 float64 全量程计算）。"""
+    with np.errstate(over="ignore", invalid="ignore"):
+        return float(np.float32(value))
 
 
 def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
@@ -151,6 +158,8 @@ def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
     # （fp16/bf16→fp32、fp32→fp64），这里若降回 float32 就等于把框架抬上去的精度
     # 又砍回来（kernel/golden.py:793-799 明确点名的反模式）；最终由 _cast_out 降到
     # 目标 dtype。
+    beta = _as_f32_attr(beta)
+    linear_beta = _as_f32_attr(linear_beta)
     xf = x_np.astype(np.float64)
     h = xf.shape[d] // 2
     first, second = np.split(xf, [h], axis=d)
@@ -160,7 +169,7 @@ def _ref(x, weight, dim, beta, linear_beta, activate_left, target):
         # 用 fp32 sigmoid 的下溢掩码复现算子边界：算子按 fp32 算 sigmoid，|sigmoid| 落入
         # fp32 次正规/下溢区时 flush-to-zero → situ_a=0 → y=0；此时若 weight=±inf，则
         # 0×inf=NaN。float64 golden 会保留这些极小值并算出 ±inf，需在此处置 0 才能与算子
-        # 一致（见 weight=-inf 用例）。其余量级仍用 float64 sigmoid 保持精度。
+        # 一致（见 weight=±inf 用例）。其余量级仍用 float64 sigmoid 保持精度。
         sig = 1.0 / (1.0 + np.exp(-gate))
         sig = np.where(_f32_sigmoid_subnormal_mask(gate), 0.0, sig)
         situ_a = beta * np.tanh(gate / beta) * sig
@@ -303,10 +312,10 @@ def _fill_group_index(
     if n == 0:
         return
     if hasattr(group_index, "stride") and any(s == 0 for s in group_index.stride()):
-        # broadcast（stride-0）张量：所有视图元素共享同一存储位，copy_ 写入重叠内存会直
-        # 接报错，只能写入单一共享值。golden 与算子读取同一视图，两侧语义一致：cumsum
-        # 模式总量即该共享值；count 模式总量为 numel*共享值（整除向下取整，若因此触发截
-        # 断，由 _apply_group_truncation / pre_compare 统一裁剪比对）。
+        # broadcast（stride-0）张量：所有视图元素共享同一存储位，copy_ 写入重叠内存会直接报错，
+        # 只能写入单一共享值。golden 与算子读取同一视图，两侧语义一致：cumsum 模式总量即该共享值；
+        # count 模式总量为 numel*共享值（整除向下取整，若触发截断由 _apply_group_truncation /
+        # pre_compare 统一裁剪比对）。
         if _resolve_group_list_type(group_list_type) == GROUP_LIST_TYPE_CUMSUM:
             shared = target
         else:
@@ -433,6 +442,8 @@ class _SituGluGroupTorchCompose:
     def _forward(x, weight, dim, beta, linear_beta, activate_left):
         import torch
 
+        beta = _as_f32_attr(beta)
+        linear_beta = _as_f32_attr(linear_beta)
         xf = x.float()
         nd = xf.dim()
         d = dim % nd
