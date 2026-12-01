@@ -11,12 +11,17 @@
 set -e
 RELEASE_TARGETS=("ophost" "opapi" "onnxplugin" "opgraph" "tfplugin")
 
-export BASE_PATH=$(
-  cd "$(dirname $0)"
-  pwd
-)
+BASE_PATH=$(cd -- "$(dirname -- "$0")" && pwd)
+export BASE_PATH
 
-SUPPORT_COMPUTE_UNIT_SHORT=($(cmake -P ${BASE_PATH}/cmake/query.cmake Value ASCEND_ALL_COMPUTE_UNIT 2>&1))
+source "${BASE_PATH}/install_deps.sh"
+
+set +u
+if ! check_dependencies_silent "$@"; then
+  exit 1
+fi
+
+SUPPORT_COMPUTE_UNIT_SHORT=($(cmake -P "${BASE_PATH}/cmake/query.cmake" Value ASCEND_ALL_COMPUTE_UNIT 2>&1))
 # 对SUPPORT_COMPUTE_UNIT_SHORT按字符串长度从长到短排序，避免前缀匹配时出错
 SUPPORT_COMPUTE_UNIT_SHORT=($(printf '%s\n' "${SUPPORT_COMPUTE_UNIT_SHORT[@]}" | awk '{print length($0) " " $0}' | sort -rn | cut -d ' ' -f2-))
 TRIGER_UTS=()
@@ -32,13 +37,6 @@ SUPPORTED_LONG_OPTS=(
   "simulator" "bisheng_flags=" "kernel_template_input=" "module_extension=" "noaclnn" "mssanitizer" "rule_launch=" "ccache=" "torch_extension" "pkg-type="
   "ut_mode=" "ut_timeout="
 )
-
-source "./install_deps.sh"
-
-set +u
-if ! check_dependencies_silent "$@"; then
-  exit 1
-fi
 
 in_array() {
   local needle="$1"
@@ -125,10 +123,7 @@ check_option_validity() {
 }
 
 dotted_line="----------------------------------------------------------------"
-export BASE_PATH=$(
-  cd "$(dirname $0)"
-  pwd
-)
+
 export BUILD_PATH="${BASE_PATH}/build"
 export BUILD_OUT_PATH="${BASE_PATH}/build_out"
 REPOSITORY_NAME="nn"
