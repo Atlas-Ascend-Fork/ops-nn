@@ -151,7 +151,11 @@ for log_dir_path in log_dirs:
         if not start_match or not main_func_match:
             continue
 
-        start_time = datetime.strptime(start_match.group(1), TIME_FORMAT)
+        try:
+            start_time = datetime.strptime(start_match.group(1), TIME_FORMAT)
+        except ValueError:
+            print(f"Invalid build log start timestamp: {log_file}")
+            continue
         op = main_func_match.group(1)
         if op == "conv3dv2":
             op = "conv3d_v2"
@@ -168,13 +172,17 @@ for log_dir_path in log_dirs:
             )
             exe_match = EXE_TIME_RE.search(last_line)
             if end_match and exe_match:
-                end_time = datetime.strptime(end_match.group(1), TIME_FORMAT)
-                stats = all_stats[soc_name][op]
-                stats["intervals"].append((start_time, end_time))
-                exe_time = int(exe_match.group(1))
-                stats["sum_exe_time"] += exe_time
-                stats["max_exe_time"] = max(stats["max_exe_time"], exe_time)
-                has_valid_end = True
+                try:
+                    end_time = datetime.strptime(end_match.group(1), TIME_FORMAT)
+                except ValueError:
+                    print(f"Invalid build log end timestamp: {log_file}")
+                else:
+                    stats = all_stats[soc_name][op]
+                    stats["intervals"].append((start_time, end_time))
+                    exe_time = int(exe_match.group(1))
+                    stats["sum_exe_time"] += exe_time
+                    stats["max_exe_time"] = max(stats["max_exe_time"], exe_time)
+                    has_valid_end = True
 
         if not has_valid_end:
             all_stats[soc_name][op]["fail"] += 1
