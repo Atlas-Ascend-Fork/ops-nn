@@ -1184,7 +1184,10 @@ uint64_t ScatterUpdateTiling::GetTilingKey() const
     uint32_t scatterDmaKey = isUseScatterDma_ + isCastIndices_;
     if (isSimt_ && isUpdateScalar_ == 0) {
         auto varDtypeKeyFind = DTYPE_SIZE_KEY.find(varTypeSize_);
-        OP_CHECK_IF((varDtypeKeyFind == DTYPE_SIZE_KEY.end()), OP_LOGE(opName, "varTypeSize Error, please check."),
+        OP_CHECK_IF((varDtypeKeyFind == DTYPE_SIZE_KEY.end()),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName, "var", std::to_string(varTypeSize_).c_str(),
+                                                          "dtype size of var must be one of 1/2/4/8 bytes, check "
+                                                          "the dtype of input var"),
                     return ge::GRAPH_FAILED);
         varDtypeKey = varDtypeKeyFind->second;
     }

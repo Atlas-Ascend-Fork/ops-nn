@@ -14,6 +14,7 @@
  */
 
 #include "scatter_add_tiling_base.h"
+#include "error_util.h"
 #include <vector>
 #include "platform/platform_info.h"
 #include "scatter_add_tiling.h"
@@ -132,7 +133,10 @@ ge::graphStatus ScatterAddTiling::getRestAvailableSize(uint64_t sampleNum, uint6
                                                        ge::DataType idType) const
 {
     int64_t indicesDtypeSize = ge::GetSizeByDataType(idType);
-    OP_CHECK_IF(indicesDtypeSize <= 0, OP_LOGE(opName_, "get indicesType size fail."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(indicesDtypeSize <= 0,
+                OP_LOGE_FOR_INVALID_DTYPE(opName_, "indices", std::to_string(static_cast<int32_t>(idType)).c_str(),
+                                          "[DT_INT32(3), DT_INT64(9)]"),
+                return ge::GRAPH_FAILED);
     auto ubBlock = Ops::Base::GetUbBlockSize(context_);
     uint64_t occupy = sampleNum * Ops::Base::CeilAlign(valueTypeBytes * postAxisSize, static_cast<uint64_t>(ubBlock)) +
                       sampleNum * Ops::Base::CeilAlign(FLOAT_BYTES * postAxisSize, static_cast<uint64_t>(ubBlock)) +
@@ -200,9 +204,9 @@ ge::graphStatus ScatterAddTiling::GetShapeAttrsInfo()
         isUpdateScalar_ = 1;
     } else {
         OP_CHECK_IF(CheckUpdatesShape(varShape, indiceShape, updateShape) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(opName_, "update shape check failed."), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(opName_, "update shape check failed."), return ge::GRAPH_FAILED);
     }
-    OP_CHECK_IF(CheckInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE(opName_, "input dtype check failed."),
+    OP_CHECK_IF(CheckInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(opName_, "input dtype check failed."),
                 return ge::GRAPH_FAILED);
 
     isSimt_ = varShape_[1] * varTypeSize_ < VAR_TAIL_DIM_SIZE; // 128
@@ -252,7 +256,11 @@ ge::graphStatus ScatterAddTiling::CheckInputDtype()
         return ge::GRAPH_FAILED;
     }
     indicesDtypeSize_ = ge::GetSizeByDataType(indicesDtype_);
-    OP_CHECK_IF(indicesDtypeSize_ <= 0, OP_LOGE(opName_, "get indicesDtype size fail."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        indicesDtypeSize_ <= 0,
+        OP_LOGE_FOR_INVALID_DTYPE(opName_, "indices", std::to_string(static_cast<int32_t>(indicesDtype_)).c_str(),
+                                  "[DT_INT32(3), DT_INT64(9)]"),
+        return ge::GRAPH_FAILED);
     auto dataPtr = context_->GetInputDesc(VAR_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, dataPtr);
     varDtype_ = dataPtr->GetDataType();
@@ -265,7 +273,11 @@ ge::graphStatus ScatterAddTiling::CheckInputDtype()
         return ge::GRAPH_FAILED;
     }
     varTypeSize_ = ge::GetSizeByDataType(varDtype_);
-    OP_CHECK_IF(varTypeSize_ <= 0, OP_LOGE(opName_, "get dataType size fail."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(varTypeSize_ <= 0,
+                OP_LOGE_FOR_INVALID_DTYPE(opName_, "var", std::to_string(static_cast<int32_t>(varDtype_)).c_str(),
+                                          "[DT_FLOAT(5), DT_FLOAT16(4), DT_INT32(1), DT_INT8(2), DT_UINT8(3), "
+                                          "DT_BF16(6)]"),
+                return ge::GRAPH_FAILED);
     auto updatePtr = context_->GetInputDesc(UPDATES_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, updatePtr);
     auto updatesType = updatePtr->GetDataType();
@@ -628,7 +640,8 @@ ge::graphStatus ScatterAddTiling::TilingSimdNotSupportAtomicAddCompute(bool supp
 ge::graphStatus ScatterAddTiling::TilingCopyCompute()
 {
     castTypeSize_ = ge::GetSizeByDataType(ge::DT_INT32);
-    OP_CHECK_IF(castTypeSize_ <= 0, OP_LOGE(opName_, "get dataType size fail."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(castTypeSize_ <= 0, ReportTilingExecutionFailure(opName_, "failed to get size of dtype DT_INT32"),
+                return ge::GRAPH_FAILED);
     ubFactor_ = Ops::Base::FloorAlign(ubSize_ / BUFFER_NUM / (castTypeSize_ + varTypeSize_),
                                       static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_)));
 

@@ -198,3 +198,30 @@ TEST_F(ScatterAddTiling, ScatterAdd_tiling_ascendc_varFp32_indiceInt32_determini
 
     ExecuteTestCase(scatterAddOpsParamInfos, 1);
 }
+
+// updates维度数不满足"indicesDimNum + varDimNum - 1"约束，触发CheckUpdatesShape上报与外层透传日志
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_ascendc_updates_dimnum_invalid_failed)
+{
+    ScatterAddOpsParamInfos scatterAddOpsParamInfos;
+    scatterAddOpsParamInfos.indiceDtype = ge::DT_INT32;
+    scatterAddOpsParamInfos.varDtype = ge::DT_UINT8;
+    scatterAddOpsParamInfos.indiceShape = {{65, 133}, {65, 133}};
+    // updates应为4维(2+3-1)，构造5维触发形状约束检查
+    scatterAddOpsParamInfos.updateShape = {{65, 133, 1, 130, 2}, {65, 133, 1, 130, 2}};
+    scatterAddOpsParamInfos.varShape = {{191, 1, 130}, {191, 1, 130}};
+
+    ExecuteTestCase(scatterAddOpsParamInfos, 0, ge::GRAPH_FAILED);
+}
+
+// var使用白名单外dtype(DT_DOUBLE)，触发CheckInputDtype上报与外层透传日志
+TEST_F(ScatterAddTiling, ScatterAdd_tiling_ascendc_var_dtype_invalid_failed)
+{
+    ScatterAddOpsParamInfos scatterAddOpsParamInfos;
+    scatterAddOpsParamInfos.indiceDtype = ge::DT_INT32;
+    scatterAddOpsParamInfos.varDtype = ge::DT_DOUBLE;
+    scatterAddOpsParamInfos.indiceShape = {{65, 133}, {65, 133}};
+    scatterAddOpsParamInfos.updateShape = {{65, 133, 1, 130}, {65, 133, 1, 130}};
+    scatterAddOpsParamInfos.varShape = {{191, 1, 130}, {191, 1, 130}};
+
+    ExecuteTestCase(scatterAddOpsParamInfos, 0, ge::GRAPH_FAILED);
+}
