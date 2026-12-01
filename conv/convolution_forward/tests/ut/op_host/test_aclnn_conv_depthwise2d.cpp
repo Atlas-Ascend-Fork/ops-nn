@@ -445,7 +445,7 @@ TEST_F(conv_depthwise2d_test, test_nullptr_error)
 
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR); // 平台切换后UT异常，临时下架
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
 }
 
 // Bias Nullptr
@@ -482,34 +482,35 @@ TEST_F(conv_depthwise2d_test, test_bias_nullptr)
 }
 
 // shape > 0  input/weight
-// TEST_F(conv_depthwise2d_test, test_shape_error_1) {
-//   vector<int64_t> inp_dims = {-2, 16, 32, 16};
-//   vector<int64_t> weight_dims = {16, 1, -3, -3};
-//   vector<int64_t> kernelSize_dims = {3, 3};
-//   vector<int64_t> bias_dims = {16};
-//   vector<int64_t> strides_dims = {1, 1};
-//   vector<int64_t> padding_dims = {1, 1};
-//   vector<int64_t> dilation_dims = {1, 1};
-//   vector<int64_t> output_dims = {2, 16, 32, 16};
+TEST_F(conv_depthwise2d_test, test_shape_error_1)
+{
+    vector<int64_t> inp_dims = {-2, 16, 32, 16};
+    vector<int64_t> weight_dims = {16, 1, -3, -3};
+    vector<int64_t> kernelSize_dims = {3, 3};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> strides_dims = {1, 1};
+    vector<int64_t> padding_dims = {1, 1};
+    vector<int64_t> dilation_dims = {1, 1};
+    vector<int64_t> output_dims = {2, 16, 32, 16};
 
-//   auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
-//   auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
-//   auto kernelSize_desc = IntArrayDesc(kernelSize_dims);
-//   auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
-//   auto strides_desc = IntArrayDesc(strides_dims);
-//   auto padding_desc = IntArrayDesc(padding_dims);
-//   auto dilation_desc = IntArrayDesc(dilation_dims);
-//   auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto kernelSize_desc = IntArrayDesc(kernelSize_dims);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(0, 2);
+    auto strides_desc = IntArrayDesc(strides_dims);
+    auto padding_desc = IntArrayDesc(padding_dims);
+    auto dilation_desc = IntArrayDesc(dilation_dims);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW);
 
-//   auto ut = OP_API_UT(aclnnConvDepthwise2d,  // host api第二段接口名称
-//                       INPUT(inp_desc, weight_desc, kernelSize_desc, bias_desc, strides_desc, padding_desc,
-//                             dilation_desc),  // host api输入
-//                       OUTPUT(output_desc), cubeMathType);
+    auto ut = OP_API_UT(aclnnConvDepthwise2d, // host api第二段接口名称
+                        INPUT(inp_desc, weight_desc, kernelSize_desc, bias_desc, strides_desc, padding_desc,
+                              dilation_desc), // host api输入
+                        OUTPUT(output_desc), cubeMathType);
 
-//   uint64_t workspace_size = 0;
-//   aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);  // check op graph
-//   EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-// }
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
 
 // shape > 0 stride/padding/dilation
 TEST_F(conv_depthwise2d_test, test_shape_error_2)

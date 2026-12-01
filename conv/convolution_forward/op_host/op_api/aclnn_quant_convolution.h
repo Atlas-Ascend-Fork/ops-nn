@@ -47,6 +47,10 @@ extern "C" {
  * int64的数组，数组长度支持input_dim - 2 或 （input_dim - 2）* 2，例：quant conv2d的padding数组的有效长度支持2维或4维
  * @param [in] dilation: kernel中元素的间隔，>1代表空洞卷积
  * int64的数组，数组长度需等于input_dim - 2，例：quant conv2d的dilation数组的有效长度是2维
+ * @param [in] transposed: 预留参数，表示是否为转置量化卷积
+ * bool，目前暂不支持，传入false即可
+ * @param [in] outputPadding: 预留参数，表示转置卷积情况下，对输出所有边的填充
+ * int64的数组，非转置卷积情况下忽略该属性配置，目前暂不支持，传入空指针nullptr即可
  * @param [in] groups：分组数，表示从输入通道到输出通道的块链接个数
  * int64，大于0，且能被input和output的通道数整除，且input通道数 = weight通道数*groups
  * @param [in] offsetx：量化因子，表示量化缩放时对值域的偏移量

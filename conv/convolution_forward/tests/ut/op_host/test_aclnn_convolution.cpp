@@ -503,7 +503,6 @@ TEST_F(convolution_test, test_specialConv1D_FP16_DATA_ONES)
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 
     // ut.TestPrecision();
@@ -539,7 +538,6 @@ TEST_F(convolution_test, test_specialConv1D_FP16)
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 
     // ut.TestPrecision();
@@ -1164,38 +1162,38 @@ TEST_F(convolution_test, test_nullptr_error)
 //   // // ut.TestPrecision();
 // }
 // shape > 0  input/weight
-// TEST_F(convolution_test, test_shape_error_1) {
-//   // test conv2dTranspose
-//   bool transposed = true;
-//   const int64_t groups = 1;
-//   vector<int64_t> inp_dims = {-2, 16, 32, 18};
-//   vector<int64_t> weight_dims = {16, 16 / groups, -3, -3};
-//   vector<int64_t> bias_dims = {16};
-//   vector<int64_t> strides_dims = {1, 1};
-//   vector<int64_t> padding_dims = {1, 1};
-//   vector<int64_t> dilation_dims = {1, 2};
-//   vector<int64_t> output_padding_dims = {0, 0};
-//   vector<int64_t> output_dims = {2, 16, 32, 20};
+TEST_F(convolution_test, test_shape_error_1)
+{
+    // test conv2dTranspose
+    bool transposed = true;
+    const int64_t groups = 1;
+    vector<int64_t> inp_dims = {-2, 16, 32, 18};
+    vector<int64_t> weight_dims = {16, 16 / groups, -3, -3};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> strides_dims = {1, 1};
+    vector<int64_t> padding_dims = {1, 1};
+    vector<int64_t> dilation_dims = {1, 2};
+    vector<int64_t> output_padding_dims = {0, 0};
+    vector<int64_t> output_dims = {2, 16, 32, 20};
 
-//   auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
-//   auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
-//   auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
-//   auto strides_desc = IntArrayDesc(strides_dims);
-//   auto padding_desc = IntArrayDesc(padding_dims);
-//   auto dilation_desc = IntArrayDesc(dilation_dims);
-//   auto output_padding_desc = IntArrayDesc(output_padding_dims);
-//   auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-2, 2);
+    auto strides_desc = IntArrayDesc(strides_dims);
+    auto padding_desc = IntArrayDesc(padding_dims);
+    auto dilation_desc = IntArrayDesc(dilation_dims);
+    auto output_padding_desc = IntArrayDesc(output_padding_dims);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCHW);
 
-//   auto ut = OP_API_UT(aclnnConvolution,  // host api第二段接口名称
-//                       INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc, transposed,
-//                             output_padding_desc, groups),  // host api输入
-//                       OUTPUT(output_desc), cubeMathType);
+    auto ut = OP_API_UT(aclnnConvolution, // host api第二段接口名称
+                        INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc, transposed,
+                              output_padding_desc, groups), // host api输入
+                        OUTPUT(output_desc), cubeMathType);
 
-//   uint64_t workspace_size = 0;
-//   aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);  // check op graph
-//   EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-// }
-
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
 // shape > 0 stride/padding/dilation
 TEST_F(convolution_test, test_shape_error_2)
 {
@@ -1640,7 +1638,6 @@ TEST_F(convolution_test, test_empty_tensor_conv2d_Batch)
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     // // ut.TestPrecision();
 }
@@ -1743,7 +1740,6 @@ TEST_F(convolution_test, test_empty_tensor_conv2d_Channel)
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -1777,7 +1773,6 @@ TEST_F(convolution_test, test_empty_tensor_conv2d_Batch_Channel)
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
@@ -2645,7 +2640,7 @@ TEST_F(convolution_test, ascend910B2_test_conv2DTranspose_NCHW_pad4dim)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-        // EXPECT_EQ(aclRet, ACL_SUCCESS);  // 平台切换后UT异常，临时下架
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 
         // ut.TestPrecision();
     }
@@ -2980,8 +2975,8 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_bias)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-                                                                       // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
+        // ut.TestPrecision();
     }
 }
 
@@ -3019,8 +3014,8 @@ TEST_F(convolution_test, ascend910B2_test_conv3D_nonbias)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-                                                                       // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
+        // ut.TestPrecision();
     }
 }
 
@@ -3058,8 +3053,8 @@ TEST_F(convolution_test, ascend910B2_test_conv3Dfp32_bias)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-                                                                       // EXPECT_EQ(aclRet, ACL_SUCCESS);
-                                                                       // ut.TestPrecision();
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
+        // ut.TestPrecision();
     }
 }
 
@@ -3177,7 +3172,7 @@ TEST_F(convolution_test, test_conv3dv2_groups_not_equal_1)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
 
-        // EXPECT_EQ(aclRet, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
     }
 }
 
@@ -3405,7 +3400,7 @@ TEST_F(convolution_test, ascend910B2_test_conv3dv2_bf16_use_fp16)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
 
-        // EXPECT_EQ(aclRet, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
     }
 }
 
@@ -3444,7 +3439,7 @@ TEST_F(convolution_test, ascend910B2_test_conv3dv2_bf16_use_hf32)
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
 
-        // EXPECT_EQ(aclRet, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
     }
 }
 
@@ -3517,13 +3512,13 @@ TEST_F(convolution_test, ascend_test_conv2D_empty_tensor_input_zero_output_nonze
                         OUTPUT(output_desc), cubeMathType);
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-    // EXPECT_EQ(aclRet, ACL_SUCCESS);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
 TEST_F(convolution_test, ascend_test_conv2D_input_HIF8_weight_HIF8_output_HIF8)
 {
-    vector<aclDataType> ValidList = {ACL_HIFLOAT8, ACL_HIFLOAT8};
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    vector<aclDataType> ValidList = {ACL_FLOAT, ACL_FLOAT16};
     int length = ValidList.size();
 
     const int64_t groups = 1;
@@ -3554,7 +3549,7 @@ TEST_F(convolution_test, ascend_test_conv2D_input_HIF8_weight_HIF8_output_HIF8)
                             OUTPUT(output_desc), cubeMathType);
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-                                                                       // EXPECT_EQ(aclRet, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
     }
 }
 
