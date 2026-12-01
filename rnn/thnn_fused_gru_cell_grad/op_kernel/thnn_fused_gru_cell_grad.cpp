@@ -17,6 +17,7 @@
 #include "arch35/thnn_fused_gru_cell_grad_base.h"          // base 模板（Branch-0）
 #include "arch35/thnn_fused_gru_cell_grad_group.h"         // group 模板（Branch-1）
 #include "arch35/thnn_fused_gru_cell_grad_empty.h"         // empty 模板（Branch-2）
+#include "arch35/thnn_fused_gru_cell_grad_db.h"            // db CUDA 序复刻归约（isBias=1）
 
 template <bool isGroup, bool isEmptyTensor>
 __global__ __aicore__ void thnn_fused_gru_cell_grad(
@@ -44,18 +45,33 @@ __global__ __aicore__ void thnn_fused_gru_cell_grad(
                 &pipe);
         op.Process();
     } else if constexpr (isGroup) {
-        // tilingKey=1：Phase 1 2D 分核 → SyncAll → Phase 2 RA（读共用 TilingData）
+        // tilingKey=1：Phase 1 2D 分核 → SyncAll → db CUDA 序归约（读 Phase 1 落 GM 的 dgate）
         GET_TILING_DATA_WITH_STRUCT(ThnnFusedGruCellGradTilingData, tilingData, tiling);
         ThnnFusedGruCellGradGroupKernel<DTYPE_GRAD_HY> op;
         op.InitGroup(gradHy, storage, gradInputGates, gradHiddenGates, gradHx, gradInputBias, gradHiddenBias, workspace,
                      &tilingData, &pipe);
         op.ProcessGroup();
+        if (tilingData.isBias == 1) {
+            AscendC::SyncAll(); // dgate 全部落 GM 后再进 db 归约
+            pipe.Reset(); // 释放主链 TBuf 并复位分配池：db pass 复用同一 pipe 从 UB 起点重配（评审意见：消除双 TPipe
+                          // 同存活）
+            ThnnFusedGruCellGradDbKernel<DTYPE_GRAD_HY> dbOp;
+            dbOp.Init(gradInputGates, gradHiddenGates, gradInputBias, gradHiddenBias, &tilingData, &pipe, workspace);
+            dbOp.Process();
+        }
     } else {
-        // tilingKey=0：A(H) 条带分核 + 核内二分缓存树
+        // tilingKey=0：A(H) 条带分核 → SyncAll → db CUDA 序归约
         GET_TILING_DATA_WITH_STRUCT(ThnnFusedGruCellGradTilingData, tilingData, tiling);
         ThnnFusedGruCellGradBaseKernel<DTYPE_GRAD_HY> op;
         op.Init(gradHy, storage, gradInputGates, gradHiddenGates, gradHx, gradInputBias, gradHiddenBias, &tilingData,
                 &pipe);
         op.Process();
+        if (tilingData.isBias == 1) {
+            AscendC::SyncAll(); // dgate 全部落 GM 后再进 db 归约（host 已 SetScheduleMode(1)）
+            pipe.Reset();       // 释放主链 TBuf 并复位分配池：db pass 复用同一 pipe 从 UB 起点重配
+            ThnnFusedGruCellGradDbKernel<DTYPE_GRAD_HY> dbOp;
+            dbOp.Init(gradInputGates, gradHiddenGates, gradInputBias, gradHiddenBias, &tilingData, &pipe, workspace);
+            dbOp.Process();
+        }
     }
 }

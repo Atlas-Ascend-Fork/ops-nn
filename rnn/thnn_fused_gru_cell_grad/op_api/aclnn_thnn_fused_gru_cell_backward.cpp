@@ -27,7 +27,8 @@ using namespace op;
 
 // 芯片门控：本算子 kernel 仅编 arch35（Ascend950/RegBase）。A2/A3 等非 RegBase 芯片在
 // GWS 入口直接拒绝，替代走到 L0 kernel 查找失败（561003）的晦涩报错。
-// 判定用仓公共封装 Ops::NN::AclnnUtil::IsRegbase（common/inc/op_api/aclnn_util.h）。
+// 判定用仓公共封装 Ops::NN::AclnnUtil::IsRegbase（common/inc/op_api/aclnn_util.h）；
+// 错误码与孪生正向算子一致（ACLNN_ERR_PARAM_INVALID = 161002）。
 
 namespace {
 
@@ -127,10 +128,13 @@ aclnnStatus aclnnThnnFusedGruCellBackwardGetWorkspaceSize(
         aclnnThnnFusedGruCellBackward, DFX_IN(gradHy, storage, hasBias),
         DFX_OUT(gradInputGatesOut, gradHiddenGatesOut, gradHxOut, gradInputBiasOutOptional, gradHiddenBiasOutOptional));
 
-    if (!Ops::NN::AclnnUtil::IsRegbase()) {
-        OP_LOGE(ACLNN_ERR_INNER, "aclnnThnnFusedGruCellBackward does not support current soc version");
-        return ACLNN_ERR_INNER;
-    }
+    // 芯片版本控制：kernel 为 RegBase 原生实现，非 RegBase 平台直接拦截。
+    // 错误码与检查时机对齐孪生正向算子 thnn_fused_gru_cell（ACLNN_ERR_PARAM_INVALID，
+    // CREATE_EXECUTOR 之前入口即拒），同仓同族算子同一拒绝口径。
+    OP_CHECK(
+        Ops::NN::AclnnUtil::IsRegbase(),
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ThnnFusedGruCellBackward only supports RegBase platforms, e.g. Ascend950."),
+        return ACLNN_ERR_PARAM_INVALID);
 
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);

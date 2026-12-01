@@ -42,7 +42,7 @@
 
   $$\mathrm{ghx}_{b,j} = go_{b,j} \cdot z_{b,j}$$
 
-  输出拼接（$\big\|$ 表沿 dim=1 拼接）与归约：
+  输出拼接（$\big\|$ 表示沿dim=1拼接）与归约：
 
   $$\mathrm{grad\_input\_gates} = [\,\mathrm{grg} \;\big\|\; \mathrm{gig} \;\big\|\; \mathrm{gin}\,] \in \mathbb{R}^{B \times 3H}$$
 
@@ -233,8 +233,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>gradHy、storage、gradInputGatesOut、gradHiddenGatesOut、gradHxOut、workspaceSize、executor存在空指针；或 hasBias=true 时 gradInputBiasOutOptional、gradHiddenBiasOutOptional 存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4"> ACLNN_ERR_PARAM_INVALID </td>
-      <td rowspan="4"> 161002 </td>
+      <td rowspan="7"> ACLNN_ERR_PARAM_INVALID </td>
+      <td rowspan="7"> 161002 </td>
       <td>gradHy或storage的数据类型不在支持的范围之内（仅支持FLOAT、FLOAT16、BFLOAT16）。</td>
     </tr>
     <tr>
@@ -247,9 +247,13 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>storage的shape不满足 (B, 5H) 约束（B维与gradHy不一致或第二维不为5*H）。</td>
     </tr>
     <tr>
-      <td> ACLNN_ERR_INNER </td>
-      <td> 561000 </td>
-      <td>当前芯片非 ascend950 系列（IsRegbase 门控拒绝：本算子仅支持 ascend950）。</td>
+      <td>输出的数据类型与gradHy不一致（gradInputGatesOut、gradHiddenGatesOut、gradHxOut必检；gradInputBiasOutOptional、gradHiddenBiasOutOptional在hasBias=true时检查）。</td>
+    </tr>
+    <tr>
+      <td>输出的shape与派生期望不符（gradInputGatesOut、gradHiddenGatesOut期望(B, 3H)，gradHxOut期望(B, H)，两路bias在hasBias=true时期望(3H,)）。</td>
+    </tr>
+    <tr>
+      <td>当前芯片非Ascend 950PR&Ascend 950DT系列产品（IsRegbase 门控拒绝：本算子仅支持Ascend 950PR&Ascend 950DT系列产品）。</td>
     </tr>
     </tbody></table>
 
@@ -283,7 +287,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 
 - 数据类型：gradHy与storage的数据类型须一致，仅支持FLOAT、FLOAT16、BFLOAT16。所有输出数据类型与gradHy保持一致。
 
-- 数据格式：输入和输出仅支持ND。
+- 数据格式：推荐使用ND。接口不校验Tensor的数据格式属性，非ND格式将按ND数据布局处理。
 
 - 维度约束：gradHy与storage须为2维，且storage的shape须满足 (B, 5H)，即storage第二维为gradHy第二维（H）的5倍，B维与gradHy一致。
 

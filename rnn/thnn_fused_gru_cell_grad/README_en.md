@@ -62,3 +62,7 @@ English | [简体中文](./README.md)
     |---------|---------|------|
     | aclnn API | [test_aclnn_thnn_fused_gru_cell_grad.cpp](examples/arch35/test_aclnn_thnn_fused_gru_cell_grad.cpp) | Invoke the ThnnFusedGruCellGrad operator through the [aclnnThnnFusedGruCellBackward](docs/aclnnThnnFusedGruCellBackward.md) interface |
     | GE graph mode | - | Invoke the ThnnFusedGruCellGrad operator by constructing a graph through the [operator IR](op_graph/thnn_fused_gru_cell_grad_proto.h) |
+
+## Test Asset Execution Notes
+
+- When the ST suites (three CSVs under `tests/st/arch35/` plus `tests/assets/golden.py`) are executed through TTK, the cross_check L2 criterion declared by the golden requires the **third_party torch leg to be online**: a remote XPU server (specified via `--config`) must provide the `torch` provider (TorchRefImpl executes `aten::_thnn_fused_gru_cell_backward` remotely). Without the third-party service, cases fail with `GOLDEN_FAILURE (third_party unavailable)` — this is an unmet runtime precondition rather than an operator or case defect; two-party runs (mix_tolerance) are unaffected.

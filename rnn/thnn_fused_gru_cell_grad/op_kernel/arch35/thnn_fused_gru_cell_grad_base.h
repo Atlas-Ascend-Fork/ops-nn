@@ -61,6 +61,9 @@ protected:
     __aicore__ inline void CopyOutElewise(int32_t share, AscendC::GlobalTensor<D_T>& gm, int64_t rIdx0, uint32_t rChunk,
                                           int64_t aOff, uint32_t aLen, int64_t rowW);
     __aicore__ inline void CopyOutBias(int64_t aOff, uint32_t aLen);
+    // MTE3 落地栅栏：消费最后一个 chunk 的 pending MTE3_MTE2 SetFlag，
+    // 保证本核 GM 写（dgate/ghx）全部落地（db pass MTE2 读前置条件）
+    __aicore__ inline void FenceMte3();
 
     // preRegion 份额槽位寻址（share i 起点 = preBase_ + i × preBufSize 字节）
     __aicore__ inline __ubuf__ D_T* SlotD_T(int32_t share) const;
@@ -452,60 +455,48 @@ __aicore__ inline void ThnnFusedGruCellGradBaseKernel<D_T>::CopyOutBias(int64_t 
 }
 
 // ---------------------------------------------------------------------------
-// Process：idle 早退 → 外层 A 条带循环 × 内层 R 循环（isBias=1 走 Phase A/B
-//   主尾配对 + 二分缓存树 + 树根输出；isBias=0 仅逐元素主链 R 顺序平铺）。
+// Process：idle 早退 → 外层 A 条带循环 × 内层 R 循环（逐元素主链；isBias=1 时
+//   六段 bias tile 仅作门梯度缩位源，db 归约由独立 db pass（CUDA 序复刻）完成，
+//   核内不再做二分树/ReduceSum/PostElewise/bias 拷出）。
 //   同步插入点：同型事件严格 Set→Wait 交替；MTE3_V 循环边缘跳过。
 // ---------------------------------------------------------------------------
 template <typename D_T>
 __aicore__ inline void ThnnFusedGruCellGradBaseKernel<D_T>::Process()
 {
     if (idle_) {
-        return; // cnt == 0：idle 核零计算零 IO
+        return; // cnt == 0：idle 核零计算零 IO（db pass 由入口 SyncAll 后另行分派）
     }
-    copyinInFlight_ = false;  // 首个 chunk 的 CopyIn 无前序在飞输出
-    biasOutInFlight_ = false; // 首个 A 条带的 PostElewise 无前序在飞 bias 输出
+    copyinInFlight_ = false; // 首个 chunk 的 CopyIn 无前序在飞输出
     const int64_t aLast = aStart_ + aCnt_ - 1;
+
+    // 动态特化（dynamicCompileStatic）下 tiling 字段全部成为编译期常量，ccec 会对
+    // 固定行程数的 R 循环做软流水/旋转变换，实测（2026-11-23，B2043-2049×H4097 b16）
+    // 该变换把 CastUp 源槽位错转一级、稳态行以 fp32 域数据写出（GE 图执行每 chunk
+    // 仅前 11 行正确；eager/kernel 路由同 tiling 全对）。volatile 使行程数在编译期
+    // 不可知，软流水/展开等静态循环变换无从决策；运行期取值恒等于 mTotal_，数值零
+    // 变化（指针比较类 guard 会被编译器按分支版本化特化击穿，实测无效）。
+    volatile int64_t mTotalRuntime = mTotal_;
 
     for (int64_t aLoop = aStart_; aLoop <= aLast; ++aLoop) {
         const int64_t aOff = aLoop * aUnit_; // aLoopIdx = aSplitChunkIdx
         const uint32_t aLen = static_cast<uint32_t>((H_ - aOff < aUnit_) ? (H_ - aOff) : aUnit_); // 尾 A 块 valid
-
-        if (td_->isBias == 1) {
-            // ── Phase A/B 主尾配对（主流程；M=rLoopCntTotal,
-            //    P=bisectionPos_, T=bisectionTail_）──
-            for (int64_t i = 0; i < bisectionPos_; ++i) {
-                if (i < bisectionTail_) {
-                    ProcessOneChunk(i, aOff, aLen, biasTile_);                 // 主块 → B6..B11
-                    ProcessOneChunk(i + bisectionPos_, aOff, aLen, tailTile_); // 尾块 → B12..B17
-                    // 主+尾 六段相加（sum merge=Add；totalElems = rUbFactor × lane，
-                    // 两 tile 的 stale 行均已在各自 S6 清零）
-                    MergeTmpBufVf(biasTile_, tailTile_, static_cast<uint32_t>(td_->rUbFactor) * lane_);
-                } else {
-                    ProcessOneChunk(i, aOff, aLen, biasTile_); // Phase B 独立块
-                }
-                ReduceChunkAndCache(i); // ReduceSum→cacheBuf[GetCacheID(i)]，DoCaching
-            }
-
-            // ── A 条带末尾：树根六段缩位 → postBuf → 两路 3 段 valid 写 GM ──
-            // MTE3_V WAR：上轮 CopyOutBias 读完 postBuf 才允许本轮覆写（首轮跳 Wait）
-            if (biasOutInFlight_) {
-                AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(evMte3ToV_);
-            }
-            BiasPostElewise<D_T>(cachePtr_, postPtr_, cacheCount_, aUnit_); // 树根→postBuf
-            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(evVToMte3_);       // RAW: V → MTE3
-            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(evVToMte3_);
-            CopyOutBias(aOff, aLen);
-            if (aLoop != aLast) { // 末轮跳 Set（此后无覆写）
-                AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(evMte3ToV_);
-                biasOutInFlight_ = true;
-            }
-        } else {
-            // ── isBias=0：无归约，R 顺序平铺（无配对、无树、无 bias 输出——
-            //    两路 (0,) 空张量不写；六段 bias tile 仍作门梯度缩位源）──
-            for (int64_t i = 0; i < mTotal_; ++i) {
-                ProcessOneChunk(i, aOff, aLen, biasTile_);
-            }
+        // ── 逐元素主链 R 顺序平铺（六段 bias tile 作门梯度缩位源；db 归约独立 pass）──
+        for (int64_t i = 0; i < mTotalRuntime; ++i) {
+            ProcessOneChunk(i, aOff, aLen, biasTile_);
         }
+    }
+    FenceMte3(); // 主链 GM 写落地（db pass 读前置；idle 核无 pending 内部自防）
+}
+
+// ── MTE3 落地栅栏（db pass 前置）：最后 chunk 的 CopyOut 后已 SetFlag<MTE3_MTE2>
+//    （copyinInFlight_），此处 WaitFlag 消费——本核 dgate/ghx GM 写全部完成。
+//    idle 核（零 chunk）无 pending Set，直接跳过（WaitFlag 会挂死）。
+//    跨核可见性由入口 SyncAll 保证（每核各自先落地再过栅栏）。──
+template <typename D_T>
+__aicore__ inline void ThnnFusedGruCellGradBaseKernel<D_T>::FenceMte3()
+{
+    if (copyinInFlight_) {
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(evMte3ToMte2_);
     }
 }
 
