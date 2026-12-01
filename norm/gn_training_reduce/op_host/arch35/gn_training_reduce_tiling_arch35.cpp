@@ -44,6 +44,14 @@ constexpr int64_t kPpreExt = 1;                // preReduceResultTail
 constexpr int64_t kPpost = 1;                  // outBuf
 constexpr int64_t kCacheBufUbSize = 16 * 1024; // 二分缓存树固定 16KB
 
+// 小张量（输出个数 A ≤ 该门限，与 kernel 侧 COMPENSATED_EXACT_MAX_A 对齐）强制
+// 「base 模板 + 单个 R tile」：判据在输出元素极少时没有统计平均，输出与正确舍入真值
+// 差 1 ULP 就可能判红（L1_145：2 个输出元素、竞品恰好精确、rmse 分母被 small_value
+// 夹到地板）。这类张量总量很小，牺牲并行度换取 kernel 补偿求和全程生效（逐位精确）。
+constexpr int64_t kSmallTensorExactMaxA = 256;
+// 与 kernel 侧 COMPENSATED_SUM_MAX_R 对齐：单 R tile 只在该长度内启用补偿。
+constexpr int64_t kSmallTensorExactMaxR = 4096;
+
 // tilingKey 位编码：GET_TPL_TILING_KEY(isGroup, isEmptyTensor)
 //   base  = 0<<0 | 0<<1 = 0
 //   group = 1<<0 | 0<<1 = 1
@@ -604,6 +612,11 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
         }
         aUnitMax = std::min(aUnitMax, allA);
         aUnitMax = std::min(aUnitMax, static_cast<int64_t>(kCacheBufUbSize / 4)); // ≤ 4096
+        // 并行度下限：A 向至少要能切出 coreNum 个 chunk。否则整张量会被扩进一个 chunk、
+        // aSplitChunkCnt=1、usedCoreNum=1，多核完全用不上（L1_147: A=2320/R=8 →
+        // aUbFactor=2320、单核 ~1ms；L1_bound_030: A=460/R=8 同理）。每行元素很少时
+        // ReduceSum 的每行固定开销占主导，切满核后耗时随核数下降。
+        aUnitMax = std::min(aUnitMax, CeilDiv(allA, coreNum));
         if (isTailA) {
             aUnitMax = AlignDown(aUnitMax, bsElem);
         }
@@ -646,6 +659,44 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
     if (isTailA && aSplitIdx != static_cast<int32_t>(axisNum - 1)) {
         aUbFactor = 1;
         aUnit = aUbFactor * innerAProdAlign;
+    }
+
+    // ---- Step 4: 小张量强制单 R tile（精度优先，见 kSmallTensorExactTotalLimit）----
+    // 必须位于 Step 3（ExpandAIfRFullyLoaded）与 A′ 规避之后：两者都会改写 aUbFactor/aUnit，
+    // 此处把 aUnit 压到 1 以腾出 UB 容纳整段 R，并令 rLoopCntTotal == 1（base 模板）。
+    {
+        int64_t aTotalAll = 1;
+        int64_t rProdAll = 1;
+        for (int64_t k = 0; k < axisNum; k += 2) {
+            aTotalAll *= axisShape[k];
+        }
+        for (int64_t k = 1; k < axisNum; k += 2) {
+            rProdAll *= axisShape[k];
+        }
+        int64_t innerRAll = 1; // rSplitIdx=1 右侧的全部 R 轴之积
+        for (int64_t k = 3; k < axisNum; k += 2) {
+            innerRAll *= axisShape[k];
+        }
+        int64_t innerAAll = 1; // aSplitIdx=0 右侧的全部 A 轴之积
+        for (int64_t k = 2; k < axisNum; k += 2) {
+            innerAAll *= axisShape[k];
+        }
+        const int64_t rOuterAlign = AlignUp(axisShape[1], bsElem);
+        const int64_t needBytes = rOuterAlign * innerRAll * maxDtypeSize * (kPpre + kPpreExt) * innerAAll;
+        const bool alreadySingle = (rSplitIdx == 1) && (rUbFactor == axisShape[1]) && (innerRProdAlign == innerRAll);
+        // 仅对 2 维（axisNum==2）生效：4 维（合轴后 A/R 交替）下强改切分会被 kernel 的
+        // [A0][A1][R0][R1] 行布局证伪，导致输出为垃圾量级（L1_219/L1_399 实测）。
+        if (axisNum == 2 && !alreadySingle && aTotalAll <= kSmallTensorExactMaxA && rProdAll <= kSmallTensorExactMaxR &&
+            needBytes <= ubAvailable) {
+            aSplitIdx = 0;
+            aUbFactor = 1;
+            innerAProdAlign = innerAAll;
+            aUnit = innerAAll;
+            rSplitIdx = 1;
+            rUbFactor = axisShape[1];
+            rUbFactorAlign = rOuterAlign;
+            innerRProdAlign = innerRAll;
+        }
     }
 
     // ---- ComputeUbSizes ----

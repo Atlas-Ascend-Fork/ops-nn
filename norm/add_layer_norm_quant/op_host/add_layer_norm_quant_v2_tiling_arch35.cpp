@@ -26,6 +26,8 @@ constexpr uint64_t USR_WORKSPACE_SIZE_910B = 1;
 
 constexpr uint64_t UB_RESERVED_BYTE = 256;
 constexpr int32_t MAX_ROW_STEP = 255;
+// 与 kernel 侧 MEAN_REFINE_GROUP 一致（全量通路 mean 精修按组做向量/标量/向量三阶段）
+constexpr int32_t MEAN_REFINE_GROUP = 8;
 
 constexpr uint32_t TILING_REGBASE_PREFIX = 8000;
 // full-load: 000, welford: 100
@@ -108,6 +110,86 @@ int64_t AddLayerNormQuantV2RegbaseTiling::GetExtraBroadcastBiasBufNum() const
     return (this->biasType_ == BIAS_TYPE::BROADCAST_BIAS) ? 1 : 0;
 }
 
+// ================= 短行（2<=cols<=128）列转置通路 UB 预算 =================
+// kernel 侧该通路按 [cols][R] 列主序驻留 x1/x2/bias、dev、y，并在出口用 TransDataTo5HD
+// 转回行主序。这里按与 kernel 完全一致的口径估算 UB 常驻字节，用于：
+//   1) 选定单 tile 行数 R（64/32/16，必须是 16 的倍数，TransDataTo5HD 按 16 行一组工作）；
+//   2) 在 full-load tiling 判定时把该通路的字节计入 ubAvaliable，UB 放不下则回退 welford。
+constexpr int64_t V2_SMALL_COLS_MAX = 128;
+constexpr int64_t V2_SMALL_COLS_ROW_CANDIDATES[] = {64, 32, 16};
+// 与 kernel 侧 SMALL_COLS_Y_PAD 无关，这里只用于保守估计 padding 余量
+constexpr int64_t V2_SMALL_COLS_EXTRA_SLACK = 2048;
+
+static int64_t V2SmallColsNative(int64_t cols, int64_t dtSizeX1)
+{
+    int64_t rTileBase = 32 / dtSizeX1; // fp32→8, fp16/bf16→16
+    return Ops::Base::CeilDiv(cols, rTileBase) * rTileBase;
+}
+
+static int64_t V2SmallColsRowPad(int64_t cols)
+{
+    // int8 输出每行按 32B（32 个 int8）对齐
+    return Ops::Base::CeilDiv(cols, static_cast<int64_t>(32)) * static_cast<int64_t>(32);
+}
+
+static int64_t V2SmallColsUbBytes(int64_t cols, int64_t rows, int64_t dtSizeX1, int64_t paramCnt)
+{
+    int64_t native = V2SmallColsNative(cols, dtSizeX1);
+    int64_t pad = V2SmallColsRowPad(cols);
+    int64_t bytes = 0;
+    bytes += 3 * cols * rows * dtSizeX1;         // inBuf: x1/x2/bias 列主序
+    bytes += cols * rows * sizeof(float);        // xdBuf: dev
+    bytes += native * rows * dtSizeX1;           // xSrc
+    bytes += native * rows * dtSizeX1;           // lnSrc
+    bytes += pad * rows * sizeof(float);         // ySrc（static）/ yd（dynamic）
+    bytes += native * rows * dtSizeX1;           // xRow
+    bytes += native * rows * dtSizeX1;           // lnRow
+    bytes += pad * rows * sizeof(float);         // yRow
+    bytes += pad * rows;                         // y1Row
+    bytes += pad * rows;                         // y2Row（无 scale2 时实际不分配，按上界计）
+    bytes += paramCnt * 2 * pad * sizeof(float); // 周期量化参数向量
+    bytes += 2 * rows * sizeof(float);           // outScale 每行标量（dynamic）
+    bytes += V2_SMALL_COLS_EXTRA_SLACK;
+    return bytes;
+}
+
+// 返回选定的 tile 行数；0 表示 UB 放不下，需要回退 welford。
+int64_t AddLayerNormQuantV2RegbaseTiling::TryApplySmallColsFullLoadTiling(int64_t quantBufSize, int64_t weightBufSize,
+                                                                          int64_t broadcastBiasBufSize,
+                                                                          int64_t paramCnt)
+{
+    if (this->cols_ <= 1 || this->cols_ > V2_SMALL_COLS_MAX) {
+        return 0;
+    }
+    int64_t avail = static_cast<int64_t>(this->ubSize_) -
+                    (quantBufSize + weightBufSize + broadcastBiasBufSize + static_cast<int64_t>(UB_RESERVED_BYTE));
+    int64_t chosen = 0;
+    for (int64_t rows : V2_SMALL_COLS_ROW_CANDIDATES) {
+        int64_t need = V2SmallColsUbBytes(this->cols_, rows, this->dtSizeX1_, paramCnt);
+        OP_LOGW("TryApplySmallColsFullLoadTiling", "rows=%ld need=%ld avail=%ld", rows, need, avail);
+        if (need <= avail) {
+            chosen = rows;
+            break;
+        }
+    }
+    if (chosen == 0) {
+        OP_LOGW("TryApplySmallColsFullLoadTiling", "cols=%ld no feasible tile rows, fallback welford", this->cols_);
+        return 0;
+    }
+
+    int64_t tmpBinaryAddNum = (this->cols_ > this->vlFp32_) ? FindFloorPowerTwo(this->cols_) : this->vlFp32_;
+    this->rowsPerLoop_ = (this->rowsPerCore_ <= MAX_ROW_STEP) ? this->rowsPerCore_ : MAX_ROW_STEP;
+    this->colsPerLoop_ = this->cols_;
+    this->colsLoopCount_ = 1;
+    this->colsTail_ = this->colsPerLoop_;
+    this->binaryAddNum_ = tmpBinaryAddNum;
+    ComputeBinaryAddVars();
+    this->smallColsRows_ = chosen;
+    this->ubTilingPolicy_ = UB_TILING_POLICY::FULL_LOAD;
+    OP_LOGW("TryApplySmallColsFullLoadTiling", "cols=%ld use small-cols path with tile rows=%ld", this->cols_, chosen);
+    return chosen;
+}
+
 void AddLayerNormQuantV2RegbaseTiling::ApplyFullLoadTilingResult(int64_t rowStep, int64_t binaryAddNum)
 {
     this->rowsPerLoop_ = (rowStep <= this->rowsPerCore_) ? rowStep : this->rowsPerCore_;
@@ -118,6 +200,7 @@ void AddLayerNormQuantV2RegbaseTiling::ApplyFullLoadTilingResult(int64_t rowStep
 
     this->binaryAddNum_ = binaryAddNum;
     ComputeBinaryAddVars();
+    this->smallColsRows_ = 0;
     this->ubTilingPolicy_ = UB_TILING_POLICY::FULL_LOAD;
 }
 
@@ -136,6 +219,7 @@ void AddLayerNormQuantV2RegbaseTiling::SetTilingDataAndTilingKeyAndWorkSpace(
     tiling->set_binaryAddLastNum(this->binaryAddLastNum_);
     tiling->set_eps(this->eps_);
     tiling->set_outputX(this->needOutputX_);
+    tiling->set_smallColsRows(this->smallColsRows_);
 
     uint32_t tilingKey = TILING_REGBASE_PREFIX;
     if (this->ubTilingPolicy_ == UB_TILING_POLICY::WELFORD) {
@@ -262,6 +346,13 @@ bool AddLayerNormQuantV2RegbaseTiling::GetPlatformInfo()
                 return false);
     OP_CHECK_IF((this->aivCoreNum_ <= 0),
                 OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "socCoreNums_ less or equal than zero, please check."),
+                return false);
+    OP_CHECK_IF((this->blockSize_ == 0),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "blockSize is zero, please check platform info."),
+                return false);
+    OP_CHECK_IF((this->vecRegSize_ == 0 || this->vlFp32_ == 0),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "vecRegSize is zero or smaller than float size, please check platform info."),
                 return false);
 
     OP_LOGW("GetPlatformInfo", "aivCoreNum: %u, ubSize: %lu, blockSize: %u, vecRegSize: %u", this->aivCoreNum_,
@@ -476,6 +567,9 @@ bool AddLayerNormQuantV2RegbaseTiling::DoUbTiling()
 
 bool AddLayerNormQuantV2RegbaseTiling::CheckDynQuantFullLoadTiling()
 {
+    // meanScratchBuf（精确跨 lane 归约 scratch+lo）必须计入 UB 预算，见 CheckDynQuantWelfordTiling
+    int64_t meanScratchBytes = static_cast<int64_t>(2 * MEAN_REFINE_GROUP * this->vlFp32_ + 2 * MEAN_REFINE_GROUP + 8) *
+                               sizeof(float);
     int64_t blkFp32Nums = this->blockSize_ / sizeof(float);
     int64_t tmpBinaryAddNum = (this->cols_ > this->vlFp32_) ? FindFloorPowerTwo(this->cols_) : this->vlFp32_;
 
@@ -486,8 +580,18 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckDynQuantFullLoadTiling()
 
     // broadcast bias 在 kernel 中只申请 1 份（不随 bufferNum/rowStep 放大），作为固定开销扣除
     int64_t broadcastBiasBufSize = GetExtraBroadcastBiasBufNum() * this->dtSizeX1_ * this->colsAligned_;
+    // 短行列转置通路：UB 需求独立于 rowStep，先把该通路的字节计入预算并确定 tile 行数。
+    // dynamic 的 rowsPerCore==1 多核场景走 useWs 归并，kernel 不使用列转置通路。
+    bool dynUseWs = (this->rowsPerCore_ == 1 && this->usedCoreNum_ > 1);
+    int64_t smallColsParamCnt = ConditionalIncreaseOne(0, this->scale1Exist_) +
+                                ConditionalIncreaseOne(0, this->scale2Exist_);
+    if (!dynUseWs &&
+        TryApplySmallColsFullLoadTiling(quantBufSize, weightBufSize, broadcastBiasBufSize, smallColsParamCnt) > 0) {
+        return true;
+    }
     int64_t ubAvaliable = static_cast<int64_t>(this->ubSize_) -
-                          (binaryAddUbSize + quantBufSize + weightBufSize + broadcastBiasBufSize + UB_RESERVED_BYTE);
+                          (binaryAddUbSize + quantBufSize + weightBufSize + broadcastBiasBufSize + meanScratchBytes +
+                           UB_RESERVED_BYTE);
 
     // ele queues
     int64_t x1x2InCols = this->dtSizeX1_ * 1 + this->dtSizeX1_ * 1;
@@ -536,7 +640,11 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckDynQuantWelfordTiling()
     int64_t tmpSliceNums = sizeof(float) * (this->bufferNum_ * this->outQuantNums_ + 1);
 
     // COUNT(tmpMean, tmpRstd, tmpMax1, tmpMax2) = 4
-    int64_t constTmpBufSize = this->bufferNum_ * this->outQuantNums_ * this->blockSize_ + this->blockSize_ * 4;
+    // meanAccBuf：kernel 里逐 lane 补偿累加 mean/Σ(xd-c)²、Σdev、以及两份 2^-100 缩放兜底和的
+    // UB 常驻状态（最高用到 8*vlFp32 + 16 个 float，按 8*vlFp32 + 24 记）。必须计入 UB 预算，
+    // 否则 UB 被顶穿 → AIC 任务超时挂死。
+    int64_t constTmpBufSize = this->bufferNum_ * this->outQuantNums_ * this->blockSize_ + this->blockSize_ * 4 +
+                              static_cast<int64_t>(9 * this->vlFp32_ + 24) * sizeof(float);
     int64_t ubAvaliable = static_cast<int64_t>(this->ubSize_) - UB_RESERVED_BYTE - constTmpBufSize;
 
     this->colsPerLoop_ = ubAvaliable / (quantSliceNums + weightSliceNums + elewiseSliceNums + tmpSliceNums);
@@ -552,6 +660,7 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckDynQuantWelfordTiling()
 
     this->binaryAddNum_ = (this->colsPerLoop_ > this->vlFp32_) ? FindFloorPowerTwo(this->colsPerLoop_) : this->vlFp32_;
     ComputeBinaryAddVars();
+    this->smallColsRows_ = 0;
     this->ubTilingPolicy_ = UB_TILING_POLICY::WELFORD;
 
     OP_LOGW("CheckDynQuantWelfordTiling",
@@ -563,6 +672,9 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckDynQuantWelfordTiling()
 
 bool AddLayerNormQuantV2RegbaseTiling::CheckStcQuantFullLoadTiling()
 {
+    // meanScratchBuf（精确跨 lane 归约 scratch+lo）必须计入 UB 预算，见 CheckDynQuantWelfordTiling
+    int64_t meanScratchBytes = static_cast<int64_t>(2 * MEAN_REFINE_GROUP * this->vlFp32_ + 2 * MEAN_REFINE_GROUP + 8) *
+                               sizeof(float);
     int64_t blkFp32Nums = this->blockSize_ / sizeof(float);
     int64_t tmpBinaryAddNum = (this->cols_ > this->vlFp32_) ? FindFloorPowerTwo(this->cols_) : this->vlFp32_;
 
@@ -573,8 +685,16 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckStcQuantFullLoadTiling()
 
     // broadcast bias 在 kernel 中只申请 1 份（不随 bufferNum/rowStep 放大），作为固定开销扣除
     int64_t broadcastBiasBufSize = GetExtraBroadcastBiasBufNum() * this->dtSizeX1_ * this->colsAligned_;
+    // 短行列转置通路：UB 需求独立于 rowStep，先把该通路的字节计入预算并确定 tile 行数。
+    int64_t smallColsParamCnt = 1 + ConditionalIncreaseOne(0, this->scale2Exist_) +
+                                ConditionalIncreaseOne(0, this->offset1Exist_) +
+                                ConditionalIncreaseOne(0, this->offset2Exist_);
+    if (TryApplySmallColsFullLoadTiling(quantBufSize, weightBufSize, broadcastBiasBufSize, smallColsParamCnt) > 0) {
+        return true;
+    }
     int64_t ubAvaliable = static_cast<int64_t>(this->ubSize_) -
-                          (binaryAddUbSize + quantBufSize + weightBufSize + broadcastBiasBufSize + UB_RESERVED_BYTE);
+                          (binaryAddUbSize + quantBufSize + weightBufSize + broadcastBiasBufSize + meanScratchBytes +
+                           UB_RESERVED_BYTE);
     // COUNT(x1,x2) = 2, COUNT(y1,y2) = 2, COUNT(x,) = 1
     int64_t inOutCols = (this->dtSizeX1_ * 2 + sizeof(int8_t) * 2 + this->dtSizeX1_ * 1) * this->bufferNum_ *
                         this->colsAligned_;
@@ -609,7 +729,9 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckStcQuantWelfordTiling()
     // COUNT(meanBuf,varBuf) = 2, binaryAddBuf <= colSliceLen.
     int64_t tmpSliceNums = sizeof(float) * (2 + 1);
 
-    int64_t ubAvaliable = static_cast<int64_t>(this->ubSize_) - UB_RESERVED_BYTE;
+    // meanAccBuf（kernel 逐 lane 补偿累加状态）必须计入 UB 预算，见 CheckDynQuantWelfordTiling
+    int64_t meanAccBufBytes = static_cast<int64_t>(9 * this->vlFp32_ + 24) * sizeof(float);
+    int64_t ubAvaliable = static_cast<int64_t>(this->ubSize_) - UB_RESERVED_BYTE - meanAccBufBytes;
 
     this->colsPerLoop_ = ubAvaliable / (quantSliceNums + weightSliceNums + elewiseSliceNums + tmpSliceNums);
     this->colsPerLoop_ = this->colsPerLoop_ / this->vlFp32_ * this->vlFp32_;
@@ -624,12 +746,14 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckStcQuantWelfordTiling()
 
     this->binaryAddNum_ = (this->colsPerLoop_ > this->vlFp32_) ? FindFloorPowerTwo(this->colsPerLoop_) : this->vlFp32_;
     ComputeBinaryAddVars();
+    this->smallColsRows_ = 0;
     this->ubTilingPolicy_ = UB_TILING_POLICY::WELFORD;
     return true;
 }
 
 bool AddLayerNormQuantV2RegbaseTiling::CheckTensorAndAttr()
 {
+    constexpr size_t MAX_SUPPORT_DIMS_NUMS = 8;
     // Check Shape Not NULL
     const gert::StorageShape* x1Shape = this->context_->GetInputShape(X1_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(this->context_, x1Shape);
@@ -647,6 +771,9 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckTensorAndAttr()
 
     size_t elewiseDimNum = x1Shape->GetStorageShape().GetDimNum();
     size_t weightDimNum = gammaShape->GetStorageShape().GetDimNum();
+    OP_CHECK_IF((elewiseDimNum > MAX_SUPPORT_DIMS_NUMS || weightDimNum > MAX_SUPPORT_DIMS_NUMS),
+                OP_LOGW(this->context_->GetNodeName(), "Got x1/gamma rank greater than 8, tiling FAILED."),
+                return false);
     OP_CHECK_IF((0 == elewiseDimNum || 0 == weightDimNum),
                 OP_LOGW(this->context_->GetNodeName(), "Got x1/gamma is zero dim tensor, tiling FAILED."),
                 return false);
@@ -790,12 +917,33 @@ bool AddLayerNormQuantV2RegbaseTiling::CheckOptionalTensor()
     size_t outScaleDimNum = outScale1Shape->GetStorageShape().GetDimNum();
     OP_LOGI("CheckOptionalTensor", "outScaleDimNum=%zu", outScaleDimNum);
     if (this->isDynamicQuant_) {
-        // elewiseDimNum等于weightDimNum时，有场景会把outScale shape由[]转换为[1]
-        OP_CHECK_IF(((outScaleDimNum != elewiseDimNum - weightDimNum) && (elewiseDimNum != weightDimNum)),
+        // gamma维度数不能大于x的维度数
+        bool gammaShapeMatched = (weightDimNum <= elewiseDimNum);
+        size_t tailDimOffset = gammaShapeMatched ? (elewiseDimNum - weightDimNum) : 0;
+        // gamma的shape需要为x的后`gammaDimNum`维所构成的shape
+        for (size_t i = 0; i < weightDimNum; ++i) {
+            gammaShapeMatched = gammaShapeMatched && (gammaShape->GetStorageShape().GetDim(i) ==
+                                                      x1Shape->GetStorageShape().GetDim(tailDimOffset + i));
+        }
+        OP_CHECK_IF(!gammaShapeMatched,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context_->GetNodeName(), "gamma and x1",
+                        (Ops::Base::ToString(gammaShape->GetStorageShape()) + " and " +
+                         Ops::Base::ToString(x1Shape->GetStorageShape()))
+                            .c_str(),
+                        (std::string("In dynamic quant mode, the shape of gamma should be equal to the last ") +
+                         std::to_string(weightDimNum) + " dims of x1")
+                            .c_str()),
+                    return false);
+
+        // out_scales 为 x1 去掉 gamma 所占尾维后的前缀，维度数必须等于 x1 维度数 - gamma 维度数；
+        // 秩相等时前缀为空，即 out_scales 必须为 rank 0。
+        size_t expectOutScaleDimNum = elewiseDimNum - weightDimNum;
+        OP_CHECK_IF((outScaleDimNum != expectOutScaleDimNum),
                     OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                         context_->GetNodeName(), "x1 and outScale1",
                         (std::to_string(elewiseDimNum) + " and " + std::to_string(outScaleDimNum)).c_str(),
-                        (std::string("The shape dim of x1 should be equal to the sum of the shape dim of weight(") +
+                        (std::string("The shape dim of x1 should be equal to the sum of the shape dim of gamma(") +
                          std::to_string(weightDimNum) + ") and the shape dim of outScale1")
                             .c_str()),
                     return false);

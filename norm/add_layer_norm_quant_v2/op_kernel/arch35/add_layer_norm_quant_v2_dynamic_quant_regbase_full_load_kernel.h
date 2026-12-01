@@ -32,6 +32,12 @@ class KernelAddLayerNormV2DynamicQuantRegbaseFullLoad {
 #define ROWS_PER_LOOP_ (tilingData_->rowsPerLoop)
 
 public:
+    // 短行列转置通路上限与 y 的 fp32 行主序行宽（=int8 输出每行 32B 对齐）
+    static constexpr uint32_t SMALL_COLS_MAX = 128U;
+    static constexpr int32_t TRANS_ADDR_LIST_SIZE = NCHW_CONV_ADDR_LIST_SIZE;
+    static constexpr int32_t TRANS_B16_PER_B32 = 2;
+    static constexpr int32_t TRANS_FP32_GROUP = TRANS_ADDR_LIST_SIZE / TRANS_B16_PER_B32;
+
     __aicore__ inline KernelAddLayerNormV2DynamicQuantRegbaseFullLoad(TPipe* pipe) { pipe_ = pipe; }
 
     __aicore__ inline void Init(GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR beta, GM_ADDR bias, GM_ADDR smooth1,
@@ -95,24 +101,49 @@ public:
             layernormResGm_.SetGlobalBuffer((__gm__ X1_TYPE*)(layernormRes) + gmOffset);
         }
 
-        pipe_->InitBuffer(x1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
-        pipe_->InitBuffer(x2Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
-        if constexpr (IS_BIAS_ELEWISE) {
-            pipe_->InitBuffer(biasQueue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
-        } else if constexpr (IS_BIAS_BROADCAST) {
-            pipe_->InitBuffer(biasQueue_, 1, (colsPerLoopAlign_ * sizeof(X1_TYPE)));
-        }
-        pipe_->InitBuffer(xQueue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
-        pipe_->InitBuffer(y1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(int8_t)));
-        pipe_->InitBuffer(outScale1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * sizeof(float)));
-        pipe_->InitBuffer(x32Buf_, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(float)));
+        // 短行（2<=cols<=128）列转置通路：与 static 版同构，host 已把该通路的 UB 需求计入预算，
+        // smallColsRows = 0 或 useWs 归并场景仍走原逐行主线。
+        smallColsPath_ = (COLS_PER_LOOP_ > 1 && COLS_PER_LOOP_ <= static_cast<int64_t>(SMALL_COLS_MAX) &&
+                          tilingData->smallColsRows > 0 && !useWs_);
+
+        // gamma / beta / smooth 队列两条通路共用（每核只搬 cols 个元素）
         pipe_->InitBuffer(betaQueue_, 1, (colsPerLoopAlign_ * sizeof(X1_TYPE)));
         pipe_->InitBuffer(gammaQueue_, 1, (colsPerLoopAlign_ * sizeof(X1_TYPE)));
-
         CONST_CONDITIONAL_EXPR(IS_SCALE1_EXIST,
                                pipe_->InitBuffer(smooth1Queue_, 1, (colsPerLoopAlign_ * sizeof(SMOOTH_TYPE))));
         CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST,
                                pipe_->InitBuffer(smooth2Queue_, 1, (colsPerLoopAlign_ * sizeof(SMOOTH_TYPE))));
+        if constexpr (IS_BIAS_BROADCAST) {
+            pipe_->InitBuffer(biasQueue_, 1, (colsPerLoopAlign_ * sizeof(X1_TYPE)));
+        }
+
+        if (smallColsPath_) {
+            InitSmallCols();
+            return;
+        }
+        smallColsR_ = 0;
+
+        pipe_->InitBuffer(x1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
+        pipe_->InitBuffer(x2Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
+        if constexpr (IS_BIAS_ELEWISE) {
+            pipe_->InitBuffer(biasQueue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
+        }
+        pipe_->InitBuffer(xQueue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(X1_TYPE)));
+        pipe_->InitBuffer(y1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * colsPerLoopAlign_ * sizeof(int8_t)));
+        pipe_->InitBuffer(outScale1Queue_, BUFFER_NUM, (ROWS_PER_LOOP_ * sizeof(float)));
+        // x32Buf_ is also used as the compact-copy staging area in MergeOutScales.
+        // That copy writes one float per active core (two vectors when scales2 exists),
+        // which can be larger than the per-row compute buffer for rowsPerCore == 1.
+        // The second vector starts at the block-size aligned offset used by MergeOutScales,
+        // so the allocation has to cover scale2Offset + GetBlockNum() floats.
+        int64_t x32ComputeFloats = ROWS_PER_LOOP_ * colsPerLoopAlign_;
+        int64_t x32MergeFloats = GetBlockNum();
+        if constexpr (IS_SCALE2_EXIST) {
+            int64_t scale2Offset = BLOCK_ALIGN(GetBlockNum() * sizeof(float), blockSize_) / sizeof(float);
+            x32MergeFloats = scale2Offset + GetBlockNum();
+        }
+        int64_t x32Floats = (x32ComputeFloats > x32MergeFloats) ? x32ComputeFloats : x32MergeFloats;
+        pipe_->InitBuffer(x32Buf_, x32Floats * sizeof(float));
 
         CONST_CONDITIONAL_EXPR(
             IS_SCALE2_EXIST,
@@ -125,6 +156,11 @@ public:
             pipe_->InitBuffer(binaryAddBuf_, binaryAddBufSize);
         }
         pipe_->InitBuffer(meanBuf_, BLOCK_ALIGN(ROWS_PER_LOOP_ * sizeof(float), blockSize_));
+        // 精确跨 lane 归约的 scratch + lo（2*VL + 8 个 float）
+        // 2*MEAN_REFINE_GROUP 个 lane 块（每行 hi/lo 各一）+ 每行 (hi,lo) 双字结果 + 对齐余量
+        pipe_->InitBuffer(
+            meanScratchBuf_,
+            (2 * MEAN_REFINE_GROUP * vlFp32_ + 2 * MEAN_REFINE_GROUP + MEAN_REFINE_GROUP) * sizeof(float));
         pipe_->InitBuffer(rstdBuf_, BLOCK_ALIGN(ROWS_PER_LOOP_ * sizeof(float), blockSize_));
     }
 
@@ -227,6 +263,546 @@ public:
         }
     }
 
+    // ================= 短行（2 <= cols <= 128）列转置通路 =================
+    // 与 static 版同构：NdDma 按列把 GM [rows][cols] 搬成 UB [cols][R]，逐 lane 完成行统计量，
+    // 出参用 TransDataTo5HD 转回行主序。动态量化的 out_scale = max|y*smooth|/127 在列向量上
+    // 做逐 lane Max 归并（每 lane 是一行，列循环结束后即该行在 cols 内的 max，语义与逐行 Reduce(MAX) 等价）。
+    __aicore__ inline void InitSmallCols()
+    {
+        const int64_t R = tilingData_->smallColsRows;
+        const int64_t C = COLS_PER_LOOP_;
+        smallColsR_ = R;
+        smallColsPad_ = CEIL_DIV(C, 32) * 32;
+        int64_t rTileBase = static_cast<int64_t>(blockSize_ / sizeof(X1_TYPE));
+        rTileBase = (rTileBase > 0) ? rTileBase : 1;
+        smallColsNativeCols_ = ((C + rTileBase - 1) / rTileBase) * rTileBase;
+        const int64_t N = smallColsNativeCols_;
+        const int64_t PADY = smallColsPad_;
+
+        pipe_->InitBuffer(smallColsInBuf_, 3 * C * R * sizeof(X1_TYPE));
+        // [PADY][R] float：dev 暂存，随后被同位置的 y 覆盖（两阶段共享一份）
+        pipe_->InitBuffer(smallColsYdBuf_, PADY * R * sizeof(float));
+        pipe_->InitBuffer(smallColsXSrcBuf_, N * R * sizeof(X1_TYPE));
+        pipe_->InitBuffer(smallColsLnSrcBuf_, N * R * sizeof(X1_TYPE));
+        pipe_->InitBuffer(smallColsXRowBuf_, R * N * sizeof(X1_TYPE));
+        pipe_->InitBuffer(smallColsLnRowBuf_, R * N * sizeof(X1_TYPE));
+        pipe_->InitBuffer(smallColsYRowBuf_, R * PADY * sizeof(float) + static_cast<int64_t>(vlFp32_) * sizeof(float));
+        pipe_->InitBuffer(smallColsY1RowBuf_, R * PADY * sizeof(int8_t));
+        CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, pipe_->InitBuffer(smallColsY2RowBuf_, R * PADY * sizeof(int8_t)));
+        CONST_CONDITIONAL_EXPR(IS_SCALE1_EXIST, pipe_->InitBuffer(smallColsS1XBuf_, 2 * PADY * sizeof(float)));
+        CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, pipe_->InitBuffer(smallColsS2XBuf_, 2 * PADY * sizeof(float)));
+        pipe_->InitBuffer(smallColsOutScale1Buf_, R * sizeof(float));
+        CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, pipe_->InitBuffer(smallColsOutScale2Buf_, R * sizeof(float)));
+        // mean/rstd 以整 VL 装载（尾部多读一个向量），留出 VL 余量
+        pipe_->InitBuffer(meanBuf_, R * sizeof(float) + static_cast<int64_t>(vlFp32_) * sizeof(float));
+        pipe_->InitBuffer(rstdBuf_, R * sizeof(float) + static_cast<int64_t>(vlFp32_) * sizeof(float));
+    }
+
+    // 按列搬入：GM [rows][cols] 的第 c 列（跨 rows 行）→ UB dst[dstOff + c*R ...] 连续 rows 个元素。
+    __aicore__ inline void NdDmaCol(GlobalTensor<X1_TYPE>& gm, LocalTensor<X1_TYPE> dst, int64_t dstOff,
+                                    int64_t elemBase, uint32_t rows)
+    {
+        static constexpr NdDmaConfig config = {false};
+        NdDmaLoopInfo<2> info;
+        info.loopSrcStride[0] = 1;
+        info.loopSrcStride[1] = static_cast<uint64_t>(COLS_PER_LOOP_);
+        info.loopDstStride[0] = static_cast<uint32_t>(smallColsR_);
+        info.loopDstStride[1] = 1;
+        info.loopSize[0] = static_cast<uint32_t>(COLS_PER_LOOP_);
+        info.loopSize[1] = rows;
+        NdDmaParams<X1_TYPE, 2> params = {info, 0};
+        AscendC::DataCopy<X1_TYPE, 2, config>(dst[dstOff], gm[elemBase], params);
+    }
+
+    __aicore__ inline void ScTransposeFp32(LocalTensor<float>& src, LocalTensor<float>& dst, uint32_t curRows,
+                                           uint32_t rAligned, uint32_t colStride)
+    {
+        int rRepeatTimes = static_cast<int>((static_cast<int64_t>(rAligned) + TRANS_FP32_GROUP - 1) / TRANS_FP32_GROUP);
+        for (int i = 0; i < rRepeatTimes; i++) {
+            TransDataTo5HDParams params;
+            LocalTensor<float> srcList[TRANS_ADDR_LIST_SIZE];
+            LocalTensor<float> dstList[TRANS_ADDR_LIST_SIZE];
+            uint32_t aRepeatTimes = (curRows + TRANS_ADDR_LIST_SIZE - 1) / TRANS_ADDR_LIST_SIZE;
+            params.repeatTimes = static_cast<uint8_t>(aRepeatTimes);
+            params.srcRepStride = (aRepeatTimes == 1) ? 0 : TRANS_B16_PER_B32;
+            params.dstRepStride = (aRepeatTimes == 1) ? 0 : (TRANS_ADDR_LIST_SIZE * rRepeatTimes);
+            for (int j = 0; j < TRANS_FP32_GROUP; j++) {
+                uint32_t offset = TRANS_FP32_GROUP * colStride * i + colStride * j;
+                srcList[j] = src[offset];
+                srcList[j + TRANS_FP32_GROUP] = src[offset + TRANS_FP32_GROUP];
+            }
+            for (int j = 0; j < TRANS_FP32_GROUP; j++) {
+                uint32_t offset = TRANS_FP32_GROUP * i + TRANS_FP32_GROUP * rRepeatTimes * j;
+                dstList[j * TRANS_B16_PER_B32] = dst[offset];
+                dstList[j * TRANS_B16_PER_B32 + 1] = dst[offset + TRANS_FP32_GROUP * TRANS_FP32_GROUP * rRepeatTimes];
+            }
+            AscendC::TransDataTo5HD<float>(dstList, srcList, params);
+        }
+    }
+
+    __aicore__ inline void ScTransposeB16(LocalTensor<X1_TYPE>& src, LocalTensor<X1_TYPE>& dst, uint32_t curRows,
+                                          uint32_t rAligned, uint32_t colStride, uint32_t rTileBase)
+    {
+        int rRepeatTimes = static_cast<int>((static_cast<int64_t>(rAligned) + rTileBase - 1) / rTileBase);
+        uint32_t aRepeatTimes = (curRows + rTileBase - 1) / rTileBase;
+        for (int i = 0; i < rRepeatTimes; i++) {
+            TransDataTo5HDParams params;
+            LocalTensor<X1_TYPE> srcList[TRANS_ADDR_LIST_SIZE];
+            LocalTensor<X1_TYPE> dstList[TRANS_ADDR_LIST_SIZE];
+            params.repeatTimes = static_cast<uint8_t>(aRepeatTimes);
+            params.srcRepStride = (aRepeatTimes == 1) ? 0 : 1;
+            params.dstRepStride = (aRepeatTimes == 1) ? 0 : static_cast<uint16_t>(rTileBase * rRepeatTimes);
+            for (int j = 0; j < TRANS_ADDR_LIST_SIZE; j++) {
+                srcList[j] = src[rTileBase * colStride * i + colStride * j];
+            }
+            for (int j = 0; j < TRANS_ADDR_LIST_SIZE; j++) {
+                dstList[j] = dst[rTileBase * i + rAligned * j];
+            }
+            AscendC::TransDataTo5HD<X1_TYPE>(dstList, srcList, params);
+        }
+    }
+
+    __aicore__ inline void ScTransposeNative(LocalTensor<X1_TYPE>& src, LocalTensor<X1_TYPE>& dst, uint32_t curRows,
+                                             uint32_t rAligned, uint32_t colStride, uint32_t rTileBase)
+    {
+        if constexpr (IsSameType<X1_TYPE, float>::value) {
+            ScTransposeFp32(src, dst, curRows, rAligned, colStride);
+        } else {
+            ScTransposeB16(src, dst, curRows, rAligned, colStride, rTileBase);
+        }
+    }
+
+    // 把按列量化参数展开成长度 2*PADY 的周期向量（元素 i = param[i % PADY]），供行主序量化整块复用。
+    template <typename ST>
+    __aicore__ inline void BuildPeriodicParam(__ubuf__ ST* srcAddr, __ubuf__ float* dstAddr, uint32_t cols,
+                                              uint32_t padY)
+    {
+        __VEC_SCOPE__
+        {
+            RegTensor<float> v;
+            RegTensor<float> one;
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            MaskReg pregLoop;
+            Duplicate(one, 1.0f, pregAll);
+            for (uint16_t off = 0; off < static_cast<uint16_t>(2 * padY); off += static_cast<uint16_t>(vlFp32_)) {
+                StoreAlign(dstAddr + off, one, pregAll);
+            }
+            for (uint16_t off = 0; off < static_cast<uint16_t>(cols); off += static_cast<uint16_t>(vlFp32_)) {
+                uint32_t s0 = cols - off;
+                pregLoop = UpdateMask<float>(s0);
+                LoadQuantParams(srcAddr, v, pregLoop, off);
+                StoreAlign(dstAddr + off, v, pregLoop);
+                StoreAlign(dstAddr + padY + off, v, pregLoop);
+            }
+        }
+    }
+
+    // 列向量上的统计分析：x → xd(=x-x0) → mean → dev → var → y。
+    // 数值口径与主线一致（Neumaier 补偿和 + 2^-100 缩放兜底 + 双字除法 + 精确 1/sqrt + 出口饱和）。
+    __aicore__ inline void VFComputeSmallCols(__ubuf__ X1_TYPE* inAddr, __ubuf__ float* ydAddr,
+                                              __ubuf__ X1_TYPE* xSrcAddr, __ubuf__ X1_TYPE* lnSrcAddr,
+                                              __ubuf__ X1_TYPE* gammaAddr, __ubuf__ X1_TYPE* betaAddr,
+                                              __ubuf__ SMOOTH_TYPE* sm1Addr, __ubuf__ SMOOTH_TYPE* sm2Addr,
+                                              __ubuf__ X1_TYPE* biasScalarAddr, __ubuf__ float* meanAddr,
+                                              __ubuf__ float* rstdAddr, __ubuf__ float* outScale1Addr,
+                                              __ubuf__ float* outScale2Addr, uint32_t cols, uint32_t rows, float eps)
+    {
+        const uint32_t R = static_cast<uint32_t>(smallColsR_);
+        const float nCols = static_cast<float>(cols);
+        constexpr float quantConst = static_cast<float>(1.0 / 127.0);
+        // 阶段 1：x / xd / Σxd / mean，并把 xd 暂存
+        __VEC_SCOPE__
+        {
+            RegTensor<float> x1r;
+            RegTensor<float> x2r;
+            RegTensor<float> br;
+            RegTensor<float> xr;
+            RegTensor<float> x0r;
+            RegTensor<float> xdr;
+            RegTensor<float> scaled;
+            RegTensor<float> accHi;
+            RegTensor<float> accLo;
+            RegTensor<float> accScaleHi;
+            RegTensor<float> accScaleLo;
+            RegTensor<float> mean;
+            RegTensor<float> scaledSum;
+            RegTensor<float> scaledMean;
+            RegTensor<float> absHi;
+            RegTensor<float> posInf;
+            MaskReg pregLoop;
+            MaskReg finiteM;
+            uint32_t sreg0 = rows;
+            pregLoop = UpdateMask<float>(sreg0);
+            Duplicate(posInf, POS_INF_FP32, pregLoop);
+            Duplicate(accHi, 0.0f, pregLoop);
+            Duplicate(accLo, 0.0f, pregLoop);
+            Duplicate(accScaleHi, 0.0f, pregLoop);
+            Duplicate(accScaleLo, 0.0f, pregLoop);
+            LoadInputToFp32V2(inAddr, 0, x1r, pregLoop);
+            LoadInputToFp32V2(inAddr, cols * R, x2r, pregLoop);
+            Add(x0r, x1r, x2r, pregLoop);
+            if constexpr (IS_BIAS_ELEWISE) {
+                LoadInputToFp32V2(inAddr, 2U * cols * R, br, pregLoop);
+                Add(x0r, x0r, br, pregLoop);
+            } else if constexpr (IS_BIAS_BROADCAST) {
+                LoadInputBroadcastToFp32V2(biasScalarAddr, 0, br, pregLoop);
+                Add(x0r, x0r, br, pregLoop);
+            }
+            for (uint16_t c = 0; c < static_cast<uint16_t>(cols); c++) {
+                LoadInputToFp32V2(inAddr, c * R, x1r, pregLoop);
+                LoadInputToFp32V2(inAddr, (cols + c) * R, x2r, pregLoop);
+                Add(xr, x1r, x2r, pregLoop);
+                if constexpr (IS_BIAS_ELEWISE) {
+                    LoadInputToFp32V2(inAddr, (2U * cols + c) * R, br, pregLoop);
+                    Add(xr, xr, br, pregLoop);
+                } else if constexpr (IS_BIAS_BROADCAST) {
+                    // broadcast bias 的形状与 gamma 相同（逐列），列转置后每列需广播自己的 bias[c]
+                    LoadInputBroadcastToFp32V2(biasScalarAddr, c, br, pregLoop);
+                    Add(xr, xr, br, pregLoop);
+                }
+                StoreRegToOutput<X1_TYPE>(xSrcAddr, xr, pregLoop, c * R);
+                Sub(xdr, xr, x0r, pregLoop);
+                CompensatedAdd(accHi, accLo, xdr, pregLoop);
+                Muls(scaled, xdr, SUM_SCALE_IN, pregLoop);
+                CompensatedAdd(accScaleHi, accScaleLo, scaled, pregLoop);
+                StoreAlign<float>(ydAddr + c * R, xdr, pregLoop);
+            }
+            RefinedMeanDiv(mean, accHi, accLo, nCols, pregLoop);
+            Add(scaledSum, accScaleHi, accScaleLo, pregLoop);
+            Abs(absHi, accScaleHi, pregLoop);
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteM, absHi, posInf, pregLoop);
+            Select(scaledSum, scaledSum, accScaleHi, finiteM);
+            CalcScaledMean(scaledMean, scaledSum, nCols, pregLoop);
+            Abs(absHi, accHi, pregLoop);
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteM, absHi, posInf, pregLoop);
+            Select(mean, mean, scaledMean, finiteM);
+            StoreAlign<float>(meanAddr, mean, pregLoop);
+        }
+        // 阶段 2：dev = xd - mean，Σdev²，var，rstd
+        __VEC_SCOPE__
+        {
+            RegTensor<float> dev;
+            RegTensor<float> mean;
+            RegTensor<float> q;
+            RegTensor<float> scaled;
+            RegTensor<float> acc2Hi;
+            RegTensor<float> acc2Lo;
+            RegTensor<float> acc2ScaleHi;
+            RegTensor<float> acc2ScaleLo;
+            RegTensor<float> var;
+            RegTensor<float> rstd;
+            RegTensor<float> scaledSum;
+            RegTensor<float> scaledMean;
+            RegTensor<float> absHi;
+            RegTensor<float> posInf;
+            RegTensor<float> zero;
+            MaskReg pregLoop;
+            MaskReg finiteM;
+            MaskReg infVarMask;
+            uint32_t sreg0 = rows;
+            pregLoop = UpdateMask<float>(sreg0);
+            Duplicate(posInf, POS_INF_FP32, pregLoop);
+            Duplicate(zero, 0.0f, pregLoop);
+            Duplicate(acc2Hi, 0.0f, pregLoop);
+            Duplicate(acc2Lo, 0.0f, pregLoop);
+            Duplicate(acc2ScaleHi, 0.0f, pregLoop);
+            Duplicate(acc2ScaleLo, 0.0f, pregLoop);
+            LoadAlign(mean, meanAddr);
+            for (uint16_t c = 0; c < static_cast<uint16_t>(cols); c++) {
+                LoadAlign(dev, ydAddr + c * R);
+                Sub(dev, dev, mean, pregLoop);
+                Mul(q, dev, dev, pregLoop);
+                CompensatedAdd(acc2Hi, acc2Lo, q, pregLoop);
+                Muls(scaled, q, SUM_SCALE_IN, pregLoop);
+                CompensatedAdd(acc2ScaleHi, acc2ScaleLo, scaled, pregLoop);
+                StoreAlign<float>(ydAddr + c * R, dev, pregLoop);
+            }
+            RefinedMeanDiv(var, acc2Hi, acc2Lo, nCols, pregLoop);
+            Add(scaledSum, acc2ScaleHi, acc2ScaleLo, pregLoop);
+            Abs(absHi, acc2ScaleHi, pregLoop);
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteM, absHi, posInf, pregLoop);
+            Select(scaledSum, scaledSum, acc2ScaleHi, finiteM);
+            CalcScaledMean(scaledMean, scaledSum, nCols, pregLoop);
+            Abs(absHi, acc2Hi, pregLoop);
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteM, absHi, posInf, pregLoop);
+            Select(var, var, scaledMean, finiteM);
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::EQ>(infVarMask, var, posInf, pregLoop);
+            CalcRstdExact(rstd, var, eps, pregLoop);
+            Select(rstd, zero, rstd, infVarMask);
+            StoreAlign<float>(rstdAddr, rstd, pregLoop);
+        }
+        // 阶段 3：y = (dev·rstd)·γ+β → 饱和 → layernorm_res 原值；动态量化的行 max 逐 lane 归并
+        __VEC_SCOPE__
+        {
+            RegTensor<float> dev;
+            RegTensor<float> rstd;
+            RegTensor<float> gr;
+            RegTensor<float> btr;
+            RegTensor<float> y;
+            RegTensor<float> sm1;
+            RegTensor<float> sm2;
+            RegTensor<float> on1;
+            RegTensor<float> on2;
+            RegTensor<float> max1;
+            RegTensor<float> max2;
+            RegTensor<float> os1;
+            RegTensor<float> os2;
+            MaskReg pregLoop;
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            uint32_t sreg0 = rows;
+            pregLoop = UpdateMask<float>(sreg0);
+            Duplicate(max1, 0.0f, pregAll);
+            CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, Duplicate(max2, 0.0f, pregAll));
+            LoadAlign(rstd, rstdAddr);
+            for (uint16_t c = 0; c < static_cast<uint16_t>(cols); c++) {
+                LoadAlign(dev, ydAddr + c * R);
+                LoadScalarQuantParam(gammaAddr + c, gr, pregLoop);
+                LoadScalarQuantParam(betaAddr + c, btr, pregLoop);
+                Mul(y, dev, rstd, pregLoop);
+                Mul(y, y, gr, pregLoop);
+                Add(y, y, btr, pregLoop);
+                SaturateFiniteToOutputRange<X1_TYPE>(y, pregLoop);
+                if constexpr (IS_LAYERNORM_RES_EXIST) {
+                    StoreRegToOutput<X1_TYPE>(lnSrcAddr, y, pregLoop, c * R);
+                }
+                if constexpr (IS_SCALE2_EXIST) {
+                    LoadScalarQuantParam(sm1Addr + c, sm1, pregLoop);
+                    LoadScalarQuantParam(sm2Addr + c, sm2, pregLoop);
+                    Mul(on1, y, sm1, pregLoop);
+                    Abs(on1, on1, pregLoop);
+                    Max(max1, max1, on1, pregAll);
+                    Mul(on2, y, sm2, pregLoop);
+                    Abs(on2, on2, pregLoop);
+                    Max(max2, max2, on2, pregAll);
+                } else if constexpr (IS_SCALE1_EXIST) {
+                    LoadScalarQuantParam(sm1Addr + c, sm1, pregLoop);
+                    Mul(y, y, sm1, pregLoop);
+                    Abs(on1, y, pregLoop);
+                    Max(max1, max1, on1, pregAll);
+                } else {
+                    Abs(on1, y, pregLoop);
+                    Max(max1, max1, on1, pregAll);
+                }
+                StoreAlign<float>(ydAddr + c * R, y, pregLoop);
+            }
+            Muls(os1, max1, quantConst, pregLoop);
+            StoreAlign<float>(outScale1Addr, os1, pregLoop);
+            CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, (Muls(os2, max2, quantConst, pregLoop),
+                                                     StoreAlign<float>(outScale2Addr, os2, pregLoop)));
+        }
+    }
+
+    // 行主序 y（fp32 [rows][PADY]）→ 动态量化 int8。out_scale 为每行一个标量（广播），
+    // smooth 为按列周期向量；量化序列沿用 CalcQuantRescale + ComputeDynamicQuantWith*。
+    __aicore__ inline void ScQuantRowMajorDynamic(uint32_t rows)
+    {
+        __ubuf__ float* yAddr = (__ubuf__ float*)smallColsYRowBuf_.Get<float>().GetPhyAddr();
+        __ubuf__ int8_t* y1Addr = (__ubuf__ int8_t*)smallColsY1RowBuf_.Get<int8_t>().GetPhyAddr();
+        __ubuf__ int8_t* y2Addr = nullptr;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, y2Addr,
+                                 (__ubuf__ int8_t*)smallColsY2RowBuf_.Get<int8_t>().GetPhyAddr());
+        __ubuf__ float* os1Addr = (__ubuf__ float*)smallColsOutScale1Buf_.Get<float>().GetPhyAddr();
+        __ubuf__ float* os2Addr = nullptr;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, os2Addr,
+                                 (__ubuf__ float*)smallColsOutScale2Buf_.Get<float>().GetPhyAddr());
+        __ubuf__ float* sm1Addr = nullptr;
+        __ubuf__ float* sm2Addr = nullptr;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE1_EXIST, sm1Addr, (__ubuf__ float*)smallColsS1XBuf_.Get<float>().GetPhyAddr());
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, sm2Addr, (__ubuf__ float*)smallColsS2XBuf_.Get<float>().GetPhyAddr());
+        const uint32_t padY = static_cast<uint32_t>(smallColsPad_);
+        const uint32_t vl = static_cast<uint32_t>(vlFp32_);
+        __VEC_SCOPE__
+        {
+            RegTensor<float> yv;
+            RegTensor<float> os1;
+            RegTensor<float> os2;
+            RegTensor<float> rescale;
+            RegTensor<float> sm1;
+            RegTensor<float> sm2;
+            RegTensor<float> q;
+            RegTensor<int8_t> q1;
+            RegTensor<int8_t> q2;
+            MaskReg pregAll = CreateMask<float, MaskPattern::ALL>();
+            MaskReg pregLoop;
+            for (uint16_t r = 0; r < static_cast<uint16_t>(rows); r++) {
+                LoadAlign<float, LoadDist::DIST_BRC_B32>(os1, os1Addr + r);
+                CalcQuantRescale(rescale, os1, pregAll);
+                if constexpr (IS_SCALE2_EXIST) {
+                    LoadAlign<float, LoadDist::DIST_BRC_B32>(os2, os2Addr + r);
+                    Mul(os2, os2, rescale, pregAll);
+                }
+                for (uint16_t off = 0; off < static_cast<uint16_t>(padY); off += static_cast<uint16_t>(vl)) {
+                    uint32_t n = padY - off;
+                    n = (n > vl) ? vl : n;
+                    uint32_t s0 = n;
+                    pregLoop = UpdateMask<float>(s0);
+                    LoadAlign(yv, yAddr + r * padY + off);
+                    Mul(yv, yv, rescale, pregLoop);
+                    if constexpr (IS_SCALE2_EXIST) {
+                        LoadAlign(sm1, sm1Addr + off);
+                        LoadAlign(sm2, sm2Addr + off);
+                        Mul(q, yv, sm1, pregLoop);
+                        Div(q, q, os1, pregLoop);
+                        Round2Int8(q1, q, pregLoop);
+                        StoreAlign<int8_t, StoreDist::DIST_PACK4_B32>(y1Addr + r * padY + off, q1, pregLoop);
+                        Mul(q, yv, sm2, pregLoop);
+                        Div(q, q, os2, pregLoop);
+                        Round2Int8(q2, q, pregLoop);
+                        StoreAlign<int8_t, StoreDist::DIST_PACK4_B32>(y2Addr + r * padY + off, q2, pregLoop);
+                    } else {
+                        Div(q, yv, os1, pregLoop);
+                        Round2Int8(q1, q, pregLoop);
+                        StoreAlign<int8_t, StoreDist::DIST_PACK4_B32>(y1Addr + r * padY + off, q1, pregLoop);
+                    }
+                }
+            }
+        }
+    }
+
+    __aicore__ inline void CopyOutSmallNative(LocalTensor<X1_TYPE>& rowT, GlobalTensor<X1_TYPE>& gm, int64_t elemBase,
+                                              uint32_t rows)
+    {
+        DataCopyExtParams p;
+        p.blockCount = static_cast<uint16_t>(rows);
+        p.blockLen = static_cast<uint32_t>(COLS_PER_LOOP_ * sizeof(X1_TYPE));
+        p.srcStride = 0;
+        p.dstStride = 0;
+        DataCopyPad(gm[elemBase], rowT, p);
+    }
+
+    __aicore__ inline void CopyOutSmallInt8(LocalTensor<int8_t>& rowT, GlobalTensor<int8_t>& gm, int64_t elemBase,
+                                            uint32_t rows)
+    {
+        DataCopyExtParams p;
+        p.blockCount = static_cast<uint16_t>(rows);
+        p.blockLen = static_cast<uint32_t>(COLS_PER_LOOP_);
+        p.srcStride = 0;
+        p.dstStride = 0;
+        DataCopyPad(gm[elemBase], rowT, p);
+    }
+
+    __aicore__ inline void ProcessSmallCols()
+    {
+        const uint32_t cols = static_cast<uint32_t>(COLS_PER_LOOP_);
+        const uint32_t R = static_cast<uint32_t>(smallColsR_);
+        const uint32_t nativeCols = static_cast<uint32_t>(smallColsNativeCols_);
+        const uint32_t padY = static_cast<uint32_t>(smallColsPad_);
+        const uint32_t rTileBase = static_cast<uint32_t>(blockSize_ / sizeof(X1_TYPE));
+
+        LocalTensor<X1_TYPE> inT = smallColsInBuf_.Get<X1_TYPE>();
+        LocalTensor<float> ydT = smallColsYdBuf_.Get<float>();
+        LocalTensor<X1_TYPE> xSrcT = smallColsXSrcBuf_.Get<X1_TYPE>();
+        LocalTensor<X1_TYPE> lnSrcT = smallColsLnSrcBuf_.Get<X1_TYPE>();
+        LocalTensor<X1_TYPE> xRowT = smallColsXRowBuf_.Get<X1_TYPE>();
+        LocalTensor<X1_TYPE> lnRowT = smallColsLnRowBuf_.Get<X1_TYPE>();
+        LocalTensor<float> yRowT = smallColsYRowBuf_.Get<float>();
+        LocalTensor<int8_t> y1RowT = smallColsY1RowBuf_.Get<int8_t>();
+        LocalTensor<int8_t> y2RowT;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, y2RowT, smallColsY2RowBuf_.Get<int8_t>());
+        LocalTensor<float> outScale1T = smallColsOutScale1Buf_.Get<float>();
+        LocalTensor<float> outScale2T;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, outScale2T, smallColsOutScale2Buf_.Get<float>());
+
+        __ubuf__ X1_TYPE* inAddr = (__ubuf__ X1_TYPE*)inT.GetPhyAddr();
+        __ubuf__ float* ydAddr = (__ubuf__ float*)ydT.GetPhyAddr();
+        __ubuf__ X1_TYPE* xSrcAddr = (__ubuf__ X1_TYPE*)xSrcT.GetPhyAddr();
+        __ubuf__ X1_TYPE* lnSrcAddr = (__ubuf__ X1_TYPE*)lnSrcT.GetPhyAddr();
+        __ubuf__ float* meanAddr = (__ubuf__ float*)meanBuf_.Get<float>().GetPhyAddr();
+        __ubuf__ float* rstdAddr = (__ubuf__ float*)rstdBuf_.Get<float>().GetPhyAddr();
+        __ubuf__ float* os1Addr = (__ubuf__ float*)outScale1T.GetPhyAddr();
+        __ubuf__ float* os2Addr = nullptr;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, os2Addr, (__ubuf__ float*)outScale2T.GetPhyAddr());
+
+        LocalTensor<X1_TYPE> gammaLocal = gammaQueue_.template AllocTensor<X1_TYPE>();
+        LocalTensor<X1_TYPE> betaLocal = betaQueue_.template AllocTensor<X1_TYPE>();
+        LocalTensor<SMOOTH_TYPE> sm1L;
+        LocalTensor<SMOOTH_TYPE> sm2L;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE1_EXIST, sm1L, smooth1Queue_.template AllocTensor<SMOOTH_TYPE>());
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, sm2L, smooth2Queue_.template AllocTensor<SMOOTH_TYPE>());
+        CopyGammaAndBetaToUBCommon(gammaLocal, betaLocal, gammaGm_, betaGm_, gammaQueue_, betaQueue_, 0,
+                                   static_cast<int32_t>(cols), blockSize_);
+        CopyQuantParams2UB(sm1L, sm2L, 0, static_cast<int32_t>(cols));
+        gammaLocal = gammaQueue_.template DeQue<X1_TYPE>();
+        betaLocal = betaQueue_.template DeQue<X1_TYPE>();
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE1_EXIST, sm1L, smooth1Queue_.template DeQue<SMOOTH_TYPE>());
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, sm2L, smooth2Queue_.template DeQue<SMOOTH_TYPE>());
+        __ubuf__ X1_TYPE* gammaAddr = (__ubuf__ X1_TYPE*)gammaLocal[0].GetPhyAddr();
+        __ubuf__ X1_TYPE* betaAddr = (__ubuf__ X1_TYPE*)betaLocal[0].GetPhyAddr();
+        __ubuf__ SMOOTH_TYPE* sm1Addr = nullptr;
+        __ubuf__ SMOOTH_TYPE* sm2Addr = nullptr;
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE1_EXIST, sm1Addr, (__ubuf__ SMOOTH_TYPE*)sm1L[0].GetPhyAddr());
+        CONST_CONDITIONAL_ASSIGN(IS_SCALE2_EXIST, sm2Addr, (__ubuf__ SMOOTH_TYPE*)sm2L[0].GetPhyAddr());
+
+        __ubuf__ X1_TYPE* biasScalarAddr = nullptr;
+        LocalTensor<X1_TYPE> biasLocal;
+        if constexpr (IS_BIAS_BROADCAST) {
+            biasLocal = biasQueue_.template AllocTensor<X1_TYPE>();
+            CopyBiasToUB(biasLocal, static_cast<int32_t>(cols));
+            biasLocal = biasQueue_.template DeQue<X1_TYPE>();
+            biasScalarAddr = (__ubuf__ X1_TYPE*)biasLocal[0].GetPhyAddr();
+        }
+
+        if constexpr (IS_SCALE1_EXIST) {
+            BuildPeriodicParam<SMOOTH_TYPE>(sm1Addr, (__ubuf__ float*)smallColsS1XBuf_.Get<float>().GetPhyAddr(), cols,
+                                            padY);
+        }
+        if constexpr (IS_SCALE2_EXIST) {
+            BuildPeriodicParam<SMOOTH_TYPE>(sm2Addr, (__ubuf__ float*)smallColsS2XBuf_.Get<float>().GetPhyAddr(), cols,
+                                            padY);
+        }
+
+        event_t evIn = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+        event_t evOut = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        event_t evReuse = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+
+        NdDmaDci();
+
+        int64_t rowBase = 0;
+        while (rowBase < rowsPerCore_) {
+            int64_t rowsL = rowsPerCore_ - rowBase;
+            uint32_t rows = static_cast<uint32_t>(rowsL < static_cast<int64_t>(R) ? rowsL : static_cast<int64_t>(R));
+            const int64_t base = rowBase * static_cast<int64_t>(cols);
+
+            NdDmaCol(x1Gm_, inT, 0, base, rows);
+            NdDmaCol(x2Gm_, inT, static_cast<int64_t>(cols) * R, base, rows);
+            if constexpr (IS_BIAS_ELEWISE) {
+                NdDmaCol(biasGm_, inT, 2 * static_cast<int64_t>(cols) * R, base, rows);
+            }
+            SetFlag<HardEvent::MTE2_V>(evIn);
+            WaitFlag<HardEvent::MTE2_V>(evIn);
+
+            VFComputeSmallCols(inAddr, ydAddr, xSrcAddr, lnSrcAddr, gammaAddr, betaAddr, sm1Addr, sm2Addr,
+                               biasScalarAddr, meanAddr, rstdAddr, os1Addr, os2Addr, cols, rows, EPS_);
+
+            if (OUT_PUT_X_) {
+                ScTransposeNative(xSrcT, xRowT, rows, nativeCols, R, rTileBase);
+            }
+            ScTransposeNative(lnSrcT, lnRowT, rows, nativeCols, R, rTileBase);
+            ScTransposeFp32(ydT, yRowT, rows, padY, R);
+            ScQuantRowMajorDynamic(rows);
+
+            SetFlag<HardEvent::V_MTE3>(evOut);
+            WaitFlag<HardEvent::V_MTE3>(evOut);
+            if (OUT_PUT_X_) {
+                CopyOutSmallNative(xRowT, xGm_, base, rows);
+            }
+            CopyOutSmallNative(lnRowT, layernormResGm_, base, rows);
+            CopyOutSmallInt8(y1RowT, y1Gm_, base, rows);
+            CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, (CopyOutSmallInt8(y2RowT, y2Gm_, base, rows)));
+            CopyOutScaleToGm(outScale1T, outScale2T, rowBase, static_cast<int32_t>(rows));
+            SetFlag<HardEvent::MTE3_V>(evReuse);
+            WaitFlag<HardEvent::MTE3_V>(evReuse);
+            rowBase += rows;
+        }
+        gammaQueue_.FreeTensor(gammaLocal);
+        betaQueue_.FreeTensor(betaLocal);
+        CONST_CONDITIONAL_EXPR(IS_SCALE1_EXIST, smooth1Queue_.FreeTensor(sm1L));
+        CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, smooth2Queue_.FreeTensor(sm2L));
+        if constexpr (IS_BIAS_BROADCAST) {
+            biasQueue_.FreeTensor(biasLocal);
+        }
+    }
+
     static __aicore__ inline void VFCalcYNormlization(
         LocalTensor<float>& x32Local, LocalTensor<X1_TYPE>& betaLocal, LocalTensor<X1_TYPE>& gammaLocal,
         LocalTensor<float>& meanLocal, LocalTensor<float>& rstdLocal, LocalTensor<SMOOTH_TYPE>& smooth1Local,
@@ -297,6 +873,7 @@ public:
                     Mul(y, x, rstd, pregLoop);
                     Mul(y, y, gamma, pregLoop);
                     Add(y, y, beta, pregLoop); // LayerNorm result
+                    SaturateFiniteToOutputRange<X1_TYPE>(y, pregLoop);
                     if constexpr (IS_LAYERNORM_RES_EXIST) {
                         StoreRegToOutput<X1_TYPE>(layernormResAddr, y, pregLoop, i * vlFp32 + k * colsPerLoopAlign);
                     }
@@ -364,6 +941,8 @@ public:
             RegTensor<int8_t> q1;
             RegTensor<int8_t> q2;
 
+            RegTensor<float> rescale;
+            MaskReg pregMain = CreateMask<float, MaskPattern::ALL>();
             MaskReg pregLoop;
 
             for (uint16_t k = 0; k < (uint16_t)rowsCount; k++) {
@@ -376,6 +955,10 @@ public:
 
                     CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, (LoadAlign<float, LoadDist::DIST_BRC_B32>(
                                                                 outScale2, ((__ubuf__ float*)outScale2Addr + k))));
+                    // outScale 落入次正规区时同比放大被除数/除数（见 CalcQuantRescale 注释）
+                    CalcQuantRescale(rescale, outScale1, pregMain);
+                    CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, (Mul(outScale2, outScale2, rescale, pregMain)));
+                    Mul(x, x, rescale, pregLoop);
 
                     if constexpr (IS_SCALE2_EXIST) {
                         // Dual Quant need to re-compute smooth
@@ -399,6 +982,11 @@ public:
 
     __aicore__ inline void Process()
     {
+        // 短行列转置通路（2<=cols<=128，非 useWs）：NdDma 列主序搬入 + 列向量统计 + UB 内转置出参。
+        if (smallColsPath_) {
+            ProcessSmallCols();
+            return;
+        }
         uint32_t coreIdx = GetBlockIdx();
         [[maybe_unused]] event_t eIdMte3ToVecRes{};
         if constexpr (IS_LAYERNORM_RES_EXIST) {
@@ -412,6 +1000,7 @@ public:
 
         LocalTensor<float> x32Local = x32Buf_.Get<float>();
         LocalTensor<float> meanLocal = meanBuf_.Get<float>();
+        LocalTensor<float> meanScratchLocal = meanScratchBuf_.Get<float>();
         LocalTensor<float> rstdLocal = rstdBuf_.Get<float>();
 
         LocalTensor<X1_TYPE> gammaLocal = gammaQueue_.template AllocTensor<X1_TYPE>();
@@ -463,6 +1052,12 @@ public:
                                                    colsPerLoopAlign_, vlFp32_, BINARY_ADD_LAST_NUM_, BINARY_ADD_NUM_,
                                                    BINARY_ADD_K_);
             }
+            // 用 UB 里的中心化行数据重算 mean/var/rstd（与参考侧 fp64 统计量同值），见 VFRefineRowStatsFromX32。
+            // cols==1 时冗余，理由见 static 版本同处注释（y=(0·rstd)·γ+β≡β，唯一输出 out_scales 亦与之无关）。
+            if (COLS_PER_LOOP_ != 1U) {
+                VFRefineRowStatsFromX32<X1_TYPE>(x32Local, meanLocal, rstdLocal, meanScratchLocal, rowsCount,
+                                                 COLS_PER_LOOP_, colsPerLoopAlign_, vlFp32_, EPS_);
+            }
 
             x1Queue_.FreeTensor(x1Local);
             x2Queue_.FreeTensor(x2Local);
@@ -481,8 +1076,7 @@ public:
                 }
             }
 
-            // // calc rstd
-            NormCommon::ComputeRstdNewtonRaphson<false>(rstdLocal, rstdLocal, rowsCount, EPS_, 1.0f, vlFp32_);
+            // rstd 已由 VFRefineRowStatsFromX32 按参考侧口径算出（见该函数注释）
 
             // copy in gamma, beta
             if (unlikely((i == 0))) {
@@ -580,8 +1174,23 @@ private:
     TBuf<TPosition::VECCALC> binaryAddBuf_;
     TBuf<QuePosition::VECCALC> x32Buf_;
 
+    TBuf<TPosition::VECCALC> meanScratchBuf_;
     TBuf<TPosition::VECCALC> meanBuf_;
     TBuf<TPosition::VECCALC> rstdBuf_;
+    // 短行列转置通路缓冲（仅 smallColsPath_ 时分配）
+    TBuf<TPosition::VECCALC> smallColsInBuf_;
+    TBuf<TPosition::VECCALC> smallColsYdBuf_;
+    TBuf<TPosition::VECCALC> smallColsXSrcBuf_;
+    TBuf<TPosition::VECCALC> smallColsLnSrcBuf_;
+    TBuf<TPosition::VECCALC> smallColsXRowBuf_;
+    TBuf<TPosition::VECCALC> smallColsLnRowBuf_;
+    TBuf<TPosition::VECCALC> smallColsYRowBuf_;
+    TBuf<TPosition::VECCALC> smallColsY1RowBuf_;
+    TBuf<TPosition::VECCALC> smallColsY2RowBuf_;
+    TBuf<TPosition::VECCALC> smallColsS1XBuf_;
+    TBuf<TPosition::VECCALC> smallColsS2XBuf_;
+    TBuf<TPosition::VECCALC> smallColsOutScale1Buf_;
+    TBuf<TPosition::VECCALC> smallColsOutScale2Buf_;
 
     GlobalTensor<X1_TYPE> x1Gm_;
     GlobalTensor<X1_TYPE> x2Gm_;
@@ -610,6 +1219,10 @@ private:
     int64_t rowsLoopCount_;
     int64_t powerOfTwo_;
     bool useWs_;
+    bool smallColsPath_ = false;
+    int64_t smallColsNativeCols_ = 0;
+    int64_t smallColsR_ = 0;
+    int64_t smallColsPad_ = 0;
     int32_t dmaStride_;
 
     TPipe* pipe_ = nullptr;

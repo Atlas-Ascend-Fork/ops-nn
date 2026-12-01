@@ -103,17 +103,14 @@ public:
             pipe_->InitBuffer(outScale2Queue_, BUFFER_NUM, (blockSize_));
         }
 
-        // should be 2 for mean/rstd tmp buf
+        // 双缓冲 scratch：y 阶段的 smoothedNorm 归一化缓存（welford 统计量已不再占用）
         pipe_->InitBuffer(tmpBuf_, 2 * outNums_ * colsPerLoopAlign_ * sizeof(float)); // always DB
         pipe_->InitBuffer(meanTmpBuf_, blockSize_);
         pipe_->InitBuffer(rstdTmpBuf_, blockSize_);
+        // 精确行和的逐 lane 补偿累加：[0,VL) accHi；[VL,2VL) accLo；[2VL] 中心化基准 x0
+        pipe_->InitBuffer(meanAccBuf_, (9 * vlFp32_ + 24) * sizeof(float));
         pipe_->InitBuffer(tmpMax1_, blockSize_);
         pipe_->InitBuffer(tmpMax2_, blockSize_);
-
-        int64_t binaryAddBufSize = BLOCK_ALIGN((BINARY_ADD_NUM_ / vlFp32_) * sizeof(float), blockSize_);
-        if (binaryAddBufSize > 0) {
-            pipe_->InitBuffer(binaryAddBuf_, binaryAddBufSize);
-        }
     }
 
     __aicore__ inline void CopyInputsToUB(LocalTensor<X1_TYPE> x1Local, LocalTensor<X1_TYPE> x2Local,
@@ -279,6 +276,7 @@ public:
             RegTensor<float> gamma;
             RegTensor<float> mean;
             RegTensor<float> rstd;
+            RegTensor<float> x0Shift;
             RegTensor<float> smooth1;
             RegTensor<float> smooth2;
 
@@ -300,6 +298,8 @@ public:
             // Locad mean/rstd/localMax12
             LoadAlign<float, LoadDist::DIST_BRC_B32>(mean, ((__ubuf__ float*)meanAddr));
             LoadAlign<float, LoadDist::DIST_BRC_B32>(rstd, ((__ubuf__ float*)rstdAddr));
+            // 中心化基准 x0（VFRefineStatsFromAcc 从 meanAccBuf_ 转存到 meanAddr+1）
+            LoadAlign<float, LoadDist::DIST_BRC_B32>(x0Shift, ((__ubuf__ float*)meanAddr + 1));
             LoadAlign<float, LoadDist::DIST_BRC_B32>(tmpMax1, ((__ubuf__ float*)localMax1Addr));
             if constexpr (IS_SCALE2_EXIST) {
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(tmpMax2, ((__ubuf__ float*)localMax2Addr));
@@ -312,10 +312,14 @@ public:
                 CONST_CONDITIONAL_EXPR(IS_SCALE1_EXIST, LoadQuantParams(smooth1Addr, smooth1, pregLoop, i * vlFp32));
                 CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, LoadQuantParams(smooth2Addr, smooth2, pregLoop, i * vlFp32));
 
+                // dev = (x - x0) - mean(x-x0)：两段减法均精确（与 golden 的 xd = x - x[:, :1] 同域）；
+                // 直接用 x - mean(x) 在 |x| >> 行内波动时会灾难性消去。
+                Sub(x, x, x0Shift, pregLoop);
                 Sub(x, x, mean, pregLoop);
                 Mul(y, x, rstd, pregLoop);
                 Mul(y, y, gamma, pregLoop);
                 Add(y, y, beta, pregLoop); // LayerNorm result
+                SaturateFiniteToOutputRange<X1_TYPE>(y, pregLoop);
                 if constexpr (IS_LAYERNORM_RES_EXIST) {
                     StoreRegToOutput<X1_TYPE>(layernormResAddr, y, pregLoop, i * vlFp32);
                 }
@@ -423,6 +427,8 @@ public:
             RegTensor<int8_t> y1;
             RegTensor<int8_t> y2;
 
+            RegTensor<float> rescale;
+            MaskReg pregMain = CreateMask<float, MaskPattern::ALL>();
             MaskReg pregLoop;
 
             uint32_t sreg0 = colsCount;
@@ -432,6 +438,9 @@ public:
             if constexpr (IS_SCALE2_EXIST) {
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(scale2, ((__ubuf__ float*)scale2Addr));
             }
+            // outScale 落入次正规区时同比放大被除数/除数（见 CalcQuantRescale 注释）
+            CalcQuantRescale(rescale, scale1, pregMain);
+            CONST_CONDITIONAL_EXPR(IS_SCALE2_EXIST, (Mul(scale2, scale2, rescale, pregMain)));
             for (uint16_t i = 0; i < colsLoopCount; i++) {
                 pregLoop = UpdateMask<float>(sreg0);
 
@@ -440,8 +449,10 @@ public:
                     LoadAlign(smoothedNorm2, ((__ubuf__ float*)smoothedNorm2Addr + i * vlFp32));
                 }
 
+                Mul(smoothedNorm1, smoothedNorm1, rescale, pregLoop);
                 ComputeDynamicQuantWithOutSmooth(y1, smoothedNorm1, scale1, pregLoop);
                 if constexpr (IS_SCALE2_EXIST) {
+                    Mul(smoothedNorm2, smoothedNorm2, rescale, pregLoop);
                     ComputeDynamicQuantWithOutSmooth(y2, smoothedNorm2, scale2, pregLoop);
                 }
 
@@ -466,7 +477,7 @@ public:
 
         LocalTensor<float> meanLocal = meanTmpBuf_.Get<float>();
         LocalTensor<float> rstdLocal = rstdTmpBuf_.Get<float>();
-        LocalTensor<float> binaryAddLocal = binaryAddBuf_.Get<float>();
+        LocalTensor<float> meanAccLocal = meanAccBuf_.Get<float>();
         LocalTensor<float> tmpMaxLocal1 = tmpMax1_.Get<float>();
         LocalTensor<float> tmpMaxLocal2 = tmpMax2_.Get<float>();
 
@@ -492,16 +503,12 @@ public:
         int64_t wsBaseOffsetPong = outNums_ * COLS_;
 
         for (int64_t i = 0; i < rowsPerCore_; i++) {
-            int64_t count = 0;
             int64_t inputOffsetTemp = inputOffset;
             int64_t outputOffsetTemp = outputOffset;
             int64_t biasOffset = 0;
             if constexpr (IS_BIAS_ELEWISE) {
                 biasOffset = inputOffsetTemp;
             }
-
-            LocalTensor<float> tmpMeanLocal = tmpBufferPing;
-            LocalTensor<float> tmpVarLocal = tmpBufferPong;
 
             // Compute Mean/Rstd
             for (int64_t j = 0; j < COLS_LOOP_COUNT_; j++) {
@@ -526,15 +533,15 @@ public:
                 LocalTensor<X1_TYPE> xLocal = xQueue_.template AllocTensor<X1_TYPE>();
 
                 uint16_t loopCount = CEIL_DIV(copyLen, vlFp32_);
-                count += 1;
-                float scale = static_cast<float>(1.0) / static_cast<float>(count);
 
                 if (j == 0) {
-                    VFWelfordParallelUpdateCommon<true, X1_TYPE, TILING_KEY>(
-                        x1Local, x2Local, biasLocal, xLocal, tmpMeanLocal, tmpVarLocal, copyLen, loopCount, scale);
+                    VFWelfordParallelUpdateCommon<true, X1_TYPE, TILING_KEY>(x1Local, x2Local, biasLocal, xLocal,
+                                                                             copyLen, loopCount, meanAccLocal,
+                                                                             static_cast<float>(COLS_));
                 } else {
-                    VFWelfordParallelUpdateCommon<false, X1_TYPE, TILING_KEY>(
-                        x1Local, x2Local, biasLocal, xLocal, tmpMeanLocal, tmpVarLocal, copyLen, loopCount, scale);
+                    VFWelfordParallelUpdateCommon<false, X1_TYPE, TILING_KEY>(x1Local, x2Local, biasLocal, xLocal,
+                                                                              copyLen, loopCount, meanAccLocal,
+                                                                              static_cast<float>(COLS_));
                 }
 
                 // copy out x
@@ -561,17 +568,53 @@ public:
                 biasOffset += copyLen;
             }
 
-            float reduceScale = float(1.0) / static_cast<float>(COLS_);
-            if (COLS_TAIL_ != COLS_PER_LOOP_) {
-                VFWelfordParallelFinalizeNonAlign(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, binaryAddLocal,
-                                                  COLS_PER_LOOP_, BINARY_ADD_NUM_, BINARY_ADD_K_, BINARY_ADD_LAST_NUM_,
-                                                  0, COLS_TAIL_, reduceScale, count - 1, EPS_);
-            } else {
-                float scale = float(1.0) / static_cast<float>(COLS_PER_LOOP_);
-                VFWelfordParallelFinalizeAlign(meanLocal, rstdLocal, tmpMeanLocal, tmpVarLocal, binaryAddLocal,
-                                               COLS_PER_LOOP_, BINARY_ADD_NUM_, BINARY_ADD_K_, BINARY_ADD_LAST_NUM_, 0,
-                                               reduceScale, scale, count, EPS_);
+            // 用逐 lane 补偿累加结果重算 mean / rstd（等价参考侧 fp64 统计量），见 VFRefineStatsFromAcc 注释
+            VFRefineStatsFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, 1, static_cast<float>(COLS_),
+                                          static_cast<uint32_t>(COLS_), EPS_);
+
+            // 第二遍：用精修 mean 重算 var = fl32(Σ fl32(dev²)/n) 并据此得 rstd（参考侧同式），
+            // 见 VFAccVarFromX / VFRefineVarFromAcc 注释。x 不驻留 UB，需再读一遍输入。
+            inputOffsetTemp = inputOffset;
+            biasOffset = 0;
+            if constexpr (IS_BIAS_ELEWISE) {
+                biasOffset = inputOffsetTemp;
             }
+            {
+                __ubuf__ float* meanAddr = (__ubuf__ float*)meanLocal[0].GetPhyAddr();
+                __ubuf__ float* accAddr = (__ubuf__ float*)meanAccLocal.GetPhyAddr();
+                for (int64_t j = 0; j < COLS_LOOP_COUNT_; j++) {
+                    int32_t copyLen = (j == COLS_LOOP_COUNT_ - 1) ? COLS_TAIL_ : COLS_PER_LOOP_;
+                    LocalTensor<X1_TYPE> x1Local = x1Queue_.template AllocTensor<X1_TYPE>();
+                    LocalTensor<X1_TYPE> x2Local = x2Queue_.template AllocTensor<X1_TYPE>();
+                    LocalTensor<X1_TYPE> biasLocal;
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasLocal = biasQueue_.template AllocTensor<X1_TYPE>();
+                    }
+                    CopyInputsToUB(x1Local, x2Local, biasLocal, inputOffsetTemp, biasOffset, copyLen);
+                    x1Local = x1Queue_.template DeQue<X1_TYPE>();
+                    x2Local = x2Queue_.template DeQue<X1_TYPE>();
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasLocal = biasQueue_.template DeQue<X1_TYPE>();
+                    }
+                    __ubuf__ X1_TYPE* biasAddr = nullptr;
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasAddr = (__ubuf__ X1_TYPE*)biasLocal[0].GetPhyAddr();
+                    }
+                    VFAccVarFromX<X1_TYPE, TILING_KEY>((__ubuf__ X1_TYPE*)x1Local[0].GetPhyAddr(),
+                                                       (__ubuf__ X1_TYPE*)x2Local[0].GetPhyAddr(), biasAddr, meanAddr,
+                                                       accAddr, static_cast<uint64_t>(copyLen),
+                                                       CEIL_DIV(copyLen, vlFp32_), j == 0, vlFp32_);
+                    x1Queue_.FreeTensor(x1Local);
+                    x2Queue_.FreeTensor(x2Local);
+                    if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+                        biasQueue_.FreeTensor(biasLocal);
+                    }
+                    inputOffsetTemp += copyLen;
+                    biasOffset += copyLen;
+                }
+            }
+            VFRefineVarFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, static_cast<float>(COLS_),
+                                        static_cast<uint32_t>(COLS_), EPS_);
 
             // calc y with VF
             inputOffsetTemp = inputOffset;
@@ -826,10 +869,9 @@ private:
     TQue<QuePosition::VECOUT, BUFFER_NUM> outScale1Queue_;
     TQue<QuePosition::VECOUT, BUFFER_NUM> outScale2Queue_;
 
-    TBuf<TPosition::VECCALC> binaryAddBuf_;
-
     TBuf<TPosition::VECCALC> meanTmpBuf_;
     TBuf<TPosition::VECCALC> rstdTmpBuf_;
+    TBuf<TPosition::VECCALC> meanAccBuf_;
 
     TBuf<TPosition::VECCALC> tmpMax1_;
     TBuf<TPosition::VECCALC> tmpMax2_;

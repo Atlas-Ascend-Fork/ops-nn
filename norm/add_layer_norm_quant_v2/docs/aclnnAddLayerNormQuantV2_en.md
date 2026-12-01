@@ -188,7 +188,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>gamma (aclTensor*)</td>
       <td>Input</td>
       <td>Represents the gamma parameter in layer normalization. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>When quantMode = "static", the shape supports 1-8 dimensions.</li><li>When quantMode = "dynamic", the shape supports 2-8 dimensions.</li><li>The data type needs to be consistent with `x1`.</li><li>The data dimensions need to be the same as the last few dimensions of `x1` or be [1, the last dimension of x1]. In per-tensor mode, the shape is [1, the last dimension of x1].</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>When quantMode = "static", the shape supports 1-8 dimensions.</li><li>When quantMode = "dynamic", the shape supports 2-8 dimensions.</li><li>The data type needs to be consistent with `x1`.</li><li>In per-Channel mode, the shape needs to be the same as the shape formed by the last dimensions of `x1`; in per-Tensor mode, the shape is [1, the last dimension of x1]. The number of dimensions of `gamma` cannot exceed that of `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -208,7 +208,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>biasOptional (aclTensor*)</td>
       <td>Input</td>
       <td>Optional input. Pass an aclTensor that meets the constraints below, or use nullptr as a placeholder to indicate that this optional input does not exist. Represents the input for the addition computation in AddLayerNorm. The operator computes x1 + x2 + biasOptional internally and performs layer normalization on the result. Corresponds to `biasOptional` in the formula.</td>
-      <td><ul><li>Empty tensor is supported.</li><li>When quantMode = "static", shape supports 1-8 dimensions.</li><li>When quantMode = "dynamic", shape supports 2-8 dimensions.</li><li>The data type needs to be consistent with `x1`.</li><li>The shape can be the same as `gamma` or `x1`. In per-tensor mode, the shape is the same as `x1`.</li></ul></td>
+      <td><ul><li>Empty tensor is supported.</li><li>When quantMode = "static", shape supports 1-8 dimensions.</li><li>When quantMode = "dynamic", shape supports 2-8 dimensions.</li><li>The data type needs to be consistent with `x1`.</li><li>The shape needs to be consistent with `x1` or `gamma`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -218,7 +218,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>scales1Optional (aclTensor*)</td>
       <td>Input</td>
       <td>Optional input, indicating the scale/smooth input of the first quantization operator to be fused. Corresponding to `scales1Optional` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The shape can remain consistent with `gamma` or be [1]; the shape is [1] in per-tensor mode.</li><li>When this optional input is passed, see <a href="#constraints">Constraints</a> for the data type and value constraint.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>In per-Channel mode, the shape needs to be consistent with `gamma`; in per-Tensor mode (only when quantMode = "static"), the shape is [1].</li><li>When this optional input is passed, see <a href="#constraints">Constraints</a> for the data type and value constraint.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -338,7 +338,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>outScales1Out (aclTensor*)</td>
       <td>Output</td>
       <td>Specifies the outScale result output of the first dynamic quantization computation, valid only when quantMode="dynamic". Corresponds to `outScales1Out` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The shape is the shape of input `x1` with the last dimension removed.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The shape is the prefix of input `x1` with the trailing dimensions occupied by `gamma` removed (that is, its number of dimensions equals the number of dimensions of `x1` minus that of `gamma`).</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>0-7</td>
@@ -348,7 +348,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>outScales2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the outScale result output of the second dynamic quantization, valid only when quantMode="dynamic". Corresponding to `outScales2Out` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>Shape is the shape of input `x1` with the last dimension removed.</li></ul></td>
+      <td><ul><li>Supports empty tensor.</li><li>Shape is the prefix of input `x1` with the trailing dimensions occupied by `gamma` removed (that is, its number of dimensions equals the number of dimensions of `x1` minus that of `gamma`).</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>0-7</td>
@@ -413,8 +413,8 @@ aclnnStatus aclnnAddLayerNormQuantV2(
       <td>The shapes of x1, gamma, and outScales1Out meet any of the following conditions:
       <ol>
       <li>The dimensions of gamma do not match the trailing dimensions of x1.</li>
-      <li>When the quantization mode is dynamic, that is, the value of the input quantMode is "dynamic", the number of dimensions of x1 is less than 2, or the number of dimensions of gamma is 1.</li>
-      <li>When the quantization mode is dynamic, that is, the value of the input quantMode is "dynamic", the shape of outScales1Out is not the shape of the input x1 with the last dimension removed.</li></ol></td>
+      <li>When the quantization mode is dynamic, that is, the value of the input quantMode is "dynamic", the number of dimensions of x1 is less than 2.</li>
+      <li>When the quantization mode is dynamic, that is, the value of the input quantMode is "dynamic", the shape of outScales1Out is not the prefix of the input x1 with the trailing dimensions occupied by gamma removed (that is, its number of dimensions does not equal the number of dimensions of x1 minus that of gamma, or its leading dimensions are inconsistent with those of x1).</li></ol></td>
     </tr>
     <tr>
       <td>The shapes of all input tensors satisfy any of the following equality relations:
@@ -478,15 +478,22 @@ aclnnStatus aclnnAddLayerNormQuantV2(
 
 - Product constraints:
 
-  <!-- npu="A3,910b" id7 -->
-  - x1 is INT8, x2 is INT8, x1Scale is FLOAT32, and x2Scale is FLOAT32.
+  <!-- npu="950" id7 -->
+  - <term>Ascend 950PR&950DT products</term>:
+    - `quantMode` supports "static" or "dynamic"; when `quantMode="dynamic"`, `gamma` supports 2 to 8 dimensions.
+    - For `quantMode="static"`, both perChannel and perTensor quantization modes are supported: in perChannel mode, the shapes of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are the same as `gamma`; in perTensor mode, the shapes of the preceding inputs are `[1]`, and `gamma` is `[1, the last dimension of x1]`. `quantMode="dynamic"` supports perChannel mode only.
+    - For `quantMode="static"`, the data types of `scales1Optional`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` can be the same as `x1`, or FLOAT32 (when `x1` is FLOAT16/BFLOAT16); for `quantMode="dynamic"`, they must be the same as `x1` (FLOAT16 or BFLOAT16).
+  <!-- end id7 -->
+
+  <!-- npu="A3,910b" id8 -->
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
     - In the current scenario, `quantMode`, `additionalOutput`, and `divMode` only support the values `static`, `false`, and `false`, respectively.
     - In the current scenario, only empty `scales2Optional` and `zeroPoints2Optional` are supported.
     - In the current scenario, only the per-tensor quantization mode is supported, that is, the shape of `scales1Optional` and `zeroPoints1Optional` is [1], and the shape of `gamma` and `beta` is [1, the last dimension of x1].
     - In the current scenario, the data type of `scales1Optional` and `zeroPoints1Optional` must remain consistent with that of `x1`.
-  <!-- end id7 -->
+  <!-- end id8 -->
 
-  <!-- npu="310p" id8 -->
+  <!-- npu="310p" id9 -->
   - <term>Atlas inference products</term>:
     - In the current scenario, `quantMode`, `additionalOutput`, and `divMode` only support `static`, `false`, and `false`, respectively.
     - In the current scenario, `scales2Optional` and `zeroPoints2Optional` only support empty.
@@ -494,7 +501,7 @@ aclnnStatus aclnnAddLayerNormQuantV2(
     - In the current scenario, the data type of `scales1Optional` and `zeroPoints1Optional` must remain consistent with that of `x1`.
     - In the current scenario, the BFLOAT16 type is not supported.
     - The norm axis length of input parameters `x1` and `x2` must be greater than or equal to 32 bytes.
-  <!-- end id8 -->
+  <!-- end id9 -->
 
 - Functional dimensions:
 

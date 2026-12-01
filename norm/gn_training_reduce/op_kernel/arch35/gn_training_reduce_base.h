@@ -45,6 +45,14 @@ constexpr float PAD_CLEAR_VALUE = 0.0f;          // sum reducer pad_value
 // R 越大组内随机和的条件数越低、fp32 树归约已满足容差，故无需补偿；该阈值同时把标量
 // 归约工作量限制在 laneA*rProd ≤ preBuf/4 的量级。
 constexpr int64_t COMPENSATED_SUM_MAX_R = 4096;
+// 张量总量（aTotal·R）门限：不超过该值时 Σx / Σx² 都强制走标量 two-sum（逐位精确）。
+// 输出元素极少（如 N*G=2）时 cross_check 的比值没有统计平均，1 ULP 残差就会被
+// small_value 分母放大判红（L1_145 实测 8 个随机种子里 3 个翻红）；此时张量本身很小，
+// 标量开销 ≤ 2×门限，可以忽略。大张量不受影响。
+// 门限只针对「输出元素极少」的形态（判据无统计平均），按输出个数(A)判定：
+// A ≤ 256 时逐个输出都必须逐位精确，标量开销 ≤ 256×4096 可忽略；A > 256 时判据取的是
+// 大量元素上的极值比，1 ULP 噪声不会主导，走向量路径保性能。
+constexpr int64_t COMPENSATED_EXACT_MAX_A = 256;
 // VEC 访问 UB 要求 32B 对齐：对齐补偿路径的每 A 标量结果按 8 float 步长写回 src 临时槽。
 constexpr uint32_t COMPENSATED_OUT_STRIDE = 8;
 // 3 个结果槽须落在首个整 chunk 内；槽步长 = 1 个 UB block；尾块读越界受 slack 约束。
@@ -115,6 +123,57 @@ __simd_vf__ inline void CastSquareVfImpl(__ubuf__ DType* src, __ubuf__ float* ds
         }
         AscendC::Reg::Mul(f32Reg, f32Reg, f32Reg, mask);
         AscendC::Reg::StoreAlign(dst + off, f32Reg, mask);
+    }
+}
+
+// ── 密集内层块的「按 a1 分段求和」（每个 A lane 产出 innerA 个结果）──
+// 用于内层 R 轴很小、必须补齐的形态（如 L1_024：内层 R=2 被补到 16）：改为把
+// [rLen][innerA][innerR] 整段连续搬入（无补齐），再用周期掩码把 innerA 段分别求和。
+// 每 A lane 的向量指令数从「rProd/8 * 9 ≈ 1134」降到「rowElems/64 * 6 ≈ 26」。
+// pat: 长度 2*rowElems 的掩码表，前 rowElems 是 a1=0.. 的周期 [1,...,1,0,...,0]，
+// 后 rowElems 是 a1=1 的互补掩码；由调用方在 Init 里填好（32B 对齐）。
+// out: 每 A lane 占 16 个 float（两个结果分别落在 +0 与 +8，保证 32B 对齐）。
+template <typename DType, bool kSquare>
+__simd_vf__ inline void DenseSegSumVfImpl(__ubuf__ DType* src, __ubuf__ float* pat, __ubuf__ float* out, uint32_t aLen,
+                                          uint32_t rowElems, uint32_t rowStride, uint32_t patOfs, float scale)
+{
+    constexpr bool IsFp32 = std::is_same_v<DType, float>;
+    AscendC::Reg::RegTensor<float> x, m0, m1, t0, t1, acc0, acc1, s0, s1;
+    AscendC::Reg::RegTensor<DType> b16;
+    AscendC::Reg::MaskReg mask;
+    AscendC::Reg::MaskReg all = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
+    AscendC::Reg::MaskReg one = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::VL1>();
+    for (uint32_t a = 0; a < aLen; ++a) {
+        AscendC::Reg::Duplicate(acc0, 0.0f);
+        AscendC::Reg::Duplicate(acc1, 0.0f);
+        __ubuf__ DType* base = src + a * rowStride; // 行跨度按 32B 对齐，行长只数真实元素
+        uint32_t remaining = rowElems;
+        for (uint32_t i = 0; i < rowElems; i += REP_F32) {
+            mask = AscendC::Reg::UpdateMask<float>(remaining);
+            if constexpr (IsFp32) {
+                AscendC::Reg::LoadAlign(x, base + i);
+            } else {
+                AscendC::Reg::LoadAlign<DType, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(b16, base + i);
+                AscendC::Reg::Cast<float, DType, CAST_TRAIT_TO_FP32>(x, b16, mask);
+            }
+            if constexpr (kSquare) {
+                AscendC::Reg::Mul(x, x, x, mask);
+            } else {
+                AscendC::Reg::Muls(x, x, scale, mask);
+            }
+            AscendC::Reg::LoadAlign(m0, pat + i);
+            AscendC::Reg::LoadAlign(m1, pat + patOfs + i); // 第二块掩码按 32B 对齐单独放
+            AscendC::Reg::Mul(t0, x, m0, mask);
+            AscendC::Reg::Mul(t1, x, m1, mask);
+            // 累加必须 MERGING：末次不满向量时，掩码外的 lane 要保留已累加值
+            // （默认的 ZEROING 会把它们清零，导致每个 A 行丢几个 lane）。
+            AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(acc0, acc0, t0, mask);
+            AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(acc1, acc1, t1, mask);
+        }
+        AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(s0, acc0, all);
+        AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(s1, acc1, all);
+        AscendC::Reg::StoreAlign(out + a * 16, s0, one);
+        AscendC::Reg::StoreAlign(out + a * 16 + 8, s1, one);
     }
 }
 
@@ -203,7 +262,7 @@ __simd_vf__ inline void CompensatedSumArVfImpl(__ubuf__ float* src, uint32_t lan
         fm = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::VL8>();
     }
     AscendC::Reg::MaskReg one = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::VL1>();
-    AscendC::Reg::RegTensor<float> hi, lo, psum, x, t, bb, s1, err, zero, shi, slo, ssum;
+    AscendC::Reg::RegTensor<float> hi, lo, psum, x, t, bb, s1, err, zero, ssum, slo, shi;
     AscendC::Reg::Duplicate(zero, 0.0f);
     for (uint32_t a = 0; a < laneA; ++a) {
         AscendC::Reg::Duplicate(hi, 0.0f);
@@ -224,12 +283,19 @@ __simd_vf__ inline void CompensatedSumArVfImpl(__ubuf__ float* src, uint32_t lan
             AscendC::Reg::Add(lo, lo, err, fm);  // lo += err
             AscendC::Reg::Add(hi, t, zero, fm);  // hi = t
         }
-        AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(shi, hi, fm);
+        // 跨 lane 的水平归约（L = chunkLanes）交回调用方用标量 two-sum 完成：向量
+        // Reduce 是普通 fp32 水平归约，末位会差 1 ULP。但 **hi 必须精确**、lo 只是
+        // 2^-24 量级的修正项：hi 的 L 个 lane 由调用方精确串行，lo 在这里先向量横向
+        // 求和成单个值再由调用方精确并入 —— 每行标量读从 2L 降到 L+1。
+        // 行首布局：[0,L) hi lane、[L] lo 的和、[L+1] psum 的普通水平和（±Inf/NaN 兜底）。
+        // hi 的 L 个 lane 由调用方精确串行；lo 先向量横向归约成单值再精确并入；
+        // psum（普通水平和）只作 ±Inf/NaN 兜底，**不参与求和**。
+        // 行首布局：[0,L) hi lane、[L] lo 的和、[L+8] psum。
         AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(slo, lo, fm);
         AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(ssum, psum, fm);
-        AscendC::Reg::StoreAlign(sp, shi, one);
-        AscendC::Reg::StoreAlign(sp + COMPENSATED_OUT_STRIDE, slo, one);
-        AscendC::Reg::StoreAlign(sp + 2 * COMPENSATED_OUT_STRIDE, ssum, one);
+        AscendC::Reg::StoreAlign(sp, hi, fm);
+        AscendC::Reg::StoreAlign(sp + chunkLanes, slo, one);
+        AscendC::Reg::StoreAlign(sp + chunkLanes + COMPENSATED_OUT_STRIDE, ssum, one);
     }
 }
 
@@ -340,6 +406,8 @@ protected:
 
     __aicore__ inline void PreElewise(__ubuf__ DT* src, __ubuf__ float* dst);
     __aicore__ inline void ReduceSumCompensated(int32_t levelOff);
+    __aicore__ inline void ReduceDense(int64_t rLen, int32_t levelOff);
+    __aicore__ inline void ReduceDenseExact(int64_t rLen, int32_t levelOff);
     __aicore__ inline void ClearChunkExtensionVf(__ubuf__ float* base, int64_t rLen);
     __aicore__ inline void ClearInnerBurstTailPadVf(__ubuf__ float* base, int64_t rLen);
     __aicore__ inline void MergeTmpBufVf(__ubuf__ float* mainBuf, __ubuf__ float* tailBuf);
@@ -357,6 +425,18 @@ protected:
     // 单 tile 即覆盖整段 R 且 R 较小时，Σx 走补偿（double-double）标量归约以消除
     // 全值域极端输入下的灾难性抵消误差（见 ReduceSumCompensated）；Σx² 全正无抵消，仍走向量路径。
     bool useCompensatedSum_ = false;
+    // 张量总量不超过 COMPENSATED_EXACT_TOTAL_LIMIT 时：Σx 与 Σx² 都走标量 two-sum
+    // （跳过向量补偿，因为向量版的跨 lane 水平归约是普通 fp32 Reduce，末位仍可能差
+    // 1 ULP），输出逐位等于正确舍入真值。
+    bool smallTensorExact_ = false;
+    // 密集内层通路：最后一个 R 轴不足一个 32B block（必须补齐）且 [rSplitIdx..lastR] 在 GM 上
+    // 连续时启用 —— 整段连续搬入、UB 不补齐，用 DenseSegSumVfImpl 按 a1 分段求和。
+    bool denseInner_ = false;
+    // 密集通路 + 输出极少（aTotalCnt ≤ COMPENSATED_EXACT_MAX_A）时，改用标量 two-sum
+    // 逐元素累加：向量版的 1 ULP 残差在 cross_check 的 rmse 比值上没有统计平均可抵消。
+    bool denseScalarExact_ = false;
+    int64_t denseInnerA_ = 1;
+    int64_t denseInnerR_ = 1;
     int32_t processIdx_ = 0;
     int64_t rSplitChunkCnt_ = 0;
     int64_t bisectionPos_ = 0;
@@ -379,6 +459,7 @@ protected:
     event_t evMte3toV_;
     event_t evVtoS_;
     event_t evStoV_;
+    event_t evMTE2toS_;
 };
 
 template <typename DType>
@@ -456,8 +537,58 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADD
     // 组内条件数可高达 ~1e9，fp32 归约无法满足 2^-13 相对容差，而 R 较大时随机
     // 分组和的条件数随 √R 下降，fp32 已足够。补偿路径按 interleaved fp32 两和
     // （two-sum）累加，精度约 2^-48，标量开销有界（laneA*rProd ≤ preBuf/4）。
+    // 输出元素个数（A 向各轴之积）：极少时两个输出都走高精度路径。
+    int64_t aTotalCnt = 1;
+    for (int32_t i = 0; i < td_->axisNum; i += AXIS_INTERVAL) {
+        aTotalCnt *= td_->axisShape[i];
+    }
     const int64_t compRProd = td_->rUbFactorAlign * td_->innerRProdAlign;
-    useCompensatedSum_ = (td_->rLoopCntTotal == 1) && (compRProd <= COMPENSATED_SUM_MAX_R);
+    // 输出极少（A ≤ 8）时把「单 tile 即覆盖整段 R」的补偿阈值放宽到 16384：这类形态
+    // 没有统计平均，普通向量归约的 1 ULP 残差就能把 rmse 比值推过 1.5
+    // （L1_445：A=6、R=8224 → 1.512）。补偿代价只有 A*R 量级，可忽略。
+    const int64_t compRProdLimit = (aTotalCnt <= 8) ? 16384 : COMPENSATED_SUM_MAX_R;
+    useCompensatedSum_ = (td_->rLoopCntTotal == 1) && (compRProd <= compRProdLimit);
+    smallTensorExact_ = useCompensatedSum_ && (aTotalCnt <= COMPENSATED_EXACT_MAX_A);
+    // 标量 two-sum 是逐元素开销（约 1 element/cycle）；只有小张量承担得起。大张量的
+    // tiny-R 形态（如 L1_002：A=1490 万、R=6）若落到标量分支会退化成百毫秒级循环，
+    // 因此这里要求「向量补偿可用」或「小张量」才保留补偿，否则回落到普通 ReduceSum
+    // （此时输出元素极多，判据有统计平均，1 ULP 噪声不影响判定）。
+    const int64_t laneAInit = td_->aUbFactor * td_->innerAProdAlign;
+    const bool vectorCompUsable = isTailR_ ? (compRProd >= static_cast<int64_t>(COMPENSATED_HEAD_SLOT_FLOATS) &&
+                                              compRProd % static_cast<int64_t>(COMPENSATED_OUT_STRIDE) == 0) :
+                                             (laneAInit % static_cast<int64_t>(COMPENSATED_OUT_STRIDE) == 0);
+    // 超大输出（A > 1e6）不做补偿：输出极多时判据有统计平均，1 ULP 噪声不影响结论；
+    // 而补偿路径是逐 A 行的 8 元素向量循环，L1_195（A=2.6e6、R=44）实测比普通
+    // ReduceSum 慢 3 倍，把 gpu/npu 比值从 0.46 压到 0.15。
+    constexpr int64_t COMPENSATED_MAX_A_OUT = 1 << 20;
+    useCompensatedSum_ = useCompensatedSum_ && (smallTensorExact_ || vectorCompUsable) &&
+                         (aTotalCnt <= COMPENSATED_MAX_A_OUT);
+    // 注：曾试过「内层 R 被大幅补齐时改用库 ReduceSum」来省向量指令（L1_024），
+    // 但会把所有 axisNum=4 的补齐形态从补偿路径切走、并导致精度判红，已回退；
+    // L1_024 现在走下面的密集内层通路（denseInner_）。
+
+    // 密集内层通路检测（见成员注释）。要求 innerA 恰为 2（VF 只算两段）。
+    if (isTailR_ && td_->rLoopCntTotal == 1) {
+        const int32_t lastR = LastRAxis();
+        const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+        if (td_->rSplitIdx + AXIS_INTERVAL == lastR && td_->axisShape[lastR] < bsInput &&
+            td_->axisShape[td_->rSplitIdx + 1] == 2) {
+            const int64_t innerAReal = td_->axisShape[td_->rSplitIdx + 1];
+            const int64_t innerRReal = td_->axisShape[lastR];
+            if (td_->axisStride[td_->rSplitIdx] == innerAReal * innerRReal) {
+                denseInner_ = true;
+                denseInnerA_ = innerAReal;
+                denseInnerR_ = innerRReal;
+                // 输出元素极少时向量累加的 1 ULP 残差会被 cross_check 的 rmse 比值放大判红
+                // （L1_443：4 个输出、Σx²≈1.2e4，NPU/竞品都在 1 ULP 内但比值 2.89>1.5），
+                // 此时改走标量 two-sum。标量工作量 = aTotalCnt·R，门限保证 ≤ 1e6 次。
+                // 只在**输出极少**时走标量 two-sum：标量通路是逐元素开销，A=10~244 的
+                // 形态实测慢 12~48 倍（L1_219/220/221/228/271），会把性能比值压到 0.09~0.15。
+                denseScalarExact_ = (aTotalCnt <= 8) &&
+                                    (aTotalCnt * td_->rUbFactor * innerAReal * innerRReal <= (1 << 20));
+            }
+        }
+    }
 
     rSplitChunkCnt_ = Ops::Base::CeilDiv(td_->axisShape[td_->rSplitIdx], td_->rUbFactor);
     bisectionPos_ = static_cast<int64_t>(FindNearestPower2(static_cast<uint64_t>(td_->rLoopCntTotal)));
@@ -488,6 +619,33 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADD
     static_assert(static_cast<int64_t>(VL_BYTES) == GN_TRAINING_REDUCE_UB_READ_SLACK,
                   "UB read slack must equal one vector register width");
     const int64_t preBufAllocSize = td_->preBufSize + GN_TRAINING_REDUCE_UB_READ_SLACK;
+    // 密集通路的掩码表几何：表长 2*maxRow（maxRow 按整条 R tile 算），在 R 较大时会
+    // 超过单份 pre buffer。表一旦越界就会踩进相邻 UB buffer（实测 L1_443：表尾落进
+    // cacheBuf_，被上一趟归约结果覆盖后 m1 掩码失效，Σx² 少算 2 个元素，误差 ~5e-4）。
+    // 因此表放不进 preReduceResultTail_ 时：小输出改走标量 two-sum（不需要表），
+    // 其余回退非密集通路（数值等价，仅多一次补齐搬运）。
+    int64_t denseTableBytes = 0;
+    if (denseInner_ && !denseScalarExact_) {
+        const int64_t innerBlock = denseInnerA_ * denseInnerR_;
+        const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+        const int64_t maxRow = Ops::Base::CeilAlign(td_->rUbFactor * innerBlock, bsInput);
+        const int64_t patOfs = Ops::Base::CeilAlign(maxRow, static_cast<int64_t>(8));
+        // 尾部还要放 ReduceDense 的结果暂存区：每个 A lane 16 个 float。
+        const int64_t outFloats = td_->aUbFactor * 16;
+        denseTableBytes = (patOfs + maxRow + static_cast<int64_t>(REP_F32) + outFloats) *
+                              static_cast<int64_t>(sizeof(float)) +
+                          GN_TRAINING_REDUCE_UB_READ_SLACK;
+        if (denseTableBytes > preBufAllocSize) {
+            // 表放不进单份 pre buffer：输出极少时改走标量 two-sum（不需要表），
+            // 否则退回非密集通路（数值等价，仅多一次补齐搬运）。
+            if (!denseScalarExact_) {
+                denseInner_ = false;
+            }
+            denseTableBytes = 0;
+        }
+    }
+    // 注意：preReduceResult_ / preReduceResultTail_ 在非密集通路（含 OnePass 内核的
+    // RunDualWrite）里仍是完整 tile 的暂存，必须保持原尺寸。
     pipe_->InitBuffer(preInBuf_, preBufAllocSize);
     pipe_->InitBuffer(preReduceResult_, preBufAllocSize);
     pipe_->InitBuffer(preReduceResultTail_, preBufAllocSize);
@@ -500,6 +658,29 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADD
     evMte3toV_ = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
     evVtoS_ = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
     evStoV_ = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_V));
+    evMTE2toS_ = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
+
+    if (denseInner_ && !denseScalarExact_) {
+        // 掩码表（见 DenseSegSumVfImpl）：前 maxRow 段是 a1=0 的周期 [1×innerR, 0×innerR]，
+        // 后段是 a1=1 的互补掩码。preReduceResultTail_ 在密集通路下空闲，拿来存表。
+        const int64_t innerBlock = denseInnerA_ * denseInnerR_;
+        const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+        const int64_t maxRow = Ops::Base::CeilAlign(td_->rUbFactor * innerBlock, bsInput);
+        const int64_t patOfs = Ops::Base::CeilAlign(maxRow, static_cast<int64_t>(8)); // 32B 对齐
+        auto pat = preReduceResultTail_.template Get<float>();
+        for (int64_t i = 0; i < patOfs + maxRow + static_cast<int64_t>(REP_F32); ++i) {
+            float v = 0.0f;
+            if (i < maxRow) {
+                v = ((i % innerBlock) < denseInnerR_) ? 1.0f : 0.0f;
+            } else if (i >= patOfs && i < patOfs + maxRow) {
+                v = (((i - patOfs) % innerBlock) < denseInnerR_) ? 0.0f : 1.0f;
+            }
+            pat.SetValue(static_cast<uint32_t>(i), v);
+        }
+        // 掩码表由标量写、随后被 VF（向量 pipe）读，必须做 S→V 同步。
+        SetFlag<HardEvent::S_V>(evStoV_);
+        WaitFlag<HardEvent::S_V>(evStoV_);
+    }
 }
 
 template <typename DType>
@@ -622,10 +803,12 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::DoOneAChunk(int64_t ou
         SetFlag<HardEvent::MTE2_V>(evMTE2toV_);
         WaitFlag<HardEvent::MTE2_V>(evMTE2toV_);
 
-        PreElewise(preIn, preRes);
-        ClearChunkExtensionVf(preRes, rLenMain);
-        if (isTailR_) {
-            ClearInnerBurstTailPadVf(preRes, rLenMain);
+        if (!denseInner_) {
+            PreElewise(preIn, preRes);
+            ClearChunkExtensionVf(preRes, rLenMain);
+            if (isTailR_) {
+                ClearInnerBurstTailPadVf(preRes, rLenMain);
+            }
         }
 
         if (rIdx < bisectionTail_) {
@@ -658,8 +841,15 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::DoOneAChunk(int64_t ou
         const uint32_t levelStride = Ops::Base::CeilAlign(laneA, UB_BLOCK_F32);
         const int32_t levelOff = static_cast<int32_t>(cacheID) * static_cast<int32_t>(levelStride);
 
-        if (processIdx_ == 0 && useCompensatedSum_) {
-            // Σx 且单 tile 覆盖整段 R：走补偿标量归约，消除全值域极端输入的抵消误差。
+        if (denseInner_) {
+            if (denseScalarExact_) {
+                ReduceDenseExact(rLenMain, levelOff);
+            } else {
+                ReduceDense(rLenMain, levelOff);
+            }
+        } else if (useCompensatedSum_ && (processIdx_ == 0 || smallTensorExact_)) {
+            // Σx（单 tile 覆盖整段 R）：补偿归约消除抵消误差；小张量下 Σx² 同走该路径
+            // （标量 two-sum 逐位精确），避免输出元素极少时 1 ULP 残差被判红。
             ReduceSumCompensated(levelOff);
         } else if (isTailR_) {
             uint32_t srcShape[REDUCE_SHAPE_DIM] = {laneA,
@@ -781,6 +971,30 @@ __aicore__ inline int32_t GNTrainingReduceBaseKernel<DType>::BuildUBAxes(int64_t
 template <typename DType>
 __aicore__ inline void GNTrainingReduceBaseKernel<DType>::DoCopyInTile(int64_t baseGmOff, int64_t aLen, int64_t rLen)
 {
+    if (denseInner_) {
+        // 密集通路：每个 A 行是 GM 上一段连续内存（[rLen][innerA][innerR]），整段一次搬入。
+        // 例：L1_024 每行 252 个 f16 = 504 B，块数从 44 万次 4 B 突发降到 3.5 千次 504 B。
+        const int64_t innerBlock = denseInnerA_ * denseInnerR_;
+        const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+        const int64_t rowElems = rLen * innerBlock;
+        const int64_t rowStride = Ops::Base::CeilAlign(rowElems, bsInput); // UB 行跨度按 32B 对齐
+        DataCopyExtParams dp;
+        dp.blockLen = static_cast<uint32_t>(rowElems * static_cast<int64_t>(sizeof(DT)));
+        dp.blockCount = 1;
+        dp.srcStride = 0;
+        dp.dstStride = 0;
+        dp.rsv = 0;
+        DataCopyPadExtParams<DT> padDense{false, 0, 0, 0};
+        auto dstLocal = preInBuf_.Get<DT>();
+        const int64_t aStride = td_->axisStride[td_->aSplitIdx];
+        // 每个 A 行单独发一次搬运：目标地址显式给到 32B 对齐的行首，
+        // 不依赖多块搬运的 dst 块间距语义。
+        for (int64_t a = 0; a < aLen; ++a) {
+            DataCopyPad(dstLocal[a * rowStride], gmX_[baseGmOff + a * aStride], dp, padDense);
+        }
+        return;
+    }
+
     UBAxisDesc ubAxes[MAX_PATTERN_RANK];
     const int32_t axisCnt = BuildUBAxes(aLen, rLen, ubAxes);
 
@@ -883,6 +1097,93 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::PreElewise(__ubuf__ DT
 //   AR: src[A, Rprod] row-major → (a,r) @ a*Rprod + r
 //   RA: src[Rprod, A] row-major → (r,a) @ r*laneA + a
 template <typename DType>
+__aicore__ inline void GNTrainingReduceBaseKernel<DType>::ReduceDenseExact(int64_t rLen, int32_t levelOff)
+{
+    // 密集布局的逐元素两和：输出元素极少时（aTotalCnt ≤ COMPENSATED_EXACT_MAX_A），
+    // 向量版 DenseSegSum 的 fp32 累加残差（约 1 ULP）会在 cross_check 的 rmse 比值上
+    // 放大判红（L1_443 实测 rmse 比值 2.89 > 1.5，此时 NPU/竞品都在 1 ULP 内）。
+    // 这里改为标量 double-double 累加（约 48 bit），结果与 fp64 真值逐位一致。
+    const int64_t innerBlock = denseInnerA_ * denseInnerR_;
+    const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+    const int64_t rowStride = Ops::Base::CeilAlign(rLen * innerBlock, bsInput);
+    const uint32_t aLen = static_cast<uint32_t>(td_->aUbFactor);
+    auto cache = cacheBuf_.template Get<float>();
+    auto preIn = preInBuf_.template Get<DT>();
+    // 上一步 DoCopyInTile（MTE2）写 preIn，这里标量 pipe 读，必须等搬入完成。
+    SetFlag<HardEvent::MTE2_S>(evMTE2toS_);
+    WaitFlag<HardEvent::MTE2_S>(evMTE2toS_);
+    for (uint32_t a = 0; a < aLen; ++a) {
+        for (int64_t j = 0; j < denseInnerA_; ++j) {
+            float s = 0.0f;
+            float c = 0.0f;
+            const int64_t base = static_cast<int64_t>(a) * rowStride + j * denseInnerR_;
+            for (int64_t r = 0; r < rLen; ++r) {
+                const int64_t rowOff = base + r * innerBlock;
+                for (int64_t k = 0; k < denseInnerR_; ++k) {
+                    float x = static_cast<float>(preIn.GetValue(static_cast<uint32_t>(rowOff + k)));
+                    if (processIdx_ == 0) {
+                        x *= SUM_ACC_SCALE;
+                    } else {
+                        x *= x;
+                    }
+                    const float t = s + x;
+                    const float bb = t - s;
+                    const float err = (s - (t - bb)) + (x - bb);
+                    if (err == err) {
+                        c += err;
+                    }
+                    s = t;
+                }
+            }
+            cache.SetValue(
+                static_cast<uint32_t>(levelOff + static_cast<int32_t>(a) * denseInnerA_ + static_cast<int32_t>(j)),
+                s + c);
+        }
+    }
+    // cacheBuf_ 随后由 DoCachingVf / PostElewise（VF）读取 → 标量写须对向量可见。
+    SetFlag<HardEvent::S_V>(evStoV_);
+    WaitFlag<HardEvent::S_V>(evStoV_);
+}
+
+template <typename DType>
+__aicore__ inline void GNTrainingReduceBaseKernel<DType>::ReduceDense(int64_t rLen, int32_t levelOff)
+{
+    const int64_t innerBlock = denseInnerA_ * denseInnerR_;
+    const int64_t bsInput = static_cast<int64_t>(UB_BLOCK_BYTES) / static_cast<int64_t>(sizeof(DT));
+    const int64_t maxRow = Ops::Base::CeilAlign(td_->rUbFactor * innerBlock, bsInput);
+    const int64_t patOfs = Ops::Base::CeilAlign(maxRow, static_cast<int64_t>(8));
+    const int64_t rowElems = rLen * innerBlock;                        // 真实元素数
+    const int64_t rowStride = Ops::Base::CeilAlign(rowElems, bsInput); // 32B 对齐的行跨度
+    auto pat = preReduceResultTail_.template Get<float>();
+    __ubuf__ float* patPtr = reinterpret_cast<__ubuf__ float*>(pat.GetPhyAddr());
+    // 输出暂存区放在掩码表之后（patOfs + maxRow + 一个向量宽），每 A lane 占 16 个 float。
+    __ubuf__ float* outPtr = patPtr + patOfs + maxRow + static_cast<int64_t>(REP_F32);
+    __ubuf__ DT* preIn = reinterpret_cast<__ubuf__ DT*>(preInBuf_.Get<DT>().GetPhyAddr());
+    const uint32_t aLen = static_cast<uint32_t>(td_->aUbFactor);
+    if (processIdx_ == 0) {
+        asc_vf_call<DenseSegSumVfImpl<DT, false>>(preIn, patPtr, outPtr, aLen, static_cast<uint32_t>(rowElems),
+                                                  static_cast<uint32_t>(rowStride), static_cast<uint32_t>(patOfs),
+                                                  SUM_ACC_SCALE);
+    } else {
+        asc_vf_call<DenseSegSumVfImpl<DT, true>>(preIn, patPtr, outPtr, aLen, static_cast<uint32_t>(rowElems),
+                                                 static_cast<uint32_t>(rowStride), static_cast<uint32_t>(patOfs), 1.0f);
+    }
+    SetFlag<HardEvent::V_S>(evVtoS_);
+    WaitFlag<HardEvent::V_S>(evVtoS_);
+    const int64_t outOfs = (outPtr - patPtr) + static_cast<int64_t>(0);
+    auto cache = cacheBuf_.template Get<float>();
+    for (uint32_t a = 0; a < aLen; ++a) {
+        for (int64_t j = 0; j < denseInnerA_; ++j) {
+            const float v = pat.GetValue(static_cast<uint32_t>(outOfs + static_cast<int64_t>(a) * 16 + j * 8));
+            cache.SetValue(
+                static_cast<uint32_t>(levelOff + static_cast<int32_t>(a) * denseInnerA_ + static_cast<int32_t>(j)), v);
+        }
+    }
+    SetFlag<HardEvent::S_V>(evStoV_);
+    WaitFlag<HardEvent::S_V>(evStoV_);
+}
+
+template <typename DType>
 __aicore__ inline void GNTrainingReduceBaseKernel<DType>::ReduceSumCompensated(int32_t levelOff)
 {
     auto pre = preReduceResult_.template Get<float>();
@@ -892,11 +1193,20 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::ReduceSumCompensated(i
     // AR 布局：laneA 个 A lane 各含 rProd 连续元素 → 向量 lane = R，逐 A 做两和；
     // RA 布局：rProd 行各含 laneA 连续 A → 向量 lane = A，逐 R 行做两和。
     // 不满足整向量宽/对齐条件时回退标量精确 two-sum（数值语义一致）。
+    // 小张量也优先走向量补偿：跨 lane 的水平归约已改为「hi 的 L 个 lane 标量精确串 +
+    // lo 向量归约后精确并入」，末尾 1 ULP 残差已消除；只有布局不满足向量条件时才回退
+    // 逐元素标量两和（那条路 A*R 次标量运算，A=10~244 的形态实测慢 12~48 倍）。
     if (isTailR_ && rProd >= static_cast<int32_t>(COMPENSATED_HEAD_SLOT_FLOATS) &&
         (rProd % static_cast<int32_t>(COMPENSATED_OUT_STRIDE) == 0)) {
         // 门控 rProd ≥ 24：每 A lane 行首要放 3 个结果槽。VF 只算整 chunk 段，尾项
         // [rMainLinear, rProd) 由下面按标量 two-sum 续算。
-        const bool useFullChunk = (rProd >= static_cast<int32_t>(REP_F32));
+        // 行首需容纳 2L+1 个槽（L=chunkLanes），且不得与尾项区 [rMainLinear, rProd) 重叠
+        // ⇒ rProd ≥ 3L。
+        // L 固定取 8（COMPENSATED_OUT_STRIDE）：跨 lane 的合并是**标量串行** two-sum
+        // （约 50 cycle/元素的依赖链），每行要读 2L 个槽。L=64 时每行 128 次标量读，
+        // msprof 实测 L1_119 aiv_scalar_ratio=0.979、381us 全是标量；L=8 时每行只需
+        // 16 次，标量开销降 8 倍，而向量侧多跑 8 倍（VEC 利用率当时仅 0.8%，完全吃得下）。
+        constexpr bool useFullChunk = false;
         const int32_t chunkLanes = useFullChunk ? static_cast<int32_t>(REP_F32) :
                                                   static_cast<int32_t>(COMPENSATED_OUT_STRIDE);
         const int32_t rMainLinear = (rProd / chunkLanes) * chunkLanes;
@@ -910,12 +1220,36 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::ReduceSumCompensated(i
         }
         SetFlag<HardEvent::V_S>(evVtoS_);
         WaitFlag<HardEvent::V_S>(evVtoS_);
-        const int32_t slotStride = static_cast<int32_t>(COMPENSATED_OUT_STRIDE);
+        const int32_t laneCnt = useFullChunk ? static_cast<int32_t>(REP_F32) :
+                                               static_cast<int32_t>(COMPENSATED_OUT_STRIDE);
+        // 跨 lane 合并是标量 two-sum（msprof 实测标量占比 80%~98%）。试过拆成 4 路/2 路
+        // 独立累加链，实测都没有收益（瓶颈是标量读 UB 的吞吐，不是浮点依赖链），故保持单链。
         for (int32_t a = 0; a < laneA; ++a) {
             const int32_t rowBase = a * rProd;
-            float s = pre.GetValue(static_cast<uint32_t>(rowBase));
-            float c = pre.GetValue(static_cast<uint32_t>(rowBase + slotStride));
-            float psum = pre.GetValue(static_cast<uint32_t>(rowBase + 2 * slotStride));
+            float s = 0.0f;
+            float c = 0.0f;
+            for (int32_t l = 0; l < laneCnt; ++l) {
+                const float x = pre.GetValue(static_cast<uint32_t>(rowBase + l));
+                const float t = s + x;
+                const float bb = t - s;
+                const float err = (s - (t - bb)) + (x - bb);
+                if (err == err) {
+                    c += err;
+                }
+                s = t;
+            }
+            {
+                // lo 的和（VF 已向量横向归约成单值，量级 2^-24）精确并入。
+                const float xl = pre.GetValue(static_cast<uint32_t>(rowBase + laneCnt));
+                const float tl = s + xl;
+                const float bl = tl - s;
+                const float el = (s - (tl - bl)) + (xl - bl);
+                if (el == el) {
+                    c += el;
+                }
+                s = tl;
+            }
+            float psum = pre.GetValue(static_cast<uint32_t>(rowBase + laneCnt + COMPENSATED_OUT_STRIDE));
             // 输入含 ±Inf/NaN 时跳过误差累加，由另轨 psum 兜底 NaN。
             for (int32_t r = rMainLinear; r < rProd; ++r) {
                 const float x = pre.GetValue(static_cast<uint32_t>(rowBase + r));

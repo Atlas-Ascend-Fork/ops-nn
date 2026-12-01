@@ -34,6 +34,9 @@ TILING_DATA_FIELD_DEF(int64_t, binaryAddK);
 TILING_DATA_FIELD_DEF(int64_t, binaryAddLastNum);
 TILING_DATA_FIELD_DEF(float, eps);
 TILING_DATA_FIELD_DEF(uint32_t, outputX);
+// 短行（2<=cols<=128）列转置通路单个 tile 的行数；0 表示不走该通路。
+// 由 host 按 UB 预算选定，kernel 直接用该值分配列转置缓冲。
+TILING_DATA_FIELD_DEF(int64_t, smallColsRows);
 END_TILING_DATA_DEF;
 
 // AddLayerNormQuantV2 的 regbase(arch35) tiling key 注册
@@ -101,6 +104,9 @@ private:
 
     void ComputeBinaryAddVars();
     void ApplyFullLoadTilingResult(int64_t rowStep, int64_t binaryAddNum);
+    // 短行列转置通路：host 选定 tile 行数（0 = 不走该通路），并把该通路的 UB 需求计入预算。
+    int64_t TryApplySmallColsFullLoadTiling(int64_t quantBufSize, int64_t weightBufSize, int64_t broadcastBiasBufSize,
+                                            int64_t paramCnt);
     int64_t GetExtraBroadcastBiasBufNum() const;
 
     bool CheckDtype();
@@ -148,6 +154,7 @@ private:
     int64_t binaryAddNum_{1};
     int64_t binaryAddK_{1};
     int64_t binaryAddLastNum_{1};
+    int64_t smallColsRows_{0};
     int64_t bufferNum_{2};
     uint64_t sysWorkspaceSize_{1};
 

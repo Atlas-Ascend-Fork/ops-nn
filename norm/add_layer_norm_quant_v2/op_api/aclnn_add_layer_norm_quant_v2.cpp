@@ -124,6 +124,18 @@ static bool CheckDtypeValidV2(const aclTensor* x1, const aclTensor* x2, const ac
             CHECK_RET(CheckOptInputDtypeV2(scales1Optional, x1->GetDataType()), false);
         } else {
             OP_CHECK_DTYPE_NOT_SUPPORT(scales1Optional, DTYPE_SUPPORT_LIST_STC, return false);
+            // regbase(A5) static：scales1 的 dtype 必须与 x1 一致，或为 FLOAT32。
+            // 非 regbase(A2/A3) 保持原有行为，仅做上方支持列表成员校验。
+            if (Ops::NN::AclnnUtil::IsRegbase(GetCurrentPlatformInfo().GetCurNpuArch())) {
+                OP_CHECK((scales1Optional->GetDataType() == x1->GetDataType() ||
+                          scales1Optional->GetDataType() == op::DataType::DT_FLOAT),
+                         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                                 "In static quant mode, dtype of scales1 should be same as x1 or FLOAT32, but got "
+                                 "scales1 %s and x1 %s.",
+                                 op::ToString(scales1Optional->GetDataType()).GetString(),
+                                 op::ToString(x1->GetDataType()).GetString()),
+                         return false);
+            }
         }
         CHECK_RET(CheckOptInputDtypeV2(scales2Optional, scales1Optional->GetDataType()), false);
         CHECK_RET(CheckOptInputDtypeV2(zeroPoints1Optional, scales1Optional->GetDataType()), false);
@@ -254,13 +266,24 @@ static bool CheckOptCombValidV2(const aclTensor* scales1Optional, const aclTenso
     OP_LOGI("Got aclnnAddLayerNormQuantV2 opt input combination (%d,%d,%d,%d), isDyn=%d", s1Exist, s2Exist, z1Exist,
             z2Exist, isDynQuant);
 
+    bool validDynQuantComb = true;
+    bool validStcQuantComb = true;
+
+    if (Ops::NN::AclnnUtil::IsRegbase(GetCurrentPlatformInfo().GetCurNpuArch())) {
+        // A5
+        validDynQuantComb = !z1Exist && !z2Exist && (!s2Exist || s1Exist);
+        validStcQuantComb = s1Exist && (s2Exist ? (z1Exist == z2Exist) : (!z2Exist));
+    } else {
+        // 不改动A2/A3已有逻辑
+        validDynQuantComb = (s1Exist && (!z1Exist)) || ((!s1Exist) && (!z1Exist));
+        validStcQuantComb = (s1Exist && z1Exist) || (s1Exist && (!z1Exist));
+    }
+
     if (isDynQuant) {
-        bool validDynQuantComb = (s1Exist && (!z1Exist)) || ((!s1Exist) && (!z1Exist));
         OP_CHECK((validDynQuantComb),
                  OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Invalid Optional input combination in dyn quant mode"),
                  return false);
     } else {
-        bool validStcQuantComb = (s1Exist && z1Exist) || (s1Exist && (!z1Exist));
         OP_CHECK((validStcQuantComb),
                  OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Invalid Optional input combination in stc quant mode"),
                  return false);
