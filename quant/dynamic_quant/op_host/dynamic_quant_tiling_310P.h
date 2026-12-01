@@ -26,7 +26,7 @@ public:
     ge::graphStatus RunFusionKernelTiling(gert::TilingContext* context);
 
 private:
-    uint64_t ComputeTilingKey(const gert::TilingContext* context);
+    ge::graphStatus ComputeTilingKey(const gert::TilingContext* context, uint64_t& tilingKey);
     ge::graphStatus SetTilingData(uint64_t rowNumTotal, gert::TilingContext* context);
     ge::graphStatus CorrectNumCopyRow(uint64_t rowNumTotal);
     void SetSuitNumCopyRow(const gert::TilingContext* context);

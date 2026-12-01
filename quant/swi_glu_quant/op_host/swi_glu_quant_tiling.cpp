@@ -30,8 +30,10 @@ inline static ge::graphStatus SetTilingDataForSwiGluQuant(gert::TilingContext* c
                                                           SwiGluQuantTilingData& tilingData)
 {
     OP_LOGD(context, "SetTilingDataForSwiGluQuant start.");
-    tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
+    auto rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
+    tilingData.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tilingData.GetDataSize());
     OP_LOGD(context, "SetTilingDataForSwiGluQuant end.");
     return ge::GRAPH_SUCCESS;
 }
@@ -77,7 +79,9 @@ ge::graphStatus GetTillingData(gert::TilingContext* context, SwiGluQuantCompileI
     compileInfo.cacheLineLen = L2_CACHE_LINE_SIZE / compileInfo.inputDataByte;
 
     // 1.计算rowLen和colLen
-    auto inputShape = context->GetInputTensor(INPUT_X_INDEX)->GetStorageShape();
+    auto inputStorageShape = context->GetInputShape(INPUT_X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputStorageShape);
+    auto inputShape = inputStorageShape->GetStorageShape();
     if (!SetTotalShape(inputShape, context, tilingData)) {
         return ge::GRAPH_FAILED;
     }
@@ -89,6 +93,7 @@ ge::graphStatus GetTillingData(gert::TilingContext* context, SwiGluQuantCompileI
 
 static ge::graphStatus Tiling4SwiGluQuant(gert::TilingContext* context)
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("SwiGluQuant", "context is nullptr."), return ge::GRAPH_FAILED);
     OP_LOGD(context, "Tiling4SwiGluQuant start.");
     context->SetScheduleMode(BATCH_MODE);
     SwiGluQuantCompileInfo compileInfo;
@@ -101,10 +106,13 @@ static ge::graphStatus Tiling4SwiGluQuant(gert::TilingContext* context)
     if (GetTillingData(context, compileInfo, tilingParam, tilingData) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    SetTilingDataForSwiGluQuant(context, tilingData);
+    if (SetTilingDataForSwiGluQuant(context, tilingData) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     context->SetBlockDim(tilingData.get_realCoreNum());
     context->SetTilingKey(tilingData.get_tilingKey());
     size_t* workspaces = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     workspaces[0] = sysWorkspaceSize + tilingData.get_realCoreNum() * BLOCK_SIZE;

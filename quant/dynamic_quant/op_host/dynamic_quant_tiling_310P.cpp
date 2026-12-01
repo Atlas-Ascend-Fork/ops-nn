@@ -77,12 +77,15 @@ auto CeilDiv(T dividend, T divisor) -> T
 // todo 待修改
 ge::graphStatus DynamicQuantTiling310P::ParseShape(const gert::TilingContext* context, uint64_t* rowNumTotal)
 {
-    size_t dims = context->GetInputShape(0)->GetStorageShape().GetDimNum();
+    const auto* inputStorageShape = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputStorageShape);
+    const auto& storageShape = inputStorageShape->GetStorageShape();
+    size_t dims = storageShape.GetDimNum();
     for (size_t i = 0; i < dims; ++i) {
         if (i < dims - 1U) {
-            *rowNumTotal *= context->GetInputShape(0)->GetStorageShape().GetDim(i);
+            *rowNumTotal *= storageShape.GetDim(i);
         } else {
-            tiling.set_sizeH(context->GetInputShape(0)->GetStorageShape().GetDim(i));
+            tiling.set_sizeH(storageShape.GetDim(i));
         }
     }
     return ge::GRAPH_SUCCESS;
@@ -172,10 +175,12 @@ ge::graphStatus DynamicQuantTiling310P::SetTilingData(uint64_t rowNumTotal, gert
 }
 
 // 待修改
-uint64_t DynamicQuantTiling310P::ComputeTilingKey(const gert::TilingContext* context)
+ge::graphStatus DynamicQuantTiling310P::ComputeTilingKey(const gert::TilingContext* context, uint64_t& tilingKey)
 {
-    uint64_t tilingKey = DYNAMIC_QUANT_TILING_KEY_BASE;
-    tilingKey += context->GetInputTensor(0)->GetDataType() == ge::DT_BF16 ? DYNAMIC_QUANT_TILING_KEY_DTYPE : 0;
+    const auto* xDesc = context->GetInputDesc(X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    tilingKey = DYNAMIC_QUANT_TILING_KEY_BASE;
+    tilingKey += xDesc->GetDataType() == ge::DT_BF16 ? DYNAMIC_QUANT_TILING_KEY_DTYPE : 0;
 
     auto platformInfo = context->GetPlatformInfo();
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -191,13 +196,15 @@ uint64_t DynamicQuantTiling310P::ComputeTilingKey(const gert::TilingContext* con
         tilingKey += DYNAMIC_QUANT_TILING_KEY_LARGE;
     }
 
-    return tilingKey;
+    return ge::GRAPH_SUCCESS;
 }
 
 // 待修改
 ge::graphStatus DynamicQuantTiling310P::CheckDtype(const gert::TilingContext* context) const
 {
+    OP_CHECK_IF(context == nullptr, OP_LOGE("DynamicQuant", "context is nullptr."), return ge::GRAPH_FAILED);
     auto x = context->GetInputDesc(X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, x);
     ge::DataType dataType = x->GetDataType();
     if (dataType != ge::DT_FLOAT16) {
         OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(dataType),
@@ -228,12 +235,19 @@ ge::graphStatus DynamicQuantTiling310P::RunFusionKernelTiling(gert::TilingContex
     if (ret != ge::GRAPH_SUCCESS) {
         return ret;
     }
-    uint64_t tilingKey = ComputeTilingKey(context);
+    uint64_t tilingKey = 0;
+    ret = ComputeTilingKey(context, tilingKey);
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
     context->SetBlockDim(tiling.get_coreNum());
     context->SetTilingKey(tilingKey);
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    auto* rawTilingData = context->GetRawTilingData();
+    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     size_t workspaceNum = 0;
     currentWorkspace[0] = workspaceNum;
     return ge::GRAPH_SUCCESS;
