@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file conv3d_transpose_v2_base_tiling.h
+ * \file conv3d_transpose_v2_base_tiling_arch35.h
  * \brief
  */
 #ifndef CONV3D_TRANSPOSE_V2_BASE_TILING_ARCH35_H
