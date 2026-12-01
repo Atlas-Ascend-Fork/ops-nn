@@ -87,11 +87,12 @@ English | [简体中文](./README.md)
 
 ## Parameters
 
-<table style="undefined;table-layout: fixed; width: 1005px"><colgroup>
+<table style="undefined;table-layout: fixed; width: 1105px"><colgroup>
   <col style="width: 170px">
   <col style="width: 170px">
   <col style="width: 352px">
   <col style="width: 213px">
+  <col style="width: 100px">
   <col style="width: 100px">
   </colgroup>
   <thead>
@@ -101,6 +102,7 @@ English | [简体中文](./README.md)
       <th>Description</th>
       <th>Data type</th>
       <th>Data format</th>
+      <th>Dim (shape)</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -109,6 +111,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the source data tensor in the normalization process, corresponding to `x1` in the formula.</li><li>When the type of output `y1` or `y2` is INT4, the tail axis of `x1` must be divisible by 2.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>x2</td>
@@ -116,6 +119,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the source data tensor in the normalization process, corresponding to `x2` in the formula. The shape and data type are the same as those of `x1`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>gamma</td>
@@ -123,6 +127,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the weight tensor in the normalization process, corresponding to `gamma` in the formula. The data type is the same as that of `x1`, and the shape must be consistent with the last dimension of `x1`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>1</td>
     </tr>
     <tr>
       <td>smooth_scale1</td>
@@ -130,6 +135,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the smoothScale tensor used to obtain y1 in the quantization process, corresponding to `smoothScale1Optional` in the formula.</li><li>The shape and data type must be consistent with those of `gamma`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>1</td>
     </tr>
     <tr>
       <td>smooth_scale2</td>
@@ -137,6 +143,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the smoothScale tensor used to obtain y2 in the quantization process, corresponding to `smoothScale2Optional` in the formula.</li><li>The shape and data type must be consistent with those of `gamma`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>1</td>
     </tr>
     <tr>
       <td>beta</td>
@@ -144,12 +151,14 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the bias term in the normalization process, corresponding to `beta` in the formula.</li><li>The shape and data type must be consistent with those of `gamma`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>1</td>
     </tr>
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
       <td><ul><li>Used to prevent division-by-zero errors, corresponding to `epsilon` in the formula.</li><li>The default value is 1e-6.</li></ul></td>
       <td>FLOAT</td>
+      <td>-</td>
       <td>-</td>
     </tr>
     <tr>
@@ -158,12 +167,14 @@ English | [简体中文](./README.md)
       <td><ul><li>Represents the output mask, corresponding to `outputMask` in the formula. Only arrays of length 0 or length 4 are supported.</li><li>For specific constraints, see Constraints.</li><li>The default value is {}.</li></ul></td>
       <td>LISTBOOL</td>
       <td>-</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>dst_type</td>
       <td>Optional attribute</td>
       <td><ul><li>Specifies the output data types of `y1` and `y2`.</li><li>The input range is {2, 29, 34, 35, 36}, corresponding to {INT8, INT4, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN} respectively.</li><li>The default value is 2.</li></ul></td>
       <td>INT</td>
+      <td>-</td>
       <td>-</td>
     </tr>
     <tr>
@@ -172,6 +183,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the quantization output tensor, corresponding to `y1Out` in the formula.</li><li>If `y1` is a valid output, its shape is the same as that of input `x1`, and the data type is specified by `dst_type`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>INT8, INT4, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>y2</td>
@@ -179,6 +191,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the quantization output tensor, corresponding to `y2Out` in the formula.</li><li>If `y2` is a valid output, its shape is the same as that of input `x1`, and the data type is specified by `dst_type`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>INT8, INT4, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>y3</td>
@@ -186,6 +199,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the FLOAT32 output tensor of rmsNorm, corresponding to `yFP32` in the formula.</li><li>If `y3` is a valid output, its shape must be consistent with that of input `x1`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>y4</td>
@@ -193,6 +207,7 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the output tensor of rmsNorm in the original input type, corresponding to `y` in the formula.</li><li>If `y4` is a valid output, its shape and data type must be consistent with those of input `x1`.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>x</td>
@@ -200,20 +215,23 @@ English | [简体中文](./README.md)
       <td><ul><li>Supports empty tensors.</li><li>Represents the sum of x1 and x2, corresponding to `x` in the formula.</li><li>The shape and data type must be consistent with those of input `x1`.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
+      <td>2-8</td>
     </tr>
     <tr>
       <td>scale1</td>
       <td>Output</td>
-      <td><ul><li>Supports empty tensors.</li><li>Output of the first quantization pass, corresponding to `scale1Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>Output of the first quantization pass, corresponding to `scale1Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>A 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also supported.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
+      <td>1-8</td>
     </tr>
     <tr>
       <td>scale2</td>
       <td>Output</td>
-      <td><ul><li>Supports empty tensors.</li><li>Output of the second quantization pass, corresponding to `scale2Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>Output of the second quantization pass, corresponding to `scale2Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>A 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also supported.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
+      <td>1-8</td>
     </tr>
   </tbody></table>
 
