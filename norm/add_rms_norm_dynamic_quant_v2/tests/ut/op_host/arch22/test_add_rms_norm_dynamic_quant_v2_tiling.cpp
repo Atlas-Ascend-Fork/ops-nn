@@ -38,7 +38,8 @@ protected:
 
 static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape gamma_shape,
                             gert::StorageShape out_shape, gert::StorageShape reduce_shape, ge::DataType output_dtype,
-                            int expected_tiling_key, float epsilon = 0.01f, ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            int expected_tiling_key, float epsilon = 0.01f, ge::graphStatus status = ge::GRAPH_SUCCESS,
+                            bool missing_first_input_shape = false)
 {
     string compile_info_string = R"({
    "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -92,7 +93,8 @@ static void ExecuteTestCase(gert::StorageShape input_shape, gert::StorageShape g
         return gert::TilingContextFaker()
             .NodeIoNum(5, 7)
             .IrInstanceNum({1, 1, 1, 1, 1})
-            .InputShapes({&input_shape, &input_shape, &gamma_shape, &gamma_shape, &gamma_shape})
+            .InputShapes({missing_first_input_shape ? nullptr : &input_shape, &input_shape, &gamma_shape, &gamma_shape,
+                          &gamma_shape})
             .OutputShapes({&out_shape, &out_shape, &out_shape, &out_shape, &out_shape, &reduce_shape, &reduce_shape})
             .CompileInfo(&compile_info)
             .PlatformInfo(reinterpret_cast<char*>(&platform_info))
@@ -149,4 +151,14 @@ TEST_F(AddRmsNormDynamicQuantV2TilingArch22, add_rms_norm_dynamic_quant_v2_tilin
     gert::StorageShape reduce_shape = {{24, 1, 1}, {24, 1, 1}};
 
     ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, ge::DT_INT8, 3);
+}
+
+TEST_F(AddRmsNormDynamicQuantV2TilingArch22, null_input_shape_returns_failure)
+{
+    gert::StorageShape input_shape = {{24, 1, 11264}, {24, 1, 11264}};
+    gert::StorageShape gamma_shape = {{11264}, {11264}};
+    gert::StorageShape out_shape = {{24, 1, 11264}, {24, 1, 11264}};
+    gert::StorageShape reduce_shape = {{24, 1, 1}, {24, 1, 1}};
+
+    ExecuteTestCase(input_shape, gamma_shape, out_shape, reduce_shape, ge::DT_INT8, 0, 0.01f, ge::GRAPH_FAILED, true);
 }

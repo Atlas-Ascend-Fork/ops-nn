@@ -140,7 +140,8 @@ bool AddRmsNormDynamicQuantV2TilingHelper::DoBlockTiling()
 bool AddRmsNormDynamicQuantV2TilingHelper::GetBaseInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    OP_CHECK_IF(nullptr == platformInfo, OP_LOGE(context_->GetNodeName(), "GetPlatformInfo nullptr, return false."),
+                return false);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     this->socCoreNums_ = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, this->ubSize_);
@@ -323,16 +324,26 @@ bool AddRmsNormDynamicQuantV2TilingHelper::CheckInputOutputShape()
     const gert::StorageShape* scale1Shape = this->context_->GetOutputShape(SCALE1_IDX);
     const gert::StorageShape* scale2Shape = this->context_->GetOutputShape(SCALE2_IDX);
 
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, x1Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, x2Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, gammaShape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y1Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y2Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y3Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y4Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, xShape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, scale1Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, scale2Shape);
+    OP_CHECK_IF(nullptr == x1Shape, OP_LOGE(this->context_->GetNodeName(), "x1Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == x2Shape, OP_LOGE(this->context_->GetNodeName(), "x2Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == gammaShape, OP_LOGE(this->context_->GetNodeName(), "gammaShape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == y1Shape, OP_LOGE(this->context_->GetNodeName(), "y1Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == y2Shape, OP_LOGE(this->context_->GetNodeName(), "y2Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == y3Shape, OP_LOGE(this->context_->GetNodeName(), "y3Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == y4Shape, OP_LOGE(this->context_->GetNodeName(), "y4Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == xShape, OP_LOGE(this->context_->GetNodeName(), "xShape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == scale1Shape, OP_LOGE(this->context_->GetNodeName(), "scale1Shape nullptr, return false."),
+                return false);
+    OP_CHECK_IF(nullptr == scale2Shape, OP_LOGE(this->context_->GetNodeName(), "scale2Shape nullptr, return false."),
+                return false);
 
     // Check Shape relations
     size_t x1DimNum = x1Shape->GetStorageShape().GetDimNum();
