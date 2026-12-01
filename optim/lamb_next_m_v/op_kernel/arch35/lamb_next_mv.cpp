@@ -19,7 +19,7 @@
  */
 
 #include "kernel_operator.h"
-#include "../lamb_apply_common/arch35/lamb_next_mv_vf.h"
+#include "lamb_next_mv_vf_nddma.h"
 
 // 宏展开处需要一个文件作用域可见的具体类型名, 不能用函数内的局部别名。
 using LambNextMVTilingType = LambBrcTilingData<13, 4>;

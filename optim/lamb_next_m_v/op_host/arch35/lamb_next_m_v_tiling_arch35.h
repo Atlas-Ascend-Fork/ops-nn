@@ -17,7 +17,7 @@
 #define OPS_OPTIM_ADAM_APPLY_ONE_OP_HOST_ADAM_APPLY_ONE_TILING_ARCH35_H
 
 #include "../lamb_next_m_v_tiling_def.h"
-#include "../../../lamb_apply_common/op_host/arch35/lamb_brc_tiling_plan.h"
+#include "lamb_brc_tiling_plan_nddma.h"
 #include "op_host/tiling_base.h"
 
 using namespace Ops::NN::Optiling;
