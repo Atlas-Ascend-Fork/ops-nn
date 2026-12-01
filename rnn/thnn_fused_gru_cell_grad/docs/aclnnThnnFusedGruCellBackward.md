@@ -233,8 +233,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>gradHy、storage、gradInputGatesOut、gradHiddenGatesOut、gradHxOut、workspaceSize、executor存在空指针；或 hasBias=true 时 gradInputBiasOutOptional、gradHiddenBiasOutOptional 存在空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4"> ACLNN_ERR_PARAM_INVALID </td>
-      <td rowspan="4"> 161002 </td>
+      <td rowspan="7"> ACLNN_ERR_PARAM_INVALID </td>
+      <td rowspan="7"> 161002 </td>
       <td>gradHy或storage的数据类型不在支持的范围之内（仅支持FLOAT、FLOAT16、BFLOAT16）。</td>
     </tr>
     <tr>
@@ -247,8 +247,12 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>storage的shape不满足 (B, 5H) 约束（B维与gradHy不一致或第二维不为5*H）。</td>
     </tr>
     <tr>
-      <td> ACLNN_ERR_INNER </td>
-      <td> 561000 </td>
+      <td>输出的数据类型与gradHy不一致（gradInputGatesOut、gradHiddenGatesOut、gradHxOut必检；gradInputBiasOutOptional、gradHiddenBiasOutOptional在hasBias=true时检查）。</td>
+    </tr>
+    <tr>
+      <td>输出的shape与派生期望不符（gradInputGatesOut、gradHiddenGatesOut期望(B, 3H)，gradHxOut期望(B, H)，两路bias在hasBias=true时期望(3H,)）。</td>
+    </tr>
+    <tr>
       <td>当前芯片非Ascend 950PR&Ascend 950DT系列产品（IsRegbase 门控拒绝：本算子仅支持Ascend 950PR&Ascend 950DT系列产品）。</td>
     </tr>
     </tbody></table>

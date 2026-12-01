@@ -88,11 +88,13 @@ static gert::StorageShape MakeUtStorageShape(const vector<int64_t>& dims)
     return s;
 }
 
-// 调用 IMPL_OP_OPTILING 注册的 TilingFunc，返回执行是否成功并回填 tilingKey
-static bool RunGruGradTiling(const vector<int64_t>& gradHyShape, const vector<int64_t>& storageShape,
-                             ge::DataType gradHyDtype, ge::DataType storageDtype, bool hasBias, uint64_t* tilingKey,
-                             int64_t coreNum = 48, int64_t ubSize = 262144,
-                             const vector<int64_t>* hxShapeOverride = nullptr)
+// 带 blockDim 返回的 tiling 调用（SelectGroupRUbFactor 看护用）。
+// block_dim 允许传 nullptr：不索取 blockDim 时经 RunGruGradTiling 薄委托复用本实现。
+// hxShapeOverride：可覆盖 hx 形状（输出 shape 拒绝类用例构造 mismatch 用）。
+static bool RunGruGradTilingWithBd(const vector<int64_t>& gradHyShape, const vector<int64_t>& storageShape,
+                                   ge::DataType gradHyDtype, ge::DataType storageDtype, bool hasBias,
+                                   uint64_t* tilingKey, uint32_t* blockDim, int64_t coreNum = 48,
+                                   int64_t ubSize = 262144, const vector<int64_t>* hxShapeOverride = nullptr)
 {
     gert::StorageShape gradHy = MakeUtStorageShape(gradHyShape);
     gert::StorageShape storage = MakeUtStorageShape(storageShape);
@@ -139,61 +141,20 @@ static bool RunGruGradTiling(const vector<int64_t>& gradHyShape, const vector<in
 
     const auto ret = impl->tiling(tilingContext);
     *tilingKey = tilingContext->GetTilingKey();
+    if (blockDim != nullptr) {
+        *blockDim = tilingContext->GetBlockDim();
+    }
     return static_cast<uint32_t>(ret) == static_cast<uint32_t>(ge::GRAPH_SUCCESS);
 }
 
-// 带 blockDim 返回的 tiling 调用（SelectGroupRUbFactor 看护用）
-static bool RunGruGradTilingWithBd(const vector<int64_t>& gradHyShape, const vector<int64_t>& storageShape,
-                                   ge::DataType gradHyDtype, ge::DataType storageDtype, bool hasBias,
-                                   uint64_t* tilingKey, uint32_t* blockDim, int64_t coreNum = 48,
-                                   int64_t ubSize = 262144)
+// 不索取 blockDim 的 tiling 调用（三分支路由与拒绝路径共用），委托 RunGruGradTilingWithBd
+static bool RunGruGradTiling(const vector<int64_t>& gradHyShape, const vector<int64_t>& storageShape,
+                             ge::DataType gradHyDtype, ge::DataType storageDtype, bool hasBias, uint64_t* tilingKey,
+                             int64_t coreNum = 48, int64_t ubSize = 262144,
+                             const vector<int64_t>* hxShapeOverride = nullptr)
 {
-    gert::StorageShape gradHy = MakeUtStorageShape(gradHyShape);
-    gert::StorageShape storage = MakeUtStorageShape(storageShape);
-    const int64_t B = (gradHyShape.size() == 2) ? gradHyShape[0] : 4;
-    const int64_t H = (gradHyShape.size() == 2) ? gradHyShape[1] : 8;
-    gert::StorageShape gates = MakeUtStorageShape({B, 3 * H});
-    gert::StorageShape hx = MakeUtStorageShape({B, H});
-    gert::StorageShape bias = MakeUtStorageShape({3 * H});
-
-    fe::PlatFormInfos platformInfo;
-    platformInfo.Init();
-    ThnnFusedGruCellGradUtCompileInfo compileInfo;
-
-    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ThnnFusedGruCellGrad");
-    if (impl == nullptr || impl->tiling == nullptr) {
-        return false;
-    }
-    auto param = gert::TilingData::CreateCap(4096);
-    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(16);
-    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType("ThnnFusedGruCellGrad")
-                      .NodeIoNum(2, 5)
-                      .IrInstanceNum({1, 1})
-                      .InputShapes({&gradHy, &storage})
-                      .OutputShapes({&gates, &gates, &hx, &bias, &bias})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, storageDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(4, gradHyDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"has_bias", Ops::NN::AnyValue::CreateFrom<bool>(hasBias)}})
-                      .TilingData(param.get())
-                      .Workspace(wsSize)
-                      .Build();
-
-    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
-    InitUtPlatformInfo(tilingContext, coreNum, ubSize);
-
-    const auto ret = impl->tiling(tilingContext);
-    *tilingKey = tilingContext->GetTilingKey();
-    *blockDim = tilingContext->GetBlockDim();
-    return static_cast<uint32_t>(ret) == static_cast<uint32_t>(ge::GRAPH_SUCCESS);
+    return RunGruGradTilingWithBd(gradHyShape, storageShape, gradHyDtype, storageDtype, hasBias, tilingKey, nullptr,
+                                  coreNum, ubSize, hxShapeOverride);
 }
 
 // base 分支（tilingKey=0）：标准 shape B=4/H=8/fp32（插件仓 E01 用例）

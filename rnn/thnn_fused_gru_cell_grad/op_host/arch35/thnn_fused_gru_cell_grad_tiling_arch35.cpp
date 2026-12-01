@@ -53,6 +53,8 @@ constexpr int64_t POW2_DOUBLE_FACTOR = 2;      // 2 幂倍增因子（FindNeares
 constexpr int64_t UB_FACTOR_HALF_DIVISOR = 2;  // cacheBuf 容量违例时 aUbFactor 折半收缩
 constexpr int64_t GROUP_CORE_HALF_DIVISOR = 2; // group 判定：aLoopCntTotal ≤ coreNum/2
 constexpr int64_t GROUP_MIN_R_LOOP_CNT = 2;    // group 判定：rLoopCntTotal 下限
+constexpr int64_t DB_SWEEP_MIN_B = 131072;     // db sweep 引擎：B 下限（> bit 对拍覆盖上限 100000）
+constexpr int64_t DB_SWEEP_MAX_N = 448;        // db sweep 引擎：N(=3H) 上限（sweep UB 预算约束）
 
 // ─── 输出校验常量（ValidateOutputs）───
 constexpr size_t OUTPUT_NUM = 5;                              // 输出总数：门梯度×2 + grad_hx + bias×2
@@ -451,7 +453,106 @@ void ComputeFusedALoopSplit(ThnnFusedGruCellGradTiling& tiling)
     tiling.usedCoreNum = std::max(tiling.usedCoreNum, int64_t(1)); // blockIdx ≥ usedCoreNum：idle
 }
 
-// ─── Group 触发判定（与分支路由触发条件逐字一致）───
+// ─── db CUDA 序调度参数（at::sum(dim=0) torch 2.14.1+cu130 A100；仿真器 bit-exact 钉死）───
+// 全列同构：每列加法树相同。ovs 只影响列分组不影响树结构，此处无需输出。
+// plain: im1=0 im2=0 step=1 bh=1 ctas=1
+// warp:  im1=1 im2=0 step=bh ctas=1
+// ctas:  im1=1 im2=bh step=bh*ctas ctas>1
+// MAX_NUM_THREADS=512, warp=32, SM=108, maxThreadsPerMultiProcessor=2048（A100 实测）。
+struct DbCudaSched {
+    int64_t bh = 1;
+    int64_t ctas = 1;
+    int64_t step = 1;
+    int64_t im1 = 0;
+    int64_t im2 = 0;
+};
+
+DbCudaSched ComputeDbCudaSched(int64_t B, int64_t N)
+{
+    DbCudaSched s;
+    if (B <= 1) {
+        return s; // B=1：单行直加（plain 4acc step=1 退化同值）
+    }
+    const int64_t ovs = (N % 4 == 0) ? 4 : ((N % 2 == 0) ? 2 : 1);
+    const int64_t m = 512 / ovs;
+    const int64_t dim0 = N / ovs;
+    // last_pow2(n) = 2^floor(log2(n))
+    auto lastPow2b = [](int64_t v) {
+        if (v <= 1) {
+            return int64_t(1);
+        }
+        return int64_t(1) << (63 - __builtin_clzll(v));
+    };
+    const int64_t dim0Pow2 = (dim0 < m) ? lastPow2b(dim0) : m;
+    const int64_t dim1Pow2 = (B < m) ? lastPow2b(B) : m;
+    int64_t bw = std::min(dim0Pow2, int64_t(32)); // warp size 32
+    int64_t bh = std::min(dim1Pow2, m / bw);
+    bw = std::min(dim0Pow2, m / bh);
+    const int64_t numThreads = bw * bh;
+
+    int64_t stepInput = 1;
+    int64_t im1 = 0;
+    int64_t im2 = 0;
+    const int64_t vpt0 = (B + stepInput - 1) / stepInput;
+    const int64_t warpThr = std::min(bh * 16, int64_t(256));
+    if (vpt0 >= warpThr) {
+        im1 = 1;
+        stepInput = bh;
+    }
+    const int64_t vpt = (B + stepInput - 1) / stepInput;
+    const int64_t tgs = 108 * (2048 / numThreads);
+    const int64_t grid = (N / ovs + bw - 1) / bw;
+    int64_t ctas = 1;
+    if ((im1 != 0) && (vpt >= 256) && (grid <= tgs)) {
+        const int64_t c1 = (tgs + grid - 1) / grid;
+        const int64_t c2 = (vpt + 15) / 16;
+        const int64_t c3 = (vpt + 255) / 256;
+        ctas = std::max(std::min(c1, c2), c3);
+        if (ctas > 1) {
+            im2 = stepInput;
+            stepInput *= ctas;
+        } else {
+            ctas = 1;
+        }
+    }
+    s.bh = (im1 != 0) ? bh : 1;
+    // bh 2 幂兜底（评审加固）：DbYTree 折半树假定 bh 为 2 的幂；构造路径恒为 2 幂
+    // （dim1Pow2/m/bw 均为 2 的幂），此处钳制防御异常 tiling 数据，正常路径零变化。
+    if (s.bh > 1) {
+        s.bh = int64_t(1) << (63 - __builtin_clzll(s.bh));
+    }
+    s.ctas = ctas;
+    s.step = stepInput;
+    s.im1 = im1;
+    s.im2 = im2;
+    return s;
+}
+
+// ─── db 列 tile 宽度：按 UB 预算算 ntile（系数 = 21 + 2*bh + ctas 行；fetchRows=16）───
+int64_t ComputeDbTileCols(int64_t B, int64_t N, const DbCudaSched& sched, int64_t ubSize, ge::DataType dtype,
+                          bool isBias)
+{
+    const int64_t warpCnt = (sched.im1 != 0) ? sched.bh : 0;  // plain：无 warp 槽
+    const int64_t ctaCnt = (sched.im2 != 0) ? sched.ctas : 0; // 非 ctas：无 staging
+    // UB 留 16KB 余量；行系数（fp32 行等价）：rowTile(fetchRows) + [b16: fetch(半宽)] +
+    // acc(4) + warp + staging(ctaCnt) + fold(bh 仅 ctas) + out(1)。
+    // ⚠ kernel 对 b16 同时分配 rowTile32 与 fetch(D_T) 双缓冲（B1024x2048 fp16
+    // 实测：漏算 fetch → MTE2 写 UB 越界崩溃）
+    // sweep 行批拉取深度按 bh 扩：SweepOneCta 的 batch=min(剩余行,bh) 无 16 钳制，
+    // bh>16（N≤28 时 CUDA 复刻调度可达 32~256）须按 bh 开缓冲（与 kernel 侧
+    // fetchRows_ 同式同步，判定与 dbSweep 启用条件一致）
+    const bool sweep = (isBias && sched.im2 != 0 && B >= DB_SWEEP_MIN_B && N <= DB_SWEEP_MAX_N);
+    const int64_t fetchRows = sweep ? std::max<int64_t>(16, sched.bh) : 16;
+    const bool isB16 = (dtype != ge::DT_FLOAT);
+    const int64_t rows = fetchRows + (isB16 ? fetchRows / 2 : 0) + 4 + warpCnt + ctaCnt +
+                         ((sched.im2 != 0) ? sched.bh : 0) + 1;
+    int64_t ntile = (ubSize - 24 * 1024) /
+                    (rows * FP32_BYTES); // 16KB 基础 + 8KB TPipe 开销余量（B60 fp16 实测：零余量越界）
+    ntile = std::min(ntile, N);
+    ntile = std::max(ntile, int64_t(1));
+    return ntile;
+}
+
 bool ShouldUseGroup(const ThnnFusedGruCellGradTiling& tiling)
 {
     return (tiling.aLoopCntTotal <= tiling.coreNum / GROUP_CORE_HALF_DIVISOR) &&
@@ -551,7 +652,28 @@ ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const ThnnFus
     td->hiddenSize = tiling.H; // hsz = storage.shape[1] // 5
     td->isBias = tiling.isBias;
 
-    // OP_LOGI 全量打印（每字段必须打印）
+    // ─── db CUDA 序复刻调度（at::sum(0)；B=0/H=0 走 empty 分支不填）───
+    if ((tiling.B > 0) && (tiling.H > 0)) {
+        const DbCudaSched dbSched = ComputeDbCudaSched(tiling.B, GATE_CNT_PER_HIDDEN * tiling.H);
+        td->dbBh = dbSched.bh;
+        td->dbCtas = dbSched.ctas;
+        td->dbStep = dbSched.step;
+        td->dbIm1 = dbSched.im1;
+        td->dbIm2 = dbSched.im2;
+        td->dbTileCols = ComputeDbTileCols(tiling.B, GATE_CNT_PER_HIDDEN * tiling.H, dbSched, tiling.ubSize,
+                                           tiling.dtype, tiling.isBias == 1);
+        td->dbCoreCnt = CeilDiv(GATE_CNT_PER_HIDDEN * tiling.H, td->dbTileCols);
+        // sweep 引擎：超大批 B 的 ctas 模式（strided 链拉取次数=链数×批次，延迟绑定不可承受）。
+        // 阈值 131072 > bit 对拍覆盖上限 B=100000（保旧路径的逐位基线）；N≤448 为 sweep UB 预算上界。
+        td->dbSweep = (tiling.isBias == 1 && dbSched.im2 != 0 && tiling.B >= DB_SWEEP_MIN_B &&
+                       GATE_CNT_PER_HIDDEN * tiling.H <= DB_SWEEP_MAX_N) ?
+                          1 :
+                          0;
+        if (td->dbSweep == 1) {
+            // GM staging 区偏移（紧随 group 模式 workspace 之后；base 为 0——rGroupCnt=0）
+            td->dbSweepWsOffset = tiling.rGroupCnt * BIAS_SEG_CNT * tiling.H * FP32_BYTES;
+        }
+    }
     OP_LOGI(context, "ThnnFusedGruCellGrad tiling: axisNum=%d isTailR=0 usedCoreNum=%d isGroup=%d", td->axisNum,
             td->usedCoreNum, static_cast<int>(tiling.isGroup));
     OP_LOGI(context, "  axisShape=[1, %ld, %ld] axisStride=[%ld, %ld, 1]", td->axisShape[1], td->axisShape[2],
@@ -566,6 +688,8 @@ ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const ThnnFus
             " aBigCoreCnt=%d",
             td->aLoopCntTotal, td->aSplitChunkCnt, td->aBigCoreLoopCnt, td->aSmallCoreLoopCnt, td->aBigCoreCnt);
     OP_LOGI(context, "  rGroupCnt=%ld hiddenSize=%ld isBias=%d", td->rGroupCnt, td->hiddenSize, td->isBias);
+    OP_LOGI(context, "  db: bh=%ld ctas=%ld step=%ld im1=%ld im2=%ld tileCols=%ld coreCnt=%ld", td->dbBh, td->dbCtas,
+            td->dbStep, td->dbIm1, td->dbIm2, td->dbTileCols, td->dbCoreCnt);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -627,15 +751,43 @@ static ge::graphStatus ThnnFusedGruCellGradTilingFunc(gert::TilingContext* conte
     if (ret != ge::GRAPH_SUCCESS) {
         return ret;
     }
+    // isBias=1 时 blockDim 取 max(主链核数, dbCoreCnt)（db 阶段列 tile 分核），
+    // 但必须钳制到 coreNum：超订（tileCnt > 核数）时前波 block 卡在 SyncAll 等
+    // 未调度 block → 栅栏死锁（H=10M 实测 AIC Task TIMEOUT）；多余 tile 由 kernel
+    // 按 blockIdx 步进循环消化（列 tile 相互独立，无跨核依赖）。
+    int64_t blockDim = tiling.usedCoreNum;
+    bool dbSweepMode = false;
+    if (tiling.isBias == 1) {
+        const DbCudaSched dbSched = ComputeDbCudaSched(tiling.B, GATE_CNT_PER_HIDDEN * tiling.H);
+        const int64_t tileCols = ComputeDbTileCols(tiling.B, GATE_CNT_PER_HIDDEN * tiling.H, dbSched, tiling.ubSize,
+                                                   tiling.dtype, tiling.isBias == 1);
+        blockDim = std::max(blockDim, CeilDiv(GATE_CNT_PER_HIDDEN * tiling.H, tileCols));
+        dbSweepMode = (dbSched.im2 != 0 && tiling.B >= DB_SWEEP_MIN_B &&
+                       GATE_CNT_PER_HIDDEN * tiling.H <= DB_SWEEP_MAX_N);
+    }
+    blockDim = std::min(blockDim, tiling.coreNum);
+    if (dbSweepMode) {
+        blockDim = tiling.coreNum; // sweep：c2 窗口跨全核分（含主链 idle 核也参与栅栏）
+    }
+    // SyncAll 要求（主链 → db 归约全核同步；对 base/group 统一开启）
+    OP_CHECK_IF(context->SetScheduleMode(1U) != ge::GRAPH_SUCCESS, OP_LOGE(context, "Set schedule mode failed"),
+                return ge::GRAPH_FAILED);
     // 位编码：isGroup 占 bit0、isEmptyTensor 占 bit1 → base=0 / group=1
     OP_CHECK_IF(context->SetTilingKey(GET_TPL_TILING_KEY(tiling.isGroup ? 1U : 0U, 0U)) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "Set tiling key failed"), return ge::GRAPH_FAILED);
-    context->SetBlockDim(static_cast<uint32_t>(std::max(tiling.usedCoreNum, int64_t(1)))); // 严禁 0；≤ 物理核数
+    context->SetBlockDim(static_cast<uint32_t>(std::max(blockDim, int64_t(1)))); // 严禁 0；≤ 物理核数
     // workspace：group 且 isBias=1 → sys + rGroupCnt×BIAS_SEG_CNT×hiddenSize×4
-    // （Tuple Reduce 纪律不乘归约路数 2）；base / group&&isBias=0 → 仅 sys
-    const int64_t usrWorkspaceBytes = (tiling.isGroup && (tiling.isBias == 1)) ?
-                                          tiling.rGroupCnt * BIAS_SEG_CNT * tiling.H * FP32_BYTES :
-                                          0;
+    // （Tuple Reduce 纪律不乘归约路数 2）；base / group&&isBias=0 → 仅 sys；
+    // db sweep 追加 2×ctas×N×4B 的 GM staging（in/hid 两区，偏移记入 td->dbSweepWsOffset）
+    int64_t usrWorkspaceBytes = (tiling.isGroup && (tiling.isBias == 1)) ?
+                                    tiling.rGroupCnt * BIAS_SEG_CNT * tiling.H * FP32_BYTES :
+                                    0;
+    if (dbSweepMode) {
+        const DbCudaSched dbSchedWs = ComputeDbCudaSched(tiling.B, GATE_CNT_PER_HIDDEN * tiling.H);
+        const int64_t sweepPitch = CeilAlign(GATE_CNT_PER_HIDDEN * tiling.H, TREE_LANE_ALIGN); // 行距 = wAlign
+        const int64_t stagingBytes = 2 * dbSchedWs.ctas * sweepPitch * FP32_BYTES; // in/hid 两区 × ctas 行 × w 元素
+        usrWorkspaceBytes += stagingBytes;
+    }
     return SetWorkspaceSize(context, usrWorkspaceBytes);
 }
 

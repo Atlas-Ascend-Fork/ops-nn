@@ -507,4 +507,144 @@ __aicore__ inline void DuplicateEmptyROutputVf(__ubuf__ T* dst, T value, uint32_
     asc_vf_call<DuplicateEmptyROutputVfImpl<T>>(dst, value, count, repU16);
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+// db CUDA 序复刻归约（at::sum(dim=0)，torch 2.14.1+cu130 A100 调度）
+//   数学等价基础：CUDA 树中每列的加法树完全同构（线程 input_idx 与列无关），
+//   故整行向量 Add 序列 = 逐列精确复刻。序（自仿真器 sum_rows 全形状 bit-exact 钉死）：
+//   warp 块: 4 acc 流式（行 start+m*step，m 递增；acc=m mod 4）
+//            + fold ((a0+a1)+a2)+a3
+//   y 树:    offset 减半（y<off 且 y+off<bh 才加）
+//   ctas:    staging[cta2] fold: ty 串行（ty, ty+bh, ...）+ y 树
+//   plain（no warp split）: 仅 4acc(start=0, step=1) + fold
+// ═══════════════════════════════════════════════════════════════════════════
+
+// 行 tile Add 进 acc 槽（DbStreamAdd：dst[0:cols] += src[0:cols]，元素级）
+__simd_vf__ inline void DbRowAddVfImpl(__ubuf__ float* acc, __ubuf__ float* rowTile, uint32_t cols, uint16_t repU16)
+{
+    AscendC::Reg::RegTensor<float> aReg, bReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = cols;
+    for (uint16_t i = 0; i < repU16; ++i) {
+        const int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(aReg, acc + off);
+        AscendC::Reg::LoadAlign(bReg, rowTile + off);
+        AscendC::Reg::Add(aReg, aReg, bReg, mask);
+        AscendC::Reg::StoreAlign(acc + off, aReg, mask);
+    }
+}
+
+__aicore__ inline void DbRowAdd(__ubuf__ float* acc, __ubuf__ float* rowTile, uint32_t cols)
+{
+    const uint16_t repU16 = static_cast<uint16_t>((cols + kRepF32 - 1) / kRepF32);
+    asc_vf_call<DbRowAddVfImpl>(acc, rowTile, cols, repU16);
+}
+
+// fold 4 acc：((a0+a1)+a2)+a3 → out（cols 元素）
+__simd_vf__ inline void DbFold4VfImpl(__ubuf__ float* acc0, __ubuf__ float* acc1, __ubuf__ float* acc2,
+                                      __ubuf__ float* acc3, __ubuf__ float* out, uint32_t cols, uint16_t repU16)
+{
+    AscendC::Reg::RegTensor<float> a0, a1, a2, a3;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = cols;
+    for (uint16_t i = 0; i < repU16; ++i) {
+        const int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(a0, acc0 + off);
+        AscendC::Reg::LoadAlign(a1, acc1 + off);
+        AscendC::Reg::LoadAlign(a2, acc2 + off);
+        AscendC::Reg::LoadAlign(a3, acc3 + off);
+        AscendC::Reg::Add(a0, a0, a1, mask);
+        AscendC::Reg::Add(a0, a0, a2, mask);
+        AscendC::Reg::Add(a0, a0, a3, mask);
+        AscendC::Reg::StoreAlign(out + off, a0, mask);
+    }
+}
+
+__aicore__ inline void DbFold4(__ubuf__ float* acc0, __ubuf__ float* acc1, __ubuf__ float* acc2, __ubuf__ float* acc3,
+                               __ubuf__ float* out, uint32_t cols)
+{
+    const uint16_t repU16 = static_cast<uint16_t>((cols + kRepF32 - 1) / kRepF32);
+    asc_vf_call<DbFold4VfImpl>(acc0, acc1, acc2, acc3, out, cols, repU16);
+}
+
+// y 树（offset 减半）：buf [bh, colsCols] 行树合并 → 结果在第 0 行。
+// 每步：row[y] = row[y] + row[y+off]（y<off 且 y+off<bh）——每对 (y, off) 一步
+__simd_vf__ inline void DbYTreeStepVfImpl(__ubuf__ float* buf, uint32_t rowStride, uint32_t cols, int32_t y,
+                                          int32_t off, uint16_t repU16)
+{
+    AscendC::Reg::RegTensor<float> aReg, bReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = cols;
+    for (uint16_t i = 0; i < repU16; ++i) {
+        const int32_t c = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(aReg, buf + y * rowStride + c);
+        AscendC::Reg::LoadAlign(bReg, buf + (y + off) * rowStride + c);
+        AscendC::Reg::Add(aReg, aReg, bReg, mask);
+        AscendC::Reg::StoreAlign(buf + y * rowStride + c, aReg, mask);
+    }
+}
+
+// y 树由调用侧双重循环驱动（off = bh/2..1；y ∈ [0, off)）
+// 不变量：bh 恒为 2 的幂（host ComputeDbCudaSched 构造保证 + tiling 侧 floorPow2 兜底钳制），
+// 折半树覆盖全部 [0, bh) 行；非 2 幂输入由 host 侧拦截，kernel 不做收尾归并。
+__aicore__ inline void DbYTree(__ubuf__ float* buf, uint32_t rowStride, uint32_t cols, uint32_t bh)
+{
+    const uint16_t repU16 = static_cast<uint16_t>((cols + kRepF32 - 1) / kRepF32);
+    for (int32_t off = static_cast<int32_t>(bh) / 2; off > 0; off >>= 1) {
+        for (int32_t y = 0; y < off; ++y) {
+            if (y + off < static_cast<int32_t>(bh)) {
+                asc_vf_call<DbYTreeStepVfImpl>(buf, rowStride, cols, y, off, repU16);
+            }
+        }
+    }
+}
+
+// ctas fold 单线程槽：fold[ty] += staging[off]（串行 ty, ty+bh, ... 的逐步累加）
+// CUDA: value=ident(0); for(off=ty; off<ctas; off+=bh) value+=staging[off]
+// 逐步实现：fold 槽先清零，然后串行 Add（调用侧循环驱动保证顺序）
+__simd_vf__ inline void DbCtasFoldStepVfImpl(__ubuf__ float* fold, __ubuf__ float* staging, uint32_t stageStride,
+                                             uint32_t cols, int32_t stageIdx, uint16_t repU16)
+{
+    AscendC::Reg::RegTensor<float> aReg, bReg;
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = cols;
+    for (uint16_t i = 0; i < repU16; ++i) {
+        const int32_t c = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::LoadAlign(aReg, fold + c);
+        AscendC::Reg::LoadAlign(bReg, staging + static_cast<int32_t>(stageIdx) * static_cast<int32_t>(stageStride) + c);
+        AscendC::Reg::Add(aReg, aReg, bReg, mask);
+        AscendC::Reg::StoreAlign(fold + c, aReg, mask);
+    }
+}
+
+__aicore__ inline void DbCtasFoldStep(__ubuf__ float* fold, __ubuf__ float* staging, uint32_t stageStride,
+                                      uint32_t cols, int32_t stageIdx)
+{
+    const uint16_t repU16 = static_cast<uint16_t>((cols + kRepF32 - 1) / kRepF32);
+    asc_vf_call<DbCtasFoldStepVfImpl>(fold, staging, stageStride, cols, stageIdx, repU16);
+}
+
+// 向量清零（db 累加器/staging 初始化）
+__simd_vf__ inline void DbZeroVfImpl(__ubuf__ float* dst, uint32_t count, uint16_t repU16)
+{
+    AscendC::Reg::RegTensor<float> zReg;
+    AscendC::Reg::Duplicate(zReg, 0.0f);
+    AscendC::Reg::MaskReg mask;
+    uint32_t remaining = count;
+    for (uint16_t i = 0; i < repU16; ++i) {
+        const int32_t off = static_cast<int32_t>(i) * static_cast<int32_t>(kRepF32);
+        mask = AscendC::Reg::UpdateMask<float>(remaining);
+        AscendC::Reg::StoreAlign(dst + off, zReg, mask);
+    }
+}
+
+__aicore__ inline void DbZero(__ubuf__ float* dst, uint32_t count)
+{
+    const uint16_t repU16 = static_cast<uint16_t>((count + kRepF32 - 1) / kRepF32);
+    asc_vf_call<DbZeroVfImpl>(dst, count, repU16);
+}
+
 #endif // THNN_FUSED_GRU_CELL_GRAD_KERNEL_H
