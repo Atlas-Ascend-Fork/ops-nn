@@ -535,7 +535,11 @@ ge::graphStatus Tiling4DeepNormGradCompileInfo(gert::TilingContext* context)
     SetBaseConfig(context, tiling, dDimNum);
 
     // == data type ==
-    auto dataType = context->GetInputDesc(0)->GetDataType();
+    const auto* inputDesc = context->GetInputDesc(0);
+    if (inputDesc == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto dataType = inputDesc->GetDataType();
     uint32_t dtypeKey = DTYPE_KEY_FP32;
     uint32_t dtypeBytes = DTYPE_BYTES_FP32;
     if (dataType == ge::DT_FLOAT) {
