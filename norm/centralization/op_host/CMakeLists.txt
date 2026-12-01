@@ -15,6 +15,15 @@ add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOU
                     COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR}
                     DISABLE_IN_OPP TRUE DEPENDENCIES norm_common)
 
+if(TARGET ${TF_PLUGIN_NAME}_obj)
+  get_target_property(_centralization_tf_sources ${TF_PLUGIN_NAME}_obj SOURCES)
+  if("${OP_DIR}/framework/centralization_tf_plugin.cpp" IN_LIST _centralization_tf_sources)
+    # Keep the operator-specific parser as the only Centralization registration.
+    list(REMOVE_ITEM _centralization_tf_sources "${OPS_NN_DIR}/common/src/framework/centralization_tf_plugin.cpp")
+    set_property(TARGET ${TF_PLUGIN_NAME}_obj PROPERTY SOURCES "${_centralization_tf_sources}")
+  endif()
+endif()
+
 if(ENABLE_CUSTOM AND BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG AND NOT ENABLE_TEST)
   file(GLOB CENTRALIZATION_TF_PLUGIN_SRCS
        ${CMAKE_CURRENT_SOURCE_DIR}/../framework/*_tf_plugin.cpp

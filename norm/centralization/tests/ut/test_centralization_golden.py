@@ -25,6 +25,7 @@ PLUGIN = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "assets" / "golden.py")
 )
 golden = PLUGIN["CentralizationSpec"].golden
+TF_API = "npu_device.npu_device.gen_npu_ops.Centralization"
 
 
 class TestCentralizationGolden(unittest.TestCase):
@@ -40,6 +41,27 @@ class TestCentralizationGolden(unittest.TestCase):
         np.testing.assert_array_equal(golden(x)[0], expected)
         np.testing.assert_array_equal(golden(x, axes=[-1, np.int32(1)])[0], expected)
         np.testing.assert_array_equal(golden(x, axes=[-2])[0], [[-1.5] * 3, [1.5] * 3])
+
+    def test_tf_e2e_axes(self):
+        tf_golden = PLUGIN[PLUGIN["__spec__"][TF_API]].golden
+        x = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
+        expected = x - x.mean(axis=0, keepdims=True)
+        np.testing.assert_array_equal(tf_golden(x, (-3.0,))[0], expected)
+        np.testing.assert_array_equal(tf_golden(x, axes=[])[0], np.zeros_like(x))
+        promoted = tf_golden(x.astype(np.float64), axes=[0], golden_mode="Promote")[0]
+        self.assertEqual(promoted.dtype, np.float64)
+        np.testing.assert_array_equal(promoted, expected)
+
+    def test_tf_e2e_requires_integer_axes(self):
+        tf_golden = PLUGIN[PLUGIN["__spec__"][TF_API]].golden
+        x = np.arange(3, dtype=np.float32)
+        with self.assertRaises(TypeError):
+            tf_golden(x)
+        for axes in (None, -1, [True], [-0.5], [np.nan], [np.inf]):
+            with self.subTest(axes=axes), self.assertRaises(TypeError):
+                tf_golden(x, axes)
+        with self.assertRaises(ValueError):
+            tf_golden(x, (-2.0,))
 
     def test_input_domain_and_promote(self):
         for shape in ((), (1,) * 9):
