@@ -17,6 +17,7 @@
 #include "../../../op_api/aclnn_scatter_update.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 class l2InplaceScatterUpdateTest : public testing::Test {
 protected:
@@ -428,4 +429,46 @@ TEST_F(l2InplaceScatterUpdateTest, l2_inplace_scatter_update_test_bfloat16_hwcn_
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
     ut.TestPrecision();
+}
+
+// 正常场景：regbase 平台下 data 带非 0 viewOffset（contiguous view），走 CreateView 透传 offset 后返回 ACLNN_SUCCESS
+TEST_F(l2InplaceScatterUpdateTest, l2_inplace_scatter_update_test_regbase_data_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto selfDesc = TensorDesc({4, 8, 10, 64}, ACL_INT8, ACL_FORMAT_ND, {}, 8, {4, 8, 10, 65});
+    auto updateDesc = TensorDesc({4, 8, 5, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto indicesDesc = TensorDesc(
+                           {
+                               4,
+                           },
+                           ACL_INT32, ACL_FORMAT_ND)
+                           .ValueRange(0, 4);
+    int64_t axis = -2;
+
+    auto ut = OP_API_UT(aclnnInplaceScatterUpdate, INPUT(selfDesc, indicesDesc, updateDesc, axis), OUTPUT());
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常场景：regbase 平台下 updates 带非 0 viewOffset（contiguous view），走 CreateView 透传 offset 后返回 ACLNN_SUCCESS
+TEST_F(l2InplaceScatterUpdateTest, l2_inplace_scatter_update_test_regbase_updates_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto selfDesc = TensorDesc({4, 8, 10, 64}, ACL_INT8, ACL_FORMAT_ND);
+    auto updateDesc = TensorDesc({4, 8, 5, 64}, ACL_INT8, ACL_FORMAT_ND, {}, 4, {4, 8, 5, 65});
+    auto indicesDesc = TensorDesc(
+                           {
+                               4,
+                           },
+                           ACL_INT32, ACL_FORMAT_ND)
+                           .ValueRange(0, 4);
+    int64_t axis = -2;
+
+    auto ut = OP_API_UT(aclnnInplaceScatterUpdate, INPUT(selfDesc, indicesDesc, updateDesc, axis), OUTPUT());
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
 }
