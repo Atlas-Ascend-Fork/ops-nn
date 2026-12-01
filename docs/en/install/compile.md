@@ -19,7 +19,7 @@ The third-party open-source software that the compilation process of this projec
 | abseil-cpp | 20230802.1 | [abseil-cpp-20230802.1.tar.gz](https://gitcode.com/cann-src-third-party/abseil-cpp/releases/download/20230802.1/abseil-cpp-20230802.1.tar.gz) |
 | opbase (download required for CANN 9.0.0 and later) | master | [opbase](https://gitcode.com/cann/opbase) |
 | ops-tensor (download required for CANN 9.1.0 and later) | master | [ops-tensor](https://gitcode.com/cann/ops-tensor) |
-| cann-cmake | master-046 | [cmake-master-046.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-046.tar.gz) |
+| cann-cmake | master-066 | [cmake-master-066.tar.gz](https://cann-3rd.obs.cn-north-4.myhuaweicloud.com/cmake/cmake-master-066.tar.gz) |
 
 If your compilation environment can access the network, refer to [Online Compilation](#online-compilation). The build script will automatically download third-party software. Otherwise, refer to [Offline Compilation](#offline-compilation) to manually download third-party software.
 
