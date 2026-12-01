@@ -23,6 +23,11 @@ def compare_data(y_dtype):
         y = np.fromfile("./y.bin", y_dtype)
         golden_y = np.fromfile("./golden_y.bin", y_dtype)
 
+    if y.size != golden_y.size:
+        raise RuntimeError(
+            f"y element count mismatch: output={y.size}, golden={golden_y.size}"
+        )
+
     check_y = np.allclose(y, golden_y, 0.005, 0.005)
     if not check_y:
         raise RuntimeError("y compare failed")
