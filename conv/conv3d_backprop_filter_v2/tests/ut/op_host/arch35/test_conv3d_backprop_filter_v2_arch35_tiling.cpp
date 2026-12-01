@@ -1312,7 +1312,7 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      "1 256 256 256 256 1 16 16 1 16 16 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 8 2 2 1 1 1 128 128 128 16 8 16 1 1 0 48 "
      "65536 0 1 1 128 8 512 1 32 128 128 128 1 0 16 0 1 0 0 0 "},
 
-    // 门禁1：out_backprop的N维(1)与x的batch(2)不一致，tiling侧SetGradOutputDesc拦截
+    // 门禁1：out_backprop的N维(1)与x的batch(2)不一致，tiling侧SetGradOutputDesc阻止
     {"aclnnConvolutionBackward_3DDW_CheckBatchMismatch",
      "3510",
      "3510",
@@ -1343,7 +1343,7 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      0,
      ""},
 
-    // 门禁2：out_backprop的C维(1)与filter输出推导的cout(2)不一致，tiling侧SetOutputDesc拦截
+    // 门禁2：out_backprop的C维(1)与filter输出推导的cout(2)不一致，tiling侧SetOutputDesc阻止
     {"aclnnConvolutionBackward_3DDW_CheckOutBackpropCWithCoutMismatch",
      "3510",
      "3510",

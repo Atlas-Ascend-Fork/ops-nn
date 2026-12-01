@@ -14,7 +14,7 @@
  *
  * 场景1: 基础验证（显式 pads）→ 期望输出 [1,6,6,16]
  * 场景2: SAME padding E2E 验证 → 期望输出 [1,8,8,16]（验证 padding→pad_mode→tiling动态计算链路）
- * 场景3: dilation=0 E2E 验证 → 期望编译失败（Conv2DV2 tiling 拦截，验证下沉约束）
+ * 场景3: dilation=0 E2E 验证 → 期望编译失败（Conv2DV2 tiling 阻止，验证下沉约束）
  * 场景4: 负 stride → 期望编译失败（GE 拒绝负维度）
  * 场景5: INT8 InferDataType 验证 → 期望输出 dtype=INT32（验证量化类型推导）
  *
@@ -447,7 +447,7 @@ int main(int argc, char* argv[])
     }
 
     // ========== 场景3: dilation=0 E2E 验证（期望编译失败）==========
-    // infershape放行，Conv2DV2 tiling拦截
+    // infershape放行，Conv2DV2 tiling阻止
     {
         TestScenario s = {"scenario3_dilation0_expectFail",
                           nullptr,
@@ -528,7 +528,7 @@ int main(int argc, char* argv[])
     }
 
     // ========== 场景8: 非法 padding 串 E2E 验证（期望编译失败）==========
-    // padding="SAMEE" 为非法取值，infershape 拦截
+    // padding="SAMEE" 为非法取值，infershape 阻止
     {
         TestScenario s = {"scenario8_invalid_padding_expectFail",
                           "SAMEE",
@@ -578,7 +578,7 @@ int main(int argc, char* argv[])
     }
 
     // ========== 场景11: _padding 负值 E2E 验证（期望编译失败）==========
-    // _padding={-1,0,0,0} 覆盖 pads 后由负 pads 检查拦截
+    // _padding={-1,0,0,0} 覆盖 pads 后由负 pads 检查阻止
     {
         TestScenario s = {"scenario11_neg_private_pads_expectFail",
                           nullptr,

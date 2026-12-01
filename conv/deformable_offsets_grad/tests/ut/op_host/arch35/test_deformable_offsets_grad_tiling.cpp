@@ -30,7 +30,7 @@ protected:
     static void TearDownTestCase() { std::cout << "DeformableOffsetsGradTiling TearDown" << std::endl; }
 };
 
-// CI 环境偶现失败(16MB workspace 为算子内硬编码, 本地 UT 集不含此用例无法复现), 临时禁用;
+// CI 环境偶现失败(16MB workspace 为算子内固定配置, 本地 UT 集不含此用例无法复现), 临时禁用;
 // 待 baseline/master-ci 对照结论后恢复
 TEST_F(DeformableOffsetsGradTiling, DISABLED_deformable_offsets_grad_test_0)
 {

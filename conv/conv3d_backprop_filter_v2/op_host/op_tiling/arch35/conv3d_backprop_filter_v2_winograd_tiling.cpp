@@ -88,7 +88,7 @@ bool CheckWinoAttrs(const Conv3dBpFilterV2RunInfo& runInfo, const char* opName)
 bool CheckWinoShape(const Conv3dBpFilterV2RunInfo& runInfo, const char* opName)
 {
     // kd=3的3D场景放通各空间维不小于6的shape: 6x6x6实测收益明确, 更大shape有效tile占比更优;
-    // 小空间(如3x3x3)有效tile占比低存在劣化风险, 拦截退回stream_k
+    // 小空间(如3x3x3)有效tile占比低存在劣化风险, 阻止退回stream_k
     if (runInfo.kd == WINO_KERNEL_SIZE_3) {
         constexpr uint32_t WINO_3D_MIN_SPATIAL_SIZE = 6;
         bool isSpatialDimEnough = runInfo.dout >= WINO_3D_MIN_SPATIAL_SIZE && runInfo.ho >= WINO_3D_MIN_SPATIAL_SIZE &&
