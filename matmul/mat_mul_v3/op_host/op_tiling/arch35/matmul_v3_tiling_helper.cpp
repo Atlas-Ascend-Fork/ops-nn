@@ -567,7 +567,8 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
     runInfo.cubeBoundEdge = runInfo.cubeBoundEdge * MatMulV3TilingHelper::GetCubeBoundRatio(compileInfo);
     double balanceRate = GetBalanceRateWithTail(args, compileInfo.npuArch, runInfo.usedCoreNum, runInfo.baseM,
                                                 runInfo.baseN);
-
+    uint64_t round = batchNum * MathUtil::CeilDivision(args.mValue, runInfo.baseM) *
+                     MathUtil::CeilDivision(args.nValue, runInfo.baseN);
     for (uint64_t curBaseM = maxBaseM; curBaseM >= 1 && curBaseM <= maxBaseM; curBaseM -= baseMAlignUnit) {
         uint64_t curMaxBaseN = std::min(maxBaseN,
                                         ops::FloorAlign(baseMNBufferLimit / DATA_SIZE_FP32 / curBaseM, baseNAlignUnit));
@@ -577,7 +578,8 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
                                                            curBaseN);
             // 当前最优解满足负载均衡阈值时，本轮解集无法在计算访存拿到收益时过滤本轮解集
             bool skipCond = balanceRate >= balanceRateEdge && curCubeBoundParam > runInfo.cubeBoundParam &&
-                            curCubeBoundParam > runInfo.cubeBoundEdge && runInfo.cubeBoundEdge > 0;
+                            curCubeBoundParam > runInfo.cubeBoundEdge && runInfo.cubeBoundEdge > 0 &&
+                            round >= runInfo.usedCoreNum;
             bool fp32SkipCond = false;
             if (isFP32 && curCubeBoundParam < runInfo.cubeBoundEdge) {
                 if (compileInfo.npuArch == Ops::Base::DAV_9201 || compileInfo.npuArch == Ops::Base::DAV_9202) {
@@ -613,6 +615,8 @@ void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileI
                 runInfo.baseN = curBaseN;
                 runInfo.cubeBoundParam = curCubeBoundParam;
                 balanceRate = curBalanceRate;
+                round = batchNum * MathUtil::CeilDivision(args.mValue, runInfo.baseM) *
+                        MathUtil::CeilDivision(args.nValue, runInfo.baseN);
             }
         }
     }
