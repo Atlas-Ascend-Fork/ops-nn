@@ -897,7 +897,7 @@ void SetInitOutput(Conv3dBpInputV2RunInfo& runInfoV2, const optiling::OpTypeV2 o
           opType == optiling::OpTypeV2::kExtendConvTransposeV2) &&
          (otherParams.output_padding.output_padding_d > 0 || otherParams.output_padding.output_padding_h > 0)) ||
         runInfoV2.dilation_d > 1) {
-        // 1 is init output with l0C, 2 is init output with l1, defualt is 0 means not init output
+        // 1 is init output with l0C, 2 is init output with l1, default is 0 means not init output
         runInfoV2.initOutputFlag = 1;
     }
 }
