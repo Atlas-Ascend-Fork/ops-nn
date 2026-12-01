@@ -251,6 +251,7 @@ static ge::graphStatus ForeachAbsTilingFunc(gert::TilingContext* context)
         OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize ubSize=%ld failed", ubSize),
                     return ge::GRAPH_FAILED);
         size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
         currentWorkspace[0] = 0;
         return ge::GRAPH_SUCCESS;
     }
@@ -278,6 +279,7 @@ static ge::graphStatus ForeachAbsTilingFunc(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     currentWorkspace[0] = 0;
 
     return ge::GRAPH_SUCCESS;

@@ -228,6 +228,7 @@ static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
     int64_t totalElements = 0;
     ge::DataType dataType = ge::DT_FLOAT;
     ForeachAcosTilingData* tilingData = context->GetTilingData<ForeachAcosTilingData>();
+    OP_CHECK_NULL_WITH_CONTEXT(context, tilingData);
     tilingData->prefixSums[0] = 0;
 
     for (uint64_t i = 0; i < tensorNum; i++) {
@@ -294,6 +295,7 @@ static ge::graphStatus ForeachAcosTilingFunc(gert::TilingContext* context)
 
     // 9. Set workspace: not used (metadata stored in TilingData)
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
     currentWorkspace[0] = 0;
 
     return ge::GRAPH_SUCCESS;
