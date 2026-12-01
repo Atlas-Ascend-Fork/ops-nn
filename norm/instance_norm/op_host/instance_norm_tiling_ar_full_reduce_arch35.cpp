@@ -34,7 +34,6 @@ constexpr int64_t FP16_BYTE = 2;
 constexpr uint32_t ULONG_BIT_LEN = 64;
 
 constexpr uint32_t NUM_2 = 2;
-constexpr int64_t R_MAX_VALUE = 16384;
 
 bool InstanceNormARFullReduceTiling::IsCapable()
 {
@@ -44,9 +43,11 @@ bool InstanceNormARFullReduceTiling::IsCapable()
             return false;
         }
     }
-    OP_CHECK_IF(r > R_MAX_VALUE,
+    int64_t vlfp32 = vectorLength / sizeof(float);
+    int64_t r_max_value = vlfp32 * vlfp32 * NUM_2 * NUM_2;
+    OP_CHECK_IF(r > r_max_value,
                 OP_LOGI(context_->GetNodeName(),
-                        "AR full load template is not capable. actual r is %ld, larger than %ld", r, R_MAX_VALUE),
+                        "AR full load template is not capable. actual r is %ld, larger than %ld", r, r_max_value),
                 return false);
     uint64_t ubfp32 = ubBlockSize / sizeof(float);
     // 数据类型的元素宽度

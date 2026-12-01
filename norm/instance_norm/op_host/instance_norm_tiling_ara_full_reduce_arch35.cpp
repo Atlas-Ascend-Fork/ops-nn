@@ -28,8 +28,8 @@ constexpr int64_t DOUBLE_BUFFER = 2;
 constexpr int64_t BINARY_ADD_COEF = 2;
 constexpr int64_t BINARY_ADD_COEF_FOUR = 4;
 constexpr int64_t ARA_BINARY_ADD_THRESHOLD = 8;
-constexpr int64_t VECTOR_LENGTH = 256;
 constexpr int64_t LOG_2 = 2;
+constexpr int64_t UB_ALIGN_BYTES = 32;
 } // namespace
 
 namespace optiling {
@@ -38,21 +38,23 @@ bool InstanceNormARAFullReduceTiling::IsCapable()
     if (format != FORMAT_NHWC && format != FORMAT_NDHWC) {
         return false;
     }
-    int64_t a0TileBase = VECTOR_LENGTH / sizeof(float);
+    int64_t a0TileBase = vectorLength / sizeof(float);
     int64_t elemSize = FP32_BYTE;
     if (dataType == ge::DT_FLOAT16 || dataType == ge::DT_BF16) {
         elemSize = FP16_BYTE;
     }
 
     // 切a0, 尽量占多核 factorMax -> aInner
-    int64_t factorMax = aicoreParams_.ubSize /
-                        ((elemSize * DOUBLE_BUFFER * 2 + // x + y
-                          FP32_BYTE)                     // castbuf
-                             * (r + 1) +
-                         FP32_BYTE * DOUBLE_BUFFER * 2 + // mean + variance
-                         FP32_BYTE * 2 +                 // gamma + beta
-                         FP32_BYTE) /                    // rstdbuf
-                        a0TileBase;
+    // tileA0Len 会按 UB_ALIGN_BYTES 向上对齐，计算 factorMax 时需预留一个对齐粒度的元素余量
+    int64_t bytesPerA0Elem = (elemSize * DOUBLE_BUFFER * 2 + // x + y
+                              FP32_BYTE)                     // castbuf
+                                 * (r + 1) +
+                             FP32_BYTE * DOUBLE_BUFFER * 2 + // mean + variance
+                             FP32_BYTE * 2 +                 // gamma + beta
+                             FP32_BYTE;                      // rstdbuf
+    int64_t maxTileA0Len = aicoreParams_.ubSize / bytesPerA0Elem;
+    int64_t alignSlack = UB_ALIGN_BYTES / elemSize;
+    int64_t factorMax = (maxTileA0Len - alignSlack) / a0TileBase;
     if (factorMax >= 1) {
         return true;
     }
@@ -101,21 +103,24 @@ ge::graphStatus InstanceNormARAFullReduceTiling::DoOpTiling()
     int64_t a0TileBase = vectorLength / sizeof(float);
 
     // 切a0, 尽量占多核
-    int64_t factorMax = aicoreParams_.ubSize /
-                        ((elemSize * DOUBLE_BUFFER * 2 + // x + y
-                          FP32_BYTE)                     // castbuf
-                             * (r + 1) +
-                         FP32_BYTE * DOUBLE_BUFFER * 2 + // mean + variance
-                         FP32_BYTE * 2 +                 // gamma + beta
-                         FP32_BYTE) /                    // rstdbuf
-                        a0TileBase;
+    // tileA0Len 会按 UB_ALIGN_BYTES 向上对齐，计算 factorMax 时需预留该对齐余量
+    int64_t bytesPerA0Elem = (elemSize * DOUBLE_BUFFER * 2 + // x + y
+                              FP32_BYTE)                     // castbuf
+                                 * (r + 1) +
+                             FP32_BYTE * DOUBLE_BUFFER * 2 + // mean + variance
+                             FP32_BYTE * 2 +                 // gamma + beta
+                             FP32_BYTE;                      // rstdbuf
+    int64_t maxTileA0Len = aicoreParams_.ubSize / bytesPerA0Elem;
+    int64_t alignSlack = UB_ALIGN_BYTES / elemSize;
+    int64_t factorMax = (maxTileA0Len - alignSlack) / a0TileBase;
 
     int64_t a0FactorMax = Ops::Base::CeilDiv(a0, a0TileBase);
     int64_t totalTilesMax = a1 * a0FactorMax;
     int64_t a0InnerMax = Ops::Base::CeilDiv(totalTilesMax, static_cast<int64_t>(aicoreParams_.blockDim));
     int64_t a0Inner = a0InnerMax < factorMax ? a0InnerMax : factorMax;
     a0Inner = a0Inner < a0FactorMax ? a0Inner : a0FactorMax;
-    int64_t tileA0Len = a0Inner * a0TileBase;
+    int64_t tileA0Len = (a0Inner * a0TileBase * elemSize + UB_ALIGN_BYTES - 1) / UB_ALIGN_BYTES * UB_ALIGN_BYTES /
+                        elemSize;
     int64_t a0Outer = Ops::Base::CeilDiv(a0, tileA0Len);
     int64_t tileA0Tail = a0 - tileA0Len * (a0Outer - 1);
 
