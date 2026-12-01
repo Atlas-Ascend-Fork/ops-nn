@@ -2419,7 +2419,13 @@ VC6@ops-nn:
   src:
     release:
       style:
-        - ops/ops-nn/index/non_zero/
+        - ops/ops-nn/index/non_zero/op_api/
+        - ops/ops-nn/index/non_zero/op_graph/
+        - ops/ops-nn/index/non_zero/op_host/arch35/
+        - ops/ops-nn/index/non_zero/op_host/non_zero_def.cpp
+        - ops/ops-nn/index/non_zero/op_host/non_zero_infershape.cpp
+        - ops/ops-nn/index/non_zero/op_kernel/arch35/
+        - ops/ops-nn/index/non_zero/op_kernel/non_zero_apt.cpp
         - ops/ops-nn/index/index/op_kernel/
         - ops/ops-nn/index/index/op_host/
         - ops/ops-nn/index/index_put_v2/op_kernel/
