@@ -98,8 +98,8 @@ class AclnnSituGluGroupApi(AclnnBaseApi):
             input_args.insert(1, null_tensor_ptr)
             input_args.insert(2, null_tensor_ptr)
         # Attribute positions after the optional tensors: dim=3, beta=4, linearBeta=5.
-        input_args[4] = ctypes.c_float(float(kw.get("beta", 1.0)))
-        input_args[5] = ctypes.c_float(float(kw.get("linearBeta", 0.0)))
+        input_args[4] = ctypes.c_double(float(kw.get("beta", 1.0)))
+        input_args[5] = ctypes.c_double(float(kw.get("linearBeta", 0.0)))
         # group_list_type selects the group_index semantics (0=cumsum, 1=count). Cases may omit it,
         # so default to the operator default (0=cumsum) to stay consistent with the aclnn API docs.
         group_list_type = ctypes.c_int64(int(kw.get("groupListType", 0)))
@@ -117,8 +117,8 @@ class AclnnSituGluGroupApi(AclnnBaseApi):
             "const aclTensor* weightOptional, "
             "const aclTensor* groupIndexOptional, "
             "int64_t dim, "
-            "float beta, "
-            "float linearBeta, "
+            "double beta, "
+            "double linearBeta, "
             "bool activateLeft, "
             "int64_t groupListType, "
             "const aclTensor* out, "

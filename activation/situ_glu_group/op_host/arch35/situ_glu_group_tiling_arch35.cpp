@@ -267,18 +267,8 @@ ge::graphStatus SituGluGroupArch35Tiling::GetShapeAttrsInfo()
             context_->GetNodeName(), "group_list_type", std::to_string(groupListType_),
             ("Invalid group_list_type: " + std::to_string(groupListType_) + ", only 0(cumsum), 1(count) supported.")),
         return ge::GRAPH_FAILED);
-    // beta is a divisor in the SiTU formula (beta * tanh(gate / beta)); 0 would divide by zero
-    // and produce inf/NaN, so reject it explicitly instead of silently degrading the output.
-    // NaN/Inf must also be rejected: 1/inf folds to 0 and 0*inf yields NaN downstream.
-    OP_CHECK_IF(!std::isfinite(beta_) || beta_ == 0.0f,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "beta", std::to_string(beta_),
-                                                      "attr beta must be finite and non-zero"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!std::isfinite(linearBeta_),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "linear_beta",
-                                                      std::to_string(linearBeta_), "attr linear_beta must be finite"),
-                return ge::GRAPH_FAILED);
-
+    // beta/linearBeta 不做有限性/非零拦截，与同族 situ_glu 保持一致：属性按 float32 承载，
+    // 超出 float32 的值与 0 直接进入计算（遵循公式自然结果），由调用方保证取值合理。
     auto shapeX = context_->GetInputShape(X_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, shapeX);
     const gert::Shape& xStorageShape = shapeX->GetStorageShape();

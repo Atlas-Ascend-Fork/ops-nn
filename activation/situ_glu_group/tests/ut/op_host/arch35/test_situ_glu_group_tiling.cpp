@@ -342,12 +342,11 @@ TEST_F(SituGluGroupTilingTest, tiling_error_group_list_type_out_of_range)
     ExecuteTilingCase(tc);
 }
 
-TEST_F(SituGluGroupTilingTest, tiling_error_zero_beta)
+TEST_F(SituGluGroupTilingTest, tiling_zero_beta_no_reject)
 {
-    // beta is a divisor in the SiTU formula, so 0 must be rejected by tiling.
+    // beta/linearBeta 不再在 tiling 拦截（与同族 situ_glu 一致），beta=0 直接进入公式计算。
     SituGluGroupTilingCase tc;
     tc.beta = 0.0f;
-    tc.status = ge::GRAPH_FAILED;
     ExecuteTilingCase(tc);
 }
 

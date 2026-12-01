@@ -100,7 +100,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>beta</td>
       <td>Attribute</td>
-      <td><ul><li>Scaling coefficient of the SiTU gate part, controlling the strength of the tanh nonlinearity.</li><li>It must be a non-zero value; passing 0 returns a parameter validation failure.</li><li>The default value is 1.0.</li></ul></td>
+      <td><ul><li>Scaling coefficient of the SiTU gate part, controlling the strength of the tanh nonlinearity.</li><li>It must be a non-zero value.</li><li>The default value is 1.0.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -150,13 +150,13 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Input tensors (x/weight/group_index) support non-contiguous layouts; the output `out` must be contiguous — a non-contiguous `out` returns a parameter validation failure (161002).
+- Inputs x/weight/group_index support non-contiguous tensors; the output out must be contiguous.
 - weight and group_index are optional inputs.
 - When group_index is passed, its elements must be greater than or equal to 0: the total is sum(group_index) in count mode, and the last element in cumsum mode (intermediate elements are not used and monotonicity is not required). A zero total means realBs = 0: no row is written and the whole output is undefined. If the total exceeds the row count, realBs is clamped to the row count. Only the first realBs rows are written; the content of the remaining rows is undefined, and the caller must apply masking.
 - group_list_type supports 0 (cumsum mode) and 1 (count mode); the default is 0. It has no effect when group_index is not passed; callers passing count-semantics data must explicitly pass 1. Any other value returns a parameter validation failure.
 - This operator supports both Ascend 950 and Ascend 350 (they share the same arch35 implementation and have identical support).
 - In count mode, sum(group_index) is accumulated with saturation at the row count and cannot overflow int64; negative elements make the operator terminate with an error.
-- beta must be a non-zero value; passing 0 returns a parameter validation failure.
+- beta must be a non-zero value.
 
 ## Invocation Description
 
