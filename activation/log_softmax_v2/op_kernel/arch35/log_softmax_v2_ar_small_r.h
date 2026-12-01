@@ -9,7 +9,7 @@
  */
 
 /* !
- * \file softmax_v2_ar_small_r.h
+ * \file log_softmax_v2_ar_small_r.h
  * \brief
  */
 
