@@ -153,6 +153,12 @@ If the corresponding Issue requires code modification, enter `/assign` or `/assi
 
 ---
 
+## 6. Community Contribution Notes
+
+Per the resolution of the ops-nn SIG on 2026-11-28: for personal contributions, only the latest 10 PRs and the latest 15 Issues are retained; any beyond that are automatically closed.
+
+---
+
 ## Appendix
 
 ### Project-Standard Operator Deliverables
