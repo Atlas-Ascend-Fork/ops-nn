@@ -126,8 +126,13 @@ public:
 
             PipeSync<AscendC::HardEvent::MTE2_V>();
 
-            UpdateStateAndParamFp32(stateM.template ReinterpretCast<T>(), stateV.template ReinterpretCast<T>(), grad,
-                                    var, validSize);
+            // Reserve the last byte per element of calcBuf for block maxima. The quantizers use the first 5.125
+            // float slots per element, so the maxima survive both quantization passes without increasing UB usage.
+            const uint32_t gradAbsMaxOffset = (CALC_BUF_NUM * sizeof(T) - sizeof(uint8_t)) * singleSize;
+            auto gradAbsMax = calcBuf.GetWithOffset<T>(singleBlockNum, gradAbsMaxOffset);
+            CalcAbsMaxFp32(grad, gradAbsMax, calcBuf, singleBlockNum, validSize);
+            PipeSync<AscendC::HardEvent::V_S>();
+            const bool hasOverflowRisk = UpdateStateByBlock(gradAbsMax, validSize);
             PipeSync<AscendC::HardEvent::V_MTE3>();
 
             DataCopyOut<T>(varRefGm[blockOffset], var, validSize);
@@ -135,6 +140,9 @@ public:
             QuantMFp32(stateM.template ReinterpretCast<T>(), qMapM, stateM, absMaxM, grad, calcBuf, singleBlockNum);
             QuantVFp32(stateV.template ReinterpretCast<T>(), qMapV, stateV, absMaxV, calcBuf, singleBlockNum);
             PipeSync<AscendC::HardEvent::V_MTE3>();
+            if (hasOverflowRisk && beta2 != 1.0f) {
+                RestoreSecondMomentScale(gradAbsMax);
+            }
 
             DataCopyOut<T>(absMaxMRefGm[absMaxBlockOffset], absMaxM, singleBlockNum);
             DataCopyOut<T>(absMaxVRefGm[absMaxBlockOffset], absMaxV, singleBlockNum);
@@ -561,12 +569,16 @@ private:
     }
 
     __aicore__ inline void CalcAbsMaxFp32(const AscendC::LocalTensor<T>& state, const AscendC::LocalTensor<T>& absMax,
-                                          AscendC::TBuf<>& calcBuf, int32_t singleBlockNum)
+                                          AscendC::TBuf<>& calcBuf, int32_t singleBlockNum, uint32_t validSize)
     {
         AscendC::LocalTensor<T> absState = calcBuf.GetWithOffset<T>(singleSize, 0);
         AscendC::LocalTensor<T> absMaxTmp = calcBuf.GetWithOffset<T>(singleSize, singleSize * sizeof(T));
 
-        AscendC::Abs<T>(absState, state, singleSize);
+        if (validSize < static_cast<uint32_t>(singleSize)) {
+            AscendC::Duplicate<T>(absState, 0.0f, singleSize);
+            AscendC::PipeBarrier<PIPE_V>();
+        }
+        AscendC::Abs<T>(absState, state, validSize);
         AscendC::PipeBarrier<PIPE_V>();
 
         uint32_t mask = AscendC::ONE_REPEAT_BYTE_SIZE / sizeof(T);
@@ -641,18 +653,73 @@ private:
         AscendC::PipeBarrier<PIPE_V>();
     }
 
+    __aicore__ inline bool NeedsSecondMomentProtection(T gradAbsMax) const
+    {
+        // 2^64 is the first FP32 magnitude whose square overflows.
+        return gradAbsMax * gnormScale >= GRAD_SQUARE_OVERFLOW_BOUND;
+    }
+
+    __aicore__ inline bool UpdateStateByBlock(const AscendC::LocalTensor<T>& gradAbsMax, uint32_t validSize)
+    {
+        bool hasOverflowRisk = false;
+        for (int32_t block = 0; block < singleBlockNum; ++block) {
+            if (NeedsSecondMomentProtection(gradAbsMax.GetValue(block))) {
+                hasOverflowRisk = true;
+                break;
+            }
+        }
+
+        auto dqStateM = stateM.template ReinterpretCast<T>();
+        auto dqStateV = stateV.template ReinterpretCast<T>();
+        if (!hasOverflowRisk) {
+            UpdateStateAndParamFp32(dqStateM, dqStateV, grad, var, validSize);
+            return false;
+        }
+
+        for (int32_t block = 0; block < singleBlockNum; ++block) {
+            uint32_t offset = block * blockSize;
+            uint32_t count = block + 1 == singleBlockNum ? validSize - offset : blockSize;
+            if (!NeedsSecondMomentProtection(gradAbsMax.GetValue(block))) {
+                UpdateStateAndParamFp32(dqStateM[offset], dqStateV[offset], grad[offset], var[offset], count);
+            } else if (beta2 == 1.0f) {
+                UpdateStateAndParamFp32<SecondMomentMode::SKIP_GRADIENT>(dqStateM[offset], dqStateV[offset],
+                                                                         grad[offset], var[offset], count);
+            } else {
+                UpdateStateAndParamFp32<SecondMomentMode::SCALED>(dqStateM[offset], dqStateV[offset], grad[offset],
+                                                                  var[offset], count);
+            }
+        }
+        return true;
+    }
+
+    __aicore__ inline void RestoreSecondMomentScale(const AscendC::LocalTensor<T>& gradAbsMax)
+    {
+        PipeSync<AscendC::HardEvent::V_S>();
+        for (int32_t block = 0; block < singleBlockNum; ++block) {
+            if (NeedsSecondMomentProtection(gradAbsMax.GetValue(block))) {
+                const T scaledMax = absMaxV.GetValue(block);
+                const T restoredMax = scaledMax > SCALED_SECOND_MOMENT_MAX ?
+                                          __builtin_inff() :
+                                          (scaledMax * GRAD_SQUARE_OVERFLOW_BOUND) * GRAD_SQUARE_OVERFLOW_BOUND;
+                absMaxV.SetValue(block, restoredMax);
+            }
+        }
+        PipeSync<AscendC::HardEvent::S_MTE3>();
+    }
+
+    template <SecondMomentMode momentMode = SecondMomentMode::NORMAL>
     __aicore__ inline void UpdateStateAndParamFp32(const AscendC::LocalTensor<T>& dqStateM,
                                                    const AscendC::LocalTensor<T>& dqStateV,
-                                                   AscendC::LocalTensor<T>& grad, AscendC::LocalTensor<T>& var,
-                                                   uint32_t validSize)
+                                                   const AscendC::LocalTensor<T>& grad,
+                                                   const AscendC::LocalTensor<T>& var, uint32_t validSize)
     {
         constexpr uint32_t oneRepeatSize = AscendC::GetVecLen() / sizeof(T);
         uint16_t repeatTimes = AscendC::CeilDivision(validSize, oneRepeatSize);
         float weightDecayFactor = weightDecay > 0.0f ? 1.0f - lr * weightDecay : 1.0f;
-        asc_vf_call<AdamWQuantUpdateVF<T>>((__ubuf__ T*)dqStateM.GetPhyAddr(), (__ubuf__ T*)dqStateV.GetPhyAddr(),
-                                           (__ubuf__ T*)var.GetPhyAddr(), (__ubuf__ T*)grad.GetPhyAddr(), gnormScale,
-                                           beta1, 1.0f - beta1, beta2, 1.0f - beta2, eps * correction2, stepSize,
-                                           weightDecayFactor, validSize, oneRepeatSize, repeatTimes);
+        asc_vf_call<AdamWQuantUpdateVF<T, momentMode>>(
+            (__ubuf__ T*)dqStateM.GetPhyAddr(), (__ubuf__ T*)dqStateV.GetPhyAddr(), (__ubuf__ T*)var.GetPhyAddr(),
+            (__ubuf__ T*)grad.GetPhyAddr(), gnormScale, beta1, 1.0f - beta1, beta2, 1.0f - beta2, eps * correction2,
+            stepSize, weightDecayFactor, validSize, oneRepeatSize, repeatTimes);
     }
 
 private:
