@@ -335,6 +335,25 @@ download_ops_test_kit() {
     fi
 }
 
+# Install ttk (ops-test-kit) python dependencies
+install_ttk_deps() {
+    local req_file="${ttk_path}/requirements.txt"
+
+    if [[ ! -f "${req_file}" ]]; then
+        print_warning "ttk requirements.txt not found (${req_file}), skip installing ttk dependencies"
+        return 0
+    fi
+
+    print_msg "Installing ttk dependencies from ${req_file}"
+    # 与脚本其他后置步骤一致：依赖安装失败只告警，不中断整条 ST 流水线。
+    # 缺包会由后续用例执行（Stage 5）自然暴露，避免 pip 源抖动导致零用例产物。
+    if ! python3 -m pip install -r "${req_file}"; then
+        print_warning "Failed to install ttk dependencies from ${req_file}, continue anyway"
+        return 0
+    fi
+    print_success "ttk dependencies installed"
+}
+
 # Detect and validate SOC version via ttk info
 detect_soc_version() {
     local ttk_info_output
@@ -1136,6 +1155,10 @@ mkdir -p "${log_path}"
 
 # Stage 1: ensure ops-test-kit is available
 download_ops_test_kit
+
+# Stage 1.1: install ttk python dependencies
+# 放在 --update_ttk 早退之前：重新拉取 ttk 后依赖也一并对齐，避免"新版本 ttk + 旧依赖"
+install_ttk_deps
 
 if [[ "${update_ttk}" == "TRUE" ]]; then
     print_success "ops-test-kit updated successfully."

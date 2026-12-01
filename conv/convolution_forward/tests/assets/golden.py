@@ -318,6 +318,9 @@ def _compute_conv_forward(
         padding = ensure_list(padding, conv_dim)
 
     res_quant_dtype = None
+    # promote dtype(GetUpperFloatDataType): input/weight 一致取该 dtype, 不一致(或含 fp32)为 FP32。
+    # 提到分支外，供 not transposed / transposed 两条路径共用同一门控。
+    promote = input_dtype_str if input_dtype_str == weight_dtype_str else "float32"
     if conv_dim in (1, 2, 3) and not transposed:
         # 1) promote dtype(GetUpperFloatDataType): input/weight一致取该dtype, 不一致(或含fp32)为FP32;
         # 2) cubeMathType==2(USE_FP16, CalcUseFp16PromoteType): 输入/权重/bias统一量化到FP16网格,
@@ -325,7 +328,6 @@ def _compute_conv_forward(
         # 3) cubeMathType in {1,3}(NeedCubeGoHF32): 输入/权重HF32化(bias不裁剪), 结果FP32;
         # 4) cubeMathType==0(KEEP_DTYPE): 保持promote dtype, 不做HF32模拟;
         # 5) bf16/fp16输入(UpdateOutputDtype): 结果先量化到promote dtype再cast到用户输出dtype
-        promote = input_dtype_str if input_dtype_str == weight_dtype_str else "float32"
         if promote in ("float32", "bfloat16", "float16"):
             if cubeMathType == 2:
                 input = input.to(torch.float16).to(torch.float32)
@@ -350,6 +352,24 @@ def _compute_conv_forward(
                     res_quant_dtype = (
                         torch.bfloat16 if promote == "bfloat16" else torch.float16
                     )
+
+    # cubeMathType==2 (USE_FP16) 对 transposed 分支同样生效：设备侧会把
+    # input/weight/bias 统一量化到 FP16 网格，结果也按 FP16 产出再 cast 到用户输出 dtype。
+    # 原实现只在 not transposed 分支模拟该量化，导致 Conv3DTransposeV2 这类转置用例
+    # 与设备比对时出现 fp16 级（~1e-4）的假超差。
+    # 与上面保持同一 dtype 门控：HIFLOAT8/FLOAT8 等 promote 不在白名单的输入保留原 fp32
+    # 计算路径，避免把超出 fp16 量程（±65504）的值先压成 inf 造成新的比对偏差。
+    if (
+        conv_dim in (1, 2, 3)
+        and transposed
+        and cubeMathType == 2
+        and promote in ("float32", "bfloat16", "float16")
+    ):
+        input = input.to(torch.float16).to(torch.float32)
+        weight = weight.to(torch.float16).to(torch.float32)
+        if bias is not None and not isinstance(bias, (int, float)):
+            bias = bias.to(torch.float16).to(torch.float32)
+        res_quant_dtype = torch.float16
 
     if transposed:
         conv_bias = None if is_bias_split else bias
