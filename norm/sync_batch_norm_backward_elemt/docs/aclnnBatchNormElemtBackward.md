@@ -27,8 +27,10 @@
 - 计算公式：
 
   $$
-  gradInput = (({gradOut} - \frac{sumDy}{ {counter}}) - (input - mean) * (invstd^{2} * (\frac{sumDyXmu}{ {counter}}))) * invstd * weight
+  gradInput = (({gradOut} - \frac{sumDy}{\sum {counter}}) - (input - mean) * (invstd^{2} * (\frac{sumDyXmu}{\sum {counter}}))) * invstd * weight
   $$
+
+  其中，$\sum {counter}$表示`counter`全部元素之和，即所有device上的样本总数，所有channel共用同一个除数。
 
 ## 函数原型
 
@@ -146,7 +148,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>sumDyXmu（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入减去均值后与输出梯度乘积的平均值，对应公式中的`sumDyXmu`。</td>
+      <td>表示输入减去均值后与输出梯度乘积的总和，对应公式中的`sumDyXmu`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -156,11 +158,11 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>counter（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入数据的数量，对应公式中的`counter`。</td>
-      <td><ul><li>shape仅支持0维、[1]或与`input`中channel轴长度一致的[C]。</li><li>空counter仅在`input`为空Tensor时允许，`input`非空时传入空counter会返回ACLNN_ERR_PARAM_INVALID。</li></ul></td>
+      <td>表示各device上每个channel的样本数，对应公式中的`counter`。</td>
+      <td><ul><li>空counter仅在`input`为空Tensor时允许，`input`非空时传入空counter会返回ACLNN_ERR_PARAM_INVALID。</li><li>元素个数等于参与同步的device数量，不需要与`input`的channel轴长度一致，常见形态为[device数量]或[device数量, 1]。</li><li>元素值要求均为正整数，其余场景不做保证。</li></ul></td>
       <td>INT32、FLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>0-1</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -225,8 +227,8 @@ aclnnStatus aclnnBatchNormElemtBackward(
       <td>传入的gradOut、input、mean、invstd、sumDy、sumDyXmu、counter或gradInput是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>gradOut、input、mean、invstd、sumDy、sumDyXmu、counter、gradInput的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -252,6 +254,9 @@ aclnnStatus aclnnBatchNormElemtBackward(
     </tr>
     <tr>
       <td>当weight非空指针时，weight的shape与input的channel轴不一致。</td>
+    </tr>
+    <tr>
+      <td>input非空但counter为空Tensor。</td>
     </tr>
   </tbody></table>
 

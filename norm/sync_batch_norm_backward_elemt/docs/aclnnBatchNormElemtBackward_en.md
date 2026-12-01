@@ -29,8 +29,10 @@
 - Formula:
 
   $$
-  gradInput = (({gradOut} - \frac{sumDy}{ {counter}}) - (input - mean) * (invstd^{2} *   (\frac{sumDyXmu}{ {counter}}))) * invstd * weight
+  gradInput = (({gradOut} - \frac{sumDy}{\sum {counter}}) - (input - mean) * (invstd^{2} * (\frac{sumDyXmu}{\sum {counter}}))) * invstd * weight
   $$
+
+  where $\sum {counter}$ indicates the sum of all elements in `counter`, that is, the total number of samples on all devices. All channels share the same divisor.
 
 ## Function Prototype
 
@@ -138,7 +140,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>sumDy (aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the average of the sum of output gradients across samples, corresponding to `sumDy` in the formula.</td>
+      <td>Indicates the sum of the output gradient `gradOut`, corresponding to `sumDy` in the formula.</td>
       <td><ul><li>Supports null tensor.</li><li>The shape length is equal to the length of the channel axis in input `input`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -148,7 +150,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>sumDyXmu (aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the average of the product of the sample mean sum and the input gradient, corresponding to `sumDyXmu` in the formula.</td>
+      <td>Indicates the sum of the product of (input - mean) and the output gradient `gradOut`, corresponding to `sumDyXmu` in the formula.</td>
       <td><ul><li>Supports null tensor.</li><li>The shape length is equal to the length of the channel axis in input parameter `input`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -158,11 +160,11 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>counter (aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the quantity of input data, corresponding to `counter` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li></ul></td>
+      <td>Indicates the number of samples on each device, corresponding to `counter` in the formula.</td>
+      <td><ul><li>An empty tensor is supported only when `input` is an empty tensor. If `input` is not empty, ACLNN_ERR_PARAM_INVALID is returned.</li><li>The number of elements equals the number of devices that participate in synchronization and does not need to be the same as the channel axis length of `input`. Common shapes are [number of devices] and [number of devices, 1].</li><li>Element values must all be positive integers; other cases are not guaranteed.</li></ul></td>
       <td>INT32, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -227,8 +229,8 @@ aclnnStatus aclnnBatchNormElemtBackward(
       <td>gradOut, input, mean, invstd, sumDy, sumDyXmu, counter, or gradInput is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>The data types of gradOut, input, mean, invstd, sumDy, sumDyXmu, counter, and gradInput are not within the supported range.</td>
     </tr>
     <tr>
@@ -254,6 +256,9 @@ aclnnStatus aclnnBatchNormElemtBackward(
     </tr>
     <tr>
       <td>If weight is a non-null pointer, the shape of weight is inconsistent with the channel axis of input.</td>
+    </tr>
+    <tr>
+      <td>input is not an empty tensor but counter is an empty tensor.</td>
     </tr>
   </tbody></table>
 

@@ -251,11 +251,7 @@ static aclnnStatus MeanByCounter(const aclTensor* sumDy, const aclTensor* sumDyX
     CHECK_RET(totalCount != nullptr, ACLNN_ERR_INNER_NULLPTR);
     const auto counterRank = counter->GetViewShape().GetDimNum();
     if (counterRank > 0) {
-        int64_t reduceAxes[MAX_SUPPORT_DIMS_NUMS];
-        for (size_t axis = 0; axis < counterRank; ++axis) {
-            reduceAxes[axis] = static_cast<int64_t>(axis);
-        }
-        auto axes = executor->AllocIntArray(reduceAxes, counterRank);
+        auto axes = getAllDims(counter, executor);
         CHECK_RET(axes != nullptr, ACLNN_ERR_INNER_NULLPTR);
         totalCount = l0op::ReduceSumOp(totalCount, axes, false, executor);
         CHECK_RET(totalCount != nullptr, ACLNN_ERR_INNER_NULLPTR);
