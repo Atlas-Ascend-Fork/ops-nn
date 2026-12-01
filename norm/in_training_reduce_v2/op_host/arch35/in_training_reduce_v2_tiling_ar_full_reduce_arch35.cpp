@@ -414,14 +414,15 @@ bool INTrainingReduceV2ARFullReduceTiling::DoSubRTiling(uint64_t rAlign, uint64_
     }
     blockNum_ = Ops::Base::CeilDiv(totalRows_, perCoreCnt);
 
-    OP_CHECK_IF(rFactor > std::numeric_limits<uint32_t>::max() || tailLen > std::numeric_limits<uint32_t>::max() ||
-                    chunksPerGroup > std::numeric_limits<uint32_t>::max() ||
-                    tailChunks > std::numeric_limits<uint32_t>::max(),
-                OP_LOGE(GetNodeName(),
-                        "sub-R kernel parameter exceeds uint32: rFactor=%lu tailLen=%lu chunksPerGroup=%lu "
-                        "tailChunks=%lu",
-                        rFactor, tailLen, chunksPerGroup, tailChunks),
-                return false);
+    OP_CHECK_IF(
+        rFactor > std::numeric_limits<uint32_t>::max() || tailLen > std::numeric_limits<uint32_t>::max() ||
+            chunksPerGroup > std::numeric_limits<uint32_t>::max() || tailChunks > std::numeric_limits<uint32_t>::max(),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(GetNodeName(), "input",
+                                              (std::to_string(rFactor) + ", " + std::to_string(tailLen) + ", " +
+                                               std::to_string(chunksPerGroup) + ", " + std::to_string(tailChunks))
+                                                  .c_str(),
+                                              "sub-R kernel parameter exceeds uint32 rFactor tailLen chunksPerGroup"),
+        return false);
 
     td_.numN = a1;
     td_.numC = a0;

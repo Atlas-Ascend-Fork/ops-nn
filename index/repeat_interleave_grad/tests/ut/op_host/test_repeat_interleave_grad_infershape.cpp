@@ -464,3 +464,63 @@ TEST_F(RepeatInterleaveGrad, RepeatInterleaveGrad_infershape_invalid_repeats_dty
                                      {{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}});
     ExecuteTestCase(para, ge::GRAPH_FAILED);
 }
+
+TEST_F(RepeatInterleaveGrad, RepeatInterleaveGrad_infershape_repeats_zero_int64_rejected)
+{
+    int64_t repeatsData = {0};
+    gert::InfershapeContextPara para("RepeatInterleaveGrad",
+                                     {
+                                         {{{64}, {64}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                         {{{1}, {1}}, ge::DT_INT64, ge::FORMAT_ND, true, &repeatsData},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                     },
+                                     {{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}});
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+// 以下为错误分支覆盖用例（触发错误码整改后的报错路径）
+TEST_F(RepeatInterleaveGrad, RepeatInterleaveGrad_infershape_axis_out_of_range_rejected)
+{
+    gert::InfershapeContextPara para("RepeatInterleaveGrad",
+                                     {
+                                         {{{64}, {64}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                         {{{1}, {1}}, ge::DT_INT32, ge::FORMAT_ND},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                     },
+                                     {{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(5)}});
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+TEST_F(RepeatInterleaveGrad, RepeatInterleaveGrad_infershape_repeats_zero_rejected)
+{
+    int32_t repeatsData = {0};
+    gert::InfershapeContextPara para("RepeatInterleaveGrad",
+                                     {
+                                         {{{64}, {64}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                         {{{1}, {1}}, ge::DT_INT32, ge::FORMAT_ND, true, &repeatsData},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                     },
+                                     {{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}});
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}
+
+TEST_F(RepeatInterleaveGrad, RepeatInterleaveGrad_infershape_repeats_bad_dtype_rejected)
+{
+    float repeatsData = {1.0f};
+    gert::InfershapeContextPara para("RepeatInterleaveGrad",
+                                     {
+                                         {{{64}, {64}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                         {{{1}, {1}}, ge::DT_FLOAT, ge::FORMAT_ND, true, &repeatsData},
+                                     },
+                                     {
+                                         {{{}, {}}, ge::DT_FLOAT16, ge::FORMAT_ND},
+                                     },
+                                     {{"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}});
+    ExecuteTestCase(para, ge::GRAPH_FAILED);
+}

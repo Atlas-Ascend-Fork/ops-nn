@@ -77,8 +77,11 @@ static graphStatus InferShape4RepeatInterleaveGrad(gert::InferShapeContext* cont
     int64_t axisAttr = *axis;
     int64_t inputDimNum = inputGradShape->GetDimNum();
     if (axisAttr < -inputDimNum || axisAttr >= inputDimNum) {
-        OP_LOGE(context, "InferShape4RepeatInterleaveGrad FAILED, axisAttr %ld is out of range, expected in [%ld, %ld)",
-                axisAttr, -inputDimNum, inputDimNum);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "input",
+            (std::to_string(axisAttr) + ", " + std::to_string(-inputDimNum) + ", " + std::to_string(inputDimNum))
+                .c_str(),
+            "InferShape4RepeatInterleaveGrad FAILED, axisAttr is out of range, expected in");
         return ge::GRAPH_FAILED;
     }
     if (axisAttr < 0) {
@@ -94,7 +97,9 @@ static graphStatus InferShape4RepeatInterleaveGrad(gert::InferShapeContext* cont
                 OP_CHECK_IF(repeatsInput->GetData<int32_t>() == nullptr,
                             OP_LOGE(context, "repeatsInput->GetData() is nullptr"), return ge::GRAPH_FAILED);
                 if (repeatsShape->GetShapeSize() == 1 && repeatsInput->GetData<int32_t>()[0] == 0) {
-                    OP_LOGE(context, "InferShape4RepeatInterleaveGrad FAILED, repeats must not be 0");
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                        context->GetNodeName(), "input",
+                        "InferShape4RepeatInterleaveGrad FAILED, repeats must not be 0");
                     return ge::GRAPH_FAILED;
                 }
                 outputGradShape->SetDim(
@@ -104,14 +109,18 @@ static graphStatus InferShape4RepeatInterleaveGrad(gert::InferShapeContext* cont
                 OP_CHECK_IF(repeatsInput->GetData<int64_t>() == nullptr,
                             OP_LOGE(context, "repeatsInput->GetData() is nullptr"), return ge::GRAPH_FAILED);
                 if (repeatsShape->GetShapeSize() == 1 && repeatsInput->GetData<int64_t>()[0] == 0) {
-                    OP_LOGE(context, "InferShape4RepeatInterleaveGrad FAILED, repeats must not be 0");
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                        context->GetNodeName(), "input",
+                        "InferShape4RepeatInterleaveGrad FAILED, repeats must not be 0");
                     return ge::GRAPH_FAILED;
                 }
                 outputGradShape->SetDim(
                     axisAttr, GetOutputZeroAxisLen<int64_t>(inputGradShape, repeatsShape, repeatsInput, axisAttr));
                 break;
             default:
-                OP_LOGE(context, "InferShape4RepeatInterleaveGrad FAILED, repeats must be int32 or int64");
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "input",
+                    "InferShape4RepeatInterleaveGrad FAILED, repeats must be int32 or int64");
                 return ge::GRAPH_FAILED;
         }
     } else {
