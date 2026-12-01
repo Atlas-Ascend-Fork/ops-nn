@@ -55,11 +55,13 @@ bool CheckHardwareSupport()
     }
 
     LOG_PRINT("Current SOC: %s\n", socName);
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr ||
+        strstr(socName, "Ascend960") != nullptr || strstr(socName, "ascend960") != nullptr) {
         return true;
     }
 
-    LOG_PRINT("Warning: SwigluGroup only supports Ascend950, current SOC '%s' is not supported. Skip test.\n", socName);
+    LOG_PRINT("Warning: SwigluGroup only supports Ascend950/Ascend960, current SOC '%s' is not supported. Skip test.\n",
+              socName);
     return false;
 }
 

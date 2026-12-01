@@ -72,6 +72,7 @@ public:
         // AICore().AddConfig 为 per-soc 注册点：ascend960dt 复用 ascend950 的同一份配置
         this->AICore().AddConfig("ascend950", aicoreConfig);
         this->AICore().AddConfig("ascend960dt", aicoreConfig);
+        this->AICore().AddConfig("ascend960pr", aicoreConfig);
     }
 };
 OP_ADD(SigmoidCrossEntropyWithLogitsGradV2);

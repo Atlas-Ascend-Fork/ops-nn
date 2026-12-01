@@ -139,6 +139,10 @@ INSTANTIATE_TEST_SUITE_P(
         TilingCase{"Valid960DTLongHUnaligned", 2, 250, 2, 125, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, true, "Ascend960DT",
                    "9201", 1},
         TilingCase{"Valid960DTLongHUbLimit", 2, 20000, 2, 10000, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, true,
-                   "Ascend960DT", "9201", 1}),
+                   "Ascend960DT", "9201", 1},
+        TilingCase{"Valid960PR", 4, 8, 4, 4, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, true, "Ascend960PR", "9202", 1},
+        TilingCase{"Valid960PRBf16", 4, 8, 4, 4, -1, ge::DT_BF16, ge::DT_BF16, true, "Ascend960PR", "9202", 1},
+        TilingCase{"Valid960PRLongHUnaligned", 2, 250, 2, 125, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, true, "Ascend960PR",
+                   "9202", 1}),
     [](const testing::TestParamInfo<TilingCase>& info) { return info.param.name; });
 } // namespace

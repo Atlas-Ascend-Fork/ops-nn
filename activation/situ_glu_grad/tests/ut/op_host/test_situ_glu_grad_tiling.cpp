@@ -130,6 +130,8 @@ INSTANTIATE_TEST_SUITE_P(
         TilingCase{"OddSplit", 4, 7, 4, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, false, "Ascend910B", "2201", 0},
         TilingCase{"UnsupportedInputDtype", 4, 8, 4, -1, ge::DT_INT32, ge::DT_INT32, false, "Ascend910B", "2201", 0},
         TilingCase{"GradSplitMismatch", 4, 8, 3, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, false, "Ascend910B", "2201", 0},
-        TilingCase{"GradDtypeMismatch", 4, 8, 4, -1, ge::DT_FLOAT16, ge::DT_FLOAT, false, "Ascend910B", "2201", 0}),
+        TilingCase{"GradDtypeMismatch", 4, 8, 4, -1, ge::DT_FLOAT16, ge::DT_FLOAT, false, "Ascend910B", "2201", 0},
+        TilingCase{"Valid960PR", 4, 8, 4, -1, ge::DT_FLOAT16, ge::DT_FLOAT16, true, "Ascend960PR", "9202", 1},
+        TilingCase{"Valid960PRBf16", 4, 8, 4, -1, ge::DT_BF16, ge::DT_BF16, true, "Ascend960PR", "9202", 1}),
     [](const testing::TestParamInfo<TilingCase>& info) { return info.param.name; });
 } // namespace

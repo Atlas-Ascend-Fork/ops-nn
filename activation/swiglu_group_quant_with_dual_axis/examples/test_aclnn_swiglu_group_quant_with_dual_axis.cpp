@@ -32,7 +32,7 @@ inline int64_t Numel(const std::vector<int64_t>& shape)
     return size;
 }
 
-// The MX V2 path and the dual-axis operator only ship an Ascend950 kernel, so
+// The MX V2 path and the dual-axis operator ship an Ascend950/Ascend960 kernel, so
 // running their aclnn calls on another SOC fails inside tiling. Report a skip
 // instead of a false failure. An unavailable SOC name keeps the legacy
 // behaviour of running the example.
@@ -44,10 +44,11 @@ inline bool CheckHardwareSupport(const char* operatorName)
         return true;
     }
     std::cout << "Current SOC: " << socName << std::endl;
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
+    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr ||
+        strstr(socName, "Ascend960") != nullptr || strstr(socName, "ascend960") != nullptr) {
         return true;
     }
-    std::cout << "Warning: " << operatorName << " only supports Ascend950, current SOC '" << socName
+    std::cout << "Warning: " << operatorName << " only supports Ascend950/Ascend960, current SOC '" << socName
               << "' is not supported. Skip test." << std::endl;
     return false;
 }

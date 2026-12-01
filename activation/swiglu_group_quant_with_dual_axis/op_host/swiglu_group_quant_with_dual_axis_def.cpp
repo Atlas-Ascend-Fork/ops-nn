@@ -119,6 +119,7 @@ public:
             .ExtendCfgInfo("opInterface.value", "swiglu_group_quant_with_dual_axis");
         this->AICore().AddConfig("ascend950", config);
         this->AICore().AddConfig("ascend960dt", config);
+        this->AICore().AddConfig("ascend960pr", config);
     }
 };
 
