@@ -42,11 +42,19 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  if(amsgrad) : maxGradNorm = max(maxGradNorm,v_{t})
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t-1}
+  \hat{maxGradNorm}_{t}=\frac{maxGradNorm}{1-\beta_{2}^{t}}
+  $$
+
+  $$
+  if(amsgrad) : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{maxGradNorm}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  $$
+
+  $$
+  otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## Parameters
@@ -89,13 +97,6 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>maxGradNormOptionalRef</td>
-      <td>Input/Output</td>
-      <td>Stores the maximum value of the v parameter, maxGradNorm in the formula.</td>
-      <td>FLOAT16, BFLOAT16, FLOAT</td>
-      <td>ND</td>
-    </tr>
-     <tr>
       <td>grad</td>
       <td>Input</td>
       <td>Gradient data, input g in the formula.</td>
@@ -107,6 +108,13 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Number of iterations, t in the formula.</td>
       <td>INT64, FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>maxGradNormOptionalRef</td>
+      <td>Optional Input/Output</td>
+      <td>Stores the maximum value of the v parameter, maxGradNorm in the formula. This parameter is required when amsgrad is true, and optional when amsgrad is false.</td>
+      <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -162,10 +170,19 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- The shapes of the input tensors varRef, mRef, vRef, grad, and maxGradNormOptionalRef (if provided) must be consistent; the number of elements of step must be 1.
+- The data types of varRef, mRef, and vRef must be consistent; the data types of grad and maxGradNormOptionalRef (if provided) must be consistent. When the data types of varRef, mRef, and vRef differ from those of grad and maxGradNormOptionalRef, only the mixed-precision combination where varRef, mRef, and vRef are FLOAT32 and grad and maxGradNormOptionalRef are FLOAT16 or BFLOAT16 is supported.
+- When amsgrad is true, maxGradNormOptionalRef is required, and its shape must be consistent with that of varRef. When amsgrad is false, maxGradNormOptionalRef is optional.
+- max_grad_norm is declared as an optional input (OPTIONAL_INPUT) in the graph-side prototype, while the aclnn API treats it as a conditionally required parameter when amsgrad is true.
+- Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty varRef without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.
+- Dynamic shape (-1) and dynamic rank (-2) are supported.
+- Cross-parameter memory overlap or aliasing (for example, varRef and grad sharing the same address) is not declared as supported. Callers must ensure that the storage addresses of the input tensors do not overlap.
+- The value ranges (0,1) of lr, beta1, beta2, and weightDecay are descriptive and are not used as rejection conditions.
+- The rank of input tensors on the Kernel/graph side is not explicitly declared. Special values such as inf, NaN, and subnormal numbers are not specially handled.
+- On the Kernel/graph side (GE path), input validation is performed during the tiling phase. If validation fails, GRAPH_FAILED is returned, and the specific error code is undefined. For the return codes of the aclnn API, see the aclnnApplyAdamWV2 document.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                             |
+| Invocation method | Sample code                                                                   | Description                                                             |
 |--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_apply_adam_w_v2](./examples/test_aclnn_apply_adam_w_v2.cpp) | Invokes the ApplyAdamWV2 operator through the [aclnnApplyAdamWV2](./docs/aclnnApplyAdamWV2_en.md) interface.    |
+| aclnn API | [test_aclnn_apply_adam_w_v2](./examples/test_aclnn_apply_adam_w_v2.cpp) | Invokes the ApplyAdamWV2 operator through the [aclnnApplyAdamWV2](./docs/aclnnApplyAdamWV2_en.md) interface.    |

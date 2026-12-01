@@ -30,6 +30,10 @@
 - Formula:
 
   $$
+  if(maximize) : g_{t} = - g_{t}
+  $$
+
+  $$
   m_{t}=\beta_{1} m_{t-1}+\left(1-\beta_{1}\right) g_{t} \\
   $$
 
@@ -46,7 +50,19 @@
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  if(amsgrad) : maxGradNorm = max(maxGradNorm, v_{t})
+  $$
+
+  $$
+  \hat{maxGradNorm}_{t}=\frac{maxGradNorm}{1-\beta_{2}^{t}}
+  $$
+
+  $$
+  if(amsgrad) : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{maxGradNorm}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  $$
+
+  $$
+  otherwise : \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## Function Prototype
@@ -110,7 +126,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>varRef (aclTensor*)</td>
         <td>Input/Output</td>
         <td>Weight to be calculated, which is also the output. θ in the formula.</td>
-        <td>-</td>
+        <td>Returns success directly for an empty tensor without writing back the result.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -279,15 +295,12 @@ aclnnStatus aclnnApplyAdamWV2(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Returned when varRef, mRef, vRef, maxGradNormOptionalRef, grad, or step is a null pointer.</td>
+      <td>Returned when varRef, mRef, vRef, grad, or step is a null pointer; when amsgrad is true, returned when maxGradNormOptionalRef is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>Returned when the data types of varRef, mRef, vRef, maxGradNormOptionalRef, grad, or step are not within the supported range.</td>
-      </tr>
-      <tr>
-      <td>Returned when the data formats of varRef, mRef, vRef, maxGradNormOptionalRef, grad, or step are not within the supported range.</td>
       </tr>
       <tr>
       <td>The shapes of mRef, vRef, grad, and varRef are inconsistent.</td>
@@ -346,8 +359,14 @@ aclnnStatus aclnnApplyAdamWV2(
 
 ## Constraints
 
-- The data types of the input tensors varRef, mRef, vRef, and grad must be consistent, and the supported data types are FLOAT16, BFLOAT16, and FLOAT32.
-- The shapes of the input tensors varRef, mRef, vRef, and grad must remain consistent.
+- The data types of varRef, mRef, and vRef must be consistent; the data types of grad and maxGradNormOptionalRef (if provided) must be consistent. When the data types of varRef, mRef, and vRef differ from those of grad and maxGradNormOptionalRef, only the mixed-precision combination where varRef, mRef, and vRef are FLOAT32 and grad and maxGradNormOptionalRef are FLOAT16 or BFLOAT16 is supported. The supported data types of varRef, mRef, vRef, grad, and maxGradNormOptionalRef are FLOAT16, BFLOAT16, and FLOAT32.
+- The shapes of the input tensors varRef, mRef, vRef, grad, and maxGradNormOptionalRef (if provided) must remain consistent.
+- When amsgrad is true, maxGradNormOptionalRef is required, and its shape must be consistent with that of varRef. When amsgrad is false, maxGradNormOptionalRef is optional. max_grad_norm is declared as an optional input (OPTIONAL_INPUT) in the graph-side prototype, while the aclnn API treats it as a conditionally required parameter when amsgrad is true.
+- Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty varRef without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.
+- Dynamic shape (-1) and dynamic rank (-2) are supported.
+- Cross-parameter memory overlap or aliasing (for example, varRef and grad sharing the same address) is not declared as supported. Callers must ensure that the storage addresses of the input tensors do not overlap.
+- Special values such as inf, NaN, and subnormal numbers are not specially handled. Error tolerance (precision comparison criteria) is not declared.
+- The upper bound of finite values covered by the ACLNN test case set (CaseSet) is not declared, and values beyond that upper bound are not guaranteed.
 - Deterministic computation:
   - aclnnApplyAdamWV2 defaults to a deterministic implementation.
 
