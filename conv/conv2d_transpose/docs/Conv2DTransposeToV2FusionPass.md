@@ -4,13 +4,9 @@
 
 该融合将符合图融合pattern的Conv2DTranspose算子改为Conv3DTranspose算子。过程中对输入的filter、x加入Unsqueeze算子，确保Conv3DTranspose的输入维度是5D，对Conv3DTranspose的输出加入Squeeze算子，确保最终输出是4D，符合Conv2DTranspose的输出维度。
 
-融合前：
+融合前后如下图所示：
 
-![](../../../docs/zh/figures/conv2d_transpose_to_v2_fusion_pass_1.png)
-
-融合后：
-
-![](../../../docs/zh/figures/conv2d_transpose_to_v2_fusion_pass_2.png)
+![](../../../docs/zh/figures/conv2d_transpose_to_v2_fusion_pass.png)
 
 ## 使用约束
 
