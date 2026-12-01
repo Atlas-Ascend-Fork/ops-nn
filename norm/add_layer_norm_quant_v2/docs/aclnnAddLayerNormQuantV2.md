@@ -676,7 +676,6 @@ int main()
 
     std::vector<int64_t> xShape = {1, 32};
     std::vector<int64_t> gammaShape = {1, 32};
-    // 本例使用逐通道量化，scale和zeroPoint与gamma同形。逐张量量化时，两者的shape为{1}。
     std::vector<int64_t> scaleShape = {1, 32};
 
     std::vector<int64_t> reduceShape = {1};
