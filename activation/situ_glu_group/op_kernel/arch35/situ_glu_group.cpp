@@ -10,7 +10,7 @@
 
 /*!
  * \file arch35/situ_glu_group.cpp
- * \brief Kernel entry for SituGluGroup Arch35 (Ascend 950/350)
+ * \brief Kernel entry for SituGluGroup Arch35 (Ascend 950/350/960)
  */
 
 #include "kernel_operator.h"

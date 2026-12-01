@@ -10,7 +10,7 @@
 
 /*!
  * \file situ_glu_group_kernel.h
- * \brief SituGluGroup Arch35 (Ascend 950/350) kernel (VF activation + VF group-index reduce).
+ * \brief SituGluGroup Arch35 (Ascend 950/350/960) kernel (VF activation + VF group-index reduce).
  *
  * y = beta * tanh(gate / beta) * sigmoid(gate) * up'  (up' = linear_beta * tanh(up / linear_beta)
  * when linear_beta > 0, else up), optionally scaled per row by weight and truncated to the first
@@ -990,7 +990,7 @@ __aicore__ inline void ProcessGroupIndexTiling(GM_ADDR groupIndex, const SituGlu
     // signed int64 add can overflow; the empty-output guard above keeps bs positive here.
     const int64_t sumCap = tilingData->bs;
     // V->S edge: the VF reduce writes groupSumLocal on the V pipe and the scalar GetValue below must
-    // observe it. Arch35 (Ascend 950/350) provides Mutex::Lock/Unlock, which is preferred over the ISASI
+    // observe it. Arch35 (Ascend 950/350/960) provides Mutex::Lock/Unlock, which is preferred over the ISASI
     // SetFlag/WaitFlag pair because it is version-portable and cannot leak an event token on the
     // early-return paths.
     AscendC::MutexID mutexId = AscendC::AllocMutexID();

@@ -10,7 +10,7 @@
 
 /*!
  * \file situ_glu_group_grad_tiling_arch35.cpp
- * \brief Tiling implementation for SituGluGroupGrad Arch35 (Ascend 950), with optional weight / group_index.
+ * \brief Tiling implementation for SituGluGroupGrad Arch35 (Ascend 950/960), with optional weight / group_index.
  * Tiling structure mirrors SituGluGroup (which mirrors SwigluGroup).
  */
 

@@ -10,7 +10,7 @@
 
 /*!
  * \file situ_glu_group_grad_kernel.h
- * \brief SituGluGroupGrad Arch35 (Ascend 950) kernel (VF backward + VF group-index reduce).
+ * \brief SituGluGroupGrad Arch35 (Ascend 950/960) kernel (VF backward + VF group-index reduce).
  *
  * Forward:  y = w * situ_a(gate) * up'(up)
  * Backward, with t = tanh(gate/beta), s = sigmoid(gate), situ_a = beta*t*s,
@@ -554,7 +554,7 @@ __aicore__ inline void ProcessGroupIndexTiling(GM_ADDR groupIndex, const SituGlu
                             RoundUp<int64_t>(tilingData->groupIndexFactor) * sizeof(int64_t));
         tBufPool.InitBuffer(groupIndexSumBuf, BLOCK_SIZE);
         groupSumLocal = groupIndexSumBuf.Get<int64_t>();
-        // Ascend950 provides Mutex; use it for the V->S edge instead of SetFlag/WaitFlag<V_S>.
+        // Ascend950/960 (RegBase) provides Mutex; use it for the V->S edge instead of SetFlag/WaitFlag<V_S>.
         MutexID mutexId = AscendC::AllocMutexID();
         AscendC::Mutex::Lock<PIPE_V>(mutexId);
         for (int64_t idx = 0; idx < tilingData->groupIndexLoop; idx++) {

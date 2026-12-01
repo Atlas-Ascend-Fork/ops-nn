@@ -10,7 +10,7 @@
 
 /*!
  * \file situ_glu_group_tiling_arch35.h
- * \brief SituGluGroup tiling data and entry declarations (arch35 / Ascend 950 and Ascend 350).
+ * \brief SituGluGroup tiling data and entry declarations (arch35 / Ascend 950, 350 and 960).
  */
 #ifndef AIR_CXX_RUNTIME_V2_OP_IMPL_SITU_GLU_GROUP_TILING_ARCH35_H_
 #define AIR_CXX_RUNTIME_V2_OP_IMPL_SITU_GLU_GROUP_TILING_ARCH35_H_
