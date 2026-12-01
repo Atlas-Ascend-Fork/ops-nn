@@ -269,6 +269,11 @@ aclnnStatus aclnnDynamicQuantV3(
       <td>The data type, data format, dimension, etc. of the parameter is out of the supported range.</td>
     </tr>
     <tr>
+      <td>ACLNN_ERR_INNER</td>
+      <td>561000</td>
+      <td>The current platform does not support this operator (for example, the Atlas A2/910B series). The error code is returned before phase-1 parameter validation, so the 161001/161002 checks are not performed.</td>
+    </tr>
+    <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
       <td>561001</td>
       <td>Failed to create aclOpExecutor internally.</td>
