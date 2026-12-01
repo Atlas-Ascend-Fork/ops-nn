@@ -563,9 +563,7 @@ static void InferSamePadAxis(const SamePadAxis& axis, SamePadMode mode)
     const int64_t tails = axis.inSize % axis.stride;
     const int64_t dk = axis.dilation * (axis.kSize - 1) + 1;
     int64_t pad = (tails > 0 ? dk - tails : dk - axis.stride);
-    if (mode == SamePadMode::SAME) {
-        pad = std::max(pad, static_cast<int64_t>(0));
-    }
+    pad = std::max(pad, static_cast<int64_t>(0));
     const int64_t half = pad >> 1;
     const int64_t extra = pad & 1;
     if (mode == SamePadMode::SAME_LOWER) {

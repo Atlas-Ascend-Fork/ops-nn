@@ -1074,3 +1074,37 @@ TEST_F(Conv2DRuntimeInferShape, inferShapeRangeKernelLowZero)
     ASSERT_EQ(yMin, "[1, 64, 0, 0]");
     ASSERT_EQ(yMax, "[1, 64, 6, 6]");
 }
+
+TEST_F(Conv2DRuntimeInferShape, autoPadSameModesClampNegativeTotalPadding)
+{
+    for (const char* mode : {"SAME_UPPER", "SAME_LOWER"}) {
+        SCOPED_TRACE(mode);
+        Conv2DInferOpt opt;
+        opt.autoPad = mode;
+        opt.pads = {-1, -1, -1, -1};
+        opt.strides = {1, 1, 2, 2};
+        std::string y;
+        ASSERT_EQ(RunConv2DInfer({1, 32, 8, 8}, {64, 32, 1, 1}, &y, opt), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(y, "[1, 64, 4, 4]");
+        ASSERT_EQ(RunConv2DInfer({1, 32, 7, 9}, {64, 32, 1, 1}, &y, opt), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(y, "[1, 64, 4, 5]");
+    }
+}
+
+TEST_F(Conv2DRuntimeInferShape, autoPadSameModesClampEffectiveKernelSmallerThanStride)
+{
+    for (const char* mode : {"SAME_UPPER", "SAME_LOWER"}) {
+        SCOPED_TRACE(mode);
+        Conv2DInferOpt opt;
+        opt.autoPad = mode;
+        opt.pads = {-1, -1, -1, -1};
+        opt.strides = {1, 1, 4, 4};
+        opt.dilations = {1, 1, 2, 2};
+        std::string y;
+        ASSERT_EQ(RunConv2DInfer({1, 32, 8, 8}, {64, 32, 2, 2}, &y, opt), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(y, "[1, 64, 2, 2]");
+        // One spatial dimension remains unknown; clamp only the known axis.
+        ASSERT_EQ(RunConv2DInfer({1, 32, -1, 8}, {64, 32, 2, 2}, &y, opt), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(y, "[1, 64, -1, 2]");
+    }
+}
