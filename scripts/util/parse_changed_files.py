@@ -283,17 +283,17 @@ if __name__ == "__main__":
                 matcher.ops.update(default_matcher.ops)
             if matcher.ops:
                 (_, reverse_op_dependencies) = parser.get_dependencies_by_ops(
-                    matcher.ops
+                    sorted(matcher.ops)
                 )  # 获取反向依赖
                 (op_dependencies, _) = parser.get_dependencies_by_ops(
                     reverse_op_dependencies
                 )  # 根据反向依赖，获取编译依赖
-                compile_ops = ";".join(list(set(op_dependencies)))
+                compile_ops = ";".join(sorted(set(op_dependencies)))
                 print(
                     "%s:%s:%s:%s "
                     % (
                         key,
-                        ";".join(reverse_op_dependencies),
+                        ";".join(sorted(set(reverse_op_dependencies))),
                         compile_ops,
                         SOC_VERSION_MAP[soc],
                     )
