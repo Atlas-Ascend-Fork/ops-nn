@@ -267,7 +267,11 @@ static ge::graphStatus Tiling4AddRmsNormCast(gert::TilingContext* context)
     ubSize = ubSize - UB_USED;
     uint32_t ubFactor = UB_FACTOR_B16;
 
-    const gert::Shape x1_shape = context->GetInputShape(0)->GetStorageShape();
+    const auto* checkedGetInputShape0 = context->GetInputShape(0);
+    if (checkedGetInputShape0 == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    const gert::Shape x1_shape = checkedGetInputShape0->GetStorageShape();
     size_t gammaIndex = 2;
     std::string opType(context->GetNodeType());
 
