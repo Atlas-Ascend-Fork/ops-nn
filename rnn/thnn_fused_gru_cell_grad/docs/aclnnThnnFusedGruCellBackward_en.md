@@ -233,8 +233,8 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>A null pointer exists in gradHy, storage, gradInputGatesOut, gradHiddenGatesOut, gradHxOut, workspaceSize, or executor, or when hasBias=true, a null pointer exists in gradInputBiasOutOptional or gradHiddenBiasOutOptional.</td>
     </tr>
     <tr>
-      <td rowspan="4"> ACLNN_ERR_PARAM_INVALID </td>
-      <td rowspan="4"> 161002 </td>
+      <td rowspan="7"> ACLNN_ERR_PARAM_INVALID </td>
+      <td rowspan="7"> 161002 </td>
       <td>The data type of gradHy or storage is outside the supported range (only FLOAT, FLOAT16, and BFLOAT16 are supported).</td>
     </tr>
     <tr>
@@ -247,8 +247,12 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <td>The shape of storage does not satisfy the (B, 5H) constraint (the B dimension is inconsistent with gradHy, or the second dimension is not 5*H).</td>
     </tr>
     <tr>
-      <td> ACLNN_ERR_INNER </td>
-      <td> 561000 </td>
+      <td>The output data type is inconsistent with gradHy (gradInputGatesOut, gradHiddenGatesOut, and gradHxOut are always checked; gradInputBiasOutOptional and gradHiddenBiasOutOptional are checked when hasBias=true).</td>
+    </tr>
+    <tr>
+      <td>The output shape does not match the derived expectation (gradInputGatesOut and gradHiddenGatesOut expect (B, 3H), gradHxOut expects (B, H), and the two bias outputs expect (3H,) when hasBias=true).</td>
+    </tr>
+    <tr>
       <td>The current chip is not an Ascend 950PR&Ascend 950DT product (IsRegbase gating rejection: this operator supports only Ascend 950PR&Ascend 950DT products).</td>
     </tr>
     </tbody></table>
@@ -283,7 +287,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
 
 - Data types: the data types of gradHy and storage must be consistent, and only FLOAT, FLOAT16, and BFLOAT16 are supported. All output data types are consistent with gradHy.
 
-- Data formats: the inputs and outputs support only ND.
+- Data formats: ND is recommended. The API does not validate the tensor format attribute; non-ND formats are processed as ND data layout.
 
 - Dimension constraints: gradHy and storage must be 2D, and the shape of storage must satisfy (B, 5H), that is, the second dimension of storage is 5 times the second dimension (H) of gradHy, and the B dimension is consistent with gradHy.
 
