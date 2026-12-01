@@ -118,10 +118,10 @@ aclnnStatus aclnnGemm(
       <td>Input</td>
       <td>Input C in the formula, an aclTensor on the device.</td>
       <td><ul><li>The data type must form a deduction relationship with the result of AB computation.</li>
-      <li>The shape can be 1D or 2D and must be consistent with the result of A@B computation or satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a>.</li></ul></td>
+      <li>The shape can be 1D or 2D. Atlas A2 and A3 products also support a 0D scalar. It must be consistent with the result of A@B computation or satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a>.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
-      <td>1, 2</td>
+      <td>1, 2. Atlas A2 and A3 products also support 0.</td>
       <td>√</td>
     </tr>
     <tr>
@@ -179,6 +179,7 @@ aclnnStatus aclnnGemm(
       <td>Input</td>
       <td>Integer on the host, specifying the computation logic used by the Cube unit.</td>
       <td>If the input data types have a deduction relationship, this parameter processes the post-deduction data type by default. Supported enumeration values:<ul>
+        <li>-1: FP16FP32_KEEP_DTYPE, an internal compatibility value supported by Atlas A2, A3, training, and inference products. See product-specific behavior below.</li>
         <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
         <li>1: ALLOW_FP32_DOWN_PRECISION, allows converting the input data type to lower precision for computation.</li>
         <li>2: USE_FP16, allows converting the input data type to FLOAT16 for computation.</li>
@@ -218,6 +219,8 @@ aclnnStatus aclnnGemm(
     - B supports data types BFLOAT16, FLOAT16, and FLOAT32.
     - C supports data types BFLOAT16, FLOAT16, and FLOAT32.
     - out supports the following data types: BFLOAT16, FLOAT16, and FLOAT32.
+    - When A, B, and C are all FLOAT16 or all BFLOAT16 and out is FLOAT32, the matrix multiplication result is first converted to the data type of A. The beta×C, alpha×(A@B), and addition results use the corresponding data type before the final conversion to FLOAT32 for out. Selecting FLOAT32 for out alone does not increase the precision of these intermediate results.
+    - The internal compatibility value cubeMathType=-1 uses the same data type handling as cubeMathType=0.
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option does not take effect when the input data type is BFLOAT16 (computation is performed as KEEP_DTYPE), and only a warning is printed.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
@@ -240,6 +243,7 @@ aclnnStatus aclnnGemm(
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=3 is not supported.
+    - The internal compatibility value cubeMathType=-1 has the same data type constraints as cubeMathType=0.
 
   <!-- end id7 -->
 
@@ -281,6 +285,11 @@ The first-phase API performs input parameter validation and returns an error in 
     </tr>
     <tr>
       <td>cubeMathType is invalid.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>Internal computation graph construction fails. Some unsupported C shapes can return this error during graph construction, for example a 3D C when beta is nonzero.</td>
     </tr>
   </tbody>
   </table>
@@ -327,6 +336,9 @@ The first-phase API performs input parameter validation and returns an error in 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- C supports 1D or 2D shapes. Atlas A2 and A3 products also support a 0D scalar. Reshape a C with three or more dimensions to a supported shape before calling this API.
+- Empty tensor handling follows successful parameter validation. If C is empty, or M or N determined by A and B after transposition is zero, the API succeeds with workspaceSize set to zero and execution skips writing out. If K is zero while M and N are nonzero and C is nonempty, the output is beta×C, broadcast to the shape of out as needed.
 
 - Deterministic computation:
 

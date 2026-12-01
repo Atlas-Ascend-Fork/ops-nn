@@ -116,10 +116,10 @@ aclnnStatus aclnnGemm(
       <td>输入</td>
       <td>公式中的输入C，Device侧的aclTensor。</td>
       <td><ul><li>数据类型需要与A@B计算后的结果构成互相推导关系。</li>
-      <li>shape支持一维或二维，需要与A@B计算后的结果一致或满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li></ul></td>
+      <li>shape支持一维或二维，Atlas A2/A3系列产品还支持零维（标量），需要与A@B计算后的结果一致或满足<a href="../../../docs/zh/context/broadcast_relationship.md">broadcast关系</a>。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
-      <td>1、2</td>
+      <td>1、2，Atlas A2/A3系列产品还支持0</td>
       <td>√</td>
     </tr>
     <tr>
@@ -177,6 +177,7 @@ aclnnStatus aclnnGemm(
       <td>输入</td>
       <td>Host侧的整型，判断Cube单元应使用哪种计算逻辑进行运算。</td>
       <td>如果输入的数据类型存在互相推导关系，该参数默认对互推导后的数据类型进行处理。支持的枚举值如下：<ul>
+        <li>-1：FP16FP32_KEEP_DTYPE，内部兼容值，适用于Atlas A2、A3、训练及推理系列产品，具体行为参见下文。</li>
         <li>0：KEEP_DTYPE，保持输入的数据类型进行计算。</li>
         <li>1：ALLOW_FP32_DOWN_PRECISION，允许转换输入数据类型降低精度计算。</li>
         <li>2：USE_FP16，允许转换输入数据类型至FLOAT16计算。</li>
@@ -216,6 +217,8 @@ aclnnStatus aclnnGemm(
     - B数据类型支持BFLOAT16、FLOAT16、FLOAT32。
     - C数据类型支持BFLOAT16、FLOAT16、FLOAT32。
     - out数据类型支持BFLOAT16、FLOAT16、FLOAT32。
+    - 当A、B和C同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，矩阵乘结果先转换为A的数据类型，beta×C、alpha×(A@B)和相加的结果按对应数据类型计算，最后转换为FLOAT32写入out。仅将out设为FLOAT32不会提升这些中间结果的精度。
+    - cubeMathType=-1为内部兼容值，其数据类型处理与cubeMathType=0一致。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时该选项不生效（按KEEP_DTYPE计算），仅打印告警。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不支持该选项。
@@ -238,6 +241,7 @@ aclnnStatus aclnnGemm(
     - 当输入数据类型为FLOAT32时不支持cubeMathType=0。
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为FLOAT16计算，当输入为其他数据类型时不做处理。
     - 不支持cubeMathType=3。
+    - cubeMathType=-1为内部兼容值，具有与cubeMathType=0相同的数据类型约束。
 
   <!-- end id7 -->
 
@@ -279,6 +283,11 @@ aclnnStatus aclnnGemm(
     </tr>
     <tr>
       <td>cubeMathType为非法值。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>内部计算图构建失败。部分超出支持范围的C形状可能在构建阶段返回此错误，例如beta非零时传入三维C。</td>
     </tr>
   </tbody>
   </table>
@@ -325,6 +334,9 @@ aclnnStatus aclnnGemm(
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- C支持一维或二维，Atlas A2/A3系列产品还支持零维（标量）。三维及以上C应在调用前调整为支持的形状。
+- 空Tensor处理发生在入参校验通过后。当C为空Tensor，或转置后的A和B所确定的M或N为0时，接口返回成功，workspaceSize为0，计算阶段跳过out写入。当K为0、M和N非零且C非空时，输出为beta×C，并按需广播到out的形状。
 
 - 确定性说明：
 
