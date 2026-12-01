@@ -62,8 +62,8 @@ _DTYPE_TO_CANN_ENUM = {
 }
 
 # ============================================================================
-# Import V3 kernel golden (loaded under a distinct module name so it does not
-# clash with the ttk spec loader / other goldens in the same process)
+# Import V3 kernel golden from the single-file v3 assets (loaded under a
+# distinct module name so it does not clash with other goldens in-process)
 # ============================================================================
 
 _v3_assets_path = os.path.normpath(
@@ -72,7 +72,7 @@ _v3_assets_path = os.path.normpath(
         "../../../quant_batch_matmul_v3/tests/assets",
     )
 )
-_v3_kernel_golden_path = os.path.join(_v3_assets_path, "qbmmv3_kernel_golden.py")
+_v3_kernel_golden_path = os.path.join(_v3_assets_path, "spec.py")
 
 _v3_spec = importlib.util.spec_from_file_location(
     "v3_kernel_golden", _v3_kernel_golden_path
@@ -223,6 +223,13 @@ def _v3_compute(
     参数映射 (对应 aclnn_quant_matmul_v5.cpp:1171-1173):
       x2Scale -> scale, x2Offset -> offset, x1Scale -> pertoken_scale
     """
+    if (
+        _util.dtype_to_str(x1_np.dtype) == "int32"
+        and _util.dtype_to_str(x2_np.dtype) == "int32"
+    ):
+        x1_np = _util.unpack_int32_to_int4(x1_np, -1)
+        x2_np = _util.unpack_int32_to_int4(x2_np, -1)
+
     scale = x2_scale_np
     offset = x2_offset_np
     pertoken_scale = x1_scale_np
