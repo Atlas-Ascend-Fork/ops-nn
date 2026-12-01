@@ -4,13 +4,9 @@
 
 该融合将符合图融合pattern的Conv3DBackpropFilter算子改为Conv3DBackpropFilterV2算子。过程中对满足约束条件的输出加入Transpose算子。
 
-融合前：
+融合前后如下图所示：
 
-![](../../../docs/zh/figures/conv3d_backprop_filter_to_v2_fusion_pass_1.png)
-
-融合后：
-
-![](../../../docs/zh/figures/conv3d_backprop_filter_to_v2_fusion_pass_2.png)
+![](../../../docs/zh/figures/conv3d_backprop_filter_to_v2_fusion_pass.png)
 
 ## 使用约束
 

@@ -4,13 +4,9 @@
 
 该融合将符合图融合pattern的Conv3DBackpropInput算子改为Conv3DBackpropInputV2算子。过程中对满足约束条件的filter（DHWCN转NCDHW）、out\_backprop（NDHWC转NCDHW）加入Transpose算子，使Conv3DBackpropInputV2以NCDHW格式计算；算子输出侧加入Transpose（NCDHW转回原format），保持图语义不变。转为NCDHW格式是为了命中算子针对NCDHW输入的优化路径，提升该场景性能。
 
-融合前：
+融合前后如下图所示：
 
-![](../../../docs/zh/figures/conv3d_backprop_input_to_v2_fusion_pass_1.png)
-
-融合后：
-
-![](../../../docs/zh/figures/conv3d_backprop_input_to_v2_fusion_pass_2.png)
+![](../../../docs/zh/figures/conv3d_backprop_input_to_v2_fusion_pass.png)
 
 ## 使用约束
 
