@@ -71,7 +71,7 @@ ASCENDC_TPL_ARGS_DECL(QuantBatchMatmulV3,
 
 ASCENDC_TPL_SEL(
 #if defined(__CCE_AICORE__)
-// 6bit from hight to low: needClean, pertoken, opt, basic, transX1, transX2
+// 6bit from high to low: needClean, pertoken, opt, basic, transX1, transX2
 #if (ORIG_DTYPE_Y == DT_FLOAT16 || ORIG_DTYPE_Y == DT_INT8 || ORIG_DTYPE_Y == DT_INT32) // fp16, int8, int32
 #if (ORIG_DTYPE_SCALE != DT_FLOAT || ORIG_DTYPE_Y == DT_INT32)
 #if defined(__CCE_AICORE__) && __CCE_AICORE__ == 200

@@ -110,7 +110,7 @@ __global__ __aicore__ void fused_quant_mat_mul(GM_ADDR x1, GM_ADDR x2, GM_ADDR b
     static constexpr FusedOpType fusedOpType = static_cast<FusedOpType>(FUSED_OPTYPE);
     using epilogueClass = typename EpilogueTypeTraits<fusedOpType>::Type;
 
-// 6bit from hight to low: needClean, pertoken, opt, basic, transX1, transX2
+// 6bit from high to low: needClean, pertoken, opt, basic, transX1, transX2
 #if (ORIG_DTYPE_Y == DT_FLOAT16) // ORIG_DTYPE_Y = fp16
 
 #if (ORIG_DTYPE_X2_SCALE == DT_FLOAT)

@@ -514,7 +514,7 @@ __aicore__ inline void QuantBatchMatmulV4Msd<xType, wType, scaleType, yType, qua
     uint32_t loop = alignBaseN / 64; // 256B为64个float，alignBaseN需约束为64倍数
     uint8_t blkStride = static_cast<uint8_t>(alignBaseN * sizeof(float) / 32); // 32: 单位32B
     BinaryRepeatParams param(1, 1, 1, blkStride, blkStride, 0);
-    uint64_t mask = 64; // float is 32 bit, mask continous mode [1,64], set all params involved in the computation
+    uint64_t mask = 64; // float is 32 bit, mask continuous mode [1,64], set all params involved in the computation
     for (uint32_t i = 0; i < loop; i++) {
         uint32_t offset = i * 64; // 每次64个元素
         Add(buffer2_[offset], buffer3_[offset], yOffsetInUb_[offset], mask, curVecBaseM, param);
