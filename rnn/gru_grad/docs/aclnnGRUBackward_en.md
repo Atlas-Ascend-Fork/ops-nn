@@ -58,9 +58,9 @@
    const aclTensorList *r,
    const aclTensorList *z,
    const aclTensorList *n,
-   const aclTensorList *h_n,
+   const aclTensorList *hn,
    const aclTensorList *h,
-   const aclTensor     *batchSizesOptional,
+   const aclTensor     *batchSizes,
    bool                hasBias,
    int64_t             numLayers,
    bool                bidirection,
@@ -114,8 +114,8 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, input_size];</li>
-       <li>If a null pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, input_size] or [batch_size, time_step, input_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, input_size];</li>
+       <li>If a null pointer batchSizes is passed in, the shape is [time_step, batch_size, input_size] or [batch_size, time_step, input_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -148,8 +148,8 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size * D];</li>
-       <li>If batchSizesOptional is a null pointer, the shape is [time_step, batch_size, hidden_size * D] or [batch_size, time_step, hidden_size * D]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size * D];</li>
+       <li>If batchSizes is a null pointer, the shape is [time_step, batch_size, hidden_size * D] or [batch_size, time_step, hidden_size * D]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -171,8 +171,8 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size];</li>
-       <li>If a null pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, hidden_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size];</li>
+       <li>If a null pointer batchSizes is passed in, the shape is [time_step, batch_size, hidden_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -184,8 +184,8 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size];</li>
-       <li>If an empty pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, hidden_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size];</li>
+       <li>If an empty pointer batchSizes is passed in, the shape is [time_step, batch_size, hidden_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -197,21 +197,21 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size];</li>
-       <li>If an empty pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, hidden_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size];</li>
+       <li>If an empty pointer batchSizes is passed in, the shape is [time_step, batch_size, hidden_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
      <tr>
-       <td>h_n</td>
+       <td>hn</td>
        <td>Input</td>
        <td>Intermediate value of the candidate hidden state at each time step of each layer in GRU forward. It corresponds to $W_{hn}h_{t-1} + b_{hn}$ in the corresponding formula.</td>
        <td><ul><li>The list length is D * num_layers.</li><li>For multi-layer bidirectional, the layout of tensors is bidirectional first and then layer by layer.</li><li>The data type is consistent with input.</li></ul></td>
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size];</li>
-       <li>If an empty pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, hidden_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size];</li>
+       <li>If an empty pointer batchSizes is passed in, the shape is [time_step, batch_size, hidden_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -223,13 +223,13 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-       <li>If a valid batchSizesOptional is passed in, the shape is [time_step * batch_size, hidden_size];</li>
-       <li>If a null pointer batchSizesOptional is passed in, the shape is [time_step, batch_size, hidden_size]</li>
+       <li>If a valid batchSizes is passed in, the shape is [time_step * batch_size, hidden_size];</li>
+       <li>If a null pointer batchSizes is passed in, the shape is [time_step, batch_size, hidden_size]</li>
        <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
      <tr>
-       <td>batchSizesOptional</td>
+       <td>batchSizes</td>
        <td>Input</td>
        <td>Number of valid sequence batches at each time step of the variable-length GRU input sequence.</td>
        <td><ul><li>Supported for variable-length sequences.</li></ul></td>
@@ -286,8 +286,8 @@
        <td>FLOAT32, FLOAT16</td>
        <td>ND, NCL</td>
        <td><ul>
-        <li>If a valid batchSizesOptional is passed, the shape is [time_step * batch_size, input_size];</li>
-        <li>If a null pointer batchSizesOptional is passed, the shape is [time_step, batch_size, input_size] or [batch_size, time_step, input_size]</li>
+        <li>If a valid batchSizes is passed, the shape is [time_step * batch_size, input_size];</li>
+        <li>If a null pointer batchSizes is passed, the shape is [time_step, batch_size, input_size] or [batch_size, time_step, input_size]</li>
         <li>Empty tensors are not supported</li></ul></td>
        <td>√</td>
      </tr>
@@ -354,7 +354,7 @@
      <tr>
        <td>ACLNN_ERR_PARAM_NULLPTR</td>
        <td>161001</td>
-       <td>If the input parameter is aclTensor or aclTensorList and is not batchSizesOptional, it is a null pointer.</td>
+       <td>If the input parameter is aclTensor or aclTensorList and is not batchSizes, it is a null pointer.</td>
      </tr>
      <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
