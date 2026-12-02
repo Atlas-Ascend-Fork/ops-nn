@@ -5,27 +5,35 @@
 该融合规则在常量折叠阶段之前，对匹配上的量化图结构中的节点设置`no_need_constant_folding=true`属性，防止将AscendQuant、AscendWeightQuant等节点的常量折叠为单一Const节点，从而进一步破坏后续量化图融合pass的结构匹配。本pass仅涉及写入节点属性，且该属性在后续`DeleteNoConstFolding` pass中会被统一删除。
 
 ### 融合模式一
+
 ![TfTagNoConstFoldingFusionPass融合模式一](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_1.png)
 
 ### 融合模式二
+
 ![TfTagNoConstFoldingFusionPass融合模式二](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_2.png)
 
 ### 融合模式三
+
 ![TfTagNoConstFoldingFusionPass融合模式三](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_3.png)
 
 ### 融合模式四
+
 ![TfTagNoConstFoldingFusionPass融合模式一](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_4.png)
 
 ### 融合模式五
+
 ![TfTagNoConstFoldingFusionPass融合模式二](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_5.png)
 
 ### 融合模式六
+
 ![TfTagNoConstFoldingFusionPass融合模式三](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_6.png)
 
 ### 融合模式七
+
 ![TfTagNoConstFoldingFusionPass融合模式三](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_7.png)
 
 ### 融合模式八
+
 ![TfTagNoConstFoldingFusionPass融合模式三](../../docs/zh/figures/TfTagNoConstFoldingFusionPass_patten_8.png)
 
 ## 使用约束
