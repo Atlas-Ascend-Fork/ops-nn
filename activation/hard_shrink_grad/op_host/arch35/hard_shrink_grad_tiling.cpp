@@ -79,8 +79,12 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     // shape 校验：三张量元素数一致（kernel 按平坦逐元素计算，元素数不一致时拒绝）
     OP_CHECK_IF(inputShapeGrad.GetShapeSize() != inputShapeSelf.GetShapeSize() ||
                     inputShapeGrad.GetShapeSize() != outShape.GetShapeSize(),
-                OP_LOGE(context, "HardShrinkGrad: shape size mismatch: gradients=%ld, features=%ld, backprops=%ld",
-                        inputShapeGrad.GetShapeSize(), inputShapeSelf.GetShapeSize(), outShape.GetShapeSize()),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "gradients",
+                    (std::to_string(inputShapeGrad.GetShapeSize()) + ", " +
+                     std::to_string(inputShapeSelf.GetShapeSize()) + ", " + std::to_string(outShape.GetShapeSize()))
+                        .c_str(),
+                    "shape size mismatch"),
                 return ge::GRAPH_FAILED);
 
     totalIdx = inputShapeGrad.GetShapeSize();
@@ -93,12 +97,16 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
     auto inputDescSelf = context->GetInputDesc(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDescSelf);
     if (supportedDtype.count(dataType) == 0) {
-        OP_LOGE(context, "HardShrinkGrad: invalid dtype %d", static_cast<int>(dataType));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "dtype",
+                                              std::to_string(static_cast<int>(dataType)).c_str(), "invalid dtype");
         return ge::GRAPH_FAILED;
     }
     if (inputDescSelf->GetDataType() != dataType) {
-        OP_LOGE(context, "HardShrinkGrad: gradients dtype %d and features dtype %d must be the same",
-                static_cast<int>(dataType), static_cast<int>(inputDescSelf->GetDataType()));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "gradients",
+                                              (std::to_string(static_cast<int>(dataType)) + ", " +
+                                               std::to_string(static_cast<int>(inputDescSelf->GetDataType())))
+                                                  .c_str(),
+                                              "gradients dtype and features dtype must be the same");
         return ge::GRAPH_FAILED;
     }
 

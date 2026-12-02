@@ -36,7 +36,7 @@ static ge::graphStatus RunEleTiling(gert::TilingContext* context, SoftsignTiling
 {
     ElewiseBaseTiling eleTiling(context);
     ge::graphStatus ret = eleTiling.DoTiling<OpDag>(tilingData->baseTiling);
-    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(context, "Softsign: DoTiling failed, ret=%d", static_cast<int>(ret)),
+    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "DoTiling failed"),
                 return ret);
     return ge::GRAPH_SUCCESS;
 }
@@ -50,7 +50,8 @@ static ge::graphStatus DoTilingByDtype(gert::TilingContext* context, ge::DataTyp
     } else if (dtype == ge::DT_BF16) {
         return RunEleTiling<SoftsignOp::GraphSoftsignByDtype<bfloat16_t>::OpDag>(context, tilingData);
     }
-    OP_LOGE(context, "Softsign: unsupported dtype=%d", static_cast<int>(dtype));
+    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
+                                          std::to_string(static_cast<int>(dtype)).c_str(), "unsupported dtype");
     return ge::GRAPH_FAILED;
 }
 

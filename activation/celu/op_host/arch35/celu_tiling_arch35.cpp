@@ -115,7 +115,8 @@ static ge::graphStatus GetScalarParams(gert::TilingContext* context, float& alph
     const float* pA2 = attrs->GetAttrPointer<float>(1);
     const float* pA3 = attrs->GetAttrPointer<float>(2);
     if (pA1 == nullptr || pA2 == nullptr || pA3 == nullptr) {
-        OP_LOGE(context, "Celu: GetAttrPointer for alpha1/alpha2/alpha3 returned null");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "alpha1",
+                                                 "GetAttrPointer for alpha1/alpha2/alpha3 returned null");
         return ge::GRAPH_FAILED;
     }
 

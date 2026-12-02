@@ -81,7 +81,8 @@ static ge::graphStatus GetShapeInfo(gert::TilingContext* context, int64_t& total
     const std::set<ge::DataType> supportedDtype = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16, ge::DT_INT32,
                                                    ge::DT_INT8};
     if (supportedDtype.count(dataType) == 0) {
-        OP_LOGE(context, "Selu: unsupported dtype %d", static_cast<int>(dataType));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
+                                              std::to_string(static_cast<int>(dataType)).c_str(), "unsupported dtype");
         return ge::GRAPH_FAILED;
     }
 
@@ -129,7 +130,9 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, SeluTilingDat
             typeSize = INT8_BYTE_SIZE;
             break;
         default:
-            OP_LOGE(context, "Selu: unexpected dtype %d", static_cast<int>(dataType));
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input",
+                                                  std::to_string(static_cast<int>(dataType)).c_str(),
+                                                  "unexpected dtype");
             return ge::GRAPH_FAILED;
     }
 
@@ -142,7 +145,9 @@ static ge::graphStatus ComputeTiling(gert::TilingContext* context, SeluTilingDat
     int64_t tmpBufNum = (dataType == ge::DT_INT8) ? TMP_BUF_NUM_INT8 : TMP_BUF_NUM;
     int64_t ubDivisor = (IO_BUF_NUM * typeSize + tmpBufNum * computeTypeSize) / typeSize;
     int64_t ubFactor = FloorAlign(FloorDiv(static_cast<int64_t>(ubSize) / typeSize, ubDivisor), ubBlockSize);
-    OP_CHECK_IF(ubFactor <= 0, OP_LOGE(context, "Selu: ubFactor is %ld, UB too small", ubFactor),
+    OP_CHECK_IF(ubFactor <= 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "input", std::to_string(ubFactor).c_str(),
+                                                      "ubFactor is , UB too small"),
                 return ge::GRAPH_FAILED);
 
     tiling->totalElements = totalElements;

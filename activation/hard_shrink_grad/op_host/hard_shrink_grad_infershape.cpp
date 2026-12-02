@@ -64,17 +64,22 @@ static ge::graphStatus InferShape4HardShrinkGrad(gert::InferShapeContext* contex
     }
     const size_t gradientsRank = (inputShape->GetDimNum() == 0) ? 1 : inputShape->GetDimNum();
     const size_t featuresRank = (featuresShape->GetDimNum() == 0) ? 1 : featuresShape->GetDimNum();
-    OP_CHECK_IF(gradientsRank != featuresRank,
-                OP_LOGE(context->GetNodeName(), "HardShrinkGrad: rank mismatch: gradients=%zu, features=%zu",
-                        inputShape->GetDimNum(), featuresShape->GetDimNum()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        gradientsRank != featuresRank,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "gradients",
+            (std::to_string(inputShape->GetDimNum()) + ", " + std::to_string(featuresShape->GetDimNum())).c_str(),
+            "rank mismatch"),
+        return ge::GRAPH_FAILED);
     for (size_t i = 0; i < gradientsRank; ++i) {
         const int64_t gradientsDim = (inputShape->GetDimNum() == 0) ? 1 : inputShape->GetDim(i);
         const int64_t featuresDim = (featuresShape->GetDimNum() == 0) ? 1 : featuresShape->GetDim(i);
         OP_CHECK_IF(
             gradientsDim >= 0 && featuresDim >= 0 && gradientsDim != featuresDim,
-            OP_LOGE(context->GetNodeName(), "HardShrinkGrad: shape mismatch at dim %zu: gradients=%ld, features=%ld", i,
-                    gradientsDim, featuresDim),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "gradients",
+                (std::to_string(i) + ", " + std::to_string(gradientsDim) + ", " + std::to_string(featuresDim)).c_str(),
+                "gradients and features shape mismatch at one dim"),
             return ge::GRAPH_FAILED);
     }
 
