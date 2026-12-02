@@ -128,5 +128,5 @@ cann_ops_nn.confidence_head_fused(
       clamp_low=-60.0,
       clamp_high=60.0,
   )
-  print(out.shape, out.dtype)
+  print(out.shape, out.dtype)  # torch.Size([2, 129]) torch.float32
   ```
