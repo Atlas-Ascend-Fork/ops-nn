@@ -677,13 +677,13 @@ void setPlateCoreInfo(gert::TilingContext* context, uint32_t& numCore, uint64_t&
 static bool setEpsTiling(const gert::TilingContext* context)
 {
     auto attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    OP_TILING_CHECK(attrs == nullptr, OP_LOGE(context->GetNodeName(), "attrs is nullptr"), return false);
     const float* epsilon = attrs->GetFloat(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, epsilon);
+    OP_TILING_CHECK(epsilon == nullptr, OP_LOGE(context->GetNodeName(), "epsilon is nullptr"), return false);
     OP_TILING_CHECK(*epsilon < 0,
                     OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "epsilon", std::to_string(*epsilon).c_str(),
                                               "greater than 0"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     tilingData.set_epsilon(*epsilon);
 
     return true;
