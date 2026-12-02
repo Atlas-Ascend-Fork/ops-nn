@@ -22,7 +22,8 @@ namespace ge {
 * @brief Computes a 3D convolution with 5D "x", "filter" and "bias" tensors.
 * Like this, output = CONV(x, filter) + bias.
 * @par Inputs:
-    * @li x: A required 5D tensor of input image.
+    * @li x: A required 5D tensor of input image when rank is known.
+    *     During graph shape inference, x may also have unknown rank (-2). \n
             The format of x is NCDHW or NDHWC.
             The data is stored in the order of: [n, in_channels, d, h, w] or [n, d, h, w, in_channels]. \n
             Any dimension of x shape must be in [1, 2147483646] except Ascend 950 AI Processor. \n
