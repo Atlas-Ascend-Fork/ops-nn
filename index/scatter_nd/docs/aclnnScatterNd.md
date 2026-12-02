@@ -25,6 +25,8 @@
 
 拷贝data的数据至out，同时在指定indices处根据updates更新out中的数据。
 
+当data非空且updates为空Tensor时，仍将data完整拷贝至out；当data为空Tensor时，out为空Tensor。所有场景均需满足参数的shape约束。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnScatterNdGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnScatterNd”接口执行计算。

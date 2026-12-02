@@ -17,6 +17,8 @@ English | [简体中文](./README.md)
 
 Operator function: copies the data of data to out, and at the same time updates the data in out at the specified indices according to updates.
 
+When using the aclnn API with valid parameter shapes, non-empty data is still copied in full to out if updates is an empty tensor. When data is empty, out is empty.
+
 ## Parameters
 
   - data(aclTensor*, computation input): aclTensor on the Device side, with the data type consistent with updates and out, and the shape satisfying 1<=rank(data)<=8. Supports [non-contiguous tensors](../../docs/en/context/non_contiguous_tensor.md), and the [data format](../../docs/en/context/data_format.md) supports ND.

@@ -27,6 +27,8 @@
 
 Copies the data from data to out, and updates the data in out at the specified indices according to updates.
 
+When data is non-empty and updates is an empty tensor, data is still copied in full to out. When data is empty, out is empty. The parameter shape requirements apply in all cases.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnScatterNdGetWorkspaceSize" first to obtain the workspace size required for computation and the executor that contains the computation process of the operator, and then call "aclnnScatterNd" to execute the computation.

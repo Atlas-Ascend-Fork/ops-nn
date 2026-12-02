@@ -15,6 +15,8 @@
 
 算子功能：拷贝data的数据至out，同时在指定indices处根据updates更新out中的数据。
 
+通过aclnn接口调用时，在满足参数shape约束的前提下，data非空且updates为空Tensor时仍将data完整拷贝至out；data为空Tensor时，out为空Tensor。
+
 ## 参数说明
 
   - data(aclTensor*,计算输入)：Device侧的aclTensor,数据类型与updates、out一致，shape满足1<=rank(data)<=8。支持[非连续的Tensor](../../docs/zh/context/non_contiguous_tensor.md)，[数据格式](../../docs/zh/context/data_format.md)支持ND。
