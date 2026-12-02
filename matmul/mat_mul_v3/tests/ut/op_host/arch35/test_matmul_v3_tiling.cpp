@@ -598,7 +598,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      4114UL,
-     "32 8906 2 15083 576 16 48 576 16 16 7552 1 1 1 1 0 0 33686016 0 320 1 1 0 1 1024 "},
+     "32 8906 2 15083 560 16 48 560 16 16 7552 1 1 1 1 0 0 33686016 0 320 1 1 0 1 1024 "},
     {"MatMulV3_dav3510_basic_test15",
      "MatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "opImplMode":0},
@@ -803,7 +803,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      4162UL,
-     "32 4 1280 8192 16 80 768 16 80 192 4096 1 1 1 1 0 0 33686016 0 16 1 8192 0 1 1024 "},
+     "32 4 1280 8192 16 160 256 16 160 64 2048 1 1 1 1 0 0 33686016 0 16 1 8192 0 1 1024 "},
     {"MatMulV3_dav3510_streamK2aswt_fp16_test18",
      "MatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "opImplMode":0},
@@ -861,7 +861,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      4178UL,
-     "32 224 192 3952 64 96 256 64 96 128 1024 1 1 1 1 0 0 33686016 0 112 1 1 0 1 1024 "},
+     "32 224 192 3952 112 96 256 112 96 128 512 1 1 1 1 0 0 33686016 0 112 1 1 0 1 1024 "},
     {"MatMulV3_dav3510_streamK_fp16_test21",
      "MatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "opImplMode":0},
@@ -888,9 +888,9 @@ static TilingTestParam dav3510_cases_params[] = {
      false,
      0,
      0,
-     32,
+     30,
      2101250UL,
-     "32 523 246 10866 144 128 256 144 128 64 2816 1 1 1 1 0 0 33686016 0 176 1 10866 0 1 1024 "},
+     "30 523 246 10866 176 256 256 176 256 64 1152 1 1 1 1 0 0 33686016 0 176 1 10866 0 1 1024 "},
     {"MatMulV3_dav3510_al1_full_load_22",
      "MatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":false, "offset_x":0, "opImplMode":0},
@@ -1082,7 +1082,7 @@ static TilingTestParam dav3510_cases_params[] = {
      0,
      32,
      4114UL,
-     "32 821 32 5120 256 32 128 256 32 64 640 1 1 1 1 0 0 33686016 0 208 1 1 0 1 1024 ",
+     "32 821 32 5120 208 32 128 208 32 64 640 1 1 1 1 0 0 33686016 0 208 1 1 0 1 1024 ",
      ge::DT_FLOAT16,
      ge::DT_FLOAT16},
     {"MatMulV3_dav3510_stream_k_fp32_white_26",
@@ -6687,13 +6687,18 @@ TEST_F(MatMulV3StreamKTilingDirectTest, IsCapable_Non3510Arch_FallsBackToDefault
     EXPECT_FALSE(tiling->IsCapablePublic());
 }
 
-// 对照用例：同入参（m=n=256,k=4096,aicNum=8）下3510性能模型准入拒绝该shape（CI实测capable=false），
-// 与上一用例（非3510回落Default）同为false，验证IsCapable前置守卫不拦截、失败源于架构/准入差异
+// 正向对照：3510标定模型准入K重MN少shape（m=n=64,k=8192，基线MN tile远少于核数，
+// 切k补满核数带来聚合带宽收益，MTE2估时显著下降，capable=true），与上一用例
+// （非3510回落Default为false）形成对照，验证IsCapable前置守卫不拦截、准入差异源于架构模型。
+// 注：基线MN tile已占满核数的shape（如m=n=256,k=4096）切k无并行收益、仅余fixup成本，
+// 标定模型按设计不准入（原正向对照shape为单核tile模型行为，已随模型更换）
 TEST_F(MatMulV3StreamKTilingDirectTest, IsCapable_Dav3510_SktEnablePositiveControl)
 {
     compileInfo_.npuArch = Ops::Base::DAV_3510;
+    SetShape(64UL, 64UL, 8192UL);
+    RebuildContext();
     auto tiling = CreateTiling();
-    EXPECT_FALSE(tiling->IsCapablePublic());
+    EXPECT_TRUE(tiling->IsCapablePublic());
 }
 
 // L91：DAV_2201下GetL0C2OutFlag回落Default返回ON_THE_FLY（经totalMNCnt_=1 <= aicNum/2分支触发）；
