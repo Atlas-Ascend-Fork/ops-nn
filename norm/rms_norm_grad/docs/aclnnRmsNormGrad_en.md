@@ -98,7 +98,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dy (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the gradient passed back in backward propagation, corresponding to `dy` in the formula.</td>
-      <td>Supports a null tensor.</td>
+      <td>For null tensor support conditions, see the Constraints section.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input of the forward operator, that is, the data to be normalized, corresponding to `x` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>The shape must remain consistent with the shape of input parameter `dy`.</li></ul></td>
+      <td><ul><li>For null tensor support conditions, see the Constraints section.</li><li>The shape must remain consistent with the shape of input parameter `dy`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>rstd(aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the intermediate computation result of the forward operator, corresponding to `1/Rms(x)` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>The shape must satisfy rstd_shape = x_shape[0:n], where n < x_shape.dims() and n remains consistent with the n of `gamma`.</li></ul></td>
+      <td><ul><li>For null tensor support conditions, see the Constraints section.</li><li>The shape must satisfy rstd_shape = x_shape[0:n], where n < x_shape.dims() and n remains consistent with the n of `gamma`.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-7</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>gamma (aclTensor*)</td>
       <td>Input</td>
       <td>Scaling factor (weight) for normalization computation of the forward operator, corresponding to `gamma` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The shape must satisfy gamma_shape = x_shape[n:], n < x_shape.dims().</li></ul></td>
+      <td><ul><li>For null tensor support conditions, see the Constraints section.</li><li>The shape must satisfy gamma_shape = x_shape[n:], n < x_shape.dims().</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-7</td>
@@ -138,7 +138,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dxOut (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the gradient of input `x`, corresponding to `dx` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The shape remains consistent with the shape of input parameter `dy`.</li></ul></td>
+      <td><ul><li>For null tensor support conditions, see the Constraints section.</li><li>The shape remains consistent with the shape of input parameter `dy`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dgammaOut (aclTensor*)</td>
       <td>Output</td>
       <td>Gradient of `gamma`, corresponding to `dg` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The shape remains consistent with the shape of input parameter `gamma`.</li></ul></td>
+      <td><ul><li>For null tensor support conditions, see the Constraints section.</li><li>The shape remains consistent with the shape of input parameter `gamma`.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-7</td>
@@ -261,6 +261,13 @@ aclnnStatus aclnnRmsNormGrad(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+<!-- npu="A3,910b,310p" id13 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: The first-stage API returns 561002 when any non-normalization dimension contains 0.
+<!-- end id13 -->
+<!-- npu="950" id14 -->
+- <term>Ascend 950PR&950DT products</term>: When all normalization dimensions are greater than 0 and non-normalization dimensions contain 0, `dy`, `x`, `rstd`, and `dxOut` are null tensors, `gamma` is non-null, and `dgammaOut` outputs all zeros in the shape of `gamma`.
+<!-- end id14 -->
 
 <!-- npu="310p" id8 -->
 - <term>Atlas inference products</term>: The last-axis length of the `x`, `dy`, and `gamma` inputs must be greater than or equal to 32 Bytes.

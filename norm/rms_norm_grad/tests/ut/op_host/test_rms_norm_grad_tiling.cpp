@@ -3658,6 +3658,113 @@ TEST_F(RmsNormGradTiling, rms_norm_grad_tiling_accepts_uint32_exact_max_product)
 
 // namespace error_message
 
+// The empty path accepts 0-size outer dims but the normalization dims (gamma axes) must
+// all be positive: gamma=(0,7) with empty dy must be rejected; gamma=(7) must succeed.
+TEST_F(RmsNormGradTiling, rms_norm_grad_empty_rejects_gamma_zero_dim)
+{
+    // Case 1: gamma contains a 0-size normalization dim -> reject
+    {
+        gert::StorageShape dyShape = {{0, 0, 7}, {0, 0, 7}};
+        gert::StorageShape xShape = {{0, 0, 7}, {0, 0, 7}};
+        gert::StorageShape rstdShape = {{0, 0}, {0, 0}};
+        gert::StorageShape gammaShape = {{0, 7}, {0, 7}};
+        gert::StorageShape dxShape = {{0, 0, 7}, {0, 0, 7}};
+        gert::StorageShape dgammaShape = {{0, 7}, {0, 7}};
+
+        map<string, string> socInfos;
+        map<string, string> aicoreSpec;
+        map<string, string> intrinsics;
+        map<string, string> socVersion;
+        map<string, string> npuarchs = {{{"NpuArch", "3510"}}};
+        fe::PlatFormInfos platformInfo;
+        SetupRegbasePlatformInfo(platformInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+
+        RmsNormCompileInfo compileInfo;
+        std::string opType("RmsNormGrad");
+        auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+        constexpr uint32_t tilingDataCapacity = 8192;
+        constexpr size_t workspaceSlotCapacity = 8;
+        auto param = gert::TilingData::CreateCap(tilingDataCapacity);
+        auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(workspaceSlotCapacity);
+        auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+        ASSERT_NE(param, nullptr);
+
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType(opType)
+                          .NodeIoNum(4, 2)
+                          .IrInstanceNum({4})
+                          .InputShapes({&dyShape, &xShape, &rstdShape, &gammaShape})
+                          .OutputShapes({&dxShape, &dgammaShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+        SetupRegbaseTilingContext(holder, socInfos, aicoreSpec, intrinsics, npuarchs);
+
+        gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+        EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+    }
+
+    // Case 2: gamma positive, outer dims 0 -> empty path succeeds
+    {
+        gert::StorageShape dyShape = {{0, 7}, {0, 7}};
+        gert::StorageShape xShape = {{0, 7}, {0, 7}};
+        gert::StorageShape rstdShape = {{0}, {0}};
+        gert::StorageShape gammaShape = {{7}, {7}};
+        gert::StorageShape dxShape = {{0, 7}, {0, 7}};
+        gert::StorageShape dgammaShape = {{7}, {7}};
+
+        map<string, string> socInfos;
+        map<string, string> aicoreSpec;
+        map<string, string> intrinsics;
+        map<string, string> socVersion;
+        map<string, string> npuarchs = {{{"NpuArch", "3510"}}};
+        fe::PlatFormInfos platformInfo;
+        SetupRegbasePlatformInfo(platformInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+
+        RmsNormCompileInfo compileInfo;
+        std::string opType("RmsNormGrad");
+        auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+        constexpr uint32_t tilingDataCapacity = 8192;
+        constexpr size_t workspaceSlotCapacity = 8;
+        auto param = gert::TilingData::CreateCap(tilingDataCapacity);
+        auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(workspaceSlotCapacity);
+        auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+        ASSERT_NE(param, nullptr);
+
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType(opType)
+                          .NodeIoNum(4, 2)
+                          .IrInstanceNum({4})
+                          .InputShapes({&dyShape, &xShape, &rstdShape, &gammaShape})
+                          .OutputShapes({&dxShape, &dgammaShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+        SetupRegbaseTilingContext(holder, socInfos, aicoreSpec, intrinsics, npuarchs);
+
+        gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+        EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    }
+}
+
 // Global listener: after each test, verify no EZ9999 was captured
 class RMS_NORM_GRADNoEz9999Check : public testing::EmptyTestEventListener {
 public:

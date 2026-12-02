@@ -171,6 +171,18 @@ ge::graphStatus RmsNormGradEmptyTiling::CheckInputsShape()
                                               "Input gamma has negative axes");
         return ge::GRAPH_FAILED;
     }
+    // The empty path is entered when the outer (non-normalization) dims have a 0-size product;
+    // the normalization dims carried by gamma must still all be positive, otherwise cols_ is 0
+    // and the kernel runs with zero-length partition params (documented contract requires
+    // norm dims > 0 on Ascend 950PR/950DT).
+    for (size_t i = 0; i < storageShape3.GetDimNum(); i++) {
+        OP_CHECK_IF(
+            storageShape3.GetDim(i) == 0,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "gamma", ToString(storageShape3).c_str(),
+                                                  "Each normalization dimension (gamma axis) must be greater "
+                                                  "than 0"),
+            return ge::GRAPH_FAILED);
+    }
 
     CalcRowsAndCols(storageShape3);
 
