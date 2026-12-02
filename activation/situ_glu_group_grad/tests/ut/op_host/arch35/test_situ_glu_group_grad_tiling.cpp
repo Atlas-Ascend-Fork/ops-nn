@@ -375,12 +375,11 @@ TEST_F(SituGluGroupGradTilingTest, tiling_error_grad_weight_mismatch_with_weight
     ExecuteTilingCase(tc);
 }
 
-TEST_F(SituGluGroupGradTilingTest, tiling_error_zero_beta)
+TEST_F(SituGluGroupGradTilingTest, tiling_zero_beta_no_reject)
 {
-    // beta is a divisor in the SiTU formula, so 0 must be rejected by tiling.
+    // beta/linearBeta 不再在 tiling 拦截（与同族 situ_glu 一致），beta=0 直接进入公式计算。
     SituGluGroupGradTilingCase tc;
     tc.beta = 0.0f;
-    tc.status = ge::GRAPH_FAILED;
     ExecuteTilingCase(tc);
 }
 

@@ -87,6 +87,7 @@ constexpr float TANH_TWO = 2.0f;
 constexpr float TANH_SMALL = 0.0625f;
 constexpr float TANH_POLY_C1 = 1.0f / 3.0f;
 constexpr float TANH_POLY_C2 = 2.0f / 15.0f;
+constexpr float FLOAT_MAX = 3.402823466e+38F;
 
 constexpr AscendC::Reg::CastTrait castTraitB162B32Even = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN,
                                                           AscendC::Reg::MaskMergeMode::ZEROING,
@@ -194,9 +195,10 @@ __simd_callee__ inline void VFSituGradRowVf(__ubuf__ T* gradGateAddr, __ubuf__ T
     VFTanhVf(t, tmp, s, preg);
     VFSigmoidVf(s, gate, tmp, preg);
 
-    // situ_a = beta * t * s
-    AscendC::Reg::Mul(situA, t, s, preg);
-    AscendC::Reg::Muls(situA, situA, beta, preg);
+    // situ_a = (beta * t) * s: multiply beta into t before s so a large |beta| does not
+    // push the intermediate t*s into subnormal range and lose precision.
+    AscendC::Reg::Muls(tmp, t, beta, preg);
+    AscendC::Reg::Mul(situA, tmp, s, preg);
 
     // up' = linear_beta * tanh(up / linear_beta) when linear_beta > 0, else up. After this block
     // `up` always holds up'; tU holds tanh(up/linear_beta) only on the linear-beta path.
@@ -248,9 +250,9 @@ __simd_callee__ inline void VFSituGradRowVf(__ubuf__ T* gradGateAddr, __ubuf__ T
 template <typename T, bool hasWeight, bool hasLinearBeta, bool singleLoop>
 __simd_vf__ inline void VFSituGradVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradUpAddr, __ubuf__ T* gradYAddr,
                                      __ubuf__ T* gateAddr, __ubuf__ T* upAddr, __ubuf__ float* weightAddr,
-                                     __ubuf__ float* gradWAccAddr, uint16_t loopCount, uint32_t sregNum,
-                                     uint32_t curColAlign, uint16_t curRowNum, bool firstChunk, float beta,
-                                     float invBeta, float linearBeta, float invLinearBeta)
+                                     __ubuf__ float* gradWAccAddr, __ubuf__ float* gradWCompAddr, uint16_t loopCount,
+                                     uint32_t sregNum, uint32_t curColAlign, uint16_t curRowNum, bool firstChunk,
+                                     float beta, float invBeta, float linearBeta, float invLinearBeta)
 {
     MaskReg pregMain = CreateMask<float, AscendC::Reg::MaskPattern::ALL>();
     MaskReg pregMerge = CreateMask<float, AscendC::Reg::MaskPattern::VL1>();
@@ -261,7 +263,11 @@ __simd_vf__ inline void VFSituGradVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradU
     RegTensor<float> partial;
     RegTensor<float> rowSum;
     RegTensor<float> origin;
+    RegTensor<float> kahanC;
+    RegTensor<float> kahanY;
+    RegTensor<float> kahanT;
     MaskReg preg;
+    MaskReg gmask;
     for (uint16_t i = 0; i < curRowNum; i++) {
         // Load the per-row weight once; it is reused for every VL-chunk of this row. partialAcc is
         // the per-row running sum of the unweighted grad_weight integrand across the VL-chunks.
@@ -296,11 +302,28 @@ __simd_vf__ inline void VFSituGradVf(__ubuf__ T* gradGateAddr, __ubuf__ T* gradU
         // overwrites, later chunks add into the running value held in the UB accumulator.
         if constexpr (hasWeight) {
             AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(rowSum, partialAcc, pregMain);
-            if (!firstChunk) {
+            // Compensated accumulation of the per-d-chunk sums across the d loop. A plain
+            // fp32 add here makes the outer reduction the dominant error for very long rows.
+            if (firstChunk) {
+                AscendC::Reg::Duplicate(kahanT, 0.0f, pregMerge);
+                AscendC::Reg::Store(gradWAccAddr + i, rowSum, 1);
+                AscendC::Reg::Store(gradWCompAddr + i, kahanT, 1);
+            } else {
                 AscendC::Reg::Load(origin, gradWAccAddr + i);
-                AscendC::Reg::Add(rowSum, rowSum, origin, pregMerge);
+                AscendC::Reg::Load(kahanT, gradWCompAddr + i);
+                AscendC::Reg::Sub(kahanY, rowSum, kahanT, pregMerge);
+                AscendC::Reg::Add(kahanC, origin, kahanY, pregMerge);
+                AscendC::Reg::Sub(partialAcc, kahanC, origin, pregMerge);
+                AscendC::Reg::Sub(kahanT, partialAcc, kahanY, pregMerge);
+                // Kahan breaks on non-finite values (inf - inf -> NaN). Keep the running sum
+                // correct for inf/NaN inputs by dropping the compensation term when it is not finite.
+                AscendC::Reg::Abs(kahanY, kahanT, pregMerge);
+                AscendC::Reg::Compares<float, AscendC::CMPMODE::LE>(gmask, kahanY, FLOAT_MAX, pregMerge);
+                AscendC::Reg::Duplicate(kahanY, 0.0f, pregMerge);
+                AscendC::Reg::Select<float>(kahanT, kahanT, kahanY, gmask);
+                AscendC::Reg::Store(gradWAccAddr + i, kahanC, 1);
+                AscendC::Reg::Store(gradWCompAddr + i, kahanT, 1);
             }
-            AscendC::Reg::Store(gradWAccAddr + i, rowSum, 1);
         }
     }
 }
@@ -309,8 +332,8 @@ template <typename T, bool hasWeight, bool hasLinearBeta>
 __aicore__ inline void VFSituGrad(const LocalTensor<T>& gradGateLocal, const LocalTensor<T>& gradUpLocal,
                                   const LocalTensor<T>& gradYLocal, const LocalTensor<T>& gateLocal,
                                   const LocalTensor<T>& upLocal, const LocalTensor<float>& weightLocal,
-                                  const LocalTensor<float>& gradWAccLocal, uint16_t curRowNum, uint32_t curColNum,
-                                  bool firstChunk, float beta, float linearBeta)
+                                  const LocalTensor<float>& gradWAccLocal, int64_t gradWCompOffset, uint16_t curRowNum,
+                                  uint32_t curColNum, bool firstChunk, float beta, float linearBeta)
 {
     __ubuf__ T* gradGateAddr = (__ubuf__ T*)gradGateLocal.GetPhyAddr();
     __ubuf__ T* gradUpAddr = (__ubuf__ T*)gradUpLocal.GetPhyAddr();
@@ -319,6 +342,7 @@ __aicore__ inline void VFSituGrad(const LocalTensor<T>& gradGateLocal, const Loc
     __ubuf__ T* upAddr = (__ubuf__ T*)upLocal.GetPhyAddr();
     __ubuf__ float* weightAddr = hasWeight ? (__ubuf__ float*)weightLocal.GetPhyAddr() : nullptr;
     __ubuf__ float* gradWAccAddr = hasWeight ? (__ubuf__ float*)gradWAccLocal.GetPhyAddr() : nullptr;
+    __ubuf__ float* gradWCompAddr = hasWeight ? (gradWAccAddr + gradWCompOffset) : nullptr;
     uint16_t loopCount = static_cast<uint16_t>(CeilDiv(curColNum, VL_FP32));
     uint32_t sregNum = curColNum;
     uint32_t curColAlign = static_cast<uint32_t>(RoundUp<T>(static_cast<int64_t>(curColNum)));
@@ -326,12 +350,12 @@ __aicore__ inline void VFSituGrad(const LocalTensor<T>& gradGateLocal, const Loc
     float invLinearBeta = hasLinearBeta ? (1.0f / linearBeta) : 0.0f;
     if (loopCount == 1) {
         AscendC::VF_CALL<VFSituGradVf<T, hasWeight, hasLinearBeta, true>>(
-            gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weightAddr, gradWAccAddr, loopCount, sregNum,
-            curColAlign, curRowNum, firstChunk, beta, invBeta, linearBeta, invLinearBeta);
+            gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weightAddr, gradWAccAddr, gradWCompAddr, loopCount,
+            sregNum, curColAlign, curRowNum, firstChunk, beta, invBeta, linearBeta, invLinearBeta);
     } else {
         AscendC::VF_CALL<VFSituGradVf<T, hasWeight, hasLinearBeta, false>>(
-            gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weightAddr, gradWAccAddr, loopCount, sregNum,
-            curColAlign, curRowNum, firstChunk, beta, invBeta, linearBeta, invLinearBeta);
+            gradGateAddr, gradUpAddr, gradYAddr, gateAddr, upAddr, weightAddr, gradWAccAddr, gradWCompAddr, loopCount,
+            sregNum, curColAlign, curRowNum, firstChunk, beta, invBeta, linearBeta, invLinearBeta);
     }
 }
 
@@ -340,22 +364,22 @@ __aicore__ inline void SituGluGroupGradDispatcher(const LocalTensor<T>& gradGate
                                                   const LocalTensor<T>& gradUpLocal, const LocalTensor<T>& gradYLocal,
                                                   const LocalTensor<T>& gateLocal, const LocalTensor<T>& upLocal,
                                                   const LocalTensor<float>& weightLocal,
-                                                  const LocalTensor<float>& gradWAccLocal, uint16_t curRowNum,
-                                                  uint32_t curColNum, bool firstChunk, float beta, float linearBeta,
-                                                  int32_t maskBit)
+                                                  const LocalTensor<float>& gradWAccLocal, int64_t gradWCompOffset,
+                                                  uint16_t curRowNum, uint32_t curColNum, bool firstChunk, float beta,
+                                                  float linearBeta, int32_t maskBit)
 {
     if (maskBit == 0) {
         VFSituGrad<T, false, false>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
-                                    gradWAccLocal, curRowNum, curColNum, firstChunk, beta, linearBeta);
+                                    gradWAccLocal, gradWCompOffset, curRowNum, curColNum, firstChunk, beta, linearBeta);
     } else if (maskBit == MASK_HAS_WEIGHT) {
         VFSituGrad<T, true, false>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
-                                   gradWAccLocal, curRowNum, curColNum, firstChunk, beta, linearBeta);
+                                   gradWAccLocal, gradWCompOffset, curRowNum, curColNum, firstChunk, beta, linearBeta);
     } else if (maskBit == MASK_HAS_LINEAR_BETA) {
         VFSituGrad<T, false, true>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
-                                   gradWAccLocal, curRowNum, curColNum, firstChunk, beta, linearBeta);
+                                   gradWAccLocal, gradWCompOffset, curRowNum, curColNum, firstChunk, beta, linearBeta);
     } else {
         VFSituGrad<T, true, true>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
-                                  gradWAccLocal, curRowNum, curColNum, firstChunk, beta, linearBeta);
+                                  gradWAccLocal, gradWCompOffset, curRowNum, curColNum, firstChunk, beta, linearBeta);
     }
 }
 
@@ -660,7 +684,8 @@ public:
                 gradWZeroChunkRows_ = RoundUp<float>(zeroFillRows);
                 gradWAccRows = gradWZeroChunkRows_;
             }
-            tBufPool.InitBuffer(gradWAccQue, 1, gradWAccRows * sizeof(float));
+            gradWAccRows_ = gradWAccRows;
+            tBufPool.InitBuffer(gradWAccQue, 1, gradWAccRows * 2 * sizeof(float));
         }
 
         const int64_t tileBufElems = tilingData_->rowFactor * RoundUp<T>(tilingData_->dFactor);
@@ -806,7 +831,7 @@ public:
     {
         int32_t maskBit = (hasLinearBeta_ ? MASK_HAS_LINEAR_BETA : 0) | (hasWeight_ ? MASK_HAS_WEIGHT : 0);
         SituGluGroupGradDispatcher<T>(gradGateLocal, gradUpLocal, gradYLocal, gateLocal, upLocal, weightLocal,
-                                      gradWAccLocal, static_cast<uint16_t>(curRowFactor),
+                                      gradWAccLocal, gradWAccRows_, static_cast<uint16_t>(curRowFactor),
                                       static_cast<uint32_t>(curDFactor), firstChunk, tilingData_->beta,
                                       tilingData_->linearBeta, maskBit);
     }
@@ -860,6 +885,8 @@ private:
     int64_t validRows_ = 0;
     // Zero-fill chunk rows for the d == 0 early exit; 0 when no zeros are owed.
     int64_t gradWZeroChunkRows_ = 0;
+    // Rows in the grad_weight accumulator (+ its compensation half) allocated per tile.
+    int64_t gradWAccRows_ = 0;
 };
 
 } // namespace SituGluGroupGradOp
