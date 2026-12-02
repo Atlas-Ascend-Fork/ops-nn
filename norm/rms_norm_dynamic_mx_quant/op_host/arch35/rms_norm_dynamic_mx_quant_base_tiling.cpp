@@ -280,6 +280,7 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::CheckShape()
 
     if (hasOutputRstd_) {
         auto rstdShapePtr = context_->GetOutputShape(2);
+        OP_CHECK_NULL_WITH_CONTEXT(context_, rstdShapePtr);
         auto rstdShape = rstdShapePtr->GetStorageShape();
         int64_t rstdDimNum = rstdShape.GetDimNum();
         OP_CHECK_IF(rstdDimNum != xShapeDimNum,
@@ -368,11 +369,14 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::GetShapeAttrsInfo()
 {
     OP_CHECK_IF(context_ == nullptr, OP_LOGE("RmsNormDynamicMxQuantTilingBase", "context is nullptr."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(GetAttr() != ge::GRAPH_SUCCESS, OP_LOGE("RmsNormDynamicMxQuantTiling", "GetAttr Failed."),
+    OP_CHECK_IF(GetAttr() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT("RmsNormDynamicMxQuantTiling", "%s", "GetAttr Failed."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckDtype() != ge::GRAPH_SUCCESS, OP_LOGE("RmsNormDynamicMxQuantTiling", "CheckDtype Failed."),
+    OP_CHECK_IF(CheckDtype() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT("RmsNormDynamicMxQuantTiling", "%s", "CheckDtype Failed."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS, OP_LOGE("RmsNormDynamicMxQuantTiling", "CheckShape Failed."),
+    OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT("RmsNormDynamicMxQuantTiling", "%s", "CheckShape Failed."),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context_->GetNodeName(), "numM: %ld, numN: %ld, epsilon: %f, dstType: %ld, quantAlg: %ld, roundMode: %ld",
             numM_, numN_, epsilon_, dstType_, scaleAlg_, roundMode_);
