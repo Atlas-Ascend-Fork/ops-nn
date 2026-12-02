@@ -55,6 +55,8 @@ protected:
     TQue<QuePosition::VECIN, 1> quantScaleQueue;
     TBuf<TPosition::VECCALC> outBuf;
 
+    AscendC::TEventID outBufEventId = 0;
+
     constexpr static AscendC::Reg::CastTrait castTraitHalf2Float = {
         AscendC::Reg::RegLayout::ZERO,
         AscendC::Reg::SatMode::UNKNOWN,
@@ -112,6 +114,8 @@ protected:
 
     __aicore__ inline void initTilingData();
     __aicore__ inline void CalcParams();
+    __aicore__ inline void ProcessSingleM(uint32_t mInnerIdx, uint64_t xCurOffset);
+    __aicore__ inline void ProcessSingleN(uint32_t nInnerIdx, uint64_t xCurOffset, uint32_t curAicM);
     __aicore__ inline void Iterate(LocalTensor<half>& result);
     __aicore__ inline void SwishCompute(uint32_t size);
     __aicore__ inline void MulCompute(uint64_t offset, uint32_t curAicM, uint32_t curAicN);
@@ -288,10 +292,6 @@ __aicore__ inline void FusedQuantMatmulSwiglu<FUSED_SWIGLU_TEMPLATE_FUNC_PARAMS>
             }
         }
     }
-    AscendC::TEventID eventID = GetTPipePtr()->AllocEventID<AscendC::HardEvent::V_MTE3>();
-    AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(eventID);
-    AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(eventID);
-    GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::V_MTE3>(eventID);
     quantScaleQueue.FreeTensor(scale);
 }
 
@@ -333,10 +333,6 @@ __aicore__ inline void FusedQuantMatmulSwiglu<FUSED_SWIGLU_TEMPLATE_FUNC_PARAMS>
             AscendC::Reg::DataCopy<half, AscendC::Reg::StoreDist::DIST_PACK_B32>(outAddr + i * calSize, vreg5, preg0);
         }
     }
-    AscendC::TEventID eventID = GetTPipePtr()->AllocEventID<AscendC::HardEvent::V_MTE3>();
-    AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(eventID);
-    AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(eventID);
-    GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::V_MTE3>(eventID);
 }
 
 FUSED_SWIGLU_TEMPLATE_CLASS_PARAMS
@@ -416,54 +412,79 @@ __aicore__ inline void FusedQuantMatmulSwiglu<FUSED_SWIGLU_TEMPLATE_FUNC_PARAMS>
         return;
     }
 
+    outBufEventId = GetTPipePtr()->AllocEventID<AscendC::HardEvent::MTE3_V>();
+    AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(outBufEventId);
+
     CalcParams();
     uint64_t xCurOffset = xCoreOffset;
-
     for (uint32_t mInnerIdx = 0; mInnerIdx < mInnerLoops; mInnerIdx++) {
-        uint32_t curAicM = mInnerIdx == mInnerLoops - 1 ? aicMtail : singleTimeM;
-        auto l1a = l1AQueue.AllocTensor<x1Type>();
-        CopyIn(l1a, curAicM, xCurOffset);
-        l1AQueue.EnQue(l1a);
-        auto x1L1 = l1AQueue.DeQue<x1Type>();
-
-        mm.SetOrgShape(curAicM, n, k);
-        mm.SetTensorA(x1L1);
-
-        uint64_t nOffset = wCoreOffset;
-        for (uint32_t nInnerIdx = 0; nInnerIdx < nInnerLoops; nInnerIdx++) {
-            uint32_t curAicN = nInnerIdx == nInnerLoops - 1 ? aicNtail : singleTimeN;
-            auto leftResult = matmulLeftOutQueue.AllocTensor<half>();
-            auto rightResult = matmulRightOutQueue.AllocTensor<half>();
-            mm.SetTail(DequantBmm::Align(curAicM, BMM_BLOCK_NUM), DequantBmm::Align(curAicN, BMM_BLOCK_NUM), k);
-            mm.SetTensorB(wGm[nOffset * (uint64_t)k]);
-            mm.SetQuantVector(deQuantScaleGm[nOffset]);
-
-            Iterate(leftResult);
-            matmulLeftOutQueue.EnQue(leftResult);
-
-            SwishCompute(curAicM * curAicN);
-
-            mm.SetTensorB(wGm[(uint64_t)n * (uint64_t)k + nOffset * (uint64_t)k]);
-            mm.SetQuantVector(deQuantScaleGm[n + nOffset]);
-
-            Iterate(rightResult);
-            matmulRightOutQueue.EnQue(rightResult);
-            if (isQuant) {
-                MulQuantCompute(nOffset, curAicM, curAicN);
-            } else {
-                MulCompute(nOffset, curAicM, curAicN);
-            }
-
-            CopyOut(xCurOffset, nOffset, curAicM, curAicN);
-
-            nOffset += singleTimeN;
-            matmulRightOutQueue.FreeTensor(rightResult);
-            matmulLeftOutQueue.FreeTensor(leftResult);
-        }
+        ProcessSingleM(mInnerIdx, xCurOffset);
         xCurOffset += singleTimeM;
-        l1AQueue.FreeTensor(l1a);
     }
+    AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(outBufEventId);
+    GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::MTE3_V>(outBufEventId);
     mm.End();
+}
+
+FUSED_SWIGLU_TEMPLATE_CLASS_PARAMS
+__aicore__ inline void FusedQuantMatmulSwiglu<FUSED_SWIGLU_TEMPLATE_FUNC_PARAMS>::ProcessSingleM(uint32_t mInnerIdx,
+                                                                                                 uint64_t xCurOffset)
+{
+    uint32_t curAicM = mInnerIdx == mInnerLoops - 1 ? aicMtail : singleTimeM;
+    auto l1a = l1AQueue.AllocTensor<x1Type>();
+    CopyIn(l1a, curAicM, xCurOffset);
+    l1AQueue.EnQue(l1a);
+    auto x1L1 = l1AQueue.DeQue<x1Type>();
+
+    mm.SetOrgShape(curAicM, n, k);
+    mm.SetTensorA(x1L1);
+
+    for (uint32_t nInnerIdx = 0; nInnerIdx < nInnerLoops; nInnerIdx++) {
+        ProcessSingleN(nInnerIdx, xCurOffset, curAicM);
+    }
+    l1AQueue.FreeTensor(l1a);
+}
+
+FUSED_SWIGLU_TEMPLATE_CLASS_PARAMS
+__aicore__ inline void FusedQuantMatmulSwiglu<FUSED_SWIGLU_TEMPLATE_FUNC_PARAMS>::ProcessSingleN(uint32_t nInnerIdx,
+                                                                                                 uint64_t xCurOffset,
+                                                                                                 uint32_t curAicM)
+{
+    uint32_t curAicN = nInnerIdx == nInnerLoops - 1 ? aicNtail : singleTimeN;
+    uint64_t nOffset = wCoreOffset + (uint64_t)nInnerIdx * singleTimeN;
+    auto leftResult = matmulLeftOutQueue.AllocTensor<half>();
+    auto rightResult = matmulRightOutQueue.AllocTensor<half>();
+    mm.SetTail(DequantBmm::Align(curAicM, BMM_BLOCK_NUM), DequantBmm::Align(curAicN, BMM_BLOCK_NUM), k);
+    mm.SetTensorB(wGm[nOffset * (uint64_t)k]);
+    mm.SetQuantVector(deQuantScaleGm[nOffset]);
+
+    Iterate(leftResult);
+    matmulLeftOutQueue.EnQue(leftResult);
+
+    AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(outBufEventId);
+    SwishCompute(curAicM * curAicN);
+
+    mm.SetTensorB(wGm[(uint64_t)n * (uint64_t)k + nOffset * (uint64_t)k]);
+    mm.SetQuantVector(deQuantScaleGm[n + nOffset]);
+
+    Iterate(rightResult);
+    matmulRightOutQueue.EnQue(rightResult);
+    if (isQuant) {
+        MulQuantCompute(nOffset, curAicM, curAicN);
+    } else {
+        MulCompute(nOffset, curAicM, curAicN);
+    }
+
+    AscendC::TEventID eventID = GetTPipePtr()->AllocEventID<AscendC::HardEvent::V_MTE3>();
+    AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(eventID);
+    AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(eventID);
+    GetTPipePtr()->ReleaseEventID<AscendC::HardEvent::V_MTE3>(eventID);
+
+    CopyOut(xCurOffset, nOffset, curAicM, curAicN);
+    AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(outBufEventId);
+
+    matmulRightOutQueue.FreeTensor(rightResult);
+    matmulLeftOutQueue.FreeTensor(leftResult);
 }
 } // namespace AscendC
 #endif // FUSED_QUANT_MAT_MUL_SWIGLU_H
