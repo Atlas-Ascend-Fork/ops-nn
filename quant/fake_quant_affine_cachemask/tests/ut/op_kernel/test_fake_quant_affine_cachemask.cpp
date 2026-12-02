@@ -443,3 +443,76 @@ TEST_F(fake_quant_affine_achemask_test, test_case_fp32_nan_inf)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
 }
+
+TEST_F(fake_quant_affine_achemask_test, test_case_fp16_nan_multi_fp32_repeat_and_empty_tile)
+{
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    const uint32_t totalLength = 256;
+    size_t x_size = totalLength * sizeof(half);
+    size_t scale_size = sizeof(half);
+    size_t zero_point_size = sizeof(float);
+    size_t y_size = totalLength * sizeof(half);
+    size_t mask_size = totalLength * sizeof(uint8_t);
+    size_t tiling_data_size = sizeof(FakeQuantAffineCachemaskTilingData);
+
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(x_size);
+    uint8_t* scale = (uint8_t*)AscendC::GmAlloc(scale_size);
+    uint8_t* zero_point = (uint8_t*)AscendC::GmAlloc(zero_point_size);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(y_size);
+    uint8_t* mask = (uint8_t*)AscendC::GmAlloc(mask_size);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(1024 * 16 * 1024);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
+
+    for (uint32_t i = 0; i < totalLength; ++i) {
+        if ((i % 2) == 0) {
+            ((uint16_t*)x)[i] = 0x7E00U; // NaN across all four 64-element FP32 repeats
+        } else {
+            ((half*)x)[i] = (half)5.0f;
+        }
+        mask[i] = 0xFF;
+    }
+    ((half*)scale)[0] = (half)1.0f;
+    *(float*)zero_point = 0.0f;
+
+    auto* td = reinterpret_cast<FakeQuantAffineCachemaskTilingData*>(tiling);
+    td->quantMin = -128;
+    td->quantMax = 127;
+    td->loopNum = 1;
+    td->remainNum = 0;
+    td->calcLength = totalLength;
+    td->headNum = 1;
+    td->dataPerRepeat = 128;
+    td->totalLengthAligned = totalLength;
+    td->tileLength = 256;
+
+    ICPU_SET_TILING_KEY(2);
+    ICPU_RUN_KF(fake_quant_affine_cachemask, 1, x, scale, zero_point, y, mask, workspace, (uint8_t*)td);
+
+    half* yh = (half*)y;
+    for (uint32_t i = 0; i < totalLength; ++i) {
+        if ((i % 2) == 0) {
+            EXPECT_NEAR((float)yh[i], -128.0f, 1e-2f) << "idx=" << i;
+            EXPECT_EQ(mask[i], 0) << "idx=" << i;
+        } else {
+            EXPECT_NEAR((float)yh[i], 5.0f, 1e-2f) << "idx=" << i;
+            EXPECT_EQ(mask[i], 1) << "idx=" << i;
+        }
+    }
+
+    // Empty calcLength == 0 must return immediately without uint32_t tileNum - 1 underflow.
+    td->calcLength = 0;
+    td->totalLengthAligned = 0;
+    ICPU_SET_TILING_KEY(2);
+    ICPU_RUN_KF(fake_quant_affine_cachemask, 1, x, scale, zero_point, y, mask, workspace, (uint8_t*)td);
+    ICPU_SET_TILING_KEY(1);
+    td->dataPerRepeat = 64;
+    ICPU_RUN_KF(fake_quant_affine_cachemask, 1, x, scale, zero_point, y, mask, workspace, (uint8_t*)td);
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(scale);
+    AscendC::GmFree(zero_point);
+    AscendC::GmFree(y);
+    AscendC::GmFree(mask);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
