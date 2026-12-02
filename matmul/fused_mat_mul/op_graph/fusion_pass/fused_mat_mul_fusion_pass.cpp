@@ -59,6 +59,7 @@
 #include "cube_utils/cube_common.h"
 #include "cube_utils/cube_utils.h"
 #include "es_nn_ops.h"
+#include "ge/compliant_node_builder.h"
 #include "ge/es_graph_builder.h"
 #include "ge/fusion/subgraph_boundary.h"
 #include "op_common/op_host/util/op_const_def.h"
@@ -132,6 +133,14 @@ const std::vector<std::vector<DataType>> kDav3510SupportDtypes = {{DT_FLOAT16, D
 
 const std::vector<std::vector<DataType>> kS8s4SupportDtypes = {{DT_FLOAT16, DT_FLOAT16, DT_FLOAT16, DT_FLOAT16}};
 
+// A2/A3 relu binaries: the 3510 rows, plus fp16/bf16 cube with fp32 bias.
+const std::vector<std::vector<DataType>> kA2A3SupportDtypes = {{DT_FLOAT16, DT_FLOAT16, DT_FLOAT16, DT_FLOAT16},
+                                                               {DT_FLOAT16, DT_FLOAT16, DT_FLOAT16, DT_FLOAT},
+                                                               {DT_BF16, DT_BF16, DT_BF16, DT_BF16},
+                                                               {DT_BF16, DT_BF16, DT_BF16, DT_FLOAT},
+                                                               {DT_FLOAT, DT_FLOAT, DT_FLOAT, DT_FLOAT}};
+
+// ND-class formats. The op binary is FORMAT_ND; GE tags the same storage as NCHW/NHWC/...
 const std::vector<Format> kMatmulFormatSupportList = {FORMAT_ND,    FORMAT_NCHW,  FORMAT_NHWC,
                                                       FORMAT_HWCN,  FORMAT_CHWN,  FORMAT_NDHWC,
                                                       FORMAT_NCDHW, FORMAT_DHWCN, FORMAT_DHWNC};
@@ -234,59 +243,34 @@ MatmulReplacementInputs CreateMatmulReplacementInputs(EsGraphBuilder& builder, i
     return inputs;
 }
 
-// BatchMatMul has no bias anchor. Probing index 2 on it makes GE log an error for a missing
-// anchor. MatMul / MatMulV2 / MatMulV3 and BatchMatMulV2 / BatchMatMulV3 declare that optional input.
-bool HasBiasInput(const GNode& matmulNode)
-{
-    AscendString nodeType;
-    if (matmulNode.GetType(nodeType) != GRAPH_SUCCESS) {
-        return false;
-    }
-    return nodeType == kOpTypeMatMul || nodeType == kOpTypeMatMulV2 || nodeType == kOpTypeMatMulV3 ||
-           nodeType == kOpTypeBatchMatMulV2 || nodeType == kOpTypeBatchMatMulV3;
-}
-
 // The fused node's inputs inherit the matmul input descs, shared by both replace functions.
-// Stop at x2 when the IR has no bias anchor: GetInputDesc(2) on BatchMatMul makes GE log an error.
 void InheritMatmulInputDescs(GNode& fusedMatMulNode, const GNode& matmulNode)
 {
     TensorDesc matmulInputDesc;
-    const int64_t lastInputIdx = HasBiasInput(matmulNode) ? kBiasInputIdx : kX2InputIdx;
-    for (int64_t inputIdx = 0; inputIdx <= lastInputIdx; inputIdx++) {
+    for (int64_t inputIdx = 0; inputIdx <= kBiasInputIdx; inputIdx++) {
         if (matmulNode.GetInputDesc(inputIdx, matmulInputDesc) == GRAPH_SUCCESS) {
             fusedMatMulNode.UpdateInputDesc(inputIdx, matmulInputDesc);
         }
     }
 }
 
-bool IsMatmulV3Type(const AscendString& nodeType)
+bool IsMatmulType(const AscendString& nodeType)
 {
     return nodeType == kOpTypeMatMulV3 || nodeType == kOpTypeBatchMatMulV3;
 }
 
-// A2's open-source MatMulToMatmulV3 pass bails out when l12bt has no bf16 (910B/910_93),
-// so the graph still holds MatMul/MatMulV2 when this pass runs. Match those as well.
-bool IsDirectPathMatmulType(const AscendString& nodeType)
-{
-    return IsMatmulV3Type(nodeType) || nodeType == kOpTypeMatMul || nodeType == kOpTypeMatMulV2 ||
-           nodeType == kOpTypeBatchMatMul || nodeType == kOpTypeBatchMatMulV2;
-}
-
-bool IsBatchMatmulType(const GNode& node)
+bool IsBatchMatMulV3Type(const GNode& node)
 {
     AscendString nodeType;
-    if (node.GetType(nodeType) != GRAPH_SUCCESS) {
-        return false;
-    }
-    return nodeType == kOpTypeBatchMatMulV3 || nodeType == kOpTypeBatchMatMul || nodeType == kOpTypeBatchMatMulV2;
+    return node.GetType(nodeType) == GRAPH_SUCCESS && nodeType == kOpTypeBatchMatMulV3;
 }
 
 // A failed GetAttr means the attr is absent and the IR default (false) applies: the ES builder
 // skips setting attrs equal to the IR default value, same as canndev.
 void GetTransposeAttrs(const GNode& matmulNode, bool& transX1, bool& transX2)
 {
-    const char* transStrX1 = IsBatchMatmulType(matmulNode) ? kAttrAdjX1 : kAttrTransposeX1;
-    const char* transStrX2 = IsBatchMatmulType(matmulNode) ? kAttrAdjX2 : kAttrTransposeX2;
+    const char* transStrX1 = IsBatchMatMulV3Type(matmulNode) ? kAttrAdjX1 : kAttrTransposeX1;
+    const char* transStrX2 = IsBatchMatMulV3Type(matmulNode) ? kAttrAdjX2 : kAttrTransposeX2;
     if (matmulNode.GetAttr(transStrX1, transX1) != SUCCESS) {
         transX1 = false;
     }
@@ -296,7 +280,7 @@ void GetTransposeAttrs(const GNode& matmulNode, bool& transX1, bool& transX2)
 }
 
 // Collect the matmul nodes first: the graph is modified during the fusion loop.
-std::vector<GNode> GetMatmulNodes(const GraphPtr& graph, bool directPath)
+std::vector<GNode> GetMatmulNodes(const GraphPtr& graph)
 {
     std::vector<GNode> matmulNodes;
     for (auto& node : graph->GetDirectNode()) {
@@ -304,34 +288,22 @@ std::vector<GNode> GetMatmulNodes(const GraphPtr& graph, bool directPath)
         if (node.GetType(nodeType) != GRAPH_SUCCESS) {
             continue;
         }
-        const bool matched = directPath ? IsDirectPathMatmulType(nodeType) : IsMatmulV3Type(nodeType);
-        if (matched) {
+        if (IsMatmulType(nodeType)) {
             matmulNodes.emplace_back(node);
         }
     }
     return matmulNodes;
 }
 
-// MatMul / BatchMatMul have no offset_w anchor. Probing index 3 on them makes GE log an error
-// for a missing anchor. MatMulV2/V3 and BatchMatMulV2/V3 declare that optional input.
-bool HasOffsetWInput(const GNode& matmulNode)
-{
-    AscendString nodeType;
-    if (matmulNode.GetType(nodeType) != GRAPH_SUCCESS) {
-        return false;
-    }
-    return nodeType == kOpTypeMatMulV2 || nodeType == kOpTypeMatMulV3 || nodeType == kOpTypeBatchMatMulV2 ||
-           nodeType == kOpTypeBatchMatMulV3;
-}
-
-// Shared prologue of both fusion loops: no output consumer, or offset_w present.
+// Shared prologue of both fusion loops: no output consumer, or the optional input at index 3
+// (offset_w) present.
 bool IsMatmulSkippable(const GNode& matmulNode)
 {
     if (matmulNode.GetOutDataNodesAndPortIndexs(0).empty()) {
         OPS_LOG_D(kPassName, "Matmul out nodes is empty, don't need process.");
         return true;
     }
-    if (HasOffsetWInput(matmulNode) && matmulNode.GetInDataNodesAndPortIndexs(kOffsetWInputIdx).first != nullptr) {
+    if (matmulNode.GetInDataNodesAndPortIndexs(kOffsetWInputIdx).first != nullptr) {
         OPS_LOG_D(kPassName, "Matmul with offset_w is not supported, no fusion.");
         return true;
     }
@@ -392,7 +364,6 @@ bool AllowMatmulHf32FromOption(const CustomPassContext* passContext)
 }
 
 // MatMulV3 exposes opImplMode, while BatchMatMulV3 exposes enable_hf32 (aligned with canndev master).
-// DAV_3510 FP32 fused relu requires HF32. A2/A3 FusedMatMul also supports KEEP_DTYPE.
 // Torch graph MatMul carries neither attr; the session option is the HF32 signal there.
 bool GetEnableHf32FromMatmul(const GNode& matmulNode, CustomPassContext* passContext)
 {
@@ -406,6 +377,8 @@ bool GetEnableHf32FromMatmul(const GNode& matmulNode, CustomPassContext* passCon
     }
     return AllowMatmulHf32FromOption(passContext);
 }
+
+bool IsA2A3DirectPlatform();
 
 // Dtype check shared by both paths (canndev CheckMatmulDtype): scan the platform support table
 // - DAV_3510: fp16/bf16/fp32, s8s4: fp16 only. The FP32 HF32 gate below is dead code on s8s4
@@ -428,7 +401,10 @@ bool CheckMatmulDtype(const GNode& matmulNode, bool hasBias, bool isDav3510)
         matmulDtypes.emplace_back(biasDesc.GetDataType());
     }
 
-    const std::vector<std::vector<DataType>>& supportDtypes = isDav3510 ? kDav3510SupportDtypes : kS8s4SupportDtypes;
+    const std::vector<std::vector<DataType>>& supportDtypes = !isDav3510 ?
+                                                                  kS8s4SupportDtypes :
+                                                                  (IsA2A3DirectPlatform() ? kA2A3SupportDtypes :
+                                                                                            kDav3510SupportDtypes);
     const uint32_t compareSize = hasBias ? kMatmulCheckNumBias : kMatmulCheckNumNoBias;
     bool dtypeCheck = false;
     for (const auto& supportDtype : supportDtypes) {
@@ -439,7 +415,7 @@ bool CheckMatmulDtype(const GNode& matmulNode, bool hasBias, bool isDav3510)
     }
     FUSION_PASS_CHECK(!dtypeCheck, OPS_LOG_D(kPassName, "Matmul dtype is not supported, no fusion."), return false);
 
-    // A5 keeps the HF32 gate. A2/A3 (not a 3510-series arch) may fuse FP32 KEEP_DTYPE.
+    // A5 keeps the HF32 gate. A2/A3 may fuse FP32 KEEP_DTYPE.
     if (x1Desc.GetDataType() == DT_FLOAT && IsNpuArch3510Series()) {
         FUSION_PASS_CHECK(!GetEnableHf32FromMatmul(matmulNode, nullptr),
                           OPS_LOG_D(kPassName, "FP32 FusedMatMul only supports the HF32 computation mode."),
@@ -474,8 +450,7 @@ bool CheckMatmulBiasShape(const GNode& matmulNode, bool isDav3510)
 // replace functions re-resolve it from the graph.
 bool CheckMatmulCommon(const GNode& matmulNode, bool isDav3510)
 {
-    const bool hasBias = HasBiasInput(matmulNode) &&
-                         matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
+    const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
     if (hasBias && !CheckMatmulBiasShape(matmulNode, isDav3510)) {
         OPS_LOG_D(kPassName, "Matmul bias shape not supported, no fusion.");
         return false;
@@ -493,7 +468,7 @@ bool CheckMatmulCommon(const GNode& matmulNode, bool isDav3510)
 
 // ==================== platform checks (aligned with canndev CheckSocSupport) ====================
 
-// A2/A3 share the direct MatMul+Relu path with DAV_3510 (aligned with canndev CheckSocSupport).
+// A2/A3 share the direct MatMulV3+Relu path with DAV_3510.
 // Prefer the runtime arch. Fall back to short_soc when the arch query is unavailable at compile time.
 bool IsA2A3DirectPlatform()
 {
@@ -593,7 +568,7 @@ bool CanReluMergeBatchAndMAxis(const Shape& x1Shape, const Shape& x2Shape, bool 
 // m axis can be merged. MatMulV3 has no batch dims and is not restricted (aligned with canndev).
 bool CheckMatmulShape3510(const GNode& matmulNode, bool transX1)
 {
-    if (!IsBatchMatmulType(matmulNode)) {
+    if (!IsBatchMatMulV3Type(matmulNode)) {
         return true;
     }
 
@@ -630,7 +605,8 @@ bool GetDirectReluNode(const GNode& matmulNode, GNodePtr& reluNode)
 }
 
 // [DAV_3510 direct path] Replace {matmul + Relu} with a single FusedMatMul node.
-Status ReplaceDirectWithFusedMatMul(GNode& matmulNode, const GNodePtr& reluNode, CustomPassContext& passContext)
+Status ReplaceDirectWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const GNodePtr& reluNode,
+                                    CustomPassContext& passContext)
 {
     bool transX1 = false;
     bool transX2 = false;
@@ -643,8 +619,7 @@ Status ReplaceDirectWithFusedMatMul(GNode& matmulNode, const GNodePtr& reluNode,
                                 GetEnableHf32FromMatmul(matmulNode, &passContext) :
                                 false;
 
-    const bool hasBias = HasBiasInput(matmulNode) &&
-                         matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
+    const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
 
     TensorDesc x1Desc;
     TensorDesc x2Desc;
@@ -692,14 +667,14 @@ Status ReplaceDirectWithFusedMatMul(GNode& matmulNode, const GNodePtr& reluNode,
     GraphUniqPtr replaceGraph = replaceGraphBuilder.BuildAndReset({rY});
     FUSION_PASS_CHECK(ReplaceSubgraphWithReport(boundary, *replaceGraph, passContext) != SUCCESS,
                       OPS_LOG_E(kPassName, "SubgraphRewriter replace failed."), return FAILED);
-    OPS_LOG_I(kPassName, "FusedMatMul fusion success! matmul=%s, path=direct.", NodeName(matmulNode).c_str());
+    OPS_LOG_I(kPassName, "FusedMatMul fusion success! matmul=%s, path=direct(3510).", NodeName(matmulNode).c_str());
     return SUCCESS;
 }
 
 // [DAV_3510 direct path] The direct fusion loop (aligned with the canndev isDav3510 branch).
 Status RunDirectPath(GraphPtr& graph, CustomPassContext& passContext)
 {
-    std::vector<GNode> matmulNodes = GetMatmulNodes(graph, true);
+    std::vector<GNode> matmulNodes = GetMatmulNodes(graph);
     FUSION_PASS_CHECK(matmulNodes.empty(), OPS_LOG_D(kPassName, "No matmul node found, exit."),
                       return GRAPH_NOT_CHANGED);
 
@@ -730,7 +705,7 @@ Status RunDirectPath(GraphPtr& graph, CustomPassContext& passContext)
             continue;
         }
 
-        Status replaceRes = ReplaceDirectWithFusedMatMul(matmulNode, reluNode, passContext);
+        Status replaceRes = ReplaceDirectWithFusedMatMul(graph, matmulNode, reluNode, passContext);
         if (replaceRes == FAILED) {
             OPS_LOG_E(kPassName, "Direct fusion failed.");
             return FAILED;
@@ -1219,8 +1194,7 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     FUSION_PASS_CHECK(fusedOpType.empty(), OPS_LOG_E(kPassName, "Fusion op list is not supported by FusedMatMul."),
                       return FAILED);
 
-    const bool hasBias = HasBiasInput(matmulNode) &&
-                         matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
+    const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
     const bool hasX3 = (fusedOpType == kFusedOpTypeQuant) || (fusedOpType == kFusedOpTypeReluQuant);
 
     bool transX1 = false;
@@ -1351,7 +1325,7 @@ void ResolvePostOpNodes(const GNode& matmulNode, GNodePtr& reluNode, GNodePtr& q
 // [s8s4 PostCube path] The postcube fusion loop (aligned with the canndev s8s4 branch).
 Status RunPostCubePath(GraphPtr& graph, CustomPassContext& passContext)
 {
-    std::vector<GNode> matmulNodes = GetMatmulNodes(graph, false);
+    std::vector<GNode> matmulNodes = GetMatmulNodes(graph);
     FUSION_PASS_CHECK(matmulNodes.empty(), OPS_LOG_D(kPassName, "No matmul node found, exit."),
                       return GRAPH_NOT_CHANGED);
 
@@ -1433,16 +1407,16 @@ Status FusedMatMulFusionPass::Run(GraphPtr& graph, CustomPassContext& passContex
     const bool isS8s4Dbg = IsS8s4MmadPlatform();
     OPS_LOG_D(kPassName, "Platform dispatch: isDav3510=%d, isA2A3=%d, isS8s4Mmad=%d.", is3510Dbg ? 1 : 0,
               isA2A3Dbg ? 1 : 0, isS8s4Dbg ? 1 : 0);
-    // DAV_3510 always uses the direct MatMul+Relu path.
     if (is3510Dbg) {
         return RunDirectPath(graph, passContext);
     }
-    // 910B with s8s4 mmad keeps the PostCube/FixPipe chain (quant/relu). Check this
-    // before A2/A3: short_soc Ascend910B is also an A2 chip.
+
+    // 910B with s8s4 mmad keeps the PostCube/FixPipe chain. Check this before A2/A3:
+    // short_soc Ascend910B is also an A2 chip.
     if (isS8s4Dbg) {
         return RunPostCubePath(graph, passContext);
     }
-    // A2/A3 without s8s4 fold MatMul+Relu into FusedMatMul on FixPipe.
+    // A2/A3 without s8s4 fold MatMulV3/BatchMatMulV3+Relu into FusedMatMul.
     if (isA2A3Dbg) {
         return RunDirectPath(graph, passContext);
     }
