@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算KL散度损失对输入self的梯度，即[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/master/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播。
+- 接口功能：计算KL散度损失对输入self的梯度，即[aclnnKlDiv](https://gitcode.com/cann/ops-math/blob/9.3.0-beta.2/math/kl_div_v2/docs/aclnnKlDiv.md)的反向传播。
 - 计算公式：
 
   - 当logTarget取值为false时：
