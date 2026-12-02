@@ -567,7 +567,7 @@ $$
 - $C_0=32$ for FLOAT8_E4M3FN and $C_0=64$ for FLOAT4_E2M1. All dimensions count logical elements. The storage size in bytes is the product of the physical dimensions for FP8, or half that product for FP4.
 - For `transposeX2=false`, `(R,C)=(K,N)`; for `transposeX2=true`, `(R,C)=(N,K)`. Batch dimensions must exactly match the logical shape, and every storage dimension must match the layout above. Padding must contain zeros.
 - x2 must use complete NZ storage with offset 0. Matrix strides can be `(C,1)`. For a transpose view with logical trailing dimensions `(R,C)`, the strides are `(1,R)`, and the physical shape is calculated from the matrix before the view transpose. Batch strides may follow either the contiguous logical shape, including logical strides retained by PyTorch format conversion, or the physical NZ storage. All nonsingleton batch axes must use the same convention.
-- Use `aclnnCalculateMatmulWeightSizeV2` and `aclnnTransMatmulWeight` to convert ND weights to NZ, as shown below.
+- Use [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast_en.md) to convert ND weights to NZ, as shown below.
 
 ### Determinism and Batch Consistency
 
@@ -595,7 +595,7 @@ For the corresponding V2 API example, see the [FP8 (GELU) example with NZ weight
 #include <vector>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_quant_matmul_activation_quant_weight_nz.h"
-#include "aclnnop/aclnn_trans_matmul_weight.h"
+#include "aclnnop/aclnn_npu_format_cast.h"
 #define CHECK_RET(cond, return_expr) \
     do {                             \
         if (!(cond)) {               \
@@ -655,49 +655,6 @@ void Finalize(int32_t deviceId, aclrtStream stream)
     aclFinalize();
 }
 
-template <typename T>
-int CreateAclTensorX2(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
-                      aclDataType dataType, aclTensor** tensor)
-{
-    auto size = static_cast<uint64_t>(GetShapeSize(shape));
-
-    const aclIntArray* mat2Size = aclCreateIntArray(shape.data(), shape.size());
-    CHECK_RET(mat2Size != nullptr, LOG_PRINT("aclCreateIntArray failed.\n"); return 1);
-    std::unique_ptr<const aclIntArray, aclnnStatus (*)(const aclIntArray*)> mat2SizePtr(mat2Size, aclDestroyIntArray);
-    auto ret = aclnnCalculateMatmulWeightSizeV2(mat2Size, dataType, &size);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCalculateMatmulWeightSizeV2 failed. ERROR: %d\n", ret); return ret);
-    size *= sizeof(T);
-
-    // Allocate the aligned device buffer.
-    ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Copy the original ND data.
-    auto originalSize = static_cast<size_t>(GetShapeSize(shape) * sizeof(T));
-    ret = aclrtMemcpy(*deviceAddr, originalSize, hostData.data(), originalSize, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
-    // Zero the padding region.
-    if (size > originalSize) {
-        ret = aclrtMemset(static_cast<uint8_t*>(*deviceAddr) + originalSize, size - originalSize, 0,
-                          size - originalSize);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemset failed. ERROR: %d\n", ret); return ret);
-    }
-
-    // Calculate strides for a contiguous tensor.
-    std::vector<int64_t> strides(shape.size(), 1);
-    for (int64_t i = static_cast<int64_t>(shape.size()) - 2; i >= 0; i--) {
-        strides[i] = shape[i + 1] * strides[i + 1];
-    }
-
-    std::vector<int64_t> storageShape;
-    storageShape.push_back(GetShapeSize(shape));
-
-    // Create the aclTensor.
-    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-                              storageShape.data(), storageShape.size(), *deviceAddr);
-    CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return 1);
-    return 0;
-}
-
 int AclnnQuantMatmulGeluMxQuantWeightNzTest(aclrtStream stream)
 {
     int ret = ACL_SUCCESS;
@@ -740,8 +697,8 @@ int AclnnQuantMatmulGeluMxQuantWeightNzTest(aclrtStream stream)
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1TensorPtr(x1, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create x2 in ND format with enough storage for the converted NZ data.
-    ret = CreateAclTensorX2(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x2);
+    // Create x2 in ND format; the NZ output uses a separate buffer.
+    ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x2);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2TensorPtr(x2, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
@@ -769,21 +726,43 @@ int AclnnQuantMatmulGeluMxQuantWeightNzTest(aclrtStream stream)
     // 3. Call the CANN operator APIs.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
-    // Call the first phase of aclnnTransMatmulWeight.
-    ret = aclnnTransMatmulWeightGetWorkspaceSize(x2, &workspaceSize, &executor);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransMatmulWeightGetWorkspaceSize failed. ERROR: %d\n", ret);
-              return ret);
-    // Allocate the workspace requested by the first phase.
-    void* workspaceTransAddr = nullptr;
-    std::unique_ptr<void, aclError (*)(void*)> workspaceTransAddrPtr(nullptr, aclrtFree);
-    if (workspaceSize > 0) {
-        ret = aclrtMalloc(&workspaceTransAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
-        workspaceTransAddrPtr.reset(workspaceTransAddr);
+    // Query the NZ storage shape and format; additionalDtype matches the FP8 weight dtype.
+    int64_t* x2NzStorageShape = nullptr;
+    uint64_t x2NzStorageRank = 0;
+    int x2NzFormat = -1;
+    ret = aclnnNpuFormatCastCalculateSizeAndFormat(
+        x2, ACL_FORMAT_FRACTAL_NZ, ACL_FLOAT8_E4M3FN, &x2NzStorageShape, &x2NzStorageRank, &x2NzFormat);
+    CHECK_RET(ret == ACL_SUCCESS,
+              LOG_PRINT("aclnnNpuFormatCastCalculateSizeAndFormat failed. ERROR: %d\n", ret); return ret);
+    // The caller releases the returned shape array with delete[].
+    std::unique_ptr<int64_t[]> x2NzStorageShapePtr(x2NzStorageShape);
+    uint64_t x2NzSize = sizeof(x2HostData[0]); // Each E4M3FN element occupies one byte in this example.
+    for (uint64_t i = 0; i < x2NzStorageRank; ++i) {
+        x2NzSize *= x2NzStorageShape[i];
     }
-    // Call the second phase of aclnnTransMatmulWeight.
-    ret = aclnnTransMatmulWeight(workspaceTransAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransMatmulWeight failed. ERROR: %d\n", ret); return ret);
+    void* x2NzDeviceAddr = nullptr;
+    ret = aclrtMalloc(&x2NzDeviceAddr, x2NzSize, ACL_MEM_MALLOC_HUGE_FIRST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate NZ weight failed. ERROR: %d\n", ret); return ret);
+    std::unique_ptr<void, aclError (*)(void*)> x2NzDeviceAddrPtr(x2NzDeviceAddr, aclrtFree);
+    // Keep the logical shape [N,K] and pass the queried storage shape separately to aclCreateTensor.
+    std::vector<int64_t> x2Strides = {x2Shape[1], 1};
+    aclTensor* x2Nz = aclCreateTensor(
+        x2Shape.data(), x2Shape.size(), ACL_FLOAT8_E4M3FN, x2Strides.data(), 0,
+        static_cast<aclFormat>(x2NzFormat), x2NzStorageShape, x2NzStorageRank, x2NzDeviceAddr);
+    CHECK_RET(x2Nz != nullptr, LOG_PRINT("create NZ tensor failed.\n"); return 1);
+    std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2NzTensorPtr(x2Nz, aclDestroyTensor);
+    ret = aclnnNpuFormatCastGetWorkspaceSize(x2, x2Nz, &workspaceSize, &executor);
+    CHECK_RET(ret == ACL_SUCCESS,
+              LOG_PRINT("aclnnNpuFormatCastGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+    void* workspaceCastAddr = nullptr;
+    std::unique_ptr<void, aclError (*)(void*)> workspaceCastAddrPtr(nullptr, aclrtFree);
+    if (workspaceSize > 0) {
+        ret = aclrtMalloc(&workspaceCastAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate format cast workspace failed. ERROR: %d\n", ret); return ret);
+        workspaceCastAddrPtr.reset(workspaceCastAddr);
+    }
+    ret = aclnnNpuFormatCast(workspaceCastAddr, workspaceSize, executor, stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCast failed. ERROR: %d\n", ret); return ret);
 
     workspaceSize = 0;
     executor = nullptr;
@@ -792,7 +771,7 @@ int AclnnQuantMatmulGeluMxQuantWeightNzTest(aclrtStream stream)
     char quantMode[] = "mx";
     char roundMode[] = "rint";
     ret = aclnnQuantMatmulActivationQuantWeightNzGetWorkspaceSize(
-        x1, x2, x1Scale, x2Scale, bias, transposeX1, transposeX2, groupSizeValue, activationType,
+        x1, x2Nz, x1Scale, x2Scale, bias, transposeX1, transposeX2, groupSizeValue, activationType,
         quantMode, roundMode, 0, 0.0, out, outScale, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnQuantMatmulActivationQuantWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret);

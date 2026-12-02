@@ -18,6 +18,7 @@
 #include "../../../../op_host/op_tiling/arch35/quant_batch_matmul_v3_iterbatch_tiling.h"
 #define private public
 #include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_mx_basic_api_tiling.h"
+#include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_perblock_basic_api_tiling.h"
 #undef private
 #include "../test_quant_batch_matmul_v3_tiling.h"
 #include "../../../../op_host/mx_scale_nz_shape.h"
@@ -892,3 +893,131 @@ TEST(MxL1ThreeBufferPlan, PreservesWindowOnFailure)
     EXPECT_FALSE(tiling.TryShrinkMxThreeBufferScaleKL1(params));
     EXPECT_EQ(params.scaleKL1, 6144UL);
 }
+
+namespace {
+class GbWindowProbe : public optiling::AdaptiveSlidingWindowPerblockBasicAPITiling {
+public:
+    GbWindowProbe() : AdaptiveSlidingWindowPerblockBasicAPITiling(nullptr)
+    {
+        inputParams_.Reset();
+        inputParams_.opName = "GbWindowProbe";
+        inputParams_.mSize = 128 * 81;
+        inputParams_.nSize = 400;
+        inputParams_.kSize = 1280;
+        inputParams_.batchA = inputParams_.batchB = inputParams_.batchC = 1;
+        inputParams_.aDtype = inputParams_.bDtype = ge::DT_HIFLOAT8;
+        inputParams_.cDtype = ge::DT_BF16;
+        inputParams_.groupSizeM = 1;
+        inputParams_.groupSizeN = inputParams_.groupSizeK = 128;
+        inputParams_.isPerBlock = true;
+        inputParams_.transB = true;
+        inputParams_.bFormat = ge::FORMAT_ND;
+        compileInfo_.npuArch = Ops::Base::DAV_3510;
+        aicoreParams_.l1Size = 512 * 1024;
+        basicTiling_.baseM = basicTiling_.baseN = basicTiling_.baseK = 128;
+        basicTiling_.stepKa = basicTiling_.stepKb = 2;
+        basicTiling_.usedCoreNum = 32;
+        adaptiveWin_.baseM = adaptiveWin_.baseN = 128;
+        adaptiveWin_.mBlockCnt = 81;
+        adaptiveWin_.nBlockCnt = 4;
+        adaptiveWin_.mBaseTailSplitCnt = adaptiveWin_.nBaseTailSplitCnt = 1;
+        adaptiveWin_.nTail = 16;
+        tilingData_ = {};
+        tilingData_.adaptiveSlidingWin.windowLen = 4;
+    }
+
+    using AdaptiveSlidingWindowPerblockBasicAPITiling::SelectGbWindow;
+    using AdaptiveSlidingWindowPerblockBasicAPITiling::tilingData_;
+    using AdaptiveSlidingWindowTiling::adaptiveWin_;
+    using AdaptiveSlidingWindowTiling::basicTiling_;
+    using QuantBatchMatmulV3TilingBase::aicoreParams_;
+    using QuantBatchMatmulV3TilingBase::inputParams_;
+};
+
+struct GbWindowSelectionCase {
+    const char* name;
+    uint64_t mBlockCnt;
+    uint64_t mTailParts;
+    uint64_t baseM;
+    uint64_t nBlockCnt;
+    uint64_t nTailParts;
+    uint64_t nTail;
+    uint64_t coreNum;
+    uint32_t expectedWindow;
+};
+
+class QuantBatchMatmulGbWindowSelection : public testing::TestWithParam<GbWindowSelectionCase> {};
+
+TEST_P(QuantBatchMatmulGbWindowSelection, HonorsTraversalAndTailBoundaries)
+{
+    const auto& param = GetParam();
+    GbWindowProbe tiling;
+    tiling.adaptiveWin_.mBlockCnt = param.mBlockCnt;
+    tiling.adaptiveWin_.mBaseTailSplitCnt = param.mTailParts;
+    tiling.adaptiveWin_.baseM = param.baseM;
+    tiling.adaptiveWin_.nBlockCnt = param.nBlockCnt;
+    tiling.adaptiveWin_.nBaseTailSplitCnt = param.nTailParts;
+    tiling.adaptiveWin_.nTail = param.nTail;
+    tiling.basicTiling_.usedCoreNum = param.coreNum;
+    EXPECT_EQ(tiling.SelectGbWindow(), param.expectedWindow);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    GbWindowBoundaries, QuantBatchMatmulGbWindowSelection,
+    testing::Values(GbWindowSelectionCase{"LongCycleJustFits", 81, 1, 128, 4, 1, 16, 32, 9},
+                    GbWindowSelectionCase{"LongCycleOneBlockShort", 80, 1, 128, 4, 1, 16, 32, 4},
+                    GbWindowSelectionCase{"LargerMUsesCompleteLongCycle", 81, 1, 256, 4, 1, 16, 32, 9},
+                    GbWindowSelectionCase{"LargerMFallsBackToShortCycle", 80, 1, 256, 4, 1, 16, 32, 5},
+                    GbWindowSelectionCase{"ShortCycleJustFits", 45, 1, 256, 4, 1, 16, 32, 5},
+                    GbWindowSelectionCase{"ShortCycleOneBlockShort", 44, 1, 256, 4, 1, 16, 32, 4},
+                    GbWindowSelectionCase{"EqualTilesKeepDefaultForShortM", 45, 1, 128, 4, 1, 16, 32, 4},
+                    GbWindowSelectionCase{"ShortCycleReservesSplitMTail", 47, 8, 256, 4, 1, 16, 32, 4},
+                    GbWindowSelectionCase{"ShortCycleWithSplitMTailJustFits", 48, 8, 256, 4, 1, 16, 32, 5},
+                    GbWindowSelectionCase{"HalfWidthNTail", 81, 1, 128, 4, 1, 64, 32, 9},
+                    GbWindowSelectionCase{"UnalignedNTailWithinHalfWidth", 81, 1, 128, 4, 1, 63, 32, 9},
+                    GbWindowSelectionCase{"NTailExceedsHalfWidth", 81, 1, 128, 4, 1, 65, 32, 4},
+                    GbWindowSelectionCase{"SingleNBlockKeepsDefault", 81, 1, 128, 1, 1, 16, 32, 4},
+                    GbWindowSelectionCase{"CoreCountDoesNotMatchPeriod", 81, 1, 128, 4, 1, 16, 28, 4},
+                    GbWindowSelectionCase{"SplitNTailKeepsDefault", 81, 1, 128, 4, 2, 64, 32, 4}),
+    [](const testing::TestParamInfo<GbWindowSelectionCase>& info) { return info.param.name; });
+
+struct GbWindowL1Case {
+    const char* name;
+    uint64_t k;
+    uint64_t stepKa;
+    uint64_t stepKb;
+    uint64_t l1Size;
+    uint32_t expectedBuffers;
+    uint32_t expectedWindow;
+};
+
+class QuantBatchMatmulGbWindowL1 : public testing::TestWithParam<GbWindowL1Case> {};
+
+TEST_P(QuantBatchMatmulGbWindowL1, RequiresACompleteKPanelBeyondInitialBuffers)
+{
+    const auto& param = GetParam();
+    GbWindowProbe tiling;
+    tiling.inputParams_.kSize = param.k;
+    tiling.basicTiling_.stepKa = param.stepKa;
+    tiling.basicTiling_.stepKb = param.stepKb;
+    tiling.aicoreParams_.l1Size = param.l1Size;
+    ASSERT_EQ(tiling.DoLibApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(static_cast<uint32_t>(tiling.tilingData_.matmulTiling.nBufferNum), param.expectedBuffers);
+    EXPECT_EQ(tiling.tilingData_.adaptiveSlidingWin.windowLen, param.expectedWindow);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    GbWindowBoundaries, QuantBatchMatmulGbWindowL1,
+    testing::Values(GbWindowL1Case{"ZeroKL1KeepsDefault", 1280, 0, 0, 512 * 1024, 4, 4},
+                    GbWindowL1Case{"BelowFourInitialPanels", 1023, 2, 2, 512 * 1024, 4, 4},
+                    GbWindowL1Case{"ExactlyFourInitialPanels", 1024, 2, 2, 512 * 1024, 4, 4},
+                    GbWindowL1Case{"PartialFifthPanelKeepsDefault", 1279, 2, 2, 512 * 1024, 4, 4},
+                    GbWindowL1Case{"CompleteFifthPanelChangesWindow", 1280, 2, 2, 512 * 1024, 4, 9},
+                    GbWindowL1Case{"AsymmetricWindowsUseLargerKL1", 512, 1, 2, 512 * 1024, 2, 4},
+                    GbWindowL1Case{"PartialThirdPanelKeepsDefault", 767, 1, 2, 512 * 1024, 2, 4},
+                    GbWindowL1Case{"CompleteThirdPanelChangesWindow", 768, 1, 2, 512 * 1024, 2, 9},
+                    GbWindowL1Case{"LargerAL1AlsoControlsReuse", 512, 2, 1, 512 * 1024, 2, 4},
+                    GbWindowL1Case{"FourBuffersExactlyFitL1", 768, 2, 2, 256 * 1024, 4, 4},
+                    GbWindowL1Case{"L1OneByteShortUsesTwoBuffers", 768, 2, 2, 256 * 1024 - 1, 2, 9}),
+    [](const testing::TestParamInfo<GbWindowL1Case>& info) { return info.param.name; });
+} // namespace
