@@ -60,13 +60,15 @@ static ge::graphStatus GroupNormV2InferShape(gert::InferShapeContext* context)
     // update mean and var shape
     const int64_t n_dim = x_shape->GetDim(N_IDX);
     if (x_shape->GetDim(0) == UNKNOWN_DIM_VALUE_) {
-        OP_LOGD(context->GetNodeName(), "Input shape is -1, set mean shape to (-1)");
+        OP_LOGD(context->GetNodeName(), "Input shape is -1, set mean shape to (-1, num_groups)");
         mean_shape->AppendDim(UNKNOWN_DIM_VALUE_);
+        mean_shape->AppendDim(*num_groups);
     } else if (IsUnknownRank(x_shape)) {
         OP_LOGD(context->GetNodeName(), "Input shape is -2, set mean shape to (-2)");
         mean_shape->AppendDim(UNKNOWN_RANK_DIM_VALUE_);
     } else {
-        mean_shape->AppendDim(*num_groups * n_dim);
+        mean_shape->AppendDim(n_dim);
+        mean_shape->AppendDim(*num_groups);
     }
     *var_shape = *mean_shape;
 

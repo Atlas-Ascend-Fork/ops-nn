@@ -33,8 +33,8 @@ TEST_F(GroupNormV2, group_norm_v2_infershape_test_1)
     op.UpdateInputDesc("x", create_desc({8, 16, 15, 15}, ge::DT_FLOAT16));
     op.SetAttr("num_groups", 8);
     std::vector<int64_t> expected_output_shape = {8, 16, 15, 15};
-    std::vector<int64_t> expected_mean_shape = {64};
-    std::vector<int64_t> expected_rstd_shape = {64};
+    std::vector<int64_t> expected_mean_shape = {8, 8};
+    std::vector<int64_t> expected_rstd_shape = {8, 8};
 
     // run rt 2.0
     Runtime2TestParam param{{"num_groups"}};
@@ -53,8 +53,8 @@ TEST_F(GroupNormV2, group_norm_v2_infershape_test_2)
     op.UpdateInputDesc("x", create_desc({-1, -1, -1, -1}, ge::DT_FLOAT16));
     op.SetAttr("num_groups", 8);
     std::vector<int64_t> expected_output_shape = {-1, -1, -1, -1};
-    std::vector<int64_t> expected_mean_shape = {-1};
-    std::vector<int64_t> expected_rstd_shape = {-1};
+    std::vector<int64_t> expected_mean_shape = {-1, 8};
+    std::vector<int64_t> expected_rstd_shape = {-1, 8};
 
     // run rt 2.0
     Runtime2TestParam param{{"num_groups"}};
