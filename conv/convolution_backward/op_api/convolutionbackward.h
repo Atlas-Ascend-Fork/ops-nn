@@ -202,6 +202,20 @@ aclnnStatus N2HOptimize(const aclTensor*& weight, const aclTensor*& outBackprop,
 
 void GetConv3DBackpropAdapterParam(const aclTensor* input, const aclIntArray* stride, const aclIntArray* padding,
                                    const aclIntArray* dilation, aclOpExecutor* executor, AdaptParam* params);
+// outputPadding是否全为0
+inline bool IsOutputPaddingAllZero(const aclIntArray* outputPadding)
+{
+    if (outputPadding == nullptr) {
+        return true;
+    }
+    for (uint64_t i = 0; i < outputPadding->Size(); ++i) {
+        if ((*outputPadding)[i] != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace l0op
 
 #endif // OP_API_OP_API_COMMON_INC_LEVEL0_OP_CONVOLUTIONBACKWARD_OP_H_

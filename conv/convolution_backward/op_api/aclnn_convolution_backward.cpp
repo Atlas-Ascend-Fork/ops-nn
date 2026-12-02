@@ -1761,14 +1761,7 @@ static aclnnStatus SliceGradInputByOutputPadding(const aclTensor*& gradInputTmp,
                                                  ConvolutionBackwardParams& params, aclOpExecutor* executor)
 {
     if (params.transposed && params.outputPadding != nullptr && Ops::NN::AclnnUtil::IsRegbase()) {
-        bool hasNonZeroOutputPadding = false;
-        for (uint64_t i = 0; i < params.outputPadding->Size(); ++i) {
-            if ((*params.outputPadding)[i] != 0) {
-                hasNonZeroOutputPadding = true;
-                break;
-            }
-        }
-        if (hasNonZeroOutputPadding) {
+        if (!IsOutputPaddingAllZero(params.outputPadding)) {
             auto tmpShape = gradInputTmp->GetViewShape();
             auto outputShape = outputTensor.gradInput->GetViewShape();
             FVector<int64_t> offsets(tmpShape.GetDimNum(), 0);

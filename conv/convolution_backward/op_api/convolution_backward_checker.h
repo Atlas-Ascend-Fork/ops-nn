@@ -149,6 +149,8 @@ bool CheckParamsValueAllZero(const aclIntArray* params);
 bool CheckParamsValue(const aclIntArray* params, bool isPad);
 // 需要调整
 void GetChannleIndex(const op::Shape& shape, const op::Format& format, int64_t& channelIndex);
+// 2D卷积的padding支持4维（上、下、左、右），此时单个维度的padding为上、下（或左、右）之和
+int64_t GetSpatialPadSize(const aclIntArray* padding, int64_t dimOrder);
 bool CheckResolutionGEKernelShape(const op::Shape& inputShape, const op::Shape& weightShape,
                                   const l0op::ConvolutionBackwardParams& params, int64_t dimIdx);
 void GetInputShapeSize(const op::Format& format, const op::Shape& shape, int64_t& shapeDVal, int64_t& shapeHVal,
@@ -210,20 +212,30 @@ public:
     bool CheckConvChannelAndGroup();
 
     bool CheckConvShapePlus();
+    bool CheckShapeWithOutputPadding(size_t inputDim, const op::Shape& inputShape, const op::Shape& weightShape,
+                                     const op::Shape& gradOutShape);
+    bool CheckShapeWithoutOutputPadding(size_t inputDim, const op::Shape& inputShape, const op::Shape& weightShape,
+                                        const op::Shape& gradOutShape);
 
     inline bool CheckNotNull();
 
-    bool CheckConv3DTransposedShape(const op::Shape& inputShape, const op::Shape& weightShape,
-                                    const op::Shape& gradOutShape);
+    bool CheckConv3DShapeWithOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                           const op::Shape& gradOutShape);
 
-    bool CheckConv3DNonTransposedShape(const op::Shape& inputShape, const op::Shape& weightShape,
-                                       const op::Shape& gradOutShape);
+    bool CheckConv3DShapeWithoutOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                              const op::Shape& gradOutShape);
 
-    bool CheckConv1DTransposedShape(const op::Shape& inputShape, const op::Shape& weightShape,
-                                    const op::Shape& gradOutShape);
+    bool CheckConv1DShapeWithOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                           const op::Shape& gradOutShape);
 
-    bool CheckConv2DTransposedShape(const op::Shape& inputShape, const op::Shape& weightShape,
-                                    const op::Shape& gradOutShape);
+    bool CheckConv2DShapeWithOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                           const op::Shape& gradOutShape);
+
+    bool CheckConv1DShapeWithoutOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                              const op::Shape& gradOutShape);
+
+    bool CheckConv2DShapeWithoutOutputPadding(const op::Shape& inputShape, const op::Shape& weightShape,
+                                              const op::Shape& gradOutShape);
 
     aclnnStatus CheckParamsFor8Bit();
 
