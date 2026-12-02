@@ -27,6 +27,8 @@ constexpr int64_t DIGIT_TEN = 10;
 constexpr int64_t SLICE_SIZE_256 = 256;
 constexpr int64_t SLICE_SIZE_512 = 512;
 constexpr int64_t DIGIT_EIGHT = 8;
+constexpr int64_t SCALE_ALG_PER_TOKEN = 3; // scale_alg = 3: NVFP4 per-token-scale mode
+constexpr int64_t ALIGNMENT_4 = 4;         // 4-element alignment for column block rounding
 
 constexpr int64_t BYTES_OF_OUTPUT_FP8_DB_BUFFER_TYPE = 2;
 constexpr int64_t BYTES_OF_OUTPUT_FP4_DB_BUFFER_TYPE = 1;
@@ -124,7 +126,7 @@ ge::graphStatus DynamicMxQuantTailAxisTiling::AutoTiling()
             }
         }
 
-        if (tilingParam_.scaleAlg == 3) {
+        if (tilingParam_.scaleAlg == SCALE_ALG_PER_TOKEN) {
             // NVFP4 compares actual block16 work: a 512-column slice and a short tail are not equal work.
             int64_t sliceSize = SLICE_SIZE_512;
             if (tilingParam_.rowNum * Ops::Base::CeilDiv(tilingParam_.colNum, sliceSize) <=
@@ -136,7 +138,7 @@ ge::graphStatus DynamicMxQuantTailAxisTiling::AutoTiling()
             int64_t maxColBlocks = Ops::Base::CeilDiv(maxColLen, tilingParam_.blockSize);
             if (maxColLen % tilingParam_.blockSize != 0) {
                 // Non-aligned rows follow the existing kernel's four-block UB footprint.
-                maxColBlocks = Ops::Base::CeilDiv(maxColBlocks, int64_t{4}) * 4;
+                maxColBlocks = Ops::Base::CeilDiv(maxColBlocks, ALIGNMENT_4) * ALIGNMENT_4;
             }
             delta = rowNormalBlockNum * maxColBlocks;
         }
@@ -164,7 +166,8 @@ void DynamicMxQuantTailAxisTiling::CalcTilingKeyForTail()
 {
     // 尾轴专用模板只区分 scaleAlg，roundMode 运行时从 TilingData 读取，dtype 由 kernel binary 的模板参数决定。
     // 33/65/97/161 分别对应 scaleAlg 0/1/2/3（NVFP4），scaleAlg 3 需映射为 TPL_SCALE_ALG_NVFP4。
-    uint64_t scaleAlg = tilingParam_.scaleAlg == 3 ? TPL_SCALE_ALG_NVFP4 : static_cast<uint64_t>(tilingParam_.scaleAlg);
+    uint64_t scaleAlg = tilingParam_.scaleAlg == SCALE_ALG_PER_TOKEN ? TPL_SCALE_ALG_NVFP4 :
+                                                                       static_cast<uint64_t>(tilingParam_.scaleAlg);
     uint64_t tilingKey = GET_TPL_TILING_KEY(TPL_TAIL_AXIS_QUANT_OPTI, scaleAlg, TPL_NOT_CARE_ROUND_MODE,
                                             TPL_NOT_CARE_SCALE);
     tilingParam_.tilingKey = tilingKey;
@@ -221,7 +224,8 @@ ge::graphStatus DynamicMxQuantTailAxisTiling::DoTiling()
     // 每个标准切片（1×256 元素）内的 block 数量：block32 为 8，block16（NVFP4）为 16
     int64_t blocksPerSlice = SLICE_SIZE_256 / tilingParam_.blockSize;
     // NVFP4 的倒数为 FP32（保边界乘法需 FP32 精度），其余场景为 uint16
-    int64_t bytesOfInverseScaleType = tilingParam_.scaleAlg == 3 ? sizeof(float) : BYTES_OF_INVERSE_SCALE_TYPE;
+    int64_t bytesOfInverseScaleType = tilingParam_.scaleAlg == SCALE_ALG_PER_TOKEN ? sizeof(float) :
+                                                                                     BYTES_OF_INVERSE_SCALE_TYPE;
     if (tilingParam_.dstType == ge::DT_FLOAT4_E2M1 || tilingParam_.dstType == ge::DT_FLOAT4_E1M2) { // Y FP4
         tilingParam_.maxUbBlockNum = (tilingParam_.ubSize - RESERVED_UB_SIZE) /
                                      (SLICE_SIZE_256 * (bytesInputDbBuffer + BYTES_OF_OUTPUT_FP4_DB_BUFFER_TYPE) +

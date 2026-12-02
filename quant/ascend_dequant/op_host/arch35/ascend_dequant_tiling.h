@@ -40,12 +40,8 @@
 //
 // =============================================================================
 
-#ifndef OPS_MATH_ASCEND_DEQUANT_OP_HOST_ARCH35_ASCEND_DEQUANT_TILING_ARCH35_H
-#define OPS_MATH_ASCEND_DEQUANT_OP_HOST_ARCH35_ASCEND_DEQUANT_TILING_ARCH35_H
-
-// Include the tiling data struct definition — this is shared between
-// host-side tiling and device-side kernel (same struct, different compilation).
-#include "../../op_kernel/arch35/ascend_dequant_tilingdata.h"
+#ifndef OPS_NN_ASCEND_DEQUANT_OP_HOST_ARCH35_ASCEND_DEQUANT_TILING_ARCH35_H
+#define OPS_NN_ASCEND_DEQUANT_OP_HOST_ARCH35_ASCEND_DEQUANT_TILING_ARCH35_H
 
 namespace optiling {
 

@@ -12,13 +12,11 @@
 // =============================================================================
 // ascend_dequant_package/op_host/ascend_dequant_infershape.cpp
 // =============================================================================
-//
 // ROLE: OP_IMPL InferShape / InferDataType V2 for AscendDequant.
 //   InferShape keeps the legacy behaviour: y.shape is x.shape, with no extra
 //   graph-mode rejection (dtype / rank / broadcast / declared y are validated
 //   by tiling on the real shapes). InferShapeRange copies x's shape range.
 //   InferDataType / InferFormat live in op_graph/ascend_dequant_graph_infer.cpp.
-//
 // =============================================================================
 
 #include <cstdint>
