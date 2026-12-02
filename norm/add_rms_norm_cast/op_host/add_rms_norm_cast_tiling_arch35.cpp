@@ -13,6 +13,7 @@
  * \brief
  */
 
+#include <cmath>
 #include <cstdint>
 
 #include "add_rms_norm_cast_tiling.h"
@@ -223,6 +224,15 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::SetInputParams()
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const float* epsilon = attrs->GetFloat(EPS_ATTR_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, epsilon);
+    // Reject non-finite or negative epsilon on the regbase path: epsilon < 0 cannot
+    // catch NaN (comparison is always false) or +Inf (+Inf >= 0 is true), both of
+    // which would pollute all outputs.
+    // Note: the non-regbase path (Tiling4AddRmsNormCast) still only rejects
+    // epsilon < 0; tightening it is a shared-path change pending owner review.
+    OP_CHECK_IF(!std::isfinite(*epsilon) || *epsilon < 0,
+                OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "epsilon", std::to_string(*epsilon).c_str(),
+                                          "a finite value greater than or equal to zero"),
+                return ge::GRAPH_FAILED);
     tilingParams.epsilon = *epsilon;
     tilingParams.needRun = true;
     // 全空输出由执行框架处理，不需要下发计算任务。
@@ -247,8 +257,11 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::GetShapeAttrsInfo()
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputDtype(), OP_LOGE_WITHOUT_REPORT(nodeName.c_str(), "The input dtype is invalid."),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ge::GRAPH_SUCCESS != SetInputParams(), OP_LOGE(nodeName.c_str(), "Set input shape failed."),
-                return ge::GRAPH_FAILED);
+    // SetInputParams already reports the concrete violation (EZ0024); the wrapper
+    // here only logs the propagation, so use OP_LOGE_WITHOUT_REPORT to avoid a
+    // second formal internal-error report (EZ9999) for the same failure.
+    OP_CHECK_IF(ge::GRAPH_SUCCESS != SetInputParams(),
+                OP_LOGE_WITHOUT_REPORT(nodeName.c_str(), "Set input shape failed."), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
