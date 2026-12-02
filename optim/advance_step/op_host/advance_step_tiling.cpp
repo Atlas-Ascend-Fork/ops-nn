@@ -543,7 +543,11 @@ ge::graphStatus AdvanceStepTilingHelper::PostTiling(AdvanceStepTilingData* tilin
 
 ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
 {
-    auto input0_storage_shape = context_->GetInputShape(0)->GetStorageShape();
+    const auto* checkedGetInputShape0 = context_->GetInputShape(0);
+    if (checkedGetInputShape0 == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    auto input0_storage_shape = checkedGetInputShape0->GetStorageShape();
     auto input1_storage_shape = context_->GetInputShape(1)->GetStorageShape();
     auto input2_storage_shape = context_->GetInputShape(2)->GetStorageShape();
     auto input3_storage_shape = context_->GetInputShape(3)->GetStorageShape();
