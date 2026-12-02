@@ -41,10 +41,11 @@
 namespace NsForeachDivList {
 using namespace AscendC;
 
-// High-precision divide (same mode as quant/dynamic_quant RegBase): the result is
-// bit-identical to the 0-ULP reference, so the CPU golden matches without any
-// subnormal pre-normalization. Subnormal operands are out of scope for this op.
-constexpr AscendC::Reg::DivSpecificMode FOREACH_DIV_LIST_HIGH_PRECISION = {AscendC::Reg::MaskMergeMode::ZEROING, true};
+// IEEE-754 0-ULP divide (all dtypes; 16-bit operands are unpacked to fp32 first):
+// the quotient is bit-identical to the correctly rounded reference, so the output
+// is byte-identical to the golden. Subnormal operands are out of scope.
+constexpr AscendC::Reg::DivSpecificMode FOREACH_DIV_LIST_0ULP = {AscendC::Reg::MaskMergeMode::ZEROING, false,
+                                                                 AscendC::DivAlgo::PRECISION_0ULP_FTZ_TRUE};
 
 template <typename T>
 struct DivListPolicy {
@@ -74,7 +75,7 @@ struct DivListPolicy {
                 mask = Reg::UpdateMask<float, Reg::RegTraitNumOne>(sreg);
                 ops::LoadOneTensorForDtypeT<T>(x1Addr, x1Reg, mask, i * VL);
                 ops::LoadOneTensorForDtypeT<T>(x2Addr, x2Reg, mask, i * VL);
-                Reg::Div<float, &FOREACH_DIV_LIST_HIGH_PRECISION>(outReg, x1Reg, x2Reg, mask);
+                Reg::Div<float, &FOREACH_DIV_LIST_0ULP>(outReg, x1Reg, x2Reg, mask);
                 ops::StoreOneTensorForDtypeT<T>(outAddr, outReg, mask, i * VL);
             }
         }
