@@ -56,51 +56,79 @@
   <tbody>
     <tr>
       <td>x</td>
-      <td>输入</td>
+      <td>输入（必选）</td>
       <td>输入数据（T，Batch, input_size）。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>w</td>
-      <td>输入</td>
-      <td>输入权重（input_size + hidden_size, 4 * hidden_size）。</td>
+      <td>weight_input</td>
+      <td>输入（必选）</td>
+      <td>输入到隐藏层的权重（input_size, 4 * hidden_size）。</td>
+      <td>FLOAT、FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>weight_hidden</td>
+      <td>输入（必选）</td>
+      <td>隐藏层到隐藏层的权重（hidden_size, 4 * hidden_size）。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>b</td>
-      <td>输入</td>
-      <td>输入偏置（4 * hidden_size）。</td>
+      <td>输入（可选）</td>
+      <td>可选的输入偏置（4 * hidden_size）。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>seq_length</td>
-      <td>输入</td>
+      <td>输入（可选）</td>
       <td>每个batch真实的长度，维度为（T，Batch, input_size）。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>init_h</td>
-      <td>输入</td>
+      <td>输入（可选）</td>
       <td>初始时刻的hidden state,维度为(1, batch_size, hidden_size)。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>init_c</td>
-      <td>输入</td>
+      <td>输入（可选）</td>
       <td>初始时刻的cell state,维度为(1, batch_size, hidden_size)。</td>
       <td>FLOAT、FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>mask</td>
-      <td>输入</td>
-      <td>输入的掩码矩阵。</td>
+      <td>wci</td>
+      <td>输入（可选）</td>
+      <td>输入门的peephole权重。</td>
       <td>FLOAT、FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>wcf</td>
+      <td>输入（可选）</td>
+      <td>遗忘门的peephole权重。</td>
+      <td>FLOAT、FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>wco</td>
+      <td>输入（可选）</td>
+      <td>输出门的peephole权重。</td>
+      <td>FLOAT、FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mask</td>
+      <td>输入（可选）</td>
+      <td>输入的掩码矩阵。</td>
+      <td>UINT8</td>
       <td>ND</td>
     </tr>
     <tr>

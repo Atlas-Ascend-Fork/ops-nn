@@ -58,51 +58,79 @@ English | [简体中文](./README.md)
   <tbody>
     <tr>
       <td>x</td>
-      <td>Input</td>
+      <td>Input (required)</td>
       <td>Input data (T, Batch, input_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>w</td>
-      <td>Input</td>
-      <td>Input weight (input_size + hidden_size, 4 * hidden_size).</td>
+      <td>weight_input</td>
+      <td>Input (required)</td>
+      <td>Input-to-hidden weight (input_size, 4 * hidden_size).</td>
+      <td>FLOAT, FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>weight_hidden</td>
+      <td>Input (required)</td>
+      <td>Hidden-to-hidden weight (hidden_size, 4 * hidden_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>b</td>
-      <td>Input</td>
-      <td>Input bias (4 * hidden_size).</td>
+      <td>Input (optional)</td>
+      <td>Optional input bias (4 * hidden_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>seq_length</td>
-      <td>Input</td>
+      <td>Input (optional)</td>
       <td>Actual length of each batch, with the dimensions (T, Batch, input_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>init_h</td>
-      <td>Input</td>
+      <td>Input (optional)</td>
       <td>Hidden state at the initial time step, with the dimensions (1, batch_size, hidden_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>init_c</td>
-      <td>Input</td>
+      <td>Input (optional)</td>
       <td>Cell state at the initial time step, with the dimensions (1, batch_size, hidden_size).</td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>mask</td>
-      <td>Input</td>
-      <td>Mask matrix of the input.</td>
+      <td>wci</td>
+      <td>Input (optional)</td>
+      <td>Input-gate peephole weight.</td>
       <td>FLOAT, FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>wcf</td>
+      <td>Input (optional)</td>
+      <td>Forget-gate peephole weight.</td>
+      <td>FLOAT, FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>wco</td>
+      <td>Input (optional)</td>
+      <td>Output-gate peephole weight.</td>
+      <td>FLOAT, FLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mask</td>
+      <td>Input (optional)</td>
+      <td>Mask matrix of the input.</td>
+      <td>UINT8</td>
       <td>ND</td>
     </tr>
     <tr>
