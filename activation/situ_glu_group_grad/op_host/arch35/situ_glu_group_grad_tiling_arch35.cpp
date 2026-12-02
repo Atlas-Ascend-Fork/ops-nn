@@ -254,17 +254,8 @@ ge::graphStatus SituGluGroupGradArch35Tiling::GetShapeAttrsInfo()
     activateLeft_ = (attrActivateLeft == nullptr || *attrActivateLeft) ? 1 : 0;
     auto* attrGroupListType = attrs->GetAttrPointer<int64_t>(GROUP_LIST_TYPE_ATTR_INDEX);
     groupListType_ = attrGroupListType == nullptr ? GROUP_LIST_TYPE_CUMSUM : *attrGroupListType;
-    // beta is a divisor in the SiTU formula (beta * tanh(gate / beta)); 0 would divide by zero
-    // and produce inf/NaN, so reject it explicitly instead of silently degrading the output.
-    // NaN/Inf must also be rejected: 1/inf folds to 0 and 0*inf yields NaN downstream.
-    OP_CHECK_IF(!std::isfinite(beta_) || beta_ == 0.0f,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "beta", std::to_string(beta_),
-                                                      "attr beta must be finite and non-zero"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!std::isfinite(linearBeta_),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "linear_beta",
-                                                      std::to_string(linearBeta_), "attr linear_beta must be finite"),
-                return ge::GRAPH_FAILED);
+    // beta/linearBeta 不做有限性/非零拦截，与同族 situ_glu 保持一致：属性按 float32 承载，
+    // 超出 float32 的值与 0 直接进入计算（遵循公式自然结果），由调用方保证取值合理。
     // group_list_type selects how the kernel reduces group_index to the total row count: the last
     // element (cumsum) or the sum of all elements (count). Any other value has no defined meaning.
     OP_CHECK_IF((groupListType_ != GROUP_LIST_TYPE_CUMSUM && groupListType_ != GROUP_LIST_TYPE_COUNT),
@@ -591,10 +582,12 @@ int64_t SituGluGroupGradArch35Tiling::AddWeightSize(int64_t totalSize, int64_t r
     if (!hasWeight_) {
         return totalSize;
     }
-    // weight queue (double buffered, fp32) plus the grad_weight per-row accumulator (single, fp32).
+    // weight queue (double buffered, fp32) plus the grad_weight per-row accumulator (single, fp32):
+    // one half for the compensated running sum and one half for its Kahan compensation term.
     int64_t weightBytes = SaturatingMul(RoundUp(rowFactor, B32_ALIGN_NUM), B32_BYTES);
     weightBytes = SaturatingMul(weightBytes, DOUBLE_BUFFER);
     int64_t accBytes = SaturatingMul(RoundUp(rowFactor, B32_ALIGN_NUM), B32_BYTES);
+    accBytes = SaturatingMul(accBytes, NUM_TWO);
     return SaturatingAdd(SaturatingAdd(totalSize, weightBytes), accBytes);
 }
 

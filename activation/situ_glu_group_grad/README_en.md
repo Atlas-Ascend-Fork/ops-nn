@@ -114,7 +114,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>beta</td>
       <td>Attribute</td>
-      <td><ul><li>Scaling coefficient of the SiTU gate part, which must be consistent with the forward SituGlu.</li><li>It must be a non-zero value; passing 0 returns a parameter validation failure.</li><li>The default value is 1.0.</li></ul></td>
+      <td><ul><li>Scaling coefficient of the SiTU gate part, which must be consistent with the forward SituGlu.</li><li>It must be a non-zero value.</li><li>The default value is 1.0.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -159,7 +159,7 @@ English | [简体中文](./README.md)
 
 - Non-contiguous tensors are supported.
 - beta, linear_beta, activate_left and dim must be consistent with the values used in the forward SituGlu call; otherwise the gradient result is incorrect.
-- beta must be a non-zero value; passing 0 returns a parameter validation failure.
+- beta must be a non-zero value.
 - Supported only on Ascend 950PR&950DT products (weight / group_index are optional inputs and grad_weight is a required output).
 - When group_index is passed, rows whose index ≥ realBs in grad_x and grad_weight are not written; the caller must clear them explicitly if strict zeros are required.
 - group_list_type must take a value from [0, 1]; any other value returns a parameter validation failure.

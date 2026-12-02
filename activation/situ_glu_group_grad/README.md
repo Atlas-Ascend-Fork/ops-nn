@@ -112,7 +112,7 @@
     <tr>
       <td>beta</td>
       <td>属性</td>
-      <td><ul><li>SiTU门控部分的缩放系数，需与前向SituGlu保持一致。</li><li>必须为非零值，传入0会返回参数校验失败。</li><li>默认值为1.0。</li></ul></td>
+      <td><ul><li>SiTU门控部分的缩放系数，需与前向SituGlu保持一致。</li><li>必须为非零值。</li><li>默认值为1.0。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -157,7 +157,7 @@
 
 - 支持非连续Tensor。
 - beta、linear_beta、activate_left、dim需与前向SituGlu调用时的取值一致，否则梯度结果不正确。
-- beta必须为非零值，传入0会返回参数校验失败。
+- beta必须为非零值。
 - 仅Ascend 950PR&950DT系列产品支持（weight / group_index为可选输入，grad_weight为必选输出）。
 - 传入group_index时，grad_x与grad_weight中行号 ≥ realBs的行不会被写入，调用方如需严格零值请自行清零。
 - group_list_type必须从[0, 1]中取值，传入其他值会返回参数校验失败。
