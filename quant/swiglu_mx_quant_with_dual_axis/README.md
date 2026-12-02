@@ -21,17 +21,27 @@
 
   **阶段1：SwiGLU激活函数**
 
-  <p style="text-align: center">
-  gate, hidden = split(x, axis=-1)
-  </p>
-  <p style="text-align: center">
-  swish = sigmoid(gate) * gate
-  </p>
-  <p style="text-align: center">
-  act = swish * hidden
-  </p>
+  - 当`activate_left=True`时：
 
-  其中，当`activate_left=True`时，左半部分为hidden，右半部分为gate；当`activate_left=False`时，右半部分为hidden，左半部分为gate。
+    $$
+    \text{hidden}, \text{gate} = \text{split}(x, \text{axis} = -1)
+    $$
+
+  - 当`activate_left=False`时：
+
+    $$
+    \text{gate}, \text{hidden} = \text{split}(x, \text{axis} = -1)
+    $$
+
+  - SwiGLU计算：
+
+    $$
+    \text{swish} = \text{sigmoid}(\text{hidden}) \cdot \text{hidden}
+    $$
+
+    $$
+    \text{act} = \text{swish} \cdot \text{gate}
+    $$
 
   **阶段2：双轴动态块量化**
 
@@ -107,7 +117,7 @@
     <tr>
       <td>activate_left</td>
       <td>属性</td>
-      <td>SwiGLU激活侧选择。True表示左半部分为hidden，右半部分为gate；False表示右半部分为hidden，左半部分为gate。默认值为True。</td>
+      <td>SwiGLU激活侧选择。True表示Swish作用于左半部分（左半部分为hidden，右半部分为gate）；False表示Swish作用于右半部分（右半部分为hidden，左半部分为gate）。默认值为True。</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -135,7 +145,7 @@
     <tr>
       <td>max_dtype_value</td>
       <td>属性</td>
-      <td>预留参数，scale_alg=2且dst_type=FLOAT4_E1M2时生效。<br>当前仅支持取值为0.0。</td>
+      <td>预留参数，当前版本未生效。<br>当前仅支持取值为0.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -172,13 +182,15 @@
 ## 约束说明
 
 - 输入x必须为2维张量，最后一维必须能被2整除（shape为[M, 2N]）。
+- 当dst_type为40/41（FLOAT4_E2M1/FLOAT4_E1M2）时，x的最后一维必须可被4整除。
+- 不支持空Tensor。
 - FP8输出类型（FLOAT8_E5M2/FLOAT8_E4M3FN）仅支持“rint”舍入模式；FP4输出类型（FLOAT4_E2M1/FLOAT4_E1M2）支持“rint”、“floor”、“round”舍入模式。
 - 当dst_type为FLOAT4_E2M1/FLOAT4_E1M2时，仅支持scale_alg=0（OCP实现）。
 - 当group_index存在时，采用cumsum模式，每个值表示对应group的行数累积值，group_index的每个元素值需要大于0且最后一个元素值要等于M。
 
 ## 调用说明
 
-| 调用方式 | 调用样例 | 说明 |
+| 调用方式 | 样例代码 | 说明 |
 | :------- | :------- | :--- |
-| aclnn调用 | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | 通过[aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis.md)接口方式调用SwigluMxQuantWithDualAxis算子。 |
+| aclnn API | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | 通过[aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis.md)接口方式调用SwigluMxQuantWithDualAxis算子。 |
 | 图模式 | - | 通过算子IR构图方式调用SwigluMxQuantWithDualAxis算子。 |
