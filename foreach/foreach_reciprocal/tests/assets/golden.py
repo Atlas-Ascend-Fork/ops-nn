@@ -53,17 +53,21 @@ def _torch_to_numpy(t):
     return t.numpy()
 
 
-def _remote_third_party(x, **kwargs):
+def _remote_third_party(x=None, **kwargs):
+    # 远端旧版 TTK 对 torch API 首参（名为 self）可能按关键字装配；统一兼容
+    # 位置参 / x= / self= 三种形式，避免 E2E third_party 因实例位冲突报
+    # "multiple values for argument 'self'"。
+    if x is None:
+        x = kwargs.pop("x", None)
+    if x is None:
+        x = kwargs.pop("self", None)
+    if x is None:
+        raise TypeError("_remote_third_party: first input is missing")
     return list(torch._foreach_reciprocal(x))
 
 
-class _TorchForeachReciprocalE2EImpl:
-    def __call__(self, *args, **kwargs):
-        return _remote_third_party(*args, **kwargs)
-
-
 _THIRD_PARTY = {"torch": _remote_third_party}
-_E2E_THIRD_PARTY = {"torch": _TorchForeachReciprocalE2EImpl}
+_E2E_THIRD_PARTY = {"torch": _remote_third_party}
 
 
 class ForeachReciprocalKernelSpec:
