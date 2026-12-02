@@ -23,6 +23,11 @@ const int32_t BUFFER_NUM = 1;
 // NORMAL 路径流水缓冲深度：MTE(搬入/搬出) 与向量计算重叠，缓解 MTE-bound 场景的访存延迟
 const int32_t U_BUFFER_NUM = 2;
 const int32_t BLOCK_SIZE = 32;
+// 薄 M 场景判定阈值（每行字节数）：行宽小于等于该值时 U 阶段 grad/u 走 block-strided DataCopyPad
+// 批处理搬运。薄行（N 很大、M 很小）逐行微片搬运（每行仅 m 个元素、不足 32B）产生海量 MTE 命令，
+// 是 MTE-bound 的根因；块批处理将整块 R 行一次搬运，源 GM 连续（byte 粒度 stride=0）、
+// 目的 UB 自动 32B 对齐成对齐行布局，消除逐行命令开销。
+const int32_t THIN_M_MAX_BYTES = 128;
 const int32_t CONFUSION_TRANSPOSE_ALIGHNED_NUM = 16;
 const int32_t CALC_SIZE = 256;
 const int32_t HALF_CALC_SIZE = CALC_SIZE / 2;

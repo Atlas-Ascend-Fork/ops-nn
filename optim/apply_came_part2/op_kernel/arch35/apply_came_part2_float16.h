@@ -136,6 +136,9 @@ private:
     float n_;
 
     float rcCoefficient_;
+    // 薄 M 单次归约安全判定：本块 min(r_out*rcCoefficient_) > 0 时补齐列 u=0/sqrt(正)=0，
+    // 整块单次 ReduceSum 安全；否则回退逐行归约（排除补齐列），避免 r_out≤0 时 NaN 污染 ssu
+    bool ssuSafe_;
     int64_t blockIdx_;
 
     // tiling data
@@ -244,7 +247,15 @@ __aicore__ inline void ApplyCamePart2Float16<T>::CalcWorkLocal()
 {
     constexpr int64_t ONE_REPEAT_MAX = 256;
     constexpr int64_t elementsPerRepeat = ONE_REPEAT_MAX / sizeof(T);
-    workLocalNeedSize_ = elementsPerRepeat / NUM_T_PER_BLOCK;
+    int64_t need = elementsPerRepeat / NUM_T_PER_BLOCK;
+    // 薄 M 安全路径整块单次 ReduceSum（dataCount = rRcNumPerLoop*cRcNumPerLoop 个 float，
+    // 1 repeat=64 float），workLocal 需容纳整块 repeat 数
+    if (tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) {
+        constexpr int64_t floatElemsPerRepeat = ONE_REPEAT_MAX / sizeof(float);
+        int64_t thinNeed = CeilDiv(tilingData_.rRcNumPerLoop * tilingData_.cRcNumPerLoop, floatElemsPerRepeat);
+        need = (thinNeed > need) ? thinNeed : need;
+    }
+    workLocalNeedSize_ = need;
 }
 
 template <typename T>
@@ -719,15 +730,29 @@ __aicore__ inline void ApplyCamePart2Float16<T>::CopyOutU(int rLoopIdx, int cLoo
         }
     } else {
         int64_t alignedCNum = NUM_T_PER_BLOCK * CeilDiv(curCNumInLoop, NUM_T_PER_BLOCK);
-        uint16_t blockCount = 1;
-        uint16_t blockLen = curCNumInLoop * sizeof(float);
-        uint16_t srcStride = 0;
-        uint16_t dstStride = 0;
-        AscendC::DataCopyParams dataCopyParams{blockCount, blockLen, srcStride, dstStride};
-        for (int64_t i = 0; i < curRNumInLoop; ++i) {
-            int64_t dstOffset = startOffset + i * tilingData_.m;
-            int64_t srcOffset = i * alignedCNum;
-            AscendC::DataCopyPad(uGm_[dstOffset], uLocal[srcOffset], dataCopyParams);
+        // 薄 M 场景（单列块、行内连续）：blockCount=R 一次搬出整块，UB 源对齐行写回 GM 连续行，
+        // 消除逐行 DataCopyPad 的 MTE 命令开销。UB 源行宽 = alignedCNum*4B（T 对齐单位元素数），
+        // 而 UB→GM DataCopyPad 源 stride 按 32B 粒度表达：求 srcStride 使
+        // DivCeil(srcStride*32 + blockLen, 32)*32 == alignedCNum*4（恒有整数解，区间长恰 32B）
+        if ((tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) && (startColumnNum == 0)) {
+            uint16_t blockCount = static_cast<uint16_t>(curRNumInLoop);
+            uint32_t blockLen = curCNumInLoop * sizeof(float);
+            int64_t target = alignedCNum * sizeof(float);
+            int64_t lBound = target - BLOCK_SIZE - blockLen;
+            int64_t srcStride = (lBound < 0) ? 0 : (lBound / BLOCK_SIZE + 1);
+            AscendC::DataCopyExtParams dataCopyExtParams{blockCount, blockLen, srcStride, 0, 0};
+            AscendC::DataCopyPad(uGm_[startOffset], uLocal, dataCopyExtParams);
+        } else {
+            uint16_t blockCount = 1;
+            uint16_t blockLen = curCNumInLoop * sizeof(float);
+            uint16_t srcStride = 0;
+            uint16_t dstStride = 0;
+            AscendC::DataCopyParams dataCopyParams{blockCount, blockLen, srcStride, dstStride};
+            for (int64_t i = 0; i < curRNumInLoop; ++i) {
+                int64_t dstOffset = startOffset + i * tilingData_.m;
+                int64_t srcOffset = i * alignedCNum;
+                AscendC::DataCopyPad(uGm_[dstOffset], uLocal[srcOffset], dataCopyParams);
+            }
         }
     }
 
@@ -755,20 +780,33 @@ __aicore__ inline void ApplyCamePart2Float16<T>::CopyInNotAlignedGrad(int rLoopI
     int64_t startColumnNum = cRcBlockOffset_ + cLoopIdx * tilingData_.cRcNumPerLoop;
     int64_t startOffset = startRowNum * tilingData_.m + startColumnNum;
     int64_t alignedCNumInLoop = NUM_T_PER_BLOCK * CeilDiv(curCNumInLoop, NUM_T_PER_BLOCK);
-    for (int64_t i = 0; i < curRNumInLoop; ++i) {
-        int64_t srcOffset = startOffset + i * tilingData_.m;
-        int64_t dstOffset = i * alignedCNumInLoop;
 
-        uint16_t blockCount = 1;
-        uint16_t blockLen = curCNumInLoop * sizeof(T);
-        uint16_t srcStride = 0;
-        uint16_t dstStride = 0;
-        AscendC::DataCopyParams dataCopyParams{blockCount, blockLen, srcStride, dstStride};
+    // 薄 M 场景（单列块、行内连续）：blockCount=R 一次搬运整块，源 GM 连续（byte 粒度 srcStride=0），
+    // 目的 UB 自动 32B 对齐成对齐行布局（每块右补 alignedCNumInLoop-curCNumInLoop 个元素）
+    if ((tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) && (startColumnNum == 0)) {
+        uint16_t blockCount = static_cast<uint16_t>(curRNumInLoop);
+        uint32_t blockLen = curCNumInLoop * sizeof(T);
+        AscendC::DataCopyExtParams dataCopyExtParams{blockCount, blockLen, 0, 0, 0};
         uint8_t leftPadding = 0;
         uint8_t rightPadding = alignedCNumInLoop - curCNumInLoop;
-        uint64_t paddingValue = 0;
-        AscendC::DataCopyPadParams padParams{true, leftPadding, rightPadding, paddingValue};
-        AscendC::DataCopyPad(gradLocal[dstOffset], gradGm_[srcOffset], dataCopyParams, padParams);
+        AscendC::DataCopyPadExtParams<T> dataCopyPadExtParams{true, leftPadding, rightPadding, static_cast<T>(0)};
+        AscendC::DataCopyPad(gradLocal, gradGm_[startOffset], dataCopyExtParams, dataCopyPadExtParams);
+    } else {
+        for (int64_t i = 0; i < curRNumInLoop; ++i) {
+            int64_t srcOffset = startOffset + i * tilingData_.m;
+            int64_t dstOffset = i * alignedCNumInLoop;
+
+            uint16_t blockCount = 1;
+            uint16_t blockLen = curCNumInLoop * sizeof(T);
+            uint16_t srcStride = 0;
+            uint16_t dstStride = 0;
+            AscendC::DataCopyParams dataCopyParams{blockCount, blockLen, srcStride, dstStride};
+            uint8_t leftPadding = 0;
+            uint8_t rightPadding = alignedCNumInLoop - curCNumInLoop;
+            uint64_t paddingValue = 0;
+            AscendC::DataCopyPadParams padParams{true, leftPadding, rightPadding, paddingValue};
+            AscendC::DataCopyPad(gradLocal[dstOffset], gradGm_[srcOffset], dataCopyParams, padParams);
+        }
     }
 
     inQueGrad_.EnQue(gradLocal);
@@ -798,18 +836,19 @@ template <typename T>
 __aicore__ inline void ApplyCamePart2Float16<T>::CopyInNotAlignedUc(int loopIdx, int64_t dataCount)
 {
     uint16_t blockCount = 1;
-    uint16_t blockLen = dataCount * sizeof(T);
-    uint16_t srcStride = 0;
-    uint16_t dstStride = 0;
-    AscendC::DataCopyParams dataCopyParams{blockCount, blockLen, srcStride, dstStride};
+    uint32_t blockLen = dataCount * sizeof(T);
+    AscendC::DataCopyExtParams dataCopyExtParams{blockCount, blockLen, 0, 0, 0};
     uint8_t leftPadding = 0;
     uint8_t rightPadding = NUM_T_PER_BLOCK * CeilDiv(dataCount, NUM_T_PER_BLOCK) - dataCount;
-    uint64_t paddingValue = 0;
-    AscendC::DataCopyPadParams padParams{true, leftPadding, rightPadding, paddingValue};
+    // c 补齐列填充 1：安全路径（r_out*coef>0）下 u 补齐列 = 0/sqrt(r_out*1*coef) = 0，
+    // 使整块单次归约只含有效平方和；不安全路径由 ReduceSumU 回退逐行归约排除补齐列
+    T padValue = (tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) ? static_cast<T>(1) :
+                                                                                         static_cast<T>(0);
+    AscendC::DataCopyPadExtParams<T> dataCopyPadExtParams{true, leftPadding, rightPadding, padValue};
 
     AscendC::LocalTensor<T> cLocal = inQueC_.AllocTensor<T>();
     int64_t offset = cRcBlockOffset_ + loopIdx * tilingData_.cRcNumPerLoop;
-    AscendC::DataCopyPad(cLocal, cOutGm_[offset], dataCopyParams, padParams);
+    AscendC::DataCopyPad(cLocal, cOutGm_[offset], dataCopyExtParams, dataCopyPadExtParams);
     inQueC_.EnQue(cLocal);
 }
 
@@ -951,6 +990,18 @@ __aicore__ inline void ApplyCamePart2Float16<T>::ComputeU(int64_t curRNumInLoop,
     AscendC::PipeBarrier<PIPE_V>();
     AscendC::Mul(ub3, uOutLocal, uOutLocal, dataCount);
     AscendC::PipeBarrier<PIPE_V>();
+    // 薄 M 安全判定：本块 r_out*coef 全>0 时补齐列 u=0/sqrt(正)=0，整块单次归约安全；
+    // 否则回退逐行归约，避免补齐列 NaN 污染 ssu。ub1(rc*coef)/ub2(sqrt) 在 Div 后已空闲
+    ssuSafe_ = false;
+    if (tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) {
+        AscendC::LocalTensor<float> minWork = reduceSumWorkQueue_.AllocTensor<float>();
+        AscendC::Muls(ub1, rLocal, rcCoefficient_, curRNumInLoop);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::ReduceMin(ub2, ub1, minWork, curRNumInLoop);
+        AscendC::PipeBarrier<PIPE_ALL>();
+        ssuSafe_ = ub2.GetValue(0) > 0;
+        reduceSumWorkQueue_.FreeTensor(minWork);
+    }
     ReduceSumU(ub3, dataCount, curRNumInLoop, oriCNum);
 
     outQueU_.EnQue<float>(uOutLocal);
@@ -965,16 +1016,28 @@ __aicore__ inline void ApplyCamePart2Float16<T>::ReduceSumU(AscendC::LocalTensor
     AscendC::LocalTensor<float> sumSquareUOutLocal = outQueSumSquareU_.AllocTensor<float>();
     AscendC::LocalTensor<float> workLocal = reduceSumWorkQueue_.AllocTensor<float>();
     int64_t alignedCNum = NUM_T_PER_BLOCK * CeilDiv(curCNumInLoop, NUM_T_PER_BLOCK);
-    // PERF-1 性能豁免：fp16/bf16 路径保留逐行 ReduceSum + GetValue 标量累加。
-    // 整块单次 ReduceSum 需 workLocal ≥ repeatTimes 个中间元素（每 128 元素一个 repeat），
-    // 当前 workLocal 按 legacy 口径仅 1 个 block（8 floats，见 CalcWorkLocal），仅满足逐行（≤1 repeat）归约；
-    // 扩容 workLocal 会改变既有 UB 预算，需 NPU 环境回归验证后另行调整。
-    float sum = 0;
-    for (int i = 0; i < curRNumInLoop; ++i) {
-        AscendC::ReduceSum(sumSquareUOutLocal, src[i * alignedCNum], workLocal, curCNumInLoop);
-        sum += sumSquareUOutLocal.GetValue(0);
+    // 薄 M 非对齐（存在补齐列）：补齐列 u² 在 r_out≤0 时为 NaN，不能参与整块归约
+    if (tilingData_.m * static_cast<int64_t>(sizeof(T)) <= THIN_M_MAX_BYTES) {
+        if (ssuSafe_) {
+            // 安全：补齐列 u=0/sqrt(r_out*coef)=0，整块单次归约即有效平方和
+            AscendC::ReduceSum(sumSquareUOutLocal, src, workLocal, dataCount);
+        } else {
+            // 不安全（r_out≤0 或符号异常）：逐行归约仅累加有效列，排除补齐列
+            float sum = 0;
+            for (int i = 0; i < curRNumInLoop; ++i) {
+                AscendC::ReduceSum(sumSquareUOutLocal, src[i * alignedCNum], workLocal, curCNumInLoop);
+                sum += sumSquareUOutLocal.GetValue(0);
+            }
+            sumSquareUOutLocal.SetValue(0, sum);
+        }
+    } else {
+        float sum = 0;
+        for (int i = 0; i < curRNumInLoop; ++i) {
+            AscendC::ReduceSum(sumSquareUOutLocal, src[i * alignedCNum], workLocal, curCNumInLoop);
+            sum += sumSquareUOutLocal.GetValue(0);
+        }
+        sumSquareUOutLocal.SetValue(0, sum);
     }
-    sumSquareUOutLocal.SetValue(0, sum);
     outQueSumSquareU_.EnQue<float>(sumSquareUOutLocal);
     reduceSumWorkQueue_.FreeTensor(workLocal);
 }
