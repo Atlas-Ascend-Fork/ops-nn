@@ -41,13 +41,17 @@ static const size_t REDUCTION_INDEX = 0;
 ge::graphStatus L1LossGradTiling::GetShapeAttrsInfo()
 {
     auto inputGradsDesc = context_->GetInputDesc(INPUT_GRADS_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputGradsDesc);
+    OP_CHECK_IF(inputGradsDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grads"),
+                return ge::GRAPH_FAILED);
     auto inputPredictDesc = context_->GetInputDesc(INPUT_PREDICT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputPredictDesc);
+    OP_CHECK_IF(inputPredictDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
+                return ge::GRAPH_FAILED);
     auto inputLabelDesc = context_->GetInputDesc(INPUT_LABEL_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputLabelDesc);
+    OP_CHECK_IF(inputLabelDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "label"),
+                return ge::GRAPH_FAILED);
     auto outputDesc = context_->GetOutputDesc(OUTPUT_Y_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
+    OP_CHECK_IF(outputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y"),
+                return ge::GRAPH_FAILED);
 
     ge::DataType inputGradsDtype = inputGradsDesc->GetDataType();
     ge::DataType inputPredictDtype = inputPredictDesc->GetDataType();
@@ -100,7 +104,8 @@ ge::graphStatus L1LossGradTiling::CaluateReduceElts()
     float reduceEltsTemp = 1.0;
 
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "attrs"),
+                return ge::GRAPH_FAILED);
 
     const char* reductionAttr = attrs->GetAttrPointer<char>(REDUCTION_INDEX);
     const char* reduction = reductionAttr != nullptr ? reductionAttr : "mean";
@@ -111,7 +116,8 @@ ge::graphStatus L1LossGradTiling::CaluateReduceElts()
 
     if (strcmp(reduction, "mean") == 0) {
         auto labelStorageShape = context_->GetInputShape(INPUT_LABEL_INDEX);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, labelStorageShape);
+        OP_CHECK_IF(labelStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "label"),
+                    return ge::GRAPH_FAILED);
         const gert::Shape& inputLabelShape = EnsureNotScalar(labelStorageShape->GetStorageShape());
         const size_t dimLen = inputLabelShape.GetDimNum();
         for (uint32_t i = 0; i < dimLen; i++) {
@@ -133,7 +139,8 @@ ge::graphStatus L1LossGradTiling::CaluateReduceElts()
 ge::graphStatus L1LossGradTiling::CheckGradsIsScalar()
 {
     auto gradsStorageShape = context_->GetInputShape(INPUT_GRADS_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradsStorageShape);
+    OP_CHECK_IF(gradsStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grads"),
+                return ge::GRAPH_FAILED);
     const gert::Shape& inputGradsShape = EnsureNotScalar(gradsStorageShape->GetStorageShape());
     if (inputGradsShape.GetDimNum() == 1 && inputGradsShape.GetDim(0) == 1) {
         this->inputGradsIsScalar_ = static_cast<uint32_t>(ATTR_IS_TRUE);
@@ -196,11 +203,15 @@ ge::graphStatus L1LossGradTiling::DoTiling()
 ge::graphStatus L1LossGradTiling::DoOpTiling()
 {
     OP_LOGD(context_->GetNodeName(), "L1LossGradTiling RunTiling enter.");
+    // 下层已正式首报，本层仅补日志并透传
     OP_CHECK_IF(CheckGradsIsScalar() == ge::GRAPH_FAILED,
-                OP_LOGE(context_->GetNodeName(), "check inputGrads is scalar failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "check inputGrads is scalar failed"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(CaluateReduceElts() == ge::GRAPH_FAILED,
-                OP_LOGE(context_->GetNodeName(), "get CalculateReduceElts failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(DoTiling() == ge::GRAPH_FAILED, OP_LOGE(context_, "DoTiling failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get CalculateReduceElts failed"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(DoTiling() == ge::GRAPH_FAILED, OP_LOGE_WITHOUT_REPORT(context_, "DoTiling failed"),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -221,11 +232,28 @@ static ge::graphStatus TilingPrepareForL1LossGrad(gert::TilingParseContext* cont
     return ge::GRAPH_SUCCESS;
 }
 
+// EZ1008 正式上报：合法输入下 Tiling 执行失败（Arglist: opName, reason）
+static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
 static ge::graphStatus Tiling4L1LossGrad(gert::TilingContext* tilingContextGen)
 {
+    if (tilingContextGen == nullptr) {
+        return ReportTilingFailure("L1LossGrad", "tiling context is nullptr");
+    }
     OP_LOGD(tilingContextGen->GetNodeName(), "Tiling4L1LossGrad rt2.0 is running.");
     auto compileInfo = static_cast<const L1LossGradCompileInfo*>(tilingContextGen->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContextGen, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(
+                    (tilingContextGen->GetNodeName() != nullptr ? tilingContextGen->GetNodeName() : "L1LossGrad"),
+                    "compile info"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(tilingContextGen, "Enter ascendc L1LossGradTiling");
     return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(tilingContextGen);
 }

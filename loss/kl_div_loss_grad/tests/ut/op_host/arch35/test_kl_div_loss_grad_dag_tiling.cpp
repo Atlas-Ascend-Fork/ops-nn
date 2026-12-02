@@ -595,3 +595,72 @@ TEST_F(KlDivLossGradDagTiling, kl_div_loss_grad_prepare_ascendc_success)
     EXPECT_GT(compileInfo.coreNum, 0U);
     EXPECT_GT(compileInfo.ubSize, 0U);
 }
+
+// A null tiling context is rejected by the Tiling4KlDivLossGrad guard with EZ1008 (tiling failure).
+TEST_F(KlDivLossGradDagTiling, kl_div_loss_grad_tiling_null_context_failed)
+{
+    std::string opType("KlDivLossGrad");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    EXPECT_EQ(tilingFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 负向：TilingPrepare 阶段平台核数为 0（SoCInfo 擦除 ai_core_cnt），
+// 命中 KlDivLossGradTilingPrepareAscendC 的 EZ1008 上报分支，应返回失败
+TEST_F(KlDivLossGradDagTiling, kl_div_loss_grad_prepare_ascendc_core_num_zero_failed)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+    socInfos.erase("ai_core_cnt");
+
+    optiling::KlDivLossGradCompileInfo compileInfo;
+    string compileInfoStr = R"({})";
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platFormInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    auto parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_TRUE(parseContext->GetPlatformInfo()->Init());
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(optiling::KlDivLossGradTilingPrepareAscendC(parseContext), ge::GRAPH_FAILED);
+}
+
+// 负向：TilingPrepare 阶段平台 UB 大小为 0（AICoreSpec 擦除 ub_size），
+// 命中 KlDivLossGradTilingPrepareAscendC 的 EZ1008 上报分支，应返回失败
+TEST_F(KlDivLossGradDagTiling, kl_div_loss_grad_prepare_ascendc_ub_size_zero_failed)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    map<string, string> socVersion;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics, socVersion);
+    aicoreSpec.erase("ub_size");
+
+    optiling::KlDivLossGradCompileInfo compileInfo;
+    string compileInfoStr = R"({})";
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platFormInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    auto parseContext = kernelHolder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_TRUE(parseContext->GetPlatformInfo()->Init());
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(optiling::KlDivLossGradTilingPrepareAscendC(parseContext), ge::GRAPH_FAILED);
+}

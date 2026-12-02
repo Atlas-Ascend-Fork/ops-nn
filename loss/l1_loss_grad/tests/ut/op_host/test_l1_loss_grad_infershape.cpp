@@ -101,3 +101,45 @@ TEST_F(L1LossGradTest, l1lossgrad_infershape_test4)
     Runtime2TestParam param{{"reduction"}};
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
 }
+
+// 错误码整改负向用例：必选输入 grads 的 shape 缺失（EZ0004）
+TEST_F(L1LossGradTest, l1lossgrad_infershape_null_grads_shape_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L1LossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    // grads(输入0)实例数置0，其余输入实例数一并置0防错位；GetInputShape(0)按下标越界规则返回空指针
+    gert::InferShapeContextFaker faker;
+    faker.SetOpType("L1LossGrad").IrInstanceNum({0, 0, 0}, {1});
+    auto holder = faker.Build();
+    ASSERT_EQ(holder.GetContext<gert::InferShapeContext>()->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：三输入 shape 不满足广播关系（EZ0010）
+TEST_F(L1LossGradTest, l1lossgrad_infershape_not_broadcastable_failed)
+{
+    ge::op::L1LossGrad op;
+    op.UpdateInputDesc("predict", create_desc({3, 4}, ge::DT_FLOAT));
+    op.UpdateInputDesc("grads", create_desc({3, 5}, ge::DT_FLOAT));
+    op.UpdateInputDesc("label", create_desc({3, 4}, ge::DT_FLOAT));
+
+    Runtime2TestParam param{{"reduction"}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferShape 入口 context 为空（EZ1008）
+TEST_F(L1LossGradTest, l1lossgrad_infershape_null_context_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L1LossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    EXPECT_EQ(inferShapeFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferDataType 入口 context 为空（EZ1008）
+TEST_F(L1LossGradTest, l1lossgrad_infer_dtype_null_context_failed)
+{
+    auto inferDtypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L1LossGrad")->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+    EXPECT_EQ(inferDtypeFunc(nullptr), ge::GRAPH_FAILED);
+}

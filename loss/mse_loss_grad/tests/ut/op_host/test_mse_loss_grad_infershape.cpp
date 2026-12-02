@@ -80,3 +80,52 @@ TEST_F(MseLossGradTest, mse_loss_grad_infer_data_type)
     EXPECT_EQ(context->GetInputDataType(0), input_x);
     EXPECT_EQ(context->GetOutputDataType(0), y_datatype);
 }
+
+// 错误码整改负向用例：必选输入 predict 的 shape 缺失（EZ0004）
+TEST_F(MseLossGradTest, mse_loss_grad_infer_shape_null_predict_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    // predict(输入0)实例数置0，其余输入实例数一并置0防错位；GetInputShape(0)按下标越界规则返回空指针
+    gert::InferShapeContextFaker faker;
+    faker.SetOpType("MseLossGrad").IrInstanceNum({0, 0, 0}, {1});
+    auto holder = faker.Build();
+    ASSERT_EQ(holder.GetContext<gert::InferShapeContext>()->GetInputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：三输入 shape 不满足广播关系（EZ0010）
+TEST_F(MseLossGradTest, mse_loss_grad_infer_shape_not_broadcastable_failed)
+{
+    ge::op::MseLossGrad op;
+
+    ge::DataType dtype = ge::DT_FLOAT;
+    ge::Format format = ge::FORMAT_ND;
+    auto predict_tensor = create_desc_with_ori({182, 4}, dtype, format, {182, 4}, format);
+    auto label_tensor = create_desc_with_ori({182, 5}, dtype, format, {182, 5}, format);
+
+    op.UpdateInputDesc("predict", predict_tensor);
+    op.UpdateInputDesc("label", label_tensor);
+    op.UpdateInputDesc("dout", predict_tensor);
+    op.SetAttr("reduction", "mean");
+
+    Runtime2TestParam param{{"reduction"}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferShape 入口 context 为空（EZ1008）
+TEST_F(MseLossGradTest, mse_loss_grad_infer_shape_null_context_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    EXPECT_EQ(inferShapeFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferDataType 入口 context 为空（EZ1008）
+TEST_F(MseLossGradTest, mse_loss_grad_infer_data_type_null_context_failed)
+{
+    auto inferDtypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLossGrad")->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+    EXPECT_EQ(inferDtypeFunc(nullptr), ge::GRAPH_FAILED);
+}

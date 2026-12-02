@@ -54,3 +54,56 @@ TEST_F(KlDivLossGradInfershapeTest, kl_div_loss_grad_test1)
 
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
+// 错误码整改负向用例：必选输入 shape 缺失（EZ0004，Parameter input of KlDivLossGrad is required）
+TEST_F(KlDivLossGradInfershapeTest, kl_div_loss_grad_null_input_shape_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("KlDivLossGrad")->infer_shape;
+    gert::Shape gradShape = {3, 4, 5};
+    gert::Shape output_shape = {};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 2)
+                      .IrInstanceNum({1, 0, 0})
+                      .InputShapes({&gradShape})
+                      .OutputShapes({&output_shape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    ASSERT_EQ(holder.GetContext<gert::InferShapeContext>()->GetInputShape(1), nullptr);
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：输出 shape 缺失（EZ0004，Parameter y of KlDivLossGrad is required）
+TEST_F(KlDivLossGradInfershapeTest, kl_div_loss_grad_null_output_shape_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("KlDivLossGrad")->infer_shape;
+    gert::Shape gradShape = {3, 4, 5};
+    gert::Shape inputShape = {3, 4, 5};
+    gert::Shape targetShape = {3, 4, 5};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .IrInstanceNum({1, 1, 1}, {0})
+                      .InputShapes({&gradShape, &inputShape, &targetShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    ASSERT_EQ(holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0), nullptr);
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferShape 入口 context 为空（EZ1008）
+TEST_F(KlDivLossGradInfershapeTest, kl_div_loss_grad_infer_shape_null_context_failed)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("KlDivLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    EXPECT_EQ(inferShapeFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例：InferDataType 入口 context 为空（EZ1008）
+TEST_F(KlDivLossGradInfershapeTest, kl_div_loss_grad_infer_dtype_null_context_failed)
+{
+    auto inferDtypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("KlDivLossGrad")->infer_datatype;
+    ASSERT_NE(inferDtypeFunc, nullptr);
+    EXPECT_EQ(inferDtypeFunc(nullptr), ge::GRAPH_FAILED);
+}

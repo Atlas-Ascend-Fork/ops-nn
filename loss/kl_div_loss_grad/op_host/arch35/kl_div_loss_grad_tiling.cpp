@@ -47,10 +47,21 @@ static const size_t REDUCTION_INDEX = 0;
 static const size_t LOGTARGET_INDEX = 1;
 static const std::map<std::string, uint32_t> STR_2_INT = {{"none", 0}, {"sum", 1}, {"mean", 2}, {"batchmean", 3}};
 
+// EZ1008 正式上报：合法输入下 Tiling 执行失败（Arglist: opName, reason）
+static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
 ge::graphStatus KlDivLossGradTiling::CalcInputDtype()
 {
     auto inputGradDesc = context_->GetInputDesc(INPUT_GRAD_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputGradDesc);
+    OP_CHECK_IF(inputGradDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grad"),
+                return ge::GRAPH_FAILED);
     this->inputGradDtype = inputGradDesc->GetDataType();
     OP_CHECK_IF(this->inputGradDtype != ge::DT_FLOAT16 && this->inputGradDtype != ge::DT_BF16 &&
                     this->inputGradDtype != ge::DT_FLOAT,
@@ -59,7 +70,8 @@ ge::graphStatus KlDivLossGradTiling::CalcInputDtype()
                 return ge::GRAPH_FAILED);
 
     auto inputInputDesc = context_->GetInputDesc(INPUT_INPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputInputDesc);
+    OP_CHECK_IF(inputInputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "input"),
+                return ge::GRAPH_FAILED);
     this->inputInputDtype = inputInputDesc->GetDataType();
     OP_CHECK_IF(this->inputInputDtype != ge::DT_FLOAT16 && this->inputInputDtype != ge::DT_BF16 &&
                     this->inputInputDtype != ge::DT_FLOAT,
@@ -68,7 +80,8 @@ ge::graphStatus KlDivLossGradTiling::CalcInputDtype()
                 return ge::GRAPH_FAILED);
 
     auto inputTargetDesc = context_->GetInputDesc(INPUT_TARGET_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputTargetDesc);
+    OP_CHECK_IF(inputTargetDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "target"),
+                return ge::GRAPH_FAILED);
     this->inputTargetDtype = inputTargetDesc->GetDataType();
     OP_CHECK_IF(this->inputTargetDtype != ge::DT_FLOAT16 && this->inputTargetDtype != ge::DT_BF16 &&
                     this->inputTargetDtype != ge::DT_FLOAT,
@@ -81,13 +94,17 @@ ge::graphStatus KlDivLossGradTiling::CalcInputDtype()
 ge::graphStatus KlDivLossGradTiling::CalcDiffDtype()
 {
     auto gradDesc = context_->GetInputDesc(INPUT_GRAD_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gradDesc);
+    OP_CHECK_IF(gradDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grad"),
+                return ge::GRAPH_FAILED);
     auto inputDesc = context_->GetInputDesc(INPUT_INPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
+    OP_CHECK_IF(inputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "input"),
+                return ge::GRAPH_FAILED);
     auto targetDesc = context_->GetInputDesc(INPUT_TARGET_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, targetDesc);
+    OP_CHECK_IF(targetDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "target"),
+                return ge::GRAPH_FAILED);
     auto outputYDesc = context_->GetOutputDesc(OUTPUT_Y_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputYDesc);
+    OP_CHECK_IF(outputYDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y"),
+                return ge::GRAPH_FAILED);
 
     this->inputGradDtype = gradDesc->GetDataType();
     this->inputInputDtype = inputDesc->GetDataType();
@@ -119,7 +136,8 @@ ge::graphStatus KlDivLossGradTiling::CalcDiffDtype()
 ge::graphStatus KlDivLossGradTiling::CalcOutputDtype()
 {
     auto outputYDesc = context_->GetOutputDesc(OUTPUT_Y_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputYDesc);
+    OP_CHECK_IF(outputYDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y"),
+                return ge::GRAPH_FAILED);
     this->outputYDtype = outputYDesc->GetDataType();
     OP_CHECK_IF(
         this->outputYDtype != ge::DT_FLOAT16 && this->outputYDtype != ge::DT_BF16 && this->outputYDtype != ge::DT_FLOAT,
@@ -138,11 +156,13 @@ ge::graphStatus KlDivLossGradTiling::CalcOutputDtype()
 ge::graphStatus KlDivLossGradTiling::CheckInputShape()
 {
     auto inputShape = context_->GetInputShape(INPUT_INPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputShape);
+    OP_CHECK_IF(inputShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "input"),
+                return ge::GRAPH_FAILED);
     const gert::Shape& selfShape = EnsureNotScalar(inputShape->GetStorageShape());
 
     auto outputShape = context_->GetOutputShape(OUTPUT_Y_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputShape);
+    OP_CHECK_IF(outputShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y"),
+                return ge::GRAPH_FAILED);
     const gert::Shape& outShape = EnsureNotScalar(outputShape->GetStorageShape());
 
     OP_CHECK_IF(selfShape != outShape,
@@ -159,7 +179,7 @@ float KlDivLossGradTiling::CalcReductionCof(const gert::Shape& inputLabelShape)
     float negReductionCof = -1.0f;
     int64_t dimVal = 1;
     auto attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE(context_->GetNodeName(), "attrs is nullptr"), return negReductionCof);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "attrs"), return negReductionCof);
 
     this->reducationStr = attrs->GetAttrPointer<char>(REDUCTION_INDEX);
     auto iter = STR_2_INT.find(this->reducationStr);
@@ -206,49 +226,55 @@ float KlDivLossGradTiling::CalcReductionCof(const gert::Shape& inputLabelShape)
 ge::graphStatus KlDivLossGradTiling::DoOpTiling()
 {
     if (context_ == nullptr) {
-        OP_LOGE("KlDivLossGrad", "Tiling context is null");
-        return ge::GRAPH_FAILED;
+        return ReportTilingFailure("KlDivLossGrad", "tiling context is null");
     }
     OP_LOGD(context_->GetNodeName(), "KlDivLossGradTiling RunTiling enter.");
 
-    OP_CHECK_IF(CalcInputDtype() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "get input dtype failed"),
-                return ge::GRAPH_FAILED);
+    // 下层 Calc* 已完成正式首报，本层仅补日志并透传
+    OP_CHECK_IF(CalcInputDtype() == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get input dtype failed"), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(CalcDiffDtype() == ge::GRAPH_FAILED,
-                OP_LOGE(context_->GetNodeName(), "get dtype failed, all input and output dtypes must be the same"),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "get dtype failed, all input and output dtypes must be the same"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(CalcOutputDtype() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "get output dtype failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CalcOutputDtype() == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get output dtype failed"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(CheckInputShape() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "check input shape failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CheckInputShape() == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "check input shape failed"), return ge::GRAPH_FAILED);
 
     auto input0Desc = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, input0Desc);
+    OP_CHECK_IF(input0Desc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grad"),
+                return ge::GRAPH_FAILED);
     ge::DataType input0DType = input0Desc->GetDataType();
 
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "attrs"),
+                return ge::GRAPH_FAILED);
 
     const bool* getLogtarget = attrs->GetAttrPointer<bool>(LOGTARGET_INDEX);
     this->logTarget_ = (getLogtarget != nullptr) ? *getLogtarget : false;
     OP_LOGD(context_->GetNodeName(), "logTarget is %d", static_cast<int32_t>(this->logTarget_));
     auto inputShape = context_->GetInputShape(INPUT_INPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputShape);
+    OP_CHECK_IF(inputShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "input"),
+                return ge::GRAPH_FAILED);
     auto inputLabelShape = EnsureNotScalar(inputShape->GetStorageShape());
     this->reducationCof_ = CalcReductionCof(inputLabelShape);
-    OP_CHECK_IF(
-        this->reducationCof_ < 0.0f,
-        OP_LOGE(context_->GetNodeName(), "reductionCof must be greater than 0, but got %f", this->reducationCof_),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(this->reducationCof_ < 0.0f,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "reductionCof must be greater than 0, but got %f",
+                                       this->reducationCof_),
+                return ge::GRAPH_FAILED);
     if (input0DType == ge::DT_FLOAT16 || input0DType == ge::DT_BF16) {
         OP_CHECK_IF(RunFp16BroadcastTiling(this->reducationCof_) == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "RunFp16BroadcastTiling failed. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                           "RunFp16BroadcastTiling failed. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
     } else if (input0DType == ge::DT_FLOAT) {
         OP_CHECK_IF(RunFp32BroadcastTiling(this->reducationCof_) == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "RunFp32BroadcastTiling failed. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                           "RunFp32BroadcastTiling failed. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "grad", ToString(input0DType).c_str(),
@@ -265,8 +291,8 @@ ge::graphStatus KlDivLossGradTiling::RunFp16BroadcastTiling(float reducationCof)
         BroadcastBaseTiling<KlDivLossGrad::KDLGLogTargetTrue<half, float>::OpDag> brcBaseTiling(context_);
         brcBaseTiling.SetScalar(reducationCof);
         OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(),
-                            "Do tiling failed for FP16 logTarget true. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                           "Do tiling failed for FP16 logTarget true. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
         this->tilingKey_ = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), LOG_TARGET_TRUE);
     } else {
@@ -274,7 +300,7 @@ ge::graphStatus KlDivLossGradTiling::RunFp16BroadcastTiling(float reducationCof)
         BroadcastBaseTiling<KlDivLossGrad::KDLGLogTargetFalse<half, float>::OpDag> brcBaseTiling(context_);
         brcBaseTiling.SetScalar(reducationCof);
         OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
         this->tilingKey_ = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), LOG_TARGET_FALSE);
     }
@@ -302,7 +328,7 @@ ge::graphStatus KlDivLossGradTiling::RunFp32BroadcastTiling(float reducationCof)
         BroadcastBaseTiling<KlDivLossGrad::KDLGLogTargetTrue<float, float>::OpDag> brcBaseTiling(context_);
         brcBaseTiling.SetScalar(reducationCof);
         OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
         this->tilingKey_ = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), LOG_TARGET_TRUE);
     } else {
@@ -310,7 +336,7 @@ ge::graphStatus KlDivLossGradTiling::RunFp32BroadcastTiling(float reducationCof)
         BroadcastBaseTiling<KlDivLossGrad::KDLGLogTargetFalse<float, float>::OpDag> brcBaseTiling(context_);
         brcBaseTiling.SetScalar(reducationCof);
         OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
                     return ge::GRAPH_FAILED);
         this->tilingKey_ = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), LOG_TARGET_FALSE);
     }
@@ -326,12 +352,14 @@ ge::graphStatus Tiling4KlDivLossGrad(gert::TilingContext* context)
 {
     OP_LOGD("TilingForKlDivLossGrad", "Enter TilingForKlDivLossGrad");
     if (context == nullptr) {
-        OP_LOGE("TilingForKlDivLossGrad", "Tiling context is nullptr");
-        return ge::GRAPH_FAILED;
+        return ReportTilingFailure("KlDivLossGrad", "tiling context is nullptr");
     }
 
     auto compileInfo = static_cast<const KlDivLossGradCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "KlDivLossGrad"), "compile info"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(context, "Enter ascendc KlDivLossGradTilingAscendC");
     return KlDivLossGradTilingAscendC(context);
 }
@@ -340,17 +368,22 @@ ge::graphStatus KlDivLossGradTilingPrepareAscendC(gert::TilingParseContext* cont
 {
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     auto compileInfo = context->GetCompiledInfo<KlDivLossGradCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "KlDivLossGrad"), "platform info"),
+                return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->coreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "get core num failed, core num: %lu", compileInfo->coreNum),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "get core num failed, core num: " + std::to_string(compileInfo->coreNum)),
                 return ge::GRAPH_FAILED);
 
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
     OP_CHECK_IF((compileInfo->ubSize <= 0),
-                OP_LOGE(context->GetNodeName(), "get ub size failed, ub size: %lu bytes", compileInfo->ubSize),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "get ub size failed, ub size: " + std::to_string(compileInfo->ubSize) + " bytes"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

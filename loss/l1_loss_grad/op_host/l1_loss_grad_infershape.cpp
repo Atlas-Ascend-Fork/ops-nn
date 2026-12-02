@@ -16,6 +16,18 @@
 #include "log/log.h"
 #include "op_common/op_host/infershape_broadcast_util.h"
 
+namespace {
+// EZ1008 正式上报：入口 context 为空属于框架调用异常（Arglist: opName, reason）
+ge::graphStatus ReportInfershapeFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+} // namespace
+
 using namespace ge;
 using namespace Ops::Base;
 namespace ops {
@@ -23,23 +35,39 @@ constexpr size_t THREE_NUM_INPUT = 3;
 
 static ge::graphStatus Infershape4BroadcastByThree(gert::InferShapeContext* context)
 {
+    if (context == nullptr) {
+        return ReportInfershapeFailure("L1LossGrad", "infershape context is nullptr");
+    }
+    static const char* inputNames[THREE_NUM_INPUT] = {"grads", "predict", "label"};
     std::vector<const gert::Shape*> broadcastShapes;
     for (size_t i = 0; i < THREE_NUM_INPUT; ++i) {
         auto inShape = context->GetInputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, inShape);
+        OP_CHECK_IF(inShape == nullptr,
+                    OP_LOGE_WITH_INVALID_INPUT(
+                        (context->GetNodeName() != nullptr ? context->GetNodeName() : "L1LossGrad"), inputNames[i]),
+                    return ge::GRAPH_FAILED);
         broadcastShapes.push_back(inShape);
     }
     auto outShape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    OP_CHECK_IF(
+        outShape == nullptr,
+        OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() != nullptr ? context->GetNodeName() : "L1LossGrad"), "y"),
+        return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(!BroadcastShape(broadcastShapes, outShape),
-                OP_LOGE(context->GetNodeName(), "L1LossGrad BroadcastShape failed!"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "grads, predict and label",
+                                                       ToString(broadcastShapes).c_str(),
+                                                       "shapes of grads, predict and label must be broadcastable"),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus InferDataTypeOutSameInput(gert::InferDataTypeContext* context)
 {
+    if (context == nullptr) {
+        return ReportInfershapeFailure("L1LossGrad", "infer dtype context is nullptr");
+    }
     auto xDtype = context->GetInputDataType(0);
     context->SetOutputDataType(0, xDtype);
     return ge::GRAPH_SUCCESS;
