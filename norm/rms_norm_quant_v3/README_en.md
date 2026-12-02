@@ -163,6 +163,8 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- Graph shape inference allows unknown dimensions (`-1`) and unknown rank (`[-2]`). Before execution, all shapes must be resolved to concrete shapes that satisfy the parameter and product constraints.
+
 - When the input shape and data type constraints are satisfied, `x` supports an empty tensor and all valid outputs are empty tensors, and the GE framework does not execute the Kernel; the disabled `y2` and `rstd` are also deduced as empty tensors. The scenario where `output_rstd` is True and `rstd` is non-empty after reduction is not supported.
 
 - <term>Ascend 950PR&950DT products</term>:

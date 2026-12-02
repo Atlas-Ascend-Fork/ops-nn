@@ -161,6 +161,8 @@
 
 ## 约束说明
 
+- 图推导阶段允许存在未知维度（`-1`）和未知rank（`[-2]`）。实际执行前，须具体化为满足参数说明及对应产品约束的shape。
+
 - 满足输入shape、数据类型约束时，支持`x`为空Tensor且所有有效输出均为空Tensor，GE框架不执行Kernel；未启用的`y2`、`rstd`也推导为空Tensor。`output_rstd`为True且规约后`rstd`非空的场景不支持。
 
 - <term>Ascend 950PR&950DT系列产品</term>：

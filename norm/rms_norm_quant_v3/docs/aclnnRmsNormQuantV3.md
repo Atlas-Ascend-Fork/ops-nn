@@ -329,6 +329,8 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 ## 约束说明
 
+- 本接口接收具体的Tensor shape。图定义中的`-1`（未知维度）和`[-2]`（未知rank）须在调用本接口前具体化，不能作为实际维长传入。
+
 - 空Tensor是shape中存在0的Tensor，不等同于空指针或标量。满足其余shape、数据类型约束时，支持`x`与所有有效输出均为空Tensor：`outputRstd`为False时只要求`y`为空；为True时还要求`rstd`为空。例如，`x`为`[0,H]`时支持空输出；`x`为`[B,0]`且`B>0`、`outputRstd`为True时不支持。合法空输出场景的第一段接口返回0字节workspace，第二段接口不执行计算。
 
 <!-- npu="950" id7 -->
