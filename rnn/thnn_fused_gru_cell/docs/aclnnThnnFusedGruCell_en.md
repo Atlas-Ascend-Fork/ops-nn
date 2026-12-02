@@ -222,18 +222,24 @@ aclnnStatus aclnnThnnFusedGruCell(
       <td>A null pointer exists in inputGates, hiddenGates, hx, hyOut, storageOut, or executor.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data type of an input is outside the supported range, for example, the data type is not one of BFLOAT16, FLOAT16, and FLOAT, or the data types of the tensors are inconsistent.</td>
     </tr>
     <tr>
       <td>The rank of an input shape does not meet the constraint, for example, the rank of the gate matrix, hx, hyOut, or storageOut is not equal to 2, or the rank of a bias is not equal to 1.</td>
     </tr>
     <tr>
-      <td>The second dimension of the gate matrices (inputGates and hiddenGates) is not equal to 3H.</td>
+      <td>The shapes of the gate matrices (inputGates and hiddenGates) are invalid: they must be identical and equal to (B, 3H) derived from hx, that is, dimension 0 equals dimension 0 of hx and dimension 1 equals 3 × dimension 1 of hx.</td>
+    </tr>
+    <tr>
+      <td>The shape of an output tensor is invalid: the shape of hyOut is not (B, H) (the same as hx), or the shape of storageOut is not (B, 5H).</td>
     </tr>
     <tr>
       <td>The number of elements of a bias (inputBiasOptional and hiddenBiasOptional) is not equal to 3H when it is not empty.</td>
+    </tr>
+    <tr>
+      <td>The data format of an input or output is not ND.</td>
     </tr>
   </tbody></table>
 
@@ -278,7 +284,7 @@ The example code is as follows. The example is the scenario of FLOAT input with 
 #include <cstdio>
 #include <vector>
 #include "acl/acl.h"
-#include "aclnn_thnn_fused_gru_cell.h"
+#include "aclnnop/aclnn_thnn_fused_gru_cell.h"
 
 #define CHECK_ACL(call)                                                          \
     do {                                                                         \
