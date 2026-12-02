@@ -662,7 +662,7 @@ public:
 
                         RegTensor<float> regMean, regRstd, regGamma, regDbetaTmp, regDgammaTmp, regDy, regX;
                         RegTensor<float> regU, regP, regQ, regT, regDx;
-                        RegTensor<float> rhiReg, rlo, dbetaOverR, pMag;
+                        RegTensor<float> rhiReg, rlo, dbetaOverR, pMag, regRstdGamma;
                         MaskReg pFinite;
                         // 与 golden/torch 同构：dx = ((dy - dbeta/R) - (xhat*dgamma)/R) * gamma * rstd；
                         // 除法用 (rhi + rlo) 的 FMA 形式（单次舍入，等价真除法），rlo 按**精确整数 R**
@@ -682,6 +682,12 @@ public:
                                                                                   pregMaskAll);
                             MulAddDst<float, MicroAPI::MaskMergeMode::ZEROING>(dbetaOverR, regDbetaTmp, rhiReg,
                                                                                pregMaskAll);
+                            // dx 的末尾是 * gamma 再 * rstd：把两者合成一次乘法（每通道算 rstd*gamma
+                            // 一次，摊到整条 R 上可忽略），逐元素链由 8 次舍入降为 7 次。
+                            // 只在两者都有限且乘积不溢出时与逐次相乘逐位等价；rangebound 的非有限输入下
+                            // 0*Inf / Inf*0 仍得 NaN，与逐次相乘形态一致。改动使 dx 变化 <=1 ULP，
+                            // 需 390 条精度全集确认。
+                            Mul<float, MicroAPI::MaskMergeMode::ZEROING>(regRstdGamma, regRstd, regGamma, pregMaskAll);
 
                             uint32_t sreg = curR0Len;
                             for (uint16_t j = 0; j < loopNum; j++) { // r0
@@ -701,8 +707,7 @@ public:
                                     Mul<float, MicroAPI::MaskMergeMode::ZEROING>(regQ, regP, rlo, pFinite);
                                     MulAddDst<float, MicroAPI::MaskMergeMode::ZEROING>(regQ, regP, rhiReg, pregMask);
                                     Sub<float, MicroAPI::MaskMergeMode::ZEROING>(regT, regU, regQ, pregMask);
-                                    Mul<float, MicroAPI::MaskMergeMode::ZEROING>(regT, regT, regGamma, pregMask);
-                                    Mul<float, MicroAPI::MaskMergeMode::ZEROING>(regDx, regT, regRstd, pregMask);
+                                    Mul<float, MicroAPI::MaskMergeMode::ZEROING>(regDx, regT, regRstdGamma, pregMask);
 
                                     StoreOneTensor<DY_DTYPE>(dxLocal, regDx, pregMask, offset);
                                 }

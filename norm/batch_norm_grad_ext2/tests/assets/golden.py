@@ -552,7 +552,12 @@ def batch_norm_grad_ext2_golden(
         dx_cr.reshape((channels, nchw_shape[0]) + tuple(nchw_shape[2:])), 0, 1
     )
     with np.errstate(over="ignore", invalid="ignore"):
-        dx = _from_nchw_like_np(dx_nchw, data_format).astype(dx_dtype, copy=False)
+        # dx 的参照值保留 fp32 精度（本算子输出只有 fp16/fp32，故等价于固定 fp32）：
+        # 若随声明 dtype 舍到 fp16，cross_check 分母 rms(GPU−golden) 会被抹成 0，
+        # 单个元素差 1 个 fp16 ULP 就会让 rmse_ratio 放大到数百倍（实测 928）。
+        dx = _from_nchw_like_np(dx_nchw, data_format).astype(
+            np.promote_types(dx_dtype, np.float32), copy=False
+        )
 
     empty = np.empty((0,), dtype=np.float32)
     return [dx, dscale_out, doffset_out, empty, empty]
