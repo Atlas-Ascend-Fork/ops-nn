@@ -60,10 +60,16 @@ _DST_TYPES = {
 _TOLERANCE = {
     "int8": {"standard": "quant"},
     "int4": {"standard": "quant"},
-    "int32": {"standard": "quant", "packed_dtype": "int4"},
-    "float8_e4m3fn": {"standard": "requant"},
-    "float8_e5m2": {"standard": "requant"},
-    "hifloat8": {"standard": "requant"},
+    # int32 是 8 个 int4 nibble 的打包载体，TTK 不允许 quant 声明在 int32 上；
+    # 这里用 close 占位，打包字在 _per_dtype_compare 中拆 nibble 后按 quant 判定。
+    "int32": {"standard": "close", "packed_dtype": "int4"},
+    # requant 是 CLI 专用别名，写进 Spec.tolerance 会 InvalidSpecError；
+    # 这里只放官方标准占位，浮点低位宽的实际判据由 _per_dtype_compare 逐 dtype
+    # 路由回 requant（int→quant、fp16/bf16/fp32→stat_rel_err），保持逐 dtype
+    # 语义，不使用全局 --compare requant。
+    "float8_e4m3fn": {"standard": "close"},
+    "float8_e5m2": {"standard": "close"},
+    "hifloat8": {"standard": "close"},
     "float16": {"standard": "stat_rel_err"},
     "bfloat16": {"standard": "stat_rel_err"},
     "float32": {"standard": "stat_rel_err"},
@@ -445,3 +451,79 @@ class TorchTestSpec:
     golden = torch_api
     tolerance = _TOLERANCE
     third_party = {"torch": _independent(torch_api)}
+
+
+# ---- Per-dtype compare hook -------------------------------------------------
+# TTK v3.0.0 only accepts official standards in Spec.tolerance and treats
+# requant as a CLI-only alias (--compare).  A global --compare requant would
+# apply |diff|<=1 to fp16/bf16 outputs too, which is wrong.  Implement the
+# per-dtype routing in a TestSpec compare hook instead: FP8/HiFloat8 stay on
+# requant, integer outputs on quant, and fp16/bf16/fp32 keep stat_rel_err.
+# Placeholder slots (golden=None / sentinels) are delegated to TTK's own
+# validate_outputs so suppressed outputs pass through unchanged.
+_PER_DTYPE_STANDARD = {
+    "int8": "quant",
+    "int4": "quant",
+    "int32": "int4_packed",
+    "float8_e4m3fn": "requant",
+    "float8_e5m2": "requant",
+    "hifloat8": "requant",
+    "float16": "stat_rel_err",
+    "bfloat16": "stat_rel_err",
+    "float32": "stat_rel_err",
+}
+
+
+def _unpack_int4(words):
+    """quint4x2 输出：每个 int32 从低 nibble 起存 8 个有符号 int4。"""
+    raw = np.asarray(
+        words.detach().cpu() if hasattr(words, "detach") else words
+    ).astype(np.uint32)
+    nibbles = np.stack([(raw >> s) & 0xF for s in range(0, 32, 4)], axis=-1)
+    nibbles = nibbles.reshape(raw.shape[:-1] + (raw.shape[-1] * 8,))
+    signed = nibbles.astype(np.int8)
+    return np.where(nibbles >= 8, signed - 16, signed).astype(np.int8)
+
+
+def _per_dtype_compare(*arrays, **kwargs):
+    from ttk.core_modules.common.comparison.comparison import validate_outputs
+    from ttk.core_modules.common.comparison.registry import get_comparison
+    from ttk.core_modules.common.comparison.resolve import THRESHOLDS
+    from ttk.utilities.dtypes import dtype_to_name
+
+    half = len(arrays) // 2
+    outputs, goldens = arrays[:half], arrays[half:]
+    verdict = validate_outputs(outputs, goldens)
+    results = []
+    for idx, (out, gold) in enumerate(zip(outputs, goldens)):
+        entry = verdict.per_output[idx]
+        if entry != "VALID":
+            precision, ok = entry
+            results.append(
+                {"pass": True if ok is None else bool(ok), "precision": precision}
+            )
+            continue
+        name = dtype_to_name(out.dtype)
+        token = _PER_DTYPE_STANDARD.get(name, "close")
+        if token == "int4_packed":
+            precision, log, ok, metrics = get_comparison("quant")(
+                _unpack_int4(out), _unpack_int4(gold), idx, "int4", {}
+            ).compare()
+        else:
+            params = {"threshold": THRESHOLDS[name]} if token == "stat_rel_err" else {}
+            precision, log, ok, metrics = get_comparison(token)(
+                out, gold, idx, out.dtype, params
+            ).compare()
+        results.append(
+            {"pass": ok, "precision": precision, "error_info": log, "metrics": metrics}
+        )
+    return results
+
+
+# compare_with_hooks is the single comparison entry for kernel/aclnn/geir/e2e,
+# so bind the hook on every Spec that can resolve for this operator.
+NativeV1TestSpec.compare = staticmethod(_per_dtype_compare)
+NativeV2TestSpec.compare = staticmethod(_per_dtype_compare)
+AclnnV1TestSpec.compare = staticmethod(_per_dtype_compare)
+AclnnV2TestSpec.compare = staticmethod(_per_dtype_compare)
+TorchTestSpec.compare = staticmethod(_per_dtype_compare)
