@@ -85,7 +85,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td>支持空Tensor。</td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
      <tr>
@@ -95,7 +95,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td><ul><li>支持空Tensor。</li><li>shape和数据类型需要与gradOutput保持一致。</li></ul></td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
       <tr>
@@ -115,7 +115,7 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td><ul><li>shape需要与gradOutput、output一致。</li><li>FLOAT16、FLOAT32、BFLOAT16不需要额外申请空间，其他数据类型通过自动cast能力支持，但会额外申请空间。</li></ul></td>
       <td>FLOAT16、FLOAT32、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
       <tr>
@@ -169,8 +169,8 @@ aclnnStatus aclnnLogSoftmaxBackward(
       <td>传入的gradOutput、output、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>gradOutput、output、out的shape不一致。</td>
     </tr>
     <tr>
@@ -182,6 +182,12 @@ aclnnStatus aclnnLogSoftmaxBackward(
     <tr>
       <td>output不是支持的数据类型。</td>
     </tr>
+      <tr>
+        <td>gradOutput、output或out的数据格式不在支持的范围之内。</td>
+      </tr>
+        <tr>
+          <td>gradOutput或output的shape超过8维。</td>
+        </tr>
   </tbody></table>
 
 ## aclnnLogSoftmaxBackward

@@ -87,14 +87,14 @@ aclnnStatus aclnnLogSoftmax(
       <td>支持空Tensor。</td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
       <tr>
       <td>dim（int64_t）</td>
       <td>输入</td>
       <td>需要做LogSoftmax的轴。</td>
-      <td>-</td>
+      <td>取值范围[-dim_num, dim_num-1]（dim_num为self的shape维度）。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -107,7 +107,7 @@ aclnnStatus aclnnLogSoftmax(
       <td><ul><li>数据类型是self可转换的数据类型。</li><li>输出shape应该与输入shape一致。</li></ul></td>
       <td>FLOAT16、FLOAT32、DOUBLE、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
        <tr>
@@ -162,15 +162,19 @@ aclnnStatus aclnnLogSoftmax(
       <td>传入的self、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-    </tr>
-    <tr>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>dim值不在self维度范围内。</td>
     </tr>
-    <tr>
+        <tr>
       <td>self和out的dtype不是支持的数据类型。</td>
     </tr>
+      <tr>
+        <td>self或out的shape超过8维。</td>
+      </tr>
+      <tr>
+        <td>self或out的数据格式不在支持的范围之内。</td>
+      </tr>
   </tbody></table>
 
 ## aclnnLogSoftmax

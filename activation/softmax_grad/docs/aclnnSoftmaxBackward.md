@@ -103,7 +103,7 @@ aclnnStatus aclnnSoftmaxBackward(
       <td>dim（int64_t）</td>
       <td>输入</td>
       <td>Softmax函数的维度。</td>
-      <td>-</td>
+      <td>取值范围[-dim_num, dim_num-1]（dim_num为gradOutput的shape维度）。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -167,8 +167,8 @@ aclnnStatus aclnnSoftmaxBackward(
       <td>传入的gradOutput、output、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>dim值不在gradOutput维度范围内。</td>
     </tr>
     <tr>
@@ -177,6 +177,12 @@ aclnnStatus aclnnSoftmaxBackward(
     <tr>
       <td>output不是支持的数据类型。</td>
     </tr>
+      <tr>
+        <td>gradOutput、output或out的数据格式不在支持的范围之内。</td>
+      </tr>
+        <tr>
+          <td>gradOutput的shape超过8维。</td>
+        </tr>
     <tr>
       <td>gradOutput、output、out的shape不一致。</td>
     </tr>

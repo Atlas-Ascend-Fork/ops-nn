@@ -188,8 +188,8 @@ aclnnStatus aclnnLinalgVectorNorm(
       <td>传入的self、ord、dims或out参数是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>dims超过[-N, N-1] (N表示self的维度)。</td>
     </tr>
     <tr>
@@ -198,6 +198,9 @@ aclnnStatus aclnnLinalgVectorNorm(
     <tr>
       <td>dtype数据类型与out数据类型不一致。</td>
     </tr>
+      <tr>
+        <td>self或out的数据格式不在支持的范围之内。</td>
+      </tr>
     <tr>
       <td>dims中数值重复。</td>
     </tr>

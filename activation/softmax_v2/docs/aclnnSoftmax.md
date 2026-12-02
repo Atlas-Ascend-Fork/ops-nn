@@ -162,16 +162,25 @@ aclnnStatus aclnnSoftmax(
       <td>传入的self、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>dim的类型不是int。</td>
     </tr>
     <tr>
       <td>dim值不在self维度范围内。</td>
     </tr>
     <tr>
-      <td>self的数据类型不在支持的范围内。</td>
+      <td>self、out的数据类型不在支持的范围内。</td>
     </tr>
+      <tr>
+        <td>self或out的数据格式不在支持的范围之内。</td>
+      </tr>
+      <tr>
+        <td>self或out的shape超过8维。</td>
+      </tr>
+      <tr>
+        <td>self和out的shape不一致。</td>
+      </tr>
   </tbody></table>
 
 ## aclnnSoftmax

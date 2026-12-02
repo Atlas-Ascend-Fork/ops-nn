@@ -209,10 +209,13 @@ aclnnStatus aclnnNorm(
       <td>传入的self、pScalar、dim或out参数是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
-      <td>self的数据格式不在支持的范围之内。</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>self或out的数据格式不在支持的范围之内。</td>
     </tr>
+      <tr>
+        <td>self和out的数据类型不在支持的范围之内。</td>
+      </tr>
     <tr>
       <td>dim和keepdim的数据类型不符合接口入参要求。</td>
     </tr>

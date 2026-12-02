@@ -40,7 +40,7 @@
 
   $$
   gradInput = rstd \cdot gamma \begin{bmatrix}
-  gradOut - \frac{1}{N} (gradBetaOut + \hat{x} \cdot gradGammaOut)
+  gradOut - \frac{1}{(C/group) \cdot HxW} (gradBetaOut + \hat{x} \cdot gradGammaOut)
   \end{bmatrix}
   $$
 
@@ -257,7 +257,8 @@ aclnnStatus aclnnGroupNormBackward(
   <!-- npu="910" id7 -->
   - <term>Atlas训练系列产品</term>：
 
-    - 参数`gradOut`、`input`、`mean`、`rstd`、`gamma`、`gradInput`、`gradGammaOut`、`gradBetaOut`的数据类型不支持BFLOAT16。
+    - 参数`gamma`为可选输入，允许传入空指针，为空时按γ=1代入计算。
+- 参数`gradOut`、`input`、`mean`、`rstd`、`gamma`、`gradInput`、`gradGammaOut`、`gradBetaOut`的数据类型不支持BFLOAT16。
     - 参数`mean`和`gradOut`的数据类型相同。
   <!-- end id7 -->
 
@@ -317,13 +318,16 @@ aclnnStatus aclnnGroupNormBackward(
       <td>当outputMask[2]为true，传入的gradBetaOut是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="12">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>gradOut数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>input、mean、gamma、rstd和gradOut的数据类型不满足参数说明的约束。</td>
+      <td>input、mean、rstd、gamma、gradInput、gradGammaOut、gradBetaOut的数据类型不满足参数说明的约束。</td>
     </tr>
+      <tr>
+        <td>gradOut、input、mean、rstd、gamma、gradInput、gradGammaOut或gradBetaOut的数据格式不在支持的范围之内。</td>
+      </tr>
     <tr>
       <td>outputMask的长度不为3。</td>
     </tr>
