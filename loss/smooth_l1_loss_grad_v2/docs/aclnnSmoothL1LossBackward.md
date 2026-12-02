@@ -109,7 +109,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
       <td class="tg-0pky">self（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">输入张量，公式中的输入x。</td>
-      <td class="tg-0pky">shape需要与gradOut、target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与gradOut、self的数据类型需满足数据类型推导规则。</td>
+      <td class="tg-0pky">shape需要与gradOut、target满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与gradOut、target的数据类型需满足数据类型推导规则。</td>
       <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1-8</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
     <tr>
       <td class="tg-0pky">reduction（int64_t）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">指定要应用到输出的缩减，公式中的参数reduction。</td>
+      <td class="tg-0pky">指定要应用到输出的缩减方式；gradInput的shape不随reduction改变，mean时每个梯度元素需除以self的元素数，none和sum不做额外缩放。</td>
       <td class="tg-0pky">支持0(none)|1(mean)|2(sum)。<br>'none'表示不应用缩减<br>'mean'表示输出的总和将除以输出中的元素数<br>'sum'表示输出将被求和</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
@@ -277,7 +277,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
 - 精度与特殊值：
     - FLOAT16、BFLOAT16输入在算子内部提升至FLOAT32计算后回写为输出数据类型。
     - 输入包含NaN/Inf时，输出按浮点语义传播。
-    - beta（sigma）为0时，当前实现在|x-y|<beta分段输出NaN，属已知缺陷（另行整改），此处仅如实记录，不构成使用承诺。
+    - beta（sigma）接近0（|beta|<1e-6）时，当前实现在x=y（即|x-y|=0）时输出NaN，属已知缺陷（另行整改），此处仅如实记录，不构成使用承诺。
 
 ## 调用示例
 

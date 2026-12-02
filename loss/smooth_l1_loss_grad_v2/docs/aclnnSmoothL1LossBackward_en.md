@@ -130,7 +130,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
     <tr>
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Specifies the reduction to apply to the output, that is, the reduction parameter in the formula.</td>
+      <td class="tg-0pky">Specifies the reduction mode applied to the output; the shape of gradInput does not change with reduction. For mean, each gradient element is divided by the number of elements in self; none and sum perform no extra scaling.</td>
       <td class="tg-0pky">Supports 0(none)|1(mean)|2(sum).<br>'none' means that no reduction is applied<br>'mean' means that the sum of the output is divided by the number of elements in the output<br>'sum' means that the output is summed</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
@@ -279,7 +279,7 @@ aclnnStatus aclnnSmoothL1LossBackward(
 - Precision and special values:
     - FLOAT16 and BFLOAT16 inputs are promoted to FLOAT32 for computation inside the operator and written back as the output data type.
     - When the input contains NaN/Inf, the output propagates according to floating-point semantics.
-    - When beta (sigma) is 0, the current implementation outputs NaN in the |x-y| < beta segment. This is a known defect (to be fixed separately) and is recorded here as-is; it is not a usage commitment.
+    - When beta (sigma) is close to 0 (|beta| < 1e-6), the current implementation outputs NaN when x=y (i.e., |x-y|=0). This is a known defect (to be fixed separately) and is recorded here as-is; it is not a usage commitment.
 
 ## Example
 
