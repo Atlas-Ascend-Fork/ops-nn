@@ -182,7 +182,7 @@ aclnnStatus：返回状态码，参见[aclnn返回码](../../../docs/zh/context/
   四个 Tensor 均为空时，正 maxQ 通过 `ceil(T/maxQ)` 确定 B，最后不足一槽也计为一个 batch；`maxQ=0` 时必须 `T=0`，并按空 batch 处理。有 KV 长度 Tensor 时可确定非空 B，允许 `maxQ=0`、`T=0`。`B=0` 时 `T=0`、实际组数为0；显式提供额外输出组时全部填充为空。定长 KV 要求 `ceil(maxKV/Y)≤INT32_MAX`；不要求 `KV≥Q`。默认 `max=-1` 仅在被忽略时合法。
 
 - ACLNN 的 G、L 和 U 按上述规则确定，支持 `G=0` 空输出；空输出也校验属性与 shape。
-- 容量由公式自动确定，不能静默截断。`residual=0` 时`residual=0` 时两种mask类型下并集和count相同；尾部越界token及padding mask均为0。位掩码采用INT32位模式；本轮W8仅使用低8位，不开放W32。
+- 容量由公式自动确定，不能静默截断。`residual=0`时，两种mask类型下并集和count相同；尾部越界token及padding mask均为0。位掩码采用INT32位模式。
 - aclnnUnionSparseGen默认确定性实现。
 
 ## 确定性计算
