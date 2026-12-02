@@ -56,7 +56,7 @@ ge::graphStatus AdaptiveAvgPool3dBigKernelTiling::CheckOutputDtypeInfo()
 bool AdaptiveAvgPool3dBigKernelTiling::IsCapable()
 {
     OP_TILING_CHECK(GetAndCheckDataFormat() != ge::GRAPH_SUCCESS,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "GetDataFormatAttrInfo fail."), return ge::GRAPH_FAILED);
+                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "GetDataFormatAttrInfo fail."), return false);
     // 按照搬运对齐的大小全载UB, 判断是否走当前模板
     OP_LOGD(context_->GetNodeName(), "AdaptiveAvgPool3dBigKernelTiling IsCapable check.");
     uint64_t kernelDMax = CalKernelSizeOneDimMax(input_.dIn, input_.dOut);

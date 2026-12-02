@@ -123,7 +123,7 @@ void AdaptiveAvgPool3dGatherTransTiling::CalBlockFactor()
 bool AdaptiveAvgPool3dGatherTransTiling::IsCapable()
 {
     OP_TILING_CHECK(GetAndCheckDataFormat() != ge::GRAPH_SUCCESS,
-                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "GetAndCheckDataFormat fail."), return ge::GRAPH_FAILED);
+                    VECTOR_INNER_ERR_REPORT_TILIING(context_, "GetAndCheckDataFormat fail."), return false);
     if (input_.dataFormat != ge::Format::FORMAT_NCDHW) {
         OP_LOGD(context_->GetNodeName(), "AdaptiveAvgPool3dGatherTransTiling only support attr data_format NCDHW");
         return false;
