@@ -8,7 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 /*!
- * \file arg_max_grad_nd.h
+ * \file arg_max_grad_vf.h
  * \brief ArgMaxGrad arch35 内核: 沿 dimension 轴按 "序号是否等于 indices" 做条件选择
  *
  * 布局归一 (outer, D, inner): var/y 为 (outer, D, inner), indices/updates 为 (outer, 1, inner)。
