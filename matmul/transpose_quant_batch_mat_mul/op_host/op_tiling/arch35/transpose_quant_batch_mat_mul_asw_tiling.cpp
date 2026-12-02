@@ -20,6 +20,7 @@
 #include "op_host/tiling_key.h"
 #include "../../../op_kernel/arch35/transpose_quant_batch_mat_mul_tiling_key.h"
 #include "matmul/common/op_host/math_util_nn.h"
+#include "matmul/common/op_host/log_format_util.h"
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/arch35/base_block_calculator.h"
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/arch35/l1_tiling_data_calculator.h"
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/arch35/quant_batch_matmul_v3_tiling_util.h"
@@ -44,6 +45,15 @@ ge::graphStatus TransposeQuantBatchMatMulAswTiling::DoOpTiling()
     isHIFP4_ = IsHIFP4(context_->GetInputDesc(X1_IDX), context_->GetInputDesc(X2_IDX),
                        context_->GetOptionalInputDesc(SCALE_X1_IDX), context_->GetOptionalInputDesc(SCALE_X2_IDX));
     if (isHIFP4_) {
+        if (!IsHifp4ArchSupported(compileInfo_.npuArch)) {
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                args_.opName, "x1, x2, x1Scale, x2Scale", "hifloat4",
+                Ops::NN::FormatString("hifloat4 (HIFP4) is supported only on Ascend960DT/Ascend960PR, current npu "
+                                      "arch is %d",
+                                      static_cast<int>(compileInfo_.npuArch))
+                    .c_str());
+            return ge::GRAPH_FAILED;
+        }
         runInfo_.baseK = BASIC_BLOCK_K_128_BYTE * NUM_TWO;
         precisionMode_ = TQBMMPrecisionMode::PRECISION_MODE_HIFP4;
         CalL1Tiling();

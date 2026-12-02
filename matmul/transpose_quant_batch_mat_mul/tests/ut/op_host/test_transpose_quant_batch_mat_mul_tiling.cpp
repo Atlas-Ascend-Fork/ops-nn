@@ -21,6 +21,7 @@
 #include "platform/platform_infos_def.h"
 #include "test_cube_util.h"
 #include "../../../../mat_mul_v3/op_host/op_tiling/matmul_v3_compile_info.h"
+#include "../../../op_host/op_tiling/arch35/transpose_quant_batch_mat_mul_common.h"
 #include "../../../op_host/op_tiling/transpose_quant_batch_mat_mul_simplifiedkey.h"
 #include "../../../op_host/op_tiling/arch35/transpose_quant_batch_mat_mul_tiling_advanced.h"
 #include "../../../op_host/op_tiling/arch35/transpose_quant_batch_mat_mul_asw_tiling.h"
@@ -2508,4 +2509,22 @@ TEST(TransposeQuantBatchMatMulDestructorTest, TilingDataToString)
     string result = to_string(ss);
     EXPECT_GT(result.size(), 0);
 }
+
+// HIFP4 is only available on the Ascend960 family. Pin the allow list so that a
+// future edit cannot silently widen or narrow the platform gate.
+TEST(TransposeQuantBatchMatMulHifp4Arch, Ascend950IsRejected)
+{
+    EXPECT_FALSE(optiling::transpose_quant_batch_mat_mul_advanced::IsHifp4ArchSupported(NpuArch::DAV_3510));
+}
+
+TEST(TransposeQuantBatchMatMulHifp4Arch, Ascend960PrIsAccepted)
+{
+    EXPECT_TRUE(optiling::transpose_quant_batch_mat_mul_advanced::IsHifp4ArchSupported(NpuArch::DAV_9201));
+}
+
+TEST(TransposeQuantBatchMatMulHifp4Arch, Ascend960DtIsAccepted)
+{
+    EXPECT_TRUE(optiling::transpose_quant_batch_mat_mul_advanced::IsHifp4ArchSupported(NpuArch::DAV_9202));
+}
+
 } // namespace

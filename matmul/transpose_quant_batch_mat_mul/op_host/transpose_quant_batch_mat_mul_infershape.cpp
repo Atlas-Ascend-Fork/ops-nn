@@ -17,6 +17,7 @@
 #include "error_util.h"
 #include "common/op_host/matmul_common_infershape.h"
 #include "matmul/common/op_host/log_format_util.h"
+#include "graph/utils/type_utils.h"
 #include "../../../common/inc/op_host/op_const_def_nn.h"
 using namespace gert;
 namespace {
@@ -36,6 +37,12 @@ const size_t VALID_BATCH_SPLIT_FACTOR = 1;
 constexpr static int64_t UNKNOWN_DIM = static_cast<int64_t>(-1);
 constexpr static int64_t N_DIM_NUM = 2;
 constexpr static size_t PERM_DIM_NUM = 3;
+// FRACTAL_NZ storage shape of x2: {batch, n1, k1, n0, k0}.
+constexpr static size_t NZ_DIM_BATCH = 0;
+constexpr static size_t NZ_DIM_N1 = 1;
+constexpr static size_t NZ_DIM_K1 = 2;
+constexpr static size_t NZ_DIM_N0 = 3;
+constexpr static size_t NZ_DIM_K0 = 4;
 
 static inline bool IsMicroScaling(const ge::DataType& dtypeX1Scale, const ge::DataType& dtypeX2Scale)
 {
@@ -267,11 +274,42 @@ static ge::graphStatus InferShapeForTransposeQuantBatchMatMul(InferShapeContext*
               return ge::GRAPH_FAILED);
     }
     Shape shapeX1Transposed;
+    // A weight-NZ x2 carries its FRACTAL_NZ storage shape {batch, n1, k1, n0, k0} here;
+    // fold it back to the logical {batch, k1*k0, n1*n0} before the permutation.
+    Shape shapeX2Logical;
+    const size_t x2DimNum = shapeX2->GetDimNum();
+    if (x2DimNum == PERM_DIM_NUM) {
+        shapeX2Logical = *shapeX2;
+    } else {
+        const std::string x2Format = ge::TypeUtils::FormatToSerialString(
+            static_cast<ge::Format>(ge::GetPrimaryFormat(tensorX2->GetStorageFormat())));
+        CHECK(ge::GetPrimaryFormat(tensorX2->GetStorageFormat()) != ge::FORMAT_FRACTAL_NZ,
+              OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                  nameOp, "x2", x2Format.c_str(),
+                  Ops::NN::FormatString("Five-dim %s must be in %s format", "x2", "FRACTAL_NZ").c_str()),
+              return ge::GRAPH_FAILED);
+        CHECK((shapeX2->GetDim(NZ_DIM_N0) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_N0) <= 0) ||
+                  (shapeX2->GetDim(NZ_DIM_K0) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_K0) <= 0),
+              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nameOp, "x2", Ops::Base::ToString(*shapeX2).c_str(),
+                                                     "The fractal dims of x2 must be positive"),
+              return ge::GRAPH_FAILED);
+        int64_t kDim = UNKNOWN_DIM;
+        int64_t nDim = UNKNOWN_DIM;
+        if (shapeX2->GetDim(NZ_DIM_K1) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_K0) != UNKNOWN_DIM) {
+            CHECK(ge::MulOverflow(shapeX2->GetDim(NZ_DIM_K1), shapeX2->GetDim(NZ_DIM_K0), kDim),
+                  OP_LOGE(nameOp, "k1 * k0 overflows int64"), return ge::GRAPH_FAILED);
+        }
+        if (shapeX2->GetDim(NZ_DIM_N1) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_N0) != UNKNOWN_DIM) {
+            CHECK(ge::MulOverflow(shapeX2->GetDim(NZ_DIM_N1), shapeX2->GetDim(NZ_DIM_N0), nDim),
+                  OP_LOGE(nameOp, "n1 * n0 overflows int64"), return ge::GRAPH_FAILED);
+        }
+        shapeX2Logical = Shape({shapeX2->GetDim(NZ_DIM_BATCH), kDim, nDim});
+    }
     Shape shapeX2Transposed;
     CHECK(!TransposeShape(*shapeX1, *permX1, shapeX1Transposed), OP_LOGE(nameOp, "failed to transpose shape of x1"),
           return ge::GRAPH_FAILED);
-    CHECK(!TransposeShape(*shapeX2, *permX2, shapeX2Transposed), OP_LOGE(nameOp, "failed to transpose shape of x2"),
-          return ge::GRAPH_FAILED);
+    CHECK(!TransposeShape(shapeX2Logical, *permX2, shapeX2Transposed),
+          OP_LOGE(nameOp, "failed to transpose shape of x2"), return ge::GRAPH_FAILED);
 
     // Check x1 and x2 shape
     CHECK((shapeX1Transposed.GetDimNum() != PERM_DIM_NUM) || (shapeX2Transposed.GetDimNum() != PERM_DIM_NUM),

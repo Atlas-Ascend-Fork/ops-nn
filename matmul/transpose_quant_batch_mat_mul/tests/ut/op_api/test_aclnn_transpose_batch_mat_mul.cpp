@@ -330,6 +330,45 @@ TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_mx_weight_nz)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
 }
 
+// HIFP4 only exists on Ascend960PR/DT. On DAV_3510 the aclnn entry must reject it with
+// ACLNN_ERR_PARAM_INVALID instead of falling through to tiling or a missing kernel.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_hifp4_rejected)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc x1_desc = TensorDesc({32, 16, 256}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({16, 256, 64}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({32, 16, 4, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({16, 4, 64, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({32, 16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 64, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_ERR_PARAM_INVALID);
+}
+
+// On Ascend960PR/DT the aclnn entry must let HIFP4 through to tiling.
+TEST_F(l2_transpose_quant_batch_mat_mul_test, dav9201_tqbmm_hifp4_accepted)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    TensorDesc x1_desc = TensorDesc({32, 16, 256}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x2_desc = TensorDesc({16, 256, 64}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+    TensorDesc x1Scale_desc = TensorDesc({32, 16, 4, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+    TensorDesc x2Scale_desc = TensorDesc({16, 4, 64, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+    TensorDesc out_desc = TensorDesc({32, 16, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto p1 = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto p2 = IntArrayDesc(std::vector<int64_t>{0, 1, 2});
+    auto py = IntArrayDesc(std::vector<int64_t>{1, 0, 2});
+    auto ut = OP_API_UT(aclnnTransposeQuantBatchMatMul,
+                        INPUT(x1_desc, x2_desc, nullptr, x1Scale_desc, x2Scale_desc, 1, 64, p1, p2, py, 1),
+                        OUTPUT(out_desc));
+    uint64_t ws = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&ws), ACLNN_SUCCESS);
+}
+
 TEST_F(l2_transpose_quant_batch_mat_mul_test, dav3510_tqbmm_invalid_empty)
 {
     op::NpuArchManager archManager(Ops::Base::DAV_3510);

@@ -69,9 +69,9 @@ at::Tensor transpose_quant_batch_mat_mul(
     // (hifloat8 with uint64 scale), HIFP4 (hifloat4 with hifloat4_scale), and
     // A2/A3 INT8 W8A8. The aclnn op_api layer handles dtype dispatch.
     const aclDataType x1Acl = x1Dtype.has_value() ? GetAclDataType(x1Dtype.value()) :
-                                                    ConvertToAclDataType(x1.scalarType());
+                                                    ConvertToAclDataType(x1.scalar_type());
     const aclDataType x2Acl = x2Dtype.has_value() ? GetAclDataType(x2Dtype.value()) :
-                                                    ConvertToAclDataType(x2.scalarType());
+                                                    ConvertToAclDataType(x2.scalar_type());
     const bool x1Supported = (x1Acl == ACL_FLOAT4_E2M1) || (x1Acl == ACL_FLOAT8_E4M3FN) || (x1Acl == ACL_FLOAT8_E5M2) ||
                              (x1Acl == ACL_HIFLOAT8) || (x1Acl == ACL_INT8) || (x1Acl == ACL_HIFLOAT4_NUM);
     const bool x2Supported = (x2Acl == ACL_FLOAT4_E2M1) || (x2Acl == ACL_FLOAT8_E4M3FN) || (x2Acl == ACL_FLOAT8_E5M2) ||
@@ -86,11 +86,11 @@ at::Tensor transpose_quant_batch_mat_mul(
                 x2Acl);
     const aclDataType x1ScaleAcl = x1ScaleDtype.has_value() ?
                                        GetAclDataType(x1ScaleDtype.value()) :
-                                       (x1ScaleReal.defined() ? ConvertToAclDataType(x1ScaleReal.scalarType()) :
+                                       (x1ScaleReal.defined() ? ConvertToAclDataType(x1ScaleReal.scalar_type()) :
                                                                 ACL_DT_UNDEFINED);
     const aclDataType x2ScaleAcl = x2ScaleDtype.has_value() ?
                                        GetAclDataType(x2ScaleDtype.value()) :
-                                       (x2ScaleReal.defined() ? ConvertToAclDataType(x2ScaleReal.scalarType()) :
+                                       (x2ScaleReal.defined() ? ConvertToAclDataType(x2ScaleReal.scalar_type()) :
                                                                 ACL_DT_UNDEFINED);
     // Scale dtype validation: e8m0 for MX, float for FP8, uint64 for HIFP8,
     // hifloat4_scale for HIFP4.
@@ -191,16 +191,16 @@ at::Tensor transpose_quant_batch_mat_mul(
     bool isNdNzFormat = isNz && at_npu::native::get_npu_format(x1) != ACL_FORMAT_FRACTAL_NZ;
 
     TensorWrapper x1Wrapper = {
-        x1, x1Dtype.has_value() ? GetAclDataType(x1Dtype.value()) : ConvertToAclDataType(x1.scalarType())};
+        x1, x1Dtype.has_value() ? GetAclDataType(x1Dtype.value()) : ConvertToAclDataType(x1.scalar_type())};
     TensorWrapper x2Wrapper = {
-        x2, x2Dtype.has_value() ? GetAclDataType(x2Dtype.value()) : ConvertToAclDataType(x2.scalarType())};
+        x2, x2Dtype.has_value() ? GetAclDataType(x2Dtype.value()) : ConvertToAclDataType(x2.scalar_type())};
     TensorWrapper resultWrapper = {result, dtypeValue};
 
     aclDataType x1ScaleAcltype = ACL_DT_UNDEFINED;
     if (x1ScaleDtype.has_value()) {
         x1ScaleAcltype = GetAclDataType(x1ScaleDtype.value());
     } else if (x1ScaleReal.defined()) {
-        x1ScaleAcltype = ConvertToAclDataType(x1ScaleReal.scalarType());
+        x1ScaleAcltype = ConvertToAclDataType(x1ScaleReal.scalar_type());
     }
     TensorWrapper x1ScaleWrapper = {x1ScaleReal, x1ScaleAcltype};
 
@@ -208,7 +208,7 @@ at::Tensor transpose_quant_batch_mat_mul(
     if (x2ScaleDtype.has_value()) {
         x2ScaleAcltype = GetAclDataType(x2ScaleDtype.value());
     } else if (x2ScaleReal.defined()) {
-        x2ScaleAcltype = ConvertToAclDataType(x2ScaleReal.scalarType());
+        x2ScaleAcltype = ConvertToAclDataType(x2ScaleReal.scalar_type());
     }
     if (isHifp8 && x2ScaleAcltype == ACL_INT64) {
         x2ScaleAcltype = ACL_UINT64;
