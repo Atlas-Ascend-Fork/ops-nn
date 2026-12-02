@@ -82,6 +82,7 @@ std::string Configuration::GetPrecisionModeStr()
 namespace {
 
 constexpr char kOpTypeFusedMatMul[] = "FusedMatMul";
+constexpr char kOpTypeMatMulV2[] = "MatMulV2";
 constexpr char kOpTypeMatMulV3[] = "MatMulV3";
 constexpr char kOpTypeBatchMatMul[] = "BatchMatMul";
 constexpr char kOpTypeBatchMatMulV3[] = "BatchMatMulV3";
@@ -99,6 +100,7 @@ struct MatmulReluGraphParam {
     std::vector<int64_t> yDims = {256, 256};
     bool isBatch = false;
     bool hasBias = false;
+    DataType biasDtype = DT_FLOAT16;
     std::vector<int64_t> biasDims = {256};
     bool enableHf32 = false;
     bool transposeX1 = false;
@@ -184,7 +186,7 @@ void SetMatmulNodeDescs(GNode& matmulNode, const MatmulReluGraphParam& param)
     SetNodeInputDesc(matmulNode, 0, param.x1Dims, param.dtype);
     SetNodeInputDesc(matmulNode, 1, param.x2Dims, param.dtype);
     if (param.hasBias) {
-        SetNodeInputDesc(matmulNode, 2, param.biasDims, param.dtype);
+        SetNodeInputDesc(matmulNode, 2, param.biasDims, param.biasDtype);
     }
     SetNodeOutputDesc(matmulNode, param.yDims, param.dtype);
 }
@@ -197,7 +199,7 @@ std::shared_ptr<Graph> BuildMatmulReluGraph(const MatmulReluGraphParam& param)
     auto x2 = graphBuilder.CreateInput(1, "x2", param.dtype, FORMAT_ND, param.x2Dims);
     es::EsTensorHolder bias = nullptr;
     if (param.hasBias) {
-        bias = graphBuilder.CreateInput(2, "bias", param.dtype, FORMAT_ND, param.biasDims);
+        bias = graphBuilder.CreateInput(2, "bias", param.biasDtype, FORMAT_ND, param.biasDims);
     }
 
     auto matmulOut = MakeMatmulNode(graphBuilder, param, x1, x2, bias);
@@ -206,7 +208,7 @@ std::shared_ptr<Graph> BuildMatmulReluGraph(const MatmulReluGraphParam& param)
     SetNodeOutputDesc(*x1.GetProducer(), param.x1Dims, param.dtype);
     SetNodeOutputDesc(*x2.GetProducer(), param.x2Dims, param.dtype);
     if (param.hasBias) {
-        SetNodeOutputDesc(*bias.GetProducer(), param.biasDims, param.dtype);
+        SetNodeOutputDesc(*bias.GetProducer(), param.biasDims, param.biasDtype);
     }
 
     GNode matmulNode = *matmulOut.GetProducer();
@@ -661,7 +663,7 @@ TEST_F(FusedMatMulFusionPassTest, matmulWithBiasDimMismatchNotFused)
     EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
 }
 
-// A2/A3 (DAV_2201, no s8s4 mmad) fuses MatMul+Relu on the direct FixPipe path.
+// A2/A3 (DAV_2201, no s8s4 mmad) fuses MatMulV3+Relu on the direct path.
 TEST_F(FusedMatMulFusionPassTest, matmulFp16ReluA2A3DirectFusionSuccess)
 {
     SetA2A3DirectPlatform();
@@ -679,21 +681,275 @@ TEST_F(FusedMatMulFusionPassTest, matmulFp16ReluA2A3DirectFusionSuccess)
     EXPECT_EQ(GetFusedOpTypeAttr(fusedMatMul), kFusedOpTypeRelu);
 }
 
-// BatchMatMul has no bias input. A2/A3 direct fusion must still succeed without probing index 2.
-TEST_F(FusedMatMulFusionPassTest, batchMatMulNoBiasA2A3DirectFusionSuccess)
+// A2/A3 relu binaries accept fp16/bf16 cube with fp32 bias. DAV_3510's table does not.
+TEST_F(FusedMatMulFusionPassTest, matmulFp16Fp32BiasNotFusedOnDav3510)
+{
+    MatmulReluGraphParam param;
+    param.dtype = DT_FLOAT16;
+    param.hasBias = true;
+    param.biasDtype = DT_FLOAT;
+    std::shared_ptr<Graph> graph = BuildMatmulReluGraph(param);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+}
+
+TEST_F(FusedMatMulFusionPassTest, matmulFp16Fp32BiasA2A3DirectFusionSuccess)
+{
+    SetA2A3DirectPlatform();
+    MatmulReluGraphParam param;
+    param.dtype = DT_FLOAT16;
+    param.hasBias = true;
+    param.biasDtype = DT_FLOAT;
+    std::shared_ptr<Graph> graph = BuildMatmulReluGraph(param);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
+    GNodePtr fusedMatMul = FindNodeByType(graph, kOpTypeFusedMatMul);
+    ASSERT_NE(fusedMatMul, nullptr);
+    TensorDesc biasDesc;
+    EXPECT_EQ(fusedMatMul->GetInputDesc(2, biasDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(biasDesc.GetDataType(), DT_FLOAT);
+    TensorDesc outputDesc;
+    EXPECT_EQ(fusedMatMul->GetOutputDesc(0, outputDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(outputDesc.GetDataType(), DT_FLOAT16);
+}
+
+TEST_F(FusedMatMulFusionPassTest, matmulBf16Fp32BiasA2A3DirectFusionSuccess)
+{
+    SetA2A3DirectPlatform();
+    MatmulReluGraphParam param;
+    param.dtype = DT_BF16;
+    param.hasBias = true;
+    param.biasDtype = DT_FLOAT;
+    std::shared_ptr<Graph> graph = BuildMatmulReluGraph(param);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    GNodePtr fusedMatMul = FindNodeByType(graph, kOpTypeFusedMatMul);
+    ASSERT_NE(fusedMatMul, nullptr);
+    TensorDesc biasDesc;
+    EXPECT_EQ(fusedMatMul->GetInputDesc(2, biasDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(biasDesc.GetDataType(), DT_FLOAT);
+    TensorDesc outputDesc;
+    EXPECT_EQ(fusedMatMul->GetOutputDesc(0, outputDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(outputDesc.GetDataType(), DT_BF16);
+}
+
+// A2/A3 fuses FP32 KEEP_DTYPE. DAV_3510 still rejects fp32 without HF32.
+TEST_F(FusedMatMulFusionPassTest, matmulFp32WithoutHf32A2A3DirectFusionSuccess)
+{
+    SetA2A3DirectPlatform();
+    MatmulReluGraphParam param;
+    param.dtype = DT_FLOAT;
+    param.enableHf32 = false;
+    std::shared_ptr<Graph> graph = BuildMatmulReluGraph(param);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
+    GNodePtr fusedMatMul = FindNodeByType(graph, kOpTypeFusedMatMul);
+    ASSERT_NE(fusedMatMul, nullptr);
+    EXPECT_EQ(GetFusedOpTypeAttr(fusedMatMul), kFusedOpTypeRelu);
+    bool enableHf32 = true;
+    if (fusedMatMul->GetAttr("enable_hf32", enableHf32) != GRAPH_SUCCESS) {
+        enableHf32 = false;
+    }
+    EXPECT_FALSE(enableHf32);
+    TensorDesc outputDesc;
+    EXPECT_EQ(fusedMatMul->GetOutputDesc(0, outputDesc), GRAPH_SUCCESS);
+    EXPECT_EQ(outputDesc.GetDataType(), DT_FLOAT);
+}
+
+// GEIR may keep only x1/x2 on MatMulV3. Fusion still succeeds without probing missing optional slots.
+TEST_F(FusedMatMulFusionPassTest, matmulV3TwoInputReluA2A3DirectFusionSuccess)
+{
+    SetA2A3DirectPlatform();
+    const DataType dtype = DT_FLOAT16;
+    const std::vector<int64_t> x1Dims = {256, 128};
+    const std::vector<int64_t> x2Dims = {128, 256};
+    const std::vector<int64_t> yDims = {256, 256};
+
+    auto graphBuilder = es::EsGraphBuilder("fused_mat_mul_matmulv3_2in_relu_a2_test_graph");
+    auto x1 = graphBuilder.CreateInput(0, "x1", dtype, FORMAT_ND, x1Dims);
+    auto x2 = graphBuilder.CreateInput(1, "x2", dtype, FORMAT_ND, x2Dims);
+    auto* graphPtr = graphBuilder.GetCGraphBuilder()->GetGraph();
+    auto mmNode = es::CompliantNodeBuilder(graphPtr)
+                      .OpType(kOpTypeMatMulV3)
+                      .Name(kOpTypeMatMulV3)
+                      .IrDefInputs({
+                          {"x1", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                          {"x2", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                      })
+                      .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                      .IrDefAttrs({
+                          {"transpose_x1", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                          {"transpose_x2", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                      })
+                      .Build();
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x1.GetProducer(), x1.GetProducerOutIndex(), mmNode, 0),
+              GRAPH_SUCCESS);
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x2.GetProducer(), x2.GetProducerOutIndex(), mmNode, 1),
+              GRAPH_SUCCESS);
+    auto* yHolder = graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(mmNode, 0);
+    auto mmOut = es::EsTensorHolder(yHolder);
+    auto reluOut = MakeReluNode(graphBuilder, mmOut);
+    ASSERT_NE(reluOut.GetProducer(), nullptr);
+    SetNodeOutputDesc(*x1.GetProducer(), x1Dims, dtype);
+    SetNodeOutputDesc(*x2.GetProducer(), x2Dims, dtype);
+    GNode matmulNode = *mmOut.GetProducer();
+    SetNodeInputDesc(matmulNode, 0, x1Dims, dtype);
+    SetNodeInputDesc(matmulNode, 1, x2Dims, dtype);
+    SetNodeOutputDesc(matmulNode, yDims, dtype);
+    GNode reluNode = *reluOut.GetProducer();
+    SetNodeInputDesc(reluNode, 0, yDims, dtype);
+    SetNodeOutputDesc(reluNode, yDims, dtype);
+    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset({reluOut});
+    ASSERT_NE(graph, nullptr);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, SUCCESS);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
+}
+
+// offset_w on port 3 with no bias: GetInputsSize() is 3, same as x1/x2/bias.
+// Fusion must see the edge on port 3 and refuse.
+TEST_F(FusedMatMulFusionPassTest, matmulV3OffsetWWithoutBiasReluNotFused)
+{
+    SetA2A3DirectPlatform();
+    const DataType dtype = DT_FLOAT16;
+    const std::vector<int64_t> x1Dims = {256, 128};
+    const std::vector<int64_t> x2Dims = {128, 256};
+    const std::vector<int64_t> yDims = {256, 256};
+    const std::vector<int64_t> offsetWDims = {256};
+
+    auto graphBuilder = es::EsGraphBuilder("fused_mat_mul_matmulv3_offset_w_relu_a2_test_graph");
+    auto x1 = graphBuilder.CreateInput(0, "x1", dtype, FORMAT_ND, x1Dims);
+    auto x2 = graphBuilder.CreateInput(1, "x2", dtype, FORMAT_ND, x2Dims);
+    auto offsetW = graphBuilder.CreateInput(2, "offset_w", DT_INT8, FORMAT_ND, offsetWDims);
+    auto* graphPtr = graphBuilder.GetCGraphBuilder()->GetGraph();
+    auto mmNode = es::CompliantNodeBuilder(graphPtr)
+                      .OpType(kOpTypeMatMulV3)
+                      .Name(kOpTypeMatMulV3)
+                      .IrDefInputs({
+                          {"x1", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                          {"x2", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                          {"bias", es::CompliantNodeBuilder::kEsIrInputOptional, ""},
+                          {"offset_w", es::CompliantNodeBuilder::kEsIrInputOptional, ""},
+                      })
+                      .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                      .IrDefAttrs({
+                          {"transpose_x1", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                          {"transpose_x2", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                      })
+                      .Build();
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x1.GetProducer(), x1.GetProducerOutIndex(), mmNode, 0),
+              GRAPH_SUCCESS);
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x2.GetProducer(), x2.GetProducerOutIndex(), mmNode, 1),
+              GRAPH_SUCCESS);
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *offsetW.GetProducer(), offsetW.GetProducerOutIndex(), mmNode, 3),
+              GRAPH_SUCCESS);
+    auto* yHolder = graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(mmNode, 0);
+    auto mmOut = es::EsTensorHolder(yHolder);
+    auto reluOut = MakeReluNode(graphBuilder, mmOut);
+    ASSERT_NE(reluOut.GetProducer(), nullptr);
+    SetNodeOutputDesc(*x1.GetProducer(), x1Dims, dtype);
+    SetNodeOutputDesc(*x2.GetProducer(), x2Dims, dtype);
+    SetNodeOutputDesc(*offsetW.GetProducer(), offsetWDims, DT_INT8);
+    GNode matmulNode = *mmOut.GetProducer();
+    SetNodeInputDesc(matmulNode, 0, x1Dims, dtype);
+    SetNodeInputDesc(matmulNode, 1, x2Dims, dtype);
+    SetNodeInputDesc(matmulNode, 3, offsetWDims, DT_INT8);
+    SetNodeOutputDesc(matmulNode, yDims, dtype);
+    GNode reluNode = *reluOut.GetProducer();
+    SetNodeInputDesc(reluNode, 0, yDims, dtype);
+    SetNodeOutputDesc(reluNode, yDims, dtype);
+    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset({reluOut});
+    ASSERT_NE(graph, nullptr);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV3), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+}
+
+// A2/A3 keep BatchMatMul in the graph (no V3 conversion). FMM must not fuse V1/V2+Relu.
+TEST_F(FusedMatMulFusionPassTest, batchMatMulReluA2A3NotFused)
 {
     SetA2A3DirectPlatform();
     std::shared_ptr<Graph> graph = BuildBatchMatMulReluGraph();
     ASSERT_NE(graph, nullptr);
 
     Status status = RunFusedMatMulFusionPass(graph);
-    EXPECT_EQ(status, SUCCESS);
-    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 1);
-    EXPECT_EQ(CountNodesByType(graph, kOpTypeBatchMatMul), 0);
-    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 0);
-    GNodePtr fusedMatMul = FindNodeByType(graph, kOpTypeFusedMatMul);
-    ASSERT_NE(fusedMatMul, nullptr);
-    EXPECT_EQ(GetFusedOpTypeAttr(fusedMatMul), kFusedOpTypeRelu);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeBatchMatMul), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
+}
+
+// MatMulV2+Relu on A2/A3 stays unfused; only MatMulV3/BatchMatMulV3+Relu enter FMM.
+TEST_F(FusedMatMulFusionPassTest, matmulV2ReluA2A3NotFused)
+{
+    SetA2A3DirectPlatform();
+    const DataType dtype = DT_FLOAT16;
+    const std::vector<int64_t> x1Dims = {256, 128};
+    const std::vector<int64_t> x2Dims = {128, 256};
+    const std::vector<int64_t> yDims = {256, 256};
+
+    auto graphBuilder = es::EsGraphBuilder("fused_mat_mul_matmulv2_relu_a2_test_graph");
+    auto x1 = graphBuilder.CreateInput(0, "x1", dtype, FORMAT_ND, x1Dims);
+    auto x2 = graphBuilder.CreateInput(1, "x2", dtype, FORMAT_ND, x2Dims);
+    auto* graphPtr = graphBuilder.GetCGraphBuilder()->GetGraph();
+    auto mmNode = es::CompliantNodeBuilder(graphPtr)
+                      .OpType(kOpTypeMatMulV2)
+                      .Name(kOpTypeMatMulV2)
+                      .IrDefInputs({
+                          {"x1", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                          {"x2", es::CompliantNodeBuilder::kEsIrInputRequired, ""},
+                          {"bias", es::CompliantNodeBuilder::kEsIrInputOptional, ""},
+                      })
+                      .IrDefOutputs({{"y", es::CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+                      .IrDefAttrs({
+                          {"transpose_x1", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                          {"transpose_x2", es::CompliantNodeBuilder::kEsAttrRequired, "Bool", CreateFrom(false)},
+                      })
+                      .Build();
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x1.GetProducer(), x1.GetProducerOutIndex(), mmNode, 0),
+              GRAPH_SUCCESS);
+    ASSERT_EQ(AddEdgeAndUpdatePeerDesc(*graphPtr, *x2.GetProducer(), x2.GetProducerOutIndex(), mmNode, 1),
+              GRAPH_SUCCESS);
+    auto* yHolder = graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(mmNode, 0);
+    auto mmOut = es::EsTensorHolder(yHolder);
+    auto reluOut = MakeReluNode(graphBuilder, mmOut);
+    ASSERT_NE(reluOut.GetProducer(), nullptr);
+    SetNodeOutputDesc(*x1.GetProducer(), x1Dims, dtype);
+    SetNodeOutputDesc(*x2.GetProducer(), x2Dims, dtype);
+    GNode matmulNode = *mmOut.GetProducer();
+    SetNodeInputDesc(matmulNode, 0, x1Dims, dtype);
+    SetNodeInputDesc(matmulNode, 1, x2Dims, dtype);
+    SetNodeOutputDesc(matmulNode, yDims, dtype);
+    GNode reluNode = *reluOut.GetProducer();
+    SetNodeInputDesc(reluNode, 0, yDims, dtype);
+    SetNodeOutputDesc(reluNode, yDims, dtype);
+    std::shared_ptr<Graph> graph = graphBuilder.BuildAndReset({reluOut});
+    ASSERT_NE(graph, nullptr);
+
+    Status status = RunFusedMatMulFusionPass(graph);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeFusedMatMul), 0);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeMatMulV2), 1);
+    EXPECT_EQ(CountNodesByType(graph, kOpTypeRelu), 1);
 }
 
 // unsupported platform (neither DAV_3510, A2/A3, nor s8s4 mmad) does not fuse.
