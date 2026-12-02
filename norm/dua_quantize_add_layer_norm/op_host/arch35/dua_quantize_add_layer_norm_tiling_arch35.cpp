@@ -703,13 +703,16 @@ static bool DuaQuantizeAddLayerNormBaseTiling(gert::TilingContext* context,
     // 或 1 行 tile 的单行 R>=1000 时才走快路；否则 isRowBlock=0 回退原 BaseKernel。
     constexpr int64_t kRowBlockMinTileElems = 200;
     constexpr int64_t kRowBlockMinSingleRowRDim = 1000;
+    // 预取至少需要 2 行才能形成“下一 tile”重叠；单行 tile 走非预取路径。
+    constexpr int64_t kRowBlockPrefetchMinRows = 2;
+    constexpr int64_t kRowBlockSingleRowAub = 1;
     if (rbGate) {
         const int64_t rbPerRowNoPf = 12 * rbRAlign + 3 * rbDtypeSize * rbRAlign + 2 * rbDtypeSize * rbRAlign +
                                      CeilAlign(rbRAlign, ci.blockSize) + rbDtypeSize * rbRAlign;
         const int64_t rbPerRowPf = rbPerRowNoPf + 3 * rbDtypeSize * rbRAlign;
         const int64_t rbAvail = ci.ubSize - kCacheBufBytes - kRowBlockReserveBytes;
         const int64_t rbRowCap = std::max<int64_t>(1, (pp.aDim + ci.coreNum - 1) / ci.coreNum);
-        auto rbSolve = [&](int64_t perRow) -> int64_t {
+        auto rbSolve = [&pp, rbAvail, rbRowCap](int64_t perRow) -> int64_t {
             int64_t a = (perRow > 0) ? (rbAvail / perRow) : 1;
             a = std::min(a, pp.aDim);
             a = std::min(a, rbRowCap);
@@ -718,11 +721,11 @@ static bool DuaQuantizeAddLayerNormBaseTiling(gert::TilingContext* context,
         const int64_t rbAubPf = rbSolve(rbPerRowPf);
         const int64_t rbAubNoPf = rbSolve(rbPerRowNoPf);
         // 预取只在不会降低 aUbFactor 时启用（同为最大行数时优先预取）；否则单 stage。
-        rbPrefetch = (rbAubPf >= 2 && rbAubPf >= rbAubNoPf) ? 1 : 0;
+        rbPrefetch = (rbAubPf >= kRowBlockPrefetchMinRows && rbAubPf >= rbAubNoPf) ? 1 : 0;
         rbAub = (rbPrefetch != 0) ? rbAubPf : rbAubNoPf;
         const int64_t rbTileElems = rbAub * rbRAlign;
-        const bool rbProfitable = ((rbAub >= 2) && (rbTileElems >= kRowBlockMinTileElems)) ||
-                                  ((rbAub == 1) && (pp.rDim >= kRowBlockMinSingleRowRDim));
+        const bool rbProfitable = ((rbAub >= kRowBlockPrefetchMinRows) && (rbTileElems >= kRowBlockMinTileElems)) ||
+                                  ((rbAub == kRowBlockSingleRowAub) && (pp.rDim >= kRowBlockMinSingleRowRDim));
         if (!rbProfitable) {
             rbGate = false;
             rbPrefetch = 0;
