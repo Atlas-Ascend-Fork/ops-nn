@@ -162,6 +162,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 ## Constraints
 
 - `x` supports only 2D or 3D input, with the -2 axis being a multiple of 64 and the -1 axis being a multiple of 2.
+- The inputs `x`, `mxscale` and the outputs `y`, `scale1`, `scale2` support only contiguous tensors. Non-contiguous tensors are not supported.
 - The shape constraints of `x`, `mxscale`, `scale1`, and `scale2` are as follows:
   - rank(mxscale) = rank(x) + 1.
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2.

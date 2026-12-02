@@ -40,14 +40,12 @@ public:
             .ParamType(REQUIRED)
             .DataType(mxToBlockMxQuantXDataType)
             .Format(mxToBlockMxQuantNDFormat)
-            .UnknownShapeFormat(mxToBlockMxQuantNDFormat)
-            .AutoContiguous();
+            .UnknownShapeFormat(mxToBlockMxQuantNDFormat);
         this->Input("mxscale")
             .ParamType(REQUIRED)
             .DataType(mxToBlockMxQuantScaleDataType)
             .Format(mxToBlockMxQuantNDFormat)
-            .UnknownShapeFormat(mxToBlockMxQuantNDFormat)
-            .AutoContiguous();
+            .UnknownShapeFormat(mxToBlockMxQuantNDFormat);
         this->Output("y")
             .ParamType(REQUIRED)
             .DataType(mxToBlockMxQuantYDataType)
