@@ -206,8 +206,8 @@ def compute_golden(
             grad_x:      FP32 numpy array [..., 2H]
             grad_weight: FP32 numpy array [..., 1], or None
     """
-    if (weight is None) != (y_origin is None):
-        raise ValueError("weight and y_origin must be provided together")
+    if y_origin is not None and weight is None:
+        raise ValueError("weight must be provided when y_origin is provided")
 
     # ── Handle empty tensor ──
     if x.size == 0:
@@ -286,7 +286,11 @@ def compute_golden(
     # ── gradWeight ──
     grad_weight = None
     if weight is not None:
-        y_origin_f = cast_to_fp32(y_origin)
+        if y_origin is not None:
+            y_origin_f = cast_to_fp32(y_origin)
+        else:
+            # weight-only: recompute the unweighted forward activation from x.
+            y_origin_f = (f * u_tilde).astype(np.float32)
         # grad_weight = Σ(gradY · yOrigin) along hidden dim，再按 m_r 掩码
         grad_weight = np.sum(dy_f * y_origin_f, axis=-1, keepdims=True)
         # 无效行(t >= trunc)输出精确 0;用 where 而非乘 m_r,避免 Inf/NaN * 0 => NaN

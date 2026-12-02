@@ -256,7 +256,19 @@ __simt_callee__ inline float SimtDwProductAndGradAt(__gm__ inType* dyAddr, __gm_
 {
     float dyVal = SimtComputeGradAt<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, rowBase, doubleRowBase, H, h, wtVal,
                                                        mrVal, clampValue);
-    float yoVal = PromoteToFloat<inType>(yOriginAddr[rowBase + h]);
+    float yoVal;
+    if (yOriginAddr != nullptr) {
+        yoVal = PromoteToFloat<inType>(yOriginAddr[rowBase + h]);
+    } else {
+        float gVal = PromoteToFloat<inType>(xAddr[doubleRowBase + h]);
+        float uVal = PromoteToFloat<inType>(xAddr[doubleRowBase + H + h]);
+        if constexpr (HAS_CLAMP) {
+            SimtClampClip(gVal, uVal, clampValue);
+        }
+        float sigmoid = SimtSigmoid(gVal);
+        float silu = SimtSilu(gVal, sigmoid);
+        yoVal = SimtFp32Mul(silu, uVal);
+    }
     return SimtFp32Mul(dyVal, yoVal);
 }
 
@@ -466,27 +478,18 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void ComputeGradSimt
 
         int64_t rowBase = static_cast<int64_t>(r);
         int64_t doubleRowBase = static_cast<int64_t>(r) * 2;
-        if constexpr (IS_WEIGHT && IS_Y_ORIGIN) {
-            if (yOriginAddr != nullptr) {
-                float product = SimtDwProductAndGradAt<inType, HAS_CLAMP>(
-                    dyAddr, xAddr, dxOutAddr, yOriginAddr, rowBase, doubleRowBase, 1, 0, wtVal, mrVal, clampValue);
-                float pairwiseResult = SimtFp32Add(-0.0f, product);
-                float gradWeightValue = SimtFp32Add(0.0f, pairwiseResult);
-                if constexpr (IS_GROUP_INDEX) {
-                    gradWeightValue = SimtMaskGradWeight(static_cast<int64_t>(r), trunc, gradWeightValue);
-                }
-                gradWeightAddr[r] = gradWeightValue;
-            } else {
-                (void)SimtComputeGradAt<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, rowBase, doubleRowBase, 1, 0,
-                                                           wtVal, mrVal, clampValue);
-                gradWeightAddr[r] = 0.0f;
+        if constexpr (IS_WEIGHT) {
+            float product = SimtDwProductAndGradAt<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, yOriginAddr, rowBase,
+                                                                      doubleRowBase, 1, 0, wtVal, mrVal, clampValue);
+            float pairwiseResult = SimtFp32Add(-0.0f, product);
+            float gradWeightValue = SimtFp32Add(0.0f, pairwiseResult);
+            if constexpr (IS_GROUP_INDEX) {
+                gradWeightValue = SimtMaskGradWeight(static_cast<int64_t>(r), trunc, gradWeightValue);
             }
+            gradWeightAddr[r] = gradWeightValue;
         } else {
             (void)SimtComputeGradAt<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, rowBase, doubleRowBase, 1, 0, wtVal,
                                                        mrVal, clampValue);
-            if constexpr (IS_WEIGHT) {
-                gradWeightAddr[r] = 0.0f;
-            }
         }
     }
 }
@@ -516,27 +519,18 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_NUM) inline void ComputeGradSimt
 
         int64_t rowBase = static_cast<int64_t>(r) * H;
         int64_t doubleRowBase = static_cast<int64_t>(r) * dim2H;
-        if constexpr (IS_WEIGHT && IS_Y_ORIGIN) {
-            if (yOriginAddr != nullptr) {
-                // The fused reduction also writes gradX, so it must always run;
-                // only the stored gradWeight value is masked.
-                float gradWeightValue = SimtDwPairwiseSumFused<inType, HAS_CLAMP>(
-                    dyAddr, xAddr, dxOutAddr, yOriginAddr, rowBase, doubleRowBase, H, wtVal, mrVal, clampValue);
-                if constexpr (IS_GROUP_INDEX) {
-                    gradWeightValue = SimtMaskGradWeight(static_cast<int64_t>(r), trunc, gradWeightValue);
-                }
-                gradWeightAddr[r] = gradWeightValue;
-            } else {
-                SimtComputeGradRow<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, rowBase, doubleRowBase, H, wtVal, mrVal,
-                                                      clampValue);
-                gradWeightAddr[r] = 0.0f;
+        if constexpr (IS_WEIGHT) {
+            // The fused reduction also writes gradX, so it must always run;
+            // only the stored gradWeight value is masked.
+            float gradWeightValue = SimtDwPairwiseSumFused<inType, HAS_CLAMP>(
+                dyAddr, xAddr, dxOutAddr, yOriginAddr, rowBase, doubleRowBase, H, wtVal, mrVal, clampValue);
+            if constexpr (IS_GROUP_INDEX) {
+                gradWeightValue = SimtMaskGradWeight(static_cast<int64_t>(r), trunc, gradWeightValue);
             }
+            gradWeightAddr[r] = gradWeightValue;
         } else {
             SimtComputeGradRow<inType, HAS_CLAMP>(dyAddr, xAddr, dxOutAddr, rowBase, doubleRowBase, H, wtVal, mrVal,
                                                   clampValue);
-            if constexpr (IS_WEIGHT) {
-                gradWeightAddr[r] = 0.0f;
-            }
         }
     }
 }

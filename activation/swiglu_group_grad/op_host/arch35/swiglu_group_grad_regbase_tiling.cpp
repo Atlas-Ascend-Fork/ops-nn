@@ -179,8 +179,9 @@ ge::graphStatus SwigluGroupGradArch35Tiling::ParseOptionalInputs()
                         1 :
                         0;
 
-    OP_CHECK_IF(isWeight_ != isYOrigin_,
-                OP_LOGE(tilingContext->GetNodeName(), "weight and y_origin must be provided together"),
+    OP_CHECK_IF(isYOrigin_ == 1 && isWeight_ == 0,
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "weight",
+                                                         "weight must be provided when y_origin is present"),
                 return ge::GRAPH_FAILED);
 
     if (isWeight_ == 1) {
@@ -194,7 +195,8 @@ ge::graphStatus SwigluGroupGradArch35Tiling::ParseOptionalInputs()
         }
         auto gradWeightOut = tilingContext->GetOutputShape(1);
         OP_CHECK_IF(gradWeightOut == nullptr,
-                    OP_LOGE(tilingContext->GetNodeName(), "grad_weight must be non-null when weight is present"),
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "grad_weight",
+                                                             "grad_weight must be non-null when weight is present"),
                     return ge::GRAPH_FAILED);
     }
 

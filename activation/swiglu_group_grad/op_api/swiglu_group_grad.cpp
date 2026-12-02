@@ -40,8 +40,8 @@ std::array<aclTensor*, SWIGLU_GROUP_GRAD_OUT_NUM> SwigluGroupGrad(const aclTenso
         return {nullptr, nullptr};
     }
 
-    // Allocate gradWeightOutOptional when weight is present
-    // When not present, allocate a dummy one-element tensor (the kernel will ignore it)
+    // Allocate gradWeightOutOptional whenever weight is present.
+    // Otherwise allocate a dummy one-element tensor (the kernel will ignore it).
     aclTensor* gradWeightOutOptional = nullptr;
     if (weightOptional != nullptr) {
         gradWeightOutOptional = executor->AllocTensor(weightOptional->GetViewShape(), DataType::DT_FLOAT,
