@@ -15,16 +15,37 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 
+namespace {
+// EZ1008 正式上报：入口 context 为空属于框架调用异常（Arglist: opName, reason）
+ge::graphStatus ReportInfershapeFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+} // namespace
+
 using namespace ge;
 namespace ops {
 
 ge::graphStatus CopyShapeInput2OutputWithForKlDivLossGrad(gert::InferShapeContext* context, int64_t input_idx,
                                                           int64_t output_idx)
 {
+    if (context == nullptr) {
+        return ReportInfershapeFailure("KlDivLossGrad", "infershape context is nullptr");
+    }
     auto in_shape = context->GetInputShape(input_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, in_shape);
+    OP_CHECK_IF(in_shape == nullptr,
+                OP_LOGE_WITH_INVALID_INPUT(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "KlDivLossGrad"), "input"),
+                return ge::GRAPH_FAILED);
     auto out_shape = context->GetOutputShape(output_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_shape);
+    OP_CHECK_IF(
+        out_shape == nullptr,
+        OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() != nullptr ? context->GetNodeName() : "KlDivLossGrad"), "y"),
+        return ge::GRAPH_FAILED);
     *out_shape = *in_shape;
     return ge::GRAPH_SUCCESS;
 }
@@ -38,6 +59,9 @@ static ge::graphStatus InferShape4InIdx1AndOutIdx0(gert::InferShapeContext* cont
 
 graphStatus InferDtypeForKlDivLossGrad(gert::InferDataTypeContext* context)
 {
+    if (context == nullptr) {
+        return ReportInfershapeFailure("KlDivLossGrad", "infer dtype context is nullptr");
+    }
     auto xDtype = context->GetInputDataType(0);
     context->SetOutputDataType(0, xDtype);
     return GRAPH_SUCCESS;

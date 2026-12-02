@@ -353,3 +353,89 @@ TEST_F(MseLossGradTiling, mse_loss_grad_tiling_prepare_null_context_failed)
 {
     EXPECT_EQ(optiling::TilingPrepareForMseLossGrad(nullptr), ge::GRAPH_FAILED);
 }
+
+// 负向：TilingParse 阶段平台核数为 0（SoCInfo 擦除 ai_core_cnt），
+// 命中 MseLossGradTilingPrepareAscendC 的 EZ1008 上报分支，应返回失败
+TEST_F(MseLossGradTiling, mse_loss_grad_tiling_parse_core_num_zero_failed)
+{
+    std::string op_type("MseLossGrad");
+    auto op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(op_impl, nullptr);
+
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version_infos;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version_infos);
+    soc_infos.erase("ai_core_cnt");
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::MseLossGradCompileInfo compile_info;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    auto parseContext = kernel_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext->GetPlatformInfo(), nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(op_impl->tiling_parse(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+}
+
+// 负向：TilingParse 阶段平台 UB 大小为 0（AICoreSpec 擦除 ub_size），
+// 命中 MseLossGradTilingPrepareAscendC 的 EZ1008 上报分支，应返回失败
+TEST_F(MseLossGradTiling, mse_loss_grad_tiling_parse_ub_size_zero_failed)
+{
+    std::string op_type("MseLossGrad");
+    auto op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    ASSERT_NE(op_impl, nullptr);
+
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64, "socVersion": "Ascend950"}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    map<string, string> soc_version_infos;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, soc_version_infos);
+    aicore_spec.erase("ub_size");
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::MseLossGradCompileInfo compile_info;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    auto parseContext = kernel_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext->GetPlatformInfo(), nullptr);
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(op_impl->tiling_parse(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+}

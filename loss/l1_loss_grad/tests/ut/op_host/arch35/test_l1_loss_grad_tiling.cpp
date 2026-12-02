@@ -43,3 +43,12 @@ static string to_string(const std::stringstream& tiling_data)
 
     return result;
 }
+
+// A null tiling context is rejected by the Tiling4L1LossGrad guard.
+TEST_F(L1LossGradTiling, l1_loss_grad_tiling_null_context_failed)
+{
+    std::string opType("L1LossGrad");
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
+    ASSERT_NE(opImpl, nullptr);
+    EXPECT_EQ(opImpl->tiling(nullptr), ge::GRAPH_FAILED);
+}

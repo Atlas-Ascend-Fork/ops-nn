@@ -36,16 +36,30 @@ constexpr static int32_t OUTPUT_IDX = 0;
 constexpr static float NEGTIVE_ONE = static_cast<float>(-1.0);
 static const std::map<std::string, uint32_t> STR_2_INT = {{"none", 0}, {"sum", 1}, {"mean", 2}};
 
+// EZ1008 正式上报：合法输入下 Tiling 执行失败（Arglist: opName, reason）
+static ge::graphStatus ReportTilingFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+    return ge::GRAPH_FAILED;
+}
+
 ge::graphStatus SmoothL1LossGradV2TilingClass::GetShapeAttrsInfo()
 {
     auto predictDesc = context_->GetInputDesc(INPUT_PREDICT_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, predictDesc);
+    OP_CHECK_IF(predictDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
+                return ge::GRAPH_FAILED);
     auto labelDesc = context_->GetInputDesc(INPUT_LABEL_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, labelDesc);
+    OP_CHECK_IF(labelDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "label"),
+                return ge::GRAPH_FAILED);
     auto doutDesc = context_->GetInputDesc(INPUT_DOUT_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, doutDesc);
+    OP_CHECK_IF(doutDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "dout"),
+                return ge::GRAPH_FAILED);
     auto outputDesc = context_->GetOutputDesc(OUTPUT_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
+    OP_CHECK_IF(outputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y"),
+                return ge::GRAPH_FAILED);
 
     ge::DataType predictDType = predictDesc->GetDataType();
     OP_CHECK_IF(predictDType != ge::DT_FLOAT16 && predictDType != ge::DT_BF16 && predictDType != ge::DT_FLOAT,
@@ -87,7 +101,8 @@ bool SmoothL1LossGradV2TilingClass::IsCapable() { return true; }
 ge::graphStatus SmoothL1LossGradV2TilingClass::GetDoutIsScalar()
 {
     auto inputDoutShape = context_->GetInputShape(INPUT_DOUT_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputDoutShape);
+    OP_CHECK_IF(inputDoutShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "dout"),
+                return ge::GRAPH_FAILED);
     auto storageShape = inputDoutShape->GetStorageShape();
     if (storageShape.IsScalar() || storageShape.GetShapeSize() == 1) {
         this->doutIsScalar = static_cast<uint32_t>(ATTR_IS_TRUE);
@@ -99,7 +114,8 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::GetDoutIsScalar()
 ge::graphStatus SmoothL1LossGradV2TilingClass::CalcReduceMeanCof()
 {
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "attrs"),
+                return ge::GRAPH_FAILED);
 
     this->reducationStr = attrs->GetAttrPointer<char>(1);
     auto iter = STR_2_INT.find(this->reducationStr);
@@ -111,7 +127,8 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::CalcReduceMeanCof()
     int64_t dimVal = 1;
     if (strcmp(this->reducationStr, "mean") == 0) {
         auto inputStorageShape = context_->GetInputShape(INPUT_PREDICT_IDX);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, inputStorageShape);
+        OP_CHECK_IF(inputStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
+                    return ge::GRAPH_FAILED);
         const gert::Shape& inputShape = Ops::Base::EnsureNotScalar(inputStorageShape->GetStorageShape());
         const size_t dimLen = inputShape.GetDimNum();
         for (uint32_t i = 0; i < dimLen; i++) {
@@ -133,7 +150,8 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::CalcReduceMeanCof()
 ge::graphStatus SmoothL1LossGradV2TilingClass::CalcSigma()
 {
     auto attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "attrs"),
+                return ge::GRAPH_FAILED);
 
     const float* sigmaPtr = attrs->GetAttrPointer<float>(0);
     this->sigma = (sigmaPtr == nullptr) ? 1.0 : *sigmaPtr;
@@ -158,7 +176,7 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::DoScalarDagTilingForType()
     brcBaseTiling.SetScalar(this->invertSigma);
     brcBaseTiling.SetScalar(this->reduceMeanCof);
     OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                OP_LOGE(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Do tiling failed. Please check the detailed log."),
                 return ge::GRAPH_FAILED);
     this->tilingKey = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), this->doutIsScalar);
     return ge::GRAPH_SUCCESS;
@@ -189,7 +207,8 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::DoDagTilingForType()
     brcBaseTiling.SetScalar(this->invertSigma);
     brcBaseTiling.SetScalar(this->reduceMeanCof);
     OP_CHECK_IF(brcBaseTiling.DoTiling() == ge::GRAPH_FAILED,
-                OP_LOGE(context_->GetNodeName(), "Do tiling failed for tensor dag. Please check the detailed log."),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Do tiling failed for tensor dag. Please check the "
+                                                                "detailed log."),
                 return ge::GRAPH_FAILED);
     this->tilingKey = GET_TPL_TILING_KEY(brcBaseTiling.GetSchMode(), this->doutIsScalar);
     return ge::GRAPH_SUCCESS;
@@ -212,18 +231,22 @@ ge::graphStatus SmoothL1LossGradV2TilingClass::DoTensorDagOpTiling()
 
 ge::graphStatus SmoothL1LossGradV2TilingClass::DoOpTiling()
 {
-    OP_CHECK_IF(GetDoutIsScalar() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "check dout is scalar failed"),
+    // 下层已正式首报，本层仅补日志并透传
+    OP_CHECK_IF(GetDoutIsScalar() == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "check dout is scalar failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CalcReduceMeanCof() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "get reduceMeanCof failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CalcSigma() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "get sigma failed"),
+    OP_CHECK_IF(CalcReduceMeanCof() == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get reduceMeanCof failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(CalcSigma() == ge::GRAPH_FAILED, OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "get sigma failed"),
                 return ge::GRAPH_FAILED);
     if (this->doutIsScalar == static_cast<uint32_t>(ATTR_IS_TRUE)) {
         OP_CHECK_IF(DoScalarDagOpTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "do tiling failed, when dout is scalar"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "do tiling failed, when dout is scalar"),
+                    return ge::GRAPH_FAILED);
     } else {
         OP_CHECK_IF(DoTensorDagOpTiling() == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "do tiling failed, when dout is tensor"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "do tiling failed, when dout is tensor"),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -242,12 +265,15 @@ ge::graphStatus TilingForSmoothL1LossGradV2(gert::TilingContext* context)
 {
     OP_LOGD("SmoothL1LossGradV2Tiling", "Enter TilingForSmoothL1LossGradV2");
     if (context == nullptr) {
-        OP_LOGE("SmoothL1LossGradV2Tiling", "Tiling context is nullptr");
-        return ge::GRAPH_FAILED;
+        return ReportTilingFailure("SmoothL1LossGradV2", "tiling context is nullptr");
     }
 
     auto compileInfo = static_cast<const SmoothL1LossGradV2CompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(
+        compileInfo == nullptr,
+        OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() != nullptr ? context->GetNodeName() : "SmoothL1LossGradV2"),
+                                   "compile info"),
+        return ge::GRAPH_FAILED);
 
     OP_LOGD(context, "Enter ascendc SmoothL1LossGradV2Tiling");
     return Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(context);
@@ -257,17 +283,23 @@ ge::graphStatus SmoothL1LossGradV2TilingPrepareAscendC(gert::TilingParseContext*
 {
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     auto compileInfo = context->GetCompiledInfo<SmoothL1LossGradV2CompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(
+        platformInfo == nullptr,
+        OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() != nullptr ? context->GetNodeName() : "SmoothL1LossGradV2"),
+                                   "platform info"),
+        return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->coreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "Get core num failed, core num: %lu", compileInfo->coreNum),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "get core num failed, core num: " + std::to_string(compileInfo->coreNum)),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
 
     OP_CHECK_IF((compileInfo->ubSize <= 0),
-                OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %lu", compileInfo->ubSize),
+                ReportTilingFailure(context->GetNodeName(),
+                                    "get ub size failed, ub size: " + std::to_string(compileInfo->ubSize)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -276,12 +308,15 @@ ge::graphStatus TilingPrepareForSmoothL1LossGradV2(gert::TilingParseContext* con
 {
     OP_LOGD("TilingPrepareForSmoothL1LossGradV2", "Enter TilingPrepareForSmoothL1LossGradV2");
     if (context == nullptr) {
-        OP_LOGE("TilingPrepareForSmoothL1LossGradV2", "Tiling context is nullptr");
-        return ge::GRAPH_FAILED;
+        return ReportTilingFailure("SmoothL1LossGradV2", "tiling context is nullptr");
     }
 
     auto compileInfo = context->GetCompiledInfo<SmoothL1LossGradV2CompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(
+        compileInfo == nullptr,
+        OP_LOGE_WITH_INVALID_INPUT((context->GetNodeName() != nullptr ? context->GetNodeName() : "SmoothL1LossGradV2"),
+                                   "compile info"),
+        return ge::GRAPH_FAILED);
 
     OP_LOGD(context, "Enter SmoothL1LossGradV2TilingPrepareAscendC");
     return SmoothL1LossGradV2TilingPrepareAscendC(context);
