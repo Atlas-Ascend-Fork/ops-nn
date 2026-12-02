@@ -9,6 +9,10 @@
  */
 
 #include "register/op_impl_registry.h"
+#include "log/log.h"
+#include "util/math_util.h"
+
+using namespace Ops::Base;
 
 namespace ops {
 static ge::graphStatus InferShapeChunkLoss(gert::InferShapeContext* context)
@@ -20,17 +24,34 @@ static ge::graphStatus InferShapeChunkLoss(gert::InferShapeContext* context)
     auto maxOut = context->GetOutputShape(1);
     auto sumOut = context->GetOutputShape(2);
     auto dH = context->GetOutputShape(3);
-    if (hidden == nullptr || weight == nullptr || labels == nullptr || loss == nullptr || maxOut == nullptr ||
-        sumOut == nullptr || dH == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, hidden);
+    OP_CHECK_NULL_WITH_CONTEXT(context, weight);
+    OP_CHECK_NULL_WITH_CONTEXT(context, labels);
+    OP_CHECK_NULL_WITH_CONTEXT(context, loss);
+    OP_CHECK_NULL_WITH_CONTEXT(context, maxOut);
+    OP_CHECK_NULL_WITH_CONTEXT(context, sumOut);
+    OP_CHECK_NULL_WITH_CONTEXT(context, dH);
+
     if (hidden->GetDimNum() != 2 || weight->GetDimNum() != 2 || labels->GetDimNum() != 1) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "hidden, weight, labels",
+            (std::to_string(hidden->GetDimNum()) + ", " + std::to_string(weight->GetDimNum()) + ", " +
+             std::to_string(labels->GetDimNum()))
+                .c_str(),
+            "hidden must be 2D, weight must be 2D, labels must be 1D");
         return ge::GRAPH_FAILED;
     }
     if (hidden->GetDim(0) != labels->GetDim(0) || hidden->GetDim(1) != weight->GetDim(1)) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), "hidden, weight, labels",
+            (ToString(*hidden) + ", " + ToString(*weight) + ", " + ToString(*labels)).c_str(),
+            "hidden.M must equal labels.M and hidden.H must equal weight.H");
         return ge::GRAPH_FAILED;
     }
     if (hidden->GetDim(0) < 1 || hidden->GetDim(1) < 1 || weight->GetDim(0) < 1) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "hidden, weight",
+                                               (ToString(*hidden) + ", " + ToString(*weight)).c_str(),
+                                               "M/H/V must be >= 1");
         return ge::GRAPH_FAILED;
     }
     int64_t m = hidden->GetDim(0);
@@ -46,14 +67,5 @@ static ge::graphStatus InferShapeChunkLoss(gert::InferShapeContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus InferDataTypeChunkLoss(gert::InferDataTypeContext* context)
-{
-    context->SetOutputDataType(0, ge::DT_FLOAT);
-    context->SetOutputDataType(1, ge::DT_FLOAT);
-    context->SetOutputDataType(2, ge::DT_FLOAT);
-    context->SetOutputDataType(3, context->GetInputDataType(0));
-    return ge::GRAPH_SUCCESS;
-}
-
-IMPL_OP_INFERSHAPE(ChunkLoss).InferShape(InferShapeChunkLoss).InferDataType(InferDataTypeChunkLoss);
+IMPL_OP_INFERSHAPE(ChunkLoss).InferShape(InferShapeChunkLoss);
 } // namespace ops

@@ -9,6 +9,7 @@
  */
 
 #include <array>
+#include <cmath>
 #include <vector>
 #include "gtest/gtest.h"
 #include "../../../op_api/aclnn_chunk_loss.h"
@@ -195,6 +196,166 @@ TEST_F(l2_chunk_loss_test, Ascend910B_case_loss_not_scalar_invalid)
     auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
     auto loss = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_alpha_negative_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = -1.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_alpha_nan_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = std::nan("");
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_labels_dtype_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT32, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_dh_dtype_mismatch_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_BF16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_weight_h_mismatch_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 7}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_hidden_rank_invalid)
+{
+    auto hidden = TensorDesc({4, 8, 1}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_m_zero_invalid)
+{
+    auto hidden = TensorDesc({0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({0}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto maxOut = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumOut = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dH = TensorDesc({0, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    double alpha = 4.0;
+    int64_t ignoreIndex = -100;
+
+    auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                        OUTPUT(loss, maxOut, sumOut, dH));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_chunk_loss_test, Ascend910B_case_format_nchw_invalid)
+{
+    auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_NCHW);
+    auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+    auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
     auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
     auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
     auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);

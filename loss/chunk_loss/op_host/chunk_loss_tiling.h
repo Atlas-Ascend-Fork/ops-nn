@@ -24,7 +24,7 @@ TILING_DATA_FIELD_DEF(uint32_t, h);
 TILING_DATA_FIELD_DEF(uint32_t, v);
 TILING_DATA_FIELD_DEF(uint32_t, aicNum);
 TILING_DATA_FIELD_DEF(uint32_t, nSplit);        // arch35；arch22 固定写 1
-TILING_DATA_FIELD_DEF(uint32_t, deterministic); // 0 非确定性；1 AtomicAdd；2 TempDh RMW（arch35）
+TILING_DATA_FIELD_DEF(uint32_t, deterministic); // arch35 ordered dH uses mode 2 or paired mode 3.
 TILING_DATA_FIELD_DEF(uint32_t, tileM);         // 32/64/112/128（arch35）；arch22 写 128
 TILING_DATA_FIELD_DEF(float, alpha);
 TILING_DATA_FIELD_DEF(int64_t, ignoreIndex);
@@ -34,7 +34,7 @@ END_TILING_DATA_DEF;
 REGISTER_TILING_DATA_CLASS(ChunkLoss, ChunkLossTilingData)
 
 struct ChunkLossCompileInfo {
-    uint32_t aicNum = 0;
+    // Do not cache platform core counts here; query them in Tiling at runtime.
     int64_t sysWorkspaceSize = 0;
 };
 } // namespace optiling

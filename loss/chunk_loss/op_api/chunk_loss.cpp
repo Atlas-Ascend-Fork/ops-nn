@@ -26,11 +26,13 @@ namespace l0op {
 OP_TYPE_REGISTER(ChunkLoss);
 
 const aclTensor* ChunkLoss(const aclTensor* hidden, const aclTensor* weight, const aclTensor* labels, float alpha,
-                           int64_t ignoreIndex, aclTensor* loss, aclTensor* maxOut, aclTensor* sumOut, aclTensor* dH,
-                           aclOpExecutor* executor)
+                           int64_t ignoreIndex, const aclTensor* loss, const aclTensor* maxOut, const aclTensor* sumOut,
+                           const aclTensor* dH, aclOpExecutor* executor)
 {
     L0_DFX(ChunkLoss, hidden, weight, labels, alpha, ignoreIndex, loss, maxOut, sumOut, dH);
-    ADD_TO_LAUNCHER_LIST_AICORE(ChunkLoss, OP_INPUT(hidden, weight, labels), OP_OUTPUT(loss, maxOut, sumOut, dH),
+    ADD_TO_LAUNCHER_LIST_AICORE(ChunkLoss, OP_INPUT(hidden, weight, labels),
+                                OP_OUTPUT(const_cast<aclTensor*>(loss), const_cast<aclTensor*>(maxOut),
+                                          const_cast<aclTensor*>(sumOut), const_cast<aclTensor*>(dH)),
                                 OP_ATTR(alpha, ignoreIndex));
     return loss;
 }

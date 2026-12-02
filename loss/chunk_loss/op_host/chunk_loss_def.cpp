@@ -50,7 +50,7 @@ public:
             .DataType({ge::DT_FLOAT16, ge::DT_BF16})
             .Format({ge::FORMAT_ND, ge::FORMAT_ND})
             .UnknownShapeFormat({ge::FORMAT_ND, ge::FORMAT_ND});
-        this->Attr("alpha").AttrType(REQUIRED).Float();
+        this->Attr("alpha").AttrType(OPTIONAL).Float(1.0);
         this->Attr("ignore_index").AttrType(REQUIRED).Int();
 
         OpAICoreConfig aicConfig;

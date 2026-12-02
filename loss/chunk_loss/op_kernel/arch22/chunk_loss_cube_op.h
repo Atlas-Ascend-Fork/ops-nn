@@ -19,7 +19,7 @@
 #include "chunk_loss_common_arch22.h"
 #include "chunk_loss_hand_mmad.h"
 
-namespace chunkloss {
+namespace NsChunkLoss {
 
 template <class Element, uint32_t TileM = kTileMDefault, bool kPreloadZ = true, bool kFullLoadH = true,
           bool kCallbackZ = false, bool kBatchZ = false, bool kWsNz = kWsNzDefault>
@@ -28,14 +28,20 @@ public:
     static constexpr uint32_t kTileM = TileM;
     static constexpr bool kUsePreloadZ = kPreloadZ;
     static constexpr bool kUseFullLoadH = kFullLoadH;
-    // case19 Large: Catlass uses classic Preload (Wait at tile start), not Callback.
+    // Large 场景：经典 Preload（tile 起始 Wait），非 Callback。
     static constexpr bool kUseCallbackZ = true;
     static constexpr bool kUseBatchZ = false;
     static constexpr bool kUseWsNz = kWsNz;
     static_assert(!kWsNz, "arch22 hand cube currently ships ND workspace (kWsNzDefault=false)");
 
+    // SoftSync CPU UT: unitFlag Fixpipe hangs before CrossCoreSetFlag(AicDone).
+#if defined(__CCE_KT_TEST__)
+    using HandZ = HandMmadZ<Element, TileM, kTileN, 256, 64, false>;
+    using HandH = HandMmadH<Element, TileM, kTileH, 256, 64, false>;
+#else
     using HandZ = HandMmadZ<Element, TileM, kTileN, 256, 64, true>;
     using HandH = HandMmadH<Element, TileM, kTileH, 256, 64, true>;
+#endif
 
     CHUNK_LOSS_DEVICE void Process(Params const& params)
     {
@@ -116,7 +122,7 @@ public:
                     uint32_t pending = tileIter < kStages ? tileIter : kStages;
                     for (uint32_t i = 0; i < pending; ++i) {
                         uint32_t stage = (tileIter - pending + i) & (kStages - 1u);
-                        AscendC::CrossCoreWaitFlag(FlagAivFree(stage));
+                        CcWait<2>(FlagAivFree(stage));
                     }
                 }
             }
@@ -235,6 +241,6 @@ public:
     }
 };
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif

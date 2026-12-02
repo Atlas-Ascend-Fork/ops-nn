@@ -19,7 +19,7 @@
 
 #include "../chunk_loss_common_arch35.h"
 
-namespace chunkloss {
+namespace NsChunkLoss {
 
 __simd_vf__ inline void VfSubBrcbExp(__ubuf__ float* logits, __ubuf__ float* brcbMax, uint16_t rows)
 {
@@ -115,7 +115,7 @@ CHUNKLOSS_DEVICE void UpdateOddRowAt(AscendC::LocalTensor<float>& logits, uint32
     for (uint32_t c = 0; c < actualN; c += 8) {
         uint32_t nElt = actualN - c > 8 ? 8 : actualN - c;
         for (uint32_t i = 0; i < 8; ++i) {
-            float z = i < nElt ? logits.GetValue(row * kTileN + c + i) : newMax - 80.0f;
+            float z = i < nElt ? logits.GetValue(row * kTileN + c + i) : newMax - kLseUnderflow;
             scratch.SetValue(i, z - newMax);
         }
         AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
@@ -131,7 +131,7 @@ CHUNKLOSS_DEVICE void UpdateOddRowAt(AscendC::LocalTensor<float>& logits, uint32
     if (oddS != 0.0f) {
         scratch.SetValue(0, oddM - newMax);
         for (uint32_t i = 1; i < 8; ++i) {
-            scratch.SetValue(i, -80.0f);
+            scratch.SetValue(i, -kLseUnderflow);
         }
         AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
         AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
@@ -144,6 +144,6 @@ CHUNKLOSS_DEVICE void UpdateOddRowAt(AscendC::LocalTensor<float>& logits, uint32
     oddM = newMax;
 }
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif

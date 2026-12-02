@@ -23,16 +23,14 @@
 
 #include "kernel_operator.h"
 
-// Device/host macros (AscendC; no Catlass)
+// Device/host macros（AscendC）。CPU/kernel UT 用 __aicore__ inline；host 无 __forceinline__。
 #ifndef CHUNK_LOSS_DEVICE
-#define CHUNK_LOSS_DEVICE __forceinline__ __aicore__
+#define CHUNK_LOSS_DEVICE __aicore__ inline
 #endif
-#ifdef __CCE__
 #ifndef CHUNK_LOSS_HOST_DEVICE
-#define CHUNK_LOSS_HOST_DEVICE __forceinline__[host, aicore]
-#endif
+#if defined(__CCE__) && !defined(__CCE_KT_TEST__)
+#define CHUNK_LOSS_HOST_DEVICE __aicore__ inline
 #else
-#ifndef CHUNK_LOSS_HOST_DEVICE
 #define CHUNK_LOSS_HOST_DEVICE inline
 #endif
 #endif
@@ -40,39 +38,20 @@
 #define CHUNK_LOSS_GLOBAL __global__ __aicore__
 #endif
 
-namespace chunkloss {
+namespace NsChunkLoss {
 constexpr uint32_t kTileMDefault = 128;
 constexpr uint32_t kTileN = 256;
 constexpr uint32_t kTileH = 256;
 constexpr uint32_t kStages = 2; // Pass1 logit GM + Pass2 dZ GM double-buffer depth
 // CV workspace NZ (FAG-style): Cube Fixpipe CFG_NZ → logit/dZ GM; Vec NZCopyIn+NZ2ND / ND2NZ.
 // Public tensors remain FORMAT_ND; only CV workspace (logit/dZ ping-pong) uses NZ.
-// ND workspace for hand cube (Accu Actuals match catlass baseline; NZ Fixpipe left for later).
+// 手写 Cube 使用 ND workspace（NZ Fixpipe 预留）。
 constexpr bool kWsNzDefault = false;
-constexpr uint32_t kC0Size = 16; // fractal C0 for fp16/bf16
-// MARKER_FLAG_P2_v26
-// r030: kStages=4 A/B — #10 0.087→0.099 (logitAsZ) / 0.099 (ZFull) ROLLBACK.
-// round_005 (catlass FullLoadA): Pass2 dH keeps dZ resident in L1 across H tiles (needLoadL1).
-// round_008: AIC Fixpipe → dHAcc; same-core multi-nt uses single-writer AtomicAdd (deterministic).
-// Deterministic redesign: forbid multi-writer Atomic (shared nSplit stripe / atomicLoss).
-// round_016: adaptive TileM (32/64/128) when M underfills AIC; keep 128 for target shape.
-// round_023: drop dead TempDh WS; pack AIV UB into one TBuf (logits|reduce|state|dz).
-// round_024: Pass1 staging fp16 (cut float logit GM MTE; online matches Z checkpoint).
-// round_025: Fixpipe→Z direct — ROLLBACK (strided Fixpipe slower; #20 +3%).
-// FFTS AIC↔AIV base flag ids must be <=7 (catlass FFTS_MAX_FLAG).
-// ids 8/9/10 are CrossCoreBarrier — must NOT reuse as mode-2 flags.
-//
-// Pass2 flag map (Pass1 leftovers live on 5/6/7 — never reuse those here):
-//   0     Temp          AIC→AIV  dH tile done (one Set per N-tile)
-//   1/2   FlagAivFreeP2 AIV→AIC  dZ ready (per bank; BOTH AIVs Set)
-//   3/4   FlagRemat     AIC→AIV  start BuildDz (per bank)
-//   5     AicDone       Pass1 only
-//   6/7   AivFree       Pass1 only
-//
-// v29b: FlagRemat ≠ FlagAivFreeP2 (shared 3/4: AIV0 FreeP2 woke AIV1 Remat early).
-// Set/Wait ×1 (×2 deadlocks). Always reload logits (BuildDzFromExp was stale after CE).
-// v30: Wait FlagTemp per N-tile (not after loop) — FFTS credit overflow hung nTiles>16 (id168).
-//      Mid nSplit>1 still disabled in SelectScenario (bench); ACLNN entry keeps nSplit=1.
+constexpr uint32_t kC0Size = 16;       // fractal C0 for fp16/bf16
+constexpr uint32_t kUbBlockBytes = 32; // GM/UB DataCopy block alignment
+// CrossCore / FFTS flag map（mode-2）。flag id 须 <=7；8/9/10 为 CrossCoreBarrier，不可复用。
+// Pass2: 0=Temp(AIC->AIV), 1/2=AivFreeP2(AIV->AIC), 3/4=Remat(AIC->AIV);
+// Pass1: 5=AicDone, 6/7=AivFree. Wait FlagTemp per N-tile to avoid FFTS credit overflow.
 constexpr uint16_t kFlagTempReady = 0;
 constexpr uint16_t kFlagAivFreeP2_0 = 1;
 constexpr uint16_t kFlagAivFreeP2_1 = 2;
@@ -86,9 +65,43 @@ CHUNK_LOSS_DEVICE uint16_t FlagAivFree(uint32_t stage) { return stage == 0u ? kF
 CHUNK_LOSS_DEVICE uint16_t FlagAivFreeP2(uint32_t bank) { return bank == 0u ? kFlagAivFreeP2_0 : kFlagAivFreeP2_1; }
 CHUNK_LOSS_DEVICE uint16_t FlagRemat(uint32_t bank) { return bank == 0u ? kFlagRemat0 : kFlagRemat1; }
 CHUNK_LOSS_DEVICE uint16_t FlagTemp() { return kFlagTempReady; }
-CHUNK_LOSS_DEVICE void SetRemat(uint32_t bank) { AscendC::CrossCoreSetFlag<2, PIPE_FIX>(FlagRemat(bank)); }
-CHUNK_LOSS_DEVICE void SetTempReady() { AscendC::CrossCoreSetFlag<2, PIPE_FIX>(FlagTemp()); }
-CHUNK_LOSS_DEVICE void WaitAivFreeP2(uint32_t bank) { AscendC::CrossCoreWaitFlag(FlagAivFreeP2(bank)); }
+
+// SoftSync TmSim runs AIC/AIV serially; mode-2 Wait never unblocks → stub CV sync for CPU UT.
+#if defined(__CCE_KT_TEST__)
+template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+CHUNK_LOSS_DEVICE void CcSet(uint16_t /*flagId*/)
+{}
+template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+CHUNK_LOSS_DEVICE void CcWait(uint16_t /*flagId*/)
+{}
+#else
+template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+CHUNK_LOSS_DEVICE void CcSet(uint16_t flagId)
+{
+    AscendC::CrossCoreSetFlag<modeId, pipe>(flagId);
+}
+template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+CHUNK_LOSS_DEVICE void CcWait(uint16_t flagId)
+{
+    AscendC::CrossCoreWaitFlag<modeId, pipe>(flagId);
+}
+#endif
+
+CHUNK_LOSS_DEVICE void SetRemat(uint32_t bank) { CcSet<2, PIPE_FIX>(FlagRemat(bank)); }
+CHUNK_LOSS_DEVICE void SetTempReady() { CcSet<2, PIPE_FIX>(FlagTemp()); }
+CHUNK_LOSS_DEVICE void WaitAivFreeP2(uint32_t bank) { CcWait<2>(FlagAivFreeP2(bank)); }
+
+#if defined(__CCE_KT_TEST__)
+template <bool isAIVOnly = true>
+CHUNK_LOSS_DEVICE void SoftSyncAll()
+{}
+#else
+template <bool isAIVOnly = true>
+CHUNK_LOSS_DEVICE void SoftSyncAll()
+{
+    AscendC::SyncAll<isAIVOnly>();
+}
+#endif
 constexpr int32_t kNegInfBits = static_cast<int32_t>(0xFF800000);
 constexpr float kPadLogit = -1.0e30f;
 constexpr uint32_t kDataPerRepeat = 64;
@@ -111,7 +124,7 @@ CHUNK_LOSS_HOST_DEVICE uint64_t DhAccFloats(uint32_t aicNum, uint32_t h, uint32_
     return static_cast<uint64_t>(aicNum) * tileM * h;
 }
 
-// r029 P2: Z checkpoint is tile-major [stripe][nTile][TileM][TileN] (FLOMS mmOut style),
+// Z checkpoint 为 tile-major：[stripe][nTile][TileM][TileN]，
 // not row-major [stripe][TileM][V]. Same bytes when V%TileN==0; denser Pass2 LoadZ.
 CHUNK_LOSS_HOST_DEVICE uint32_t ZFullVPad(uint32_t v) { return ((v + kTileN - 1u) / kTileN) * kTileN; }
 
@@ -217,10 +230,7 @@ CHUNK_LOSS_HOST_DEVICE uint64_t DzBytesOffset(uint32_t aicNum, uint32_t h, uint3
            ZFullElements(aicNum, v, tileM, mTiles, nSplit, rematZ, logitAsZ) * elementBytes;
 }
 
-// Host: fill AIC when M is small.
-// - Prefer maxPer==1 (one M-tile/core) to avoid CrossCore amplification on long V.
-// - If still underfilled and nTiles is modest, allow maxPer==2 (helps mid-V like #14).
-// - Large M: minimize maxPer, prefer TileM=128 (protect target #20).
+// 按 M/V 与 AIC 数选择 TileM：优先每核 1 个 M-tile；欠载且 V 适中时可放宽到 2。
 CHUNK_LOSS_HOST_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_t v = 0)
 {
     if (aicNum == 0) {
@@ -248,8 +258,7 @@ CHUNK_LOSS_HOST_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_
             foundUnit = true;
         }
     }
-    // Modest V: allow one extra M-tile/core to fill remaining AICs (#14 TileM=32).
-    // A/B r027: removing this (force TileM=64 or N-split 112) slowed #14 0.44→0.56/0.47.
+    // V 适中时允许每核最多 2 个 M-tile，提高 AIC 利用率。
     constexpr uint32_t kAllowDoubleNTiles = 32u;
     if (foundUnit && bestUsed < aicNum && nTiles > 0u && nTiles <= kAllowDoubleNTiles) {
         for (uint32_t i = 0; i < 3; ++i) {
@@ -294,33 +303,27 @@ CHUNK_LOSS_HOST_DEVICE uint32_t SelectTileM(uint32_t m, uint32_t aicNum, uint32_
     return best;
 }
 
-// Scenario templates (r017/r028/r030):
-//   Small    — tiny shapes still Pingpong
-//   ShortV   — nTiles∈[2,4]: Preload(+Callback opt); was misrouted Small (#04/#10)
-//   SingleN  — nTiles==1: large TileM, Preload; cut V-pingpong tax (#12)
-//   Latency  — mid-V CrossCore (#14): Callback; RematZ deferred
-//   Mid      — long-V underfill (#15/#18): Preload + N-split + Z checkpoint
-//   Large    — M saturates AIC (#16/#17/#20): TileM=128 + checkpoint
+// 场景模板：Small / ShortV / SingleN / Latency / Mid / Large / LargeLite。
 enum class Scenario : uint32_t {
-    Small = 0,
-    Mid = 1,
-    Large = 2,
-    Latency = 3,
-    ShortV = 4,
-    SingleN = 5,
-    LargeLite = 6, // mid-V Large (#19); never #20
+    SMALL = 0,
+    MID = 1,
+    LARGE = 2,
+    LATENCY = 3,
+    SHORT_V = 4,
+    SINGLE_N = 5,
+    LARGE_LITE = 6, // mid-V Large
 };
 
 struct ScenarioCfg {
-    Scenario scenario = Scenario::Large;
+    Scenario scenario = Scenario::LARGE;
     uint32_t tileM = kTileMDefault;
     uint32_t nSplit = 1; // >1: N-siblings per M-tile (ShortM/LongV Mid)
     uint32_t rematZ = 0; // 1: Pass2 rematerializes Z; skip ZFull HBM
     bool preloadZ = true;
     bool fullLoadH = true;
-    bool callbackZ = false; // Latency-only: PreloadAsyncWithCallback (r029 isolate)
-    bool batchZ = false;    // Latency-only: coalesce AicDone every 2 N-tiles (P1 Step3)
-    bool logitAsZ = false;  // SingleN: Pass2 reads logit GM; skip ZFull (r030)
+    bool callbackZ = false; // Latency：PreloadAsyncWithCallback
+    bool batchZ = false;    // Latency：每 2 个 N-tile 合并一次 AicDone
+    bool logitAsZ = false;  // SingleN：Pass2 直接读 logit GM，跳过 ZFull
 };
 
 CHUNK_LOSS_HOST_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t h, uint32_t v, uint32_t aicNum)
@@ -343,18 +346,16 @@ CHUNK_LOSS_HOST_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t h, uint32
     cfg.logitAsZ = false;
     cfg.fullLoadH = (hTiles > 1u);
 
-    // Large M: protect #20. mid-V → LargeLite (#19) for Element dH / AtomicAdd loss.
+    // M 饱和 AIC：Large；中小 V 走 LargeLite（Element dH / AtomicAdd）。
     constexpr uint32_t kLatencyMaxNTiles = 32u;
     constexpr uint32_t kLargeLiteMaxV = 4096u;
     if (mTiles128 >= aicNum) {
         const bool lite = (v <= kLargeLiteMaxV);
-        cfg.scenario = lite ? Scenario::LargeLite : Scenario::Large;
+        cfg.scenario = lite ? Scenario::LARGE_LITE : Scenario::LARGE;
         cfg.tileM = kTileMDefault;
         cfg.nSplit = 1;
-        // RematZ FlagRemat path KEEP (FORCE_REMAT); default OFF — #19 0.187→0.308 (+Z GEMM) ROLLBACK.
         cfg.rematZ = 0;
-        // Large/#20: Fixpipe Callback AicDone — CE overlaps next Z (r029 348→~322; Nov14 ~341).
-        // LargeLite mid-V kept classic Preload (callback optional later).
+        // Large 用 Fixpipe Callback；LargeLite 用经典 Preload。
         cfg.callbackZ = !lite;
         cfg.batchZ = false;
         cfg.preloadZ = true;
@@ -373,73 +374,30 @@ CHUNK_LOSS_HOST_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t h, uint32
             mTilesAdapt = 1;
         }
         uint32_t usedAdapt = mTilesAdapt < aicNum ? mTilesAdapt : aicNum;
-        // Long-V Mid (#15/#18): Z checkpoint; nSplit disabled (v30 Accu hang).
-        // Strict `>` so #13 (V=8192 → nTiles==32) falls through to Latency/ShortM.
+        // 长 V Mid：Z checkpoint，nSplit=1；nTiles==kNSplitMinNTiles 时落到 Latency。
         constexpr uint32_t kNSplitMinNTiles = 32u;
         if ((mTiles128 == 1u || usedAdapt < aicNum) && nTiles > kNSplitMinNTiles) {
-            cfg.scenario = Scenario::Mid;
-            cfg.nSplit = 1; // v30: nSplit>1 Accu hang (Pass2 SyncAll/Temp)
+            cfg.scenario = Scenario::MID;
+            cfg.nSplit = 1;
             cfg.tileM = kTileMDefault;
             cfg.rematZ = 0;
             cfg.preloadZ = true;
             cfg.fullLoadH = true;
             return cfg;
         }
-        // Mid-V underfill (#14) or ShortM long-V (#13): Latency RematZ.
+        // 中 V 欠载或短 M 长 V：Latency / Mid。
         if (nTiles <= kLatencyMaxNTiles) {
-            // #13 ShortM: v30 force nSplit=1 (nSplit=2..4 hung Accu id97/168/…).
             if (mTiles128 == 1u) {
-                cfg.scenario = Scenario::Mid;
+                cfg.scenario = Scenario::MID;
                 cfg.rematZ = 0;
                 cfg.tileM = kTileMDefault;
                 cfg.nSplit = 1;
-                // Preload KEEP (flat～微利). Latency+Callback A/B: #13 ~0.072 flat → ROLLBACK.
                 cfg.preloadZ = true;
                 cfg.fullLoadH = true;
                 return cfg;
             }
-            // #14: skipCe≈full → CE税~2%，瓶颈是 TileM=32 CrossCore vs baseline chunk GEMM.
-            // v30: skip Mid N-split (Accu hang); fall through to Latency.
-            if (false && mTiles128 >= 4u && mTiles128 < aicNum && nTiles >= 8u) {
-                uint32_t bestTm = 0;
-                uint32_t bestNs = 0;
-                uint32_t bestUsed = 0;
-                const uint32_t tmCands[3] = {112u, 128u, 64u};
-                for (uint32_t ci = 0; ci < 3; ++ci) {
-                    uint32_t tm = tmCands[ci];
-                    uint32_t mt = (m + tm - 1u) / tm;
-                    if (mt == 0) {
-                        mt = 1;
-                    }
-                    if (mt >= aicNum) {
-                        continue;
-                    }
-                    uint32_t ns = aicNum / mt;
-                    if (ns < 2u || nTiles < ns) {
-                        continue;
-                    }
-                    uint32_t used = mt * ns;
-                    if (used > bestUsed || (used == bestUsed && tm > bestTm)) {
-                        bestUsed = used;
-                        bestTm = tm;
-                        bestNs = ns;
-                    }
-                }
-                if (bestNs >= 2u) {
-                    cfg.scenario = Scenario::Mid;
-                    cfg.tileM = bestTm;
-                    cfg.nSplit = bestNs;
-                    // RematZ 0.208 / preload0 0.144 / Callback flat → KEEP preload Mid checkpoint.
-                    cfg.rematZ = 0;
-                    cfg.preloadZ = true;
-                    cfg.fullLoadH = true;
-                    cfg.callbackZ = false;
-                    cfg.batchZ = false;
-                    return cfg;
-                }
-            }
-            // Latency Callback fallback (r029).
-            cfg.scenario = Scenario::Latency;
+            // Latency: Callback Preload.
+            cfg.scenario = Scenario::LATENCY;
             cfg.rematZ = 0;
             cfg.preloadZ = true;
             cfg.callbackZ = true;
@@ -447,15 +405,13 @@ CHUNK_LOSS_HOST_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t h, uint32
             cfg.nSplit = 1;
             return cfg;
         }
-        cfg.scenario = Scenario::Mid;
+        cfg.scenario = Scenario::MID;
         return cfg;
     }
 
-    // r030: short-V losers (#04/#10/#12) must not stay on Small Pingpong (msprof mac~2–3%).
-    // SingleN only when enough M-stripes (TileM=128); tiny M stays Small (#03 regress otherwise).
+    // 单 N-tile 且 M 足够：SingleN + logitAsZ。
     if (nTiles == 1u && mTiles128 >= 4u) {
-        // #12: TileM=128 + logitAsZ fused CE→dZ; Pingpong Z.
-        cfg.scenario = Scenario::SingleN;
+        cfg.scenario = Scenario::SINGLE_N;
         cfg.tileM = kTileMDefault;
         cfg.nSplit = 1;
         cfg.preloadZ = false;
@@ -464,23 +420,20 @@ CHUNK_LOSS_HOST_DEVICE ScenarioCfg SelectScenario(uint32_t m, uint32_t h, uint32
         cfg.logitAsZ = true;
         return cfg;
     }
+    // 短 V：Pingpong + Element dH。
     if (nTiles <= 4u && mTiles128 < aicNum) {
-        // ShortV (#04/#10): Pingpong+Element dH. Callback/BatchZ A/B: #10 0.082→0.098 ROLLBACK.
-        cfg.scenario = Scenario::ShortV;
+        cfg.scenario = Scenario::SHORT_V;
         cfg.nSplit = 1;
-        // Preload A/B (#10): median 0.034→0.037 flat/worse → KEEP pingpong.
         cfg.preloadZ = false;
         cfg.fullLoadH = (hTiles > 1u);
         cfg.callbackZ = false;
         cfg.batchZ = false;
-        // logitAsZ when nTiles≤kStages (#04=2). #10 nTiles=4 needs kStages=4 — A/B regress ROLLBACK.
         cfg.logitAsZ = (nTiles <= kStages);
-        // TileM=128/64 A/B (#10): 抬 skipCe 或墙钟变差 → KEEP SelectTileM(=32).
         return cfg;
     }
 
-    // Small: Pingpong; FullLoadA only when H multi-tile helps.
-    cfg.scenario = Scenario::Small;
+    // Small：Pingpong；H 多 tile 时 FullLoadA。
+    cfg.scenario = Scenario::SMALL;
     cfg.preloadZ = false;
     cfg.fullLoadH = (hTiles > 1u);
     return cfg;
@@ -514,6 +467,6 @@ CHUNK_LOSS_DEVICE Element ElementZero()
     return Element{};
 }
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif

@@ -21,8 +21,8 @@
 
 namespace l0op {
 const aclTensor* ChunkLoss(const aclTensor* hidden, const aclTensor* weight, const aclTensor* labels, float alpha,
-                           int64_t ignoreIndex, aclTensor* loss, aclTensor* maxOut, aclTensor* sumOut, aclTensor* dH,
-                           aclOpExecutor* executor);
+                           int64_t ignoreIndex, const aclTensor* loss, const aclTensor* maxOut, const aclTensor* sumOut,
+                           const aclTensor* dH, aclOpExecutor* executor);
 }
 
 #endif

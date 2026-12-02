@@ -11,7 +11,7 @@
 /**
  * ChunkLoss arch22 pure AscendC Cube matmul (910B / Atlas A2).
  * Control flow & LoadData params aligned to Catlass PreloadZ / FullLoadA TileCopy,
- * without any #include of catlass.
+ * 手写 Mmad，无外部 matmul 库依赖。
  *
  * HandZ: A RowMajor→zN, B ColumnMajor→nZ, L0K=64 / L1K=256, unitFlag SoftSync.
  * HandH: A RowMajor FullLoadA, B RowMajor→zN→nZ (transpose).
@@ -22,8 +22,9 @@
 #include <type_traits>
 
 #include "chunk_loss_common_arch22.h"
+#include "chunk_loss_l1_layout.h"
 
-namespace chunkloss {
+namespace NsChunkLoss {
 
 namespace detail {
 CHUNK_LOSS_HOST_DEVICE uint32_t RoundUp16(uint32_t x) { return (x + 15u) & ~15u; }
@@ -32,8 +33,9 @@ CHUNK_LOSS_HOST_DEVICE uint32_t MinU(uint32_t a, uint32_t b) { return a < b ? a 
 } // namespace detail
 
 struct CubeBuf {
-    static constexpr uint32_t STAGES = 2;
-    static constexpr uint32_t L1_SIZE = 512 * 1024;
+    static constexpr uint32_t kStages = 2;
+    // DAV_2201 default on-chip sizes (compile-time InitBuffer bounds).
+    static constexpr uint32_t L1_SIZE = kArch22L1Bytes;
     static constexpr uint32_t L0A_SIZE = 64 * 1024;
     static constexpr uint32_t L0B_SIZE = 64 * 1024;
     static constexpr uint32_t L0C_SIZE = 128 * 1024;
@@ -93,7 +95,7 @@ template <class Element, uint32_t TileM, uint32_t TileN = 256, uint32_t L1K = 25
           bool ENABLE_UNIT_FLAG = true>
 class HandMmadZ {
 public:
-    static constexpr uint32_t STAGES = CubeBuf::STAGES;
+    static constexpr uint32_t kStages = CubeBuf::kStages;
     static constexpr uint32_t C0 = 16;
     static constexpr uint32_t FRACTAL = 256;
     static constexpr uint32_t L1A_TILE = TileM * L1K;
@@ -101,19 +103,21 @@ public:
     static constexpr uint32_t L1A_BYTES = L1A_TILE * sizeof(Element);
     static constexpr uint32_t L1B_BYTES = L1B_TILE * sizeof(Element);
 
+    static_assert(kStages * (L1A_BYTES + L1B_BYTES) <= CubeBuf::L1_SIZE, "Pass1 L1 layout exceeds CubeBuf");
+
     CHUNK_LOSS_DEVICE explicit HandMmadZ(CubeBuf& buf) : buf_(buf)
     {
-        for (uint32_t i = 0; i < STAGES; ++i) {
+        for (uint32_t i = 0; i < kStages; ++i) {
             l1A_[i] = buf_.L1<Element>(L1A_TILE, L1A_BYTES * i);
-            l1B_[i] = buf_.L1<Element>(L1B_TILE, L1A_BYTES * STAGES + L1B_BYTES * i);
-            l0A_[i] = buf_.L0A<Element>((CubeBuf::L0A_SIZE / STAGES) / sizeof(Element),
-                                        (CubeBuf::L0A_SIZE / STAGES) * i);
-            l0B_[i] = buf_.L0B<Element>((CubeBuf::L0B_SIZE / STAGES) / sizeof(Element),
-                                        (CubeBuf::L0B_SIZE / STAGES) * i);
+            l1B_[i] = buf_.L1<Element>(L1B_TILE, L1A_BYTES * kStages + L1B_BYTES * i);
+            l0A_[i] = buf_.L0A<Element>((CubeBuf::L0A_SIZE / kStages) / sizeof(Element),
+                                        (CubeBuf::L0A_SIZE / kStages) * i);
+            l0B_[i] = buf_.L0B<Element>((CubeBuf::L0B_SIZE / kStages) / sizeof(Element),
+                                        (CubeBuf::L0B_SIZE / kStages) * i);
             l1AEvt_[i] = static_cast<int32_t>(i);
-            l1BEvt_[i] = static_cast<int32_t>(i + STAGES);
+            l1BEvt_[i] = static_cast<int32_t>(i + kStages);
             l0AEvt_[i] = static_cast<int32_t>(i);
-            l0BEvt_[i] = static_cast<int32_t>(i + STAGES);
+            l0BEvt_[i] = static_cast<int32_t>(i + kStages);
             AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(l1AEvt_[i]);
             AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(l1BEvt_[i]);
             AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[i]);
@@ -125,7 +129,7 @@ public:
 
     CHUNK_LOSS_DEVICE ~HandMmadZ()
     {
-        for (uint32_t i = 0; i < STAGES; ++i) {
+        for (uint32_t i = 0; i < kStages; ++i) {
             AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(l1AEvt_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(l1BEvt_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[i]);
@@ -165,7 +169,7 @@ public:
             if (shuffleKIdx == firstTileIdx && isFirstBlock) {
                 LoadL1AB(l1ListId_, shuffleKIdx * L1K, kActual, actualM, actualN, aStride, bStride, gmA, gmB);
             }
-            uint32_t l1Next = (l1ListId_ + 1u < STAGES) ? (l1ListId_ + 1u) : 0u;
+            uint32_t l1Next = (l1ListId_ + 1u < kStages) ? (l1ListId_ + 1u) : 0u;
             uint32_t kActualNext = 0;
             if (kLoopIdx == 0u && nextSecondPreloaded_ && kTileCount > 1u) {
                 kActualNext = nextSecondKActual_;
@@ -264,9 +268,9 @@ public:
                 }
 
                 AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0BEvt_[l0BId]);
-                l0BId = (l0BId + 1u < STAGES) ? (l0BId + 1u) : 0u;
+                l0BId = (l0BId + 1u < kStages) ? (l0BId + 1u) : 0u;
                 AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[l0AId]);
-                l0AId = (l0AId + 1u < STAGES) ? (l0AId + 1u) : 0u;
+                l0AId = (l0AId + 1u < kStages) ? (l0AId + 1u) : 0u;
             }
             l1ListId_ = l1Next;
             kActual = kActualNext;
@@ -279,7 +283,7 @@ public:
                 uint32_t startNext = AscendC::GetBlockIdx() % kTileCountNext;
                 uint32_t shuffle1 = (startNext + 1u) % kTileCountNext;
                 uint32_t kAct1 = (shuffle1 + 1u < kTileCountNext) ? L1K : (nextK - shuffle1 * L1K);
-                uint32_t freeId = (l1ListId_ + 1u < STAGES) ? (l1ListId_ + 1u) : 0u;
+                uint32_t freeId = (l1ListId_ + 1u < kStages) ? (l1ListId_ + 1u) : 0u;
                 LoadL1AB(freeId, shuffle1 * L1K, kAct1, nextM, nextN, aStride, bStride, gmNextA, gmNextB);
                 nextSecondPreloaded_ = true;
                 nextSecondL1Id_ = freeId;
@@ -288,7 +292,7 @@ public:
         }
 
         if (waitAivBeforeFix) {
-            AscendC::CrossCoreWaitFlag(FlagAivFree(aivStage));
+            CcWait<2>(FlagAivFree(aivStage));
         }
         AscendC::FixpipeParamsV220 fp;
         fp.nSize = actualN;
@@ -315,7 +319,7 @@ public:
             AscendC::SetFlag<AscendC::HardEvent::FIX_M>(EVENT_ID0);
         }
         if (setAicDone) {
-            AscendC::CrossCoreSetFlag<2, PIPE_FIX>(kFlagAicDone);
+            CcSet<2, PIPE_FIX>(kFlagAicDone);
         }
     }
 
@@ -349,15 +353,15 @@ private:
     }
 
     CubeBuf& buf_;
-    AscendC::LocalTensor<Element> l1A_[STAGES];
-    AscendC::LocalTensor<Element> l1B_[STAGES];
-    AscendC::LocalTensor<Element> l0A_[STAGES];
-    AscendC::LocalTensor<Element> l0B_[STAGES];
+    AscendC::LocalTensor<Element> l1A_[kStages];
+    AscendC::LocalTensor<Element> l1B_[kStages];
+    AscendC::LocalTensor<Element> l0A_[kStages];
+    AscendC::LocalTensor<Element> l0B_[kStages];
     AscendC::LocalTensor<float> l0C_;
-    int32_t l1AEvt_[STAGES]{};
-    int32_t l1BEvt_[STAGES]{};
-    int32_t l0AEvt_[STAGES]{};
-    int32_t l0BEvt_[STAGES]{};
+    int32_t l1AEvt_[kStages]{};
+    int32_t l1BEvt_[kStages]{};
+    int32_t l0AEvt_[kStages]{};
+    int32_t l0BEvt_[kStages]{};
     uint32_t l1ListId_{0};
     bool nextSecondPreloaded_{false};
     uint32_t nextSecondL1Id_{0};
@@ -368,27 +372,33 @@ template <class Element, uint32_t TileM, uint32_t TileN = 256, uint32_t L1K = 25
           bool ENABLE_UNIT_FLAG = true>
 class HandMmadH {
 public:
-    static constexpr uint32_t STAGES = CubeBuf::STAGES;
+    static constexpr uint32_t kStages = CubeBuf::kStages;
     static constexpr uint32_t C0 = 16;
     static constexpr uint32_t FRACTAL = 256;
-    static constexpr uint32_t L1A_ELEMS = (CubeBuf::L1_SIZE / 2) / sizeof(Element);
+    static constexpr uint32_t L1A_ELEMS = TileM * L1K;
+    static constexpr uint32_t L1A_BYTES = L1A_ELEMS * sizeof(Element);
     static constexpr uint32_t L1B_TILE = L1K * TileN; // zN (K, N_out)
     static constexpr uint32_t L1B_BYTES = L1B_TILE * sizeof(Element);
+
+    // Reserve a full W-tile stride before the two W buffers to keep their bases aligned.
+    static constexpr uint32_t L1B_OFFSET = L1B_BYTES;
+    static_assert(L1A_BYTES <= L1B_OFFSET, "Pass2 dZ overlaps the first W buffer");
+    static_assert(L1B_OFFSET + kStages * L1B_BYTES <= CubeBuf::L1_SIZE, "Pass2 L1 layout exceeds CubeBuf");
 
     CHUNK_LOSS_DEVICE explicit HandMmadH(CubeBuf& buf) : buf_(buf)
     {
         // FullLoadA: L1A sticky across H tiles — no ctor/dtor MTE1_MTE2 on l1A.
         l1A_ = buf_.L1<Element>(L1A_ELEMS, 0);
         l1AEvt_ = 0;
-        for (uint32_t i = 0; i < STAGES; ++i) {
-            l1B_[i] = buf_.L1<Element>(L1B_TILE, CubeBuf::L1_SIZE / 2 + L1B_BYTES * i);
-            l0A_[i] = buf_.L0A<Element>((CubeBuf::L0A_SIZE / STAGES) / sizeof(Element),
-                                        (CubeBuf::L0A_SIZE / STAGES) * i);
-            l0B_[i] = buf_.L0B<Element>((CubeBuf::L0B_SIZE / STAGES) / sizeof(Element),
-                                        (CubeBuf::L0B_SIZE / STAGES) * i);
-            l1BEvt_[i] = static_cast<int32_t>(i + STAGES);
+        for (uint32_t i = 0; i < kStages; ++i) {
+            l1B_[i] = buf_.L1<Element>(L1B_TILE, L1B_OFFSET + L1B_BYTES * i);
+            l0A_[i] = buf_.L0A<Element>((CubeBuf::L0A_SIZE / kStages) / sizeof(Element),
+                                        (CubeBuf::L0A_SIZE / kStages) * i);
+            l0B_[i] = buf_.L0B<Element>((CubeBuf::L0B_SIZE / kStages) / sizeof(Element),
+                                        (CubeBuf::L0B_SIZE / kStages) * i);
+            l1BEvt_[i] = static_cast<int32_t>(i + kStages);
             l0AEvt_[i] = static_cast<int32_t>(i);
-            l0BEvt_[i] = static_cast<int32_t>(i + STAGES);
+            l0BEvt_[i] = static_cast<int32_t>(i + kStages);
             AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(l1BEvt_[i]);
             AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[i]);
             AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0BEvt_[i]);
@@ -399,7 +409,7 @@ public:
 
     CHUNK_LOSS_DEVICE ~HandMmadH()
     {
-        for (uint32_t i = 0; i < STAGES; ++i) {
+        for (uint32_t i = 0; i < kStages; ++i) {
             AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(l1BEvt_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[i]);
             AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(l0BEvt_[i]);
@@ -489,7 +499,7 @@ public:
         }
 
         for (uint32_t kLoopIdx = 0; kLoopIdx < kTileCount; ++kLoopIdx) {
-            uint32_t l1Next = (l1ListId_ + 1u < STAGES) ? (l1ListId_ + 1u) : 0u;
+            uint32_t l1Next = (l1ListId_ + 1u < kStages) ? (l1ListId_ + 1u) : 0u;
             uint32_t kActualNext = 0;
             if (kLoopIdx + 1u < kTileCount) {
                 uint32_t k0Next = (kLoopIdx + 1u) * L1K;
@@ -576,9 +586,9 @@ public:
                 }
 
                 AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0BEvt_[l0BId]);
-                l0BId = (l0BId + 1u < STAGES) ? (l0BId + 1u) : 0u;
+                l0BId = (l0BId + 1u < kStages) ? (l0BId + 1u) : 0u;
                 AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(l0AEvt_[l0AId]);
-                l0AId = (l0AId + 1u < STAGES) ? (l0AId + 1u) : 0u;
+                l0AId = (l0AId + 1u < kStages) ? (l0AId + 1u) : 0u;
             }
             l1ListId_ = l1Next;
             kActual = kActualNext;
@@ -614,19 +624,19 @@ public:
 private:
     CubeBuf& buf_;
     AscendC::LocalTensor<Element> l1A_;
-    AscendC::LocalTensor<Element> l1B_[STAGES];
-    AscendC::LocalTensor<Element> l0A_[STAGES];
-    AscendC::LocalTensor<Element> l0B_[STAGES];
+    AscendC::LocalTensor<Element> l1B_[kStages];
+    AscendC::LocalTensor<Element> l0A_[kStages];
+    AscendC::LocalTensor<Element> l0B_[kStages];
     AscendC::LocalTensor<float> l0C_;
     int32_t l1AEvt_{0};
-    int32_t l1BEvt_[STAGES]{};
-    int32_t l0AEvt_[STAGES]{};
-    int32_t l0BEvt_[STAGES]{};
+    int32_t l1BEvt_[kStages]{};
+    int32_t l0AEvt_[kStages]{};
+    int32_t l0BEvt_[kStages]{};
     uint32_t l1ListId_{0};
     bool bPrefetched_{false};
     uint32_t prefetchedKActual_{0};
 };
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif
