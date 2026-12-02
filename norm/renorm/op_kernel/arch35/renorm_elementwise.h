@@ -178,7 +178,7 @@ __aicore__ inline void RenormElementwise<D_T_X>::Process()
 
             // scaleLocal holds the original signed values; workLocal holds
             // the computed per-element scale.
-            Muls(scaleLocal, scaleLocal, workLocal, static_cast<int32_t>(aligned));
+            Mul(scaleLocal, scaleLocal, workLocal, static_cast<int32_t>(aligned));
             PipeBarrier<PIPE_V>();
             if constexpr (sizeof(D_T_X) == sizeof(float)) {
                 DataCopy(dataLocal, scaleLocal, static_cast<int32_t>(aligned));
