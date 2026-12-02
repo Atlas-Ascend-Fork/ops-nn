@@ -106,8 +106,13 @@ static aclnnStatus CheckInputParams(const aclTensor* x, const aclTensor* scale, 
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    // scale shape 检查：必须为 [num_groups]；不支持空 Tensor；
-    auto groupListShape = groupList->GetViewShape();
+    // scale shape 检查：必须为 [num_groups] 的 1D；不支持空 Tensor
+    auto scaleShape = scale->GetViewShape();
+    if (scaleShape.GetDimNum() != 1) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(kOpName, "scale", std::to_string(scaleShape.GetDimNum()).c_str(),
+                                                 "The shape dim of scale must be 1D");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     if (scale->IsEmpty()) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "scale", "empty", "scale does not support empty tensor");
         return ACLNN_ERR_PARAM_INVALID;
@@ -119,7 +124,14 @@ static aclnnStatus CheckInputParams(const aclTensor* x, const aclTensor* scale, 
         return ACLNN_ERR_PARAM_INVALID;
     }
 
-    // groupList shape 检查：必须为 [num_groups]；不支持空 Tensor；
+    // groupList shape 检查：必须为 [num_groups] 的 1D；不支持空 Tensor
+    auto groupListShape = groupList->GetViewShape();
+    if (groupListShape.GetDimNum() != 1) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(kOpName, "groupList",
+                                                 std::to_string(groupListShape.GetDimNum()).c_str(),
+                                                 "The shape dim of groupList must be 1D");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     if (groupList->IsEmpty()) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "groupList", "empty", "groupList does not support empty tensor");
         return ACLNN_ERR_PARAM_INVALID;

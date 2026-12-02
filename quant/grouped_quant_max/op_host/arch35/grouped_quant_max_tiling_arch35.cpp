@@ -292,11 +292,23 @@ ge::graphStatus GroupedQuantMaxRegbase::GetOpParam()
 
     auto scaleInput = context_->GetInputShape(INPUT_SCALE_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, scaleInput);
-    const gert::Shape& scaleInputShape = Ops::Base::EnsureNotScalar(scaleInput->GetStorageShape());
+    const gert::Shape& scaleStorageShape = scaleInput->GetStorageShape();
+    OP_CHECK_IF(scaleStorageShape.GetDimNum() != 1,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "scale",
+                                                         std::to_string(scaleStorageShape.GetDimNum()).c_str(),
+                                                         "The shape dim of scale must be 1D"),
+                return ge::GRAPH_FAILED);
+    const gert::Shape& scaleInputShape = Ops::Base::EnsureNotScalar(scaleStorageShape);
 
     auto groupListInput = context_->GetInputShape(INPUT_GROUP_LIST_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, groupListInput);
-    const gert::Shape& groupListInputShape = Ops::Base::EnsureNotScalar(groupListInput->GetStorageShape());
+    const gert::Shape& groupListStorageShape = groupListInput->GetStorageShape();
+    OP_CHECK_IF(groupListStorageShape.GetDimNum() != 1,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "groupList",
+                                                         std::to_string(groupListStorageShape.GetDimNum()).c_str(),
+                                                         "The shape dim of groupList must be 1D"),
+                return ge::GRAPH_FAILED);
+    const gert::Shape& groupListInputShape = Ops::Base::EnsureNotScalar(groupListStorageShape);
 
     auto yOutput = context_->GetOutputShape(OUTPUT_Y_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, yOutput);

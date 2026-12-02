@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
- * Please refer to the License for details. You may not use the License.
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
@@ -339,6 +339,58 @@ TEST_F(GroupedQuantMaxInferShapeTest, grouped_quant_max_inferdatatype_invalid_sc
         auto context = context_holder.GetContext<gert::InferDataTypeContext>();
         EXPECT_EQ(infer_datatype_func(context), ge::GRAPH_FAILED);
     }
+}
+
+TEST_F(GroupedQuantMaxInferShapeTest, grouped_quant_max_infershape_rejects_scalar_group_list)
+{
+    // groupList must be 1D; a 0-D shape has no dim to infer amax from
+    std::string op_type("GroupedQuantMax");
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+
+    gert::StorageShape x_shape({6, 128}, {6, 128});
+    gert::StorageShape scale_shape({1}, {1});
+    gert::StorageShape group_list_shape({}, {});
+    gert::StorageShape y_shape({6, 128}, {6, 128});
+    gert::StorageShape amax_shape({1}, {1});
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 2)
+                      .IrInstanceNum({1, 1, 1}, {1, 1})
+                      .InputShapes({&x_shape, &scale_shape, &group_list_shape})
+                      .OutputShapes({&y_shape, &amax_shape})
+                      .Build();
+
+    auto infer_shape_context = holder.GetContext<gert::InferShapeContext>();
+    EXPECT_EQ(infer_shape_func(infer_shape_context), ge::GRAPH_FAILED);
+}
+
+TEST_F(GroupedQuantMaxInferShapeTest, grouped_quant_max_infershape_rejects_scalar_scale)
+{
+    // scale must be 1D; a 0-D shape is not a valid [num_groups] input
+    std::string op_type("GroupedQuantMax");
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+
+    gert::StorageShape x_shape({6, 128}, {6, 128});
+    gert::StorageShape scale_shape({}, {});
+    gert::StorageShape group_list_shape({1}, {1});
+    gert::StorageShape y_shape({6, 128}, {6, 128});
+    gert::StorageShape amax_shape({1}, {1});
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 2)
+                      .IrInstanceNum({1, 1, 1}, {1, 1})
+                      .InputShapes({&x_shape, &scale_shape, &group_list_shape})
+                      .OutputShapes({&y_shape, &amax_shape})
+                      .Build();
+
+    auto infer_shape_context = holder.GetContext<gert::InferShapeContext>();
+    EXPECT_EQ(infer_shape_func(infer_shape_context), ge::GRAPH_FAILED);
 }
 
 TEST_F(GroupedQuantMaxInferShapeTest, grouped_quant_max_inferdatatype_invalid_grouplist_dtype)
