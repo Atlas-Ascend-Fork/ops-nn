@@ -965,15 +965,17 @@ private:
                     MicroAPI::Duplicate(qsLoReg, 0.0f, pMask);
                 }
                 if constexpr (IsSameType<DY_TYPE, float>::value) {
-                    MicroAPI::RegTensor<float> qsNeg0, qsNeg1, zeroReg;
+                    MicroAPI::RegTensor<float> qsNeg0, qsNeg1, zeroReg, rstdGammaReg;
                     MicroAPI::Duplicate(zeroReg, 0.0f, mAllMask);
                     MicroAPI::Sub<float, MicroAPI::MaskMergeMode::ZEROING>(qsNeg0, zeroReg, qsReg, mAllMask);
                     MicroAPI::Sub<float, MicroAPI::MaskMergeMode::ZEROING>(qsNeg1, zeroReg, qsLoReg, mAllMask);
+                    // rstd*gamma 每通道一次，元素内省掉一次乘法（7 -> 6 次舍入）
+                    MicroAPI::Mul<float, MicroAPI::MaskMergeMode::ZEROING>(rstdGammaReg, rstdReg, gammaReg, pMask);
                     for (uint16_t j = 0; j < innerLoopTimes; ++j) {
                         uint32_t offset = i * VL_FP32 + j * aFactorAlign_;
                         LoadOneTensor<DY_TYPE>(dyAddr, dyReg, pMask, offset);
                         LoadOneTensor<DY_TYPE>(xAddr, xReg, pMask, offset);
-                        Comp::CompTrainDxPlainFp32(dxReg, dyReg, xReg, meanReg, rstdReg, gammaReg, qbReg, qsNeg0,
+                        Comp::CompTrainDxPlainFp32(dxReg, dyReg, xReg, meanReg, rstdReg, rstdGammaReg, qbReg, qsNeg0,
                                                    qsNeg1, pMask);
                         StoreDxSingleRounded<DY_TYPE>(dxAddr, dxReg, dxResid, pMask, offset);
                     }
@@ -1043,11 +1045,13 @@ private:
             }
             // fp32 输出走 7 条指令的短链（dd 链只为 fp16 单次舍入存在，见 comp_sum.h）；
             // qsNeg0/qsNeg1 = -(dscale/R) 的两字，每块算一次。
-            MicroAPI::RegTensor<float> qsNeg0, qsNeg1, zeroReg;
+            MicroAPI::RegTensor<float> qsNeg0, qsNeg1, zeroReg, rstdGammaReg;
             if constexpr (IsSameType<DY_TYPE, float>::value) {
                 MicroAPI::Duplicate(zeroReg, 0.0f, mAll);
                 MicroAPI::Sub<float, MicroAPI::MaskMergeMode::ZEROING>(qsNeg0, zeroReg, qsReg, mAll);
                 MicroAPI::Sub<float, MicroAPI::MaskMergeMode::ZEROING>(qsNeg1, zeroReg, qsLoReg, mAll);
+                // rstd*gamma 每通道一次（单通道广播），元素内省掉一次乘法（7 -> 6 次舍入）
+                MicroAPI::Mul<float, MicroAPI::MaskMergeMode::ZEROING>(rstdGammaReg, rstdReg, gammaReg, mAll);
             }
             for (uint16_t i = 0; i < loopTimes; ++i) {
                 uint32_t offset = i * loopStride;
@@ -1055,8 +1059,8 @@ private:
                 LoadOneTensor<DY_TYPE>(dyAddr, dyReg, pMask, offset);
                 LoadOneTensor<DY_TYPE>(xAddr, xReg, pMask, offset);
                 if constexpr (IsSameType<DY_TYPE, float>::value) {
-                    Comp::CompTrainDxPlainFp32(dxReg, dyReg, xReg, meanReg, rstdReg, gammaReg, qbReg, qsNeg0, qsNeg1,
-                                               pMask);
+                    Comp::CompTrainDxPlainFp32(dxReg, dyReg, xReg, meanReg, rstdReg, rstdGammaReg, qbReg, qsNeg0,
+                                               qsNeg1, pMask);
                 } else {
                     Comp::CompTrainDxPair(dxReg, dxResid, dyReg, xReg, meanReg, rstdReg, gammaReg, qbReg, qbLoReg,
                                           qsReg, qsLoReg, pMask);

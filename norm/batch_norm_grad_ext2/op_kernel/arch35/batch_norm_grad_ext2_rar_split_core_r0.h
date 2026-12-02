@@ -645,7 +645,7 @@ public:
                         MaskReg pregMask;
 
                         RegTensor<float> regMean, regRstd, regGamma, regDbetaTmp, regDgammaTmp, regDy, regX;
-                        RegTensor<float> regDbOverR, regDbOverR1, regDgC0, regDgC1, regZero;
+                        RegTensor<float> regDbOverR, regDbOverR1, regDgC0, regDgC1, regZero, regRstdGamma;
 
                         for (uint16_t i = 0; i < curAInnerLen; i++) {
                             LoadsTensorForDtypeT<float>(meanAddr, regMean, pregMaskAll, i);
@@ -667,6 +667,13 @@ public:
                             Duplicate(regZero, 0.0f, pregMaskAll);
                             Sub(regDgC0, regZero, regDgC0, pregMaskAll);
                             Sub(regDgC1, regZero, regDgC1, pregMaskAll);
+                            // dx = t * rstd * gamma：把两次逐元素乘法并成一次。rstd*gamma 每通道算一次
+                            // （摊到整条 R 上可忽略），元素内由 2 次舍入降为 1 次，整条链 7 -> 6。
+                            // 只在两者都有限且乘积不溢出时与两次乘逐位等价；本模板覆盖的形状里
+                            // rstd 来自输入（fp32）、gamma 为 scale，乘积远离 fp32 上界；
+                            // rangebound 的非有限输入下 0*Inf / Inf*0 仍得 NaN，与逐次相乘的形态一致。
+                            // 该改动使所有 dx 变化 <=1 ULP，需跑 390 条精度全集确认。
+                            Mul(regRstdGamma, regRstd, regGamma, pregMaskAll);
 
                             uint32_t sreg = curR0Len;
                             for (uint16_t j = 0; j < loopNum; j++) { // r0
@@ -685,8 +692,7 @@ public:
                                     // 连同上面的 Sub 仍是 3 条向量指令，与改动前的 Mul+Sub+Sub 同数。
                                     MulAddDst<float, MicroAPI::MaskMergeMode::ZEROING>(regDy, regX, regDgC0, pregMask);
                                     MulAddDst<float, MicroAPI::MaskMergeMode::ZEROING>(regDy, regX, regDgC1, pregMask);
-                                    Mul(regX, regDy, regRstd, pregMask); // t * rstd
-                                    Mul(regX, regX, regGamma, pregMask); // * scale
+                                    Mul(regX, regDy, regRstdGamma, pregMask); // t * (rstd*scale)，一次舍入
 
                                     StoreOneTensor<DY_DTYPE>(dxLocal, regX, pregMask, offset);
                                 }

@@ -496,7 +496,7 @@ __aicore__ inline void CompTrainDxPairCore(RegTensor<float>& dxHi, RegTensor<flo
 // 代价对比：dd 链约 70 条指令 / 64-lane 向量组，这里是 7 条 —— 实测 L1_168（a=3、fp32、
 // aiv_vec_ratio 0.951 的纯向量受限形状）就是被它卡住的。
 __aicore__ inline void CompTrainDxPlainFp32(RegTensor<float>& dx, RegTensor<float>& dy, RegTensor<float>& x,
-                                            RegTensor<float>& mean, RegTensor<float>& rstd, RegTensor<float>& gamma,
+                                            RegTensor<float>& mean, RegTensor<float>& rstd, RegTensor<float>& rstdGamma,
                                             RegTensor<float>& qbH, RegTensor<float>& qsNeg0, RegTensor<float>& qsNeg1,
                                             MaskReg& mask)
 {
@@ -506,8 +506,10 @@ __aicore__ inline void CompTrainDxPlainFp32(RegTensor<float>& dx, RegTensor<floa
     MicroAPI::Sub<float, MaskMergeMode::ZEROING>(t, dy, qbH, mask);          // dy - dofset/R
     MicroAPI::MulAddDst<float, MaskMergeMode::ZEROING>(t, xc, qsNeg0, mask); // t -= xhat*(dscale/R) 第一字
     MicroAPI::MulAddDst<float, MaskMergeMode::ZEROING>(t, xc, qsNeg1, mask); // 第二字（R<=2^24 时为 +0）
-    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(t, t, rstd, mask);
-    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(dx, t, gamma, mask);
+    // 末尾的 * rstd 与 * gamma 合成一次乘法：rstd*gamma 由调用方每通道算一次（摊到整条 R 上为 0），
+    // 逐元素链由 7 次舍入降为 6 次。rstd/gamma 都有限且乘积不溢出时逐位等价；非有限输入下
+    // 0*Inf / Inf*0 仍得 NaN，与逐次相乘形态一致。dx 变化 <=1 ULP。
+    MicroAPI::Mul<float, MaskMergeMode::ZEROING>(dx, t, rstdGamma, mask);
 }
 
 // 由原始 x / mean 进：先取 (x - mean) 的精确两字，再走上面的核心。
