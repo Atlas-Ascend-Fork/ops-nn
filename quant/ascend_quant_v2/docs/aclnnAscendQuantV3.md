@@ -95,7 +95,7 @@ aclnnStatus aclnnAscendQuantV3(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>需要执行量化的输入。对应公式中的`x`。</td>
-      <td><ul><li>支持空Tensor。</li><li>数据格式为ND时，如果`dstType`为3，shape的最后一维需要能被8整除；如果`dstType`为29，shape的最后一维需要能被2整除。</li><li>数据格式为NZ时，shape只支持3维，shape的最后一维需要能被8整除。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>数据格式为ND时，如果`dstType`为3，shape的最后一维需要能被8整除；如果`dstType`为29，shape的最后一维需要能被2整除。</li><li>数据格式为NZ时，shape只支持3维。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND、NZ</td>
       <td>1-8</td>
@@ -198,6 +198,7 @@ aclnnStatus aclnnAscendQuantV3(
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
 
     - 参数`x`、`scale`、`offset`的数据格式为NZ时，数据类型仅支持FLOAT32。
+    - 当输入`x`的数据格式为NZ时，shape仅支持3维，形如(e, k, n)，其中k为16的倍数、n为64的倍数。
     - 出参`y`的数据类型仅支持INT8、INT32、INT4。当数据格式为NZ时，数据类型支持INT32。
     - 入参`roundMode`：支持取值round、ceil、trunc、floor。当输入`x`的数据格式为NZ时，支持取值round。
     - 入参`dstType`支持取值2、3、29，分别表示INT8、INT32、INT4。当输入`x`的数据格式为NZ时，支持取值3，表示INT32。
