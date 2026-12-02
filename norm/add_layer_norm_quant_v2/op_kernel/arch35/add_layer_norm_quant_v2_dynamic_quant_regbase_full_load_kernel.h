@@ -1056,7 +1056,7 @@ public:
             // cols==1 时冗余，理由见 static 版本同处注释（y=(0·rstd)·γ+β≡β，唯一输出 out_scales 亦与之无关）。
             if (COLS_PER_LOOP_ != 1U) {
                 VFRefineRowStatsFromX32<X1_TYPE>(x32Local, meanLocal, rstdLocal, meanScratchLocal, rowsCount,
-                                                 COLS_PER_LOOP_, colsPerLoopAlign_, vlFp32_, EPS_);
+                                                 COLS_PER_LOOP_, colsPerLoopAlign_, vlFp32_, EPS_, 0.0f);
             }
 
             x1Queue_.FreeTensor(x1Local);

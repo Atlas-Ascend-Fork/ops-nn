@@ -387,8 +387,9 @@ def _saturate_finite_torch(v, tgt):
     fmax = torch.finfo(tgt).max
     if fmax >= torch.finfo(v.dtype).max:
         return v
-    # torch.clamp：±inf → ±fmax，NaN 原样透传（与 kernel 侧「y==y」掩码 + Mins/Maxs 逐位一致）
-    return torch.clamp(v, -fmax, fmax)
+    # 只钳有限值：±inf/NaN 原样保留（inf 进 → inf 出）。
+    # 不能用 torch.clamp：它会把 ±inf 也钳成 ±fmax，等于把 inf 截断成有限值。
+    return torch.where(torch.isfinite(v), torch.clamp(v, -fmax, fmax), v)
 
 
 def _exact_row_sum(v):

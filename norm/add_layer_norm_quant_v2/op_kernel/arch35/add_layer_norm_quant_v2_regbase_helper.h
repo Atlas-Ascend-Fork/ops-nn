@@ -93,9 +93,14 @@ constexpr AscendC::Reg::CastTrait quantCastTraitF16ToS8 = {
     AscendC::RoundMode::CAST_TRUNC,
 };
 
-// 统计量除法同样取 IEEE 正确舍入（0ULP/FTZ=false）：golden 的 mean = fl32(fp64 精确和/n)、
-// var = fl32(fp64 精确和/n) 都是「一次正确舍入」。原 {ZEROING, true}（precisionMode + INTRINSIC）
-// 仍可能差 1 ULP，gamma≈dtype 上限时同样会在 ±FLT_MAX/±inf 边界翻转（见下方 sqrtIeeeMode 注释）。
+// 统计量除法取 0ULP + 保留次正规（FTZ=false）：golden 的 mean = fl32(fp64 精确和/n)、
+// var = fl32(fp64 精确和/n) 都是「一次正确舍入」。
+// ⚠ 注意：原写法 {ZEROING, true} 的**舍入精度本来就是 0ULP**（Div.md：precisionMode=true 即
+// 差值补偿算法，最大误差 0ulp），不是 1ULP 近似，此前注释写成「仍可能差 1 ULP」是错的。
+// 换成 {false, PRECISION_0ULP_FTZ_FALSE} 的实际差别在 Subnormal：Div.md 明确「只有
+// PRECISION_0ULP_FTZ_FALSE / PRECISION_1ULP_FTZ_FALSE 保留并正确输出 Subnormal，其他模式均 FTZ」。
+// 即商落在 |q| < FLT_MIN 时旧模式输出 0，而参考侧 torch 的 fp32 除法保留次正规值。
+// 常规数据上两种写法逐位相同，只有次正规商才有区别（口径对齐，非本次失败的主因）。
 constexpr AscendC::Reg::DivSpecificMode divHighPrecMode = {
     AscendC::Reg::MaskMergeMode::ZEROING,
     false,
@@ -140,16 +145,42 @@ __simd_callee__ inline void CalcRstdExact(RegTensor<float>& rstd, RegTensor<floa
     Div<float, &divIeeeMode>(rstd, one, t, preg);
 }
 
+// 精确除数拆分：n = nHi + nLo，两字之和严格等于整数 n。
+// 动机（2026-11-29，L1_normal_distribution_131）：超长行 n > 2^24 时 fl32(n) 有相对 ~2^-24 的偏差，
+// 「除以 fl32(n)」让 mean/var 系统性偏移 ~0.2 ULP；gamma≈±FLT_MAX 的输出零点穿越处会被放大成
+// mare 超差（实测 golden mean=-0.14063835、kernel=-0.14063834，1 ULP）。n ≤ 2^24 时 nLo == 0。
 // 由「2^-100 缩放的补偿行和」得到 mean = fl32((S/n) × 2^100)，口径同 golden 的 fl32(精确和/n)
 // （幂次缩放不引入舍入；真值超过 FLT_MAX 时自然上溢成 ±inf，与 golden 一致）。
+// 除数按 n = nHi + nLo 精确化：1/n ≈ (1/nHi)(1 - nLo/nHi)，乘性修正只多 1 次除法+1 次乘加。
 __simd_callee__ inline void CalcScaledMean(RegTensor<float>& mean, RegTensor<float>& scaledSum, float colsNum,
-                                           MaskReg& preg)
+                                           MaskReg& preg, float colsLo = 0.0f)
 {
     RegTensor<float> nReg;
     RegTensor<float> scaleOut;
+    RegTensor<float> nLoReg;
+    RegTensor<float> ratio;
+    RegTensor<float> tmp;
+    RegTensor<float> absMean;
+    RegTensor<float> posInf;
+    RegTensor<float> zero;
+    MaskReg finiteM;
     Duplicate(nReg, colsNum, preg);
-    Duplicate(scaleOut, SUM_SCALE_OUT, preg);
+    Duplicate(posInf, 3.40282366920938E+38F, preg); // = POS_INF_FP32（该常量定义在本函数之后）
+    Duplicate(zero, 0.0f, preg);
     Div<float, &divIeeeMode>(mean, scaledSum, nReg, preg);
+    // ⚠ 这里不能写运行时分支（`if (colsLo != 0)`）：__simd_callee__ 的 VEC 作用域内出现运行时
+    //   分支会让 bisheng 前端崩溃（ICE 139，2026-11-30 实测）。改为无条件执行，nLo=0 时等价于乘 1。
+    Duplicate(nLoReg, colsLo, preg);
+    Div<float, &divIeeeMode>(ratio, nLoReg, nReg, preg);
+    Muls(ratio, ratio, -1.0f, preg);
+    Mul(tmp, mean, ratio, preg); // tmp = mean * (-nLo/nHi)（先乘后加，避免 dst 与 src 别名）
+    // mean 为 ±inf/NaN 时 tmp 会是 NaN（inf × ∓0），必须把修正项清零——否则整行被污染。
+    // 用 Compare+Select（无分支），掩码只保留有限 mean。
+    Abs(absMean, mean, preg);
+    AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteM, absMean, posInf, preg);
+    Select(tmp, tmp, zero, finiteM);
+    Add(mean, mean, tmp, preg);
+    Duplicate(scaleOut, SUM_SCALE_OUT, preg);
     Mul(mean, mean, scaleOut, preg);
 }
 
@@ -254,23 +285,37 @@ __aicore__ inline void CalcQuantRescale(RegTensor<float>& rescale, RegTensor<flo
     Mul(den, den, rescale, preg);
 }
 
-// mean = fl32((accHi + accLo) / n)：q = hi/n；r = hi - q*n（FMA 精确）；mean = q + (r+lo)/n
+// mean = fl32((accHi + accLo) / n)，n 以双字 (nHi, nLo) 精确给出：
+// q = hi/nHi；r = (hi - q*nHi) + lo - q*nLo（FMA 精确）；mean = q + (r)/nHi
+// nLo 修正项对 n ≤ 2^24 恒为 0（此时 -q*0 = ∓0，rem 不变），超长行才真正生效。
 __simd_callee__ inline void RefinedMeanDiv(RegTensor<float>& mean, RegTensor<float>& accHi, RegTensor<float>& accLo,
-                                           float n, MaskReg& preg)
+                                           float n, MaskReg& preg, float nLo = 0.0f)
 {
     RegTensor<float> nReg;
+    RegTensor<float> nLoReg;
     RegTensor<float> q;
     RegTensor<float> negQ;
     RegTensor<float> rem;
     RegTensor<float> q2;
+    RegTensor<float> rem2;
     Duplicate(nReg, n, preg);
     Div<float, &divHighPrecMode>(q, accHi, nReg, preg);
     Muls(negQ, q, -1.0f, preg);
     Select(rem, accHi, accHi, preg);
     MulAddDst(rem, negQ, nReg, preg);
     Add(rem, rem, accLo, preg);
+    Duplicate(nLoReg, nLo, preg);
+    MulAddDst(rem, negQ, nLoReg, preg); // rem += (-q) * nLo（nLo=0 时为 ±0，rem 不变）
     Div<float, &divHighPrecMode>(q2, rem, nReg, preg);
     Add(mean, q, q2, preg);
+    // 第三步残余修正：两步牛顿除法在「商紧贴舍入边界」时仍可能差 1 ULP（实测
+    // L1_normal_distribution_007 的 dev*rstd 恰为 1.0，1 ULP 就把 ×FLT_MAX 从有限翻成 inf）。
+    // 再做一次 rem2 = rem - q2*n、q3 = rem2/n、mean += q3，可把误差压到 ~u^3。
+    Muls(negQ, q2, -1.0f, preg);
+    Select(rem2, rem, rem, preg);
+    MulAddDst(rem2, negQ, nReg, preg);
+    Div<float, &divHighPrecMode>(q2, rem2, nReg, preg);
+    Add(mean, mean, q2, preg);
 }
 
 // ClampMeanShift 已删除：中心化基准必须无条件生效，见 MEAN_SHIFT_LIMIT 上方注释（L0_056/L0_149）。
@@ -307,20 +352,21 @@ __simd_callee__ inline void SaturateFiniteToOutputRange(RegTensor<float>& y, Mas
         (void)y;
         (void)preg; // fp32 出口：无更窄的表示范围可饱和，±inf/NaN 原样保留
     } else {
-        // ±inf 也钳到 ±fmax，NaN 原样透传。
-        // 必须连 inf 一起钳：y 由有限输入上溢成 ±inf 时，动态量化的 rowmax 会变成 inf，
-        // 于是 y1=round(inf/inf)=NaN，而「硬件 NaN→int8」与 torch 不一致（实测 L0_055 有
-        // 2340 万个 int8 元素超差）。钳到 ±fmax 后整行有限、且两侧逐位一致。
+        // 只钳有限值；±inf/NaN 原样保留（inf 进 → inf 出，不能把 inf 截断成有限值）。
         //
         // ⚠ 不能用掩码 Mins/Maxs 直接钳：向量指令的非活跃 lane 是 ZEROING 归并，
         // 会把 NaN lane 清成 0（实测 L1_018：golden 全 NaN、NPU 全 0，out3/out4 判 NaN/Inf mismatch；
         // L1_004 由 y=0 又推出 y1=zp 而非 0）。这里用全掩码算出钳位值，再 Select 回填。
+        // 掩码取 |y| < +inf：NaN 的比较结果为假、±inf 不小于 +inf，二者都被排除在钳位之外，
+        // Select 后保持原值。
         RegTensor<float> clamped;
-        MaskReg notNanMask;
+        RegTensor<float> absY;
+        MaskReg finiteMask;
         Mins(clamped, y, fmax, preg);
         Maxs(clamped, clamped, -fmax, preg);
-        AscendC::Reg::Compare<float, AscendC::CMPMODE::EQ>(notNanMask, y, y, preg);
-        Select(y, clamped, y, notNanMask);
+        Abs(absY, y, preg);
+        AscendC::Reg::CompareScalar<float, AscendC::CMPMODE::LT>(finiteMask, absY, POS_INF_FP32, preg);
+        Select(y, clamped, y, finiteMask);
     }
 }
 
@@ -781,8 +827,10 @@ template <typename X1_TYPE>
 __aicore__ inline void VFRefineRowStatsFromX32(LocalTensor<float>& x32Local, LocalTensor<float>& meanLocal,
                                                LocalTensor<float>& rstdLocal, LocalTensor<float>& meanScratch,
                                                uint16_t rowsCount, uint32_t cols, uint32_t colsAlign, uint32_t vlFp32,
-                                               float eps)
+                                               float eps, float colsLo)
 {
+    const float nHi = static_cast<float>(cols); // = fl32(n)
+    const float nLo = colsLo;                   // 本通路除数 = colsPerLoop ≤ 2^24，调用方传 0
     __ubuf__ float* x32Addr = (__ubuf__ float*)x32Local[0].GetPhyAddr();
     __ubuf__ float* meanAddr = (__ubuf__ float*)meanLocal[0].GetPhyAddr();
     __ubuf__ float* rstdAddr = (__ubuf__ float*)rstdLocal[0].GetPhyAddr();
@@ -873,7 +921,7 @@ __aicore__ inline void VFRefineRowStatsFromX32(LocalTensor<float>& x32Local, Loc
             for (uint16_t j = 0; j < gSize; j++) {
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(hi, sumAddr + 2 * j);
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(lo, sumAddr + 2 * j + 1);
-                RefinedMeanDiv(mean, hi, lo, static_cast<float>(cols), pregAll);
+                RefinedMeanDiv(mean, hi, lo, nHi, pregAll, nLo);
                 // 行和 ±inf / NaN（行内和超出 fp32 表示范围）：精确和口径不可用，改用 2^-100 缩放的
                 // 补偿和算 mean = fl32((Σxd·2^-100/n)·2^100)，与 golden 的 fl32(fp64_Σxd/n) 同值
                 // （真值超 FLT_MAX 时同样上溢成 ±inf）。该行 Σdev² 必然也溢出 → rstd = 0，
@@ -881,7 +929,7 @@ __aicore__ inline void VFRefineRowStatsFromX32(LocalTensor<float>& x32Local, Loc
                 Abs(absHi, hi, pregAll);
                 AscendC::Reg::Compare<float, AscendC::CMPMODE::LT>(finiteMask, absHi, posInf, pregAll);
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(rescale, sumAddr + 2 * MEAN_REFINE_GROUP + j);
-                CalcScaledMean(rescale, rescale, static_cast<float>(cols), pregAll);
+                CalcScaledMean(rescale, rescale, nHi, pregAll, nLo);
                 Select(mean, mean, rescale, finiteMask); // 行和有限 → 精确口径；否则缩放兜底
                 StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(meanAddr + r0 + j, mean, pregOne);
             }
@@ -974,11 +1022,11 @@ __aicore__ inline void VFRefineRowStatsFromX32(LocalTensor<float>& x32Local, Loc
             MaskReg infVarMask;
             Duplicate(zero, 0.0f, pregAll);
             Duplicate(posInf, POS_INF_FP32, pregAll);
-            Duplicate(nReg, static_cast<float>(cols), pregAll);
+            Duplicate(nReg, nHi, pregAll);
             for (uint16_t j = 0; j < gSize; j++) {
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(hi, sumAddr + 2 * j);
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(lo, sumAddr + 2 * j + 1);
-                RefinedMeanDiv(var, hi, lo, static_cast<float>(cols), pregAll);
+                RefinedMeanDiv(var, hi, lo, nHi, pregAll, nLo);
                 // Σdev² 上溢成 ±inf 时双字除法会算出 inf-inf=NaN，必须改用普通除法保持 inf，
                 // 否则 var=NaN → rstd=NaN → 整行 NaN（参考侧是 inf → rstd=0 → y = beta）
                 Div<float, &divHighPrecMode>(varPlain, hi, nReg, pregAll);
@@ -988,7 +1036,7 @@ __aicore__ inline void VFRefineRowStatsFromX32(LocalTensor<float>& x32Local, Loc
                 // 跨 1e19~1e35，Σdev² 溢出但 var 有限）。用 2^-100 缩放的补偿和恢复
                 // var = fl32((Σdev²·2^-100/n)·2^100)，与 golden 的 fl32(fp64_Σdev²/n) 同值。
                 LoadAlign<float, LoadDist::DIST_BRC_B32>(scaledVar, sumAddr + 2 * MEAN_REFINE_GROUP + j);
-                CalcScaledMean(scaledVar, scaledVar, static_cast<float>(cols), pregAll);
+                CalcScaledMean(scaledVar, scaledVar, nHi, pregAll, nLo);
                 Select(var, var, scaledVar, finiteMask);
                 // var = +inf（dev² 在 fp32 溢出）：参考侧 rstd = 1/sqrt(inf) = 0 → y = beta；
                 // NR 迭代在 inf*0 处出 NaN，会污染整行（L1_014/030/031/036）
@@ -1085,8 +1133,11 @@ __aicore__ inline void VFAccVarFromX(__ubuf__ X1_TYPE* x1Addr, __ubuf__ X1_TYPE*
 // fp16 输入的 Σdev² 永不溢出 fp32（|dev|≤2.6e5，需 n>5e27），编译期跳过 2^-100 缩放兜底。
 template <typename X1_TYPE>
 __aicore__ inline void VFRefineVarFromAcc(LocalTensor<float>& meanLocal, LocalTensor<float>& rstdLocal,
-                                          LocalTensor<float>& meanAccLocal, float colsNum, uint32_t cols, float eps)
+                                          LocalTensor<float>& meanAccLocal, float colsNum, uint32_t cols, float colsLo,
+                                          float eps)
 {
+    const float nHi = colsNum; // = fl32(n)
+    const float nLo = colsLo;  // n - fl32(n)，host 下发（0 表示 n 可被 fp32 精确表示）
     __ubuf__ float* meanAddr = (__ubuf__ float*)meanLocal[0].GetPhyAddr();
     __ubuf__ float* rstdAddr = (__ubuf__ float*)rstdLocal[0].GetPhyAddr();
     __ubuf__ float* accAddr = (__ubuf__ float*)meanAccLocal.GetPhyAddr();
@@ -1124,10 +1175,10 @@ __aicore__ inline void VFRefineVarFromAcc(LocalTensor<float>& meanLocal, LocalTe
         MaskReg infVarMask;
         Duplicate(zero, 0.0f, pregAll);
         Duplicate(posInf, POS_INF_FP32, pregAll);
-        Duplicate(nReg, colsNum, pregAll);
+        Duplicate(nReg, nHi, pregAll);
         LoadAlign<float, LoadDist::DIST_BRC_B32>(hi, sumAddr);
         LoadAlign<float, LoadDist::DIST_BRC_B32>(lo, sumAddr + 1);
-        RefinedMeanDiv(var, hi, lo, colsNum, pregAll);
+        RefinedMeanDiv(var, hi, lo, nHi, pregAll, nLo);
         // Σdev² 上溢成 inf：双字除法会得到 inf-inf=NaN，改用普通除法保住 inf
         Div<float, &divHighPrecMode>(varPlain, hi, nReg, pregAll);
         if constexpr (!IsSameType<X1_TYPE, half>::value) {
@@ -1138,7 +1189,7 @@ __aicore__ inline void VFRefineVarFromAcc(LocalTensor<float>& meanLocal, LocalTe
             LoadAlign<float, LoadDist::DIST_BRC_B32>(scaledSum, sumAddr + 4);
             LoadAlign<float, LoadDist::DIST_BRC_B32>(scaledVar, sumAddr + 5);
             Add(scaledSum, scaledSum, scaledVar, pregAll); // lo 必为有限值，hi=±inf 时仍得 ±inf
-            CalcScaledMean(scaledVar, scaledSum, colsNum, pregAll);
+            CalcScaledMean(scaledVar, scaledSum, nHi, pregAll, nLo);
             Select(var, var, scaledVar, finiteMask);
         }
         AscendC::Reg::Compare<float, AscendC::CMPMODE::EQ>(infVarMask, var, posInf, pregAll);
@@ -1156,8 +1207,10 @@ __aicore__ inline void VFRefineVarFromAcc(LocalTensor<float>& meanLocal, LocalTe
 template <typename X1_TYPE>
 __aicore__ inline void VFRefineStatsFromAcc(LocalTensor<float>& meanLocal, LocalTensor<float>& rstdLocal,
                                             LocalTensor<float>& meanAccLocal, uint32_t rowsCount, float colsNum,
-                                            uint32_t cols, float eps)
+                                            uint32_t cols, float colsLo, float eps)
 {
+    const float nHi = colsNum; // = fl32(n)
+    const float nLo = colsLo;  // n - fl32(n)，host 下发（0 表示 n 可被 fp32 精确表示）
     __ubuf__ float* meanAddr = (__ubuf__ float*)meanLocal[0].GetPhyAddr();
     __ubuf__ float* accAddr = (__ubuf__ float*)meanAccLocal.GetPhyAddr();
     __ubuf__ float* sumAddr = accAddr + 4 * VL_FP32 + 8;
@@ -1203,14 +1256,14 @@ __aicore__ inline void VFRefineStatsFromAcc(LocalTensor<float>& meanLocal, Local
         MaskReg negInfMask;
         constexpr float MAX_FINITE = 3.4028234663852886e+38F;
 
-        Duplicate(nRegL, colsNum, pregAll);
+        Duplicate(nRegL, nHi, pregAll);
         Duplicate(posInfL, POS_INF_FP32, pregAll);
         Duplicate(negInfL, -POS_INF_FP32, pregAll);
         Duplicate(maxFinite, MAX_FINITE, pregAll);
         Duplicate(minFinite, -MAX_FINITE, pregAll);
         LoadAlign<float, LoadDist::DIST_BRC_B32>(hi, sumAddr);
         LoadAlign<float, LoadDist::DIST_BRC_B32>(lo, sumAddr + 1);
-        RefinedMeanDiv(mean, hi, lo, colsNum, pregAll);
+        RefinedMeanDiv(mean, hi, lo, nHi, pregAll, nLo);
         // 行和 ±inf（行内和超出 fp32 表示范围）：mean 钳到 ±FLT_MAX。
         // 参考侧按 fp64 精确和得到有限 mean，此时 var 必然也溢出 → rstd=0 → y = beta；
         // 我方若取 mean=±inf，dev = x - inf = ∓inf，inf*0 = NaN，整行变 NaN（L1_014）。
@@ -1231,7 +1284,7 @@ __aicore__ inline void VFRefineStatsFromAcc(LocalTensor<float>& meanLocal, Local
             LoadAlign<float, LoadDist::DIST_BRC_B32>(scaledSum, sumAddr + 2);
             LoadAlign<float, LoadDist::DIST_BRC_B32>(scaledSumLo, sumAddr + 3);
             Add(scaledSum, scaledSum, scaledSumLo, pregAll); // lo 必为有限值，hi=±inf 时仍得 ±inf
-            CalcScaledMean(scaledMean, scaledSum, colsNum, pregAll);
+            CalcScaledMean(scaledMean, scaledSum, nHi, pregAll, nLo);
             Select(mean, mean, scaledMean, finiteL);
         }
         for (uint16_t k = 0; k < static_cast<uint16_t>(rowsCount); k++) {

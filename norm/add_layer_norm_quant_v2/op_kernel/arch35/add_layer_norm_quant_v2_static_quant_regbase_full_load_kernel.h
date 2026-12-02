@@ -1058,7 +1058,7 @@ public:
             // 100% 向量 bound（vec_ratio 0.906，141ms vs 主线 8.1ms），跳过即恢复到主线同量级。
             if (colsPerLoop_ != 1U) {
                 VFRefineRowStatsFromX32<X1_TYPE>(x32Local, meanLocal, rstdLocal, meanScratchLocal, rowsCount,
-                                                 colsPerLoop_, colsPerLoopAlign_, vlFp32_, eps_);
+                                                 colsPerLoop_, colsPerLoopAlign_, vlFp32_, eps_, 0.0f);
             }
 
             x1Queue_.FreeTensor(x1Local);
