@@ -218,18 +218,18 @@
     <tr>
       <td>scale1</td>
       <td>输出</td>
-      <td><ul><li>支持空Tensor。</li><li>第一路量化的输出，对应公式中的`scale1Out`。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致。</li><li>也支持与x1除末维外各维乘积一致的1维shape，或与x1除末维外各维一致、末维为1的同秩shape。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>第一路量化的输出，对应公式中的`scale1Out`。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致。</li><li>图模式（算子IR）下输出shape为`x1`去掉最后一维；通过aclnn接口调用时，另接受与`x1`除末维外各维乘积一致的1维shape，或与`x1`除末维外各维一致、末维为1的同秩shape。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>图模式：x1的维数减1；aclnn接口：1-8</td>
     </tr>
     <tr>
       <td>scale2</td>
       <td>输出</td>
-      <td><ul><li>支持空Tensor。</li><li>第二路量化的输出，对应公式中的`scale2Out`。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致。</li><li>也支持与x1除末维外各维乘积一致的1维shape，或与x1除末维外各维一致、末维为1的同秩shape。</li><li>具体约束详见约束说明。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>第二路量化的输出，对应公式中的`scale2Out`。</li><li>如果此输出为有效输出，shape需要与`x1`除了最后一维后的shape一致。</li><li>图模式（算子IR）下输出shape为`x1`去掉最后一维；通过aclnn接口调用时，另接受与`x1`除末维外各维乘积一致的1维shape，或与`x1`除末维外各维一致、末维为1的同秩shape。</li><li>具体约束详见约束说明。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>图模式：x1的维数减1；aclnn接口：1-8</td>
     </tr>
   </tbody></table>
 

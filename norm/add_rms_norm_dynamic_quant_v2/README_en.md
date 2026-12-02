@@ -220,18 +220,18 @@ English | [简体中文](./README.md)
     <tr>
       <td>scale1</td>
       <td>Output</td>
-      <td><ul><li>Supports empty tensors.</li><li>Output of the first quantization pass, corresponding to `scale1Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>A 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also supported.</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>Output of the first quantization pass, corresponding to `scale1Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>In graph mode (operator IR) the output shape is x1 with the last dim removed; through the aclnn interface, a 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also accepted.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>Graph mode: x1 rank minus 1; aclnn interface: 1-8</td>
     </tr>
     <tr>
       <td>scale2</td>
       <td>Output</td>
-      <td><ul><li>Supports empty tensors.</li><li>Output of the second quantization pass, corresponding to `scale2Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>A 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also supported.</li><li>For specific constraints, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>Output of the second quantization pass, corresponding to `scale2Out` in the formula.</li><li>If this output is valid, its shape must be consistent with the shape of `x1` excluding the last dimension.</li><li>In graph mode (operator IR) the output shape is x1 with the last dim removed; through the aclnn interface, a 1-D shape equal to the product of the leading dims of x1, or a same-rank shape that matches x1 on every dim except the last and whose last dim is 1, is also accepted.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>Graph mode: x1 rank minus 1; aclnn interface: 1-8</td>
     </tr>
   </tbody></table>
 
