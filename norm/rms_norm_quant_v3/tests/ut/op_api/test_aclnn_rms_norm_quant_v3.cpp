@@ -682,3 +682,24 @@ TEST_F(l2_rms_norm_quant_v3_test, ascend950_requested_rstd_requires_non_nullptr)
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
 }
+
+TEST_F(l2_rms_norm_quant_v3_test, ascend950_zero_stride_broadcast_norm_weight_returns_success)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    for (size_t tensorIndex : {1U, 4U}) {
+        SCOPED_TRACE("tensor index: " + to_string(tensorIndex));
+        auto xDesc = TensorDesc({2, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto gammaDesc = tensorIndex == 1U ? TensorDesc({1, 16}, ACL_FLOAT16, ACL_FORMAT_ND, {0, 0}, 0, {1}) :
+                                             TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto scaleDesc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto betaDesc = tensorIndex == 4U ? TensorDesc({1, 16}, ACL_FLOAT16, ACL_FORMAT_ND, {0, 0}, 0, {1}) :
+                                            TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto yDesc = TensorDesc({2, 16}, ACL_INT8, ACL_FORMAT_ND);
+        auto rstdDesc = TensorDesc({2, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnRmsNormQuantV3,
+                            INPUT(xDesc, gammaDesc, scaleDesc, nullptr, betaDesc, 1e-6, true, true),
+                            OUTPUT(yDesc, rstdDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACL_SUCCESS);
+    }
+}

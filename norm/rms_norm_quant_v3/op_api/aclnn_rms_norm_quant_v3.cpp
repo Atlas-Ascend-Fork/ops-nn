@@ -274,12 +274,16 @@ static aclnnStatus Int42Int32PackedTensor(const aclTensor* y, const aclTensor*& 
 static aclnnStatus PreDealData(const aclTensor*& gamma, const aclTensor*& beta, aclOpExecutor* executor)
 {
     if (gamma != nullptr && gamma->GetViewShape().GetDimNum() == DIMS_TWO_NUMS) {
-        auto gammaReshape = l0op::Reshape(gamma, {gamma->GetViewShape()[1]}, executor);
+        auto gammaCont = l0op::Contiguous(gamma, executor);
+        CHECK_RET(gammaCont != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto gammaReshape = l0op::Reshape(gammaCont, {gammaCont->GetViewShape()[1]}, executor);
         CHECK_RET(gammaReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
         gamma = gammaReshape;
     }
     if (beta != nullptr && beta->GetViewShape().GetDimNum() == DIMS_TWO_NUMS) {
-        auto betaReshape = l0op::Reshape(beta, {beta->GetViewShape()[1]}, executor);
+        auto betaCont = l0op::Contiguous(beta, executor);
+        CHECK_RET(betaCont != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        auto betaReshape = l0op::Reshape(betaCont, {betaCont->GetViewShape()[1]}, executor);
         CHECK_RET(betaReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
         beta = betaReshape;
     }
