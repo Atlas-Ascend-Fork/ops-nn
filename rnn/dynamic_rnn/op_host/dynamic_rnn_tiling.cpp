@@ -86,17 +86,17 @@ ge::graphStatus DynamicRNNTiling::GetOpInfo(const gert::TilingContext* context, 
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "input x",
                                                          std::to_string(xShape.GetDimNum()) + "D",
                                                          "the shape dim of input x must be 3"),
-                return false);
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(xShape.GetDim(CONST_TWO) == 0,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "input x",
                                                       std::to_string(xShape.GetDim(CONST_TWO)),
                                                       "the input_size of input x must not be 0"),
-                return false);
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(weightShape.GetDimNum() != 2,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "input weight",
                                                          std::to_string(weightShape.GetDimNum()) + "D",
                                                          "the shape dim of input weight must be 2"),
-                return false);
+                return ge::GRAPH_FAILED);
     dynamicRnnParams.timeStep = static_cast<int64_t>(xShape.GetDim(0));
     dynamicRnnParams.batch = static_cast<int64_t>(xShape.GetDim(1));
     dynamicRnnParams.inputSize = static_cast<int64_t>(xShape.GetDim(dim));
