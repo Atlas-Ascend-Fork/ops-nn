@@ -124,7 +124,7 @@ aclnnStatus aclnnMseLossBackward(
       <td class="tg-0pky">reduction (int64_t)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Specifies the reduction to be applied to the output, the parameter `reduction` in the formula.</td>
-      <td class="tg-0pky">Supported values: 0('none')|1('mean')|2('sum').<br>-'none': no reduction is applied.<br>-'mean': the sum of the output is divided by the number of elements in the output.<br>-'sum': the output is summed.</td>
+      <td class="tg-0pky">Supported values: 0('none')|1('mean')|2('sum').<br>-'none': no reduction is applied.<br>-'mean': the output sum is divided by the number of elements of predict.<br>-'sum': the output is summed.</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">-</td>
