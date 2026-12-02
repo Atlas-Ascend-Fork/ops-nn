@@ -9,6 +9,7 @@
  */
 
 #include "aclnn_gemm.h"
+#include "matmul/mat_mul_v3/op_host/op_api/addmm_graph.h"
 #include "level0/add.h"
 #include "level0/axpy.h"
 #include "level0/broadcast_to.h"
@@ -32,13 +33,6 @@
 #include "opdev/platform.h"
 #include "opdev/tensor_view_utils.h"
 #include "op_common/op_host/util/op_const_def.h"
-
-namespace Ops {
-namespace NN {
-aclnnStatus ExecAddmmGraph(const aclTensor* self, const aclTensor* mat1, const aclTensor* mat2, const aclScalar* beta,
-                           const aclScalar* alpha, aclTensor* out, int8_t cubeMathType, aclOpExecutor* executor);
-} // namespace NN
-} // namespace Ops
 
 using namespace Ops::NN;
 using namespace op;

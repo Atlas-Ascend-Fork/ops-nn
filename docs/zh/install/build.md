@@ -68,6 +68,7 @@ bash build.sh --help
 | --opkernel_aicpu | 可选     | 编译AICPU二进制内核。                                                          |
 | --opkernel_aicpu_test | 可选 | 编译并执行AICPU算子内核单元测试。                                                        |
 | --no_force       | 可选     | 不强制编译依赖算子的内核，仅编译指定的算子。                                                          |
+| --ops_only | 可选 | 仅在自定义 RUN 中公开发布 `--ops` 指定的算子，依赖算子的 op_api 实现源文件随包私有编译，文件名以 `aclnn_` 开头的依赖入口源文件除外。例如 V4 回退时使用包内私有 V3 L0，提交原始 V3 OpType，由环境提供 V3 Kernel。可与 `--no_force` 同时使用。 |
 | --torch_extension | 可选    | 仅编译torch_extension的whl安装包，支持配合--ops指定单个算子打包。                           |
 | --experimental   | 可选     | 编译experimental目录下的用户算子。                                                           |
 | --mssanitizer    | 可选     | 开启kernel侧mssanitizer内存检测功能，不可与--oom、--bisheng_flags同时使用。              |
@@ -77,3 +78,7 @@ bash build.sh --help
 | --simulator      | 可选     | 与--run_example组合使用，启用仿真器模式执行--run_example任务。仿真模式下，会根据soc_version链接对应的仿真库。          |
 | --bisheng_flags  | 可选     | 指定毕昇编译器编译参数，多个编译参数用英文逗号“,”分隔，不可与--mssanitizer、--oom、--dump_cce同时使用。     |
 | --kernel_template_input    | 可选     | 指定编译kernel时的tilingKey模板，仅支持指定一个模板，与--ops同时使用且只能指定一个算子，不会编译该算子所依赖的其他算子二进制文件。     |
+
+定向发布时，公开 OpType 来自目标算子的有效 `REG_OP`、`OP_ADD` 声明。只有 op_api 实现的目标也可以定向构建。例如，`gemm` 提供 ACLNN 接口，`gather_v3` 提供 L0 实现。这些目录不会向公开 OpType 列表添加类型。依赖目录的 `aclnn_*` 源文件用于公开入口，其余 op_api 实现和辅助代码按私有可见性编译。构建目录下 `private_deps/host/<target>/sources.txt` 记录每个参与转换的源文件及其归属。
+
+`--ops_only` 包使用目标 CANN 提供的全局 Fixpipe 图融合 Pass。CANN 版本和已安装的 Pass 会影响图优化结果。使用已安装 CANN 的构建配置时，包内 L0 可以引用环境的 `libopapi_math.so`；最终运行依赖以安装库的 ELF `DT_NEEDED` 为准。

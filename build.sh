@@ -32,7 +32,7 @@ SUPPORTED_SHORT_OPTS="hj:vO:uf:-:"
 # 所有支持的长选项
 SUPPORTED_LONG_OPTS=(
   "help" "ops=" "soc=" "vendor_name=" "build-type=" "cov" "noexec" "noaicpu" "opkernel" "opkernel_aicpu" "opkernel_aicpu_test" "static"
-   "jit" "pkg" "asan" "valgrind" "make_clean_all" "make_clean" "no_force"
+   "jit" "pkg" "asan" "valgrind" "make_clean_all" "make_clean" "no_force" "ops_only"
   "ophost" "opgraph" "opapi" "run_example" "example_name=" "genop=" "genop_aicpu=" "experimental" "cann_3rd_lib_path=" "oom" "onnxplugin" "tfplugin" "dump_cce"
   "simulator" "bisheng_flags=" "kernel_template_input=" "module_extension=" "noaclnn" "mssanitizer" "rule_launch=" "ccache=" "torch_extension" "pkg-type="
   "ut_mode=" "ut_timeout="
@@ -159,6 +159,7 @@ usage() {
         echo "    --jit                  Build run pkg without kernel bin"
         echo "    --soc=soc_version      Compile for specified Ascend SoC (comma-separated for multiple)"
         echo "    --vendor_name=name     Specify custom operator pkg vendor name"
+        echo "    --ops_only             Publish only the operators listed in --ops in a custom RUN package."
         echo "    --ops=op1,op2,...      Compile specified operators (comma-separated for multiple)"
         echo "                           Split-template: --ops='op,N-M' compiles only the M-th of N"
         echo "                           kernel groups of a large operator (distributed multi-machine build)"
@@ -482,6 +483,18 @@ check_param() {
     exit 1
   fi
 
+  if [[ "$OPS_ONLY" == "TRUE" ]] && {
+    [[ "$ENABLE_PACKAGE" != "TRUE" || "$ENABLE_CUSTOM" != "TRUE" || -z "$COMPILED_OPS" ||
+       "$ENABLE_TEST" == "TRUE" || "$ENABLE_STATIC" == "TRUE" || "$ENABLE_JIT" == "TRUE" ||
+       "$ENABLE_EXPERIMENTAL" == "TRUE" || "$CI_MODE" == "TRUE" || "$PACKAGE_TYPE" != "run" ||
+       "$OP_HOST" == "TRUE" || "$OP_GRAPH" == "TRUE" || "$OP_API" == "TRUE" ||
+       "$ONNX_PLUGIN" == "TRUE" || "$TF_PLUGIN" == "TRUE" || "$ENABLE_RUN_EXAMPLE" == "TRUE" ||
+       "$ENABLE_TORCH_EXTENSION" == "TRUE" || "$OP_KERNEL_AICPU" == "TRUE" ]]
+  }; then
+    print_error "--ops_only requires --pkg --pkg-type=run with explicit --ops; SO, UT, static, JIT and experimental builds are unsupported"
+    exit 1
+  fi
+
   # --pkg不能与-u（UT模式，包含_test的参数）或者--ophost，--opapi, --opgraph同时存在
   if [[ "$ENABLE_PACKAGE" == "TRUE" ]]; then
     if [[ "$ENABLE_TEST" == "TRUE" ]]; then
@@ -732,6 +745,7 @@ checkopts() {
   ENABLE_TORCH_EXTENSION=FALSE
   ENABLE_TORCH_EXTENSION_ONLY=FALSE
   NO_FORCE=FALSE
+  OPS_ONLY=FALSE
   AICPU_ONLY=FALSE
   NO_AICPU=FALSE
   OP_API_UT=FALSE
@@ -948,6 +962,7 @@ checkopts() {
         make_clean) make_clean
                     exit 0 ;;
         no_force) NO_FORCE=TRUE ;;
+        ops_only) OPS_ONLY=TRUE ;;
         simulator) ENABLE_SIMULATOR=TRUE ;;
         rule_launch=*)
           ENABLE_RULE_LAUNCH=${OPTARG#*=}
@@ -1165,6 +1180,7 @@ assemble_cmake_args() {
   fi
   CMAKE_ARGS="$CMAKE_ARGS -DENABLE_EXPERIMENTAL=${ENABLE_EXPERIMENTAL}"
   CMAKE_ARGS="$CMAKE_ARGS -DNO_FORCE=${NO_FORCE}"
+  CMAKE_ARGS="$CMAKE_ARGS -DOPS_ONLY=${OPS_ONLY}"
   CMAKE_ARGS="$CMAKE_ARGS -DBUILD_MODE=${BUILD_MODE}"
   CMAKE_ARGS="$CMAKE_ARGS -DENABLE_CCACHE=${ENABLE_CCACHE}"
   CMAKE_ARGS="$CMAKE_ARGS -DOP_HOST_UT=${OP_HOST_UT}"
@@ -1330,7 +1346,9 @@ build_binary() {
   rm -f ${tilingSo}  # 临时方案，简单实现，强制先删再编，tiling代码不变时仅浪费链接时间
   local TMP_BUILD_LIBS=${BUILD_LIBS}
   local TMP_CMAKE_ARGS=${CMAKE_ARGS}
-  CMAKE_ARGS="-DBUILD_PATH=$BUILD_PATH -DENABLE_CUSTOM=FALSE -DENABLE_PACKAGE=FALSE -DENABLE_OP_KERNEL=${ENABLE_OP_KERNEL}"
+  # Override the cached publication flag for the temporary Tiling library.
+  # TMP_CMAKE_ARGS restores the requested mode for the RUN package.
+  CMAKE_ARGS="-DBUILD_PATH=$BUILD_PATH -DENABLE_CUSTOM=FALSE -DENABLE_PACKAGE=FALSE -DENABLE_OP_KERNEL=${ENABLE_OP_KERNEL} -DOPS_ONLY=FALSE"
   BUILD_LIBS+=("${tilingLib}")
   build_lib
   BUILD_LIBS=${TMP_BUILD_LIBS}
@@ -1481,7 +1499,12 @@ parse_op_dependencies() {
   echo $dotted_line
   echo "Start to parse op dependencies for ${COMPILED_OPS}"
   cd "${BUILD_PATH}"
-  python3 ${BASE_PATH}/scripts/util/dependency_parser.py --ops ${COMPILED_OPS} -p ${BUILD_PATH}
+  local parser_options=()
+  if [[ "$OPS_ONLY" == "TRUE" ]]; then
+    parser_options+=(--ops_only)
+  fi
+  python3 "$BASE_PATH/scripts/util/dependency_parser.py" \
+    --ops "$COMPILED_OPS" -p "$BUILD_PATH" "${parser_options[@]}"
   echo "End to parse op dependencies"
   echo $dotted_line
 }
@@ -1878,7 +1901,7 @@ build_torch_extension_whl() {
             unset TORCH_EXTENSION_EXPERIMENTAL
         fi
 
-        python3 -m build --wheel -n 2>&1 || {
+        TORCH_EXTENSION_OPS_ONLY="${OPS_ONLY}" python3 -m build --wheel -n 2>&1 || {
             echo "[ERROR] Failed to build torch_extension whl package"
             cd "${original_dir}"
             return 1

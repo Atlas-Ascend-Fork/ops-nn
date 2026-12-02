@@ -87,12 +87,19 @@ endfunction()
 # gen es_nn for custom
 function(gen_es_nn_lib_ready_cust)
   # 合并proto.h生成ops_proto_nn.h和ops_proto_nn.cpp
-  merge_graph_headers(TARGET merge_ops_proto_${PKG_NAME}_cust OUT_DIR ${ASCEND_GRAPH_CONF_DST})
-  add_library(
-    proto_${PKG_NAME}_cust SHARED
-    ${ASCEND_GRAPH_CONF_DST}/ops_proto_nn.cpp
-  )
-  add_dependencies(proto_${PKG_NAME}_cust merge_ops_proto_${PKG_NAME}_cust)
+  set(public_proto_target merge_ops_proto_${PKG_NAME}_cust)
+  merge_graph_headers(TARGET ${public_proto_target} OUT_DIR ${ASCEND_GRAPH_CONF_DST})
+  set(es_proto_dir "${ASCEND_GRAPH_CONF_DST}")
+  set(es_proto_target "${public_proto_target}")
+  if(OPS_ONLY AND NOT ENABLE_OP_KERNEL)
+    # es only needs the dependency schema to generate node constructors.
+    # cust_proto still compiles the public-only translation unit below.
+    set(es_proto_dir "${ASCEND_GRAPH_CONF_DST}/es_codegen")
+    set(es_proto_target merge_ops_proto_${PKG_NAME}_cust_es)
+    merge_graph_headers(TARGET ${es_proto_target} OUT_DIR "${es_proto_dir}" ES_CODEGEN)
+  endif()
+  add_library(proto_${PKG_NAME}_cust SHARED "${es_proto_dir}/ops_proto_nn.cpp")
+  add_dependencies(proto_${PKG_NAME}_cust ${es_proto_target})
   target_link_libraries(
     proto_${PKG_NAME}_cust
     PRIVATE $<BUILD_INTERFACE:intf_pub_cxx17>
@@ -110,16 +117,48 @@ function(gen_es_nn_lib_ready_cust)
       OPP_PROTO_TARGET proto_${PKG_NAME}_cust
       OUTPUT_PATH ${CMAKE_BINARY_DIR}/es_packages
     )
-    install(
-      DIRECTORY ${CMAKE_BINARY_DIR}/es_packages/include/es_${PKG_NAME}/
-      DESTINATION ${ES_INC_INSTALL_DIR}
-      OPTIONAL
-    )
-    install(
-      FILES ${CMAKE_BINARY_DIR}/es_packages/lib64/libes_${PKG_NAME}.so
-      DESTINATION ${ES_LIB_INSTALL_DIR}
-      OPTIONAL
-    )
+    set(es_include_dir "${CMAKE_BINARY_DIR}/es_packages/include/es_${PKG_NAME}")
+    if(OPS_ONLY)
+      get_property(public_types GLOBAL PROPERTY OPS_NN_PUBLIC_OP_TYPES)
+      if(public_types)
+        # The graph plugin also calls ES constructors of dependency operators.
+        # Keep its complete implementation private, and build a separate public DSO.
+        set(es_wrapper "${CMAKE_CURRENT_BINARY_DIR}/public_es_${PKG_NAME}.cpp")
+        set(es_sources "")
+        foreach(type IN LISTS public_types)
+          string(APPEND es_sources "#if __has_include(\"es_${type}.cpp\")\n#include \"es_${type}.cpp\"\n#endif\n")
+        endforeach()
+        file(GENERATE OUTPUT "${es_wrapper}" CONTENT "${es_sources}")
+        add_library(public_es_${PKG_NAME} SHARED "${es_wrapper}")
+        add_dependencies(public_es_${PKG_NAME} build_es_${PKG_NAME})
+        target_include_directories(public_es_${PKG_NAME} PRIVATE
+          "${CMAKE_BINARY_DIR}/es_${PKG_NAME}_build/generated_code"
+          "$<TARGET_PROPERTY:es_${PKG_NAME}_obj,INCLUDE_DIRECTORIES>")
+        target_compile_options(public_es_${PKG_NAME} PRIVATE "$<TARGET_PROPERTY:es_${PKG_NAME}_obj,COMPILE_OPTIONS>")
+        target_compile_definitions(public_es_${PKG_NAME} PRIVATE "$<TARGET_PROPERTY:es_${PKG_NAME}_obj,COMPILE_DEFINITIONS>")
+        target_link_directories(public_es_${PKG_NAME} PRIVATE "${ASCEND_DIR}/${SYSTEM_PREFIX}/lib64")
+        target_link_libraries(public_es_${PKG_NAME} PRIVATE eager_style_graph_builder_base c_sec)
+        set_target_properties(public_es_${PKG_NAME} PROPERTIES OUTPUT_NAME es_${PKG_NAME}
+          LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/public_es")
+        install(TARGETS public_es_${PKG_NAME} LIBRARY DESTINATION ${ES_LIB_INSTALL_DIR})
+        set(public_headers "${es_include_dir}/es_log.h")
+        foreach(type IN LISTS public_types)
+          list(APPEND public_headers "${es_include_dir}/es_${type}.h" "${es_include_dir}/es_${type}_c.h")
+        endforeach()
+        install(FILES ${public_headers} DESTINATION ${ES_INC_INSTALL_DIR} OPTIONAL)
+      endif()
+    else()
+      install(
+        DIRECTORY "${es_include_dir}/"
+        DESTINATION ${ES_INC_INSTALL_DIR}
+        OPTIONAL
+      )
+      install(
+        FILES ${CMAKE_BINARY_DIR}/es_packages/lib64/libes_${PKG_NAME}.so
+        DESTINATION ${ES_LIB_INSTALL_DIR}
+        OPTIONAL
+      )
+    endif()
   endif()
 endfunction()
 
@@ -249,10 +288,6 @@ function(gen_cust_opapi_symbol)
   # op_api
   npu_op_library(cust_opapi ACLNN)
 
-  if(BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG)
-    add_dependencies(cust_opapi opapi_math)
-  endif()
-
   target_sources(
     cust_opapi
     PUBLIC $<$<TARGET_EXISTS:${OPHOST_NAME}_opapi_obj>:$<TARGET_OBJECTS:${OPHOST_NAME}_opapi_obj>>
@@ -262,9 +297,18 @@ function(gen_cust_opapi_symbol)
   target_link_libraries(
     cust_opapi
     PUBLIC $<BUILD_INTERFACE:intf_pub_cxx17>
-    PRIVATE $<$<BOOL:${BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG}>:$<BUILD_INTERFACE:opapi_math>>
-    -Wl,-Bsymbolic
+    PRIVATE -Wl,-Bsymbolic
     )
+  if(BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG)
+    add_dependencies(cust_opapi opapi_math)
+    target_link_libraries(cust_opapi PRIVATE $<BUILD_INTERFACE:opapi_math>)
+  endif()
+  if(OPS_ONLY)
+    # The packager consumes the interface of cust_opapi for its final link.
+    target_link_libraries(cust_opapi INTERFACE
+      $<$<BOOL:${BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG}>:$<BUILD_INTERFACE:opapi_math>>
+      graph graph_base register platform runtime unified_dlog c_sec acl_rt "-Wl,-z,defs")
+  endif()
 endfunction()
 
 function(gen_cust_optiling_symbol)
@@ -292,7 +336,10 @@ endfunction()
 function(gen_cust_proto_symbol)
   # op_proto
   if(NOT TARGET ${OPHOST_NAME}_infer_obj)
-    return()
+    get_target_property(proto_headers ${GRAPH_PLUGIN_NAME}_proto_headers INTERFACE_SOURCES)
+    if(NOT OPS_ONLY OR (NOT proto_headers AND NOT TARGET ${GRAPH_PLUGIN_NAME}_obj))
+      return()
+    endif()
   endif()
   npu_op_library(cust_proto GRAPH)
 
@@ -344,6 +391,9 @@ function(gen_cust_proto_symbol)
     )
 
   if(NOT ENABLE_OP_KERNEL)
+    if(OPS_ONLY)
+      target_link_libraries(cust_proto INTERFACE es_${PKG_NAME}_a "-Wl,--exclude-libs,libes_${PKG_NAME}.a")
+    endif()
     add_dependencies(cust_proto build_es_math build_es_nn)
 
     target_link_directories(cust_proto

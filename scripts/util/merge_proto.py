@@ -14,6 +14,11 @@ import os
 import sys
 import re
 import argparse
+import subprocess
+from pathlib import Path
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops_only"))
 
 
 OP_DEF_PATTERN = re.compile(
@@ -58,16 +63,68 @@ def match_op_proto_extend(file_path, ops):
     return results
 
 
-def merge_op_proto(protos_path, output_file):
+def active_protos(path, compiler, flags, inputs):
+    from collect_op_types import active_source
+    from prepare_private_source import COMMENT_OR_LITERAL, DIRECTIVE, blank
+
+    source = active_source(Path(path), compiler, flags, inputs)
+    # Work on a masked view, then copy the spelling (including literals) from source.
+    comments = {}
+
+    def mask(match):
+        if match[0].startswith("/*"):
+            comments[match.end()] = match.start()
+        return blank(match[0])
+
+    masked = COMMENT_OR_LITERAL.sub(mask, source)
+    code = DIRECTIVE.sub(lambda m: blank(m[0]), masked)
+    # The preprocessor retains the #define of an active per-operator guard.
+    guards = set(
+        re.findall(
+            r"(?m)^[ \t]*#\s*ifndef[ \t]+(\w+)[ \t]*\n[ \t]*#\s*define[ \t]+\1\b",
+            Path(path).read_text(encoding="utf-8"),
+        )
+    )
+    for match in re.finditer(
+        r"(?m)^[ \t]*REG_OP\s*\(\s*(\w+)\s*\)(?s:.*?)\bOP_END_FACTORY_REG\s*\(\s*\1\s*\)",
+        code,
+    ):
+        start = match.start()
+        definition = source[start : match.end()]
+        prefix = source[:start].rstrip()
+        guard = re.search(r"(?:^|\n)[ \t]*#[ \t]*define[ \t]+(\w+)$", prefix)
+        if guard and guard[1] in guards:
+            definition = f"#ifndef {guard[1]}\n#define {guard[1]}\n{definition}\n#endif"
+            prefix = prefix[: guard.start()].rstrip()
+        if len(prefix) in comments:
+            definition = f"{source[comments[len(prefix)] : len(prefix)]}\n{definition}"
+        yield match[1], definition
+
+
+def merge_op_proto(
+    protos_path,
+    output_file,
+    allowed=None,
+    compiler="c++",
+    flags=(),
+    inputs=None,
+    active=False,
+):
     op_defs = []
-    ops = []
+    ops = set()
     for proto_path in protos_path:
         print(f"proto_path: {proto_path}")
+        if allowed is not None or active:
+            for op_name, op_def in active_protos(proto_path, compiler, flags, inputs):
+                if op_name not in ops and (allowed is None or op_name in allowed):
+                    op_defs.append(op_def)
+                    ops.add(op_name)
+            continue
         if proto_path.endswith("_proto.h"):
             op_name, op_def = match_op_proto(proto_path)
             if op_def:
                 op_defs.append(op_def)
-                ops.append(op_name)
+                ops.add(op_name)
         if proto_path.endswith("_proto_extend.h"):
             results = match_op_proto_extend(proto_path, ops)
             for _, op_def in results:
@@ -88,6 +145,12 @@ namespace ge{{
 #endif // OP_NN_PROTO_H_
 """
 
+    if (
+        active
+        and os.path.isfile(output_file)
+        and Path(output_file).read_text(encoding="utf-8") == merged_content
+    ):
+        return
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(merged_content)
 
@@ -96,14 +159,34 @@ namespace ge{{
 
 def parse_args(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("protos", nargs="+")
+    parser.add_argument("protos", nargs="*")
     parser.add_argument("--output-file", nargs=1, default=None)
+    parser.add_argument("--active-protos", action="store_true")
+    parser.add_argument("--compiler", default="c++")
+    parser.add_argument("--flag", action="append", default=[])
+    parser.add_argument("--inputs", type=Path)
+    parser.add_argument("--filter-ops", action="store_true")
+    parser.add_argument("--allow-op", action="append", default=[])
     return parser.parse_args(argv)
 
 
 if __name__ == "__main__":
-    args = parse_args(sys.argv)
+    args = parse_args(sys.argv[1:])
 
-    protos_path = list(dict.fromkeys(args.protos[1:]))
+    protos_path = list(dict.fromkeys(args.protos))
     output_file = args.output_file[0]
-    merge_op_proto(protos_path, output_file)
+    inputs = set()
+    try:
+        merge_op_proto(
+            protos_path,
+            output_file,
+            set(args.allow_op) if args.filter_ops else None,
+            args.compiler,
+            args.flag,
+            inputs,
+            args.active_protos,
+        )
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.stderr or str(error))
+    if args.inputs:
+        args.inputs.write_text("\n".join(sorted(inputs)), encoding="utf-8")

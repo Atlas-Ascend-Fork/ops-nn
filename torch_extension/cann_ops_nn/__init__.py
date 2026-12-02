@@ -8,13 +8,24 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import importlib.util
 import logging
 
 logger = logging.getLogger(__name__)
 
 try:
+    from ._build_config import OPS_ONLY as _OPS_ONLY
+except ModuleNotFoundError:
+    _OPS_ONLY = False  # Source checkout, before wheel packaging.
+
+
+try:
     import torch  # noqa: F401
     import torch_npu  # noqa: F401
+
+    if _OPS_ONLY and importlib.util.find_spec("cann_ops_nn") is not None:
+        # Register installed schemas before the selected wheel supplies implementations.
+        import cann_ops_nn  # noqa: F401
     from . import ops  # noqa: F401
 except ImportError as e:
     logger.error(f"导入cann_ops_nn失败: {e}，请检查torch/torch_npu是否已安装")

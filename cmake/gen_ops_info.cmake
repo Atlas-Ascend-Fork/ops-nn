@@ -65,6 +65,10 @@ function(kernel_src_copy)
     endif()
   endforeach()
 
+  if(OPS_ONLY AND NOT PREPROCESS_ONLY)
+    stage_private_kernel_headers("${KNCPY_DST_DIR}")
+  endif()
+
   # common install
   if(NOT TARGET atvoss_src_copy)
     add_custom_target(
@@ -316,20 +320,53 @@ endfunction()
 # ##################################################################################################
 function(merge_graph_headers)
   set(oneValueArgs TARGET OUT_DIR)
-  cmake_parse_arguments(MGPROTO "" "${oneValueArgs}" "" ${ARGN})
+  cmake_parse_arguments(MGPROTO "ES_CODEGEN" "${oneValueArgs}" "" ${ARGN})
+  file(MAKE_DIRECTORY "${MGPROTO_OUT_DIR}")
   get_target_property(proto_headers ${GRAPH_PLUGIN_NAME}_proto_headers INTERFACE_SOURCES)
   if(NOT proto_headers)
       # the filtered ci build may compile no op that owns a per-op proto header, the
       # get_target_property result is <var>-NOTFOUND then and would break the DEPENDS below
       set(proto_headers "")
   endif()
-  set(proto_headers ${proto_headers} ${CMAKE_SOURCE_DIR}/common/inc/op_graph/op_nn_proto_extend.h)
-  add_custom_command(OUTPUT ${MGPROTO_OUT_DIR}/ops_proto_nn.h
-    COMMAND ${ASCEND_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py
-    ${proto_headers}
-    --output-file ${MGPROTO_OUT_DIR}/ops_proto_nn.h
-    DEPENDS ${proto_headers} ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py
-  )
+  list(APPEND proto_headers "${CMAKE_SOURCE_DIR}/common/inc/op_graph/op_nn_proto_extend.h")
+  set(proto_filter_args "")
+  if(OPS_ONLY AND NOT MGPROTO_ES_CODEGEN)
+    get_property(public_types GLOBAL PROPERTY OPS_NN_PUBLIC_OP_TYPES)
+    list(APPEND proto_filter_args --filter-ops)
+    foreach(type IN LISTS public_types)
+      list(APPEND proto_filter_args "--allow-op=${type}")
+    endforeach()
+  endif()
+  list(REMOVE_DUPLICATES proto_headers)
+  set(merge_tool "${PROJECT_SOURCE_DIR}/scripts/util/merge_proto.py")
+  if(OPS_ONLY AND NOT PREPROCESS_ONLY)
+    get_property(cpp_args GLOBAL PROPERTY OPS_NN_PROTO_CPP_ARGS)
+    set(active_header "${MGPROTO_OUT_DIR}/ops_proto_nn.active.h")
+    set(inputs_file "${MGPROTO_OUT_DIR}/ops_proto_inputs.txt")
+    execute_process(COMMAND "${ASCEND_PYTHON_EXECUTABLE}" "${merge_tool}" ${proto_headers}
+      --active-protos ${proto_filter_args} ${cpp_args} "--inputs=${inputs_file}" --output-file "${active_header}"
+      RESULT_VARIABLE status OUTPUT_QUIET)
+    if(NOT status EQUAL 0)
+      message(FATAL_ERROR "Failed to merge active Proto declarations for ${MGPROTO_TARGET}")
+    endif()
+    file(STRINGS "${inputs_file}" proto_inputs)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${proto_headers} ${proto_inputs}
+      "${merge_tool}" "${PROJECT_SOURCE_DIR}/scripts/ops_only/collect_op_types.py"
+      "${PROJECT_SOURCE_DIR}/scripts/ops_only/prepare_private_source.py")
+    add_custom_command(OUTPUT "${MGPROTO_OUT_DIR}/ops_proto_nn.h"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${active_header}" "${MGPROTO_OUT_DIR}/ops_proto_nn.h"
+      DEPENDS "${active_header}" VERBATIM)
+  else()
+    # Track the input list too, so narrowing a reused build directory regenerates the proto.
+    set(proto_list "${MGPROTO_OUT_DIR}/proto_inputs.cmake")
+    file(GENERATE OUTPUT "${proto_list}" CONTENT "${proto_headers}\n${proto_filter_args}\n")
+    add_custom_command(OUTPUT ${MGPROTO_OUT_DIR}/ops_proto_nn.h
+      COMMAND ${ASCEND_PYTHON_EXECUTABLE} ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py
+      ${proto_headers} ${proto_filter_args}
+      --output-file ${MGPROTO_OUT_DIR}/ops_proto_nn.h
+      DEPENDS ${proto_headers} "${proto_list}" ${CMAKE_SOURCE_DIR}/scripts/util/merge_proto.py
+    )
+  endif()
   add_custom_command(
     OUTPUT ${MGPROTO_OUT_DIR}/ops_proto_nn.cpp
     COMMAND ${CMAKE_COMMAND} -E copy

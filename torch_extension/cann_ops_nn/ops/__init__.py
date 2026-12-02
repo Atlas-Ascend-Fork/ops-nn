@@ -12,6 +12,8 @@ import os
 import importlib
 import logging
 
+from .. import _OPS_ONLY
+
 logger = logging.getLogger(__name__)
 
 
@@ -92,10 +94,15 @@ def _load_op(name, target):
         except ImportError:
             pass
     except Exception as e:
+        if _OPS_ONLY:
+            raise RuntimeError(
+                f"Failed to load selected operator {name!r} from {target!r}: {e}"
+            ) from e
         logger.debug("Op '%s' failed to load via ops loader: %s", name, e)
 
 
-_ep_ops = _discover_ops_from_entry_points()
+# The base package selects external providers. A vendor package loads its own operators.
+_ep_ops = {} if _OPS_ONLY else _discover_ops_from_entry_points()
 _dir_ops = _discover_ops_from_dir()
 
 _all_ops = dict(_dir_ops)

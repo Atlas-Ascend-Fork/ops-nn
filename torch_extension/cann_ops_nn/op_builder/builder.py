@@ -8,7 +8,9 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import ctypes
 import fcntl
+import inspect
 import os
 import shutil
 from abc import ABC, abstractmethod
@@ -17,17 +19,84 @@ import torch
 from torch.utils.cpp_extension import load
 from torch.library import Library
 
+from .. import _OPS_ONLY
+
 ASCEND_HOME_PATH = "ASCEND_HOME_PATH"
 _as_library = None
+_PACKAGE = __package__.split(".", 1)[0]
+_CAN_OVERRIDE = (
+    _OPS_ONLY and "allow_override" in inspect.signature(Library.impl).parameters
+)
+
+
+def _load_cann_l0_provider():
+    if not hasattr(os, "RTLD_DEEPBIND"):
+        return None
+    try:
+        ctypes.CDLL("libopapi_math.so", mode=os.RTLD_NOLOAD | os.RTLD_LAZY)
+    except OSError:
+        return None
+    # torch_npu may resolve ACLNN symbols while creating the first device tensor,
+    # before the extension opens its own library. Bind the installed L0 provider
+    # to its own C++ globals before either library initializes overlapping state.
+    return ctypes.CDLL(
+        "libopapi.so", mode=os.RTLD_LOCAL | os.RTLD_NOW | os.RTLD_DEEPBIND
+    )
+
+
+class _VendorLibrary(Library):
+    """Install a selected wheel's kernels on the public dispatcher schema."""
+
+    def __init__(self):
+        super().__init__("cann_ops_nn", "FRAGMENT")
+        self._vendor_overloads = {}
+        self._cann_l0_provider = _load_cann_l0_provider()
+
+    def define(self, schema, *args, **kwargs):
+        expected = torch._C.parse_schema(f"{self.ns}::{schema}")
+        name = expected.name.split("::", 1)[1]
+        packet = getattr(torch.ops.cann_ops_nn, name, None)
+        current = getattr(packet, expected.overload_name or "default", None)
+        if current is None:
+            return super().define(schema, *args, **kwargs)
+        if not expected.is_backward_compatible_with(current._schema):
+            raise RuntimeError(f"Incompatible dispatcher schema for {expected.name}")
+
+        if not _CAN_OVERRIDE:
+            raise RuntimeError(
+                f"Cannot replace {expected.name}: OPS_ONLY requires torch.library.Library.impl "
+                "with allow_override support for an existing schema"
+            )
+
+        if expected != current._schema:
+            # An existing schema cannot be replaced. Keep new optional arguments
+            # accessible through the public operator packet as a named overload.
+            original, _, parameters = schema.partition("(")
+            suffix = expected.overload_name or "default"
+            qualified = f"{name}.{_PACKAGE}_{suffix}"
+            super().define(f"{qualified}({parameters}", *args, **kwargs)
+            self._vendor_overloads[original] = qualified
+        return name
+
+    def impl(self, op_name, fn, dispatch_key="", **kwargs):
+        overload = self._vendor_overloads.get(op_name)
+        if overload:
+            super().impl(overload, fn, dispatch_key, **kwargs)
+        if _CAN_OVERRIDE and dispatch_key in ("Meta", "PrivateUse1"):
+            kwargs["allow_override"] = True
+        return super().impl(op_name, fn, dispatch_key, **kwargs)
 
 
 def get_as_library():
     global _as_library
     if _as_library is None:
-        try:
-            _as_library = Library("cann_ops_nn", "DEF")
-        except RuntimeError:
-            _as_library = Library("cann_ops_nn", "FRAGMENT")
+        if _OPS_ONLY:
+            _as_library = _VendorLibrary()
+        else:
+            try:
+                _as_library = Library("cann_ops_nn", "DEF")
+            except RuntimeError:
+                _as_library = Library("cann_ops_nn", "FRAGMENT")
     return _as_library
 
 
@@ -52,7 +121,7 @@ class OpBuilder(ABC):
         self._torch_npu_path = os.path.dirname(os.path.abspath(torch_npu.__file__))
         self._package_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         self._cann_path = self.get_cann_path()
-        if not hasattr(torch.ops.cann_ops_nn, self.name):
+        if _OPS_ONLY or not hasattr(torch.ops.cann_ops_nn, self.name):
             self.register_schema(self.schema())
             self.register_meta()
         self._initialized = True
@@ -143,6 +212,8 @@ class OpBuilder(ABC):
             "-fvisibility=hidden",
             "-D_FORTIFY_SOURCE=2",
         ]
+        if _OPS_ONLY:
+            args.append("-DCANN_OPS_NN_OPS_ONLY")
         major, minor = torch.__version__.split(".")[:2]
         major, minor = int(major), int(minor)
         args.append(f"-DCURRENT_VERSION=V{major}R{minor}")
@@ -190,7 +261,8 @@ class OpBuilder(ABC):
             )
         )
         os.makedirs(ext_dir, exist_ok=True)
-        lock_path = os.path.join(ext_dir, f"{self.name}.compile.lock")
+        extension_name = f"{_PACKAGE}_{self.name}" if _OPS_ONLY else self.name
+        lock_path = os.path.join(ext_dir, f"{extension_name}.compile.lock")
 
         with open(lock_path, "w") as lock_file:
             fcntl.flock(lock_file, fcntl.LOCK_EX)
@@ -199,7 +271,7 @@ class OpBuilder(ABC):
 
             try:
                 op_module = load(
-                    name=self.name,
+                    name=extension_name,
                     sources=self.get_absolute_paths(self.sources()),
                     extra_include_paths=self.get_absolute_paths(self.include_paths()),
                     extra_cflags=self.cxx_args(),

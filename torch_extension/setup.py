@@ -307,6 +307,14 @@ class BuildPyWithOps(_build_py):
         _clean_build_artifacts()
         super().run()
         build_pkg = os.path.join(self.build_lib, PACKAGE_NAME)
+        ops_only = (
+            bool(_selected_ops) and os.environ.get("TORCH_EXTENSION_OPS_ONLY") == "TRUE"
+        )
+        with open(
+            os.path.join(build_pkg, "_build_config.py"), "w", encoding="utf-8"
+        ) as config:
+            config.write(f"OPS_ONLY = {ops_only!r}\n")
+
         if _selected_ops is not None:
             for subdir in ("ops", "csrc"):
                 base_dir = os.path.join(build_pkg, subdir)

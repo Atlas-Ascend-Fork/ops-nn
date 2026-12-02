@@ -125,6 +125,7 @@ add_cann_third_party(abseil-cpp)
 add_cann_third_party(protobuf)
 include(cmake/variables.cmake)
 include(cmake/func.cmake)
+include(cmake/private_dependencies.cmake)
 include(cmake/opbuild.cmake)
 add_cann_third_party(eigen)
 include(cmake/intf_pub_linux.cmake)
@@ -181,7 +182,10 @@ if(BUILD_WITH_INSTALLED_DEPENDENCY_CANN_PKG)
   add_subdirectory(common)
 endif()
 
+prepare_shared_execution_dependencies()
+collect_requested_op_types()
 add_category_subdirectory()
+filter_requested_operator_sources()
 
 gen_allow_hf32_ini()
 
