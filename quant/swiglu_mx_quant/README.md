@@ -10,8 +10,8 @@
 | <term>Atlas 200I/500 A2推理产品</term> | × |
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
-| <term>kirin X90处理器系列产品</term> | × |
-| <term>kirin 9030处理器系列产品</term> | × |
+| <term>KirinX90处理器系列产品</term> | × |
+| <term>Kirin9030处理器系列产品</term> | × |
 
 ## 功能说明
 
@@ -56,14 +56,16 @@
 
   scale_alg=1（cuBLAS，仅FP8类型）时采用块缩放因子推导，公式详见[aclnnSwigluMxQuant](./docs/aclnnSwigluMxQuant.md)。
 
+  特殊值语义：量化块内元素全为0时，log2(0)无定义，此时该块mxscale输出E8M0字节0（对应2^-127），输出y中该块元素均为0；量化块内存在NaN或Inf（或块内最大绝对值超出mxscale可表示的指数范围）时，该块mxscale输出NaN（E8M0字节255），输出y中该块元素置为+0。
+
 ## 参数说明
 
-<table style="undefined;table-layout: fixed; width: 980px"><colgroup>
-  <col style="width: 120px">
-  <col style="width: 100px">
-  <col style="width: 380px">
-  <col style="width: 280px">
-  <col style="width: 100px">
+<table style="table-layout: fixed; width: 1576px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -98,91 +100,91 @@
     <tr>
       <td>mxscale</td>
       <td>输出</td>
-      <td>每个量化块（32个元素一组）的缩放因子。shape在axis轴上为y对应轴除以32向上取整后按偶数对齐，最后一维固定为2，存放相邻两个量化块的scale；当axis=-2且group_index存在时，shape在axis轴上为y对应轴的值整除64再加group_num。</td>
+      <td>每个量化块（32个元素一组）的缩放因子。shape在axis轴上为y对应轴除以32向上取整后按偶数对齐，最后一维固定为2，存放相邻两个量化块的scale；当axis=-2且group_index存在时，shape在axis轴上为y对应轴的值整除64再加group_num。mxscale为3-8维张量（在输出y的2-7维基础上末尾新增一维存放scale）。</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>activate_dim</td>
       <td>属性</td>
-      <td>SwiGLU的分割维度，取值范围为[-1, -2, xDim-2, xDim-1]（xDim为输入x的维度，即最后两维）。当activate_dim为非最后一维时，swiglu_mode不能为1。</td>
+      <td>SwiGLU的分割维度，取值范围为[-1, -2, xDim-2, xDim-1]（xDim为输入x的维度，即最后两维）。当activate_dim为非最后一维时，swiglu_mode不能为1。默认值为-1。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>activate_left</td>
       <td>属性</td>
-      <td>表示对输入的前半部分或后半部分做SwiGLU激活，false时激活后半部分；swiglu_mode=1时该参数不生效。</td>
+      <td>表示对输入的前半部分或后半部分做SwiGLU激活，false时激活后半部分；swiglu_mode=1时该参数不生效。默认值为false。</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
     <tr>
       <td>swiglu_mode</td>
       <td>属性</td>
-      <td>SwiGLU计算模式：0=传统SwiGLU，1=奇偶交错变体，2=前后分半clamp变体，3=前后分半sigmoid-clamp变体，取值范围[0, 3]。当activate_dim为非最后一维时，swiglu_mode不能为1。</td>
+      <td>SwiGLU计算模式：0=传统SwiGLU，1=奇偶交错变体，2=前后分半clamp变体，3=前后分半sigmoid-clamp变体，取值范围[0, 3]。当activate_dim为非最后一维时，swiglu_mode不能为1。默认值为0。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>clamp_limit</td>
       <td>属性</td>
-      <td>变体SwiGLU（swiglu_mode=1/2/3）的clamp门限，需大于0。</td>
+      <td>变体SwiGLU（swiglu_mode=1/2/3）的clamp门限，需大于0。默认值为7.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>glu_alpha</td>
       <td>属性</td>
-      <td>变体SwiGLU（swiglu_mode=1/2）的sigmoid缩放系数。</td>
+      <td>变体SwiGLU（swiglu_mode=1/2）的sigmoid缩放系数。默认值为1.702。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>glu_bias</td>
       <td>属性</td>
-      <td>变体SwiGLU（swiglu_mode=1/2）的线性部分偏置。</td>
+      <td>变体SwiGLU（swiglu_mode=1/2）的线性部分偏置。默认值为1.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>group_mode</td>
       <td>属性</td>
-      <td>group_index存在时生效，0=count模式，1=cumsum模式，当前仅支持0。</td>
+      <td>group_index存在时生效，0=count模式，1=cumsum模式，当前仅支持0。默认值为0。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>axis</td>
       <td>属性</td>
-      <td>量化轴，沿此维度进行分块量化，取值范围为[-1, -2, xDim-2, xDim-1]（xDim为输入x的维度，即最后两维）。</td>
+      <td>量化轴，沿此维度进行分块量化，取值范围为[-1, -2, xDim-2, xDim-1]（xDim为输入x的维度，即最后两维）。默认值为-1。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>dst_type</td>
       <td>属性</td>
-      <td>目标量化类型：40=FP4_E2M1, 41=FP4_E1M2, 36=FP8_E4M3FN, 35=FP8_E5M2。</td>
+      <td>目标量化类型：40=FP4_E2M1, 41=FP4_E1M2, 36=FP8_E4M3FN, 35=FP8_E5M2。默认值为40（即FP4_E2M1）。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>round_mode</td>
       <td>属性</td>
-      <td>舍入模式，用于量化时的类型转换，取值为"rint"、"floor"、"round"。</td>
+      <td>舍入模式，用于量化时的类型转换，取值为“rint”、“floor”、“round”。默认值为“rint”。</td>
       <td>STRING</td>
       <td>-</td>
     </tr>
     <tr>
       <td>scale_alg</td>
       <td>属性</td>
-      <td>缩放算法：0=OCP，1=cuBLAS，2=RNE（预留），当前仅支持0和1。</td>
+      <td>缩放算法：0=OCP，1=cuBLAS，2=RNE（预留），当前仅支持0和1。默认值为0。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
     <tr>
       <td>max_dtype_value</td>
       <td>属性</td>
-      <td>预留参数，当前版本未生效。</td>
+      <td>预留参数，当前版本未生效。默认值为0.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -204,9 +206,12 @@
 - 输出y/mxscale由调用方按接口推导的形状分配内存，算子将量化结果完整写回输出Tensor；超出group_index所有元素之和覆盖范围的输出部分不清理，为垃圾数据。
 - 输入与输出的内存空间不能重叠，不支持原地修改（inplace）场景。
 - 算子执行过程中不修改任何输入数据。
+- 支持动态Shape：输入x的shape中允许出现未知维（以-1表示），输出y、mxscale对应维度保持-1；上述约束（如activate_dim指定维度能被2整除、维度范围为2-7）在shape具体化后校验。
+- 支持动态Rank：输入x支持UnknownRank（shape表示为(-2,)），此时输出y、mxscale均为UnknownRank(-2,)；rank具体化后须满足上述维度约束。
 
 ## 调用说明
 
-| 调用方式 | 调用样例 | 说明 |
+| 调用方式 | 样例代码 | 说明 |
 | :------- | :------- | :--- |
-| aclnn调用 | [test_aclnn_swiglu_mx_quant](./examples/arch35/test_aclnn_swiglu_mx_quant.cpp) | 通过[aclnnSwigluMxQuant](./docs/aclnnSwigluMxQuant.md)接口方式调用SwigluMxQuant算子。 |
+| aclnn API | [test_aclnn_swiglu_mx_quant](./examples/arch35/test_aclnn_swiglu_mx_quant.cpp) | 通过[aclnnSwigluMxQuant](./docs/aclnnSwigluMxQuant.md)接口方式调用SwigluMxQuant算子。 |
+| GE图模式 | - | 通过[SwigluMxQuant算子IR](./op_graph/swiglu_mx_quant_proto.h)构图方式调用SwigluMxQuant算子。 |

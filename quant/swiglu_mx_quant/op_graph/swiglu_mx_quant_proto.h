@@ -92,7 +92,7 @@ namespace ge {
 * SwiGLU output y: when activate_dim is the last axis, it equals the product of the sizes of all axes of x
 * except the last one; when activate_dim is not the last axis, it equals half of the total rows of x).
 * @li When dst_type is FP4 (40 or 41), scale_alg must be 0.
-* @li When activate_dim is not the last axis, swiglu_mode must be 0.
+* @li When activate_dim is not the last axis, swiglu_mode must not be 1.
 * @li When swiglu_mode is 2 or 3, axis must be -1.
 
 * @par Third-party framework compatibility
