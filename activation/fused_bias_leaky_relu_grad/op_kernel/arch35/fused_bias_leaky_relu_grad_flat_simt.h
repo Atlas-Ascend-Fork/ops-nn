@@ -17,9 +17,11 @@ using namespace AscendC;
 constexpr uint32_t THREADS = 512;
 
 template <typename T, int RANK, bool GRAD_CONTIGUOUS, bool FEATURE_CONTIGUOUS>
-__simt_vf__ __aicore__ LAUNCH_BOUND(THREADS) inline void Run(__gm__ T* grad, __gm__ T* features, __gm__ T* output,
-                                                             const __gm__ FusedBiasLeakyReluGradTilingData<RANK>* td)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREADS) inline void Run(
+    __gm__ T* grad, __gm__ T* features, __gm__ T* output, const __gm__ FusedBiasLeakyReluGradTilingData<RANK>* tiling)
 {
+    // Static compilation embeds tiling as constants; the raw GM argument may be absent.
+    GET_TILING_DATA_PTR_WITH_STRUCT(FusedBiasLeakyReluGradTilingData<RANK>, td, tiling);
     uint32_t shape[RANK];
     uint32_t gradStride[RANK];
     uint32_t featureStride[RANK];
@@ -95,8 +97,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREADS) inline void Run(__gm__ T* grad, __g
 
 template <typename T, int RANK>
 __simt_vf__ __aicore__ LAUNCH_BOUND(THREADS) inline void RunTwoSlab(
-    __gm__ T* grad, __gm__ T* features, __gm__ T* output, const __gm__ FusedBiasLeakyReluGradTilingData<RANK>* td)
+    __gm__ T* grad, __gm__ T* features, __gm__ T* output, const __gm__ FusedBiasLeakyReluGradTilingData<RANK>* tiling)
 {
+    GET_TILING_DATA_PTR_WITH_STRUCT(FusedBiasLeakyReluGradTilingData<RANK>, td, tiling);
     const uint32_t count = td->flat_count;
     const uint32_t gf = td->grad_contiguous, ff = td->feature_contiguous;
     const uint32_t gi0 = static_cast<uint32_t>(td->input_strides[0][0]);
