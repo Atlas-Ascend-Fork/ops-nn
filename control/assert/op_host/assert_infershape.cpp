@@ -12,3 +12,16 @@
  * \file assert_infershape.cpp
  * \brief
  */
+
+#include "register/op_impl_registry.h"
+
+namespace ops {
+namespace {
+// Assert has no output tensors.
+ge::graphStatus InferShapeAssert(gert::InferShapeContext*) { return ge::GRAPH_SUCCESS; }
+
+ge::graphStatus InferDataTypeAssert(gert::InferDataTypeContext*) { return ge::GRAPH_SUCCESS; }
+} // namespace
+
+IMPL_OP_INFERSHAPE(Assert).InferShape(InferShapeAssert).InferDataType(InferDataTypeAssert);
+} // namespace ops
