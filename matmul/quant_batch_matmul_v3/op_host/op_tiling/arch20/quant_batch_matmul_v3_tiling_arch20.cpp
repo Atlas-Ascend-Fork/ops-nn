@@ -59,6 +59,12 @@ ge::graphStatus QuantBatchMatmulPertokenArch20::GetShapeAttrsInfo()
     params_.formatB = context_->GetInputDesc(INDEX_X2)->GetStorageFormat();
     params_.transA = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_A));
     params_.transB = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_B));
+    OP_TILING_CHECK(params_.transA || !params_.transB,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                        params_.opName, "transpose_x1, transpose_x2",
+                        std::string(params_.transA ? "true" : "false") + ", " + (params_.transB ? "true" : "false"),
+                        "Arch20 per-token mode requires transpose_x1=false and transpose_x2=true."),
+                    return ge::GRAPH_FAILED);
     params_.dtypeA = context_->GetInputDesc(INDEX_X1)->GetDataType();
     params_.dtypeB = context_->GetInputDesc(INDEX_X2)->GetDataType();
     params_.sizeInDtype = static_cast<float>(ge::GetSizeByDataType(params_.dtypeA));
@@ -95,16 +101,38 @@ ge::graphStatus QuantBatchMatmulPertokenArch20::GetShapeAttrsInfo()
     }
 
     params_.batchSize = total_batch;
-    params_.m = aShape[aDims - CONST_TWO];
+    const int64_t m = aShape[aDims - CONST_TWO];
+    const int64_t n = bShape[bDims - CONST_TWO];
+    params_.m = m;
     params_.k = aShape[aDims - CONST_ONE];
-    params_.n = bShape[bDims - CONST_TWO];
+    params_.n = n;
+
+    const auto* scaleShape = context_->GetInputShape(INDEX_SCALE);
+    const auto* pertokenShape = context_->GetOptionalInputShape(INDEX_PERTOKEN);
+    OP_TILING_CHECK(scaleShape == nullptr || scaleShape->GetOriginShape().GetDimNum() != 1 ||
+                        scaleShape->GetOriginShape().GetDim(0) != n,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        params_.opName, "scale",
+                        scaleShape == nullptr ? "missing" : Ops::Base::ToString(scaleShape->GetOriginShape()),
+                        "Arch20 per-token mode requires [" + std::to_string(n) + "]."),
+                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(pertokenShape == nullptr || pertokenShape->GetOriginShape().GetDimNum() != 1 ||
+                        pertokenShape->GetOriginShape().GetDim(0) != m,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        params_.opName, "pertoken_scale",
+                        pertokenShape == nullptr ? "missing" : Ops::Base::ToString(pertokenShape->GetOriginShape()),
+                        "Arch20 per-token mode requires [" + std::to_string(m) + "]."),
+                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(context_->GetOptionalInputDesc(INDEX_OFFSET) != nullptr,
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(params_.opName, "offset", "provided",
+                                                          "Arch20 per-token mode with FP16 output requires null."),
+                    return ge::GRAPH_FAILED);
 
     // Process Bias. INT32/FP32 share one static bin; kernel dispatches on biasDtype.
     qbmmTilingDataArch20_.withBias = false;
     qbmmTilingDataArch20_.biasWithBatch = false;
     qbmmTilingDataArch20_.biasDtype = static_cast<uint32_t>(ge::DT_INT32);
-    if (context_->GetOptionalInputDesc(INDEX_BIAS) != nullptr &&
-        context_->GetOptionalInputDesc(INDEX_OFFSET) == nullptr) {
+    if (context_->GetOptionalInputDesc(INDEX_BIAS) != nullptr) {
         auto biasDtype = context_->GetOptionalInputDesc(INDEX_BIAS)->GetDataType();
         OP_TILING_CHECK(biasDtype != ge::DT_INT32 && biasDtype != ge::DT_FLOAT,
                         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -113,14 +141,22 @@ ge::graphStatus QuantBatchMatmulPertokenArch20::GetShapeAttrsInfo()
                         return ge::GRAPH_FAILED;);
         qbmmTilingDataArch20_.withBias = true;
         qbmmTilingDataArch20_.biasDtype = static_cast<uint32_t>(biasDtype);
-        auto biasShape = context_->GetOptionalInputShape(INDEX_BIAS)->GetOriginShape();
-        if (biasShape.GetDimNum() == 1) {
-            qbmmTilingDataArch20_.biasWithBatch = false;
-        } else if (biasShape.GetDimNum() == CONST_THREE) {
-            qbmmTilingDataArch20_.biasWithBatch = true;
-        } else {
-            OP_LOGW(context_->GetNodeName(), "Arch20 Pertoken mode bias only support [n] or [b, 1, n]");
-        }
+        const auto* biasInputShape = context_->GetOptionalInputShape(INDEX_BIAS);
+        OP_TILING_CHECK(biasInputShape == nullptr,
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(params_.opName, "bias", "missing",
+                                                               "Bias shape is required when bias is provided."),
+                        return ge::GRAPH_FAILED);
+        const auto& biasShape = biasInputShape->GetOriginShape();
+        const bool sharedBias = biasShape.GetDimNum() == 1 && biasShape.GetDim(0) == n;
+        const bool batchedBias = biasShape.GetDimNum() == CONST_THREE && biasShape.GetDim(0) == total_batch &&
+                                 biasShape.GetDim(1) == 1 && biasShape.GetDim(2) == n;
+        OP_TILING_CHECK(!sharedBias && !batchedBias,
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(params_.opName, "bias", Ops::Base::ToString(biasShape),
+                                                               "Arch20 per-token mode requires [" + std::to_string(n) +
+                                                                   "] or [" + std::to_string(total_batch) + ", 1, " +
+                                                                   std::to_string(n) + "]."),
+                        return ge::GRAPH_FAILED);
+        qbmmTilingDataArch20_.biasWithBatch = batchedBias;
     }
     return ge::GRAPH_SUCCESS;
 }
