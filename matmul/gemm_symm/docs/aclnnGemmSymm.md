@@ -245,7 +245,7 @@ aclnnStatus aclnnGemmSymm(
       <td>维度数不是 2 或 3，或 a、b、y 以及已传入的 c 维度数不一致。</td>
     </tr>
     <tr>
-      <td>m 不大于 0、k 小于 0，或 b、y 的 shape 与 a 不匹配。</td>
+      <td>m、k 或 batch 超出取值范围，或 b、y 的 shape 与 a 不匹配。</td>
     </tr>
     <tr>
       <td>fillMode 不是空指针且不为 "full"。</td>
@@ -315,7 +315,8 @@ aclnnStatus aclnnGemmSymm(
   <!-- end id11 -->
 
 - 支持 FLOAT16 和 BFLOAT16，格式只支持 ND，维度只支持 2 或 3。同一调用里 a、b、c、y 的数据类型必须一致。3 维的最高维是 batch，a、b、c、y 的 batch 必须一致。
-- m 必须大于 0，k 可以是 0。k 为 0 或 α 为 0 时不做矩阵乘，输出为 β × C；此时若 β 也为 0，输出为全 0。
+- m 的取值范围为 `[1, INT32_MAX]`，k 和 batch 的取值范围为 `[0, INT32_MAX]`。`INT32_MAX` 是 32 位有符号整数的最大值。
+- k 为 0 或 α 为 0 时跳过矩阵乘，输出为 β × C。此时若 β 也为 0，输出为全 0。
 - β 不为 0 时必须传入 c。调用方需要保证 A @ B 对称；β 不为 0 时，输出的对称性还依赖 C 对称。
 - y 是独立输出，不原地更新 c。
 - fillMode 只支持空指针或 "full"。

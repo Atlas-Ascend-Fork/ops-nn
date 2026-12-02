@@ -10,6 +10,7 @@
 
 #include "aclnn_gemm_symm.h"
 
+#include <cstdint>
 #include <string>
 
 #include "aclnn_kernels/common/op_error_check.h"
@@ -93,7 +94,13 @@ aclnnStatus CheckParams(const GemmSymmParams& params)
     const int64_t m = LogicalM(params.a, params.transposeA);
     const int64_t k = LogicalK(params.a, params.transposeA);
     const int64_t batch = rank == 3 ? params.a->GetViewShape().GetDim(0) : 1;
-    if (m <= 0 || k < 0 || LogicalK(params.b, !params.transposeB) != k || LogicalM(params.b, !params.transposeB) != m ||
+    if (m <= 0 || m > INT32_MAX || k < 0 || k > INT32_MAX || batch < 0 || batch > INT32_MAX) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "m must be in [1, %d], k and batch must be in [0, %d], got m=%ld, k=%ld, batch=%ld.", INT32_MAX,
+                INT32_MAX, m, k, batch);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    if (LogicalK(params.b, !params.transposeB) != k || LogicalM(params.b, !params.transposeB) != m ||
         LogicalM(params.y, false) != m || LogicalK(params.y, false) != m ||
         (rank == 3 && (params.b->GetViewShape().GetDim(0) != batch || params.y->GetViewShape().GetDim(0) != batch))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "b or y shape does not match a.");
