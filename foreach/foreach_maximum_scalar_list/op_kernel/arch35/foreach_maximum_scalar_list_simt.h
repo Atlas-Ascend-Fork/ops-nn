@@ -18,8 +18,7 @@
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
-#include "simt_api/math_functions.h"
-#include "simt_api/device_functions.h"
+#include "simt_api/asc_simt.h"
 #include "foreach_maximum_scalar_list_tiling_data.h"
 #include "foreach_maximum_scalar_list_tiling_key.h"
 #include <type_traits>
@@ -60,11 +59,16 @@ struct ComputeType<int32_t> {
 
 __simt_callee__ inline float SimtMaximum(float a, float b)
 {
-    float m = AscendC::Simt::Max(a, b);
-    float r = (a != a) ? a : m;
-    r = (b != b) ? b : r;
-    r = (a == 0.0f && b == 0.0f) ? (a + b) : r;
-    return r;
+    if (isnan(a)) {
+        return a;
+    }
+    if (isnan(b)) {
+        return b;
+    }
+    if (a == 0.0f && b == 0.0f) {
+        return a + b;
+    }
+    return fmaxf(a, b);
 }
 
 __simt_callee__ inline int64_t SimtMaximum(int64_t a, int64_t b) { return (a >= b) ? a : b; }
@@ -95,9 +99,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
     __gm__ ForeachMaximumScalarListTilingData* tilingGm = reinterpret_cast<__gm__ ForeachMaximumScalarListTilingData*>(
         tiling);
     __gm__ S* scalarsGm = reinterpret_cast<__gm__ S*>(scalars);
-    uint64_t tid = static_cast<uint64_t>(AscendC::Simt::GetBlockIdx() * AscendC::Simt::GetThreadNum() +
-                                         AscendC::Simt::GetThreadIdx());
-    uint64_t stride = static_cast<uint64_t>(AscendC::Simt::GetThreadNum() * AscendC::Simt::GetBlockNum());
+    uint64_t tid = static_cast<uint64_t>(blockIdx.x) * static_cast<uint64_t>(blockDim.x) +
+                   static_cast<uint64_t>(threadIdx.x);
+    uint64_t stride = static_cast<uint64_t>(blockDim.x) * static_cast<uint64_t>(gridDim.x);
     for (int32_t t = static_cast<int32_t>(tid); t < tensorCount; t += static_cast<int32_t>(stride)) {
         int64_t cnt = tilingGm->tensorElements[t];
         if (cnt <= 0) {
@@ -123,12 +127,14 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM) inline void OpForeachMaximumScal
     __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
     __gm__ S* scalarsGm = reinterpret_cast<__gm__ S*>(scalars);
     C sVal = static_cast<C>(scalarsGm[tensorId]);
-    UIDX_T stride = static_cast<UIDX_T>(AscendC::Simt::GetThreadNum() * AscendC::Simt::GetBlockNum());
-    UIDX_T start = static_cast<UIDX_T>(AscendC::Simt::GetBlockIdx() * AscendC::Simt::GetThreadNum() +
-                                       AscendC::Simt::GetThreadIdx());
+    UIDX_T stride = static_cast<UIDX_T>(blockDim.x) * static_cast<UIDX_T>(gridDim.x);
+    UIDX_T start = static_cast<UIDX_T>(blockIdx.x) * static_cast<UIDX_T>(blockDim.x) + static_cast<UIDX_T>(threadIdx.x);
     UIDX_T cnt = static_cast<UIDX_T>(count);
     if constexpr (std::is_same<T, float>::value) {
-        UIDX_T vecCnt = cnt >> 2;
+        // float4 accesses require 16B alignment; views with a storage offset may be only element-aligned.
+        // Fall back to the scalar path for the whole tensor when either address is not 16B aligned.
+        const bool vecAligned = ((reinterpret_cast<uint64_t>(xData) | reinterpret_cast<uint64_t>(yData)) & 0xFULL) == 0;
+        UIDX_T vecCnt = vecAligned ? (cnt >> 2) : 0;
         __gm__ float4* x4 = reinterpret_cast<__gm__ float4*>(xData);
         __gm__ float4* y4 = reinterpret_cast<__gm__ float4*>(yData);
         for (UIDX_T i = start; i < vecCnt; i += stride) {
@@ -158,7 +164,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(PACKED_SCALAR_THREAD_NUM) inline void OpFore
     int32_t firstTensorId, int32_t tensorCount, GM_ADDR xList, GM_ADDR scalars, GM_ADDR yList)
 {
     using C = typename ComputeType<T>::type;
-    int32_t tensorId = firstTensorId + static_cast<int32_t>(AscendC::Simt::GetThreadIdx());
+    int32_t tensorId = firstTensorId + static_cast<int32_t>(threadIdx.x);
     if (tensorId < tensorCount) {
         __gm__ T* xData = SimtGetTensorAddr<T>(xList, tensorId);
         __gm__ T* yData = SimtGetTensorAddr<T>(yList, tensorId);
@@ -201,15 +207,15 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR scalars, GM_ADDR y,
         for (int32_t firstTensorId =
                  static_cast<int32_t>(AscendC::GetBlockIdx()) * static_cast<int32_t>(PACKED_SCALAR_THREAD_NUM);
              firstTensorId < tilingData->tensorCount; firstTensorId += stride) {
-            AscendC::Simt::VF_CALL<OpForeachMaximumScalarListPackedScalar<T, S>>(
-                AscendC::Simt::Dim3(PACKED_SCALAR_THREAD_NUM), firstTensorId, tilingData->tensorCount, x, scalars, y);
+            asc_vf_call<OpForeachMaximumScalarListPackedScalar<T, S>>(dim3(PACKED_SCALAR_THREAD_NUM), firstTensorId,
+                                                                      tilingData->tensorCount, x, scalars, y);
         }
         return;
     }
     if (maxElems <= SMALL_MAP_MAX_ELEMS &&
         tilingData->totalElements <= static_cast<int64_t>(tilingData->tensorCount) * SMALL_MAP_MAX_AVG) {
-        AscendC::Simt::VF_CALL<OpForeachMaximumScalarListTensorMap<T, S>>(
-            AscendC::Simt::Dim3(threads), tilingData->tensorCount, x, scalars, y, tiling);
+        asc_vf_call<OpForeachMaximumScalarListTensorMap<T, S>>(dim3(threads), tilingData->tensorCount, x, scalars, y,
+                                                               tiling);
         return;
     }
     for (int32_t tensorId = 0; tensorId < tilingData->tensorCount; ++tensorId) {
@@ -225,11 +231,11 @@ __aicore__ inline void Process(GM_ADDR x, GM_ADDR scalars, GM_ADDR y,
             perThreads = THREAD_NUM;
         }
         if (count <= static_cast<int64_t>(2147483647)) {
-            AscendC::Simt::VF_CALL<OpForeachMaximumScalarListPerTensor<T, S, int32_t>>(
-                AscendC::Simt::Dim3(perThreads), tensorId, static_cast<int32_t>(count), x, scalars, y);
+            asc_vf_call<OpForeachMaximumScalarListPerTensor<T, S, int32_t>>(dim3(perThreads), tensorId,
+                                                                            static_cast<int32_t>(count), x, scalars, y);
         } else {
-            AscendC::Simt::VF_CALL<OpForeachMaximumScalarListPerTensor<T, S, int64_t>>(AscendC::Simt::Dim3(perThreads),
-                                                                                       tensorId, count, x, scalars, y);
+            asc_vf_call<OpForeachMaximumScalarListPerTensor<T, S, int64_t>>(dim3(perThreads), tensorId, count, x,
+                                                                            scalars, y);
         }
     }
 }
