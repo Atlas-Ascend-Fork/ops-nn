@@ -44,10 +44,11 @@
 
 ## 约束说明
 
-- `x1` 与 `x2` 必须可广播，且广播后 rank 至少为 2。
+- `x1` 与 `x2` 的已知 rank 必须在 `[1, 8]` 内，且必须可广播，广播后 rank 至少为 2。
 - `x1` 与 `x2` 的数据类型必须相同；`target` 可独立使用 INT32、FLOAT16 或 FLOAT32。
-- `target` 必须可广播到 `x1/x2` 广播 shape 删除第 1 维后的 shape；也支持通过额外前导维扩展最终逐元素输出 shape。
-- 输入 rank 最大支持 8；tiling 阶段要求运行时维度为正数。
+- `target` 的已知 rank 必须在 `[1, 8]` 内，不支持 rank-0 标量；target 必须可广播到 `x1/x2`
+  广播 shape 删除第 1 维后的 shape，也支持通过额外前导维扩展最终逐元素输出 shape。
+- tiling 阶段要求运行时维度为正数。
 - `reduction` 仅支持 `none`、`sum`、`mean`。
 - 输入按 ND 格式处理。
 - 当前 aclnn 接口不涉及，通过 GE/算子 IR 调用。

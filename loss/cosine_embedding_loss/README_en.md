@@ -46,10 +46,10 @@ When `reduction` is `none`, the element-wise loss is output, and the output shap
 
 ## Constraints
 
-- `x1` and `x2` must be broadcastable, and the rank after broadcasting must be at least 2.
+- The known rank of `x1` and `x2` must be in `[1, 8]`; they must be broadcastable, and the rank after broadcasting must be at least 2.
 - The data types of `x1` and `x2` must be the same; `target` can independently use INT32, FLOAT16, or FLOAT32.
-- `target` must be broadcastable to the shape of the `x1`/`x2` broadcast shape after removing dimension 1; extending the final element-wise output shape through additional leading dimensions is also supported.
-- The input rank supports at most 8; the tiling stage requires runtime dimensions to be positive.
+- The known rank of `target` must be in `[1, 8]`; rank-0 scalar targets are not supported. `target` must be broadcastable to the shape of the `x1`/`x2` broadcast shape after removing dimension 1; extending the final element-wise output shape through additional leading dimensions is also supported.
+- The tiling stage requires runtime dimensions to be positive.
 - `reduction` supports only `none`, `sum`, and `mean`.
 - Inputs are processed in ND format.
 - The current aclnn interface is not involved; call the operator through GE/operator IR.
