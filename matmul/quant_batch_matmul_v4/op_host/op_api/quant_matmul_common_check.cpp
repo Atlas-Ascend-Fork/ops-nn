@@ -58,6 +58,11 @@ bool GetTransposeAttrValue(const aclTensor* tensor, bool transpose, bool checkSp
 op::Shape GetWeightNzShape(const aclTensor* input, bool transpose)
 {
     size_t viewDimNum = input->GetViewShape().GetDimNum();
+    if (viewDimNum < LAST_SECOND_DIM_INDEX) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "GetWeightNzShape failed: input view dim num %zu is less than %zu.",
+                viewDimNum, static_cast<size_t>(LAST_SECOND_DIM_INDEX));
+        return op::Shape();
+    }
     int64_t k = transpose ? input->GetViewShape().GetDim(viewDimNum - 1) :
                             input->GetViewShape().GetDim(viewDimNum - LAST_SECOND_DIM_INDEX);
     int64_t n = transpose ? input->GetViewShape().GetDim(viewDimNum - LAST_SECOND_DIM_INDEX) :

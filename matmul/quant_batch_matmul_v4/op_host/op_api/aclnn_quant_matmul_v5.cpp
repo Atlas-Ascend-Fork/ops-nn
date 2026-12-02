@@ -1245,7 +1245,8 @@ static aclnnStatus aclnnQuantMatmulGetWorkspaceSizeCommonProcess(TupleInput& inp
         matmulRet = l0op::TransData(matmulRet, Format::FORMAT_ND, 0, executor);
     }
 
-    CHECK_RET(PostMatmulCalcProcess(matmulRet, x1, x2, out, executor) == ACLNN_SUCCESS, ret);
+    ret = PostMatmulCalcProcess(matmulRet, x1, x2, out, executor);
+    CHECK_RET(ret == ACLNN_SUCCESS, ret);
     return ACLNN_SUCCESS;
 }
 } // namespace

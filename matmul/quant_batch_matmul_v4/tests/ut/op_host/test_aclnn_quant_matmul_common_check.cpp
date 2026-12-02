@@ -462,6 +462,15 @@ TEST_F(QuantMatmulCommonCheckTest, GetWeightNzShape_Float16TransposeFalse)
     EXPECT_TRUE(ShapeEquals(nzShape, {1, 1, 16, 32}));
 }
 
+TEST_F(QuantMatmulCommonCheckTest, GetWeightNzShape_DimNumLessThanTwoReturnsEmpty)
+{
+    // viewDimNum 小于 LAST_SECOND_DIM_INDEX 时防整数环绕，直接返回空 shape
+    const aclTensor* tensor = MakeAclTensor({16}, ACL_INT8);
+    ASSERT_NE(tensor, nullptr);
+    op::Shape nzShape = qcc::GetWeightNzShape(tensor, false);
+    EXPECT_TRUE(ShapeEquals(nzShape, {}));
+}
+
 // ============================ CheckWeightNzStorageShape ============================
 
 TEST_F(QuantMatmulCommonCheckTest, CheckWeightNzStorageShape_SameProductReturnsTrue)
