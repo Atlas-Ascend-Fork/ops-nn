@@ -4126,3 +4126,38 @@ TEST_F(convolution_backward_test, test_Conv2DTransposeBackward_Fp16_outputPaddin
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+// 空张量路径的4元素padding对和口径: input N=0触发CheckEmptyTensor->CheckShapeEmpty->CheckShape
+// (CheckShapeEmpty仅DAV_2201/Regbase架构生效), padding=[0,2,0,0]按对和H=0+2=2
+// → H维dimInput=2+2-3=1>=0放行(旧口径取2*padding[0]=0得2+0-3=-1<0会误拦, review发现的漏改点)
+TEST_F(convolution_backward_test, test_Conv2DBackward_EmptyInput_padding4dimPairSum)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+    auto input_tensor_desc = TensorDesc({0, 16, 2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto weight_tensor_desc = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto grad_output_tensor_desc = TensorDesc({0, 16, 2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto bias_sizes_desc = IntArrayDesc(vector<int64_t>{16});
+    auto stride_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    auto padding_desc = IntArrayDesc(vector<int64_t>{0, 2, 0, 0});
+    auto dilation_desc = IntArrayDesc(vector<int64_t>{1, 1});
+    bool transposed = false;
+    auto output_padding_desc = IntArrayDesc(vector<int64_t>{0, 0});
+    int groups = 1;
+    auto output_mask = BoolArrayDesc(vector<bool>{false, true, false});
+    auto gradInput = TensorDesc({0, 16, 2, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradWeight = TensorDesc({16, 16, 3, 3}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto gradBias = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    int8_t cubeMathType = 0;
+
+    auto ut = OP_API_UT(
+        aclnnConvolutionBackward,
+        INPUT(grad_output_tensor_desc, input_tensor_desc, weight_tensor_desc, bias_sizes_desc, stride_desc,
+              padding_desc, dilation_desc, transposed, output_padding_desc, groups, output_mask, cubeMathType),
+        OUTPUT(gradInput, gradWeight, gradBias));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
