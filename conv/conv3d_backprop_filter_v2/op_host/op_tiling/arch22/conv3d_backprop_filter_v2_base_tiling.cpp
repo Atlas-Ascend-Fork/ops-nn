@@ -55,6 +55,16 @@ constexpr uint32_t MIN_STEPK = 2;
 constexpr uint32_t ROW_NUM = 2;
 constexpr int32_t BUFFER_NUM_L1 = 4;
 constexpr int64_t WORKSIZE = 16 * 1024 * 1024; // 16 * 1024 * 1024: 16M LibApiWorkSpaceSize
+
+uint64_t CalcL0BFootprint(uint32_t baseN, uint32_t baseK, uint32_t byteSize, uint32_t bufferNum)
+{
+    const uint64_t alignedBaseK = byteSize == static_cast<uint32_t>(ge::GetSizeByDataType(ge::DT_FLOAT)) ?
+                                      Ops::Base::CeilAlign(static_cast<uint64_t>(baseK),
+                                                           static_cast<uint64_t>(BLOCK_CUBE)) :
+                                      static_cast<uint64_t>(baseK);
+    return static_cast<uint64_t>(baseN) * alignedBaseK * byteSize * bufferNum;
+}
+
 // key:
 // "N_Do_Co1_Ho_Wo_Ci1_Hi_Wi_Dk_Hk_Wk_strideD_strideH_strideW_
 // _padFront_padBack_padUp_padDown_padLeft_padRight_dilationD_dilationH_dilationW"
@@ -277,9 +287,9 @@ void Conv3DBackpropFilterV2Tiling::SetAttrTiling(TConv3DDwTiling& dwt)
 bool Conv3DBackpropFilterV2Tiling::CheckL0Size(uint32_t baseM, uint32_t baseN, uint32_t baseK, uint32_t byteSize) const
 {
     int64_t l0aSize = static_cast<int64_t>(baseM) * baseK * byteSize * DB_ON;
-    int64_t l0bSize = static_cast<int64_t>(baseN) * baseK * byteSize * DB_ON;
+    const uint64_t l0bSize = CalcL0BFootprint(baseN, baseK, byteSize, DB_ON);
 
-    return l0aSize <= L0_SIZE && l0bSize <= L0_SIZE;
+    return l0aSize <= L0_SIZE && l0bSize <= static_cast<uint64_t>(L0_SIZE);
 }
 
 bool Conv3DBackpropFilterV2Tiling::ShrinkBaseMForL0A(TConv3DDwTiling& dwt) const
@@ -292,12 +302,31 @@ bool Conv3DBackpropFilterV2Tiling::ShrinkBaseMForL0A(TConv3DDwTiling& dwt) const
     }
 
     const uint64_t aBytesPerM = static_cast<uint64_t>(dwt.baseK) * dtypeByte_ * dwt.al0Pbuffer;
-    const uint64_t bBytesPerN = static_cast<uint64_t>(dwt.baseK) * dtypeByte_ * dwt.bl0Pbuffer;
-    const uint64_t l0bSize = static_cast<uint64_t>(dwt.baseN) * bBytesPerN;
+    const bool isB32 = dtypeByte_ == static_cast<int32_t>(ge::GetSizeByDataType(ge::DT_FLOAT));
+    const uint64_t alignedL0bBaseK = isB32 ? Ops::Base::CeilAlign(static_cast<uint64_t>(dwt.baseK),
+                                                                  static_cast<uint64_t>(BLOCK_CUBE)) :
+                                             static_cast<uint64_t>(dwt.baseK);
+    uint64_t l0bSize = CalcL0BFootprint(dwt.baseN, dwt.baseK, dtypeByte_, dwt.bl0Pbuffer);
     if (l0bSize > static_cast<uint64_t>(L0_SIZE)) {
-        OP_LOGE(opName_, "baseN:%u baseK:%u bl0Pbuffer:%u exceeds L0B size:%ld", dwt.baseN, dwt.baseK, dwt.bl0Pbuffer,
-                L0_SIZE);
-        return false;
+        if (isB32 && dwt.bl0Pbuffer > 1U) {
+            const uint32_t requestedBl0Pbuffer = dwt.bl0Pbuffer;
+            dwt.bl0Pbuffer = 1U;
+            l0bSize = CalcL0BFootprint(dwt.baseN, dwt.baseK, dtypeByte_, dwt.bl0Pbuffer);
+            if (l0bSize > static_cast<uint64_t>(L0_SIZE)) {
+                OP_LOGE(opName_, "baseN:%u baseK:%u alignedBaseK:%lu bl0Pbuffer:%u exceeds L0B size:%ld", dwt.baseN,
+                        dwt.baseK, alignedL0bBaseK, dwt.bl0Pbuffer, L0_SIZE);
+                return false;
+            }
+
+            OP_LOGW(opName_,
+                    "L0B aligned footprint exceeds capacity, reduce bl0Pbuffer from %u to 1, "
+                    "baseN:%u baseK:%u alignedBaseK:%lu",
+                    requestedBl0Pbuffer, dwt.baseN, dwt.baseK, alignedL0bBaseK);
+        } else {
+            OP_LOGE(opName_, "baseN:%u baseK:%u alignedBaseK:%lu bl0Pbuffer:%u exceeds L0B size:%ld", dwt.baseN,
+                    dwt.baseK, alignedL0bBaseK, dwt.bl0Pbuffer, L0_SIZE);
+            return false;
+        }
     }
 
     const uint64_t maxBaseM = (static_cast<uint64_t>(L0_SIZE) / aBytesPerM) / dwt.m0 * dwt.m0;

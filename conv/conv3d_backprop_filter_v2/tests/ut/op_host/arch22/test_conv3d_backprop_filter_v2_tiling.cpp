@@ -190,7 +190,10 @@ static void TestOneParamCase(const Conv3DBpFilterV2TilingTestParam& param)
         const auto& dwt = tiling_data->dwTiling;
         const uint64_t dtype_bytes = ge::GetSizeByDataType(param.dtype);
         const uint64_t l0a_size = static_cast<uint64_t>(dwt.baseM) * dwt.baseK * dtype_bytes * dwt.al0Pbuffer;
-        const uint64_t l0b_size = static_cast<uint64_t>(dwt.baseN) * dwt.baseK * dtype_bytes * dwt.bl0Pbuffer;
+        const uint64_t aligned_base_k = dtype_bytes == static_cast<uint64_t>(ge::GetSizeByDataType(ge::DT_FLOAT)) ?
+                                            ((static_cast<uint64_t>(dwt.baseK) + 15U) / 16U) * 16U :
+                                            static_cast<uint64_t>(dwt.baseK);
+        const uint64_t l0b_size = static_cast<uint64_t>(dwt.baseN) * aligned_base_k * dtype_bytes * dwt.bl0Pbuffer;
         EXPECT_EQ(dwt.baseM, 1024U);
         EXPECT_EQ(dwt.baseK, 16U);
         EXPECT_EQ(dwt.baseN, 16U);
@@ -230,6 +233,25 @@ static void TestOneParamCase(const Conv3DBpFilterV2TilingTestParam& param)
 
         EXPECT_TRUE(capacity_tiling.ShrinkBaseMForL0A(capacity_dwt));
         EXPECT_EQ(capacity_dwt.baseM, 1024U);
+
+        capacity_tiling.dtypeByte_ = static_cast<int32_t>(ge::GetSizeByDataType(ge::DT_FLOAT));
+        EXPECT_TRUE(capacity_tiling.CheckL0Size(16U, 256U, 24U, 4U));
+        EXPECT_FALSE(capacity_tiling.CheckL0Size(16U, 272U, 24U, 4U));
+        EXPECT_TRUE(capacity_tiling.CheckL0Size(16U, 304U, 16U, 4U));
+
+        auto fp32_fallback_dwt = capacity_dwt;
+        fp32_fallback_dwt.baseM = 16U;
+        fp32_fallback_dwt.baseN = 304U;
+        fp32_fallback_dwt.baseK = 24U;
+        fp32_fallback_dwt.bl0Pbuffer = 2U;
+        EXPECT_TRUE(capacity_tiling.ShrinkBaseMForL0A(fp32_fallback_dwt));
+        EXPECT_EQ(fp32_fallback_dwt.bl0Pbuffer, 1U);
+        EXPECT_EQ(fp32_fallback_dwt.baseM, 16U);
+
+        auto fp32_overflow_dwt = fp32_fallback_dwt;
+        fp32_overflow_dwt.baseN = 528U;
+        fp32_overflow_dwt.bl0Pbuffer = 2U;
+        EXPECT_FALSE(capacity_tiling.ShrinkBaseMForL0A(fp32_overflow_dwt));
 
         Ops::NN::Conv::Conv3DDWV2BasicBlockTiling basic_block_tiling(tiling_context);
         basic_block_tiling.opName_ = "Conv3DBackpropFilterV2BasicBlockL0BCapacityGuard";
