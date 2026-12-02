@@ -249,7 +249,6 @@ public:
                 SET_FLAG(MTE2, V, EVENT_ID0);
             }
 
-            uint32_t dst_offset = 0;
             uint32_t mn_max = m_round > n_round ? m_round : n_round;
             uint32_t k_part_len = L0AB_PINGPONG_BUFFER_LEN_INT8 / mn_max / BLOCK_SIZE_32 * BLOCK_SIZE_32;
 
@@ -340,6 +339,8 @@ public:
                     bool init_c = (k_idx == 0 && k_part_idx == 0);
 
                     if (init_c) {
+                        // Epilogue releases L0C after l0c_to_ub. Wait before this tile overwrites it.
+                        WAIT_FLAG(V, M, EVENT_ID0);
                         if constexpr (BiasFlag && !IS_FP32_BIAS) {
                             WAIT_FLAG(MTE2, V, EVENT_ID0);
                             for (uint32_t i = 0; i < n_round / BLOCK_SIZE_16; i++) {
@@ -356,7 +357,6 @@ public:
                         } else {
                             CubeMmad(l0c, l0_a, l0_b, m_mmad_actual, n_actual, k0_actual, init_c);
                         }
-                        WAIT_FLAG(V, M, EVENT_ID0);
                     } else {
                         CubeMmad(l0c, l0_a, l0_b, m_mmad_actual, n_actual, k0_actual, init_c);
                     }
@@ -416,6 +416,9 @@ public:
                                                                (uint16_t)0                          // dstStride
             );
             AscendC::PipeBarrier<PIPE_V>();
+            // L0C has been copied out. Later cast/mul only touch UB, so the next tile
+            // may overwrite L0C while this epilogue finishes.
+            SET_FLAG(V, M, EVENT_ID0);
 
             // cast int32->fp32
             SetVectorMask<int8_t>((uint64_t)-1, (uint64_t)-1);
@@ -557,16 +560,16 @@ public:
                                                AscendC::UnaryRepeatParams(1, 1, CONST_2, CONST_2)); // repeatParams
                 }
             }
-            SET_FLAG(V, M, EVENT_ID0);
             SET_FLAG(V, MTE3, EVENT_ID0);
             WAIT_FLAG(V, MTE3, EVENT_ID0);
 
+            const uint64_t batch_offset = b_idx * (static_cast<uint64_t>(m_org_up) * n_org_up);
             if constexpr (FormatY == CubeFormat::ND) {
-                dst_offset = b_idx * m_org_up * n_org_up + m_idx * m0_ * n_org_up + n_idx * n0_;
+                const uint64_t dst_offset = batch_offset + m_idx * m0_ * n_org_up + n_idx * n0_;
                 AscendC::DataCopy(gm_c[dst_offset], ub_c,
                                   AscendC::Nz2NdParamsFull(1, m_round, n_round, 0, m_round, n_, 0));
             } else {
-                dst_offset = b_idx * m_org_up * n_org_up + n_idx * n0_ * m_org_up + m_idx * m0_ * BLOCK_SIZE_16;
+                const uint64_t dst_offset = batch_offset + n_idx * n0_ * m_org_up + m_idx * m0_ * BLOCK_SIZE_16;
                 ub_to_gm<ArchType::ASCEND_V200, OUT_TYPE, DataFormat::NZ, DataFormat::NZ>(
                     gm_c[dst_offset], ub_c, m_round, m_round, m_org_up, n_round, n_round, n_org_up);
             }

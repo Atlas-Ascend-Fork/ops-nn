@@ -718,6 +718,11 @@ static inline bool CheckShape(TupleTensor& mandatoryTensors, TupleOptional& opti
         CHECK_RET(CheckShapeForWeightNz(x1, x2, transposeX1, transposeX2), false);
     }
 
+    const auto& scaleShape = scale->GetViewShape();
+    OP_CHECK(GetCurrentPlatformInfo().GetSocVersion() != SocVersion::ASCEND310P || pertokenScaleOptional == nullptr ||
+                 (scaleShape.GetDimNum() == 1 && scaleShape.GetDim(0) == x2NDim),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "310P per-token quantization requires scale shape [%ld].", x2NDim),
+             return false);
     CHECK_RET(CheckDimValue(scale, offset, pertokenScaleOptional, x2NDim, x1MDim), false);
 
     std::vector<int64_t> batchRecord;
