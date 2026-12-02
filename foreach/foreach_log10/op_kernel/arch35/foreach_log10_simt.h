@@ -158,7 +158,7 @@ __aicore__ inline void ProcessFlat(GM_ADDR x, GM_ADDR y, const __gm__ ForeachLog
 }
 
 template <typename T>
-__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const ForeachLog10TilingData* tilingGm)
+__aicore__ inline void Process(GM_ADDR x, GM_ADDR y, const __gm__ ForeachLog10TilingData* tilingGm)
 {
     for (int32_t tensorId = 0; tensorId < tilingGm->tensorCount; tensorId++) {
         int64_t count = tilingGm->tensorOffsets[tensorId + 1] - tilingGm->tensorOffsets[tensorId];
