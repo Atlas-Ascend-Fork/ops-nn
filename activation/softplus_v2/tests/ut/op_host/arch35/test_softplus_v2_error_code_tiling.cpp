@@ -12,9 +12,10 @@
  * \file test_softplus_v2_error_code_tiling.cpp
  * \brief SoftplusV2 host 侧 tiling 错误码单元测试（arch35 / Ascend950）
  *
- * 被测：op_host/arch35/softplus_v2_tiling.cpp 中 GetInputInfo 的两处形状校验：
+ * 被测：op_host/arch35/softplus_v2_tiling.cpp 中 GetInputInfo 的形状校验：
  *   - rank 超出 0D-8D       → EZ0012（OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON）
- *   - 单维超过 INT32_MAX    → EZ0009（OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON）
+ *   - 元素总数溢出 int64    → EZ0009（OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON）
+ *   - 单维超过 INT32_MAX    → 不再拒绝（TilingData/Kernel 全链路 int64 索引，正向用例覆盖）
  *   - 外层 SoftplusV2TilingFunc 的 OP_LOGE_WITHOUT_REPORT 去重：
  *     内层首报后外层不再追加框架内部码（EZ9999），首错唯一。
  *
@@ -187,21 +188,19 @@ TEST_F(SoftplusV2TilingErrorTest, tiling_rank_gt_8_reports_ez0012)
     EXPECT_EQ(ErrorValue(error, "reason"), "the dim num of x must be less than or equal to 8");
 }
 
-// 单维 2147483648 = INT32_MAX + 1 → EZ0009。
-// 平台信息与 attrs 均合法，确保流程走到 shape 校验而不是更早的失败分支。
-TEST_F(SoftplusV2TilingErrorTest, tiling_dim_gt_int32max_reports_ez0009)
+// 单维 2147483648 = INT32_MAX + 1：tiling 应成功（TilingData 与 Kernel 全链路 int64 索引）。
+// 回归 issue #142/#143：该 shape 曾被单维 INT32_MAX 校验误拒，导致 aclnnSoftplus 报 561103（EZ1008 tiling 失败）。
+TEST_F(SoftplusV2TilingErrorTest, tiling_dim_int32max_plus1_success)
 {
-    auto para = MakePara({static_cast<int64_t>(INT32_MAX) + 1});
-    ScopedErrorContext errorContext;
-    ExecuteTestCase(para, ge::GRAPH_FAILED);
-    const auto error = CaptureError();
-
-    ExpectSingleFormalError(error, "EZ0009");
-    EXPECT_NE(error.code, InternalErrorCode()) << "outer OP_LOGE_WITHOUT_REPORT must not append the internal code";
-    EXPECT_EQ(ErrorValue(error, "param_name"), "x");
-    EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
-    EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[2147483648]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "dim[0] of x is 2147483648, exceeding INT32_MAX (2147483647)");
+    auto para = MakePara({1, 1, 1, static_cast<int64_t>(INT32_MAX) + 1}, ge::DT_FLOAT16);
+    TilingInfo tilingInfo;
+    EXPECT_TRUE(ExecuteTiling(para, tilingInfo));
+    ASSERT_EQ(tilingInfo.tilingDataSize, sizeof(SoftplusV2TilingData));
+    const auto* tiling = reinterpret_cast<const SoftplusV2TilingData*>(tilingInfo.tilingData.get());
+    EXPECT_EQ(tiling->totalLength, static_cast<int64_t>(INT32_MAX) + 1);
+    EXPECT_GT(tiling->blockFactor, 0);
+    EXPECT_GT(tiling->tileLength, 0);
+    EXPECT_GT(tilingInfo.blockNum, 0U);
 }
 
 // 各维均不超过 INT32_MAX，但维乘积溢出 int64 → GetShapeSize() 返回 kInvalidDimValue 负哨兵 → EZ0009。

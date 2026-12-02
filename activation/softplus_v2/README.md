@@ -79,7 +79,7 @@ $$
 ## 约束说明
 
 - 输入 x 的维度上限为 8（rank ≤ 8，与 aclnn 接口一致）；超过 8 维时 InferShape 与 Tiling/GetWorkspaceSize 均拒绝执行。
-- 输入 x 的单个维度长度不超过 INT32_MAX；元素总数（各维度乘积）须在 int64 表示范围内，溢出时 Tiling 拒绝执行。
+- 输入x的元素总数（各维度乘积）与总字节数均须在int64表示范围内，溢出时Tiling拒绝执行；单个维度长度可超过INT32_MAX（TilingData与Kernel全链路按int64索引）。
 - 标量（0 维）输入按 1 个元素处理，空张量（元素数为 0）直接返回。
 
 ## 调用说明
