@@ -13,15 +13,15 @@
 TTK TestSpec for instance_norm_grad (kernel / GEIR 通路, arch35/Ascend950).
 
 三份资产各司其职：
-    golden       —— 真值，torch 算子拼接（pow/sum 规约/广播逐点），fp64 计算
+    golden       —— 真值，torch 算子拼接，计算 dtype 由 TTK Promote 管理
     third_party  —— 三方标杆，torch 拼接在远端 GPU 上执行（fp32，竞品自然精度）
     tolerance    —— 浮点输出 cross_check（NPU/竞品 相对 golden 的误差比值）
 
 布局 NDHWC：空间维 (D,H,W) 按 (N,C) 实例规约；gamma/beta 梯度再对 N 规约（仅保留 C）。
 variance 是 RAW 方差，rstd 用固定 eps=1e-6 计算；不从新鲜前向重推方差。
-全部 torch 算子拼接（非 numpy 纯公式，红线 R3）。精度档不由 golden 自己硬抬:
-照 ttk_golden_logic.md 三/四,三方档由 TTK Promote 抬(零 cast)、泛化档跟内核的加宽
-行为——见 _work_dtype。大规约对消敏感,内核为 fp32+Kahan,已达 fp32 地板。
+全部参考计算使用 torch 算子拼接。
+CPU 参考沿用 TTK 传入 dtype，不额外升精度；输出保持 TTK 请求的数据类型。
+GPU 三方参考保持 FP32 中间计算和原始输出类型。
 
 Canonical IO order (instance_norm_grad_def.cpp):
     inputs : dy, x, variance, mean, gamma
@@ -43,19 +43,6 @@ _TOL = {
 INSTANCE_NORM_GRAD_EPS = 1e-6
 
 
-def _work_dtype(*tensors):
-    """计算档位:只向上兜底 —— f16/bf16 抬 f32;任一输入是 f64(Promote 抬档)则全 f64。
-
-    golden 自己不做 Promote:三方档(cross_check)由 TTK 抬(入口 dtype 已整体高一档),
-    这里再 `.to(float64)` 是重复动作、还会掩盖 Promote 空转;两方泛化档 TTK 不提升,
-    规范(ttk_golden_logic.md 三/四)要求跟 NPU 的加宽行为——内核把 f16/bf16 抬到 f32
-    做中间量,f32 不再加宽。
-    """
-    if any(t.dtype == torch.float64 for t in tensors):
-        return torch.float64
-    return torch.float32
-
-
 def _sum_axes(t, axes, keepdim=True):
     """对 axes 求和；axes 为空则恒等返回（torch 会把空 dim 元组当成对所有维求和）。"""
     if not axes:
@@ -63,8 +50,8 @@ def _sum_axes(t, axes, keepdim=True):
     return t.sum(dim=axes, keepdim=keepdim)
 
 
-def _compute(dy, x, variance, mean, gamma, **_):
-    """torch.Tensor 进 / 出（档位由 _work_dtype 定），返回 [pd_x, pd_gamma, pd_beta]，顺序照 def.cpp。"""
+def _compute(dy, x, variance, mean, gamma, golden_mode=None, **_):
+    """torch.Tensor 进 / 出（计算精度沿用 TTK 传入 dtype），返回 [pd_x, pd_gamma, pd_beta]，顺序照 def.cpp。"""
     nd = x.dim()
     C = x.shape[-1]
     reduce_axes = tuple(range(1, nd - 1))  # 空间轴 (D,H,W)
@@ -72,16 +59,15 @@ def _compute(dy, x, variance, mean, gamma, **_):
     for ax in reduce_axes:
         m *= x.shape[ax]
 
-    work = _work_dtype(dy, x, variance, mean, gamma)
-    dyf = dy.to(work)
-    xf = x.to(work)
+    dyf = dy
+    xf = x
 
     pshape = [x.shape[0]] + [1] * (nd - 2) + [C]  # [N,1,...,1,C]
-    varb = variance.to(work).reshape(pshape)
-    meanb = mean.to(work).reshape(pshape)
+    varb = variance.reshape(pshape)
+    meanb = mean.reshape(pshape)
     gshape = [1] * nd
     gshape[-1] = C
-    gammab = gamma.to(work).reshape(gshape)
+    gammab = gamma.reshape(gshape)
 
     rstd = torch.pow(varb + INSTANCE_NORM_GRAD_EPS, -0.5)
     rstd3 = torch.pow(varb + INSTANCE_NORM_GRAD_EPS, -1.5)
@@ -93,7 +79,22 @@ def _compute(dy, x, variance, mean, gamma, **_):
     # rank == 2 时没有空间轴,reduce_axes 为空元组;torch 把空 dim 元组当成「对所有维求和」
     # (实测 2.10:[[0,1,2],[3,4,5]].sum(dim=())==[[15]]),而数学上对空轴集求和应为恒等。
     # 内核侧 M = 中间维乘积 = 1(空积),与恒等一致,故此处显式特判。
-    pd_var = _sum_axes(-0.5 * pd_xl * xc * rstd3, reduce_axes)
+    if (
+        reduce_axes
+        and dy.numel()
+        and dy.dtype == torch.float32
+        and golden_mode == "Promote"
+    ):
+        # Move channel constants outside the cancellation-prone sum for promoted low-precision inputs.
+        unscaled = _tree_sum_spatial(dyf * xc, reduce_axes, compensated=True)
+        pd_var = (unscaled * (-0.5 * gammab)) * rstd3
+        safe = torch.isfinite(pd_var) & (gammab != 0) & (rstd3 != 0)
+        if not safe.all():
+            # Factoring can overflow an intermediate or change the order of 0*Inf on exceptional channels.
+            original = _tree_sum_spatial(-0.5 * pd_xl * xc * rstd3, reduce_axes)
+            pd_var = torch.where(safe, pd_var, original)
+    else:
+        pd_var = _tree_sum_spatial(-0.5 * pd_xl * xc * rstd3, reduce_axes)
     pd_mean = _sum_axes(-1.0 * pd_xl * rstd, reduce_axes)
     # m == 0 means a *spatial* axis (D/H/W) is empty: there is nothing to average over, so the
     # 1/m correction terms do not exist. The kernel's empty branch (tilingKey 500) produces an
@@ -152,7 +153,7 @@ class _InstanceNormGradCompose:
         # rstd^3 必须与算子实现逐字一致(A2 tbe impl instance_norm_grad.py:117-118 与 arch35 内核
         # 均为 rstd*rstd*rstd,三次乘法三次舍入)。写成 pow(v,-1.5) 只舍入一次,竞品会凭空比被测
         # 实现准约 2 倍,三方比的就不再是"同一算法下谁实现得更好",而是"用了哪个公式"。
-        # fp64 golden 不受影响(两种写法差 ~2e-16),故只在三方 compose 这一处对齐。
+        # CPU reference follows the dtype supplied by TTK; this GPU compose is independent.
         rstd3 = rstd * rstd * rstd
         xc = xw - meanb
         pd_xl = dyw * gammab
@@ -233,6 +234,45 @@ def instance_norm_grad_golden(dy, x, variance, mean, gamma, **kwargs):
 
 __spec__ = {"instance_norm_grad": "InstanceNormGradSpec"}
 __golden__ = {"kernel": {"instance_norm_grad": "instance_norm_grad_golden"}}
+
+
+def _tree_sum_spatial(t, axes, compensated=False):
+    # CPU reference reduction: preserve the dtype supplied by TTK.
+    if not axes:
+        return t
+    if t.numel() == 0:
+        return t.sum(dim=axes, keepdim=True)
+    shape = [t.shape[0]] + [1] * (t.dim() - 2) + [t.shape[-1]]
+    a = t.reshape(t.shape[0], -1, t.shape[-1])
+    residual = None
+    while a.shape[1] > 1:
+        count = a.shape[1]
+        even = count - count % 2
+        left, right = a[:, :even:2, :], a[:, 1:even:2, :]
+        merged = left + right
+        if compensated:
+            # Error-free TwoSum for finite operands, with the residual in the same dtype.
+            right_rounded = merged - left
+            error = (left - (merged - right_rounded)) + (right - right_rounded)
+            if residual is not None:
+                error = error + (residual[:, :even:2, :] + residual[:, 1:even:2, :])
+            error = torch.where(torch.isfinite(merged), error, 0.0)
+            high = merged + error
+            low = torch.where(torch.isfinite(high), error - (high - merged), 0.0)
+            if count % 2:
+                tail = (
+                    residual[:, -1:, :]
+                    if residual is not None
+                    else torch.zeros_like(a[:, -1:, :])
+                )
+                low = torch.cat((low, tail), dim=1)
+            residual = low
+            merged = high
+        if count % 2:
+            merged = torch.cat((merged, a[:, -1:, :]), dim=1)
+        a = merged
+    return a.reshape(shape)
+
 
 # 【不存在】aclnn 通路：canndev 无 op_api 侧 aclnnInstanceNormGrad，本算子是 TBE-DSL、仅 GE 通路（01 §3.3）。
 # 【不存在】e2e 通路：torch_npu 二进制 0 引用（strings libtorch_npu.so 无任何 InstanceNorm 串）；

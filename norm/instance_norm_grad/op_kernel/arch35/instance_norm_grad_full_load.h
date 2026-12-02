@@ -67,6 +67,7 @@ private:
         __local_mem__ T* dyUb = (__local_mem__ T*)dyLocal.GetPhyAddr();
         __local_mem__ float* meanUb = (__local_mem__ float*)this->meanBuf_.template Get<float>().GetPhyAddr();
         __local_mem__ float* rstdUb = (__local_mem__ float*)this->rstdBuf_.template Get<float>().GetPhyAddr();
+        __local_mem__ float* rstdLoUb = (__local_mem__ float*)this->rstdLoBuf_.template Get<float>().GetPhyAddr();
         __local_mem__ float* gammaUb = (__local_mem__ float*)this->gammaBuf_.template Get<float>().GetPhyAddr();
         __local_mem__ float* pdVarUb = (__local_mem__ float*)this->pdVarBuf_.template Get<float>().GetPhyAddr();
         __local_mem__ float* pdMeanUb = (__local_mem__ float*)this->pdMeanBuf_.template Get<float>().GetPhyAddr();
@@ -77,16 +78,16 @@ private:
         __local_mem__ float* cPvUb = (__local_mem__ float*)this->cPdVarBuf_.template Get<float>().GetPhyAddr();
         __local_mem__ float* cPmUb = (__local_mem__ float*)this->cPdMeanBuf_.template Get<float>().GetPhyAddr();
 
-        Pass1Accumulate<T>(xUb, dyUb, meanUb, rstdUb, gammaUb, pdVarUb, pdMeanUb, accDgUb, accDbUb, cDgUb, cDbUb, cPvUb,
-                           cPmUb, rows, cLen, rowStride);
+        Pass1Accumulate<T>(xUb, dyUb, meanUb, rstdUb, rstdLoUb, gammaUb, pdVarUb, pdMeanUb, accDgUb, accDbUb, cDgUb,
+                           cDbUb, cPvUb, cPmUb, rows, cLen, rowStride);
         this->WritePartialOrOutput(n, cStart, cLen);
 
         LocalTensor<T> pdxLocal = this->outQuePdx_.template AllocTensor<T>();
         __local_mem__ T* pdxUb = (__local_mem__ T*)pdxLocal.GetPhyAddr();
         float oneOverM = 1.0f / static_cast<float>(this->M_);
         float twoOverM = 2.0f * oneOverM;
-        ComputePdx<T>(xUb, dyUb, pdxUb, meanUb, rstdUb, gammaUb, pdVarUb, pdMeanUb, rows, cLen, rowStride, twoOverM,
-                      oneOverM);
+        ComputePdx<T>(xUb, dyUb, pdxUb, meanUb, rstdUb, rstdLoUb, gammaUb, pdVarUb, pdMeanUb, cPvUb, cPmUb, rows, cLen,
+                      rowStride, twoOverM, oneOverM, static_cast<float>(this->M_));
         this->outQuePdx_.EnQue(pdxLocal);
         pdxLocal = this->outQuePdx_.template DeQue<T>();
         this->CopyOutPdx(pdxLocal, n, 0, rows, cStart, cLen);

@@ -256,6 +256,26 @@ ge::graphStatus InstanceNormGradRegBaseTiling::BlockTiling()
     }
     cTile_ = Ops::Base::CeilDiv(C_, cTileNum_);
 
+    // Avoid a second task wave only when row storage and parameter storage stay unchanged.
+    // Reuse the exact buffer accounting below; do not increase the peak live UB set.
+    if (N_ < static_cast<int64_t>(coreNum_)) {
+        const int64_t oneWaveTiles = std::min<int64_t>(static_cast<int64_t>(coreNum_) / N_, C_);
+        const int64_t oneWaveC = Ops::Base::CeilDiv(C_, oneWaveTiles);
+        const int64_t oldTasks = N_ * Ops::Base::CeilDiv(C_, cTile_);
+        const bool sameRowStorage = FlowTileBytes(oneWaveC, 1) == FlowTileBytes(cTile_, 1);
+        const bool sameParamStorage = Stage1ParamBytes(oneWaveC) == Stage1ParamBytes(cTile_);
+        if (oldTasks > static_cast<int64_t>(coreNum_) && sameRowStorage && sameParamStorage) {
+            cTile_ = oneWaveC;
+            cTileNum_ = Ops::Base::CeilDiv(C_, cTile_);
+        }
+    }
+
+    // Long tensors with 1-3 channels can move a whole M chunk contiguously.
+    if (C_ > 0 && C_ <= 3 && M_ >= 16384) {
+        cTile_ = C_;
+        cTileNum_ = 1;
+    }
+
     // 收缩 cTile 直到「参数区 + 一行流水」装得下 UB;记账口径与内核实际分配严格一致。
     while (cTileNum_ <= C_) {
         int64_t oneRowFlow = FlowTileBytes(cTile_, 1) * UB_COPIES_3 * DOUBLE_BUFFER;
@@ -297,10 +317,14 @@ int64_t InstanceNormGradRegBaseTiling::Stage1ParamBytes(int64_t cTile) const
 // 末尾那一个向量长度是内核的补边,必须一并计入,否则记账偏小。
 int64_t InstanceNormGradRegBaseTiling::FlowTileBytes(int64_t cTile, int64_t mRows) const
 {
-    const int64_t rowStrideT = Ops::Base::CeilAlign(cTile * static_cast<int64_t>(tTypeBytes_),
-                                                    static_cast<int64_t>(blockSize_)) /
-                               static_cast<int64_t>(tTypeBytes_);
-    return (mRows * rowStrideT + static_cast<int64_t>(vectorLen_)) * static_cast<int64_t>(tTypeBytes_);
+    const int64_t rowStrideT = (C_ > 0 && C_ <= 3 && M_ >= 16384 && cTile == C_) ?
+                                   C_ :
+                                   Ops::Base::CeilAlign(cTile * static_cast<int64_t>(tTypeBytes_),
+                                                        static_cast<int64_t>(blockSize_)) /
+                                       static_cast<int64_t>(tTypeBytes_);
+    return Ops::Base::CeilAlign(
+        (mRows * rowStrideT + static_cast<int64_t>(vectorLen_)) * static_cast<int64_t>(tTypeBytes_),
+        static_cast<int64_t>(blockSize_));
 }
 
 ge::graphStatus InstanceNormGradRegBaseTiling::UbTiling()
@@ -311,9 +335,11 @@ ge::graphStatus InstanceNormGradRegBaseTiling::UbTiling()
 
     // 流水缓冲共 UB_COPIES_3 份、每份双缓冲,故单份预算为剩余 UB 的 1/(3*2)。
     const int64_t perTileBudget = (static_cast<int64_t>(ubSize_) - paramBytes) / (UB_COPIES_3 * DOUBLE_BUFFER);
-    const int64_t rowStrideT = Ops::Base::CeilAlign(cTile_ * static_cast<int64_t>(tTypeBytes_),
-                                                    static_cast<int64_t>(blockSize_)) /
-                               static_cast<int64_t>(tTypeBytes_);
+    const int64_t rowStrideT = (C_ > 0 && C_ <= 3 && M_ >= 16384 && cTile_ == C_) ?
+                                   C_ :
+                                   Ops::Base::CeilAlign(cTile_ * static_cast<int64_t>(tTypeBytes_),
+                                                        static_cast<int64_t>(blockSize_)) /
+                                       static_cast<int64_t>(tTypeBytes_);
     // C==0(空 tensor 的类别维为零)时 rowStrideT 为 0,流水缓冲不占空间,全部 M 行都装得下,
     // 直接按 full_load 处理;否则由 FlowTileBytes 反解行数:
     //   (rows * rowStrideT + vectorLen_) * tTypeBytes_ <= perTileBudget
@@ -322,6 +348,10 @@ ge::graphStatus InstanceNormGradRegBaseTiling::UbTiling()
         rowsCap = (perTileBudget / static_cast<int64_t>(tTypeBytes_) - static_cast<int64_t>(vectorLen_)) / rowStrideT;
         OP_CHECK_IF(rowsCap <= 0, OP_LOGE(context_->GetNodeName(), "UB too small for one M row, cTile too large"),
                     return ge::GRAPH_FAILED);
+    }
+
+    while (rowsCap > 1 && FlowTileBytes(cTile_, rowsCap) > perTileBudget) {
+        --rowsCap;
     }
 
     if (rowsCap >= M_) {
@@ -354,6 +384,20 @@ ge::graphStatus InstanceNormGradRegBaseTiling::DoOpTiling()
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(UbTiling() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "fail to calculate UB tiling"),
                 return ge::GRAPH_FAILED);
+    const int64_t ncTasks = N_ * cTileNum_;
+    if (C_ > 3 && C_ <= 16 && M_ >= 262144 && ncTasks > 0) {
+        const int64_t cAlign = Ops::Base::CeilAlign(cTile_, static_cast<int64_t>(vectorLen_));
+        int64_t parts = std::min<int64_t>(8, static_cast<int64_t>(coreNum_) / ncTasks);
+        parts = std::min<int64_t>(parts, M_ / 65536);
+        parts = std::min<int64_t>(parts, tileBytes_ / (4 * cAlign * FLOAT_DTYPE_BYTES));
+        if (parts >= 2) {
+            mSplit_ = static_cast<uint32_t>(parts);
+            taskNum_ = ncTasks * parts;
+            stage1CoreUsed_ = static_cast<uint32_t>(taskNum_);
+            taskNumPerCore_ = taskNumPerTailCore_ = 1;
+            tailCore_ = stage1CoreUsed_;
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 
@@ -378,6 +422,11 @@ ge::graphStatus InstanceNormGradRegBaseTiling::GetWorkspaceSize()
     auto workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     int64_t usrWorkspaceSize = static_cast<int64_t>(WORKSPACE_COPIES) * workSpaceSize_ * FLOAT_DTYPE_BYTES;
+    if (mSplit_ > 1) {
+        const int64_t cAlign = Ops::Base::CeilAlign(cTile_, static_cast<int64_t>(vectorLen_));
+        usrWorkspaceSize = Ops::Base::CeilAlign(usrWorkspaceSize, static_cast<int64_t>(blockSize_)) +
+                           taskNum_ * 4 * cAlign * FLOAT_DTYPE_BYTES;
+    }
     workspaces[0] = sysWorkspaceSize_ + usrWorkspaceSize;
 
     // stage2: split C across cores for the deterministic cross-N reduction.
@@ -423,6 +472,7 @@ ge::graphStatus InstanceNormGradRegBaseTiling::PostTiling()
 
 void InstanceNormGradRegBaseTiling::SetTilingData()
 {
+    tilingData.set_mSplit(mSplit_);
     tilingData.set_N(N_);
     tilingData.set_C(C_);
     tilingData.set_M(M_);
@@ -477,9 +527,35 @@ static bool TilingShapeEmptyJudge(gert::TilingContext* context)
     return xSize == 0;
 }
 
+// Check physical formats before dispatch so empty tensors follow the same contract.
+static ge::graphStatus CheckTensorFormats(gert::TilingContext* context)
+{
+    const std::pair<const gert::CompileTimeTensorDesc*, const char*> tensors[] = {
+        {context->GetInputDesc(INPUT_IDX_DY), "dy"},
+        {context->GetInputDesc(INPUT_IDX_X), "x"},
+        {context->GetInputDesc(INPUT_IDX_VARIANCE), "variance"},
+        {context->GetInputDesc(INPUT_IDX_MEAN), "mean"},
+        {context->GetInputDesc(INPUT_IDX_GAMMA), "gamma"},
+        {context->GetOutputDesc(OUTPUT_IDX_PDX), "pd_x"},
+        {context->GetOutputDesc(OUTPUT_IDX_PDGAMMA), "pd_gamma"},
+        {context->GetOutputDesc(OUTPUT_IDX_PDBETA), "pd_beta"}};
+    for (const auto& [desc, name] : tensors) {
+        OP_CHECK_NULL_WITH_CONTEXT(context, desc);
+        const auto format = desc->GetStorageFormat();
+        OP_CHECK_IF(format != ge::FORMAT_ND && format != ge::FORMAT_NDHWC,
+                    OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), name,
+                                               ge::TypeUtils::FormatToSerialString(format).c_str(), "ND or NDHWC"),
+                    return ge::GRAPH_FAILED);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus TilingInstanceNormGrad(gert::TilingContext* context)
 {
     OP_CHECK_IF(context == nullptr, OP_LOGE("InstanceNormGrad", "Tiling context is nullptr"), return ge::GRAPH_FAILED);
+    if (CheckTensorFormats(context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     if (TilingShapeEmptyJudge(context)) {
         InstanceNormGradEmptyTiling tilingObj(context);
         return tilingObj.DoTiling();

@@ -45,18 +45,18 @@ private:
 private:
     static constexpr uint32_t DOUBLE_BUFFER = 2;
     static constexpr uint32_t UB_COPIES_3 = 3; // x, dy, pd_x flowing buffers
-    // stage1 中按 fp32 参数长度分配的缓冲个数,当前 11 个:
-    //   mean, gamma, rstd, pdVar, pdMean, accDgamma, accDbeta,
-    //   cDgamma, cDbeta, cPdVar, cPdMean(后四个为 Kahan 补偿,跨 M-tile 持久化)
+    // stage1 中按 fp32 参数长度分配的缓冲个数,当前 12 个:
+    //   mean, gamma, rstd, rstdLo, pdVar, pdMean, accDgamma, accDbeta,
+    //   cDgamma, cDbeta, cPdVar, cPdMean(后四个保存低位,跨 M-tile 持久化)
     // var 不单独占缓冲:载入后直接在 rstdBuf 上原地转成 rstd。
     // 另有 1 份输入 dtype 的临时缓冲 tmpParamBuf,按 tTypeBytes_ 单独计(见 Stage1ParamBytes)。
     // 缓冲字节数由 host 算定后经 tilingData 下发,内核不再自行推导尺寸。
-    static constexpr uint32_t PARAM_BUFFERS = 11;
+    static constexpr uint32_t PARAM_BUFFERS = 12;
     // 必须与 op_kernel/arch35/instance_norm_grad_base.h 里 Stage2Process 的 float 缓冲个数一致。
-    // 当前 6 个:s2InQue(双缓冲计 2)、accDg、accDb、cDg、cDb(后两个为跨 N 合并的 Kahan 补偿);
+    // 当前 6 个:s2InQue(双缓冲计 2)、accDg、accDb、cDg、cDb(后两个为跨 N 合并的低位);
     // 另有 1 份输出 dtype 缓冲 s2OutBuf,按 tTypeBytes_ 单独计。
     static constexpr uint32_t STAGE2_BUFFERS_F32 = 6;
-    static constexpr uint32_t WORKSPACE_COPIES = 2; // dgamma + dbeta partial sums
+    static constexpr uint32_t WORKSPACE_COPIES = 3; // dgamma high, dbeta, dgamma low partials
     static constexpr uint32_t FLOAT_DTYPE_BYTES = 4;
     static constexpr uint32_t FLOAT16_DTYPE_BYTES = 2;
     static constexpr int64_t MODE_FULL_LOAD = 100;
@@ -96,6 +96,7 @@ private:
     uint32_t tailCore_ = 0;
     uint32_t stage1CoreUsed_ = 0;
     uint32_t modeKey_ = MODE_FULL_LOAD;
+    uint32_t mSplit_ = 1;
     uint32_t mUbTile_ = 0;
     uint32_t mUbIterNum_ = 1;
     uint32_t mUbTailNum_ = 0;

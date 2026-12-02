@@ -14,6 +14,8 @@
  */
 
 #include <iostream>
+#include <cstring>
+#include <string>
 #include <vector>
 #include <gtest/gtest.h>
 
@@ -48,13 +50,65 @@ gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
     return s;
 }
 
+struct NarrowPlanSnapshot {
+    int64_t cTile = 0;
+    int64_t cTileNum = 0;
+    uint32_t tasksPerCore = 0;
+    uint32_t stage1Cores = 0;
+    uint32_t blockDim = 0;
+    uint32_t tileM = 0;
+    uint32_t paramBytes = 0;
+    uint32_t tmpBytes = 0;
+    uint32_t flowBytes = 0;
+    uint32_t mSplit = 1;
+    uint64_t workspaceBytes = 0;
+};
+
+// Read the serialized schema, including its declared padding, instead of using cached host getters.
+template <typename T>
+T ReadTilingField(const void* raw, size_t capacity, const char* wanted)
+{
+    optiling::InstanceNormGradTilingData schema;
+    size_t offset = 0;
+    for (const auto& field : schema.GetFieldInfo()) {
+        const std::string dtype = field.dtype_;
+        size_t bytes = 0;
+        if (dtype == "int64_t" || dtype == "uint64_t") {
+            bytes = 8;
+        } else if (dtype == "int32_t" || dtype == "uint32_t") {
+            bytes = 4;
+        } else if (dtype == "int8_t" || dtype == "uint8_t" || dtype == "char") {
+            bytes = 1;
+        } else {
+            ADD_FAILURE() << "Unexpected tiling field dtype " << dtype;
+            return T{};
+        }
+        if (std::string(field.classType_) == "1") {
+            bytes *= field.arrSize_;
+        }
+        if (std::string(field.name_) == wanted) {
+            if (bytes != sizeof(T) || offset + bytes > capacity) {
+                ADD_FAILURE() << "Invalid serialized field " << wanted;
+                return T{};
+            }
+            T value{};
+            std::memcpy(&value, static_cast<const uint8_t*>(raw) + offset, sizeof(value));
+            return value;
+        }
+        offset += bytes;
+    }
+    ADD_FAILURE() << "Missing tiling field " << wanted;
+    return T{};
+}
+
 // 五输入(dy/x/variance/mean/gamma) 三输出(pd_x/pd_gamma/pd_beta)。
 // tilingKey 仅在返回 GRAPH_SUCCESS 时被写入。
 ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<int64_t>& xDims,
                           const std::vector<int64_t>& varDims, const std::vector<int64_t>& meanDims,
                           const std::vector<int64_t>& gammaDims, uint64_t& tilingKey, ge::DataType dt = ge::DT_FLOAT,
                           ge::DataType xDt = ge::DT_FLOAT, ge::DataType pdxDt = ge::DT_FLOAT,
-                          ge::DataType paramDt = ge::DT_UNDEFINED, ge::DataType pdgDt = ge::DT_UNDEFINED)
+                          ge::DataType paramDt = ge::DT_UNDEFINED, ge::DataType pdgDt = ge::DT_UNDEFINED,
+                          NarrowPlanSnapshot* snapshot = nullptr, uint32_t testCores = 64, uint64_t testUb = 245760U)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -74,9 +128,9 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<
     platform_info.Init();
     // tiling 从 CompileInfo 取平台参数（不走 PlatformInfo），此处按 Ascend950 规格填充。
     optiling::InstanceNormGradCompileInfo compile_info;
-    compile_info.totalCoreNum = 64;
+    compile_info.totalCoreNum = testCores;
     compile_info.sysWorkspaceSize = 16U * 1024U * 1024U;
-    compile_info.ubSizePlatForm = 245760U;
+    compile_info.ubSizePlatForm = testUb;
     compile_info.vectorLen = 256U; // VRegSize，单位字节
     compile_info.blockSize = 32U;
     compile_info.isRegBase = true;
@@ -138,6 +192,21 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<
     auto ret = tiling_func(tiling_context);
     if (ret == ge::GRAPH_SUCCESS) {
         tilingKey = tiling_context->GetTilingKey();
+        if (snapshot != nullptr) {
+            const void* raw = tiling_context->GetRawTilingData()->GetData();
+            const size_t cap = tiling_context->GetRawTilingData()->GetCapacity();
+            snapshot->mSplit = ReadTilingField<uint32_t>(raw, cap, "mSplit");
+            snapshot->workspaceBytes = tiling_context->GetWorkspaceSizes(1)[0];
+            snapshot->cTile = ReadTilingField<int64_t>(raw, cap, "cTile");
+            snapshot->cTileNum = ReadTilingField<int64_t>(raw, cap, "cTileNum");
+            snapshot->tasksPerCore = ReadTilingField<uint32_t>(raw, cap, "taskNumPerCore");
+            snapshot->stage1Cores = ReadTilingField<uint32_t>(raw, cap, "stage1CoreUsed");
+            snapshot->blockDim = tiling_context->GetBlockDim();
+            snapshot->tileM = ReadTilingField<uint32_t>(raw, cap, "mUbTile");
+            snapshot->paramBytes = ReadTilingField<uint32_t>(raw, cap, "paramBufBytes");
+            snapshot->tmpBytes = ReadTilingField<uint32_t>(raw, cap, "tmpParamBufBytes");
+            snapshot->flowBytes = ReadTilingField<uint32_t>(raw, cap, "tileBytes");
+        }
     }
     return ret;
 }
@@ -363,4 +432,539 @@ TEST_F(InstanceNormGradTiling, accept_all_fp16_consistent)
                         ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
               ge::GRAPH_SUCCESS);
     EXPECT_EQ(key, 102U);
+}
+
+namespace {
+void ExpectNarrowPlan(int64_t n, int64_t m, int64_t c, ge::DataType dt, int64_t cTile, int64_t cTiles, uint32_t cores,
+                      uint32_t tasksPerCore, uint32_t tileM, uint64_t ub = 253952U)
+{
+    NarrowPlanSnapshot plan;
+    uint64_t key = 0;
+    ASSERT_EQ(RunTiling({n, 1, 1, m, c}, {n, 1, 1, m, c}, {n, 1, 1, 1, c}, {n, 1, 1, 1, c}, {c}, key, dt, dt, dt,
+                        ge::DT_UNDEFINED, ge::DT_UNDEFINED, &plan, 72, ub),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, dt == ge::DT_FLOAT16 ? 302U : 301U);
+    EXPECT_EQ(plan.cTile, cTile);
+    EXPECT_EQ(plan.cTileNum, cTiles);
+    EXPECT_EQ(plan.tasksPerCore, tasksPerCore);
+    EXPECT_EQ(plan.stage1Cores, cores);
+    EXPECT_EQ(plan.blockDim, cores);
+    EXPECT_EQ(plan.tileM, tileM);
+    EXPECT_EQ(plan.paramBytes, 256U);
+    EXPECT_EQ(plan.tmpBytes, dt == ge::DT_FLOAT16 ? 128U : 256U);
+    EXPECT_LE(12U * plan.paramBytes + plan.tmpBytes + 6U * plan.flowBytes, ub);
+}
+} // namespace
+
+TEST_F(InstanceNormGradTiling, narrow_one_wave_112)
+{
+    ExpectNarrowPlan(16, 80000, 5, ge::DT_FLOAT16, 2, 3, 48, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_one_wave_151)
+{
+    ExpectNarrowPlan(5, 201824, 44, ge::DT_FLOAT16, 4, 11, 55, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_one_wave_080)
+{
+    ExpectNarrowPlan(14, 65379, 18, ge::DT_FLOAT16, 4, 5, 70, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_single_wave_091_preserved)
+{
+    ExpectNarrowPlan(3, 138632, 16, ge::DT_FLOAT16, 1, 16, 48, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_single_wave_083_preserved)
+{
+    ExpectNarrowPlan(13, 31552, 13, ge::DT_FLOAT16, 3, 5, 65, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_wider_row_guard_preserved)
+{
+    ExpectNarrowPlan(71, 8195, 17, ge::DT_FLOAT16, 9, 2, 71, 2, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_fp32_one_wave)
+{
+    ExpectNarrowPlan(16, 80000, 5, ge::DT_FLOAT, 2, 3, 48, 1, 1297);
+}
+TEST_F(InstanceNormGradTiling, narrow_n_above_core_count_preserved)
+{
+    ExpectNarrowPlan(73, 8195, 16, ge::DT_FLOAT16, 16, 1, 37, 2, 1302);
+}
+TEST_F(InstanceNormGradTiling, narrow_one_wave_small_ub)
+{
+    ExpectNarrowPlan(16, 80000, 5, ge::DT_FLOAT16, 2, 3, 48, 1, 320, 65536U);
+}
+
+TEST_F(InstanceNormGradTiling, narrow_fp32_wider_row_guard_preserved)
+{
+    ExpectNarrowPlan(71, 8195, 9, ge::DT_FLOAT, 5, 2, 71, 2, 1297);
+}
+
+namespace {
+ge::graphStatus RunExplicitNegative(const std::vector<int64_t>& dyDims, const std::vector<int64_t>& xDims,
+                                    const std::vector<int64_t>& varDims, const std::vector<int64_t>& meanDims,
+                                    const std::vector<int64_t>& gammaDims, uint64_t& tilingKey,
+                                    ge::DataType dt = ge::DT_FLOAT, ge::DataType xDt = ge::DT_FLOAT,
+                                    ge::DataType pdxDt = ge::DT_FLOAT, ge::DataType paramDt = ge::DT_UNDEFINED,
+                                    ge::DataType pdgDt = ge::DT_UNDEFINED,
+                                    const std::vector<std::vector<int64_t>>& outputDims = {},
+                                    const std::vector<ge::Format>& inputFormats = {},
+                                    const std::vector<ge::Format>& outputFormats = {})
+{
+    string compile_info_string = R"({
+            "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                              "Intrinsic_fix_pipe_l0c2out": false,
+                              "Intrinsic_data_move_l12ub": true,
+                              "Intrinsic_data_move_l0c2ub": true,
+                              "Intrinsic_data_move_out2l1_nd2nz": false,
+                              "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                              "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                              "CORE_NUM": 64}})";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    // tiling 从 CompileInfo 取平台参数（不走 PlatformInfo），此处按 Ascend950 规格填充。
+    optiling::InstanceNormGradCompileInfo compile_info;
+    compile_info.totalCoreNum = 64;
+    compile_info.sysWorkspaceSize = 16U * 1024U * 1024U;
+    compile_info.ubSizePlatForm = 245760U;
+    compile_info.vectorLen = 256U; // VRegSize，单位字节
+    compile_info.blockSize = 32U;
+    compile_info.isRegBase = true;
+
+    // 未显式指定时，variance/mean/gamma 与 pd_gamma/pd_beta 跟随 dy 的 dtype。
+    ge::DataType pDt = (paramDt == ge::DT_UNDEFINED) ? dt : paramDt;
+    ge::DataType gDt = (pdgDt == ge::DT_UNDEFINED) ? dt : pdgDt;
+
+    auto op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    if (op_impl == nullptr || op_impl->tiling == nullptr) {
+        ADD_FAILURE() << "InstanceNormGrad tiling implementation is not registered";
+        return ge::GRAPH_FAILED;
+    }
+    auto tiling_func = op_impl->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    if (param == nullptr) {
+        ADD_FAILURE() << "Failed to allocate tiling data";
+        return ge::GRAPH_FAILED;
+    }
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    if (workspace_size_holder == nullptr) {
+        ADD_FAILURE() << "Failed to allocate workspace size holder";
+        return ge::GRAPH_FAILED;
+    }
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+
+    gert::StorageShape dy = MakeShape(dyDims);
+    gert::StorageShape x = MakeShape(xDims);
+    gert::StorageShape var = MakeShape(varDims);
+    gert::StorageShape mean = MakeShape(meanDims);
+    gert::StorageShape gamma = MakeShape(gammaDims);
+    gert::StorageShape pdx = MakeShape(outputDims.empty() ? xDims : outputDims[0]);
+    gert::StorageShape pdg = MakeShape(outputDims.empty() ? gammaDims : outputDims[1]);
+    gert::StorageShape pdb = MakeShape(outputDims.empty() ? gammaDims : outputDims[2]);
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&dy, &x, &var, &mean, &gamma})
+                      .OutputShapes({&pdx, &pdg, &pdb})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, dt, inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[0],
+                                   inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[0])
+                      .NodeInputTd(1, xDt, inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[1],
+                                   inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[1])
+                      .NodeInputTd(2, pDt, inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[2],
+                                   inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[2])
+                      .NodeInputTd(3, pDt, inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[3],
+                                   inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[3])
+                      .NodeInputTd(4, pDt, inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[4],
+                                   inputFormats.empty() ? ge::FORMAT_NDHWC : inputFormats[4])
+                      .NodeOutputTd(0, pdxDt, outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[0],
+                                    outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[0])
+                      .NodeOutputTd(1, gDt, outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[1],
+                                    outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[1])
+                      .NodeOutputTd(2, gDt, outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[2],
+                                    outputFormats.empty() ? ge::FORMAT_NDHWC : outputFormats[2])
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    if (tiling_context == nullptr || tiling_context->GetPlatformInfo() == nullptr) {
+        ADD_FAILURE() << "Failed to prepare tiling context or platform information";
+        return ge::GRAPH_FAILED;
+    }
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    auto ret = tiling_func(tiling_context);
+    if (ret == ge::GRAPH_SUCCESS) {
+        tilingKey = tiling_context->GetTilingKey();
+    }
+    return ret;
+}
+} // namespace
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_bool)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({2, 2, 4, 4, 32}, {2, 2, 4, 4, 32}, {2, 1, 1, 1, 32}, {2, 1, 1, 1, 32}, {32}, key,
+                                  ge::DT_BOOL, ge::DT_BOOL, ge::DT_BOOL),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_bf16)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({2, 2, 4, 4, 32}, {2, 2, 4, 4, 32}, {2, 1, 1, 1, 32}, {2, 1, 1, 1, 32}, {32}, key,
+                                  ge::DT_BF16, ge::DT_BF16, ge::DT_BF16),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_original_output_shape_011)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({14, 21, 20, 47, 153}, {14, 21, 20, 47, 153}, {14, 1, 1, 1, 153}, {14, 1, 1, 1, 153},
+                                  {153}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_UNDEFINED,
+                                  ge::DT_UNDEFINED, {{999, 999, 999, 999, 999}, {153}, {153}}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_original_output_shape_012)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({30, 17, 36, 53, 62}, {30, 17, 36, 53, 62}, {30, 1, 1, 1, 62}, {30, 1, 1, 1, 62},
+                                  {62}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_UNDEFINED,
+                                  ge::DT_UNDEFINED, {{30, 17, 36, 53, 62}, {999}, {62}}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_original_output_shape_013)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({1, 90, 99, 53, 54}, {1, 90, 99, 53, 54}, {1, 1, 1, 1, 54}, {1, 1, 1, 1, 54}, {54},
+                                  key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_UNDEFINED, ge::DT_UNDEFINED,
+                                  {{1, 90, 99, 53, 54}, {54}, {999}}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_dimval_inputs_are_valid_dimensions)
+{
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_015");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({11, 17, 47, 70, 71}, {11, 17, 47, 70, 71}, {11, 1, 1, 1, 71}, {11, 1, 1, 1, 71},
+                                      {71}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_016");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({25, 38, 12, 40, 98}, {25, 38, 12, 40, 98}, {25, 1, 1, 1, 98}, {25, 1, 1, 1, 98},
+                                      {98}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_017");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({6, 52, 27, 29, 295}, {6, 52, 27, 29, 295}, {6, 1, 1, 1, 295}, {6, 1, 1, 1, 295},
+                                      {295}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_018");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({12, 11, 58, 16, 266}, {12, 11, 58, 16, 266}, {12, 1, 1, 1, 266},
+                                      {12, 1, 1, 1, 266}, {266}, key, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT),
+                  ge::GRAPH_FAILED);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_019");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({20, 8, 19, 26, 70}, {20, 8, 19, 26, 70}, {20, 1, 1, 1, 70}, {20, 1, 1, 1, 70},
+                                      {70}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_020");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({29, 2, 61, 58, 150}, {29, 2, 61, 58, 150}, {29, 1, 1, 1, 150},
+                                      {29, 1, 1, 1, 150}, {150}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_021");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({20, 34, 33, 43, 26}, {20, 34, 33, 43, 26}, {20, 1, 1, 1, 26}, {20, 1, 1, 1, 26},
+                                      {26}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_022");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({12, 40, 13, 83, 66}, {12, 40, 13, 83, 66}, {12, 1, 1, 1, 66}, {12, 1, 1, 1, 66},
+                                      {66}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_023");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({31, 18, 39, 3, 506}, {31, 18, 39, 3, 506}, {31, 1, 1, 1, 506},
+                                      {31, 1, 1, 1, 506}, {506}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_024");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({38, 21, 16, 65, 51}, {38, 21, 16, 65, 51}, {38, 1, 1, 1, 51}, {38, 1, 1, 1, 51},
+                                      {51}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_025");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({19, 6, 21, 100, 4}, {19, 6, 21, 100, 4}, {19, 1, 1, 1, 4}, {19, 1, 1, 1, 4}, {4},
+                                      key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_026");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({5, 53, 34, 48, 94}, {5, 53, 34, 48, 94}, {5, 1, 1, 1, 94}, {5, 1, 1, 1, 94},
+                                      {94}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_027");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({1, 92, 14, 229, 119}, {1, 92, 14, 229, 119}, {1, 1, 1, 1, 119},
+                                      {1, 1, 1, 1, 119}, {119}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_028");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({5, 1, 206, 237, 178}, {5, 1, 206, 237, 178}, {5, 1, 1, 1, 178},
+                                      {5, 1, 1, 1, 178}, {178}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_029");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({26, 10, 45, 28, 73}, {26, 10, 45, 28, 73}, {26, 1, 1, 1, 73}, {26, 1, 1, 1, 73},
+                                      {73}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT),
+                  ge::GRAPH_SUCCESS);
+    }
+    {
+        SCOPED_TRACE("InstanceNormGrad_L2_exc_dimval_030");
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({32, 26, 33, 10, 1}, {32, 26, 33, 10, 1}, {32, 1, 1, 1, 1}, {32, 1, 1, 1, 1}, {1},
+                                      key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16),
+                  ge::GRAPH_SUCCESS);
+    }
+}
+
+TEST_F(InstanceNormGradTiling, l2_probe_reject_original_mixed_input_012)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({30, 17, 36, 53, 62}, {30, 17, 36, 53, 62}, {30, 1, 1, 1, 62}, {30, 1, 1, 1, 62},
+                                  {62}, key, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT16),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, fp32_two_block_one_wave_rangebound_024)
+{
+    ExpectNarrowPlan(19, 36593, 45, ge::DT_FLOAT, 15, 3, 57, 1, 648);
+}
+TEST_F(InstanceNormGradTiling, fp32_two_block_one_wave_small_ub)
+{
+    ExpectNarrowPlan(19, 36593, 45, ge::DT_FLOAT, 15, 3, 57, 1, 158, 65536U);
+}
+
+TEST_F(InstanceNormGradTiling, compact_half_c2_long_m)
+{
+    ExpectNarrowPlan(16, 76032, 2, ge::DT_FLOAT16, 2, 1, 16, 1, 10416);
+}
+TEST_F(InstanceNormGradTiling, compact_half_c3_long_m)
+{
+    ExpectNarrowPlan(23, 50325, 3, ge::DT_FLOAT16, 3, 1, 23, 1, 6944);
+}
+TEST_F(InstanceNormGradTiling, compact_float_c3_long_m)
+{
+    ExpectNarrowPlan(10, 44352, 3, ge::DT_FLOAT, 3, 1, 10, 1, 3458);
+}
+
+TEST_F(InstanceNormGradTiling, parallel_m_case189)
+{
+    NarrowPlanSnapshot plan;
+    uint64_t key = 0;
+    ASSERT_EQ(RunTiling({1, 1, 1, 487578, 14}, {1, 1, 1, 487578, 14}, {1, 1, 1, 1, 14}, {1, 1, 1, 1, 14}, {14}, key,
+                        ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_UNDEFINED, ge::DT_UNDEFINED, &plan, 72,
+                        253952U),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, 302U);
+    EXPECT_EQ(plan.mSplit, 5U);
+    EXPECT_EQ(plan.blockDim, 70U);
+    EXPECT_EQ(plan.workspaceBytes, 16U * 1024U * 1024U + 71872U);
+    EXPECT_LE(12U * plan.paramBytes + plan.tmpBytes + 6U * plan.flowBytes, 253952U);
+}
+TEST_F(InstanceNormGradTiling, parallel_m_case154)
+{
+    ExpectNarrowPlan(2, 355348, 15, ge::DT_FLOAT16, 1, 15, 60, 1, 1302);
+}
+TEST_F(InstanceNormGradTiling, parallel_m_ub_capacity_guard)
+{
+    ExpectNarrowPlan(1, 487578, 14, ge::DT_FLOAT16, 1, 14, 56, 1, 150, 32768U);
+}
+
+TEST_F(InstanceNormGradTiling, compact_half_mid_m_case226)
+{
+    ExpectNarrowPlan(14, 22540, 3, ge::DT_FLOAT16, 3, 1, 14, 1, 6944);
+}
+TEST_F(InstanceNormGradTiling, compact_float_mid_m_c3)
+{
+    ExpectNarrowPlan(14, 22540, 3, ge::DT_FLOAT, 3, 1, 14, 1, 3458);
+}
+TEST_F(InstanceNormGradTiling, compact_mid_threshold_upper)
+{
+    ExpectNarrowPlan(14, 16384, 3, ge::DT_FLOAT16, 3, 1, 14, 1, 6944);
+}
+TEST_F(InstanceNormGradTiling, compact_mid_threshold_lower_keeps_padded)
+{
+    ExpectNarrowPlan(14, 16383, 3, ge::DT_FLOAT16, 1, 3, 42, 1, 1302);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_001)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({24, 3, 72, 35, 67}, {24, 3, 72, 35, 67}, {24, 1, 1, 1, 67}, {24, 1, 1, 1, 67}, {67},
+                                  key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{24, 3, 72, 35, 67}, {67}, {67}},
+                                  {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_004)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({19, 26, 31, 7, 18}, {19, 26, 31, 7, 18}, {19, 1, 1, 1, 18}, {19, 1, 1, 1, 18}, {18},
+                                  key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{19, 26, 31, 7, 18}, {18}, {18}},
+                                  {ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_005)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({4, 25, 39, 25, 350}, {4, 25, 39, 25, 350}, {4, 1, 1, 1, 350}, {4, 1, 1, 1, 350},
+                                  {350}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{4, 25, 39, 25, 350}, {350}, {350}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_006)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({3, 28, 38, 30, 262}, {3, 28, 38, 30, 262}, {3, 1, 1, 1, 262}, {3, 1, 1, 1, 262},
+                                  {262}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{3, 28, 38, 30, 262}, {262}, {262}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_007)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({33, 34, 10, 26, 3}, {33, 34, 10, 26, 3}, {33, 1, 1, 1, 3}, {33, 1, 1, 1, 3}, {3},
+                                  key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{33, 34, 10, 26, 3}, {3}, {3}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_008)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({25, 19, 30, 43, 44}, {25, 19, 30, 43, 44}, {25, 1, 1, 1, 44}, {25, 1, 1, 1, 44},
+                                  {44}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{25, 19, 30, 43, 44}, {44}, {44}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_009)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({25, 4, 27, 85, 21}, {25, 4, 27, 85, 21}, {25, 1, 1, 1, 21}, {25, 1, 1, 1, 21}, {21},
+                                  key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                  {{25, 4, 27, 85, 21}, {21}, {21}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ, ge::FORMAT_ND}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, reject_original_format_010)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunExplicitNegative({24, 35, 11, 53, 65}, {24, 35, 11, 53, 65}, {24, 1, 1, 1, 65}, {24, 1, 1, 1, 65},
+                                  {65}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT,
+                                  {{24, 35, 11, 53, 65}, {65}, {65}},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND},
+                                  {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ}),
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InstanceNormGradTiling, formats_keep_nd_and_ndhwc_supported)
+{
+    for (auto dt : {ge::DT_FLOAT, ge::DT_FLOAT16}) {
+        for (auto format : {ge::FORMAT_ND, ge::FORMAT_NDHWC}) {
+            uint64_t key = 0;
+            EXPECT_EQ(RunExplicitNegative({2, 3, 4, 5, 7}, {2, 3, 4, 5, 7}, {2, 1, 1, 1, 7}, {2, 1, 1, 1, 7}, {7}, key,
+                                          dt, dt, dt, dt, dt, {}, std::vector<ge::Format>(5, format),
+                                          std::vector<ge::Format>(3, format)),
+                      ge::GRAPH_SUCCESS);
+        }
+    }
+}
+TEST_F(InstanceNormGradTiling, formats_rejected_before_empty_dispatch)
+{
+    for (uint32_t slot = 0; slot < 8; ++slot) {
+        SCOPED_TRACE(slot);
+        std::vector<ge::Format> inputs(5, ge::FORMAT_ND), outputs(3, ge::FORMAT_ND);
+        if (slot < 5) {
+            inputs[slot] = ge::FORMAT_FRACTAL_NZ;
+        } else {
+            outputs[slot - 5] = ge::FORMAT_FRACTAL_NZ;
+        }
+        uint64_t key = 0;
+        EXPECT_EQ(RunExplicitNegative({2, 0, 3}, {2, 0, 3}, {2, 1, 3}, {2, 1, 3}, {3}, key, ge::DT_FLOAT, ge::DT_FLOAT,
+                                      ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, {}, inputs, outputs),
+                  ge::GRAPH_FAILED);
+    }
+}
+TEST_F(InstanceNormGradTiling, formats_keep_empty_nd_and_ndhwc_supported)
+{
+    for (auto dt : {ge::DT_FLOAT, ge::DT_FLOAT16}) {
+        for (auto format : {ge::FORMAT_ND, ge::FORMAT_NDHWC}) {
+            uint64_t key = 0;
+            EXPECT_EQ(RunExplicitNegative({2, 0, 3}, {2, 0, 3}, {2, 1, 3}, {2, 1, 3}, {3}, key, dt, dt, dt, dt, dt, {},
+                                          std::vector<ge::Format>(5, format), std::vector<ge::Format>(3, format)),
+                      ge::GRAPH_SUCCESS);
+            EXPECT_EQ(key, 500U);
+        }
+    }
 }
