@@ -31,7 +31,7 @@ public:
 
 private:
     ge::graphStatus CheckDtype() const;
-    ge::graphStatus GetAttr(DynamicBlockQuantTilingParam& tilingParam);
+    ge::graphStatus GetAttr(DynamicBlockQuantTilingParam& tilingParam) const;
     ge::graphStatus GetAttrBlock(DynamicBlockQuantTilingParam& tilingParam) const;
     ge::graphStatus CheckShape(DynamicBlockQuantTilingParam& tilingParam) const;
     void CalcTilingKey(ge::DataType inputType, DynamicBlockQuantTilingParam& tilingParam);

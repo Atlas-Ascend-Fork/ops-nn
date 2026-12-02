@@ -135,7 +135,7 @@ ge::graphStatus DynamicBlockQuantI8::CheckDtype() const
     return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus DynamicBlockQuantI8::GetAttr(DynamicBlockQuantTilingParam& tilingParam)
+ge::graphStatus DynamicBlockQuantI8::GetAttr(DynamicBlockQuantTilingParam& tilingParam) const
 {
     auto* attrs = context->GetAttrs();
     OP_CHECK_IF(
