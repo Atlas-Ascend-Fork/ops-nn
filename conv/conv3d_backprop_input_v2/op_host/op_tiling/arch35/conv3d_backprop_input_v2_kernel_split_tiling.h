@@ -111,6 +111,11 @@ private:
     void ShrinkCoutA1B1(L1TilingParams& l1Params, L0TilingParams& l0Params, const uint64_t minAl1Size,
                         const uint64_t minBl1Size);
     void UpdateBaseKParams(L1TilingParams& l1Params, L0TilingParams& l0Params, uint32_t coutA1, uint32_t coutB1);
+    void BoostBaseKForKernelSplit(L0TilingParams& l0Params);
+    bool ApplyKernelSplitKParamChain(L0TilingParams& l0Params, L1TilingParams& l1Params, CoreTilingParams& coreParams);
+    bool CalcKernelSplitBlockAndWave(const L0TilingParams& l0Params, const CoreTilingParams& coreParams,
+                                     uint64_t& blocks, uint64_t& waves) const;
+    void BalanceBaseMForKernelSplit(L0TilingParams& l0Params, L1TilingParams& l1Params, CoreTilingParams& coreParams);
     void ShrinkBaseKForKernelSplit(L1TilingParams& l1Params, L0TilingParams& l0Params, uint32_t coutA1,
                                    uint32_t coutB1);
 
