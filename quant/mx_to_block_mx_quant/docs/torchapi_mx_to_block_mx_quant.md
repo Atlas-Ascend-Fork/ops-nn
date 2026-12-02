@@ -160,6 +160,7 @@ cann_ops_nn.mx_to_block_mx_quant(x, mxscale, *, dst_type=292, x_type=296)
 ## 约束说明
 
 - `x`只支持2维或3维输入，且-2轴是64的倍数，-1轴是2的倍数。
+- 输入`x`、`mxscale`和输出`y`、`scale1`、`scale2`均只支持连续Tensor，不支持非连续Tensor。
 - 关于`x`、`mxscale`、`scale1`、`scale2`的shape约束说明如下：
   - rank(mxscale) = rank(x) + 1。
   - mxscale.shape[-2] = (Ceil(x.shape[-1] / 32) + 2 - 1) / 2。
