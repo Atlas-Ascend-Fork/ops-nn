@@ -21,10 +21,11 @@
  * - Output amax: same dtype as input x
  */
 
-#include "register/op_impl_registry.h"
-#include "exe_graph/runtime/infer_shape_context.h"
 #include "exe_graph/runtime/infer_datatype_context.h"
+#include "exe_graph/runtime/infer_shape_context.h"
 #include "graph/ge_error_codes.h"
+#include "log/log.h"
+#include "register/op_impl_registry.h"
 
 using namespace ge;
 
@@ -68,9 +69,21 @@ static ge::graphStatus InferShape4GroupedQuantMax(gert::InferShapeContext* conte
     if (scaleShape == nullptr) {
         return ge::GRAPH_FAILED;
     }
+    if (scaleShape->GetDimNum() != 1) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "scale",
+                                                 std::to_string(scaleShape->GetDimNum()).c_str(),
+                                                 "The shape dim of scale must be 1D");
+        return ge::GRAPH_FAILED;
+    }
 
     const gert::Shape* groupListShape = context->GetInputShape(INPUT_GROUP_LIST_INDEX);
     if (groupListShape == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    if (groupListShape->GetDimNum() != 1) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "groupList",
+                                                 std::to_string(groupListShape->GetDimNum()).c_str(),
+                                                 "The shape dim of groupList must be 1D");
         return ge::GRAPH_FAILED;
     }
 
