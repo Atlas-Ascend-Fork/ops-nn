@@ -23,17 +23,27 @@ English | [简体中文](./README.md)
 
   **Stage 1: SwiGLU activation function**
 
-  <p style="text-align: center">
-  gate, hidden = split(x, axis=-1)
-  </p>
-  <p style="text-align: center">
-  swish = sigmoid(gate) * gate
-  </p>
-  <p style="text-align: center">
-  act = swish * hidden
-  </p>
+  - When `activate_left=True`:
 
-  When `activate_left=True`, the left half is hidden and the right half is gate; when `activate_left=False`, the right half is hidden and the left half is gate.
+    $$
+    \text{hidden}, \text{gate} = \text{split}(x, \text{axis} = -1)
+    $$
+
+  - When `activate_left=False`:
+
+    $$
+    \text{gate}, \text{hidden} = \text{split}(x, \text{axis} = -1)
+    $$
+
+  - SwiGLU computation:
+
+    $$
+    \text{swish} = \text{sigmoid}(\text{hidden}) \cdot \text{hidden}
+    $$
+
+    $$
+    \text{act} = \text{swish} \cdot \text{gate}
+    $$
 
   **Stage 2: Dual-axis dynamic block quantization**
 
@@ -109,7 +119,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>activate_left</td>
       <td>Attribute</td>
-      <td>Selection of the SwiGLU activation side. True indicates that the left half is hidden and the right half is gate; False indicates that the right half is hidden and the left half is gate. Default value: True.</td>
+      <td>Selection of the SwiGLU activation side. True indicates that Swish is applied to the left half (the left half is hidden and the right half is gate); False indicates that Swish is applied to the right half (the right half is hidden and the left half is gate). Default value: True.</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -137,7 +147,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>max_dtype_value</td>
       <td>Attribute</td>
-      <td>Reserved parameter. It takes effect when scale_alg=2 and dst_type=FLOAT4_E1M2. <br>Currently only the value 0.0 is supported.</td>
+      <td>Reserved parameter. It is not in effect in the current version. <br>Currently only the value 0.0 is supported.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -174,13 +184,15 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - Input x must be a 2D tensor, and the last dimension must be divisible by 2 (shape [M, 2N]).
+- When dst_type is 40/41 (FLOAT4_E2M1/FLOAT4_E1M2), the last dimension of x must be divisible by 4.
+- Empty tensors are not supported.
 - FP8 output types (FLOAT8_E5M2/FLOAT8_E4M3FN) support only the "rint" rounding mode; FP4 output types (FLOAT4_E2M1/FLOAT4_E1M2) support the "rint", "floor", and "round" rounding modes.
 - When dst_type is FLOAT4_E2M1/FLOAT4_E1M2, only scale_alg=0 (OCP implementation) is supported.
 - When group_index exists, cumsum mode is used. Each value represents the cumulative number of rows of the corresponding group. Each element value of group_index must be greater than 0, and the last element value must equal M.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample | Description |
+| Invocation method | Sample code | Description |
 | :------- | :------- | :--- |
-| aclnn invocation | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | Calls the SwigluMxQuantWithDualAxis operator through the [aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis_en.md) interface. |
+| aclnn API | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | Calls the SwigluMxQuantWithDualAxis operator through the [aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis_en.md) interface. |
 | Graph-mode invocation | - | Calls the SwigluMxQuantWithDualAxis operator by building a graph with the operator IR. |

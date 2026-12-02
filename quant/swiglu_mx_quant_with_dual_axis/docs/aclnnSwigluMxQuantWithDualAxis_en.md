@@ -157,9 +157,9 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
     </tr>
     <tr>
       <td>groupIndexOptional (aclTensor*)</td>
-      <td>Input</td>
+      <td>Optional Input</td>
       <td>Group index, used to control group quantization boundaries.</td>
-      <td><ul><li>The shape is [G]. In cumsum mode, the value indicates the cumulative number of rows in each group.</li><li>Currently, passing an empty tensor is not supported.</li></ul></td>
+      <td><ul><li>The shape is [G]. In cumsum mode, the value indicates the cumulative number of rows in each group.</li><li>Passing a null pointer indicates no grouping.</li><li>Currently, passing an empty tensor is not supported.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
       <td>activateLeft (bool)</td>
       <td>Input</td>
       <td>SwiGLU activation side selection.</td>
-      <td><ul><li>True indicates that the left half is hidden and the right half is gate.</li><li>False indicates that the right half is hidden and the left half is gate.</li></ul></td>
+      <td><ul><li>A value of true indicates that Swish is applied to the first (left) half of x (the left half is hidden and the right half is gate).</li><li>A value of false indicates that Swish is applied to the second (right) half of x (the right half is hidden and the left half is gate).</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -368,7 +368,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
 
 - x must be a 2D tensor, and the last dimension must be divisible by 2 (shape [M, 2N]).
 - If dstType is FLOAT4_E2M1/FLOAT4_E1M2, the last dimension of x must be divisible by 4.
-- FP8 output type (FLOAT8_E4M3FN) supports only the "rint" rounding mode.
+- FP8 output types (FLOAT8_E5M2/FLOAT8_E4M3FN) support only the "rint" rounding mode.
 - groupIndexOptional adopts the cumsum mode, where each value indicates the cumulative row count of the corresponding group. Each element of groupIndexOptional must be greater than 0, and the last element must be equal to M.
 - Shape constraints for mxscale1Out and mxscale2Out:
   - mxscale1Out.shape[-2] = (ceil(N/32) + 2 - 1) / 2.
