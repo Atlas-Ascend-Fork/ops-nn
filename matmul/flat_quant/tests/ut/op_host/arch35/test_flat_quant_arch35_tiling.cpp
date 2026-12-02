@@ -198,6 +198,7 @@ TEST_P(FlatQuantArch35Tiling, flat_quant_arch35_tiling)
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
     ASSERT_NE(param, nullptr);
     gert::TilingContextFaker faker;
+    faker.NodeIoNum(test_params.hasGroupList ? 4 : 3, 2).IrInstanceNum({1, 1, 1});
     faker.SetOpType("FlatQuant")
         .OutputShapes({&test_params.out_shape, &test_params.scale_shape})
         .CompileInfo(&compile_info)
@@ -214,14 +215,12 @@ TEST_P(FlatQuantArch35Tiling, flat_quant_arch35_tiling)
         .TilingData(param.get())
         .Workspace(ws_size);
     if (test_params.hasGroupList) {
-        faker.NodeIoNum(4, 2)
-            .IrInstanceNum({1, 1, 1})
+        faker
             .InputShapes(
                 {&test_params.x_shape, &test_params.p1_shape, &test_params.p2_shape, &test_params.group_list_shape})
             .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND);
     } else {
-        faker.NodeIoNum(3, 2).IrInstanceNum({1, 1, 1}).InputShapes(
-            {&test_params.x_shape, &test_params.p1_shape, &test_params.p2_shape});
+        faker.InputShapes({&test_params.x_shape, &test_params.p1_shape, &test_params.p2_shape});
     }
     auto holder = faker.Build();
 
