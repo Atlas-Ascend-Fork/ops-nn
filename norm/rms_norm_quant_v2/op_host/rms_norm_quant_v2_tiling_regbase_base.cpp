@@ -539,7 +539,7 @@ bool RmsNormQuantV2RegbaseTilingBase::CheckInputDtype()
                                                "The dtypes of input scales1 and input scales2 must be the same");
         return false;
     }
-    if (tilingParams.hasZeroPoints1 && tilingParams.hasZeroPoints2 && (zeroPoints1Dtype != zeroPointsDtype)) {
+    if (tilingParams.hasZeroPoints1 && tilingParams.hasZeroPoints2 && (zeroPoints1Dtype != zeroPoints2Dtype)) {
         std::string dtypeMsg = ToString(zeroPoints1Dtype) + " and " + ToString(zeroPoints2Dtype);
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             context_->GetNodeName(), "zero_points1 and zero_points2", dtypeMsg.c_str(),
