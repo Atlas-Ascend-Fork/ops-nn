@@ -102,7 +102,7 @@
 
 ## 约束说明
 
-- <term>Ascend 950PR&950DT系列产品</term>：支持ND（dim0=N、dim1=C、后导维为归一化轴R；图模式下NCHW/NCDHW标签会被框架归一化下发或直接透传，NCDHW为5D标签、内存布局与ND相同，布局一致）与NHWC（C=最后一维，前导维N·H·W展平为归一化轴，任意rank≥2、C无上限）两类布局。OpDef虽声明动态shape/rank支持（infershape对未知rank早退），但tiling要求shape全为确定正值：任一维为负（含未知动态维）报“dynamic shape dim is not supported in tiling”拒绝，须在入图前具体化为静态shape。
+- <term>Ascend 950PR&950DT系列产品</term>：支持ND（dim0=N、dim1=C、后导维为归一化轴R；图模式下NCHW/NCDHW标签会被框架归一化下发或直接透传，NCDHW为5D标签、内存布局与ND相同，布局一致）与NHWC（C=最后一维，前导维N·H·W展平为归一化轴，任意rank≥2、C无上限）两类布局。构图时可声明未知维度或未知秩。执行 tiling 时须取得具体尺寸，各维大小须为正数。若 tiling 收到负维（含未知维度标记），则返回 `GRAPH_FAILED`。
 - **其余产品（<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>等）：grads/x支持NCHW/NHWC/NC1HWC0/NCDHW（5D场景NDC1HWC0），rank由格式固定（4D/5D/6D），通道轴随格式；统计量与输出和grads同format。其中<term>Atlas A2系列产品</term>及<term>Atlas A3系列产品</term>支持BFLOAT16；<term>Atlas 200I/500 A2推理产品</term>仅支持NC1HWC0/NCHW（4D，不支持NHWC/NCDHW/NDC1HWC0与BFLOAT16），Atlas推理系列产品不支持BFLOAT16。
 - x的shape、数据类型与布局格式必须与grads一致。
 - batch_mean/batch_variance恒为FLOAT32，元素数必须等于grads的通道数C（ND为dim1，NHWC为最后一维）。
