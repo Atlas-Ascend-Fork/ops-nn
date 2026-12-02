@@ -576,7 +576,7 @@ static void RunAdaLayerNormGrad950Tiling(gert::StorageShape& input0_shape, gert:
     ASSERT_EQ(tiling_context->GetBlockDim(), blockDimExpect);
     ASSERT_EQ(ws_size->GetSize(), 1U);
     const size_t* wsData = reinterpret_cast<const size_t*>(ws_size->GetData());
-    // workspace = sys workspace (from lib api) + usrWorkspaceSize (blockNum*colAlignV*workspaceNum*4)
+    // The expected total includes both the library workspace and the template-specific user workspace.
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(tiling_context->GetPlatformInfo());
     ASSERT_EQ(wsData[0], static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize()) + workspaceExpect);
 }
@@ -641,12 +641,10 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_cutd_batch_split)
     gert::StorageShape output3_shape = {{4096}, {4096}};
     gert::StorageShape output4_shape = {{4096}, {4096}};
 
-    // large col 4096 forces cutD (cutN cannot host a row), batch-split => tier3 => key 310,
-    // workspace = blockNum*colAlignV*2*4
+    // CutD batch split uses 64 cores and writes column gradients directly to the outputs.
     RunAdaLayerNormGrad950Tiling(input0_shape, input1_shape, input2_shape, input3_shape, input4_shape, input5_shape,
                                  input6_shape, output0_shape, output1_shape, output2_shape, output3_shape,
-                                 output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 310, 64, 64 * 4096 * 2 * 4,
-                                 ASCEND_950_UB_SIZE);
+                                 output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 310, 64, 0, ASCEND_950_UB_SIZE);
 }
 
 TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_cutd_row_split)
@@ -664,12 +662,10 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_cutd_row_split)
     gert::StorageShape output3_shape = {{4096}, {4096}};
     gert::StorageShape output4_shape = {{4096}, {4096}};
 
-    // batch 1, row 1 < coreNum 64 => blockNum=1, large col 4096 cutD => tier4 => key 410,
-    // workspace = blockNum*colAlignV*(2+2*1)*4
+    // One row computes the input gradient while 64 cores share the 4096 columns without user workspace.
     RunAdaLayerNormGrad950Tiling(input0_shape, input1_shape, input2_shape, input3_shape, input4_shape, input5_shape,
                                  input6_shape, output0_shape, output1_shape, output2_shape, output3_shape,
-                                 output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 410, 1, 1 * 4096 * (2 + 2 * 1) * 4,
-                                 ASCEND_950_UB_SIZE);
+                                 output4_shape, ge::DT_FLOAT, ge::DT_FLOAT, 410, 64, 0, ASCEND_950_UB_SIZE);
 }
 
 TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_cutd_dinner_length_reject)

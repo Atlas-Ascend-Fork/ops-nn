@@ -34,7 +34,7 @@ static constexpr uint32_t BFLOAT16_DTYPE_KEY = 4;
 static constexpr uint32_t BFLOAT16_FLOAT_DTYPE_KEY = 5;
 static constexpr int64_t CUT_N_PER_ROW_FP32_BUFFER_NUM = 3;
 static constexpr int64_t CUT_N_PER_ROW_RSTD_MEAN_BYTES = 2 * BLOCK_NUMBER * FP32_SIZE;
-static constexpr int64_t CUT_N_SCALE_BUFFER_NUM = 3;
+static constexpr int64_t CUT_N_SCALE_BUFFER_NUM = 5;
 static constexpr int64_t CUT_N_FIXED_BUFFER_NUM = 11;
 // cutD fixed part: rstd/mean scalar queues (2*BLOCK_NUMBER*FP32_SIZE) + tmpBuf (V_LENGTH*2+2 floats = 520 B).
 // Both are independent of dInnerLength and covered by CUT_D_FIXED_BYTES.
@@ -263,8 +263,12 @@ ge::graphStatus AdaLayerNormGradArch35Tiling::DoOpTiling()
         nAvailInUb = (nAvailInUb / seq) * seq;
     }
     const int64_t workspaceNum = (isBatchSplit && (!b16Output || wholeBatchTile)) ? 2 : (2 + 2 * batch);
-    const uint64_t usrWorkspaceSize = static_cast<uint64_t>(blockNum) * colAlignV * workspaceNum * FP32_SIZE;
-
+    const uint64_t usrWorkspaceSize = cutDPath ? 0 :
+                                                 static_cast<uint64_t>(blockNum) * colAlignV * workspaceNum * FP32_SIZE;
+    if (cutDPath) {
+        // Wide tensors also distribute the independent column gradients over cores.
+        blockNum = std::max(blockNum, std::min(coreNum, CeilDiv(col, int64_t{64})));
+    }
     td_.set_batch(batch);
     td_.set_seq(seq);
     td_.set_row(row);
