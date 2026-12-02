@@ -121,7 +121,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>epsilon (double)</td>
       <td>Input</td>
       <td>Value added to the denominator to ensure numerical stability. Corresponds to `epsilon` in the formula.</td>
-      <td><ul><li>The value of epsilon must be greater than or equal to zero.</li><li>The recommended value is 1e-6.</li></ul></td>
+      <td><ul><li>The value of epsilon must be a finite value greater than or equal to zero.</li><li>The recommended value is 1e-6.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -269,7 +269,9 @@ aclnnStatus aclnnAddRmsNorm(
 ## Constraints
 
 - Boundary value scenarios
-  - When the input is Inf, the output is Inf.
+  - When the input contains Inf, Inf propagates by input position and reduction row: Inf in `x1`/`x2` propagates element-wise to `xOut`; `gamma` is not involved in the residual or `rstdOut`.
+  - When a residual (`x1`+`x2`) row contains Inf (or the mean of squares of that row overflows to Inf), `rstdOut` of that row is 0, and `yOut` of that row is NaN at the positions where the residual is Inf, 0 at the other positions when `gamma` is finite, and NaN at the positions where `gamma` is Inf; rows without Inf are not affected.
+  - When only `gamma` contains Inf (with a finite residual), `rstdOut` and `xOut` are not affected, and `yOut` is Inf at the corresponding positions.
   - When the input is NaN, the output is NaN.
 
 - The supported combinations of inputs x1, x2, gamma, yOut, rstdOut, and xOut are as follows:

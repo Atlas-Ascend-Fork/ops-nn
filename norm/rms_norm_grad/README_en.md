@@ -31,8 +31,10 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  dg_i = \frac{x_i}{\operatorname{Rms}(\mathbf{x})} dy_i
+  dgamma_q=\sum_{p}(dy_{p,q} * x_{p,q} * rstd_p)
   $$
+
+  where `p` is the non-normalization (row) index and the summation runs over all rows for the same normalization position `q`; `rstd` is the reciprocal of the root mean square computed in the forward pass (1/Rms(x)).
 
 ## Parameters
 
@@ -69,7 +71,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>rstd</td>
       <td>Input</td>
-      <td>Intermediate computation result of the forward operator, corresponding to the reciprocal of `Rms(x)` in the formula. The shape must satisfy rstd_shape = x_shape\[0:n\], where n < x_shape.dims() and n is consistent with gamma.</td>
+      <td>Intermediate computation result of the forward operator, corresponding to the reciprocal of `Rms(x)` in the formula. Based on the non-normalization dimensions (leading dimensions) of `x`, trailing dimensions of size 1 can be removed or appended. For details, see Constraints.</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -100,6 +102,10 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- The shapes of `dy`, `x`, and `dx` must be the same; the shape of `dgamma` must be the same as that of `gamma`.
+- The rank of `gamma` must not exceed that of `x`. If `gamma` has rank `j`, its shape must exactly match the last `j` dimensions of `x`: when the shape of `x` is [A1,...,Ai,R1,...,Rj], the shape of `gamma` must be [R1,...,Rj].
+- `rstd` is based on the non-normalization dimensions [A1,...,Ai] of `x`; trailing dimensions of size 1 can be removed or appended.
+
 <term>Atlas inference products</term>: The data volume of the normalization dimensions [R1,...,Rj] (R1×...×Rj× the number of bytes of a single element) must be greater than or equal to 32 Bytes.
 
 ## Invocation Description
@@ -107,4 +113,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_rms_norm_grad](examples/test_aclnn_rms_norm_grad.cpp) | Invoke the RmsNormGrad operator through the [aclnnRmsNormGrad](docs/aclnnRmsNormGrad_en.md) API. |
-| Graph mode | [test_geir_rms_norm_grad](examples/test_geir_rms_norm_grad.cpp) | Invoke the RmsNormGrad operator by building a graph through the [Ascend IR](docs/ascendirRmsNormGrad_en.md). |
+| GE graph mode | [test_geir_rms_norm_grad](examples/test_geir_rms_norm_grad.cpp) | Invoke the RmsNormGrad operator by building a graph through the [Ascend IR](docs/ascendirRmsNormGrad_en.md). |

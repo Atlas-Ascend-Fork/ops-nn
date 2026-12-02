@@ -29,8 +29,10 @@
   $$
 
   $$
-  dg_i = \frac{x_i}{\operatorname{Rms}(\mathbf{x})} dy_i
+  dgamma_q=\sum_{p}(dy_{p,q} * x_{p,q} * rstd_p)
   $$
+
+  其中`p`为非归一化维（行）下标，对同一归一化位置`q`的所有行求和；`rstd`为正向计算的均方根倒数（1/Rms(x)）。
 
 ## 参数说明
 
@@ -67,7 +69,7 @@
     <tr>
       <td>rstd</td>
       <td>输入</td>
-      <td>正向算子的中间计算结果，对应公式中的`Rms(x)`的倒数。shape需要满足rstd_shape = x_shape\[0:n\]，n < x_shape.dims()，n与gamma一致。</td>
+      <td>正向算子的中间计算结果，对应公式中的`Rms(x)`的倒数。以`x`的非归一化维（前几维）为基准，可在末尾删除或补充大小为1的维度，详见约束说明。</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
@@ -98,11 +100,15 @@
 
 ## 约束说明
 
-<term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32 Bytes。
+- `dy`、`x`、`dx`的shape必须相同；`dgamma`的shape与`gamma`相同。
+- `gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
+- `rstd`以`x`的非归一化维[A1,...,Ai]为基准，可在末尾删除或补充大小为1的维度。
+
+<term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32Bytes。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                        |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_rms_norm_grad](examples/test_aclnn_rms_norm_grad.cpp) | 通过[aclnnRmsNormGrad](docs/aclnnRmsNormGrad.md)接口方式调用RmsNormGrad算子。 |
-| 图模式 | [test_geir_rms_norm_grad](examples/test_geir_rms_norm_grad.cpp) | 通过[Ascend IR](docs/ascendirRmsNormGrad.md)构图方式调用RmsNormGrad算子。 |
+| aclnn API  | [test_aclnn_rms_norm_grad](examples/test_aclnn_rms_norm_grad.cpp) | 通过[aclnnRmsNormGrad](docs/aclnnRmsNormGrad.md)接口方式调用RmsNormGrad算子。 |
+| GE图模式 | [test_geir_rms_norm_grad](examples/test_geir_rms_norm_grad.cpp) | 通过[Ascend IR](docs/ascendirRmsNormGrad.md)构图方式调用RmsNormGrad算子。 |

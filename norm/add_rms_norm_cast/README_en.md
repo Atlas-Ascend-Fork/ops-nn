@@ -24,13 +24,25 @@ English | [简体中文](./README.md)
   x_i=x1_{i}+x2_{i}
   $$
 
+  On Ascend 950PR/Ascend 950DT series products, the normalization result is computed and output in FLOAT32, and then cast to the low-precision output:
+
   $$
-  y_2=\operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  y_1=\operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
   $$
-  y_1=float(y_2)
+  y_2=cast(y_1)
   $$
+
+  On other supported products (such as the Ascend 910B series), intermediate computations such as squaring and reduction use FLOAT32, and the normalization result is output in the input dtype:
+
+  $$
+  y_2=\operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
+  $$
+
+  The source of `y1` depends on the input dtype and code path:
+  - FLOAT16 input: the gamma multiplication is performed in FLOAT16, and `y1` is `y2` cast to FLOAT32 (`y1`=`float(y2)`).
+  - BFLOAT16 input: the gamma multiplication is performed in FLOAT32 and the result is rounded to BFLOAT16 as `y2`. On most paths, `y1` is `y2` cast to FLOAT32 (`y1`=`float(y2)`); on the single-row path (each core processes one row that fits in UB at once, for example BFLOAT16 input on the A2/A3 series), `y1` directly outputs the FLOAT32 result and `y2` is the BFLOAT16 rounded cast of `y1` (`y2`=`cast(y1)`), in which case `y1` keeps higher precision than `float(y2)`.
 
 ## Parameters
 
@@ -74,28 +86,28 @@ English | [简体中文](./README.md)
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
-      <td><ul><li>The value added to the denominator to ensure numerical stability and prevent division-by-zero errors, corresponding to eps in the formula.</li><li>The default value is 1e-6.</li></ul></td>
+      <td><ul><li>The value added to the denominator to ensure numerical stability and prevent division-by-zero errors. It must be a finite value greater than or equal to zero, corresponding to epsilon in the formula.</li><li>The default value is 1e-6.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
     <tr>
       <td>y1</td>
       <td>Output</td>
-      <td>The output data after type conversion following normalization, the output `y1` in the formula.</td>
+      <td>On Ascend 950PR/Ascend 950DT series products, this is the FLOAT32 normalization output; on other products, this is `y2` cast to FLOAT32 (`float(y2)`), except that on the single-row path with BFLOAT16 input this is the FLOAT32 normalization result itself (higher precision than `float(y2)`). The output `y1` in the formula.</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y2</td>
       <td>Output</td>
-      <td>The output data after normalization, the output `y2` in the formula.</td>
+      <td>On Ascend 950PR/Ascend 950DT series products, this is `y1` cast to the input dtype; on other products, this is the normalization result output in the input dtype (intermediate computations such as squaring and reduction use FLOAT32). The output `y2` in the formula.</td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstd</td>
       <td>Output</td>
-      <td>The standard deviation of x, the output `Rms(x)` in the formula.</td>
+      <td>The reciprocal of the standard deviation of x, the output `1/Rms(x)` in the formula.</td>
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>

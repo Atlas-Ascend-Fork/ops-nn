@@ -70,7 +70,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
-      <td><ul><li>A value added to the denominator to ensure numerical stability and prevent division-by-zero errors, corresponding to `eps` in the formula.</li><li>Default value: 1e-6.</li></ul></td>
+      <td><ul><li>A value added to the denominator to ensure numerical stability and prevent division-by-zero errors. The value must be greater than or equal to zero, corresponding to `eps` in the formula.</li><li>Default value: 1e-6.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -111,5 +111,5 @@ None.
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_inplace_add_rms_norm](examples/test_aclnn_inplace_add_rms_norm.cpp) | Invokes the InplaceAddRmsNorm operator through the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface. |
-| Graph mode | -  | Invokes the InplaceAddRmsNorm operator by building a graph through the [operator IR](op_graph/inplace_add_rms_norm_proto.h).         |
+| aclnn API  | [test_aclnn_inplace_add_rms_norm](examples/test_aclnn_inplace_add_rms_norm.cpp) | Invokes the InplaceAddRmsNorm operator through the [aclnnInplaceAddRmsNorm](docs/aclnnInplaceAddRmsNorm_en.md) interface. |
+| GE graph mode | -  | Invokes the InplaceAddRmsNorm operator by building a graph through the [operator IR](op_graph/inplace_add_rms_norm_proto.h).         |

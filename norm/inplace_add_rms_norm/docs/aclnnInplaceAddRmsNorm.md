@@ -87,7 +87,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>x1Ref（aclTensor*）</td>
       <td>输入/输出</td>
       <td>表示用于Add计算的第一个输入和归一化后的最终输出结果。分别对应公式中的`x1Ref`和`RmsNorm(x)`。</td>
-      <td>不支持空Tensor。</td>
+      <td><ul><li>不支持空Tensor。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -97,7 +97,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>x2Ref（aclTensor*）</td>
       <td>输入/输出</td>
       <td>表示用于Add计算的第二个输入和Add计算的结果。分别对应公式中的`x2Ref`和`x`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape需要与`x1Ref`保持一致。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape需要与`x1Ref`保持一致。</li><li>数据类型需要与`x1Ref`保持一致。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -107,7 +107,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
       <td>表示RmsNorm的缩放因子（权重）。对应公式中的`gamma`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape需要与`x1Ref`后几维保持一致，后几维为`x1Ref`需要norm的维度。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>shape需要与`x1Ref`后几维保持一致，后几维为`x1Ref`需要norm的维度。</li><li>数据类型需要与`x1Ref`保持一致。</li><li>支持转置、切片等非连续视图，但Tensor描述符须一致：storageDims须覆盖视图跨度，storageDims与strides不匹配的不一致描述符不支持。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -117,7 +117,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>表示添加到分母中的值，以确保数值稳定。对应公式中的`epsilon`。</td>
-      <td>建议值为1e-6。</td>
+      <td>取值需要为有限值且大于等于零，建议值为1e-6。`epsilon`以FLOAT32精度参与计算，绝对值小于FLOAT32最小非规格化数的负值会窄化为-0.0并按不小于0处理。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -126,7 +126,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
     <tr>
       <td>rstdOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示归一化后的标准差的倒数。对应公式中的`Rms(x)`的倒数。</td>
+      <td>表示归一化后的标准差的倒数。对应公式中的`1/Rms(x)`。</td>
       <td><ul><li>不支持空Tensor。</li><li>维度数与`x1Ref`保持一致，其中不需要norm的维度（`x1Ref`的维度减去`gamma`的维度后的前几维）与`x1Ref`对应维度保持一致，需要norm的维度（与`gamma`维度数相同的后几维）均为1。`rstdOut` shape与`x1Ref` shape、`gamma` shape关系举例：若`x1Ref` shape为(2,3,4,8)，`gamma` shape为(8)，则`rstdOut` shape为(2,3,4,1)；若`x1Ref` shape为(2,3,4,8)，`gamma` shape为(4,8)，则`rstdOut` shape为(2,3,1,1)。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -189,7 +189,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>输入或输出的数据类型不在支持的范围之内。</td>
+      <td>输入或输出的数据类型或数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
@@ -243,10 +243,22 @@ aclnnStatus aclnnInplaceAddRmsNorm(
 
 ## 约束说明
 
+- `x1Ref`、`x2Ref`、`gamma`的数据类型必须一致。
+- `x1Ref`、`x2Ref`、`gamma`、`rstdOut`的shape中每一维大小都不大于INT32的最大值2147483647。
+- 输入shape不支持-1/-2动态维标记：图模式构图期传播的动态维度不构成运行时合法输入，具体shape各维必须大于等于0（0维场景见空Tensor说明，负值维度第一段接口返回561002）。
 - 空Tensor说明：
   - 支持`x1Ref`、`x2Ref`、`gamma`、`rstdOut`**同时**为空Tensor（shape中存在0，不等同于空指针或标量）的场景：此时两段接口均返回成功且不执行计算（空转），输出不写入数据。
+  <!-- npu="A3,910b,310p" id13 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：除上述同时为空场景外，输入或输出任一维度为0时，第一段接口返回561002。
+  <!-- end id13 -->
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：支持非归一化维度均大于0、归一化维度含0的空归约场景——此时`x1Ref`、`x2Ref`、`gamma`为空Tensor（数据不写入），`rstdOut`非空且全部元素为NaN；非归一化维度含0时返回561002。
+  <!-- end id14 -->
 - 边界值场景说明：
-  - 当输入是Inf时，输出为Inf。
+  - 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`x2Ref`（Add结果）；`gamma`不参与残差与`rstdOut`的计算。
+  - 残差（`x1`+`x2`）某行含Inf（或该行平方均值溢出为Inf）时，该行`rstdOut`为0，该行`x1Ref`的归一化结果在残差为Inf的位置为NaN，其余位置在`gamma`为有限值时为0、在`gamma`为Inf的位置为NaN；不含Inf的行不受影响。
+  - 仅`gamma`含Inf（残差为有限值）时，`rstdOut`与`x2Ref`不受影响，`x1Ref`的归一化结果在对应位置为Inf。
+  - 归约平方和以FLOAT32精度累加：当残差（`x1`+`x2`）的幅值超过约1.84e19（FLOAT32最大值的平方根）时，平方和溢出为Inf，此时该行`rstdOut`为0、`x1Ref`的归一化输出为0。
   - 当输入是NaN时，输出为NaN。
 - 确定性计算：
   - aclnnInplaceAddRmsNorm默认确定性实现。

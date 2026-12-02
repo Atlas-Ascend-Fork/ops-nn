@@ -21,7 +21,7 @@ English | [简体中文](./README.md)
 - Formula:
 
   $$
-  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
 ## Parameters
@@ -57,13 +57,6 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>Optional attribute</td>
-      <td><ul><li>Value added to the denominator to ensure numerical stability, corresponding to eps in the formula.</li><li>The default value is 1e-6.</li></ul></td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>Output</td>
       <td>Final output after normalization, that is, `RmsNorm(x)` in the formula.</td>
@@ -76,6 +69,13 @@ English | [简体中文](./README.md)
       <td>Reciprocal of the standard deviation after normalization, that is, the reciprocal of `Rms(x)` in the formula.</td>
       <td>FLOAT32</td>
       <td>ND</td>
+    </tr>
+    <tr>
+      <td>epsilon</td>
+      <td>Optional attribute</td>
+      <td><ul><li>Value added to the denominator to ensure numerical stability, corresponding to epsilon in the formula.</li><li>The default value is 1e-6.</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
     </tr>
   </tbody></table>
 
@@ -92,4 +92,4 @@ English | [简体中文](./README.md)
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_rms_norm](examples/test_aclnn_rms_norm.cpp) | Calls the RmsNorm operator through the [aclnnRmsNorm](docs/aclnnRmsNorm_en.md) interface. |
-| Graph mode | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | Calls the RmsNorm operator by constructing a graph through [Ascend IR](docs/ascendir_RmsNorm_en.md). |
+| GE graph mode | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | Calls the RmsNorm operator by constructing a graph through [Ascend IR](docs/ascendir_RmsNorm_en.md). |

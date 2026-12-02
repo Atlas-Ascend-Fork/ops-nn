@@ -119,7 +119,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>表示添加到分母中的值，以确保数值稳定。对应公式中的`epsilon`。</td>
-      <td><ul><li>epsilon的值需要大于等于零。</li><li>建议值为1e-6。</li><li>该参数实际按float32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</li></ul></td>
+      <td><ul><li>epsilon的值需要为有限值且大于等于零。</li><li>建议值为1e-6。</li><li>该参数实际按float32精度承载：绝对值小于约1.4e-45的数值会下溢为±0（此时与传入0.0的行为一致），绝对值介于约1.4e-45与约1.18e-38之间的数值以非规格化数形式承载（非零但精度下降）。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -267,8 +267,10 @@ aclnnStatus aclnnAddRmsNorm(
 ## 约束说明
 
 - 边界值场景说明
-  - 当输入是Inf时，输出为Inf。
-  - 当输入是NaN时，输出为NaN。
+- 当输入含Inf时，Inf按输入位置与归约行传播：`x1`/`x2`中的Inf按元素位置传播到`xOut`；`gamma`不参与残差与`rstdOut`的计算。
+- 残差（`x1`+`x2`）某行含Inf（或该行平方均值溢出为Inf）时，该行`rstdOut`为0，该行`yOut`在残差为Inf的位置为NaN，其余位置在`gamma`为有限值时为0、在`gamma`为Inf的位置为NaN；不含Inf的行不受影响。
+- 仅`gamma`含Inf（残差为有限值）时，`rstdOut`与`xOut`不受影响，`yOut`在对应位置为Inf。
+- 当输入是NaN时，输出为NaN。
 
 - 输入x1、x2、gamma、yOut、rstdOut、xOut支持的组合如下所示：
 

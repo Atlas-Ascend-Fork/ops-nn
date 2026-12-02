@@ -89,7 +89,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>x1Ref(aclTensor*)</td>
       <td>Input/Output</td>
       <td>Represents the first input for the Add computation and the final output after normalization. Correspond to `x1Ref` and `RmsNorm(x)` in the formula respectively.</td>
-      <td>Does not support empty tensor.</td>
+      <td><ul><li>Does not support empty tensor.</li><li>Supports non-contiguous views such as transpose and slice, but the tensor descriptor must be consistent: storageDims must cover the view span, and inconsistent descriptors where storageDims does not match strides are not supported.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -99,7 +99,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>x2Ref (aclTensor*)</td>
       <td>Input/Output</td>
       <td>Represents the second input for the Add computation and the result of the Add computation. Correspond to `x2Ref` and `x` in the formula respectively.</td>
-      <td><ul><li>Does not support empty Tensor.</li><li>The shape must remain consistent with `x1Ref`.</li></ul></td>
+      <td><ul><li>Does not support empty Tensor.</li><li>The shape must remain consistent with `x1Ref`.</li><li>The data type must remain consistent with `x1Ref`.</li><li>Supports non-contiguous views such as transpose and slice, but the tensor descriptor must be consistent: storageDims must cover the view span, and inconsistent descriptors where storageDims does not match strides are not supported.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>gamma (aclTensor*)</td>
       <td>Input</td>
       <td>Scaling factor (weight) of RmsNorm. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Does not support empty Tensor.</li><li>The shape must remain consistent with the last few dimensions of `x1Ref`. These dimensions are the dimensions of `x1Ref` to be normed.</li></ul></td>
+      <td><ul><li>Does not support empty Tensor.</li><li>The shape must remain consistent with the last few dimensions of `x1Ref`. These dimensions are the dimensions of `x1Ref` to be normed.</li><li>The data type must remain consistent with `x1Ref`.</li><li>Supports non-contiguous views such as transpose and slice, but the tensor descriptor must be consistent: storageDims must cover the view span, and inconsistent descriptors where storageDims does not match strides are not supported.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -119,7 +119,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
       <td>epsilon (double)</td>
       <td>Input</td>
       <td>Value added to the denominator to ensure numerical stability. It is `epsilon` in the corresponding formula.</td>
-      <td>The recommended value is 1e-6.</td>
+      <td>The value must be a finite number greater than or equal to zero. The recommended value is 1e-6. `epsilon` is computed in FLOAT32 precision; negative values with an absolute value smaller than the smallest FLOAT32 subnormal number are narrowed to -0.0 and treated as not less than zero.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
     <tr>
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Reciprocal of the standard deviation after normalization. It is the reciprocal of `Rms(x)` in the corresponding formula.</td>
+      <td>Represents the reciprocal of the standard deviation after normalization. `1/Rms(x)` in the corresponding formula.</td>
       <td><ul><li>Does not support empty tensor.</li><li>The number of dimensions remains consistent with that of `x1Ref`, where the dimensions that do not need normalization (the first few dimensions obtained by subtracting the dimensions of `gamma` from those of `x1Ref`) remain consistent with the corresponding dimensions of `x1Ref`, and the dimensions that need normalization (the last few dimensions with the same number of dimensions as `gamma`) are all 1. Examples of the relationship between the shape of `rstdOut` and the shapes of `x1Ref` and `gamma`: If the shape of `x1Ref` is (2,3,4,8) and the shape of `gamma` is (8), the shape of `rstdOut` is (2,3,4,1). If the shape of `x1Ref` is (2,3,4,8) and the shape of `gamma` is (4,8), the shape of `rstdOut` is (2,3,1,1).</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -191,7 +191,12 @@ aclnnStatus aclnnInplaceAddRmsNorm(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type of the input or output is not in the supported range.</td>
+      <td>The data type or data format of the input or output is not in the supported range.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>The rank (number of dimensions) of the input/output does not meet the Constraints requirements (for example, the normalization dimensions of gamma and x1Ref are inconsistent, or the rank/prefix dims/tail dims of rstdOut do not satisfy the relationship with x1Ref and gamma), the shape relationship does not meet the Constraints requirements (for example, the shape of x2Ref is inconsistent with that of x1Ref), the epsilon value is a non-finite/negative value, or some of x1Ref, x2Ref, gamma, and rstdOut are empty tensors while the others are not.</td>
     </tr>
   </tbody></table>
 
@@ -240,8 +245,22 @@ aclnnStatus aclnnInplaceAddRmsNorm(
 
 ## Constraints
 
+- The data types of `x1Ref`, `x2Ref`, and `gamma` must be the same.
+- The size of each dimension in the shapes of `x1Ref`, `x2Ref`, `gamma`, and `rstdOut` must not be greater than the maximum INT32 value 2147483647.
+- The input shape does not support the -1/-2 dynamic dimension markers: dynamic dimensions propagated during graph-mode graph construction do not constitute valid runtime inputs, and each dimension of the concrete shape must be greater than or equal to 0 (for zero dimensions, see the empty tensor description; negative dimensions cause the first-phase API to return 561002).
+- Empty tensor description:
+  - The scenario where `x1Ref`, `x2Ref`, `gamma`, and `rstdOut` are **all** empty tensors at the same time (0 exists in the shape, which is not equivalent to a null pointer or scalar) is supported: in this case, both phases of the API return success without performing computation (no-op), and no data is written to the outputs.
+  <!-- npu="A3,910b,310p" id13 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas inference products</term>: except for the all-empty scenario above, when any input or output dimension is 0, the first-phase API returns 561002.
+  <!-- end id13 -->
+  <!-- npu="950" id14 -->
+  - <term>Ascend 950PR&950DT products</term>: the empty-reduction scenario where all non-normalization dimensions are greater than 0 and a normalization dimension contains 0 is supported — in this case `x1Ref`, `x2Ref`, and `gamma` are empty tensors (no data is written), and `rstdOut` is non-empty with all elements being NaN; when a non-normalization dimension contains 0, 561002 is returned.
+  <!-- end id14 -->
 - Boundary value scenario description:
-  - When the input is Inf, the output is Inf.
+  - When the input contains Inf, Inf propagates by input position and reduction row: Inf in `x1`/`x2` propagates element-wise to `x2Ref` (the Add result); `gamma` is not involved in the residual or `rstdOut`.
+  - When a residual (`x1`+`x2`) row contains Inf (or the mean of squares of that row overflows to Inf), `rstdOut` of that row is 0, and the normalized result in `x1Ref` of that row is NaN at the positions where the residual is Inf, 0 at the other positions when `gamma` is finite, and NaN at the positions where `gamma` is Inf; rows without Inf are not affected.
+  - When only `gamma` contains Inf (with a finite residual), `rstdOut` and `x2Ref` are not affected, and the normalized result in `x1Ref` is Inf at the corresponding positions.
+  - The reduction sum of squares is accumulated in FLOAT32 precision: when the magnitude of the residual (`x1`+`x2`) exceeds about 1.84e19 (the square root of the FLOAT32 maximum), the sum of squares overflows to Inf; in this case `rstdOut` of that row is 0 and the normalized output in `x1Ref` is 0.
   - When the input is NaN, the output is NaN.
 - Deterministic computation:
   - aclnnInplaceAddRmsNorm defaults to a deterministic implementation.

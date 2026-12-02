@@ -19,7 +19,7 @@
 - 计算公式：
 
   $$
-  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
 ## 参数说明
@@ -55,13 +55,6 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>可选属性</td>
-      <td><ul><li>添加到分母中的值，以确保数值稳定，对应公式中的eps。</li><li>默认值为1e-6。</li></ul></td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>输出</td>
       <td>表示进行归一化后的最终输出，公式中的`RmsNorm(x)`。</td>
@@ -75,13 +68,20 @@
       <td>FLOAT32</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>epsilon</td>
+      <td>可选属性</td>
+      <td><ul><li>添加到分母中的值，以确保数值稳定，值需要大于等于零，对应公式中的epsilon。</li><li>默认值为1e-6。</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
+    </tr>
   </tbody></table>
 
   - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：所有输入参数和输出参数的数据类型不支持BFLOAT16。
 
 ## 约束说明
 
-<term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32 Bytes。
+<term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32Bytes。
 
 <term>Ascend 950PR&950DT系列产品</term>：归一化后缀的元素数为0、非归一化维的元素数大于0时，`x`、`gamma`、`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维的元素数为0时，`y`和`rstd`均为空Tensor。`gamma`的shape仍须与`x`的归一化后缀一致。
 
@@ -90,4 +90,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_rms_norm](examples/test_aclnn_rms_norm.cpp) | 通过[aclnnRmsNorm](docs/aclnnRmsNorm.md)接口方式调用RmsNorm算子。 |
-| 图模式 | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | 通过[Ascend IR](docs/ascendir_RmsNorm.md)构图方式调用RmsNorm算子。 |
+| GE图模式 | [test_geir_rms_norm](examples/test_geir_rms_norm.cpp) | 通过[Ascend IR](docs/ascendir_RmsNorm.md)构图方式调用RmsNorm算子。 |

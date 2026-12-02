@@ -23,7 +23,7 @@
   $$
 
   $$
-  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
 ## 参数说明
@@ -66,13 +66,6 @@
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>可选属性</td>
-      <td><ul><li>添加到分母中的值，以确保数值稳定，用于防止除0错误，值需要大于等于零，对应公式中的eps。</li><li>默认值为1e-6。</li></ul></td>
-      <td>FLOAT</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>输出</td>
       <td>表示最后的输出，Device侧的aclTensor，对应公式中的`RmsNorm(x)`。</td>
@@ -93,7 +86,14 @@
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
-  </tbody></table>
+    <tr>
+      <td>epsilon</td>
+      <td>可选属性</td>
+      <td><ul><li>添加到分母中的值，以确保数值稳定，用于防止除0错误，值需要为有限值且大于等于零，对应公式中的epsilon。</li><li>默认值为1e-6。</li></ul></td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
+    </tbody></table>
 
   - <term>Atlas推理系列产品</term>：参数`x1`、`x2`、`gamma`、`y`、`x`的数据类型不支持BFLOAT16。
 
@@ -107,5 +107,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_add_rms_norm](examples/test_aclnn_add_rms_norm.cpp) | 通过[aclnnAddRmsNorm](docs/aclnnAddRmsNorm.md)接口方式调用AddRmsNorm算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/add_rms_norm_proto.h)构图方式调用AddRmsNorm算子。         |
+| aclnn API  | [test_aclnn_add_rms_norm](examples/test_aclnn_add_rms_norm.cpp) | 通过[aclnnAddRmsNorm](docs/aclnnAddRmsNorm.md)接口方式调用AddRmsNorm算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/add_rms_norm_proto.h)构图方式调用AddRmsNorm算子。         |

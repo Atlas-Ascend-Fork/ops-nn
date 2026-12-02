@@ -126,7 +126,7 @@ aclnnStatus aclnnAddRmsNormCast(
       <td>epsilon (double)</td>
       <td>Input</td>
       <td>Value added to the denominator to ensure numerical stability. Refers to `epsilon` in the corresponding formula.</td>
-      <td>Recommended value: 1e-6.</td>
+      <td>The value must be a finite value greater than or equal to zero. Recommended value: 1e-6.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -227,7 +227,7 @@ aclnnStatus aclnnAddRmsNormCast(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>The input and output do not meet the requirements in the preceding parameter description.</td>
+      <td>The input and output do not meet the requirements in the preceding parameter description or Constraints, for example, a dimension in the shape is greater than the maximum INT32 value 2147483647, or the shape/data type relationships do not meet the Constraints.</td>
     </tr>
   </tbody></table>
 
@@ -282,7 +282,9 @@ aclnnStatus aclnnAddRmsNormCast(
 
 - Boundary value scenario description:
   - Currently, the empty tensor use case is not supported when the total number of elements in non-Norm dimensions is greater than 0 and the total number of elements in the Norm dimension is 0.
-  - When the input is Inf, the output is Inf.
+  - When the input contains Inf, Inf propagates by input position and reduction row: Inf in `x1`/`x2` propagates element-wise to `xOut`; `gamma` is not involved in the residual or `rstdOut`.
+  - When a residual (`x1`+`x2`) row contains Inf (or the mean of squares of that row overflows to Inf), `rstdOut` of that row is 0, and `y1Out` and `y2Out` of that row are NaN at the positions where the residual is Inf, 0 at the other positions when `gamma` is finite, and NaN at the positions where `gamma` is Inf; rows without Inf are not affected.
+  - When only `gamma` contains Inf (with a finite residual), `rstdOut` and `xOut` are not affected, and `y1Out` and `y2Out` are Inf at the corresponding positions.
   - When the input is NaN, the output is NaN.
 
 - Deterministic computation:

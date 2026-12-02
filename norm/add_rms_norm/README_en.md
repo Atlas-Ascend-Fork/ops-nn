@@ -25,7 +25,7 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
 ## Parameters
@@ -68,13 +68,6 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>Optional attribute</td>
-      <td><ul><li>Value added to the denominator to ensure numerical stability and prevent division-by-zero errors. The value must be greater than or equal to zero, corresponding to eps in the formula.</li><li>Default value: 1e-6.</li></ul></td>
-      <td>FLOAT</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>Output</td>
       <td>Final output, an aclTensor on the device, corresponding to `RmsNorm(x)` in the formula.</td>
@@ -95,6 +88,13 @@ English | [简体中文](./README.md)
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
+    <tr>
+      <td>epsilon</td>
+      <td>Optional attribute</td>
+      <td><ul><li>Value added to the denominator to ensure numerical stability and prevent division-by-zero errors. The value must be a finite value greater than or equal to zero, corresponding to epsilon in the formula.</li><li>Default value: 1e-6.</li></ul></td>
+      <td>FLOAT</td>
+      <td>-</td>
+    </tr>
   </tbody></table>
 
   - <term>Atlas inference products</term>: the data types of the parameters `x1`, `x2`, `gamma`, `y`, and `x` do not support BFLOAT16.
@@ -109,5 +109,5 @@ None
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn invocation  | [test_aclnn_add_rms_norm](examples/test_aclnn_add_rms_norm.cpp) | Invokes the AddRmsNorm operator through the [aclnnAddRmsNorm](docs/aclnnAddRmsNorm_en.md) interface. |
-| Graph-mode invocation | -  | Invokes the AddRmsNorm operator through graph construction with the [operator IR](op_graph/add_rms_norm_proto.h).         |
+| aclnn API  | [test_aclnn_add_rms_norm](examples/test_aclnn_add_rms_norm.cpp) | Invokes the AddRmsNorm operator through the [aclnnAddRmsNorm](docs/aclnnAddRmsNorm_en.md) interface. |
+| GE graph mode | -  | Invokes the AddRmsNorm operator through graph construction with the [operator IR](op_graph/add_rms_norm_proto.h).         |

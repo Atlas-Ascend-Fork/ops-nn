@@ -29,7 +29,7 @@
   - 正向公式：
 
   $$
-  \operatorname{RmsNorm}(x_i)=\frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+eps}
+  \operatorname{RmsNorm}(x_i)=\frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * g_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
   - 反向推导：
@@ -39,8 +39,10 @@
   $$
 
   $$
-  dg_i = \frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * dy_i
+  dgamma_q=\sum_{p}(dy_{p,q} * x_{p,q} * rstd_p)
   $$
+
+  其中`p`为非归一化维（行）下标，对同一归一化位置`q`的所有行求和；`rstd`为正向计算的均方根倒数（1/Rms(x)）。
 
 ## 函数原型
 
@@ -99,7 +101,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>空Tensor支持条件见约束说明。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>2-8</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -109,17 +111,17 @@ aclnnStatus aclnnRmsNormGrad(
       <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>2-8</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>rstd（aclTensor*）</td>
       <td>输入</td>
       <td>表示正向算子的中间计算结果，对应公式中的`1/Rms(x)`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape需要满足rstd_shape = x_shape[0:n]，n < x_shape.dims()，n与`gamma`的n一致。</li></ul></td>
+      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape需要满足rstd_shape = x_shape[0:n]（n < x_shape.dims()，n与`gamma`的n一致），以`x`的非归一化维（前几维）为基准，可在末尾删除或补充大小为1的维度。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-7</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -129,7 +131,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape需要满足gamma_shape = x_shape[n:], n < x_shape.dims()。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>1-7</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
@@ -139,17 +141,17 @@ aclnnStatus aclnnRmsNormGrad(
       <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>2-8</td>
+      <td>1-8</td>
       <td>×</td>
     </tr>
     <tr>
       <td>dgammaOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示`gamma`的梯度，对应公式中的`dg`。</td>
+      <td>表示`gamma`的梯度，对应公式中的`dgamma`。</td>
       <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`gamma`的shape保持一致。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-7</td>
+      <td>1-8</td>
       <td>×</td>
     </tr>
     <tr>
@@ -206,12 +208,12 @@ aclnnStatus aclnnRmsNormGrad(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>输入或输出的数据类型不在支持范围之内。</td>
+      <td>输入或输出的数据类型（含各参数数据类型的组合不在支持的数据类型说明组合内）或数据格式不在支持范围之内。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>参数不满足参数说明中的要求。</td>
+      <td>参数不满足参数说明及约束说明中的要求（如shape关系、维度数、空Tensor支持条件等）。</td>
     </tr>
   </tbody></table>
 
@@ -261,11 +263,16 @@ aclnnStatus aclnnRmsNormGrad(
 ## 约束说明
 
 <!-- npu="A3,910b,310p" id13 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>和<term>Atlas推理系列产品</term>在非归一化维度含0时，第一段接口返回561002。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：非归一化维度含0时，第一段接口返回561002。
 <!-- end id13 -->
 <!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT系列产品</term>支持归一化维度均大于0、非归一化维度含0的场景。`dy`、`x`、`rstd`和`dxOut`为空Tensor，`gamma`非空，`dgammaOut`按`gamma`的shape输出全0。
+- <term>Ascend 950PR&950DT系列产品</term>：归一化维度均大于0、非归一化维度含0的场景下，`dy`、`x`、`rstd`和`dxOut`为空Tensor，`gamma`非空，`dgammaOut`按`gamma`的shape输出全0。
 <!-- end id14 -->
+- `dy`、`x`、`dxOut`的shape必须相同；`dgammaOut`的shape与`gamma`相同。
+- `gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
+- `rstd`以`x`的非归一化维[A1,...,Ai]为基准，可在末尾删除或补充大小为1的维度。
+- `gamma`的各维（即归一化维度）大小必须大于0，含0时第一段接口返回561002（各产品一致）；非归一化维度含0的支持情况见上方产品差异说明。
+- 输入shape不支持-1/-2动态维标记：图模式构图期传播的动态维度不构成运行时合法输入，`dy`、`x`、`rstd`、`gamma`的具体shape各维必须大于等于0（0维支持条件见上方产品差异说明，负值维度第一段接口返回561002）。
 
 <!-- npu="310p" id8 -->
 - <term>Atlas推理系列产品</term>：归一化维的总数据量（即`gamma`各维度大小之积×单个元素字节数）必须大于等于32字节。
@@ -367,7 +374,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     }
 
     // 调用aclCreateTensor接口创建aclTensor
-    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCDHW,
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                               shape.data(), shape.size(), *deviceAddr);
     return 0;
 }

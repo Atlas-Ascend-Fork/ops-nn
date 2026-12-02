@@ -105,7 +105,7 @@ aclnnStatus aclnnRmsNorm(
       <td>epsilon (double)</td>
       <td>Input</td>
       <td>Value added to the variance to avoid division by zero. Corresponds to `epsilon` in the corresponding formula.</td>
-      <td>Default value: 1e-6.</td>
+      <td>The value must be greater than or equal to zero. Default value: 1e-6.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
