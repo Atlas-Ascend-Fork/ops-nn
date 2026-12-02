@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdint>
 #include <initializer_list>
 #include <map>
 #include <string>
@@ -25,6 +26,8 @@
 using namespace std;
 
 namespace {
+
+constexpr int64_t kAboveDimLimit = static_cast<int64_t>(INT32_MAX) + 1;
 
 struct GemmSymmTilingParam {
     string caseName;
@@ -341,6 +344,60 @@ static const GemmSymmTilingParam kCases[] = {
      16,
      1,
      1},
+    {"k_at_dim_limit",
+     {1, INT32_MAX},
+     {INT32_MAX, 1},
+     {1, 1},
+     {1, 1},
+     true,
+     1.0F,
+     1.0F,
+     false,
+     false,
+     "full",
+     ge::DT_FLOAT16,
+     ge::GRAPH_SUCCESS,
+     1,
+     INT32_MAX},
+    {"reject_k_above_dim_limit",
+     {kAboveDimLimit, 1},
+     {1, kAboveDimLimit},
+     {1, 1},
+     {1, 1},
+     true,
+     1.0F,
+     1.0F,
+     true,
+     true,
+     "full",
+     ge::DT_FLOAT16,
+     ge::GRAPH_FAILED},
+    {"reject_m_above_dim_limit",
+     {kAboveDimLimit, 0},
+     {0, kAboveDimLimit},
+     {kAboveDimLimit, kAboveDimLimit},
+     {kAboveDimLimit, kAboveDimLimit},
+     true,
+     1.0F,
+     1.0F,
+     false,
+     false,
+     "full",
+     ge::DT_FLOAT16,
+     ge::GRAPH_FAILED},
+    {"reject_batch_above_dim_limit",
+     {kAboveDimLimit, 1, 1},
+     {kAboveDimLimit, 1, 1},
+     {kAboveDimLimit, 1, 1},
+     {kAboveDimLimit, 1, 1},
+     true,
+     1.0F,
+     1.0F,
+     false,
+     false,
+     "full",
+     ge::DT_FLOAT16,
+     ge::GRAPH_FAILED},
     {"reject_fp32",
      {32, 16},
      {16, 32},

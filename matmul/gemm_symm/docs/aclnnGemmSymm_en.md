@@ -245,7 +245,7 @@ aclnnStatus aclnnGemmSymm(
       <td>The rank is not 2 or 3, or the ranks of a, b, y, and a provided c do not match.</td>
     </tr>
     <tr>
-      <td>m is not greater than 0, k is less than 0, or the shape of b or y does not match a.</td>
+      <td>m, k, or batch is outside its valid range, or the shape of b or y does not match a.</td>
     </tr>
     <tr>
       <td>fillMode is not a null pointer and is not "full".</td>
@@ -315,7 +315,8 @@ aclnnStatus aclnnGemmSymm(
   <!-- end id11 -->
 
 - FLOAT16 and BFLOAT16 are supported. The format is ND and the rank is 2 or 3. a, b, c, and y must use the same data type in one call. For rank 3, the leading dimension is the batch, and the batch of a, b, c, and y must match.
-- m must be greater than 0. k may be 0. When k is 0 or α is 0, the matmul is skipped and the output is β × C. If β is also 0, the output is all zeros.
+- The range of m is `[1, INT32_MAX]`. The range of k and batch is `[0, INT32_MAX]`. `INT32_MAX` is the maximum signed 32-bit integer value.
+- When k is 0 or α is 0, the matmul is skipped and the output is β × C. If β is also 0, the output is all zeros.
 - c is required when β is not 0. The caller must guarantee that A @ B is symmetric. When β is not 0, symmetry of the output also depends on C being symmetric.
 - y is an independent output. c is not updated in place.
 - fillMode accepts only a null pointer or "full".
