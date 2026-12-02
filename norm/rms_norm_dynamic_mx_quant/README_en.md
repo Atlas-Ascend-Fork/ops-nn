@@ -72,7 +72,7 @@ English | [简体中文](./README.md)
 
     - Computes the block scaling factor: $S_{ue8m0}^b=2^{E_{int}^b}$
     - Computes the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-    - Applies the final step of quantization: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^n)$
+    - Applies the final step of quantization: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
 
 ## Parameters
 
