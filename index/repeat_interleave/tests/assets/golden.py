@@ -26,6 +26,29 @@ __golden__ = {
 }
 
 
+def _torch_repeat_interleave(input, repeats, dim=None):
+    input_is_numpy = isinstance(input, np.ndarray)
+    if input_is_numpy:
+        input = torch.from_numpy(np.ascontiguousarray(input))
+    if isinstance(repeats, np.ndarray):
+        repeats = torch.from_numpy(np.ascontiguousarray(repeats))
+    elif isinstance(repeats, np.integer):
+        repeats = int(repeats)
+    if isinstance(dim, np.integer):
+        dim = int(dim)
+
+    signed_dtypes = {"uint16": "int16", "uint32": "int32", "uint64": "int64"}
+    original_dtype = input.dtype
+    dtype_name = str(original_dtype).rsplit(".", 1)[-1]
+    signed_name = signed_dtypes.get(dtype_name)
+    if signed_name is not None:
+        input = input.contiguous().view(getattr(torch, signed_name))
+    result = torch.repeat_interleave(input, repeats, dim)
+    if signed_name is not None:
+        result = result.view(original_dtype)
+    return result.numpy() if input_is_numpy else result
+
+
 def repeat_interleave_golden(x, repeats, *, axis=1000, **kwargs):
     """
     Golden function for repeat_interleave.
@@ -41,14 +64,13 @@ def repeat_interleave_golden(x, repeats, *, axis=1000, **kwargs):
     """
     import torch
 
-    output_shapes = kwargs.get("output_shapes", [[]])
-    output_shape = output_shapes[0] if output_shapes else []
+    axis_val = int(np.asarray(axis).reshape(-1)[0])
+    axis_val = len(x.shape) - 1 if axis_val == 1000 else axis_val % len(x.shape)
 
-    repeats_val = repeats.item() if isinstance(repeats, np.ndarray) else repeats
-    axis_val = axis % len(x.shape)
-
-    if output_shape and repeats_val != output_shape[axis_val]:
-        repeats_val = output_shape[axis_val]
+    if isinstance(repeats, np.ndarray):
+        repeats_val = torch.from_numpy(np.ascontiguousarray(repeats.reshape(-1)))
+    else:
+        repeats_val = repeats
 
     dtypes = {"uint64": "int64", "uint16": "int16", "uint32": "int32"}
     if x.dtype.name in dtypes.keys():
@@ -62,7 +84,7 @@ def repeat_interleave_golden(x, repeats, *, axis=1000, **kwargs):
     else:
         x_torch = torch.from_numpy(input_x)
 
-    res_torch = torch.repeat_interleave(x_torch, repeats_val, axis_val)
+    res_torch = _torch_repeat_interleave(x_torch, repeats_val, axis_val)
 
     if input_dtype.name == "bfloat16":
         return res_torch.view(torch.int16).numpy().view(x.dtype)
@@ -77,7 +99,7 @@ def aclnn_repeat_interleave_golden(self, repeats, outputSize=0, out=None, **kwar
     """
     input = self
     repeats = repeats
-    return torch.repeat_interleave(input, repeats)
+    return _torch_repeat_interleave(input, repeats)
 
 
 def aclnn_repeat_interleave_int_golden(
@@ -91,7 +113,7 @@ def aclnn_repeat_interleave_int_golden(
     input = self
     if hasattr(repeats, "item"):
         repeats = repeats.item()
-    return torch.repeat_interleave(input, repeats)
+    return _torch_repeat_interleave(input, repeats)
 
 
 def aclnn_repeat_interleave_int_with_dim_golden(
@@ -107,7 +129,7 @@ def aclnn_repeat_interleave_int_with_dim_golden(
         repeats = repeats.item()
     if hasattr(dim, "item"):
         dim = dim.item()
-    return torch.repeat_interleave(input, repeats, dim)
+    return _torch_repeat_interleave(input, repeats, dim)
 
 
 def aclnn_repeat_interleave_tensor_golden(repeats, outputSize=0, out=None, **kwargs):
@@ -132,7 +154,7 @@ def aclnn_repeat_interleave_with_dim_golden(
     repeats = repeats
     if hasattr(dim, "item"):
         dim = dim.item()
-    return torch.repeat_interleave(input, repeats, dim)
+    return _torch_repeat_interleave(input, repeats, dim)
 
 
 def torch_repeat_interleave_golden(input, repeats, dim, **kwargs):
@@ -141,4 +163,4 @@ def torch_repeat_interleave_golden(input, repeats, dim, **kwargs):
     Parameters follow @torch.repeat_interleave(input, repeats, dim).
     All the input Tensors are torch.Tensor.
     """
-    return torch.repeat_interleave(input, repeats, dim)
+    return _torch_repeat_interleave(input, repeats, dim)
