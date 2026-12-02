@@ -489,7 +489,8 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
                     .c_str());
             return false;
         }
-        if (x1Scale->GetViewShape().GetDimNum() != 2 || x2Scale->GetViewShape().GetDimNum() != 2 ||
+        if (x1Scale->GetViewShape().GetDimNum() != static_cast<size_t>(NUM_TWO) ||
+            x2Scale->GetViewShape().GetDimNum() != static_cast<size_t>(NUM_TWO) ||
             x1Scale->GetViewShape().GetDim(0) != m || x1Scale->GetViewShape().GetDim(1) != x1BatchDim ||
             x2Scale->GetViewShape().GetDim(0) != x1BatchDim || x2Scale->GetViewShape().GetDim(1) != n) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
