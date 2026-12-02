@@ -733,6 +733,28 @@ TEST_F(convolution_tbc_backward_test, case_tbc_backward_empty_input_and_weight)
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
+TEST_F(convolution_tbc_backward_test, case_tbc_backward_empty_input_fp16_self_fp32_bias)
+{
+    // 空 input、非空 self：gradBias 走 ReduceSum。self 为 FP16 而 gradBias 为 FP32 时，
+    // 归约必须先提升到 FP32（否则 FP16 求和超过 65504 直接变 Inf，后置 Cast 无法恢复）。
+    auto input_tensor_desc = TensorDesc({0, 1, 2}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto weight_tensor_desc = TensorDesc({1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto self_desc = TensorDesc({2, 1, 2}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto bias_desc = TensorDesc({2}, ACL_FLOAT16, ACL_FORMAT_ND);
+    int64_t pad = 1;
+    int8_t cubeMathType = 1;
+    auto gradInput = TensorDesc({0, 1, 2}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto gradWeight = TensorDesc({1, 2, 2}, ACL_FLOAT16, ACL_FORMAT_NCL);
+    auto gradBias = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnConvTbcBackward,
+                        INPUT(self_desc, input_tensor_desc, weight_tensor_desc, bias_desc, pad, cubeMathType),
+                        OUTPUT(gradInput, gradWeight, gradBias));
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 TEST_F(convolution_tbc_backward_test, ascend950_test_case_tbc_backward_by3d)
 {
     op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
