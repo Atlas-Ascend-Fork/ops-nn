@@ -40,15 +40,11 @@ __global__ __aicore__ void foreach_log10(GM_ADDR x, GM_ADDR y, GM_ADDR workspace
         return;
     }
 
-    GET_TILING_DATA_WITH_STRUCT(ForeachLog10TilingData, tilingData, tiling);
-
-    const ForeachLog10TilingData* tilingLocal = &tilingData;
-
     if constexpr (schMode == static_cast<uint32_t>(ForeachLog10TilingKey::TILING_KEY_FLOAT)) {
-        NsForeachLog10::Process<float>(x, y, tilingLocal);
+        NsForeachLog10::Process<float>(x, y, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachLog10TilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachLog10::Process<half>(x, y, tilingLocal);
+        NsForeachLog10::Process<half>(x, y, tilingGm);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachLog10TilingKey::TILING_KEY_BF16)) {
-        NsForeachLog10::Process<bfloat16_t>(x, y, tilingLocal);
+        NsForeachLog10::Process<bfloat16_t>(x, y, tilingGm);
     }
 }
