@@ -17,6 +17,7 @@
 
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
 
 using namespace std;
 
@@ -37,6 +38,19 @@ TEST_F(l2_nanmedian_test, case_001_self_out_shape_not_euqal)
     uint64_t workspaceSize = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_nanmedian_test, regbase_accepts_scalar_and_single_element_vector)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    for (const auto& shape : std::vector<std::vector<int64_t>>{{}, {1}}) {
+        SCOPED_TRACE(shape.size());
+        auto selfTensor = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto outTensor = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnNanMedian, INPUT(selfTensor), OUTPUT(outTensor));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
 }
 
 TEST_F(l2_nanmedian_test, empty_self_rejects_invalid_output_shape)
