@@ -192,6 +192,62 @@ TEST_F(LpNormV2Test, lp_norm_v2_infer_shape_dynamic_fp32_p_2_keepdim_true)
     ASSERT_EQ(Ops::Base::ToString(*outputDesc), Ops::Base::ToString(expectedOutputShape));
 }
 
+TEST_F(LpNormV2Test, lp_norm_v2_unknown_rank_explicit_axis_keeps_unknown_rank)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("LpNormV2");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferShapeFunc = opImpl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::Shape xShape = {-2};
+    gert::Shape outputShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1}, {1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&outputShape})
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<float>(2.0)},
+                                  {"axes", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({0})},
+                                  {"keepdim", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-12f)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+    const auto* result = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
+    ASSERT_NE(result, nullptr);
+    gert::Shape expected = {-2};
+    EXPECT_EQ(Ops::Base::ToString(*result), Ops::Base::ToString(expected));
+}
+
+TEST_F(LpNormV2Test, lp_norm_v2_unknown_rank_empty_axes_without_keepdim_is_scalar)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("LpNormV2");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferShapeFunc = opImpl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    gert::Shape xShape = {-2};
+    gert::Shape outputShape = {};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1}, {1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&outputShape})
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<float>(2.0)},
+                                  {"axes", Ops::NN::AnyValue::CreateFrom<vector<int64_t>>({})},
+                                  {"keepdim", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-12f)}})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+    const auto* result = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
+    ASSERT_NE(result, nullptr);
+    gert::Shape expected = {};
+    EXPECT_EQ(Ops::Base::ToString(*result), Ops::Base::ToString(expected));
+}
+
 TEST_F(LpNormV2Test, lp_norm_v2_infer_shape_dynamic_fp32_p_neg_2_keepdim_false)
 {
     fe::PlatformInfo platformInfo;

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
+#include "util/shape_util.h"
 
 namespace ops {
 static constexpr size_t INDEX_AXES = 1;
@@ -34,6 +35,15 @@ static ge::graphStatus InferShape4LpNormV2(gert::InferShapeContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, axes);
     const bool* keepdim = attrs->GetAttrPointer<bool>(INDEX_KEEPDIM);
     OP_CHECK_NULL_WITH_CONTEXT(context, keepdim);
+
+    if (Ops::Base::IsUnknownRank(*xShape)) {
+        if (axes->GetSize() == 0UL && !*keepdim) {
+            yShape->SetDimNum(0);
+        } else {
+            Ops::Base::SetUnknownRank(*yShape);
+        }
+        return ge::GRAPH_SUCCESS;
+    }
 
     std::vector<int64_t> yVec;
     std::vector<int64_t> newAxes;
