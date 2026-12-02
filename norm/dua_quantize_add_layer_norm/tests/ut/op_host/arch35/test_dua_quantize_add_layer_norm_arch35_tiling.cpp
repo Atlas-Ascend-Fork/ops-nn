@@ -33,6 +33,7 @@
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
 #include "../../../../op_host/arch35/dua_quantize_add_layer_norm_tiling_arch35.h"
+#include "../../../../op_kernel/arch35/dua_quantize_add_layer_norm_tiling_data.h"
 
 using namespace ut_util;
 using namespace std;
@@ -53,15 +54,24 @@ protected:
     static void TearDownTestCase() { std::cout << "DuaQuantizeAddLayerNormArch35Tiling TearDown" << std::endl; }
 };
 
-// 统一的用例夹具：A=1024, W=11264，9 输入 3 输出，bf16 输入 / int8,int8,bf16 输出。
-// axis 由调用方给出：-1 → Div，-65535 → Mul。
-// 返回 void：ASSERT_* 宏失败时展开为裸 `return;`，在带返回值的函数里无法编译。
-static void RunArch35Tiling(int64_t axisAttr, uint32_t& outKey)
-{
-    gert::StorageShape input_shape = {{1024, 1, 11264}, {1024, 1, 11264}};
-    gert::StorageShape gamma_shape = {{11264}, {11264}};
-    gert::StorageShape out_shape = {{1024, 1, 11264}, {1024, 1, 11264}};
+struct Arch35TilingResult {
+    uint32_t key = 0xFFFFFFFFu;
+    uint8_t isRowBlock = 0;
+    uint8_t rbPrefetch = 0;
+    int64_t aUbFactor = 0;
+    int64_t rUbFactor = 0;
+    int64_t rLoopCntTotal = 0;
+    int32_t usedCoreNum = 0;
+    int64_t rbYRowStride = 0;
+    int64_t rbXfBufSize = 0;
+};
 
+// 统一的 tiling 执行夹具：可指定 x/参数/输出的形状与 dtype，并按需读取 TilingData。
+// 返回 void：ASSERT_* 宏失败时展开为裸 `return;`，在带返回值的函数里无法编译。
+static void RunArch35TilingCase(int64_t axisAttr, gert::StorageShape inputShape, gert::StorageShape paramShape,
+                                gert::StorageShape outputShape, ge::DataType dtype, bool readTilingFields,
+                                Arch35TilingResult& result)
+{
     string compile_info_string = R"({
        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
@@ -110,23 +120,23 @@ static void RunArch35Tiling(int64_t axisAttr, uint32_t& outKey)
                       .SetOpType(op_type.c_str())
                       .NodeIoNum(9, 3)
                       .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1})
-                      .InputShapes({&input_shape, &input_shape, &gamma_shape, &gamma_shape, &gamma_shape, &gamma_shape,
-                                    &gamma_shape, &gamma_shape, &gamma_shape})
-                      .OutputShapes({&out_shape, &out_shape, &out_shape})
+                      .InputShapes({&inputShape, &inputShape, &paramShape, &paramShape, &paramShape, &paramShape,
+                                    &paramShape, &paramShape, &paramShape})
+                      .OutputShapes({&outputShape, &outputShape, &outputShape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(5, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(6, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(7, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(8, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(2)},
                                   {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axisAttr)},
                                   {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(0.01)},
@@ -144,21 +154,118 @@ static void RunArch35Tiling(int64_t axisAttr, uint32_t& outKey)
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    outKey = tiling_context->GetTilingKey();
+    result.key = tiling_context->GetTilingKey();
+    if (!readTilingFields) {
+        return;
+    }
+    auto* td = tiling_context->GetTilingData<DuaQuantizeAddLayerNormTilingData>();
+    ASSERT_NE(td, nullptr);
+    result.isRowBlock = td->isRowBlock;
+    result.rbPrefetch = td->rbPrefetch;
+    result.aUbFactor = td->aUbFactor;
+    result.rUbFactor = td->rUbFactor;
+    result.rLoopCntTotal = td->rLoopCntTotal;
+    result.usedCoreNum = td->usedCoreNum;
+    result.rbYRowStride = td->rbYRowStride;
+    result.rbXfBufSize = td->rbXfBufSize;
 }
 
-// axis=-1 → Div 量化。A=1024, W=11264：非空、非 group，落 base·Div
+static gert::StorageShape MakeShape(std::initializer_list<int64_t> dims) { return gert::StorageShape(dims, dims); }
+
+// axis=-1 → Div 量化。A=1024, W=11264：rLoopCntTotal>1，不进入 rowblock。
 TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_tiling_div)
 {
-    uint32_t key = 0xFFFFFFFFu;
-    RunArch35Tiling(-1, key);
-    EXPECT_EQ(key, KEY_BASE_DIV);
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({1024, 11264}), MakeShape({11264}), MakeShape({1024, 11264}), ge::DT_BF16, true,
+                        result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 0);
 }
 
-// axis=-65535 → Mul 量化，只有 isMulMode 位翻转
+// axis=-65535 → Mul 量化，只有 isMulMode 位翻转。
 TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_tiling_mul)
 {
-    uint32_t key = 0xFFFFFFFFu;
-    RunArch35Tiling(-65535, key);
-    EXPECT_EQ(key, KEY_BASE_MUL);
+    Arch35TilingResult result;
+    RunArch35TilingCase(-65535, MakeShape({1024, 11264}), MakeShape({11264}), MakeShape({1024, 11264}), ge::DT_BF16,
+                        true, result);
+    EXPECT_EQ(result.key, KEY_BASE_MUL);
+    EXPECT_EQ(result.isRowBlock, 0);
+}
+
+// base AR、整行驻留、W=1024 > 1：命中 rowblock 快路，预取未启用。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_rowblock_fast_path)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({1024, 1024}), MakeShape({1024}), MakeShape({1024, 1024}), ge::DT_BF16, true,
+                        result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 1);
+    EXPECT_EQ(result.rbPrefetch, 0);
+    EXPECT_GE(result.aUbFactor, 2);
+    EXPECT_EQ(result.rLoopCntTotal, 1);
+    EXPECT_GT(result.rbXfBufSize, 0);
+}
+
+// W=2400 时预取和非预取都能解出 aUb=2，命中 rowblock + 预取分支。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_rowblock_prefetch)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({1024, 2400}), MakeShape({2400}), MakeShape({1024, 2400}), ge::DT_BF16, true,
+                        result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 1);
+    EXPECT_EQ(result.rbPrefetch, 1);
+    EXPECT_GE(result.aUbFactor, 2);
+}
+
+// A=1, W=64：tile 工作量不足，rowblock break-even 回退原 BaseKernel。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_rowblock_small_tile_fallback)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({1, 64}), MakeShape({64}), MakeShape({1, 64}), ge::DT_BF16, true, result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 0);
+    EXPECT_EQ(result.aUbFactor, 1);
+    EXPECT_EQ(result.rbYRowStride, 0);
+    EXPECT_EQ(result.rbXfBufSize, 0);
+}
+
+// fp32 输入走 GetDTypeSizeOf 的 fp32 分支，同时命中 rowblock 快路。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_rowblock_fp32)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({1024, 1024}), MakeShape({1024}), MakeShape({1024, 1024}), ge::DT_FLOAT, true,
+                        result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 1);
+    EXPECT_GE(result.aUbFactor, 2);
+}
+
+// W==1 的 ARA 路径：axisNum=3，rowblock 门控关闭。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_ara_w1)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({64, 1}), MakeShape({1}), MakeShape({64, 1}), ge::DT_BF16, true, result);
+    EXPECT_EQ(result.key, KEY_BASE_DIV);
+    EXPECT_EQ(result.isRowBlock, 0);
+    EXPECT_EQ(result.rUbFactor, 1);
+    EXPECT_EQ(result.rLoopCntTotal, 1);
+}
+
+// A=8, W=11264：aOuter 较小且 rLoopCntTotal>1，命中 group 分支。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_group)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({8, 11264}), MakeShape({11264}), MakeShape({8, 11264}), ge::DT_BF16, false,
+                        result);
+    EXPECT_EQ(result.key, KEY_GROUP_DIV);
+}
+
+// A=0：空 tensor 分支。
+TEST_F(DuaQuantizeAddLayerNormArch35Tiling, dua_quantize_add_layer_norm_arch35_empty)
+{
+    Arch35TilingResult result;
+    RunArch35TilingCase(-1, MakeShape({0, 11264}), MakeShape({11264}), MakeShape({0, 11264}), ge::DT_BF16, false,
+                        result);
+    EXPECT_EQ(result.key, KEY_EMPTY);
 }
