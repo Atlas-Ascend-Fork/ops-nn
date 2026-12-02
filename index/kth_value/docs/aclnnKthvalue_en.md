@@ -249,6 +249,10 @@ aclnnStatus aclnnKthvalue(
 
 ## Constraints
 
+<!-- npu="A3,910b" id10 -->
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: When self has the BFLOAT16 data type, a dimension of size 1 specified by dim is not supported, that is, self.size(dim) = 1.
+<!-- end id10 -->
+
 - Deterministic computation:
   - aclnnKthvalue defaults to a deterministic implementation.
 

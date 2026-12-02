@@ -247,6 +247,10 @@ aclnnStatus aclnnKthvalue(
 
 ## 约束说明
 
+<!-- npu="A3,910b" id10 -->
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：当self的数据类型为BFLOAT16时，不支持dim指定维度的长度为1的场景，即self.size(dim) = 1。
+<!-- end id10 -->
+
 - 确定性计算：
   - aclnnKthvalue默认确定性实现。
 
