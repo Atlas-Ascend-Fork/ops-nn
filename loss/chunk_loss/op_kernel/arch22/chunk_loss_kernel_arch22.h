@@ -26,15 +26,30 @@
 #include "chunk_loss_cube_op.h"
 #include "chunk_loss_vec_op.h"
 
-namespace chunkloss {
+namespace NsChunkLoss {
 
 template <class Element, uint32_t TileM = kTileMDefault, bool kPreloadZ = true, bool kFullLoadH = true,
           bool kCallbackZ = false, bool kBatchZ = false, bool kWsNz = kWsNzDefault>
-class Kernel {
+class KernelChunkLoss {
 public:
     CHUNK_LOSS_DEVICE
-    Kernel() {}
+    KernelChunkLoss() {}
 
+#if defined(__CCE_KT_TEST__)
+    // Host/g++ kernel UT: in-class explicit specialization is invalid C++; use ASCEND_IS_*.
+    CHUNK_LOSS_DEVICE void operator()(Params const& params)
+    {
+        if ASCEND_IS_AIC {
+            CubeOp<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> cube;
+            cube.Process(params);
+        }
+        if ASCEND_IS_AIV {
+            VecOp<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> vec;
+            vec.Process(params);
+        }
+    }
+#else
+    // Device CCE: keep compile-time AIC/AIV specialization.
     template <int32_t CORE_TYPE = g_coreType>
     CHUNK_LOSS_DEVICE void operator()(Params const& params);
 
@@ -51,6 +66,7 @@ public:
         VecOp<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> vec;
         vec.Process(params);
     }
+#endif
 };
 
 template <class Element, uint32_t TileM = kTileMDefault, bool kPreloadZ = true, bool kFullLoadH = true,
@@ -59,10 +75,10 @@ CHUNK_LOSS_GLOBAL void Launch(uint64_t hardwareSyncAddr, Params params)
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
     AscendC::SetSyncBaseAddr(hardwareSyncAddr);
-    Kernel<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> op;
+    KernelChunkLoss<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> op;
     op(params);
 }
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif

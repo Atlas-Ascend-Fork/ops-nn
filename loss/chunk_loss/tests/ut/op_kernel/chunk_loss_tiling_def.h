@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <securec.h>
 
 #include "kernel_tiling/kernel_tiling.h"
 
@@ -42,7 +43,7 @@ struct ChunkLossTilingData {
 template <typename T>
 inline void InitChunkLossTilingData(uint8_t* tiling, T* const_data)
 {
-    memcpy(const_data, tiling, sizeof(T));
+    memcpy_s(const_data, sizeof(T), tiling, sizeof(T));
 }
 
 #ifndef GET_TILING_DATA_WITH_STRUCT

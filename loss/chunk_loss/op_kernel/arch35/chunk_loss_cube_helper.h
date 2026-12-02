@@ -9,7 +9,7 @@
  */
 
 /*!
- * \file chunk_loss_cube_helper.h
+ * \file cube_helper.h
  * \brief ChunkLoss arch35 Cube 基础原语封装
  *
  * 封装 Nd2Nz、LoadData、Mmad、Fixpipe 等 AscendC Cube 接口。
@@ -19,7 +19,7 @@
 
 #include "chunk_loss_common_arch35.h"
 
-namespace chunkloss {
+namespace NsChunkLoss {
 
 constexpr uint32_t kCubeBlock = 16;
 constexpr uint32_t kC0Fp16 = 16; // 32B / sizeof(half)
@@ -73,16 +73,14 @@ CHUNKLOSS_DEVICE void LoadL1ToL0Zn(const AscendC::LocalTensor<T>& dstL0, const A
                                    int32_t mSizeAlign, int32_t kSizeAlign, int32_t mFracStart, int32_t mFracCount)
 {
     AscendC::LoadData2DParamsV2 p;
+    p.mStartPosition = mFracStart;
     p.kStartPosition = 0;
-    p.ifTranspose = true;
-    p.mStep = 1;
+    p.mStep = mFracCount;
     p.kStep = kSizeAlign / static_cast<int32_t>(kC0Fp16);
     p.srcStride = mSizeAlign / 16;
-    p.dstStride = 1;
-    for (int32_t i = 0; i < mFracCount; ++i) {
-        p.mStartPosition = mFracStart + i;
-        AscendC::LoadData(dstL0[i * kSizeAlign * 16], srcL1, p);
-    }
+    p.dstStride = p.kStep;
+    p.ifTranspose = true;
+    AscendC::LoadData(dstL0, srcL1, p);
 }
 
 template <typename TC, typename TA, typename TB>
@@ -143,6 +141,6 @@ CHUNKLOSS_DEVICE void FixpipeUbSplitM(const AscendC::LocalTensor<float>& ub, con
     AscendC::Fixpipe<float, float, kFixpipeRowMajorUb>(ub, l0c, p);
 }
 
-} // namespace chunkloss
+} // namespace NsChunkLoss
 
 #endif

@@ -6,7 +6,7 @@
 - <term>Ascend 950PR&950DT系列产品</term>：支持
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3系列产品</term>：不支持
+- <term>Atlas A3系列产品</term>：支持
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
 - <term>Atlas A2系列产品</term>：支持
@@ -136,7 +136,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>[M, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>weight（const aclTensor*）</td>
@@ -153,7 +153,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>[V, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>labels（const aclTensor*）</td>
@@ -170,13 +170,13 @@ aclnnStatus aclnnChunkLoss(
       <td>INT64</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>alpha（double）</td>
       <td>输入</td>
       <td>loss的归一化乘子，对应公式中的alpha。</td>
-      <td>必须是有限数，且大于0。作为归一化乘子：mean归约时通常取有效token数的倒数；sum归约时取1。</td>
+      <td>必须是有限数，且大于0。sum归约时建议传入1.0；mean归约时通常取有效token数的倒数。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -221,7 +221,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>sumOut（aclTensor*）</td>
@@ -236,7 +236,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>[M]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>dH（aclTensor*）</td>
@@ -252,7 +252,7 @@ aclnnStatus aclnnChunkLoss(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>[M, H]</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize（uint64_t*）</td>
@@ -308,7 +308,7 @@ aclnnStatus aclnnChunkLoss(
       <td>hidden、weight、labels、loss、maxOut、sumOut或dH的数据类型不在支持的范围之内，或彼此不匹配。</td>
     </tr>
     <tr>
-      <td>hidden、weight或labels的数据格式不是ND，或Tensor非连续。</td>
+      <td>hidden、weight、labels、loss、maxOut、sumOut或dH的数据格式不是ND。</td>
     </tr>
     <tr>
       <td>hidden、weight、labels、loss、maxOut、sumOut或dH的维度不在支持的范围之内。</td>
@@ -374,14 +374,7 @@ aclnnStatus aclnnChunkLoss(
 - 不支持语言模型头bias，不支持label smoothing，不输出`weight`的梯度。
 - `labels`中非`ignoreIndex`的取值须落在$[0, V)$；越界行为未定义，由调用方保证。aclnn层不对label取值做逐元素拦截。
 - 支持输入/输出非连续Tensor：输入在内部转为连续后再计算，输出写回用户提供的Tensor视图。
-- 确定性计算：
-
-  <!-- npu="910b" id7 -->
-  - <term>Atlas A2系列产品</term>：Kernel 默认按确定性归约实现（禁止多写者 AtomicAdd；loss/dH 为私有 partial + 固定序归约）。是否另支持通过 aclrtSetSysParamOpt 切换未单独分支。
-  <!-- end id7 -->
-  <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：支持。开启确定性（如通过`aclrtSetSysParamOpt`设置`ACL_OPT_DETERMINISTIC`）后，Host tiling读取确定性开关，Kernel对`loss`/`dH`采用可复现的归约路径（私有 partial、有序归约或等价确定性累加），相同输入多次执行结果一致。
-  <!-- end id9 -->
+- 确定性说明：aclnnChunkLoss默认确定性实现。
 
 ## 调用示例
 

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 #include <gtest/gtest.h>
-#include "../../../op_host/chunk_loss_tiling.h"
+#include "../../../../op_host/chunk_loss_tiling.h"
 #include "log/log.h"
 #include "ut_op_common.h"
 #include "register/op_impl_registry.h"
@@ -56,13 +56,14 @@ static void FillPlatform(fe::PlatFormInfos& platformInfo, map<string, string>& s
 
 TEST_F(ChunkLossTiling, chunk_loss_tiling_fp16_small)
 {
+    // Ascend910B4 reports usable memory after reserving 256 bytes.
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
                           "Intrinsic_fix_pipe_l0c2out": false,
                           "Intrinsic_data_move_l12ub": true,
                           "Intrinsic_data_move_l0c2ub": true,
                           "Intrinsic_data_move_out2l1_nd2nz": false,
-                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032,
                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
                           "CORE_NUM": 48}
                           })";

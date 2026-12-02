@@ -5,7 +5,7 @@
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
 |  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
-|  <term>Atlas A3系列产品</term>  |     ×    |
+|  <term>Atlas A3系列产品</term>  |     √    |
 |  <term>Atlas A2系列产品</term>     |     √    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>     |     ×    |
@@ -122,7 +122,7 @@
     <tr>
       <td>alpha</td>
       <td>属性</td>
-      <td>loss的归一化乘子，对应公式中的alpha；须为有限数且大于0（mean时常取有效token数的倒数，sum时常取1）。</td>
+      <td>loss的归一化乘子，对应公式中的alpha；须为有限数且大于0，默认值为1.0（mean时常取有效token数的倒数，sum时常取1）。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -142,7 +142,7 @@
 - 归约方式固定为先对全部token的nll求和，再乘以`alpha`。多chunk调用时每段传入同一`alpha`，再将各段`loss`相加。
 - 不支持语言模型头bias，不支持label smoothing，不输出`weight`的梯度。
 - `labels`中非`ignore_index`的取值须落在$[0, V)$；越界行为未定义，由调用方保证。
-- 当前交付实现为arch22（Atlas A2 / ascend910b、ascend910_93）与arch35（Ascend 950 / ascend950）。
+- 当前交付实现为arch22（Atlas A2 / ascend910b，Atlas A3 / ascend910_93）与arch35（Ascend 950 / ascend950）。
 
 ## 调用说明
 

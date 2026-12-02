@@ -7,7 +7,7 @@ English | [简体中文](./README.md)
 | Product             |  Support  |
 |:-------------------------|:----------:|
 |  <term>Ascend 950PR&950DT products</term>   |     √    |
-|  <term>Atlas A3 products</term>  |     ×    |
+|  <term>Atlas A3 products</term>  |     √    |
 |  <term>Atlas A2 products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>     |     ×    |
@@ -124,7 +124,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>alpha</td>
       <td>Attribute</td>
-      <td>Multiplicative normalization factor of loss, corresponding to alpha in the formula; must be finite and greater than 0 (typically 1/valid_tokens for mean, 1 for sum).</td>
+      <td>Multiplicative normalization factor of loss, corresponding to alpha in the formula; must be finite and greater than 0, default 1.0 (typically 1/valid_tokens for mean, 1 for sum).</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -144,7 +144,7 @@ English | [简体中文](./README.md)
 - Reduction is fixed to summing nll over all tokens and then multiplying by `alpha`. For multi-chunk calls, pass the same `alpha` to each chunk and sum the chunk `loss` values.
 - Language-model head bias and label smoothing are not supported; the gradient of `weight` is not produced.
 - Non-`ignore_index` values in `labels` must lie in $[0, V)$; out-of-range behavior is undefined and must be guaranteed by the caller.
-- The currently delivered implementations are arch22 (Atlas A2 / ascend910b, ascend910_93) and arch35 (Ascend 950 / ascend950).
+- The currently delivered implementations are arch22 (Atlas A2 / ascend910b, Atlas A3 / ascend910_93) and arch35 (Ascend 950 / ascend950).
 
 ## Invocation Description
 

@@ -19,7 +19,6 @@
 #include <cmath>
 
 #include "chunk_loss.h"
-#include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "op_api/aclnn_util.h"
@@ -28,7 +27,6 @@
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
-#include "opdev/platform.h"
 #include "opdev/tensor_view_utils.h"
 
 using namespace op;
@@ -36,6 +34,8 @@ using namespace op;
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+static constexpr const char* kApiName = "aclnnChunkLossGetWorkspaceSize";
 
 static bool IsNdFormat(const aclTensor* tensor)
 {
@@ -64,11 +64,40 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
                    DFX_OUT(loss, maxOut, sumOut, dH));
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    if (hidden == nullptr || weight == nullptr || labels == nullptr || loss == nullptr || maxOut == nullptr ||
-        sumOut == nullptr || dH == nullptr || workspaceSize == nullptr || executor == nullptr) {
+
+    auto nullParam = [](const char* name) {
+        OP_LOGE(ACLNN_ERR_PARAM_NULLPTR, "%s: %s is nullptr", kApiName, name);
         return ACLNN_ERR_PARAM_NULLPTR;
+    };
+    if (hidden == nullptr) {
+        return nullParam("hidden");
+    }
+    if (weight == nullptr) {
+        return nullParam("weight");
+    }
+    if (labels == nullptr) {
+        return nullParam("labels");
+    }
+    if (loss == nullptr) {
+        return nullParam("loss");
+    }
+    if (maxOut == nullptr) {
+        return nullParam("maxOut");
+    }
+    if (sumOut == nullptr) {
+        return nullParam("sumOut");
+    }
+    if (dH == nullptr) {
+        return nullParam("dH");
+    }
+    if (workspaceSize == nullptr) {
+        return nullParam("workspaceSize");
+    }
+    if (executor == nullptr) {
+        return nullParam("executor");
     }
     if (!std::isfinite(alpha) || alpha <= 0.0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: alpha=%g must be finite and > 0", kApiName, alpha);
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto hType = hidden->GetDataType();
@@ -76,16 +105,28 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
         labels->GetDataType() != DataType::DT_INT64 || loss->GetDataType() != DataType::DT_FLOAT ||
         maxOut->GetDataType() != DataType::DT_FLOAT || sumOut->GetDataType() != DataType::DT_FLOAT ||
         dH->GetDataType() != hType) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "%s: dtype mismatch (hidden=%d weight=%d labels=%d loss=%d max=%d sum=%d dH=%d)", kApiName,
+                static_cast<int>(hType), static_cast<int>(weight->GetDataType()),
+                static_cast<int>(labels->GetDataType()), static_cast<int>(loss->GetDataType()),
+                static_cast<int>(maxOut->GetDataType()), static_cast<int>(sumOut->GetDataType()),
+                static_cast<int>(dH->GetDataType()));
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (!IsNdFormat(hidden) || !IsNdFormat(weight) || !IsNdFormat(labels) || !IsNdFormat(loss) || !IsNdFormat(maxOut) ||
         !IsNdFormat(sumOut) || !IsNdFormat(dH)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: all tensors must be ND format", kApiName);
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (hidden->GetViewShape().GetDimNum() != 2 || weight->GetViewShape().GetDimNum() != 2 ||
         labels->GetViewShape().GetDimNum() != 1 || loss->GetViewShape().GetDimNum() != 0 ||
         maxOut->GetViewShape().GetDimNum() != 1 || sumOut->GetViewShape().GetDimNum() != 1 ||
         dH->GetViewShape().GetDimNum() != 2) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "%s: rank mismatch (hidden=%zu weight=%zu labels=%zu loss=%zu max=%zu sum=%zu dH=%zu)", kApiName,
+                hidden->GetViewShape().GetDimNum(), weight->GetViewShape().GetDimNum(),
+                labels->GetViewShape().GetDimNum(), loss->GetViewShape().GetDimNum(),
+                maxOut->GetViewShape().GetDimNum(), sumOut->GetViewShape().GetDimNum(), dH->GetViewShape().GetDimNum());
         return ACLNN_ERR_PARAM_INVALID;
     }
     int64_t m = hidden->GetViewShape().GetDim(0);
@@ -94,6 +135,10 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
     if (m < 1 || h < 1 || v < 1 || weight->GetViewShape().GetDim(1) != h || labels->GetViewShape().GetDim(0) != m ||
         maxOut->GetViewShape().GetDim(0) != m || sumOut->GetViewShape().GetDim(0) != m ||
         dH->GetViewShape().GetDim(0) != m || dH->GetViewShape().GetDim(1) != h) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: shape relation invalid (M=%ld H=%ld V=%ld weight.H=%ld labels.M=%ld)",
+                kApiName, static_cast<long>(m), static_cast<long>(h), static_cast<long>(v),
+                static_cast<long>(weight->GetViewShape().GetDim(1)),
+                static_cast<long>(labels->GetViewShape().GetDim(0)));
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -109,9 +154,8 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
                   maxOutCont != nullptr && sumOutCont != nullptr && dHCont != nullptr,
               ACLNN_ERR_INNER_NULLPTR);
 
-    auto result = l0op::ChunkLoss(hiddenCont, weightCont, labelsCont, static_cast<float>(alpha), ignoreIndex,
-                                  const_cast<aclTensor*>(lossCont), const_cast<aclTensor*>(maxOutCont),
-                                  const_cast<aclTensor*>(sumOutCont), const_cast<aclTensor*>(dHCont), exec);
+    auto result = l0op::ChunkLoss(hiddenCont, weightCont, labelsCont, static_cast<float>(alpha), ignoreIndex, lossCont,
+                                  maxOutCont, sumOutCont, dHCont, exec);
     CHECK_RET(result != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     CHECK_RET(ViewCopyIfNeeded(lossCont, loss, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
