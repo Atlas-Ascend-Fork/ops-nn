@@ -13,6 +13,8 @@
 #include <iostream>
 #include <limits>
 
+#include "base/context_builder/op_infer_shape_context_builder.h"
+#include "graph/types.h"
 #include "kernel_run_context_facker.h"
 #include "register/op_impl_registry.h"
 #include "runtime/infer_shape_range_context.h"
@@ -117,7 +119,106 @@ decltype(gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows")->i
     EXPECT_NE(opImpl->infer_shape_range, nullptr);
     return opImpl->infer_shape_range;
 }
+
+gert::ContextHolder<gert::InferShapeContext> BuildShapeContext(SparseFillEmptyRowsRangeCase& inputs)
+{
+    return gert::OpInferShapeContextBuilder()
+        .OpType("SparseFillEmptyRows")
+        .OpName("SparseFillEmptyRows")
+        .IONum(kInputNum, kOutputNum)
+        .IOInstanceNum({1, 1, 1, 1}, {1, 1, 1, 1})
+        .OutputTensorDesc(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+        .OutputTensorDesc(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .OutputTensorDesc(2, ge::DT_BOOL, ge::FORMAT_ND, ge::FORMAT_ND)
+        .OutputTensorDesc(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+        .InputTensors(
+            {&inputs.indicesMinTensor, &inputs.valuesMinTensor, &inputs.denseShapeTensor, &inputs.defaultValueTensor})
+        .Build();
+}
 } // namespace
+
+TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeWithConstDenseShape)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    SparseFillEmptyRowsRangeCase inputs;
+    auto holder = BuildShapeContext(inputs);
+    auto* context = holder.GetContext();
+
+    ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputShape(kYIndicesOutputIdx), gert::Shape({-1, 2}));
+    EXPECT_EQ(*context->GetOutputShape(kYValuesOutputIdx), gert::Shape({-1}));
+    EXPECT_EQ(*context->GetOutputShape(kEmptyRowOutputIdx), gert::Shape({3}));
+    EXPECT_EQ(*context->GetOutputShape(kReverseIndexMapOutputIdx), gert::Shape({2}));
+}
+
+TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeWithUnknownIndicesRankAndNonConstDenseShape)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    SparseFillEmptyRowsRangeCase inputs;
+    inputs.SetIndicesShape({-2}, {-2});
+    inputs.denseShapeTensor.SetData(gert::TensorData(nullptr));
+    auto holder = BuildShapeContext(inputs);
+    auto* context = holder.GetContext();
+
+    ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(*context->GetOutputShape(kYIndicesOutputIdx), gert::Shape({-1, -1}));
+    EXPECT_EQ(*context->GetOutputShape(kYValuesOutputIdx), gert::Shape({-1}));
+    EXPECT_EQ(*context->GetOutputShape(kEmptyRowOutputIdx), gert::Shape({-1}));
+    EXPECT_EQ(*context->GetOutputShape(kReverseIndexMapOutputIdx), gert::Shape({-1}));
+}
+
+TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeRejectsInvalidRankOrMismatchedSizes)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    SparseFillEmptyRowsRangeCase inputs;
+    inputs.SetIndicesShape({2}, {2});
+    auto invalidRank = BuildShapeContext(inputs);
+    EXPECT_EQ(impl->infer_shape(invalidRank.GetContext()), ge::GRAPH_FAILED);
+
+    inputs.SetIndicesShape({5, 2}, {5, 2});
+    auto mismatchedSizes = BuildShapeContext(inputs);
+    EXPECT_EQ(impl->infer_shape(mismatchedSizes.GetContext()), ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeRejectsInvalidConstDenseShape)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    SparseFillEmptyRowsRangeCase wrongDtype;
+    wrongDtype.denseShapeTensor.SetDataType(ge::DT_INT32);
+    auto wrongDtypeHolder = BuildShapeContext(wrongDtype);
+    EXPECT_EQ(impl->infer_shape(wrongDtypeHolder.GetContext()), ge::GRAPH_FAILED);
+
+    SparseFillEmptyRowsRangeCase empty;
+    empty.SetDenseShapeElementNum(0);
+    auto emptyHolder = BuildShapeContext(empty);
+    EXPECT_EQ(impl->infer_shape(emptyHolder.GetContext()), ge::GRAPH_FAILED);
+}
+
+TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeRejectsNegativeDenseDimensions)
+{
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SparseFillEmptyRows");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    SparseFillEmptyRowsRangeCase inputs;
+    inputs.denseShapeData[0] = -2;
+    auto negativeRows = BuildShapeContext(inputs);
+    EXPECT_EQ(impl->infer_shape(negativeRows.GetContext()), ge::GRAPH_FAILED);
+
+    inputs.denseShapeData[0] = 3;
+    inputs.denseShapeData[1] = -4;
+    auto negativeColumns = BuildShapeContext(inputs);
+    EXPECT_EQ(impl->infer_shape(negativeColumns.GetContext()), ge::GRAPH_FAILED);
+}
 
 TEST_F(SparseFillEmptyRowsInfershapeTest, InferShapeRangeWithConstDenseShape)
 {
