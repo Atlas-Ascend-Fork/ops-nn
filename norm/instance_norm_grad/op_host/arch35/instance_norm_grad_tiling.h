@@ -55,6 +55,7 @@ TILING_DATA_FIELD_DEF(uint32_t, tmpParamBufBytes);  // 输入 dtype 的临时参
 TILING_DATA_FIELD_DEF(uint32_t, tileBytes);         // 每个流水缓冲(x/dy/pd_x,各双缓冲)的字节数
 TILING_DATA_FIELD_DEF(uint32_t, stage2BufBytes);    // stage2 每个 fp32 缓冲的字节数
 TILING_DATA_FIELD_DEF(uint32_t, stage2OutBufBytes); // stage2 输出 dtype 缓冲的字节数
+TILING_DATA_FIELD_DEF(uint32_t, mSplit);            // deterministic spatial partitions per NC task
 END_TILING_DATA_DEF;
 
 // Keys 101/102/301/302 all share the op's default tiling struct, so only the optype-level

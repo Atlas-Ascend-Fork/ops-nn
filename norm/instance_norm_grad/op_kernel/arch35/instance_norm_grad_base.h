@@ -33,6 +33,7 @@ protected:
     // 把 tiling 下发的字段搬进成员;缓冲字节数一律由 host 算定,内核不再自行推导尺寸。
     __aicore__ inline void LoadTilingFields(const InstanceNormGradTilingData* __restrict tiling)
     {
+        mSplit_ = tiling->mSplit;
         N_ = tiling->N;
         C_ = tiling->C;
         M_ = tiling->M;
@@ -86,6 +87,7 @@ protected:
         pdBetaGm_.SetGlobalBuffer((__gm__ T*)pd_beta, C_);
         dgammaWs_.SetGlobalBuffer((__gm__ float*)workspace, workSpaceSize_);
         dbetaWs_.SetGlobalBuffer((__gm__ float*)workspace + workSpaceSize_, workSpaceSize_);
+        dgammaCompWs_.SetGlobalBuffer((__gm__ float*)workspace + 2 * workSpaceSize_, workSpaceSize_);
     }
 
     __aicore__ inline void InitCommon(GM_ADDR dy, GM_ADDR x, GM_ADDR variance, GM_ADDR mean, GM_ADDR gamma,
@@ -109,14 +111,15 @@ protected:
         pipe_->InitBuffer(meanBuf_, paramBufBytes_);
         pipe_->InitBuffer(gammaBuf_, paramBufBytes_);
         pipe_->InitBuffer(rstdBuf_, paramBufBytes_);
+        pipe_->InitBuffer(rstdLoBuf_, paramBufBytes_);
         pipe_->InitBuffer(pdVarBuf_, paramBufBytes_);
         pipe_->InitBuffer(pdMeanBuf_, paramBufBytes_);
         pipe_->InitBuffer(accDgammaBuf_, paramBufBytes_);
         pipe_->InitBuffer(accDbetaBuf_, paramBufBytes_);
-        pipe_->InitBuffer(cDgammaBuf_, paramBufBytes_); // Kahan compensation, persisted across M-tiles
+        pipe_->InitBuffer(cDgammaBuf_, paramBufBytes_); // Low part, persisted across M-tiles
         pipe_->InitBuffer(cDbetaBuf_, paramBufBytes_);
-        pipe_->InitBuffer(cPdVarBuf_, paramBufBytes_);  // Kahan compensation for pdVar
-        pipe_->InitBuffer(cPdMeanBuf_, paramBufBytes_); // Kahan compensation for pdMean
+        pipe_->InitBuffer(cPdVarBuf_, paramBufBytes_);  // Low part of the dy*(x-mean) spatial sum
+        pipe_->InitBuffer(cPdMeanBuf_, paramBufBytes_); // Low part of the dy spatial sum
         // tmpParamBuf_ 两处都要用,不可按 dtype 条件分配:
         //   ① LoadOneParamToF32 的低精度分支(fp32 直落 fp32 缓冲,不经此);
         //   ② WritePartialOrOutput 的 N==1 分支——fp32 亦需它做 f32->T 的落盘暂存。
@@ -125,6 +128,9 @@ protected:
 
     __aicore__ inline uint32_t RowStrideT(uint32_t cLen) const
     {
+        if (C_ > 0 && C_ <= 3 && M_ >= 16384 && cLen == C_) {
+            return cLen;
+        }
         return CeilAlign(cLen * static_cast<uint32_t>(sizeof(T)), GetUbBlockSize()) / sizeof(T);
     }
 
@@ -153,7 +159,8 @@ protected:
         LoadOneParamToF32(meanGm_, n * C_ + cStart, cLen, meanBuf_.template Get<float>());
         LoadOneParamToF32(gammaGm_, cStart, cLen, gammaBuf_.template Get<float>());
         ComputeRstd((__local_mem__ float*)rstdBuf_.template Get<float>().GetPhyAddr(),
-                    (__local_mem__ float*)rstdBuf_.template Get<float>().GetPhyAddr(), cLen);
+                    (__local_mem__ float*)rstdBuf_.template Get<float>().GetPhyAddr(),
+                    (__local_mem__ float*)rstdLoBuf_.template Get<float>().GetPhyAddr(), cLen);
         ZeroF32((__local_mem__ float*)pdVarBuf_.template Get<float>().GetPhyAddr(), cLen);
         ZeroF32((__local_mem__ float*)pdMeanBuf_.template Get<float>().GetPhyAddr(), cLen);
         ZeroF32((__local_mem__ float*)accDgammaBuf_.template Get<float>().GetPhyAddr(), cLen);
@@ -210,6 +217,12 @@ protected:
     __aicore__ inline void CopyInTile(const GlobalTensor<T>& gm, const LocalTensor<T>& local, int64_t n,
                                       uint32_t mStart, uint32_t rows, int64_t cStart, uint32_t cLen)
     {
+        if (C_ > 0 && C_ <= 3 && M_ >= 16384 && cLen == C_) {
+            DataCopyExtParams params{1, static_cast<uint32_t>(rows * cLen * sizeof(T)), 0, 0, 0};
+            DataCopyPadExtParams<T> pad{false, 0, 0, static_cast<T>(0)};
+            DataCopyPad(local, gm[(n * M_ + mStart) * C_], params, pad);
+            return;
+        }
         int64_t baseOff = (n * M_ + mStart) * C_ + cStart;
         DataCopyExtParams params{static_cast<uint16_t>(rows), static_cast<uint32_t>(cLen * sizeof(T)),
                                  static_cast<uint32_t>((C_ - cLen) * sizeof(T)), 0, 0};
@@ -220,6 +233,11 @@ protected:
     __aicore__ inline void CopyOutPdx(const LocalTensor<T>& local, int64_t n, uint32_t mStart, uint32_t rows,
                                       int64_t cStart, uint32_t cLen)
     {
+        if (C_ > 0 && C_ <= 3 && M_ >= 16384 && cLen == C_) {
+            DataCopyExtParams params{1, static_cast<uint32_t>(rows * cLen * sizeof(T)), 0, 0, 0};
+            DataCopyPad(pdxGm_[(n * M_ + mStart) * C_], local, params);
+            return;
+        }
         int64_t baseOff = (n * M_ + mStart) * C_ + cStart;
         DataCopyExtParams params{static_cast<uint16_t>(rows), static_cast<uint32_t>(cLen * sizeof(T)), 0,
                                  static_cast<uint32_t>((C_ - cLen) * sizeof(T)), 0};
@@ -247,6 +265,7 @@ protected:
             DataCopyExtParams p{1, static_cast<uint32_t>(cLen * sizeof(float)), 0, 0, 0};
             DataCopyPad(dgammaWs_[n * C_ + cStart], accDg, p);
             DataCopyPad(dbetaWs_[n * C_ + cStart], accDb, p);
+            DataCopyPad(dgammaCompWs_[n * C_ + cStart], cDgammaBuf_.template Get<float>(), p);
             SyncMte3ToV();
         }
     }
@@ -294,8 +313,10 @@ protected:
         ZeroF32((__local_mem__ float*)cDb.GetPhyAddr(), cw);
         for (int64_t n = 0; n < reduceNCnt_; ++n) {
             AddWsRow(dgammaWs_, n * C_ + cStart, cw, accDg, cDg);
+            AddWsRow(dgammaCompWs_, n * C_ + cStart, cw, accDg, cDg);
             AddWsRow(dbetaWs_, n * C_ + cStart, cw, accDb, cDb);
         }
+        PipeBarrier<PIPE_V>();
         LocalTensor<T> out = s2OutBuf_.template Get<T>();
         CastF32ToT<T>((__local_mem__ float*)accDg.GetPhyAddr(), (__local_mem__ T*)out.GetPhyAddr(), cw);
         SyncVToMte3();
@@ -312,7 +333,7 @@ protected:
     // N 越大误差越回吐(误差 ~ N*eps*sum|x| 对 ~2*eps*sum|x|),等于把 Pass1 省下的精度丢掉;
     // 故同样施加 Kahan 补偿(含与 Pass1 一致的 nan-guard:补偿量为 nan 时清零,让和保持 inf)。
     __aicore__ inline void AddWsRow(const GlobalTensor<float>& ws, int64_t off, uint32_t cw,
-                                    const LocalTensor<float>& acc, const LocalTensor<float>& comp)
+                                    const LocalTensor<float>& acc, const LocalTensor<float>& comp, bool negate = false)
     {
         LocalTensor<float> in = s2InQue_.template AllocTensor<float>();
         DataCopyExtParams p{1, static_cast<uint32_t>(cw * sizeof(float)), 0, 0, 0};
@@ -324,27 +345,21 @@ protected:
         __local_mem__ float* inUb = (__local_mem__ float*)in.GetPhyAddr();
         __local_mem__ float* compUb = (__local_mem__ float*)comp.GetPhyAddr();
         uint16_t loopCnt = (cw + VL_FP32 - 1) / VL_FP32;
+        PipeBarrier<PIPE_V>();
         __VEC_SCOPE__
         {
-            RegTensor<float> a, b, c, kY, kT, kD, zeroReg;
-            MaskReg preg;
-            MaskReg nanMask;
-            uint32_t sreg = cw;
+            uint32_t remaining = cw;
             for (uint16_t i = 0; i < loopCnt; ++i) {
-                preg = UpdateMask<float>(sreg);
-                Duplicate(zeroReg, 0.0f, preg);
-                DataCopy(a, accUb + i * VL_FP32);
-                DataCopy(b, inUb + i * VL_FP32);
-                DataCopy(c, compUb + i * VL_FP32);
-                Sub(kY, b, c, preg);  // y = addend - compensation
-                Add(kT, a, kY, preg); // t = sum + y
-                Sub(kD, kT, a, preg); // d = t - sum
-                Sub(c, kD, kY, preg); // c = d - y (lost low-order part)
-                Compare<float, CMPMODE::EQ>(nanMask, c, c, preg);
-                Select(c, c, zeroReg, nanMask); // nan -> 0, keep sum at inf
-                Move(a, kT, preg);
-                DataCopy(accUb + i * VL_FP32, a, preg);
-                DataCopy(compUb + i * VL_FP32, c, preg);
+                MaskReg p = UpdateMask<float>(remaining);
+                FloatPair accPair, inputPair;
+                RegTensor<float> value;
+                DataCopy(accPair.hi, accUb + i * VL_FP32);
+                DataCopy(accPair.lo, compUb + i * VL_FP32);
+                DataCopy(value, inUb + i * VL_FP32);
+                PairSet(inputPair, value, p);
+                PairAdd(accPair, accPair, inputPair, p);
+                DataCopy(accUb + i * VL_FP32, accPair.hi, p);
+                DataCopy(compUb + i * VL_FP32, accPair.lo, p);
             }
         }
         s2InQue_.FreeTensor(in);
@@ -381,12 +396,12 @@ protected:
 
     GlobalTensor<T> dyGm_, xGm_, pdxGm_;
     GlobalTensor<T> varGm_, meanGm_, gammaGm_, pdGammaGm_, pdBetaGm_;
-    GlobalTensor<float> dgammaWs_, dbetaWs_;
+    GlobalTensor<float> dgammaWs_, dbetaWs_, dgammaCompWs_;
 
     TQue<QuePosition::VECIN, 2> inQueX_, inQueDy_;
     TQue<QuePosition::VECOUT, 2> outQuePdx_;
     TBuf<TPosition::VECCALC> meanBuf_, gammaBuf_, rstdBuf_;
-    TBuf<TPosition::VECCALC> pdVarBuf_, pdMeanBuf_, accDgammaBuf_, accDbetaBuf_, tmpParamBuf_;
+    TBuf<TPosition::VECCALC> rstdLoBuf_, pdVarBuf_, pdMeanBuf_, accDgammaBuf_, accDbetaBuf_, tmpParamBuf_;
     TBuf<TPosition::VECCALC> cDgammaBuf_, cDbetaBuf_, cPdVarBuf_, cPdMeanBuf_;
     // stage2 buffers
     TQue<QuePosition::VECIN, 2> s2InQue_;
@@ -395,6 +410,7 @@ protected:
     int64_t N_ = 0, C_ = 0, M_ = 1;
     int64_t cTile_ = 0, cTileNum_ = 1, taskNum_ = 0;
     uint32_t taskNumPerCore_ = 0, taskNumPerTailCore_ = 0, tailCore_ = 0, stage1CoreUsed_ = 0;
+    uint32_t mSplit_ = 1;
     uint32_t mUbTile_ = 0, mUbIterNum_ = 1, mUbTailNum_ = 0;
     int64_t reduceNCnt_ = 0, workSpaceSize_ = 0;
     uint32_t stage2CoreUsed_ = 0;
