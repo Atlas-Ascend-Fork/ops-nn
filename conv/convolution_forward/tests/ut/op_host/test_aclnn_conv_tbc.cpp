@@ -83,6 +83,45 @@ TEST_F(conv_tbc_test, test_convTbc_bias_dim_error)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// aclnnConvTbc 的公开张量布局为 (T, N, C)：x (T, N, C_in)、filter (K, C_in, C_out)、
+// bias (C_out)、y (T_out, N, C_out)。接口内部会 permute 成 NCL 再做校验，
+// 因此这里必须按 TNC 传入。pads[0] 是单侧填充量，T_out = T + 2 * pad - K + 1。
+// 取 T = 8、N = 1、C_in = 4、K = 16、C_out = 16、pad = 4 → T_out = 8 + 8 - 16 + 1 = 1
+TEST_F(conv_tbc_test, test_convTbc_pad_within_two_sides_ok)
+{
+    vector<int64_t> inp_dims = {8, 1, 4};
+    vector<int64_t> weight_dims = {16, 4, 16};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> output_dims = {1, 1, 16};
+    int64_t pad = 4;
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCL).Precision(0.01, 0.01);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto ut = OP_API_UT(aclnnConvTbc, INPUT(inp_desc, weight_desc, bias_desc, pad), OUTPUT(output_desc), KEEP_DTYPE);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// 对照组：K = T + 2 * pad + 1 时 T_out = 0，仍应拒绝
+TEST_F(conv_tbc_test, test_convTbc_pad_beyond_two_sides_rejected)
+{
+    vector<int64_t> inp_dims = {8, 1, 4};
+    vector<int64_t> weight_dims = {18, 4, 16};
+    vector<int64_t> bias_dims = {16};
+    vector<int64_t> output_dims = {1, 1, 16};
+    int64_t pad = 4;
+    auto inp_desc = TensorDesc(inp_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto weight_desc = TensorDesc(weight_dims, ACL_FLOAT16, ACL_FORMAT_NCL).ValueRange(0, 2);
+    auto output_desc = TensorDesc(output_dims, ACL_FLOAT16, ACL_FORMAT_NCL).Precision(0.01, 0.01);
+    auto bias_desc = TensorDesc(bias_dims, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto ut = OP_API_UT(aclnnConvTbc, INPUT(inp_desc, weight_desc, bias_desc, pad), OUTPUT(output_desc), KEEP_DTYPE);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(conv_tbc_test, test_convTbc_empty_tensor_1)
 {
     vector<int64_t> inp_dims = {0, 0, 0};
