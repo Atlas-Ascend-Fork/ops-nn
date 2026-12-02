@@ -186,33 +186,37 @@ public:
         transParams.dstRepStride = singleRepeat ? 0 : WEIGHT_5HD_DST_REP_STRIDE_8;
         uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
         uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
-        for (uint64_t nLocal = 0; nLocal < curCoutChunk; ++nLocal) {
-            for (uint64_t dkLocal = 0; dkLocal < curDkChunk; ++dkLocal) {
-                const uint64_t ndBase = (nLocal * curDkChunk + dkLocal) * cinCoverAligned * rowElems_;
-                if (singleRepeat && (transCntPerNd > 1U)) {
-                    transParams.srcRepStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_ *
-                                                                     Intf::sizeOfWeight / C0_SIZE);
-                    // 2 = fp32 每组占 2 个 c1
-                    transParams.dstRepStride = static_cast<uint16_t>(2 * rowElems_ * k0 * Intf::sizeOfWeight / C0_SIZE);
-                    for (uint64_t base = 0; base < transCntPerNd; base += WEIGHT_5HD_REPEAT_MAX) {
-                        const uint64_t cur = (transCntPerNd - base < WEIGHT_5HD_REPEAT_MAX) ? (transCntPerNd - base) :
-                                                                                              WEIGHT_5HD_REPEAT_MAX;
-                        transParams.repeatTimes = static_cast<uint8_t>(cur);
-                        const uint64_t srcBase = ndBase + base * WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_;
-                        for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; ++i) {
-                            srcList[i] = static_cast<uint64_t>(inTensor_[srcBase + i * rowElems_].GetPhyAddr());
-                        }
-                        const uint64_t c1aBase = ndBase + base * 2 * rowElems_ * k0; // 2 = fp32 每组占 2 个 c1
-                        const uint64_t c1bBase = c1aBase + rowElems_ * k0;
-                        for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_HALF_LIST_SIZE; ++i) {
-                            dstList[i * 2] = static_cast<uint64_t>( // 偶数项取 c1A
-                                outTensor_[c1aBase + i * k0].GetPhyAddr());
-                            dstList[i * 2 + 1] = static_cast<uint64_t>( // 奇数项取 c1B
-                                outTensor_[c1bBase + i * k0].GetPhyAddr());
-                        }
-                        TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
-                    }
-                } else {
+        // (nLocal, dkLocal, g) 各块首尾相接，singleRepeat 时整体拉平折进 repeat
+        const uint64_t totalGroups = curCoutChunk * curDkChunk * transCntPerNd;
+        if (singleRepeat && (totalGroups > 1U)) {
+            const uint16_t srcFoldStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_ *
+                                                                 Intf::sizeOfWeight / C0_SIZE);
+            // 2 = fp32 每组占 2 个 c1
+            const uint16_t dstFoldStride = static_cast<uint16_t>(2 * rowElems_ * k0 * Intf::sizeOfWeight / C0_SIZE);
+            for (uint64_t base = 0; base < totalGroups; base += WEIGHT_5HD_REPEAT_MAX) {
+                const uint64_t cur = (totalGroups - base < WEIGHT_5HD_REPEAT_MAX) ? (totalGroups - base) :
+                                                                                    WEIGHT_5HD_REPEAT_MAX;
+                transParams.repeatTimes = static_cast<uint8_t>(cur);
+                transParams.srcRepStride = (cur == 1U) ? 0U : srcFoldStride;
+                transParams.dstRepStride = (cur == 1U) ? 0U : dstFoldStride;
+                const uint64_t srcBase = base * WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_;
+                for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; ++i) {
+                    srcList[i] = static_cast<uint64_t>(inTensor_[srcBase + i * rowElems_].GetPhyAddr());
+                }
+                const uint64_t c1aBase = base * 2 * rowElems_ * k0; // 2 = fp32 每组占 2 个 c1
+                const uint64_t c1bBase = c1aBase + rowElems_ * k0;
+                for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_HALF_LIST_SIZE; ++i) { // 16 项地址 = 8 对
+                    dstList[i * 2] = static_cast<uint64_t>(                     // 偶数项取 c1A
+                        outTensor_[c1aBase + i * k0].GetPhyAddr());
+                    dstList[i * 2 + 1] = static_cast<uint64_t>( // 奇数项取 c1B
+                        outTensor_[c1bBase + i * k0].GetPhyAddr());
+                }
+                TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
+            }
+        } else {
+            for (uint64_t nLocal = 0; nLocal < curCoutChunk; ++nLocal) {
+                for (uint64_t dkLocal = 0; dkLocal < curDkChunk; ++dkLocal) {
+                    const uint64_t ndBase = (nLocal * curDkChunk + dkLocal) * cinCoverAligned * rowElems_;
                     for (uint64_t g = 0; g < transCntPerNd; ++g) {
                         const uint64_t srcBase = ndBase + g * WEIGHT_5HD_ADDR_LIST_SIZE *
                                                               rowElems_; // 本组 16 通道行首（in-half）
@@ -249,26 +253,30 @@ public:
         transParams.dstRepStride = singleRepeat ? 0 : WEIGHT_5HD_DST_REP_STRIDE_16;
         uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
         uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
-        for (uint64_t nLocal = 0; nLocal < curCoutChunk; ++nLocal) {
-            for (uint64_t dkLocal = 0; dkLocal < curDkChunk; ++dkLocal) {
-                const uint64_t ndBase = (nLocal * curDkChunk + dkLocal) * cinCoverAligned * rowElems_;
-                if (singleRepeat && (transCntPerNd > 1U)) {
-                    transParams.srcRepStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_ *
-                                                                     Intf::sizeOfWeight / C0_SIZE);
-                    transParams.dstRepStride = static_cast<uint16_t>(rowElems_ * k0 * Intf::sizeOfWeight / C0_SIZE);
-                    for (uint64_t base = 0; base < transCntPerNd; base += WEIGHT_5HD_REPEAT_MAX) {
-                        const uint64_t cur = (transCntPerNd - base < WEIGHT_5HD_REPEAT_MAX) ? (transCntPerNd - base) :
-                                                                                              WEIGHT_5HD_REPEAT_MAX;
-                        transParams.repeatTimes = static_cast<uint8_t>(cur);
-                        const uint64_t srcBase = ndBase + base * WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_;
-                        const uint64_t c1Base = ndBase + base * rowElems_ * k0;
-                        for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; ++i) {
-                            srcList[i] = static_cast<uint64_t>(inTensor_[srcBase + i * rowElems_].GetPhyAddr());
-                            dstList[i] = static_cast<uint64_t>(outTensor_[c1Base + i * k0].GetPhyAddr());
-                        }
-                        TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
-                    }
-                } else {
+        // (nLocal, dkLocal, g) 各块首尾相接，singleRepeat 时整体拉平折进 repeat
+        const uint64_t totalGroups = curCoutChunk * curDkChunk * transCntPerNd;
+        if (singleRepeat && (totalGroups > 1U)) {
+            const uint16_t srcFoldStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_ *
+                                                                 Intf::sizeOfWeight / C0_SIZE);
+            const uint16_t dstFoldStride = static_cast<uint16_t>(rowElems_ * k0 * Intf::sizeOfWeight / C0_SIZE);
+            for (uint64_t base = 0; base < totalGroups; base += WEIGHT_5HD_REPEAT_MAX) {
+                const uint64_t cur = (totalGroups - base < WEIGHT_5HD_REPEAT_MAX) ? (totalGroups - base) :
+                                                                                    WEIGHT_5HD_REPEAT_MAX;
+                transParams.repeatTimes = static_cast<uint8_t>(cur);
+                transParams.srcRepStride = (cur == 1U) ? 0U : srcFoldStride;
+                transParams.dstRepStride = (cur == 1U) ? 0U : dstFoldStride;
+                const uint64_t srcBase = base * WEIGHT_5HD_ADDR_LIST_SIZE * rowElems_;
+                const uint64_t c1Base = base * rowElems_ * k0;
+                for (uint64_t i = 0; i < WEIGHT_5HD_ADDR_LIST_SIZE; ++i) {
+                    srcList[i] = static_cast<uint64_t>(inTensor_[srcBase + i * rowElems_].GetPhyAddr());
+                    dstList[i] = static_cast<uint64_t>(outTensor_[c1Base + i * k0].GetPhyAddr());
+                }
+                TransDataTo5HD<Weight5HDT>(dstList, srcList, transParams);
+            }
+        } else {
+            for (uint64_t nLocal = 0; nLocal < curCoutChunk; ++nLocal) {
+                for (uint64_t dkLocal = 0; dkLocal < curDkChunk; ++dkLocal) {
+                    const uint64_t ndBase = (nLocal * curDkChunk + dkLocal) * cinCoverAligned * rowElems_;
                     for (uint64_t g = 0; g < transCntPerNd; ++g) {
                         const uint64_t srcBase = ndBase + g * WEIGHT_5HD_ADDR_LIST_SIZE *
                                                               rowElems_; // 本组 16 通道行首（in-half）
