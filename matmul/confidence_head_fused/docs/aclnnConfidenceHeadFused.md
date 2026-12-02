@@ -168,7 +168,7 @@ aclnnStatus aclnnConfidenceHeadFused(
         <td>输入</td>
         <td>指数输入的截断下限，对应公式中的L。</td>
         <td><li>可选参数。传入空指针时不做下限截断；传入数值须可转换为FLOAT32，转换后等于-2147483648.0时也不做下限截断。</li></td>
-        <td>aclScalar</td>
+        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnConfidenceHeadFused(
         <td>输入</td>
         <td>指数输入的截断上限，对应公式中的H。</td>
         <td><li>可选参数。传入空指针时不做上限截断；传入数值须可转换为FLOAT32，转换后等于2147483648.0时也不做上限截断。</li></td>
-        <td>aclScalar</td>
+        <td>FLOAT32、FLOAT16、BFLOAT16、DOUBLE、INT32、INT64、INT16、INT8、UINT8、BOOL</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

@@ -126,10 +126,9 @@ public:
         aGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ AType*>(blockMmadParams_.aGmAddr));
         bGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ BType*>(blockMmadParams_.bGmAddr));
         cGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ CType*>(blockMmadParams_.cGmAddr));
-        if (blockMmadParams_.biasGmAddr != nullptr) {
-            isBias_ = true;
-            biasGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ BiasType*>(blockMmadParams_.biasGmAddr));
-        }
+        const auto biasGmAddr = reinterpret_cast<__gm__ BiasType*>(blockMmadParams_.biasGmAddr);
+        isBias_ = biasGmAddr != nullptr;
+        biasGlobal_.SetGlobalBuffer(biasGmAddr, isBias_ ? static_cast<uint64_t>(n) : 0UL);
     }
 
     __aicore__ inline void UnsetHf32(bool isHf32)
@@ -284,10 +283,12 @@ public:
                         int64_t offsetC = Get<2>(blockOffset);
                         int64_t offsetBias = Get<3>(blockOffset);
                         offsetC += mOffset * n + nOffset;
+                        // Only slice the bias tensor when it has a valid GM address.
+                        const auto biasTile = isBias_ ? biasGlobal_[offsetBias] : biasGlobal_;
                         blockMmadOp.template operator()<AscendC::GlobalTensor<CType>, BlockMmadBuilder::formatB>(
-                            cGlobal_[offsetC], aGlobal_[offsetA], bGlobal_[offsetB], biasGlobal_[offsetBias],
-                            blockShape, mOffset, nOffset, tileIdx == curBlockIdx, false, bs.blkK_,
-                            bs.splitSingleKIdx_ == 0, bs.splitSingleKIdx_ == (bs.splitSingleKRound_ - 1));
+                            cGlobal_[offsetC], aGlobal_[offsetA], bGlobal_[offsetB], biasTile, blockShape, mOffset,
+                            nOffset, tileIdx == curBlockIdx, false, bs.blkK_, bs.splitSingleKIdx_ == 0,
+                            bs.splitSingleKIdx_ == (bs.splitSingleKRound_ - 1));
                     }
                 }
             }
