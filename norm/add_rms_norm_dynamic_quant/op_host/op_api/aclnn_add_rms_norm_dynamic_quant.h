@@ -74,7 +74,7 @@ ACLNN_API aclnnStatus aclnnAddRmsNormDynamicQuantGetWorkspaceSize(
     aclTensor* scale1Out, aclTensor* scale2Out, uint64_t* workspaceSize, aclOpExecutor** executor);
 
 /**
- * @brief aclnnAddRmsNormQuant的第二段接口，用于执行计算。
+ * @brief aclnnAddRmsNormDynamicQuant的第二段接口，用于执行计算。
  *
  * @param [in] workspace: 在npu device侧申请的workspace内存起址。
  * @param [in] workspaceSize: 在npu
@@ -90,4 +90,4 @@ ACLNN_API aclnnStatus aclnnAddRmsNormDynamicQuant(void* workspace, uint64_t work
 }
 #endif
 
-#endif // OP_API_INC_LEVEL2_ADD_RMS_NORM_QUANT_H_
+#endif // OP_API_INC_LEVEL2_ADD_RMS_NORM_DYNAMIC_QUANT_H_
