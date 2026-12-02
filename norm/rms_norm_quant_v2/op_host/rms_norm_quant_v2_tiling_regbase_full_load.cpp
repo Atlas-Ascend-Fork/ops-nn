@@ -79,12 +79,6 @@ bool RmsNormQuantV2RegbaseTilingFullLoad::IsCapable()
 ge::graphStatus RmsNormQuantV2RegbaseTilingFullLoad::DoOpTiling()
 {
     OP_LOGD(nodeName.c_str(), "Enter RmsNormQuantV2RegbaseTiling DoOpTiling.");
-    if (tilingParams.needGetCompileInfo) {
-        auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
-        ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, tilingParams.maxUbSize);
-        tilingParams.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    }
-
     // Set align params
     tilingParams.rScaleAlign = Ops::Base::CeilAlign(tilingParams.r,
                                                     tilingParams.scaleDtypeAlignNum); //  能容纳的scale个数

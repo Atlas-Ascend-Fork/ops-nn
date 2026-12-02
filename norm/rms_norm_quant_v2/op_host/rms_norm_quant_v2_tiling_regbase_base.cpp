@@ -14,6 +14,7 @@
  */
 
 #include "rms_norm_quant_v2_tiling.h"
+#include "norm/norm_common/op_host/norm_error_report.h"
 #include "norm/norm_common/op_host/norm_tiling_check_common.h"
 
 namespace optiling {
@@ -728,15 +729,30 @@ ge::graphStatus RmsNormQuantV2RegbaseTilingBase::GetShapeAttrsInfo()
 ge::graphStatus RmsNormQuantV2RegbaseTilingBase::GetPlatformInfo()
 {
     OP_LOGD(context_->GetNodeName(), "Enter RmsNormQuantV2RegbaseTiling GetPlatformInfo.");
-    if (context_->GetCompileInfo() == nullptr) {
-        OP_LOGD(context_->GetNodeName(), "GetPlatformInfo return nullptr, need re get later.");
-        tilingParams.needGetCompileInfo = true;
-    } else {
-        auto compileInfo = reinterpret_cast<const RmsNormQuantV2CompileInfo*>(context_->GetCompileInfo());
+    const auto* compileInfo = context_->GetCompileInfo<RmsNormQuantV2CompileInfo>();
+    if (compileInfo != nullptr) {
         tilingParams.totalCoreNum = compileInfo->totalCoreNum;
         tilingParams.maxUbSize = compileInfo->maxUbSize;
-        tilingParams.needGetCompileInfo = false;
+    } else {
+        auto* platformInfo = context_->GetPlatformInfo();
+        OP_CHECK_IF(platformInfo == nullptr,
+                    Ops::NN::ErrorReport::TilingFailure(
+                        context_->GetNodeName(), "GetPlatformInfo: platform metadata and compile info are missing"),
+                    return ge::GRAPH_FAILED);
+        auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
+        tilingParams.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
+        ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, tilingParams.maxUbSize);
     }
+    // Both template selection and tiling calculations require valid resources.
+    OP_CHECK_IF(tilingParams.totalCoreNum <= 0,
+                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
+                                                    "GetPlatformInfo: AIV core count must be positive, got " +
+                                                        std::to_string(tilingParams.totalCoreNum)),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(tilingParams.maxUbSize == 0,
+                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
+                                                    "GetPlatformInfo: UB size must be positive, got 0 bytes"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
