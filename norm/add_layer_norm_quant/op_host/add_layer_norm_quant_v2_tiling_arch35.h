@@ -29,6 +29,9 @@ TILING_DATA_FIELD_DEF(int64_t, cols);
 TILING_DATA_FIELD_DEF(int64_t, colsPerLoop);
 TILING_DATA_FIELD_DEF(int64_t, colsLoopCount);
 TILING_DATA_FIELD_DEF(int64_t, colsTail);
+// 行宽 n 的 fp32 舍入残差：n = fl32(n) + colsLo，仅当 n > 2^24 时非 0。
+// 由 host 用 double 精确算出下发，kernel 侧不再做 float↔int 往返（该往返会被编译器折叠成 0）。
+TILING_DATA_FIELD_DEF(float, colsLo);
 TILING_DATA_FIELD_DEF(int64_t, binaryAddNum);
 TILING_DATA_FIELD_DEF(int64_t, binaryAddK);
 TILING_DATA_FIELD_DEF(int64_t, binaryAddLastNum);

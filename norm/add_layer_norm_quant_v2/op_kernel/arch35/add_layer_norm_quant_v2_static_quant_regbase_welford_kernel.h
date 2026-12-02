@@ -34,6 +34,7 @@ public:
         uint32_t coreIdx = GetBlockIdx();
 
         cols_ = tilingData->cols;
+        colsLo_ = tilingData->colsLo;
         colsTail_ = tilingData->colsTail;
         colsPerLoop_ = tilingData->colsPerLoop;
         colsLoopCount_ = tilingData->colsLoopCount;
@@ -410,7 +411,7 @@ public:
 
             // 用逐 lane 补偿累加结果重算 mean / rstd（等价参考侧 fp64 统计量），见 VFRefineStatsFromAcc 注释
             VFRefineStatsFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, 1, static_cast<float>(cols_),
-                                          static_cast<uint32_t>(cols_), eps_);
+                                          static_cast<uint32_t>(cols_), colsLo_, eps_);
 
             // 第二遍：用精修 mean 重算 var = fl32(Σ fl32(dev²)/n) 并据此得 rstd（参考侧同式），
             // 见 VFAccVarFromX / VFRefineVarFromAcc 注释。x 不驻留 UB，需再读一遍输入。
@@ -477,7 +478,7 @@ public:
                 }
             }
             VFRefineVarFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, static_cast<float>(cols_),
-                                        static_cast<uint32_t>(cols_), eps_);
+                                        static_cast<uint32_t>(cols_), colsLo_, eps_);
 
             event_t eventId = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
             SetFlag<HardEvent::V_S>(eventId);
@@ -660,6 +661,7 @@ private:
 
     uint32_t tailCoreStartIndex_;
     int64_t cols_;
+    float colsLo_ = 0.0f; // n - fl32(n)，host 下发
     int64_t colsTail_;
     int64_t colsLoopCount_;
     int64_t colsPerLoop_;

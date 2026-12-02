@@ -22,6 +22,7 @@
 
 namespace AddLayerNormQuantRegbase {
 #define COLS_ (tilingData_->cols)
+#define COLS_LO_ (tilingData_->colsLo)
 #define COLS_TAIL_ (tilingData_->colsTail)
 #define COLS_PER_LOOP_ (tilingData_->colsPerLoop)
 #define COLS_LOOP_COUNT_ (tilingData_->colsLoopCount)
@@ -570,7 +571,7 @@ public:
 
             // 用逐 lane 补偿累加结果重算 mean / rstd（等价参考侧 fp64 统计量），见 VFRefineStatsFromAcc 注释
             VFRefineStatsFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, 1, static_cast<float>(COLS_),
-                                          static_cast<uint32_t>(COLS_), EPS_);
+                                          static_cast<uint32_t>(COLS_), static_cast<float>(COLS_LO_), EPS_);
 
             // 第二遍：用精修 mean 重算 var = fl32(Σ fl32(dev²)/n) 并据此得 rstd（参考侧同式），
             // 见 VFAccVarFromX / VFRefineVarFromAcc 注释。x 不驻留 UB，需再读一遍输入。
@@ -614,7 +615,7 @@ public:
                 }
             }
             VFRefineVarFromAcc<X1_TYPE>(meanLocal, rstdLocal, meanAccLocal, static_cast<float>(COLS_),
-                                        static_cast<uint32_t>(COLS_), EPS_);
+                                        static_cast<uint32_t>(COLS_), static_cast<float>(COLS_LO_), EPS_);
 
             // calc y with VF
             inputOffsetTemp = inputOffset;

@@ -214,6 +214,8 @@ void AddLayerNormQuantV2RegbaseTiling::SetTilingDataAndTilingKeyAndWorkSpace(
     tiling->set_colsPerLoop(this->colsPerLoop_);
     tiling->set_colsLoopCount(this->colsLoopCount_);
     tiling->set_colsTail(this->colsTail_);
+    tiling->set_colsLo(
+        static_cast<float>(static_cast<double>(this->cols_) - static_cast<double>(static_cast<float>(this->cols_))));
     tiling->set_binaryAddNum(this->binaryAddNum_);
     tiling->set_binaryAddK(this->binaryAddK_);
     tiling->set_binaryAddLastNum(this->binaryAddLastNum_);
