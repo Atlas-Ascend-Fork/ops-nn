@@ -34,21 +34,23 @@ __global__ __aicore__ void foreach_sub_list(GM_ADDR x1, GM_ADDR x2, GM_ADDR alph
     REGISTER_TILING_DEFAULT(ForeachSubListTilingData);
     GET_TILING_DATA_WITH_STRUCT(ForeachSubListTilingData, tilingData, tiling);
 
-    // Pass both addresses: the local copy feeds the scalar-side core split, the GM address
-    // lets flat-segment VF threads read the prefix table (VF code cannot see the scalar stack).
+    // The local copy feeds the scalar-side core split. On normal paths the flat VF reads the
+    // prefix table straight from the bound `tiling`; under dynamic compile (folded_with_desc)
+    // that parameter is unbound and the table is relayed through user workspace instead.
+    GM_ADDR userWS = AscendC::GetUserWorkspace(workspace);
     if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_FLOAT)) {
-        NsForeachSubList::Process<float, float>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<float, float>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_FLOAT16)) {
-        NsForeachSubList::Process<half, half>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<half, half>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_INT32)) {
-        NsForeachSubList::Process<int32_t, int32_t>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<int32_t, int32_t>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_BF16)) {
-        NsForeachSubList::Process<bfloat16_t, float>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<bfloat16_t, float>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_INT16)) {
-        NsForeachSubList::Process<int16_t, int32_t>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<int16_t, int32_t>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_INT8)) {
-        NsForeachSubList::Process<int8_t, int32_t>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<int8_t, int32_t>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     } else if constexpr (schMode == static_cast<uint32_t>(ForeachSubListTilingKey::TILING_KEY_UINT8)) {
-        NsForeachSubList::Process<uint8_t, int32_t>(x1, x2, alpha, y, tiling, &tilingData);
+        NsForeachSubList::Process<uint8_t, int32_t>(x1, x2, alpha, y, tiling, userWS, &tilingData);
     }
 }
