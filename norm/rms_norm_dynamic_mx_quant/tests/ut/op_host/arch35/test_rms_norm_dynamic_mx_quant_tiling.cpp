@@ -1636,3 +1636,116 @@ static void CheckInvalidCompileInformation(bool missingCore)
 TEST_F(RmsNormDynamicMxQuantTilingArch35, invalid_compile_core_is_rejected) { CheckInvalidCompileInformation(true); }
 
 TEST_F(RmsNormDynamicMxQuantTilingArch35, invalid_compile_ub_is_rejected) { CheckInvalidCompileInformation(false); }
+
+TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_output_rstd_valid_and_null_shape)
+{
+    const std::string compileInfoJson = R"({
+       "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                         "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                         "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                         "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                         "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                         "CORE_NUM": 64}
+    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoJson.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo.SetCoreNumByCoreType("AICore");
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    struct RmsNormDynamicMxQuantCompileInfo {
+        int64_t coreNum = 64;
+        int64_t ubSize = 245760;
+    } compileInfo;
+
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("RmsNormDynamicMxQuant");
+    ASSERT_NE(opImpl, nullptr);
+    auto tilingFunc = opImpl->tiling;
+
+    gert::StorageShape xShape = {{1024}, {1024}};
+    gert::StorageShape gammaShape = {{1024}, {1024}};
+    gert::StorageShape yShape = {{1024}, {1024}};
+    gert::StorageShape mxscaleShape = {{16, 2}, {16, 2}};
+    gert::StorageShape rstdShape = {{1}, {1}};
+
+    // 场景 1: output_rstd=true 且提供合法 rstd 输出形状，覆盖正常路径
+    {
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("RmsNormDynamicMxQuant")
+                          .NodeIoNum(2, 3)
+                          .IrInstanceNum({1, 1}, {1, 1, 1})
+                          .InputShapes({&xShape, &gammaShape})
+                          .OutputShapes({&yShape, &mxscaleShape, &rstdShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT4_E2M1, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT8_E8M0, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-6F)},
+                                      {"scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                      {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("rint")},
+                                      {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(40)},
+                                      {"output_rstd", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+        EXPECT_EQ(tilingFunc(holder.GetContext<gert::TilingContext>()), ge::GRAPH_SUCCESS);
+    }
+
+    // 场景 2: 重建 Faker，按 inputs+2 定位第三个输出 rstd 的 shape 槽位，
+    // 只清空 shape、保留 dtype 以通过 CheckDtype 并命中 rstdShapePtr 判空分支
+    {
+        auto param = gert::TilingData::CreateCap(4096);
+        auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+        auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("RmsNormDynamicMxQuant")
+                          .NodeIoNum(2, 3)
+                          .IrInstanceNum({1, 1}, {1, 1, 1})
+                          .InputShapes({&xShape, &gammaShape})
+                          .OutputShapes({&yShape, &mxscaleShape, &rstdShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT4_E2M1, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT8_E8M0, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-6F)},
+                                      {"scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                      {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("rint")},
+                                      {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(40)},
+                                      {"output_rstd", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                          .TilingData(param.get())
+                          .Workspace(wsSize)
+                          .Build();
+
+        auto* ctx = holder.GetContext<gert::TilingContext>();
+        auto* kernel = holder.GetContext<gert::KernelContext>();
+        ASSERT_NE(ctx, nullptr);
+        ASSERT_NE(ctx->GetComputeNodeInfo(), nullptr);
+        ASSERT_NE(kernel, nullptr);
+        const size_t rstdShapeSlot = ctx->GetComputeNodeInfo()->GetInputsNum() + 2U;
+        ASSERT_NE(kernel->MutableInput(rstdShapeSlot), nullptr);
+        kernel->MutableInput(rstdShapeSlot)->Set(nullptr, nullptr);
+        ASSERT_EQ(ctx->GetOutputShape(2), nullptr);
+        auto& manager = ErrorManager::GetInstance();
+        ASSERT_EQ(manager.Init(), 0);
+        (void)manager.GetRawErrorMessages();
+        EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        EXPECT_EQ(errors[0].error_id, "EZ9999");
+    }
+}
