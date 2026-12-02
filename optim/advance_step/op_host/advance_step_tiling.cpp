@@ -482,26 +482,26 @@ bool AdvanceStepTilingHelper::Tiling4Seqs()
 ge::graphStatus AdvanceStepTilingHelper::DoTiling()
 {
     OP_LOGD(context_, "Enter DoTiling");
-    OP_CHECK_IF(!GetBaseInfo(), OP_LOGE_WITHOUT_REPORT(context_, "GetBaseInfo falied, return false"),
+    OP_CHECK_IF(!GetBaseInfo(), OP_LOGE_WITHOUT_REPORT(context_, "GetBaseInfo failed, return false"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckAttrs(), OP_LOGE_WITHOUT_REPORT(context_, "CheckAttrs falied, return false"),
+    OP_CHECK_IF(!CheckAttrs(), OP_LOGE_WITHOUT_REPORT(context_, "CheckAttrs failed, return false"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!GetInputsOutputs(), OP_LOGE_WITHOUT_REPORT(context_, "GetInputs falied, return false"),
+    OP_CHECK_IF(!GetInputsOutputs(), OP_LOGE_WITHOUT_REPORT(context_, "GetInputs failed, return false"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputOutputFormat(),
-                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputFormat falied, return false"),
+                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputFormat failed, return false"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputOutputDType(),
-                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputDType falied, return false"),
+                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputDType failed, return false"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!CheckOptionalInputs(), OP_LOGE_WITHOUT_REPORT(context_, "CheckOptionalInputs falied, return false"),
+    OP_CHECK_IF(!CheckOptionalInputs(), OP_LOGE_WITHOUT_REPORT(context_, "CheckOptionalInputs failed, return false"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!(this->specTokenExist && this->acceptedNumExist),
                 OP_LOGI(context_, "No optional inputs, use legacy tiling."), return this->Tiling4AdvanceStepLegacy());
     OP_CHECK_IF(!CheckInputOutputShape(),
-                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputShape falied, return false"),
+                OP_LOGE_WITHOUT_REPORT(context_, "CheckInputOutputShape failed, return false"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(!Tiling4Seqs(), OP_LOGE_WITHOUT_REPORT(context_, "DoBlockTiling falied, return false"),
+    OP_CHECK_IF(!Tiling4Seqs(), OP_LOGE_WITHOUT_REPORT(context_, "DoBlockTiling failed, return false"),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context_, "End DoTiling");
     return ge::GRAPH_SUCCESS;
