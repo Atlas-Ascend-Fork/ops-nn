@@ -53,6 +53,12 @@ constexpr float GLU_BIAS_DEFAULT = 1.0;
 
 static const std::set<ge::DataType> SUPPORT_DTYPE = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
 
+static ge::graphStatus ReportMissingMetadata(const gert::TilingContext* context, const char* reason)
+{
+    const char* name = context->GetNodeName();
+    return ReportTilingExecutionFailure(name != nullptr ? name : "ClippedSwiglu", reason);
+}
+
 class ClippedSwigluArch35Tiling {
 public:
     explicit ClippedSwigluArch35Tiling(gert::TilingContext* context) : context_(context) {}
@@ -194,7 +200,9 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckInputX(const gert::Shape& inputS
                                                       Ops::Base::ToString(inputShapeX).c_str(), reason.c_str()),
                 return ge::GRAPH_FAILED);
     auto descX = context_->GetInputDesc(X_INDEX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, descX, "x");
+    if (descX == nullptr) {
+        return ReportMissingMetadata(context_, "Missing tiling descriptor for input x");
+    }
     xDtype_ = descX->GetDataType();
     OP_CHECK_IF(
         (SUPPORT_DTYPE.find(xDtype_) == SUPPORT_DTYPE.end()),
@@ -210,7 +218,9 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckInputX(const gert::Shape& inputS
 ge::graphStatus ClippedSwigluArch35Tiling::CheckAndGetXAndAttrs()
 {
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, attrs, "attrs");
+    if (attrs == nullptr) {
+        return ReportMissingMetadata(context_, "Missing tiling attribute metadata");
+    }
     auto* attrDim = attrs->GetAttrPointer<int64_t>(DIM_INDEX);
     cutDim_ = attrDim == nullptr ? -1 : *attrDim;
     auto* attrAlpha = attrs->GetAttrPointer<float>(ALPHA_INDEX);
@@ -235,6 +245,9 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAndGetXAndAttrs()
 
     auto shapeX = context_->GetInputShape(X_INDEX);
     if (shapeX == nullptr) {
+        if (context_->GetInputDesc(X_INDEX) != nullptr) {
+            return ReportMissingMetadata(context_, "Missing tiling storage shape for input x");
+        }
         OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "x");
         return ge::GRAPH_FAILED;
     }
@@ -264,7 +277,9 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAndGetGroupIndex()
         const gert::Shape& inputShapeGroupIndex = shapeGroupIndex->GetStorageShape();
         int64_t groupIndexDim = inputShapeGroupIndex.GetDimNum();
         auto descGroupIndex = context_->GetOptionalInputDesc(GROUP_INDEX_INDEX);
-        OP_CHECK_NULL_WITH_INVALID_INPUT(context_, descGroupIndex, "group_index");
+        if (descGroupIndex == nullptr) {
+            return ReportMissingMetadata(context_, "Missing tiling descriptor for input group_index");
+        }
         auto groupIndexDtype = descGroupIndex->GetDataType();
         OP_CHECK_IF(
             groupIndexDim != 1,
@@ -306,11 +321,19 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAfterDim(const gert::Shape& xSha
 ge::graphStatus ClippedSwigluArch35Tiling::CheckY()
 {
     auto shapeY = context_->GetOutputShape(Y_INDEX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, shapeY, "y");
+    auto descY = context_->GetOutputDesc(Y_INDEX);
+    if (shapeY == nullptr) {
+        if (descY != nullptr) {
+            return ReportMissingMetadata(context_, "Missing tiling storage shape for output y");
+        }
+        OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "y");
+        return ge::GRAPH_FAILED;
+    }
     const gert::Shape& inputShapeY = shapeY->GetStorageShape();
     int64_t yDims = inputShapeY.GetDimNum();
-    auto descY = context_->GetOutputDesc(Y_INDEX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, descY, "y");
+    if (descY == nullptr) {
+        return ReportMissingMetadata(context_, "Missing tiling descriptor for output y");
+    }
     auto yDtype = descY->GetDataType();
     auto xShape = context_->GetInputShape(0)->GetStorageShape();
     OP_CHECK_IF(
