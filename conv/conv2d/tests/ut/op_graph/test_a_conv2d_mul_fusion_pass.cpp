@@ -59,13 +59,44 @@ struct MulFusionOptions {
     bool mulSingleInput = false;
     bool reversedMulInputs = false;
     bool isDav3510 = false;
+    bool isDav5162 = false;
 };
+
+struct MulFusionGlobalPlatformState {
+    std::map<std::string, PlatformInfo> platformInfoMap;
+    OptionalInfo optionalInfo;
+};
+
+MulFusionGlobalPlatformState& GetSavedMulFusionGlobalPlatformState()
+{
+    static MulFusionGlobalPlatformState savedState = [] {
+        MulFusionGlobalPlatformState state;
+        state.platformInfoMap = PlatformInfoManager::Instance().platform_info_map_;
+        state.optionalInfo = PlatformInfoManager::Instance().opti_compilation_info_;
+        return state;
+    }();
+    return savedState;
+}
+
+void SaveMulFusionGlobalPlatformState() { (void)GetSavedMulFusionGlobalPlatformState(); }
+
+void RestoreMulFusionGlobalPlatformState()
+{
+    const MulFusionGlobalPlatformState& savedState = GetSavedMulFusionGlobalPlatformState();
+    PlatformInfoManager::Instance().platform_info_map_ = savedState.platformInfoMap;
+    OptionalInfo optionalInfo = savedState.optionalInfo;
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+}
 } // namespace
 
 class AConv2dMulFusionTest : public testing::Test {
 protected:
     static void SetUpTestCase() {}
     static void TearDownTestCase() {}
+
+    void SetUp() override { SaveMulFusionGlobalPlatformState(); }
+
+    void TearDown() override { RestoreMulFusionGlobalPlatformState(); }
 
     GNode CreateConst(Graph* graph, const std::string& name, DataType dtype, Format fmt,
                       const std::vector<int64_t>& shape)
@@ -219,6 +250,9 @@ protected:
     {
         if (opt.isDav3510) {
             SocConfig::Dav3510().Apply();
+        }
+        if (opt.isDav5162) {
+            SocConfig::Dav5162().Apply();
         }
         EsGraphBuilder graphBuilder(tag.c_str());
         DataType dtype = opt.dtype;
@@ -452,6 +486,7 @@ TEST_F(AConv2dMulFusionTest, conv2d_nchw_channelwise_success)
     MulFusionOptions opt;
     opt.isNCHW = true;
     opt.scaleShape = {CONV2D_C};
+    opt.isDav5162 = true;
     auto graph = BuildMulFusionGraph("conv2d_nchw_channelwise", opt);
     TestTotalPass("conv2d_nchw_channelwise", graph, SUCCESS);
 
