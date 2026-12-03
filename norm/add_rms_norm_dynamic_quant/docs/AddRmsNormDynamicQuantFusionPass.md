@@ -15,15 +15,13 @@
 ## 使用约束
 
 - 融合前AddRmsNorm和DynamicQuant算子输入类型需要保持一致（即全是fp16或者bf16）。
-  <!-- npu="A3,910b" id4 -->
 - DynamicQuant的输出yout的约束：
   <!-- npu="910b" id5 -->
-  - Atlas A2系列产品：yout仅支持量化类型为int8。
+  - <term>Atlas A2系列产品</term>：yout仅支持量化类型为int8。
   <!-- end id5 -->
   <!-- npu="A3" id6 -->
-  - Atlas A3系列产品：yout仅支持量化类型为int8。
+  - <term>Atlas A3系列产品</term>：yout仅支持量化类型为int8。
   <!-- end id6 -->
-  <!-- end id4 -->
 
 - dtype约束：有平滑系数场景下，DynamicQuant的smooth\_scales dtype须和AddRmsNorm的x1的dtype相同。
 
@@ -31,26 +29,26 @@
 
 - attr约束：
   <!-- npu="950" id7 -->
-  - Ascend 950PR&950DT系列产品：dst\_type仅支持DT\_INT8、DT\_HIFLOAT8、DT\_FLOAT8\_E4M3FN、DT\_FLOAT8\_E5M2。
+  - <term>Ascend 950PR&950DT系列产品</term>：dst\_type仅支持DT\_INT8、DT\_HIFLOAT8、DT\_FLOAT8\_E4M3FN、DT\_FLOAT8\_E5M2。
   <!-- end id7 -->
   <!-- npu="910b" id8 -->
-  - Atlas A2系列产品：dst\_type仅支持DT\_INT8。
+  - <term>Atlas A2系列产品</term>：dst\_type仅支持DT\_INT8。
   <!-- end id8 -->
   <!-- npu="A3" id9 -->
-  - Atlas A3系列产品：dst\_type仅支持DT\_INT8。
+  - <term>Atlas A3系列产品</term>：dst\_type仅支持DT\_INT8。
   <!-- end id9 -->
   - 双路模式下，DynamicQuant0和DynamicQuant1的dst\_type须相同。
 
 ## 支持的型号
 
 <!-- npu="910b" id1 -->
-Atlas A2系列产品
+<term>Atlas A2系列产品</term>
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
-Atlas A3系列产品
+<term>Atlas A3系列产品</term>
 <!-- end id2 -->
 
 <!-- npu="950" id3 -->
-Ascend 950PR&950DT系列产品
+<term>Ascend 950PR&950DT系列产品</term>
 <!-- end id3 -->

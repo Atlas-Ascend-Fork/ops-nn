@@ -10,8 +10,8 @@
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>    |     ×    |
 |  <term>Atlas训练系列产品</term>    |     ×    |
-|  <term>KirinX90处理器系列产品</term> | √ |
-|  <term>Kirin9030处理器系列产品</term> | √ |
+|  <term>Kirin X90处理器系列产品</term> | √ |
+|  <term>Kirin 9030处理器系列产品</term> | √ |
 
 ## 功能说明
 
@@ -69,7 +69,7 @@
     </tr>
   </tbody></table>
 
-- <term>KirinX90处理器系列产品</term>、<term>Kirin9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
+- <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：x和y的数据类型不支持BFLOAT16。
 
 ## 约束说明
 

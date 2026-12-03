@@ -90,7 +90,9 @@ REG_OP(LayerNormGrad)
 | pd_gamma (Tensor) | 必选输出 | 缩放权重`gamma`的梯度，对应公式中的`gradWeightOut`。 | 支持空Tensor；shape与`gamma`一致；数据类型与`gamma`相同。 | float32、float16、bfloat16 | ND | 与`gamma`一致 |
 | pd_beta (Tensor) | 必选输出 | 偏置的梯度，对应公式中的`gradBiasOut`。 | 支持空Tensor；shape与`gamma`一致；数据类型与`gamma`相同。 | float32、float16、bfloat16 | ND | 与`gamma`一致 |
 
+<!-- npu="A3,910b" id7 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：不支持空Tensor。
+<!-- end id7 -->
 
 ## 约束说明
 

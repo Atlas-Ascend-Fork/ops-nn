@@ -20,8 +20,12 @@
 <!-- npu="910" id6 -->
 - <term>Atlas训练系列产品</term>：不支持
 <!-- end id6 -->
+<!-- npu="x90" id7 -->
 - <term>Kirin X90处理器系列产品</term>：支持
+<!-- end id7 -->
+<!-- npu="9030" id8 -->
 - <term>Kirin 9030处理器系列产品</term>：支持
+<!-- end id8 -->
 
 ## 功能说明
 
@@ -71,18 +75,27 @@ REG_OP(RmsNorm)
 
 不同产品的参数差异说明如下：
 
+<!-- npu="950" id12 -->
 - <term>Ascend 950PR&950DT系列产品</term>：`x`和`gamma`允许维度大小为0。归一化后缀各维大小之积为0、非归一化维各维大小之积大于0时，`y`为空Tensor，`rstd`非空且各元素为NaN；非归一化维各维大小之积为0时，`y`和`rstd`均为空Tensor。不存在非归一化维时，其维度大小之积按1计算。空维不会改变`gamma`与`x`的后缀匹配要求。
-- 除上述<term>Ascend 950PR&950DT系列产品</term>外，`x`和`gamma`的各维大小必须大于0，不支持空Tensor。
+<!-- end id12 -->
+<!-- npu="A3,910b,310p,x90,9030" id13 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`和`gamma`的各维大小必须大于0，不支持空Tensor。
+<!-- end id13 -->
+<!-- npu="310p,x90,9030" id14 -->
 - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：`x`、`gamma`和`y`不支持bfloat16。
+<!-- end id14 -->
 
 以上约束适用于Ascend IR接口；aclnn接口的参数约束请参见[aclnnRmsNorm](aclnnRmsNorm.md)。
 
 ## 约束说明
 
 - `gamma`的维度数不能大于`x`的维度数。若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
+<!-- npu="310p" id11 -->
 - <term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32 Bytes。
+<!-- end id11 -->
 - 各产品支持的数据类型组合如下：
 
+  <!-- npu="950,A3,910b" id9 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
 
     | `x`数据类型 | `gamma`数据类型 | `y`数据类型 | `rstd`数据类型 |
@@ -93,12 +106,16 @@ REG_OP(RmsNorm)
     | bfloat16 | bfloat16 | bfloat16 | float32 |
     | float32 | float32 | float32 | float32 |
 
+  <!-- end id9 -->
+  <!-- npu="310p,x90,9030" id10 -->
   - <term>Atlas推理系列产品</term>、<term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：
 
     | `x`数据类型 | `gamma`数据类型 | `y`数据类型 | `rstd`数据类型 |
     | --- | --- | --- | --- |
     | float16 | float16 | float16 | float32 |
     | float32 | float32 | float32 | float32 |
+
+  <!-- end id10 -->
 
 - 默认确定性实现。
 

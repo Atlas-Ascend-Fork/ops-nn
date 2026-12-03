@@ -82,6 +82,10 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - For <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>, BFLOAT16, INT16, INT8, and UINT8 are not supported.
+- The tensor lists of `x1`, `x2`, and `y` must have the same length; on <term>Ascend 950PR&950DT products</term>, the number of tensors in a single tensor list must not exceed 256.
+- The ACLNN API performs a successful empty operation when `x1`, `x2`, and `y` are all empty tensor lists; a parameter error is returned for other list length mismatch scenarios.
+- The -1 (dynamic dimension) and -2 (dynamic rank) markers are handled by the host-side inference stage according to framework conventions; the kernel-side tiling requires that the shape has been concretized and the number of elements is non-negative.
+- When an integer computation result overflows, it wraps around according to the bit width of the output data type.
 - The output does not support non-contiguous tensors.
 
 ## Invocation Description

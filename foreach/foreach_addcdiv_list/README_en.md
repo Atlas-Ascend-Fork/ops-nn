@@ -85,7 +85,7 @@ English | [简体中文](./README.md)
   </tbody></table>
 
 - <term>Kirin X90 processor series products</term>, <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
-- Ascend 950PR&950DT products: The data type of scalars is the same as that of the input parameter `x1`.
+- <term>Ascend 950PR&950DT products</term>: The data type of scalars is the same as that of the input parameter `x1`.
 
 ## Constraints
 

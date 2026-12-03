@@ -129,9 +129,9 @@ aclnnStatus aclnnForeachNeg(
   </tbody>
   </table>
 
-<!-- npu="950" id7 -->
-  - Ascend 950PR&950DT products: INT16, INT8, and UINT8 are not supported.
-<!-- end id7 -->
+  <!-- npu="950" id7 -->
+  - <term>Ascend 950PR&950DT products</term>: INT16, INT8, and UINT8 are not supported.
+  <!-- end id7 -->
 
 - **Return Value**
 

@@ -8,15 +8,15 @@
 该融合模式支持的产品如下。
 
 <!-- npu="910b" id2 -->
-Atlas A2系列产品
+<term>Atlas A2系列产品</term>
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-Atlas A3系列产品
+<term>Atlas A3系列产品</term>
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-Ascend 950PR&950DT系列产品
+<term>Ascend 950PR&950DT系列产品</term>
 <!-- end id4 -->
 
 ![](../../../docs/zh/figures/inplace_add_layer_norm_fusion_pass_1.png)

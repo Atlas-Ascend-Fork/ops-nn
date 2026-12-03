@@ -83,7 +83,7 @@
   </tbody></table>
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
-- Ascend 950PR&950DT系列产品：scalars的数据类型与入参`x1`一致（`x1`为FLOAT32/FLOAT16/BFLOAT16/INT32时，scalars为对应的相同类型）。
+- <term>Ascend 950PR&950DT系列产品</term>：scalars的数据类型与入参`x1`一致（`x1`为FLOAT32/FLOAT16/BFLOAT16/INT32时，scalars为对应的相同类型）。
 
 ## 约束说明
 

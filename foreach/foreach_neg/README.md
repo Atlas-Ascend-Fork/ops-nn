@@ -64,7 +64,7 @@
     </tr>
   </tbody></table>
 
-- Ascend 950PR&950DT系列产品：不支持INT16、INT8、UINT8。
+- <term>Ascend 950PR&950DT系列产品</term>：不支持INT16、INT8、UINT8。
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16、INT16、INT8、UINT8。
 
 ## 约束说明

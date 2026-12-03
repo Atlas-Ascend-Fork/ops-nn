@@ -73,17 +73,26 @@ REG_OP(RmsNormGrad)
 | dx (Tensor) | 必选输出 | 输入`x`的梯度，对应公式中的$dx$。 | shape与`x`相同，数据类型与`dy`相同。 | float32、float16、bfloat16 | ND | 与`x`一致 |
 | dgamma (Tensor) | 必选输出 | 缩放因子`gamma`的梯度，对应公式中的$dgamma$。 | shape与`gamma`相同，数据类型固定为float32。 | float32 | ND | 与`gamma`一致 |
 
+<!-- npu="310p" id7 -->
 - <term>Atlas推理系列产品</term>：`dy`、`x`、`gamma`和`dx`不支持bfloat16。
+<!-- end id7 -->
 
 ## 约束说明
 
 - `dy`与`x`的shape必须相同。`gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
 - `rstd`的shape以[A1,...,Ai]为基准：可从末尾删除零个或多个大小为1的维度，或在末尾补充零个或多个大小为1的维度；其元素个数必须等于A1×...×Ai，当$i=0$时该乘积按1计算。非空场景下，RmsNorm输出的`rstd`满足该约束，可直接作为输入。
+<!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT系列产品</term>：支持非归一化维[A1,...,Ai]中存在大小为0的维度。此时`dy`、`x`、`rstd`和`dx`为空Tensor，`dgamma`为全0；归一化维[R1,...,Rj]和`gamma`的各维大小必须大于0。
+<!-- end id8 -->
+<!-- npu="A3,910b,310p" id9 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：不支持空Tensor，输入Tensor的各维大小必须大于0。
+<!-- end id9 -->
+<!-- npu="310p" id10 -->
 - <term>Atlas推理系列产品</term>：归一化维[R1,...,Rj]的数据量（R1×...×Rj×单个元素字节数）必须大于等于32 Bytes。
+<!-- end id10 -->
 - 各产品支持的数据类型组合如下：
 
+  <!-- npu="950,A3,910b" id11 -->
   - <term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
 
     | `dy`数据类型 | `x`数据类型 | `rstd`数据类型 | `gamma`数据类型 | `dx`数据类型 | `dgamma`数据类型 |
@@ -94,6 +103,8 @@ REG_OP(RmsNormGrad)
     | float32 | float32 | float32 | float32 | float32 | float32 |
     | bfloat16 | bfloat16 | float32 | bfloat16 | bfloat16 | float32 |
 
+  <!-- end id11 -->
+  <!-- npu="310p" id12 -->
   - <term>Atlas推理系列产品</term>：
 
     | `dy`数据类型 | `x`数据类型 | `rstd`数据类型 | `gamma`数据类型 | `dx`数据类型 | `dgamma`数据类型 |
@@ -101,8 +112,13 @@ REG_OP(RmsNormGrad)
     | float16 | float16 | float32 | float16 | float16 | float32 |
     | float32 | float32 | float32 | float32 | float32 | float32 |
 
+  <!-- end id12 -->
+<!-- npu="950" id13 -->
 - <term>Ascend 950PR&950DT系列产品</term>：默认确定性实现。
+<!-- end id13 -->
+<!-- npu="A3,910b,310p" id14 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas推理系列产品</term>：默认非确定性实现。
+<!-- end id14 -->
 
 ## 调用示例
 

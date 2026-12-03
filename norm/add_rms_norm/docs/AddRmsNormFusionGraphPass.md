@@ -14,13 +14,13 @@
 ## 支持的型号
 
 <!-- npu="910b" id1 -->
-Atlas A2系列产品
+<term>Atlas A2系列产品</term>
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
-Atlas A3系列产品
+<term>Atlas A3系列产品</term>
 <!-- end id2 -->
 
 <!-- npu="950" id3 -->
-Ascend 950PR&950DT系列产品
+<term>Ascend 950PR&950DT系列产品</term>
 <!-- end id3 -->

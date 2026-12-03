@@ -66,7 +66,7 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- Ascend 950PR&950DT products: INT16, INT8, and UINT8 are not supported.
+- <term>Ascend 950PR&950DT products</term>: INT16, INT8, and UINT8 are not supported.
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16, INT16, INT8, and UINT8 are not supported.
 
 ## Constraints

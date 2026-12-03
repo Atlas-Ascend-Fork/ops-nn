@@ -13,7 +13,7 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |     √    |
 |  <term>Atlas training products</term>    |     √    |
 
-> Note: This table is determined by the registration/delivery support scope of the operator on each product — the Ascend 950PR&950DT products use the arch35 implementation of this repository (ND, rank 2~8, see the product limits in Parameters and Constraints); the other products use the TBE implementation delivered by CANN (NC1HWC0/NCDHW/NCHW/NDC1HWC0, rank 4~6). The data type BFLOAT16 is supported only by the Ascend 950PR&950DT products, Atlas A2 products, and Atlas A3 products; the Atlas training products, Atlas inference products, and Atlas 200I/500 A2 inference products support only FLOAT16/FLOAT32.
+> Note: This table is determined by the registration/delivery support scope of the operator on each product — the <term>Ascend 950PR&950DT products</term> use the arch35 implementation of this repository (ND, rank 2~8, see the product limits in Parameters and Constraints); the other products use the TBE implementation delivered by CANN (NC1HWC0/NCDHW/NCHW/NDC1HWC0, rank 4~6). The data type BFLOAT16 is supported only by the <term>Ascend 950PR&950DT products</term>, <term>Atlas A2 products</term> and <term>Atlas A3 products</term>; the <term>Atlas training products</term>, <term>Atlas inference products</term> and <term>Atlas 200I/500 A2 inference products</term> support only FLOAT16/FLOAT32.
 
 ## Function
 
@@ -120,21 +120,23 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-**Ascend 950PR&950DT products:**
+- <term>Ascend 950PR&950DT products</term>:
 
-- Only the ND format is supported (dim0=N, dim1=C, and the trailing dimensions are the normalization axis R, rank 2~8; in graph mode, NCHW/NCDHW labels are normalized and delivered by the framework or passed through directly, where NCDHW is a 5D label and its memory layout is the same as ND).
-- The number of dimensions of x must be ≥2; x is FLOAT16/FLOAT32/BFLOAT16.
-- sum/square_sum/scale/offset are always FLOAT32, and the number of elements must equal dim1 (C) of x (the recommended shape is [C], validated by the number of elements).
-- The shapes of batch_mean/batch_variance are consistent with scale.
-- Empty tensors are not supported: the operator refuses to execute when any dimension of x is 0 (num=N*R cannot be defined as the denominator).
+  - Only the ND format is supported (dim0=N, dim1=C, and the trailing dimensions are the normalization axis R, rank 2~8; in graph mode, NCHW/NCDHW labels are normalized and delivered by the framework or passed through directly, where NCDHW is a 5D label and its memory layout is the same as ND).
+  - The number of dimensions of x must be ≥2; x is FLOAT16/FLOAT32/BFLOAT16.
+  - sum/square_sum/scale/offset are always FLOAT32, and the number of elements must equal dim1 (C) of x (the recommended shape is [C], validated by the number of elements).
+  - The shapes of batch_mean/batch_variance are consistent with scale.
+  - Empty tensors are not supported: the operator refuses to execute when any dimension of x is 0 (num=N*R cannot be defined as the denominator).
 
-**Other products (Atlas A2 products, Atlas A3 products, Atlas training products, Atlas inference products):**
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Atlas training products</term> and <term>Atlas inference products</term>:
 
-- The data format is NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the Atlas inference products support only NC1HWC0/NDC1HWC0), and x has 4/5/6 dimensions (or the 4-dimension NCHW special case [N,C,1,W]).
-- The statistics sum/square_sum/scale/offset have the same rank as x and are always FLOAT32; under NC1HWC0/NDC1HWC0, C is aligned to C0=16, and the number of elements of the statistics equals C1*C0.
-- Empty tensors are not supported (as declared in the proto of each product).
+  - The data format is NC1HWC0/NCDHW/NCHW/NDC1HWC0 (the <term>Atlas inference products</term> support only NC1HWC0/NDC1HWC0), and x has 4/5/6 dimensions (or the 4-dimension NCHW special case [N,C,1,W]).
+  - The statistics sum/square_sum/scale/offset have the same rank as x and are always FLOAT32; under NC1HWC0/NDC1HWC0, C is aligned to C0=16, and the number of elements of the statistics equals C1*C0.
+  - Empty tensors are not supported (as declared in the proto of each product).
 
-**General:** the value of epsilon must be greater than 0 (the host does not validate it; see Parameters).
+- General:
+
+  the value of epsilon must be greater than 0 (the host does not validate it; see Parameters).
 
 ## Invocation Description
 

@@ -11,7 +11,7 @@
 |  <term>Atlas推理系列产品</term>    |     √    |
 |  <term>Atlas训练系列产品</term>    |     √    |
 
-> 注：本表按算子在各产品的注册/交付支持面判定——Ascend 950PR&950DT系列产品 为本仓 arch35 实现（ND、rank 2~8，见参数说明与约束说明中的产品限定）；其余产品由 CANN 交付的 TBE 实现（NC1HWC0/NCDHW/NCHW/NDC1HWC0、rank 4~6）。数据类型BFLOAT16仅Ascend 950PR&950DT系列产品、Atlas A2系列产品、Atlas A3系列产品支持；Atlas训练系列产品、Atlas推理系列产品、Atlas 200I/500 A2推理产品仅FLOAT16/FLOAT32。
+> 注：本表按算子在各产品的注册/交付支持面判定——<term>Ascend 950PR&950DT系列产品</term>为本仓arch35实现（ND、rank 2~8，见参数说明与约束说明中的产品限定）；其余产品由 CANN 交付的 TBE 实现（NC1HWC0/NCDHW/NCHW/NDC1HWC0、rank 4~6）。数据类型BFLOAT16仅<term>Ascend 950PR&950DT系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>支持；<term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>仅FLOAT16/FLOAT32。
 
 ## 功能说明
 
@@ -118,21 +118,23 @@
 
 ## 约束说明
 
-**Ascend 950PR&950DT系列产品：**
+- <term>Ascend 950PR&950DT系列产品</term>：
 
-- 仅支持ND格式（dim0=N、dim1=C、后导维为归一化轴R，rank 2~8；图模式下NCHW/NCDHW标签会被框架归一化下发或直接透传，NCDHW为5D标签、内存布局与ND相同）。
-- x维度数须≥2；x为FLOAT16/FLOAT32/BFLOAT16。
-- sum/square_sum/scale/offset恒为FLOAT32，元素数必须等于x的dim1（C）（shape推荐为[C]，按元素数校验）。
-- batch_mean/batch_variance的shape与scale一致。
-- 不支持空tensor：x任一维为0时算子拒绝执行（num=N*R作为分母无法定义）。
+  - 仅支持ND格式（dim0=N、dim1=C、后导维为归一化轴R，rank 2~8；图模式下NCHW/NCDHW标签会被框架归一化下发或直接透传，NCDHW为5D标签、内存布局与ND相同）。
+  - x维度数须≥2；x为FLOAT16/FLOAT32/BFLOAT16。
+  - sum/square_sum/scale/offset恒为FLOAT32，元素数必须等于x的dim1（C）（shape推荐为[C]，按元素数校验）。
+  - batch_mean/batch_variance的shape与scale一致。
+  - 不支持空tensor：x任一维为0时算子拒绝执行（num=N*R作为分母无法定义）。
 
-**其余产品（Atlas A2系列产品、Atlas A3系列产品、Atlas训练系列产品、Atlas推理系列产品）：**
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
 
-- 数据格式为NC1HWC0/NCDHW/NCHW/NDC1HWC0（Atlas推理系列产品仅NC1HWC0/NDC1HWC0），x为4/5/6维（或4维NCHW特例[N,C,1,W]）。
-- 统计量sum/square_sum/scale/offset与x同rank、恒为FLOAT32；NC1HWC0/NDC1HWC0下C按C0=16对齐，统计量元素数等于C1*C0。
-- 不支持空tensor（各产品proto同声明）。
+  - 数据格式为NC1HWC0/NCDHW/NCHW/NDC1HWC0（<term>Atlas推理系列产品</term>仅NC1HWC0/NDC1HWC0），x为4/5/6维（或4维NCHW特例[N,C,1,W]）。
+  - 统计量sum/square_sum/scale/offset与x同rank、恒为FLOAT32；NC1HWC0/NDC1HWC0下C按C0=16对齐，统计量元素数等于C1*C0。
+  - 不支持空tensor（各产品proto同声明）。
 
-**通用：** epsilon取值应大于0（host不校验，见参数说明）。
+- 通用：
+
+  epsilon取值应大于0（host不校验，见参数说明）。
 
 ## 调用说明
 
