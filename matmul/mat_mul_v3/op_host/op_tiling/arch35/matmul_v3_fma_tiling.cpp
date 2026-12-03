@@ -61,8 +61,6 @@ ge::graphStatus MatMulV3FmaTiling::DoOpTiling()
     // 决定最终档(256/192/128), 满宽tile宽即baseN, 尾tile由kernel按tailN裁剪NS(tilingdata的ns为
     // 档位上限); baseN=64为(MR=8,NS=1), 其余MR=4/NS=baseN/64;
     // 满波tile行数取UB上限(元素粒度, 布局公式与block_mmad_fma_mul.h的operator()一致):
-    //   NN/TN: 2*A(baseM*baseK) + 2*B(baseK*baseN) + 2*C + Out(3*baseM*baseN) + bias(baseN)
-    //   NT/TT: 2*A + staging(baseN*BSTRIDE) + 2*C(2*baseM*baseN) + BT(baseK*baseN) + idx(baseN) + bias(baseN);
     // 8对齐为transA的A tile行距硬约束(CopyInA的dstStride以32B为单位), 下限8
     constexpr uint64_t bytesPerElem = 4UL;
     auto setBaseNTier = [&](uint64_t baseNTier) {
