@@ -151,7 +151,7 @@ aclnnStatus aclnnForeachAddListV2(
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    The data type of `scalar` has a corresponding relationship with input parameter `x1`:
+    The data type of `alpha` has a corresponding relationship with input parameter `x1`:
     - When the data type of `x1` is FLOAT32 or BFLOAT16, the supported data types are FLOAT32 and DOUBLE.
     - When the data type of `x1` is FLOAT16, the supported data types are FLOAT16 and DOUBLE.
     - When the data type of `x1` is INT32, INT16, INT8, or UINT8, the data type supports INT32 and INT64.
@@ -159,7 +159,7 @@ aclnnStatus aclnnForeachAddListV2(
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
-    - The data type of `scalar` has a specific correspondence with the data type of input parameter `x1`:
+    - The data type of `alpha` has a specific correspondence with the data type of input parameter `x1`:
       - When the data type of `x1` is BFLOAT16 or FLOAT32, the supported data types are FLOAT32 and DOUBLE.
       - When the data type of `x1` is FLOAT16, the supported data types are FLOAT16, FLOAT32, and DOUBLE.
       - When the data type of `x1` is INT32, INT16, INT8, or UINT8, the supported data types are INT32 and INT64.
