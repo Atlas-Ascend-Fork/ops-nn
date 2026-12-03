@@ -20,6 +20,7 @@
 #include "matmul/common/op_host/matmul_error_report.h"
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
+#include "op_tiling/arch35/fused_linear_cross_entropy_loss_grad_tiling_arch35.h"
 #include "tiling/platform/platform_ascendc.h"
 
 namespace optiling {
@@ -623,9 +624,20 @@ static ge::graphStatus MemFriendlyTilingFunc(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
+// Runtime soc dispatch: ascend950 (DAV_3510) routes to the arch35 tiling,
+// other archs keep the original path.
 static ge::graphStatus FusedLinearCrossEntropyLossGradTilingFunc(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Entering FusedLinearCrossEntropyLossGradTilingFunc.");
+    if (context->GetPlatformInfo() == nullptr) {
+        OP_LOGE(context->GetNodeName(), "platformInfo is nullptr.");
+        return ge::GRAPH_FAILED;
+    }
+    const auto curNpuArch = platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetCurNpuArch();
+    if (curNpuArch == NpuArch::DAV_3510) {
+        OP_LOGD(context->GetNodeName(), "Entering FusedLinearCrossEntropyLossGradTilingArch35.");
+        return FusedLinearCrossEntropyLossGradTilingArch35(context);
+    }
     auto softmax = context->GetOptionalInputTensor(INDEX_7);
     if (softmax == nullptr) {
         OP_LOGD(context->GetNodeName(), "Entering MemFriendlyTilingFunc.");

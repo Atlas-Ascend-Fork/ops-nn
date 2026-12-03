@@ -87,7 +87,17 @@ public:
         aicore_config.DynamicCompileStaticFlag(true).DynamicRankSupportFlag(true).DynamicShapeSupportFlag(true);
         this->AICore().AddConfig("ascend910b", aicore_config);
         this->AICore().AddConfig("ascend910_93", aicore_config);
-        this->AICore().AddConfig("ascend950", aicore_config);
+
+        // Ascend 950 (DAV_3510) registration: same dtype signature set as ascend910b/ascend910_93
+        // (inherits the global IO/Attr declarations above); kernel source is routed
+        // to op_kernel/arch35 via KERNEL_SRC in the CMake config.
+        OpAICoreConfig aicore_config_950;
+        aicore_config_950.DynamicCompileStaticFlag(true)
+            .DynamicRankSupportFlag(true)
+            .DynamicShapeSupportFlag(true)
+            .NeedCheckSupportFlag(false)
+            .ExtendCfgInfo("softsync.flag", "true");
+        this->AICore().AddConfig("ascend950", aicore_config_950);
     }
 };
 
