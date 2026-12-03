@@ -10,6 +10,8 @@
 
 #include <gtest/gtest.h>
 #include <iostream>
+#include <string>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "infershape_test_util.h"
 #include "ut_op_common.h"
 #include "log/log.h"
@@ -55,6 +57,42 @@ TEST_F(ClippedSwigluTest, ClippedSwiglu_infershape_diff_test_illegal_input)
     op.SetAttr("dim", -1);
     Runtime2TestParam param{{"dim"}, {}, {}};
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
+}
+
+TEST_F(ClippedSwigluTest, InferShapeReportsScalarInput)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    for (int64_t dim : {0, -1}) {
+        SCOPED_TRACE(dim);
+        ge::op::ClippedSwiglu op;
+        op.UpdateInputDesc("x", create_desc({}, ge::DT_FLOAT16));
+        op.SetAttr("dim", dim);
+        manager.GetRawErrorMessages();
+        ASSERT_EQ(InferShapeTest(op, {{"dim"}, {}, {}}), ge::GRAPH_FAILED);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        EXPECT_EQ(errors[0].args_map.at("param_name"), "x");
+        EXPECT_NE(errors[0].args_map.at("reason").find("at least one dimension"), std::string::npos);
+    }
+}
+
+TEST_F(ClippedSwigluTest, InferShapeReportsOriginalOutOfRangeDim)
+{
+    ge::op::ClippedSwiglu op;
+    op.UpdateInputDesc("x", create_desc({4, 4}, ge::DT_FLOAT16));
+    op.SetAttr("dim", -3);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    ASSERT_EQ(InferShapeTest(op, {{"dim"}, {}, {}}), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].args_map.at("param_name"), "dim");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_value"), "-3");
+    const auto& reason = errors[0].args_map.at("reason");
+    EXPECT_NE(reason.find("[-2, 1]"), std::string::npos);
+    EXPECT_NE(reason.find("got [-3]"), std::string::npos);
 }
 
 TEST_F(ClippedSwigluTest, ClippedSwiglu_infer_dtype_test)
