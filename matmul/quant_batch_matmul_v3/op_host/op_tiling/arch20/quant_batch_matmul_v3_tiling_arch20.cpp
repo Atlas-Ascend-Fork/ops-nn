@@ -57,14 +57,16 @@ ge::graphStatus QuantBatchMatmulPertokenArch20::GetShapeAttrsInfo()
     params_.opName = context_->GetNodeName();
     params_.formatA = context_->GetInputDesc(INDEX_X1)->GetStorageFormat();
     params_.formatB = context_->GetInputDesc(INDEX_X2)->GetStorageFormat();
-    params_.transA = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_A));
-    params_.transB = *(context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_B));
-    OP_TILING_CHECK(params_.transA || !params_.transB,
+    const bool transA = *context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_A);
+    const bool transB = *context_->GetAttrs()->GetAttrPointer<bool>(INDEX_ATTR_TRANS_B);
+    OP_TILING_CHECK(transA || !transB,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                         params_.opName, "transpose_x1, transpose_x2",
-                        std::string(params_.transA ? "true" : "false") + ", " + (params_.transB ? "true" : "false"),
+                        std::string(transA ? "true" : "false") + ", " + (transB ? "true" : "false"),
                         "Arch20 per-token mode requires transpose_x1=false and transpose_x2=true."),
                     return ge::GRAPH_FAILED);
+    params_.transA = transA;
+    params_.transB = transB;
     params_.dtypeA = context_->GetInputDesc(INDEX_X1)->GetDataType();
     params_.dtypeB = context_->GetInputDesc(INDEX_X2)->GetDataType();
     params_.sizeInDtype = static_cast<float>(ge::GetSizeByDataType(params_.dtypeA));
