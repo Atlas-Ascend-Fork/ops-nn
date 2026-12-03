@@ -110,11 +110,13 @@ gert::TilingContextPara MakePara(ge::DataType dtype, int badIndex = -1, ge::Data
 }
 } // namespace
 
-TEST(SingleLayerLstmGradRegbase, fp16_and_fp32_decline_small_path)
+TEST(SingleLayerLstmGradRegbase, fp16_and_fp32_accept_small_path)
 {
     for (auto dtype : {ge::DT_FLOAT16, ge::DT_FLOAT}) {
         TilingInfo info;
-        EXPECT_FALSE(ExecuteTiling(MakePara(dtype), info));
+        ASSERT_TRUE(ExecuteTiling(MakePara(dtype), info));
+        EXPECT_EQ(info.tilingKey, 20000);
+        EXPECT_GT(info.blockNum, 0U);
     }
 }
 
@@ -122,17 +124,17 @@ class SingleLayerLstmGradRegbaseBf16 : public testing::TestWithParam<ge::DataTyp
 TEST_P(SingleLayerLstmGradRegbaseBf16, accepts_same_dtype_and_sizes_accumulator)
 {
     TilingInfo fp32, narrow;
-    auto fp32Para = MakePara(ge::DT_FLOAT);
-    fp32Para.opName_ = "SingleLayerLstmGrad";
-    ASSERT_TRUE(ExecuteTiling(fp32Para, fp32));
+    // FP32 also takes the small path now; dw/db accumulate into the public outputs,
+    // so the whole fp32 plan is the framework-reserved prefix.
+    ASSERT_TRUE(ExecuteTiling(MakePara(ge::DT_FLOAT), fp32));
     ASSERT_TRUE(ExecuteTiling(MakePara(GetParam()), narrow));
+    EXPECT_EQ(fp32.tilingKey, 20000);
     EXPECT_EQ(narrow.tilingKey, 20000);
     EXPECT_GT(narrow.blockNum, 0U);
     ASSERT_EQ(fp32.workspaceSizes.size(), 1U);
     ASSERT_EQ(narrow.workspaceSizes.size(), 1U);
     const auto* plan = reinterpret_cast<const LstmGradRegbaseSmallTilingData*>(narrow.tilingData.get());
-    const int64_t genericWorkspace = (T * B * (4 * H + I + H) + B * (I + H)) * 4;
-    const int64_t frameworkWorkspace = fp32.workspaceSizes[0] - genericWorkspace;
+    const int64_t frameworkWorkspace = fp32.workspaceSizes[0];
     const int64_t accumulatorFloats = 4 * H * (I + H + 1);
     const int64_t stateFloats = 2 * plan->usedCores * B * H;
     EXPECT_EQ(narrow.workspaceSizes[0] - frameworkWorkspace, (accumulatorFloats + stateFloats) * 4);

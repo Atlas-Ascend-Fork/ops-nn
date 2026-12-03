@@ -114,6 +114,10 @@ struct LstmGradRegbaseSmallUbLayout {
     int64_t dgateOff; // T*B rows x 4 slots, each slot one hAlignF-pitched H-row
     int64_t dhCurOff; // 2 x B rows of pitch hAlignF (ping-pong recurrent state)
     int64_t dcCurOff; // 2 x B rows of pitch hAlignF
+    // B rows of pitch hAlignF: dh_next's compensation, carried across the (slot, gBlock)
+    // chunks of one step's reduction instead of being folded back into the running sum
+    // at every chunk boundary (see ProcessChain).
+    int64_t dhCompOff;
     // column-phase streaming buffers (pitches are 32B-aligned by construction)
     /* 4H rows x chunkCols, dtype T. Holds w[:, col0:col0+w] for whichever chunk is being walked --
      * the input columns in the dx / dw phase, and the recurrent columns the dh_next product
@@ -123,6 +127,7 @@ struct LstmGradRegbaseSmallUbLayout {
     int64_t xChunkOff;   // block rows, fp32, pitch AlignUp(chunkCols * 4, 32) -- x is fp32, see dyOff
     int64_t dwAccOff;    // one gate chunk x chunkCols, fp32
     int64_t dxAccOff;    // block rows x chunkCols, fp32
+    int64_t dxCompOff;   // dx's compensation, carried across (slot, gBlock) chunks like dhComp
     int64_t outStageOff; // max(block rows, gate chunk) rows, dtype T, pitch AlignUp(chunkCols*sizeof(T),32)
     // Persistent bias sum and rounding residual, each 4 rows of pitch hAlignF.
     int64_t dbStageOff;
@@ -198,6 +203,8 @@ struct LstmGradRegbaseSmallUbLayout {
         off += AlignUpI64(PING_PONG_NUM * batch * hAlignF * FP32_BYTES, REGION_ALIGN);
         dcCurOff = off;
         off += AlignUpI64(PING_PONG_NUM * batch * hAlignF * FP32_BYTES, REGION_ALIGN);
+        dhCompOff = off;
+        off += AlignUpI64(batch * hAlignF * FP32_BYTES, REGION_ALIGN);
         /* THE ROW PITCH OF A dtype-T CHUNK IS THE 32-BYTE ROUNDING OF ITS WIDTH, NOT ITS WIDTH.
          * Every one of these buffers is filled or drained by a DataCopyPad with stride 0 on the UB
          * side, which advances by AlignUp(w * dtypeSize, 32) per row, and the vector code addresses
@@ -220,6 +227,8 @@ struct LstmGradRegbaseSmallUbLayout {
         /* dx's accumulator: the gate axis is its reduction axis, so the partial sums have to
          * survive across gate chunks, and they stay fp32 for the same reason dw's do. */
         dxAccOff = off;
+        off += AlignUpI64(rows * chunkCols * FP32_BYTES, REGION_ALIGN);
+        dxCompOff = off;
         off += AlignUpI64(rows * chunkCols * FP32_BYTES, REGION_ALIGN);
         /* outStage carries two different things and has to hold the larger: a column chunk of dw
          * narrowed back down (one gate chunk's rows at chunkPitchT) and db narrowed back down
