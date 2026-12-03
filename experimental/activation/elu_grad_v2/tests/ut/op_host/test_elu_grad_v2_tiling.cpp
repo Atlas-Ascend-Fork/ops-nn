@@ -87,7 +87,7 @@ string GetCompileInfo()
     })";
 }
 
-void RunTilingCase(const TilingCase& param)
+void RunTilingCase(const TilingCase& param, ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     gert::StorageShape input0Shape = MakeStorageShape(param.shape);
     gert::StorageShape input1Shape = MakeStorageShape(param.shape);
@@ -153,7 +153,11 @@ void RunTilingCase(const TilingCase& param)
     tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS) << param.name;
+    const ge::graphStatus tilingStatus = tilingFunc(tilingContext);
+    EXPECT_EQ(tilingStatus, expectedStatus) << param.name;
+    if (tilingStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
 
     uint64_t totalLength = 1U;
     for (auto dim : param.shape) {
@@ -201,4 +205,11 @@ TEST_F(EluGradV2TilingTest, elu_grad_v2_bfloat16_exp_success)
 TEST_F(EluGradV2TilingTest, elu_grad_v2_empty_tensor_success)
 {
     RunTilingCase({"empty_tensor", ge::DT_FLOAT16, ge::DT_FLOAT16, {0}, 1.0F, 1.0F, 1.0F, false});
+}
+
+TEST_F(EluGradV2TilingTest, elu_grad_v2_rejects_length_above_tiling_limit)
+{
+    RunTilingCase(
+        {"length_above_tiling_limit", ge::DT_FLOAT16, ge::DT_FLOAT16, {65536, 65536}, 1.0F, 1.0F, 1.0F, false},
+        ge::GRAPH_FAILED);
 }

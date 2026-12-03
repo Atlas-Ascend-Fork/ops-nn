@@ -13,6 +13,7 @@
  */
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 
 #include "register/op_impl_registry.h"
 #include "log/log.h"
@@ -238,7 +239,11 @@ static ge::graphStatus TilingFuncEluGradV2(gert::TilingContext* context)
     const float scale = static_cast<float>(*(attrs->GetFloat(1)));
     const float inputScale = static_cast<float>(*(attrs->GetFloat(2)));
     const bool isResult = static_cast<bool>(*(attrs->GetBool(3)));
-    uint32_t totalLength = inputShape->GetStorageShape().GetShapeSize();
+    const uint64_t totalLength64 = static_cast<uint64_t>(inputShape->GetStorageShape().GetShapeSize());
+    OP_CHECK_IF(totalLength64 > std::numeric_limits<uint32_t>::max(),
+                OP_LOGE(context, "TilingFuncEluGradV2: input element count exceeds the tiling limit."),
+                return ge::GRAPH_FAILED);
+    const uint32_t totalLength = static_cast<uint32_t>(totalLength64);
     const ge::DataType inputDataType = inputDesc->GetDataType();
     const ge::DataType outputDataType = outputDesc->GetDataType();
     const bool isMixedOutput = isResult && (inputDataType != outputDataType);
