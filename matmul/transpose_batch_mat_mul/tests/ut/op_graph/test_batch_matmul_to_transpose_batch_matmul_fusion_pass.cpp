@@ -20,6 +20,7 @@
 #include "graph/graph.h"
 #define private public
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #undef private
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/batch_matmul_to_transpose_batch_matmul_fusion_pass.h"
@@ -66,6 +67,7 @@ static void SetPlatform(const std::string& socVersion, uint32_t aiCoreCnt = 24)
     fe::PlatformInfoManager::Instance().platform_info_map_.clear();
     fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    ops::ut::RegisterNpuArchResource(socVersion, platformInfo.soc_info.arch_type);
 }
 
 static GNode BuildBatchMatMulNode(Graph* graph, const std::string& name, const TensorDesc& x1Desc,

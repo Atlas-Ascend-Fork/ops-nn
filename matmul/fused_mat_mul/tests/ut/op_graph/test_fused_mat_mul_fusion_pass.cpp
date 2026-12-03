@@ -18,6 +18,7 @@
 #include "ge/compliant_node_builder.h"
 #include "ge/es_graph_builder.h"
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "register/register_custom_pass.h"
 #include "es_nn_ops.h"
 #include "../../../op_graph/fusion_pass/fused_mat_mul_fusion_pass.h"
@@ -399,6 +400,7 @@ void SetDav3510Platform()
     optiCompilationInfo.soc_version = "Ascend950";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend950", 3510);
 }
 
 void SetA2A3DirectPlatform()
@@ -411,6 +413,7 @@ void SetA2A3DirectPlatform()
     optiCompilationInfo.soc_version = "Ascend910_93";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910_93"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910_93", 2201);
 }
 
 void SetNonDav3510Platform()
@@ -423,6 +426,7 @@ void SetNonDav3510Platform()
     optiCompilationInfo.soc_version = "Ascend310P3";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend310P3"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend310P3", 2002);
 }
 
 } // namespace
@@ -1335,6 +1339,7 @@ public:
 // (Ascend910B) is not in the 3510-series soc list, so no manual injection is needed at all.
 void SetS8s4Platform()
 {
+    fe::PlatformInfoManager::Instance().platform_infos_map_.clear();
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
     platformInfo.soc_info.ai_core_cnt = 24;
@@ -1344,6 +1349,7 @@ void SetS8s4Platform()
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
 
     // Load the real platform config: fixpipe unit/func list, AIC version.
+    fe::PlatformInfoManager::Instance().Finalize();
     fe::PlatformInfoManager::Instance().InitializePlatformInfo();
     fe::PlatformInfoManager::Instance().opti_compilation_infos_.SetSocVersion("Ascend910B1");
 
@@ -1362,13 +1368,13 @@ void SetNonS8s4Platform()
 }
 
 // DAV_3510 platform: the direct fusion pass owns the matmul fusion, the postcube pass must
-// yield. The dispatch matches the short_soc_version against the 3510-series soc list (the
-// common IsNpuArch3510Series), so the 3510 platform is simulated by the Ascend950 soc name.
+// yield. Override version/NpuArch while retaining the s8s4 capabilities loaded above.
 void SetDav3510ArchPlatform()
 {
     SetS8s4Platform();
     fe::PlatformInfo& info = fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B1"];
     info.str_info.short_soc_version = "Ascend950";
+    ops::ut::RegisterNpuArchResource("Ascend910B1", kNpuArch3510);
 }
 
 void SetPcS8s4Platform() { SetS8s4Platform(); }
@@ -1604,10 +1610,11 @@ TEST_F(FusedMatMulPostCubePathTest, postcubeUncacheAttrTransfer)
     EXPECT_EQ(enableUncache, 1);
 }
 
-// 910B without s8s4 mmad is A2: MatMul+Relu goes through the direct FixPipe path.
+// 910B without s8s4 mmad is A2: a non-2201 arch still falls back to the short-SoC direct path.
 TEST_F(FusedMatMulPostCubePathTest, postcubeNoS8s4MmadFallsBackToA2DirectRelu)
 {
     SetNonS8s4Platform();
+    ops::ut::RegisterNpuArchResource("Ascend910B1", 0);
     MatmulPostCubeParam param;
     param.postOp = PostOp::RELU;
     std::shared_ptr<Graph> graph = BuildMatmulPostOpGraph(param);

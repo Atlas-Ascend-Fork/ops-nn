@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "platform/platform_infos_def.h"
 #include "ge/es_graph_builder.h"
 #include "ge/compliant_node_builder.h"
@@ -171,6 +172,7 @@ protected:
         optiCompilationInfo.soc_version = "Ascend910_93";
         fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910_93"] = platformInfo;
         fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+        ops::ut::RegisterNpuArchResource("Ascend910_93", 2201);
     }
 
     void SetUp() override
@@ -183,6 +185,7 @@ protected:
         optiCompilationInfo.soc_version = "Ascend910_93";
         fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910_93"] = platformInfo;
         fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+        ops::ut::RegisterNpuArchResource("Ascend910_93", 2201);
     }
 
     static void TearDownTestCase() { fe::PlatformInfoManager::Instance().platform_info_map_.clear(); }
@@ -1461,6 +1464,7 @@ TEST_F(AntiQuantMatMulFusionPassTest, UnsupportedPlatformRun)
     optiCompilationInfo.soc_version = "Ascend910";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910", 0);
 
     es::EsGraphBuilder gb("unsupported_platform");
     auto graphPtr = gb.GetCGraphBuilder()->GetGraph();

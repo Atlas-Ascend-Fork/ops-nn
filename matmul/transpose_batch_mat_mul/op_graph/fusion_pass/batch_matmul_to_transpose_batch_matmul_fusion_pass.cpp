@@ -39,10 +39,11 @@
  */
 
 #include "batch_matmul_to_transpose_batch_matmul_fusion_pass.h"
-#include "acl/acl_platform.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -176,14 +177,19 @@ std::string GetPlatform()
     FUSION_PASS_CHECK(
         fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) != SUCCESS,
         OPS_LOG_E(kPassName, "Get platform info failed."), return "");
-    char buf[64] = {0};
-    FUSION_PASS_CHECK(aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, buf, sizeof(buf)) != ACL_SUCCESS,
+    fe::PlatFormInfos platformInfos;
+    fe::OptionalInfos optionalInfos;
+    FUSION_PASS_CHECK(fe::PlatformInfoManager::Instance().GetPlatformInfos(optionalInfo.soc_version, platformInfos,
+                                                                           optionalInfos) != SUCCESS,
+                      OPS_LOG_E(kPassName, "Get detailed platform info failed."), return "");
+    std::string npuArchStr;
+    FUSION_PASS_CHECK(!platformInfos.GetPlatformRes("version", "NpuArch", npuArchStr),
                       OPS_LOG_E(kPassName, "Get npu arch failed."), return "");
-    const int32_t npuArch = std::atoi(buf);
+    const auto npuArch = std::atoi(npuArchStr.c_str());
     static const std::set<int32_t> supportNpuArchList = {
-        static_cast<int32_t>(NpuArch::DAV_2201), static_cast<int32_t>(Ops::Base::DAV_3510),
+        static_cast<int32_t>(Ops::Base::DAV_2201), static_cast<int32_t>(Ops::Base::DAV_3510),
         static_cast<int32_t>(Ops::Base::DAV_9201), static_cast<int32_t>(Ops::Base::DAV_9202)};
-    FUSION_PASS_CHECK(supportNpuArchList.count(npuArch) == 0,
+    FUSION_PASS_CHECK(supportNpuArchList.count(npuArch) == 0U,
                       OPS_LOG_W(kPassName, "Fusion TransposeBatchMatMul not supported on this platform."), return "");
     const std::string currentPlat = platformInfo.str_info.short_soc_version;
     return currentPlat;

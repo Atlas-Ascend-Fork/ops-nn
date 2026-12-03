@@ -14,6 +14,7 @@
 #include "infershape_test_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 using namespace ge;
@@ -55,6 +56,7 @@ TEST_F(RotateQuantInferShape, RotateQuant_infershape_case_0)
     optiCompilationInfo.soc_version = "Ascend910B";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B", 2201);
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant"), nullptr);
     auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant")->infer_shape;
     ASSERT_NE(infer_shape_func, nullptr);
@@ -103,6 +105,7 @@ TEST_F(RotateQuantInferShape, RotateQuant_infershape_case_1)
     optiCompilationInfo.soc_version = "Ascend910B";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B", 2201);
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant"), nullptr);
     auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant")->infer_shape;
     ASSERT_NE(infer_shape_func, nullptr);
@@ -152,6 +155,7 @@ TEST_F(RotateQuantInferShape, RotateQuant_InferDtype_case_0)
     optiCompilationInfo.soc_version = "Ascend910B";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B", 2201);
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant"), nullptr);
     auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant")->infer_datatype;
     if (data_type_func != nullptr) {
@@ -194,6 +198,7 @@ static void CheckGroupedInferShapePlatform(const string& socVersion, ge::graphSt
     optional.soc_version = socVersion;
     fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platform;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optional);
+    ops::ut::RegisterNpuArchResource(socVersion, archType);
     auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant");
     ASSERT_NE(impl, nullptr);
     // Runtime inputs are compacted: the missing alpha occupies no instance.
@@ -282,6 +287,7 @@ static void CheckOptionalAlphaInferShape(bool hasAlpha, int64_t groupNum, int64_
     optional.soc_version = "Ascend950";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platform;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optional);
+    ops::ut::RegisterNpuArchResource("Ascend950", 3510);
     auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("RotateQuant");
     ASSERT_NE(impl, nullptr);
 
@@ -356,12 +362,13 @@ static void SetPlatformDav9201()
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
     platformInfo.soc_info.ai_core_cnt = AICORE_CNT_DAV9201;
-    // SocVersion→NpuArch迁移(#12680)后infershape按soc_info.arch_type判断平台, mock需同步补该字段
+    // InferShape按version/NpuArch判断平台，mock需同步注册该资源
     platformInfo.soc_info.arch_type = static_cast<int32_t>(Ops::Base::DAV_9201);
     platformInfo.str_info.short_soc_version = "dav9201";
     optiCompilationInfo.soc_version = "dav9201";
     fe::PlatformInfoManager::Instance().platform_info_map_["dav9201"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("dav9201", 9201);
 }
 
 // hif4 infershape: 2D x, scale shape = (M, CeilDiv(N,64), 1)

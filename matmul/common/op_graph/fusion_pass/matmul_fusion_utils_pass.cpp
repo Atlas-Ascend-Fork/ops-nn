@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <set>
 #include <string>
@@ -21,7 +22,7 @@
 #include "version/ge-compiler_version.h"
 #include "op_common/op_host/util/op_const_def.h"
 #include "acl/acl_rt.h"
-#include "acl/acl_platform.h"
+#include "platform/platform_info.h"
 
 using namespace ge;
 using namespace ge::es;
@@ -124,16 +125,29 @@ bool IsSupportL12BtBf16(const PlatformInfo& platformInfo)
 // 判断当前ARCH是否为DAV_3510或后续兼容版本，后续新增兼容ARCH在此函数内追加
 bool IsNpuArch3510Series()
 {
-    char buf[64] = {0};
-    aclError ret = aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, buf, sizeof(buf));
-    if (ret != ACL_SUCCESS) {
+    auto& manager = fe::PlatformInfoManager::Instance();
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (manager.GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) != 0) {
+        OPS_LOG_E("IsNpuArch3510Series", "Get platform info failed.");
+        return false;
+    }
+    fe::PlatFormInfos platformInfos;
+    fe::OptionalInfos optionalInfos;
+    if (manager.GetPlatformInfos(optionalInfo.soc_version, platformInfos, optionalInfos) != 0) {
+        OPS_LOG_E("IsNpuArch3510Series", "Get detailed platform info failed.");
+        return false;
+    }
+    std::string npuArchStr;
+    if (!platformInfos.GetPlatformRes("version", "NpuArch", npuArchStr)) {
         OPS_LOG_E("IsNpuArch3510Series", "get npu arch failed.");
         return false;
     }
 
-    return (std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_3510) ||
-            std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_9201) ||
-            std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_9202));
+    const auto npuArch = std::atoi(npuArchStr.c_str());
+    return (npuArch == static_cast<int32_t>(Ops::Base::DAV_3510) ||
+            npuArch == static_cast<int32_t>(Ops::Base::DAV_9201) ||
+            npuArch == static_cast<int32_t>(Ops::Base::DAV_9202));
 }
 
 constexpr int32_t kGeCompilerVersion900 = 90000000;

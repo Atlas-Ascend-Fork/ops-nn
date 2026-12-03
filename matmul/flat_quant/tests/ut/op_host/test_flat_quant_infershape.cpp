@@ -18,6 +18,7 @@
 #include "util/shape_util.h"
 #include "../../../../../common/inc/op_host/op_const_def_nn.h"
 #include "../../../op_graph/flat_quant_proto.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 
 using namespace ge;
 using namespace op;
@@ -39,6 +40,7 @@ TEST_F(FlatQuantProto, inferDtype_case_1)
     optiCompilationInfo.soc_version = "Ascend910B";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B", 2201);
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant"), nullptr);
     auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_datatype;
 
@@ -73,15 +75,15 @@ TEST_F(FlatQuantProto, inferDtype_case_1)
 
 TEST_F(FlatQuantProto, inferDtype_dav3510_case_1)
 {
-    // mock DAV_3510
+    // mock DAV_3510 without arch_type; version/NpuArch is sufficient
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
     platformInfo.soc_info.ai_core_cnt = 64;
-    platformInfo.soc_info.arch_type = 3510;
     platformInfo.str_info.short_soc_version = "dav3510";
     optiCompilationInfo.soc_version = "dav3510";
     fe::PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
 
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant"), nullptr);
     auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_datatype;
@@ -126,6 +128,7 @@ TEST_F(FlatQuantProto, inferDtype_dav3510_case_2)
     optiCompilationInfo.soc_version = "dav3510";
     fe::PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
 
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant"), nullptr);
     auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_datatype;
@@ -170,6 +173,7 @@ TEST_F(FlatQuantProto, infershape_case_1)
     optiCompilationInfo.soc_version = "Ascend910B";
     fe::PlatformInfoManager::Instance().platform_info_map_["Ascend910B"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B", 2201);
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_shape;
 
     int64_t dimK = 16;
@@ -213,6 +217,7 @@ TEST_F(FlatQuantProto, infershape_dav3510_case_1)
     optiCompilationInfo.soc_version = "dav3510";
     fe::PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_shape;
 
     int64_t dimK = 16;
@@ -259,6 +264,7 @@ TEST_F(FlatQuantProto, infershape_dav3510_case_2)
     optiCompilationInfo.soc_version = "dav3510";
     fe::PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("FlatQuant")->infer_shape;
 
     int64_t dimK = 16;
@@ -298,12 +304,13 @@ static void SetFlatQuantPlatform920Series(const char* socVersion, int32_t archTy
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
     platformInfo.soc_info.ai_core_cnt = 64;
-    // SocVersion→NpuArch迁移后infershape按soc_info.arch_type判断平台, mock需同步补该字段
+    // InferShape按version/NpuArch判断平台，mock需同步注册该资源
     platformInfo.soc_info.arch_type = archType;
     platformInfo.str_info.short_soc_version = socVersion;
     optiCompilationInfo.soc_version = socVersion;
     fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+    ops::ut::RegisterNpuArchResource(socVersion, archType);
 }
 
 TEST_F(FlatQuantProto, inferDtype_dav9201_case_1)

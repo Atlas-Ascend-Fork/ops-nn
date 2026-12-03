@@ -12,6 +12,9 @@
  * \file flat_quant_infershape.cpp
  * \brief InferShape and InferDataType registration for the FlatQuant operator.
  */
+#include <cstdlib>
+#include <string>
+
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "register/op_impl_registry.h"
 #include "error_util.h"
@@ -20,7 +23,6 @@
 #include "util/shape_util.h"
 #include "platform/platform_info.h"
 #include "op_common/op_host/util/op_const_def.h"
-#include "acl/acl_platform.h"
 
 using namespace ge;
 namespace ops {
@@ -47,15 +49,26 @@ static bool IsFloatEqual(float a, float b) { return std::abs(a - b) <= std::nume
 
 static bool IsFlatQuantMxFp4DavidSupport()
 {
-    char buf[64] = {0};
-    aclError ret = aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, buf, sizeof(buf));
-    if (ret != ACL_SUCCESS) {
+    auto& manager = fe::PlatformInfoManager::Instance();
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (manager.GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) != 0) {
+        return false;
+    }
+    fe::PlatFormInfos platformInfos;
+    fe::OptionalInfos optionalInfos;
+    if (manager.GetPlatformInfos(optionalInfo.soc_version, platformInfos, optionalInfos) != 0) {
+        return false;
+    }
+    std::string npuArchStr;
+    if (!platformInfos.GetPlatformRes("version", "NpuArch", npuArchStr)) {
         OP_LOGE("IsFlatQuantMxFp4DavidSupport", "get npu arch failed.");
         return false;
     }
-    return (std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_3510) ||
-            std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_9201) ||
-            std::atoi(buf) == static_cast<int32_t>(Ops::Base::DAV_9202));
+    const auto npuArch = std::atoi(npuArchStr.c_str());
+    return (npuArch == static_cast<int32_t>(Ops::Base::DAV_3510) ||
+            npuArch == static_cast<int32_t>(Ops::Base::DAV_9201) ||
+            npuArch == static_cast<int32_t>(Ops::Base::DAV_9202));
 }
 
 static ge::graphStatus InferShape4FlatQuant(gert::InferShapeContext* context)
