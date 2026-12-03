@@ -421,6 +421,39 @@ TEST_F(DepthwiseToConv2dFusionPassTest, depthwise_to_conv2d_replacement_attr_and
              ASSERT_EQ(fused.GetAttr(PADDING, paddingVal), GRAPH_SUCCESS);
              EXPECT_STREQ(paddingVal.GetString(), "SAME");
          }},
+        {"attr_explicit_padding_passthrough",
+         []() {
+             // Pad 融合折叠后的写法：显式补边 + padding=EXPLICIT（下游 Conv2DV2 会映射成 pad_mode=SPECIFIC）
+             DepthwiseConv2DConfig cfg = DepthwiseConv2DConfig::Basic("depthwise_conv2d");
+             cfg.SetAttr("padding", std::string("EXPLICIT"));
+             cfg.SetAttr("pads", std::vector<int64_t>{0, 0, 2, 2});
+             return BuildDepthwiseGraph("depthwise_to_conv2d_attr_explicit_padding", cfg);
+         },
+         [](GNode& fused) {
+             std::vector<int64_t> pads;
+             ASSERT_EQ(fused.GetAttr(PADS, pads), GRAPH_SUCCESS);
+             EXPECT_EQ(pads, (std::vector<int64_t>{0, 0, 2, 2}));
+             AscendString paddingVal;
+             ASSERT_EQ(fused.GetAttr(PADDING, paddingVal), GRAPH_SUCCESS);
+             EXPECT_STREQ(paddingVal.GetString(), "EXPLICIT");
+         }},
+        {"attr_pad_fusion_folded_state",
+         []() {
+             // pad_depthwise_conv2d_fusion_pass 折叠后的完整状态：pads 与 _padding 一致，padding 串为 EXPLICIT
+             DepthwiseConv2DConfig cfg = DepthwiseConv2DConfig::Basic("depthwise_conv2d");
+             cfg.SetAttr("padding", std::string("EXPLICIT"));
+             cfg.SetAttr("pads", std::vector<int64_t>{0, 0, 2, 2});
+             cfg.SetAttr("_padding", std::vector<int64_t>{0, 0, 2, 2});
+             return BuildDepthwiseGraph("depthwise_to_conv2d_attr_pad_fusion_folded", cfg);
+         },
+         [](GNode& fused) {
+             std::vector<int64_t> pads;
+             ASSERT_EQ(fused.GetAttr(PADS, pads), GRAPH_SUCCESS);
+             EXPECT_EQ(pads, (std::vector<int64_t>{0, 0, 2, 2}));
+             AscendString paddingVal;
+             ASSERT_EQ(fused.GetAttr(PADDING, paddingVal), GRAPH_SUCCESS);
+             EXPECT_STREQ(paddingVal.GetString(), "EXPLICIT");
+         }},
         {"offset_x_on_nd_soc",
          []() {
              DepthwiseConv2DConfig cfg = DepthwiseConv2DConfig::Basic("depthwise_conv2d");

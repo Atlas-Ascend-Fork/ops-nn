@@ -29,7 +29,6 @@ namespace PadDepthwiseConv2dFusion {
 const ge::AscendString PAD = "Pad";
 const ge::AscendString PADDINGS = "paddings";
 const ge::AscendString VALID_PADDING = "VALID";
-const ge::AscendString SAME_PADDING = "SAME";
 const std::string FUSION_NAME = "PadDepthwiseConv2dFusionPass";
 
 const std::set<NpuArch> SUPPORT_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};

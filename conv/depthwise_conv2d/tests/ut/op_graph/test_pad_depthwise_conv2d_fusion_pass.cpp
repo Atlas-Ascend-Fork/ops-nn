@@ -284,6 +284,16 @@ protected:
         std::string padding;
         return GraphChecker::GetNodeStringAttr(dw, "padding", padding) && padding == expectPadding;
     }
+
+    bool VerifyPrivatePadsAttr(GraphPtr& graph, const std::vector<int64_t>& expectPads)
+    {
+        GNode dw;
+        if (!GraphChecker::FindFirstNodeByOpType(graph, "DepthwiseConv2D", dw)) {
+            return false;
+        }
+        std::vector<int64_t> pads;
+        return GraphChecker::GetListIntAttr(dw, "_padding", pads) && pads == expectPads;
+    }
 };
 
 // ==========================================================================================
@@ -301,7 +311,31 @@ TEST_F(PadDepthwiseConv2dFusionPassTest, fusion_success_nchw)
     EXPECT_FALSE(GraphChecker::HasNode(graph, "Pad"));
     EXPECT_TRUE(VerifyProducerType(graph, "DepthwiseConv2D", 0, "Data"));
     EXPECT_TRUE(VerifyPadsAttr(graph, {1, 1, 1, 1}));
-    EXPECT_TRUE(VerifyPaddingAttr(graph, "SAME"));
+    EXPECT_TRUE(VerifyPaddingAttr(graph, "EXPLICIT"));
+    EXPECT_TRUE(VerifyPrivatePadsAttr(graph, {1, 1, 1, 1}));
+}
+
+TEST_F(PadDepthwiseConv2dFusionPassTest, fusion_success_doc_case_nhwc)
+{
+    SetSocMC62();
+    PadDwGraphOptions opt;
+    opt.format = FORMAT_NHWC;
+    opt.inputShape = {1, 16, 7, 8};
+    opt.filterShape = {1, 1, 8, 1};
+    opt.padValues = {0, 0, 0, 0, 2, 2, 0, 0};
+    auto graph = BuildPadDwGraph("fusion_success_doc_case", opt);
+    TestTotalPass("fusion_success_doc_case", graph, SUCCESS);
+
+    EXPECT_FALSE(GraphChecker::HasNode(graph, "Pad"));
+    EXPECT_TRUE(VerifyPadsAttr(graph, {0, 0, 2, 2}));
+    EXPECT_TRUE(VerifyPaddingAttr(graph, "EXPLICIT"));
+    EXPECT_TRUE(VerifyPrivatePadsAttr(graph, {0, 0, 2, 2}));
+
+    GNode dw;
+    ASSERT_TRUE(GraphChecker::FindFirstNodeByOpType(graph, "DepthwiseConv2D", dw));
+    std::vector<int64_t> outShape;
+    ASSERT_TRUE(GraphChecker::GetOriginShape(dw, 0, true, outShape));
+    EXPECT_EQ(outShape, (std::vector<int64_t>{1, 16, 11, 8}));
 }
 
 TEST_F(PadDepthwiseConv2dFusionPassTest, fusion_success_nhwc)
@@ -316,7 +350,8 @@ TEST_F(PadDepthwiseConv2dFusionPassTest, fusion_success_nhwc)
     EXPECT_FALSE(GraphChecker::HasNode(graph, "Pad"));
     EXPECT_TRUE(VerifyProducerType(graph, "DepthwiseConv2D", 0, "Data"));
     EXPECT_TRUE(VerifyPadsAttr(graph, {1, 1, 1, 1}));
-    EXPECT_TRUE(VerifyPaddingAttr(graph, "SAME"));
+    EXPECT_TRUE(VerifyPaddingAttr(graph, "EXPLICIT"));
+    EXPECT_TRUE(VerifyPrivatePadsAttr(graph, {1, 1, 1, 1}));
 }
 
 // ==========================================================================================

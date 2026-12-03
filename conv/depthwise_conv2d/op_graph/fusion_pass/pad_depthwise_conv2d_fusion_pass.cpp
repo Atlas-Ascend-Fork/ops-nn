@@ -321,8 +321,10 @@ bool PadDepthwiseConv2dFusionPass::ConvFusionReplaceImpl(GraphPtr& graph, GNode&
 
     FUSION_PASS_CHECK(convNode.SetAttr(PADS, pads) != GRAPH_SUCCESS,
                       OP_LOGE(convDescInfo.nodeNameStr, "Set pads attr failed."), return false);
-    AscendString samePadding = SAME_PADDING;
-    FUSION_PASS_CHECK(convNode.SetAttr(PADDING, samePadding) != GRAPH_SUCCESS,
+    FUSION_PASS_CHECK(convNode.SetAttr("_padding", pads) != GRAPH_SUCCESS,
+                      OP_LOGE(convDescInfo.nodeNameStr, "Set private padding attr failed."), return false);
+    AscendString explicitPadding("EXPLICIT");
+    FUSION_PASS_CHECK(convNode.SetAttr(PADDING, explicitPadding) != GRAPH_SUCCESS,
                       OP_LOGE(convDescInfo.nodeNameStr, "Set padding attr failed."), return false);
 
     FUSION_PASS_CHECK_NOLOG(!ReportFuseNodes(nodesBeforeFuse, nodesBeforeFuse, passContext), return false);
