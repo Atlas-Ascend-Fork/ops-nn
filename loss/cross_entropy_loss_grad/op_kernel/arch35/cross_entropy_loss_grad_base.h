@@ -516,7 +516,7 @@ __aicore__ inline void CrossEntropyLossGradBase<T1, T2>::ComputeLogPre(LocalTens
         }
     }
 
-    if (cloopOffset <= targetValue && targetValue <= cloopOffset + calcLen) {
+    if (cloopOffset <= targetValue && targetValue < cloopOffset + calcLen) {
         this->PipeV2S();
         fp32Buf4Local.SetValue(posIdx, fp32Buf4Local.GetValue(posIdx) - nllLossGradScalar);
         this->PipeS2V();

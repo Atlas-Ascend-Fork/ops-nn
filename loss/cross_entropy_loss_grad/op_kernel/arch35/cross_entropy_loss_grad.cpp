@@ -36,16 +36,16 @@ __global__ __aicore__ void cross_entropy_loss_grad(GM_ADDR grad_loss, GM_ADDR lo
     if constexpr (schId == 0 && isWeight == 0) {
         CrossEntropyLossGradWeightNone<DTYPE_GRAD_LOSS, DTYPE_TARGET> CrossEntropyLossGradWeightNoneOp;
         CrossEntropyLossGradWeightNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                              workspace, tilingData);
+                                              usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNoneOp.Process();
     } else if constexpr (schId == 0 && isWeight == 1) {
         CrossEntropyLossGradWeightNotNone<DTYPE_GRAD_LOSS, DTYPE_TARGET> CrossEntropyLossGradWeightNotNoneOp;
         CrossEntropyLossGradWeightNotNoneOp.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad,
-                                                 workspace, tilingData);
+                                                 usrWorkspace, tilingData);
         CrossEntropyLossGradWeightNotNoneOp.Process();
     } else if constexpr (schId == 1) {
         CELossGradFullLoad<DTYPE_GRAD_LOSS, DTYPE_TARGET, reductionKey, isWeight, labelS, isIgnore> op;
-        op.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad, workspace, tilingData);
+        op.Init(grad_loss, log_prob, target, weight, grad_zloss, lse_for_zloss, x_grad, usrWorkspace, tilingData);
         op.Process();
     } else {
         return;
