@@ -40,9 +40,9 @@ constexpr uint32_t kPartialStride = 8;
 // Keep in sync with op_kernel/arch35/chunk_loss_common_arch35.h UseCubePass2Dh.
 constexpr uint64_t kCubeOnlyMV = 1000000ull;
 constexpr uint32_t kCubePreferV = 8192u;
-constexpr uint32_t kZFullElemVThreshold = 65536u;
 constexpr uint64_t kWorkspaceAlignMask = 511ull; // align user workspace to 512B
 constexpr uint32_t kFp16ElemBytes = 2u;
+constexpr uint32_t kDhWorkspaceAlign = 16u;
 constexpr uint32_t kMinSafeTileRemainder = 16u;
 
 inline bool HostUseCubePass2Dh(uint32_t m, uint32_t v, uint32_t nSplit)
@@ -232,13 +232,17 @@ uint64_t UserWorkspace(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t element
     const uint32_t zStripes = nSplit > 1u ? mTiles : aicNum;
     // Pass1 logit ping-pong is fp32 (matches Cube L0C accumulate / online LSE).
     uint64_t logit = static_cast<uint64_t>(aicNum) * kStages * tileM * kTileN * sizeof(float);
-    uint64_t dhAcc = static_cast<uint64_t>(aicNum) * tileM * h * sizeof(float);
+    const uint64_t dhStride = (static_cast<uint64_t>(h) + kDhWorkspaceAlign - 1u) / kDhWorkspaceAlign *
+                              kDhWorkspaceAlign;
+    uint64_t dhAcc = static_cast<uint64_t>(aicNum) * tileM * dhStride * sizeof(float);
     uint64_t partial = static_cast<uint64_t>(aicNum) * kStages * kPartialStride * sizeof(float);
     uint64_t statePartial = (nSplit > 1u) ? static_cast<uint64_t>(aicNum) * tileM * 2u * sizeof(float) : 0;
-    // ZFull packed [nt][tileM][kTileN]; Element when V >= threshold, else fp32.
+    // Aligned large V stores FP16 exponentials and one FP32 maximum per row and tile.
     uint32_t vPad = ((v + kTileN - 1u) / kTileN) * kTileN;
-    uint32_t zElemBytes = (v >= kZFullElemVThreshold) ? elementBytes : static_cast<uint32_t>(sizeof(float));
-    uint64_t zFull = static_cast<uint64_t>(zStripes) * tileM * vPad * zElemBytes;
+    const bool packed = v >= 65536u && v % kTileN == 0u;
+    const uint64_t zElements = static_cast<uint64_t>(zStripes) * tileM * vPad;
+    const uint64_t zFull = packed ? zElements * sizeof(uint16_t) + zElements / kTileN * sizeof(float) :
+                                    zElements * sizeof(float);
     // dZ workspace banks only when Cube Pass2 is selected.
     const bool cubePass2 = HostUseCubePass2Dh(m, v, nSplit);
     uint64_t dZ = cubePass2 ? (static_cast<uint64_t>(aicNum) * kDzBanks * tileM * kTileN * elementBytes) : 0u;

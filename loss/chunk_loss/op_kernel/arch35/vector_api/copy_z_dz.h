@@ -78,87 +78,105 @@ CHUNKLOSS_DEVICE void StoreDzTile(AscendC::GlobalTensor<Element> gmZ, AscendC::L
     }
 }
 
-// Load packed Element ZFull into float logits (via dzUb cast).
+constexpr AscendC::Reg::CastTrait kCheckpointCast = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
+                                                     AscendC::Reg::MaskMergeMode::ZEROING,
+                                                     AscendC::RoundMode::CAST_RINT};
+
+constexpr AscendC::Reg::CastTrait kExpToFloat = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN,
+                                                 AscendC::Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::UNKNOWN};
+
+// Convert cached exponentials from the local maximum to the global softmax scale.
 template <typename Element>
-CHUNKLOSS_DEVICE void LoadZAsLogits(AscendC::LocalTensor<float>& logits, AscendC::LocalTensor<Element>& dzUb,
-                                    AscendC::GlobalTensor<Element> gmZ, uint64_t zBase, uint32_t rowBegin,
-                                    uint32_t rows, uint32_t n0, uint32_t actualN, uint32_t tileM)
+__simd_vf__ inline void RestoreExpDz(__ubuf__ Element* dst, __ubuf__ uint8_t* buffer, __ubuf__ float* brcbMax,
+                                     __ubuf__ float* brcbScale, __ubuf__ int32_t* brcbLabel, uint32_t n0, float dzScale,
+                                     uint16_t rows, __ubuf__ float* cachedMax)
+{
+    using namespace AscendC::Reg;
+    MaskReg mask = CreateMask<float, MaskPattern::ALL>();
+    MaskReg targetMask, ignoreMask;
+    RegTensor<float> rowMax, rowScale, corrected, zero, localMax, value;
+    RegTensor<half> normalized;
+    RegTensor<int32_t> lanes, indices, target;
+    RegTensor<Element> low;
+    Duplicate(zero, 0.0f, mask);
+    Arange(lanes, static_cast<int32_t>(0));
+    constexpr uint32_t groupsPerRow = kTileN / kDataPerRepeat;
+    for (uint16_t row = 0; row < rows; ++row) {
+        LoadAlign<float, LoadDist::DIST_BRC_B32>(rowMax, brcbMax + row * 8u);
+        LoadAlign<float, LoadDist::DIST_BRC_B32>(rowScale, brcbScale + row * 8u);
+        LoadAlign<int32_t, LoadDist::DIST_BRC_B32>(target, brcbLabel + row * 8u);
+        Compares<int32_t, AscendC::CMPMODE::EQ>(ignoreMask, target, -1, mask);
+        LoadAlign<float, LoadDist::DIST_BRC_B32>(localMax, cachedMax + row * 8u);
+        Sub(localMax, localMax, rowMax, mask);
+        Exp(localMax, localMax, mask);
+        Muls(localMax, localMax, 1.0f / kExpLogitScale, mask);
+        Mul(rowScale, rowScale, localMax, mask);
+        for (uint16_t col = 0; col < groupsPerRow; ++col) {
+            uint32_t grp = row * groupsPerRow + col;
+            LoadAlign<half, LoadDist::DIST_UNPACK_B16>(normalized, (__ubuf__ half*)buffer + grp * kDataPerRepeat);
+            Cast<float, half, kExpToFloat>(value, normalized, mask);
+            Mul(value, value, rowScale, mask);
+            Adds(indices, lanes, static_cast<int32_t>(n0 + col * kDataPerRepeat), mask);
+            Compare<int32_t, AscendC::CMPMODE::EQ>(targetMask, target, indices, mask);
+            Adds(corrected, value, -dzScale, mask);
+            Select(value, corrected, value, targetMask);
+            Select(value, zero, value, ignoreMask);
+            Cast<Element, float, kCheckpointCast>(low, value, mask);
+            StoreAlign<Element, StoreDist::DIST_PACK_B32>(dst + grp * kDataPerRepeat, low, mask);
+        }
+    }
+}
+
+// Append the FP32 row maxima to the FP16 values so one DMA writes the checkpoint.
+CHUNKLOSS_DEVICE void StoreExpLogits(AscendC::GlobalTensor<uint8_t>& gm, AscendC::LocalTensor<float>& logits,
+                                     AscendC::LocalTensor<float>& keepMax, uint64_t offset, uint32_t rows,
+                                     bool releaseOnMte3)
+{
+    AscendC::PipeBarrier<PIPE_V>();
+    AscendC::DataCopy(logits[rows * kTileN / 2u], keepMax, (rows + 7u) / 8u * 8u);
+    auto bytes = logits.template ReinterpretCast<uint8_t>();
+    AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+    AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+    AscendC::DataCopyPad(gm[offset], bytes, {1, rows * kExpLogitRowBytes, 0, 0, 0});
+    if (!releaseOnMte3) {
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
+    }
+}
+
+CHUNKLOSS_DEVICE void CopyExpLogits(AscendC::LocalTensor<float>& logits, AscendC::GlobalTensor<uint8_t>& gm,
+                                    uint64_t offset, uint32_t rows, AscendC::TEventID event)
+{
+    auto bytes = logits.template ReinterpretCast<uint8_t>();
+    AscendC::DataCopyPad(bytes, gm[offset], {1, rows * kExpLogitRowBytes, 0, 0, 0}, {false, 0, 0, 0});
+    AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(event);
+}
+
+template <typename Element>
+CHUNKLOSS_DEVICE void DecodeExpDz(AscendC::LocalTensor<Element>& dst, AscendC::LocalTensor<float>& logits,
+                                  AscendC::LocalTensor<float>& brcbMax, AscendC::LocalTensor<float>& brcbScale,
+                                  AscendC::LocalTensor<int32_t>& brcbLabel, AscendC::LocalTensor<float>& cachedMax,
+                                  uint32_t n0, float dzScale, uint32_t rows, AscendC::TEventID event)
+{
+    AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(event);
+    AscendC::Brcb(cachedMax, logits[rows * kTileN / 2u], static_cast<uint8_t>((rows + 7u) / 8u), {1, 8});
+    AscendC::PipeBarrier<PIPE_V>();
+    RestoreExpDz((__ubuf__ Element*)dst.GetPhyAddr(), (__ubuf__ uint8_t*)logits.GetPhyAddr(),
+                 (__ubuf__ float*)brcbMax.GetPhyAddr(), (__ubuf__ float*)brcbScale.GetPhyAddr(),
+                 (__ubuf__ int32_t*)brcbLabel.GetPhyAddr(), n0, dzScale, static_cast<uint16_t>(rows),
+                 (__ubuf__ float*)cachedMax.GetPhyAddr());
+}
+
+template <typename Element>
+CHUNKLOSS_DEVICE void LoadExpDz(AscendC::LocalTensor<Element>& dst, AscendC::LocalTensor<float>& logits,
+                                AscendC::GlobalTensor<uint8_t>& gm, AscendC::LocalTensor<float>& brcbMax,
+                                AscendC::LocalTensor<float>& brcbScale, AscendC::LocalTensor<int32_t>& brcbLabel,
+                                AscendC::LocalTensor<float>& cachedMax, uint64_t offset, uint32_t n0, float dzScale,
+                                uint32_t rows)
 {
     AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
     AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-    if (actualN == 0u || rows == 0u) {
-        AscendC::Duplicate(logits, kPadLogit, rows * kTileN);
-        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        return;
-    }
-    const uint32_t colOff = n0 % kTileN;
-    if (colOff == 0u) {
-        const uint64_t tileBase = ZPackedAddr(zBase, tileM, rowBegin, n0);
-        AscendC::GlobalTensor<Element> src = gmZ[tileBase];
-        if (actualN == kTileN) {
-            AscendC::DataCopyExtParams fullParams{static_cast<uint16_t>(rows),
-                                                  static_cast<uint32_t>(kTileN * sizeof(Element)), 0, 0, 0};
-            AscendC::DataCopyPadExtParams<Element> fullPad{false, 0, 0, static_cast<Element>(0)};
-            AscendC::DataCopyPad(dzUb, src, fullParams, fullPad);
-            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-            AscendC::Cast(logits, dzUb, AscendC::RoundMode::CAST_NONE, rows * kTileN);
-            return;
-        }
-        AscendC::Duplicate(dzUb, static_cast<Element>(0), rows * kTileN);
-        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID2);
-        bool dstAligned = ((kTileN - actualN) * sizeof(Element)) % kUbBlockBytes == 0;
-        if (dstAligned) {
-            uint32_t dstGapBlocks = ((kTileN - actualN) * sizeof(Element)) / kUbBlockBytes;
-            AscendC::DataCopyExtParams params{
-                static_cast<uint16_t>(rows), static_cast<uint32_t>(actualN * sizeof(Element)),
-                static_cast<uint32_t>((kTileN - actualN) * sizeof(Element)), dstGapBlocks, 0};
-            AscendC::DataCopyPadExtParams<Element> pad{false, 0, 0, static_cast<Element>(0)};
-            AscendC::DataCopyPad(dzUb, src, params, pad);
-        } else {
-            for (uint32_t r = 0; r < rows; ++r) {
-                AscendC::DataCopyPad(dzUb[r * kTileN], src[static_cast<uint64_t>(r) * kTileN],
-                                     {1, static_cast<uint32_t>(actualN * sizeof(Element)), 0, 0, 0},
-                                     {false, 0, 0, static_cast<Element>(0)});
-            }
-        }
-        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-        AscendC::Cast(logits, dzUb, AscendC::RoundMode::CAST_NONE, rows * kTileN);
-        AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID1);
-        AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID1);
-        for (uint32_t r = 0; r < rows; ++r) {
-            for (uint32_t c = actualN; c < kTileN; ++c) {
-                logits.SetValue(r * kTileN + c, kPadLogit);
-            }
-        }
-        AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
-        AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
-        return;
-    }
-    // Stub：标量读 Element → UB，再 Cast（避免 bf16 static_cast）。
-    AscendC::Duplicate(dzUb, static_cast<Element>(0), rows * kTileN);
-    AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID2);
-    AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID2);
-    for (uint32_t r = 0; r < rows; ++r) {
-        for (uint32_t c = 0; c < actualN; ++c) {
-            dzUb.SetValue(r * kTileN + c, gmZ.GetValue(ZPackedAddr(zBase, tileM, rowBegin + r, n0 + c)));
-        }
-    }
-    AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID2);
-    AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID2);
-    AscendC::Cast(logits, dzUb, AscendC::RoundMode::CAST_NONE, rows * kTileN);
-    AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID1);
-    AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID1);
-    for (uint32_t r = 0; r < rows; ++r) {
-        for (uint32_t c = actualN; c < kTileN; ++c) {
-            logits.SetValue(r * kTileN + c, kPadLogit);
-        }
-    }
-    AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
-    AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID1);
+    CopyExpLogits(logits, gm, offset, rows, EVENT_ID0);
+    DecodeExpDz(dst, logits, brcbMax, brcbScale, brcbLabel, cachedMax, n0, dzScale, rows, EVENT_ID0);
 }
 
 // Load packed fp32 ZFull into float logits (pad tail with kPadLogit; stub aligns then copies).
@@ -206,6 +224,9 @@ CHUNKLOSS_DEVICE void LoadZAsLogits(AscendC::LocalTensor<float>& logits, AscendC
         }
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+        if (!dstAligned) {
+            FillLogitsSuffix(logits, rows, actualN, kPadLogit);
+        }
         return;
     }
     // Copy within one packed row before shifting away the alignment padding.
@@ -276,6 +297,10 @@ CHUNKLOSS_DEVICE void CopyLogits(AscendC::LocalTensor<float>& logits, AscendC::G
     }
     AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
     AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+    if (actualN % (kUbBlockBytes / sizeof(float)) != 0u) {
+        // An unaligned DMA burst can overwrite the padding in its last UB block.
+        FillLogitsSuffix(logits, rows, actualN, kPadLogit);
+    }
 }
 
 CHUNKLOSS_DEVICE void LoadDhTile(AscendC::LocalTensor<float>& ub, AscendC::GlobalTensor<float> gmDhAcc, uint64_t dhBase,

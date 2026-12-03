@@ -42,10 +42,6 @@ constexpr uint32_t kL0KPass2 = 64;
 constexpr uint32_t kL1K = 256;
 constexpr uint32_t kL0K = 64;
 constexpr uint32_t kStages = 2;
-// V threshold: ZFull stores Element instead of fp32 when vocabulary is large.
-constexpr uint32_t kZFullElemVThreshold = 65536u;
-// Softmax LSE underflow fill (exp(x - max) with x = max - kLseUnderflow).
-constexpr float kLseUnderflow = 80.0f;
 constexpr float kPadLogit = -1.0e30f;
 // Pass2 dZ GM ping-pong bank count; used only by Cube Pass2.
 constexpr uint32_t kDzBanks = 3;
@@ -113,6 +109,31 @@ CHUNKLOSS_DEVICE bool MakeVTailStub(uint32_t nt, uint32_t v, VTail& stub)
     return stub.n0Cube + stub.nCube == v;
 }
 
+// Set the invalid suffix without issuing a Vector operation at an unaligned UB address.
+CHUNKLOSS_DEVICE void FillLogitsSuffix(AscendC::LocalTensor<float>& logits, uint32_t rows, uint32_t validColumns,
+                                       float value)
+{
+    const uint32_t blockElements = kUbBlockBytes / sizeof(float);
+    const uint32_t aligned = (validColumns + blockElements - 1u) / blockElements * blockElements;
+    if (aligned < kTileN) {
+        for (uint32_t row = 0; row < rows; ++row) {
+            AscendC::Duplicate(logits[row * kTileN + aligned], value, kTileN - aligned);
+        }
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+    if (validColumns != aligned) {
+        AscendC::SetFlag<AscendC::HardEvent::V_S>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::V_S>(EVENT_ID2);
+        for (uint32_t row = 0; row < rows; ++row) {
+            for (uint32_t col = validColumns; col < aligned; ++col) {
+                logits.SetValue(row * kTileN + col, value);
+            }
+        }
+        AscendC::SetFlag<AscendC::HardEvent::S_V>(EVENT_ID2);
+        AscendC::WaitFlag<AscendC::HardEvent::S_V>(EVENT_ID2);
+    }
+}
+
 CHUNKLOSS_DEVICE void MaskPadLeftLogits(AscendC::LocalTensor<float>& logits, uint32_t rows, uint32_t padLeft)
 {
     if (padLeft == 0u) {
@@ -142,8 +163,12 @@ CHUNKLOSS_DEVICE void MaskPadLeftLogits(AscendC::LocalTensor<float>& logits, uin
 /** Expand one host N-tile into 1–2 Cube/Vec windows (floor rem + optional stub). */
 CHUNKLOSS_DEVICE uint32_t CollectVTails(uint32_t nt, uint32_t v, VTail out[2])
 {
-    out[0] = MakeVTail(nt, v);
-    uint32_t n = 1u;
+    const VTail tile = MakeVTail(nt, v);
+    uint32_t n = 0u;
+    // A remainder smaller than one Cube block is handled entirely by the stub.
+    if (tile.nCube > 0u) {
+        out[n++] = tile;
+    }
     VTail stub;
     if (MakeVTailStub(nt, v, stub)) {
         out[n++] = stub;
@@ -212,7 +237,7 @@ CHUNKLOSS_DEVICE uint64_t DhAccStripes(uint32_t aicNum, uint32_t /*mTiles*/ = 0,
     return aicNum;
 }
 
-// ZFull is still shared per m-tile under nSplit (Pass1 logit checkpoint).
+// Each M tile shares a checkpoint across its V splits.
 CHUNKLOSS_DEVICE uint64_t ZFullStripes(uint32_t aicNum, uint32_t mTiles = 0, uint32_t nSplit = 1)
 {
     return (nSplit > 1u && mTiles > 0u) ? mTiles : aicNum;
@@ -226,11 +251,15 @@ CHUNKLOSS_DEVICE uint64_t StatePartialFloats(uint32_t aicNum, uint32_t tileM, ui
     return static_cast<uint64_t>(aicNum) * tileM * 2u;
 }
 
-/** ZFull 按 N-tile 紧凑排布：每 tile 占 TileM×kTileN，V 向上取整到 kTileN。 */
+// Round V up to the tile width for checkpoint indexing.
 CHUNKLOSS_DEVICE uint32_t ZFullVPad(uint32_t v) { return ((v + kTileN - 1u) / kTileN) * kTileN; }
 
-/** V >= kZFullElemVThreshold stores ZFull as Element; smaller V uses fp32. */
-CHUNKLOSS_DEVICE bool UseElemZFull(uint32_t v) { return v >= kZFullElemVThreshold; }
+// Use the compact checkpoint only for full vocabulary tiles.
+CHUNKLOSS_DEVICE bool UseExpLogits(uint32_t v) { return v >= 65536u && v % kTileN == 0u; }
+
+// Each checkpoint row requires one FP16 value per column and one FP32 maximum.
+constexpr uint32_t kExpLogitRowBytes = kTileN * sizeof(half) + sizeof(float);
+constexpr float kExpLogitScale = 32768.0f;
 
 CHUNKLOSS_DEVICE uint64_t ZFullElements(uint32_t aicNum, uint32_t v, uint32_t tileM = kTileMDefault,
                                         uint32_t mTiles = 0, uint32_t nSplit = 1)
@@ -239,18 +268,24 @@ CHUNKLOSS_DEVICE uint64_t ZFullElements(uint32_t aicNum, uint32_t v, uint32_t ti
     return static_cast<uint64_t>(stripes) * tileM * ZFullVPad(v);
 }
 
-CHUNKLOSS_DEVICE uint64_t ZFullBytes(uint32_t aicNum, uint32_t v, uint32_t elementBytes, uint32_t tileM = kTileMDefault,
-                                     uint32_t mTiles = 0, uint32_t nSplit = 1)
+CHUNKLOSS_DEVICE uint64_t ZFullBytes(uint32_t aicNum, uint32_t v, uint32_t tileM = kTileMDefault, uint32_t mTiles = 0,
+                                     uint32_t nSplit = 1)
 {
     uint64_t elems = ZFullElements(aicNum, v, tileM, mTiles, nSplit);
-    return elems * (UseElemZFull(v) ? elementBytes : static_cast<uint32_t>(sizeof(float)));
+    if (UseExpLogits(v)) {
+        return elems / kTileN * kExpLogitRowBytes;
+    }
+    return elems * sizeof(float);
 }
+
+// Fixpipe writes aligned FP32 rows to the private workspace. User dH stays [M, H].
+CHUNKLOSS_DEVICE uint32_t DhWorkspaceStride(uint32_t h) { return (h + kCubeAlign - 1u) / kCubeAlign * kCubeAlign; }
 
 CHUNKLOSS_DEVICE uint64_t FloatWorkspaceFloats(uint32_t aicNum, uint32_t h, uint32_t tileM = kTileMDefault,
                                                uint32_t mTiles = 0, uint32_t nSplit = 1)
 {
     uint32_t dhStripes = static_cast<uint32_t>(DhAccStripes(aicNum, mTiles, nSplit));
-    return static_cast<uint64_t>(dhStripes) * tileM * h + PartialFloats(aicNum) +
+    return static_cast<uint64_t>(dhStripes) * tileM * DhWorkspaceStride(h) + PartialFloats(aicNum) +
            StatePartialFloats(aicNum, tileM, nSplit);
 }
 
@@ -277,7 +312,7 @@ CHUNKLOSS_DEVICE uint64_t WorkspaceBytes(uint32_t aicNum, uint32_t h, uint32_t v
     }
     uint64_t logit = LogitBytes(aicNum, tileM);
     uint64_t floats = FloatWorkspaceFloats(aicNum, h, tileM, mTiles, nSplit) * sizeof(float);
-    uint64_t zFull = ZFullBytes(aicNum, v, elementBytes, tileM, mTiles, nSplit);
+    uint64_t zFull = ZFullBytes(aicNum, v, tileM, mTiles, nSplit);
     // dZ workspace banks only when Cube Pass2 is selected.
     uint64_t dZ = 0;
     if (UseCubePass2Dh(m, v, nSplit)) {
@@ -295,7 +330,7 @@ CHUNKLOSS_DEVICE uint64_t PartialOffsetFloats(uint32_t aicNum, uint32_t h, uint3
                                               uint32_t mTiles = 0, uint32_t nSplit = 1)
 {
     uint32_t dhStripes = static_cast<uint32_t>(DhAccStripes(aicNum, mTiles, nSplit));
-    return static_cast<uint64_t>(dhStripes) * tileM * h;
+    return static_cast<uint64_t>(dhStripes) * tileM * DhWorkspaceStride(h);
 }
 
 CHUNKLOSS_DEVICE uint64_t StatePartialOffsetFloats(uint32_t aicNum, uint32_t h, uint32_t tileM, uint32_t mTiles = 0,
@@ -315,7 +350,7 @@ CHUNKLOSS_DEVICE uint64_t DzBytesOffset(uint32_t aicNum, uint32_t h, uint32_t v,
                                         uint32_t tileM = kTileMDefault, uint32_t mTiles = 0, uint32_t nSplit = 1)
 {
     return ZFullBytesOffset(aicNum, h, elementBytes, tileM, mTiles, nSplit) +
-           ZFullBytes(aicNum, v, elementBytes, tileM, mTiles, nSplit);
+           ZFullBytes(aicNum, v, tileM, mTiles, nSplit);
 }
 
 // 按 M/V 与可用 AIC 数选择 TileM（32/64/128）。
