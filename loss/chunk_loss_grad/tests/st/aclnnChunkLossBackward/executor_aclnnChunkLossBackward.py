@@ -146,14 +146,16 @@ def weight_gradient(input_data, high_precision, input_dtype, options):
     logits_gradient[rows, labels[valid]] -= 1
     logits_gradient[~valid] = 0
     alpha = float(torch.tensor(parameters["alpha"], dtype=torch.float32))
-    logits_gradient *= alpha
     if high_precision:
+        logits_gradient *= alpha
         result = logits_gradient.T @ hidden
     else:
         result = torch.mm(
             logits_gradient.to(input_dtype).T, hidden, out_dtype=torch.float32
         )
     result *= parameters["gradOutput"].to(compute_dtype)
+    if not high_precision:
+        result *= alpha
     return result.to(parameters["hidden"].dtype)
 
 
