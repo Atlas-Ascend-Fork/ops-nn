@@ -249,6 +249,12 @@ static ge::graphStatus IndexFillTilingFunc(gert::TilingContext* context)
     const auto dtype = inputDesc->GetDataType();
     const int64_t rank = inputShape->GetStorageShape().GetDimNum();
     const int64_t axis = *axisPtr >= 0 ? *axisPtr : *axisPtr + rank;
+    if (axis < 0 || axis >= rank) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "dim", std::to_string(*axisPtr).c_str(),
+            "dim must be in [-rank, rank), where rank is the number of dimensions of x");
+        return ge::GRAPH_FAILED;
+    }
     const bool needsNonTailAxis = dtype == ge::DT_INT64 || dtype == ge::DT_BOOL || dtype == ge::DT_UINT8 ||
                                   dtype == ge::DT_INT8 || dtype == ge::DT_DOUBLE;
     if (needsNonTailAxis && rank > 1 && axis == rank - 1) {
