@@ -185,6 +185,12 @@ static ge::graphStatus CheckInputShape(const gert::TilingContext* context)
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "var",
                                                          "CheckInputShape: var shape is nullptr"),
                 return ge::GRAPH_FAILED);
+    constexpr size_t maxRank = 8;
+    const size_t varRank = varShapePtr->GetOriginShape().GetDimNum();
+    OP_CHECK_IF(varRank == 0 || varRank > maxRank,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "var", std::to_string(varRank).c_str(),
+                                                         "rank must be in [1, 8]"),
+                return ge::GRAPH_FAILED);
     auto varShape = varShapePtr->GetStorageShape();
 
     auto gradShapePtr = context->GetInputShape(INDEX_IN_GRAD);
