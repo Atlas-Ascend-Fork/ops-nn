@@ -40,8 +40,8 @@ static const size_t GRAD_OUT_NUM = 3;
 static const std::vector<std::string> inputIdx = {"dy", "x", "rstd", "mean", "gamma"};
 static const std::vector<std::string> outputIdx = {"pd_x", "pd_gamma", "pd_beta"};
 
-bool CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex, const size_t rightIndex,
-                    const bool isLeftInput, const bool isRightInput)
+ge::graphStatus CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex, const size_t rightIndex,
+                               const bool isLeftInput, const bool isRightInput)
 {
     const gert::StorageShape* leftShape = nullptr;
     const gert::StorageShape* rightShape = nullptr;
@@ -93,9 +93,9 @@ bool CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex,
                                 " must be the same";
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), paramMsg.c_str(), shapeMsg.c_str(),
                                                reasonMsg.c_str());
-        return false;
+        return ge::GRAPH_FAILED;
     }
-    return true;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus InputDtypeCheck(gert::TilingContext* context_, ge::DataType dyDtype, ge::DataType xDtype,
@@ -133,13 +133,16 @@ ge::graphStatus InputDtypeCheck(gert::TilingContext* context_, ge::DataType dyDt
 ge::graphStatus LayerNormGradV3TilingBase::GetShapeAttrsInfo()
 {
     // check dy and x and pdx shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true);
-    CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true) != ge::GRAPH_SUCCESS ||
+                    CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false) != ge::GRAPH_SUCCESS,
+                , return ge::GRAPH_FAILED);
     // check rstd and mean shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true) != ge::GRAPH_SUCCESS, ,
+                return ge::GRAPH_FAILED);
     // check gamma and pdbeta and pdgamma shape must be the same
-    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
-    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false);
+    OP_CHECK_IF(CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false) != ge::GRAPH_SUCCESS ||
+                    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false) != ge::GRAPH_SUCCESS,
+                , return ge::GRAPH_FAILED);
 
     // get input
     auto dyDesc = context_->GetInputDesc(INPUT_IDX_ZERO);

@@ -46,13 +46,13 @@ constexpr static int64_t N_ALIGN_BLOCK_BYTES = 512;        // nAlign按512B向�
 ge::graphStatus LayerNormGradEmptyRegBaseTiling::GetShapeAttrsInfo()
 {
     // check dy and x and pdx shape must be the same
-    CheckShapeSame(INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true);
-    CheckShapeSame(INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true), , return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false), , return ge::GRAPH_FAILED);
     // check variance and mean shape must be the same
-    CheckShapeSame(INPUT_IDX_TWO, INPUT_IDX_THREE, true, true);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_TWO, INPUT_IDX_THREE, true, true), , return ge::GRAPH_FAILED);
     // check gamma and pdbeta and pdgamma shape must be the same
-    CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
-    CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false), , return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!CheckShapeSame(INPUT_IDX_FOUR, OUTPUT_IDX_TWO, true, false), , return ge::GRAPH_FAILED);
 
     // get input
     auto dyDesc = context_->GetInputDesc(INPUT_IDX_ZERO);
@@ -117,13 +117,8 @@ ge::graphStatus LayerNormGradEmptyRegBaseTiling::GetShapeAttrsInfo()
         return ge::GRAPH_FAILED);
     auto gammaShape = gamma->GetStorageShape();
     int64_t gammaDimNum = gammaShape.GetDimNum();
-    if (dyDimNum < gammaDimNum) {
-        std::string dimsMsg = std::to_string(dyDimNum) + " and " + std::to_string(gammaDimNum);
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            context_->GetNodeName(), "dy and gamma", dimsMsg.c_str(),
-            "The shape dim of input dy must be greater than or equal to that of input gamma");
-        return ge::GRAPH_FAILED;
-    }
+
+    OP_CHECK_IF(!CheckShapeRelations(), , return ge::GRAPH_FAILED);
     // fuse dims, 空tensor场景允许dim为0
     int64_t row = 1;
     int64_t col = 1;

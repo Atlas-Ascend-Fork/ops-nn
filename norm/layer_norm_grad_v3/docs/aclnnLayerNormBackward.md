@@ -284,8 +284,8 @@ aclnnStatus aclnnLayerNormBackward(
       <td>outputMask[2]为True且gradBiasOut为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="11">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>gradOut、input、mean、rstd、weightOptional（非空时）或biasOptional（非空时）的数据类型不在支持范围内。</td>
     </tr>
     <tr>
@@ -295,10 +295,10 @@ aclnnStatus aclnnLayerNormBackward(
       <td>normalizedShape维度小于1维。</td>
     </tr>
     <tr>
-      <td>mean的shape乘积与input从第0轴到第len(input) - len(normalizedShape)轴的乘积不相等。</td>
+      <td>mean的shape不等于[A1,...,Ai,1,...,1]。</td>
     </tr>
     <tr>
-      <td>rstd的shape乘积与input从第0轴到第len(input) - len(normalizedShape)轴的乘积不相等。</td>
+      <td>rstd的shape不等于[A1,...,Ai,1,...,1]。</td>
     </tr>
     <tr>
       <td>weightOptional非空且shape与normalizedShape不相等。</td>
@@ -317,6 +317,12 @@ aclnnStatus aclnnLayerNormBackward(
     </tr>
     <tr>
       <td> gradOut、input、mean、rstd、weightOptional（非空时）、biasOptional（非空时）、gradInputOut（非空时）、gradWeightOut（非空时）、gradBiasOut（非空时）的shape维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>mean与rstd类型不同，或统计量位宽低于input。</td>
+    </tr>
+    <tr>
+      <td>启用的gradInputOut形状与input不同，或启用的gradWeightOut、gradBiasOut形状与normalizedShape不同。</td>
     </tr>
   </tbody></table>
 

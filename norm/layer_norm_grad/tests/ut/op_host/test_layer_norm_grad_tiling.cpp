@@ -106,18 +106,9 @@ static int GetEZCodeCount()
     return static_cast<int>(g_ezCodes.size());
 }
 
-TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_000)
+static void CheckGradShapeTiling(gert::StorageShape dy, gert::StorageShape x, gert::StorageShape stats,
+                                 gert::StorageShape gamma, ge::graphStatus status)
 {
-    // dlog_setlevel(0, 0, 0);
-    gert::StorageShape input0_shape = {{48, 4096}, {48, 4096}};
-    gert::StorageShape input1_shape = {{48, 4096}, {48, 4096}};
-    gert::StorageShape input2_shape = {{48, 1}, {48, 1}};
-    gert::StorageShape input3_shape = {{48, 1}, {48, 1}};
-    gert::StorageShape input4_shape = {{4096}, {4096}};
-    gert::StorageShape output0_shape = {{48, 4096}, {48, 4096}};
-    gert::StorageShape output1_shape = {{4096}, {4096}};
-    gert::StorageShape output2_shape = {{4096}, {4096}};
-
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
     string compile_info_string = R"({
        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -170,8 +161,8 @@ TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_000)
                       .SetOpType("LayerNormGrad")
                       .NodeIoNum(5, 3)
                       .IrInstanceNum({1, 1, 1, 1, 1})
-                      .InputShapes({&input0_shape, &input1_shape, &input2_shape, &input3_shape, &input4_shape})
-                      .OutputShapes({&output0_shape, &output1_shape, &output2_shape})
+                      .InputShapes({&dy, &x, &stats, &stats, &gamma})
+                      .OutputShapes({&dy, &gamma, &gamma})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -193,13 +184,29 @@ TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_000)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    // workspaces nullptr return failed
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    auto tiling_key = tiling_context->GetTilingKey();
-    ASSERT_EQ(tiling_key, 500);
-    auto block_dim = tiling_context->GetBlockDim();
-    ASSERT_EQ(block_dim, 48);
-    // dlog_setlevel(static_cast<int>(OP), 0, 1);
+    ASSERT_EQ(tiling_func(tiling_context), status);
+    if (status == ge::GRAPH_SUCCESS) {
+        EXPECT_EQ(tiling_context->GetTilingKey(), 500);
+        EXPECT_EQ(tiling_context->GetBlockDim(), 48);
+    }
+}
+
+TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_000)
+{
+    gert::StorageShape dy = {{48, 4096}, {48, 4096}};
+    CheckGradShapeTiling(dy, dy, {{48, 1}, {48, 1}}, {{4096}, {4096}}, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(LayerNormGradTiling, reject_inconsistent_storage_shapes)
+{
+    gert::StorageShape dy = {{48, 4096}, {48, 4096}};
+    gert::StorageShape stats = {{48, 1}, {48, 1}};
+    gert::StorageShape gamma = {{4096}, {4096}};
+    CheckGradShapeTiling(dy, {{1, 4096}, {1, 4096}}, stats, gamma, ge::GRAPH_FAILED);
+    CheckGradShapeTiling(dy, dy, {{1, 48}, {1, 48}}, gamma, ge::GRAPH_FAILED);
+    CheckGradShapeTiling(dy, dy, stats, {}, ge::GRAPH_FAILED);
+    gert::StorageShape empty = {{0, 4096}, {0, 4096}};
+    CheckGradShapeTiling(empty, empty, {{1, 1}, {1, 1}}, gamma, ge::GRAPH_FAILED);
 }
 
 TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_001)

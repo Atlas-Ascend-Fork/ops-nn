@@ -1662,7 +1662,7 @@ TEST_F(LayerNormGradV3Tiling, tiling_base_dy_x_shape_mismatch)
     gert::StorageShape o1 = {{4096}, {4096}};
     gert::StorageShape o2 = {{4096}, {4096}};
     RunTilingTest(s0, s1, s2, s3, s4, o0, o1, o2, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_SUCCESS);
+                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_FAILED);
 }
 
 TEST_F(LayerNormGradV3Tiling, tiling_base_dy_pdx_shape_mismatch)
@@ -1676,7 +1676,7 @@ TEST_F(LayerNormGradV3Tiling, tiling_base_dy_pdx_shape_mismatch)
     gert::StorageShape o1 = {{4096}, {4096}};
     gert::StorageShape o2 = {{4096}, {4096}};
     RunTilingTest(s0, s1, s2, s3, s4, o0, o1, o2, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_SUCCESS);
+                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_FAILED);
 }
 
 TEST_F(LayerNormGradV3Tiling, tiling_base_rstd_mean_shape_mismatch)
@@ -1690,7 +1690,7 @@ TEST_F(LayerNormGradV3Tiling, tiling_base_rstd_mean_shape_mismatch)
     gert::StorageShape o1 = {{4096}, {4096}};
     gert::StorageShape o2 = {{4096}, {4096}};
     RunTilingTest(s0, s1, s2, s3, s4, o0, o1, o2, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_SUCCESS);
+                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_FAILED);
 }
 
 TEST_F(LayerNormGradV3Tiling, tiling_base_gamma_pdgamma_shape_mismatch)
@@ -1704,7 +1704,7 @@ TEST_F(LayerNormGradV3Tiling, tiling_base_gamma_pdgamma_shape_mismatch)
     gert::StorageShape o1 = {{2048}, {2048}};
     gert::StorageShape o2 = {{4096}, {4096}};
     RunTilingTest(s0, s1, s2, s3, s4, o0, o1, o2, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_SUCCESS);
+                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_FAILED);
 }
 
 TEST_F(LayerNormGradV3Tiling, tiling_base_gamma_pdbeta_shape_mismatch)
@@ -1718,7 +1718,22 @@ TEST_F(LayerNormGradV3Tiling, tiling_base_gamma_pdbeta_shape_mismatch)
     gert::StorageShape o1 = {{4096}, {4096}};
     gert::StorageShape o2 = {{2048}, {2048}};
     RunTilingTest(s0, s1, s2, s3, s4, o0, o1, o2, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
-                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_SUCCESS);
+                  ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_910B, ge::GRAPH_FAILED);
+}
+
+TEST_F(LayerNormGradV3Tiling, empty_regbase_checks_output_shape)
+{
+    gert::StorageShape input = {{0, 16}, {0, 16}};
+    gert::StorageShape stats = {{0, 1}, {0, 1}};
+    gert::StorageShape gamma = {{16}, {16}};
+    gert::StorageShape wrongBetaGrad = {{8}, {8}};
+    std::map<std::string, std::string> soc = {{"Short_SoC_version", "Ascend950"}};
+    RunTilingTest(input, input, stats, stats, gamma, input, gamma, gamma, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                  ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_950, ge::GRAPH_SUCCESS, 900,
+                  &soc);
+    RunTilingTest(input, input, stats, stats, gamma, input, gamma, wrongBetaGrad, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                  ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT, COMPILE_INFO_950, ge::GRAPH_FAILED, -1,
+                  &soc);
 }
 
 TEST_F(LayerNormGradV3Tiling, tiling_base_dy_dim_less_than_gamma_dim)
