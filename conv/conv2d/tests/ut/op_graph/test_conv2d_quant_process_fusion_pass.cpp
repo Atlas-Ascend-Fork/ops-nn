@@ -51,6 +51,17 @@ void SetSoc(const std::string& socVersion, bool tinyL1 = false, int32_t archType
     }
     PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiInfo);
+
+    // pass 经 ops::CheckNpuArch 读取 version/NpuArch 平台资源，需同步写入 PlatFormInfos 映射
+    fe::PlatFormInfos platFormInfos;
+    ASSERT_TRUE(platFormInfos.Init());
+    std::map<std::string, std::string> versionRes = {{"NpuArch", std::to_string(archType)}};
+    platFormInfos.SetPlatformRes("version", versionRes);
+    PlatformInfoManager::Instance().platform_infos_map_[socVersion] = platFormInfos;
+    fe::OptionalInfos optionalInfos;
+    ASSERT_TRUE(optionalInfos.Init());
+    optionalInfos.SetSocVersion(socVersion);
+    PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
 }
 
 void SetSocDav3510() { SetSoc("dav3510"); }

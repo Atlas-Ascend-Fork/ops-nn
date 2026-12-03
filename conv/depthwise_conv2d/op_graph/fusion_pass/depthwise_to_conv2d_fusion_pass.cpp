@@ -25,7 +25,6 @@ using namespace fusion;
 
 void DepthwiseToConv2dFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     isNdArch = false;
     fmapChannel = 0;
     hasPrivatePads = false;
@@ -186,7 +185,7 @@ bool DepthwiseToConv2dFusionPass::MeetRequirements(const GNode& depthwiseNode)
 {
     InitMember();
 
-    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST, npuArch, true);
+    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST, true);
     FUSION_PASS_CHECK_NOLOG(!ConvFusionUtilsPass::GetConvDescInfo(depthwiseNode, convDescInfo), return false);
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do DepthwiseToConv2dFusionPass.");
 

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <sstream>
 
+#include "arch_utils.h"
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
 #include "es_nn_ops.h"
 #include "ge/compliant_node_builder.h"
@@ -48,7 +49,6 @@ const ge::AscendString VECTOR_MUL_SCALAR_OP = "VectorMulScalar";
 
 void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     convDescInfo = ConvDescInfo();
     postCubeFusionOps.clear();
     postCubeNodes.clear();
@@ -63,7 +63,7 @@ void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convNode)
 {
-    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, npuArch, true),
+    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, true),
                       OP_LOGD(convDescInfo.nodeNameStr, "Current soc not supported, no fusion."), return false);
 
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do Conv2DPostCubeToExtendConv2DFusionPass.");
@@ -72,6 +72,11 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convN
                       OP_LOGD(convDescInfo.nodeNameStr, "Conv2D out nodes are empty, no fusion needed."), return false);
 
     return true;
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::IsDav5162Arch() const
+{
+    return ops::CheckNpuArch(FUSION_NAME, DAV_5162_ARCHS);
 }
 
 std::set<AscendString> Conv2DPostCubeToExtendConv2DFusionPass::GetNodeTypes() const { return {CONV2D}; }
@@ -182,7 +187,7 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
                       OP_LOGD(convDescInfo.nodeNameStr, "SelectPostCubeNodeList failed, no fusion."),
                       return CONV_NOT_CHANGED);
 
-    if (npuArch == Ops::Base::DAV_5162) {
+    if (IsDav5162Arch()) {
         auto convOutputNodes = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
         FUSION_PASS_CHECK(convOutputNodes.size() != 1,
                           OP_LOGD(convDescInfo.nodeNameStr, "DAV_5162 only support single output, skip fusion."),
@@ -693,7 +698,7 @@ int64_t Conv2DPostCubeToExtendConv2DFusionPass::DeriveGroups(const int64_t defau
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::AdjustLayout(const GraphPtr& graph, GNode& fusedNode)
 {
-    if (!ConvFusionUtilsPass::IsFuseSoc() || npuArch == Ops::Base::DAV_5162) {
+    if (!ConvFusionUtilsPass::IsFuseSoc() || IsDav5162Arch()) {
         OP_LOGD(convDescInfo.nodeNameStr, "Current soc not support adjust layout, skip.");
         return true;
     }

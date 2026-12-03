@@ -33,7 +33,7 @@ constexpr int32_t FILTER_CHANNEL_NCHW_INDEX = 1;
 constexpr int32_t FILTER_CHANNEL_NHWC_INDEX = 3;
 constexpr int32_t FILTER_CHANNEL_HWCN_INDEX = 2;
 
-const std::set<NpuArch> ND_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};
+const std::set<std::string> ND_ARCH_LIST = {"3510", "9201", "9202"};
 const char* const PRIVATE_PADDING = "_padding";
 constexpr size_t PADS_ATTR_SIZE = 4;
 } // namespace DepthwiseToConv2dFusion
@@ -54,7 +54,6 @@ private:
     bool SetConv2dAttrs(ge::GNode& conv2dNode, const ge::GNode& depthwiseNode);
     bool UpdateConv2dDesc(ge::GNode& conv2dNode);
 
-    NpuArch npuArch = Ops::Base::DAV_RESV;
     bool isNdArch = false;
     bool hasPrivatePads = false;
     int64_t fmapChannel = 0;

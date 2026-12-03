@@ -46,8 +46,8 @@ const ge::AscendString NOTSET = "NOTSET";
 
 const std::string FUSION_NAME = "PadConv2dFusionPass";
 
-// Only DAV_3510 needs a dedicated branch, unlisted archs keep the original behavior as DAV_RESV.
-const std::set<NpuArch> ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};
+// DAV_3510 专有行为：跳过 filter H 校验且不支持反向融合，其余 arch 保持默认行为
+const std::set<std::string> DAV_3510_ARCHS = {"3510"};
 
 constexpr int32_t PADDINGS_INPUT_INDEX = 1;
 constexpr int32_t CONSTANT_VALUES_INPUT_INDEX = 2;
@@ -77,7 +77,6 @@ protected:
     bool ConvFusionReplaceImpl(ge::GraphPtr& graph, ge::GNode& convNode, ge::CustomPassContext& passContext) override;
 
 private:
-    void InitPlatform();
     bool ValidatePadTopology(const ge::GNode& convNode);
     bool CheckPadControlEdges(const ge::GNode& convNode) const;
     bool CheckPadDynamicShape() const;
@@ -98,6 +97,7 @@ private:
     ge::GNodePtr backpropFilterNode = nullptr;
     ge::GNodePtr backpropInputNode = nullptr;
     ge::GNodePtr sliceNode = nullptr;
+    bool isDav3510Arch = false;
 };
 
 } // namespace Conv

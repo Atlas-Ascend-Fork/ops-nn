@@ -11,6 +11,7 @@
 #include "op_common/op_host/util/op_const_def.h"
 #include "conv2d_to_conv2dv2_fusion_pass.h"
 
+#include "arch_utils.h"
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
 #include "es_nn_ops.h"
 #include "ge/es_graph_builder.h"
@@ -31,15 +32,11 @@ constexpr uint32_t NHWC_C_IDX = 3;
 constexpr uint32_t HWCN_C_IDX = 2;
 } // namespace
 
-void Conv2dToConv2dV2FusionPass::InitMember()
-{
-    npuArch = Ops::Base::DAV_RESV;
-    convDescInfo = ConvDescInfo();
-}
+void Conv2dToConv2dV2FusionPass::InitMember() { convDescInfo = ConvDescInfo(); }
 
 bool Conv2dToConv2dV2FusionPass::MeetRequirements([[maybe_unused]] const GNode& convNode)
 {
-    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, npuArch, true),
+    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, true),
                       OP_LOGD(convDescInfo.nodeNameStr, "Current soc not supported, no fusion."), return false);
 
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do Conv2dToConv2dV2FusionPass.");
@@ -101,7 +98,7 @@ int64_t Conv2dToConv2dV2FusionPass::DeriveGroups(const int64_t defaultGroups) co
 
 bool Conv2dToConv2dV2FusionPass::AdjustLayout(const GraphPtr& graph, GNode& fusedNode)
 {
-    if (!ConvFusionUtilsPass::IsFuseSoc() || npuArch == Ops::Base::DAV_5162) {
+    if (!ConvFusionUtilsPass::IsFuseSoc() || ops::CheckNpuArch(FUSION_NAME, DAV_5162_ARCHS)) {
         OP_LOGD(convDescInfo.nodeNameStr, "Current soc not support adjust layout, skip.");
         return true;
     }

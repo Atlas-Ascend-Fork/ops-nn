@@ -32,7 +32,8 @@ const ge::AscendString VALID_PADDING = "VALID";
 const ge::AscendString SAME_PADDING = "SAME";
 const std::string FUSION_NAME = "PadDepthwiseConv2dFusionPass";
 
-const std::set<NpuArch> SUPPORT_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};
+// Only DAV_3510 takes the dedicated branch, unlisted archs keep the original behavior.
+const std::set<std::string> DAV_3510_ARCHS = {"3510"};
 
 constexpr int64_t DIM_NUM4 = 4;
 constexpr int64_t DIRECTION_COUNT = 2;

@@ -24,8 +24,9 @@ namespace NN {
 namespace Conv {
 namespace Conv2dToConv2dV2Fusion {
 
-const std::set<NpuArch> SUPPORT_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202,
-                                             Ops::Base::DAV_5162};
+const std::string FUSION_NAME = "Conv2dToConv2dV2FusionPass";
+const std::set<std::string> SUPPORT_ARCH_LIST = {"3510", "9201", "9202", "5162"};
+const std::set<std::string> DAV_5162_ARCHS = {"5162"};
 
 } // namespace Conv2dToConv2dV2Fusion
 

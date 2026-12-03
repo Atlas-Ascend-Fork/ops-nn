@@ -15,7 +15,7 @@
 #include <utility>
 
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
-#include "acl/acl_platform.h"
+#include "arch_utils.h"
 #include "graph/graph.h"
 #include "platform/platform_info.h"
 #include "register/register_custom_pass.h"
@@ -45,7 +45,6 @@ std::pair<int64_t, int64_t> CalcSamePad(int64_t inputDim, int64_t kernel, int64_
 
 void PadConv2dFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     convDescInfo = ConvDescInfo();
     padNode = nullptr;
     paddings.clear();
@@ -53,6 +52,7 @@ void PadConv2dFusionPass::InitMember()
     backpropFilterNode = nullptr;
     backpropInputNode = nullptr;
     sliceNode = nullptr;
+    isDav3510Arch = false;
 }
 
 bool PadConv2dFusionPass::CheckMatchStructure(const GNode& matchNode)
@@ -70,20 +70,6 @@ bool PadConv2dFusionPass::CheckMatchStructure(const GNode& matchNode)
 }
 
 std::set<AscendString> PadConv2dFusionPass::GetNodeTypes() const { return {CONV2D}; }
-
-void PadConv2dFusionPass::InitPlatform()
-{
-    char npuArchStr[kNpuArchStrLen] = {};
-    if (aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, npuArchStr, sizeof(npuArchStr)) != ACL_SUCCESS) {
-        OP_LOGW(convDescInfo.nodeNameStr, "Get npu arch failed, keep default arch.");
-        return;
-    }
-
-    auto curArch = static_cast<NpuArch>(std::atoi(npuArchStr));
-    if (ARCH_LIST.count(curArch) != 0U) {
-        npuArch = curArch;
-    }
-}
 
 bool PadConv2dFusionPass::CheckPadControlEdges(const GNode& convNode) const
 {
@@ -259,7 +245,7 @@ bool PadConv2dFusionPass::CheckPadV3AndExtractPaddings()
 
 bool PadConv2dFusionPass::CheckFilterHeight() const
 {
-    FUSION_PASS_CHECK_NOLOG(npuArch == Ops::Base::DAV_3510, return true);
+    FUSION_PASS_CHECK_NOLOG(isDav3510Arch, return true);
 
     Format filterFormat = convDescInfo.filterDesc.GetOriginFormat();
     size_t filterHIdx = INDEX_0;
@@ -410,7 +396,7 @@ bool PadConv2dFusionPass::CalcSamePaddingForConv(const GNode& convNode, std::vec
 bool PadConv2dFusionPass::DiscoverAndCheckBackward()
 {
     FUSION_PASS_CHECK_NOLOG(backpropFilterNode == nullptr, return true);
-    FUSION_PASS_CHECK(npuArch == Ops::Base::DAV_3510,
+    FUSION_PASS_CHECK(isDav3510Arch,
                       OP_LOGD(convDescInfo.nodeNameStr, "Backward cube node is not supported on this soc, no fusion."),
                       return false);
 
@@ -452,7 +438,7 @@ bool PadConv2dFusionPass::MeetRequirements(const GNode& convNode)
     }
 
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do PadConv2dFusionPass.");
-    InitPlatform();
+    isDav3510Arch = ops::CheckNpuArch(FUSION_NAME, DAV_3510_ARCHS);
 
     FUSION_PASS_CHECK_NOLOG(!ValidatePadTopology(convNode), return false);
     FUSION_PASS_CHECK_NOLOG(!CheckPadV3AndExtractPaddings(), return false);

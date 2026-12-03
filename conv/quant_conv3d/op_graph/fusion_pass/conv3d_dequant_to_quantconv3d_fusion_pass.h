@@ -30,7 +30,7 @@ const ge::AscendString RELU_FLAG = "relu_flag";
 const ge::AscendString SQRT_MODE = "sqrt_mode";
 const ge::AscendString RINT = "rint";
 
-const std::set<NpuArch> SUPPORT_ARCH_LIST = {Ops::Base::DAV_3510};
+const std::set<std::string> SUPPORT_ARCH_LIST = {"3510"};
 const std::string FUSION_NAME = "Conv3DDequantToQuantConv3DFusionPass";
 
 constexpr int32_t FUSION_LIST_LENGTH = 2;

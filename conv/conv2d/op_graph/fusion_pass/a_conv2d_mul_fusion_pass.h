@@ -40,7 +40,7 @@ constexpr size_t SINGLE_CONSUMER_CNT = 1;
 const std::string FILTER_MUL_NAME_SUFFIX = "_filter";
 const std::string BIAS_MUL_NAME_SUFFIX = "_bias";
 
-const std::set<NpuArch> ND_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};
+const std::set<std::string> ND_ARCH_LIST = {"3510", "9201", "9202"};
 
 } // namespace AConv2dMulFusionConsts
 
@@ -73,7 +73,6 @@ private:
     int32_t mulNonConstInputIdx = -1;
     int32_t mulConstInputIdx = -1;
     bool isNdArch = false;
-    NpuArch npuArch = Ops::Base::DAV_RESV;
     std::vector<ge::GNode> insertedMulNodes;
 };
 

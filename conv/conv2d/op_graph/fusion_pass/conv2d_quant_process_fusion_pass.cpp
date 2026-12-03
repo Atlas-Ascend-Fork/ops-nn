@@ -20,7 +20,7 @@
 #include <set>
 
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
-#include "acl/acl_platform.h"
+#include "arch_utils.h"
 #include "graph/attr_value.h"
 #include "graph/graph.h"
 #include "platform/platform_info.h"
@@ -34,6 +34,11 @@ using namespace ConvFusionUtils;
 using namespace Conv2dQuantProcessFusion;
 namespace {
 using ops::QuantProcessMode;
+
+// DAV_2002 尚不支持 AIPP 首层量化参数调整
+const std::set<std::string> AIPP_ADJUST_UNSUPPORTED_ARCHS = {"2002"};
+// 仅 DAV_1001/DAV_2201 需要 AIPP 首层量化参数调整
+const std::set<std::string> AIPP_ADJUST_NEEDED_ARCHS = {"1001", "2201"};
 
 bool IsPadNode(const ge::GNodePtr& node) { return IsNodeOfType(node, PAD) || IsNodeOfType(node, PADV3); }
 
@@ -50,17 +55,6 @@ bool IsTinyProduct()
     return supportFp16 && !supportFp32;
 }
 
-bool ResolveAippArch(NpuArch& npuArch)
-{
-    char npuArchStr[kNpuArchStrLen] = {};
-    if (aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, npuArchStr, sizeof(npuArchStr)) != ACL_SUCCESS) {
-        OP_LOGW(FUSION_NAME, "Get npu arch failed, skip aipp adjust.");
-        return false;
-    }
-    npuArch = static_cast<NpuArch>(std::atoi(npuArchStr));
-    return true;
-}
-
 // 各 NpuArch 算子信息库的 (x/filter)/bias/offset_w 支持 dtype 白名单与 x/filter 支持 format 白名单
 struct Conv2DQuantWhitelist {
     std::vector<ge::DataType> supportedDtypes;
@@ -70,61 +64,43 @@ struct Conv2DQuantWhitelist {
     std::vector<ge::Format> filterFormats;
 };
 
-// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format
-const Conv2DQuantWhitelist* GetConv2DWhitelist(const NpuArch arch)
+// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format；
+// 支持列表相同的 NpuArch 归并为一组，逐组以 CheckNpuArch 匹配当前芯片，无匹配组时视为不支持芯片
+const Conv2DQuantWhitelist* GetConv2DWhitelist()
 {
-    static const std::map<NpuArch, Conv2DQuantWhitelist> whitelistTable = {
-        {NpuArch::DAV_3510,
+    using ArchWhitelistPair = std::pair<std::set<std::string>, Conv2DQuantWhitelist>;
+    static const std::vector<ArchWhitelistPair> whitelistTable = {
+        {{"3510", "9201", "9202"},
          {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NCHW, ge::FORMAT_NHWC},
           {ge::FORMAT_NCHW, ge::FORMAT_HWCN}}},
-        {NpuArch::DAV_9201,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NCHW, ge::FORMAT_NHWC},
-          {ge::FORMAT_NCHW, ge::FORMAT_HWCN}}},
-        {NpuArch::DAV_9202,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NCHW, ge::FORMAT_NHWC},
-          {ge::FORMAT_NCHW, ge::FORMAT_HWCN}}},
-        {NpuArch::DAV_2201,
+        {{"2201", "3002"},
          {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_ND},
           {ge::FORMAT_ND}}},
-        {NpuArch::DAV_1001,
+        {{"1001", "2002"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_ND},
           {ge::FORMAT_ND}}},
-        {NpuArch::DAV_2002,
-         {{ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_ND},
-          {ge::FORMAT_ND}}},
-        {NpuArch::DAV_3002,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_ND},
-          {ge::FORMAT_ND}}},
-        {NpuArch::DAV_5102,
+        {{"5102"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NCHW, ge::FORMAT_NHWC},
           {ge::FORMAT_FRACTAL_Z}}},
     };
-    const auto iter = whitelistTable.find(arch);
-    return iter == whitelistTable.end() ? nullptr : &iter->second;
+    for (const auto& [archs, whitelist] : whitelistTable) {
+        if (ops::CheckNpuArch(FUSION_NAME, archs)) {
+            return &whitelist;
+        }
+    }
+    return nullptr;
 }
 
 // origin format 非 ND 直接放行（量化图 x/filter origin 为 NCHW/NHWC/HWCN 等原生布局，不做列表校验）；
@@ -143,16 +119,6 @@ bool IsOriginFormatSupported(const ge::TensorDesc& inputDesc, const std::vector<
     const auto transIter = std::find_first_of(supportedFormats.begin(), supportedFormats.end(),
                                               ndTransableFormats.begin(), ndTransableFormats.end());
     return transIter != supportedFormats.end();
-}
-
-NpuArch GetCurNpuArch()
-{
-    char npuArchStr[kNpuArchStrLen] = {};
-    if (aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, npuArchStr, sizeof(npuArchStr)) != ACL_SUCCESS) {
-        OP_LOGW(FUSION_NAME, "Get npu arch failed.");
-        return NpuArch::DAV_RESV;
-    }
-    return static_cast<NpuArch>(std::atoi(npuArchStr));
 }
 } // namespace
 
@@ -265,11 +231,12 @@ ge::GNodePtr Conv2DQuantProcessFusionPass::GetCubeNodeInputNode(const ge::GNodeP
 
 bool Conv2DQuantProcessFusionPass::CheckOpSupported(const ge::GNode& node) const
 {
-    const NpuArch arch = GetCurNpuArch();
-    const Conv2DQuantWhitelist* whitelist = GetConv2DWhitelist(arch);
+    const Conv2DQuantWhitelist* whitelist = GetConv2DWhitelist();
     if (whitelist == nullptr) {
-        OP_LOGW(convDescInfo.nodeNameStr, "No Conv2D quant whitelist for NpuArch[%u], skip dtype check.",
-                static_cast<uint32_t>(arch));
+        std::string curArch;
+        const bool archQueried = ConvFusionUtilsPass::GetCurNpuArch(curArch);
+        OP_LOGW(convDescInfo.nodeNameStr, "No Conv2D quant whitelist for current NpuArch[%s], skip dtype check.",
+                archQueried ? curArch.c_str() : "unknown");
         return true;
     }
     const int32_t biasIndex = static_cast<int32_t>(GetBiasInputIndex());
@@ -539,15 +506,18 @@ ge::Status Conv2DQuantProcessFusionPass::ConvFusionPreImpl(ge::GraphPtr& graph, 
         OP_LOGD(convDescInfo.nodeNameStr, "Quant input producer is not Aipp, no aipp adjust.");
         return ge::SUCCESS;
     }
-    NpuArch npuArch = Ops::Base::DAV_RESV;
-    if (!ResolveAippArch(npuArch)) {
-        return ge::SUCCESS;
-    }
-    if (npuArch == Ops::Base::DAV_2002) {
+    if (ops::CheckNpuArch(FUSION_NAME, AIPP_ADJUST_UNSUPPORTED_ARCHS)) {
         OP_LOGD(convDescInfo.nodeNameStr, "Current arch does not support aipp adjust yet.");
         return ge::SUCCESS;
     }
-    if (npuArch != Ops::Base::DAV_1001 && npuArch != Ops::Base::DAV_2201) {
+    if (!ops::CheckNpuArch(FUSION_NAME, AIPP_ADJUST_NEEDED_ARCHS)) {
+        std::string curArch;
+        if (!ConvFusionUtilsPass::GetCurNpuArch(curArch)) {
+            // 查询失败时保持 NONE_TYPE 直接跳过，与旧实现失败分支语义一致，
+            // 避免 NO_NEED_ADJUST_TYPE 折叠后在回退判定中误升级为 BIAS_OPTIMIZE
+            OP_LOGW(convDescInfo.nodeNameStr, "Get npu arch failed, skip aipp adjust.");
+            return ge::SUCCESS;
+        }
         OP_LOGD(convDescInfo.nodeNameStr, "Current arch does not need to adjust aipp param.");
         aippFirstConvType = AIPPFirstConvType::NO_NEED_ADJUST_TYPE;
         return ge::SUCCESS;

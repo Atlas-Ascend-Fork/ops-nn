@@ -11,6 +11,7 @@
 #include "op_common/op_host/util/op_const_def.h"
 #include "pad_depthwise_conv2d_fusion_pass.h"
 
+#include "arch_utils.h"
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
 #include "graph/graph.h"
 #include "register/register_custom_pass.h"
@@ -26,7 +27,6 @@ using namespace fusion;
 
 void PadDepthwiseConv2dFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     convDescInfo = ConvDescInfo();
     padNode = nullptr;
     padXProducer = nullptr;
@@ -60,11 +60,7 @@ bool PadDepthwiseConv2dFusionPass::CheckMatchStructure(const GNode& matchNode)
     return true;
 }
 
-bool PadDepthwiseConv2dFusionPass::IsDav3510() const
-{
-    NpuArch curArch = Ops::Base::DAV_RESV;
-    return ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, curArch) && curArch == Ops::Base::DAV_3510;
-}
+bool PadDepthwiseConv2dFusionPass::IsDav3510() const { return ops::CheckNpuArch(FUSION_NAME, DAV_3510_ARCHS); }
 
 bool PadDepthwiseConv2dFusionPass::CheckPadDynamicShape() const
 {
