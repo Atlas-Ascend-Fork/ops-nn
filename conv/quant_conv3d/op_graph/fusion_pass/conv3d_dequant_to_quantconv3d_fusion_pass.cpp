@@ -33,14 +33,13 @@ constexpr uint32_t DHWCN_C_IDX = 3;
 
 void Conv3DDequantToQuantConv3DFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     convDescInfo = ConvDescInfo();
     postCubeNode = nullptr;
 }
 
 bool Conv3DDequantToQuantConv3DFusionPass::MeetRequirements(const GNode& convNode)
 {
-    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, npuArch),
+    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST),
                       OP_LOGD(FUSION_NAME, "Current soc not supported, no fusion."), return false);
 
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do Conv3DDequantToQuantConv3DFusionPass.");

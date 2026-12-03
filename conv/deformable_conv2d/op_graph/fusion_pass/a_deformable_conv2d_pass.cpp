@@ -53,7 +53,6 @@ void ADeformableConv2dPass::InitMember()
     kn = DEFAULT_KN;
     modulated = true;
     isNdArch = false;
-    npuArch = Ops::Base::DAV_RESV;
 }
 
 bool ADeformableConv2dPass::GetDfmDescInfo(const GNode& convNode)
@@ -201,7 +200,7 @@ bool ADeformableConv2dPass::MeetRequirements(const GNode& convNode)
                       OP_LOGW(FUSION_NAME, "Get node name failed."), return false);
     convDescInfo.nodeNameStr = convDescInfo.nodeName.GetString();
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do ADeformableConv2dPass.");
-    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST, npuArch);
+    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST);
 
     size_t inSize = convNode.GetInputsSize();
     FUSION_PASS_CHECK(inSize != INPUT_COUNT_WITHOUT_BIAS && inSize != INPUT_COUNT_WITH_BIAS,

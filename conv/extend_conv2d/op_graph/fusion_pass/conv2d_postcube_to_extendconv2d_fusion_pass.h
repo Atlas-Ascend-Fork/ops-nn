@@ -44,8 +44,9 @@ const ge::AscendString CLIP_RELU_0 = "clip_value0";
 const ge::AscendString PRELU = "PRelu";
 const ge::AscendString RELU6 = "Relu6";
 
-const std::set<NpuArch> SUPPORT_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202,
-                                             Ops::Base::DAV_5162};
+const std::string FUSION_NAME = "Conv2DPostCubeToExtendConv2DFusionPass";
+const std::set<std::string> SUPPORT_ARCH_LIST = {"3510", "9201", "9202", "5162"};
+const std::set<std::string> DAV_5162_ARCHS = {"5162"};
 
 const ge::AscendString REARRANGE_A16W8_WEIGHT_FZ_OP = "RearrangeA16W8WeightFzOp";
 const ge::AscendString REFORMAT_OP = "ReFormat";
@@ -124,6 +125,8 @@ private:
     bool hasRelu1 = false;
     bool hasClipRelu0 = false;
     int64_t graphIndex = ConvFusionUtils::REQUIRED_INPUT_NUMS;
+
+    bool IsDav5162Arch() const;
 };
 
 } // namespace Conv

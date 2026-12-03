@@ -28,7 +28,7 @@ namespace Conv {
 namespace DfmConv2dFusion {
 const std::string FUSION_NAME = "ADeformableConv2dPass";
 
-const std::set<NpuArch> ND_ARCH_LIST = {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202};
+const std::set<std::string> ND_ARCH_LIST = {"3510", "9201", "9202"};
 
 const ge::AscendString DFM_CONV2D = "DeformableConv2D";
 const ge::AscendString DFM_GROUPS = "deformable_groups";
@@ -94,7 +94,6 @@ private:
     int64_t kn = DfmConv2dFusion::DEFAULT_KN;
     bool modulated = true;
     bool isNdArch = false;
-    NpuArch npuArch = Ops::Base::DAV_RESV;
 };
 
 } // namespace Conv

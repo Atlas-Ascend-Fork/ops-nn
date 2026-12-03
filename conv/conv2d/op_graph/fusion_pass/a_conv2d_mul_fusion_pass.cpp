@@ -33,7 +33,6 @@ void AConv2dMulFusion::InitMember()
     mulNonConstInputIdx = -1;
     mulConstInputIdx = -1;
     isNdArch = false;
-    npuArch = Ops::Base::DAV_RESV;
     insertedMulNodes.clear();
 }
 
@@ -208,7 +207,7 @@ bool AConv2dMulFusion::MeetRequirements(const GNode& convNode)
         return false;
     }
 
-    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST, npuArch);
+    isNdArch = ConvFusionUtilsPass::CheckArchList(ND_ARCH_LIST);
 
     auto convConsumers = convNode.GetOutDataNodesAndPortIndexs(OUTPUT_INDEX);
     FUSION_PASS_CHECK(

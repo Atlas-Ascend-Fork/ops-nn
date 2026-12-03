@@ -15,7 +15,7 @@
 #include <map>
 #include <vector>
 
-#include "acl/acl_platform.h"
+#include "arch_utils.h"
 
 #include "conv/common/op_graph/fusion_pass/tensor_desc_origin_dtype_api.h"
 #include "platform/platform_info.h"
@@ -44,79 +44,45 @@ struct DepthwiseQuantWhitelist {
     std::vector<ge::Format> filterFormats;
 };
 
-// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format
-const DepthwiseQuantWhitelist* GetDepthwiseWhitelist(const NpuArch arch)
+// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format；
+// 支持列表相同的 NpuArch 归并为一组，逐组以 CheckNpuArch 匹配当前芯片，无匹配组时视为不支持芯片
+const DepthwiseQuantWhitelist* GetDepthwiseWhitelist()
 {
-    static const std::map<NpuArch, DepthwiseQuantWhitelist> whitelistTable = {
-        {NpuArch::DAV_3510,
+    using ArchWhitelistPair = std::pair<std::set<std::string>, DepthwiseQuantWhitelist>;
+    static const std::vector<ArchWhitelistPair> whitelistTable = {
+        {{"3510", "9201", "9202"},
          {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {},
           {}}},
-        {NpuArch::DAV_9201,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {},
-          {}}},
-        {NpuArch::DAV_9202,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {},
-          {}}},
-        {NpuArch::DAV_2002,
+        {{"1001", "2002", "3102"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_FLOAT16, ge::DT_INT8},
           {ge::FORMAT_NC1HWC0},
           {ge::FORMAT_FRACTAL_Z}}},
-        {NpuArch::DAV_1001,
-         {{ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::FORMAT_NC1HWC0},
-          {ge::FORMAT_FRACTAL_Z}}},
-        {NpuArch::DAV_3004,
+        {{"3004"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_INT32},
           {ge::DT_FLOAT16, ge::DT_INT8},
           {ge::FORMAT_NC1HWC0},
           {ge::FORMAT_FRACTAL_Z}}},
-        {NpuArch::DAV_3102,
-         {{ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::FORMAT_NC1HWC0},
-          {ge::FORMAT_FRACTAL_Z}}},
-        {NpuArch::DAV_2201,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NC1HWC0},
-          {ge::FORMAT_FRACTAL_Z}}},
-        {NpuArch::DAV_3002,
+        {{"2201", "3002"},
          {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NC1HWC0},
           {ge::FORMAT_FRACTAL_Z}}},
         // DAV_5102信息库无 DepthwiseConv2D section：空表项使 dtype 校验恒拒绝以镜像该行为
-        {NpuArch::DAV_5102, {}},
+        {{"5102"}, {}},
     };
-    const auto iter = whitelistTable.find(arch);
-    return iter == whitelistTable.end() ? nullptr : &iter->second;
-}
-
-NpuArch GetCurNpuArch()
-{
-    char npuArchStr[kNpuArchStrLen] = {};
-    if (aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, npuArchStr, sizeof(npuArchStr)) != ACL_SUCCESS) {
-        OP_LOGW(FUSION_NAME, "Get npu arch failed.");
-        return NpuArch::DAV_RESV;
+    for (const auto& [archs, whitelist] : whitelistTable) {
+        if (ops::CheckNpuArch(FUSION_NAME, archs)) {
+            return &whitelist;
+        }
     }
-    return static_cast<NpuArch>(std::atoi(npuArchStr));
+    return nullptr;
 }
 
 // 量化链决策相关输入（x、filter）的 dtype 白名单校验，不在支持列表（如 950 家族不含 DT_INT4）时须走
@@ -146,11 +112,12 @@ bool IsOriginFormatSupported(const ge::TensorDesc& inputDesc, const std::vector<
 
 bool CheckQuantInputSupported(const ge::GNode& node, const uint32_t weightInputIndex)
 {
-    const NpuArch arch = GetCurNpuArch();
-    const DepthwiseQuantWhitelist* whitelist = GetDepthwiseWhitelist(arch);
+    const DepthwiseQuantWhitelist* whitelist = GetDepthwiseWhitelist();
     if (whitelist == nullptr) {
-        OP_LOGW(FUSION_NAME, "No DepthwiseConv2D quant whitelist for NpuArch[%u], skip dtype check.",
-                static_cast<uint32_t>(arch));
+        std::string curArch;
+        const bool archQueried = ConvFusionUtilsPass::GetCurNpuArch(curArch);
+        OP_LOGW(FUSION_NAME, "No DepthwiseConv2D quant whitelist for current NpuArch[%s], skip dtype check.",
+                archQueried ? curArch.c_str() : "unknown");
         return true;
     }
     const int32_t biasIndex = static_cast<int32_t>(weightInputIndex) + 1;
@@ -302,7 +269,6 @@ ge::Status DWConv2DQuantProcessFusionPass::Run(GraphPtr& graph, CustomPassContex
 
 void DWConv2DQuantProcessFusionPass::InitMember()
 {
-    npuArch = NpuArch::DAV_RESV;
     convDescInfo = ConvDescInfo();
     quantNode_ = nullptr;
     dequantNode_ = nullptr;

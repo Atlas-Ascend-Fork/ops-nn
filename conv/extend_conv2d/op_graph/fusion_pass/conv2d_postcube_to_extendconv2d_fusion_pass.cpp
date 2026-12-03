@@ -16,6 +16,7 @@
 #include <set>
 #include <sstream>
 
+#include "arch_utils.h"
 #include "conv/common/op_graph/fusion_pass/conv_fusion_utils_pass.h"
 #include "es_nn_ops.h"
 #include "ge/compliant_node_builder.h"
@@ -50,7 +51,6 @@ const ge::AscendString VECTOR_MUL_SCALAR_OP = "VectorMulScalar";
 
 void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
 {
-    npuArch = Ops::Base::DAV_RESV;
     convDescInfo = ConvDescInfo();
     postCubeFusionOps.clear();
     postCubeNodes.clear();
@@ -66,7 +66,7 @@ void Conv2DPostCubeToExtendConv2DFusionPass::InitMember()
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convNode)
 {
-    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, npuArch, true),
+    FUSION_PASS_CHECK(!ConvFusionUtilsPass::CheckArchList(SUPPORT_ARCH_LIST, true),
                       OP_LOGD(convDescInfo.nodeNameStr, "Current soc not supported, no fusion."), return false);
 
     OP_LOGD(convDescInfo.nodeNameStr, "Begin to do Conv2DPostCubeToExtendConv2DFusionPass.");
@@ -75,6 +75,11 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::MeetRequirements(const GNode& convN
                       OP_LOGD(convDescInfo.nodeNameStr, "Conv2D out nodes are empty, no fusion needed."), return false);
 
     return true;
+}
+
+bool Conv2DPostCubeToExtendConv2DFusionPass::IsDav5162Arch() const
+{
+    return ops::CheckNpuArch(FUSION_NAME, DAV_5162_ARCHS);
 }
 
 std::set<AscendString> Conv2DPostCubeToExtendConv2DFusionPass::GetNodeTypes() const { return {CONV2D}; }
@@ -179,7 +184,7 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
                       OP_LOGD(convDescInfo.nodeNameStr, "GetPostCubeNodeList failed, no fusion."),
                       return CONV_NOT_CHANGED);
 
-    if (npuArch != Ops::Base::DAV_5162) {
+    if (!IsDav5162Arch()) {
         SelectPostCubePassByWhiteList(postCubeUtils.m_matchpasses_);
     }
 
@@ -187,7 +192,7 @@ Status Conv2DPostCubeToExtendConv2DFusionPass::ConvFusionPreImpl(GraphPtr& graph
                       OP_LOGD(convDescInfo.nodeNameStr, "SelectPostCubeNodeList failed, no fusion."),
                       return CONV_NOT_CHANGED);
 
-    if (npuArch == Ops::Base::DAV_5162) {
+    if (IsDav5162Arch()) {
         TruncatePostCubePass(postCubeUtils.m_matchpasses_);
         GNodePtr preluNode = GetPReluNode(postCubeUtils.m_matchpasses_);
         if (preluNode != nullptr) {
@@ -355,7 +360,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::AddScaleReluToBoundAry(std::unique_
                 return false);
             hasRelu0 = true;
         }
-        if (npuArch == Ops::Base::DAV_5162 &&
+        if (IsDav5162Arch() &&
             IsReluEnable(postCubeFusionOps.front(), Conv2DPostCubeToExtendConv2DFusion::CLIP_RELU_TYPE)) {
             GNodePtr postCubeNode = postCubeNodes.front();
             FUSION_PASS_CHECK_NOLOG(
@@ -413,7 +418,7 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::CheckSupportPostCubeCase(const GNod
         if (std::find(SUPPORTED_NODE_TYPES.begin(), SUPPORTED_NODE_TYPES.end(), node) == SUPPORTED_NODE_TYPES.end()) {
             bool isExtraType = std::find(SUPPORTED_EXTRA_NODE_TYPES.begin(), SUPPORTED_EXTRA_NODE_TYPES.end(), node) !=
                                SUPPORTED_EXTRA_NODE_TYPES.end();
-            if (npuArch == Ops::Base::DAV_5162 && isExtraType) {
+            if (IsDav5162Arch() && isExtraType) {
                 continue;
             }
             std::stringstream reason;
@@ -522,15 +527,15 @@ bool Conv2DPostCubeToExtendConv2DFusionPass::IsReluEnable(const std::vector<Asce
     std::vector<AscendString> baseTypes;
     if (opType == "default") {
         baseTypes = {RELU, LEAKY_RELU};
-        if (npuArch == Ops::Base::DAV_5162) {
+        if (IsDav5162Arch()) {
             baseTypes.insert(baseTypes.end(), {PRELU, RELU6});
         }
     } else if (opType == RELU_WEIGHT_TYPE) {
         baseTypes = {LEAKY_RELU};
-        if (npuArch == Ops::Base::DAV_5162) {
+        if (IsDav5162Arch()) {
             baseTypes.emplace_back(PRELU);
         }
-    } else if (opType == CLIP_RELU_TYPE && npuArch == Ops::Base::DAV_5162) {
+    } else if (opType == CLIP_RELU_TYPE && IsDav5162Arch()) {
         baseTypes.emplace_back(RELU6);
     } else {
         baseTypes = {opType};
@@ -828,7 +833,7 @@ int64_t Conv2DPostCubeToExtendConv2DFusionPass::DeriveGroups(const int64_t defau
 
 bool Conv2DPostCubeToExtendConv2DFusionPass::AdjustLayout(const GraphPtr& graph, GNode& fusedNode)
 {
-    if (!ConvFusionUtilsPass::IsFuseSoc() || npuArch == Ops::Base::DAV_5162) {
+    if (!ConvFusionUtilsPass::IsFuseSoc() || IsDav5162Arch()) {
         OP_LOGD(convDescInfo.nodeNameStr, "Current soc not support adjust layout, skip.");
         return true;
     }

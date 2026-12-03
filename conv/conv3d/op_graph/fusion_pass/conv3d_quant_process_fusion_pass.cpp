@@ -15,7 +15,7 @@
 #include <set>
 #include <vector>
 
-#include "acl/acl_platform.h"
+#include "arch_utils.h"
 
 #include "conv/common/op_graph/fusion_pass/tensor_desc_origin_dtype_api.h"
 #include "register/register_custom_pass.h"
@@ -40,75 +40,45 @@ struct Conv3DQuantWhitelist {
     std::vector<ge::Format> filterFormats;
 };
 
-// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format
-const Conv3DQuantWhitelist* GetConv3DWhitelist(const NpuArch arch)
+// dtype、format白名单源自：静态算子信息库（opdef.cpp、ops-info.ini) + 动态查询 op_select_format；
+// 支持列表相同的 NpuArch 归并为一组，逐组以 CheckNpuArch 匹配当前芯片，无匹配组时视为不支持芯片
+const Conv3DQuantWhitelist* GetConv3DWhitelist()
 {
-    static const std::map<NpuArch, Conv3DQuantWhitelist> whitelistTable = {
-        {NpuArch::DAV_3510,
+    using ArchWhitelistPair = std::pair<std::set<std::string>, Conv3DQuantWhitelist>;
+    static const std::vector<ArchWhitelistPair> whitelistTable = {
+        {{"3510", "9201", "9202"},
          {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NCDHW, ge::FORMAT_NDHWC},
           {ge::FORMAT_NCDHW, ge::FORMAT_DHWCN}}},
-        {NpuArch::DAV_9201,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NCDHW, ge::FORMAT_NDHWC},
-          {ge::FORMAT_NCDHW, ge::FORMAT_DHWCN}}},
-        {NpuArch::DAV_9202,
-         {{ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_HIFLOAT8, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NCDHW, ge::FORMAT_NDHWC},
-          {ge::FORMAT_NCDHW, ge::FORMAT_DHWCN}}},
-        {NpuArch::DAV_2201,
+        {{"2201"},
          {{ge::DT_FLOAT16, ge::DT_INT8, ge::DT_BF16, ge::DT_FLOAT},
           {ge::DT_FLOAT16, ge::DT_INT32, ge::DT_FLOAT},
           {ge::DT_INT8},
           {ge::FORMAT_NDC1HWC0},
           {ge::FORMAT_FRACTAL_Z_3D}}},
-        {NpuArch::DAV_2002,
+        {{"1001", "2002"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NDC1HWC0},
           {ge::FORMAT_FRACTAL_Z_3D}}},
-        {NpuArch::DAV_1001,
-         {{ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NDC1HWC0},
-          {ge::FORMAT_FRACTAL_Z_3D}}},
-        {NpuArch::DAV_3002,
-         {{ge::DT_FLOAT16, ge::DT_INT8},
-          {ge::DT_FLOAT16, ge::DT_INT32},
-          {ge::DT_INT8},
-          {ge::FORMAT_NDC1HWC0},
-          {ge::FORMAT_FRACTAL_Z_3D}}},
-        {NpuArch::DAV_3004,
+        {{"3002", "3004"},
          {{ge::DT_FLOAT16, ge::DT_INT8},
           {ge::DT_FLOAT16, ge::DT_INT32},
           {ge::DT_INT8},
           {ge::FORMAT_NDC1HWC0},
           {ge::FORMAT_FRACTAL_Z_3D}}},
         // DAV_3505/3102/5102 信息库无 Conv3D section →恒回退；空表项使 dtype 校验恒拒绝以镜像该行为
-        {NpuArch::DAV_3505, {}},
-        {NpuArch::DAV_3102, {}},
-        {NpuArch::DAV_5102, {}},
+        {{"3505", "3102", "5102"}, {}},
     };
-    const auto iter = whitelistTable.find(arch);
-    return iter == whitelistTable.end() ? nullptr : &iter->second;
-}
-
-NpuArch GetCurNpuArch()
-{
-    char npuArchStr[kNpuArchStrLen] = {};
-    if (aclplatformGetDeviceInfo(ACL_PLATFORM_NPU_ARCH, npuArchStr, sizeof(npuArchStr)) != ACL_SUCCESS) {
-        OP_LOGW(FUSION_NAME, "Get npu arch failed.");
-        return NpuArch::DAV_RESV;
+    for (const auto& [archs, whitelist] : whitelistTable) {
+        if (ops::CheckNpuArch(FUSION_NAME, archs)) {
+            return &whitelist;
+        }
     }
-    return static_cast<NpuArch>(std::atoi(npuArchStr));
+    return nullptr;
 }
 
 // origin format 非 ND 直接放行（量化图 x/filter origin 为 NCHW/NCDHW/NDHWC/DHWCN/NDC1HWC0 等原生布局，不做列表校验）；
@@ -212,7 +182,6 @@ ge::Status Conv3DQuantProcessFusionPass::Run(GraphPtr& graph, CustomPassContext&
 
 void Conv3DQuantProcessFusionPass::InitMember()
 {
-    npuArch = NpuArch::DAV_RESV;
     convDescInfo = ConvDescInfo();
     quantNode_ = nullptr;
     dequantNode_ = nullptr;
@@ -254,11 +223,12 @@ bool Conv3DQuantProcessFusionPass::CheckQuantChain(const ge::GNode& cubeNode)
 
 bool Conv3DQuantProcessFusionPass::CheckOpSupported(const ge::GNode& node) const
 {
-    const NpuArch arch = GetCurNpuArch();
-    const Conv3DQuantWhitelist* whitelist = GetConv3DWhitelist(arch);
+    const Conv3DQuantWhitelist* whitelist = GetConv3DWhitelist();
     if (whitelist == nullptr) {
-        OP_LOGW(FUSION_NAME, "No Conv3D quant whitelist for NpuArch[%u], skip dtype check.",
-                static_cast<uint32_t>(arch));
+        std::string curArch;
+        const bool archQueried = ConvFusionUtilsPass::GetCurNpuArch(curArch);
+        OP_LOGW(FUSION_NAME, "No Conv3D quant whitelist for current NpuArch[%s], skip dtype check.",
+                archQueried ? curArch.c_str() : "unknown");
         return true;
     }
     const int32_t biasIndex = static_cast<int32_t>(GetBiasInputIndex());
