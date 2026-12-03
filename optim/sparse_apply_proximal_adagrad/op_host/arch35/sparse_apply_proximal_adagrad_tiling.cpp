@@ -180,9 +180,9 @@ static ge::graphStatus ValidateStorageFormats(const gert::TilingContext* context
     const char* inputNames[] = {"var", "accum", "lr", "l1", "l2", "grad", "indices"};
     for (int64_t idx = kVarIdx; idx <= kIndicesIdx; ++idx) {
         auto format = context->GetInputDesc(idx)->GetStorageFormat();
-        OP_CHECK_IF(format != ge::FORMAT_ND,
+        OP_CHECK_IF(format != ge::FORMAT_ND && format != ge::FORMAT_NHWC,
                     OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), inputNames[idx],
-                                               Ops::Base::ToString(format).c_str(), "ND"),
+                                               Ops::Base::ToString(format).c_str(), "ND or NHWC"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
