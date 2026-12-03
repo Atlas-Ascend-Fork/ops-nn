@@ -117,12 +117,11 @@ static gert::StorageShape MakeStorageShape(const std::vector<int64_t>& dims)
     return shape;
 }
 
-// Drive CheckLambNextMVBrcBounds through the real tiling entry. Keeping the context
+// Drive the broadcast planner through the real tiling entry. Keeping the context
 // construction here avoids duplicating the 13-input/4-output boilerplate per case.
 static void RunLambNextMVBrcTilingCase(const std::vector<std::vector<int64_t>>& inputDims,
                                        const std::vector<int64_t>& outputDims, ge::DataType dtype,
-                                       ge::graphStatus expectedStatus, uint64_t* totalNumOut = nullptr,
-                                       uint32_t* collapsedRankOut = nullptr)
+                                       ge::graphStatus expectedStatus, LambBrcTilingData<13, 4>* planOut = nullptr)
 {
     constexpr size_t inputNum = 13;
     constexpr size_t outputNum = 4;
@@ -212,15 +211,9 @@ static void RunLambNextMVBrcTilingCase(const std::vector<std::vector<int64_t>>& 
 
     ge::graphStatus status = tiling_func(tiling_context);
     EXPECT_EQ(status, expectedStatus);
-    if (status == ge::GRAPH_SUCCESS) {
+    if (status == ge::GRAPH_SUCCESS && planOut != nullptr) {
         auto* rawTilingData = reinterpret_cast<gert::TilingData*>(param.get());
-        const auto* plan = reinterpret_cast<const ::LambBrcTilingData<13, 4>*>(rawTilingData->GetData());
-        if (totalNumOut != nullptr) {
-            *totalNumOut = plan->totalNum;
-        }
-        if (collapsedRankOut != nullptr) {
-            *collapsedRankOut = plan->collapsedRank;
-        }
+        *planOut = *reinterpret_cast<const LambBrcTilingData<13, 4>*>(rawTilingData->GetData());
     }
 }
 
@@ -565,21 +558,117 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_tiling_test_invalid_dtype)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
 
-// CheckLambNextMVBrcBounds coverage: normal collapse path must produce the expected plan.
+// Normal collapse path must produce the expected plan.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_success_collapsed_shape)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
     for (size_t idx : {0, 1, 3, 4, 6}) {
         inputDims[idx] = {16, 8, 375};
     }
-    uint64_t totalNum = 0;
-    uint32_t collapsedRank = 0;
-    RunLambNextMVBrcTilingCase(inputDims, {16, 8, 375}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, &totalNum, &collapsedRank);
-    EXPECT_EQ(totalNum, 16ULL * 8ULL * 375ULL);
-    EXPECT_EQ(collapsedRank, 1U);
+    LambBrcTilingData<13, 4> plan{};
+    RunLambNextMVBrcTilingCase(inputDims, {16, 8, 375}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, &plan);
+    EXPECT_EQ(plan.totalNum, 16ULL * 8ULL * 375ULL);
+    EXPECT_EQ(plan.collapsedRank, 1U);
 }
 
-// CheckLambNextMVBrcBounds coverage: output rank above LAMB_BRC_MAX_DIM must be rejected.
+TEST_F(LambNextMVTilingTest, long_broadcast_row_uses_aligned_core_ranges)
+{
+    const std::vector<int64_t> output{2, 2, 2, 2, 2, 157107};
+    std::vector<std::vector<int64_t>> inputs(13, {1});
+    for (size_t idx : {0, 1, 3, 6}) {
+        inputs[idx] = output;
+    }
+    inputs[4] = {2, 2, 1, 2, 1, 1};
+    LambBrcTilingData<13, 4> plan{};
+    RunLambNextMVBrcTilingCase(inputs, output, ge::DT_FLOAT, ge::GRAPH_SUCCESS, &plan);
+    ASSERT_EQ(plan.tilingKey, LAMB_BRC_KEY_LONG_ROW);
+    EXPECT_EQ(plan.outShape[plan.splitAxis], 2U * 157107U);
+    EXPECT_GT(plan.usedCoreNum, 1U);
+    EXPECT_GT(plan.perCoreElems, 0U);
+    EXPECT_EQ((plan.perCoreElems * sizeof(float)) % LAMB_BRC_GM_BLOCK_BYTES, 0U);
+}
+
+TEST_F(LambNextMVTilingTest, short_rows_batch_across_broadcast_patterns)
+{
+    struct Case {
+        std::vector<int64_t> output;
+        std::vector<int64_t> broadcastInput;
+        ge::DataType dtype;
+    };
+    const Case cases[] = {
+        {{1686685, 2, 2}, {1, 1, 2}, ge::DT_FLOAT},
+        {{6, 2, 2, 2, 5386, 2, 2, 2}, {1, 2, 1, 2, 5386, 2, 1, 2}, ge::DT_FLOAT16},
+        {{2274076, 1, 3}, {2274076, 1, 1}, ge::DT_FLOAT},
+        {{1, 12, 11, 13, 7, 11, 8}, {1, 12, 11, 1, 1, 1, 8}, ge::DT_FLOAT},
+        {{132, 1001, 16}, {132, 1, 16}, ge::DT_FLOAT16},
+    };
+    for (const auto& item : cases) {
+        SCOPED_TRACE(::testing::PrintToString(item.output));
+        std::vector<std::vector<int64_t>> inputs(13, {1});
+        for (size_t idx : {0, 1, 3, 6}) {
+            inputs[idx] = item.output;
+        }
+        inputs[4] = item.broadcastInput;
+        LambBrcTilingData<13, 4> plan{};
+        RunLambNextMVBrcTilingCase(inputs, item.output, item.dtype, ge::GRAPH_SUCCESS, &plan);
+        ASSERT_EQ(plan.tilingKey, LAMB_BRC_KEY_SHORT_ROW);
+        ASSERT_GT(plan.usedCoreNum, 1U);
+        const size_t elemBytes = item.dtype == ge::DT_FLOAT16 ? sizeof(uint16_t) : sizeof(float);
+        EXPECT_EQ(plan.perCoreElems * elemBytes % LAMB_BRC_GM_BLOCK_BYTES, 0U);
+        EXPECT_GE(plan.perCoreElems * plan.usedCoreNum, plan.totalNum);
+        EXPECT_LT(plan.perCoreElems * (plan.usedCoreNum - 1), plan.totalNum);
+        EXPECT_GT(plan.tileLen, item.output.back());
+    }
+}
+
+TEST_F(LambNextMVTilingTest, two_gm_block_rows_keep_block_tiling)
+{
+    const std::vector<int64_t> output{132, 1001, 16};
+    std::vector<std::vector<int64_t>> inputs(13, {1});
+    for (size_t idx : {0, 1, 3, 6}) {
+        inputs[idx] = output;
+    }
+    inputs[4] = {132, 1, 16};
+    LambBrcTilingData<13, 4> plan{};
+    RunLambNextMVBrcTilingCase(inputs, output, ge::DT_FLOAT, ge::GRAPH_SUCCESS, &plan);
+    EXPECT_EQ(plan.tilingKey, LAMB_BRC_KEY_BLOCK);
+}
+
+TEST_F(LambNextMVTilingTest, nonempty_output_must_match_input_broadcast)
+{
+    const std::vector<std::vector<int64_t>> inputs(13, {1, 3});
+    RunLambNextMVBrcTilingCase(inputs, {2, 3}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+    RunLambNextMVBrcTilingCase(inputs, {1, 3}, ge::DT_FLOAT, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(LambNextMVTilingTest, all_scalar_inputs_produce_single_element_vector)
+{
+    const std::vector<std::vector<int64_t>> scalars(13);
+    RunLambNextMVBrcTilingCase(scalars, {1}, ge::DT_FLOAT, ge::GRAPH_SUCCESS);
+    RunLambNextMVBrcTilingCase(scalars, {}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+}
+
+TEST_F(LambNextMVTilingTest, empty_output_must_match_input_broadcast)
+{
+    std::vector<std::vector<int64_t>> inputs(13, {1});
+    inputs[0] = {2, 3};
+    RunLambNextMVBrcTilingCase(inputs, {0, 3}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+    inputs[0] = {1, 3};
+    RunLambNextMVBrcTilingCase(inputs, {0, 3}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+
+    inputs[0] = {0, 3};
+    LambBrcTilingData<13, 4> plan{};
+    RunLambNextMVBrcTilingCase(inputs, {0, 3}, ge::DT_FLOAT, ge::GRAPH_SUCCESS, &plan);
+    EXPECT_EQ(plan.usedCoreNum, 0);
+    RunLambNextMVBrcTilingCase(inputs, {0, 4}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+
+    inputs[1] = {2, 3};
+    RunLambNextMVBrcTilingCase(inputs, {0, 3}, ge::DT_FLOAT, ge::GRAPH_FAILED);
+    inputs[0] = {0, 1};
+    inputs[1] = {1, 3};
+    RunLambNextMVBrcTilingCase(inputs, {0, 3}, ge::DT_FLOAT, ge::GRAPH_SUCCESS);
+}
+
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_rank_over_limit)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -592,7 +681,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_rank_over_limit)
     EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "9D");
 }
 
-// CheckLambNextMVBrcBounds coverage: a single dim above UINT32_MAX must be rejected.
+// A single dim above UINT32_MAX must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_dim_over_uint32)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -604,7 +693,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_dim_over_uint32)
     EXPECT_EQ(ErrorValue(error, "param_name"), "y1");
 }
 
-// CheckLambNextMVBrcBounds coverage: collapse multiplication above INT64_MAX must be rejected.
+// Collapse multiplication above INT64_MAX must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapse_overflow)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -617,7 +706,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapse_overflow)
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "collapsed dim product");
 }
 
-// CheckLambNextMVBrcBounds coverage: total element count above UINT64_MAX must be rejected
+// Total element count above UINT64_MAX must be rejected
 // without collapsing the axes (input 0 broadcasts on the middle axis to keep them separate).
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_total_overflow)
 {
@@ -632,7 +721,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_total_overflow)
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "total element count");
 }
 
-// CheckLambNextMVBrcBounds coverage: input rank above the output rank must be rejected.
+// Input rank above the output rank must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_input_rank_over_output)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -646,7 +735,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_input_rank_over_outp
     EXPECT_EQ(ErrorValue(error, "incorrect_dim"), "2D");
 }
 
-// CheckLambNextMVBrcBounds coverage: collapsed output dim above UINT32_MAX must be rejected.
+// Collapsed output dim above UINT32_MAX must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapsed_output_over_uint32)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -659,7 +748,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapsed_output_ove
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "4294967296");
 }
 
-// CheckLambNextMVBrcBounds coverage: collapsed input dim above INT64_MAX must be rejected.
+// Collapsed input dim above INT64_MAX must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapsed_input_int64_overflow)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});
@@ -673,7 +762,7 @@ TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapsed_input_int6
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "collapsed dim product");
 }
 
-// CheckLambNextMVBrcBounds coverage: collapsed input dim above UINT32_MAX must be rejected.
+// Collapsed input dim above UINT32_MAX must be rejected.
 TEST_F(LambNextMVTilingTest, lamb_next_mv_brc_bounds_reject_collapsed_input_over_uint32)
 {
     std::vector<std::vector<int64_t>> inputDims(13, std::vector<int64_t>{1});

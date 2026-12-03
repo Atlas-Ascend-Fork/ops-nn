@@ -14,6 +14,7 @@
  */
 
 #include "lamb_next_m_v_with_decay_tiling_arch35.h"
+#include "../../../lamb_apply_common/op_host/arch35/lamb_apply_check_util.h"
 #include <graph/utils/type_utils.h>
 #include <securec.h>
 #include <algorithm>
@@ -54,6 +55,9 @@ ge::graphStatus LambNextMVWithDecayTiling::GetShapeAttrsInfo()
                                         "input_realdiv0", "input_mul4", "mul0_x",         "mul1_sub",   "mul2_x",
                                         "mul3_sub1",      "mul4_x",     "add2_y"};
     static const char* kOutputNames[] = {"y1", "y2", "y3", "y4"};
+    if (CheckLambApplyStorageFormats(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     for (int32_t inputIdx = 1; inputIdx < INPUT_NUM; inputIdx++) {
         auto inputDesc = context_->GetInputDesc(inputIdx);
         OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
@@ -81,7 +85,7 @@ ge::graphStatus LambNextMVWithDecayTiling::GetShapeAttrsInfo()
             return ge::GRAPH_FAILED;
         }
     }
-    return ge::GRAPH_SUCCESS;
+    return CheckLambApplyOutputShapes(context_, INPUT_NUM, OUTPUT_NUM, kOutputNames);
 }
 
 bool LambNextMVWithDecayTiling::IsCapable() { return true; }
@@ -111,10 +115,12 @@ ge::graphStatus LambNextMVWithDecayTiling::DoOpTiling()
     td_ = PlanTiling{};
     // 空进空出: 输出 0 元素时 tiling 全 0, kernel 按 usedCoreNum=0 直接退出。
     auto outShape0 = context_->GetOutputShape(0);
-    if (outShape0 == nullptr || outShape0->GetStorageShape().GetShapeSize() != 0) {
+    OP_CHECK_NULL_WITH_CONTEXT(context_, outShape0);
+    if (!LambBrcHasZeroDim(outShape0->GetStorageShape())) {
         // 先取返回值再判: 模板实参里的逗号会被预处理器当成 OP_CHECK_IF 的参数分隔符。
-        ge::graphStatus planRet = BuildLambBrcPlan<13, 4>(context_, coreNum_, ubSize_, dtSize, td_);
-        OP_CHECK_IF(planRet != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "build broadcast plan failed"),
+        ge::graphStatus planRet = BuildLambBrcPlan<13, 4, true, true>(context_, coreNum_, ubSize_, dtSize, td_);
+        OP_CHECK_IF(planRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "build broadcast plan failed"),
                     return ge::GRAPH_FAILED);
     }
 

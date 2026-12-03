@@ -35,8 +35,10 @@ constexpr uint32_t LAMB_BRC_KIND_SAME = 1;   // 与输出同形, 连续搬入
 constexpr uint32_t LAMB_BRC_KIND_BRC = 2;    // 行块内需展开广播
 
 // tilingKey(数据内的分支, 与 binary 的 tilingKey 无关)
-constexpr uint32_t LAMB_BRC_KEY_FLAT = 0;  // 无需广播的输入 -> 纯线性分片, 不受行块大小约束
-constexpr uint32_t LAMB_BRC_KEY_BLOCK = 1; // 有需广播的输入 -> 按输出行块处理
+constexpr uint32_t LAMB_BRC_KEY_FLAT = 0;      // 无需广播的输入 -> 纯线性分片, 不受行块大小约束
+constexpr uint32_t LAMB_BRC_KEY_BLOCK = 1;     // 有需广播的输入 -> 按输出行块处理
+constexpr uint32_t LAMB_BRC_KEY_LONG_ROW = 2;  // Flattened core ranges, tiled within each broadcast row.
+constexpr uint32_t LAMB_BRC_KEY_SHORT_ROW = 3; // Multiple short rows in a dense NDDMA tile.
 
 template <uint32_t NIN, uint32_t NOUT>
 struct LambBrcTilingData {

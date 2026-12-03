@@ -43,6 +43,47 @@ enum : uint32_t {
     IN_WD = 11
 };
 
+// Horner form of 1-(1-d)^steps. The six-term tail is negligible in
+// |d| <= 1/64 and |steps*d| < 1/8; the bounded path avoids log/product rounding.
+template <uint32_t K>
+__aicore__ inline void BiasBinomialTerm(Reg::RegTensor<float>& q, Reg::RegTensor<float>& tmp, Reg::RegTensor<float>& d,
+                                        Reg::RegTensor<float>& steps, Reg::MaskReg& preg)
+{
+    if constexpr (K > 1) {
+        Reg::Adds(tmp, steps, -static_cast<float>(K - 1), preg);
+        Reg::Muls(tmp, tmp, 1.0f / static_cast<float>(K), preg);
+        Reg::Mul(tmp, tmp, d, preg);
+        Reg::Mul(q, q, tmp, preg);
+        Reg::Muls(q, q, -1.0f, preg);
+        Reg::Adds(q, q, 1.0f, preg);
+        BiasBinomialTerm<K - 1>(q, tmp, d, steps, preg);
+    }
+}
+
+__aicore__ inline void RefineNearOneBias(Reg::RegTensor<float>& corr, Reg::RegTensor<float>& beta,
+                                         Reg::RegTensor<float>& steps, Reg::MaskReg& cmp, Reg::MaskReg& preg)
+{
+    Reg::RegTensor<float> d, x, q, tmp;
+    Reg::Muls(d, beta, -1.0f, preg);
+    Reg::Adds(d, d, 1.0f, preg);
+    Reg::Duplicate(q, 1.0f);
+    BiasBinomialTerm<6>(q, tmp, d, steps, preg);
+    Reg::Mul(x, steps, d, preg);
+    Reg::Mul(q, q, x, preg);
+    Reg::Abs(d, d, preg);
+    Reg::Compares<float, CMPMODE::LE>(cmp, d, 1.0f / 64.0f, preg);
+    Reg::Select<float>(q, q, corr, cmp);
+    Reg::Compares<float, CMPMODE::GT>(cmp, d, 0.0f, preg);
+    Reg::Select<float>(q, q, corr, cmp); // Preserve beta==1 signed zero.
+    Reg::Compares<float, CMPMODE::GT>(cmp, steps, 0.0f, preg);
+    Reg::Select<float>(q, q, corr, cmp);
+    Reg::Abs(x, x, preg);
+    Reg::Compares<float, CMPMODE::LT>(cmp, x, 0.125f, preg);
+    Reg::Select<float>(q, q, corr, cmp);
+    Reg::Compares<float, CMPMODE::GE>(cmp, x, 0x1p-126f, preg);
+    Reg::Select<float>(corr, q, corr, cmp); // Keep zero/subnormal/domain behavior unchanged.
+}
+
 struct LambApplyOptimizerAssignVf {
     template <typename T>
     static __aicore__ inline void Run(__local_mem__ T** in, __local_mem__ T** out, __local_mem__ float** scratch,
@@ -126,10 +167,34 @@ struct LambApplyOptimizerAssignVf {
                 Ln<float, &LambBrc::LAMB_PRECISE_LN_FTZT>(vB1c, vB, preg);
                 Reg::Mul(vB1c, vB1c, vC, preg);
                 LambBrc::OneMinusExp(vB1c, vB1c, vT1, vT2, cmpExpm1, preg);
+                RefineNearOneBias(vB1c, vB, vC, cmpExpm1, preg);
+                // For one step, corr is exactly 1-beta; avoid log/expm1 round-trip error.
+                // Keep the logarithmic domain behavior for non-positive/NaN beta.
+                Reg::Muls(vT1, vB, -1.0f, preg);
+                Reg::Adds(vT1, vT1, 1.0f, preg);
+                Reg::Compares<float, CMPMODE::GT>(cmpExpm1, vB, 0.0f, preg);
+                Reg::Select<float>(vT1, vT1, vB1c, cmpExpm1);
+                // Preserve the original signed-zero correction at beta == 1.
+                Reg::Compares<float, CMPMODE::EQ>(cmpExpm1, vB, 1.0f, preg);
+                Reg::Select<float>(vT1, vB1c, vT1, cmpExpm1);
+                Reg::Compares<float, CMPMODE::EQ>(cmpExpm1, vC, 1.0f, preg);
+                Reg::Select<float>(vB1c, vT1, vB1c, cmpExpm1);
                 LambBrc::Load<T>(pB2, vB, preg, off);
                 Ln<float, &LambBrc::LAMB_PRECISE_LN_FTZT>(vB2c, vB, preg);
                 Reg::Mul(vB2c, vB2c, vC, preg);
                 LambBrc::OneMinusExp(vB2c, vB2c, vT1, vT2, cmpExpm1, preg);
+                RefineNearOneBias(vB2c, vB, vC, cmpExpm1, preg);
+                // For one step, corr is exactly 1-beta; avoid log/expm1 round-trip error.
+                // Keep the logarithmic domain behavior for non-positive/NaN beta.
+                Reg::Muls(vT1, vB, -1.0f, preg);
+                Reg::Adds(vT1, vT1, 1.0f, preg);
+                Reg::Compares<float, CMPMODE::GT>(cmpExpm1, vB, 0.0f, preg);
+                Reg::Select<float>(vT1, vT1, vB2c, cmpExpm1);
+                // Preserve the original signed-zero correction at beta == 1.
+                Reg::Compares<float, CMPMODE::EQ>(cmpExpm1, vB, 1.0f, preg);
+                Reg::Select<float>(vT1, vB2c, vT1, cmpExpm1);
+                Reg::Compares<float, CMPMODE::EQ>(cmpExpm1, vC, 1.0f, preg);
+                Reg::Select<float>(vB2c, vT1, vB2c, cmpExpm1);
                 // update = (next_m/b1corr)/(sqrt(next_v/b2corr)+eps) + param*wd*do_use
                 Reg::Div<float, &LambBrc::LAMB_PRECISE_DIV>(vA, vNextM, vB1c, preg);
                 Reg::Div<float, &LambBrc::LAMB_PRECISE_DIV>(vB, vNextV, vB2c, preg);

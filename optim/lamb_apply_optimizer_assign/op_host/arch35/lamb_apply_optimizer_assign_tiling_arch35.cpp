@@ -55,11 +55,17 @@ static ge::graphStatus TilingPrepareForLambApplyOptimizerAssign(gert::TilingPars
 
 ge::graphStatus LambApplyOptimizerAssignTiling::GetShapeAttrsInfo()
 {
+    if (CheckLambApplyStorageFormats(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     if (CheckLambApplyDtypeConsistency(context_, INPUT_NUM, kInputNames, OUTPUT_NUM, kOutputNames) !=
         ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    return CheckInplaceShapeConstraint();
+    if (CheckInplaceShapeConstraint() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    return CheckLambApplyOutputShapes(context_, INPUT_NUM, OUTPUT_NUM, kOutputNames);
 }
 
 // inputv、inputm 是 in-place 更新的动量输出(next_v/next_m 原地写回它们的输入 buffer,见 proto "(in-place)"),
@@ -109,10 +115,13 @@ ge::graphStatus LambApplyOptimizerAssignTiling::DoOpTiling()
     td_ = PlanTiling{};
     // 空进空出: 输出 0 元素时 tiling 全 0, kernel 按 usedCoreNum=0 直接退出。
     auto outShape0 = context_->GetOutputShape(0);
-    if (outShape0 == nullptr || outShape0->GetStorageShape().GetShapeSize() != 0) {
+    OP_CHECK_NULL_WITH_CONTEXT(context_, outShape0);
+    if (!LambBrcHasZeroDim(outShape0->GetStorageShape())) {
         // 先取返回值再判: 模板实参里的逗号会被预处理器当成 OP_CHECK_IF 的参数分隔符。
-        ge::graphStatus planRet = BuildLambBrcPlan<12, 3>(context_, coreNum_, ubSize_, dtSize, td_);
-        OP_CHECK_IF(planRet != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "build broadcast plan failed"),
+        ge::graphStatus planRet = BuildLambBrcPlan<12, 3, true, true>(context_, coreNum_, ubSize_, dtSize, td_,
+                                                                      kOutputNames[0]);
+        OP_CHECK_IF(planRet != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "build broadcast plan failed"),
                     return ge::GRAPH_FAILED);
     }
 

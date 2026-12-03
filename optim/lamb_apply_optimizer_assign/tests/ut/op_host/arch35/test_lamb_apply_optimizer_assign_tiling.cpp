@@ -15,6 +15,7 @@
 #include <gtest/gtest.h>
 #include "log/log.h"
 #include "kernel_run_context_facker.h"
+#include "tiling_case_executor.h"
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
@@ -31,6 +32,24 @@ protected:
     static void SetUpTestCase() {}
     static void TearDownTestCase() {}
 };
+
+TEST_F(LambApplyOptimizerAssignTilingTest, collapsed_broadcast_row_must_fit_tiling_field)
+{
+    optiling::LambApplyOptimizerAssignCompileInfo compileInfo{64, 245760};
+    auto check = [&](int64_t height, ge::graphStatus expected) {
+        SCOPED_TRACE(height);
+        using Desc = gert::TilingContextPara::TensorDescription;
+        const gert::StorageShape full = {{2, height, 65536}, {2, height, 65536}};
+        const gert::StorageShape broadcast = {{2, 1, 1}, {2, 1, 1}};
+        std::vector<Desc> inputs(12, Desc(full, ge::DT_FLOAT16, ge::FORMAT_ND));
+        inputs[0] = Desc(broadcast, ge::DT_FLOAT16, ge::FORMAT_ND);
+        const std::vector<Desc> outputs(3, Desc(full, ge::DT_FLOAT16, ge::FORMAT_ND));
+        const gert::TilingContextPara para("LambApplyOptimizerAssign", inputs, outputs, &compileInfo);
+        ExecuteTestCase(para, expected, 200, EMPTY_EXPECT_TILING_DATA, {0});
+    };
+    check(65535, ge::GRAPH_SUCCESS);
+    check(65536, ge::GRAPH_FAILED);
+}
 
 TEST_F(LambApplyOptimizerAssignTilingTest, lamb_apply_optimizer_assign_tiling_test_fp32)
 {

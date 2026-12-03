@@ -19,7 +19,7 @@
  */
 
 #include "kernel_operator.h"
-#include "lamb_next_mv_vf_nddma.h"
+#include "../lamb_apply_common/arch35/lamb_next_mv_vf.h"
 
 // 宏展开处需要一个文件作用域可见的具体类型名, 不能用函数内的局部别名。
 using LambNextMVTilingType = LambBrcTilingData<13, 4>;
@@ -47,10 +47,10 @@ extern "C" __global__ __aicore__ void lamb_next_mv(GM_ADDR input_mul3, GM_ADDR i
     if (TILING_KEY_IS(100)) {
         LambBrc::BrcElementwiseKernel<float, 13, 4, LambNextMVOp::LambNextMVVf<false>> op;
         op.Init(inAddr, outAddr, &tilingData, &pipe);
-        op.Process();
+        op.Process<true>();
     } else if (TILING_KEY_IS(200)) {
         LambBrc::BrcElementwiseKernel<half, 13, 4, LambNextMVOp::LambNextMVVf<false>> op;
         op.Init(inAddr, outAddr, &tilingData, &pipe);
-        op.Process();
+        op.Process<true>();
     }
 }
