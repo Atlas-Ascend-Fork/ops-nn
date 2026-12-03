@@ -334,6 +334,69 @@ TEST_F(l2_rms_norm_quant_v3_test, ascend950_case_008)
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
 
+// 仅RegBase架构平台支持：A2/A3上应在参数校验阶段返回161002，而不是落到任务构建阶段返回561103
+TEST_F(l2_rms_norm_quant_v3_test, ascend910B_unsupported_soc_returns_param_invalid)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    TensorCase testCase;
+    EXPECT_EQ(RunTensorCase(testCase), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_rms_norm_quant_v3_test, ascend910_93_unsupported_soc_returns_param_invalid)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910_93);
+    TensorCase testCase;
+    EXPECT_EQ(RunTensorCase(testCase), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_rms_norm_quant_v3_test, ascend310P_unsupported_soc_returns_param_invalid)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND310P);
+    TensorCase testCase;
+    EXPECT_EQ(RunTensorCase(testCase), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_rms_norm_quant_v3_test, ascend910B_unsupported_soc_keeps_nullptr_check_first)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    auto gammaDesc = TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto scaleDesc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto yDesc = TensorDesc({2, 16}, ACL_INT8, ACL_FORMAT_ND);
+    auto rstdDesc = TensorDesc({2, 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnRmsNormQuantV3, INPUT(nullptr, gammaDesc, scaleDesc, nullptr, nullptr, 1e-6, true, true),
+                        OUTPUT(yDesc, rstdDesc));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_rms_norm_quant_v3_test, ascend910B_unsupported_soc_keeps_comm_input_check_first)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND910B);
+    auto x = TensorDesc({2, 16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto gamma = TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto scale = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    auto y = TensorDesc({2, 16}, ACL_INT8, ACL_FORMAT_ND).ToAclType();
+    auto rstd = TensorDesc({2, 1}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    aclOpExecutor* executor = nullptr;
+    uint64_t workspace = 123;
+    EXPECT_EQ(aclnnRmsNormQuantV3GetWorkspaceSize(x.get(), gamma.get(), scale.get(), nullptr, nullptr, 1e-6, true, true,
+                                                  y.get(), rstd.get(), nullptr, &executor),
+              ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(aclnnRmsNormQuantV3GetWorkspaceSize(x.get(), gamma.get(), scale.get(), nullptr, nullptr, 1e-6, true, true,
+                                                  y.get(), rstd.get(), &workspace, nullptr),
+              ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(executor, nullptr);
+}
+
+TEST_F(l2_rms_norm_quant_v3_test, regbase_soc_remains_supported)
+{
+    for (auto socVersion : {op::SocVersion::ASCEND950, op::SocVersion::ASCEND960DT, op::SocVersion::ASCEND960PR}) {
+        op::SocVersionManager versionManager(socVersion);
+        TensorCase testCase;
+        EXPECT_EQ(RunTensorCase(testCase), ACLNN_SUCCESS);
+    }
+}
+
 TEST_F(l2_rms_norm_quant_v3_test, ascend950_empty_tensor_returns_param_invalid)
 {
     constexpr size_t tensorCount = 7;

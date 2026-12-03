@@ -333,6 +333,9 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 - 空Tensor是shape中存在0的Tensor，不等同于空指针或标量。满足其余shape、数据类型约束时，支持`x`与所有有效输出均为空Tensor：`outputRstd`为False时只要求`y`为空；为True时还要求`rstd`为空。例如，`x`为`[0,H]`时支持空输出；`x`为`[B,0]`且`B>0`、`outputRstd`为True时不支持。合法空输出场景的第一段接口返回0字节workspace，第二段接口不执行计算。
 
+<!-- npu="A3,910b,310b,310p,910" id11 -->
+- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：不支持本接口，调用时返回ACLNN_ERR_PARAM_INVALID。
+<!-- end id11 -->
 <!-- npu="950" id7 -->
 - <term>Ascend 950PR&950DT系列产品</term>：当`y`的数据类型为INT4时，`x`、`gamma`以及`beta`的最后一维必须为偶数。
 <!-- end id7 -->

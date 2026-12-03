@@ -65,6 +65,16 @@ static const std::initializer_list<op::DataType> OUT_REGBASE_DTYPE_SUPPORT_LIST 
     op::DataType::DT_INT8,          op::DataType::DT_INT4,        op::DataType::DT_INT32,
     op::DataType::DT_FLOAT8_E4M3FN, op::DataType::DT_FLOAT8_E5M2, op::DataType::DT_HIFLOAT8};
 
+// 仅在RegBase架构平台注册了kernel（见op_host/config），其余平台在参数校验阶段直接拒绝
+static bool CheckSocVersion()
+{
+    if (!Ops::NN::AclnnUtil::IsRegbase()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnRmsNormQuantV3 only supports RegBase platforms, e.g. Ascend950.");
+        return false;
+    }
+    return true;
+}
+
 static bool CheckNotNull(const aclTensor* x, const aclTensor* gamma, const aclTensor* scale, aclTensor* y,
                          bool outputRstd, aclTensor* rstd)
 {
@@ -240,19 +250,15 @@ static aclnnStatus CheckParams(const aclTensor* x, const aclTensor* gamma, const
                                aclTensor* rstd)
 {
     CHECK_RET(CheckNotNull(x, gamma, scale, y, outputRstd, rstd), ACLNN_ERR_PARAM_NULLPTR);
-    if (Ops::NN::AclnnUtil::IsRegbase()) {
-        CHECK_RET(CheckRegbaseDtype(x, gamma, scale, offset, beta, y, outputRstd, rstd), ACLNN_ERR_PARAM_INVALID);
-    }
+    CHECK_RET(CheckSocVersion(), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckRegbaseDtype(x, gamma, scale, offset, beta, y, outputRstd, rstd), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShapeValid(x, gamma, scale, y), ACLNN_ERR_PARAM_INVALID);
-    if (Ops::NN::AclnnUtil::IsRegbase()) {
-        CHECK_RET(CheckRegbaseShape(x, gamma, scale, offset, beta, y, outputRstd, rstd), ACLNN_ERR_PARAM_INVALID);
-        OP_CHECK(
-            !(x->IsEmpty() && outputRstd && !rstd->IsEmpty()),
-            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                "aclnnRmsNormQuantV3", "requires",
-                "empty x requires all requested outputs to be empty; a nonempty rstd is not supported for empty x"),
-            return ACLNN_ERR_PARAM_INVALID);
-    }
+    CHECK_RET(CheckRegbaseShape(x, gamma, scale, offset, beta, y, outputRstd, rstd), ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK(!(x->IsEmpty() && outputRstd && !rstd->IsEmpty()),
+             OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                 "aclnnRmsNormQuantV3", "requires",
+                 "empty x requires all requested outputs to be empty; a nonempty rstd is not supported for empty x"),
+             return ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 
@@ -335,9 +341,7 @@ aclnnStatus aclnnRmsNormQuantV3GetWorkspaceSize(const aclTensor* x, const aclTen
                                                 bool divMode, bool outputRstd, aclTensor* y, aclTensor* rstd,
                                                 uint64_t* workspaceSize, aclOpExecutor** executor)
 {
-    if (Ops::NN::AclnnUtil::IsRegbase()) {
-        OP_CHECK_COMM_INPUT(workspaceSize, executor);
-    }
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     OP_LOGD("Enter aclnnRmsNormQuantV3GetWorkspaceSize.");
     L2_DFX_PHASE_1(aclnnRmsNormQuantV3, DFX_IN(x, gamma, scale, offset, beta, epsilon, divMode, outputRstd),
                    DFX_OUT(y, rstd));
@@ -350,7 +354,7 @@ aclnnStatus aclnnRmsNormQuantV3GetWorkspaceSize(const aclTensor* x, const aclTen
     auto paramRet = CheckParams(x, gamma, scale, offset, beta, y, outputRstd, rstd);
     CHECK_RET(paramRet == ACLNN_SUCCESS, paramRet);
 
-    if (Ops::NN::AclnnUtil::IsRegbase() && x->IsEmpty()) {
+    if (x->IsEmpty()) {
         // CheckParams guarantees that every requested output is empty.
         *workspaceSize = 0;
         uniqueExecutor.ReleaseTo(executor);
