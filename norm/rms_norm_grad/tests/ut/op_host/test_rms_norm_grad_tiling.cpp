@@ -42,6 +42,29 @@ struct RmsNormGradRegbaseDxTilingDataForUt {
     int64_t usedCoreNumDx;
 };
 
+// RmsNormGradRegbaseTilingData（int64 加宽后）的布局镜像，用于读回断言。
+struct RmsNormGradRegbaseTilingDataForUt {
+    RmsNormGradRegbaseDxTilingDataForUt dxTilingData;
+    int64_t tailCoreNumDG;
+    int64_t colsPerCoreDG;
+    int64_t colsLastCoreDG;
+    int64_t colsPerTailCoreDG;
+    int64_t rowsPerUBDG;
+    int32_t powerofTwoValueDG;
+    int64_t rowsTailDG;
+    int64_t totalBlockCountDG;
+    int64_t mainBlockCountDG;
+    int64_t tailBlockCountwithPadDG;
+    int64_t powerOfTwoBlockCountDG;
+    int64_t tailBlockCountWithoutPadDG;
+    int32_t binaryAddKDG;
+    uint32_t usedCoreNumDG;
+    uint32_t blockSize;
+    uint32_t vlFp32;
+    uint32_t isFullLoad;
+    uint32_t isMultiColset;
+};
+
 // ErrorManager raw message helpers (replaces weak-symbol capture)
 static std::vector<std::string> g_ezCodes;
 static bool g_ezCodesLoaded = false;
@@ -84,7 +107,8 @@ static int GetEZCodeCount()
     return static_cast<int>(g_ezCodes.size());
 }
 
-// 在错误原始消息中检索锚定文本，用于区分同一 EZ 码下的不同检查分支。
+// 在错误原始消息中检索锚定文本，用于区分同一 EZ 码下的不同检查分支（GetErrMgrRawErrorMessages
+// 一次性读取，每用例仅可消费一次）。
 static bool RawErrorTextContains(const std::string& needle)
 {
     for (const auto& e : error_message::GetErrMgrRawErrorMessages()) {
@@ -3763,6 +3787,207 @@ TEST_F(RmsNormGradTiling, rms_norm_grad_empty_rejects_gamma_zero_dim)
         gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
         EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
     }
+}
+
+// 行数 ≥2^31 走普通 regbase 路径（cols=2304 使 BigM 让路）：分块字段加宽 int64 后 tiling 成功，
+// 读回锚定 rows 与 2^31 的幂分解尾数（字段回退 int32 或分解回绕则断言失败）。
+TEST_F(RmsNormGradTiling, rms_norm_grad_regbase_accepts_rows_over_int32)
+{
+    gert::StorageShape dy_shape = {{2147483648LL, 2304}, {2147483648LL, 2304}};
+    gert::StorageShape x_shape = {{2147483648LL, 2304}, {2147483648LL, 2304}};
+    gert::StorageShape rstd_shape = {{2147483648LL}, {2147483648LL}};
+    gert::StorageShape gamma_shape = {{2304}, {2304}};
+    gert::StorageShape dx_shape = {{2147483648LL, 2304}, {2147483648LL, 2304}};
+    gert::StorageShape dgamma_shape = {{2304}, {2304}};
+
+    map<string, string> soc_infos, aicore_spec, intrinsics, soc_version;
+    map<string, string> npuarchs = {{{"NpuArch", "3510"}}};
+    fe::PlatFormInfos platform_info;
+    SetupRegbasePlatformInfo(platform_info, soc_infos, aicore_spec, intrinsics, soc_version);
+
+    RmsNormCompileInfo compile_info;
+    std::string op_type("RmsNormGrad");
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(regbase_compile_info_950.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    SetupRegbaseTilingParseContext(kernel_holder, platform_info, soc_infos, aicore_spec, intrinsics, soc_version,
+                                   npuarchs);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(8192);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(8);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({4})
+                      .InputShapes({&dy_shape, &x_shape, &rstd_shape, &gamma_shape})
+                      .OutputShapes({&dx_shape, &dgamma_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    SetupRegbaseTilingContext(holder, soc_infos, aicore_spec, intrinsics, npuarchs);
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    auto rawTilingData = tiling_context->GetRawTilingData();
+    ASSERT_NE(rawTilingData, nullptr);
+    ASSERT_NE(rawTilingData->GetData(), nullptr);
+    RmsNormGradRegbaseTilingDataForUt regbaseTilingData{};
+    ASSERT_GE(rawTilingData->GetDataSize(), sizeof(regbaseTilingData));
+    ASSERT_EQ(
+        memcpy_s(&regbaseTilingData, sizeof(regbaseTilingData), rawTilingData->GetData(), sizeof(regbaseTilingData)),
+        EOK);
+    EXPECT_EQ(regbaseTilingData.dxTilingData.rows, 2147483648LL);
+    EXPECT_EQ(regbaseTilingData.rowsTailDG, 0); // 2^31 恰为 2 的幂，分解尾数为 0
+    EXPECT_GT(regbaseTilingData.totalBlockCountDG, 0);
+    // 路径锚定：普通 regbase 分块路径（7000+DG_SPLIT=1），非 BigM(9000)/全载(7000)。
+    EXPECT_EQ(tiling_context->GetTilingKey(), 7001U);
+}
+
+// 大行数+小 cols 由 BigM（int64 字段）承接；普通路径分块字段加宽后同样支持大行数，BigM 承接关系不变。
+TEST_F(RmsNormGradTiling, rms_norm_grad_big_m_accepts_rows_over_int32)
+{
+    gert::StorageShape dy_shape = {{2147483648LL, 16}, {2147483648LL, 16}};
+    gert::StorageShape x_shape = {{2147483648LL, 16}, {2147483648LL, 16}};
+    gert::StorageShape rstd_shape = {{2147483648LL}, {2147483648LL}};
+    gert::StorageShape gamma_shape = {{16}, {16}};
+    gert::StorageShape dx_shape = {{2147483648LL, 16}, {2147483648LL, 16}};
+    gert::StorageShape dgamma_shape = {{16}, {16}};
+
+    map<string, string> soc_infos, aicore_spec, intrinsics, soc_version;
+    map<string, string> npuarchs = {{{"NpuArch", "3510"}}};
+    fe::PlatFormInfos platform_info;
+    SetupRegbasePlatformInfo(platform_info, soc_infos, aicore_spec, intrinsics, soc_version);
+
+    RmsNormCompileInfo compile_info;
+    std::string op_type("RmsNormGrad");
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(regbase_compile_info_950.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    SetupRegbaseTilingParseContext(kernel_holder, platform_info, soc_infos, aicore_spec, intrinsics, soc_version,
+                                   npuarchs);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(8192);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(8);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({4})
+                      .InputShapes({&dy_shape, &x_shape, &rstd_shape, &gamma_shape})
+                      .OutputShapes({&dx_shape, &dgamma_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    SetupRegbaseTilingContext(holder, soc_infos, aicore_spec, intrinsics, npuarchs);
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_context->GetTilingKey(), 9000U); // 路径锚定：BigM 模板承接
+}
+
+// 行数恰为 INT32_MAX（非 2 的幂）走普通 regbase 路径（cols=2304 使 BigM 模板让路）成功，
+// 读回锚定幂分解尾数（2^31-1 - 2^30 = 2^30-1）。
+TEST_F(RmsNormGradTiling, rms_norm_grad_tiling_accepts_rows_int32_max)
+{
+    gert::StorageShape dy_shape = {{2147483647LL, 2304}, {2147483647LL, 2304}};
+    gert::StorageShape x_shape = {{2147483647LL, 2304}, {2147483647LL, 2304}};
+    gert::StorageShape rstd_shape = {{2147483647LL}, {2147483647LL}};
+    gert::StorageShape gamma_shape = {{2304}, {2304}};
+    gert::StorageShape dx_shape = {{2147483647LL, 2304}, {2147483647LL, 2304}};
+    gert::StorageShape dgamma_shape = {{2304}, {2304}};
+
+    map<string, string> soc_infos, aicore_spec, intrinsics, soc_version;
+    map<string, string> npuarchs = {{{"NpuArch", "3510"}}};
+    fe::PlatFormInfos platform_info;
+    SetupRegbasePlatformInfo(platform_info, soc_infos, aicore_spec, intrinsics, soc_version);
+
+    RmsNormCompileInfo compile_info;
+    std::string op_type("RmsNormGrad");
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(regbase_compile_info_950.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    SetupRegbaseTilingParseContext(kernel_holder, platform_info, soc_infos, aicore_spec, intrinsics, soc_version,
+                                   npuarchs);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(8192);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(8);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(4, 2)
+                      .IrInstanceNum({4})
+                      .InputShapes({&dy_shape, &x_shape, &rstd_shape, &gamma_shape})
+                      .OutputShapes({&dx_shape, &dgamma_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    SetupRegbaseTilingContext(holder, soc_infos, aicore_spec, intrinsics, npuarchs);
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    auto rawTilingData = tiling_context->GetRawTilingData();
+    ASSERT_NE(rawTilingData, nullptr);
+    ASSERT_NE(rawTilingData->GetData(), nullptr);
+    RmsNormGradRegbaseTilingDataForUt regbaseTilingData{};
+    ASSERT_GE(rawTilingData->GetDataSize(), sizeof(regbaseTilingData));
+    ASSERT_EQ(
+        memcpy_s(&regbaseTilingData, sizeof(regbaseTilingData), rawTilingData->GetData(), sizeof(regbaseTilingData)),
+        EOK);
+    EXPECT_EQ(regbaseTilingData.dxTilingData.rows, 2147483647LL);
+    EXPECT_EQ(regbaseTilingData.rowsTailDG, 1073741823LL); // 2^31-1 - 2^30 = 2^30-1
+    EXPECT_EQ(tiling_context->GetTilingKey(), 7001U);
 }
 
 // Global listener: after each test, verify no EZ9999 was captured
