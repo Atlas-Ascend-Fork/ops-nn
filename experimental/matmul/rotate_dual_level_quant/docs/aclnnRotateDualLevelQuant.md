@@ -314,7 +314,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>普通模式 1～7 维；分组模式为 (M,N)，仅限二维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">rotation（const aclTensor*）</td>
@@ -324,7 +324,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>普通模式 2 或 3 维；分组模式 3 或 4 维，具体 shape 见约束说明。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">alpha（const aclTensor*）</td>
@@ -334,7 +334,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>BFLOAT16</td>
       <td>ND</td>
       <td>(1,)，一维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">groupList（const aclTensor*）</td>
@@ -344,7 +344,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>INT64</td>
       <td>ND</td>
       <td>(E,)，一维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">groupListType（int64_t）</td>
@@ -434,7 +434,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>FLOAT4_E2M1、FLOAT8_E4M3FN、FLOAT8_E5M2</td>
       <td>ND</td>
       <td>与 x 相同，1～7 维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">level0ScaleOut（aclTensor*）</td>
@@ -444,7 +444,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>FLOAT32</td>
       <td>ND</td>
       <td>与 x 的维数相同，1～7 维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">level1ScaleOut（aclTensor*）</td>
@@ -454,7 +454,7 @@ aclnnStatus aclnnRotateDualLevelQuant(
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>比 x 多一维，2～8 维。</td>
-      <td>√</td>
+      <td>×</td>
     </tr>
     <tr>
       <td style="white-space: nowrap">workspaceSize（uint64_t*）</td>
