@@ -110,16 +110,25 @@ struct L1Layout {
     uint32_t endBytes; // end of the whole chain; used for L1 capacity checks
 };
 
+// Channel-wise segment extent: BLOCK_L0_N reservation plus the BT copy's 64B over-read.
+template <typename ChannelWiseT>
+__aicore__ inline uint32_t ChannelWiseSegBytes(uint64_t n)
+{
+    constexpr uint32_t blkBytes = BLOCK_L0_N * sizeof(ChannelWiseT);
+    constexpr uint32_t btSize = static_cast<uint32_t>(BT_SIZE);
+    constexpr uint32_t btOverread = (blkBytes < btSize) ? btSize - blkBytes : 0;
+    return static_cast<uint32_t>(AlignB(n, BLOCK_L0_N)) * sizeof(ChannelWiseT) + btOverread;
+}
+
 // Channel-wise bias/scale/relu-weight L1 full-load with right padding.
 template <typename ChannelWiseT>
 __aicore__ inline void LoadChannelWiseL1FullLoad(const LocalTensor<ChannelWiseT>& tensorL1,
                                                  const GlobalTensor<ChannelWiseT>& tensorGm, uint64_t loadNum)
 {
     uint64_t byteNum = sizeof(ChannelWiseT);
-    // Zero-fill first: DataCopyPad only right-pads to 32B, while the BT copy
-    // reads up to 64B alignment, so the 32B..64B gap must be pre-cleared.
-    InitConstValueParams<ChannelWiseT> initParams(1, static_cast<uint16_t>(AlignB(loadNum, BLOCK_L0_N) * 4 / C0_SIZE),
-                                                  0, 0); // 4 for 64 bit align.
+    // Pre-clear the whole segment: the BT copy over-reads past the 32B DataCopyPad padding.
+    InitConstValueParams<ChannelWiseT> initParams(
+        1, static_cast<uint16_t>(ChannelWiseSegBytes<ChannelWiseT>(loadNum) / C0_SIZE), 0, 0);
     InitConstValue<ChannelWiseT>(tensorL1, initParams);
     PipeBarrier<PIPE_MTE2>();
     DataCopyParams dataCopyParams(1, loadNum * byteNum, 0, 0);

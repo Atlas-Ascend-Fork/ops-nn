@@ -56,24 +56,25 @@ struct ComputeL1LayoutTool {
 
         uint32_t afterBl1 = l1.bl1OffBytes + l1.bl1ElemCount * sizeof(typename BlockCtx::WeightT);
         l1.biasL1OffBytes = static_cast<uint32_t>(AlignB(afterBl1, ADDR_ALIGN_SIZE));
-        uint32_t afterBias = tiling.hasBias ?
-                                 l1.biasL1OffBytes + tiling.singleCoreCo * sizeof(typename BlockCtx::L0cT) :
-                                 afterBl1;
+        uint32_t biasBytes = ChannelWiseSegBytes<typename BlockCtx::BiasT>(tiling.singleCoreCo);
+        uint32_t scaleBytes = ChannelWiseSegBytes<uint64_t>(tiling.singleCoreCo);
+        uint32_t reluWeightBytes = ChannelWiseSegBytes<float>(tiling.singleCoreCo);
+        uint32_t afterBias = tiling.hasBias ? l1.biasL1OffBytes + biasBytes : afterBl1;
         l1.scale0L1OffBytes = static_cast<uint32_t>(AlignB(afterBias, ADDR_ALIGN_SIZE));
         uint32_t afterScale0 = tiling.quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ?
-                                   l1.scale0L1OffBytes + tiling.singleCoreCo * sizeof(uint64_t) :
+                                   l1.scale0L1OffBytes + scaleBytes :
                                    afterBias;
         l1.reluWeight0L1OffBytes = static_cast<uint32_t>(AlignB(afterScale0, ADDR_ALIGN_SIZE));
         uint32_t afterReluWeight0 = tiling.reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU) ?
-                                        l1.reluWeight0L1OffBytes + tiling.singleCoreCo * sizeof(float) :
+                                        l1.reluWeight0L1OffBytes + reluWeightBytes :
                                         afterScale0;
         l1.scale1L1OffBytes = static_cast<uint32_t>(AlignB(afterReluWeight0, ADDR_ALIGN_SIZE));
         uint32_t afterScale1 = tiling.quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ?
-                                   l1.scale1L1OffBytes + tiling.singleCoreCo * sizeof(uint64_t) :
+                                   l1.scale1L1OffBytes + scaleBytes :
                                    afterReluWeight0;
         l1.reluWeight1L1OffBytes = static_cast<uint32_t>(AlignB(afterScale1, ADDR_ALIGN_SIZE));
         l1.endBytes = tiling.reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU) ?
-                          l1.reluWeight1L1OffBytes + tiling.singleCoreCo * sizeof(float) :
+                          l1.reluWeight1L1OffBytes + reluWeightBytes :
                           afterScale1;
         return l1;
     }

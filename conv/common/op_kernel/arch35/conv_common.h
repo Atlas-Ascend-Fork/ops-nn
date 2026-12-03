@@ -342,6 +342,17 @@ __aicore__ __forceinline__ void ConvCommon<CONV, CONV_TILING>::CalcStartAddrHWod
     if constexpr (CONV::A_FORMAT == ConvFormat::NCDHW) {
         fmStartAddr += diIdxStart * hwIn;
     }
+
+    if constexpr (CONV::IS_EXTEND_CONV2D) {
+        if (convOps->convTilingData->quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ||
+            convOps->convTilingData->quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+            scaleStartAddr = convOps->nIdxStart;
+        }
+        if (convTilingData->reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU) ||
+            convTilingData->reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
+            reluWeightStartAddr = convOps->nIdxStart;
+        }
+    }
 }
 
 template <class CONV, class CONV_TILING>
@@ -362,6 +373,17 @@ __aicore__ __forceinline__ void ConvCommon<CONV, CONV_TILING>::CalcStartAddrMMod
         weightStartAddr = convOps->nIdxStart;
     }
     CalcOutputStartAddr(dout, doIdxStart);
+
+    if constexpr (CONV::IS_EXTEND_CONV2D) {
+        if (convOps->convTilingData->quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ||
+            convOps->convTilingData->quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+            scaleStartAddr = convOps->nIdxStart;
+        }
+        if (convTilingData->reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU) ||
+            convTilingData->reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
+            reluWeightStartAddr = convOps->nIdxStart;
+        }
+    }
 }
 
 template <class CONV, class CONV_TILING>
@@ -394,6 +416,17 @@ __aicore__ __forceinline__ void ConvCommon<CONV, CONV_TILING>::CalcStartAddrHWod
 
     if constexpr (CONV::A_FORMAT == ConvFormat::NDHWC) {
         fmStartAddr += diIdxStart * hwIn * convTilingData->cin;
+    }
+
+    if constexpr (CONV::IS_EXTEND_CONV2D) {
+        if (convOps->convTilingData->quantMode0 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT) ||
+            convOps->convTilingData->quantMode1 == static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+            scaleStartAddr = convOps->nIdxStart;
+        }
+        if (convTilingData->reluMode0 == static_cast<uint8_t>(ReluMode::VECTOR_RELU) ||
+            convTilingData->reluMode1 == static_cast<uint8_t>(ReluMode::VECTOR_RELU)) {
+            reluWeightStartAddr = convOps->nIdxStart;
+        }
     }
 }
 

@@ -150,9 +150,25 @@ struct WeightPartloadProcessor {
         return ((static_cast<uint32_t>(tiling.pBufferFlag) >> WP_L1_PB_BL1_BIT) & 1) != 0 ? DOUBLE_BUFFER_NUM : 1;
     }
 
-    static __aicore__ inline uint32_t KBlkCnt(const BlockCtx& blockCtx, const TilingData& tiling)
+    static __aicore__ inline uint32_t KBlkCnt(uint32_t kTotal, uint32_t kBL1Eff)
     {
-        return static_cast<uint32_t>(CeilDiv(blockCtx.kTotalFmap, tiling.kBL1));
+        return static_cast<uint32_t>(CeilDiv(kTotal, kBL1Eff));
+    }
+
+    // Real fmap channels of this window: the tail opt-group's last iteration hosts only enlargeTail groups.
+    static __aicore__ inline uint32_t FmWindowSpan(const BlockCtx& blockCtx, const TilingData& tiling,
+                                                   uint32_t groupIter)
+    {
+        uint32_t span = static_cast<uint32_t>(tiling.singleCoreCi);
+        if (tiling.groupOpt > 0 && blockCtx.isGroupDimTail && blockCtx.enlargeTail != 0 &&
+            groupIter + 1 == blockCtx.singleGroupIter) {
+            uint32_t groupCin = static_cast<uint32_t>(tiling.cin) / static_cast<uint32_t>(tiling.groups);
+            uint32_t tailSpan = blockCtx.enlargeTail * groupCin;
+            if (tailSpan < span) {
+                span = tailSpan;
+            }
+        }
+        return span;
     }
 
     static __aicore__ inline uint32_t NTileStep(const TilingData& tiling)
@@ -160,9 +176,8 @@ struct WeightPartloadProcessor {
         return tiling.nL0 < tiling.nBL1 ? static_cast<uint32_t>(tiling.nL0) : static_cast<uint32_t>(tiling.nBL1);
     }
 
-    static __aicore__ inline uint32_t Bl1ElemPerBuf(const TilingData& tiling)
+    static __aicore__ inline uint32_t Bl1ElemPerBuf(const TilingData& tiling, uint32_t k1Blk)
     {
-        uint32_t k1Blk = static_cast<uint32_t>(tiling.kBL1) / GK0;
         uint32_t n1Tile = static_cast<uint32_t>(AlignB(NTileStep(tiling), GN0)) / GN0;
         return k1Blk * n1Tile * GN0 * GK0;
     }
@@ -185,10 +200,32 @@ struct WeightPartloadProcessor {
         }
     }
 
+    // L1 overflow: cap the per-buffer k1 rows and walk more weight k-blocks.
+    __aicore__ inline uint32_t K1BlkCap(const BlockCtx& blockCtx, const TilingData& tiling) const
+    {
+        uint32_t k1Blk = static_cast<uint32_t>(tiling.kBL1) / GK0;
+        L1Layout full = l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling),
+                                  Bl1ElemPerBuf(tiling, k1Blk), WtBufCnt(tiling));
+        if (full.endBytes <= TOTAL_L1_SIZE) {
+            return k1Blk;
+        }
+        uint32_t bl1Bytes = full.bl1ElemCount * sizeof(WeightT);
+        uint32_t tailBytes = full.endBytes - full.bl1OffBytes - bl1Bytes;
+        uint32_t n1Tile = static_cast<uint32_t>(AlignB(NTileStep(tiling), GN0)) / GN0;
+        uint32_t rowBytes = n1Tile * GN0 * GK0 * sizeof(WeightT);
+        uint32_t reserve = full.bl1OffBytes + tailBytes + ADDR_ALIGN_SIZE;
+        // Nothing fits: keep the width (capping would only explode the k-block count).
+        if (reserve >= TOTAL_L1_SIZE || rowBytes == 0) {
+            return k1Blk;
+        }
+        uint32_t k1Cap = (TOTAL_L1_SIZE - reserve) / (WtBufCnt(tiling) * rowBytes);
+        return (k1Cap > 0 && k1Cap < k1Blk) ? k1Cap : k1Blk;
+    }
+
     __aicore__ inline L1Layout MakeL1(const BlockCtx& blockCtx, const TilingData& tiling) const
     {
-        return l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling), Bl1ElemPerBuf(tiling),
-                         WtBufCnt(tiling));
+        return l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling),
+                         Bl1ElemPerBuf(tiling, K1BlkCap(blockCtx, tiling)), WtBufCnt(tiling));
     }
 
     static __aicore__ inline event_t FmEv(uint32_t buf) { return buf == 0 ? EVT_FMAP_BUF0 : EVT_FMAP_BUF1; }
@@ -212,24 +249,37 @@ struct WeightPartloadProcessor {
         }
     }
 
+    // Chunk load clamped to the real span; channels past cinSpan lie outside the GM tensor.
+    __aicore__ inline void LoadFmapChunkClamped(const TilingData& tiling, const GroupCtx& gm, uint32_t al1BufBytes,
+                                                uint32_t buf, uint32_t cinSpan, uint32_t cinOff, uint32_t curCinOri,
+                                                uint32_t curHi, uint32_t hiLoadOff, uint32_t curWi,
+                                                uint32_t wiLoadOff) const
+    {
+        // cinOff is walk-bounded inside the span, so no underflow.
+        uint32_t real = cinSpan - cinOff;
+        uint32_t realCnt = real < curCinOri ? real : curCinOri;
+        loadFmapChunk_(scheme_, tiling, gm.fmapGm, al1BufBytes, buf, curHi, hiLoadOff, curWi, wiLoadOff, cinOff,
+                       realCnt);
+    }
+
     __aicore__ inline void IssueFmLoad(const BlockCtx& blockCtx, const TilingData& tiling, const GroupCtx& gm,
-                                       const L1Layout& l1, uint32_t buf, uint32_t fmChunk, uint32_t curHi,
-                                       uint32_t hiLoadOff, uint32_t curWi, uint32_t wiLoadOff) const
+                                       const L1Layout& l1, uint32_t buf, uint32_t fmChunk, uint32_t cinSpan,
+                                       uint32_t curHi, uint32_t hiLoadOff, uint32_t curWi, uint32_t wiLoadOff) const
     {
         uint32_t cinOff;
         uint32_t curCinOri;
         CalcFmChunk(tiling, CinL1(blockCtx, tiling), fmChunk, cinOff, curCinOri);
-        loadFmapChunk_(scheme_, tiling, gm.fmapGm, l1.al1BufBytes, buf, curHi, hiLoadOff, curWi, wiLoadOff, cinOff,
-                       curCinOri);
+        LoadFmapChunkClamped(tiling, gm, l1.al1BufBytes, buf, cinSpan, cinOff, curCinOri, curHi, hiLoadOff, curWi,
+                             wiLoadOff);
         SetFlag<HardEvent::MTE2_MTE1>(FmEv(buf));
     }
 
     __aicore__ inline void LoadWeightBlockTo(const BlockCtx& blockCtx, const TilingData& tiling, const GroupCtx& gm,
                                              const L1Layout& l1, uint32_t kOff, uint32_t curK, uint32_t nOff,
-                                             uint32_t n1Tile, uint32_t wbuf) const
+                                             uint32_t n1Tile, uint32_t wbuf, uint32_t k1Blk) const
     {
-        LocalTensor<WeightT> bl1(TPosition::B1, l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling) * sizeof(WeightT),
-                                 Bl1ElemPerBuf(tiling));
+        LocalTensor<WeightT> bl1(TPosition::B1, l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling, k1Blk) * sizeof(WeightT),
+                                 Bl1ElemPerBuf(tiling, k1Blk));
         uint32_t n1Total = gm.n1Total;
         loadWeightBlock_(blockCtx, tiling, gm.filterGm, bl1, kOff, curK, nOff, n1Tile, n1Total);
     }
@@ -275,12 +325,15 @@ private:
                                    bool& btUsed) const
     {
         SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+        // FIX_MTE2 token: the Fixpipe, not MTE1, reads these L1 buffers; empty queue, fires now.
+        SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
         for (uint32_t groupIter = 0; groupIter < scheme_.GroupIters(blockCtx); groupIter++) {
             GroupPlan groupPlan = scheme_.GroupAt(blockCtx, tiling, groupIter);
             if (!groupPlan.valid) {
                 continue;
             }
             blockCtx.actualCo = groupPlan.actualCo;
+            uint32_t cinSpan = FmWindowSpan(blockCtx, tiling, groupIter);
 
             GroupCtx gm;
             gm.y = y;
@@ -298,6 +351,7 @@ private:
             if (tiling.hasBias) {
                 WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
             }
+            WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
             loadBiasScale_(blockCtx, tiling, biasGm, gm.scale0Gm, gm.scale1Gm, gm.reluWeight0Gm, gm.reluWeight1Gm, l1);
             SetFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
             WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
@@ -306,34 +360,37 @@ private:
             WpFmCache fmCache = {
                 {WP_INVALID_IDX, WP_INVALID_IDX}, {false, false}, {{}, {}}, {WP_INVALID_IDX, WP_INVALID_IDX}, 0};
             if constexpr (OneBatch) {
-                ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, 0, fmCache, l0pp, btUsed,
+                ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, cinSpan, 0, fmCache, l0pp, btUsed,
                               biasL1Waited);
             } else {
                 for (uint32_t batchIdx = 0; batchIdx < blockCtx.singleCoreBatch; batchIdx++) {
                     blockCtx.curBatchIdx = blockCtx.batchStart + batchIdx;
                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupPlan.groupChanOff, gm.fmapGm);
-                    ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, batchIdx, fmCache, l0pp, btUsed,
-                                  biasL1Waited);
+                    ProcessChunks(blockCtx, tiling, l1, gm, x, groupPlan.groupChanOff, cinSpan, batchIdx, fmCache, l0pp,
+                                  btUsed, biasL1Waited);
                 }
             }
             if (tiling.hasBias) {
                 SetFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
             }
+            SetFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
         }
         WaitFlag<HardEvent::MTE1_MTE2>(EVT_GROUP_BIAS_DONE);
+        WaitFlag<HardEvent::FIX_MTE2>(EVT_GROUP_SCALE_DONE);
     }
 
     // One inner batch: spatial-chunk loop. FULL mode: block window GM-loaded once per
     // (group, batch), resident; chunks select sub-windows via the block-window POSM.
     __aicore__ inline void ProcessChunks(const BlockCtx& blockCtx, const TilingData& tiling, const L1Layout& l1,
-                                         GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, uint32_t batchIdx,
-                                         WpFmCache& fmCache, uint32_t& l0pp, bool& btUsed, bool& biasL1Waited) const
+                                         GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, uint32_t cinSpan,
+                                         uint32_t batchIdx, WpFmCache& fmCache, uint32_t& l0pp, bool& btUsed,
+                                         bool& biasL1Waited) const
     {
         if constexpr (FmMode == FmapLoadMode::FULL) {
             FmapRange blockWindow = scheme_.ResolveBlockWindow(blockCtx, tiling);
             WaitFlag<HardEvent::MTE1_MTE2>(FmEv(0));
-            IssueFmLoad(blockCtx, tiling, gm, l1, 0, 0, blockWindow.curHi, blockWindow.hiStart, blockWindow.curWi,
-                        blockWindow.wiStart);
+            IssueFmLoad(blockCtx, tiling, gm, l1, 0, 0, cinSpan, blockWindow.curHi, blockWindow.hiStart,
+                        blockWindow.curWi, blockWindow.wiStart);
             fmCache.loaded[0] = FmTag(fmCache.gen, 0);
             fmCache.pend[0] = true;
         }
@@ -361,7 +418,7 @@ private:
                 }
             }
 
-            ProcessTiles(blockCtx, tiling, l1, gm, x, groupChanOff, chunk, nextUnit, fmCache, l0pp, btUsed,
+            ProcessTiles(blockCtx, tiling, l1, gm, x, groupChanOff, cinSpan, chunk, nextUnit, fmCache, l0pp, btUsed,
                          biasL1Waited);
             fmCache.gen++;
         }
@@ -375,18 +432,20 @@ private:
     // one spatial chunk; co-resident chunks stay resident until the last tile, else the
     // buffers recycle per walk. Weight cache is tile-local.
     __aicore__ inline void ProcessTiles(const BlockCtx& blockCtx, const TilingData& tiling, const L1Layout& l1,
-                                        GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, const SpatialChunk& chunk,
-                                        const WpNextUnit& nextUnit, WpFmCache& fmCache, uint32_t& l0pp, bool& btUsed,
-                                        bool& biasL1Waited) const
+                                        GroupCtx& gm, GM_ADDR x, uint32_t groupChanOff, uint32_t cinSpan,
+                                        const SpatialChunk& chunk, const WpNextUnit& nextUnit, WpFmCache& fmCache,
+                                        uint32_t& l0pp, bool& btUsed, bool& biasL1Waited) const
     {
-        uint32_t fullK = blockCtx.kTotalFmap;
-        uint32_t kBL1 = static_cast<uint32_t>(tiling.kBL1);
+        // K walk extent from the real span; full windows yield kTotalFmap.
+        uint32_t effK = static_cast<uint32_t>(AlignB(cinSpan, GK0Fmap)) * tiling.kh * tiling.kw;
+        uint32_t k1BlkCap = K1BlkCap(blockCtx, tiling);
+        uint32_t kBL1 = k1BlkCap * GK0;
         uint32_t kStep = KStepFm(blockCtx, tiling);
         uint32_t cinL1 = CinL1(blockCtx, tiling);
         uint32_t fmBufCnt = FmBufCnt(tiling);
         uint32_t wtBufCnt = WtBufCnt(tiling);
-        uint32_t kBlkCnt = KBlkCnt(blockCtx, tiling);
-        uint32_t fmChunkCnt = static_cast<uint32_t>(CeilDiv(fullK, kStep));
+        uint32_t kBlkCnt = KBlkCnt(effK, kBL1);
+        uint32_t fmChunkCnt = static_cast<uint32_t>(CeilDiv(effK, kStep));
         uint32_t nBlk = static_cast<uint32_t>(tiling.nBL1);
         uint32_t nTileStep = NTileStep(tiling);
         uint32_t nBlkCnt = static_cast<uint32_t>(CeilDiv(blockCtx.actualCo, nBlk));
@@ -415,26 +474,27 @@ private:
 
                 for (uint32_t kBlk = 0; kBlk < kBlkCnt; kBlk++) {
                     uint32_t kBlkOff = kBlk * kBL1;
-                    uint32_t curKBlk = fullK - kBlkOff;
+                    uint32_t curKBlk = effK - kBlkOff;
                     if (curKBlk > kBL1) {
                         curKBlk = kBL1;
                     }
                     uint32_t wbuf = kBlk % wtBufCnt;
                     if (wLoaded[wbuf] != kBlk) {
                         WaitFlag<HardEvent::MTE1_MTE2>(WEv(wbuf));
-                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, kBlkOff, curKBlk, nOff, n1Tile, wbuf);
+                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, kBlkOff, curKBlk, nOff, n1Tile, wbuf, k1BlkCap);
                         SetFlag<HardEvent::MTE2_MTE1>(WEv(wbuf));
                         wLoaded[wbuf] = kBlk;
                         wPend[wbuf] = true;
                     }
                     if (wtBufCnt == DOUBLE_BUFFER_NUM && kBlk + 1 < kBlkCnt && wLoaded[(kBlk + 1) & 1] != kBlk + 1) {
                         uint32_t nextOff = (kBlk + 1) * kBL1;
-                        uint32_t nextK = fullK - nextOff;
+                        uint32_t nextK = effK - nextOff;
                         if (nextK > kBL1) {
                             nextK = kBL1;
                         }
                         WaitFlag<HardEvent::MTE1_MTE2>(WEv((kBlk + 1) & 1));
-                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, nextOff, nextK, nOff, n1Tile, (kBlk + 1) & 1);
+                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, nextOff, nextK, nOff, n1Tile, (kBlk + 1) & 1,
+                                          k1BlkCap);
                         SetFlag<HardEvent::MTE2_MTE1>(WEv((kBlk + 1) & 1));
                         wLoaded[(kBlk + 1) & 1] = kBlk + 1;
                         wPend[(kBlk + 1) & 1] = true;
@@ -446,8 +506,8 @@ private:
                         // K run = weight K block n FM chunk.
                         uint32_t fmChunk = kCur / kStep;
                         uint32_t chunkEnd = (fmChunk + 1) * kStep;
-                        if (chunkEnd > fullK) {
-                            chunkEnd = fullK;
+                        if (chunkEnd > effK) {
+                            chunkEnd = effK;
                         }
                         uint32_t runEnd = chunkEnd < kEnd ? chunkEnd : kEnd;
                         uint32_t fbuf = FmBufOf(tiling, fmChunk);
@@ -455,18 +515,18 @@ private:
                         if constexpr (FmMode != FmapLoadMode::FULL) {
                             if (fmCache.loaded[fbuf] != tag) {
                                 WaitFlag<HardEvent::MTE1_MTE2>(FmEv(fbuf));
-                                IssueFmLoad(blockCtx, tiling, gm, l1, fbuf, fmChunk, chunk.curHi, chunk.hiLoadOff,
-                                            chunk.curWi, chunk.wiLoadOff);
+                                IssueFmLoad(blockCtx, tiling, gm, l1, fbuf, fmChunk, cinSpan, chunk.curHi,
+                                            chunk.hiLoadOff, chunk.curWi, chunk.wiLoadOff);
                                 fmCache.loaded[fbuf] = tag;
                                 fmCache.pend[fbuf] = true;
                             }
-                            if (fmBufCnt == DOUBLE_BUFFER_NUM && runEnd < fullK) {
+                            if (fmBufCnt == DOUBLE_BUFFER_NUM && runEnd < effK) {
                                 uint32_t nextChunk = runEnd / kStep;
                                 uint32_t nextBuf = FmBufOf(tiling, nextChunk);
                                 uint32_t nextTag = FmTag(fmCache.gen, nextChunk);
                                 if (fmCache.loaded[nextBuf] != nextTag) {
                                     WaitFlag<HardEvent::MTE1_MTE2>(FmEv(nextBuf));
-                                    IssueFmLoad(blockCtx, tiling, gm, l1, nextBuf, nextChunk, chunk.curHi,
+                                    IssueFmLoad(blockCtx, tiling, gm, l1, nextBuf, nextChunk, cinSpan, chunk.curHi,
                                                 chunk.hiLoadOff, chunk.curWi, chunk.wiLoadOff);
                                     fmCache.loaded[nextBuf] = nextTag;
                                     fmCache.pend[nextBuf] = true;
@@ -485,6 +545,7 @@ private:
                         if (fmCache.ctxTag[fbuf] != tag) {
                             uint32_t cinOff;
                             uint32_t curCinOri;
+                            // ctx geometry stays full-window; the effK walk bounds L0 loads.
                             CalcFmChunk(tiling, cinL1, fmChunk, cinOff, curCinOri);
                             if constexpr (FmMode == FmapLoadMode::FULL) {
                                 // Block window resident: chunk selects via block-window POSM.
@@ -515,16 +576,16 @@ private:
                         }
 
                         LocalTensor<FmapT> al1(TPosition::A1, fbuf * l1.al1BufBytes, l1.al1ElemCount / fmBufCnt);
-                        LocalTensor<WeightT> bl1(TPosition::B1,
-                                                 l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling) * sizeof(WeightT),
-                                                 Bl1ElemPerBuf(tiling));
+                        LocalTensor<WeightT> bl1(
+                            TPosition::B1, l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling, k1BlkCap) * sizeof(WeightT),
+                            Bl1ElemPerBuf(tiling, k1BlkCap));
                         // Release at the chunk end only when consumed for good: co-resident
                         // chunks are re-read by later N tiles; only the last tile may free.
                         bool releaseFm = (FmMode != FmapLoadMode::FULL) && (runEnd == chunkEnd) &&
                                          (lastTile || fmChunkCnt > fmBufCnt);
                         bool releaseW = (runEnd == kEnd);
                         bool isFirstRun = (kBlk == 0) && (kCur == kBlkOff);
-                        bool isWalkEnd = (runEnd == fullK);
+                        bool isWalkEnd = (runEnd == effK);
                         RunKRange(tiling, l1, al1, bl1, cl0, mmadParams, fmCache.ctx[fbuf], kCur - fmChunk * kStep,
                                   kCur - kBlkOff, runEnd - kCur, nOff, curN, n1Tile, isFirstRun, isWalkEnd, l0pp,
                                   btUsed, biasL1Waited);
@@ -547,9 +608,9 @@ private:
                                 uint32_t cinOff;
                                 uint32_t curCinOri;
                                 CalcFmChunk(tiling, cinL1, 0, cinOff, curCinOri);
-                                loadFmapChunk_(scheme_, tiling, gm.fmapGm, l1.al1BufBytes, 0, nextUnit.curHi,
-                                               nextUnit.hiLoadOff, nextUnit.curWi, nextUnit.wiLoadOff, cinOff,
-                                               curCinOri);
+                                LoadFmapChunkClamped(tiling, gm, l1.al1BufBytes, 0, cinSpan, cinOff, curCinOri,
+                                                     nextUnit.curHi, nextUnit.hiLoadOff, nextUnit.curWi,
+                                                     nextUnit.wiLoadOff);
                                 SetFlag<HardEvent::MTE2_MTE1>(FmEv(0));
                                 if (nextUnit.isBatch) {
                                     setupFmapGmBatch_(tiling, x, blockCtx.curBatchIdx, groupChanOff, gm.fmapGm);
