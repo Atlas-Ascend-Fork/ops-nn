@@ -22,10 +22,10 @@ constexpr int32_t SIMT_TILE_SIZE = SIMT_BLOCK_DIM * ITEMS_PER_THREAD; // 512
 constexpr int32_t GM_BLOCK_DIM = 2048;                                // more threads for GM-bound ops (transpose, copy)
 
 // ============================================================
-// Scalar compare helper: bf16/double use totalOrder via unsigned integer
+// Scalar compare helper: floating-point types use totalOrder via unsigned integer
 // ============================================================
 
-// TotalOrder comparison for floating-point types that need it (bf16, double)
+// TotalOrder comparison for floating-point types
 // Normalizes -0 → +0 so they compare equal (stable sort preserves first-appearing one)
 template <typename T, typename U>
 __simt_callee__ __aicore__ inline int SimtCompareTotalOrder(T lhs, T rhs, U signBit)
@@ -75,13 +75,28 @@ __simt_callee__ __aicore__ inline bool SimtIsNan(T val)
 }
 
 // Version for simt context (called from __simt_callee__/__simt_vf__)
-// NOTE: NaN compares as equal here (for stable sorting). NaN dedup is handled
-// separately in SimtAdjacentDiff to keep sort order consistent with CPU.
+// Total ordering is required by merge-path sorting. In particular, treating NaN
+// as equal to every finite value breaks transitivity and can duplicate/drop row
+// indices. All NaNs sort after finite values regardless of their sign bit. NaN
+// dedup is still handled separately in SimtRowCompareDedup so each row containing
+// NaN remains unique.
 template <typename T>
 __simt_callee__ __aicore__ inline int SimtScalarCompare(T lhs, T rhs)
 {
+    if constexpr (IsSameType<T, bfloat16_t>::value || IsSameType<T, half>::value || IsSameType<T, float>::value ||
+                  IsSameType<T, double>::value) {
+        const bool lhsIsNan = SimtIsNan<T>(lhs);
+        const bool rhsIsNan = SimtIsNan<T>(rhs);
+        if (lhsIsNan != rhsIsNan) {
+            return lhsIsNan ? 1 : -1;
+        }
+    }
     if constexpr (IsSameType<T, bfloat16_t>::value) {
         return SimtCompareTotalOrder<T, uint16_t>(lhs, rhs, 0x8000U);
+    } else if constexpr (IsSameType<T, half>::value) {
+        return SimtCompareTotalOrder<T, uint16_t>(lhs, rhs, 0x8000U);
+    } else if constexpr (IsSameType<T, float>::value) {
+        return SimtCompareTotalOrder<T, uint32_t>(lhs, rhs, 0x80000000U);
     } else if constexpr (IsSameType<T, double>::value) {
         return SimtCompareTotalOrder<T, uint64_t>(lhs, rhs, 0x8000000000000000ULL);
     } else {
@@ -121,8 +136,8 @@ __simt_callee__ __aicore__ inline int SimtRowCompare(__gm__ T* inputFlat, int64_
     return 0;
 }
 
-// Dedup variant: same single-pass comparison, but also treats NaN as not-equal
-// (for sorting NaN compares equal to preserve stable order; for dedup NaN must be unique)
+// Dedup variant: same single-pass comparison, but also treats matching NaN bit
+// patterns as not-equal because every row containing NaN must remain unique.
 template <typename T>
 __simt_callee__ __aicore__ inline int SimtRowCompareDedup(__gm__ T* dataPtr, int64_t rowSize, int64_t rowA,
                                                           int64_t rowB)

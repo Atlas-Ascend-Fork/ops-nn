@@ -166,7 +166,7 @@ aclnnStatus aclnnUniqueDim(
       <td>valueOut</td>
       <td>Output</td>
       <td>valueOut in the example, indicating the deduplication result.</td>
-      <td>Data type is the same as that of self.</td>
+      <td>The data type must be the same as that of self. This is a dynamic-shape output. Before execution, pre-allocate capacity for self.numel() elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnUniqueDim(
       <td>inverseOut</td>
       <td>Output</td>
       <td>inverseOut in the example indicates the position index of the corresponding element in valueOut for each element of self along dim.</td>
-      <td>-</td>
+      <td>When returnInverse is True, pre-allocate at least self.shape[dim] elements before execution.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnUniqueDim(
       <td>countsOut</td>
       <td>Output</td>
       <td>countsOut in the example indicates the number of occurrences of each element in valueOut in self.</td>
-      <td>-</td>
+      <td>This is a dynamic-shape output. Before execution, pre-allocate at least self.shape[dim] elements. After execution, call aclGetViewShape to obtain the actual shape.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -238,8 +238,8 @@ aclnnStatus aclnnUniqueDim(
       <td>Any of self, valueOut, inverseOut, or countsOut is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
       <td>The data type of self is not within the supported range.</td>
     </tr>
     <tr>
@@ -249,10 +249,16 @@ aclnnStatus aclnnUniqueDim(
       <td>The data types of self and valueOut are inconsistent.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of the shape of self is greater than 8.</td>
+      <td>The rank of self is not in the range [1, 8].</td>
     </tr>
     <tr>
       <td>The value of dim is not in the range [-self.dim(), self.dim()).</td>
+    </tr>
+    <tr>
+      <td>self contains a zero-sized dimension other than the selected dim.</td>
+    </tr>
+    <tr>
+      <td>The pre-allocated capacity of valueOut, inverseOut, or countsOut is insufficient.</td>
     </tr>
   </tbody>
   </table>
@@ -302,6 +308,9 @@ aclnnStatus aclnnUniqueDim(
 
 ## Constraints
 
+- The rank of self must be in the range [1, 8]. For an empty tensor, only the selected dim may have size 0. All other dimensions must be non-zero.
+- valueOut and countsOut are dynamic-shape outputs. Pre-allocate valueOut for self.numel() elements and countsOut for self.shape[dim] elements. When returnInverse is True, also pre-allocate inverseOut for self.shape[dim] elements. After execution, call aclGetViewShape to obtain the actual output shapes.
+- For floating-point inputs, every slice containing NaN is treated as a distinct unique slice and is not merged with any other slice.
 - Deterministic computation:
   - aclnnUniqueDim defaults to a deterministic implementation.
 - Performance:
@@ -384,9 +393,10 @@ int main() {
 
   // 2. Construct the input and output. Customize the construction based on the API.
   std::vector<int64_t> selfShape = {4, 2};
-  std::vector<int64_t> valueShape = {3,2};
-  std::vector<int64_t> inverseShape = {4, 2};
-  std::vector<int64_t> countsShape = {3};
+  // Pre-allocate dynamic outputs for the worst case K=self.shape[dim].
+  std::vector<int64_t> valueShape = {4, 2};
+  std::vector<int64_t> inverseShape = {4};
+  std::vector<int64_t> countsShape = {4};
   void* selfDeviceAddr = nullptr;
   void* valueDeviceAddr = nullptr;
   void* inverseDeviceAddr = nullptr;
@@ -434,8 +444,14 @@ int main() {
   // 4. (boilerplate) Synchronously wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-  // 5. Obtain the output value and copy the result from device memory to host memory. Modify it based on the specific API definition.
-  auto size = GetShapeSize(valueShape);
+  // 5. Obtain the actual dynamic output shape and copy the result from device memory to host memory.
+  int64_t* valueViewDims = nullptr;
+  uint64_t valueViewDimsNum = 0;
+  ret = aclGetViewShape(valueOut, &valueViewDims, &valueViewDimsNum);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclGetViewShape valueOut failed. ERROR: %d\n", ret); return ret);
+  std::vector<int64_t> actualValueShape(valueViewDims, valueViewDims + valueViewDimsNum);
+  delete[] valueViewDims;
+  auto size = GetShapeSize(actualValueShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), valueDeviceAddr, size * sizeof(float),
                     ACL_MEMCPY_DEVICE_TO_HOST);

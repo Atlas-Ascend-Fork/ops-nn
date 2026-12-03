@@ -83,9 +83,10 @@ int main()
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     std::vector<int64_t> selfShape = {4, 2};
-    std::vector<int64_t> valueShape = {3, 2};
-    std::vector<int64_t> inverseShape = {4, 2};
-    std::vector<int64_t> countsShape = {3};
+    // 动态输出按最坏情况K=self.shape[dim]预分配容量
+    std::vector<int64_t> valueShape = {4, 2};
+    std::vector<int64_t> inverseShape = {4};
+    std::vector<int64_t> countsShape = {4};
     void* selfDeviceAddr = nullptr;
     void* valueDeviceAddr = nullptr;
     void* inverseDeviceAddr = nullptr;
@@ -134,8 +135,14 @@ int main()
     // 4. （固定写法）同步等待任务执行结束
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-    auto size = GetShapeSize(valueShape);
+    // 5. 获取动态输出的实际shape，并将device侧内存上的结果拷贝至host侧
+    int64_t* valueViewDims = nullptr;
+    uint64_t valueViewDimsNum = 0;
+    ret = aclGetViewShape(valueOut, &valueViewDims, &valueViewDimsNum);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclGetViewShape valueOut failed. ERROR: %d\n", ret); return ret);
+    std::vector<int64_t> actualValueShape(valueViewDims, valueViewDims + valueViewDimsNum);
+    delete[] valueViewDims;
+    auto size = GetShapeSize(actualValueShape);
     std::vector<float> resultData(size, 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), valueDeviceAddr,
                       size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
