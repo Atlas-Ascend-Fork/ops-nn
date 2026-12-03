@@ -30,14 +30,17 @@ protected:
     static void TearDownTestCase() { std::cout << "AddRmsNormQuant Proto Test TearDown" << std::endl; }
 };
 
-static void CheckSecondQuantInferShape(const std::string& opType, size_t outputNum, bool hasZeroPoints2)
+static void CheckSecondQuantInferShape(const std::string& opType, size_t outputNum, bool hasZeroPoints2,
+                                       gert::StorageShape xShape = {{2, 128}, {2, 128}},
+                                       gert::Shape unusedY2Shape = {1})
 {
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType);
     ASSERT_NE(opImpl, nullptr);
     ASSERT_NE(opImpl->infer_shape, nullptr);
 
-    gert::StorageShape xShape = {{2, 128}, {2, 128}};
-    gert::StorageShape quantParamShape = {{128}, {128}};
+    const auto& inputShape = xShape.GetStorageShape();
+    const int64_t normSize = inputShape.GetDim(inputShape.GetDimNum() - 1);
+    gert::StorageShape quantParamShape = {{normSize}, {normSize}};
     std::vector<gert::StorageShape*> inputShapes = {&xShape, &xShape, &quantParamShape, &quantParamShape};
     std::vector<uint32_t> inputInstanceNum = {1, 1, 1, 1, 0, 0, 0, 0};
     if (hasZeroPoints2) {
@@ -61,23 +64,13 @@ static void CheckSecondQuantInferShape(const std::string& opType, size_t outputN
     ASSERT_NE(y1Shape, nullptr);
     ASSERT_NE(y2Shape, nullptr);
     ASSERT_NE(xOutShape, nullptr);
-    ASSERT_EQ(y1Shape->GetDimNum(), 2);
-    EXPECT_EQ(y1Shape->GetDim(0), 2);
-    EXPECT_EQ(y1Shape->GetDim(1), 128);
-    ASSERT_EQ(y2Shape->GetDimNum(), hasZeroPoints2 ? 2 : 1);
-    EXPECT_EQ(y2Shape->GetDim(0), hasZeroPoints2 ? 2 : 1);
-    if (hasZeroPoints2) {
-        EXPECT_EQ(y2Shape->GetDim(1), 128);
-    }
-    ASSERT_EQ(xOutShape->GetDimNum(), 2);
-    EXPECT_EQ(xOutShape->GetDim(0), 2);
-    EXPECT_EQ(xOutShape->GetDim(1), 128);
+    EXPECT_EQ(*y1Shape, inputShape);
+    EXPECT_EQ(*y2Shape, hasZeroPoints2 ? inputShape : unusedY2Shape);
+    EXPECT_EQ(*xOutShape, inputShape);
     if (outputNum == 4) {
         const gert::Shape* resOutShape = context->GetOutputShape(3);
         ASSERT_NE(resOutShape, nullptr);
-        ASSERT_EQ(resOutShape->GetDimNum(), 2);
-        EXPECT_EQ(resOutShape->GetDim(0), 2);
-        EXPECT_EQ(resOutShape->GetDim(1), 128);
+        EXPECT_EQ(*resOutShape, inputShape);
     }
 }
 
@@ -422,4 +415,34 @@ TEST_F(AddRmsNormQuant, AddRmsNormQuantV2_infershape_zero_points2_without_scales
 TEST_F(AddRmsNormQuant, AddRmsNormQuantV2_infershape_without_second_quant_params)
 {
     CheckSecondQuantInferShape("AddRmsNormQuantV2", 4, false);
+}
+
+TEST_F(AddRmsNormQuant, AddRmsNormQuant_infershape_empty_without_second_quant_params)
+{
+    for (const auto& shape :
+         {gert::StorageShape({0, 128}, {0, 128}), gert::StorageShape({2, 0}, {2, 0}),
+          gert::StorageShape({2, 0, 128}, {2, 0, 128}), gert::StorageShape({-1, 0, 128}, {-1, 0, 128})}) {
+        CheckSecondQuantInferShape("AddRmsNormQuant", 3, false, shape, {0});
+    }
+}
+
+TEST_F(AddRmsNormQuant, AddRmsNormQuantV2_infershape_empty_without_second_quant_params)
+{
+    for (const auto& shape :
+         {gert::StorageShape({0, 128}, {0, 128}), gert::StorageShape({2, 0}, {2, 0}),
+          gert::StorageShape({2, 0, 128}, {2, 0, 128}), gert::StorageShape({-1, 0, 128}, {-1, 0, 128})}) {
+        CheckSecondQuantInferShape("AddRmsNormQuantV2", 4, false, shape, {0});
+    }
+}
+
+TEST_F(AddRmsNormQuant, AddRmsNormQuant_infershape_empty_with_second_quant_params)
+{
+    CheckSecondQuantInferShape("AddRmsNormQuant", 3, true, {{0, 128}, {0, 128}});
+    CheckSecondQuantInferShape("AddRmsNormQuant", 3, true, {{2, 0}, {2, 0}});
+}
+
+TEST_F(AddRmsNormQuant, AddRmsNormQuantV2_infershape_empty_with_second_quant_params)
+{
+    CheckSecondQuantInferShape("AddRmsNormQuantV2", 4, true, {{0, 128}, {0, 128}});
+    CheckSecondQuantInferShape("AddRmsNormQuantV2", 4, true, {{2, 0}, {2, 0}});
 }

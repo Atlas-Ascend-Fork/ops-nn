@@ -266,6 +266,10 @@ bool AddRmsNormQuantRegbaseTiling::CheckInputShapeValue()
     if (!NormCheck::CheckShapeBC(x1Shape, gammaShape, nodeName, "x1", "gamma")) {
         return false;
     }
+    if (tilingParams.hasResOut &&
+        !NormCheck::CheckShapeSame(x1Shape, context_->GetOutputShape(RES_OUT_INDEX), nodeName, "x1", "resOut")) {
+        return false;
+    }
     return true;
 }
 
@@ -286,6 +290,25 @@ bool AddRmsNormQuantRegbaseTiling::CheckOutputDtype()
             (Ops::Base::ToString(y1DataType) + " and " + Ops::Base::ToString(y2DataType)).c_str(),
             "The dtypes of y1 and y2 should be int8, fp8e4m3, fp8e5m2 or hifp8, and y1, y2 should have the same dtype");
         return false;
+    }
+    auto xDataType = context_->GetOutputDesc(X_INDEX)->GetDataType();
+    auto x1DataType = context_->GetInputDesc(X1_INDEX)->GetDataType();
+    if (xDataType != x1DataType) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            nodeName.c_str(), "x1 and x",
+            (Ops::Base::ToString(x1DataType) + " and " + Ops::Base::ToString(xDataType)).c_str(),
+            "The dtypes of x1 and x should be the same");
+        return false;
+    }
+    if (tilingParams.hasResOut) {
+        auto resOutDataType = context_->GetOutputDesc(RES_OUT_INDEX)->GetDataType();
+        if (resOutDataType != x1DataType) {
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                nodeName.c_str(), "x1 and resOut",
+                (Ops::Base::ToString(x1DataType) + " and " + Ops::Base::ToString(resOutDataType)).c_str(),
+                "The dtypes of x1 and resOut should be the same");
+            return false;
+        }
     }
     return true;
 }
@@ -530,9 +553,14 @@ ge::graphStatus AddRmsNormQuantRegbaseTiling::SetInputParams()
 ge::graphStatus AddRmsNormQuantRegbaseTiling::GetShapeAttrsInfo()
 {
     OP_LOGD(nodeName.c_str(), "Enter AddRmsNormQuantRegbaseTiling GetShapeAttrsInfo.");
+    CheckOptionalInput();
+    OP_CHECK_IF(tilingParams.hasResOut && (context_->GetOutputDesc(RES_OUT_INDEX) == nullptr ||
+                                           context_->GetOutputShape(RES_OUT_INDEX) == nullptr),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName.c_str(), "resOut", "nullptr",
+                                                      "resOut shape and descriptor must exist when output_res is true"),
+                return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckShapeNull(), OP_LOGE(nodeName.c_str(), "The not optional input is null."),
                 return ge::GRAPH_FAILED);
-    CheckOptionalInput();
     OP_CHECK_IF(!CheckInputShapeDim(), OP_LOGE_WITHOUT_REPORT(nodeName.c_str(), "The input shape dim is invalid."),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!CheckInputShapeValue(),
