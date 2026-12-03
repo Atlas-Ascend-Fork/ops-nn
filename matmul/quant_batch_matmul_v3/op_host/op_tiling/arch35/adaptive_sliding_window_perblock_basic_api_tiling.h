@@ -33,6 +33,7 @@ public:
 
 private:
     void CalculateNBufferNum4Perblock();
+    uint64_t SelectGbWindow() const;
 
 protected:
     void ResetTilingData() override;

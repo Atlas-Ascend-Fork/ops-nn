@@ -13,6 +13,8 @@
  * \brief
  */
 
+#include <algorithm>
+
 #include "common/op_host/op_tiling/tiling_type_mm.h"
 #include "log/log.h"
 #include "error_util.h"
@@ -29,6 +31,8 @@ const std::vector<int32_t> supportedNpuArch = {static_cast<int32_t>(Ops::Base::D
                                                static_cast<int32_t>(Ops::Base::DAV_9201),
                                                static_cast<int32_t>(Ops::Base::DAV_9202)};
 constexpr int32_t TILING_PRIORITY = optiling::strategy::PERBLOCK_BASIC_API_ASW;
+// A forward window and a reverse window form one repeating N traversal.
+constexpr uint64_t WINDOWS_PER_SNAKE_PERIOD = 2UL;
 } // namespace
 
 namespace optiling {
@@ -166,6 +170,36 @@ void AdaptiveSlidingWindowPerblockBasicAPITiling::AnalyseFullLoadInfo()
 
 void AdaptiveSlidingWindowPerblockBasicAPITiling::CalcTailRoundBasicBlockSplit() { CalcTailBasicBlock(); }
 
+uint64_t AdaptiveSlidingWindowPerblockBasicAPITiling::SelectGbWindow() const
+{
+    const uint64_t defaultWindow = tilingData_.adaptiveSlidingWin.windowLen;
+    // Two default windows fill one core round. Each core then sees the same N width in every main round.
+    const uint64_t defaultPairHeight = WINDOWS_PER_SNAKE_PERIOD * defaultWindow;
+    if (adaptiveWin_.nBlockCnt <= 1UL || basicTiling_.usedCoreNum != defaultPairHeight * adaptiveWin_.nBlockCnt ||
+        adaptiveWin_.nBaseTailSplitCnt != 1UL ||
+        ops::CeilAlign(adaptiveWin_.nTail, BASIC_ALIGN_16) > adaptiveWin_.baseN / qmmv3_tiling_const::NUM_HALF) {
+        return defaultWindow;
+    }
+
+    // For 32 cores / 4 N blocks, odd W >= 5 lets every core take a narrow N block.
+    // With usedCoreNum = 8 * nBlockCnt, each core's assignment repeats after W rounds,
+    // covering 8 * W M blocks. Reserve the final window and its rebalanced M tail blocks.
+    const auto hasFullCycle = [this, defaultPairHeight](uint64_t window) {
+        return adaptiveWin_.mBlockCnt >= defaultPairHeight * window + std::max(window, adaptiveWin_.mBaseTailSplitCnt);
+    };
+    // In the 32-core case above, W9 is the first odd W giving every core at least two
+    // narrow blocks per cycle; W5/W7 guarantee only one. W9 lowers the worst wide-block fraction.
+    const uint64_t longWindow = defaultPairHeight + 1UL;
+    if (hasFullCycle(longWindow)) {
+        return longWindow;
+    }
+
+    // W5 is the shortest such cycle for 32 cores / 4 N blocks, so it can fit smaller M.
+    // Restrict this fallback to larger A tiles (baseM > baseN) to favor their reuse with a shorter window.
+    const uint64_t shortWindow = defaultWindow + 1UL;
+    return adaptiveWin_.baseM > adaptiveWin_.baseN && hasFullCycle(shortWindow) ? shortWindow : defaultWindow;
+}
+
 ge::graphStatus AdaptiveSlidingWindowPerblockBasicAPITiling::DoLibApiTiling()
 {
     tilingData_.matmulTiling.m = inputParams_.mSize;
@@ -178,6 +212,14 @@ ge::graphStatus AdaptiveSlidingWindowPerblockBasicAPITiling::DoLibApiTiling()
     tilingData_.matmulTiling.isBias = inputParams_.hasBias ? 1UL : 0UL;
     tilingData_.matmulTiling.dbL0C = static_cast<uint8_t>(basicTiling_.dbL0c);
     CalculateNBufferNum4Perblock();
+    if (compileInfo_.npuArch == Ops::Base::DAV_3510 && inputParams_.groupSizeM == 1UL && inputParams_.batchC == 1UL &&
+        !inputParams_.transA && inputParams_.transB && inputParams_.bFormat == ge::FORMAT_ND) {
+        const uint64_t kL1 = std::max(tilingData_.matmulTiling.kAL1, tilingData_.matmulTiling.kBL1);
+        // Require a complete K panel beyond the initial L1 buffer slots.
+        if (kL1 != 0UL && inputParams_.kSize / kL1 > tilingData_.matmulTiling.nBufferNum) {
+            tilingData_.adaptiveSlidingWin.windowLen = static_cast<uint32_t>(SelectGbWindow());
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 
