@@ -21,21 +21,35 @@
 #define LAMB_BRC_TILING_PLAN_H
 
 #include <algorithm>
+#include <cstdint>
+#include <string>
 #include <vector>
 #include "../../op_kernel/arch35/lamb_brc_tiling_data.h"
 #include "exe_graph/runtime/tiling_context.h"
 #include "log/log.h"
 
 namespace optiling {
+// The release branch also has a private LambNextMV planner with its own helpers.
+namespace lamb_brc {
 
 // ---------------------------------------------------------------------------------------------
 // BuildLambBrcPlan 的分步实现: 读形状 -> 折叠轴 -> 分类输入 -> 解分片 -> 平铺分核 /
 // 分块(选行块轴 -> 分核 -> 算步长)。拆开是为了每段都短到能一眼读完、各自可单独复核。
 // ---------------------------------------------------------------------------------------------
 
-// 读出各输入形状, 右对齐补维, 并校验可广播性。
+inline bool LambBrcHasZeroDim(const gert::Shape& shape)
+{
+    for (size_t d = 0; d < shape.GetDimNum(); ++d) {
+        if (shape.GetDim(d) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 读出各输入形状, 右对齐补维。广播关系在形状表示域校验之后检查。
 template <uint32_t NIN>
-ge::graphStatus LambBrcReadShapes(gert::TilingContext* context, size_t rank, const std::vector<int64_t>& rawOut,
+ge::graphStatus LambBrcReadShapes(gert::TilingContext* context, const char* nodeName, size_t rank,
                                   std::vector<std::vector<int64_t>>& rawIn)
 {
     for (uint32_t i = 0; i < NIN; i++) {
@@ -43,16 +57,19 @@ ge::graphStatus LambBrcReadShapes(gert::TilingContext* context, size_t rank, con
         OP_CHECK_NULL_WITH_CONTEXT(context, sp);
         const gert::Shape& s = sp->GetStorageShape();
         size_t r = s.GetDimNum();
-        OP_CHECK_IF(r > rank, OP_LOGE(context->GetNodeName(), "input %u rank %zu exceeds output rank %zu", i, r, rank),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            r > rank,
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "input" + std::to_string(i), std::to_string(r) + "D",
+                                                     "input rank must not exceed output rank " + std::to_string(rank)),
+            return ge::GRAPH_FAILED);
         for (size_t d = 0; d < r; d++) { // 右对齐补维
-            rawIn[i][rank - r + d] = s.GetDim(d);
-        }
-        for (size_t d = 0; d < rank; d++) {
-            OP_CHECK_IF(rawIn[i][d] != 1 && rawIn[i][d] != rawOut[d],
-                        OP_LOGE(context->GetNodeName(), "input %u dim %zu (%ld) not broadcastable to %ld", i, d,
-                                rawIn[i][d], rawOut[d]),
-                        return ge::GRAPH_FAILED);
+            const int64_t extent = s.GetDim(d);
+            OP_CHECK_IF(
+                extent < 0,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "input" + std::to_string(i), std::to_string(extent),
+                                                      "runtime dimensions must be non-negative"),
+                return ge::GRAPH_FAILED);
+            rawIn[i][rank - r + d] = extent;
         }
     }
     return ge::GRAPH_SUCCESS;
@@ -60,11 +77,12 @@ ge::graphStatus LambBrcReadShapes(gert::TilingContext* context, size_t rank, con
 
 // 折叠: 丢掉输出为 1 的轴, 再合并广播状态一致的相邻轴。
 template <uint32_t NIN>
-void LambBrcCollapse(const std::vector<int64_t>& rawOut, const std::vector<std::vector<int64_t>>& rawIn, size_t rank,
-                     std::vector<int64_t>& co, std::vector<std::vector<int64_t>>& ci)
+ge::graphStatus LambBrcCollapse(const char* nodeName, const char* outputName, const std::vector<int64_t>& rawOut,
+                                const std::vector<std::vector<int64_t>>& rawIn, std::vector<int64_t>& co,
+                                std::vector<std::vector<int64_t>>& ci)
 {
     // 折叠: 丢掉输出为 1 的轴, 再合并广播状态一致的相邻轴。
-    for (size_t d = 0; d < rank; d++) {
+    for (size_t d = 0; d < rawOut.size(); d++) {
         if (rawOut[d] == 1) {
             continue;
         }
@@ -73,8 +91,17 @@ void LambBrcCollapse(const std::vector<int64_t>& rawOut, const std::vector<std::
             merge = ((ci[i].back() == 1) == (rawIn[i][d] == 1));
         }
         if (merge) {
+            OP_CHECK_IF(rawOut[d] > 0 && co.back() > INT64_MAX / rawOut[d],
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, outputName, "collapsed dim product",
+                                                              "collapsed output dim product exceeds int64 range"),
+                        return ge::GRAPH_FAILED);
             co.back() *= rawOut[d];
             for (uint32_t i = 0; i < NIN; i++) {
+                OP_CHECK_IF(rawIn[i][d] > 0 && ci[i].back() > INT64_MAX / rawIn[i][d],
+                            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "input" + std::to_string(i),
+                                                                  "collapsed dim product",
+                                                                  "collapsed input dim product exceeds int64 range"),
+                            return ge::GRAPH_FAILED);
                 ci[i].back() *= rawIn[i][d];
             }
         } else {
@@ -90,6 +117,7 @@ void LambBrcCollapse(const std::vector<int64_t>& rawOut, const std::vector<std::
             ci[i].push_back(1);
         }
     }
+    return ge::GRAPH_SUCCESS;
 }
 
 // 给每个输入定性: 标量 / 与输出同形 / 需要广播。返回是否存在需要广播的输入。
@@ -273,33 +301,68 @@ void LambBrcStrides(const std::vector<std::vector<int64_t>>& ci, uint32_t rc, ui
     }
 }
 
-template <uint32_t NIN, uint32_t NOUT>
+template <uint32_t NIN, uint32_t NOUT, bool EnableRowTiling = false, bool BatchAlignedRows = false>
 ge::graphStatus BuildLambBrcPlan(gert::TilingContext* context, uint64_t coreNum, uint64_t ubSize, uint32_t dtSize,
-                                 LambBrcTilingData<NIN, NOUT>& td)
+                                 LambBrcTilingData<NIN, NOUT>& td, const char* outputName = "y1")
 {
     auto outShapePtr = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outShapePtr);
     const gert::Shape& outShape = outShapePtr->GetStorageShape();
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : "LambBroadcast";
     size_t rank = outShape.GetDimNum();
+    OP_CHECK_IF(rank > LAMB_BRC_MAX_DIM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    nodeName, outputName, std::to_string(rank) + "D",
+                    "rank must be less than or equal to " + std::to_string(LAMB_BRC_MAX_DIM)),
+                return ge::GRAPH_FAILED);
     std::vector<int64_t> rawOut(rank);
     for (size_t d = 0; d < rank; d++) {
         rawOut[d] = outShape.GetDim(d);
+        OP_CHECK_IF(
+            rawOut[d] <= 0 || rawOut[d] > UINT32_MAX,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, outputName, std::to_string(rawOut[d]),
+                                                  "a non-empty output dimension must be positive and fit in uint32"),
+            return ge::GRAPH_FAILED);
     }
     std::vector<std::vector<int64_t>> rawIn(NIN, std::vector<int64_t>(rank, 1));
-    OP_CHECK_IF(LambBrcReadShapes<NIN>(context, rank, rawOut, rawIn) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "read input shapes failed"), return ge::GRAPH_FAILED);
-
     std::vector<int64_t> co;
     std::vector<std::vector<int64_t>> ci(NIN);
-    LambBrcCollapse<NIN>(rawOut, rawIn, rank, co, ci);
+    if (LambBrcReadShapes<NIN>(context, nodeName, rank, rawIn) != ge::GRAPH_SUCCESS ||
+        LambBrcCollapse<NIN>(nodeName, outputName, rawOut, rawIn, co, ci) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     uint32_t rc = static_cast<uint32_t>(co.size());
     td.collapsedRank = rc;
     uint64_t total = 1;
     for (uint32_t d = 0; d < rc; d++) {
+        OP_CHECK_IF(co[d] > UINT32_MAX,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, outputName, std::to_string(co[d]),
+                                                          "collapsed output dimension exceeds uint32 range"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(total > UINT64_MAX / dtSize / static_cast<uint64_t>(co[d]),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, outputName, "total element count",
+                                                          "output size in bytes exceeds uint64 range"),
+                    return ge::GRAPH_FAILED);
         td.outShape[d] = static_cast<uint32_t>(co[d]);
         total *= static_cast<uint64_t>(co[d]);
     }
     td.totalNum = total;
+    for (uint32_t i = 0; i < NIN; ++i) {
+        for (int64_t extent : ci[i]) {
+            OP_CHECK_IF(
+                extent > UINT32_MAX,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "input" + std::to_string(i), std::to_string(extent),
+                                                      "collapsed input dimension exceeds uint32 range"),
+                return ge::GRAPH_FAILED);
+        }
+        for (size_t d = 0; d < rank; ++d) {
+            OP_CHECK_IF(rawIn[i][d] != 1 && rawIn[i][d] != rawOut[d],
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "input" + std::to_string(i),
+                                                              std::to_string(rawIn[i][d]),
+                                                              "input dimension must broadcast to the output dimension"),
+                        return ge::GRAPH_FAILED);
+        }
+    }
 
     bool anyBrc = LambBrcClassify<NIN, NOUT>(co, ci, rc, td);
     uint32_t tileLen = LambBrcSolveTileLen<NIN, NOUT>(ubSize, dtSize);
@@ -308,13 +371,41 @@ ge::graphStatus BuildLambBrcPlan(gert::TilingContext* context, uint64_t coreNum,
         LambBrcPlanFlat<NIN, NOUT>(coreNum, dtSize, total, tileLen, td);
         return ge::GRAPH_SUCCESS;
     }
+    if constexpr (EnableRowTiling) {
+        if (co.back() > tileLen) {
+            // Align core boundaries in output GM. A core may start or end inside a broadcast row.
+            LambBrcPlanFlat<NIN, NOUT>(coreNum, dtSize, total, tileLen, td);
+            td.tilingKey = LAMB_BRC_KEY_LONG_ROW;
+            td.splitAxis = rc - 1;
+            LambBrcStrides<NIN, NOUT>(ci, rc, td.splitAxis, td);
+            return ge::GRAPH_SUCCESS;
+        }
+    }
 
     uint32_t splitAxis = rc;
     uint64_t blockLen = 1;
     LambBrcChooseSplit<NIN, NOUT>(co, ci, rc, tileLen, td, splitAxis, blockLen);
+    if constexpr (EnableRowTiling) {
+        // Unaligned UB row starts prohibit batched DataCopyPad. NDDMA packs several rows
+        // directly into each input slot, whose starting address is always aligned.
+        // A row of one GM block would issue a separate 32-byte copy per input and row.
+        const bool singleBlockRow = blockLen * dtSize == LAMB_BRC_GM_BLOCK_BYTES;
+        const bool batchAlignedRows = (singleBlockRow || BatchAlignedRows) && blockLen <= tileLen / 2;
+        const bool unalignedBlock = (blockLen * dtSize) % LAMB_BRC_GM_BLOCK_BYTES != 0;
+        if (total >= tileLen && (unalignedBlock || batchAlignedRows)) {
+            LambBrcPlanFlat<NIN, NOUT>(coreNum, dtSize, total, tileLen, td);
+            td.tilingKey = LAMB_BRC_KEY_SHORT_ROW;
+            LambBrcStrides<NIN, NOUT>(ci, rc, rc, td);
+            return ge::GRAPH_SUCCESS;
+        }
+    }
     LambBrcCoreSplit<NIN, NOUT>(coreNum, dtSize, total, tileLen, splitAxis, blockLen, td);
     LambBrcStrides<NIN, NOUT>(ci, rc, splitAxis, td);
     return ge::GRAPH_SUCCESS;
 }
+} // namespace lamb_brc
+
+using lamb_brc::BuildLambBrcPlan;
+using lamb_brc::LambBrcHasZeroDim;
 } // namespace optiling
 #endif // LAMB_BRC_TILING_PLAN_H

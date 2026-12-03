@@ -143,13 +143,24 @@ public:
         FillScalarSlots();
     }
 
+    template <bool EnableRowTiling = false>
     __aicore__ inline void Process()
     {
         if (blockIdx_ >= tiling_->usedCoreNum) {
             return;
         }
+        if constexpr (EnableRowTiling) {
+            if (tiling_->tilingKey == LAMB_BRC_KEY_LONG_ROW) {
+                ProcessFlat<true>();
+                return;
+            }
+            if (tiling_->tilingKey == LAMB_BRC_KEY_SHORT_ROW) {
+                ProcessShortRows();
+                return;
+            }
+        }
         if (tiling_->tilingKey == LAMB_BRC_KEY_FLAT) {
-            ProcessFlat();
+            ProcessFlat<false>();
         } else {
             ProcessBlock();
         }
@@ -185,20 +196,113 @@ private:
         PipeBarrier<PIPE_V>();
     }
 
+    template <bool BroadcastRows>
     __aicore__ inline void ProcessFlat()
     {
         uint64_t total = tiling_->totalNum;
         uint64_t perCore = tiling_->perCoreElems;
         uint64_t begin = perCore * blockIdx_;
         uint64_t end = (begin + perCore < total) ? (begin + perCore) : total;
-        for (uint64_t off = begin; off < end; off += tiling_->tileLen) {
+        for (uint64_t off = begin; off < end;) {
             uint32_t len = static_cast<uint32_t>(((end - off) < tiling_->tileLen) ? (end - off) : tiling_->tileLen);
+            uint64_t row = 0;
+            uint32_t col = 0;
+            if constexpr (BroadcastRows) {
+                const uint32_t width = tiling_->outShape[tiling_->splitAxis];
+                row = off / width;
+                col = static_cast<uint32_t>(off % width);
+                len = len < width - col ? len : width - col;
+            }
             for (uint32_t i = 0; i < NIN; i++) {
                 if (tiling_->inKind[i] == LAMB_BRC_KIND_SAME) {
                     CopyInRun(i, off, len);
                 }
+                if constexpr (BroadcastRows) {
+                    if (tiling_->inKind[i] == LAMB_BRC_KIND_BRC) {
+                        const uint64_t rowBase = RowSrcOffset(i, row);
+                        const bool repeat = tiling_->srcBlockLen[i] == 1;
+                        CopyInBrc(i, repeat ? rowBase : rowBase + col, 0, repeat ? 1U : len, len);
+                    }
+                }
             }
             ComputeAndOut(off, len);
+            off += len;
+        }
+    }
+
+    static constexpr uint32_t DMA_DIMS = 5;
+
+    // Select a contiguous rectangle. A partial leading/trailing row at a core boundary
+    // fits too. An axis can grow only when all inner axes start at zero and fit in full.
+    __aicore__ inline uint32_t ShortRowShape(uint64_t off, uint32_t limit, uint32_t* coord,
+                                             MultiCopyParams<T, DMA_DIMS>& params)
+    {
+        uint32_t len = 1;
+        bool grow = true;
+        const uint32_t rank = tiling_->collapsedRank;
+        for (uint32_t nd = 0; nd < rank || nd < DMA_DIMS; ++nd) {
+            uint32_t count = 1;
+            if (nd < rank) {
+                const uint32_t d = rank - 1 - nd;
+                const uint32_t size = tiling_->outShape[d];
+                coord[d] = static_cast<uint32_t>(off % size);
+                off /= size;
+                if (grow && nd < DMA_DIMS) {
+                    const uint32_t room = limit / len;
+                    count = size - coord[d] < room ? size - coord[d] : room;
+                    grow = count == size;
+                }
+            }
+            if (nd < DMA_DIMS) {
+                params.loopInfo.loopSize[nd] = count;
+                params.loopInfo.loopDstStride[nd] = len;
+                len *= count;
+            }
+        }
+        return len;
+    }
+
+    __aicore__ inline void CopyShortRows(uint32_t i, const uint32_t* coord, MultiCopyParams<T, DMA_DIMS>& params)
+    {
+        uint64_t src = 0;
+        const uint32_t rank = tiling_->collapsedRank;
+        for (uint32_t d = 0; d < rank; ++d) {
+            const uint64_t stride = tiling_->effStride[i * LAMB_BRC_MAX_DIM + d];
+            src += coord[d] * stride;
+            const uint32_t nd = rank - 1 - d;
+            if (nd < DMA_DIMS) {
+                params.loopInfo.loopSrcStride[nd] = params.loopInfo.loopSize[nd] > 1 ? stride : 0;
+            }
+        }
+        static constexpr NdDmaConfig cfg = {false, NdDmaConfig::unsetPad, NdDmaConfig::unsetPad, false};
+        DataCopy<T, DMA_DIMS, cfg>(slot_[i], inGm_[i][src], params);
+    }
+
+    __aicore__ inline void ProcessShortRows()
+    {
+        uint64_t off = tiling_->perCoreElems * blockIdx_;
+        if (off >= tiling_->totalNum) {
+            return;
+        }
+        uint64_t left = tiling_->totalNum - off;
+        left = left < tiling_->perCoreElems ? left : tiling_->perCoreElems;
+        // Inputs are read-only throughout the launch. Invalidate before the first NDDMA.
+        NdDmaDci();
+        while (left != 0) {
+            uint32_t coord[LAMB_BRC_MAX_DIM];
+            MultiCopyParams<T, DMA_DIMS> params{};
+            const uint32_t limit = left < tiling_->tileLen ? static_cast<uint32_t>(left) : tiling_->tileLen;
+            const uint32_t len = ShortRowShape(off, limit, coord, params);
+            for (uint32_t i = 0; i < NIN; ++i) {
+                if (tiling_->inKind[i] == LAMB_BRC_KIND_SAME) {
+                    CopyInRun(i, off, len);
+                } else if (tiling_->inKind[i] == LAMB_BRC_KIND_BRC) {
+                    CopyShortRows(i, coord, params);
+                }
+            }
+            ComputeAndOut(off, len);
+            off += len;
+            left -= len;
         }
     }
 
@@ -224,7 +328,7 @@ private:
                     if (kind == LAMB_BRC_KIND_SAME) {
                         CopyInRun(i, srcOff, blockLen, dstOff);
                     } else {
-                        CopyInBrc(i, srcOff, dstOff);
+                        CopyInBrc(i, srcOff, dstOff, static_cast<uint32_t>(tiling_->srcBlockLen[i]), blockLen);
                     }
                 }
             }
@@ -260,10 +364,8 @@ private:
     }
 
     // 块内只可能是"尾轴 1->n"广播(host 的 splitFloor 保证), 或完全不需要展开。
-    __aicore__ inline void CopyInBrc(uint32_t i, uint64_t srcOff, uint32_t dstOff = 0)
+    __aicore__ inline void CopyInBrc(uint32_t i, uint64_t srcOff, uint32_t dstOff, uint32_t srcLen, uint32_t blockLen)
     {
-        uint32_t blockLen = tiling_->blockLen;
-        uint32_t srcLen = static_cast<uint32_t>(tiling_->srcBlockLen[i]);
         if (srcLen == blockLen) { // 块内无广播: 直接搬入, 不经暂存
             CopyInRun(i, srcOff, blockLen, dstOff);
             return;

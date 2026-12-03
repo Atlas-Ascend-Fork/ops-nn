@@ -39,10 +39,10 @@ extern "C" __global__ __aicore__ void lamb_apply_optimizer_assign(
     if (TILING_KEY_IS(100)) {
         LambBrc::BrcElementwiseKernel<float, 12, 3, LambApplyOptimizerAssignOp::LambApplyOptimizerAssignVf> op;
         op.Init(inAddr, outAddr, &tilingData, &pipe);
-        op.Process();
+        op.Process<true>();
     } else if (TILING_KEY_IS(200)) {
         LambBrc::BrcElementwiseKernel<half, 12, 3, LambApplyOptimizerAssignOp::LambApplyOptimizerAssignVf> op;
         op.Init(inAddr, outAddr, &tilingData, &pipe);
-        op.Process();
+        op.Process<true>();
     }
 }

@@ -32,6 +32,24 @@ constexpr size_t INPUTV_IDX = 1;
 constexpr size_t INPUTM_IDX = 2;
 constexpr size_t OUT_NUM = 3;
 
+// Unknown dimensions constrain the runtime shape; they are not concrete sizes.
+// Tiling validates the actual broadcast/ref shapes before any in-place write.
+static bool ShapesCompatible(const gert::Shape& lhs, const gert::Shape& rhs)
+{
+    if ((lhs.GetDimNum() == 1 && lhs.GetDim(0) == -2) || (rhs.GetDimNum() == 1 && rhs.GetDim(0) == -2)) {
+        return true;
+    }
+    if (lhs.GetDimNum() != rhs.GetDimNum()) {
+        return false;
+    }
+    for (size_t i = 0; i < lhs.GetDimNum(); ++i) {
+        if (lhs.GetDim(i) >= 0 && rhs.GetDim(i) >= 0 && lhs.GetDim(i) != rhs.GetDim(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static ge::graphStatus InferShape4LambApplyOptimizerAssign(gert::InferShapeContext* context)
 {
     std::vector<const gert::Shape*> inShapes;
@@ -63,7 +81,7 @@ static ge::graphStatus InferShape4LambApplyOptimizerAssign(gert::InferShapeConte
     const gert::Shape& vShape = *inShapes[INPUTV_IDX];
     const gert::Shape& mShape = *inShapes[INPUTM_IDX];
     OP_CHECK_IF(
-        !(vShape == mShape),
+        !ShapesCompatible(vShape, mShape),
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             context->GetNodeName(), "inputv and inputm", (ToString(vShape) + " and " + ToString(mShape)).c_str(),
             "inputv and inputm are in-place updated moments and must have the same shape"),
@@ -73,7 +91,7 @@ static ge::graphStatus InferShape4LambApplyOptimizerAssign(gert::InferShapeConte
         normV.SetDimNum(1);
         normV.SetDim(0, 1);
     }
-    OP_CHECK_IF(!(bcShape == normV),
+    OP_CHECK_IF(!ShapesCompatible(bcShape, normV),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context->GetNodeName(), "inputv", ToString(vShape).c_str(),
                     "inputv/inputm are in-place(ref) outputs, so the broadcast shape of all inputs must equal them"),

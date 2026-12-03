@@ -300,3 +300,23 @@ TEST_F(LambApplyOptimizerAssignProtoTest, lambapplyoptimizerassign_infer_datatyp
     EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT);
     EXPECT_EQ(context->GetOutputDataType(2), ge::DT_FLOAT);
 }
+
+// A scalar operand may refine the broadcast result while ref dimensions remain unknown.
+TEST_F(LambApplyOptimizerAssignProtoTest, unknown_moments_accept_scalar_operands)
+{
+    gert::Shape o0 = {}, o1 = {}, o2 = {};
+    ASSERT_EQ(RunInferShape({-1}, {-1}, {-1}, {}, &o0, &o1, &o2, {}), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(Ops::Base::ToString(o0), Ops::Base::ToString(gert::Shape({-1})));
+}
+
+TEST_F(LambApplyOptimizerAssignProtoTest, partially_known_moments_are_compatible)
+{
+    gert::Shape o0 = {}, o1 = {}, o2 = {};
+    ASSERT_EQ(RunInferShape({2, 8}, {-1, 8}, {2, -1}, {1, 8}, &o0, &o1, &o2), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(LambApplyOptimizerAssignProtoTest, known_moment_mismatch_still_rejected)
+{
+    gert::Shape o0 = {}, o1 = {}, o2 = {};
+    ASSERT_EQ(RunInferShape({2, 8}, {2, 8}, {3, 8}, {1, 8}, &o0, &o1, &o2), ge::GRAPH_FAILED);
+}
