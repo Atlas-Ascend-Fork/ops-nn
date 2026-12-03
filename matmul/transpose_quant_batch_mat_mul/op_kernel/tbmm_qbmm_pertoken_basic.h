@@ -121,7 +121,7 @@ public:
         loop_ = 0;
         uint64_t pingOffsetC = offsetWorkspaceC_;
         if (usePp_) {
-            if (!weightNz_ && l0cBuffers_ > 1U) {
+            if (!weightNz_ && l0cBuffers_ > 1U && n_ > baseN_) {
                 ProcessPpNd(pingOffsetC);
             } else {
                 ProcessPp(pingOffsetC);
@@ -346,6 +346,10 @@ private:
             packNd_ = tilingData->params.isDoubleScale != 0;
             weightNz_ = packNd_;
         }
+        // Cube and wrapper must agree: unaligned N cannot ping-pong L0C.
+        if (!weightNz_ && (n_ % PpW8A8::INT8_N_BOX) != 0U) {
+            l0cBuffers_ = 1U;
+        }
     }
 
     __aicore__ inline void SetMatmulOrgShape()
@@ -541,15 +545,14 @@ private:
                 return;
             }
             const uint32_t resultSlot = (loop_ - 1) % l0cBuffers_;
-            if (!weightNz_ && ppNTiles_ > 0) {
+            // nTiles==1 must ping-pong Compute's resultSlot; ComputeAllN always
+            // writes L0C[0], so a second task would Fixpipe an empty L0C slot.
+            if (!weightNz_ && ppNTiles_ > 1U) {
                 ppCube_.ComputeAllN(xGm_[offset_.offsetA], weightGm_[offset_.offsetB], baseM, baseN, ppNTiles_,
                                     ppAvailN_);
                 return;
             }
             ppCube_.Compute(xGm_[offset_.offsetA], weightGm_[offset_.offsetB], baseM, baseN, resultSlot);
-            if (ppHasNext_) {
-                ppCube_.Prefetch(xGm_[ppNextA_], weightGm_[ppNextB_], ppNextM_, ppNextN_);
-            }
             return;
         }
         if constexpr (DequantBmm::GetFormat(x2Format) == CubeFormat::NZ && !bTrans) {

@@ -36,6 +36,7 @@ constexpr unsigned L0_K = 128;
 constexpr unsigned L0C_SLOT_BYTES = 65536;
 constexpr unsigned L0AB_BYTES = 32768;
 constexpr unsigned CUBE_BLOCK = 16;
+constexpr unsigned INT8_N_BOX = 32;
 constexpr unsigned L0C_DB = 2;
 constexpr unsigned MTE1_EVENT_OFFSET = 4;
 constexpr unsigned EXT_K_SHIFT = 32;
@@ -51,13 +52,14 @@ constexpr double OUTPUT_ELEM_COST = 10.0;
 constexpr unsigned L0C_SB = 1;
 constexpr unsigned L0C_ELEM_BYTES = 4;
 constexpr unsigned MAX_TILE_N = 256;
+constexpr unsigned TILE_M_ONCE = 128;
 constexpr double COST_CHANNEL = 4.0;
 constexpr double COST_K_ISSUE = 256.0;
 constexpr double COST_BASE = 4096.0;
 
 inline constexpr unsigned L1Slots(unsigned tileM, unsigned tileN, unsigned l1)
 {
-    const unsigned nPad = (tileN + 31U) / 32U * 32U;
+    const unsigned nPad = (tileN + INT8_N_BOX - 1U) / INT8_N_BOX * INT8_N_BOX;
     const unsigned slotBytes = (tileM + nPad) * L1_K;
     if (slotBytes == 0 || l1 / slotBytes < L1_SLOTS_MIN) {
         return 0;
@@ -191,10 +193,11 @@ inline Tile SelectNd(uint32_t m, uint32_t b, uint32_t k, uint32_t n, const Capac
         if (tm == 0 || tn == 0 || buffers == 0) {
             return tile;
         }
-        if (static_cast<uint64_t>(L0C_ELEM_BYTES) * tm * tn * buffers > l0c) {
+        const uint32_t tnPad = (tn + INT8_N_BOX - 1U) / INT8_N_BOX * INT8_N_BOX;
+        if (static_cast<uint64_t>(L0C_ELEM_BYTES) * tm * tnPad * buffers > l0c) {
             return tile;
         }
-        if (tm * L0_K > L0AB_BYTES || tn * L0_K > L0AB_BYTES) {
+        if (tm * L0_K > L0AB_BYTES || tnPad * L0_K > L0AB_BYTES) {
             return tile;
         }
         tile.ubM = VectorRows(std::min(m, tm), std::min(n, tn), ub);
@@ -226,20 +229,30 @@ inline Tile SelectNd(uint32_t m, uint32_t b, uint32_t k, uint32_t n, const Capac
     };
 
     const uint32_t tmFull = std::max(CUBE_BLOCK, (m + CUBE_BLOCK - 1U) / CUBE_BLOCK * CUBE_BLOCK);
-    const uint32_t nBuf[] = {L0C_DB, L0C_SB};
+    const uint32_t tnCap = std::min(n, static_cast<uint32_t>(MAX_TILE_N));
+    // N not 32-aligned: single L0C slot. Ping-pong 16-align slots alias INT8 banks.
+    if (n % INT8_N_BOX != 0U) {
+        take(pack(tmFull, tnCap, L0C_SB));
+        take(pack(TILE_M_ONCE, tnCap, L0C_SB));
+        if (best.m == 0) {
+            take(pack(tmFull, tnCap, L0C_SB));
+        }
+        return best;
+    }
+    const uint32_t nBuf[] = {L0C_SB, L0C_DB};
     for (uint32_t buffers : nBuf) {
-        take(pack(tmFull, MAX_TILE_N, buffers));
+        take(pack(tmFull, tnCap, buffers));
     }
     const uint32_t mPair[] = {64U, 48U, 80U, 96U};
     for (uint32_t tm : mPair) {
-        take(pack(tm, MAX_TILE_N, L0C_DB));
+        take(pack(tm, tnCap, L0C_DB));
     }
-    const uint32_t mOnce[] = {128U};
+    const uint32_t mOnce[] = {TILE_M_ONCE};
     for (uint32_t tm : mOnce) {
-        take(pack(tm, MAX_TILE_N, L0C_SB));
+        take(pack(tm, tnCap, L0C_SB));
     }
     if (best.m == 0) {
-        take(pack(tmFull, std::min(n, static_cast<uint32_t>(MAX_TILE_N)), L0C_SB));
+        take(pack(tmFull, tnCap, L0C_SB));
     }
     return best;
 }
