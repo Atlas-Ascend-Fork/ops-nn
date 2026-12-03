@@ -33,11 +33,11 @@ using namespace tla;
 #endif
 
 template <bool HighPrec>
-using GemmSymmL1Shape = AscendC::Std::conditional_t<HighPrec, Shape<Int<192>, Int<192>, Int<256>>,
-                                                    Shape<Int<256>, Int<256>, Int<128>>>;
+using GemmSymmTileSide = Int<HighPrec ? GemmSymmConfig::kMaxTileHigh : GemmSymmConfig::kMaxTileLow>;
 template <bool HighPrec>
-using GemmSymmL0Shape = AscendC::Std::conditional_t<HighPrec, Shape<Int<192>, Int<192>, Int<64>>,
-                                                    Shape<Int<256>, Int<256>, Int<64>>>;
+using GemmSymmL1Shape = Shape<GemmSymmTileSide<HighPrec>, GemmSymmTileSide<HighPrec>, Int<256>>;
+template <bool HighPrec>
+using GemmSymmL0Shape = Shape<GemmSymmTileSide<HighPrec>, GemmSymmTileSide<HighPrec>, Int<64>>;
 
 template <bool TransA, bool TransB, bool HighPrec>
 __aicore__ inline void GemmSymmLaunch(GM_ADDR a, GM_ADDR b, GM_ADDR c, GM_ADDR y, GemmSymmTilingData const& td)
@@ -78,6 +78,7 @@ __aicore__ inline void GemmSymmLaunch(GM_ADDR a, GM_ADDR b, GM_ADDR c, GM_ADDR y
                                          beta,
                                          b,
                                          static_cast<int64_t>(m) * k};
+    params.tileSize = td.tileSize == 0 ? MatmulKernel::L1_TILE_M : td.tileSize;
     MatmulKernel kernel;
     kernel(params);
 }

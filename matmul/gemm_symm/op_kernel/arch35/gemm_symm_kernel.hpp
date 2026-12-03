@@ -156,6 +156,7 @@ public:
         float beta;
         GM_ADDR ptrXt{nullptr};
         int64_t strideXt{0};
+        uint32_t tileSize{L1_TILE_M};
 
         CATLASS_HOST_DEVICE
         Params() {}
@@ -266,7 +267,7 @@ public:
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIC>(Params const& params)
     {
-        BlockScheduler blockScheduler(params.problemShape, MakeCoord(L1_TILE_M, L1_TILE_N), AscendC::GetBlockNum());
+        BlockScheduler blockScheduler = MakeScheduler(params);
         uint32_t coreLoops = params.batchCount * blockScheduler.GetCoreLoops();
 
         Arch::Resource<ArchTag> resource;
@@ -370,16 +371,16 @@ public:
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
     {
-        BlockScheduler blockScheduler(params.problemShape, MakeCoord(L1_TILE_M, L1_TILE_N), AscendC::GetBlockNum());
+        BlockScheduler blockScheduler = MakeScheduler(params);
         uint32_t coreLoops = params.batchCount * blockScheduler.GetCoreLoops();
 
         Arch::Resource<ArchTag> resource;
         if constexpr (kFixpipeFp32Ub) {
-            ConsumeFp32Ub(params, resource);
+            ConsumeFp32Ub(params, resource, blockScheduler);
             return;
         }
         if constexpr (kFixpipeBf16) {
-            ConsumeBf16Ub(params, resource);
+            ConsumeBf16Ub(params, resource, blockScheduler);
             return;
         }
         EpilogueParams epiParams{params.alpha, params.beta, params.ptrY, params.ptrD, params.layoutY, params.layoutD};
@@ -775,9 +776,16 @@ private:
         }
     }
 
-    CATLASS_DEVICE void ConsumeFp32Ub(Params const& params, Arch::Resource<ArchTag>& resource)
+    CATLASS_DEVICE static BlockScheduler MakeScheduler(Params const& params)
     {
-        BlockScheduler blockScheduler(params.problemShape, MakeCoord(L1_TILE_M, L1_TILE_N), AscendC::GetBlockNum());
+        // A batch already supplies independent work. Split rows only for a single-batch tail wave.
+        const uint32_t coreNum = params.batchCount == 1 ? AscendC::GetBlockNum() : 0;
+        return BlockScheduler(params.problemShape, MakeCoord(params.tileSize, params.tileSize), coreNum);
+    }
+
+    CATLASS_DEVICE void ConsumeFp32Ub(Params const& params, Arch::Resource<ArchTag>& resource,
+                                      BlockScheduler const& blockScheduler)
+    {
         uint32_t coreLoops = params.batchCount * blockScheduler.GetCoreLoops();
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
         uint32_t aicBlockIdx = AscendC::GetBlockIdx() / AscendC::GetSubBlockNum();
@@ -863,9 +871,9 @@ private:
         AscendC::PipeBarrier<PIPE_ALL>();
     }
 
-    CATLASS_DEVICE void ConsumeBf16Ub(Params const& params, Arch::Resource<ArchTag>& resource)
+    CATLASS_DEVICE void ConsumeBf16Ub(Params const& params, Arch::Resource<ArchTag>& resource,
+                                      BlockScheduler const& blockScheduler)
     {
-        BlockScheduler blockScheduler(params.problemShape, MakeCoord(L1_TILE_M, L1_TILE_N), AscendC::GetBlockNum());
         uint32_t coreLoops = params.batchCount * blockScheduler.GetCoreLoops();
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
         uint32_t aicBlockIdx = AscendC::GetBlockIdx() / AscendC::GetSubBlockNum();
