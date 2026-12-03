@@ -7,17 +7,22 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#include <string>
-
 #include "op_common/log/log.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 
 using namespace ge;
 namespace ops {
-namespace {
-constexpr int64_t kMaxRank = 8;
-} // namespace
+
+static bool RuntimeRankFits(const gert::Shape* shape, const char* nodeName, const char* parameter)
+{
+    if (shape != nullptr && shape->GetDimNum() > gert::Shape::kMaxDimNum) {
+        OP_LOGE(nodeName, "%s rank %zu exceeds the RT2 shape capacity of %zu.", parameter, shape->GetDimNum(),
+                gert::Shape::kMaxDimNum);
+        return false;
+    }
+    return true;
+}
 
 static ge::graphStatus InferShape4Centralization(gert::InferShapeContext* context)
 {
@@ -26,15 +31,16 @@ static ge::graphStatus InferShape4Centralization(gert::InferShapeContext* contex
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
     gert::Shape* yShape = context->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    if (!RuntimeRankFits(xShape, context->GetNodeName(), "x")) {
+        return ge::GRAPH_FAILED;
+    }
     if (Ops::Base::IsUnknownRank(*xShape)) {
         Ops::Base::SetUnknownRank(*yShape);
         OP_LOGD(context, "x is unknown rank, set output to unknown rank");
         return ge::GRAPH_SUCCESS;
     }
-    const int64_t rank = static_cast<int64_t>(xShape->GetDimNum());
-    if (xShape->IsScalar() || rank > kMaxRank) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", std::to_string(rank).c_str(),
-                                              "rank must be in [1, 8]");
+    if (xShape->IsScalar()) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", "0", "rank must be positive");
         return ge::GRAPH_FAILED;
     }
     *yShape = *xShape;
@@ -55,6 +61,10 @@ static ge::graphStatus InferShapeRange4Centralization(gert::InferShapeRangeConte
     OP_CHECK_NULL_WITH_CONTEXT(context, xRange);
     auto* yRange = context->GetOutputShapeRange(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, yRange);
+    if (!RuntimeRankFits(xRange->GetMin(), context->GetNodeName(), "x minimum shape") ||
+        !RuntimeRankFits(xRange->GetMax(), context->GetNodeName(), "x maximum shape")) {
+        return ge::GRAPH_FAILED;
+    }
     if (xRange->GetMin() == nullptr || xRange->GetMax() == nullptr || yRange->GetMin() == nullptr ||
         yRange->GetMax() == nullptr) {
         return ge::GRAPH_SUCCESS;

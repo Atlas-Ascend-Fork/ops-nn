@@ -47,6 +47,8 @@ struct TilingResult {
     uint32_t blocks{};
     bool ok{false};
     size_t workspace{0};
+    size_t inputRank{};
+    size_t outputRank{};
     CentralizationTilingData td{};
 };
 
@@ -67,7 +69,8 @@ static gert::StorageShape MakeStorageShape(const std::vector<int64_t>& dims)
 }
 
 static TilingResult RunTilingWithDescriptors(const TilingTensor& x, const TilingTensor& y,
-                                             const std::vector<int64_t>& axes, uint64_t ubSize, bool omitAxes = false)
+                                             const std::vector<int64_t>& axes, uint64_t ubSize, bool omitAxes = false,
+                                             const std::vector<int64_t>* logical = nullptr)
 {
     TilingResult result;
     std::map<std::string, std::string> soc_version_infos = {{"NpuArch", "3510"}};
@@ -134,7 +137,10 @@ static TilingResult RunTilingWithDescriptors(const TilingTensor& x, const Tiling
         .NodeOutputTd(0, y.dtype, y.format, y.format)
         .TilingData(param.get())
         .Workspace(ws_size);
-    if (omitAxes) {
+    if (logical != nullptr) {
+        faker.NodeAttrs({{"axes", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(axes)},
+                         {"_ctz_full_shape", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(*logical)}});
+    } else if (omitAxes) {
         faker.NodeAttrs({});
     } else {
         faker.NodeAttrs({{"axes", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(axes)}});
@@ -148,6 +154,14 @@ static TilingResult RunTilingWithDescriptors(const TilingTensor& x, const Tiling
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    // InputShapes and OutputShapes copy into the faker. Set ranks on those tensors after all shape copies.
+    auto* context = holder.GetContext<gert::KernelContext>();
+    auto& inputShape = context->MutableInputPointer<gert::StorageShape>(0)->MutableStorageShape();
+    auto& outputShape = context->MutableInputPointer<gert::StorageShape>(1)->MutableStorageShape();
+    inputShape.SetDimNum(x.dims.size());
+    outputShape.SetDimNum(y.dims.size());
+    result.inputRank = inputShape.GetDimNum();
+    result.outputRank = outputShape.GetDimNum();
     if (tiling_func(tiling_context) != ge::GRAPH_SUCCESS) {
         return result;
     }
@@ -217,6 +231,41 @@ TEST(CentralizationTiling, RejectIncompatibleStorageDescriptors)
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{3}, ge::DT_FLOAT}, {-1}, 253952UL).ok);
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{3, 2}, ge::DT_FLOAT}, {-1}, 253952UL).ok);
     EXPECT_FALSE(RunTilingWithDescriptors(x, {{2, 3}, ge::DT_FLOAT16}, {-1}, 253952UL).ok);
+}
+
+TEST(CentralizationTiling, ValidatesStorageRanksReportedByTheRuntimeDescriptor)
+{
+    constexpr size_t capacity = gert::Shape::kMaxDimNum;
+    std::vector<int64_t> dims(capacity, 1);
+    dims.front() = 2;
+    dims.back() = 3;
+    const TilingTensor atLimit{dims, ge::DT_FLOAT};
+    dims.push_back(1);
+    const TilingTensor overLimit{dims, ge::DT_FLOAT};
+
+    // Some runtimes ignore an oversized SetDimNum and retain the previous rank.
+    gert::Shape probe;
+    probe.SetDimNum(capacity);
+    probe.SetDimNum(capacity + 1);
+    const size_t overLimitRank = probe.GetDimNum();
+    ASSERT_TRUE(overLimitRank == capacity || overLimitRank == capacity + 1);
+
+    for (const auto* x : {&atLimit, &overLimit}) {
+        for (const auto* y : {&atLimit, &overLimit}) {
+            SCOPED_TRACE(::testing::Message() << "Requested ranks: " << x->dims.size() << ", " << y->dims.size());
+            const auto result = RunTilingWithDescriptors(*x, *y, {-1}, 253952UL);
+            ASSERT_EQ(result.inputRank, x == &atLimit ? capacity : overLimitRank);
+            ASSERT_EQ(result.outputRank, y == &atLimit ? capacity : overLimitRank);
+            if (result.inputRank > capacity || result.outputRank > capacity) {
+                EXPECT_FALSE(result.ok);
+            } else {
+                ASSERT_TRUE(result.ok);
+                EXPECT_EQ(result.td.groupCount, 2);
+                EXPECT_EQ(result.td.reduceCount, 3);
+                EXPECT_EQ(result.td.totalCount, 6);
+            }
+        }
+    }
 }
 
 TEST(CentralizationTiling, RejectAxisBelowNegativeRank)
@@ -654,10 +703,177 @@ TEST(CentralizationTiling, Rank0Rejected)
     EXPECT_FALSE(r.ok);
 }
 
-TEST(CentralizationTiling, Rank9RejectedByToolchainLimit)
+TEST(CentralizationTiling, Rank9UnitDimensionsUseTrailingPath)
 {
     auto r = RunTiling({2, 1, 1, 1, 1, 1, 1, 1, 4}, ge::DT_FLOAT, {8});
-    EXPECT_FALSE(r.ok);
+    auto compact = RunTiling({2, 4}, ge::DT_FLOAT, {-1});
+    ASSERT_TRUE(r.ok);
+    ASSERT_TRUE(compact.ok);
+    EXPECT_EQ(r.key, compact.key);
+    EXPECT_EQ(r.td.keepRank, 1);
+    EXPECT_EQ(r.td.reduceRank, 1);
+    EXPECT_EQ(r.td.groupCount, 2);
+    EXPECT_EQ(r.td.reduceCount, 4);
+}
+
+TEST(CentralizationTiling, EightAlternatingSegmentsKeepCompactLayout)
+{
+    auto compact = RunTiling(std::vector<int64_t>(8, 2), ge::DT_FLOAT, {0, 2, 4, 6});
+    auto padded = RunTiling({1, 2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, {1, 3, 5, 7});
+    ASSERT_TRUE(compact.ok);
+    ASSERT_TRUE(padded.ok);
+    EXPECT_EQ(padded.key, compact.key);
+    EXPECT_EQ(padded.td.keepRank, 4);
+    EXPECT_EQ(padded.td.reduceRank, 4);
+    for (int64_t i = 0; i < 8; ++i) {
+        EXPECT_EQ(padded.td.dims[i], compact.td.dims[i]);
+        EXPECT_EQ(padded.td.reduceMask[i], compact.td.reduceMask[i]);
+    }
+}
+
+TEST(CentralizationTiling, AlternatingSegmentsKeepOriginalStrides)
+{
+    for (const int64_t rank : {9, 17, 25}) {
+        for (const int64_t firstAxis : {0, 1}) {
+            std::vector<int64_t> axes;
+            for (int64_t i = firstAxis; i < rank; i += 2) {
+                axes.push_back(i - rank);
+            }
+            auto r = RunTiling(std::vector<int64_t>(rank, 2), ge::DT_FLOAT, axes);
+            ASSERT_TRUE(r.ok);
+            EXPECT_EQ(r.key, 0U);
+            EXPECT_EQ(r.td.reduceRank, static_cast<int64_t>(axes.size()));
+            EXPECT_EQ(r.td.keepRank, rank - static_cast<int64_t>(axes.size()));
+            EXPECT_EQ(r.td.reduceCount, int64_t{1} << r.td.reduceRank);
+            EXPECT_EQ(r.td.groupCount, int64_t{1} << r.td.keepRank);
+            int64_t keep = 0;
+            int64_t reduce = r.td.keepRank;
+            for (int64_t i = 0; i < rank; ++i) {
+                const int64_t segment = i % 2 == firstAxis ? reduce++ : keep++;
+                EXPECT_EQ(r.td.extendedLayout.dims[segment], 2);
+                EXPECT_EQ(r.td.extendedLayout.strides[segment], int64_t{1} << (rank - 1 - i));
+            }
+        }
+    }
+}
+
+TEST(CentralizationTiling, PreservesOddReductionCountAcrossLayouts)
+{
+    constexpr int64_t count = 65LL * 65 * 65 * 65;
+    const auto extended = RunTiling({2, 65, 2, 65, 2, 65, 2, 65, 2}, ge::DT_FLOAT, {1, 3, 5, 7});
+    const auto interleaved = RunTiling({2, 65, 2, 65, 2, 65, 65, 1, 2}, ge::DT_FLOAT, {1, 3, 5, 6});
+    const auto contiguous = RunTiling({2, 1, 1, 1, 1, 1, 1, count, 64}, ge::DT_FLOAT, {7});
+    const auto irregular = RunTiling({65, 2, 65, 2, 65, 65, 1, 1, 128}, ge::DT_FLOAT, {0, 2, 4, 5});
+    for (const auto* r : {&extended, &interleaved, &contiguous, &irregular}) {
+        ASSERT_TRUE(r->ok);
+        EXPECT_EQ(r->td.reduceCount, count);
+    }
+    EXPECT_EQ(extended.key, 0U);
+    EXPECT_EQ(extended.td.keepRank + extended.td.reduceRank, 9);
+    EXPECT_EQ(interleaved.key, 7020U);
+    EXPECT_EQ(interleaved.td.keepRank + interleaved.td.reduceRank, 7);
+    EXPECT_EQ(interleaved.td.largePath, Centralization::kInterleavedColumnsPath);
+    EXPECT_EQ(contiguous.td.largeContiguousSmallInner, 1);
+    EXPECT_EQ(irregular.td.irregularVectorizable, 1);
+}
+
+TEST(CentralizationTiling, LongSingleSlotVectorReductions)
+{
+    constexpr int64_t count = 3LL << 24;
+    const auto contiguous = RunTiling({2, 1, 1, 1, 1, 1, 1, count, 64}, ge::DT_FLOAT, {7});
+    const auto irregular = RunTiling({256, 2, 256, 2, 768, 1, 1, 1, 64}, ge::DT_FLOAT, {0, 2, 4});
+    for (const auto* r : {&contiguous, &irregular}) {
+        ASSERT_TRUE(r->ok);
+        EXPECT_EQ(r->key, 0U);
+        EXPECT_EQ(r->td.reduceCount, count);
+        EXPECT_EQ(r->td.numAccSlots, 1);
+    }
+    EXPECT_EQ(contiguous.td.largeContiguousSmallInner, 1);
+    EXPECT_EQ(irregular.td.irregularVectorizable, 1);
+}
+
+TEST(CentralizationTiling, NormalizesAxesUsingTheFullStaticShape)
+{
+    std::vector<int64_t> full(26, 1);
+    std::vector<int64_t> physical(25, 1);
+    full[24] = 2;
+    auto run = [&](int64_t axis) {
+        TilingTensor x{physical, ge::DT_FLOAT};
+        return RunTilingWithDescriptors(x, x, {axis}, 253952UL, false, &full);
+    };
+    physical[24] = 2;
+    ASSERT_TRUE(run(-1).ok);
+    EXPECT_EQ(run(-1).td.reduceCount, 1);
+    EXPECT_EQ(run(-2).td.reduceCount, 2);
+    full[25] = 3;
+    physical[24] = 6;
+    EXPECT_FALSE(run(-1).ok);
+    physical[24] = 2;
+    auto suffix = run(-1);
+    ASSERT_TRUE(suffix.ok);
+    EXPECT_EQ(suffix.td.reduceCount, 3);
+    EXPECT_EQ(suffix.td.groupCount, 2);
+    EXPECT_EQ(suffix.td.totalCount, 6);
+    EXPECT_EQ(run(24).td.reduceCount, 2);
+    EXPECT_FALSE(run(26).ok);
+    full[25] = -1;
+    EXPECT_FALSE(run(25).ok);
+    full[25] = std::numeric_limits<int64_t>::max();
+    EXPECT_FALSE(run(-1).ok);
+}
+
+TEST(CentralizationTiling, SupportsAlternatingAxesPastTheCarrierRank)
+{
+    std::vector<int64_t> full(40, 1);
+    std::fill(full.begin() + 24, full.end(), 2);
+    std::vector<int64_t> physical(25, 1);
+    physical.back() = 2;
+    const TilingTensor x{physical, ge::DT_FLOAT};
+    auto r = RunTilingWithDescriptors(x, x, {24, 26, 28, 30, 32, 34, 36, 38}, 253952UL, false, &full);
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.td.keepRank, 8);
+    EXPECT_EQ(r.td.reduceRank, 8);
+    EXPECT_EQ(r.td.reduceCount, 256);
+    EXPECT_EQ(r.td.groupCount, 256);
+    EXPECT_EQ(r.td.totalCount, 1 << 16);
+}
+
+TEST(CentralizationTiling, ResolvesConcreteLeadingDimensionsForEachInvocation)
+{
+    std::vector<int64_t> full(26, 1);
+    std::vector<int64_t> physical(25, 1);
+    full[0] = -1;
+    full[24] = -1;
+    full[25] = 3;
+    physical[24] = 2;
+    for (int64_t first : {4, 5}) {
+        physical[0] = first;
+        const TilingTensor x{physical, ge::DT_FLOAT};
+        auto r = RunTilingWithDescriptors(x, x, {-1}, 253952UL, false, &full);
+        ASSERT_TRUE(r.ok);
+        EXPECT_EQ(r.td.groupCount, first * 2);
+        EXPECT_EQ(r.td.reduceCount, 3);
+    }
+    full[25] = 0;
+    full[1] = std::numeric_limits<int64_t>::max();
+    physical[1] = full[1];
+    const TilingTensor empty{physical, ge::DT_FLOAT};
+    const auto r = RunTilingWithDescriptors(empty, empty, {25}, 253952UL, false, &full);
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.td.totalCount, 0);
+}
+
+TEST(CentralizationTiling, RejectsAmbiguousRuntimeRankButAllowsStaticRank25)
+{
+    const std::vector<int64_t> unknown{-2};
+    const std::vector<int64_t> ordinary;
+    const TilingTensor rank24{std::vector<int64_t>(24, 1), ge::DT_FLOAT};
+    const TilingTensor rank25{std::vector<int64_t>(25, 1), ge::DT_FLOAT};
+    EXPECT_TRUE(RunTilingWithDescriptors(rank24, rank24, {-1}, 253952UL, false, &unknown).ok);
+    EXPECT_FALSE(RunTilingWithDescriptors(rank25, rank25, {-1}, 253952UL, false, &unknown).ok);
+    EXPECT_TRUE(RunTilingWithDescriptors(rank25, rank25, {-1}, 253952UL, false, &ordinary).ok);
+    const std::vector<int64_t> bad(26, 2);
+    EXPECT_FALSE(RunTilingWithDescriptors(rank25, rank25, {-1}, 253952UL, false, &bad).ok);
 }
 
 TEST(CentralizationTiling, AxesOmittedEqualsExplicitMinusOne)

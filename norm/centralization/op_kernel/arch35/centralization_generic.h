@@ -12,6 +12,7 @@
 #include "kernel_operator.h"
 #include "../../norm_common/reduce_common_regbase.h"
 #include "centralization_compensated_sum.h"
+#include "centralization_exact_sum.h"
 #include "centralization_tiling_data.h"
 
 namespace Centralization {
@@ -25,7 +26,7 @@ using NormCommon::V_LENGTH;
 using NormCommon::NormCommonRegbase::LoadRegForDtype;
 using NormCommon::NormCommonRegbase::StoreRegForDtype;
 
-template <typename T>
+template <typename T, bool Extended = false>
 class Generic {
 public:
     __aicore__ inline Generic(TPipe* pipe, const CentralizationTilingData* tiling) : pipe_(pipe), tiling_(tiling) {}
@@ -50,6 +51,9 @@ public:
 
     __aicore__ inline int64_t GroupBase(int64_t group) const
     {
+        if constexpr (Extended) {
+            return ExtendedOffset(group, 0, tiling_->keepRank);
+        }
         int64_t base = 0;
         int64_t value = group;
         for (int64_t i = 0; i < tiling_->keepRank; ++i) {
@@ -62,6 +66,9 @@ public:
 
     __aicore__ inline int64_t ReduceOffset(int64_t reduced) const
     {
+        if constexpr (Extended) {
+            return ExtendedOffset(reduced, tiling_->keepRank, tiling_->keepRank + tiling_->reduceRank);
+        }
         int64_t offset = 0;
         int64_t value = reduced;
         for (int64_t i = 0; i < tiling_->reduceRank; ++i) {
@@ -76,6 +83,10 @@ public:
     {
         const uint32_t core = GetBlockIdx();
         const uint32_t cores = GetBlockNum();
+        if constexpr (Extended) {
+            ProcessScalar(core, cores);
+            return;
+        }
         if (tiling_->smallContiguous != 0) {
             ProcessSmallContiguous(core, cores);
             return;
@@ -100,6 +111,12 @@ public:
             ProcessGroupVector(core, cores);
             return;
         }
+        ProcessScalar(core, cores);
+    }
+
+private:
+    __aicore__ inline void ProcessScalar(uint32_t core, uint32_t cores)
+    {
         if (tiling_->meanCache != 0) {
             ComputeMeanCache(core, cores);
             SyncAll();
@@ -109,8 +126,19 @@ public:
         ProcessOutputBlocks(core, cores, false);
     }
 
-private:
+    __aicore__ inline int64_t ExtendedOffset(int64_t index, int64_t begin, int64_t end) const
+    {
+        int64_t offset = 0;
+        for (int64_t i = end - 1; i >= begin; --i) {
+            const int64_t dim = tiling_->extendedLayout.dims[i];
+            offset += (index % dim) * tiling_->extendedLayout.strides[i];
+            index /= dim;
+        }
+        return offset;
+    }
+
     static constexpr int64_t kLargeChunkElements = 256;
+    static constexpr int64_t kMaxExactFp32Count = int64_t{1} << 24;
     static constexpr int64_t kOutputTileBytes = 2048;
     static constexpr uint16_t kMaxAccSlots = 16;
     bool localMeanTable_ = false;
@@ -444,12 +472,33 @@ private:
         }
     }
 
+    __aicore__ inline float ReductionCountLow(int64_t count, float roundedCount) const
+    {
+        // Rounding INT64_MAX up to 2^63 exceeds the range of the signed conversion.
+        if (roundedCount == 0x1p63f) {
+            return static_cast<float>((count - INT64_MAX) - 1);
+        }
+        return static_cast<float>(count - static_cast<int64_t>(roundedCount));
+    }
+
     __aicore__ inline void FinalizeMeanHiLoAt(LocalTensor<float>& sum, int64_t sumOffset, int64_t corrOffset,
                                               int64_t validElements)
     {
+        const int64_t count = tiling_->reduceCount;
+        const float nValue = static_cast<float>(count);
+        if (count > kMaxExactFp32Count) {
+            FinalizeVectorMean<true>(sum, sumOffset, corrOffset, validElements, nValue,
+                                     ReductionCountLow(count, nValue));
+        } else {
+            FinalizeVectorMean<false>(sum, sumOffset, corrOffset, validElements, nValue, 0.0f);
+        }
+    }
+
+    template <bool CorrectCount>
+    __aicore__ inline void FinalizeVectorMean(LocalTensor<float>& sum, int64_t sumOffset, int64_t corrOffset,
+                                              int64_t validElements, float nValue, float countLo)
+    {
         __local_mem__ float* sumAddr = (__local_mem__ float*)sum.GetPhyAddr();
-        const float invReduce = 1.0f / static_cast<float>(tiling_->reduceCount);
-        const float nValue = static_cast<float>(tiling_->reduceCount);
         const uint16_t loops = static_cast<uint16_t>((validElements + V_LENGTH - 1) / V_LENGTH);
         __VEC_SCOPE__
         {
@@ -458,19 +507,7 @@ private:
             RegTensor<float> meanReg;
             RegTensor<float> meanLowReg;
             RegTensor<float> nReg;
-            RegTensor<float> cReg;
-            RegTensor<float> mHi;
-            RegTensor<float> mLo;
-            RegTensor<float> nHi;
-            RegTensor<float> nLo;
             RegTensor<float> tmpReg;
-            RegTensor<float> pReg;
-            RegTensor<float> eReg;
-            RegTensor<float> t1;
-            RegTensor<float> t2;
-            RegTensor<float> t3;
-            RegTensor<float> t4;
-            RegTensor<float> rReg;
             RegTensor<float> negMeanReg;
             RegTensor<float> absMeanReg;
             RegTensor<float> zeroReg;
@@ -484,12 +521,20 @@ private:
                 MaskReg pregLoop = activeCount == V_LENGTH ? pregFull : UpdateMask<float>(activeCount);
                 LoadRegForDtype<float>(sumAddr, sumReg, pregLoop, static_cast<uint32_t>(sumOffset) + offset);
                 LoadRegForDtype<float>(sumAddr, corrReg, pregLoop, static_cast<uint32_t>(corrOffset) + offset);
+                if constexpr (CorrectCount) {
+                    // A long accumulation can leave the correction comparable to the sum.
+                    RenormalizeFiniteSum(sumReg, corrReg, pregLoop);
+                }
                 Duplicate(nReg, nValue, pregLoop);
                 Div(meanReg, sumReg, nReg, pregLoop);
-                // r = sum - mean*N：向量 FMA（MulDstAdd），精确除法残差
+                // Use FMA to compute sum - mean * roundedCount before applying the count correction.
                 Muls(negMeanReg, meanReg, -1.0f, pregLoop);
                 MulDstAdd<float, AscendC::Reg::MaskMergeMode::ZEROING>(negMeanReg, nReg, sumReg, pregLoop);
                 Add(tmpReg, negMeanReg, corrReg, pregLoop);
+                if constexpr (CorrectCount) {
+                    Muls(negMeanReg, meanReg, countLo, pregLoop);
+                    Sub(tmpReg, tmpReg, negMeanReg, pregLoop);
+                }
                 Div(meanLowReg, tmpReg, nReg, pregLoop);
                 // mean 非有限（组内含 inf/NaN）时，除法残差无意义且会引入 NaN；置 0 以保持 y = x - mean
                 Abs(absMeanReg, meanReg, pregLoop);

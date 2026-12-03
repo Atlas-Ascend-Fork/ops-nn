@@ -8,7 +8,6 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -26,7 +25,6 @@ namespace optiling {
 using Ops::Base::CeilDiv;
 
 namespace {
-constexpr int64_t kMaxRank = 8;
 constexpr int64_t kLargeReduceThreshold = 8192;
 constexpr int64_t kFastReduceLimit = 16384;
 constexpr int64_t kKernelTileElements = 1024;
@@ -447,11 +445,21 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context, int64_t& ran
     const auto* xDesc = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    const auto* yShape = context->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
     const auto& storageShape = xShape->GetStorageShape();
-    rank = static_cast<int64_t>(storageShape.GetDimNum());
-    if (storageShape.IsScalar() || rank > kMaxRank) {
+    const auto& outputShape = yShape->GetStorageShape();
+    const size_t xRank = storageShape.GetDimNum();
+    const size_t yRank = outputShape.GetDimNum();
+    if (xRank > gert::Shape::kMaxDimNum || yRank > gert::Shape::kMaxDimNum) {
+        const bool invalidInput = xRank > gert::Shape::kMaxDimNum;
+        return ReportInvalidShape(context, invalidInput ? "x" : "y", std::to_string(invalidInput ? xRank : yRank),
+                                  "storage rank exceeds runtime descriptor capacity");
+    }
+    rank = static_cast<int64_t>(xRank);
+    if (storageShape.IsScalar()) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", std::to_string(rank).c_str(),
-                                              "rank must be in [1, 8]");
+                                              "rank must be positive");
         return GRAPH_FAILED;
     }
     dtype = xDesc->GetDataType();
@@ -474,10 +482,8 @@ static ge::graphStatus ValidateInputs(gert::TilingContext* context, int64_t& ran
                                    Ops::Base::ToString(invalidInput ? xFormat : yFormat), "ND");
         return GRAPH_FAILED;
     }
-    const auto* yShape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
-    if (yShape->GetStorageShape() != storageShape) {
-        OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), "y", Ops::Base::ToString(yShape->GetStorageShape()),
+    if (outputShape != storageShape) {
+        OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), "y", Ops::Base::ToString(outputShape),
                                   Ops::Base::ToString(storageShape));
         return GRAPH_FAILED;
     }
@@ -617,6 +623,47 @@ static ge::graphStatus ConfigureIrregularKeepTile(gert::TilingContext* context, 
     return GRAPH_SUCCESS;
 }
 
+struct LogicalShape {
+    const gert::Shape& storage;
+    std::vector<int64_t> fullDims{};
+
+    int64_t GetDim(int64_t i) const { return fullDims.empty() ? storage.GetDim(i) : fullDims[i]; }
+};
+
+static ge::graphStatus ReadLogicalShape(gert::TilingContext* context, LogicalShape& shape, int64_t& rank)
+{
+    const auto* attrs = context->GetAttrs();
+    const auto* full = attrs != nullptr && attrs->GetAttrNum() > 1 ? attrs->GetListInt(1) : nullptr;
+    if (full == nullptr || full->GetSize() == 0) {
+        return GRAPH_SUCCESS;
+    }
+    constexpr size_t capacity = gert::Shape::kMaxDimNum;
+    const size_t fullRank = full->GetSize();
+    const int64_t* data = full->GetData();
+    if (fullRank == 1 && data[0] == -2) {
+        if (shape.storage.GetDimNum() < capacity) {
+            return GRAPH_SUCCESS;
+        }
+        return ReportInvalidShape(context, "x", "rank", "unknown logical rank fills the runtime shape capacity");
+    }
+    if (fullRank <= capacity || fullRank > static_cast<size_t>(std::numeric_limits<int64_t>::max()) ||
+        shape.storage.GetDimNum() != capacity) {
+        return ReportInvalidShape(context, "x", "rank", "logical rank is inconsistent with the runtime shape prefix");
+    }
+    // Match the runtime shape prefix against the full ND shape recorded by GE.
+    shape.fullDims.assign(data, data + fullRank);
+    for (size_t i = 0; i < capacity; ++i) {
+        const int64_t actual = shape.storage.GetDim(i);
+        if (shape.fullDims[i] == -1) {
+            shape.fullDims[i] = actual;
+        } else if (shape.fullDims[i] != actual) {
+            return ReportInvalidShape(context, "x", "shape", "logical shape differs from the runtime shape prefix");
+        }
+    }
+    rank = static_cast<int64_t>(fullRank);
+    return GRAPH_SUCCESS;
+}
+
 struct LayoutEntry {
     int64_t dim = 0;
     int64_t stride = 0; // 元素为单位（ND 连续模型）
@@ -631,42 +678,52 @@ struct LayoutEntry {
 // 效果：[K,R,R,K] -> [K,R,K]；[K,R,K1] -> [K,R]（尾部 1 不再把用例挤进
 // scalar fallback）；[K,R1,K] -> [K]（单元素归约按 x - x 计算）。
 // 同一种物理访问模式（段序列）复用同一条路径。
-static ge::graphStatus BuildLayoutEntries(gert::TilingContext* context, const gert::Shape& shape, int64_t rank,
+static ge::graphStatus BuildLayoutEntries(gert::TilingContext* context, const LogicalShape& shape, int64_t rank,
                                           const std::vector<int64_t>& axes, std::vector<LayoutEntry>& entries)
 {
-    std::array<bool, kMaxRank> isReduce{};
-    for (auto axis : axes) {
-        isReduce[static_cast<size_t>(axis)] = true;
-    }
-    int64_t strides[kMaxRank] = {};
+    auto axis = axes.rbegin();
     int64_t stride = 1;
     for (int64_t i = rank - 1; i >= 0; --i) {
-        strides[i] = stride;
-        if (CheckedProductAppend(context, "original stride", shape.GetDim(i), stride) != GRAPH_SUCCESS) {
+        const bool reduce = axis != axes.rend() && *axis == i;
+        if (reduce) {
+            ++axis;
+        }
+        const int64_t dim = shape.GetDim(i);
+        const int64_t dimStride = stride;
+        if (CheckedProductAppend(context, "original stride", dim, stride) != GRAPH_SUCCESS) {
             return GRAPH_FAILED;
         }
-    }
-    for (int64_t i = 0; i < rank; ++i) {
-        const int64_t dim = shape.GetDim(i);
         if (dim == 1) {
-            continue; // 长度 1：坐标恒 0，吸收进物理访问模式
+            continue;
         }
-        if (!entries.empty() && entries.back().reduce == isReduce[static_cast<size_t>(i)]) {
-            int64_t merged = 0;
-            if (CheckedMul(context, "merged layout dim", entries.back().dim, dim, kMaxShapeElements, merged) !=
-                GRAPH_SUCCESS) {
-                return GRAPH_FAILED;
-            }
-            entries.back().dim = merged;
-            entries.back().stride = strides[i];
+        if (!entries.empty() && entries.back().reduce == reduce) {
+            entries.back().dim *= dim;
         } else {
-            entries.push_back(LayoutEntry{dim, strides[i], isReduce[static_cast<size_t>(i)]});
+            entries.push_back(LayoutEntry{dim, dimStride, reduce});
         }
     }
+    std::reverse(entries.begin(), entries.end());
     return GRAPH_SUCCESS;
 }
 
-static ge::graphStatus BuildTilingData(gert::TilingContext* context, const gert::Shape& shape, int64_t rank,
+static void BuildExtendedLayout(const std::vector<LayoutEntry>& entries, CentralizationTilingData* tiling)
+{
+    // BuildLayoutEntries has checked the complete product. Each segment has at least two elements.
+    tiling->reduceRank = std::count_if(entries.begin(), entries.end(), [](const LayoutEntry& e) { return e.reduce; });
+    tiling->keepRank = static_cast<int64_t>(entries.size()) - tiling->reduceRank;
+    int64_t keep = 0;
+    int64_t reduce = tiling->keepRank;
+    for (const auto& entry : entries) {
+        const auto index = entry.reduce ? reduce++ : keep++;
+        tiling->extendedLayout.dims[index] = entry.dim;
+        tiling->extendedLayout.strides[index] = entry.stride;
+        auto& count = entry.reduce ? tiling->reduceCount : tiling->groupCount;
+        count *= entry.dim;
+    }
+    tiling->totalCount = tiling->groupCount * tiling->reduceCount;
+}
+
+static ge::graphStatus BuildTilingData(gert::TilingContext* context, const LogicalShape& shape, int64_t rank,
                                        const std::vector<int64_t>& axes, CentralizationTilingData* tiling,
                                        int64_t& totalCount, bool& trailing, bool& continuousAxes)
 {
@@ -696,6 +753,13 @@ static ge::graphStatus BuildTilingData(gert::TilingContext* context, const gert:
         return GRAPH_FAILED;
     }
     const int64_t normRank = static_cast<int64_t>(entries.size());
+    if (normRank > Centralization::kCompactLayoutSegments) {
+        BuildExtendedLayout(entries, tiling);
+        totalCount = tiling->totalCount;
+        trailing = false;
+        continuousAxes = false;
+        return GRAPH_SUCCESS;
+    }
     int64_t keepIndex = 0;
     int64_t reduceIndex = 0;
     int64_t lastReducePos = -1;
@@ -1216,9 +1280,9 @@ static void ApplyGenericScalarPath(CentralizationTilingData* tiling, uint32_t& b
     const int64_t elementBytes = dtype == DT_FLOAT ? sizeof(float) : sizeof(uint16_t);
     const int64_t blockElements = static_cast<int64_t>(32 / elementBytes);
     const int64_t blockCount = CeilDiv(tiling->totalCount, blockElements);
-    const bool canVectorGroups = CanVectorGroups(tiling);
-    // Large keep fan-out with tiny reduce: vectorize across the contiguous last keep dimension.
-    const int64_t scalarCores = canVectorGroups ? coreNum : (tiling->groupCount > 1000000 ? 1 : coreNum);
+    const bool extended = tiling->keepRank + tiling->reduceRank > Centralization::kCompactLayoutSegments;
+    const bool canVectorGroups = !extended && CanVectorGroups(tiling);
+    const int64_t scalarCores = !extended && !canVectorGroups && tiling->groupCount > 1000000 ? 1 : coreNum;
     blockDim = static_cast<uint32_t>(std::max<int64_t>(1, std::min<int64_t>(scalarCores, blockCount)));
     tiling->rowsPerLoop = 1;
     tiling->rowsPerBatch = 1;
@@ -1226,7 +1290,7 @@ static void ApplyGenericScalarPath(CentralizationTilingData* tiling, uint32_t& b
     tiling->irregularVectorizable = 0;
     tiling->groupVector = canVectorGroups ? 1 : 0;
     constexpr int64_t kMaxMeanCacheGroups = 128LL * 1024LL * 1024LL;
-    if (!canVectorGroups && tiling->groupCount > 256 && tiling->reduceCount >= 4 &&
+    if (!canVectorGroups && (extended || tiling->groupCount > 256) && tiling->reduceCount >= 4 &&
         tiling->groupCount <= kMaxMeanCacheGroups) {
         const int64_t cacheBytes = tiling->groupCount * static_cast<int64_t>(2 * sizeof(float));
         if (cacheBytes <= std::numeric_limits<int64_t>::max() - static_cast<int64_t>(kSystemWorkspaceBytes)) {
@@ -1251,6 +1315,14 @@ static ge::graphStatus ConfigurePath(gert::TilingContext* context, Centralizatio
         tiling->rowsPerLoop = 1;
         tiling->rowsPerBatch = 1;
         return FinalizePath(context, tiling, dtype, kEmptyKey, 1, ubSize);
+    }
+    if (tiling->keepRank + tiling->reduceRank > Centralization::kCompactLayoutSegments) {
+        uint32_t blockDim = 1;
+        ApplyGenericScalarPath(tiling, blockDim, coreNum, dtype, workspace);
+        if (tiling->meanCache != 0) {
+            context->SetScheduleMode(1);
+        }
+        return FinalizePath(context, tiling, dtype, kGenericKey, blockDim, ubSize);
     }
 
     tiling->largePath = tiling->reduceCount > kLargeReduceThreshold ? 1 : 0;
@@ -1450,6 +1522,10 @@ static ge::graphStatus CentralizationTilingFunc(gert::TilingContext* context)
     if (ValidateInputs(context, rank, dtype) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
     }
+    LogicalShape logical{context->GetInputShape(0)->GetStorageShape()};
+    if (ReadLogicalShape(context, logical, rank) != GRAPH_SUCCESS) {
+        return GRAPH_FAILED;
+    }
     std::vector<int64_t> axes;
     if (ResolveAxes(context, rank, axes) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
@@ -1459,8 +1535,7 @@ static ge::graphStatus CentralizationTilingFunc(gert::TilingContext* context)
     int64_t totalCount = 1;
     bool trailing = true;
     bool continuousAxes = true;
-    if (BuildTilingData(context, context->GetInputShape(0)->GetStorageShape(), rank, axes, tiling, totalCount, trailing,
-                        continuousAxes) != GRAPH_SUCCESS) {
+    if (BuildTilingData(context, logical, rank, axes, tiling, totalCount, trailing, continuousAxes) != GRAPH_SUCCESS) {
         return GRAPH_FAILED;
     }
     uint64_t ubSize = 0;
@@ -1484,6 +1559,7 @@ static ge::graphStatus CentralizationTilingParse(gert::TilingParseContext* conte
 }
 
 IMPL_OP_OPTILING(Centralization)
+    .PrivateAttr("_ctz_full_shape", std::vector<int64_t>{})
     .Tiling(CentralizationTilingFunc)
     .TilingParse<CentralizationCompileInfo>(CentralizationTilingParse);
 } // namespace optiling

@@ -52,9 +52,15 @@ extern "C" __global__ __aicore__ void centralization(GM_ADDR x, GM_ADDR y, GM_AD
         op.Init(x, y, userWorkspace);
         op.Process();
     } else if (TILING_KEY_IS(CENTRALIZATION_GENERIC_TILING_KEY)) {
-        Centralization::Generic<DTYPE_X> op(&pipe, tilingData);
-        op.Init(x, y, userWorkspace);
-        op.Process();
+        if (tilingData->keepRank + tilingData->reduceRank > Centralization::kCompactLayoutSegments) {
+            Centralization::Generic<DTYPE_X, true> op(&pipe, tilingData);
+            op.Init(x, y, userWorkspace);
+            op.Process();
+        } else {
+            Centralization::Generic<DTYPE_X> op(&pipe, tilingData);
+            op.Init(x, y, userWorkspace);
+            op.Process();
+        }
     } else {
         Centralization::Generic<DTYPE_X> op(&pipe, tilingData);
         op.Init(x, y, userWorkspace);

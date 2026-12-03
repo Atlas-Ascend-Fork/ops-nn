@@ -219,6 +219,18 @@ __aicore__ inline void AccumulateRowsSmallInnerKahan(LocalTensor<T>& input, Loca
                                                      int64_t corrOffset, int64_t validRows, int64_t innerCount,
                                                      int64_t rowStride, int64_t colOffset = 0)
 {
+    if (tiling_->reduceCount > kMaxExactFp32Count) {
+        AccumulateRowsTile<true>(input, sum, sumOffset, corrOffset, validRows, innerCount, rowStride, colOffset);
+    } else {
+        AccumulateRowsTile<false>(input, sum, sumOffset, corrOffset, validRows, innerCount, rowStride, colOffset);
+    }
+}
+
+template <bool Renormalize>
+__aicore__ inline void AccumulateRowsTile(LocalTensor<T>& input, LocalTensor<float>& sum, int64_t sumOffset,
+                                          int64_t corrOffset, int64_t validRows, int64_t innerCount, int64_t rowStride,
+                                          int64_t colOffset)
+{
     __local_mem__ T* inputAddr = (__local_mem__ T*)input.GetPhyAddr();
     __local_mem__ float* sumAddr = (__local_mem__ float*)sum.GetPhyAddr();
     __VEC_SCOPE__
@@ -258,6 +270,10 @@ __aicore__ inline void AccumulateRowsSmallInnerKahan(LocalTensor<T>& input, Loca
             Select(addReg, addReg, zeroReg, fin);
             Add(corrReg, corrReg, addReg, preg);
             sumReg = tReg;
+        }
+        if constexpr (Renormalize) {
+            // Keep the correction small enough to retain contributions from the next tile.
+            RenormalizeFiniteSum(sumReg, corrReg, preg);
         }
         StoreRegForDtype<float>(sumAddr, sumReg, preg, static_cast<uint32_t>(sumOffset));
         StoreRegForDtype<float>(sumAddr, corrReg, preg, static_cast<uint32_t>(corrOffset));

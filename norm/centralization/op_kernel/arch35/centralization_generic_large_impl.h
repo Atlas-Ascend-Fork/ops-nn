@@ -235,10 +235,8 @@ __aicore__ inline void AddLargeCompensated(LargeCompensatedSum& acc, float value
     acc.sum = next;
 }
 
-// 双 FP32 均值：sum + correction ≈ Σx（Neumaier）。
-//   mean  = sum / N
-//   r     = sum - mean*N（精确，Dekker） // 除法本身的舍入残差
-//   meanLow = (r + correction) / N      // 除法残差 + 求和补偿，一起保留
+// Divide by the rounded FP32 count to obtain the high part. The low part accounts for the product
+// residual, the compensated sum, and any rounding of the count.
 __aicore__ inline MeanHiLo FinalizeMeanHiLo(const LargeCompensatedSum& acc, int64_t count) const
 {
     const float n = static_cast<float>(count);
@@ -251,7 +249,11 @@ __aicore__ inline MeanHiLo FinalizeMeanHiLo(const LargeCompensatedSum& acc, int6
         return out;
     }
     const float r = MeanProductResidual(out.hi, n, acc.sum);
-    out.lo = (r + acc.correction) / n;
+    float remainder = r + acc.correction;
+    if (count > kMaxExactFp32Count) {
+        remainder -= out.hi * ReductionCountLow(count, n);
+    }
+    out.lo = remainder / n;
     return out;
 }
 
@@ -275,6 +277,17 @@ __aicore__ inline MeanHiLo CalculateMeanFromBase(int64_t base)
             AddLargeCompensated(slots[g], slots[g + half].correction);
         }
     }
+    if constexpr (Extended && IsSameType<T, float>::value) {
+        if (!IsFinitePair(slots[0].sum, slots[0].correction)) {
+            CentralizationExactSum exact{};
+            for (int64_t r = 0; r < tiling_->reduceCount; ++r) {
+                exact.Add(LoadInput(base + ReduceOffset(r)));
+            }
+            MeanHiLo mean;
+            exact.Mean(tiling_->reduceCount, mean.hi, mean.lo);
+            return mean;
+        }
+    }
     return FinalizeMeanHiLo(slots[0], tiling_->reduceCount);
 }
 
@@ -282,6 +295,15 @@ __aicore__ inline MeanHiLo CalculateMean(int64_t group) { return CalculateMeanFr
 
 __aicore__ inline int64_t GroupFromOffset(int64_t offset) const
 {
+    if constexpr (Extended) {
+        int64_t group = 0;
+        for (int64_t i = 0; i < tiling_->keepRank; ++i) {
+            const int64_t dim = tiling_->extendedLayout.dims[i];
+            const int64_t coord = (offset / tiling_->extendedLayout.strides[i]) % dim;
+            group = group * dim + coord;
+        }
+        return group;
+    }
     int64_t strides[8] = {};
     int64_t stride = 1;
     const int64_t rank = tiling_->keepRank + tiling_->reduceRank;
@@ -430,9 +452,14 @@ __aicore__ inline void LoadWorkspaceMeanCompact(int64_t group, float& hi, float&
 
 __aicore__ inline void ComputeMeanCache(uint32_t core, uint32_t cores)
 {
-    for (int64_t group = core; group < tiling_->groupCount; group += cores) {
-        const MeanHiLo m = CalculateMean(group);
-        StoreWorkspaceMeanCompact(group, m.hi, m.lo);
+    // Assign each 32-byte workspace block to one core when writing packed high-rank means.
+    constexpr int64_t groupsPerBlock = Extended ? 32 / (2 * sizeof(float)) : 1;
+    for (int64_t begin = core * groupsPerBlock; begin < tiling_->groupCount; begin += cores * groupsPerBlock) {
+        const int64_t end = Min(begin + groupsPerBlock, tiling_->groupCount);
+        for (int64_t group = begin; group < end; ++group) {
+            const MeanHiLo m = CalculateMean(group);
+            StoreWorkspaceMeanCompact(group, m.hi, m.lo);
+        }
     }
 }
 
@@ -520,7 +547,7 @@ __aicore__ inline void ProcessOutputBlocks(uint32_t core, uint32_t cores, bool u
         }
         return;
     }
-    const int64_t blockCount = (tiling_->totalCount + kBlockElements - 1) / kBlockElements;
+    const int64_t blockCount = (tiling_->totalCount - 1) / kBlockElements + 1;
     const int64_t blocksPerCore = (blockCount + static_cast<int64_t>(cores) - 1) / static_cast<int64_t>(cores);
     const int64_t begin = static_cast<int64_t>(core) * blocksPerCore;
     const int64_t end = Min(begin + blocksPerCore, blockCount);
