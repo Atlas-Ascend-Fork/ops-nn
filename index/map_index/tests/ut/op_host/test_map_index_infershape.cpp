@@ -18,7 +18,9 @@
 #include "platform/platform_info.h"
 #include "platform/soc_spec.h"
 
-// 平台桩: 按 soc_info.arch_type 注入(与 group_norm_silu UT 样板一致)
+// 平台桩: NpuArch 字符串按 gelu_v2 融合 UT 样板注入(PlatFormInfos::Init 后 SetPlatformRes,
+// 写入 platform_infos_map_[soc] 并 SetOptionalCompilationInfo(OptionalInfos)),
+// 供生产侧 GetPlatformRes("version","NpuArch") 读取; soc_info 字段保留原 group_norm_silu 样板注入
 static void SetPlatform(const int32_t npuArch, const std::string& soc)
 {
     fe::PlatformInfo platformInfo;
@@ -29,6 +31,16 @@ static void SetPlatform(const int32_t npuArch, const std::string& soc)
     optiCompilationInfo.soc_version = soc;
     fe::PlatformInfoManager::Instance().platform_info_map_[soc] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    fe::PlatFormInfos platformInfos;
+    (void)platformInfos.Init();
+    std::map<std::string, std::string> versionRes = {{"NpuArch", std::to_string(npuArch)}, {"Short_SoC_version", soc}};
+    platformInfos.SetPlatformRes("version", versionRes);
+    fe::OptionalInfos optionalInfos;
+    (void)optionalInfos.Init();
+    optionalInfos.SetSocVersion(soc);
+    fe::PlatformInfoManager::Instance().platform_infos_map_[soc] = platformInfos;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
 }
 
 TEST(MapIndexInfershapeTest, map_index_infershape_test)
@@ -552,4 +564,32 @@ TEST(MapIndexInfershapeTest, map_index_infershape_9201_boundary_test)
                       .Build();
 
     EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}
+
+// 平台信息查询失败(soc 未注册平台信息): arch 获取失败须显式报错返回失败, 不得静默落入非 arch35 分支
+TEST(MapIndexInfershapeTest, map_index_infershape_arch_query_failed_test)
+{
+    fe::OptionalInfos optionalInfos;
+    (void)optionalInfos.Init();
+    optionalInfos.SetSocVersion("AscendUnknown");
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfos);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MapIndex")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {8};
+    gert::Shape dataSeqShape = {24};
+    gert::Shape levelIndexShape = {3};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&xShape, &dataSeqShape, &levelIndexShape})
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
