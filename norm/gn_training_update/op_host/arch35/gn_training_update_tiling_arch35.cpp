@@ -428,10 +428,9 @@ private:
     // -----------------------------------------------------------------------
     void GroupViewReshapeAndFold()
     {
-        // golden semantics (golden.py _golden_impl): affine iff scale present;
-        // offset absent -> identity 0; scale absent -> offset ignored.
-        hasAffine_ = (!scaleDims_.empty()) ? 1 : 0;
-        hasOffset_ = (hasAffine_ == 1 && !offsetDims_.empty()) ? 1 : 0;
+        // Legacy TBE applies the affine transform only when both inputs exist.
+        hasAffine_ = (!scaleDims_.empty() && !offsetDims_.empty()) ? 1 : 0;
+        hasOffset_ = hasAffine_;
         dimM_ = (dimC_ / numGroups_) * dimH_ * dimW_;
         invM_ = 1.0f / static_cast<float>(dimM_);
 
