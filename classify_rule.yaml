@@ -702,6 +702,20 @@ activation-c@ops-nn:
         - ops/ops-nn/rnn/bidirection_lstm/op_host/bidirection_lstm_tiling.cpp
         - ops/ops-nn/quant/dequant_situ_quant/
         - ops/ops-nn/quant/situ_mx_quant/
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_base.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_hw1_b16.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_hw1_b32.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_large_b16.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_large_b32.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_norm_b16.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_norm_b32.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_small_b16.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_small_b32.h
+        - ops/ops-nn/norm/group_norm_swish/op_kernel/group_norm_swish_apt.cpp
+        - ops/ops-nn/norm/group_norm_swish/op_host/config/ascend950/
+        - ops/ops-nn/norm/group_norm_swish/op_host/group_norm_swish_def.cpp
+        - ops/ops-nn/norm/group_norm_swish/docs/aclnnGroupNormSwish.md
+        - ops/ops-nn/norm/group_norm_swish/README.md
       opensource_style: null
       kernel_style: null
     unrelease:
@@ -796,6 +810,8 @@ activation-c@ops-nn:
         - ops/ops-nn/quant/dequant_situ_quant/examples/
         - ops/ops-nn/quant/situ_mx_quant/tests/
         - ops/ops-nn/quant/situ_mx_quant/examples/
+        - ops/ops-nn/norm/group_norm_swish/tests/
+        - ops/ops-nn/norm/group_norm_swish/examples/
       non_delivery: null
       open_source: null
 
@@ -1767,28 +1783,12 @@ HPTG5@ops-nn:
         - ops/ops-nn/norm/group_norm_silu/op_host/group_norm_silu_infershape.cpp
         - ops/ops-nn/norm/group_norm_silu/op_host/group_norm_silu_tiling.cpp
         - ops/ops-nn/norm/group_norm_silu/op_host/group_norm_silu_tiling.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_base.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_hw1_b16.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_hw1_b32.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_large_b16.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_large_b32.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_norm_b16.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_norm_b32.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_small_b16.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/arch35/group_norm_swish_small_b32.h
-        - ops/ops-nn/norm/group_norm_swish/op_kernel/group_norm_swish_apt.cpp
-        - ops/ops-nn/norm/group_norm_swish/op_host/config/ascend950/
-        - ops/ops-nn/norm/group_norm_swish/op_host/group_norm_swish_def.cpp
-        - ops/ops-nn/norm/group_norm_swish/docs/aclnnGroupNormSwish.md
-        - ops/ops-nn/norm/group_norm_swish/README.md
       opensource_style: null
       kernel_style: null
     unrelease:
       test_code:
         - ops/ops-nn/norm/group_norm/tests/
         - ops/ops-nn/norm/group_norm/examples/
-        - ops/ops-nn/norm/group_norm_swish/tests/
-        - ops/ops-nn/norm/group_norm_swish/examples/
       non_delivery: null
       open_source: null
 
