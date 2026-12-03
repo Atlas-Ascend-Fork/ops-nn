@@ -27,7 +27,9 @@
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "exe_graph/runtime/stride.h"
 #include "../../../../op_host/arch35/index_tiling.h"
+#include "../../../../op_host/arch35/index_tiling_arch35.h"
 #include "../../../../op_kernel/arch35/index_tiling_data.h"
+#include "../../../../op_kernel/arch35/index_tiling_key.h"
 #include "../../../../op_graph/index_proto.h"
 
 using namespace std;
@@ -846,11 +848,9 @@ TEST_F(IndexTiling, Index_AC_tiling_dim2_int32_2)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
 }
 
-// TTK ttk_round=1 调试复现：index_bc_a01 场景（indices (3,1)x(1,4) 广播，B=(3,4)）
-// 预期命中 broadcast 模板（priority 7，IS_BROADCAST=1），实际观测穿透到 simt(30)，tiling key=4
-// 注：strided+broadcast 被 bc_cont IsCapable 连续性检查拒绝的断言无法构造——
-// TilingContextFaker 不支持 input stride/view 设置，该场景由 TTK 上板测试覆盖
-TEST_F(IndexTiling, Index_AC_tiling_broadcast_a01_repro)
+// 混合 view 场景：indices (3,1)x(1,4) 广播，第二个 view 的 logical/storage shape 不同。
+// 每个动态实例必须独立判断 view，并命中连续 broadcast 模板。
+TEST_F(IndexTiling, Index_AC_tiling_broadcast_mixed_view)
 {
     string compile_info_string = R"({
                                         "hardware_info": {
@@ -890,22 +890,29 @@ TEST_F(IndexTiling, Index_AC_tiling_broadcast_a01_repro)
     ASSERT_NE(param, nullptr);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
-    gert::StorageShape x = {{4, 6, 8, 5}, {4, 6, 8, 5}};
-    gert::StorageShape indexedSizes = {{4}, {4}};
-    gert::StorageShape indexedStrides = {{4}, {4}};
-    gert::StorageShape indices0 = {{3, 1}, {3, 1}};
-    gert::StorageShape indices1 = {{1, 4}, {1, 4}};
+    int64_t mask[4] = {0, 1, 1, 0};
+    gert::Tensor x({{4, 6, 8, 5}, {4, 6, 8, 5}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                   gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor indexedSizes({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                              gert::TensorPlacement::kOnHost, ge::DT_INT64, mask);
+    gert::Tensor indexedStrides({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    gert::Tensor indices0({{3, 1}, {3, 1}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                          gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    gert::TensorV2 indices1({{1, 4}, {2, 2}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr, gert::Stride({4, 1}), 0);
     gert::StorageShape y = {{4, 3, 4, 5}, {4, 3, 4, 5}};
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
 
-    int64_t mask[4] = {0, 1, 1, 0};
     std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
     SetConstInput(1, DT_INT64, mask, 4, const_tensors);
+    std::vector<gert::Tensor*> inputTensors = {&x, &indexedSizes, &indexedStrides, &indices0,
+                                               reinterpret_cast<gert::Tensor*>(&indices1)};
     auto holder = gert::TilingContextFaker()
                       .SetOpType(op_type)
                       .NodeIoNum(5, 1)
-                      .IrInstanceNum({1, 1, 1, 2})
-                      .InputShapes({&x, &indexedSizes, &indexedStrides, &indices0, &indices1})
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputTensors(inputTensors)
                       .OutputShapes({&y})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
@@ -913,7 +920,6 @@ TEST_F(IndexTiling, Index_AC_tiling_broadcast_a01_repro)
                       .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({})
                       .ConstInput(const_tensors)
@@ -928,13 +934,35 @@ TEST_F(IndexTiling, Index_AC_tiling_broadcast_a01_repro)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    auto* compute_node_info = tiling_context->GetComputeNodeInfo();
+    ASSERT_NE(compute_node_info, nullptr);
+    const ge::DataType input_dtypes[] = {ge::DT_FLOAT, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64};
+    for (size_t i = 0; i < std::size(input_dtypes); ++i) {
+        compute_node_info->MutableInputTdInfo(i)->SetDataType(input_dtypes[i]);
+        compute_node_info->MutableInputTdInfo(i)->SetOriginFormat(ge::FORMAT_ND);
+        compute_node_info->MutableInputTdInfo(i)->SetStorageFormat(ge::FORMAT_ND);
+    }
 
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    std::cout << "[BC-REPRO] tiling key = " << tiling_context->GetTilingKey() << std::endl;
-    std::cout << "[BC-REPRO] tiling data = " << TilingData2Str(tiling_context->GetRawTilingData()) << std::endl;
-    // 预期命中 broadcast 模板（priority 7）：X_DTYPE=B32(4) + IS_BROADCAST=1 -> 0x200004
-    // 若穿透到 simt(30) 模板则 key=4（ttk_round=1 实际观测到的缺陷形态）
-    std::cout << "[BC-REPRO] final tiling key = " << tiling_context->GetTilingKey() << std::endl;
+    ASSERT_FALSE(tiling_context->InputIsView(3));
+    ASSERT_TRUE(tiling_context->InputIsView(4));
+    auto* secondIndexShape = tiling_context->GetDynamicInputShape(3, 1);
+    ASSERT_NE(secondIndexShape, nullptr);
+    EXPECT_EQ(secondIndexShape->GetShape().GetDim(0), 1);
+    EXPECT_EQ(secondIndexShape->GetShape().GetDim(1), 4);
+    EXPECT_EQ(secondIndexShape->GetStorageShape().GetDim(0), 2);
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_context->GetTilingKey(), 0x200004UL);
+    auto tiling_data = reinterpret_cast<const Index::IndexBroadcastTilingData*>(
+        tiling_context->GetRawTilingData()->GetData());
+    ASSERT_NE(tiling_data, nullptr);
+    EXPECT_EQ(tiling_data->broadcastDimNum, 2U);
+    EXPECT_EQ(tiling_data->broadcastShape[0], 3UL);
+    EXPECT_EQ(tiling_data->broadcastShape[1], 4UL);
+    EXPECT_EQ(tiling_data->indexSize, 12UL);
+    EXPECT_EQ(tiling_data->indexBcStride[0][0], 1UL);
+    EXPECT_EQ(tiling_data->indexBcStride[0][1], 0UL);
+    EXPECT_EQ(tiling_data->indexBcStride[1][0], 0UL);
+    EXPECT_EQ(tiling_data->indexBcStride[1][1], 1UL);
 }
 
 TEST_F(IndexTiling, Index_AC_tiling_int32_large_index)
@@ -1769,6 +1797,103 @@ TEST_F(IndexTiling, Index_AC_tiling_simd_zero_one_zero)
     EXPECT_EQ(tiling_context->GetBlockDim(), 64);
 }
 
+TEST_F(IndexTiling, Index_AC_tiling_simd_mixed_view)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432,
+                          "L1_SIZE": 524288, "L0A_SIZE": 65536,
+                          "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::IndexCompileInfo compile_info;
+
+    std::string op_type("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    int64_t mask[4] = {0, 1, 1, 0};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
+    SetConstInput(1, DT_INT64, mask, 4, const_tensors);
+    gert::Tensor x({{4, 8, 6, 300}, {4, 8, 6, 300}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                   gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr);
+    gert::Tensor indexedSizes({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                              gert::TensorPlacement::kOnHost, ge::DT_INT64, mask);
+    gert::Tensor indexedStrides({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    gert::Tensor indices0({{32}, {32}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                          gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    gert::TensorV2 indices1({{32}, {64}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr, gert::Stride({1}), 0);
+    gert::StorageShape y = {{4, 32, 300}, {4, 32, 300}};
+    std::vector<gert::Tensor*> inputTensors = {&x, &indexedSizes, &indexedStrides, &indices0,
+                                               reinterpret_cast<gert::Tensor*>(&indices1)};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(const_tensors)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    auto* compute_node_info = tiling_context->GetComputeNodeInfo();
+    ASSERT_NE(compute_node_info, nullptr);
+    const ge::DataType input_dtypes[] = {ge::DT_INT32, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64};
+    for (size_t i = 0; i < std::size(input_dtypes); ++i) {
+        compute_node_info->MutableInputTdInfo(i)->SetDataType(input_dtypes[i]);
+        compute_node_info->MutableInputTdInfo(i)->SetOriginFormat(ge::FORMAT_ND);
+        compute_node_info->MutableInputTdInfo(i)->SetStorageFormat(ge::FORMAT_ND);
+    }
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    ASSERT_FALSE(tiling_context->InputIsView(3));
+    ASSERT_TRUE(tiling_context->InputIsView(4));
+    auto* secondIndexShape = tiling_context->GetDynamicInputShape(3, 1);
+    ASSERT_NE(secondIndexShape, nullptr);
+    EXPECT_EQ(secondIndexShape->GetShape().GetDim(0), 32);
+    EXPECT_EQ(secondIndexShape->GetStorageShape().GetDim(0), 64);
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling_context->GetTilingKey(), 0x20000UL);
+    auto tiling_data = reinterpret_cast<const Index::IndexSimdTilingData*>(
+        tiling_context->GetRawTilingData()->GetData());
+    ASSERT_NE(tiling_data, nullptr);
+    EXPECT_EQ(tiling_data->indexSize, 32UL);
+    EXPECT_EQ(tiling_data->indexedDimNum, 2U);
+}
+
 TEST_F(IndexTiling, Index_AC_tiling_full_load_2d_mask1)
 {
     string compile_info_string = R"({
@@ -2338,6 +2463,123 @@ TEST_F(IndexTiling, Index_BC_tiling_without_const_indexed_sizes_fails)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+namespace Index {
+const uint64_t EXPECTED_PERF_SIMT_TILING_KEY = GET_TPL_TILING_KEY(INDEX_TPL_B32, INDEX_NOT_FULL_LOAD, 1, 0, 0, 0, 0, 0);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_contiguous_view_offset_high_performance)
+{
+    constexpr uint64_t LAST_DIM_SIZE = 8;
+    constexpr uint64_t DATA_TYPE_BYTES = 2;
+    constexpr uint64_t OVERFLOW_DTYPE_BYTES = 4;
+    string compile_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432,
+                          "L1_SIZE": 524288, "L0A_SIZE": 65536,
+                          "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::IndexCompileInfo compile_info;
+
+    std::string op_type("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    int64_t mask[2] = {1, 1};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
+    SetConstInput(1, DT_INT64, mask, 2, const_tensors);
+    gert::TensorV2 x({{2, 2}, {5}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                     gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr, nullptr, gert::Stride({2, 1}), 1);
+    gert::TensorV2 indexedSizes({{2}, {2}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                gert::TensorPlacement::kOnHost, ge::DT_INT64, mask, nullptr);
+    gert::TensorV2 indexedStrides({{2}, {2}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                  gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+    gert::TensorV2 indices0({{2}, {3}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr, gert::Stride({1}), 1);
+    gert::TensorV2 indices1({{2}, {3}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr, gert::Stride({1}), 1);
+    gert::StorageShape y = {{2}, {2}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputTensors({&x, &indexedSizes, &indexedStrides, &indices0, &indices1})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(const_tensors)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    auto* compute_node_info = tiling_context->GetComputeNodeInfo();
+    ASSERT_NE(compute_node_info, nullptr);
+    const ge::DataType input_dtypes[] = {ge::DT_FLOAT, ge::DT_INT64, ge::DT_INT64, ge::DT_INT32, ge::DT_INT32};
+    for (size_t i = 0; i < std::size(input_dtypes); ++i) {
+        compute_node_info->MutableInputTdInfo(i)->SetDataType(input_dtypes[i]);
+        compute_node_info->MutableInputTdInfo(i)->SetOriginFormat(ge::FORMAT_ND);
+        compute_node_info->MutableInputTdInfo(i)->SetStorageFormat(ge::FORMAT_ND);
+    }
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    ASSERT_TRUE(tiling_context->InputIsView(0));
+    EXPECT_EQ(tiling_context->GetInputOffset(0), 1);
+    struct TestableTiling : optiling::IndexSimtTiling {
+        explicit TestableTiling(gert::TilingContext* context) : optiling::IndexSimtTiling(context) {}
+        using optiling::IndexSimtTiling::GetShapeAttrsInfo;
+        using optiling::IndexSimtTiling::GetTilingKey;
+        using optiling::IndexSimtTiling::PostTiling;
+        using optiling::IndexTilingCommon::GetPlatformInfo;
+        using optiling::IndexTilingCommon::ParamsDtypeImprove;
+    };
+    TestableTiling common(tiling_context);
+    ASSERT_EQ(common.GetPlatformInfo(), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(common.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(common.GetTilingKey(), Index::EXPECTED_PERF_SIMT_TILING_KEY);
+    ASSERT_EQ(common.PostTiling(), ge::GRAPH_SUCCESS);
+    auto* tiling_data = tiling_context->GetTilingData<Index::IndexPerfSimtTilingData>();
+    ASSERT_NE(tiling_data, nullptr);
+    EXPECT_EQ(tiling_data->inputShape0, 2);
+    EXPECT_EQ(tiling_data->inputShape1, 2);
+    EXPECT_EQ(tiling_data->outputLength, 2UL);
+    EXPECT_EQ(common.ParamsDtypeImprove(LAST_DIM_SIZE, DATA_TYPE_BYTES), 0UL);
+    // 元素单位判断无字节乘法溢出，合法的大 offset 仍可按对齐关系安全提升。
+    x.SetOffset(0);
+    EXPECT_EQ(common.ParamsDtypeImprove(UINT64_MAX / DATA_TYPE_BYTES + 1, DATA_TYPE_BYTES), 8UL);
+    x.SetOffset(-8);
+    EXPECT_EQ(common.ParamsDtypeImprove(LAST_DIM_SIZE, DATA_TYPE_BYTES), 0UL);
+    x.SetOffset(1LL << 62);
+    EXPECT_EQ(common.ParamsDtypeImprove(LAST_DIM_SIZE, OVERFLOW_DTYPE_BYTES), 4UL);
+    EXPECT_EQ(common.ParamsDtypeImprove(LAST_DIM_SIZE, 0), 0UL);
 }
 
 // ---------------------------------------------------------------------------
