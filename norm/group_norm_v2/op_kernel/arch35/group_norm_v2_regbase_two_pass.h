@@ -63,7 +63,7 @@ public:
                 numPerCoreOneLoop = numPerCoreTail;
             }
             isLastNormalizeCall = (i == numPerCoreLoop - 1);
-            isTailCallSingleChunk = (i == numPerCoreLoop - 2) && (numPerCoreTail <= onceNumPerCore);
+            isTailCallSingleChunk = (i == numPerCoreLoop - INDEX_2) && (numPerCoreTail <= onceNumPerCore);
             CalNormalize(i * innerNumPerCore, numPerCoreOneLoop, eventIDVToMte2Ping, eventIDVToMte2Pong);
             uint64_t gmOffset = blockIdx * tiling->numPerCore + i * innerNumPerCore;
             ProcessMeanAndRstd<T1>(meanTensor, meanOutTensor, meanGm, rstdTensor, rstdOutTensor, rstdGm, gmOffset,
