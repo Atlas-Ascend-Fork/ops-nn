@@ -500,9 +500,12 @@ aclnnStatus ExecIndexCopyGetWorkspaceSize(aclTensor* selfRef, int64_t dim, const
     OP_CHECK(selfContiguous != nullptr, OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "selfContiguous is nullptr"),
              return ACLNN_ERR_INNER_NULLPTR);
     if (Ops::NN::AclnnUtil::IsRegbase() && selfContiguous->GetViewOffset() != 0) {
-        aclTensor* selfContiguousView = uniqueExecutor->CreateView(
-            selfContiguous, selfContiguous->GetViewShape(), selfContiguous->GetStorageShape(),
-            selfContiguous->GetViewStrides(), selfContiguous->GetViewOffset());
+        const auto& selfStorageShape = selfContiguous->GetStorage() == selfRef->GetStorage() ?
+                                           selfRef->GetStorageShape() :
+                                           selfContiguous->GetStorageShape();
+        aclTensor* selfContiguousView = uniqueExecutor->CreateView(selfContiguous, selfContiguous->GetViewShape(),
+                                                                   selfStorageShape, selfContiguous->GetViewStrides(),
+                                                                   selfContiguous->GetViewOffset());
         OP_CHECK(selfContiguousView != nullptr,
                  OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "selfContiguous createView is nullptr"),
                  return ACLNN_ERR_INNER_NULLPTR);
@@ -517,9 +520,12 @@ aclnnStatus ExecIndexCopyGetWorkspaceSize(aclTensor* selfRef, int64_t dim, const
              OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "sourceContiguous is nullptr"),
              return ACLNN_ERR_INNER_NULLPTR);
     if (Ops::NN::AclnnUtil::IsRegbase() && sourceContiguous->GetViewOffset() != 0) {
+        const auto& sourceStorageShape = sourceContiguous->GetStorage() == source->GetStorage() ?
+                                             source->GetStorageShape() :
+                                             sourceContiguous->GetStorageShape();
         aclTensor* sourceContiguousView = uniqueExecutor->CreateView(
-            sourceContiguous, sourceContiguous->GetViewShape(), sourceContiguous->GetStorageShape(),
-            sourceContiguous->GetViewStrides(), sourceContiguous->GetViewOffset());
+            sourceContiguous, sourceContiguous->GetViewShape(), sourceStorageShape, sourceContiguous->GetViewStrides(),
+            sourceContiguous->GetViewOffset());
         OP_CHECK(sourceContiguousView != nullptr,
                  OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "sourceContiguous createView is nullptr"),
                  return ACLNN_ERR_INNER_NULLPTR);
