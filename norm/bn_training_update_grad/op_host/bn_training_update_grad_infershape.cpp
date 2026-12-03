@@ -10,8 +10,8 @@
 
 /*!
  * \file bn_training_update_grad_infershape.cpp
- * \brief BNTrainingUpdateGrad inferShape/inferDataType：
- *        diff_scale/diff_offset shape/dtype 同 batch_mean（fp32 [C]）。
+ * \brief BNTrainingUpdateGrad inferShape：
+ *        diff_scale/diff_offset shape 同 batch_mean（fp32 [C]）。
  *        与 canndev built-in op_proto/runtime/bn_training_update_grad.cc 的
  *        InferShapeForBNTrainingUpdateGrad 功能一致，gert infershape 2.0 写法。
  */
@@ -24,6 +24,7 @@ using namespace Ops::Base;
 
 namespace ops {
 
+static constexpr size_t INPUT_GRADS_INDEX = 0;
 static constexpr size_t INPUT_BATCH_MEAN_INDEX = 2;
 static constexpr size_t OUTPUT_DIFF_SCALE_INDEX = 0;
 static constexpr size_t OUTPUT_DIFF_OFFSET_INDEX = 1;
@@ -34,6 +35,23 @@ static ge::graphStatus BNTrainingUpdateGradInferShape(gert::InferShapeContext* c
 
     const gert::Shape* batchMeanShape = context->GetRequiredInputShape(INPUT_BATCH_MEAN_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context, batchMeanShape);
+
+    const auto* gradsShape = context->GetRequiredInputShape(INPUT_GRADS_INDEX);
+    const auto* gradsDesc = context->GetInputDesc(INPUT_GRADS_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradsShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradsDesc);
+    const auto format = gradsDesc->GetOriginFormat();
+    if (gradsShape->GetDimNum() >= 2 && (format == ge::FORMAT_ND || format == ge::FORMAT_NCHW ||
+                                         format == ge::FORMAT_NCDHW || format == ge::FORMAT_NHWC)) {
+        const auto channel = gradsShape->GetDim(format == ge::FORMAT_NHWC ? gradsShape->GetDimNum() - 1 : 1);
+        if (channel >= 0 && !IsUnknownRank(*batchMeanShape) && !IsUnknownShape(*batchMeanShape) &&
+            batchMeanShape->GetShapeSize() != channel) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                context->GetNodeName(), "batch_mean", std::to_string(batchMeanShape->GetShapeSize()),
+                "elements must equal grads channel count (" + std::to_string(channel) + ")");
+            return ge::GRAPH_FAILED;
+        }
+    }
 
     gert::Shape* diffScaleShape = context->GetOutputShape(OUTPUT_DIFF_SCALE_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context, diffScaleShape);
@@ -55,16 +73,5 @@ static ge::graphStatus BNTrainingUpdateGradInferShape(gert::InferShapeContext* c
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus BNTrainingUpdateGradInferDataType(gert::InferDataTypeContext* context)
-{
-    OP_LOGD(context->GetNodeName(), "Begin to do BNTrainingUpdateGradInferDataType");
-    const ge::DataType batchMeanDataType = context->GetRequiredInputDataType(INPUT_BATCH_MEAN_INDEX);
-    context->SetOutputDataType(OUTPUT_DIFF_SCALE_INDEX, batchMeanDataType);
-    context->SetOutputDataType(OUTPUT_DIFF_OFFSET_INDEX, batchMeanDataType);
-    return ge::GRAPH_SUCCESS;
-}
-
-IMPL_OP_INFERSHAPE(BNTrainingUpdateGrad)
-    .InferShape(BNTrainingUpdateGradInferShape)
-    .InferDataType(BNTrainingUpdateGradInferDataType);
+IMPL_OP_INFERSHAPE(BNTrainingUpdateGrad).InferShape(BNTrainingUpdateGradInferShape);
 } // namespace ops
