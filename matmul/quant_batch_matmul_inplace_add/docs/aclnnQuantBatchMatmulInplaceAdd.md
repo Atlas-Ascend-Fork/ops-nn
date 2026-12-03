@@ -442,7 +442,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       auto ret = Init(deviceId, &stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-      // 2. 构造输入与输出，需要根据API的接口自定义构造
+      // 2. 构造输入张量，yInput同时保存初始值和原地累加结果
       int64_t M = 8;
       int64_t K = 16;
       int64_t N = 8;
@@ -452,28 +452,24 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       std::vector<int64_t> x2ScaleShape = {CeilDiv(K, 64), N, 2};
       std::vector<int64_t> yInputShape = {M, N};
       std::vector<int64_t> x1ScaleShape = {CeilDiv(K, 64), M, 2};
-      std::vector<int64_t> yOutShape = {M, N};
 
       void* x1DeviceAddr = nullptr;
       void* x2DeviceAddr = nullptr;
       void* x2ScaleDeviceAddr = nullptr;
       void* yInputDeviceAddr = nullptr;
       void* x1ScaleDeviceAddr = nullptr;
-      void* yOutputDeviceAddr = nullptr;
 
       aclTensor* x1 = nullptr;
       aclTensor* x2 = nullptr;
       aclTensor* x2Scale = nullptr;
       aclTensor* yInput = nullptr;
       aclTensor* x1Scale = nullptr;
-      aclTensor* yOutput = nullptr;
 
       std::vector<uint8_t> x1HostData(M * K, 1); // 示例填充值
       std::vector<uint8_t> x2HostData(N * K, 1); // 示例填充值
       std::vector<uint8_t> x2ScaleHostData(CeilDiv(K, 64) * N * 2, 1);
       std::vector<float> yInputHostData(M * N, 1);                        // fp32的1.0
       std::vector<uint8_t> x1ScaleHostData(M * CeilDiv(K, 64) * 2, 1);
-      std::vector<float> yOutputHostData(M * N, 1);
 
       // 创建x1 aclTensor
       ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x1);
@@ -574,7 +570,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
   /*!
   * \file test_aclnn_quant_batch_matmul_inplace_add_TT.cpp
-  * \brief
+  * \brief 演示HIFLOAT8 T-T量化场景下的矩阵乘原地累加。
   */
 
   #include <cstdint>
@@ -632,16 +628,20 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       aclTensor** tensor)
   {
       auto size = GetShapeSize(shape) * sizeof(T);
+      // 调用aclrtMalloc申请Device侧内存
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+      // 将Host侧数据拷贝至Device侧
       ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
+      // 计算连续张量的stride
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = static_cast<int64_t>(shape.size()) - 2; i >= 0; --i) {
           strides[i] = shape[i + 1] * strides[i + 1];
       }
 
+      // 调用aclCreateTensor创建ND张量
       *tensor = aclCreateTensor(
           shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
           *deviceAddr);
@@ -661,6 +661,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       auto ret = Init(deviceId, &stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
+      // 2. 构造输入张量及原地累加张量
       int64_t m = 8;
       int64_t k = 16;
       int64_t n = 8;
@@ -691,6 +692,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       std::vector<float> x2ScaleHostData(GetShapeSize(x2ScaleShape), 1.0f);
       std::vector<float> yRefHostData(GetShapeSize(yRefShape), 1.0f);
 
+      // 创建HIFLOAT8输入张量x1和x2
       ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_HIFLOAT8, &x1);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1TensorPtr(x1, aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void*)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
@@ -701,6 +703,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       std::unique_ptr<void, aclError (*)(void*)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+      // 创建FLOAT32缩放张量，每个输入张量使用一个缩放因子
       ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x1Scale);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void*)> x1ScaleDeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
@@ -711,6 +714,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       std::unique_ptr<void, aclError (*)(void*)> x2ScaleDeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+      // 创建FLOAT32张量yRef，存放累加初始值，计算结果原地写回yRef
       ret = CreateAclTensor(yRefHostData, yRefShape, &yRefDeviceAddr, aclDataType::ACL_FLOAT, &yRef);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> yRefTensorPtr(yRef, aclDestroyTensor);
       std::unique_ptr<void, aclError (*)(void*)> yRefDeviceAddrPtr(yRefDeviceAddr, aclrtFree);
@@ -720,28 +724,34 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
       bool transposeX2 = false;
       int64_t groupSize = 0;
 
+      // 3. 调用CANN算子库API
       uint64_t workspaceSize = 0;
       aclOpExecutor* executor = nullptr;
       void* workspaceAddr = nullptr;
       std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtr(nullptr, aclrtFree);
 
+      // 调用第一段接口获取workspace大小和executor
       ret = aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize(
           x1, x2, x1Scale, x2Scale, yRef, transposeX1, transposeX2, groupSize, &workspaceSize, &executor);
       CHECK_RET(ret == ACL_SUCCESS,
                 LOG_PRINT("aclnnQuantBatchMatmulInplaceAddGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
+      // 根据workspaceSize按需申请Device侧内存
       if (workspaceSize > 0) {
           ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
           workspaceAddrPtr.reset(workspaceAddr);
       }
 
+      // 调用第二段接口，在stream上执行原地累加
       ret = aclnnQuantBatchMatmulInplaceAdd(workspaceAddr, workspaceSize, executor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantBatchMatmulInplaceAdd failed. ERROR: %d\n", ret); return ret);
 
+      // 4. 同步等待任务执行结束
       ret = aclrtSynchronizeStream(stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
+      // 5. 将yRef中的累加结果从Device侧拷贝至Host侧并打印
       std::vector<float> resultData(GetShapeSize(yRefShape), 0.0f);
       ret = aclrtMemcpy(
           resultData.data(), resultData.size() * sizeof(resultData[0]), yRefDeviceAddr,
@@ -756,6 +766,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(
 
   int main()
   {
+      // 1. 指定实际使用的deviceId，示例函数负责初始化Device和stream
       int32_t deviceId = 0;
       aclrtStream stream = nullptr;
       auto ret = AclnnQuantBatchMatmulInplaceAddTTDemo(deviceId, stream);
