@@ -214,4 +214,4 @@ __aicore__ inline void ScatterNdAddSimtSort<PARAMS_T, INDICES_T, TYPE_T, CAST_T,
     ProcessSplitIndices();
 }
 } // namespace ScatterNdAdd
-#endif // SCATTER_ND_ADD_SIMD_H
+#endif // SCATTER_ND_ADD_SIMT_SORT_H
