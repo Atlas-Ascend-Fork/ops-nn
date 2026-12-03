@@ -94,7 +94,7 @@ namespace ge {
 * dimension of input. The dimension order is determined by the data format of
 * "x". The n and in_channels dimensions must be set to 1.
 * When the format is "NDHWC", its shape is [1, dilation_d, dilation_h, dilation_w, 1],
-* when the format is "NCDHW", its shape is [1, 1, dilation_d, dilation_h, dilation_w]. Defaults to [1, 1, 1, 1].
+* when the format is "NCDHW", its shape is [1, 1, dilation_d, dilation_h, dilation_w]. Defaults to [1, 1, 1, 1, 1].
 * @li groups: Optional. An integer of type int32. The number of groups
 * in group convolution. In_channels and out_channels must both be divisible by "groups". Defaults to 1.
 * In Atlas A2 products or
