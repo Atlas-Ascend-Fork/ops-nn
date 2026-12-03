@@ -34,7 +34,7 @@ extern "C" {
  * @param [in] indices: aclTensor on the NPU device side, which is the output of the forward operator. The index data
  * with the maximum value on the DHW plane is int64 and ND is supported. Supports discontinuous tensors. Only 4- or
  * 5-dimensional tensors are supported.
- * @param [in] gradInput: It is the same as the positive input shape. It is the aclTensor on the NPU device side. The
+ * @param [out] gradInput: It is the same as the positive input shape. It is the aclTensor on the NPU device side. The
  * data type can be float16, float32, or bfloat16. Added the data format ND and discontinuous tensors.
  * @param [out] workspaceSize: Returns the workspace size that the user needs to apply for on the npu device side.
  * @param [out] executor: Return the op executor, including the operator calculation process.
