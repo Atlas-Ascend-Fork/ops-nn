@@ -111,23 +111,15 @@ CHUNKLOSS_DEVICE void BuildDz(AscendC::LocalTensor<float>& logits, AscendC::Loca
     const int64_t own0 = static_cast<int64_t>(n0 + padLeft);
     const int64_t own1 = static_cast<int64_t>(n0 + actualN);
     const bool fullTile = (padLeft == 0u && actualN == kTileN);
+    if (actualN < kTileN) {
+        FillLogitsSuffix(logits, rows, actualN, 0.0f);
+    }
     for (uint32_t r = 0; r < rows; ++r) {
         if (!valid[r]) {
             AscendC::Duplicate(logits[r * kTileN], 0.0f, kTileN);
             continue;
         }
         if (!fullTile) {
-            if (actualN < kTileN) {
-                uint32_t pad = kTileN - actualN;
-                uint32_t aligned = (pad * static_cast<uint32_t>(sizeof(float)) / 32u) * 32u /
-                                   static_cast<uint32_t>(sizeof(float));
-                if (aligned > 0u) {
-                    AscendC::Duplicate(logits[r * kTileN + actualN], 0.0f, aligned);
-                }
-                for (uint32_t c = actualN + aligned; c < kTileN; ++c) {
-                    logits.SetValue(r * kTileN + c, 0.0f);
-                }
-            }
             if (padLeft >= 8u) {
                 const uint32_t nAligned = (padLeft / 8u) * 8u;
                 AscendC::Duplicate(logits[r * kTileN], 0.0f, nAligned);

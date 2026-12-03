@@ -328,10 +328,11 @@ public:
     CHUNKLOSS_DEVICE void MatmulDH(AscendC::GlobalTensor<Element> gmDz, AscendC::GlobalTensor<Element> gmW,
                                    AscendC::GlobalTensor<float> gmOut, uint32_t actualM, uint32_t actualN,
                                    uint32_t actualH, uint32_t h0, uint32_t n0, uint32_t fullH, bool loadA = true,
-                                   bool hasNextH = false, uint32_t actualHNext = 0, uint32_t h0Next = 0)
+                                   bool hasNextH = false, uint32_t actualHNext = 0, uint32_t h0Next = 0,
+                                   uint32_t dstStride = 0)
     {
         MatmulDHOnce(gmDz, gmW, gmOut, actualM, actualN, actualH, h0, n0, fullH, true, true, loadA, hasNextH,
-                     actualHNext, h0Next);
+                     actualHNext, h0Next, 0, 0, dstStride);
     }
 
     CHUNKLOSS_DEVICE void PreloadDhWeight(AscendC::GlobalTensor<Element> weights, uint32_t n0, uint32_t h0,
