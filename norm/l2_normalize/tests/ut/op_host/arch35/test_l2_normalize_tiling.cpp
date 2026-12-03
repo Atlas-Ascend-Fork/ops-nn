@@ -196,16 +196,28 @@ TEST(L2NormalizeTiling, ReductionBuffersFitHybridUb)
     }
 }
 
+TEST(L2NormalizeTiling, AcceptsDensePublicFormats)
+{
+    for (auto format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+        EXPECT_EQ(RunTiling({2, 3, 4, 5}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, format).status, ge::GRAPH_SUCCESS);
+    }
+    for (auto format : {ge::FORMAT_NCDHW, ge::FORMAT_NDHWC}) {
+        EXPECT_EQ(RunTiling({1, 2, 3, 4, 5}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, format).status, ge::GRAPH_SUCCESS);
+    }
+}
+
 TEST(L2NormalizeTiling, RejectsInvalidShapeTypeFormatAndAxis)
 {
     EXPECT_EQ(RunTiling({2, 3, 4}, {3}).status, ge::GRAPH_FAILED);
     EXPECT_EQ(RunTiling({}, {}).status, ge::GRAPH_FAILED);
     EXPECT_EQ(RunTiling({1, 1, 1, 1, 1, 1, 1, 1, 1}, {0}).status, ge::GRAPH_FAILED);
     EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_INT32, ge::DT_INT32).status, ge::GRAPH_FAILED);
-    EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NCHW).status, ge::GRAPH_FAILED);
-    EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT16).status, ge::GRAPH_FAILED);
-    EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, nullptr, ge::FORMAT_NCHW).status,
+    EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_FRACTAL_NZ).status,
               ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT16).status, ge::GRAPH_FAILED);
+    EXPECT_EQ(
+        RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, nullptr, ge::FORMAT_FRACTAL_NZ).status,
+        ge::GRAPH_FAILED);
 
     const std::vector<int64_t> mismatchedOutput = {2, 4};
     EXPECT_EQ(RunTiling({2, 3}, {1}, 1e-4f, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, &mismatchedOutput).status,

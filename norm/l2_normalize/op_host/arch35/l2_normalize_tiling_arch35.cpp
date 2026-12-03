@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -231,7 +232,7 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, L2Normalize
 
 // ---------------------------------------------------------------------------
 // CheckOutputDesc — 输出 y 与输入 x 的 dtype / format / shape 一致性校验（host 侧硬门禁）
-//   y.dtype = x.dtype、y.format = ND、y.shape = x.shape。若调用方提供的输出描述不一致，
+//   y.dtype = x.dtype、y.shape = x.shape。若调用方提供的输出描述不一致，
 //   缺该校验可能使 kernel 按输入描述落设备读写错误的缓冲，而非预期的 host 侧拒绝。
 // ---------------------------------------------------------------------------
 static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const L2NormalizeCtx& ctx)
@@ -243,12 +244,18 @@ static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const L2Nor
                     context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(yDesc->GetDataType()).c_str(),
                     "y dtype must be the same as x dtype"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        yDesc->GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "y",
-                                               std::to_string(static_cast<int64_t>(yDesc->GetStorageFormat())).c_str(),
-                                               "only FORMAT_ND is supported"),
-        return ge::GRAPH_FAILED);
+    const auto* xDesc = context->GetInputDesc(INPUT_X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    const std::initializer_list<ge::Format> formats = {ge::FORMAT_ND,    ge::FORMAT_NCHW,  ge::FORMAT_NHWC,
+                                                       ge::FORMAT_NCDHW, ge::FORMAT_NDHWC, ge::FORMAT_HWCN,
+                                                       ge::FORMAT_CHWN,  ge::FORMAT_DHWCN, ge::FORMAT_NCL};
+    for (const auto format : {xDesc->GetStorageFormat(), yDesc->GetStorageFormat()}) {
+        OP_CHECK_IF(std::find(formats.begin(), formats.end(), format) == formats.end(),
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x or y",
+                                                           ge::TypeUtils::FormatToSerialString(format).c_str(),
+                                                           "unsupported storage format for this data type"),
+                    return ge::GRAPH_FAILED);
+    }
 
     auto yShapePtr = context->GetOutputShape(OUTPUT_Y_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, yShapePtr);
@@ -311,14 +318,6 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, L2Normaliz
                                                       ge::TypeUtils::DataTypeToSerialString(ctx.xDtype).c_str(),
                                                       "only DT_FLOAT16/DT_FLOAT are supported"),
                 return ge::GRAPH_FAILED);
-
-    // #2 format 校验：ND（ge::FORMAT_ND，GetStorageFormat）
-    OP_CHECK_IF(
-        xDesc->GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x",
-                                               std::to_string(static_cast<int64_t>(xDesc->GetStorageFormat())).c_str(),
-                                               "only FORMAT_ND is supported"),
-        return ge::GRAPH_FAILED);
 
     // #3 维度校验：1 ≤ rank ≤ 8；rank 0 标量拒绝（IsScalar 官方判定，勿手写 GetDimNum()==0）
     const size_t rank = xS.GetDimNum();
