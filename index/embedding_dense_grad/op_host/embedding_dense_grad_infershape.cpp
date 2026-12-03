@@ -12,6 +12,7 @@
  * \file embedding_dense_grad_infershape.cpp
  * \brief
  */
+#include <string>
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 
@@ -46,7 +47,12 @@ static ge::graphStatus InferShapeForEmbeddingDenseGrad(gert::InferShapeContext* 
     OP_CHECK_NULL_WITH_CONTEXT(context, scale_grad_by_freq);
 
     int64_t output_shape_len = 2;
-    int64_t input_shape_len = grad_shape->GetDimNum();
+    int64_t input_shape_len = static_cast<int64_t>(grad_shape->GetDimNum());
+    if (input_shape_len <= 0) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "grad", (std::to_string(input_shape_len) + "D").c_str(),
+                                     "greater than 0");
+        return GRAPH_FAILED;
+    }
     out_shape->SetDimNum(output_shape_len);
     out_shape->SetDim(0, *num_weights);
     out_shape->SetDim(1, grad_shape->GetDim(input_shape_len - 1));
