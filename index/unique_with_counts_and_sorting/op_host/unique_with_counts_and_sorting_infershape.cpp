@@ -35,7 +35,9 @@ ge::graphStatus InferShape4UniqueWithCountsAndSorting(gert::InferShapeContext* c
     const auto* input = context->GetInputShape(INPUT_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context, input);
     if (input->GetDimNum() == 0) {
-        OP_LOGE(context->GetNodeName(), "Input data must be at least 1D.");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "input dim_num",
+                                              std::to_string(input->GetDimNum()).c_str(),
+                                              "input data must be at least 1D");
         return ge::GRAPH_FAILED;
     }
     auto* values = context->GetOutputShape(VALUES_OUTPUT);

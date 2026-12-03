@@ -119,7 +119,7 @@ aclnnStatus aclnnUnique(
     <tr>
       <td>inverseOut</td>
       <td>Output</td>
-      <td>Second output tensor, valid when returnInverse is True. Returns the indices at which elements in self appear in valueOut.</td>
+      <td>Second output tensor. When returnInverse is True, returns the indices at which elements in self appear in valueOut, with the same shape as self.</td>
       <td></td>
       <td></td>
       <td></td>
