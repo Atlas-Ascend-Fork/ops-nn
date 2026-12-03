@@ -406,6 +406,35 @@ INSTANTIATE_TEST_SUITE_P(ByteAndDouble, IndexFillByteWidthTiling,
                                           testing::Values(ge::DT_INT32, ge::DT_INT64),
                                           testing::Values(32L, 64L, 16384L), testing::Values(1L, 2L, -1L)));
 
+TEST_F(IndexFillArch22Tiling, RejectsOutOfRangeDim)
+{
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    gert::StorageShape xShape = {{2, 3, 4}, {2, 3, 4}};
+    gert::StorageShape indicesShape = {{1}, {1}};
+    gert::StorageShape valueShape = {{1}, {1}};
+    for (int64_t dim : {3, -4}) {
+        SCOPED_TRACE(dim);
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("IndexFill")
+                          .NodeIoNum(3, 1)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&xShape, &indicesShape, &valueShape})
+                          .OutputShapes({&xShape})
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"dim", Ops::NN::AnyValue::CreateFrom<int64_t>(dim)}})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(&platformInfo)
+                          .TilingData(param.get())
+                          .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                          .Build();
+        EXPECT_EQ(tilingFunc(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+    }
+}
+
 TEST_F(IndexFillArch22Tiling, RejectsMissingInputShape)
 {
     auto param = gert::TilingData::CreateCap(4096);
