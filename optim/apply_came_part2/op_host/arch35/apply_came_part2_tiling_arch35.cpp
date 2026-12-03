@@ -86,6 +86,9 @@ static const int32_t RATIO_LOOP = 4; // for calc size per loop
 static const int64_t BLOCK_SIZE = 32;
 static const int64_t CALC_SIZE = 256;
 static const int64_t CACHE_LINE = 512;
+// 薄 M 场景判定阈值（每行字节数），与 kernel 侧 apply_came_part2_common.h THIN_M_MAX_BYTES 保持一致：
+// 行宽小于等于该值时 U 阶段压缩 cRcNumPerLoop/放大 rRcNumPerLoop，减少 r-loop 数摊薄每 loop 固定开销
+static const int64_t THIN_M_MAX_BYTES = 128;
 
 static const int64_t TYPICAL_1024 = 1024;
 static const int64_t TYPICAL_4096 = 4096;
@@ -265,21 +268,39 @@ static inline ge::graphStatus Tiling4CalcRc(const int32_t typeSize, ApplyCamePar
     // Tbuf: 3 * grad 3 * 256 * 256
     // available ub size is not enough to take cacheline per loop for 5 matrix and 2 vector
     const int64_t numPerInstruct = CALC_SIZE / typeSize;
+    const int64_t leastNumPerBlock = BLOCK_SIZE / typeSize; // 32B 对齐元素数
     int64_t rRcNumPerLoop = numPerInstruct / RATIO_LOOP;
+    int64_t cRcNumPerLoop = numPerInstruct;
+
+    // 薄 M 场景（行宽 ≤ 128B）：每行仅 m 个元素、列块满载无意义。将 cRcNumPerLoop 缩到对齐列宽、
+    // rRcNumPerLoop 同比例放大（乘积不变、UB 缓冲预算不变），使 r-loop 数大幅减少
+    // （如 (78613,3) bf16：77→10），摊薄每 loop 的队列流转/屏障/命令发射固定开销。
+    const int64_t mThin = tilingData.get_m();
+    if (mThin * typeSize <= THIN_M_MAX_BYTES) {
+        int64_t cPerLoopThin = CeilDiv(mThin, leastNumPerBlock);
+        if (cPerLoopThin < 1) {
+            cPerLoopThin = 1;
+        }
+        cPerLoopThin = cPerLoopThin * leastNumPerBlock;
+        int64_t scale = cRcNumPerLoop / cPerLoopThin;
+        if (scale < 1) {
+            scale = 1;
+        }
+        rRcNumPerLoop = rRcNumPerLoop * scale;
+        cRcNumPerLoop = cPerLoopThin;
+    }
+
     int64_t rRcLoopCount = CeilDiv(tilingData.get_rRcNumPerCore(), rRcNumPerLoop);
     int64_t rRcNumTailLoop = tilingData.get_rRcNumPerCore() - (rRcLoopCount - 1) * rRcNumPerLoop;
     int64_t rRcLoopCountTailCore = CeilDiv(tilingData.get_rRcNumOnTailCore(), rRcNumPerLoop);
     int64_t rRcNumTailLoopTailCore = tilingData.get_rRcNumOnTailCore() - (rRcLoopCountTailCore - 1) * rRcNumPerLoop;
 
-    int64_t cRcNumPerLoop = numPerInstruct;
-
     // U 阶段沿 N*M 二维切分：行方向按 rRcCoreNumToUse 切分（与原实现一致），
     // 当行方向核数不足以占满总核时，用剩余核沿列方向再切分。
     // 这样 N 很小的瘦长 shape（如 N=1,M=51733）不再由单核处理整个 N*M 矩阵，
     // 而是按列均匀分摊到全部核，消除 MTE 单核瓶颈。
-    const int64_t leastNumPerBlock = BLOCK_SIZE / typeSize; // 32B 对齐元素数
-    const int64_t totalCoreNum = tilingData.get_totalCoreNum();
     const int64_t m = tilingData.get_m();
+    const int64_t totalCoreNum = tilingData.get_totalCoreNum();
     int64_t rowCoreNum = tilingData.get_rRcCoreNumToUse();
     if (rowCoreNum < 1) {
         rowCoreNum = 1;

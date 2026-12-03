@@ -42,6 +42,10 @@ private:
     __aicore__ inline void ProcessR();
     __aicore__ inline void ProcessC();
     __aicore__ inline void ProcessU();
+    __aicore__ inline void ProcessUFlat1();
+    __aicore__ inline void CopyInGradFlat1(int rLoopIdx, int64_t dataCount);
+    __aicore__ inline void ComputeUFlat1(int64_t dataCount);
+    __aicore__ inline void CopyOutUFlat1(int rLoopIdx, int64_t dataCount);
     __aicore__ inline void CopyInR(int loopIdx, int64_t dataCount, bool tail);
     __aicore__ inline void ComputeR(int64_t dataCount);
     __aicore__ inline void CopyOutR(int loopIdx, int64_t dataCount);
@@ -136,6 +140,12 @@ private:
     float n_;
 
     float rcCoefficient_;
+    // 薄 M 单次归约安全判定：本块 min(r_out*rcCoefficient_) > 0 时补齐列 u=0/sqrt(正)=0，
+    // 整块单次 ReduceSum 安全；否则回退逐行归约（排除补齐列），避免 r_out≤0 时 NaN 污染 ssu
+    bool ssuSafe_;
+    // m==1 扁平路径列缩放系数：ProcessUFlat1 计算一次（V→S 同步后），ComputeUFlat1 复用，
+    // 避免每 block 标量回读 UB 的时序竞态
+    T cScale0_;
     int64_t blockIdx_;
 
     // tiling data

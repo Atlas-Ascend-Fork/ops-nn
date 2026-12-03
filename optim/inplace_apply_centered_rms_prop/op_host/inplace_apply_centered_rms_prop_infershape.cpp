@@ -28,18 +28,72 @@
 #include "exe_graph/runtime/infer_shape_context.h"
 #include "op_common/log/log.h"
 
+#include <string>
+
 using namespace ge;
 
 namespace ops {
 
+namespace {
+bool AreShapesCompatible(const gert::Shape& lhs, const gert::Shape& rhs)
+{
+    if (Ops::Base::IsUnknownRank(lhs) || Ops::Base::IsUnknownRank(rhs)) {
+        return true;
+    }
+    if (lhs.GetDimNum() != rhs.GetDimNum()) {
+        return false;
+    }
+    for (size_t i = 0; i < lhs.GetDimNum(); ++i) {
+        const int64_t lhsDim = lhs.GetDim(i);
+        const int64_t rhsDim = rhs.GetDim(i);
+        if (lhsDim != rhsDim && lhsDim != ge::UNKNOWN_DIM && rhsDim != ge::UNKNOWN_DIM) {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 static graphStatus InferShape4InplaceApplyCenteredRmsProp(gert::InferShapeContext* context)
 {
+    constexpr size_t kTensorInputCount = 5;
+    constexpr size_t kMaxTensorRank = 8;
+    const size_t tensorInputIndices[kTensorInputCount] = {0, 1, 2, 3, 8};
+    const char* tensorInputNames[kTensorInputCount] = {"var", "mg", "ms", "mom", "grad"};
+    const gert::Shape* tensorShapes[kTensorInputCount] = {};
+    for (size_t i = 0; i < kTensorInputCount; ++i) {
+        tensorShapes[i] = context->GetInputShape(tensorInputIndices[i]);
+        OP_CHECK_NULL_WITH_CONTEXT(context, tensorShapes[i]);
+        if (!Ops::Base::IsUnknownRank(*tensorShapes[i]) && tensorShapes[i]->GetDimNum() > kMaxTensorRank) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), tensorInputNames[i], std::to_string(tensorShapes[i]->GetDimNum()).c_str(),
+                ("rank exceeds supported maximum " + std::to_string(kMaxTensorRank)).c_str());
+            return ge::GRAPH_FAILED;
+        }
+    }
+
+    // Compare every statically known rank/dimension. Dynamic dimensions and
+    // unknown rank remain compatible until their concrete shape is available.
+    for (size_t i = 0; i < kTensorInputCount; ++i) {
+        for (size_t j = i + 1; j < kTensorInputCount; ++j) {
+            if (!AreShapesCompatible(*tensorShapes[i], *tensorShapes[j])) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), tensorInputNames[j], Ops::Base::ToString(*tensorShapes[j]).c_str(),
+                    (std::string("shape must be compatible with ") + tensorInputNames[i] + " input").c_str());
+                return ge::GRAPH_FAILED;
+            }
+        }
+    }
+
+    gert::Shape* outputShapes[4] = {};
     for (size_t i = 0; i < 4; i++) {
-        const gert::Shape* inputShape = context->GetInputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
-        gert::Shape* outputShape = context->GetOutputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(context, outputShape);
-        *outputShape = *inputShape;
+        outputShapes[i] = context->GetOutputShape(i);
+        OP_CHECK_NULL_WITH_CONTEXT(context, outputShapes[i]);
+        if (Ops::Base::IsUnknownRank(*tensorShapes[i])) {
+            Ops::Base::SetUnknownRank(*outputShapes[i]);
+        } else {
+            *outputShapes[i] = *tensorShapes[i];
+        }
     }
 
     OP_LOGI(context->GetNodeName(), "[InferShape] output0 shape=%s",

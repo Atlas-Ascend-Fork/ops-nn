@@ -32,6 +32,7 @@
 #include "op_common/op_host/util/math_util.h"
 #include "op_common/op_host/util/platform_util.h"
 #include "graph/utils/type_utils.h"
+#include "util/shape_util.h"
 #include "../../op_kernel/arch35/inplace_apply_centered_rms_prop_tiling_data.h"
 
 #include <cmath>
@@ -150,13 +151,15 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     // shape 完全一致校验（spec.yaml shape_constraints.global_constraints[1]）
     auto varShape = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, varShape);
-    OP_CHECK_IF(varShape->GetStorageShape().GetDimNum() > MAX_TENSOR_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIM(
-                    context->GetNodeName(), "var", std::to_string(varShape->GetStorageShape().GetDimNum()).c_str(),
-                    (std::string("not greater than ") + std::to_string(MAX_TENSOR_RANK)).c_str()),
-                return ge::GRAPH_FAILED);
-    auto varStorageShape = EnsureNotScalar(varShape->GetStorageShape());
-    int64_t varSize = varStorageShape.GetShapeSize();
+    if (varShape->GetStorageShape().GetDimNum() > MAX_TENSOR_RANK) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "var", std::to_string(varShape->GetStorageShape().GetDimNum()).c_str(),
+            ("rank exceeds supported maximum " + std::to_string(MAX_TENSOR_RANK)).c_str());
+        return ge::GRAPH_FAILED;
+    }
+    const auto& varStorageShape = varShape->GetStorageShape();
+    auto varNormalizedShape = EnsureNotScalar(varStorageShape);
+    int64_t varSize = varNormalizedShape.GetShapeSize();
 
     // 校验 mg/ms/mom/grad shape 与 var 一致
     const int32_t tensorInputIndices[] = {1, 2, 3, 8}; // mg, ms, mom, grad
@@ -164,22 +167,19 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t* 
     for (size_t i = 0; i < sizeof(tensorInputIndices) / sizeof(tensorInputIndices[0]); i++) {
         auto shape = context->GetInputShape(tensorInputIndices[i]);
         OP_CHECK_NULL_WITH_CONTEXT(context, shape);
-        OP_CHECK_IF(
-            shape->GetStorageShape().GetDimNum() > MAX_TENSOR_RANK,
-            OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), tensorInputNames[i],
-                                         std::to_string(shape->GetStorageShape().GetDimNum()).c_str(),
-                                         (std::string("not greater than ") + std::to_string(MAX_TENSOR_RANK)).c_str()),
-            return ge::GRAPH_FAILED);
-        auto storageShape = EnsureNotScalar(shape->GetStorageShape());
-        int64_t size = storageShape.GetShapeSize();
-        OP_CHECK_IF(size != varSize,
-                    OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
-                        context->GetNodeName(), (std::string("var, ") + tensorInputNames[i]).c_str(),
-                        (std::string("var=") + std::to_string(varSize) + ", " + tensorInputNames[i] + "=" +
-                         std::to_string(size))
-                            .c_str(),
-                        "all tensor inputs must have the same shape size as var"),
-                    return ge::GRAPH_FAILED);
+        if (shape->GetStorageShape().GetDimNum() > MAX_TENSOR_RANK) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), tensorInputNames[i],
+                std::to_string(shape->GetStorageShape().GetDimNum()).c_str(),
+                ("rank exceeds supported maximum " + std::to_string(MAX_TENSOR_RANK)).c_str());
+            return ge::GRAPH_FAILED;
+        }
+        if (shape->GetStorageShape() != varStorageShape) {
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), tensorInputNames[i],
+                                                  Ops::Base::ToString(shape->GetStorageShape()).c_str(),
+                                                  "shape must be identical to var input");
+            return ge::GRAPH_FAILED;
+        }
     }
 
     *dim0 = varSize;
