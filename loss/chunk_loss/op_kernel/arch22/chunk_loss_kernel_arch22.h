@@ -16,7 +16,7 @@
  *   dZ = alpha * (softmax(Z) - one_hot(y))
  *   dH = dZ @ W
  *
- * arch22 split: common + CubeOp (hand PreloadZ/FullLoadA, CV NZ workspace) + VecOp.
+ * CubeOp computes the matrix products. VecOp reduces logits, builds dZ, and casts dH.
  */
 
 #ifndef CHUNK_LOSS_KERNEL_ARCH22_H_

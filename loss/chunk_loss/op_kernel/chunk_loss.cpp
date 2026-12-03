@@ -33,14 +33,15 @@ extern "C" __global__ __aicore__ void chunk_loss(GM_ADDR hidden, GM_ADDR weight,
     params.dH = dH;
     params.workspace = AscendC::GetUserWorkspace(workspace);
     params.m = tilingData.m;
+    params.mTileRows = tilingData.tileM;
     params.h = tilingData.h;
     params.v = tilingData.v;
     params.aicNum = tilingData.aicNum;
-    params.nSplit = 1;
+    params.nSplit = tilingData.nSplit < 1u ? 1u : tilingData.nSplit;
     params.skipMaxSum = 0;
     params.skipCe = 0;
-    // ShortV / SingleN (nTiles <= kStages=2): Pass2 rereads Pass1 logit GM — no ZFull.
-    // M=1 + logitAsZ bistable dH flake (Gen case1): use rematZ instead (no ZFull needed).
+    // Short V fits in the staging slots. For M=1, recompute logits in the second pass
+    // instead of reusing the first-pass slots.
     constexpr uint32_t kTileN = 256u;
     constexpr uint32_t kStages = 2u;
     uint32_t nTiles = (tilingData.v + kTileN - 1u) / kTileN;
@@ -50,8 +51,22 @@ extern "C" __global__ __aicore__ void chunk_loss(GM_ADDR hidden, GM_ADDR weight,
     params.alpha = tilingData.alpha;
     params.ignoreIndex = tilingData.ignoreIndex;
     // Per-dtype binaries via DTYPE_HIDDEN (opc); avoid instantiating half+bf16 in one TU.
+    // batchZ only when each core has enough N-tiles (amortizes delayed first AicDone).
 #if defined(DTYPE_HIDDEN)
-    NsChunkLoss::KernelChunkLoss<DTYPE_HIDDEN> op;
-    op(params);
+    constexpr bool kPreloadZ = true;
+    constexpr bool kFullLoadH = true;
+    constexpr bool kCallbackZ = true;
+    constexpr uint32_t kBatchZMinNPer = 32u;
+    uint32_t nSplit = params.nSplit < 1u ? 1u : params.nSplit;
+    uint32_t nPer = (nTiles + nSplit - 1u) / nSplit;
+    if (nPer >= kBatchZMinNPer) {
+        NsChunkLoss::KernelChunkLoss<DTYPE_HIDDEN, NsChunkLoss::kTileMDefault, kPreloadZ, kFullLoadH, kCallbackZ, true>
+            op;
+        op(params);
+    } else {
+        NsChunkLoss::KernelChunkLoss<DTYPE_HIDDEN, NsChunkLoss::kTileMDefault, kPreloadZ, kFullLoadH, kCallbackZ, false>
+            op;
+        op(params);
+    }
 #endif
 }

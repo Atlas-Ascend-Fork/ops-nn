@@ -12,8 +12,8 @@
 #define CHUNK_LOSS_L1_LAYOUT_ARCH22_H_
 
 namespace NsChunkLoss {
-// Pass1 uses two X slots and two W slots. Pass2 reserves one W-tile stride for dZ and two for W.
-constexpr unsigned int kArch22L1Bytes = 384u * 1024u;
+// Pass1 needs 384 KiB. Pass2 can use one 64-KiB dZ slot and three 128-KiB W slots.
+constexpr unsigned int kArch22L1Bytes = 448u * 1024u;
 } // namespace NsChunkLoss
 
 #endif
