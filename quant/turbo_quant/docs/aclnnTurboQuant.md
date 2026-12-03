@@ -105,7 +105,7 @@ aclnnStatus aclnnTurboQuant(
       <td>centroids（const aclTensor*）</td>
       <td>输入</td>
       <td>Lloyd-Max codebook中心点，对应计算公式中的centroids。</td>
-      <td><ul><li>不支持空Tensor。</li><li>必须为1D、正好16个FLOAT32元素，且按升序排列。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>必须为1D、正好16个FLOAT32元素，且严格升序排列，不允许出现NAN/INF等非有限值。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>[16]</td>
@@ -241,6 +241,7 @@ aclnnStatus aclnnTurboQuant(
 
 ## 约束说明
 
+- `centroids` 的取值约束（严格升序、不含NAN/INF等非有限值）由内核在执行期校验：违反时内核断言失败（AI Core异常），错误在任务执行/同步阶段返回，而不会在第一段接口返回。
 - 确定性计算：
   - aclnnTurboQuant默认确定性实现。
 

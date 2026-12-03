@@ -43,6 +43,7 @@ constexpr uint32_t NORM_SLOT_FLOATS = 16;
 constexpr float NORM_EPS = 1e-16f;
 constexpr float NIBBLE_SIGN_THRESHOLD = 8.0f;
 constexpr float NIBBLE_SIGN_OFFSET = -16.0f;
+constexpr float FLOAT_MAX_VALUE = 3.402823466e+38f;
 
 __aicore__ inline uint32_t AlignUpTo(uint32_t value, uint32_t align) { return (value + align - 1) / align * align; }
 
@@ -100,9 +101,27 @@ public:
         DataCopyPadExtParams<float> centPadParams{false, 0, 0, 0};
         DataCopyPad(cent, centGm_, centCopyParams, centPadParams);
         PipeBarrier<PIPE_ALL>();
+        // The codebook order and finiteness are semantic preconditions of the 4-bit indices. Checking them
+        // here, on the exact copy the kernel consumes, keeps the check in the execution stream: it follows
+        // the producer of centroids and stays legal inside ACL Graph capture.
+        for (uint32_t i = 0; i < N_CENT; ++i) {
+            float value = cent.GetValue(i);
+            if (!(value >= -FLOAT_MAX_VALUE && value <= FLOAT_MAX_VALUE)) {
+                ascendc_assert(false, "TurboQuant centroid[%u] is not finite", i);
+                AscendC::Trap();
+                return;
+            }
+        }
         for (uint32_t i = 0; i + 1 < N_CENT; ++i) {
+            float lo = cent.GetValue(i);
+            float hi = cent.GetValue(i + 1);
+            if (!(lo < hi)) {
+                ascendc_assert(false, "TurboQuant centroids must be strictly ascending at index %u", i);
+                AscendC::Trap();
+                return;
+            }
             // 15 midpoint boundaries; counting how many a value exceeds yields the nearest-centroid index
-            bnd_[i] = (cent.GetValue(i) + cent.GetValue(i + 1)) * 0.5f;
+            bnd_[i] = (lo + hi) * 0.5f;
         }
         LocalTensor<float> one = oneBuf_.Get<float>();
         Duplicate(one, 1.0f, batchElems);

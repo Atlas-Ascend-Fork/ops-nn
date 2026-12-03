@@ -96,7 +96,9 @@ aclnnStatus aclnnTurboQuantGetWorkspaceSize(const aclTensor* latent, const aclTe
                                             const aclTensor* scale, uint64_t* workspaceSize, aclOpExecutor** executor)
 {
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
-    L2_DFX_PHASE_1(aclnnTurboQuant, DFX_IN(latent, centroids), DFX_OUT(y, scale));
+    // The centroids check lives in the kernel (execution stream), so a cached executor must not replay the
+    // codebook it was built with: bypass the phase-1 cache and rebuild it for every call.
+    L2_DFX_PHASE_1_WITHOUT_CACHE(aclnnTurboQuant, DFX_IN(latent, centroids), DFX_OUT(y, scale));
 
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);

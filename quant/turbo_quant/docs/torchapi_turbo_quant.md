@@ -71,7 +71,7 @@ torch.ops.cann_ops_nn.turbo_quant(latent, centroids)
 | 参数名 | 参数类型 | 可选/必选 | 描述 | 数据类型 | 维度（shape） |
 | --- | --- | --- | --- | --- | --- |
 | latent | Tensor | 必选 | 输入latent，对应公式中的`latent`。必须已完成signed Hadamard旋转，且未归一化。 | float32 | `[numTokens, 512]` |
-| centroids | Tensor | 必选 | 按升序排列的16个Lloyd-Max codebook中心点，对应公式中的`centroids`。 | float32 | `[16]` |
+| centroids | Tensor | 必选 | 严格升序排列且不含非有限值的16个Lloyd-Max codebook中心点，对应公式中的`centroids`。 | float32 | `[16]` |
 
 ## 返回值说明
 
