@@ -351,7 +351,6 @@ private:
         auto ms = pipe.FetchEventID<HardEvent::MTE2_S>();
         SetFlag<HardEvent::MTE2_S>(ms);
         WaitFlag<HardEvent::MTE2_S>(ms);
-        normalizationScale = tilingData.alpha;
         outputScale = grad.GetValue(0);
         for (uint32_t batch = 0; batch < BATCH_COUNT; ++batch) {
             targetHeads[batch] = -1;
@@ -460,8 +459,6 @@ private:
             Mul(values[64], values[64], brcbInverse[first * 8], uint64_t(64), uint8_t(BATCH_ROWS), broadcast);
             CorrectTargets(values, first / BATCH_ROWS, static_cast<uint32_t>(vocabOffset / VOCAB_TILE));
             PipeBarrier<PIPE_V>();
-            Muls(values, values, normalizationScale, count);
-            PipeBarrier<PIPE_V>();
             if (vocabCount != VOCAB_TILE) {
                 ClearVocabPadding(values, vocabCount);
             }
@@ -476,6 +473,14 @@ private:
             }
             Store(slot, values, logitsGradGm[uint64_t(laneBegin + first) * VOCAB_TILE], count);
         }
+    }
+
+    __aicore__ inline void ScaleWeight(LocalTensor<float>& value, uint32_t count)
+    {
+        Muls(value, value, outputScale, count);
+        PipeBarrier<PIPE_V>();
+        Muls(value, value, tilingData.alpha, count);
+        PipeBarrier<PIPE_V>();
     }
 
     __aicore__ inline void ReduceWeight(uint64_t vocabOffset, uint32_t vocabCount)
@@ -501,8 +506,7 @@ private:
                 Prefetch(slot ^ 1, partial[next], nextCount);
             }
             auto value = Input(slot);
-            Muls(value, value, outputScale, count);
-            PipeBarrier<PIPE_V>();
+            ScaleWeight(value, count);
             Store(slot, value, gradWeightGm[vocabOffset * tilingData.hiddenDim + offset], count);
         }
     }
@@ -579,8 +583,7 @@ private:
                     PrefetchCropped(slot ^ 1, nextRow, nextColumn, nextRows, nextColumns, (nextColumns + 15) / 16 * 16);
                 }
                 auto value = Input(slot);
-                Muls(value, value, outputScale, rows * pitch);
-                PipeBarrier<PIPE_V>();
+                ScaleWeight(value, rows * pitch);
                 StoreCropped(slot, value, vocabOffset + row, column, rows, columns, pitch);
             }
         }
@@ -590,7 +593,7 @@ private:
     uint32_t group, lane;
     uint32_t laneBegin, laneRows, validRows, paddedTokens;
     uint32_t hiddenPitch;
-    float normalizationScale, outputScale;
+    float outputScale;
     int32_t targetHeads[BATCH_COUNT];
     uint32_t ignoredRows[BATCH_COUNT];
     int32_t targetNext[MAX_LANE_ROWS];

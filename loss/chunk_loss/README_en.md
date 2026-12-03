@@ -152,4 +152,4 @@ English | [简体中文](./README.md)
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn interface  | [test_aclnn_chunk_loss.cpp](examples/test_aclnn_chunk_loss_arch22.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss.md) interface (arch22 sample). |
 | aclnn interface  | [arch35/test_aclnn_chunk_loss_arch35.cpp](examples/arch35/test_aclnn_chunk_loss_arch35.cpp) | Calls the ChunkLoss operator through the [aclnnChunkLoss](docs/aclnnChunkLoss.md) interface (arch35 sample). |
-| PyTorch interface | [torch_extension](torch_extension) | Calls the ChunkLoss operator through the [chunk_loss](docs/torchapi_chunk_loss_en.md) interface. |
+| PyTorch interface | - | Not provided; the PyTorch extension implementation and API document are not released in this repository. |

@@ -135,7 +135,6 @@ private:
     __aicore__ inline void MakeG(uint64_t tokenOffset, uint64_t vocabOffset, uint32_t tokenCount, uint32_t vocabCount,
                                  uint32_t pitch)
     {
-        const float normalizationScale = tilingData.alpha;
         for (uint32_t row = lane; row < tokenCount; row += 2) {
             const float maximum = softmaxMaxGm.GetValue(tokenOffset + row);
             const float inverseSum = 1.0f / softmaxSumGm.GetValue(tokenOffset + row);
@@ -161,8 +160,6 @@ private:
                 SetFlag<HardEvent::S_V>(sv);
                 WaitFlag<HardEvent::S_V>(sv);
             }
-            PipeBarrier<PIPE_V>();
-            Muls(values, values, normalizationScale, vocabCount);
             if (ignored) {
                 PipeBarrier<PIPE_V>();
                 Duplicate(values, 0.0f, vocabCount);
@@ -184,6 +181,7 @@ private:
     {
         const bool final = tokenOffset + tokenCount == tilingData.numTokens;
         const float upstreamScale = final ? upstream.GetValue(0) : 1.0f;
+        const float alpha = tilingData.alpha;
         for (uint32_t row = 0; row < vocabCount; ++row) {
             for (uint64_t col = 0; col < tilingData.hiddenDim; col += tilingData.vectorChunk) {
                 uint32_t count = tilingData.hiddenDim - col < tilingData.vectorChunk ? tilingData.hiddenDim - col :
@@ -205,6 +203,9 @@ private:
                 if (final) {
                     PipeBarrier<PIPE_V>();
                     Muls(partialTile, partialTile, upstreamScale, count);
+                    PipeBarrier<PIPE_V>();
+                    // Apply alpha to the complete FP32 weight gradient before casting.
+                    Muls(partialTile, partialTile, alpha, count);
                     auto low = outputQ.template AllocTensor<InputType>();
                     PipeBarrier<PIPE_V>();
                     Cast(low, partialTile, RoundMode::CAST_RINT, count);
