@@ -101,7 +101,7 @@ int32_t WriteDataToFile(string bin_file, uint64_t data_size, uint8_t* inputData)
 
 // CPU Golden: ActsULQ computation (float32 precision)
 // cmin and cmax are scalars (shape must be 1)
-void ActsUlqGolden(const float* data, const float* cmin, const float* cmax, float* out, float* min_mask,
+void ActsULQGolden(const float* data, const float* cmin, const float* cmax, float* out, float* min_mask,
                    float* max_mask, float* loss, size_t size, bool fixed_min)
 {
     const float step = 255.0f;
@@ -116,7 +116,7 @@ void ActsUlqGolden(const float* data, const float* cmin, const float* cmax, floa
         float ori_clip_min = fixed_min ? 0.0f : std::min(cmin_val, 0.0f);
         float ori_clip_max = std::max(cmax_val, step * eps);
         float scale = (ori_clip_max - ori_clip_min) * inv_step;
-        float offset = std::round(ori_clip_min / scale);
+        float offset = std::nearbyint(ori_clip_min / scale);
         float clip_min = scale * offset;
         float clip_max = scale * (offset + step);
 
@@ -125,11 +125,11 @@ void ActsUlqGolden(const float* data, const float* cmin, const float* cmax, floa
         float cmask_max = (data[i] <= clip_max) ? 1.0f : 0.0f;
 
         float raw_x = clamped_x / scale;
-        float round_x = std::round(raw_x);
+        float round_x = std::nearbyint(raw_x);
         float clamped_loss = (round_x - raw_x) * inv_step;
 
         float raw_m = ori_clip_min / scale;
-        float round_m = std::round(raw_m);
+        float round_m = std::nearbyint(raw_m);
         float loss_m = (round_m - raw_m) * inv_step;
 
         float x_clamped_loss = (cmask_min != 0.0f) ? clamped_loss : loss_m;
@@ -342,6 +342,9 @@ int main(int argc, char* argv[])
         printf("%s - ERROR - [GEIR]: AddGraph failed\n", GetTime().c_str());
         delete session;
         GEFinalize();
+        delete[] data_host;
+        delete[] cmin_host;
+        delete[] cmax_host;
         return FAILED;
     }
     printf("%s - INFO - [GEIR]: AddGraph success\n", GetTime().c_str());
@@ -352,6 +355,9 @@ int main(int argc, char* argv[])
         printf("%s - ERROR - [GEIR]: Run graph failed with error code: %d\n", GetTime().c_str(), ret);
         delete session;
         GEFinalize();
+        delete[] data_host;
+        delete[] cmin_host;
+        delete[] cmax_host;
         return FAILED;
     }
     printf("%s - INFO - [GEIR]: Run graph success\n", GetTime().c_str());
@@ -361,7 +367,7 @@ int main(int argc, char* argv[])
     float* golden_min_mask = new float[total_elems];
     float* golden_max_mask = new float[total_elems];
     float* golden_loss = new float[total_elems];
-    ActsUlqGolden(data_host, cmin_host, cmax_host, golden_out, golden_min_mask, golden_max_mask, golden_loss,
+    ActsULQGolden(data_host, cmin_host, cmax_host, golden_out, golden_min_mask, golden_max_mask, golden_loss,
                   total_elems, fixed_min);
 
     // Compare NPU output with golden

@@ -4,411 +4,317 @@
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
- * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-/**
- * NOTE: Portions of this code were AI-generated and have been
- * technically reviewed for functional accuracy and security
- */
-
-#include "acts_ulq_tiling_arch35.h"
-#include "../../op_kernel/arch35/acts_ulq_struct.h"
-#include <algorithm>
-#include <sstream>
-#include <graph/utils/type_utils.h>
-#include "register/op_impl_registry.h"
+// ActsULQ Host Tiling：REGISTER_NONE_TILING（tilingKey 恒 0，dtype 匹配由注册的二进制变体完成）；
+// 线性扁平切分 + 恒双缓冲（tileLength 按逐元素 UB 份额反推）+ AIV 多核均摊
+#include "register/op_def_registry.h"
 #include "op_common/log/log.h"
-#include "tiling/platform/platform_ascendc.h"
-#include "platform/soc_spec.h"
+#include "op_common/op_host/util/platform_util.h"
+#include "exe_graph/runtime/tiling_context.h"
+#include "../../op_kernel/arch35/acts_ulq_tiling_data.h"
 
-using namespace ge;
-
-namespace acts_ulq {
-
-bool CheckBroadcastShape(const std::vector<std::vector<int64_t>>& padded_in,
-                         const std::vector<std::vector<int64_t>>& padded_out, int64_t max_rank, const char* nodeName)
-{
-    const size_t x_idx = 0;
-    for (int64_t d = 0; d < max_rank; d++) {
-        int64_t x_dim = padded_in[x_idx][d];
-        for (size_t i = 1; i < padded_in.size(); i++) {
-            int64_t clamp_dim = padded_in[i][d];
-            if (clamp_dim != 1 && clamp_dim != x_dim) {
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "x",
-                                                       (std::to_string((int)d) + ", " + std::to_string(i) + ", " +
-                                                        std::to_string(clamp_dim) + ", " + std::to_string(x_dim))
-                                                           .c_str(),
-                                                       "clamp input shape cannot broadcast to x shape");
-                return false;
-            }
-        }
-        for (size_t i = 0; i < padded_out.size(); i++) {
-            int64_t out_dim = padded_out[i][d];
-            if (out_dim != 1 && out_dim != x_dim) {
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "x",
-                                                       (std::to_string((int)d) + ", " + std::to_string(i) + ", " +
-                                                        std::to_string(out_dim) + ", " + std::to_string(x_dim))
-                                                           .c_str(),
-                                                       "output shape cannot broadcast to x shape");
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-bool PadAndSqueeze(const std::vector<std::vector<int64_t>>& input_shapes,
-                   const std::vector<std::vector<int64_t>>& output_shapes, std::vector<int64_t>& maximum_bro_shape,
-                   std::vector<std::vector<int64_t>>& normal_input_shapes,
-                   std::vector<std::vector<int64_t>>& normal_output_shapes)
-{
-    int64_t num_inputs = (int64_t)input_shapes.size();
-    int64_t num_outputs = (int64_t)output_shapes.size();
-    int64_t max_rank = 0;
-    for (auto& s : input_shapes)
-        max_rank = std::max(max_rank, (int64_t)s.size());
-    for (auto& s : output_shapes)
-        max_rank = std::max(max_rank, (int64_t)s.size());
-
-    auto pad = [&](const std::vector<int64_t>& s) {
-        std::vector<int64_t> p;
-        p.assign(max_rank - (int64_t)s.size(), 1);
-        p.insert(p.end(), s.begin(), s.end());
-        return p;
-    };
-    std::vector<std::vector<int64_t>> padded_in(num_inputs), padded_out(num_outputs);
-    for (int64_t i = 0; i < num_inputs; i++)
-        padded_in[i] = pad(input_shapes[i]);
-    for (int64_t i = 0; i < num_outputs; i++)
-        padded_out[i] = pad(output_shapes[i]);
-
-    maximum_bro_shape.clear();
-    normal_input_shapes.assign(num_inputs, std::vector<int64_t>());
-    normal_output_shapes.assign(num_outputs, std::vector<int64_t>());
-    for (int64_t d = 0; d < max_rank; d++) {
-        bool all_one = true;
-        int64_t max_dim = 0;
-        for (int64_t i = 0; i < num_inputs; i++) {
-            if (padded_in[i][d] != 1)
-                all_one = false;
-            max_dim = std::max(max_dim, padded_in[i][d]);
-        }
-        for (int64_t i = 0; i < num_outputs; i++) {
-            if (padded_out[i][d] != 1)
-                all_one = false;
-            max_dim = std::max(max_dim, padded_out[i][d]);
-        }
-        if (!all_one) {
-            maximum_bro_shape.push_back(max_dim);
-            for (int64_t i = 0; i < num_inputs; i++)
-                normal_input_shapes[i].push_back(padded_in[i][d]);
-            for (int64_t i = 0; i < num_outputs; i++)
-                normal_output_shapes[i].push_back(padded_out[i][d]);
-        }
-    }
-    if (maximum_bro_shape.empty()) {
-        maximum_bro_shape.push_back(1);
-        for (int64_t i = 0; i < num_inputs; i++)
-            normal_input_shapes[i].push_back(1);
-        for (int64_t i = 0; i < num_outputs; i++)
-            normal_output_shapes[i].push_back(1);
-    }
-    return true;
-}
-
-bool FindSplitAxis(const std::vector<int64_t>& max_bro_shape, int64_t ub_per_core, int64_t phys_nodes, SplitResult& out)
-{
-    int64_t per_buf_bytes = (ub_per_core / phys_nodes) & ~31LL;
-    int64_t per_buf_elems = per_buf_bytes / sizeof(float);
-    int64_t rank = (int64_t)max_bro_shape.size();
-    int64_t inner = 1;
-    for (int64_t k = rank - 1; k >= 0; k--) {
-        if (max_bro_shape[k] * inner > per_buf_elems) {
-            out.a_i = per_buf_elems / inner;
-            out.a_o = (max_bro_shape[k] + out.a_i - 1) / out.a_i;
-            int64_t rem = max_bro_shape[k] % out.a_i;
-            out.a_i_tail = (rem == 0) ? out.a_i : rem;
-            out.axis = k;
-            return true;
-        }
-        if (k == 0) {
-            out.axis = 0;
-            out.a_i = max_bro_shape[0];
-            out.a_o = 1;
-            out.a_i_tail = max_bro_shape[0];
-            return true;
-        }
-        inner *= max_bro_shape[k];
-    }
-    return true;
-}
-
-bool MultiCoreSplit(const std::vector<int64_t>& max_bro_shape, const SplitResult& ub_split, int64_t max_cores,
-                    MultiCoreResult& out)
-{
-    int64_t k = ub_split.axis, outer_prod = 1;
-    for (int64_t j = 0; j < k; j++)
-        outer_prod *= max_bro_shape[j];
-    out.total_tiles = outer_prod * ub_split.a_o;
-    out.num_cores = (out.total_tiles < max_cores) ? out.total_tiles : max_cores;
-    out.tiles_main = out.total_tiles / out.num_cores;
-    out.cores_tail = out.total_tiles % out.num_cores;
-    return true;
-}
-
-bool PrecomputeStrides(const std::vector<int64_t>& s, std::vector<int64_t>& strides)
-{
-    int64_t rank = (int64_t)s.size();
-    strides.assign(rank, 0);
-    for (int64_t d = rank - 1; d >= 0; d--) {
-        if (s[d] == 1) {
-            strides[d] = 0;
-            continue;
-        }
-        int64_t prod = 1;
-        for (int64_t j = d + 1; j < rank; j++)
-            prod *= s[j];
-        strides[d] = prod;
-    }
-    return true;
-}
-
-} // namespace acts_ulq
+#include <string>
 
 namespace optiling {
 
-using namespace acts_ulq;
+// 编译信息：coreNum/ubSize 运行时平台查询（TilingParse 模板契约：必须定义）
+struct ActsULQCompileInfo {
+    int64_t coreNum = 0;
+    uint64_t ubSize = 0;
+};
 
-static std::string Arr2String(const int64_t* arr, int64_t n)
+constexpr uint32_t ALIGN_ELEM = 128U; // 主 tile 128 元素对齐（向量对齐下限）
+constexpr size_t WORKSPACE_NUM = 1;
+constexpr size_t WS_SYS_SIZE = 0U;
+
+// 逐元素 UB 份额（字节/元素，恒双缓冲口径）：
+// fp32·浮点 mask=24；fp32·BOOL mask=18；fp16·浮点 mask=26；fp16·BOOL mask=20
+static uint32_t BytesPerElement(bool isFp16, bool maskBool)
 {
-    std::ostringstream oss;
-    oss << "[";
-    if (n > 0) {
-        for (int64_t i = 0; i < n - 1; ++i)
-            oss << arr[i] << ",";
-        oss << arr[n - 1];
+    if (isFp16) {
+        return maskBool ? 20U : 26U; // fp16：BOOL mask / 浮点 mask
     }
-    oss << "]";
-    return oss.str();
+    return maskBool ? 18U : 24U; // fp32：BOOL mask / 浮点 mask
 }
 
-template <int64_t R>
-static void LogTilingData(const char* nodeName, const ActsUlqTilingData<R>* tiling)
+// 获取平台信息：ubSize / AIV 核数（运行时查询，禁止硬编码）
+static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* ubSize, int64_t* coreNum)
 {
-    OP_LOGI(nodeName,
-            "TilingData: split.axis=%lld split.a_i=%lld split.a_o=%lld split.a_i_tail=%lld "
-            "multicore.num_cores=%lld multicore.total_tiles=%lld multicore.tiles_main=%lld "
-            "multicore.cores_tail=%lld rank=%lld per_buf_bytes=%lld per_buf_elems=%lld max_bro_shape=%s "
-            "num_inputs=%lld num_outputs=%lld fixed_min=%lld num_bits=%lld",
-            tiling->split.axis, tiling->split.a_i, tiling->split.a_o, tiling->split.a_i_tail,
-            tiling->multicore.num_cores, tiling->multicore.total_tiles, tiling->multicore.tiles_main,
-            tiling->multicore.cores_tail, tiling->rank, tiling->per_buf_bytes, tiling->per_buf_elems,
-            Arr2String(tiling->max_bro_shape, R).c_str(), tiling->num_inputs, tiling->num_outputs, tiling->fixed_min,
-            tiling->num_bits);
-
-    for (int64_t i = 0; i < tiling->num_inputs; i++) {
-        OP_LOGI(nodeName, "TilingData input[%lld]: shape=%s stride=%s", i,
-                Arr2String(tiling->input_shapes[i], R).c_str(), Arr2String(tiling->input_strides[i], R).c_str());
-    }
-    for (int64_t i = 0; i < tiling->num_outputs; i++) {
-        OP_LOGI(nodeName, "TilingData output[%lld]: shape=%s stride=%s", i,
-                Arr2String(tiling->output_shapes[i], R).c_str(), Arr2String(tiling->output_strides[i], R).c_str());
-    }
-}
-
-ActsUlqTiling::ActsUlqTiling(gert::TilingContext* ctx) : ctx_(ctx) {}
-
-ge::graphStatus ActsUlqTiling::GetShapeInfo()
-{
-    auto compileInfo = static_cast<const ActsUlqCompileInfo*>(ctx_->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(ctx_, compileInfo);
-    for (size_t i = 0; i < ctx_->GetComputeNodeInfo()->GetInputsNum(); ++i) {
-        auto shape = ctx_->GetInputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(ctx_, shape);
-        std::vector<int64_t> dims;
-        gert::Shape s = shape->GetStorageShape();
-        for (size_t d = 0; d < s.GetDimNum(); ++d)
-            dims.push_back(s.GetDim(d));
-        raw_input_shapes_.push_back(dims);
-    }
-    for (size_t i = 0; i < ctx_->GetComputeNodeInfo()->GetOutputsNum(); ++i) {
-        auto shape = ctx_->GetOutputShape(i);
-        OP_CHECK_NULL_WITH_CONTEXT(ctx_, shape);
-        std::vector<int64_t> dims;
-        gert::Shape s = shape->GetStorageShape();
-        for (size_t d = 0; d < s.GetDimNum(); ++d)
-            dims.push_back(s.GetDim(d));
-        raw_output_shapes_.push_back(dims);
-    }
-
-    PadAndSqueeze(raw_input_shapes_, raw_output_shapes_, max_bro_shape_, normal_input_shapes_, normal_output_shapes_);
-    rank_ = (int64_t)max_bro_shape_.size();
-
-    constexpr int64_t kMaxSupportedRank = 8;
-    OP_CHECK_IF(rank_ > kMaxSupportedRank,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ctx_->GetNodeName(), "x", std::to_string(rank_).c_str(),
-                                                         "rank of x must be <= 8"),
+    fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
+    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    *coreNum = ascendcPlatform.GetCoreNumAiv();
+    OP_CHECK_IF(*coreNum <= 0, OP_LOGE(context, "coreNum is invalid: %ld", static_cast<long>(*coreNum)),
                 return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName()),
-                OP_LOGE(ctx_->GetNodeName(), "check broadcast shape failed"), return ge::GRAPH_FAILED);
-
-    int64_t x_elems = 1;
-    for (auto dim : raw_input_shapes_[0]) {
-        x_elems *= dim;
-    }
-    is_empty_ = (x_elems == 0);
-
-    return GRAPH_SUCCESS;
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
+    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
 }
 
-template <int64_t R>
-ge::graphStatus ActsUlqTiling::DoTilingAndSet()
+class ActsULQTiling {
+public:
+    explicit ActsULQTiling(gert::TilingContext* context, uint64_t ubSize, int64_t coreNum)
+        : ctx_(context), coreNum_(coreNum), ubSize_(ubSize)
+    {}
+
+    ge::graphStatus DoTiling()
+    {
+        // ---- 校验四段式：段1 x 校验（dtype 白名单+元素总数域）→ 段2 clamp 标量（dtype 一致+numel==1）
+        // → 段3 输出 dtype+输出 numel==x numel → 段4 attr 值域 ----
+        ge::DataType xDtype = ge::DT_UNDEFINED;
+        int64_t xNumel = 0;
+        auto ret = ValidateX(xDtype, xNumel);
+        OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "tiling validate failed"), return ret);
+        ret = ValidateClampScalars(xDtype);
+        OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "tiling validate failed"), return ret);
+        bool maskBool = false;
+        ret = ValidateOutputs(xDtype, xNumel, maskBool);
+        OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "tiling validate failed"), return ret);
+        ret = ValidateAttrs();
+        OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "tiling validate failed"), return ret);
+
+        const bool isFp16 = (xDtype == ge::DT_FLOAT16);
+        totalElements_ = static_cast<uint64_t>(xNumel);
+
+        // ---- workspace slot 声明（即使为 0 也必须声明，否则运行时不绑定 workspace 指针）----
+        size_t* currentWorkspace = ctx_->GetWorkspaceSizes(WORKSPACE_NUM);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, currentWorkspace);
+        currentWorkspace[0] = WS_SYS_SIZE;
+
+        // ---- 空 Tensor 短路（tileCount=0、usedCore=1；kernel 入口 totalElements==0 结构短路）----
+        if (totalElements_ == 0) {
+            OP_CHECK_IF(FillTilingData(TilePlan{0, 0, 0, 0, 0, 1}) != ge::GRAPH_SUCCESS,
+                        OP_LOGE(ctx_, "fill tiling data failed"), return ge::GRAPH_FAILED);
+            ctx_->SetBlockDim(1);
+            OP_LOGI(ctx_->GetNodeName(), "ActsULQ tiling: empty tensor short-circuit (totalElements=0).");
+            return ge::GRAPH_SUCCESS;
+        }
+
+        // ---- UB/多核切分 + 填 TilingData + SetBlockDim（tilingKey 已在入口置 0：REGISTER_NONE_TILING）----
+        const TilePlan plan = ComputeTiles(ubSize_, coreNum_, totalElements_, isFp16, maskBool);
+        OP_CHECK_IF(FillTilingData(plan) != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "fill tiling data failed"),
+                    return ge::GRAPH_FAILED);
+        ctx_->SetBlockDim(static_cast<uint32_t>(plan.usedCore));
+
+        OP_LOGI(ctx_->GetNodeName(),
+                "ActsULQ tiling: totalElements=%llu tileLength=%llu tileCount=%llu usedCore=%llu bpe=%u",
+                static_cast<unsigned long long>(totalElements_), static_cast<unsigned long long>(plan.tileLength),
+                static_cast<unsigned long long>(plan.tileCount), static_cast<unsigned long long>(plan.usedCore),
+                BytesPerElement(isFp16, maskBool));
+        return ge::GRAPH_SUCCESS;
+    }
+
+private:
+    // 切分结果（纯数据，两路径共用）
+    struct TilePlan {
+        uint64_t tileLength;
+        uint64_t tileTail;
+        uint64_t tileCount;
+        uint64_t tilesPerCore;
+        uint64_t coresTail;
+        uint64_t usedCore;
+    };
+
+    // ---- 段1：x 校验（dtype 白名单{FP16,FP32} + 元素总数取数与域校验）----
+    // （框架 GetShapeSize：任一维为 0 早退 0/负维符号传播/溢出 INT64_MIN 哨兵；numel<0 统一拒
+    // ——动态占位维/未知 rank/溢出同拒；==0 走 DoTiling 空 Tensor 短路）
+    ge::graphStatus ValidateX(ge::DataType& xDtype, int64_t& xNumel)
+    {
+        const auto* xDesc = ctx_->GetInputDesc(0);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, xDesc);
+        xDtype = xDesc->GetDataType();
+        OP_CHECK_IF(xDtype != ge::DT_FLOAT16 && xDtype != ge::DT_FLOAT,
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(ctx_->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(),
+                                                          "only FLOAT16 and FLOAT are supported"),
+                    return ge::GRAPH_FAILED);
+
+        const auto* shapeStorage = ctx_->GetInputShape(0);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, shapeStorage);
+        const gert::Shape& shape = shapeStorage->GetStorageShape(); // 合轴取 storage（ND 下即原始 shape）
+        xNumel = shape.GetShapeSize();
+        OP_CHECK_IF(xNumel < 0,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(ctx_->GetNodeName(), "x", std::to_string(xNumel).c_str(),
+                                                              "element count of x must not be negative"),
+                    return ge::GRAPH_FAILED);
+        return ge::GRAPH_SUCCESS;
+    }
+
+    // ---- 段2：clamp 标量校验闭环（dtype==x 一致性 + numel==1；动态占位维 numel 为负≠1，与静态非标量/空同拒）----
+    ge::graphStatus ValidateClampScalars(ge::DataType xDtype)
+    {
+        const char* clampNames[2] = {"clamp_min", "clamp_max"};
+        for (int64_t i = 1; i <= 2; i++) {
+            const auto* clampDesc = ctx_->GetInputDesc(i);
+            OP_CHECK_NULL_WITH_CONTEXT(ctx_, clampDesc);
+            const ge::DataType clampDtype = clampDesc->GetDataType();
+            OP_CHECK_IF(clampDtype != xDtype,
+                        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                            ctx_->GetNodeName(), (std::string(clampNames[i - 1]) + " and x").c_str(),
+                            (Ops::Base::ToString(clampDtype) + " and " + Ops::Base::ToString(xDtype)).c_str(),
+                            ("dtype(" + std::string(clampNames[i - 1]) + ") must equal dtype(x)").c_str()),
+                        return ge::GRAPH_FAILED);
+        }
+
+        for (int64_t i = 1; i <= 2; i++) {
+            const auto* clampStorage = ctx_->GetInputShape(i);
+            OP_CHECK_NULL_WITH_CONTEXT(ctx_, clampStorage);
+            const gert::Shape& clampShape = clampStorage->GetStorageShape();
+            OP_CHECK_IF(clampShape.GetShapeSize() != 1,
+                        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(ctx_->GetNodeName(), clampNames[i - 1],
+                                                                  std::to_string(clampShape.GetShapeSize()).c_str(),
+                                                                  "must be scalar with size 1"),
+                        return ge::GRAPH_FAILED);
+        }
+        return ge::GRAPH_SUCCESS;
+    }
+
+    // ---- 段3：输出 dtype 防御性校验（mask 边 dtype 决定 UB 份额选择，越域拒绝）
+    // + 输出 numel==x numel（输出 shape 恒等推导由 infershape 承载，此处为 tiling 层防御：
+    // 输出 numel 为负（动态占位/未知 rank）或与 x numel 不等（双向）均拒）----
+    // y/x_clamped_loss 恒 x.dtype；mask ∈ {x.dtype, DT_BOOL} 且两 mask 一致
+    ge::graphStatus ValidateOutputs(ge::DataType xDtype, int64_t xNumel, bool& maskBool)
+    {
+        const auto* yDesc = ctx_->GetOutputDesc(0);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, yDesc);
+        OP_CHECK_IF(yDesc->GetDataType() != xDtype,
+                    OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                        ctx_->GetNodeName(), "y and x",
+                        (Ops::Base::ToString(yDesc->GetDataType()) + " and " + Ops::Base::ToString(xDtype)).c_str(),
+                        "output y dtype must match x dtype"),
+                    return ge::GRAPH_FAILED);
+        const auto* maskMinDesc = ctx_->GetOutputDesc(1);
+        const auto* maskMaxDesc = ctx_->GetOutputDesc(2);
+        const auto* lossDesc = ctx_->GetOutputDesc(3);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, maskMinDesc);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, maskMaxDesc);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, lossDesc);
+        OP_CHECK_IF(lossDesc->GetDataType() != xDtype,
+                    OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                        ctx_->GetNodeName(), "x_clamped_loss and x",
+                        (Ops::Base::ToString(lossDesc->GetDataType()) + " and " + Ops::Base::ToString(xDtype)).c_str(),
+                        "output x_clamped_loss dtype must match x dtype"),
+                    return ge::GRAPH_FAILED);
+        // mask 边 dtype 已由 graph InferDataType 具体化（未声明→x.dtype），tiling 不做默认补齐；
+        // 异常 UNDEFINED 走下方一致性/域校验拒绝
+        ge::DataType maskMinDtype = maskMinDesc->GetDataType();
+        ge::DataType maskMaxDtype = maskMaxDesc->GetDataType();
+        OP_CHECK_IF(maskMinDtype != maskMaxDtype,
+                    OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                        ctx_->GetNodeName(), "clamp_min_mask and clamp_max_mask",
+                        (Ops::Base::ToString(maskMinDtype) + " and " + Ops::Base::ToString(maskMaxDtype)).c_str(),
+                        "mask outputs dtype must be consistent"),
+                    return ge::GRAPH_FAILED);
+        // tiling 只区分「BOOL/浮点」两种 UB 份额（IO dtype 组合的合法性由注册面约束）；
+        // 这里仅防御 UB 份额越域值（如 INT32），不强制浮点 mask 与 x 同宽。
+        const bool maskIsFloat = (maskMinDtype == ge::DT_FLOAT || maskMinDtype == ge::DT_FLOAT16);
+        OP_CHECK_IF(maskMinDtype != ge::DT_BOOL && !maskIsFloat,
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(ctx_->GetNodeName(), "clamp_min_mask",
+                                                          Ops::Base::ToString(maskMinDtype).c_str(),
+                                                          "mask output dtype must be a float dtype or DT_BOOL"),
+                    return ge::GRAPH_FAILED);
+        maskBool = (maskMinDtype == ge::DT_BOOL);
+
+        const char* outputNames[4] = {"y", "clamp_min_mask", "clamp_max_mask", "x_clamped_loss"};
+        for (int64_t i = 0; i < 4; i++) {
+            const auto* outStorage = ctx_->GetOutputShape(i);
+            OP_CHECK_NULL_WITH_CONTEXT(ctx_, outStorage);
+            const gert::Shape& outShape = outStorage->GetStorageShape();
+            const int64_t outNumel = outShape.GetShapeSize();
+            OP_CHECK_IF(outNumel != xNumel,
+                        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(ctx_->GetNodeName(), outputNames[i],
+                                                                  std::to_string(outNumel).c_str(),
+                                                                  "output element count must equal element count of x"),
+                        return ge::GRAPH_FAILED);
+        }
+        return ge::GRAPH_SUCCESS;
+    }
+
+    // ---- attr 校验（num_bits 值域 + fixed_min 下沉）----
+    ge::graphStatus ValidateAttrs()
+    {
+        const auto* attrs = ctx_->GetAttrs();
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, attrs);
+        const auto* fixedMinAttr = attrs->GetAttrPointer<bool>(0);
+        const auto* numBitsAttr = attrs->GetAttrPointer<int64_t>(1);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, fixedMinAttr);
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, numBitsAttr);
+        OP_CHECK_IF(
+            *numBitsAttr != 8,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(ctx_->GetNodeName(), "num_bits", std::to_string(*numBitsAttr).c_str(),
+                                                  "num_bits only supports 8"),
+            return ge::GRAPH_FAILED);
+        fixedMin_ = (*fixedMinAttr) ? 1U : 0U;
+        return ge::GRAPH_SUCCESS;
+    }
+
+    // ---- 纯切分计算（bpe→ubTileCap→tileLength→tileCount/tail→多核均摊）----
+    static TilePlan ComputeTiles(uint64_t ubSize, int64_t coreNum, uint64_t totalElements, bool isFp16, bool maskBool)
+    {
+        const uint32_t bpe = BytesPerElement(isFp16, maskBool);
+        const uint64_t ubTileCap = ubSize / bpe;
+        uint64_t tileLength = std::min<uint64_t>(ubTileCap, totalElements) / ALIGN_ELEM * ALIGN_ELEM;
+        if (tileLength == 0) {
+            tileLength = std::min<uint64_t>(ubTileCap, static_cast<uint64_t>(ALIGN_ELEM)); // 退化保护
+        }
+        const uint64_t tileCount = (totalElements + tileLength - 1) / tileLength;
+        const uint64_t tileTail = totalElements - (tileCount - 1) * tileLength;
+        const uint64_t usedCore = std::max<uint64_t>(1, std::min<uint64_t>(coreNum, tileCount));
+        const uint64_t tilesPerCore = tileCount / usedCore;
+        const uint64_t coresTail = tileCount % usedCore;
+        return TilePlan{tileLength, tileTail, tileCount, tilesPerCore, coresTail, usedCore};
+    }
+
+    // ---- 填 TilingData（基础字段 + 切分字段，两路径共用）----
+    ge::graphStatus FillTilingData(const TilePlan& plan)
+    {
+        auto* td = ctx_->GetTilingData<ActsULQTilingData>();
+        OP_CHECK_NULL_WITH_CONTEXT(ctx_, td);
+        td->totalElements = static_cast<uint32_t>(totalElements_);
+        td->fixedMin = fixedMin_;
+        td->numBits = 8U;
+        td->tileLength = static_cast<uint32_t>(plan.tileLength);
+        td->tileTail = static_cast<uint32_t>(plan.tileTail);
+        td->tileCount = static_cast<uint32_t>(plan.tileCount);
+        td->tilesPerCore = static_cast<uint32_t>(plan.tilesPerCore);
+        td->coresTail = static_cast<uint32_t>(plan.coresTail);
+        td->usedCoreNum = static_cast<uint32_t>(plan.usedCore);
+        return ge::GRAPH_SUCCESS;
+    }
+
+private:
+    gert::TilingContext* ctx_ = nullptr;
+    int64_t coreNum_ = 0;
+    uint64_t ubSize_ = 0;
+    uint64_t totalElements_ = 0;
+    uint32_t fixedMin_ = 0;
+};
+
+static ge::graphStatus ActsULQTilingParse([[maybe_unused]] gert::TilingParseContext* context)
 {
-    auto* tiling = ctx_->GetTilingData<ActsUlqTilingData<R>>();
-    OP_CHECK_NULL_WITH_CONTEXT(ctx_, tiling);
-
-    auto* compileInfo = static_cast<const ActsUlqCompileInfo*>(ctx_->GetCompileInfo());
-    int64_t ub_per_core = (int64_t)compileInfo->ubSize;
-
-    const gert::Tensor* inputTensor = ctx_->GetInputTensor(0);
-    bool is_fp16 = (inputTensor != nullptr && inputTensor->GetDataType() == ge::DataType::DT_FLOAT16);
-    int64_t phys_nodes = is_fp16 ? kTotalBufsFp16 : kPhysNodes;
-
-    int64_t per_buf_bytes = (ub_per_core / phys_nodes) & ~31LL;
-
-    if (is_empty_) {
-        tiling->split.axis = 0;
-        tiling->split.a_i = 0;
-        tiling->split.a_o = 0;
-        tiling->split.a_i_tail = 0;
-        tiling->multicore.num_cores = 1;
-        tiling->multicore.total_tiles = 0;
-        tiling->multicore.tiles_main = 0;
-        tiling->multicore.cores_tail = 0;
-    } else {
-        FindSplitAxis(max_bro_shape_, ub_per_core, phys_nodes, tiling->split);
-        MultiCoreSplit(max_bro_shape_, tiling->split, (int64_t)compileInfo->coreNum, tiling->multicore);
-    }
-    tiling->per_buf_bytes = per_buf_bytes;
-    tiling->per_buf_elems = per_buf_bytes / sizeof(float);
-
-    int64_t num_in = (int64_t)normal_input_shapes_.size();
-    int64_t num_out = (int64_t)normal_output_shapes_.size();
-    std::vector<std::vector<int64_t>> in_strides(num_in), out_strides(num_out);
-    for (int64_t i = 0; i < num_in; i++)
-        PrecomputeStrides(normal_input_shapes_[i], in_strides[i]);
-    for (int64_t i = 0; i < num_out; i++)
-        PrecomputeStrides(normal_output_shapes_[i], out_strides[i]);
-
-    tiling->rank = rank_;
-    int64_t delta = R - rank_;
-
-    for (int64_t d = 0; d < delta; d++)
-        tiling->max_bro_shape[d] = 1;
-    for (int64_t d = 0; d < rank_; d++)
-        tiling->max_bro_shape[d + delta] = max_bro_shape_[d];
-
-    tiling->split.axis += delta;
-
-    tiling->num_inputs = num_in;
-    tiling->num_outputs = num_out;
-
-    for (int64_t i = 0; i < num_in; i++) {
-        for (int64_t d = 0; d < delta; d++) {
-            tiling->input_shapes[i][d] = 1;
-            tiling->input_strides[i][d] = 0;
-        }
-        for (int64_t d = 0; d < rank_; d++) {
-            tiling->input_shapes[i][d + delta] = normal_input_shapes_[i][d];
-            tiling->input_strides[i][d + delta] = in_strides[i][d];
-        }
-    }
-    for (int64_t i = num_in; i < kMaxInputSlots; i++)
-        for (int64_t d = 0; d < R; d++) {
-            tiling->input_shapes[i][d] = 1;
-            tiling->input_strides[i][d] = 0;
-        }
-
-    for (int64_t i = 0; i < num_out; i++) {
-        for (int64_t d = 0; d < delta; d++) {
-            tiling->output_shapes[i][d] = 1;
-            tiling->output_strides[i][d] = 0;
-        }
-        for (int64_t d = 0; d < rank_; d++) {
-            tiling->output_shapes[i][d + delta] = normal_output_shapes_[i][d];
-            tiling->output_strides[i][d + delta] = out_strides[i][d];
-        }
-    }
-    for (int64_t i = num_out; i < kMaxOutputSlots; i++)
-        for (int64_t d = 0; d < R; d++) {
-            tiling->output_shapes[i][d] = 1;
-            tiling->output_strides[i][d] = 0;
-        }
-
-    const gert::RuntimeAttrs* attrs = ctx_->GetAttrs();
-    if (attrs != nullptr) {
-        const bool* fixed_min_ptr = attrs->GetBool(0);
-        tiling->fixed_min = (fixed_min_ptr != nullptr) ? static_cast<int64_t>(*fixed_min_ptr) : 0;
-        const int64_t* num_bits_ptr = attrs->GetInt(1);
-        tiling->num_bits = (num_bits_ptr != nullptr) ? *num_bits_ptr : 8;
-    } else {
-        tiling->fixed_min = 0;
-        tiling->num_bits = 8;
-    }
-
-    ctx_->SetBlockDim(is_empty_ ? 1 : tiling->multicore.num_cores);
-    LogTilingData<R>(ctx_->GetNodeName(), tiling);
-
-    return GRAPH_SUCCESS;
+    // 编译信息占位（模板契约：必须定义，入图场景依赖）；实际平台查询在 TilingFunc 内进行
+    return ge::GRAPH_SUCCESS;
 }
 
-ge::graphStatus ActsUlqTiling::RunTiling()
+static ge::graphStatus ActsULQTilingFunc(gert::TilingContext* context)
 {
-    ge::graphStatus ret = GetShapeInfo();
-    if (ret != GRAPH_SUCCESS)
-        return ret;
-
-    int64_t mapped = (rank_ <= 4) ? 4 : 8;
-    if (mapped == 4) {
-        ret = DoTilingAndSet<4>();
-        ctx_->SetTilingKey(GET_TPL_TILING_KEY(ACTS_ULQ_RANK_4));
-    } else {
-        ret = DoTilingAndSet<8>();
-        ctx_->SetTilingKey(GET_TPL_TILING_KEY(ACTS_ULQ_RANK_8));
+    // nullptr 守卫
+    if (context == nullptr) {
+        OP_LOGE("ActsULQ", "tiling context is nullptr");
+        return ge::GRAPH_FAILED;
     }
-    return ret;
+    context->SetTilingKey(0);
+    uint64_t ubSize = 0;
+    int64_t coreNum = 0;
+    if (GetPlatformInfo(context, &ubSize, &coreNum) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    ActsULQTiling tiling(context, ubSize, coreNum);
+    return tiling.DoTiling();
 }
 
-static ge::graphStatus TilingFuncActsUlq(gert::TilingContext* context)
-{
-    OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
-    ActsUlqTiling tiling(context);
-    auto ret = tiling.RunTiling();
-    if (ret != GRAPH_SUCCESS)
-        return ret;
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    uint32_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
-    size_t* workspaces = context->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
-    workspaces[0] = sysWorkspaceSize;
-    return GRAPH_SUCCESS;
-}
-
-ge::graphStatus TilingPrepareForActsUlq(gert::TilingParseContext* context)
-{
-    fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
-    auto compileInfo = context->GetCompiledInfo<ActsUlqCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
-    auto ap = platform_ascendc::PlatformAscendC(platformInfo);
-    compileInfo->coreNum = ap.GetCoreNumAiv();
-    ap.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);
-    return GRAPH_SUCCESS;
-}
-
-IMPL_OP_OPTILING(ActsULQ).Tiling(TilingFuncActsUlq).TilingParse<ActsUlqCompileInfo>(TilingPrepareForActsUlq);
+IMPL_OP_OPTILING(ActsULQ).Tiling(ActsULQTilingFunc).TilingParse<ActsULQCompileInfo>(ActsULQTilingParse);
 
 } // namespace optiling
