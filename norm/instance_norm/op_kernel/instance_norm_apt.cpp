@@ -37,28 +37,33 @@ extern "C" __global__ __aicore__ void instance_norm(GM_ADDR x, GM_ADDR gamma, GM
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
     REGISTER_TILING_DEFAULT(InstanceNormARFullReduceTilingData);
     if (TILING_KEY_IS(TILINGKEY_AR_FULL_REDUCE)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 200000", InstanceNormARFullReduceTilingData);
         GET_TILING_DATA_WITH_STRUCT(InstanceNormARFullReduceTilingData, tilingData, tiling);
         InstanceNormARFullReduce<DTYPE_X, DTYPE_BETA, DTYPE_MEAN> op(&tilingData);
         op.Init(x, gamma, beta, y, mean_out, variance_out);
         op.Process();
     } else if (TILING_KEY_IS(TILINGKEY_AR_WELFORD)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 300000", InstanceNormARWelfordTilingData);
         GET_TILING_DATA_WITH_STRUCT(InstanceNormARWelfordTilingData, tilingData, tiling);
         InstanceNormARWelford<DTYPE_X, DTYPE_BETA, DTYPE_MEAN> op(&tilingData);
         op.Init(x, gamma, beta, y, mean_out, variance_out);
         op.Process();
     } else if (TILING_KEY_IS(TILINGKEY_ARA_FULL_REDUCE)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 400000", InstanceNormARAFullReduceTilingData);
         GET_TILING_DATA_WITH_STRUCT(InstanceNormARAFullReduceTilingData, tiling_data_in, tiling);
         const InstanceNormARAFullReduceTilingData* __restrict tilingData = &tiling_data_in;
         InstanceNormARAFullReduce<DTYPE_X, DTYPE_BETA, DTYPE_MEAN> op(tilingData);
         op.Init(x, gamma, beta, y, mean_out, variance_out);
         op.Process();
     } else if (TILING_KEY_IS(TILINGKEY_ARA_WELFORD)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 500000", InstanceNormARAWelfordTilingData);
         GET_TILING_DATA_WITH_STRUCT(InstanceNormARAWelfordTilingData, tiling_data_in, tiling);
         const InstanceNormARAWelfordTilingData* __restrict tilingData = &tiling_data_in;
         InstanceNormARAWelford<DTYPE_X, DTYPE_BETA, DTYPE_MEAN> op(tilingData);
         op.Init(x, gamma, beta, y, mean_out, variance_out);
         op.Process();
     } else if (TILING_KEY_IS(TILINGKEY_REDUCE_EMPTY)) {
+        REGISTER_TILING_FOR_TILINGKEY("TILING_KEY_VAR == 50000", InstanceNormReduceEmptyTilingData);
         GET_TILING_DATA_WITH_STRUCT(InstanceNormReduceEmptyTilingData, tilingData, tiling);
         InstanceNormReduceEmpty<DTYPE_MEAN> op(&tilingData);
         op.Init(mean_out, variance_out);
