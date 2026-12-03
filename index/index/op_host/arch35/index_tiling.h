@@ -22,12 +22,6 @@
 
 namespace optiling {
 
-// view 输入按逻辑 shape 计算，避免把底层 storage 形状误用于索引与输出大小。
-inline const gert::Shape& GetIndexShape(const gert::StorageShape* shape, bool isView)
-{
-    return isView ? shape->GetShape() : shape->GetStorageShape();
-}
-
 struct IndexCompileInfo {
     int32_t task_align;
     int32_t core_num;

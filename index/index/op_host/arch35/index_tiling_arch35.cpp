@@ -77,7 +77,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     // get input shape & input shape's dim num
     auto const inShape = context_->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inShape);
-    auto const inShapeVal = GetIndexShape(inShape, context_->InputIsView(0));
+    auto const inShapeVal = inShape->GetStorageShape();
     inputLength_ = inShapeVal.GetShapeSize();
     const size_t inputRank = inShapeVal.GetDimNum();
     inputDimNum_ = inputRank;
@@ -118,7 +118,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     indexedSizesNum_ = static_cast<uint32_t>(indexedSizesNum);
     auto curIndexShape = context_->GetDynamicInputShape(paramIndicesIdx, 0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, curIndexShape);
-    auto const indexSizeVal = GetIndexShape(curIndexShape, context_->InputIsView(paramIndicesIdx));
+    auto const indexSizeVal = curIndexShape->GetStorageShape();
     indexLength_ = indexSizeVal.GetShapeSize();
     // the length of index tensor since they shoud be the same for every dim
     OP_LOGD("IndexSimt", "indices number: %d, index length: %lu", indicesNum, indexLength_);
