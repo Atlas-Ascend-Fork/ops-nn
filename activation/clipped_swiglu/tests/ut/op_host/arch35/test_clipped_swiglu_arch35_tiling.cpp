@@ -25,6 +25,7 @@
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
 #include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "ut_op_util.h"
 #include "platform/platform_infos_def.h"
 #include "register/op_impl_registry.h"
@@ -52,6 +53,8 @@ static const string kArch35CompileInfoStr = R"({
 })";
 
 struct Arch35TilingFakerOptions {
+    enum class MissingShape { NONE, DECLARED_X, DECLARED_Y };
+    MissingShape missingShape = MissingShape::NONE;
     bool setPlatform = true;   // tiling上下文是否设置PlatformInfo
     bool setTilingData = true; // 是否设置TilingData
     bool setWorkspace = true;  // 是否设置Workspace
@@ -166,6 +169,17 @@ static void RunArch35TilingCase(const initializer_list<int64_t>& xDims, const in
                                                                                     intrinsics);
     }
 
+    if (opt.missingShape != Arch35TilingFakerOptions::MissingShape::NONE) {
+        const bool isX = opt.missingShape == Arch35TilingFakerOptions::MissingShape::DECLARED_X;
+        ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+        // Clear only the shape slot; omitting the tensor from the faker can change its descriptor too.
+        auto index = isX ? 0U : tiling_context->GetComputeNodeInfo()->GetInputsNum();
+        auto slot = holder.GetContext<gert::KernelContext>()->MutableInput(index);
+        ASSERT_NE(slot, nullptr);
+        ASSERT_FALSE(slot->HasDeleter());
+        slot->Set(nullptr, nullptr);
+        ASSERT_NE(isX ? tiling_context->GetInputDesc(0) : tiling_context->GetOutputDesc(0), nullptr);
+    }
     EXPECT_EQ(tiling_func(tiling_context), expected);
 }
 
@@ -367,6 +381,25 @@ TEST_F(ClippedSwigluArch35TilingTest, arch35_x_shape_null_failed)
     opt.xShapeNull = true;
     RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
                         ge::GRAPH_FAILED, opt);
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, declared_input_or_output_missing_storage_shape)
+{
+    using MissingShape = Arch35TilingFakerOptions::MissingShape;
+    auto& manager = ErrorManager::GetInstance();
+    for (const auto missing : {MissingShape::DECLARED_X, MissingShape::DECLARED_Y}) {
+        Arch35TilingFakerOptions opt;
+        opt.missingShape = missing;
+        manager.GetRawErrorMessages();
+        RunArch35TilingCase({2, 32}, nullptr, {2, 16}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
+                            ge::GRAPH_FAILED, opt);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        EXPECT_EQ(errors[0].error_id, "EZ1008");
+        EXPECT_EQ(errors[0].args_map.at("reason"), missing == MissingShape::DECLARED_X ?
+                                                       "Missing tiling storage shape for input x" :
+                                                       "Missing tiling storage shape for output y");
+    }
 }
 
 TEST_F(ClippedSwigluArch35TilingTest, arch35_group_desc_null_failed)
