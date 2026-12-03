@@ -284,7 +284,7 @@ ge::graphStatus ScatterUpdateTiling::CheckShapeForHif4()
     if (varDtype_ != Ops::NN::DT_HIFLOAT4) {
         return ge::GRAPH_SUCCESS;
     }
-    if (varShape_[1] % DOUBLE != 0 && varStride_ % DOUBLE != 0) {
+    if (varShape_[1] % DOUBLE != 0 || varStride_ % DOUBLE != 0) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "varShape", std::to_string(varShape_[1]).c_str(),
                                               "The size of vars in each line must be an even number when dtype of var "
                                               "is hifloat4.");
