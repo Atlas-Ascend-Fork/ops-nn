@@ -47,9 +47,18 @@
   $$
 
   $$
-  out = grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)} \\
-  out = mean(grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)}) \ if \ reduction = mean
+  \begin{aligned}
+  grad\_input &= grad\_output \cdot weight \cdot \frac {x-target}{x(1-x)} \\
+  out &=
+  \begin{cases}
+  grad\_input & \text{if reduction = 0 (none)} \\
+  \frac{1}{N} \cdot grad\_input & \text{if reduction = 1 (mean)} \\
+  grad\_input & \text{if reduction = 2 (sum)}
+  \end{cases}
+  \end{aligned}
   $$
+
+  其中$N$为self展开后的元素总数。mean分支为逐元素缩放（输出shape不变），sum分支与none完全相同（无聚合操作）；分母$x(1-x)$按约束说明钳位到最小值$1e-12$。
 
 ## 函数原型
 
@@ -127,7 +136,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>样本的标签值。数据类型需要与其他参数一起转换到promotion类型。</td>
       <td>shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>需要与self保持一致。</td>
+      <td>ND</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -137,7 +146,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>结果的权重。</td>
       <td><ul><li>shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</li><li>当weightOptional为空时，需要以self的shape创建一个全1的Tensor。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
-      <td>需要与self保持一致。</td>
+      <td>ND</td>
       <td>0-8</td>
       <td>√</td>
     </tr>
@@ -145,7 +154,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>reduction（int64_t）</td>
       <td>输入</td>
       <td>表示对二元交叉熵反向求梯度计算结果做的reduce操作。</td>
-      <td><ul>仅支持0(none),1(mean),2(sum)三个值：<li>0表示不做任何操作。</li><li>1表示对结果取平均值。</li><li>2表示对结果求和。</li></ul></td>
+      <td><ul>仅支持0(none),1(mean),2(sum)三个值：<li>0表示不做任何操作。</li><li>1表示输出逐元素乘以1/N（N为self展开后的元素总数，输出shape不变）。</li><li>2表示与none完全相同（无聚合操作）。</li></ul></td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -154,7 +163,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
     <tr>
       <td>out（aclTensor*）</td>
       <td>输出</td>
-      <td>存储梯度计算结果，shape与self相同。</td>
+      <td>存储梯度计算结果。计算结果为self、target、gradOutput广播后的逐元素梯度；aclnn入口要求out的shape与self完全相同（不匹配返回错误码161002）。</td>
       <td>-</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>-</td>
@@ -189,9 +198,9 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
     <!-- end id7 -->
 
-- **返回值**
+- **返回值：**
 
-  aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
+  aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   第一段接口完成入参校验，出现以下场景时报错：
     <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
@@ -212,9 +221,9 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>传入的gradOutput、self、target、out为空指针。</td>
       </tr>
       <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
-      <td>gradOutput、self、target、weightOptional的数据类型不在支持的范围内。</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>gradOutput、self、target、weightOptional或out的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
       <td>self为标量，gradOutput为非标量的场景不在支持范围内。</td>
@@ -223,13 +232,21 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
       <td>gradOutput、target和weightOptional的shape不能<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</td>
       </tr>
       <tr>
+      <td>out的shape与self的shape不匹配。</td>
+      </tr>
+      <tr>
+      <td>self、target、weightOptional的数据格式不一致。</td>
+      </tr>
+      <tr>
       <td>reduction的值非0、1、2三值之一。</td>
       </tr>
       <tr>
-      <td>gradOutput、self、target、weightOptional的shape维度大于8。</td>
+      <td>gradOutput、self、target、weightOptional或out的shape维度大于8。</td>
       </tr>
     </tbody>
     </table>
+
+> 注：self为空Tensor（shape任一维为0）时，上表中"out的shape与self的shape不匹配"、"gradOutput、target和weightOptional的shape不能broadcast到self的shape"两场景不校验——接口跳过shape关系校验并提前返回成功，详见约束说明"空Tensor行为"。
 
 ## aclnnBinaryCrossEntropyBackward
 
@@ -278,6 +295,32 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
 - 确定性计算：
   - aclnnBinaryCrossEntropyBackward默认确定性实现。
+
+- 数值稳定性与值域：
+  - 为避免除零，计算公式中的分母x(1-x)被钳位到最小值1e-12。
+  - 虽然数学公式期望x∈[0,1]和target∈{0,1}，但实现不校验输入值域，用户应确保输入在合理范围内以避免未定义行为。
+
+- 输入输出约束：
+  - 空Tensor行为（依输入角色而不同）：
+    - self为空Tensor时：aclnn接口跳过全部shape关系校验（out与self的shape等价约束、gradOutput/target/weightOptional到self的broadcast约束均不校验，错误码表中对应161002场景不触发），置workspaceSize为0并提前返回ACLNN_SUCCESS，不执行计算，out内容保持未初始化。
+    - self非空而gradOutput/target/weightOptional任一为空Tensor时：因broadcast等值校验失败被拒绝（错误码161002）。
+    - 图模式reduction=mean且输出含0值维度时：tiling阶段报错。
+  - 输出dtype与self保持一致（与gradOutput/target/weightOptional的dtype无关）。
+  - 计算结果为self、target、gradOutput广播后的逐元素梯度，reduction属性不改变输出shape；aclnn入口要求out的shape与self完全相同（不匹配返回错误码161002）。
+  - self、target、weightOptional的数据格式需保持一致（gradOutput的数据格式不校验）。
+
+- 动态shape/rank支持：
+  - 支持动态shape（shape中包含-1标记表示运行时确定的维度）。
+  - 支持动态rank（shape=[-2]标记表示运行时确定的秩）。
+  - 各输入张量的shape维度边界为[0, INT64_MAX]。
+
+- weightOptional缺省行为：
+  - 当weightOptional为空指针时，视为权重全为1。
+
+- 框架路由约束（PyTorch eager模式）：
+  - 通过PyTorch eager路由调用时，torch_npu根据张量维度数推断存储格式。
+  - 若self的秩(rank）高于gradOutput/target的秩，且存在广播关系，可能因格式不一致被拒绝（ACLNN错误码161002："Format of self and target can't be different"）。
+  - 建议在PyTorch调用路径中确保self、gradOutput、target的秩一致，或显式指定存储格式以避免此问题。
 
 ## 调用示例
 

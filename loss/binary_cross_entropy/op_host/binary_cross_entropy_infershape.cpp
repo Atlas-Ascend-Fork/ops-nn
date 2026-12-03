@@ -42,6 +42,21 @@ static ge::graphStatus InferDataType4BinaryCrossEntropy(gert::InferDataTypeConte
     }
     OP_LOGD(context->GetNodeName(), "InferDataType4BinaryCrossEntropy enter");
     auto inputXDtype = context->GetInputDataType(0);
+    auto inputYDtype = context->GetInputDataType(1);
+    if (inputXDtype != ge::DT_UNDEFINED && inputYDtype != ge::DT_UNDEFINED && inputYDtype != inputXDtype) {
+        std::string dtypeMsg = Ops::Base::ToString(inputXDtype) + " and " + Ops::Base::ToString(inputYDtype);
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x and y", dtypeMsg.c_str(),
+                                               "x and y should have the same dtype");
+        return ge::GRAPH_FAILED;
+    }
+    // weight 为 OPTIONAL_INPUT：未连接时 GetOptionalInputDataType 返回 DT_UNDEFINED，跳过校验
+    auto inputWeightDtype = context->GetOptionalInputDataType(2);
+    if (inputWeightDtype != ge::DT_UNDEFINED && inputWeightDtype != inputXDtype) {
+        std::string dtypeMsg = Ops::Base::ToString(inputXDtype) + " and " + Ops::Base::ToString(inputWeightDtype);
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x and weight", dtypeMsg.c_str(),
+                                               "x and weight should have the same dtype");
+        return ge::GRAPH_FAILED;
+    }
     context->SetOutputDataType(0, inputXDtype);
     OP_LOGD(context->GetNodeName(), "set BinaryCrossEntropy output dtype: %s",
             Ops::Base::ToString(inputXDtype).c_str());

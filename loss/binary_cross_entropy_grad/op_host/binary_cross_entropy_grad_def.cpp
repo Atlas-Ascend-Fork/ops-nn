@@ -24,14 +24,30 @@ class BinaryCrossEntropyGrad : public OpDef {
 public:
     explicit BinaryCrossEntropyGrad(const char* name) : OpDef(name)
     {
-        this->Input("x").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).UnknownShapeFormat(dataFormat);
-        this->Input("y").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).UnknownShapeFormat(dataFormat);
+        this->Input("x")
+            .ParamType(REQUIRED)
+            .DataType(dataType)
+            .Format(dataFormat)
+            .UnknownShapeFormat(dataFormat)
+            .AutoContiguous();
+        this->Input("y")
+            .ParamType(REQUIRED)
+            .DataType(dataType)
+            .Format(dataFormat)
+            .UnknownShapeFormat(dataFormat)
+            .AutoContiguous();
         this->Input("grad_output")
             .ParamType(REQUIRED)
             .DataType(dataType)
             .Format(dataFormat)
-            .UnknownShapeFormat(dataFormat);
-        this->Input("weight").ParamType(OPTIONAL).DataType(dataType).Format(dataFormat).UnknownShapeFormat(dataFormat);
+            .UnknownShapeFormat(dataFormat)
+            .AutoContiguous();
+        this->Input("weight")
+            .ParamType(OPTIONAL)
+            .DataType(dataType)
+            .Format(dataFormat)
+            .UnknownShapeFormat(dataFormat)
+            .AutoContiguous();
         this->Output("output").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).UnknownShapeFormat(dataFormat);
         this->Attr("reduction").AttrType(OPTIONAL).String("mean");
 

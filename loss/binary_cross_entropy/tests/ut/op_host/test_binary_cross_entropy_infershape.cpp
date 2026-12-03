@@ -113,3 +113,49 @@ TEST_F(binary_cross_entropy, binary_cross_entropy_infershape_diff_test_none)
     gert::Shape expectedOutputShape = {16, 8, 375};
     ASSERT_EQ(Ops::Base::ToString(*outputDesc), Ops::Base::ToString(expectedOutputShape));
 }
+
+static void DoBceInferDataTypeCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataType weightDtype, bool hasWeight,
+                                   ge::graphStatus expectedStatus)
+{
+    auto dataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BinaryCrossEntropy")->infer_datatype;
+    ASSERT_NE(dataTypeFunc, nullptr);
+    ge::DataType outputDtype = xDtype;
+
+    auto holder = gert::InferDataTypeContextFaker()
+                      .IrInputNum(hasWeight ? 3 : 2)
+                      .NodeIoNum(hasWeight ? 3 : 2, 1)
+                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, outputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputDataTypes(hasWeight ? std::vector<void*>{&xDtype, &yDtype, &weightDtype} :
+                                                  std::vector<void*>{&xDtype, &yDtype})
+                      .OutputDataTypes({&outputDtype})
+                      .Build();
+    gert::InferDataTypeContext* context = holder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_NE(context, nullptr);
+    EXPECT_EQ(dataTypeFunc(context), expectedStatus);
+}
+
+// 正向：x/y/weight dtype 一致，输出 dtype 传播 x
+TEST_F(binary_cross_entropy, binary_cross_entropy_inferdatatype_consistent_success)
+{
+    DoBceInferDataTypeCase(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, true, ge::GRAPH_SUCCESS);
+}
+
+// 正向：weight 未连接（IrInputNum=2）时跳过 weight 校验
+TEST_F(binary_cross_entropy, binary_cross_entropy_inferdatatype_no_weight_success)
+{
+    DoBceInferDataTypeCase(ge::DT_BF16, ge::DT_BF16, ge::DT_BF16, false, ge::GRAPH_SUCCESS);
+}
+
+// 负向：x 与 y dtype 不一致应被 InferDataType 拒绝（GE 图路径入口）
+TEST_F(binary_cross_entropy, binary_cross_entropy_inferdatatype_mismatch_x_y)
+{
+    DoBceInferDataTypeCase(ge::DT_BF16, ge::DT_FLOAT, ge::DT_FLOAT, false, ge::GRAPH_FAILED);
+}
+
+// 负向：weight dtype 与 x 不一致应被 InferDataType 拒绝
+TEST_F(binary_cross_entropy, binary_cross_entropy_inferdatatype_mismatch_weight)
+{
+    DoBceInferDataTypeCase(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT16, true, ge::GRAPH_FAILED);
+}

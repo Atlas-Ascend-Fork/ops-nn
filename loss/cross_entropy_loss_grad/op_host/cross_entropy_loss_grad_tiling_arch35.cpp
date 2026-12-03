@@ -149,6 +149,8 @@ void CrossEntropyLossGradRegbaseTiling::InitSplitInfo()
     ceLossGradRegbaseTiling->frontRowNum = frontRowNum;
     ceLossGradRegbaseTiling->tailRowNum = tailRowNum;
     tilingContext->SetBlockDim(static_cast<uint64_t>(numBlocks));
+    // kernel 跨核归约使用 SyncAll，需设置为 batch mode，所有核同时启动
+    tilingContext->SetScheduleMode(1);
 }
 
 ge::graphStatus CrossEntropyLossGradRegbaseTiling::GetPlatform()
@@ -252,6 +254,14 @@ void CrossEntropyLossGradRegbaseTiling::CELossGradCoreSplitInfo()
     }
     targetCastSize = Ops::Base::CeilAlign(frontRowNum * FP32_INT32_DTYPE_SIZE, blockSize);
     ignoreSize = Ops::Base::CeilAlign(frontRowNum * FP32_INT32_DTYPE_SIZE, blockSize);
+    // ComputeIgnoreMask 每轮以整向量 LoadAlign 读取 inQueTarget_、StoreAlign 写入 ignoreSelect，
+    // 访存宽度均为一根向量寄存器(vectorLength 字节)且地址按 loop*vfLen 步进，
+    // 因此缓冲必须按向量宽度向上对齐，否则末轮整向量访存越界。
+    targetSize = Ops::Base::CeilAlign(targetSize, static_cast<int64_t>(vectorLength));
+    // ignoreSelect 的地址步长为 vfLen(T2) 个 float：int32 时步长等于向量宽，
+    // int64 时步长小于向量宽、相邻两轮写入交叠，末轮需再补 (向量宽 - 步长)。
+    const int64_t storeStride = static_cast<int64_t>(vectorLength / targetDtypeSize) * FP32_INT32_DTYPE_SIZE;
+    ignoreSize = Ops::Base::CeilAlign(ignoreSize, storeStride) + (static_cast<int64_t>(vectorLength) - storeStride);
     smoothSize = ceLossGradRegbaseTiling->labelSmoothing >= 0 ? targetCastSize : 0;
 
     auto weightTensor = tilingContext->GetOptionalInputTensor(INPUT_WEIGHT_IDX);

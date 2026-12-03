@@ -33,7 +33,7 @@
   $$
 
   $$
-  loss=\begin{cases}\sum_{n=1}^N\frac{1}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}}l_n,&\text{if reductionOptional = ‘mean’} \\\sum_{n=1}^Nl_n,&\text {if reductionOptional = ‘sum’}\\\{l_0,l_1,...,l_n\},&\text{if reductionOptional = ‘None’}\end{cases}
+  loss=\begin{cases}\sum_{n=1}^N\frac{1}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}}l_n,&\text{if reductionOptional = 'mean'} \\\sum_{n=1}^Nl_n,&\text {if reductionOptional = 'sum'}\\\{l_0,l_1,...,l_n\},&\text{if reductionOptional = 'none'}\end{cases}
   $$
 
   log\_prob计算公式为：
@@ -46,13 +46,25 @@
   logProb_{n,c} = x_{n,c} - lse_n
   $$
 
-  zloss计算公式为：
+  labelSmoothing不为0时，损失在上述结果与均匀分布平滑项之间插值，记平滑项为：
+
+  $$
+  smooth_n = -\sum_{c=1}^{C}weight_c*logProb_{n,c}*1\{y_n\ !=\ ignoreIndex \}
+  $$
+
+  则各归约方式下的损失为：
+
+  $$
+  loss=\begin{cases}(1-labelSmoothing)*mean_n+\frac{labelSmoothing}{C}*\frac{\sum_{n=1}^Nsmooth_n}{\sum_{n=1}^Nweight_{y_n}*1\{y_n\ !=\ ignoreIndex \}},&\text{if reductionOptional = ‘mean’} \\(1-labelSmoothing)*\sum_{n=1}^Nl_n+\frac{labelSmoothing}{C}*\sum_{n=1}^Nsmooth_n,&\text{if reductionOptional = ‘sum’}\\(1-labelSmoothing)*l_n+\frac{labelSmoothing}{C}*smooth_n,&\text{if reductionOptional = ‘none’}\end{cases}
+  $$
+
+  zloss计算公式为（当前版本未实现，仅作接口语义说明）：
 
   $$
   zloss_n = lseSquareScaleForZloss * (lse_n)^2
   $$
 
-  其中，N为batch数，C为标签数。
+  其中，N为批处理大小，C为标签数。
 
 ## 函数原型
 
@@ -113,7 +125,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>input（aclTensor*）</td>
     <td>输入</td>
     <td>公式中的x。</td>
-    <td>-</td>
+    <td>空Tensor（N为0或C为0）的接受范围与输出行为见“约束说明”的空Tensor与零长维声明，调用方不应依赖其具体取值。</td>
     <td>FLOAT、FLOAT16、BFLOAT16</td>
     <td>ND</td>
     <td>(N,C)<br>N为批处理大小，C为标签数，必须大于0</td>
@@ -152,7 +164,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>ignoreIndex（int64_t）</td>
     <td>输入</td>
-    <td>指定被忽略的标签值。</td>
+    <td>指定被忽略的标签值。target取值为[0,C)的非负类标签，因此ignoreIndex为负数（含算子默认值-100）时不会与任何target相等，即不忽略任何样本；为非负数时，忽略target中等于该值的样本。</td>
     <td>-</td>
     <td>INT64</td>
     <td>-</td>
@@ -172,8 +184,8 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>lseSquareScaleForZloss（double）</td>
     <td>输入</td>
-    <td>表示zloss计算所需的scale。公式中的lse_square_scale_for_zloss。</td>
-    <td>数值在[0, 1)之间。当前暂不支持。</td>
+    <td>表示zloss计算所需的scale。公式中的lse_square_scale_for_zloss。默认值为0.0。</td>
+    <td>zloss功能当前版本未实现，该参数不生效且不做取值校验，传入任意值均不影响计算结果。</td>
     <td>DOUBLE</td>
     <td>-</td>
     <td>-</td>
@@ -182,8 +194,8 @@ aclnnStatus aclnnCrossEntropyLoss(
     <tr>
     <td>returnZloss（bool）</td>
     <td>输入</td>
-    <td>控制是否返回zloss输出。</td>
-    <td>需要输出zLoss时传入True，否则传入False。当前暂不支持。</td>
+    <td>控制是否返回zloss输出。默认值为false。</td>
+    <td>zloss功能当前版本未实现，该参数不生效：传入true或false均不产出zloss。</td>
     <td>BOOL</td>
     <td>-</td>
     <td>-</td>
@@ -197,37 +209,37 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>与input相同</td>
     <td>ND</td>
     <td>-</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>logProbOut（aclTensor*）</td>
     <td>输出</td>
-    <td>输出给反向计算的输出。</td>
+    <td>表示输出给反向计算的logProb。</td>
     <td>-</td>
     <td>与input相同</td>
     <td>ND</td>
     <td>(N,C)</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>zlossOut（aclTensor*）</td>
     <td>输出</td>
     <td>表示辅助损失。</td>
-    <td>当前暂不支持，计算时必须传入，但不参与计算。</td>
+    <td>zloss功能当前版本未实现，该输出为形状占位的保留输出：Shape推导固定为[1]，算子不写入其内容，其值未定义，不得作为计算结果使用。</td>
     <td>与input相同</td>
     <td>ND</td>
-    <td>与lossOut一致</td>
-    <td>-</td>
+    <td>[1]</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>lseForZlossOut（aclTensor*）</td>
     <td>输出</td>
-    <td>表示zloss场景输出给反向的Tensor，lseSquareScaleForZloss为0时输出为None。</td>
-    <td>当前暂不支持，计算时必须传入，但不参与计算。</td>
+    <td>表示zloss场景输出给反向的Tensor。</td>
+    <td>zloss功能当前版本未实现，该输出为形状占位的保留输出：Shape推导固定为[1]，算子不写入其内容，其值未定义，不得作为计算结果使用。</td>
     <td>与input相同</td>
     <td>ND</td>
-    <td>(N)</td>
-    <td>-</td>
+    <td>[1]</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>workspaceSize（uint64_t*）</td>
@@ -281,20 +293,49 @@ aclnnStatus aclnnCrossEntropyLoss(
         <td>传入的input、target、lossOut、logProbOut、zlossOut、lseForZlossOut是空指针。</td>
       </tr>
       <tr>
-        <td>ACLNN_ERR_PARAM_INVALID</td>
-        <td>161002</td>
-        <td>传入的input、target、lossOut、logProbOut、zlossOut、lseForZlossOut的数据类型不在支持范围内。</td>
+        <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="3">161002</td>
+        <td>传入的input、lossOut、logProbOut、zlossOut、lseForZlossOut的数据类型不在{FLOAT16, FLOAT32, BFLOAT16}内。</td>
       </tr>
       <tr>
-        <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
-        <td rowspan="2">561002</td>
-        <td>传入的input、target、weightOptional的shape不在支持范围内，或lossOut/zlossOut的shape与reductionOptional不自洽（reductionOptional为"none"时应与input第0维一致，否则应为[1]）。</td>
+        <td>传入的target的数据类型不在{INT32, INT64}内。</td>
       </tr>
       <tr>
-        <td>传入的reductionOptional、labelSmoothing、ignoreIndex的值不在支持范围内。</td>
+        <td>传入的weightOptional的数据类型不是FLOAT。</td>
+      </tr>
+      <tr>
+        <td rowspan="9">ACLNN_ERR_INNER_TILING_ERROR</td>
+        <td rowspan="9">561002</td>
+        <td>传入的input的维度不等于2，或target的维度不等于1。</td>
+      </tr>
+      <tr>
+        <td>传入的target第零维与input第零维不相等。</td>
+      </tr>
+      <tr>
+        <td>传入的weightOptional第零维与input第一维不相等。</td>
+      </tr>
+      <tr>
+        <td>传入的input的N不为0且C为0。</td>
+      </tr>
+      <tr>
+        <td>传入的lossOut的shape与reductionOptional不自洽（reductionOptional为"none"时应与input第0维一致，否则应为[1]）。</td>
+      </tr>
+      <tr>
+      <td>reductionOptional不为"none"时，传入的zlossOut的元素个数不为1（元素个数为0表示不需要该输出，跳过校验）。</td>
+      </tr>
+      <tr>
+        <td>target为INT32类型时，传入的ignoreIndex大于2147483647。</td>
+      </tr>
+      <tr>
+        <td>传入的reductionOptional不在{"none", "mean", "sum"}内。</td>
+      </tr>
+      <tr>
+        <td>传入的labelSmoothing不在[0.0, 1.0]内。</td>
       </tr>
     </tbody>
     </table>
+
+  说明：lseSquareScaleForZloss与returnZloss对应的zloss功能当前版本未实现，这两个参数不参与校验，传入任意值均不会报错（取值也不影响计算结果）。zlossOut与lseForZlossOut为形状占位的保留输出，Shape推导固定为[1]。
 
 ## aclnnCrossEntropyLoss
 
@@ -341,7 +382,13 @@ aclnnStatus aclnnCrossEntropyLoss(
 ## 约束说明
 
   - target仅支持类标签索引，不支持概率输入。
-  - 当前暂不支持zloss相关功能。传入相关输入，即lseSquareScaleForZloss、returnZloss，不会生效。
+  - input必须为rank-2的(N,C)，target必须为rank-1的(N)且与input第零维相等；传入weightOptional时必须为rank-1的(C)。不支持广播。
+  - weightOptional的数据类型固定为FLOAT，不随input的数据类型变化。
+  - 所有输入与输出的数据格式均为ND。
+  - 四个输出的数据类型与input相同。lossOut的shape由reductionOptional决定："none"为[N]，"mean"/"sum"为[1]；logProbOut恒为(N,C)；zlossOut与lseForZlossOut为形状占位的保留输出，Shape推导固定为[1]。
+  - zloss相关功能当前版本未实现：lseSquareScaleForZloss与returnZloss不生效（且不做取值校验）；zlossOut与lseForZlossOut必须按[1]形状传入，接口不写入其内容，其值未定义，不得作为计算结果使用。
+  - 空Tensor与零长维：动态Shape声明下，Shape推导不显式拒绝N为0或C为0的输入；此类边界输入的行为（如lossOut是否为空Tensor、mean归约是否得到NaN）未在仓内用例覆盖，调用方不应依赖其具体取值。
+  - 动态Shape与动态Rank：算子声明支持动态Shape与动态Rank（DynamicShapeSupportFlag与DynamicRankSupportFlag均为true）。输入为未知Rank（-2）时，lossOut与logProbOut同样推导为未知Rank；具体化后仍必须满足上述rank-2/rank-1约束，否则在Shape推导阶段返回校验失败。动态Shape下reductionOptional决定lossOut的形状：none为[N]，mean/sum为[1]。
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：当target为int32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
@@ -354,7 +401,7 @@ aclnnStatus aclnnCrossEntropyLoss(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```c++
+```C++
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -430,7 +477,7 @@ int main() {
     std::vector<int64_t> lossOutShape = {1,};
     std::vector<int64_t> logProbOutShape = {2,5};
     std::vector<int64_t> zlossOutShape = {1,};
-    std::vector<int64_t> lseForZlossOutShape = {2,};
+    std::vector<int64_t> lseForZlossOutShape = {1,};
 
     void* inputDeviceAddr = nullptr;
     void* targetDeviceAddr = nullptr;
@@ -452,18 +499,19 @@ int main() {
     std::vector<float> inputHostData = {5, 0, 3, 3, 7,
                                             9, 3, 5, 2, 4};
     std::vector<int64_t> targetHostData = {0, 0};
+    std::vector<float> weightHostData = {1.0, 2.0, 3.0, 3.0, 7.0};
     std::vector<float> lossOutHostData = {1.0937543};
     std::vector<float> logProbOutHostData = {
         -2.159461, -7.159461, -4.159461, -4.159461, -0.159461,
         -0.0280476, -6.0280476, -4.0280476, -7.0280476, -5.0280476};
     std::vector<float> zlossOutHostData = {0};
-    std::vector<float> lseForZlossOutHostData = {0, 0};
+    std::vector<float> lseForZlossOutHostData = {0};
 
     // attr
     char* reduction = "mean";
     int64_t ignoreIndex = -100;
-    float labelSmoothing = 0.0;
-    float lseSquareScaleForZloss = 0.0;
+    double labelSmoothing = 0.0;
+    double lseSquareScaleForZloss = 0.0;
     bool returnZloss = 0;
 
     // 创建input aclTensor
@@ -472,7 +520,9 @@ int main() {
     // 创建target aclTensor
     ret = CreateAclTensor(targetHostData, targetShape, &targetDeviceAddr, aclDataType::ACL_INT64, &target);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-
+    // 创建weight aclTensor
+    ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建lossOut aclTensor
     ret = CreateAclTensor(lossOutHostData, lossOutShape, &lossOutDeviceAddr, aclDataType::ACL_FLOAT, &lossOut);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
@@ -482,7 +532,7 @@ int main() {
     // 创建zloss aclTensor
     ret = CreateAclTensor(zlossOutHostData, zlossOutShape, &zlossDeviceAddr, aclDataType::ACL_FLOAT, &zloss);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // lseForZloss aclTensor
+    // 创建lseForZloss aclTensor
     ret = CreateAclTensor(lseForZlossOutHostData, lseForZlossOutShape, &lseForZlossDeviceAddr, aclDataType::ACL_FLOAT, &lseForZloss);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
@@ -547,14 +597,20 @@ int main() {
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
     aclDestroyTensor(input);
     aclDestroyTensor(target);
+    aclDestroyTensor(weight);
     aclDestroyTensor(lossOut);
     aclDestroyTensor(logProbOut);
+    aclDestroyTensor(zloss);
+    aclDestroyTensor(lseForZloss);
 
     // 7. 释放device资源
     aclrtFree(inputDeviceAddr);
     aclrtFree(targetDeviceAddr);
+    aclrtFree(weightDeviceAddr);
     aclrtFree(lossOutDeviceAddr);
     aclrtFree(logProbOutDeviceAddr);
+    aclrtFree(zlossDeviceAddr);
+    aclrtFree(lseForZlossDeviceAddr);
     if (workspaceSize > 0) {
         aclrtFree(workspaceAddr);
     }

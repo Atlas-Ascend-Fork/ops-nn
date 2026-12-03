@@ -5,8 +5,8 @@
 | Product                                                      | Supported |
 | :----------------------------------------------------------- | :-------: |
 | <term>Ascend 950PR&950DT products</term>                      |     √     |
-| <term>Atlas A3 products</term>                                |     √     |
-| <term>Atlas A2 products</term>                                |     √     |
+| <term>Atlas A3 products</term>                                | ×     |
+| <term>Atlas A2 products</term>                                | ×     |
 | <term>Atlas 200I/500 A2 inference products</term>                       |     ×     |
 | <term>Atlas inference products</term>                               |     ×     |
 | <term>Atlas training products</term>                               |     ×     |
@@ -17,31 +17,32 @@
 
 - Computation formula:
 
-  - When `log_target` is `false`:
+  $$
+  y = \begin{cases}
+  -grad \times target, & log\_target = false \\
+  -grad \times \exp(target), & log\_target = true
+  \end{cases}
+  $$
 
-    $$
-    y = -target \times grad
-    $$
+  Then scale by `reduction`:
 
-  - When `log_target` is `true`:
-
-    $$
-    y = -e^{target} \times grad
-    $$
+  $$
+  y = \begin{cases}
+  y, & reduction = none \\
+  y, & reduction = sum \\
+  y / N_{total}, & reduction = mean \\
+  y / N_{batch}, & reduction = batchmean
+  \end{cases}
+  $$
 
   Where:
 
+  - $N_{total}$ is the total number of elements of `input`.
+  - $N_{batch}$ is the size of the 0th dimension of `input` (batch size).
   - `grad` is the gradient input of the backward propagation.
   - `target` is the ground-truth label.
   - `y` is the computed output gradient.
   - `log_target` indicates whether `target` is already in log space.
-
-- `reduction` scaling:
-
-  - `'none'`: no scaling.
-  - `'sum'`: no scaling.
-  - `'mean'`: the output is divided by the total number of elements in the output.
-  - `'batchmean'`: the output is divided by the number of batches, that is, the size of the first dimension of `input`.
 
 ## Parameter Description
 
@@ -56,15 +57,22 @@
 
 ## Constraints
 
-- The shapes of `input` and `target` must satisfy the broadcast relationship, and the shape of `grad` must be able to broadcast to the shape of `input` and `target` after broadcasting.
-- The data types of `grad`, `input`, `target`, and `y` must be the same.
-- When `reduction` is "mean", `input` cannot be an empty Tensor, that is, the length of each dimension of `input` cannot be 0.
-- When `reduction` is "batchmean", the length of the first dimension of `input` must be greater than 0.
-- When `log_target` is `true`, the computation formula contains `exp(target)`. If the value of `target` is too large, `exp(target)` overflows and the output may be inf or nan.
+- The data format supports only ND.
+- The data types of `grad`, `input`, `target`, and `y` must be the same, supporting only BFLOAT16, FLOAT16, and FLOAT; otherwise the tiling stage reports an error.
+- The shape of `input` must be the same as the shape of `y`.
+- The shapes of `input` and `target` must satisfy the broadcast relationship, and the shape of `grad` must be able to broadcast to the broadcast result of `input` and `target`. Otherwise, ACLNN_ERR_PARAM_INVALID (161002) is returned when calling the aclnn API.
+- The ranks of `grad`, `input`, `target`, and `y` must not exceed 8.
+- The `reduction` value range: the operator IR supports "none", "mean", "sum", and "batchmean"; the aclnn API supports integers 0, 1, 2, 3; other values return ACLNN_ERR_PARAM_INVALID (161002).
+- When `reduction` is "mean" or "batchmean", `input` must not be an empty Tensor (containing a dimension with 0 elements); otherwise the tiling stage reports an error.
+- Empty Tensor (containing zero-length dimensions or with a total element count of 0): when `input` is an empty Tensor, calling the first-phase aclnn API returns ACLNN_SUCCESS with workspaceSize of 0 without dispatching device computation; the content of `y` retains the pre-call memory content.
+- Dynamic shape: the operator definition declares dynamic shape and dynamic rank support. Through the aclnn API, all input shapes must be determined; unknown dimensions are not accepted.
+- When `log_target` is `true`, the computation contains `exp(target)`: on <term>Ascend 950PR&950DT products</term>, exp is computed in FP32 precision (input is first converted to FP32, result converted back to the input type), with an overflow threshold of approximately 88.72 (exp(target) is inf when target > ~88.72); whether the final output is inf depends on whether exp(target) x grad x scaling exceeds the output data type's representable range, not solely on the target input domain.
+- Subnormal inputs participate in computation per IEEE 754 semantics, with intermediate computation performed in FLOAT precision.
+- Deterministic computation: KlDivLossGrad defaults to a deterministic implementation.
 
 ## Usage
 
 | Calling Method | Sample Code                                                 | Description                                                  |
 | :------------- | :---------------------------------------------------------- | :----------------------------------------------------------- |
 | aclnn API      | [test_aclnn_kl_div_loss_grad.cpp](examples/test_aclnn_kl_div_loss_grad.cpp) | Calls the KlDivLossGrad operator through the [aclnnKlDivBackward](docs/aclnnKlDivBackward.md) interface. |
-| GE graph mode  | -                                                           | Calls the KlDivLossGrad operator by composing the graph through the [operator IR](op_graph/kl_div_loss_grad_proto.h). |
+| Graph mode  | -                                                           | Calls the KlDivLossGrad operator by composing the graph through the [operator IR](op_graph/kl_div_loss_grad_proto.h). |

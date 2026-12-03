@@ -260,6 +260,7 @@ ge::graphStatus BinaryCrossEntropyTiling::RunTiling(const BinaryCrossEntropyComp
 {
     if (tilingContext == nullptr) {
         OP_LOGE("BinaryCrossEntropy", "Tiling context is null");
+        return ge::GRAPH_FAILED;
     }
     OP_LOGD(tilingContext->GetNodeName(), "BinaryCrossEntropyTiling RunTiling enter.");
     // check input dtype

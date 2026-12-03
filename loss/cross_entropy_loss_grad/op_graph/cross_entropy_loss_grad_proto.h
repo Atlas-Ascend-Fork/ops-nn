@@ -32,7 +32,7 @@ is [N]. The range of values is [0, C).
 * @li weight: An optional 1D tensor of type float32, specifying the weight value. Shape is [C].
 * @li grad_zloss: An optional ND tensor of type float16 or float32 or bfloat16. Has the same dtype as grad_loss.
 Reserved.
-* @li lse_gor_zloss: An optional ND tensor of type float16 or float32 or bfloat16. Has the same dtype as grad_loss.
+* @li lse_for_zloss: An optional ND tensor of type float16 or float32 or bfloat16. Has the same dtype as grad_loss.
 Reserved.
 
 * @par Attributes:
@@ -53,7 +53,7 @@ REG_OP(CrossEntropyLossGrad)
     .INPUT(target, TensorType({DT_INT64, DT_INT32}))
     .OPTIONAL_INPUT(weight, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(grad_zloss, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
-    .OPTIONAL_INPUT(lse_gor_zloss, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
+    .OPTIONAL_INPUT(lse_for_zloss, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
     .OUTPUT(x_grad, TensorType({DT_FLOAT16, DT_BF16, DT_FLOAT}))
     .ATTR(reduction, String, "mean")
     .ATTR(ignore_index, Int, -100)

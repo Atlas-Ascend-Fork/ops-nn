@@ -266,7 +266,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_fp32_int32_mea
     std::string reduction = "mean";
     int64_t ignoreIdx = -100;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 1 -100 0 64 64 0 32 32 16384 1 0 16384 128 128 128 0 128 0 32 256 0 0 0 0 0 0 ";
+    std::string expectStr = "2048 16384 1 -100 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 32 256 0 0 0 0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                           ignoreIdx, labelSmoothing, expectStr);
@@ -283,7 +283,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_fp32_int32_sum
     int64_t ignoreIdx = -100;
     float labelSmoothing = 0.1;
     std::string
-        expectStr = "2048 16384 2 -100 1036831949 64 64 0 32 32 16384 1 0 16384 128 128 128 0 128 0 0 0 0 0 0 0 0 0 ";
+        expectStr = "2048 16384 2 -100 1036831949 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 0 0 0 0 0 0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                           ignoreIdx, labelSmoothing, expectStr);
@@ -299,7 +299,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_fp32_int32_non
     std::string reduction = "none";
     int64_t ignoreIdx = -100;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 0 -100 0 64 64 0 32 32 16384 1 0 16384 128 128 128 128 128 0 0 0 0 0 0 0 0 0 ";
+    std::string expectStr = "2048 16384 0 -100 0 64 64 0 32 32 16384 1 0 16384 256 128 128 128 256 0 0 0 0 0 0 0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                           ignoreIdx, labelSmoothing, expectStr);
@@ -416,7 +416,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_bf16_int32_non
     int64_t ignoreIdx = 2;
     float labelSmoothing = 0.0;
     std::string
-        expectStr = "2048 1638400 0 2 0 64 64 0 32 32 20352 80 10240 20352 128 128 128 64 128 0 0 0 0 0 0 0 0 0 ";
+        expectStr = "2048 1638400 0 2 0 64 64 0 32 32 20352 80 10240 20352 256 128 128 64 256 0 0 0 0 0 0 0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_BF16 /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                           ignoreIdx, labelSmoothing, expectStr);
@@ -434,7 +434,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_bf16_int32_non
     int64_t ignoreIdx = 2;
     float labelSmoothing = 0.0;
     std::string
-        expectStr = "2048 1638400 0 2 0 64 64 0 32 32 15232 107 8576 15232 128 128 128 64 128 128 0 0 0 0 0 0 0 0 ";
+        expectStr = "2048 1638400 0 2 0 64 64 0 32 32 15232 107 8576 15232 256 128 128 64 256 128 0 0 0 0 0 0 0 0 ";
     DoCELossGradRegbaseHasWeightTilingCase(inputShape1, inputShape2, inputShape3, inputShape4, outputShape,
                                            ge::DT_BF16 /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                            ignoreIdx, labelSmoothing, expectStr);
@@ -452,7 +452,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_fp16_int32_sum
     int64_t ignoreIdx = 2;
     float labelSmoothing = 0.0;
     std::string
-        expectStr = "2048 1638400 2 2 0 64 64 0 32 32 15232 107 8576 15232 128 128 128 0 128 128 0 0 0 0 0 0 0 0 ";
+        expectStr = "2048 1638400 2 2 0 64 64 0 32 32 15232 107 8576 15232 256 128 128 0 256 128 0 0 0 0 0 0 0 0 ";
     DoCELossGradRegbaseHasWeightTilingCase(inputShape1, inputShape2, inputShape3, inputShape4, outputShape,
                                            ge::DT_FLOAT16 /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                            ignoreIdx, labelSmoothing, expectStr);
@@ -469,8 +469,8 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, cross_entropy_loss_grad_fp32_int32_mea
     std::string reduction = "mean";
     int64_t ignoreIdx = 2;
     float labelSmoothing = 0.3;
-    std::string expectStr = "2048 1638400 1 2 1050253722 64 64 0 32 32 1664 984 1024 1664 128 128 128 0 128 128 32 256 "
-                            "512 1664 1024 473 1024 576 ";
+    std::string expectStr = "2048 1638400 1 2 1050253722 64 64 0 32 32 896 1828 512 896 256 128 128 0 256 128 32 256 "
+                            "1024 896 512 805 512 640 ";
     DoCELossGradRegbaseHasWeightTilingCase(inputShape1, inputShape2, inputShape3, inputShape4, outputShape,
                                            ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
                                            ignoreIdx, labelSmoothing, expectStr);
@@ -517,7 +517,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, test_tiling_int32_target_ignore_index_
     std::string reduction = "mean";
     int64_t ignoreIdx = -4294967296LL;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 1 -4294967296 0 64 64 0 32 32 16384 1 0 16384 128 128 128 0 128 0 32 256 0 0 0 "
+    std::string expectStr = "2048 16384 1 -4294967296 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 32 256 0 0 0 "
                             "0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
@@ -533,7 +533,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, test_tiling_int32_target_ignore_index_
     std::string reduction = "mean";
     int64_t ignoreIdx = 2147483647LL;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 1 2147483647 0 64 64 0 32 32 16384 1 0 16384 128 128 128 0 128 0 32 256 0 0 0 "
+    std::string expectStr = "2048 16384 1 2147483647 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 32 256 0 0 0 "
                             "0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
@@ -549,7 +549,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, test_tiling_int32_target_ignore_index_
     std::string reduction = "mean";
     int64_t ignoreIdx = -2147483648LL;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 1 -2147483648 0 64 64 0 32 32 16384 1 0 16384 128 128 128 0 128 0 32 256 0 0 0 "
+    std::string expectStr = "2048 16384 1 -2147483648 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 32 256 0 0 0 "
                             "0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT32 /*targetdtype*/, reduction,
@@ -565,7 +565,7 @@ TEST_F(CrossEntropyLossGradRegbaseTiling, test_tiling_int64_target_ignore_index_
     std::string reduction = "mean";
     int64_t ignoreIdx = 4294967296LL;
     float labelSmoothing = 0.0;
-    std::string expectStr = "2048 16384 1 4294967296 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 128 0 32 256 0 0 0 "
+    std::string expectStr = "2048 16384 1 4294967296 0 64 64 0 32 32 16384 1 0 16384 256 128 128 0 256 0 32 256 0 0 0 "
                             "0 0 0 ";
     DoCELossGradRegbaseNoWeightTilingCase(inputShape1, inputShape2, inputShape3, outputShape,
                                           ge::DT_FLOAT /*inputdtype*/, ge::DT_INT64 /*targetdtype*/, reduction,

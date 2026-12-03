@@ -59,7 +59,7 @@
 
   $$
   predictionsGradLossOut_{ij}=\begin{cases}
-  nllLossGrad_i, & j=target(i)  \\
+  nllLossGrad_i, & j=target(i) \\
   0, & j ≠ target(i)
   \end{cases}
   $$
@@ -90,14 +90,14 @@
 
   $$
   gradZ=\begin{cases}
-  grad + gradZloss, & 传入gradZloss  \\
+  grad + gradZloss, & 传入gradZloss \\
   grad, & 不传gradZloss
   \end{cases}
   $$
 
   $$
   zlossGrad=\begin{cases}
-  gradZ / sum(ignoreMask), & &reduction = mean  \\
+  gradZ / sum(ignoreMask), & &reduction = mean \\
   gradZ, & &reduction = sum \\
   gradZ, & &reduction = none
   \end{cases}
@@ -150,7 +150,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
 
 - **参数说明**
 
-    <table style="undefined;table-layout: fixed; width: 1378px"><colgroup>
+    <table style="table-layout: fixed; width: 1378px"><colgroup>
     <col style="width: 200px">
     <col style="width: 120px">
     <col style="width: 272px">
@@ -176,17 +176,17 @@ aclnnStatus aclnnCrossEntropyLossGrad(
         <td>gradLoss（aclTensor*）</td>
         <td>输入</td>
         <td>正向输出loss的梯度。参数与公式中grad对应。</td>
-        <td><ul><li>当reductionOptional为none时，要求为一个维度为1D的Tensor。</li><li>当reductionOptional为mean/sum时，要求为一个维度为0D的Tensor。</li></ul></td>
+        <td><ul><li>当reductionOptional为none时，要求为一个维度为1D的Tensor。</li><li>当reductionOptional为mean/sum时，要求为一个维度为0D的Tensor，或shape为(1,)的1D Tensor。</li><li>当N为0时须为与logProb第零维对齐的空Tensor（元素个数为0），此时走空Tensor早退路径，不参与计算；其余场景不支持空Tensor。</li><li>要求为有限值，取值域说明参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
-        <td>(N,)<br>N为批处理大小</td>
+        <td>reductionOptional为none时为(N,)，N为批处理大小；为mean/sum时为()或(1,)</td>
         <td>√</td>
       </tr>
       <tr>
         <td>logProb（aclTensor*）</td>
         <td>输入</td>
         <td>正向输入的logSoftmax计算结果，要求为一个维度为2D的Tensor。</td>
-        <td>-</td>
+        <td><ul><li>支持空Tensor：当元素数为0（N为0或C为0）时，算子走空Tensor早退路径直接返回，out为与logProb同形的空Tensor，不做计算。</li><li>要求为有限值，取值域说明参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>(N, C)<br>C为标签数，必须大于0</td>
@@ -196,8 +196,8 @@ aclnnStatus aclnnCrossEntropyLossGrad(
         <td>target（aclTensor*）</td>
         <td>输入</td>
         <td>类索引，要求为一个维度为1D的Tensor。</td>
-        <td>N与input第零维相等。数值范围为[0, C)，当指定了ignoreIndex时，target的值也可以等于ignoreIndex。</td>
-        <td>INT64</td>
+        <td><ul><li>N与logProb第零维相等。</li><li>数值范围为[0, C)。当ignoreIndex大于或等于0时，target的值也可以等于ignoreIndex。</li><li>当ignoreIndex小于0时ignore不生效，target的取值仍须落在[0, C)范围内。</li><li>当N为0时须为与logProb第零维对齐的空Tensor（元素个数为0），此时走空Tensor早退路径，不参与计算；其余场景不支持空Tensor。</li></ul></td>
+        <td>INT64、INT32</td>
         <td>ND</td>
         <td>(N,)</td>
         <td>√</td>
@@ -205,38 +205,38 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
         <td>weightOptional（aclTensor*）</td>
         <td>可选输入</td>
-        <td>要求shape为一个1D的Tensor。</td>
-        <td>-</td>
+        <td>为每个类别指定的缩放权重，参数与公式中weight对应。要求shape为一个1D的Tensor。</td>
+        <td><ul><li>shape需与logProb的第二维（即C）相等。</li><li>支持传入空指针，此时weight按全1处理。</li><li>要求为有限值，取值域说明参见<a href="#约束说明">约束说明</a>。</li></ul></td>
         <td>FLOAT</td>
-        <td>-</td>
+        <td>ND</td>
         <td>(C,)</td>
         <td>√</td>
       </tr>
       <tr>
         <td>gradZlossOptional（aclTensor*）</td>
         <td>可选输入</td>
-        <td>参数与公式中gradZloss对应。zloss相关输入，如果正向有zloss的额外输出，反向有个grad_zloss的输入。</td>
-        <td><ul><li>当reductionOptional为none时，要求为一个维度为1D的Tensor。</li><li>当reductionOptional为mean/sum时，要求为一个维度为0D的Tensor。</li><li>当前暂不支持。</li></ul></td>
+        <td>参数与公式中gradZloss对应。zloss相关输入，如果正向有zloss的额外输出，反向有个gradZloss的输入。</td>
+        <td>预留参数，当前不生效，建议传入空指针。传入非空指针不会改变计算结果。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
-        <td>(N,)</td>
+        <td>-</td>
         <td>√</td>
       </tr>
       <tr>
         <td>lseForZlossOptional（aclTensor*）</td>
         <td>可选输入</td>
-        <td>zloss相关输入，如果lse_square_scale_for_zloss非0，正向额外输出的lse_for_zloss中间结果给反向用于计算lse。</td>
-        <td><ul><li>要求为一个维度为1D的Tensor。</li><li>当前暂不支持。</li></ul></td>
+        <td>zloss相关输入，如果lseSquareScaleForZloss非0，正向额外输出的lseForZloss中间结果给反向用于计算lse。</td>
+        <td>预留参数，当前不生效，建议传入空指针。传入非空指针不会改变计算结果。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
-        <td>(N,)</td>
+        <td>-</td>
         <td>√</td>
       </tr>
       <tr>
         <td>reductionOptional（char*）</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>指定要应用于输出的缩减。</td>
-        <td><ul><li>none：不应用缩减。</li><li>mean：取输出的加权平均值。</li><li>sum：求和输出。</li></ul></td>
+        <td><ul><li>none：不应用缩减。</li><li>mean：取输出的加权平均值。</li><li>sum：求和输出。</li><li>支持传入空指针，此时按mean处理。</li><li>取值不在none、mean、sum范围内时报错。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -246,7 +246,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
         <td>ignoreIndex（int64_t）</td>
         <td>输入</td>
         <td>指定被忽略的标签值。</td>
-        <td>-</td>
+        <td><ul><li>仅在取值大于或等于0时生效，此时target中等于该值的行不参与梯度计算。</li><li>取值小于0时ignore不生效，不屏蔽任何行。</li><li>未传时按-100处理。</li></ul></td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -256,7 +256,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
         <td>labelSmoothing（double）</td>
         <td>输入</td>
         <td>表示计算损失时的平滑量。取值范围在[0.0, 1.0]的浮点数，其中0.0表示不平滑。</td>
-        <td>当前仅支持输入0.0。</td>
+        <td><ul><li>取值超出[0.0, 1.0]范围时报错。</li><li>芯片差异参见表格下方说明。</li></ul></td>
         <td>DOUBLE</td>
         <td>-</td>
         <td>-</td>
@@ -265,8 +265,8 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
         <td>lseSquareScaleForZloss（double）</td>
         <td>输入</td>
-        <td>zloss相关属性，0.0走pytorch原生分支，非0.0走zloss新分支。</td>
-        <td>当前暂不支持。</td>
+        <td>zloss相关属性，预留属性当前不生效。</td>
+        <td><ul><li>预留参数，当前不生效，传入0.0即可。</li><li>设置为非0.0不会改变计算结果。</li></ul></td>
         <td>DOUBLE</td>
         <td>-</td>
         <td>-</td>
@@ -276,11 +276,11 @@ aclnnStatus aclnnCrossEntropyLossGrad(
         <td>out（aclTensor*）</td>
         <td>输出</td>
         <td>梯度计算结果，要求是一个2D的Tensor。</td>
-        <td>-</td>
+        <td><ul><li>shape与数据类型需与logProb一致。</li><li>当logProb为空Tensor时，out为空Tensor，不做计算。</li><li>要求为连续Tensor。</li></ul></td>
         <td>与gradLoss一致</td>
         <td>ND</td>
-        <td>(N,C)</td>
-        <td>-</td>
+        <td>(N, C)</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize（uint64_t*）</td>
@@ -304,16 +304,21 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       </tr>
     </tbody></table>
 
+    <!-- npu="A3,910b" id8 -->
+    - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：target仅支持INT64。
+    - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：labelSmoothing仅支持0.0。
+    <!-- end id8 -->
+
 - **返回值**
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
   第一段接口完成入参校验，出现以下场景时报错：
 
-  <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
-    <col style="width: 276px">
-    <col style="width: 132px">
-    <col style="width: 836px">
+  <table style="table-layout: fixed; width: 1000px"><colgroup>
+    <col style="width: 300px">
+    <col style="width: 150px">
+    <col style="width: 550px">
     </colgroup>
     <thead>
       <tr>
@@ -330,12 +335,12 @@ aclnnStatus aclnnCrossEntropyLossGrad(
       <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>gradLoss、logProb、target、weightOptional、gradZlossOptional、lseForZlossOptional的数据类型不在支持的范围内。</td>
+      <td>gradLoss、logProb、target的数据类型不在支持的范围内。</td>
       </tr>
       <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>传入的logProb、target、weightOptional的shape不在支持范围内。</td>
+      <td><ul><li>传入的gradLoss、logProb、target、weightOptional的shape不在支持范围内。</li><li>gradLoss与logProb的数据类型不一致。</li><li>weightOptional的数据类型不是FLOAT。</li><li>reductionOptional的取值不在none、mean、sum范围内。</li><li>labelSmoothing的取值超出[0.0, 1.0]范围。</li><li>target为INT32类型时，ignoreIndex大于2147483647（仅Ascend 950PR&950DT系列产品）。</li></ul></td>
       </tr>
     </tbody>
     </table>
@@ -344,7 +349,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
 
 - **参数说明**
 
-    <table style="undefined;table-layout: fixed; width: 1244px"><colgroup>
+    <table style="table-layout: fixed; width: 1244px"><colgroup>
       <col style="width: 200px">
       <col style="width: 162px">
       <col style="width: 882px">
@@ -389,8 +394,14 @@ aclnnStatus aclnnCrossEntropyLossGrad(
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT系列产品</term>：当target为int32类型时，ignoreIndex取值不能大于2147483647，超出时返回参数校验失败。
   <!-- end id7 -->
-  - gradLoss、logProb、gradZlossOptional、lseForZlossOptional、xGradOut数据类型需保持一致。
-  - 当前暂不支持zloss功能，传入相关输入，即gradZlossOptional、lseForZlossOptional、lseSquareScaleForZloss，不会生效。
+  - gradLoss、logProb、gradZlossOptional、lseForZlossOptional、out数据类型需保持一致。
+  - weightOptional的shape需与logProb的第二维（即C）相等，传入空指针时按全1处理。
+  - ignoreIndex仅在取值大于或等于0时生效。取值小于0时不屏蔽任何行，此时target的取值仍须落在[0, C)范围内。
+  - 预留参数当前不生效：传入gradZlossOptional、lseForZlossOptional，或将lseSquareScaleForZloss设置为非0.0，均不会改变计算结果。
+  - 空Tensor：当logProb的元素数为0（N为0或C为0）时，算子走空Tensor早退路径直接返回，out为与logProb同形的空Tensor，不做计算；此时gradLoss/target须满足各自shape约束（N为0时二者相应为空Tensor），不参与计算。
+  - 非连续Tensor：全部输入支持非连续Tensor，算子内部自动转换为连续内存后计算；输出要求为连续Tensor。
+  - 动态shape：<term>Ascend 950PR&950DT系列产品</term>支持未知维（-1）与未知rank（-2）的输入描述，具体化后仍须满足参数说明中各参数的shape约束。
+  - 取值域：输入要求为有限值。当gradLoss、logProb、weightOptional中包含inf、nan或浮点类型边界值（如类型最大值、最小正规数）时，输出不保证与参考实现一致。
 
   - 确定性计算：
     - aclnnCrossEntropyLossGrad默认确定性实现。
@@ -399,7 +410,7 @@ aclnnStatus aclnnCrossEntropyLossGrad(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```c++
+```C++
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

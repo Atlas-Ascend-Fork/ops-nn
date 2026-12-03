@@ -35,7 +35,7 @@ struct CrossEntropyLossGradRegbaseTilingKey {
 };
 class CrossEntropyLossGradRegbaseTiling {
 public:
-    explicit CrossEntropyLossGradRegbaseTiling(gert::TilingContext* context) : tilingContext(context){};
+    explicit CrossEntropyLossGradRegbaseTiling(gert::TilingContext* context) : tilingContext(context) {};
     ge::graphStatus RunTiling();
 
 protected:

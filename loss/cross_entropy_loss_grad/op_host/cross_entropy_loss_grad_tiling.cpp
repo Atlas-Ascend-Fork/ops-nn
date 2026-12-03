@@ -297,6 +297,9 @@ static ge::graphStatus GetTilingAttr(gert::TilingContext* context, uint64_t& red
     } else if (strcmp(reduction, "sum") == 0) {
         OP_LOGD(nodeName, "Attr reduction is sum.");
         reductionKey = TILING_KEY_SUM;
+    } else {
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "reduction", reduction, "none, mean or sum");
+        return ge::GRAPH_FAILED;
     }
     ceLossGradTiling.set_reduction(reductionKey);
     auto ignoreIndex = attrs->GetAttrPointer<int64_t>(IGNORE_INDEX_ATTR_IDX);
