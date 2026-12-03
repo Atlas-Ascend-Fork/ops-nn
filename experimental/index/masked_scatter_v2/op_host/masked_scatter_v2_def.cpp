@@ -63,7 +63,7 @@ public:
         aicoreConfig.NeedCheckSupportFlag(false);
         aicoreConfig.PrecisionReduceFlag(true);
         aicoreConfig.ExtendCfgInfo("opFile.value", "masked_scatter_v2");
-        this->AICore().AddConfig("ascend950pr", aicoreConfig);
+        this->AICore().AddConfig("ascend950", aicoreConfig);
     }
 };
 

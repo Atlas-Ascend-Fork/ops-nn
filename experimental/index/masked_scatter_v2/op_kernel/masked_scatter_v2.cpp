@@ -18,7 +18,6 @@
  */
 #include "masked_scatter_v2.h"
 
-template <uint32_t schMode>
 __global__ __aicore__ void masked_scatter_v2(GM_ADDR self, GM_ADDR mask, GM_ADDR source, GM_ADDR out, GM_ADDR workspace,
                                              GM_ADDR tiling)
 {
