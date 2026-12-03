@@ -2022,10 +2022,10 @@ struct LayerNormV4RouteResult {
 };
 
 LayerNormV4RouteResult RunLayerNormV4Tiling(int64_t a, int64_t r, ge::DataType xType, ge::DataType parameterType,
-                                            bool isRegBase = true, ge::DataType shapeType = ge::DT_INT32)
+                                            bool isRegBase = true, ge::DataType shapeType = ge::DT_INT32,
+                                            gert::StorageShape normShape = {{1}, {1}})
 {
     gert::StorageShape xShape{{a, r}, {a, r}};
-    gert::StorageShape normShape{{1}, {1}};
     gert::StorageShape parameterShape{{r}, {r}};
     gert::StorageShape statisticsShape{{a, 1}, {a, 1}};
     LayerNormV4CompileInfo info;
@@ -2166,4 +2166,16 @@ TEST_F(LayerNormV4Tiling, layer_norm_v4_reduce_empty_reject_non_regbase)
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
     EXPECT_TRUE(HasEZCode("EZ1008"));
     EXPECT_EQ(GetEZCodeCount(), 1);
+}
+
+TEST_F(LayerNormV4Tiling, reject_empty_normalized_shape)
+{
+    const auto result = RunLayerNormV4Tiling(2, 4, ge::DT_FLOAT, ge::DT_FLOAT, true, ge::DT_INT32, {{0}, {0}});
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+}
+
+TEST_F(LayerNormV4Tiling, accept_scalar_normalized_shape)
+{
+    const auto result = RunLayerNormV4Tiling(2, 4, ge::DT_FLOAT, ge::DT_FLOAT, true, ge::DT_INT32, {});
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
 }
