@@ -37,6 +37,11 @@ const std::set<std::string> kSupportedNpuArchs = {"3510", "5102", "9201", "9202"
 using Edge = std::pair<ge::GNodePtr, int32_t>;
 using Dims = std::vector<int64_t>;
 using ge::fusion::NodeIo;
+#if defined(GE_COMPILER_VERSION_NUM) && (GE_COMPILER_VERSION_NUM >= 90100000U)
+constexpr auto kCanFuse = &ge::fusion::GraphFuseInspectorUtils::CanFuse;
+#else
+constexpr bool (*kCanFuse)(const std::vector<ge::GNode>&, ge::AscendString&) = nullptr;
+#endif
 
 std::string Name(const ge::GNode& node)
 {
@@ -80,11 +85,14 @@ bool Floating(ge::DataType type) { return type == ge::DT_FLOAT || Half(type); }
 struct Match {
     Edge x;
     Edge computeX;
+    std::string bypassedT2RootCast;
+    Edge retainedT2Root;
     Edge gamma;
     Edge output;
     Edge reduction;
     Edge scale;
     Edge rstdOutput;
+    std::vector<ge::GNode> sharedInputCasts;
     std::map<std::string, ge::GNode> nodes;
     std::vector<Edge> moments;
     Dims axes;
@@ -94,13 +102,10 @@ struct Match {
     float epsilon = 0.0F;
     double factor = 0.0;
     bool promoteInput = false;
-    bool dynamicReduction = false;
     bool sum = false;
     bool divide = false;
     bool downcast = false;
-    bool retainGamma = false;
     bool normalizeDivide = false;
-    bool normalizeRealDiv = false;
 
     bool Add(const Edge& edge)
     {
@@ -303,8 +308,7 @@ bool Lift(Edge& edge, Match& match)
     }
     ge::TensorDesc src;
     ge::TensorDesc dst;
-    // The replacement consumes this Cast's output, so its conversion remains
-    // upstream. Non-exact conversions must share the same Cast in both paths.
+    // Shapes selects the native x input after both Cast sources have been checked.
     if (!Describe(Input(edge), src) || !Describe(edge, dst) ||
         (!Floating(src.GetDataType()) && !Same(edge, match.computeX)) ||
         (dst.GetDataType() != ge::DT_FLOAT && !(match.promoteInput && Half(dst.GetDataType()))) ||
@@ -335,7 +339,7 @@ bool SameDesc(const ge::TensorDesc& a, const ge::TensorDesc& b)
            a.GetFormat() == b.GetFormat();
 }
 
-bool Shapes(Match& match)
+bool Shapes(Match& match, int32_t gammaPort)
 {
     ge::TensorDesc x;
     ge::TensorDesc gamma;
@@ -376,10 +380,8 @@ bool Shapes(Match& match)
     }
     match.gammaShape = Dims(dims.begin() + begin, dims.end());
     int64_t count = 0;
-    match.dynamicReduction = std::find(match.gammaShape.begin(), match.gammaShape.end(), -1) != match.gammaShape.end();
-    // A1 derives its divisor from the runtime shape. A2 still needs a statically
-    // proven N, and static products must retain their overflow check.
-    if ((match.dynamicReduction && match.sum) || (!match.dynamicReduction && !Product(match.gammaShape, count))) {
+    // A dynamic extent on any reduction axis keeps the original subgraph intact.
+    if (!Product(match.gammaShape, count)) {
         return false;
     }
     if (match.sum) {
@@ -398,22 +400,16 @@ bool Shapes(Match& match)
         }
     }
     const auto gammaDims = gamma.GetShape().GetDims();
-    if (std::any_of(gammaDims.begin(), gammaDims.end(), [](int64_t d) { return d < -1 || d == 0; })) {
+    // Right-aligned gamma may differ from the normalized suffix only by leading ones.
+    if (gammaDims.size() > dims.size()) {
         return false;
     }
-    // Older Mul inference may accept incompatible static broadcast dimensions.
-    for (size_t i = 0; i < std::min(dims.size(), gammaDims.size()); ++i) {
-        const auto xDim = dims[dims.size() - 1 - i];
-        const auto gammaDim = gammaDims[gammaDims.size() - 1 - i];
-        if (xDim > 1 && gammaDim > 1 && xDim != gammaDim) {
+    Dims padded(dims.size() - gammaDims.size(), 1);
+    padded.insert(padded.end(), gammaDims.begin(), gammaDims.end());
+    for (size_t i = 0; i < dims.size(); ++i) {
+        if (padded[i] != (i < begin ? 1 : dims[i])) {
             return false;
         }
-    }
-    Dims padded(gammaDims.size() <= dims.size() ? dims.size() - gammaDims.size() : 0, 1);
-    padded.insert(padded.end(), gammaDims.begin(), gammaDims.end());
-    bool nativeGamma = padded.size() == dims.size();
-    for (size_t i = 0; i < dims.size(); ++i) {
-        nativeGamma = nativeGamma && padded[i] == (i < begin ? 1 : dims[i]);
     }
     Dims statisticShape = dims;
     std::fill(statisticShape.begin() + begin, statisticShape.end(), 1);
@@ -432,14 +428,41 @@ bool Shapes(Match& match)
     if (!Floating(match.normalizedType) || !Floating(gamma.GetDataType())) {
         return false;
     }
+    // For gamma * Cast(x / rms), GE may elide the intermediate low Cast when
+    // promoting mixed inputs. Direct RmsNorm can then increase the aggregate error in y.
+    if (match.normalizeDivide && gammaPort == 0 && Half(match.normalizedType) && Half(gamma.GetDataType()) &&
+        match.normalizedType != gamma.GetDataType()) {
+        return false;
+    }
     // Mul promotes differing FP32/FP16/BF16 inputs to FP32. The original X,
     // normalized Cast target and gamma are independent dtype boundaries.
     const auto outputType = match.normalizedType == gamma.GetDataType() ? match.normalizedType : ge::DT_FLOAT;
-    // General/dynamic gamma broadcasting belongs to the retained Mul, not to
-    // RmsNorm's axis contract. Its inferred output is checked before rewriting.
-    match.retainGamma = match.dynamicReduction || !nativeGamma || match.normalizedType != ge::DT_FLOAT ||
-                        gamma.GetDataType() != ge::DT_FLOAT;
-    return y.GetDataType() == outputType;
+    if (y.GetDataType() != outputType) {
+        return false;
+    }
+    if (Half(outputType)) {
+        // Native y has the dtype of its x input. Bypass only an exact upcast
+        // of the required low dtype; keep any earlier conversion on the input.
+        ge::TensorDesc compute;
+        if (!Describe(match.computeX, compute)) {
+            return false;
+        }
+        if (compute.GetDataType() != outputType) {
+            if (compute.GetDataType() != ge::DT_FLOAT || x.GetDataType() != outputType ||
+                !Is(match.computeX, "Cast", 1) || !Same(Input(match.computeX), match.x)) {
+                return false;
+            }
+            auto& root = *match.computeX.first;
+            if (match.downcast && kCanFuse != nullptr &&
+                (root.HasAttr("_user_stream_label") || !root.GetInControlNodes().empty() ||
+                 !root.GetOutControlNodes().empty())) {
+                match.bypassedT2RootCast = Name(root);
+            }
+            match.computeX = match.x;
+        }
+        match.promoteInput = false;
+    }
+    return true;
 }
 
 bool ResidualAdd(const Edge& output, const Edge& consumer, size_t prefixRank)
@@ -578,7 +601,7 @@ bool ExposedRstd(Match& match, const Edge& stable)
     return true;
 }
 
-bool Closed(const Match& match)
+bool Closed(Match& match)
 {
     if (!OutputConsumers(match)) {
         return false;
@@ -593,6 +616,7 @@ bool Closed(const Match& match)
     }
     for (const auto& item : match.nodes) {
         const auto& node = item.second;
+        const bool bypassedT2Root = item.first == match.bypassedT2RootCast;
         const bool retainedCast = item.first == Name(*match.computeX.first) && Is(match.computeX, "Cast", 1);
         // Candidate accepts only built-in arithmetic/shape primitives with fixed
         // arity. Function and control-flow nodes are outside those IR contracts.
@@ -601,7 +625,7 @@ bool Closed(const Match& match)
                 if (control == nullptr) {
                     return false;
                 }
-                if (retainedCast && match.nodes.count(Name(*control)) == 0) {
+                if ((retainedCast || bypassedT2Root) && match.nodes.count(Name(*control)) == 0) {
                     return true;
                 }
                 return incoming ? RedundantControl(*control, node, match) : RedundantControl(node, *control, match);
@@ -609,8 +633,8 @@ bool Closed(const Match& match)
         };
         const auto inControls = node.GetInControlNodes();
         const auto outControls = node.GetOutControlNodes();
-        // Retain external controls on the root Cast. Internal controls may be
-        // absorbed only when an existing direct data edge proves redundancy.
+        // Leave external controls on the bypassed T2 root to graph replacement.
+        // Controls between matched nodes still need a redundant data dependency.
         if (!safeControls(inControls, true) || !safeControls(outControls, false)) {
             OPS_LOG_D(kPassName, "skip: control dependency %s", item.first.c_str());
             return false;
@@ -654,6 +678,16 @@ bool Closed(const Match& match)
                     consumer.first != nullptr && Type(*consumer.first) == "NetOutput") {
                     continue;
                 }
+                // A separately observed, exact input upcast is also a boundary output.
+                ge::TensorDesc src;
+                ge::TensorDesc dst;
+                if (consumer.first != nullptr && Type(node) == "Cast" &&
+                    Same(node.GetInDataNodesAndPortIndexs(0), match.x) && Describe(match.x, src) &&
+                    Half(src.GetDataType()) && node.GetOutputDesc(0, dst) == ge::GRAPH_SUCCESS &&
+                    dst.GetDataType() == ge::DT_FLOAT) {
+                    match.sharedInputCasts.push_back(node);
+                    break;
+                }
                 OPS_LOG_D(kPassName, "skip: side consumer %s", item.first.c_str());
                 return false;
             }
@@ -669,7 +703,7 @@ bool ExecutionCompatible(const Match& match)
     bool initialized = false;
     for (const auto& item : match.nodes) {
         auto node = item.second;
-        if (Type(node) == "Const" || Type(node) == "Constant" ||
+        if (Type(node) == "Const" || Type(node) == "Constant" || item.first == match.bypassedT2RootCast ||
             (item.first == Name(*match.computeX.first) && Is(match.computeX, "Cast", 1))) {
             continue;
         }
@@ -710,7 +744,6 @@ bool Candidate(const Edge& output, int32_t gammaPort, int32_t scalePort, Match& 
     }
     const bool divide = Is(normalized, "Div", 2) || Is(normalized, "RealDiv", 2);
     match.normalizeDivide = divide;
-    match.normalizeRealDiv = Is(normalized, "RealDiv", 2);
     if ((!divide && !Is(normalized, "Mul", 2)) || (divide && scalePort != 1)) {
         return false;
     }
@@ -761,13 +794,13 @@ bool Candidate(const Edge& output, int32_t gammaPort, int32_t scalePort, Match& 
         return false;
     }
     match.x = x;
-    if (!ExposedRstd(match, stable) || !Shapes(match)) {
+    if (!ExposedRstd(match, stable) || !Shapes(match, gammaPort)) {
         OPS_LOG_D(kPassName, "skip: axes, gamma or precision shape contract");
         return false;
     }
     // Zero is a supported epsilon attribute, including negative zero. Keep the
     // separate positive-subnormal guard; do not impose a positive lower bound
-    // on the zero-epsilon path based on the input dtype or dynamic tail.
+    // on the zero-epsilon path based on the input dtype.
     if (match.epsilon > 0.0F && match.epsilon < std::numeric_limits<float>::min()) {
         OPS_LOG_D(kPassName, "skip: unsupported positive subnormal epsilon");
         return false;
@@ -781,16 +814,54 @@ bool Candidate(const Edge& output, int32_t gammaPort, int32_t scalePort, Match& 
 
 bool Inside(const Match& match, const ge::GNode& node)
 {
-    return match.nodes.count(Name(node)) != 0 && Type(node) != "Const" && Type(node) != "Constant" &&
+    return (match.retainedT2Root.first == nullptr || Name(node) != match.bypassedT2RootCast) &&
+           match.nodes.count(Name(node)) != 0 && Type(node) != "Const" && Type(node) != "Constant" &&
            !(match.computeX.first != nullptr && Name(node) == Name(*match.computeX.first) && Type(node) == "Cast");
 }
 
-bool StatisticsBoundary(const Match& match, int32_t gammaPort, ge::fusion::SubgraphBoundary& boundary,
-                        std::vector<Edge>& sources)
+// GE reports an ineligible replacement as a pass error. Ask GE before mutating
+// the graph when delegating the bypassed root Cast's scheduling constraints.
+bool SelectT2Boundary(Match& match)
+{
+    if (match.bypassedT2RootCast.empty()) {
+        return true;
+    }
+    std::vector<ge::GNode> nodes;
+    for (const auto& item : match.nodes) {
+        if (Inside(match, item.second)) {
+            nodes.push_back(item.second);
+        }
+    }
+    ge::AscendString reason;
+    if (kCanFuse != nullptr && kCanFuse(nodes, reason)) {
+        return true;
+    }
+    // Keep the original Cast and its execution constraints outside the replacement.
+    // The inner normalization still consumes the same exact upcast of the low input.
+    // A separately observed square-branch Cast must not acquire the root's
+    // scheduling constraints by sharing its replacement boundary tensor.
+    for (const auto& cast : match.sharedInputCasts) {
+        if (Name(cast) != match.bypassedT2RootCast) {
+            return false;
+        }
+    }
+    const auto& root = match.nodes.at(match.bypassedT2RootCast);
+    match.retainedT2Root = {std::make_shared<ge::GNode>(root), 0};
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(),
+                               [&](const auto& node) { return Name(node) == match.bypassedT2RootCast; }),
+                nodes.end());
+    if (kCanFuse == nullptr || !kCanFuse(nodes, reason)) {
+        return false;
+    }
+    match.sharedInputCasts.clear(); // Outside users stay on the original Cast.
+    return true;
+}
+
+bool Boundary(const Match& match, int32_t gammaPort, ge::fusion::SubgraphBoundary& boundary, std::vector<Edge>& sources)
 {
     // Export y and rstd from one replacement. Include the statistics so the
     // original reduction is removed, rather than computed a second time.
-    sources = {match.computeX, match.gamma};
+    sources = {match.retainedT2Root.first != nullptr ? match.retainedT2Root : match.computeX, match.gamma};
     std::vector<std::vector<NodeIo>> ports(sources.size());
     for (const auto& item : match.nodes) {
         if (!Inside(match, item.second)) {
@@ -824,31 +895,18 @@ bool StatisticsBoundary(const Match& match, int32_t gammaPort, ge::fusion::Subgr
             return false;
         }
     }
-    return boundary.AddOutput(0, ge::fusion::SubgraphOutput({*match.output.first, 0})) == ge::SUCCESS &&
-           boundary.AddOutput(1, ge::fusion::SubgraphOutput({*match.rstdOutput.first, 0})) == ge::SUCCESS;
-}
-
-bool Boundary(const Match& match, int32_t gammaPort, int32_t scalePort, ge::fusion::SubgraphBoundary& boundary,
-              std::vector<Edge>& sources)
-{
-    if (match.rstdOutput.first != nullptr) {
-        return StatisticsBoundary(match, gammaPort, boundary, sources);
+    size_t index = 0;
+    if (boundary.AddOutput(index++, ge::fusion::SubgraphOutput({*match.output.first, 0})) != ge::SUCCESS ||
+        (match.rstdOutput.first != nullptr &&
+         boundary.AddOutput(index++, ge::fusion::SubgraphOutput({*match.rstdOutput.first, 0})) != ge::SUCCESS)) {
+        return false;
     }
-    Edge normalized = Input(match.output, 1 - gammaPort);
-    // Candidate has already validated either a low Cast or an FP32 identity.
-    if (Is(normalized, "Cast", 1)) {
-        normalized = Input(normalized);
-    }
-    const std::vector<NodeIo> ports{
-        {*normalized.first, 1 - scalePort}, {*match.output.first, gammaPort}, {*normalized.first, scalePort}};
-    sources = {match.computeX, match.gamma, match.scale};
-    for (size_t index = 0; index < ports.size(); ++index) {
-        if (!Same(ports[index].node.GetInDataNodesAndPortIndexs(ports[index].index), sources[index]) ||
-            boundary.AddInput(index, ge::fusion::SubgraphInput({ports[index]})) != ge::SUCCESS) {
+    for (const auto& cast : match.sharedInputCasts) {
+        if (boundary.AddOutput(index++, ge::fusion::SubgraphOutput({cast, 0})) != ge::SUCCESS) {
             return false;
         }
     }
-    return boundary.AddOutput(0, ge::fusion::SubgraphOutput({*match.output.first, 0})) == ge::SUCCESS;
+    return true;
 }
 
 std::unique_ptr<ge::Graph> MakeReplacement(const Match& match, const std::vector<Edge>& sources, ge::GNode& normNode)
@@ -872,23 +930,15 @@ std::unique_ptr<ge::Graph> MakeReplacement(const Match& match, const std::vector
         }
     }
     auto gamma = inputs[1];
-    if (!match.retainGamma && descs[1].GetShape().GetDims() != match.gammaShape) {
+    if (descs[1].GetShape().GetDims() != match.gammaShape) {
         gamma = ge::es::Reshape(gamma, builder.CreateVector(match.gammaShape));
     }
-    if (match.retainGamma) {
-        // Fuse normalization in FP32, then retain the source Cast and gamma Mul.
-        // A shape-sized Fill avoids allocating a large weight vector in the pass.
-        // Slice the runtime X shape, not gamma's shape: only the reduction axes
-        // determine RmsNorm's statistics. Keep the original gamma Mul outside.
-        const auto gammaDims = match.dynamicReduction ?
-                                   ge::es::Slice(
-                                       ge::es::Shape(inputs[0], ge::DT_INT64),
-                                       builder.CreateVector(Dims{match.axes.front()}),
-                                       builder.CreateVector(Dims{static_cast<int64_t>(match.gammaShape.size())})) :
-                                   builder.CreateVector(match.gammaShape);
-        gamma = ge::es::Fill(gammaDims, builder.CreateScalar(1.0F));
+    // Mixed-type Mul promotes to FP32. Widen gamma exactly before RmsNorm.
+    if (match.retainedT2Root.first == nullptr && (match.promoteInput || descs[0].GetDataType() == ge::DT_FLOAT) &&
+        Half(descs[1].GetDataType())) {
+        gamma = ge::es::Cast(gamma, ge::DT_FLOAT);
     }
-    auto computeX = inputs[0];
+    auto computeX = match.retainedT2Root.first != nullptr ? ge::es::Cast(inputs[0], descs[1].GetDataType()) : inputs[0];
     if (match.promoteInput) {
         // Exact low-dtype identity separates the lossy root Cast from promotion.
         const auto one = ge::es::Cast(builder.CreateScalar(1.0F), descs[0].GetDataType());
@@ -906,32 +956,15 @@ std::unique_ptr<ge::Graph> MakeReplacement(const Match& match, const std::vector
     if (normNode.SetAttr("epsilon", requestedEpsilon) != ge::GRAPH_SUCCESS) {
         return nullptr;
     }
-    auto y = norm.y;
-    if (match.retainGamma) {
-        // Division and multiplication differ on subnormal inputs even before
-        // the low Cast. Keep the source division for R5/R6 in these layouts.
-        if (match.normalizeDivide) {
-            const auto rms = ge::es::Reciprocal(norm.rstd);
-            y = match.normalizeRealDiv ? ge::es::RealDiv(inputs[0], rms) : ge::es::Div(inputs[0], rms);
-        }
-        if (match.downcast) {
-            y = ge::es::Cast(y, match.normalizedType);
-            if (descs[1].GetDataType() != match.normalizedType) {
-                // Keep the original low rounding before gamma's type promotion.
-                const auto one = ge::es::Cast(builder.CreateScalar(1.0F), match.normalizedType);
-                y = ge::es::Mul(y, one);
-            }
-        }
-        // Keep the original gamma shape, dtype and ordered input ports.
-        y = Same(Input(match.output), match.gamma) ? ge::es::Mul(inputs[1], y) : ge::es::Mul(y, inputs[1]);
-    }
-    if (y.GetProducer() == nullptr) {
-        return nullptr;
-    }
-    const auto outputNode = *y.GetProducer();
-    std::vector<ge::es::EsTensorHolder> outputs{y};
+    std::vector<ge::es::EsTensorHolder> outputs{norm.y};
     if (match.rstdOutput.first != nullptr) {
         outputs.push_back(norm.rstd);
+    }
+    if (!match.sharedInputCasts.empty()) {
+        // Both normalization branches have the same input and conversion.
+        // Their outside users can share a single FP32 value independent of y.
+        const auto liftedX = descs[0].GetDataType() == ge::DT_FLOAT ? inputs[0] : ge::es::Cast(inputs[0], ge::DT_FLOAT);
+        outputs.insert(outputs.end(), match.sharedInputCasts.size(), liftedX);
     }
     auto replacement = builder.BuildAndReset(outputs);
     if (replacement == nullptr) {
@@ -949,7 +982,7 @@ std::unique_ptr<ge::Graph> MakeReplacement(const Match& match, const std::vector
     }
     ge::TensorDesc expected;
     ge::TensorDesc actual;
-    if (!Describe(match.output, expected) || outputNode.GetOutputDesc(0, actual) != ge::GRAPH_SUCCESS ||
+    if (!Describe(match.output, expected) || normNode.GetOutputDesc(0, actual) != ge::GRAPH_SUCCESS ||
         !SameDesc(expected, actual)) {
         OPS_LOG_D(kPassName, "skip: replacement output descriptor differs");
         return nullptr;
@@ -961,6 +994,36 @@ std::unique_ptr<ge::Graph> MakeReplacement(const Match& match, const std::vector
         return nullptr;
     }
     return replacement;
+}
+
+// GE binds replacement inputs to existing boundary tensors. After replacing
+// the inner graph, fold only our exact low -> float -> low round trip so the
+// original Cast remains available to its existing users and control edges.
+ge::Status BypassT2InputCasts(ge::Graph& graph, const Match& match, const Edge& yConsumer)
+{
+    auto norm = Input(yConsumer, yConsumer.second);
+    auto narrow = Input(norm);
+    if (!Is(narrow, "Cast", 1) || !Same(Input(narrow), match.retainedT2Root) || norm.first == nullptr ||
+        Type(*norm.first) != "RmsNorm") {
+        // Keep the fused graph when the Cast chain differs.
+        return ge::SUCCESS;
+    }
+    auto& root = *match.retainedT2Root.first;
+    // An incoming control on the original Cast also ordered normalization.
+    if (!root.GetInControlNodes().empty() && graph.AddControlEdge(root, *norm.first) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (!narrow.first->GetInControlNodes().empty() || !narrow.first->GetOutControlNodes().empty()) {
+        return ge::SUCCESS;
+    }
+    if (graph.RemoveEdge(*narrow.first, 0, *norm.first, 0) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (graph.AddDataEdge(*match.x.first, match.x.second, *norm.first, 0) != ge::GRAPH_SUCCESS) {
+        (void)graph.AddDataEdge(*narrow.first, 0, *norm.first, 0);
+        return ge::GRAPH_FAILED;
+    }
+    return graph.RemoveNode(*narrow.first);
 }
 
 // Only internal nodes and inspected output Casts can make a rejected candidate
@@ -1101,8 +1164,8 @@ ge::Status RmsNormFusionPass::Run(ge::GraphPtr& graph, ge::CustomPassContext& co
                 Match match;
                 ge::fusion::SubgraphBoundary boundary;
                 std::vector<Edge> sources;
-                if (!Candidate(output, gammaPort, scalePort, match) ||
-                    !Boundary(match, gammaPort, scalePort, boundary, sources)) {
+                if (!Candidate(output, gammaPort, scalePort, match) || !SelectT2Boundary(match) ||
+                    !Boundary(match, gammaPort, boundary, sources)) {
                     WatchMatch(match, watched[index]);
                     continue;
                 }
@@ -1113,10 +1176,22 @@ ge::Status RmsNormFusionPass::Run(ge::GraphPtr& graph, ge::CustomPassContext& co
                     continue;
                 }
                 std::set<std::string> affected;
+                Edge yConsumer;
+                if (match.retainedT2Root.first != nullptr) {
+                    const auto consumers = match.output.first->GetOutDataNodesAndPortIndexs(0);
+                    if (consumers.empty()) {
+                        WatchMatch(match, watched[index]);
+                        continue;
+                    }
+                    yConsumer = consumers.front();
+                }
                 ChangedNodes(match, removed, affected);
                 const auto status = ops::fusion::ReplaceSubgraphWithReport(boundary, *replacement, context);
                 if (status != ge::SUCCESS) {
                     return status;
+                }
+                if (yConsumer.first != nullptr && BypassT2InputCasts(*graph, match, yConsumer) != ge::SUCCESS) {
+                    return ge::GRAPH_FAILED;
                 }
                 replaced = true;
                 changed = true;
