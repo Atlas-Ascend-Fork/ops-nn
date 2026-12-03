@@ -78,11 +78,12 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& inDims, uint64_t& tilingKe
                               "Intrinsic_data_move_out2l1_nd2nz": false,
                               "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
                               "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
-                              "CORE_NUM": 64}})";
+                              "CORE_NUM": 64, "vector_core_cnt": 64, "socVersion": "Ascend950"}})";
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
-    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    map<string, string> version;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics, version);
 
     fe::PlatFormInfos platform_info;
     platform_info.Init();
@@ -129,6 +130,7 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& inDims, uint64_t& tilingKe
         return ge::GRAPH_FAILED;
     }
     tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", version);
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
@@ -194,11 +196,17 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, tilingkey_single_n)
     EXPECT_EQ(key, 0U);
 }
 
-// 大 N、小输出仍走确定性的逐输出归约，不使用用户 workspace。
-TEST_F(INTrainingUpdateGradGammaBetaTiling, tilingkey_large_n_reduce_0)
+TEST_F(INTrainingUpdateGradGammaBetaTiling, large_reduction_splits_rows)
 {
     uint64_t key = 0;
     EXPECT_EQ(RunTiling({100000, 8, 1, 1}, key), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(key, 1U);
+}
+
+TEST_F(INTrainingUpdateGradGammaBetaTiling, excessive_partial_workspace_uses_column_reduction)
+{
+    uint64_t key = 1;
+    ASSERT_EQ(RunTiling({1000000, 2048, 1, 1}, key), ge::GRAPH_SUCCESS);
     EXPECT_EQ(key, 0U);
 }
 
@@ -215,7 +223,7 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, safe_magnitude_and_scale_boundaries)
                             ge::FORMAT_RESERVED, &data),
                   ge::GRAPH_SUCCESS);
         EXPECT_EQ(data.reduceCount, count);
-        EXPECT_EQ(key, 0U);
+        EXPECT_EQ(key, count >= 4096 && count * 8 <= std::numeric_limits<int32_t>::max() ? 1U : 0U);
         EXPECT_FLOAT_EQ(data.inputScale * data.outputScale, 1.0F);
         if (count == 1) {
             EXPECT_FLOAT_EQ(data.safeMagnitude, std::numeric_limits<float>::max());
@@ -251,7 +259,7 @@ TEST_F(INTrainingUpdateGradGammaBetaTiling, expansion_state_fits_ub_with_vector_
             EXPECT_LE(stateBytes + inputBytes + 4096U, 245760U);
             EXPECT_GE(data.reduceRowsPerTile, 1U);
             EXPECT_EQ(data.tileElements % data.blockElements, 0U);
-            EXPECT_EQ(key, 0U);
+            EXPECT_EQ(key, rows >= 4096 && columns <= 2048 ? 1U : 0U);
         }
     }
 }

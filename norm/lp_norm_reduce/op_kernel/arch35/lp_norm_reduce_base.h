@@ -40,10 +40,11 @@
 #ifndef LP_NORM_REDUCE_BASE_H_
 #define LP_NORM_REDUCE_BASE_H_
 
-#include "kernel_operator.h"            // Ascend C core framework
-#include "op_kernel/platform_util.h"    // Ops::Base::GetVRegSize / GetUbBlockSize
-#include "op_kernel/math_util.h"        // Ops::Base::CeilDiv / CeilAlign / FloorAlign
-#include "adv_api/reduce/reduce.h"      // ReduceSum / ReduceMax / ReduceMin + Pattern
+#include "kernel_operator.h"         // Ascend C core framework
+#include "op_kernel/platform_util.h" // Ops::Base::GetVRegSize / GetUbBlockSize
+#include "op_kernel/math_util.h"     // Ops::Base::CeilDiv / CeilAlign / FloorAlign
+#include "adv_api/reduce/reduce.h"   // ReduceSum / ReduceMax / ReduceMin + Pattern
+#include "lp_norm_reduce_power.h"
 #include "lp_norm_reduce_tiling_data.h" // LpNormReduceTilingData（base/group 共用）
 
 namespace NsLpNormReduce {
@@ -174,7 +175,7 @@ __simd_callee__ inline void MultiplyPowerPair(AscendC::Reg::RegTensor<float>& ds
     AscendC::Reg::Select(dstLow, dstLow, zero, finite);
 }
 
-template <typename DType, bool HugeFiniteP, bool AccuratePower = false>
+template <typename DType, bool HugeFiniteP, bool AccuratePower = false, bool Square = false, bool AbsOnly = false>
 __simd_vf__ inline void PreElewiseVfImpl(__ubuf__ DType* src, __ubuf__ float* dst, uint32_t totalElems,
                                          uint16_t repeatTime, int64_t pOrder)
 {
@@ -202,7 +203,11 @@ __simd_vf__ inline void PreElewiseVfImpl(__ubuf__ DType* src, __ubuf__ float* ds
 
         AscendC::Reg::Abs(f32Reg, f32Reg, mask); // |x|（fp32 计算域）
 
-        if constexpr (HugeFiniteP) {
+        if constexpr (Square) {
+            AscendC::Reg::Mul(f32Reg, f32Reg, f32Reg, mask);
+        } else if constexpr (AbsOnly) {
+            // Abs is already applied above.
+        } else if constexpr (HugeFiniteP) {
             // The nearest fp32 values around 1 are 1-2^-24 and 1+2^-23.
             // At p>=2^31, their fp32 powers are respectively 0 and +Inf;
             // all other finite magnitudes are farther from 1. Preserve NaN
@@ -778,6 +783,34 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::Process()
 // ---------------------------------------------------------------------------
 // ProcessOneRChunk（DESIGN-BRANCH-0.md §5.2）—— CopyIn + PreElewise + pad 清零
 // ---------------------------------------------------------------------------
+// DMA dense narrow rows in one transfer, then scatter them into the existing
+// eight-lane RA reduction layout. Inactive output columns alias column zero.
+__simd_vf__ inline void UnpackNarrowAbs(__ubuf__ float* src, __ubuf__ float* dst, uint32_t rows, uint32_t cols)
+{
+    Reg::RegTensor<int32_t> lane, row, col, ix;
+    Reg::RegTensor<float> val;
+    Reg::MaskReg mask = Reg::CreateMask<float>();
+    Reg::MaskReg valid;
+    Reg::Arange(lane, 0);
+    Reg::ShiftRights(row, lane, static_cast<int16_t>(3), mask);
+    Reg::Muls(ix, row, static_cast<int32_t>(UB_BLOCK_F32), mask);
+    Reg::Sub(col, lane, ix, mask);
+    Reg::Compares<int32_t, CMPMODE::LT>(valid, col, static_cast<int32_t>(cols), mask);
+    Reg::Duplicate(ix, 0);
+    Reg::Select(col, col, ix, valid);
+    Reg::Muls(ix, row, static_cast<int32_t>(cols), mask);
+    Reg::Add(ix, ix, col, mask);
+    uint32_t remaining = rows * UB_BLOCK_F32;
+    const uint16_t loops = (remaining + REP_F32 - 1) / REP_F32;
+    for (uint16_t t = 0; t < loops; ++t) {
+        auto active = Reg::UpdateMask<float>(remaining);
+        Reg::Gather(val, src + t * (REP_F32 / UB_BLOCK_F32) * cols, reinterpret_cast<Reg::RegTensor<uint32_t>&>(ix),
+                    active);
+        Reg::Abs(val, val, active);
+        Reg::StoreAlign(dst + t * REP_F32, val, active);
+    }
+}
+
 template <typename DType>
 __aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t outerGmOff, int64_t aLen, int64_t rIdx,
                                                                        __ubuf__ float* dst, bool firstChunkOfCore)
@@ -790,11 +823,39 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t o
     if (!firstChunkOfCore) {
         WaitFlag<HardEvent::V_MTE2>(evVtoMTE2_); // WAR：上一 V 已读完 preInBuf（§5.5）
     }
-    DoCopyInTile(outerGmOff + rOff, aLen, rLen, preInBuf_.Get<DT>()); // MTE2 写 preInBuf
-    SetFlag<HardEvent::MTE2_V>(evMTE2toV_);                           // MTE2→V
-    WaitFlag<HardEvent::MTE2_V>(evMTE2toV_);                          // 等 CopyIn 完成
-
-    PreElewiseVf(reinterpret_cast<__ubuf__ DT*>(preInBuf_.Get<DT>().GetPhyAddr()), dst);
+    bool narrow = std::is_same_v<DT, float> && td_->axisNum == 3 && td_->axisShape[2] < UB_BLOCK_F32 &&
+                  td_->aSplitIdx == 0 && td_->aUbFactor == 1 && td_->innerAProdAlign == UB_BLOCK_F32 &&
+                  td_->rSplitIdx == 1 && (td_->pOrder == N_INF_SENTINEL || td_->pOrder == P_INF_SENTINEL);
+    if (narrow) {
+        DataCopyExtParams copy{1, static_cast<uint32_t>(rLen * td_->axisShape[2] * sizeof(float)), 0, 0, 0};
+        DataCopyPad(preInBuf_.Get<DT>(), xGm_[outerGmOff + rOff], copy, DataCopyPadExtParams<DT>{false, 0, 0, 0});
+    } else {
+        DoCopyInTile(outerGmOff + rOff, aLen, rLen, preInBuf_.Get<DT>());
+    }
+    SetFlag<HardEvent::MTE2_V>(evMTE2toV_);
+    WaitFlag<HardEvent::MTE2_V>(evMTE2toV_);
+    if constexpr (std::is_same_v<DT, float>) {
+        const bool fullPower = td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL && rLen == td_->rUbFactor &&
+                               td_->rUbFactorAlign == rLen && td_->rSplitIdx == 1;
+        const bool denseAR = td_->axisNum == 2 && td_->aUbFactor == 1 && rLen % POWER_THREADS == 0;
+        const bool denseRA = td_->axisNum == 3 && td_->aSplitIdx == 2 && rLen >= POWER_GROUP;
+        if (fullPower && (denseAR || denseRA)) {
+            // AR: split the contiguous row into 256-column slabs for coalesced reads.
+            const uint32_t stride = denseAR ? POWER_THREADS : static_cast<uint32_t>(td_->aUbFactor);
+            const uint32_t rows = denseAR ? static_cast<uint32_t>(rLen) / stride : static_cast<uint32_t>(rLen);
+            asc_vf_call<GroupPowerTile>(
+                dim3(POWER_THREADS), reinterpret_cast<__ubuf__ float*>(preInBuf_.Get<DT>().GetPhyAddr()), dst, rows,
+                stride, static_cast<uint32_t>(td_->pOrder), td_->powerLower, td_->powerSafe, td_->powerUpper);
+            SetFlag<HardEvent::V_MTE2>(evVtoMTE2_);
+            return;
+        }
+    }
+    if (narrow) {
+        asc_vf_call<UnpackNarrowAbs>(reinterpret_cast<__ubuf__ float*>(preInBuf_.Get<DT>().GetPhyAddr()), dst,
+                                     static_cast<uint32_t>(rLen), static_cast<uint32_t>(td_->axisShape[2]));
+    } else {
+        PreElewiseVf(reinterpret_cast<__ubuf__ DT*>(preInBuf_.Get<DT>().GetPhyAddr()), dst);
+    }
     SetFlag<HardEvent::V_MTE2>(evVtoMTE2_); // V 读完 preInBuf，允许覆写（pad 清零不触 preInBuf）
 
     // R 方向 pad 清零（Kernel.md §9.3 决策表：partial → ClearChunkExtensionVf 恒清；
@@ -1016,6 +1077,19 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::PreElewiseVf(__ubuf__ DT* 
                                                       td_->innerRProdAlign);
     const uint16_t repeatTime = static_cast<uint16_t>(
         Ops::Base::CeilDiv(totalElems, static_cast<uint32_t>(REP_F32_U16)));
+    if (td_->pOrder == 2) {
+        asc_vf_call<PreElewiseVfImpl<DT, false, false, true>>(src, dst, totalElems, repeatTime, td_->pOrder);
+        return;
+    }
+    if (td_->pOrder == 1 || td_->pOrder == N_INF_SENTINEL || td_->pOrder == P_INF_SENTINEL) {
+        asc_vf_call<PreElewiseVfImpl<DT, false, false, false, true>>(src, dst, totalElems, repeatTime, td_->pOrder);
+        return;
+    }
+    if (td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL) {
+        asc_vf_call<IntegerPowerTile<DT>>(dim3(POWER_THREADS), src, dst, totalElems, static_cast<uint32_t>(td_->pOrder),
+                                          td_->powerLower, td_->powerSafe, td_->powerUpper);
+        return;
+    }
     if (td_->pOrder >= HUGE_FINITE_P_THRESHOLD) {
         asc_vf_call<PreElewiseVfImpl<DT, true>>(src, dst, totalElems, repeatTime, td_->pOrder);
     } else {
