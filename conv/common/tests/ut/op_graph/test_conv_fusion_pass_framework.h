@@ -128,6 +128,10 @@ struct SocConfig {
     {
         return SocConfig("Ascend950", "Ascend950PR_9589", "fuse", static_cast<int32_t>(Ops::Base::DAV_3510));
     }
+    static SocConfig Dav5162()
+    {
+        return SocConfig("Ascend5162", "Ascend5162", "fuse", static_cast<int32_t>(Ops::Base::DAV_5162));
+    }
 
     void Apply() const
     {
