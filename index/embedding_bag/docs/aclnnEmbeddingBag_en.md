@@ -92,6 +92,9 @@
 
   <!-- end id8 -->
 
+- On Ascend 950 series products, offsets may be nullptr when indices has shape (numBags, bagLength). Each row is one bag; output has shape (numBags, embeddingDim), offset2bag has shape (numBags * bagLength,), and bagSize has shape (numBags,). maxIndices has shape (numBags, embeddingDim) in max mode and (0,) in sum/mean mode. If offsets is omitted, the auxiliary output dtype matches indices, which must be INT32 or INT64. includeLastOffset does not affect 2D indices. For 1D indices, offsets must be provided.
+- Empty tensor constraint on Ascend 950 series products: If weight, indices, or the offsets used for 1D indices is empty, output, offset2bag, bagSize, and maxIndices must all be empty. Otherwise, ACLNN_ERR_PARAM_INVALID is returned.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnEmbeddingBagGetWorkspaceSize" API first to obtain the workspace size required for computation and the executor containing the operator computation process, and then call the "aclnnEmbeddingBag" API to execute the computation.
@@ -171,7 +174,7 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
         <td>offsets</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>Tensor of offsets used to split indices into multiple bags.</td>
         <td>Elements must be sorted in ascending order.</td>
         <td>INT32, INT64, INT16, INT8, UINT8</td>
@@ -252,7 +255,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
         <td>offset2bag</td>
         <td>Output</td>
-        <td>Start offset of each bag.</td>
+        <td>Records the bag index to which each input index belongs.</td>
         <td>The data type of offset2bag is consistent with the higher-precision one between indices and offsets.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
@@ -328,11 +331,11 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input weight, indices, offsets, output, offset2bag, bagSize, or maxIndices is a null pointer.</td>
+      <td>weight, indices, output, offset2bag, bagSize, or maxIndices is a null pointer, or offsets is nullptr for 1D indices.</td>
       </tr>
       <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data type of weight is not in the supported range, or weight is not 2-dimensional.</td>
       </tr>
       <tr>
@@ -352,6 +355,9 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
       <td>The data types and shapes of offset2bag, bagSize, and maxIndices do not match the deduced data types and shapes.</td>
+      </tr>
+      <tr>
+      <td>On Ascend 950 series products, weight, indices, or the offsets used for 1D indices is empty, but at least one output tensor is nonempty.</td>
       </tr>
     </tbody>
     </table>

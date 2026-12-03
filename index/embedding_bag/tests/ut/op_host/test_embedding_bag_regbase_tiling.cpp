@@ -25,6 +25,7 @@
 #include "ut_op_util.h"
 #include "ut_op_common.h"
 #include "platform/platform_infos_def.h"
+#include "../../../op_host/embedding_bag_regbase_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -746,4 +747,51 @@ TEST_F(EmbeddingBagRegbaseTiling, embedding_bag_regbase_tiling_simt_303)
 
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 303);
+}
+
+TEST_F(EmbeddingBagRegbaseTiling, optional_offsets_preserves_sample_weights_and_dtype)
+{
+    for (auto dtype : {ge::DT_INT32, ge::DT_INT64}) {
+        gert::StorageShape weight = {{10, 4}, {10, 4}};
+        gert::StorageShape indices = {{2, 3}, {2, 3}};
+        gert::StorageShape sampleWeights = {{2, 3}, {2, 3}};
+        gert::StorageShape output = {{2, 4}, {2, 4}};
+        gert::StorageShape offset2bag = {{6}, {6}};
+        gert::StorageShape bagSize = {{2}, {2}};
+        gert::StorageShape maxIndices = {{0}, {0}};
+        optiling::EmbeddingBagCompileInfo compileInfo;
+        fe::PlatFormInfos platformInfo;
+        platformInfo.Init();
+        auto tilingData = gert::TilingData::CreateCap(4096);
+        auto workspace = gert::ContinuousVector::Create<size_t>(8);
+        auto holder = gert::TilingContextFaker()
+                          .NodeIoNum(3, 4)
+                          .IrInstanceNum({1, 1, 0, 1})
+                          .InputShapes({&weight, &indices, &sampleWeights})
+                          .OutputShapes({&output, &offset2bag, &bagSize, &maxIndices})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(&platformInfo)
+                          .TilingData(tilingData.get())
+                          .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"mode", Ops::NN::AnyValue::CreateFrom<std::string>("sum")},
+                                      {"scale_grad_by_freq", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                      {"sparse", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                      {"include_last_offset", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                      {"padding_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)}})
+                          .Build();
+        auto context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(context, nullptr);
+        optiling::EmbeddingBagRegBaseTiling tiling(context);
+        ASSERT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(tiling.offsetsType_, dtype);
+        EXPECT_EQ(tiling.promoteTypeSize_, ge::GetSizeByDataType(dtype));
+        EXPECT_EQ(tiling.numBags_, 2);
+        EXPECT_EQ(tiling.indiceSize_, 3);
+        EXPECT_EQ(tiling.isNeedSampleWeight_, 1);
+        EXPECT_EQ(tiling.sampleWeightNum_, 6);
+        EXPECT_FALSE(tiling.inclueLastOfst_);
+    }
 }

@@ -158,6 +158,21 @@ def _embedding_bag_torch(
     return y, offset2bag, bag_size, max_indices
 
 
+def _suppress_contractless_aux(mode, y, offset2bag, bag_size, max_indices):
+    """非 max 模式下，CPU/GPU 参考对辅助输出的约定与算子不一致且无跨实现契约，
+    按本文件既有设计意图返回 None（框架 SUPPRESSED，跳过该输出比对）：
+    - sum：CPU offset2bag 为空张量、bag_size 恒零，CUDA/算子为全长/真实计数；
+    - 非 max：max_indices 各实现口径不同（CPU=bag_size 拷贝、CUDA=空张量，
+      A5 契约为 shape (0,)）。
+    max 模式四个输出均参与比对。"""
+    mode_str, _ = _norm_mode(mode)
+    if mode_str == "sum":
+        return [y, None, None, None]
+    if mode_str == "mean":
+        return [y, offset2bag, bag_size, None]
+    return [y, offset2bag, bag_size, max_indices]
+
+
 class EmbeddingBagKernelTestSpec:
     """embedding_bag kernel 测试规范（kernel/geir 流程，numpy 入参）
 
@@ -166,8 +181,8 @@ class EmbeddingBagKernelTestSpec:
     mode("sum"/"mean"/"max"), scale_grad_by_freq, sparse, include_last_offset, padding_idx.
     """
 
+    @staticmethod
     def golden(
-        self,
         weight,
         indices,
         offsets,
@@ -194,7 +209,9 @@ class EmbeddingBagKernelTestSpec:
             out_np = _to_numpy_like(y, weight.dtype)
         else:
             out_np = y.numpy()
-        return [out_np, offset2bag.numpy(), bag_size.numpy(), max_indices.numpy()]
+        return _suppress_contractless_aux(
+            mode, out_np, offset2bag.numpy(), bag_size.numpy(), max_indices.numpy()
+        )
 
     class ThirdPartyImpl:
         def __call__(
@@ -220,7 +237,9 @@ class EmbeddingBagKernelTestSpec:
                 include_last_offset,
                 padding_idx,
             )
-            return [y, offset2bag, bag_size, max_indices]
+            return _suppress_contractless_aux(
+                mode, y, offset2bag, bag_size, max_indices
+            )
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {
@@ -238,8 +257,8 @@ class AclnnEmbeddingBagTestSpec:
     perSampleWeights, includeLastOffset, paddingIdx.
     """
 
+    @staticmethod
     def golden(
-        self,
         weight,
         indices,
         offsets,
@@ -249,8 +268,14 @@ class AclnnEmbeddingBagTestSpec:
         perSampleWeights,
         includeLastOffset,
         paddingIdx,
+        _out_y=None,
+        _out_offset2bag=None,
+        _out_bag_size=None,
+        _out_max_indices=None,
         **kwargs,
     ):
+        # aclnn 通路按 C 接口全参数序位置传入，输出仅占位、不参与计算。
+        del _out_y, _out_offset2bag, _out_bag_size, _out_max_indices
         y, offset2bag, bag_size, max_indices = _embedding_bag_torch(
             _as_torch(weight),
             _as_torch(indices),
@@ -260,7 +285,7 @@ class AclnnEmbeddingBagTestSpec:
             includeLastOffset,
             paddingIdx,
         )
-        return [y, offset2bag, bag_size, max_indices]
+        return _suppress_contractless_aux(mode, y, offset2bag, bag_size, max_indices)
 
     class ThirdPartyImpl:
         def __call__(
@@ -285,7 +310,9 @@ class AclnnEmbeddingBagTestSpec:
                 includeLastOffset,
                 paddingIdx,
             )
-            return [y, offset2bag, bag_size, max_indices]
+            return _suppress_contractless_aux(
+                mode, y, offset2bag, bag_size, max_indices
+            )
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {
@@ -304,8 +331,8 @@ class TorchEmbeddingBagTestSpec:
     -> (output, offset2bag, bag_size, max_indices).
     """
 
+    @staticmethod
     def golden(
-        self,
         weight,
         indices,
         offsets,
@@ -326,7 +353,7 @@ class TorchEmbeddingBagTestSpec:
             include_last_offset,
             padding_idx,
         )
-        return [y, offset2bag, bag_size, max_indices]
+        return _suppress_contractless_aux(mode, y, offset2bag, bag_size, max_indices)
 
     class ThirdPartyImpl:
         def __call__(
@@ -351,7 +378,9 @@ class TorchEmbeddingBagTestSpec:
                 include_last_offset,
                 padding_idx,
             )
-            return [y, offset2bag, bag_size, max_indices]
+            return _suppress_contractless_aux(
+                mode, y, offset2bag, bag_size, max_indices
+            )
 
     third_party = {"torch": ThirdPartyImpl}
     tolerance = {

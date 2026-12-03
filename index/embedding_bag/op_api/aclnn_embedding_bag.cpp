@@ -65,6 +65,8 @@ static const std::initializer_list<op::DataType> INT_DTYPE_LIST_ALL = {op::DataT
                                                                        op::DataType::DT_INT16, op::DataType::DT_INT8,
                                                                        op::DataType::DT_UINT8};
 
+static bool IsA5Platform() { return GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510; }
+
 static bool ReportInvalidDtype(const aclTensor* tensor, const char* paramName, const char* reason)
 {
     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, paramName, op::ToString(tensor->GetDataType()).GetString(), reason);
@@ -88,7 +90,7 @@ static inline bool CheckNotNull(const aclTensor* weight, const aclTensor* indice
         OP_LOGE_WITH_INVALID_INPUT(kOpName, "indices");
         return false;
     }
-    if (offsets == nullptr) {
+    if (offsets == nullptr && (!IsA5Platform() || indices->GetViewShape().GetDimNum() != MAX_SUPPORT_DIM)) {
         OP_LOGE_WITH_INVALID_INPUT(kOpName, "offsets");
         return false;
     }
@@ -133,9 +135,10 @@ static bool CheckDtypeValid(const aclTensor* weight, const aclTensor* indices, c
     }
 
     // 检查indices和offsets的数据类型是否有一个达到了INT32/INT64
-    if (!CheckType(indices->GetDataType(), INT_DTYPE_LIST) && !CheckType(offsets->GetDataType(), INT_DTYPE_LIST)) {
+    if (!CheckType(indices->GetDataType(), INT_DTYPE_LIST) &&
+        (offsets == nullptr || !CheckType(offsets->GetDataType(), INT_DTYPE_LIST))) {
         std::string dtypes = std::string(op::ToString(indices->GetDataType()).GetString()) + ", " +
-                             std::string(op::ToString(offsets->GetDataType()).GetString());
+                             (offsets == nullptr ? "nullptr" : op::ToString(offsets->GetDataType()).GetString());
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(kOpName, "indices, offsets", dtypes.c_str(),
                                                "indices or offsets must have one dtype in [INT32, INT64]");
         return false;
@@ -245,13 +248,13 @@ static bool CheckDims(const aclTensor* weight, const aclTensor* indices, const a
     return true;
 }
 
-static op::Shape GetOutPutShape(const aclTensor* weight, const aclTensor* offsets, bool includeLastOffset)
+static op::Shape GetOutPutShape(const aclTensor* weight, const aclTensor* indices, const aclTensor* offsets,
+                                bool includeLastOffset)
 {
     op::Shape outputShape;
-    int64_t offsetSize = offsets->GetViewShape().GetShapeSize();
-    if (includeLastOffset) {
-        offsetSize -= 1;
-    }
+    int64_t offsetSize = IsA5Platform() && indices->GetViewShape().GetDimNum() == MAX_SUPPORT_DIM ?
+                             indices->GetViewShape().GetDim(0) :
+                             offsets->GetViewShape().GetShapeSize() - (includeLastOffset ? 1 : 0);
     outputShape.AppendDim(offsetSize);
     outputShape.AppendDim((weight->GetViewShape())[1]);
     return outputShape;
@@ -281,7 +284,7 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
         return false;
     }
 
-    auto outputShape = GetOutPutShape(weight, offsets, includeLastOffset);
+    auto outputShape = GetOutPutShape(weight, indices, offsets, includeLastOffset);
     if (output->GetViewShape() != outputShape) {
         OP_LOGE_FOR_INVALID_SHAPE(kOpName, "y", op::ToString(output->GetViewShape()).GetString(),
                                   op::ToString(outputShape).GetString());
@@ -297,10 +300,13 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
     }
 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
-        if (bagSize->GetViewShape().GetShapeSize() != offsets->GetViewShape().GetDim(0)) {
-            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(kOpName, "bag_size",
-                                                      std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
-                                                      "bag_size shape size must equal the number of offsets");
+        int64_t expectedBagSize = IsA5Platform() && indices->GetViewShape().GetDimNum() == MAX_SUPPORT_DIM ?
+                                      indices->GetViewShape().GetDim(0) :
+                                      offsets->GetViewShape().GetDim(0);
+        if (bagSize->GetViewShape().GetShapeSize() != expectedBagSize) {
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                kOpName, "bag_size", std::to_string(bagSize->GetViewShape().GetShapeSize()).c_str(),
+                "bag_size shape size must equal the number of offsets for 1D indices or rows for 2D indices");
             return false;
         }
     } else {
@@ -322,14 +328,21 @@ static bool CheckShape(const aclTensor* weight, const aclTensor* indices, const 
     }
 
     if (modeStr == "max") {
-        auto maxIndicesShape = GetOutPutShape(weight, offsets, includeLastOffset);
+        auto maxIndicesShape = GetOutPutShape(weight, indices, offsets, includeLastOffset);
         if (maxIndices->GetViewShape() != maxIndicesShape) {
             OP_LOGE_FOR_INVALID_SHAPE(kOpName, "max_indices", op::ToString(maxIndices->GetViewShape()).GetString(),
                                       op::ToString(maxIndicesShape).GetString());
             return false;
         }
     } else {
-        if (!Ops::NN::AclnnUtil::IsRegbase()) {
+        if (IsA5Platform()) {
+            const op::Shape maxIndicesShape{0};
+            if (maxIndices->GetViewShape() != maxIndicesShape) {
+                OP_LOGE_FOR_INVALID_SHAPE(kOpName, "max_indices", op::ToString(maxIndices->GetViewShape()).GetString(),
+                                          op::ToString(maxIndicesShape).GetString());
+                return false;
+            }
+        } else if (!Ops::NN::AclnnUtil::IsRegbase()) {
             int64_t expectedSize = includeLastOffset ? offsets->GetViewShape().GetDim(0) - 1 :
                                                        offsets->GetViewShape().GetDim(0);
             if (maxIndices->GetViewShape().GetShapeSize() != expectedSize) {
@@ -433,7 +446,22 @@ aclnnStatus aclnnEmbeddingBagGetWorkspaceSize(const aclTensor* weight, const acl
         return ret;
     }
 
-    if (weight->IsEmpty() || indices->IsEmpty() || offsets->IsEmpty()) {
+    if (IsA5Platform() &&
+        (weight->IsEmpty() || indices->IsEmpty() ||
+         (indices->GetViewShape().GetDimNum() != MAX_SUPPORT_DIM && offsets != nullptr && offsets->IsEmpty()))) {
+        // A5 must not return success without writing nonempty outputs.
+        if (!output->IsEmpty() || !offset2bag->IsEmpty() || !bagSize->IsEmpty() || !maxIndices->IsEmpty()) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                kOpName, "weight, indices, offsets", "an input tensor is empty while an output tensor is nonempty",
+                "on A5, empty inputs are only supported when all output tensors are empty");
+            return ACLNN_ERR_PARAM_INVALID;
+        }
+        *workspaceSize = 0;
+        uniqueExecutor.ReleaseTo(executor);
+        return ACLNN_SUCCESS;
+    }
+
+    if (!IsA5Platform() && (weight->IsEmpty() || indices->IsEmpty() || offsets->IsEmpty())) {
         // Only A2/A3 initialize the empty bag outputs; retain the legacy path on other architectures.
         if (indices->IsEmpty() && GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
             if (!FillEmptyBagOutput(output, uniqueExecutor.get()) ||
@@ -453,8 +481,9 @@ aclnnStatus aclnnEmbeddingBagGetWorkspaceSize(const aclTensor* weight, const acl
     // 将输入weight,indices,offsets转换成连续的tensor
     auto weightContiguous = l0op::Contiguous(weight, uniqueExecutor.get());
     auto indicesContiguous = l0op::Contiguous(indices, uniqueExecutor.get());
-    auto offsetsContiguous = l0op::Contiguous(offsets, uniqueExecutor.get());
-    if (weightContiguous == nullptr || indicesContiguous == nullptr || offsetsContiguous == nullptr) {
+    auto offsetsContiguous = offsets == nullptr ? nullptr : l0op::Contiguous(offsets, uniqueExecutor.get());
+    if (weightContiguous == nullptr || indicesContiguous == nullptr ||
+        (offsets != nullptr && offsetsContiguous == nullptr)) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Contiguous of weight, indices or offsets failed.");
         return ACLNN_ERR_INNER_NULLPTR;
     }
@@ -479,16 +508,18 @@ aclnnStatus aclnnEmbeddingBagGetWorkspaceSize(const aclTensor* weight, const acl
             indicesCast = l0op::Cast(indicesContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
         }
 
-        if (offsets->GetDataType() == op::DataType::DT_INT32 || offsets->GetDataType() == op::DataType::DT_INT64) {
-            offsetsCast = offsetsContiguous;
-        } else {
-            offsetsCast = l0op::Cast(offsetsContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
+        if (offsets != nullptr) {
+            if (offsets->GetDataType() == op::DataType::DT_INT32 || offsets->GetDataType() == op::DataType::DT_INT64) {
+                offsetsCast = offsetsContiguous;
+            } else {
+                offsetsCast = l0op::Cast(offsetsContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
+            }
         }
     } else {
         indicesCast = l0op::Cast(indicesContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
         offsetsCast = l0op::Cast(offsetsContiguous, op::DataType::DT_INT32, uniqueExecutor.get());
     }
-    if (indicesCast == nullptr || offsetsCast == nullptr) {
+    if (indicesCast == nullptr || (offsets != nullptr && offsetsCast == nullptr)) {
         OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Cast of indices or offsets failed.");
         return ACLNN_ERR_INNER_NULLPTR;
     }

@@ -87,7 +87,7 @@
     <tr>
       <td>offsets</td>
       <td>可选输入</td>
-      <td>用于将indices分割成多个bag的偏移量张量。</td>
+      <td>用于将indices分割成多个bag的偏移量张量。indices为1D时必须提供；在支持2D indices的产品上，indices为2D时可省略，每行对应一个bag。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>
@@ -108,7 +108,7 @@
     <tr>
       <td>offset2bag</td>
       <td>输出</td>
-      <td>bag的起始偏移。</td>
+      <td>记录每个输入索引所属的bag编号。</td>
       <td>INT32、INT64</td>
       <td>ND</td>
     </tr>

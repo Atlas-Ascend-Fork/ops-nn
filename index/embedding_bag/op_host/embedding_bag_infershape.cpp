@@ -315,11 +315,7 @@ static ge::graphStatus CheckIsUnknown(const gert::Shape* check_shape)
 static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "runtime2.0 EmbeddingBagSupport infershape running.");
-    auto const offsets_shape = context->GetInputShape(OFFSETS_IDX);
-    if (offsets_shape == nullptr) {
-        OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "offsets");
-        return ge::GRAPH_FAILED;
-    }
+    auto const offsets_shape = context->GetOptionalInputShape(OFFSETS_IDX);
     auto const indices_shape = context->GetInputShape(INDICES_IDX);
     if (indices_shape == nullptr) {
         OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "indices");
@@ -329,6 +325,10 @@ static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
     if (weight_shape == nullptr) {
         OP_LOGE_WITH_INVALID_INPUT(context->GetNodeName(), "weight");
         return ge::GRAPH_FAILED;
+    }
+
+    if (indices_shape->GetDimNum() != DIM_NUM_TWO && offsets_shape == nullptr) {
+        return ReportInferShapeFailure(context->GetNodeName(), "offsets is required for 1D indices");
     }
 
     auto* attrs = context->GetAttrs();
@@ -346,7 +346,7 @@ static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
 
     int64_t embedding_dim = weight_shape->GetDim(EMBEDDING_DIM_IDX);
     int64_t indices_num = indices_shape->GetDim(INDICES_ZERO_DIM);
-    int64_t offsets_lens = offsets_shape->GetDim(OFFSETS_LEN_IDX);
+    int64_t offsets_lens = offsets_shape == nullptr ? 0 : offsets_shape->GetDim(OFFSETS_LEN_IDX);
     int64_t batch = get_batch(*include_last_offset, offsets_lens);
     int64_t bag_size = offsets_lens;
 
@@ -360,7 +360,7 @@ static bool InferShapeForEmbeddingBagSupport(gert::InferShapeContext* context)
 
     bool is_unknown_weight = CheckIsUnknown(weight_shape);
     bool is_unknown_indices = CheckIsUnknown(indices_shape);
-    bool is_unknown_offsets = CheckIsUnknown(offsets_shape);
+    bool is_unknown_offsets = offsets_shape != nullptr && CheckIsUnknown(offsets_shape);
     if (InferShape4OutputSupport(context, batch, embedding_dim, dimension, is_unknown_weight, is_unknown_indices,
                                  is_unknown_offsets) != ge::GRAPH_SUCCESS) {
         return GRAPH_FAILED;
@@ -472,7 +472,7 @@ graphStatus InferDtypeForEmbeddingBag(gert::InferDataTypeContext* context)
     if (platform_info.str_info.short_soc_version == "Ascend950" ||
         platform_info.str_info.short_soc_version == "Ascend350") {
         OP_LOGD(context, "Begin to do InferDtypeForEmbeddingBag offset");
-        auto offsets_dtype = context->GetInputDataType(OFFSETS_IDX);
+        auto offsets_dtype = context->GetOptionalInputDataType(OFFSETS_IDX);
         if (offsets_dtype == ge::DT_INT64) {
             context->SetOutputDataType(OFFSET_2_BAG_IDX, offsets_dtype);
             context->SetOutputDataType(BAG_SIZE_IDX, offsets_dtype);

@@ -148,7 +148,7 @@ TEST_F(l2_embedding_bag_test, empty_optional_weights_supported_for_sum)
     }
 }
 
-TEST_F(l2_embedding_bag_test, a5_empty_inputs_keep_legacy_fast_return)
+TEST_F(l2_embedding_bag_test, a5_rejects_empty_inputs_with_nonempty_outputs)
 {
     SocVersionManager manager(SocVersion::ASCEND950);
     for (int emptyInput = 0; emptyInput < 4; ++emptyInput) {
@@ -175,9 +175,199 @@ TEST_F(l2_embedding_bag_test, a5_empty_inputs_keep_legacy_fast_return)
                     INPUT(weight, indices, offsets, false, mode, false, (aclTensor*)nullptr, last, int64_t{-1}),
                     OUTPUT(output, offset2bag, bagSize, maxIndices));
                 uint64_t workspaceSize = 123;
-                EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
-                EXPECT_EQ(workspaceSize, 0);
+                EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
             }
         }
     }
+}
+
+// Validate the A5 contract without changing earlier architectures.
+class l2_embedding_bag_contract_test : public testing::TestWithParam<int64_t> {
+protected:
+    int64_t Mode() const { return GetParam(); }
+
+    std::vector<int64_t> MaxIndicesShape(int64_t numBags, int64_t embeddingDim) const
+    {
+        if (Mode() == 2) {
+            return {numBags, embeddingDim};
+        }
+        return {0};
+    }
+
+    aclnnStatus GetWorkspaceSize(const std::vector<int64_t>& weightShape, int64_t numIndices, int64_t numOffsets,
+                                 bool includeLastOffset, const std::vector<int64_t>& maxIndicesShape,
+                                 uint64_t* workspaceSize)
+    {
+        NpuArchManager platform(NpuArch::DAV_3510);
+        int64_t numBags = numOffsets - (includeLastOffset ? 1 : 0);
+        auto weight = TensorDesc(weightShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto indices = TensorDesc({numIndices}, ACL_INT32, ACL_FORMAT_ND);
+        auto offsets = TensorDesc({numOffsets}, ACL_INT32, ACL_FORMAT_ND);
+        auto output = TensorDesc({numBags, weightShape[1]}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto offset2bag = TensorDesc({numIndices}, ACL_INT32, ACL_FORMAT_ND);
+        auto bagSize = TensorDesc({numOffsets}, ACL_INT32, ACL_FORMAT_ND);
+        auto maxIndices = TensorDesc(maxIndicesShape, ACL_INT32, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(
+            aclnnEmbeddingBag,
+            INPUT(weight, indices, offsets, false, Mode(), false, (aclTensor*)nullptr, includeLastOffset, -1),
+            OUTPUT(output, offset2bag, bagSize, maxIndices));
+        return ut.TestGetWorkspaceSize(workspaceSize);
+    }
+};
+
+TEST_P(l2_embedding_bag_contract_test, valid_output_shapes)
+{
+    for (bool includeLastOffset : {false, true}) {
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(GetWorkspaceSize({10, 4}, 2, 2 + includeLastOffset, includeLastOffset, MaxIndicesShape(2, 4),
+                                   &workspaceSize),
+                  ACLNN_SUCCESS);
+    }
+}
+
+TEST_P(l2_embedding_bag_contract_test, rejects_invalid_max_indices_shape)
+{
+    for (bool includeLastOffset : {false, true}) {
+        uint64_t workspaceSize = 0;
+        std::vector<int64_t> invalidShape = Mode() == 2 ? std::vector<int64_t>{2} : std::vector<int64_t>{1};
+        EXPECT_EQ(GetWorkspaceSize({10, 4}, 2, 2 + includeLastOffset, includeLastOffset, invalidShape, &workspaceSize),
+                  ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_P(l2_embedding_bag_contract_test, a5_rejects_empty_indices_with_nonempty_output)
+{
+    for (bool includeLastOffset : {false, true}) {
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(GetWorkspaceSize({10, 4}, 0, 2 + includeLastOffset, includeLastOffset, MaxIndicesShape(2, 4),
+                                   &workspaceSize),
+                  ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_P(l2_embedding_bag_contract_test, rejects_empty_weight_with_nonempty_output)
+{
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(GetWorkspaceSize({0, 4}, 2, 2, false, MaxIndicesShape(2, 4), &workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(l2_embedding_bag_contract_test, rejects_empty_output_with_nonempty_auxiliary_outputs)
+{
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(GetWorkspaceSize({10, 0}, 2, 2, false, MaxIndicesShape(2, 0), &workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(l2_embedding_bag_contract_test, rejects_empty_offsets_with_nonempty_offset2bag)
+{
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(GetWorkspaceSize({10, 4}, 2, 0, false, MaxIndicesShape(0, 4), &workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_P(l2_embedding_bag_contract_test, all_outputs_empty)
+{
+    uint64_t workspaceSize = 123;
+    EXPECT_EQ(GetWorkspaceSize({10, 4}, 0, 0, false, MaxIndicesShape(0, 4), &workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0);
+}
+
+TEST_P(l2_embedding_bag_contract_test, offsets_is_required_for_1d_indices)
+{
+    NpuArchManager platform(NpuArch::DAV_3510);
+    auto weight = TensorDesc({10, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indices = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+    auto output = TensorDesc({1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto offset2bag = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+    auto bagSize = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND);
+    auto maxIndices = TensorDesc(MaxIndicesShape(1, 4), ACL_INT32, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(
+        aclnnEmbeddingBag,
+        INPUT(weight, indices, (aclTensor*)nullptr, false, Mode(), false, (aclTensor*)nullptr, false, -1),
+        OUTPUT(output, offset2bag, bagSize, maxIndices));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_NULLPTR);
+}
+
+INSTANTIATE_TEST_SUITE_P(a5_modes, l2_embedding_bag_contract_test, testing::Values(int64_t{0}, int64_t{1}, int64_t{2}));
+
+TEST_F(l2_embedding_bag_test, regbase_non_max_rejects_empty_max_indices_with_wrong_rank)
+{
+    NpuArchManager platform(NpuArch::DAV_3510);
+    for (int64_t mode : {0, 1}) {
+        for (const auto& shape : {std::vector<int64_t>{0, 1}, std::vector<int64_t>{1, 0}}) {
+            auto weight = TensorDesc({10, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+            auto indices = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+            auto offsets = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND);
+            auto output = TensorDesc({1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+            auto offset2bag = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+            auto bagSize = TensorDesc({1}, ACL_INT32, ACL_FORMAT_ND);
+            auto maxIndices = TensorDesc(shape, ACL_INT32, ACL_FORMAT_ND);
+            auto ut = OP_API_UT(aclnnEmbeddingBag,
+                                INPUT(weight, indices, offsets, false, mode, false, (aclTensor*)nullptr, false, -1),
+                                OUTPUT(output, offset2bag, bagSize, maxIndices));
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+        }
+    }
+}
+
+TEST_P(l2_embedding_bag_contract_test, optional_offsets_for_2d_indices)
+{
+    NpuArchManager platform(NpuArch::DAV_3510);
+    for (auto dtype : {ACL_INT32, ACL_INT64}) {
+        for (bool includeLastOffset : {false, true}) {
+            auto weight = TensorDesc({10, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+            auto indices = TensorDesc({2, 3}, dtype, ACL_FORMAT_ND);
+            auto output = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+            auto offset2bag = TensorDesc({6}, dtype, ACL_FORMAT_ND);
+            auto bagSize = TensorDesc({2}, dtype, ACL_FORMAT_ND);
+            auto maxIndices = TensorDesc(MaxIndicesShape(2, 4), dtype, ACL_FORMAT_ND);
+            auto ut = OP_API_UT(aclnnEmbeddingBag,
+                                INPUT(weight, indices, (aclTensor*)nullptr, false, Mode(), false, (aclTensor*)nullptr,
+                                      includeLastOffset, -1),
+                                OUTPUT(output, offset2bag, bagSize, maxIndices));
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+}
+
+TEST_P(l2_embedding_bag_contract_test, optional_offsets_with_empty_2d_indices)
+{
+    NpuArchManager platform(NpuArch::DAV_3510);
+    for (int64_t numBags : {0, 2}) {
+        auto weight = TensorDesc({10, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto indices = TensorDesc({numBags, 0}, ACL_INT64, ACL_FORMAT_ND);
+        auto output = TensorDesc({numBags, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto offset2bag = TensorDesc({0}, ACL_INT64, ACL_FORMAT_ND);
+        auto bagSize = TensorDesc({numBags}, ACL_INT64, ACL_FORMAT_ND);
+        auto maxIndices = TensorDesc(MaxIndicesShape(numBags, 4), ACL_INT64, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(
+            aclnnEmbeddingBag,
+            INPUT(weight, indices, (aclTensor*)nullptr, false, Mode(), false, (aclTensor*)nullptr, false, -1),
+            OUTPUT(output, offset2bag, bagSize, maxIndices));
+        uint64_t workspaceSize = 123;
+        auto expected = numBags == 0 ? ACLNN_SUCCESS : ACLNN_ERR_PARAM_INVALID;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), expected);
+        if (expected == ACLNN_SUCCESS) {
+            EXPECT_EQ(workspaceSize, 0);
+        }
+    }
+}
+
+TEST_F(l2_embedding_bag_test, optional_offsets_with_per_sample_weights)
+{
+    NpuArchManager platform(NpuArch::DAV_3510);
+    auto weight = TensorDesc({10, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indices = TensorDesc({2, 3}, ACL_INT32, ACL_FORMAT_ND);
+    auto perSampleWeights = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto offset2bag = TensorDesc({6}, ACL_INT32, ACL_FORMAT_ND);
+    auto bagSize = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND);
+    auto maxIndices = TensorDesc({0}, ACL_INT32, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(
+        aclnnEmbeddingBag,
+        INPUT(weight, indices, (aclTensor*)nullptr, false, int64_t{0}, false, perSampleWeights, false, -1),
+        OUTPUT(output, offset2bag, bagSize, maxIndices));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }

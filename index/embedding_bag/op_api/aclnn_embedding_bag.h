@@ -31,7 +31,8 @@ extern "C" {
  * @param [in] indices: npu device侧的aclTensor，数据类型支持UINT8、INT8、INT16、INT32、INT64。必须是1D或2D tensor。
  * @param [in] offsets: npu
  * device侧的aclTensor，数据类型支持UINT8、INT8、INT16、INT32、INT64，但和indices必须有一个是INT32或INT64,
- *                      在indices是1D时，offsets必须是1D tensor.
+ *                      在indices是1D时，offsets必须是1D tensor；在Ascend
+ * 950系列产品上，indices是2D时可传nullptr，每行对应一个bag。
  * @param [in] scaleGradByFreq: bool数据类型，用于控制缩放梯度。
  * @param [in] mode: int64类型，用于控制聚合模式。
  * @param [in] sparse: bool数据类型，用于控制稀疏模式。

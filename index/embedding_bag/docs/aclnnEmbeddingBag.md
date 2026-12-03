@@ -90,6 +90,9 @@
 
   <!-- end id8 -->
 
+- 在Ascend 950系列产品上，当indices的shape为(numBags, bagLength)时，offsets可传nullptr，每行对应一个bag。此时output的shape为(numBags, embeddingDim)，offset2bag为(numBags * bagLength,)，bagSize为(numBags,)，max模式的maxIndices为(numBags, embeddingDim)，sum/mean模式为(0,)。省略offsets时，辅助输出的数据类型与indices一致，indices须为INT32或INT64；includeLastOffset不影响2D indices。当indices为1D时，必须提供offsets。
+- Ascend 950系列产品的空Tensor约束：当weight、indices或1D indices使用的offsets为空Tensor时，仅支持output、offset2bag、bagSize和maxIndices均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnEmbeddingBagGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnEmbeddingBag”接口执行计算。
@@ -169,7 +172,7 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
         <td>offsets</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>用于将indices分割成多个bag的偏移量张量。</td>
         <td>元素需按升序排列。</td>
         <td>INT32、INT64、INT16、INT8、UINT8</td>
@@ -250,7 +253,7 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
         <td>offset2bag</td>
         <td>输出</td>
-        <td>bag的起始偏移。</td>
+        <td>记录每个输入索引所属的bag编号。</td>
         <td>offset2bag的数据类型和indices与offsets中精度高的一致。</td>
         <td>INT32、INT64</td>
         <td>ND</td>
@@ -329,11 +332,11 @@ aclnnStatus aclnnEmbeddingBag(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的weight、indices、offsets、output、offset2bag、bagSize、maxIndices是空指针。</td>
+      <td>weight、indices、output、offset2bag、bagSize或maxIndices是空指针，或indices为1D时offsets是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>weight数据类型不在支持范围内，weight维度不是2维。</td>
       </tr>
       <tr>
@@ -353,6 +356,9 @@ aclnnStatus aclnnEmbeddingBag(
       </tr>
       <tr>
       <td>offset2bag、bagSize、maxIndices数据类型和shape与推导得到的数据类型和shape不符。</td>
+      </tr>
+      <tr>
+      <td>Ascend 950系列产品上，weight、indices或1D indices使用的offsets为空Tensor，但至少一个输出Tensor非空。</td>
       </tr>
     </tbody>
     </table>
