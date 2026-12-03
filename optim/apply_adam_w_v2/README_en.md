@@ -6,9 +6,9 @@ English | [简体中文](./README.md)
 
 |Product             |  Support  |
 |:-------------------------|:----------:|
-|  <term>Ascend 950PR&950DT products</term>   |     √    |
-|  <term>Atlas A3 products</term>  |     √    |
-|  <term>Atlas A2 products</term>     |     √    |
+|  <term>Ascend 950PR/Ascend 950DT products</term>   |     √    |
+|  <term>Atlas A3 training series products/Atlas A3 inference series products</term>   |     √    |
+|  <term>Atlas A2 training series products/Atlas A2 inference series products</term>     |     √    |
 |  <term>Atlas 200I/500 A2 inference products</term>    |     ×    |
 |  <term>Atlas inference products</term>     |     ×    |
 |  <term>Atlas training products</term>    |     ×    |
@@ -59,12 +59,12 @@ English | [简体中文](./README.md)
 
 ## Parameters
 
-<table style="undefined;table-layout: fixed; width: 970px"><colgroup>
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
   <col style="width: 200px">
-  <col style="width: 130px">
-  <col style="width: 370px">
   <col style="width: 200px">
-  <col style="width: 70px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -77,22 +77,22 @@ English | [简体中文](./README.md)
   <tbody>
     <tr>
       <td>varRef</td>
-      <td>Input/Output</td>
-      <td>Weight input to be computed and also the output, input/output θ in the formula.</td>
+      <td>Input</td>
+      <td>Parameter tensor to be updated, input θ in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>mRef</td>
-      <td>Input/Output</td>
-      <td>First moment corresponding to the parameter to be updated, input/output m in the formula.</td>
+      <td>Input</td>
+      <td>First moment corresponding to the parameter to be updated, input m in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>vRef</td>
-      <td>Input/Output</td>
-      <td>Second moment corresponding to the parameter to be updated, input/output v in the formula.</td>
+      <td>Input</td>
+      <td>Second moment corresponding to the parameter to be updated, input v in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
@@ -112,8 +112,8 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>maxGradNormOptionalRef</td>
-      <td>Optional Input/Output</td>
-      <td>Stores the maximum value of the v parameter, maxGradNorm in the formula. This parameter is required when amsgrad is true, and optional when amsgrad is false.</td>
+      <td>Optional Input</td>
+      <td>Stores the maximum value of the v parameter, input maxGradNorm in the formula. This parameter is required when amsgrad is true, and also serves as the output updated in place; it is optional when amsgrad is false, and is not updated.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>

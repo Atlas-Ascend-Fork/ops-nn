@@ -25,7 +25,7 @@ namespace optiling {
 using namespace Ops::Base;
 class ApplyAdamWV2RegbaseTiling {
 public:
-    explicit ApplyAdamWV2RegbaseTiling(gert::TilingContext* context) : tilingContext_(context){};
+    explicit ApplyAdamWV2RegbaseTiling(gert::TilingContext* context) : tilingContext_(context) {};
 
     ge::graphStatus RunTiling();
     ApplyAdamWV2RegbaseTilingData* tiling_ = nullptr;

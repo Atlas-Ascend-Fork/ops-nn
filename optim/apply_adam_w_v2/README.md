@@ -4,9 +4,9 @@
 
 |产品             |  是否支持  |
 |:-------------------------|:----------:|
-|  <term>Ascend 950PR&950DT系列产品</term>   |     √    |
-|  <term>Atlas A3系列产品</term>  |     √    |
-|  <term>Atlas A2系列产品</term>     |     √    |
+|  <term>Ascend 950PR/Ascend 950DT</term>   |     √    |
+|  <term>Atlas A3训练系列产品/Atlas A3推理系列产品</term>   |     √    |
+|  <term>Atlas A2训练系列产品/Atlas A2推理系列产品</term>     |     √    |
 |  <term>Atlas 200I/500 A2推理产品</term>    |     ×    |
 |  <term>Atlas推理系列产品</term>     |     ×    |
 |  <term>Atlas训练系列产品</term>    |     ×    |
@@ -57,12 +57,12 @@
 
 ## 参数说明
 
-<table style="undefined;table-layout: fixed; width: 970px"><colgroup>
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
   <col style="width: 200px">
-  <col style="width: 130px">
-  <col style="width: 370px">
   <col style="width: 200px">
-  <col style="width: 70px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -75,22 +75,22 @@
   <tbody>
     <tr>
       <td>varRef</td>
-      <td>输入/输出</td>
-      <td>待计算的权重输入同时也是输出，公式中的输入/输出θ</td>
+      <td>输入</td>
+      <td>待更新的参数张量，公式中的输入θ，同时作为原地更新的输出。</td>
       <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>mRef</td>
-      <td>输入/输出</td>
-      <td>待更新参数对应的一阶动量，公式中的输入/输出m。</td>
+      <td>输入</td>
+      <td>待更新参数对应的一阶动量，公式中的输入m，同时作为原地更新的输出。</td>
       <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>vRef</td>
-      <td>输入/输出</td>
-      <td>待更新参数对应的二阶动量，公式中的输入/输出v。</td>
+      <td>输入</td>
+      <td>待更新参数对应的二阶动量，公式中的输入v，同时作为原地更新的输出。</td>
       <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
@@ -110,8 +110,8 @@
     </tr>
     <tr>
       <td>maxGradNormOptionalRef</td>
-      <td>可选输入/输出</td>
-      <td>保存v参数的最大值，公式中的maxGradNorm。此参数在amsgrad为true时必选，在amsgrad为false时可选。</td>
+      <td>可选输入</td>
+      <td>保存v参数的最大值，公式中的输入maxGradNorm。amsgrad为true时必选，同时作为原地更新的输出；amsgrad为false时可选，且不被更新。</td>
       <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
