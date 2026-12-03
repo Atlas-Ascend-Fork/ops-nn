@@ -139,6 +139,12 @@ ge::graphStatus ApplyAdamWQuantRegbaseTiling::CheckInputShape()
     auto stepShapePtr = tilingContext_->GetInputShape(INDEX_IN_STEP);
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, stepShapePtr);
 
+    constexpr size_t maxRank = 8;
+    const size_t varRank = varShapePtr->GetOriginShape().GetDimNum();
+    OP_CHECK_IF(varRank == 0 || varRank > maxRank,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(tilingContext_->GetNodeName(), "var",
+                                                         std::to_string(varRank).c_str(), "rank must be in [1, 8]"),
+                return ge::GRAPH_FAILED);
     const gert::Shape& varShape = varShapePtr->GetStorageShape();
     const gert::Shape& gradShape = gradShapePtr->GetStorageShape();
     const gert::Shape& mShape = mShapePtr->GetStorageShape();
