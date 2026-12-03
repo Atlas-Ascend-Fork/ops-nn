@@ -27,7 +27,7 @@
 
 - Description:
 
-  Functionally equivalent to Megatron's implementation of matmul and fused\_vocab\_parallel\_cross\_entropy. Supports fusing matmul and celoss with device splitting along the vocabulary\_size dimension. Internally, the fusion is split by communication into [aclnnFusedLinearOnlineMaxSum](./aclnnFusedLinearOnlineMaxSum.md) and [aclnnFusedCrossEntropyLossWithMaxSum](../../../loss/fused_cross_entropy_loss_with_max_sum/docs/aclnnFusedCrossEntropyLossWithMaxSum.md), which need to be called sequentially to implement the complete function.
+  Functionally equivalent to Megatron's implementation of matmul and fused\_vocab\_parallel\_cross\_entropy. Supports fusing matmul and celoss with device splitting along the vocabulary\_size dimension. Internally, the fusion is split by communication into [aclnnFusedLinearOnlineMaxSum](./aclnnFusedLinearOnlineMaxSum.md) and [aclnnFusedCrossEntropyLossWithMaxSum](../../../loss/fused_cross_entropy_loss_with_max_sum/docs/aclnnFusedCrossEntropyLossWithMaxSum_en.md), which need to be called sequentially to implement the complete function.
 
 - Formula:
 
