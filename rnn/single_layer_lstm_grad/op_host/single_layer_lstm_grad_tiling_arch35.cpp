@@ -157,12 +157,16 @@ ge::graphStatus TilingSingleLayerLstmGrad4RegbaseSmall(gert::TilingContext* cont
     if (dtype != ge::DT_FLOAT && dtype != ge::DT_FLOAT16 && dtype != ge::DT_BF16) {
         return ge::GRAPH_SUCCESS;
     }
-    // FP16 and FP32 recurrence and reductions use the Cube/wide implementation
-    // so the complete backward chain keeps FP32 accumulation until the public
-    // output boundary. BF16 retains the regbase-small numerical contract.
-    if (dtype == ge::DT_FLOAT16 || dtype == ge::DT_FLOAT) {
-        return ge::GRAPH_SUCCESS;
-    }
+    /* All three floating dtypes are eligible. The ATK generalization retest
+     * (cross_check L0 against an original-dtype reference) showed the Cube/wide
+     * path marginally failing on dw for fp32 (rmse ratio 2.05-2.47, limit 2.0)
+     * and fp16 (mere ratio up to 7.7): its FP32-internal chain deviates from the
+     * original-dtype benchmark by more than the benchmark's own error on those
+     * shapes. The regbase path keeps the reference contract for every dtype --
+     * FP32 uses compensated cross-block accumulation, FP16/BF16 materialize the
+     * public dtype boundary per timestep via RoundToInput -- so small shapes of
+     * every dtype stay here; shapes that do not fit the regbase UB budget keep
+     * falling back to the wide implementation below. */
     const int64_t dtypeSize = (dtype == ge::DT_FLOAT) ? FP32_ELEMENT_BYTES : NARROW_ELEMENT_BYTES;
 
     const gert::Shape& xShape = xShapePtr->GetStorageShape();

@@ -276,8 +276,9 @@ TEST_F(SingleLayerLstmGradTiling, rejects_overflowing_generic_workspace_shapes)
     EXPECT_NE(optiling::PlanSingleLayerLstmGrad(request, data, sizeof(data), result), ge::GRAPH_SUCCESS);
 }
 
-// Ascend950 (regbase): BF16 small shapes may use the AIV-only path (key 20000).
-// FP16/FP32, seq_length and oversized hidden use the Cube/wide pipeline (key 0).
+// Ascend950 (regbase): FP32/FP16/BF16 small shapes use the AIV-only path (key 20000),
+// whose accumulation keeps the original-dtype benchmark contract. seq_length and
+// oversized hidden use the Cube/wide pipeline (key 0).
 void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64_t inputSize, int64_t hiddenSize,
                                           bool hasSeq, ge::DataType dataType, uint64_t expectTilingKey,
                                           bool checkWorkspace = false)
@@ -374,7 +375,20 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
         const auto reserved = static_cast<int64_t>(platform.GetLibApiWorkSpaceSize());
         auto* wsData = reinterpret_cast<const size_t*>(wsSize->GetData());
         const int64_t privateBytes = static_cast<int64_t>(wsData[0]) - reserved;
-        if (dataType == ge::DT_FLOAT) {
+        if (expectTilingKey == 20000) {
+            /* Regbase small path. At fp32 dw and db accumulate into the outputs themselves and the
+             * path asks for no private workspace; a narrow dtype additionally stores the fp32
+             * accumulators and per-core recurrent-state planes, and the accumulators alone are
+             * 4H x (I + H) floats for dw plus 4H for db. */
+            if (dataType == ge::DT_FLOAT) {
+                ASSERT_EQ(privateBytes, 0);
+            } else {
+                const int64_t accumulatorBytes = 4 * hiddenSize * (inputSize + hiddenSize + 1) *
+                                                 static_cast<int64_t>(sizeof(float));
+                ASSERT_GE(privateBytes, accumulatorBytes);
+            }
+        } else if (dataType == ge::DT_FLOAT) {
+            /* Wide path fp32: dgate, xh and dxh planes. */
             const int64_t dgateBytes = timeStep * batch * 4 * hiddenSize * static_cast<int64_t>(sizeof(float));
             const int64_t xhBytes = timeStep * batch * (inputSize + hiddenSize) * static_cast<int64_t>(sizeof(float));
             const int64_t dxhBytes = batch * (inputSize + hiddenSize) * static_cast<int64_t>(sizeof(float));
@@ -389,12 +403,12 @@ void TestSingleLayerLstmGradTilingRegbase(int64_t batch, int64_t timeStep, int64
 
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_small_fp32)
 {
-    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, false, ge::DT_FLOAT, 0, true);
+    TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, false, ge::DT_FLOAT, 20000, true);
 }
 
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_small_fp16)
 {
-    TestSingleLayerLstmGradTilingRegbase(49, 2, 998, 10, false, ge::DT_FLOAT16, 0, true);
+    TestSingleLayerLstmGradTilingRegbase(49, 2, 998, 10, false, ge::DT_FLOAT16, 20000, true);
 }
 
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_small_bf16)
@@ -407,10 +421,10 @@ TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_seq_fallback)
     TestSingleLayerLstmGradTilingRegbase(12, 3, 6, 6, true, ge::DT_FLOAT, 0);
 }
 
-// FP32 always uses the Cube/wide path, including shapes that would fit in the small-path UB budget.
+// A hidden axis that fits the small-path UB budget also stays on the regbase path at fp32.
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_blocked_hidden)
 {
-    TestSingleLayerLstmGradTilingRegbase(8, 4, 32, 128, false, ge::DT_FLOAT, 0);
+    TestSingleLayerLstmGradTilingRegbase(8, 4, 32, 128, false, ge::DT_FLOAT, 20000);
 }
 
 TEST_F(SingleLayerLstmGradTiling, single_layer_lstm_grad_regbase_big_hidden_fallback)
