@@ -128,7 +128,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>target (aclTensor*)</td>
       <td>Input</td>
       <td>Global vocab index, corresponding to target in the formula.</td>
-      <td>Empty tensors are not supported. The values are non-negative integers.</td>
+      <td>Empty tensors are not supported. The values must be non-negative integers (the operator does not validate target values; negative values are treated as out of range, with targetMask set to 1).</td>
       <td>INT32</td>
       <td>ND</td>
       <td><ul><li>The shape is exactly the same as vocabParallelLogits.shape[:-1].</li><li>After flattening, the N = prod(shape) range is [1, 32K].</li></ul></td>
@@ -250,9 +250,17 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>vocabParallelLogits, target, globalLogitsMax, predictedLogits, sumExpLogits, targetOffset, or targetMask is a null pointer.</td>
   </tr>
   <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
-      <td>The number of dimensions of vocabParallelLogits is not 2 or 3.</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
+      <td>The data type of vocabParallelLogits or globalLogitsMax is not in the supported range (FLOAT / BFLOAT16), or the two data types are inconsistent; the data type of target is not INT32.</td>
+  </tr>
+  <tr>
+      <td>predictedLogits, sumExpLogits, targetOffset, or targetMask is a non-contiguous tensor.</td>
+  </tr>
+  <tr>
+      <td rowspan="11">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="11">561002</td>
+      <td>The dimension of vocabParallelLogits is not 2 or 3.</td>
   </tr>
   <tr>
       <td>vocabParallelLogits.shape[:-1] is inconsistent with target.shape.</td>
@@ -261,22 +269,28 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>globalLogitsMax.shape is inconsistent with target.shape.</td>
   </tr>
   <tr>
-      <td>vocabEndIndex is less than or equal to vocabStartIndex.</td>
+      <td>vocabStartIndex is less than 0, or vocabEndIndex &lt;= vocabStartIndex.</td>
   </tr>
   <tr>
-      <td>vocabEndIndex - vocabStartIndex is not equal to vocabParallelLogits.size(-1).</td>
-  </tr>
-  <tr>
-      <td>The data type of vocabParallelLogits or globalLogitsMax is outside the supported range (FLOAT/BFLOAT16), or the data types of the two are inconsistent.</td>
-  </tr>
-  <tr>
-      <td>The data type of target is not INT32.</td>
+      <td>vocabEndIndex - vocabStartIndex != vocabParallelLogits.size(-1).</td>
   </tr>
   <tr>
       <td>V_local does not meet the alignment constraint (not a multiple of 16 for BFLOAT16 or not a multiple of 8 for FLOAT).</td>
   </tr>
   <tr>
-      <td>N is outside the [1, 32K] range, or V_local is outside the [16, 200K] range.</td>
+      <td>N is not in the range [1, 32K] or V_local is not in the range [16, 200K].</td>
+  </tr>
+  <tr>
+      <td>vocabParallelLogits, target, or globalLogitsMax is an empty Tensor (any dimension is 0).</td>
+  </tr>
+  <tr>
+      <td>The stride of the last dimension of a non-contiguous vocabParallelLogits is not 1, or the S/B dimensions are non-contiguous for 3D input (stride[0] != B * stride[1]).</td>
+  </tr>
+  <tr>
+      <td>The row stride of a non-contiguous vocabParallelLogits does not meet the dtype alignment constraint (a multiple of 16 for BFLOAT16 or a multiple of 8 for FLOAT), or the row stride is less than V_local.</td>
+  </tr>
+  <tr>
+      <td>Inconsistent output shape: the shape of predictedLogits, sumExpLogits, targetOffset, or targetMask is inconsistent with target.shape.</td>
   </tr>
   </tbody>
   </table>
@@ -347,6 +361,9 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
 
 - **Non-contiguous inputs and outputs**:
     - vocabParallelLogits supports non-contiguous input, and exp_logits supports non-contiguous output.
+    - predictedLogits, sumExpLogits, targetOffset, and targetMask must be contiguous tensors; otherwise ACLNN_ERR_PARAM_INVALID (161002) is returned.
+    - The stride of the last dimension of a non-contiguous vocabParallelLogits must be 1.
+    - For 3D input, the S/B dimensions must be contiguous, that is, stride[0] == B * stride[1].
     - The row stride of a non-contiguous vocabParallelLogits (stride[0] for 2D, stride[1] for 3D) must be >= V_local. Overlapping as_strided views between rows are prohibited.
 
 ## Examples

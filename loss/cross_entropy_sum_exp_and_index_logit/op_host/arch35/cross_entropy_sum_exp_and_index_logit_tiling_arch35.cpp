@@ -95,10 +95,15 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
         tilingContext->GetInputShape(GLOBAL_MAX_INDEX) == nullptr ||
         tilingContext->GetInputDesc(GLOBAL_MAX_INDEX) == nullptr ||
         tilingContext->GetOutputDesc(OUT_PREDICTED_INDEX) == nullptr ||
+        tilingContext->GetOutputShape(OUT_PREDICTED_INDEX) == nullptr ||
         tilingContext->GetOutputDesc(OUT_SUMEXP_INDEX) == nullptr ||
+        tilingContext->GetOutputShape(OUT_SUMEXP_INDEX) == nullptr ||
         tilingContext->GetOutputDesc(OUT_EXP_INDEX) == nullptr ||
+        tilingContext->GetOutputShape(OUT_EXP_INDEX) == nullptr ||
         tilingContext->GetOutputDesc(OUT_OFFSET_INDEX) == nullptr ||
-        tilingContext->GetOutputDesc(OUT_MASK_INDEX) == nullptr || tilingContext->GetRawTilingData() == nullptr) {
+        tilingContext->GetOutputShape(OUT_OFFSET_INDEX) == nullptr ||
+        tilingContext->GetOutputDesc(OUT_MASK_INDEX) == nullptr ||
+        tilingContext->GetOutputShape(OUT_MASK_INDEX) == nullptr || tilingContext->GetRawTilingData() == nullptr) {
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(tilingContext->GetNodeName(), "tilingContext inputs/outputs",
                                                  "shape or desc or rawTilingData is nullptr");
         return false;
@@ -117,6 +122,12 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
     }
     vocabStart_ = *vocabStartPtr;
     vocabEnd_ = *vocabEndPtr;
+    if (vocabStart_ < NUM_ZERO) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext->GetNodeName(), "vocab_start_index",
+                                              std::to_string(vocabStart_).c_str(),
+                                              "it must be greater than or equal to 0");
+        return false;
+    }
     if (vocabEnd_ <= vocabStart_) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(tilingContext->GetNodeName(), "vocab_end_index",
                                               std::to_string(vocabEnd_).c_str(),
@@ -154,6 +165,19 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
     if (!CheckInputNotEmpty(logitsShape, "vocab_parallel_logits")) {
         return false;
     }
+    // 逐维比较 a 的全部维度与 b 的前 n 维（n == b.GetDimNum() 时即完整 shape 比较）
+    auto IsSameShape = [](const gert::Shape& a, const gert::Shape& b, int64_t n) -> bool {
+        if (static_cast<int64_t>(a.GetDimNum()) != n || static_cast<int64_t>(b.GetDimNum()) < n) {
+            return false;
+        }
+        for (int64_t i = 0; i < n; ++i) {
+            if (a.GetDim(i) != b.GetDim(i)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    auto ShapeToString = [](const gert::Shape& s) -> std::string { return Ops::Base::ToString(s); };
     int64_t vLocal = logitsShape.GetDim(logitsDim - NUM_ONE);
     int64_t n = NUM_ONE;
     for (int64_t i = 0; i < logitsDim - NUM_ONE; ++i) {
@@ -234,30 +258,26 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
         return false;
     }
 
-    // target：INT32，元素数等于 N
+    // target：INT32，shape 与 logits.shape[:-1] 逐维一致（元素数相同但维度不同的 shape 同样拒绝）
     auto targetDtype = tilingContext->GetInputDesc(TARGET_INDEX)->GetDataType();
     if (targetDtype != ge::DT_INT32) {
         OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "target", Ops::Base::ToString(targetDtype).c_str(),
                                   "INT32");
         return false;
     }
-    auto& targetShape = tilingContext->GetInputShape(TARGET_INDEX)->GetStorageShape();
+    auto& targetShape = tilingContext->GetInputShape(TARGET_INDEX)->GetOriginShape();
     if (!CheckInputNotEmpty(targetShape, "target")) {
         return false;
     }
-    int64_t targetNum = NUM_ONE;
-    for (size_t i = 0; i < targetShape.GetDimNum(); ++i) {
-        targetNum *= targetShape.GetDim(i);
-    }
-    if (targetNum != N_) {
-        std::string shapeMsg = std::to_string(targetNum) + " and " + std::to_string(N_);
-        std::string reasonMsg = "target element num must equal N (prod of logits leading dims)";
+    if (!IsSameShape(targetShape, logitsShape, logitsDim - NUM_ONE)) {
+        std::string shapeMsg = ShapeToString(targetShape) + " and " + ShapeToString(logitsShape);
+        std::string reasonMsg = "target shape must be identical to vocab_parallel_logits.shape[:-1] dim by dim";
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "target and vocab_parallel_logits",
                                                shapeMsg.c_str(), reasonMsg.c_str());
         return false;
     }
 
-    // global_logits_max：dtype 与 logits 一致，元素数等于 N
+    // global_logits_max：dtype 与 logits 一致，shape 与 target 逐维一致
     globalMaxType_ = tilingContext->GetInputDesc(GLOBAL_MAX_INDEX)->GetDataType();
     if (globalMaxType_ != ge::DT_FLOAT && globalMaxType_ != ge::DT_BF16) {
         OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "global_logits_max",
@@ -269,20 +289,15 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
                                   Ops::Base::ToString(globalMaxType_).c_str(), "same as vocab_parallel_logits dtype");
         return false;
     }
-    auto& maxShape = tilingContext->GetInputShape(GLOBAL_MAX_INDEX)->GetStorageShape();
+    auto& maxShape = tilingContext->GetInputShape(GLOBAL_MAX_INDEX)->GetOriginShape();
     if (!CheckInputNotEmpty(maxShape, "global_logits_max")) {
         return false;
     }
-    int64_t maxNum = NUM_ONE;
-    for (size_t i = 0; i < maxShape.GetDimNum(); ++i) {
-        maxNum *= maxShape.GetDim(i);
-    }
-    if (maxNum != N_) {
-        std::string shapeMsg = std::to_string(maxNum) + " and " + std::to_string(N_);
-        std::string reasonMsg = "global_logits_max element num must equal N";
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(),
-                                               "global_logits_max and vocab_parallel_logits", shapeMsg.c_str(),
-                                               reasonMsg.c_str());
+    if (!IsSameShape(maxShape, targetShape, static_cast<int64_t>(targetShape.GetDimNum()))) {
+        std::string shapeMsg = ShapeToString(maxShape) + " and " + ShapeToString(targetShape);
+        std::string reasonMsg = "global_logits_max shape must be identical to target shape dim by dim";
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "global_logits_max and target",
+                                               shapeMsg.c_str(), reasonMsg.c_str());
         return false;
     }
 
@@ -325,6 +340,36 @@ bool CrossEntropySumExpAndIndexLogitTiling::CheckParam()
         OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "target_mask", Ops::Base::ToString(maskDtype).c_str(),
                                   "INT32");
         return false;
+    }
+
+    // 输出 shape 校验（防御：aclnn 路径由 aclnn 层先行校验，此处兜底 GE 图模式直调）
+    //   predicted/sum_exp/offset/mask 与 target 逐维一致，exp 与 logits 逐维一致；
+    //   出参容量不足时 kernel 仍按 N 写回，会越界写相邻显存，必须在 tiling 段拒绝
+    struct OutShapeRef {
+        int64_t index;
+        const char* name;
+        const char* refName;
+        const gert::Shape* ref;
+        int64_t refDimNum;
+    };
+    const int64_t targetDimNum = static_cast<int64_t>(targetShape.GetDimNum());
+    const OutShapeRef outShapeRefs[] = {
+        {OUT_PREDICTED_INDEX, "predicted_logits", "target", &targetShape, targetDimNum},
+        {OUT_SUMEXP_INDEX, "sum_exp_logits", "target", &targetShape, targetDimNum},
+        {OUT_EXP_INDEX, "exp_logits", "vocab_parallel_logits", &logitsShape, logitsDim},
+        {OUT_OFFSET_INDEX, "target_offset", "target", &targetShape, targetDimNum},
+        {OUT_MASK_INDEX, "target_mask", "target", &targetShape, targetDimNum},
+    };
+    for (const auto& ref : outShapeRefs) {
+        auto& outShape = tilingContext->GetOutputShape(ref.index)->GetOriginShape();
+        if (!IsSameShape(outShape, *ref.ref, ref.refDimNum)) {
+            std::string shapeMsg = ShapeToString(outShape) + " and " + ShapeToString(*ref.ref);
+            std::string reasonMsg = std::string("output shape must be identical to ") + ref.refName +
+                                    " shape dim by dim";
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), ref.name, shapeMsg.c_str(),
+                                                   reasonMsg.c_str());
+            return false;
+        }
     }
     return true;
 }

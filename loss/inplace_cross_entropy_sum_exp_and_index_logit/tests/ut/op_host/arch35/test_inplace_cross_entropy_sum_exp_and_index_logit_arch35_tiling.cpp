@@ -65,6 +65,40 @@ Shapes3 MakeShapes3(const vector<int64_t>& logitsShape, int64_t targetElems, int
     s.gmax = gert::StorageShape({gmaxElems}, {gmaxElems});
     return s;
 }
+
+gert::StorageShape MakeStorageShape(const vector<int64_t>& dims)
+{
+    gert::StorageShape s;
+    for (const int64_t d : dims) {
+        s.MutableOriginShape().AppendDim(d);
+        s.MutableStorageShape().AppendDim(d);
+    }
+    return s;
+}
+
+// Origin 与 Storage 分别构造（用于验证 tiling 读取的是 OriginShape 而非 StorageShape）
+gert::StorageShape MakeStorageShape(const vector<int64_t>& originDims, const vector<int64_t>& storageDims)
+{
+    gert::StorageShape s;
+    for (const int64_t d : originDims) {
+        s.MutableOriginShape().AppendDim(d);
+    }
+    for (const int64_t d : storageDims) {
+        s.MutableStorageShape().AppendDim(d);
+    }
+    return s;
+}
+
+// logits / target / gmax 各自按任意维度构造（用于逐维 shape 校验用例）
+Shapes3 MakeShapes3Dims(const vector<int64_t>& logitsDims, const vector<int64_t>& targetDims,
+                        const vector<int64_t>& gmaxDims)
+{
+    Shapes3 s;
+    s.logits = MakeStorageShape(logitsDims);
+    s.target = MakeStorageShape(targetDims);
+    s.gmax = MakeStorageShape(gmaxDims);
+    return s;
+}
 } // namespace
 
 class InplaceCrossEntropySumExpAndIndexLogitTilingArch35 : public testing::Test {
@@ -80,11 +114,14 @@ protected:
 };
 
 // 完整跑一遍 tilingParse + tiling，返回状态、TilingKey、BlockDim 与 TilingData
+// badOutIndex / badOutShape：指定单个出参（0~4）使用异常 shape，其余出参按合法构造，
+//   用于逐个验证 5 个出参的 shape 校验；badOutShape 为空时全部出参合法
 static CeTilingRunResult RunTiling(gert::StorageShape* logitsShape, gert::StorageShape* targetShape,
                                    gert::StorageShape* gmaxShape, ge::DataType logitsDtype, ge::DataType targetDtype,
                                    ge::DataType gmaxDtype, ge::DataType predictedDtype, ge::DataType sumexpDtype,
                                    ge::DataType expDtype, ge::DataType offsetDtype, ge::DataType maskDtype,
-                                   int64_t vocabStart, int64_t vocabEnd)
+                                   int64_t vocabStart, int64_t vocabEnd, int32_t badOutIndex = -1,
+                                   const vector<int64_t>* badOutShape = nullptr)
 {
     CeTilingRunResult result;
     const std::string opType("InplaceCrossEntropySumExpAndIndexLogit");
@@ -138,7 +175,17 @@ static CeTilingRunResult RunTiling(gert::StorageShape* logitsShape, gert::Storag
     }
     auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    // 输出 shape 按用例构造：predicted/sum_exp/offset/mask 同 target，exp 同 logits（tiling 会逐维校验）
     std::vector<gert::StorageShape> outShapes(5, gert::StorageShape({1}, {1}));
+    for (size_t i = 0; i < outShapes.size(); ++i) {
+        if (badOutShape != nullptr && static_cast<size_t>(badOutIndex) == i) {
+            outShapes[i] = MakeStorageShape(*badOutShape);
+        } else if (i == 2) {
+            outShapes[i] = *logitsShape;
+        } else {
+            outShapes[i] = *targetShape;
+        }
+    }
     std::vector<gert::StorageShape*> outPtrs;
     for (auto& s : outShapes) {
         outPtrs.push_back(&s);
@@ -191,10 +238,12 @@ static CeTilingRunResult RunTiling(gert::StorageShape* logitsShape, gert::Storag
 static CeTilingRunResult RunTilingValid(gert::StorageShape* logitsShape, gert::StorageShape* targetShape,
                                         gert::StorageShape* gmaxShape, ge::DataType logitsDtype,
                                         ge::DataType targetDtype, ge::DataType gmaxDtype, int64_t vocabStart,
-                                        int64_t vocabEnd)
+                                        int64_t vocabEnd, int32_t badOutIndex = -1,
+                                        const vector<int64_t>* badOutShape = nullptr)
 {
     return RunTiling(logitsShape, targetShape, gmaxShape, logitsDtype, targetDtype, gmaxDtype, ge::DT_FLOAT,
-                     ge::DT_FLOAT, logitsDtype, ge::DT_INT32, ge::DT_INT32, vocabStart, vocabEnd);
+                     ge::DT_FLOAT, logitsDtype, ge::DT_INT32, ge::DT_INT32, vocabStart, vocabEnd, badOutIndex,
+                     badOutShape);
 }
 
 // ==================== 正常用例 ====================
@@ -523,6 +572,181 @@ TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_target_empty_
 TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_globalmax_empty_tensor)
 {
     auto shapes = MakeShapes3({4, 32}, 4, 0);
+    EXPECT_EQ(
+        RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0, 32)
+            .status,
+        ge::GRAPH_FAILED);
+}
+
+// ==================== 出参 shape 校验（出参与参考 shape 不一致时 kernel 仍按 N 写回会越界写显存）====================
+// 5 个出参逐个构造异常 shape（每次仅 1 个出参异常，其余合法），确保每个出参的校验都被独立覆盖
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_shape_smaller_than_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {2};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 0, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_shape_equal_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {4};
+    auto result = RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT,
+                                 0, 32, 0, &outOverride);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.N, 4u);
+}
+
+// sum_exp_logits(1) 小于 target
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_sumexp_shape_smaller_than_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {2};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 1, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// exp_logits(2，inplace 下即 vocab_parallel_logits 别名) 与 logits 不一致
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_exp_shape_mismatch_logits)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {4, 16};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 2, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// target_offset(3) 小于 target
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_offset_shape_smaller_than_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {2};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 3, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// target_mask(4) 小于 target
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_mask_shape_smaller_than_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {2};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 4, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// 元素数相同但维度不同：target [2,4] / predicted [8] → 拒绝
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_shape_same_numel_diff_dims)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    const vector<int64_t> outOverride = {8};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 0, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// 出参大于 target：target [4] / predicted [8] → 拒绝
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_output_shape_larger_than_target)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    const vector<int64_t> outOverride = {8};
+    EXPECT_EQ(RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0,
+                             32, 0, &outOverride)
+                  .status,
+              ge::GRAPH_FAILED);
+}
+
+// ==================== vocab_start_index < 0 校验 ====================
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_attr_vocab_start_negative)
+{
+    auto shapes = MakeShapes3({4, 32}, 4, 4);
+    EXPECT_EQ(
+        RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, -8, 24)
+            .status,
+        ge::GRAPH_FAILED);
+}
+
+// ==================== target / global_logits_max 逐维 shape 校验 ====================
+// 3D 合法输入：logits [2,4,32] / target [2,4] / gmax [2,4] → 通过，逐维校验不误伤
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_fp32_3d_target_2d)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    auto result = RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT,
+                                 0, 32);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.N, 8u);
+    EXPECT_EQ(result.blockDim, 8u);
+}
+
+// 元素数一致但维度不一致：logits [2,4,32]（N=8）/ target [8] → 拒绝
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_target_shape_dim_mismatch)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {8}, {2, 4});
+    EXPECT_EQ(
+        RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0, 32)
+            .status,
+        ge::GRAPH_FAILED);
+}
+
+// 元素数一致但维度不一致：target [2,4] 匹配 logits，gmax [8] → 拒绝
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_globalmax_shape_dim_mismatch)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {8});
+    EXPECT_EQ(
+        RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0, 32)
+            .status,
+        ge::GRAPH_FAILED);
+}
+
+// ==================== target / global_logits_max 按 OriginShape 校验（Origin != Storage）====================
+// target Origin [2,4] 与 logits 匹配、Storage [8] 不同 → 通过（校验读 Origin 不读 Storage）
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_target_origin_ok_storage_diff_accepted)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    shapes.target = MakeStorageShape({2, 4}, {8});
+    auto result = RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT,
+                                 0, 32);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.N, 8u);
+}
+
+// target Origin [8] 与 logits 不匹配、Storage [2,4] 恰好匹配 → 拒绝（误用 StorageShape 会漏判）
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_target_origin_bad_storage_same_rejected)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    shapes.target = MakeStorageShape({8}, {2, 4});
+    EXPECT_EQ(
+        RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0, 32)
+            .status,
+        ge::GRAPH_FAILED);
+}
+
+// gmax Origin [2,4] 与 target 匹配、Storage [8] 不同 → 通过
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_gmax_origin_ok_storage_diff_accepted)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    shapes.gmax = MakeStorageShape({2, 4}, {8});
+    auto result = RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT,
+                                 0, 32);
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tiling.N, 8u);
+}
+
+// gmax Origin [8] 与 target 不匹配、Storage [2,4] 恰好匹配 → 拒绝
+TEST_F(InplaceCrossEntropySumExpAndIndexLogitTilingArch35, inplace_gmax_origin_bad_storage_same_rejected)
+{
+    auto shapes = MakeShapes3Dims({2, 4, 32}, {2, 4}, {2, 4});
+    shapes.gmax = MakeStorageShape({8}, {2, 4});
     EXPECT_EQ(
         RunTilingValid(&shapes.logits, &shapes.target, &shapes.gmax, ge::DT_FLOAT, ge::DT_INT32, ge::DT_FLOAT, 0, 32)
             .status,
