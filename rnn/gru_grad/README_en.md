@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: **Backward operator** of the gated recurrent unit (GRU), corresponding to the forward operator [Gru](../gru/README.md). Given the forward inputs and intermediate results of each gate, as well as the output gradients from the upper layer, the operator computes the gradients of the input, initial hidden state, weights, and bias. Multi-layer stacking, bidirectional mode, and modes with or without bias are supported. The input is a fixed-length 3D tensor.
+- Operator function: **Backward operator** of the gated recurrent unit (GRU), corresponding to the forward operator [Gru](../gru/README_en.md). Given the forward inputs and intermediate results of each gate, as well as the output gradients from the upper layer, the operator computes the gradients of the input, initial hidden state, weights, and bias. Multi-layer stacking, bidirectional mode, and modes with or without bias are supported. The input is a fixed-length 3D tensor.
 
 - Computation idea (single-layer unidirectional, BPTT, time steps from `T-1` to `0`): Let `hp = init_h (t=0)` or `output_h[t-1]`, and let the gate order be `r, z, n`. Then:
 
