@@ -67,7 +67,9 @@ static ge::graphStatus CheckRank(gert::TilingContext* context, const gert::Shape
                                  const char* inputName)
 {
     OP_CHECK_IF(shape.GetDimNum() != expectedRank,
-                OP_LOGE(context, "%s rank must be %zu, but got %zu", inputName, expectedRank, shape.GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), inputName,
+                    (std::to_string(expectedRank) + ", " + std::to_string(shape.GetDimNum())).c_str(), "rank must be"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -81,10 +83,14 @@ static ge::graphStatus CheckShape2D(gert::TilingContext* context, const gert::Sh
     const int64_t dim0 = shape.GetDim(0);
     const int64_t dim1 = shape.GetDim(1);
 
-    OP_CHECK_IF(dim0 != expectedDim0 || dim1 != expectedDim1,
-                OP_LOGE(context, "%s shape must be [%ld, %ld], but got [%ld, %ld]", inputName, expectedDim0,
-                        expectedDim1, dim0, dim1),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        dim0 != expectedDim0 || dim1 != expectedDim1,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), inputName,
+                                               (std::to_string(expectedDim0) + ", " + std::to_string(expectedDim1) +
+                                                ", " + std::to_string(dim0) + ", " + std::to_string(dim1))
+                                                   .c_str(),
+                                               "shape must be"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -169,24 +175,35 @@ ge::graphStatus ChamferDistanceGradTiling950::GetShapeAttrsInfo()
 
     /* 3. 校验基础维度。 */
     OP_CHECK_IF(batch64 <= 0 || numN64 <= 0 || numM64 <= 0 || coordDim64 <= 0,
-                OP_LOGE(context_, "All dimensions must be positive, B=%ld, N=%ld, M=%ld, C=%ld", batch64, numN64,
-                        numM64, coordDim64),
-                return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(batch64 != xyz2Batch64,
-                OP_LOGE(context_, "xyz1 and xyz2 batch must be equal, but got %ld and %ld", batch64, xyz2Batch64),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "input",
+                                                      (std::to_string(batch64) + ", " + std::to_string(numN64) + ", " +
+                                                       std::to_string(numM64) + ", " + std::to_string(coordDim64))
+                                                          .c_str(),
+                                                      "All dimensions must be positive"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(
-        coordDim64 != xyz2CoordDim64,
-        OP_LOGE(context_, "xyz1 and xyz2 coordDim must be equal, but got %ld and %ld", coordDim64, xyz2CoordDim64),
+        batch64 != xyz2Batch64,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "xyz1",
+                                              (std::to_string(batch64) + ", " + std::to_string(xyz2Batch64)).c_str(),
+                                              "xyz1 and xyz2 batch must be equal"),
         return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF(coordDim64 != xyz2CoordDim64,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "xyz1",
+                    (std::to_string(coordDim64) + ", " + std::to_string(xyz2CoordDim64)).c_str(),
+                    "xyz1 and xyz2 coordDim must be equal"),
+                return ge::GRAPH_FAILED);
 
     /* TilingData 和 SIMT Kernel 使用 int32_t。 */
     OP_CHECK_IF(batch64 > INT32_MAX_VALUE || numN64 > INT32_MAX_VALUE || numM64 > INT32_MAX_VALUE ||
                     coordDim64 > INT32_MAX_VALUE,
-                OP_LOGE(context_, "Shape dimension exceeds int32 range, B=%ld, N=%ld, M=%ld, C=%ld", batch64, numN64,
-                        numM64, coordDim64),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "input",
+                                                       (std::to_string(batch64) + ", " + std::to_string(numN64) + ", " +
+                                                        std::to_string(numM64) + ", " + std::to_string(coordDim64))
+                                                           .c_str(),
+                                                       "Shape dimension exceeds int32 range"),
                 return ge::GRAPH_FAILED);
 
     /* 4. 校验 idx 和 gradDist shape。 */
@@ -270,17 +287,23 @@ ge::graphStatus ChamferDistanceGradTiling950::GetWorkspaceSize()
     OP_CHECK_IF(IsAddOverflow(totalGradXyz1_, totalGradXyz2_),
                 OP_LOGE(context_, "Total user workspace elements overflow"), return ge::GRAPH_FAILED);
     const uint64_t userWorkspaceElementNum = totalGradXyz1_ + totalGradXyz2_;
-    OP_CHECK_IF(IsMulOverflow(userWorkspaceElementNum, static_cast<uint64_t>(sizeof(float))),
-                OP_LOGE(context_, "User workspace bytes overflow"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsMulOverflow(userWorkspaceElementNum, static_cast<uint64_t>(sizeof(float))),
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace", "User workspace bytes overflow"),
+        return ge::GRAPH_FAILED);
     const uint64_t userWorkspaceBytes = userWorkspaceElementNum * static_cast<uint64_t>(sizeof(float));
     OP_CHECK_IF(userWorkspaceBytes > std::numeric_limits<uint64_t>::max() - (WORKSPACE_ALIGN_SIZE - 1UL),
-                OP_LOGE(context_, "User workspace alignment overflow"), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace",
+                                                         "User workspace alignment overflow"),
+                return ge::GRAPH_FAILED);
     const uint64_t alignedUserWorkspaceBytes = AlignUp(userWorkspaceBytes, WORKSPACE_ALIGN_SIZE);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     sysWorkspaceSize_ = ascendcPlatform.GetLibApiWorkSpaceSize();
-    OP_CHECK_IF(IsAddOverflow(sysWorkspaceSize_, alignedUserWorkspaceBytes),
-                OP_LOGE(context_, "Total workspace size overflow"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        IsAddOverflow(sysWorkspaceSize_, alignedUserWorkspaceBytes),
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "workspace", "Total workspace size overflow"),
+        return ge::GRAPH_FAILED);
     totalWorkspaceSize_ = sysWorkspaceSize_ + alignedUserWorkspaceBytes;
     OP_CHECK_IF(totalWorkspaceSize_ > static_cast<uint64_t>(std::numeric_limits<size_t>::max()),
                 OP_LOGE(context_, "Total workspace exceeds size_t range: %lu", totalWorkspaceSize_),

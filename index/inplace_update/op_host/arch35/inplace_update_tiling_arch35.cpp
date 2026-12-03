@@ -55,12 +55,16 @@ static ge::graphStatus InplaceUpdateTilingFunc(gert::TilingContext* context)
     auto vStorageShape = vShape->GetStorageShape();
 
     OP_CHECK_IF(xStorageShape.GetDimNum() > MAX_INPUT_DIM_NUM,
-                OP_LOGE(context, "input x dim num %zu not supported, max support %zu dims.", xStorageShape.GetDimNum(),
-                        MAX_INPUT_DIM_NUM),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "dims",
+                    (std::to_string(xStorageShape.GetDimNum()) + ", " + std::to_string(MAX_INPUT_DIM_NUM)).c_str(),
+                    "input x dim num not supported, max support dims"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(vStorageShape.GetDimNum() > MAX_INPUT_DIM_NUM,
-                OP_LOGE(context, "input v dim num %zu not supported, max support %zu dims.", vStorageShape.GetDimNum(),
-                        MAX_INPUT_DIM_NUM),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "dims",
+                    (std::to_string(vStorageShape.GetDimNum()) + ", " + std::to_string(MAX_INPUT_DIM_NUM)).c_str(),
+                    "input v dim num not supported, max support dims"),
                 return ge::GRAPH_FAILED);
 
     int32_t n = static_cast<int32_t>(xStorageShape.GetDim(0));
@@ -70,13 +74,18 @@ static ge::graphStatus InplaceUpdateTilingFunc(gert::TilingContext* context)
         innerSize *= xStorageShape.GetDim(d);
     }
 
-    OP_CHECK_IF(vStorageShape.GetDim(0) != k, OP_LOGE(context, "v.shape[0] must equal indices length K"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(xStorageShape.GetDimNum() != vStorageShape.GetDimNum(), OP_LOGE(context, "x.ndim must equal v.ndim"),
+    OP_CHECK_IF(
+        vStorageShape.GetDim(0) != k,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "v", "v.shape[0] must equal indices length K"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xStorageShape.GetDimNum() != vStorageShape.GetDimNum(),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x", "x.ndim must equal v.ndim"),
                 return ge::GRAPH_FAILED);
     for (size_t d = 1; d < xStorageShape.GetDimNum(); d++) {
         OP_CHECK_IF(xStorageShape.GetDim(d) != vStorageShape.GetDim(d),
-                    OP_LOGE(context, "x.shape[d] must equal v.shape[d] for d >= 1"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x",
+                                                             "x.shape[d] must equal v.shape[d] for d >= 1"),
+                    return ge::GRAPH_FAILED);
     }
 
     auto xDesc = context->GetInputDesc(0);
@@ -89,13 +98,24 @@ static ge::graphStatus InplaceUpdateTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, yDesc);
     ge::DataType xDtype = xDesc->GetDataType();
     OP_CHECK_IF(xDtype != ge::DT_FLOAT16 && xDtype != ge::DT_FLOAT,
-                OP_LOGE(context, "input x dtype not supported, only support [float16, float32]"),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(),
+                                                      "input x dtype not supported, only support [float16, float32]"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(indicesDesc->GetDataType() != ge::DT_INT32, OP_LOGE(context, "indices dtype must be int32"),
+    OP_CHECK_IF(
+        indicesDesc->GetDataType() != ge::DT_INT32,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "indices",
+                                              std::to_string(static_cast<int>(indicesDesc->GetDataType())).c_str(),
+                                              "indices dtype must be int32"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(vDesc->GetDataType() != xDtype,
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "v",
+                                                      std::to_string(static_cast<int>(vDesc->GetDataType())).c_str(),
+                                                      "v.dtype must equal x.dtype"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(vDesc->GetDataType() != xDtype, OP_LOGE(context, "v.dtype must equal x.dtype"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(yDesc->GetDataType() != xDtype, OP_LOGE(context, "y.dtype must equal x.dtype"),
+    OP_CHECK_IF(yDesc->GetDataType() != xDtype,
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "y",
+                                                      std::to_string(static_cast<int>(yDesc->GetDataType())).c_str(),
+                                                      "y.dtype must equal x.dtype"),
                 return ge::GRAPH_FAILED);
 
     int32_t perCoreN;

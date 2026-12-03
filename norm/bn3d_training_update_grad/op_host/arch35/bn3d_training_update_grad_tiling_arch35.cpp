@@ -395,11 +395,16 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // ===== (1) dtype 校验（grads/x∈{fp16,fp32,bf16} 且同 dtype；stats 恒 fp32）=====
     const bool gxOk = (in.gDtype == ge::DT_FLOAT16 || in.gDtype == ge::DT_FLOAT || in.gDtype == ge::DT_BF16);
     if (!gxOk || in.gDtype != in.xDtype) {
-        OP_LOGE(node, "invalid dtype: grads/x must be one of {float16,float32,bfloat16} and share the same dtype");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            node, "grads, x", (Ops::Base::ToString(in.gDtype) + ", " + Ops::Base::ToString(in.xDtype)).c_str(),
+            "grads/x must be one of {float16,float32,bfloat16} and share the same dtype");
         return ge::GRAPH_FAILED;
     }
     if (in.mDtype != ge::DT_FLOAT || in.vDtype != ge::DT_FLOAT) {
-        OP_LOGE(node, "invalid dtype: batch_mean/batch_variance must be float32");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            node, "batch_mean, batch_variance",
+            (Ops::Base::ToString(in.mDtype) + ", " + Ops::Base::ToString(in.vDtype)).c_str(),
+            "batch_mean/batch_variance must be float32");
         return ge::GRAPH_FAILED;
     }
 
@@ -408,7 +413,7 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // 且 DynamicFormatFlag(false)，逻辑通道位仅由 origin format 反映（对齐 CANN 先例
     // bn_training_update_grad 读 ori_format）。ND/NDHWC/其它 → 通道轴不可判别，拒绝。
     if (in.gradsShape.n < 0 || in.xShape.n < 0 || in.meanShape.n < 0 || in.varShape.n < 0) {
-        OP_LOGE(node, "invalid shape: rank exceeds 8");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape rank exceeds 8");
         return ge::GRAPH_FAILED;
     }
     const int rank = in.gradsShape.n;
@@ -418,9 +423,8 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // （unsupported_format；rank<=1 单轴无歧义豁免）。
     if (rank >= 2 && fmt != static_cast<int32_t>(ge::FORMAT_NCDHW) && fmt != static_cast<int32_t>(ge::FORMAT_NCHW) &&
         fmt != static_cast<int32_t>(ge::FORMAT_NHWC)) {
-        OP_LOGE(
-            node,
-            "unsupported format: grads format must be NCDHW/NCHW/NHWC; ND/other rejected (channel axis undecidable)");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            node, "grads", "grads format must be NCDHW/NCHW/NHWC; ND/other rejected (channel axis undecidable)");
         return ge::GRAPH_FAILED;
     }
 
@@ -429,7 +433,7 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // 仅 rank>=2 生效（与 format 白名单一致；rank≤1 单轴无歧义豁免）。
     const int32_t xFmt = ge::GetPrimaryFormat(static_cast<int32_t>(in.xT->GetOriginFormat()));
     if (rank >= 2 && fmt != xFmt) {
-        OP_LOGE(node, "unsupported format: grads and x must share the same format");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "grads", "grads and x must share the same format");
         return ge::GRAPH_FAILED;
     }
 
@@ -439,21 +443,21 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     // （rank!=4 的 NCHW/NHWC 与 rank!=5 的 NCDHW 均在此拒绝，log 含 "format"）。
     if (rank >= 2 && (fmt == static_cast<int32_t>(ge::FORMAT_NCHW) || fmt == static_cast<int32_t>(ge::FORMAT_NHWC)) &&
         rank != 4) {
-        OP_LOGE(node, "unsupported format: NCHW/NHWC require rank 4");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "input", "NCHW/NHWC require rank 4");
         return ge::GRAPH_FAILED;
     }
     if (rank >= 2 && fmt == static_cast<int32_t>(ge::FORMAT_NCDHW) && rank != 5) {
-        OP_LOGE(node, "unsupported format: NCDHW require rank 5");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "input", "NCDHW require rank 5");
         return ge::GRAPH_FAILED;
     }
 
     // ===== (3) rank/shape 校验 =====
     if (rank < 1) {
-        OP_LOGE(node, "invalid shape: rank-0 scalar grads is not supported");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape rank-0 scalar grads is not supported");
         return ge::GRAPH_FAILED;
     }
     if (!ShapeEqual(in.gradsShape, in.xShape)) {
-        OP_LOGE(node, "invalid shape: grads and x must have identical shape");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape", "invalid shape grads and x must have identical shape");
         return ge::GRAPH_FAILED;
     }
 
@@ -461,8 +465,9 @@ ge::graphStatus CheckInputs(const char* node, const InputFacts& in, CheckedShape
     const int chAxis = LocateChannelAxis(fmt, rank);
     const int64_t C = (chAxis >= 0 && chAxis < rank) ? in.gradsShape.d[chAxis] : 1;
     if (!MatchesC(in.meanShape, C) || !MatchesC(in.varShape, C)) {
-        OP_LOGE(node, "batch_mean/batch_variance channel dim mismatch: must equal grads channel dim C, non-channel "
-                      "dims must be 1");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "grads",
+                                                 "batch_mean/batch_variance channel dim mismatch must equal grads "
+                                                 "channel dim C, non-channel dims must be 1");
         return ge::GRAPH_FAILED;
     }
 
@@ -811,7 +816,8 @@ static ge::graphStatus TilingFuncBN3DTrainingUpdateGrad(gert::TilingContext* con
     // ===== (6) 四步合轴 =====
     FusedAxes f = FuseAxes(in.gradsShape, chAxis);
     if (!f.ok) {
-        OP_LOGE(node, "invalid shape: fused axisNum out of [1, MAX_PATTERN_RANK]");
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(node, "shape",
+                                                 "invalid shape fused axisNum out of [1, MAX_PATTERN_RANK");
         return ge::GRAPH_FAILED;
     }
     const int32_t axisNum = f.axisNum;

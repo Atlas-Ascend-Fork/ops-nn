@@ -28,7 +28,7 @@ using namespace ge;
 namespace acts_ulq {
 
 bool CheckBroadcastShape(const std::vector<std::vector<int64_t>>& padded_in,
-                         const std::vector<std::vector<int64_t>>& padded_out, int64_t max_rank)
+                         const std::vector<std::vector<int64_t>>& padded_out, int64_t max_rank, const char* nodeName)
 {
     const size_t x_idx = 0;
     for (int64_t d = 0; d < max_rank; d++) {
@@ -36,16 +36,22 @@ bool CheckBroadcastShape(const std::vector<std::vector<int64_t>>& padded_in,
         for (size_t i = 1; i < padded_in.size(); i++) {
             int64_t clamp_dim = padded_in[i][d];
             if (clamp_dim != 1 && clamp_dim != x_dim) {
-                OP_LOGE("CheckBroadcastShape", "dim %d: clamp input %zu shape %ld cannot broadcast to x shape %ld",
-                        (int)d, i, clamp_dim, x_dim);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "x",
+                                                       (std::to_string((int)d) + ", " + std::to_string(i) + ", " +
+                                                        std::to_string(clamp_dim) + ", " + std::to_string(x_dim))
+                                                           .c_str(),
+                                                       "clamp input shape cannot broadcast to x shape");
                 return false;
             }
         }
         for (size_t i = 0; i < padded_out.size(); i++) {
             int64_t out_dim = padded_out[i][d];
             if (out_dim != 1 && out_dim != x_dim) {
-                OP_LOGE("CheckBroadcastShape", "dim %d: output %zu shape %ld cannot broadcast to x shape %ld", (int)d,
-                        i, out_dim, x_dim);
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "x",
+                                                       (std::to_string((int)d) + ", " + std::to_string(i) + ", " +
+                                                        std::to_string(out_dim) + ", " + std::to_string(x_dim))
+                                                           .c_str(),
+                                                       "output shape cannot broadcast to x shape");
                 return false;
             }
         }
@@ -242,10 +248,11 @@ ge::graphStatus ActsUlqTiling::GetShapeInfo()
 
     constexpr int64_t kMaxSupportedRank = 8;
     OP_CHECK_IF(rank_ > kMaxSupportedRank,
-                OP_LOGE(ctx_->GetNodeName(), "ActsULQ: rank of x must be <= 8, but got %ld", rank_),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ctx_->GetNodeName(), "x", std::to_string(rank_).c_str(),
+                                                         "rank of x must be <= 8"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_),
+    OP_CHECK_IF(!CheckBroadcastShape(normal_input_shapes_, normal_output_shapes_, rank_, ctx_->GetNodeName()),
                 OP_LOGE(ctx_->GetNodeName(), "check broadcast shape failed"), return ge::GRAPH_FAILED);
 
     int64_t x_elems = 1;

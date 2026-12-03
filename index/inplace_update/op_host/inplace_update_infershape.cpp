@@ -54,15 +54,19 @@ static ge::graphStatus InferShapeInplaceUpdate(gert::InferShapeContext* context)
                 return GRAPH_FAILED);
 
     // 校验3: v.shape[0] == indices.shape[0]（即 K）；任一侧维值未知(-1)时跳过该维校验
-    OP_CHECK_IF(vShape->GetDim(0) != UNKNOWN_DIM && indicesShape->GetDim(0) != UNKNOWN_DIM &&
-                    vShape->GetDim(0) != indicesShape->GetDim(0),
-                OP_LOGE(context, "v.shape[0] must equal indices length"), return GRAPH_FAILED);
+    OP_CHECK_IF(
+        vShape->GetDim(0) != UNKNOWN_DIM && indicesShape->GetDim(0) != UNKNOWN_DIM &&
+            vShape->GetDim(0) != indicesShape->GetDim(0),
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "v", "v.shape[0] must equal indices length"),
+        return GRAPH_FAILED);
 
     // 校验4: x.shape[1:] == v.shape[1:]；任一侧维值未知(-1)时跳过该维校验
     for (size_t d = 1; d < xShape->GetDimNum(); d++) {
         OP_CHECK_IF(xShape->GetDim(d) != UNKNOWN_DIM && vShape->GetDim(d) != UNKNOWN_DIM &&
                         xShape->GetDim(d) != vShape->GetDim(d),
-                    OP_LOGE(context, "x.shape[d] must equal v.shape[d] for d >= 1"), return GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x",
+                                                             "x.shape[d] must equal v.shape[d] for d >= 1"),
+                    return GRAPH_FAILED);
     }
 
     // 输出 y shape = x shape

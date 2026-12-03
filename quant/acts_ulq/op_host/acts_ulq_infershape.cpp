@@ -53,18 +53,23 @@ static ge::graphStatus InferShape4ActsULQ(gert::InferShapeContext* context)
     const gert::Shape* cmax_shape = context->GetInputShape(2);
     OP_CHECK_NULL_WITH_CONTEXT(context, cmax_shape);
 
-    OP_CHECK_IF(
-        data_shape->GetDimNum() > 8,
-        OP_LOGE(context, "ActsULQ: rank of x must be <= 8, but got %zu", static_cast<size_t>(data_shape->GetDimNum())),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(data_shape->GetDimNum() > 8,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", std::to_string(static_cast<size_t>(data_shape->GetDimNum())).c_str(),
+                    "rank of x must be <= 8"),
+                return ge::GRAPH_FAILED);
 
     bool is_dynamic_min = IsUnknownShape(*cmin_shape);
-    OP_CHECK_IF(GetShapeSize(*cmin_shape) != 1 && !is_dynamic_min, OP_LOGE(context, "The size of clamp_min must be 1!"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        GetShapeSize(*cmin_shape) != 1 && !is_dynamic_min,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "input", "The size of clamp_min must be 1!"),
+        return ge::GRAPH_FAILED);
 
     bool is_dynamic_max = IsUnknownShape(*cmax_shape);
-    OP_CHECK_IF(GetShapeSize(*cmax_shape) != 1 && !is_dynamic_max, OP_LOGE(context, "The size of clamp_max must be 1!"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        GetShapeSize(*cmax_shape) != 1 && !is_dynamic_max,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "input", "The size of clamp_max must be 1!"),
+        return ge::GRAPH_FAILED);
 
     for (int i = 0; i < 4; i++) {
         gert::Shape* output_shape = context->GetOutputShape(i);

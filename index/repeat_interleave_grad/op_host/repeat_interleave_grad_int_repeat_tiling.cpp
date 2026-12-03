@@ -219,8 +219,10 @@ static ge::graphStatus GetRIGinputParam(gert::TilingContext* context, ReduceOpIn
 
     OP_LOGI(context, "dim:%lu, repeat:%lu", repeatDim, repeat);
 
-    OP_CHECK_IF((ReduceOpTmpl::GetInputDtype(context, 0, opInput.inputDtype) == ge::GRAPH_FAILED),
-                OP_LOGE(context, "GetInputDtype failed for y_grad"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ReduceOpTmpl::GetInputDtype(context, 0, opInput.inputDtype) == ge::GRAPH_FAILED),
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "input", "GetInputDtype failed for y_grad"),
+        return ge::GRAPH_FAILED);
 
     MergeAxis(opInput, yShape, repeat, repeatDim);
 
