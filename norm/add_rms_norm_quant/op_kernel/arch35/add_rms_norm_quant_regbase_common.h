@@ -36,6 +36,8 @@ using RmsNorm::YCopyOutImpl;
 
 constexpr int32_t CONST_FACTOR_2 = 2;
 constexpr uint32_t SUM_COUNT = 2;
+// NORMAL/SPLIT finish all consumers of a row before producing the next rstd.
+constexpr uint32_t RSTD_BUFFER_OFFSET = 0;
 
 constexpr int32_t VL_SIZE = GetVRegSize();
 constexpr int32_t V_LENGTH = (VL_SIZE / sizeof(float));
@@ -165,7 +167,6 @@ __aicore__ inline void InitQuantPipeBuffers(
     constexpr bool HAS_Y2 = (HAS_SCALE2 || HAS_ZEROPOINTS2);
 
     uint64_t ubFactorQuant = CeilAlign(baseN, BLOCK_SIZE / sizeof(T_SCALES));
-    uint64_t ubFactorRstd = B32_BLOCK_NUM;
     pipe->InitBuffer(inQueueX1, 1, baseNReduceAlign * sizeof(T_X));
     pipe->InitBuffer(inQueueX2, 1, baseNReduceAlign * sizeof(T_X));
     pipe->InitBuffer(outQueueX, 1, baseNReduceAlign * sizeof(T_X));
@@ -193,7 +194,8 @@ __aicore__ inline void InitQuantPipeBuffers(
     if constexpr (HAS_RESOUT) {
         pipe->InitBuffer(outQueueResOut, 1, baseNReduceAlign * sizeof(T_X));
     }
-    pipe->InitBuffer(rstdBuf, ubFactorRstd * sizeof(float));
+    // A single row statistic is reused in one aligned UB block.
+    pipe->InitBuffer(rstdBuf, UB_BLOCK_SIZE);
     pipe->InitBuffer(reduceBuf, reduceBufAlign * sizeof(float));
 }
 
