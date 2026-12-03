@@ -31,6 +31,9 @@
 #include "common/inc/op_host/npu_arch_util.h"
 #include "ge/ge_utils.h"
 #include "ge/es_graph_builder.h"
+#include "log/log.h"
+#include "register/op_impl_registry.h"
+#include "util/shape_util.h"
 #include <set>
 
 using namespace ge;
@@ -98,7 +101,47 @@ static Status InferShape(const GraphUniqPtr& replaceGraph, const std::vector<Sub
     return GeUtils::InferShape(*replaceGraph, inputShapes);
 }
 
+constexpr size_t SC_IN_VAR_IDX = 0U;
+constexpr size_t SC_OUT_VAR_IDX = 0U;
+
+static ge::graphStatus InferShape4ScatterCommonInfer(gert::InferShapeContext* context)
+{
+    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferShape***");
+    OP_LOGD(context->GetNodeName(), "Begin to do ScatterInfershape.");
+    const gert::Shape* var_shape = context->GetInputShape(SC_IN_VAR_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, var_shape);
+
+    gert::Shape* output_shape = context->GetOutputShape(SC_OUT_VAR_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, output_shape);
+
+    if (Ops::Base::IsUnknownRank(*var_shape)) {
+        OP_LOGD(context->GetNodeName(), "input shape is UnknownRank, set output shape to (-2, )");
+        Ops::Base::SetUnknownRank(*output_shape);
+        return ge::GRAPH_SUCCESS;
+    }
+
+    *output_shape = *var_shape;
+
+    OP_LOGD(context->GetNodeName(), "End to do ScatterInfershape.");
+
+    return ge::GRAPH_SUCCESS;
+}
+
+constexpr size_t kInputIndexVar = 0U;
+constexpr size_t kOutputIndex0 = 0U;
+
+static ge::graphStatus InferDtypeForScatterNdAdd(gert::InferDataTypeContext* context)
+{
+    OP_LOGI(context->GetNodeName(), "***runtime2.0 inferDtype***");
+    OP_LOGI(context->GetNodeName(), "Begin to do InferDtypeForScatterNdAdd");
+    DataType inputVarDataType = context->GetInputDataType(kInputIndexVar);
+    return context->SetOutputDataType(kOutputIndex0, inputVarDataType);
+}
+
 } // anonymous namespace
+
+IMPL_OP_INFERSHAPE(TensorScatterAdd).InferShape(InferShape4ScatterCommonInfer);
+IMPL_OP(TensorScatterAdd).InferDataType(InferDtypeForScatterNdAdd);
 
 // ---------------------------------------------------------------------------
 // 构建单个 Pattern：使用 CompliantNodeBuilder（方案B，TensorScatterAdd 无 ES API）
