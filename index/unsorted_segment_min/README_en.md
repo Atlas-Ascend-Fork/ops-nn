@@ -45,17 +45,17 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-**data**​:
+**data**:
 
 - At least 1 dimension (rank >=1).
 
-​**segment_ids**​:
+**segment_ids**:
 
 - Must be of the INT32 or INT64 type.
 - The shape must be a prefix of data.shape.
 - The values must be >= 0 and < num_segments.
 
-**num_segments**​:
+**num_segments**:
 
 - Must be of the INT32 or INT64 type, and > 0.
 - It should be equal to or greater than the maximum segment_id + 1.

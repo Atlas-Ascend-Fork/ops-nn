@@ -43,17 +43,17 @@
 
 ## 约束说明
 
-**data**​：
+**data**：
 
 - 维度至少 1（rank >=1）。
 
-​**segment_ids**​：
+**segment_ids**：
 
 - 必须是 INT32 或 INT64 类型。
 - 形状必须是 data.shape 的前缀。
 - 值必须 >= 0 且 < num_segments。
 
-**num_segments**​：
+**num_segments**：
 
 - 必须是 INT32 或 INT64 类型，且 > 0。
 - 应等于或大于最大 segment_id + 1。
