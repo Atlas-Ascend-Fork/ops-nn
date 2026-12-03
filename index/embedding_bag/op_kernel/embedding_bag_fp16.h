@@ -434,12 +434,18 @@ private:
     {
         GMToUB(weightGm_, weightTDataLocal, offset, allocatedSpaceSize_, realCountNum_);
         SyncM2toV();
-        auto number = intToFloatBits(indicesDataLocal.GetValue(idx));
         auto num = CeilAlign(realCountNum_, ELE_NUM_PER_REPEAT);
         Cast(weightDataLocal, weightTDataLocal[allocatedSpaceSize_], RoundMode::CAST_NONE, realCountNum_);
-        Compare(maskTensor, yDataLocal, weightDataLocal, CMPMODE::GE, num);
-        Select(yDataLocal, maskTensor, yDataLocal, weightDataLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE, num);
-        Select(maxIndicesDataLocalT, maskTensor, maxIndicesDataLocalT, number, SELMODE::VSEL_TENSOR_SCALAR_MODE, num);
+        PipeBarrier<PIPE_V>();
+        Compare(maskTensor, weightDataLocal, yDataLocal, CMPMODE::GT, num);
+        PipeBarrier<PIPE_V>();
+        Select(yDataLocal, maskTensor, weightDataLocal, yDataLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE, num);
+        PipeBarrier<PIPE_V>();
+        Duplicate<int32_t>(weightDataLocal.template ReinterpretCast<int32_t>(),
+                           static_cast<int32_t>(indicesDataLocal.GetValue(idx)), num);
+        PipeBarrier<PIPE_V>();
+        Select(maxIndicesDataLocalT, maskTensor, weightDataLocal, maxIndicesDataLocalT,
+               SELMODE::VSEL_TENSOR_TENSOR_MODE, num);
         PipeBarrier<PIPE_ALL>();
     }
 
