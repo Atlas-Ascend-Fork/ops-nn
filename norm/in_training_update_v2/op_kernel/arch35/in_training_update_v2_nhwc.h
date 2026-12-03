@@ -36,6 +36,9 @@ public:
 
     __aicore__ inline void Process()
     {
+        if (this->template ProcessShortGroups<true>()) {
+            return;
+        }
         this->ProcessOwnedStats();
         int64_t position = yStart_;
         const int64_t end = yStart_ + yCount_;
@@ -44,6 +47,18 @@ public:
             const int64_t n = position / sampleElements;
             const int64_t sampleEnd = (n + 1) * sampleElements;
             const int64_t ownedSampleEnd = (end < sampleEnd) ? end : sampleEnd;
+            if (this->tiling_->c <= CHANNEL_TILE) {
+                this->PrepareStats(n * this->tiling_->c, n * this->tiling_->gammaBatchStride,
+                                   n * this->tiling_->betaBatchStride, this->tiling_->c);
+                while (position < ownedSampleEnd) {
+                    const int64_t left = ownedSampleEnd - position;
+                    const int64_t size = left < this->tiling_->tileElems ? left : this->tiling_->tileElems;
+                    this->template PackedTile<Base::PackedLayout::ROWS>(position, size, this->tiling_->c,
+                                                                        position % this->tiling_->c, 1);
+                    position += size;
+                }
+                continue;
+            }
             const int64_t cStart = position % this->tiling_->c;
             if (cStart == 0) {
                 const int64_t fullRows = (ownedSampleEnd - position) / this->tiling_->c;
@@ -55,8 +70,9 @@ public:
                 }
             }
             int64_t currentC = this->tiling_->c - cStart;
-            if (currentC > CHANNEL_TILE) {
-                currentC = CHANNEL_TILE;
+            const int64_t capacity = this->tiling_->statBufferBytes / sizeof(float);
+            if (currentC > capacity) {
+                currentC = capacity;
             }
             if (currentC > end - position) {
                 currentC = end - position;
@@ -73,7 +89,8 @@ public:
 private:
     __aicore__ inline void ProcessFullRows(int64_t n, int64_t rowStart, int64_t rowCount)
     {
-        const int64_t channelUnits = this->tiling_->c / CHANNEL_TILE + ((this->tiling_->c % CHANNEL_TILE != 0) ? 1 : 0);
+        const int64_t capacity = this->tiling_->statBufferBytes / sizeof(float);
+        const int64_t channelUnits = (this->tiling_->c - 1) / capacity + 1;
         const int64_t baseC = this->tiling_->c / channelUnits;
         const int64_t extraC = this->tiling_->c % channelUnits;
         for (int64_t channelIndex = 0; channelIndex < channelUnits; ++channelIndex) {
@@ -124,24 +141,26 @@ private:
     __aicore__ inline void ComputeRows(__ubuf__ T* x, __ubuf__ T* y, int64_t rows, int64_t currentC,
                                        int64_t rowStrideElems)
     {
-        if (this->tiling_->epsilon == 0.0f) {
-            ComputeRowsImpl<true>(x, y, rows, currentC, rowStrideElems);
-        } else {
-            ComputeRowsImpl<false>(x, y, rows, currentC, rowStrideElems);
+        for (int64_t offset = 0; offset < currentC; offset += VL_FP32) {
+            if (this->tiling_->epsilon == 0.0f) {
+                ComputeRowsImpl<true>(x + offset, y + offset, rows, currentC - offset, rowStrideElems, offset);
+            } else {
+                ComputeRowsImpl<false>(x + offset, y + offset, rows, currentC - offset, rowStrideElems, offset);
+            }
         }
     }
 
     template <bool ZERO_EPSILON>
     __aicore__ inline void ComputeRowsImpl(__ubuf__ T* x, __ubuf__ T* y, int64_t rows, int64_t currentC,
-                                           int64_t rowStrideElems)
+                                           int64_t rowStrideElems, int64_t offset)
     {
-        __ubuf__ float* sum = this->BiasAddr();
-        __ubuf__ float* mean = this->MeanAddr();
-        __ubuf__ float* scale = this->ScaleAddr();
-        __ubuf__ float* beta = this->BiasAddr();
-        __ubuf__ float* restore = this->VarAddr();
-        __ubuf__ float* scaleError = this->ScaleErrorAddr();
-        __ubuf__ float* biasError = this->BiasErrorAddr();
+        __ubuf__ float* sum = this->BiasAddr() + offset;
+        __ubuf__ float* mean = this->MeanAddr() + offset;
+        __ubuf__ float* scale = this->ScaleAddr() + offset;
+        __ubuf__ float* beta = this->BiasAddr() + offset;
+        __ubuf__ float* restore = this->VarAddr() + offset;
+        __ubuf__ float* scaleError = this->ScaleErrorAddr() + offset;
+        __ubuf__ float* biasError = this->BiasErrorAddr() + offset;
         const uint16_t rowLoops = static_cast<uint16_t>(rows);
         __VEC_SCOPE__
         {

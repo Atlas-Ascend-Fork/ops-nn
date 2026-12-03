@@ -24,7 +24,7 @@ namespace {
 constexpr uint64_t CORE_NUM = 64U;
 constexpr uint64_t UB_SIZE = 245760U;
 constexpr uint64_t TILING_DATA_CAPACITY = 4096U;
-constexpr int64_t CHANNEL_TILE = 64;
+constexpr int64_t CHANNEL_TILE = 512;
 constexpr int64_t DMA_MAX_BLOCK_COUNT = 4095;
 constexpr int64_t DMA_MAX_BLOCK_LENGTH_BYTES = (1LL << 21) - 1;
 constexpr uint64_t ARTIFICIAL_LARGE_UB_SIZE_BYTES = 1ULL << 30;
@@ -36,7 +36,7 @@ constexpr int64_t BYTE_EXTENT_OVERFLOW_DIM = std::numeric_limits<int64_t>::max()
                                              1;
 constexpr int64_t NHWC_GUARD_ELEMS = 64;
 constexpr int64_t X_Y_QUEUE_BUFFER_COUNT = 4;
-constexpr int64_t STAT_BUFFER_COUNT = 8;
+constexpr int64_t STAT_BUFFER_COUNT = 10;
 constexpr int64_t STAT_CHUNK = 64;
 
 struct CaseConfig {
@@ -220,6 +220,23 @@ TEST(INTrainingUpdateV2Tiling, NhwcTailUsesTwoDimensionalDmaTile)
     EXPECT_GE(data.rTile, 1);
     EXPECT_EQ(data.gammaBatchStride, 65);
     EXPECT_EQ(data.betaBatchStride, 0);
+}
+
+TEST(INTrainingUpdateV2Tiling, WideNhwcTilesFitDataAndAllStatBuffers)
+{
+    CaseConfig config;
+    config.xDims = {3, 44, 3, 10799};
+    config.xOrigin = ge::FORMAT_NHWC;
+    for (uint64_t available : {UB_SIZE, uint64_t{36864}, uint64_t{32768}}) {
+        config.ubSize = available;
+        TilingInfo info;
+        ASSERT_TRUE(RunCase(config, info));
+        const auto& data = Data(info);
+        EXPECT_EQ(data.statBufferBytes, (available == UB_SIZE ? 512U : 64U) * sizeof(float));
+        EXPECT_LE(X_Y_QUEUE_BUFFER_COUNT * data.xyBufferBytes + STAT_BUFFER_COUNT * data.statBufferBytes,
+                  static_cast<int64_t>(available));
+        EXPECT_GE(data.rTile, 1);
+    }
 }
 
 TEST(INTrainingUpdateV2Tiling, NchwSmallPlanesUseOneOwnerForSharedGmBlock)

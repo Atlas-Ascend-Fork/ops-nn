@@ -49,6 +49,7 @@ private:
     static uint64_t ComputeNum(const gert::Shape& boxesGeShape, uint64_t boxesRank, bool reversedBox,
                                const std::string& opName, ge::graphStatus& status);
     ge::graphStatus ComputeTileLen();
+    bool UseShortBatch() const;
     void SplitByBatch(uint64_t batch);
     void SplitByNum(uint64_t num);
 

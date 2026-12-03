@@ -662,9 +662,13 @@ protected:
                                                                                static_cast<float>(NAN);
         // Derive 1/(R-1) directly; invR/(1-invR) compounds the rounded 1/R.
         const float besselExtra = tiling_->r > 1 ? 1.0f / static_cast<float>(tiling_->r - 1) : 0.0f;
-        ComputeBaseStats((__ubuf__ float*)sumLocal.GetPhyAddr(), (__ubuf__ float*)squareLocal.GetPhyAddr(), MeanAddr(),
-                         VarAddr(), ScaleAddr(), BiasAddr(), ScaleErrorAddr(), BiasErrorAddr(), count, tiling_->invR,
-                         tiling_->invRCorrection, rForZeroCheck, besselExtra, tiling_->epsilon);
+        for (int64_t offset = 0; offset < count; offset += VL_FP32) {
+            ComputeBaseStats((__ubuf__ float*)sumLocal.GetPhyAddr() + offset,
+                             (__ubuf__ float*)squareLocal.GetPhyAddr() + offset, MeanAddr() + offset,
+                             VarAddr() + offset, ScaleAddr() + offset, BiasAddr() + offset, ScaleErrorAddr() + offset,
+                             BiasErrorAddr() + offset, count - offset, tiling_->invR, tiling_->invRCorrection,
+                             rForZeroCheck, besselExtra, tiling_->epsilon);
+        }
         statAQue_.FreeTensor(sumLocal);
         statBQue_.FreeTensor(squareLocal);
     }
@@ -681,9 +685,13 @@ protected:
             LocalTensor<float> betaLocal = StageStat(statBQue_, betaGm_, betaOffset, count);
             const float rForMeanCorrection = tiling_->r <= MAX_EXACT_FP32_INTEGER ? static_cast<float>(tiling_->r) :
                                                                                     static_cast<float>(NAN);
-            ComputeAffine<T>((__ubuf__ float*)gammaLocal.GetPhyAddr(), (__ubuf__ float*)betaLocal.GetPhyAddr(),
-                             ScaleAddr(), BiasAddr(), MeanAddr(), VarAddr(), ScaleErrorAddr(), BiasErrorAddr(), count,
-                             rForMeanCorrection, tiling_->invR);
+            for (int64_t offset = 0; offset < count; offset += VL_FP32) {
+                ComputeAffine<T>((__ubuf__ float*)gammaLocal.GetPhyAddr() + offset,
+                                 (__ubuf__ float*)betaLocal.GetPhyAddr() + offset, ScaleAddr() + offset,
+                                 BiasAddr() + offset, MeanAddr() + offset, VarAddr() + offset,
+                                 ScaleErrorAddr() + offset, BiasErrorAddr() + offset, count - offset,
+                                 rForMeanCorrection, tiling_->invR);
+            }
             statAQue_.FreeTensor(gammaLocal);
             statBQue_.FreeTensor(betaLocal);
         }
@@ -704,9 +712,13 @@ protected:
 
         LocalTensor<float> meanOutput = batchMeanQue_.AllocTensor<float>();
         LocalTensor<float> varOutput = batchVarQue_.AllocTensor<float>();
-        ComputeOutputStats<HAS_RUNNING>(
-            MeanAddr(), VarAddr(), runningMeanAddr, runningVarAddr, (__ubuf__ float*)meanOutput.GetPhyAddr(),
-            (__ubuf__ float*)varOutput.GetPhyAddr(), count, tiling_->momentum, tiling_->oneMinusMomentum);
+        for (int64_t offset = 0; offset < count; offset += VL_FP32) {
+            ComputeOutputStats<HAS_RUNNING>(
+                MeanAddr() + offset, VarAddr() + offset, HAS_RUNNING ? runningMeanAddr + offset : nullptr,
+                HAS_RUNNING ? runningVarAddr + offset : nullptr, (__ubuf__ float*)meanOutput.GetPhyAddr() + offset,
+                (__ubuf__ float*)varOutput.GetPhyAddr() + offset, count - offset, tiling_->momentum,
+                tiling_->oneMinusMomentum);
+        }
         batchMeanQue_.EnQue(meanOutput);
         batchVarQue_.EnQue(varOutput);
         meanOutput = batchMeanQue_.DeQue<float>();
@@ -774,6 +786,138 @@ protected:
         ownedCount = ownedEnd - ownedStart;
     }
 
+    enum class PackedLayout { PLANES, ROWS, SAMPLES };
+
+    __aicore__ inline void GatherCoefficient(RegTensor<float>& value, __ubuf__ float* address,
+                                             RegTensor<uint32_t>& index)
+    {
+        RegTensor<float> source;
+        Reg::LoadAlign<float, LoadDist::DIST_NORM>(source, address);
+        Reg::Gather(value, source, index);
+    }
+
+    template <PackedLayout LAYOUT, bool ZERO_EPSILON>
+    __aicore__ inline void ComputePacked(__ubuf__ T* input, __ubuf__ T* output, uint32_t count, uint32_t channels,
+                                         uint32_t phase, uint32_t span)
+    {
+        auto mean = MeanAddr();
+        auto scale = ScaleAddr();
+        auto bias = BiasAddr();
+        auto restore = VarAddr();
+        auto scaleError = ScaleErrorAddr();
+        auto biasError = BiasErrorAddr();
+        constexpr uint32_t unit = 1U << 24;
+        uint32_t spanFactor = (unit + span - 1) / span;
+        uint32_t channelFactor = (unit + channels - 1) / channels;
+        uint16_t loops = static_cast<uint16_t>((count + VL_FP32 - 1) / VL_FP32);
+        uint16_t phases = LAYOUT == PackedLayout::ROWS && channels < loops ? channels : loops;
+        uint16_t cycles = LAYOUT == PackedLayout::ROWS ? loops / channels : 1;
+        uint16_t extra = LAYOUT == PackedLayout::ROWS ? loops % channels : 0;
+        __VEC_SCOPE__
+        {
+            RegTensor<uint32_t> lane, linear, index, quotient, channel;
+            RegTensor<float> xReg, yReg, meanReg, scaleReg, biasReg, restoreReg, scaleErrorReg, biasErrorReg;
+            Reg::Arange((RegTensor<int32_t>&)lane, 0);
+            for (uint16_t loop = 0; loop < phases; ++loop) {
+                uint32_t available = count - loop * VL_FP32;
+                MaskReg mask = UpdateMask<float>(available);
+                uint32_t offset = static_cast<uint32_t>(loop) * VL_FP32;
+                if constexpr (LAYOUT != PackedLayout::ROWS) {
+                    Reg::Adds(linear, lane, offset, mask);
+                    Reg::Muls(quotient, linear, spanFactor, mask);
+                    Reg::ShiftRights(index, quotient, static_cast<int16_t>(24), mask);
+                }
+                if constexpr (LAYOUT != PackedLayout::PLANES) {
+                    Reg::Adds(linear, lane, (offset + phase) % channels, mask);
+                    Reg::Muls(quotient, linear, channelFactor, mask);
+                    Reg::ShiftRights(quotient, quotient, static_cast<int16_t>(24), mask);
+                    Reg::Muls(channel, quotient, channels, mask);
+                    Reg::Sub(channel, linear, channel, mask);
+                    if constexpr (LAYOUT == PackedLayout::SAMPLES) {
+                        Reg::Muls(index, index, channels, mask);
+                        Reg::Add(index, index, channel, mask);
+                    } else {
+                        Reg::Adds(index, channel, 0U, mask);
+                    }
+                }
+                GatherCoefficient(meanReg, mean, index);
+                GatherCoefficient(scaleReg, scale, index);
+                GatherCoefficient(biasReg, bias, index);
+                GatherCoefficient(scaleErrorReg, scaleError, index);
+                GatherCoefficient(biasErrorReg, biasError, index);
+                if constexpr (HAS_AFFINE) {
+                    GatherCoefficient(restoreReg, restore, index);
+                }
+                uint32_t step = LAYOUT == PackedLayout::ROWS ? channels * VL_FP32 : count;
+                uint16_t repeats = cycles + (loop < extra ? 1 : 0);
+                for (uint16_t repeat = 0; repeat < repeats; ++repeat) {
+                    uint32_t pos = offset + repeat * step;
+                    uint32_t left = count - pos;
+                    MaskReg active = UpdateMask<float>(left);
+                    LoadXToFp32(input, xReg, active, pos);
+                    ComputeNormalizedY<T, HAS_AFFINE, ZERO_EPSILON>(yReg, xReg, biasReg, meanReg, scaleReg, biasReg,
+                                                                    restoreReg, scaleErrorReg, biasErrorReg, active);
+                    StoreFp32ToY(output, yReg, active, pos);
+                }
+            }
+        }
+    }
+
+    template <PackedLayout LAYOUT>
+    __aicore__ inline void PackedTile(int64_t start, int64_t count, uint32_t channels, uint32_t phase, uint32_t span)
+    {
+        LocalTensor<T> input = xQue_.template AllocTensor<T>();
+        DataCopyExtParams copy{1, static_cast<uint32_t>(count * sizeof(T)), 0, 0, 0};
+        DataCopyPadExtParams<T> pad{false, 0, 0, 0};
+        DataCopyPad(input, xGm_[start], copy, pad);
+        xQue_.EnQue(input);
+        input = xQue_.template DeQue<T>();
+        LocalTensor<T> output = yQue_.template AllocTensor<T>();
+        auto src = (__ubuf__ T*)input.GetPhyAddr();
+        auto dst = (__ubuf__ T*)output.GetPhyAddr();
+        if (tiling_->epsilon == 0.0f) {
+            ComputePacked<LAYOUT, true>(src, dst, count, channels, phase, span);
+        } else {
+            ComputePacked<LAYOUT, false>(src, dst, count, channels, phase, span);
+        }
+        yQue_.EnQue(output);
+        output = yQue_.template DeQue<T>();
+        DataCopyPad(yGm_[start], output, copy);
+        yQue_.FreeTensor(output);
+        xQue_.FreeTensor(input);
+    }
+
+    template <bool NHWC>
+    __aicore__ inline bool ProcessShortGroups()
+    {
+        const int64_t spatial = tiling_->r;
+        const int64_t width = NHWC ? tiling_->c : 1;
+        if (spatial > VL_FP32 || width > STAT_CHUNK || tiling_->tileElems / spatial < width) {
+            return false;
+        }
+        if constexpr (HAS_AFFINE) {
+            if (tiling_->n > 1 && (tiling_->gammaBatchStride == 0 || tiling_->betaBatchStride == 0)) {
+                return false;
+            }
+        }
+        int64_t start, count;
+        const int64_t groups = NHWC ? tiling_->n : tiling_->n * tiling_->c;
+        GetOwnedAlignedRange(groups, DMA_BLOCK_BYTES / sizeof(T), start, count);
+        int64_t batch = tiling_->tileElems / (width * spatial);
+        if (batch > STAT_CHUNK / width) {
+            batch = STAT_CHUNK / width;
+        }
+        for (int64_t offset = 0; offset < count;) {
+            int64_t step = count - offset < batch ? count - offset : batch;
+            int64_t stat = (start + offset) * width;
+            PrepareStats(stat, stat, stat, step * width, true);
+            PackedTile<NHWC ? PackedLayout::SAMPLES : PackedLayout::PLANES>(stat * spatial, step * width * spatial,
+                                                                            width, 0, width * spatial);
+            offset += step;
+        }
+        return true;
+    }
+
     __aicore__ inline void ProcessOwnedStats()
     {
         constexpr int64_t fp32ElementsPerGmBlock = DMA_BLOCK_BYTES / static_cast<int64_t>(sizeof(float));
@@ -783,13 +927,10 @@ protected:
         GetOwnedAlignedRange(statElements, fp32ElementsPerGmBlock, statStart, statCount);
         const int64_t statEnd = statStart + statCount;
         for (int64_t position = statStart; position < statEnd;) {
-            const int64_t cStart = position % tiling_->c;
             int64_t count = statEnd - position;
-            if (count > STAT_CHUNK) {
-                count = STAT_CHUNK;
-            }
-            if (count > tiling_->c - cStart) {
-                count = tiling_->c - cStart;
+            const int64_t capacity = tiling_->statBufferBytes / sizeof(float);
+            if (count > capacity) {
+                count = capacity;
             }
             PrepareBaseStats(position, count);
             WriteStats(position, count);

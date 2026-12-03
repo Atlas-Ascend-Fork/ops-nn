@@ -82,8 +82,8 @@ constexpr uint64_t TILING_KEY_NHWC = 3000;
 constexpr int64_t PUBLIC_RANK = 4;
 constexpr int64_t VECTOR_LANES = 64;
 constexpr int64_t NHWC_GUARD_ELEMS = 64;
-constexpr int64_t CHANNEL_TILE = 64;
 constexpr int64_t STAT_CHUNK = 64;
+constexpr int64_t WIDE_CHANNEL_TILE = 512;
 constexpr int64_t DMA_BLOCK_BYTES = 32;
 constexpr int64_t DMA_MAX_BLOCK_COUNT = 4095;
 constexpr int64_t DMA_MAX_BLOCK_LENGTH_BYTES = 2097151;
@@ -437,7 +437,11 @@ ge::graphStatus INTrainingUpdateV2Tiling::ParseAndValidate()
 
 ge::graphStatus INTrainingUpdateV2Tiling::CalculateNormalTiling()
 {
-    const int64_t ubAvailable = ubSize_ - RESERVED_UB_BYTES;
+    const int64_t wideUbBytes = RESERVED_UB_BYTES + (WIDE_CHANNEL_TILE - STAT_CHUNK) * STAT_BUFFER_COUNT * FLOAT_BYTES +
+                                WIDE_CHANNEL_TILE * X_Y_QUEUE_BUFFER_COUNT * xDtypeSize_;
+    const bool wideTile = xFormat_ == ge::FORMAT_NHWC && data_.c >= WIDE_CHANNEL_TILE && ubSize_ >= wideUbBytes;
+    const int64_t capacity = wideTile ? WIDE_CHANNEL_TILE : STAT_CHUNK;
+    const int64_t ubAvailable = ubSize_ - RESERVED_UB_BYTES - (capacity - STAT_CHUNK) * STAT_BUFFER_COUNT * FLOAT_BYTES;
     if (ubAvailable <= 0) {
         OP_LOGE(context_->GetNodeName(), "UB size %" PRId64 " is not greater than reserved bytes %" PRId64, ubSize_,
                 RESERVED_UB_BYTES);
@@ -458,7 +462,7 @@ ge::graphStatus INTrainingUpdateV2Tiling::CalculateNormalTiling()
     }
     const int64_t tileElemsWithGuard = data_.tileElems + NHWC_GUARD_ELEMS;
     int64_t xyBufferBytes = 0;
-    const int64_t statBufferBytes = STAT_CHUNK * FLOAT_BYTES;
+    const int64_t statBufferBytes = capacity * FLOAT_BYTES;
     int64_t allXyBufferBytes = 0;
     int64_t allStatBufferBytes = 0;
     if (!SafeMul(tileElemsWithGuard, xDtypeSize_, xyBufferBytes) ||
@@ -478,7 +482,7 @@ ge::graphStatus INTrainingUpdateV2Tiling::CalculateNormalTiling()
         cTile_ = 0;
         data_.rTile = 0;
     } else {
-        const int64_t channelUnits = CeilDiv(data_.c, CHANNEL_TILE);
+        const int64_t channelUnits = CeilDiv(data_.c, capacity);
         cTile_ = CeilDiv(data_.c, channelUnits);
         const int64_t rowBytes = cTile_ * xDtypeSize_;
         const int64_t rowStrideBytes = ((rowBytes + DMA_BLOCK_BYTES - 1) / DMA_BLOCK_BYTES) * DMA_BLOCK_BYTES;

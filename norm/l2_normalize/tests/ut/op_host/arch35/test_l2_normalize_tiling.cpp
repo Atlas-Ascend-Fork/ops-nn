@@ -21,6 +21,7 @@
 #include "ut_op_util.h"
 #include "../../../../op_host/arch35/l2_normalize_tiling_arch35.h"
 #include "../../../../op_kernel/arch35/l2_normalize_struct.h"
+#include "../../../../op_kernel/arch35/l2_normalize_tiling_struct.h"
 
 namespace {
 
@@ -57,6 +58,8 @@ gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
 struct TilingResult {
     ge::graphStatus status = ge::GRAPH_FAILED;
     uint64_t key = 0;
+    uint32_t dynamicUbBytes = 0;
+    int64_t reductionBufferBytes = 0;
 };
 
 TilingResult RunTiling(const std::vector<int64_t>& inputDims, const std::vector<int64_t>& axis, float eps = 1e-4f,
@@ -139,6 +142,11 @@ TilingResult RunTiling(const std::vector<int64_t>& inputDims, const std::vector<
     result.status = opImpl->tiling(context);
     if (result.status == ge::GRAPH_SUCCESS) {
         result.key = context->GetTilingKey();
+        result.dynamicUbBytes = context->GetDynUBufSize();
+        if (result.key != GET_TPL_TILING_KEY(0, 1)) {
+            const auto* td = context->GetTilingData<L2NormalizeTilingData>();
+            result.reductionBufferBytes = 3 * td->preBufSize + td->postBufSize + td->cacheBufUbSize;
+        }
     }
     return result;
 }
@@ -175,6 +183,17 @@ TEST(L2NormalizeTiling, AcceptsContractAxisAndEpsDomains)
     EXPECT_EQ(RunTiling({2, 3, 4}, {-1, 2, 2}).status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(RunTiling({2, 3, 4}, {1}, 0.0f).status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(RunTiling({2, 3, 4}, {1}, -1.0f).status, ge::GRAPH_SUCCESS);
+}
+
+TEST(L2NormalizeTiling, ReductionBuffersFitHybridUb)
+{
+    for (const auto& dims : {std::vector<int64_t>{37, 512}, std::vector<int64_t>{1, 200000}}) {
+        const auto result = RunTiling(dims, {1});
+        ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+        EXPECT_LE(result.dynamicUbBytes, 216U * 1024);
+        EXPECT_GT(result.reductionBufferBytes, 0);
+        EXPECT_LE(result.reductionBufferBytes, result.dynamicUbBytes);
+    }
 }
 
 TEST(L2NormalizeTiling, RejectsInvalidShapeTypeFormatAndAxis)

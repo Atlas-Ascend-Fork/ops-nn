@@ -56,6 +56,7 @@ namespace {
 struct TilingRunResult {
     ge::graphStatus status = ge::GRAPH_FAILED;
     uint64_t tilingKey = 0;
+    uint32_t dynUbSize = 0;
     NormalizeBBoxTilingData tilingData{};
     bool tilingDataValid = false;
 };
@@ -135,6 +136,7 @@ TilingRunResult RunTiling(const std::vector<int64_t>& boxesDims, const std::vect
     result.status = tilingFunc(tilingContext);
     if (result.status == ge::GRAPH_SUCCESS) {
         result.tilingKey = tilingContext->GetTilingKey();
+        result.dynUbSize = tilingContext->GetDynUBufSize();
         const auto* raw = tilingContext->GetRawTilingData();
         if (raw != nullptr && raw->GetDataSize() >= sizeof(NormalizeBBoxTilingData)) {
             result.tilingData = *reinterpret_cast<const NormalizeBBoxTilingData*>(raw->GetData());
@@ -223,8 +225,38 @@ TEST_F(NormalizeBBoxTiling, tiling_key_differs_by_reversed_box)
     auto reversed = RunTiling({2, 4, 8}, {2, 3}, REVERSED_LAYOUT, ge::DT_FLOAT);
     ASSERT_EQ(normal.status, ge::GRAPH_SUCCESS);
     ASSERT_EQ(reversed.status, ge::GRAPH_SUCCESS);
-    // reversedBox is the only TPL axis carried in the key -> the two keys must differ.
     EXPECT_NE(normal.tilingKey, reversed.tilingKey);
+}
+
+TEST_F(NormalizeBBoxTiling, short_batch_dispatch_boundaries)
+{
+    struct DispatchCase {
+        int64_t batch;
+        int64_t frames;
+        bool shortBatch;
+    };
+    // Each box has four coordinates, so INT32_MAX itself is not a reachable element count.
+    constexpr int64_t lastBatchWithinInt32 = std::numeric_limits<int32_t>::max() / 4;
+    const DispatchCase cases[] = {{0, 1, false},
+                                  {1, 1, false},
+                                  {2, 0, false},
+                                  {2, 1, true},
+                                  {67, 128, true},
+                                  {67, 129, false},
+                                  {lastBatchWithinInt32, 1, true},
+                                  {lastBatchWithinInt32 + 1, 1, false}};
+    for (bool reversed : {NORMAL_LAYOUT, REVERSED_LAYOUT}) {
+        for (const auto& c : cases) {
+            SCOPED_TRACE(testing::Message()
+                         << "batch=" << c.batch << " frames=" << c.frames << " reversed=" << reversed);
+            const std::vector<int64_t> boxes = {c.batch, reversed ? 4 : c.frames, reversed ? c.frames : 4};
+            const auto result = RunTiling(boxes, {c.batch, 3}, reversed, ge::DT_FLOAT16);
+            ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+            // Template key bits follow the declared order: reversedBox (bit 0), shortBatch (bit 1).
+            EXPECT_EQ(result.tilingKey, static_cast<uint64_t>(reversed) | (static_cast<uint64_t>(c.shortBatch) << 1));
+            EXPECT_EQ(result.dynUbSize, c.shortBatch ? 0U : UB_SIZE);
+        }
+    }
 }
 
 // Optional reversed_box omitted: Host must take the schema default false.
@@ -580,7 +612,7 @@ TEST_F(NormalizeBBoxTiling, tiling_batch_split_params_key_agnostic)
 }
 
 // ============================================================================================
-// TilingKey space {dtype compile axis} x {reversedBox TPL}: host key carries only reversedBox
+// With shape and layout held fixed, dtype is selected by the binary compile axis.
 // ============================================================================================
 TEST_F(NormalizeBBoxTiling, tiling_key_dtype_axis_not_in_host_key)
 {

@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: The backward of the activation function Relu6 computes the backpropagation gradient of the corresponding Relu6 operation. For positions where the forward input falls in the open interval `(0, 6)`, the upstream gradient is passed through; other positions (including the endpoints `features = 0` and `features = 6`) output 0.
+- Operator function: The backward of the activation function Relu6 computes the backpropagation gradient of the corresponding Relu6 operation. For positions where the forward input falls in the open interval `(0, 6)`, the upstream gradient is passed through; other positions (including the endpoints `features = 0` and `features = 6`) output 0. For non-finite DOUBLE gradients, see Constraints.
 
 - Formula:
 
@@ -23,6 +23,7 @@ English | [简体中文](./README.md)
   backprops_{i} =
   \begin{cases}
   gradients_{i}, & 0 < features_{i} < 6 \\
+  \mathrm{NaN}, & \text{DOUBLE, non-finite } gradients_{i} \text{ and } features_{i} \notin (0, 6) \\
   0, & otherwise
   \end{cases}
   $$
@@ -35,19 +36,20 @@ English | [简体中文](./README.md)
 
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 | --- | --- | --- | --- | --- |
-| gradients | Input | The backpropagation gradient passed to the corresponding Relu6 operation, gradients in the formula. | FLOAT16, FLOAT, BFLOAT16 | ND |
-| features | Input | The features passed as input to the corresponding Relu6 operation, or its output. Using either one produces the same result, features in the formula. For the shape relationship with gradients, see Constraints. | FLOAT16, FLOAT, BFLOAT16 | ND |
-| backprops | Output | The output tensor in the formula. The shape is determined from the input shapes according to the broadcast constraints of each product, see Constraints. | FLOAT16, FLOAT, BFLOAT16 | ND |
+| gradients | Input | The backpropagation gradient passed to the corresponding Relu6 operation, gradients in the formula. | FLOAT16, FLOAT, BFLOAT16, DOUBLE | ND |
+| features | Input | The features passed as input to the corresponding Relu6 operation, or its output. Using either one produces the same result, features in the formula. For the shape relationship with gradients, see Constraints. | FLOAT16, FLOAT, BFLOAT16, DOUBLE | ND |
+| backprops | Output | The output tensor in the formula. The shape is determined from the input shapes according to the broadcast constraints of each product, see Constraints. | FLOAT16, FLOAT, BFLOAT16, DOUBLE | ND |
 
 ## Constraints
 
 - The data types of gradients, features, and backprops must be consistent. Mixed data types are not supported.
+- For DOUBLE, gradients and features must have the same shape, and the output has that shape. If features is outside the open interval `(0, 6)` or is NaN, a corresponding gradient of NaN or positive or negative infinity produces NaN.
 - Dynamic shapes and dynamic ranks are supported.
 - <term>Ascend 950PR&950DT products</term>:
-  - Input shape constraints: gradients and features support two-way broadcasting, and the rank of each does not exceed 8; GE graph mode supports empty tensors that satisfy the broadcast relationship.
+  - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, gradients and features support two-way broadcasting, and the rank of each does not exceed 8; GE graph mode supports empty tensors that satisfy the broadcast relationship.
   - Output shape constraints: The output is the broadcast shape of the two inputs; the number of output elements of an empty tensor is 0.
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
-  - Input shape constraints: The shape of features must be consistent with gradients or be [1].
+  - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, the shape of features must be consistent with gradients or be [1].
   - Output shape constraints: Consistent with gradients.
 
 ## Implementation
