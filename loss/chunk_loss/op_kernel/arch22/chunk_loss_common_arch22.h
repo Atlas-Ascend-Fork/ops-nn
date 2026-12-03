@@ -43,15 +43,13 @@ constexpr uint32_t kTileMDefault = 128;
 constexpr uint32_t kTileN = 256;
 constexpr uint32_t kTileH = 256;
 constexpr uint32_t kStages = 2; // Pass1 logit GM + Pass2 dZ GM double-buffer depth
-// CV workspace NZ (FAG-style): Cube Fixpipe CFG_NZ → logit/dZ GM; Vec NZCopyIn+NZ2ND / ND2NZ.
-// Public tensors remain FORMAT_ND; only CV workspace (logit/dZ ping-pong) uses NZ.
-// 手写 Cube 使用 ND workspace（NZ Fixpipe 预留）。
+// The arch22 Cube kernel exchanges logits and dZ with the vector cores in ND layout.
 constexpr bool kWsNzDefault = false;
 constexpr uint32_t kC0Size = 16;       // fractal C0 for fp16/bf16
 constexpr uint32_t kUbBlockBytes = 32; // GM/UB DataCopy block alignment
 // CrossCore / FFTS flag map（mode-2）。flag id 须 <=7；8/9/10 为 CrossCoreBarrier，不可复用。
 // Pass2: 0=Temp(AIC->AIV), 1/2=AivFreeP2(AIV->AIC), 3/4=Remat(AIC->AIV);
-// Pass1: 5=AicDone, 6/7=AivFree. Wait FlagTemp per N-tile to avoid FFTS credit overflow.
+// Pass1: 5=AicDone, 6/7=AivFree. Pass 2 consumes one TempReady credit per V tile.
 constexpr uint16_t kFlagTempReady = 0;
 constexpr uint16_t kFlagAivFreeP2_0 = 1;
 constexpr uint16_t kFlagAivFreeP2_1 = 2;
@@ -65,43 +63,36 @@ CHUNK_LOSS_DEVICE uint16_t FlagAivFree(uint32_t stage) { return stage == 0u ? kF
 CHUNK_LOSS_DEVICE uint16_t FlagAivFreeP2(uint32_t bank) { return bank == 0u ? kFlagAivFreeP2_0 : kFlagAivFreeP2_1; }
 CHUNK_LOSS_DEVICE uint16_t FlagRemat(uint32_t bank) { return bank == 0u ? kFlagRemat0 : kFlagRemat1; }
 CHUNK_LOSS_DEVICE uint16_t FlagTemp() { return kFlagTempReady; }
-
-// SoftSync TmSim runs AIC/AIV serially; mode-2 Wait never unblocks → stub CV sync for CPU UT.
-#if defined(__CCE_KT_TEST__)
-template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
-CHUNK_LOSS_DEVICE void CcSet(uint16_t /*flagId*/)
-{}
-template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
-CHUNK_LOSS_DEVICE void CcWait(uint16_t /*flagId*/)
-{}
-#else
-template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+// TmSim runs AIC and AIV serially. CPU kernel tests cannot wait on cross-core signals.
+template <pipe_t pipe>
 CHUNK_LOSS_DEVICE void CcSet(uint16_t flagId)
 {
-    AscendC::CrossCoreSetFlag<modeId, pipe>(flagId);
+#if defined(__CCE_KT_TEST__)
+    (void)flagId;
+#else
+    AscendC::CrossCoreSetFlag<2, pipe>(flagId);
+#endif
 }
-template <uint8_t modeId = 2, pipe_t pipe = PIPE_S>
+
 CHUNK_LOSS_DEVICE void CcWait(uint16_t flagId)
 {
-    AscendC::CrossCoreWaitFlag<modeId, pipe>(flagId);
-}
-#endif
-
-CHUNK_LOSS_DEVICE void SetRemat(uint32_t bank) { CcSet<2, PIPE_FIX>(FlagRemat(bank)); }
-CHUNK_LOSS_DEVICE void SetTempReady() { CcSet<2, PIPE_FIX>(FlagTemp()); }
-CHUNK_LOSS_DEVICE void WaitAivFreeP2(uint32_t bank) { CcWait<2>(FlagAivFreeP2(bank)); }
-
 #if defined(__CCE_KT_TEST__)
-template <bool isAIVOnly = true>
-CHUNK_LOSS_DEVICE void SoftSyncAll()
-{}
+    (void)flagId;
 #else
-template <bool isAIVOnly = true>
+    AscendC::CrossCoreWaitFlag(flagId);
+#endif
+}
+
 CHUNK_LOSS_DEVICE void SoftSyncAll()
 {
-    AscendC::SyncAll<isAIVOnly>();
-}
+#if !defined(__CCE_KT_TEST__)
+    AscendC::SyncAll();
 #endif
+}
+
+CHUNK_LOSS_DEVICE void SetRemat(uint32_t bank) { CcSet<PIPE_FIX>(FlagRemat(bank)); }
+CHUNK_LOSS_DEVICE void SetTempReady() { CcSet<PIPE_FIX>(FlagTemp()); }
+CHUNK_LOSS_DEVICE void WaitAivFreeP2(uint32_t bank) { CcWait(FlagAivFreeP2(bank)); }
 constexpr int32_t kNegInfBits = static_cast<int32_t>(0xFF800000);
 constexpr float kPadLogit = -1.0e30f;
 constexpr uint32_t kDataPerRepeat = 64;
@@ -124,15 +115,15 @@ CHUNK_LOSS_HOST_DEVICE uint64_t DhAccFloats(uint32_t aicNum, uint32_t h, uint32_
     return static_cast<uint64_t>(aicNum) * tileM * h;
 }
 
-// Z checkpoint 为 tile-major：[stripe][nTile][TileM][TileN]，
-// not row-major [stripe][TileM][V]. Same bytes when V%TileN==0; denser Pass2 LoadZ.
+// The tile-major checkpoint stores a contiguous block per V tile for the second pass.
+// Layout: [stripe][V tile][M tile rows][V tile columns].
 CHUNK_LOSS_HOST_DEVICE uint32_t ZFullVPad(uint32_t v) { return ((v + kTileN - 1u) / kTileN) * kTileN; }
 
 CHUNK_LOSS_HOST_DEVICE uint64_t ZFullElements(uint32_t aicNum, uint32_t v, uint32_t tileM = kTileMDefault,
                                               uint32_t mTiles = 0, uint32_t nSplit = 1, uint32_t rematZ = 0,
                                               uint32_t logitAsZ = 0)
 {
-    // rematZ: Pass2 recomputes Z; logitAsZ (SingleN): Pass2 rereads Pass1 logit GM — no ZFull.
+    // Short-V paths either recompute logits or reread the first-pass slots. Both omit ZFull.
     if (rematZ != 0u || logitAsZ != 0u) {
         return 0;
     }
@@ -140,20 +131,10 @@ CHUNK_LOSS_HOST_DEVICE uint64_t ZFullElements(uint32_t aicNum, uint32_t v, uint3
     return static_cast<uint64_t>(stripes) * tileM * ZFullVPad(v);
 }
 
-// Deterministic: nSplit siblings each own a private stripe (no shared AtomicAdd).
-// ×kStages: logitAsZ/ZFull Pass2 writes per-N-tile banks (no AtomicAdd under FFTS).
-CHUNK_LOSS_HOST_DEVICE uint64_t DhAccStripes(uint32_t aicNum, uint32_t mTiles = 0, uint32_t nSplit = 1)
+// Use the physical core index so uneven sibling groups cannot alias.
+CHUNK_LOSS_HOST_DEVICE uint64_t DhAccBaseFloats(uint32_t core, uint32_t tileM, uint32_t h)
 {
-    uint64_t base = (nSplit > 1u && mTiles > 0u) ? (static_cast<uint64_t>(mTiles) * static_cast<uint64_t>(nSplit)) :
-                                                   aicNum;
-    return base * kStages;
-}
-
-CHUNK_LOSS_HOST_DEVICE uint64_t DhAccBaseFloats(uint32_t mtOrCore, uint32_t tileM, uint32_t h, uint32_t nSplit = 1,
-                                                uint32_t ni = 0)
-{
-    uint64_t stripe = (nSplit > 1u) ? (static_cast<uint64_t>(mtOrCore) * nSplit + ni) : mtOrCore;
-    return stripe * kStages * static_cast<uint64_t>(tileM) * h;
+    return static_cast<uint64_t>(core) * kStages * tileM * h;
 }
 
 CHUNK_LOSS_HOST_DEVICE uint64_t StatePartialFloats(uint32_t aicNum, uint32_t tileM, uint32_t nSplit = 1)
@@ -166,9 +147,9 @@ CHUNK_LOSS_HOST_DEVICE uint64_t StatePartialFloats(uint32_t aicNum, uint32_t til
 }
 
 CHUNK_LOSS_HOST_DEVICE uint64_t FloatWorkspaceFloats(uint32_t aicNum, uint32_t h, uint32_t tileM = kTileMDefault,
-                                                     uint32_t mTiles = 0, uint32_t nSplit = 1)
+                                                     uint32_t /*mTiles*/ = 0, uint32_t nSplit = 1)
 {
-    uint32_t dhStripes = static_cast<uint32_t>(DhAccStripes(aicNum, mTiles, nSplit));
+    uint64_t dhStripes = static_cast<uint64_t>(aicNum) * kStages;
     return static_cast<uint64_t>(dhStripes) * tileM * h + PartialFloats(aicNum) +
            StatePartialFloats(aicNum, tileM, nSplit);
 }
@@ -184,17 +165,17 @@ CHUNK_LOSS_HOST_DEVICE uint64_t WorkspaceBytes(uint32_t aicNum, uint32_t h, uint
             mTiles = 1;
         }
     }
-    uint64_t logit = LogitElements(aicNum, tileM) * elementBytes;
+    uint64_t logit = LogitElements(aicNum, tileM) * sizeof(float);
     uint64_t floats = FloatWorkspaceFloats(aicNum, h, tileM, mTiles, nSplit) * sizeof(float);
-    uint64_t zFull = ZFullElements(aicNum, v, tileM, mTiles, nSplit, rematZ, logitAsZ) * elementBytes;
+    uint64_t zFull = ZFullElements(aicNum, v, tileM, mTiles, nSplit, rematZ, logitAsZ) * sizeof(float);
     uint64_t dZ = static_cast<uint64_t>(aicNum) * kStages * tileM * kTileN * elementBytes;
     return ((logit + floats + zFull + dZ) + 511u) & ~static_cast<uint64_t>(511);
 }
 
 // Byte offset of float region (dhAcc | partial | state).
-CHUNK_LOSS_HOST_DEVICE uint64_t FloatBaseBytes(uint32_t aicNum, uint32_t tileM, uint32_t elementBytes)
+CHUNK_LOSS_HOST_DEVICE uint64_t FloatBaseBytes(uint32_t aicNum, uint32_t tileM)
 {
-    return LogitElements(aicNum, tileM) * elementBytes;
+    return LogitElements(aicNum, tileM) * sizeof(float);
 }
 
 CHUNK_LOSS_HOST_DEVICE uint64_t DhAccOffsetFloats(uint32_t /*aicNum*/, uint32_t /*tileM*/ = kTileMDefault)
@@ -203,9 +184,9 @@ CHUNK_LOSS_HOST_DEVICE uint64_t DhAccOffsetFloats(uint32_t /*aicNum*/, uint32_t 
 }
 
 CHUNK_LOSS_HOST_DEVICE uint64_t PartialOffsetFloats(uint32_t aicNum, uint32_t h, uint32_t tileM = kTileMDefault,
-                                                    uint32_t mTiles = 0, uint32_t nSplit = 1)
+                                                    uint32_t /*mTiles*/ = 0, uint32_t /*nSplit*/ = 1)
 {
-    uint32_t dhStripes = static_cast<uint32_t>(DhAccStripes(aicNum, mTiles, nSplit));
+    uint64_t dhStripes = static_cast<uint64_t>(aicNum) * kStages;
     return static_cast<uint64_t>(dhStripes) * tileM * h;
 }
 
@@ -215,19 +196,18 @@ CHUNK_LOSS_HOST_DEVICE uint64_t StatePartialOffsetFloats(uint32_t aicNum, uint32
     return PartialOffsetFloats(aicNum, h, tileM, mTiles, nSplit) + PartialFloats(aicNum);
 }
 
-CHUNK_LOSS_HOST_DEVICE uint64_t ZFullBytesOffset(uint32_t aicNum, uint32_t h, uint32_t tileM, uint32_t elementBytes,
-                                                 uint32_t mTiles = 0, uint32_t nSplit = 1)
+CHUNK_LOSS_HOST_DEVICE uint64_t ZFullBytesOffset(uint32_t aicNum, uint32_t h, uint32_t tileM, uint32_t mTiles = 0,
+                                                 uint32_t nSplit = 1)
 {
-    return FloatBaseBytes(aicNum, tileM, elementBytes) +
-           FloatWorkspaceFloats(aicNum, h, tileM, mTiles, nSplit) * sizeof(float);
+    return FloatBaseBytes(aicNum, tileM) + FloatWorkspaceFloats(aicNum, h, tileM, mTiles, nSplit) * sizeof(float);
 }
 
-CHUNK_LOSS_HOST_DEVICE uint64_t DzBytesOffset(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t elementBytes,
-                                              uint32_t tileM = kTileMDefault, uint32_t mTiles = 0, uint32_t nSplit = 1,
-                                              uint32_t rematZ = 0, uint32_t logitAsZ = 0)
+CHUNK_LOSS_HOST_DEVICE uint64_t DzBytesOffset(uint32_t aicNum, uint32_t h, uint32_t v, uint32_t tileM = kTileMDefault,
+                                              uint32_t mTiles = 0, uint32_t nSplit = 1, uint32_t rematZ = 0,
+                                              uint32_t logitAsZ = 0)
 {
-    return ZFullBytesOffset(aicNum, h, tileM, elementBytes, mTiles, nSplit) +
-           ZFullElements(aicNum, v, tileM, mTiles, nSplit, rematZ, logitAsZ) * elementBytes;
+    return ZFullBytesOffset(aicNum, h, tileM, mTiles, nSplit) +
+           ZFullElements(aicNum, v, tileM, mTiles, nSplit, rematZ, logitAsZ) * sizeof(float);
 }
 
 // 按 M/V 与 AIC 数选择 TileM：优先每核 1 个 M-tile；欠载且 V 适中时可放宽到 2。
@@ -449,17 +429,44 @@ struct Params {
     GM_ADDR dH;
     GM_ADDR workspace;
     uint32_t m;
+    uint32_t mTileRows = kTileMDefault;
     uint32_t h;
     uint32_t v;
     uint32_t aicNum;
     uint32_t nSplit;
-    uint32_t rematZ;     // 1: Latency template — rematerialize Z in Pass2, no ZFull (deferred)
-    uint32_t skipMaxSum; // 1: P3 — skip GM dump of max/sum (loss/dH only)
-    uint32_t logitAsZ;   // 1: SingleN — Pass2 CopyLogits from staging; no ZFull
+    uint32_t rematZ;     // Recompute logits in the second pass and omit the full checkpoint.
+    uint32_t skipMaxSum; // Skip writing the row maxima and sums.
+    uint32_t logitAsZ;   // Reuse the first-pass staging slots as the second-pass checkpoint.
     uint32_t skipCe;     // 1: diagnostic — Z+StoreDz+dH only (no Online CE / BuildDz math)
     float alpha;
     int64_t ignoreIndex;
 };
+
+// Large FP32 checkpoints are streamed once in each pass. Keep L2 available for shared weights.
+CHUNK_LOSS_HOST_DEVICE bool StreamZCheckpoint(const Params& params)
+{
+    constexpr uint64_t kStreamingElements = 16ull * 1024 * 1024;
+    return params.nSplit > 1u && static_cast<uint64_t>(params.m) * params.v >= kStreamingElements;
+}
+
+struct VTileRange {
+    uint32_t begin;
+    uint32_t end;
+    uint32_t step;
+};
+
+CHUNK_LOSS_HOST_DEVICE VTileRange SelectVTileRange(const Params& params, uint32_t ni, uint32_t siblings,
+                                                   uint32_t nTiles)
+{
+    // Single M tiles and wide H benefit from contiguous FP32 checkpoint loads.
+    if ((params.m > kTileMDefault && params.h < 4096u) || siblings <= 1u) {
+        return {ni, nTiles, siblings};
+    }
+    const uint32_t tilesPerSibling = nTiles / siblings;
+    const uint32_t extra = nTiles % siblings;
+    const uint32_t begin = ni * tilesPerSibling + (ni < extra ? ni : extra);
+    return {begin, begin + tilesPerSibling + static_cast<uint32_t>(ni < extra), 1u};
+}
 
 template <class Element>
 CHUNK_LOSS_DEVICE Element ElementZero()
