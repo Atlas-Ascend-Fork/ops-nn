@@ -24,7 +24,7 @@
 ## 功能说明
 
 - 接口功能：实现卷积功能，支持1D卷积、2D卷积、3D卷积，同时支持转置卷积、空洞卷积、分组卷积。
-  对于入参`transposed = True`时，表示使用转置卷积或者分数步长卷积。它可以看作是普通卷积的梯度或者逆向操作，即从卷积的输出形状恢复到输入形状，同时保持与卷积相容的连接模式。它的参数和普通卷积类似，包括输入通道数、输出通道数、卷积核大小、步长、填充、输出填充、分组、偏置、扩张等。
+  对于入参`transposed = True`时，表示使用转置卷积或者分数步长卷积。它可以看作是非转置卷积（`transposed=false`）的梯度或者逆向操作，即从卷积的输出形状恢复到输入形状，同时保持与卷积相容的连接模式。它的参数和非转置卷积类似，包括输入通道数、输出通道数、卷积核大小、步长、填充、输出填充、分组、偏置、扩张等。
 
 - 计算公式：
 
@@ -173,7 +173,7 @@ aclnnStatus aclnnConvolution(
   <td>outputPadding（aclIntArray*）</td>
   <td>输入</td>
   <td>转置卷积情况下，对输出所有边的填充。</td>
-  <td>非转置卷积情况下忽略该配置。数组长度需等于input的维度减2。值应大于等于0，且小于stride或dilation对应维度的值。</td>
+  <td>`transposed=false`时忽略该配置。数组长度需等于input的维度减2。值应大于等于0，且小于stride或dilation对应维度的值。</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -358,7 +358,7 @@ aclnnStatus aclnnConvolution(
         <ul><li>input、weight数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。</li></ul>
         <ul><li>conv2d和conv3d transposed=true场景，weight H、W的大小应该在[1,255]范围内，其他维度应该大于等于1。</li></ul>
         <ul><li>conv1d transposed=true场景，weight L的大小应该在[1,255]范围内，其他维度应该大于等于1。</li></ul>
-        <ul><li>conv3d正向场景，weight H、W的大小应该在[1,511]范围内。</li></ul>
+        <ul><li>conv3d transposed=false场景，weight H、W的大小应该在[1,511]范围内。</li></ul>
      </td>
      <td>
         input、weight数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。
@@ -380,17 +380,17 @@ aclnnStatus aclnnConvolution(
      <td>
         <ul>
           <li>bias数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。数据类型与input、weight一致。</li>
-          <li>conv1d、conv2d、conv3d正向场景下bias会转成FLOAT参与计算。</li>
+          <li>conv1d、conv2d、conv3d transposed=false场景下bias会转成FLOAT参与计算。</li>
         </ul>
      </td>
      <td>
         <ul>
           <li>bias数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。数据类型与input、weight一致。</li>
-          <li>conv1d、conv2d、conv3d正向场景下bias会转成FLOAT参与计算。</li>
+          <li>conv1d、conv2d、conv3d transposed=false场景下bias会转成FLOAT参与计算。</li>
         </ul>
      </td>
      <td>
-        bias数据类型不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。Conv3D正向场景仅支持FLOAT16。
+        bias数据类型不支持BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN。conv3d transposed=false场景仅支持FLOAT16。
      </td>
      <td>
           bias数据类型不支持HIFLOAT8、FLOAT8_E4M3FN。
@@ -403,7 +403,7 @@ aclnnStatus aclnnConvolution(
    <tr>
      <th scope="row">stride</th>
      <td colspan="3">
-        conv3d transposed=true场景，strideD应该大于等于1，strideH、strideW应该在[1,63]的范围内。conv1d和conv2d transposed=true场景，各个值都应该大于等于1。conv3d正向场景，strideH和strideW应该在[1,63]的范围内。
+        conv3d transposed=true场景，strideD应该大于等于1，strideH、strideW应该在[1,63]的范围内。conv1d和conv2d transposed=true场景，各个值都应该大于等于1。conv3d transposed=false场景，strideH和strideW应该在[1,63]的范围内。
      </td>
      <td>
         conv3d transposed=true场景，strideD、strideH、strideW应该大于等于1。conv3d transposed=false场景，strideH、strideW应该在[1,63]的范围内，strideD应该在[1, 1000000]的范围内。
@@ -412,7 +412,7 @@ aclnnStatus aclnnConvolution(
    <tr>
      <th scope="row">padding</th>
      <td colspan="3">
-        conv3d transposed=true场景，paddingD应该大于等于0，paddingH、paddingW应该在[0,255]的范围内。conv1d和conv2d transposed=false场景，各个值都应该在[0,255]的范围内。conv3d正向场景，paddingH和paddingW应该在[0,255]的范围内。
+        conv3d transposed=true场景，paddingD应该大于等于0，paddingH、paddingW应该在[0,255]的范围内。conv1d和conv2d transposed=false场景，各个值都应该在[0,255]的范围内。conv3d transposed=false场景，paddingH和paddingW应该在[0,255]的范围内。
      </td>
      <td>
         conv3d transposed=true场景，paddingD、paddingH、paddingW应该大于等于0。conv3d transposed=false场景，paddingH、paddingW应该在[0,255]范围内，paddingD应该在[0, 1000000]的范围内。
@@ -421,7 +421,7 @@ aclnnStatus aclnnConvolution(
    <tr>
      <th scope="row">dilation</th>
      <td colspan="3">
-        conv1d、conv2d和conv3d transposed=true场景，各个值都应该在[1,255]的范围内。conv3d正向场景，dilationH和dilationW应该在[1,255]的范围内。
+        conv1d、conv2d和conv3d transposed=true场景，各个值都应该在[1,255]的范围内。conv3d transposed=false场景，dilationH和dilationW应该在[1,255]的范围内。
      </td>
      <td>
         conv3d transposed=true场景，dilationD、dilationH、dilationW应该大于等于1。conv3d transposed=false场景，dilationH、dilationW应该在[1,255]范围内，dilationD应该在[1, 1000000]的范围内。
@@ -474,7 +474,7 @@ aclnnStatus aclnnConvolution(
      </td>
      <td>
         <ul>
-          <li>支持1D和2D卷积，3D卷积正向场景仅支持FLOAT16。</li>
+          <li>支持1D和2D卷积，3D卷积transposed=false场景仅支持FLOAT16。</li>
           <li>input、weight、bias中每一组Tensor的每一维大小都应不大于1000000。</li>
         </ul>
      </td>

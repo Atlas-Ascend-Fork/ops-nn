@@ -513,8 +513,8 @@ aclnnStatus aclnnConvTbcBackward(
         <ul><li>枚举值为0：保持输入的数据类型进行计算。</li>
         <li>枚举值为1：当输入是FLOAT，转换为HFLOAT32计算。当输入为其他数据类型时不做处理。</li>
         <li>枚举值为2：输入为FLOAT或BFLOAT16时转换为FLOAT16计算，输出数据类型保持不变。</li>
-        <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算；FLOAT16或BFLOAT16输入不进行HF32转换。</li>
-        <li>上述精度转换针对卷积Cube实现。内部因shape或资源限制转为MatMul实现时，按矩阵乘路径的数据类型规则计算，例如cubeMathType为2时的BFLOAT16输入不转换；转为Vector计算路径时，不执行FP16或HF32转换，按输入数据类型计算。</li>
+        <li>枚举值为3：当输入是FLOAT，转换为HFLOAT32计算；FLOAT16或BFLOAT16输入不进行HFLOAT32转换。</li>
+        <li>上述精度转换针对卷积Cube实现。内部因shape或资源限制转为矩阵乘实现时，按矩阵乘路径的数据类型规则计算，例如cubeMathType为2时的BFLOAT16输入不转换；转为Vector计算路径时，不执行FLOAT16或HFLOAT32转换，按输入数据类型计算。</li>
         </ul>
      </td>
      <td>

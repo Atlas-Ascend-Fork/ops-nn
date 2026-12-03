@@ -26,7 +26,7 @@
 ## Function
 
 - Description: Implements convolution, supporting 1D convolution, 2D convolution, and 3D convolution, as well as transposed convolution, dilated convolution, and grouped convolution.
-  When the input parameter is `transposed = True`, transposed convolution or fractionally-strided convolution is used. It can be viewed as the gradient of a normal convolution or as its reverse operation, that is, recovering the input shape from the output shape of the convolution while keeping the connectivity pattern compatible with the convolution. Its parameters are similar to those of a normal convolution, including the number of input channels, the number of output channels, kernel size, stride, padding, output padding, groups, bias, dilation, etc.
+  When the input parameter is `transposed = True`, transposed convolution or fractionally-strided convolution is used. It can be viewed as the gradient or reverse operation of non-transposed convolution (`transposed=false`), that is, recovering the input shape from the output shape of the convolution while keeping the connectivity pattern compatible with the convolution. Its parameters are similar to those of non-transposed convolution, including the number of input channels, the number of output channels, kernel size, stride, padding, output padding, groups, bias, dilation, etc.
 
 - Formula:
 
@@ -175,7 +175,7 @@ aclnnStatus aclnnConvolution(
   <td>outputPadding (aclIntArray*)</td>
   <td>Input</td>
   <td>Padding added to all sides of the output in transposed convolution.</td>
-  <td>This parameter is ignored in non-transposed convolution. The array length must equal the dimension of input minus 2. The value must be greater than or equal to 0 and less than the corresponding value of stride or dilation.</td>
+  <td>This parameter is ignored when transposed=false. The array length must equal the dimension of input minus 2. The value must be greater than or equal to 0 and less than the corresponding value of stride or dilation.</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -359,7 +359,7 @@ aclnnStatus aclnnConvolution(
      <td>        <ul><li>The data types of input and weight do not support HIFLOAT8 or FLOAT8_E4M3FN.</li></ul>
         <ul><li>For the conv2d and conv3d transposed=true use cases, weight H and W must be in the range [1,255], and the size of each of the other dimensions must be greater than or equal to 1.</li></ul>
         <ul><li>For the conv1d transposed=true use case, weight L must be in the range [1,255], and the size of each of the other dimensions must be greater than or equal to 1.</li></ul>
-        <ul><li>For the conv3d forward scenario, weight H and W must be in the range [1,511].</li></ul>
+        <ul><li>For the conv3d transposed=false scenario, weight H and W must be in the range [1,511].</li></ul>
      </td>
      <td>        The data types of input and weight do not support HIFLOAT8 or FLOAT8_E4M3FN.
      </td>
@@ -377,15 +377,15 @@ aclnnStatus aclnnConvolution(
      <th scope="row">bias</th>
      <td>        <ul>
           <li>The data type of bias does not support HIFLOAT8 or FLOAT8_E4M3FN. The data type must be the same as those of input and weight.</li>
-          <li>In conv1d, conv2d, and conv3d forward scenarios, bias is converted to FLOAT for computation.</li>
+          <li>In conv1d, conv2d, and conv3d transposed=false scenarios, bias is converted to FLOAT for computation.</li>
         </ul>
      </td>
      <td>        <ul>
           <li>The bias data type does not support HIFLOAT8 or FLOAT8_E4M3FN. The data type must be the same as that of input and weight.</li>
-          <li>In conv1d, conv2d, and conv3d forward scenarios, bias is converted to FLOAT for computation.</li>
+          <li>In conv1d, conv2d, and conv3d transposed=false scenarios, bias is converted to FLOAT for computation.</li>
         </ul>
      </td>
-     <td>        The bias data type does not support BFLOAT16, HIFLOAT8, or FLOAT8_E4M3FN. Only FLOAT16 is supported in the Conv3D forward scenario.
+     <td>        The bias data type does not support BFLOAT16, HIFLOAT8, or FLOAT8_E4M3FN. Only FLOAT16 is supported in the conv3d transposed=false scenario.
      </td>
      <td>          The bias data type does not support HIFLOAT8 or FLOAT8_E4M3FN.
           <ul>
@@ -396,21 +396,21 @@ aclnnStatus aclnnConvolution(
    </tr>
    <tr>
      <th scope="row">stride</th>
-     <td colspan="3">        In the conv3d transposed=true scenario, strideD must be greater than or equal to 1, and strideH and strideW must be in the range [1,63]. In conv1d and conv2d transposed=true scenarios, each value must be greater than or equal to 1. In the conv3d forward scenario, strideH and strideW must be in the range [1,63].
+     <td colspan="3">        In the conv3d transposed=true scenario, strideD must be greater than or equal to 1, and strideH and strideW must be in the range [1,63]. In conv1d and conv2d transposed=true scenarios, each value must be greater than or equal to 1. In the conv3d transposed=false scenario, strideH and strideW must be in the range [1,63].
      </td>
      <td>        In the conv3d transposed=true scenario, strideD, strideH, and strideW must be greater than or equal to 1. In the conv3d transposed=false scenario, strideH and strideW must be in the range [1,63], and strideD must be in the range [1, 1000000].
      </td>
    </tr>
    <tr>
      <th scope="row">padding</th>
-     <td colspan="3">        In the conv3d transposed=true scenario, paddingD must be greater than or equal to 0, and paddingH and paddingW must be in the range [0,255]. In conv1d and conv2d transposed=false scenarios, each value must be in the range [0,255]. In the conv3d forward scenario, paddingH and paddingW must be in the range [0,255].
+     <td colspan="3">        In the conv3d transposed=true scenario, paddingD must be greater than or equal to 0, and paddingH and paddingW must be in the range [0,255]. In conv1d and conv2d transposed=false scenarios, each value must be in the range [0,255]. In the conv3d transposed=false scenario, paddingH and paddingW must be in the range [0,255].
      </td>
      <td>        In the conv3d transposed=true scenario, paddingD, paddingH, and paddingW must be greater than or equal to 0. In the conv3d transposed=false scenario, paddingH and paddingW must be in the range [0,255], and paddingD must be in the range [0, 1000000].
      </td>
    </tr>
    <tr>
      <th scope="row">dilation</th>
-     <td colspan="3">        For conv1d, conv2d, and conv3d with transposed=true, each value must be in the range [1,255]. For conv3d in the Forward Scenario, dilationH and dilationW must be in the range [1,255].
+     <td colspan="3">        For conv1d, conv2d, and conv3d with transposed=true, each value must be in the range [1,255]. For conv3d with transposed=false, dilationH and dilationW must be in the range [1,255].
      </td>
      <td>        For conv3d with transposed=true, dilationD, dilationH, and dilationW must be greater than or equal to 1. For conv3d with transposed=false, dilationH and dilationW must be in the range [1,255], and dilationD must be in the range [1, 1000000].
      </td>
@@ -455,13 +455,13 @@ aclnnStatus aclnnConvolution(
         </ul>
      </td>
      <td>        <ul>
-          <li>1D and 2D Convolution are supported. For 3D Convolution, only FLOAT16 is supported in the forward scenario.</li>
+          <li>1D and 2D Convolution are supported. For 3D Convolution, only FLOAT16 is supported when transposed=false.</li>
           <li>For each group of tensors in input, weight, and bias, the Dimension Size of each dimension should not be greater than 1000000.</li>
         </ul>
      </td>
      <td>        <ul>
           <li>When transposed is true, 1D, 2D, and 3D Convolution are supported, and empty tensors are supported. In this case, the computation behavior of gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, gradients in the padding area may be directly set to 0.</li>
-          <li>In the non-transposed 1D/2D convolution scenarios, the size of each dimension of each group of tensors in input, weight, and bias must not exceed 1000000, except that the W-axis dimensions (the w of input, the kernel_w of weight, and the w of output) support up to 10000000.</li>
+          <li>In the 1D/2D convolution scenarios with transposed=false, the size of each dimension of each group of tensors in input, weight, and bias must not exceed 1000000, except that the W-axis dimensions (the w of input, the kernel_w of weight, and the w of output) support up to 10000000.</li>
         </ul>
      </td>
    </tr>

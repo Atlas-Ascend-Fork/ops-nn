@@ -384,6 +384,8 @@ aclnnStatus aclnnDeformableConv2d(
 - 确定性计算：
   - aclnnDeformableConv2d默认确定性实现。
 
+- 数据格式约束：不同系列产品的数据格式支持情况如下表所示。
+
 <table style="undefined;table-layout: fixed; width: 1146px"><colgroup>
     <col style="width:345px">
     <col style="width:491px">

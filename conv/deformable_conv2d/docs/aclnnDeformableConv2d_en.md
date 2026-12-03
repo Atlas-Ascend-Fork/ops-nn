@@ -386,6 +386,8 @@ aclnnStatus aclnnDeformableConv2d(
 - Deterministic computation:
   - aclnnDeformableConv2d defaults to a deterministic implementation.
 
+- Data format constraints: The data format support of different product series is shown in the following table.
+
 <table style="undefined;table-layout: fixed; width: 1146px"><colgroup>
     <col style="width:345px">
     <col style="width:491px">

@@ -225,7 +225,7 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>transposed</td>
       <td>输入</td>
-      <td>转置卷积开启标志位，当其值为True时开启转置卷积。</td>
+      <td>转置卷积开启标志位，数据类型为bool，取值范围为true、false。当其值为True时开启转置卷积。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -565,7 +565,7 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <th scope="row">dtype约束</th>
      <td>
-        只有在transposed=true且output_mask[0]=true时，数据类型才支持HIFLOAT8、FLOAT8_E4M3FN。
+        只有在transposed=true且outputMask[0]=true时，数据类型才支持HIFLOAT8、FLOAT8_E4M3FN。
      </td>
      <td>
         不支持HIFLOAT8、FLOAT8_E4M3FN。

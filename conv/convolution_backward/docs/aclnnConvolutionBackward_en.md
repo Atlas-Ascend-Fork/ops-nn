@@ -220,7 +220,7 @@ aclnnStatus aclnnConvolutionBackward(
     <tr>
       <td>transposed</td>
       <td>Input</td>
-      <td>Flag that indicates whether transposed convolution is enabled. Transposed convolution is enabled when the value is True.</td>
+      <td>Flag that indicates whether transposed convolution is enabled. The bool value range is true and false. Transposed convolution is enabled when the value is True.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -531,7 +531,7 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <th scope="row">dtype constraint</th>
-     <td>        The data types support HIFLOAT8 and FLOAT8_E4M3FN only when transposed=true and output_mask[0]=true.
+     <td>        The data types support HIFLOAT8 and FLOAT8_E4M3FN only when transposed=true and outputMask[0]=true.
      </td>
      <td>        HIFLOAT8 and FLOAT8_E4M3FN are not supported.
      </td>

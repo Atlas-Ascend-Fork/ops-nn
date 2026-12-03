@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：实现输入输出维度为 **T**（时间或空间维度）、**B**（批次）、**C**（通道）的一维卷积。
+- 接口功能：实现输入输出维度为 **H**（时间或空间维度）、**N**（批次）、**C**（通道）的一维卷积。
 - 计算公式：
   假定输入（self）的shape是($H_{\text{in}},N,C_{\text{in}}$)，输出（output）的shape是($H_{\text{out}},N,C_{\text{out}}$)，那输出将被表示为：
 
@@ -31,7 +31,7 @@
   output_{N_i,C_{out j}} = bias(C_{out j}) + \sum_{k = 0}^{C_{in} - 1} weight(k, C_{out j}) \cdot self(N_i, k)
   $$
 
-  其中$N$表示批次大小（batch size），$C$表示通道数，$H$代表时间或空间维度。
+  其中$N$表示批次大小（batch size），$C_{\text{in}}$和$C_{\text{out}}$分别表示输入、输出通道数，$H_{\text{in}}$和$H_{\text{out}}$分别表示输入、输出在时间或空间维度上的长度，$K$表示卷积核在时间或空间维度上的长度，$\text{weight}(k,C_{\text{out}j})$表示第$k$个输入通道与第$C_{\text{out}j}$个输出通道之间的卷积权重，$\text{bias}(C_{\text{out}j})$表示第$C_{\text{out}j}$个输出通道的偏置，$N_i$和$C_{\text{out}j}$分别表示批次索引和输出通道索引。
 
 ## 函数原型
 
@@ -287,14 +287,14 @@ aclnnStatus aclnnConvTbc(
      <td>
         <ul>
           <li>self、weight数据类型不支持HIFLOAT8。</li>
-          <li>self支持N、C、L维度大于等于0。</li>
-          <li>weight支持N、C维度大于等于0，L维度（卷积核大小）大于0。</li>
+          <li>self支持H、N、C维度大于等于0。</li>
+          <li>weight支持C<sub>in</sub>、C<sub>out</sub>维度大于等于0，K维度（卷积核大小）大于0。</li>
         </ul>
      </td>
      <td>
         <ul>
-           <li>self支持N、C维度大于等于0，支持L维度大于等于0（等于0的场景仅在output推导的L维度也等于0时支持）。</li>
-           <li>weight支持N、C维度大于等于0（N等于0的场景仅在bias的N维度和output的C维度也等于0时支持；C维度大小的支持情况与self的C维度一致），L维度的大小应该在 [1,255] 的范围内。</li>
+           <li>self支持H、N、C维度大于等于0（H等于0的场景仅在output推导的H维度也等于0时支持）。</li>
+           <li>weight支持C<sub>in</sub>、C<sub>out</sub>维度大于等于0（C<sub>out</sub>等于0的场景仅在bias的C<sub>out</sub>维度和output的C维度也等于0时支持；C<sub>in</sub>维度大小的支持情况与self的C维度一致），K维度的大小应该在 [1,255] 的范围内。</li>
         </ul>
      </td>
    </tr>
@@ -310,12 +310,12 @@ aclnnStatus aclnnConvTbc(
    <tr>
      <th scope="row">output</th>
      <td>
-        output支持N、C、L维度大于等于0（等于0的场景仅在self的N或C或L维度等于0时支持）。
+        output支持H、N、C维度大于等于0（等于0的场景仅在self的H、N或C维度等于0时支持）。
      </td>
      <td>
         <ul>
-          <li>支持N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的N维度等于0时支持）。</li>
-          <li>支持L维度大于等于0（等于0的场景仅在self的L维度等于0时支持）。</li>
+          <li>支持H、N维度大于等于0，支持C维度大于等于0（等于0的场景仅在weight的C<sub>out</sub>维度等于0时支持）。</li>
+          <li>H维度等于0的场景仅在self的H维度等于0时支持。</li>
         </ul>
      </td>
    </tr>
