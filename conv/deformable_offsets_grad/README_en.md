@@ -57,14 +57,14 @@ English | [简体中文](./README.md)
       <td>grad_x</td>
       <td>Output</td>
       <td>The gradient of x. Its shape is the same as that of x: [N, inH, inW, C].</td>
-      <td>DT_FLOAT16, DT_FLOAT, DT_BF16</td>
+      <td>DT_FLOAT16, DT_FLOAT</td>
       <td>NHWC</td>
     </tr>
     <tr>
       <td>grad_offsets</td>
       <td>Output</td>
       <td>The gradient with respect to the input offsets. Its shape is the same as that of offsets: [N, outH, outW, deformable_groups*K_H*K_W*3].</td>
-      <td>DT_FLOAT16, DT_FLOAT, DT_BF16</td>
+      <td>DT_FLOAT16, DT_FLOAT</td>
       <td>NHWC</td>
     </tr>
     <tr>
