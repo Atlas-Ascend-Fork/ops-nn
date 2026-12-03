@@ -156,6 +156,11 @@ aclnnStatus aclnnNanMedianGetWorkspaceSize(const aclTensor* self, aclTensor* out
 
     const aclTensor* selectResult = nullptr;
     if (Ops::NN::AclnnUtil::IsRegbase()) {
+        // 专用 NanMedian L0 要求输入至少为一维。
+        if (selfShapeDim == 0) {
+            selfReshape = ReduceOneDim(selfContiguous, selfShapeDim, uniqueExecutor.get());
+            CHECK_RET(selfReshape != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
         auto result = l0op::NanMedian(selfReshape, -1, uniqueExecutor.get());
         selectResult = std::get<0>(result);
     } else {
