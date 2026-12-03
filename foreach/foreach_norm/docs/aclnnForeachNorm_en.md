@@ -128,7 +128,7 @@ aclnnStatus aclnnForeachNorm(
     <tr>
       <td>x (aclTensorList*)</td>
       <td>Input</td>
-      <td>Input tensor list on which the norm operation is performed, corresponding to `x` in the formula.</td>
+      <td>Input tensor list on which the norm operation is performed, corresponding to x in the formula.</td>
       <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -138,7 +138,7 @@ aclnnStatus aclnnForeachNorm(
     <tr>
       <td>scalar (aclScalar*)</td>
       <td>Input</td>
-      <td>Order of the norm operation, corresponding to `p` in the formula.</td>
+      <td>Order of the norm operation, corresponding to p in the formula.</td>
       <td>-</td>
       <td>FLOAT32, DOUBLE, INT64</td>
       <td>-</td>
@@ -148,8 +148,8 @@ aclnnStatus aclnnForeachNorm(
     <tr>
       <td>out (aclTensorList*)</td>
       <td>Output</td>
-      <td>Output tensor list of the norm operation, corresponding to `y` in the corresponding formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter have the same data type.</li><li>Shape size is 1.</li><li>The data type and data format are the same as those of input parameter `x`, and the shape size is greater than or equal to that of input parameter `x`.</li></ul></td>
+      <td>Output tensor list of the norm operation, corresponding to y in the corresponding formula.</td>
+      <td><ul><li>The number of tensors in this parameter is the same as that of input parameter x; when x is an empty list, out is also an empty list.</li><li>All tensors in this parameter have the same data type.</li><li>Shape size of each tensor is 1, that is, empty tensors in the list are not supported.</li><li>The data type and data format are the same as those of input parameter x.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
@@ -207,16 +207,22 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>x, scalar, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
       <td>The data types of x, scalar, and out are not supported.</td>
     </tr>
     <tr>
       <td>The data types of x and out are inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
+      <td>The tensor list length of x or out exceeds the upper limit.</td>
+    </tr>
+    <tr>
+      <td>x or out uses private storage formats such as FRACTAL_NZ; non-private formats such as NCHW are normalized to ND without interception.</td>
+    </tr>
+    <tr>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
       <td>The shape size of out is not 1.</td>
     </tr>
     <tr>
@@ -225,7 +231,14 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>The dimensions of tensors in x or out exceed 8.</td>
     </tr>
+    <tr>
+      <td>The number of tensors in x and out is inconsistent.</td>
+    </tr>
   </tbody></table>
+
+  <!-- npu="950" id11 -->
+  - <term>Ascend 950PR&950DT products</term>: If the tensor list length of `x` or `out` exceeds 256, `ACLNN_ERR_PARAM_INVALID` (161002) is returned.
+  <!-- end id11 -->
 
 ## aclnnForeachNorm
 
@@ -311,9 +324,18 @@ int Init(int32_t deviceId, aclrtStream *stream)
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret);
+        aclFinalize();
+        return ret;
+    }
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
+        aclrtResetDevice(deviceId);
+        aclFinalize();
+        return ret;
+    }
     return 0;
 }
 
@@ -344,11 +366,12 @@ int main() {
   // 1. (boilerplate) Initialize the device/stream. For details, see the acl API documentation.
   // Set deviceId based on the actual device.
   int32_t deviceId = 0;
-  aclrtStream stream;
+  aclrtStream stream = nullptr;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
   // 2. Construct the input and output. Customize the construction as required by the API.
+  int exitCode = 0;
   std::vector<int64_t> selfShape1 = {2, 3};
   std::vector<int64_t> selfShape2 = {1, 3};
   std::vector<int64_t> outShape1 = {1, 1};
@@ -357,11 +380,16 @@ int main() {
   void* input2DeviceAddr = nullptr;
   void* out1DeviceAddr = nullptr;
   void* out2DeviceAddr = nullptr;
+  void* workspaceAddr = nullptr;
   aclTensor* input1 = nullptr;
   aclTensor* input2 = nullptr;
   aclScalar* alpha = nullptr;
   aclTensor* out1 = nullptr;
   aclTensor* out2 = nullptr;
+  aclTensorList* tensorListInput = nullptr;
+  aclTensorList* tensorListOutput = nullptr;
+  uint64_t workspaceSize = 0;
+  aclOpExecutor* executor = nullptr;
   std::vector<float> input1HostData = {1, 2, 3, 4, 5, 6};
   std::vector<float> input2HostData = {7, 8, 9};
   std::vector<float> out1HostData(1, 0);
@@ -369,79 +397,117 @@ int main() {
   float alphaValue = 2;
   // Create input1 aclTensor.
   ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, exitCode = ret; goto CLEANUP);
   // Create input2 aclTensor.
   ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, exitCode = ret; goto CLEANUP);
   // Create alpha aclScalar.
   alpha = aclCreateScalar(&alphaValue, aclDataType::ACL_FLOAT);
-  CHECK_RET(alpha != nullptr, return ret);
+  CHECK_RET(alpha != nullptr, exitCode = -1; goto CLEANUP);
   // Create out1 aclTensor.
   ret = CreateAclTensor(out1HostData, outShape1, &out1DeviceAddr, aclDataType::ACL_FLOAT, &out1);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, exitCode = ret; goto CLEANUP);
   // Create out2 aclTensor.
   ret = CreateAclTensor(out2HostData, outShape2, &out2DeviceAddr, aclDataType::ACL_FLOAT, &out2);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
-  std::vector<aclTensor*> tempInput{input1, input2};
-  aclTensorList* tensorListInput = aclCreateTensorList(tempInput.data(), tempInput.size());
-  std::vector<aclTensor*> tempOutput{out1, out2};
-  aclTensorList* tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
+  CHECK_RET(ret == ACL_SUCCESS, exitCode = ret; goto CLEANUP);
+  {
+    std::vector<aclTensor*> tempInput{input1, input2};
+    tensorListInput = aclCreateTensorList(tempInput.data(), tempInput.size());
+    std::vector<aclTensor*> tempOutput{out1, out2};
+    tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
+  }
 
   // 3. Call the CANN operator library API. Replace it with the specific API name.
-  uint64_t workspaceSize = 0;
-  aclOpExecutor* executor;
   // Call the first-phase API of aclnnForeachNorm.
   ret = aclnnForeachNormGetWorkspaceSize(tensorListInput, alpha, tensorListOutput, &workspaceSize, &executor);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachNormGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachNormGetWorkspaceSize failed. ERROR: %d\n", ret);
+            exitCode = ret; goto CLEANUP);
   // Allocate device memory based on the workspaceSize calculated by the first-phase API.
-  void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); exitCode = ret;
+              goto CLEANUP);
   }
   // Call the second-phase API of aclnnForeachNorm.
   ret = aclnnForeachNorm(workspaceAddr, workspaceSize, executor, stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachNorm failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachNorm failed. ERROR: %d\n", ret); exitCode = ret;
+            goto CLEANUP);
 
   // 4. (Boilerplate) Synchronize and wait for the task to complete.
   ret = aclrtSynchronizeStream(stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); exitCode = ret;
+            goto CLEANUP);
 
   // 5. Obtain the output value and copy the result from device memory to the host. Modify the code based on the specific API definition.
-  auto size = GetShapeSize(outShape1);
-  std::vector<float> out1Data(size, 0);
-  ret = aclrtMemcpy(out1Data.data(), out1Data.size() * sizeof(out1Data[0]), out1DeviceAddr,
-                    size * sizeof(out1Data[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-  for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("out1 result[%ld] is: %f\n", i, out1Data[i]);
+  {
+    auto size = GetShapeSize(outShape1);
+    std::vector<float> out1Data(size, 0);
+    ret = aclrtMemcpy(out1Data.data(), out1Data.size() * sizeof(out1Data[0]), out1DeviceAddr,
+                      size * sizeof(out1Data[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+              exitCode = ret; goto CLEANUP);
+    for (int64_t i = 0; i < size; i++) {
+      LOG_PRINT("out1 result[%ld] is: %f\n", i, out1Data[i]);
+    }
   }
 
-  size = GetShapeSize(outShape2);
-  std::vector<float> out2Data(size, 0);
-  ret = aclrtMemcpy(out2Data.data(), out2Data.size() * sizeof(out2Data[0]), out2DeviceAddr,
-                    size * sizeof(out2Data[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-  for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("out2 result[%ld] is: %f\n", i, out2Data[i]);
+  {
+    auto size = GetShapeSize(outShape2);
+    std::vector<float> out2Data(size, 0);
+    ret = aclrtMemcpy(out2Data.data(), out2Data.size() * sizeof(out2Data[0]), out2DeviceAddr,
+                      size * sizeof(out2Data[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+              exitCode = ret; goto CLEANUP);
+    for (int64_t i = 0; i < size; i++) {
+      LOG_PRINT("out2 result[%ld] is: %f\n", i, out2Data[i]);
+    }
   }
 
+CLEANUP:
   // 6. Destroy aclTensor and aclScalar. Modify the code based on the specific API definition.
-  aclDestroyTensorList(tensorListInput);
-  aclDestroyTensorList(tensorListOutput);
-  aclDestroyScalar(alpha);
+  if (tensorListInput != nullptr) {
+    aclDestroyTensorList(tensorListInput);
+  } else {
+    if (input1 != nullptr) {
+      aclDestroyTensor(input1);
+    }
+    if (input2 != nullptr) {
+      aclDestroyTensor(input2);
+    }
+  }
+  if (tensorListOutput != nullptr) {
+    aclDestroyTensorList(tensorListOutput);
+  } else {
+    if (out1 != nullptr) {
+      aclDestroyTensor(out1);
+    }
+    if (out2 != nullptr) {
+      aclDestroyTensor(out2);
+    }
+  }
+  if (alpha != nullptr) {
+    aclDestroyScalar(alpha);
+  }
 
   // 7. Release device resources. Modify the code based on the specific API definition.
-  aclrtFree(input1DeviceAddr);
-  aclrtFree(input2DeviceAddr);
-  aclrtFree(out1DeviceAddr);
-  aclrtFree(out2DeviceAddr);
-  if (workspaceSize > 0) {
+  if (input1DeviceAddr != nullptr) {
+    aclrtFree(input1DeviceAddr);
+  }
+  if (input2DeviceAddr != nullptr) {
+    aclrtFree(input2DeviceAddr);
+  }
+  if (out1DeviceAddr != nullptr) {
+    aclrtFree(out1DeviceAddr);
+  }
+  if (out2DeviceAddr != nullptr) {
+    aclrtFree(out2DeviceAddr);
+  }
+  if (workspaceAddr != nullptr) {
     aclrtFree(workspaceAddr);
   }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();
-  return 0;
+  return exitCode;
 }
 ```

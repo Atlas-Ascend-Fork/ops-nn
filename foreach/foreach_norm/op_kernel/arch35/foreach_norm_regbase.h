@@ -173,10 +173,12 @@ public:
                     Reduce<ReduceType::SUM>(inRegToFloat, reduceFloat, pregMain);
                 }
             }
+            // 归约结果是单个标量，只写 lane0，避免 64 lane 全掩码写越过 outQueue 边界
+            Reg::MaskReg pregMarge = Reg::CreateMask<float, Reg::MaskPattern::VL1>();
             if constexpr (modelOrd == TWO_SCALAR_NORM_MODEL_CODE) {
-                Sqrt(inRegToFloat, inRegToFloat, pregMain);
+                Sqrt(inRegToFloat, inRegToFloat, pregMarge);
             }
-            ops::StoreOneTensorForDtypeT<T>(outUbAddr, inRegToFloat, pregMain, 0);
+            ops::StoreOneTensorForDtypeT<T>(outUbAddr, inRegToFloat, pregMarge, 0);
         }
     }
 

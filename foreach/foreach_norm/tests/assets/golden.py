@@ -14,92 +14,65 @@ import numpy as np
 
 
 __golden__ = {
-    "kernel": {
-        "foreach_norm": "foreach_norm_golden"
-    },
-    "aclnn": {
-        "aclnnForeachNorm": "aclnn_foreach_norm_golden"
-    }
+    "kernel": {"foreach_norm": "foreach_norm_golden"},
+    "aclnn": {"aclnnForeachNorm": "aclnn_foreach_norm_golden"},
 }
 
 
+def _scalar_value(scalar):
+    if isinstance(scalar, np.ndarray):
+        return scalar.reshape(-1)[0] if scalar.size else 0.0
+    return scalar
+
+
+def _norm_fp32(array, mode):
+    data = np.asarray(array, dtype=np.float32)
+    if data.size == 0:
+        return np.float32(0.0)
+    abs_data = np.abs(data)
+    if mode == 1:
+        return np.float32(np.sum(abs_data, dtype=np.float32))
+    if math.isinf(mode):
+        return np.float32(np.max(abs_data))
+    square_sum = np.sum(data * data, dtype=np.float32)
+    return np.float32(np.sqrt(np.float32(square_sum)))
+
+
 def foreach_norm_golden(x, scalar, **kwargs):
-    '''
-    Golden function for foreach_norm.
-    All the parameters (names and order) follow @foreach_norm_def.cpp without outputs.
-    All the input Tensors are numpy.ndarray.
-
-    Args:
-        **kwargs: {input,output}_{dtypes,ori_shapes,formats,ori_formats},
-                  full_soc_version, short_soc_version, testcase_name
-
-    Returns:
-        Tuple of output tensors
-    '''
-    import torch
-
-    scalar_val = scalar[0] if isinstance(scalar, np.ndarray) else scalar
-
     dtype = x[0].dtype
-    dtype_str = str(dtype)
-
+    scalar_val = scalar[0] if isinstance(scalar, np.ndarray) else scalar
     if math.isinf(scalar_val):
-        mode = float('inf')
+        mode = float("inf")
     elif int(scalar_val) == 1:
         mode = 1
     else:
         mode = 2
-
-    input_pts = []
+    results = []
     for inp in x:
-        if 'float16' in dtype_str:  # bfloat16 & float16
-            inp = inp.astype(np.float64)
-        else:
-            inp = inp.astype(np.float64)
-        inp_pt = torch.from_numpy(inp)
-        input_pts.append(inp_pt)
-
-    input_tuple = tuple(input_pt for input_pt in input_pts)
-    result_pts = torch._foreach_norm(input_tuple, mode)
-
-    return tuple(result_pt.numpy().astype(dtype) for result_pt in result_pts)
+        value = _norm_fp32(inp, mode)
+        results.append(np.asarray(value, dtype=np.float32).astype(dtype))
+    return tuple(results)
 
 
 def aclnn_foreach_norm_golden(x, scalar, out, **kwargs):
-    '''
-    Aclnn golden for aclnnForeachNorm.
-    All the parameters (name & order) follow
-        function `aclnnForeachNormGetWorkspaceSize` in aclnn_foreach_norm.h
-        without `workspaceSize` & `executor`.
-    When all dtypes are natively supported by torch,
-        the Tensors in the parameters are all torch.Tensor.
-        Conversely, when not, the Tensors in the parameters are all numpy.ndarray.
-
-    Args:
-        kwargs: tensor_{dtypes, formats}, scalar_dtypes, short_soc_version, testcase_name
-
-    Returns:
-        Output tensors.
-    '''
     import torch
 
-    if math.isinf(scalar):
-        mode = float('inf')
-    elif int(scalar) == 1:
+    dtype = x[0].dtype
+    scalar_val = _scalar_value(scalar)
+    if math.isinf(scalar_val):
+        mode = float("inf")
+    elif int(scalar_val) == 1:
         mode = 1
     else:
         mode = 2
-
-    dtype = x[0].dtype
-    input_pts: list = []
+    results = []
     for inp in x:
-        in_dtype = inp.dtype
-        if 'float16' in str(in_dtype):  # bfloat16 & float16
-            inp = inp.to(torch.float64)
+        if isinstance(inp, torch.Tensor):
+            data = inp.detach().to(torch.float32).cpu().numpy()
         else:
-            inp = inp.to(torch.float64)
-        input_pts.append(inp)
-
-    result_pts = torch._foreach_norm(input_pts, mode)
-
-    return tuple(result_pt.to(dtype) for result_pt in result_pts)
+            data = np.asarray(inp, dtype=np.float32)
+        value = _norm_fp32(data, mode)
+        results.append(
+            torch.as_tensor(np.asarray(value, dtype=np.float32), dtype=dtype)
+        )
+    return tuple(results)

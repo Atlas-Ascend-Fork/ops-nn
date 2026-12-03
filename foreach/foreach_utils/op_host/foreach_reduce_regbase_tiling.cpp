@@ -354,6 +354,10 @@ ge::graphStatus ForeachReduceRegbaseTiling::DoOpTiling()
     int64_t ubSizeCanUse = aicoreParams_.ubSize;
     int64_t inputsTensorUbSize = (ubSizeCanUse - maxTensorNumPerCore_ * sizeof(float)) / DOUBLE_BUFFER;
     inputsTensorUbSize = Ops::Base::FloorAlign(inputsTensorUbSize, blockSize) / sizePerElem;
+    // LoadOneTensorForDtypeT loads a full vector register of dataCountPerLoop elements without mask,
+    // so align the buffer element count to dataCountPerLoop to avoid an out-of-bounds read on a full block.
+    int64_t elementsPerVec = static_cast<int64_t>(Ops::Base::GetVRegSize(context_)) / sizeof(float);
+    inputsTensorUbSize = Ops::Base::FloorAlign(inputsTensorUbSize, elementsPerVec);
     foreachSoloTilingData_.set_inputsTensorUbSize(inputsTensorUbSize);
 
     foreachSoloTilingData_.set_needCoreNum(numBlocks_);
