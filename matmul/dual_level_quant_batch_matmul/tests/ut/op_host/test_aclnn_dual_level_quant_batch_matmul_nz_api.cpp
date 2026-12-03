@@ -441,8 +441,59 @@ static vector<DualLevelQuantMatmulNzTestParam> MakeCasesParams()
     }
 
     {
+        auto p = MakeBaseParam("Dav3510_case_invalid_y_format", ACLNN_ERR_PARAM_INVALID);
+        p.yFormat = ACL_FORMAT_NCHW;
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_invalid_bias_dtype", ACLNN_ERR_PARAM_INVALID);
+        p.biasOptionalType = ACL_FLOAT16;
+        cases.push_back(p);
+    }
+    {
+        // x2为NZ_C0_2格式时可通过入口IsNzFormat检查，但CheckTensorX2仅支持FORMAT_FRACTAL_NZ，应返回参数错误
+        auto p = MakeBaseParam("Dav3510_case_invalid_x2_nz_c0_2_format", ACLNN_ERR_PARAM_INVALID);
+        p.x2Format = ACL_FORMAT_FRACTAL_NZ_C0_2;
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_invalid_k_lt_1", ACLNN_ERR_PARAM_INVALID);
+        p.x1 = {1, 0};
+        p.x2 = {1536, 0};
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_invalid_n_lt_1", ACLNN_ERR_PARAM_INVALID);
+        p.x2 = {0, 3584};
+        p.y = {1, 0};
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_invalid_x1_l0_scale_3d", ACLNN_ERR_PARAM_INVALID);
+        p.x1Level0Scale = {1, 14, 1};
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_invalid_x1_l1_scale_2d", ACLNN_ERR_PARAM_INVALID);
+        p.x1Level1Scale = {1, 112};
+        cases.push_back(p);
+    }
+
+    {
         auto p = MakeBaseParam("Dav3510_case_success_no_bias");
         p.isBiasOptionalNotNull = false;
+        cases.push_back(p);
+    }
+
+    {
+        auto p = MakeBaseParam("Dav3510_case_success_y_bf16");
+        p.yType = ACL_BF16;
+        cases.push_back(p);
+    }
+    {
+        auto p = MakeBaseParam("Dav3510_case_success_l1_scale_nd_format");
+        p.x1Level1ScaleFormat = ACL_FORMAT_ND;
+        p.x2Level1ScaleFormat = ACL_FORMAT_ND;
         cases.push_back(p);
     }
 
@@ -519,8 +570,257 @@ TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_nullptr_check)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR);
 }
 
+// 逐个将必选输入置空，覆盖CheckNotNull中每个Tensor的空指针校验分支
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_nullptr_each_input)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto param = MakeBaseParam("Dav3510_case_nullptr_each_input");
+    // 必选Tensor在接口入参中的顺序: x1, x2, x1Level0Scale, x2Level0Scale, x1Level1Scale, x2Level1Scale, y
+    constexpr size_t mandatoryTensorNum = 7;
+    for (size_t nullIdx = 0; nullIdx < mandatoryTensorNum; nullIdx++) {
+        aclTensor* tensors[mandatoryTensorNum] = {
+            CreateTensorDesc(param.x1, param.x1Type, param.x1Format, param.ctgsX1),
+            CreateTensorDesc(param.x2, param.x2Type, param.x2Format, param.ctgsX2),
+            CreateTensorDesc(param.x1Level0Scale, param.x1Level0ScaleType, param.x1Level0ScaleFormat,
+                             param.ctgsX1Level0Scale),
+            CreateTensorDesc(param.x2Level0Scale, param.x2Level0ScaleType, param.x2Level0ScaleFormat,
+                             param.ctgsX2Level0Scale),
+            CreateTensorDesc(param.x1Level1Scale, param.x1Level1ScaleType, param.x1Level1ScaleFormat,
+                             param.ctgsX1Level1Scale),
+            CreateTensorDesc(param.x2Level1Scale, param.x2Level1ScaleType, param.x2Level1ScaleFormat,
+                             param.ctgsX2Level1Scale),
+            CreateTensorDesc(param.y, param.yType, param.yFormat, param.ctgsY),
+        };
+        aclTensor* biasOptional = CreateTensorDesc(param.biasOptional, param.biasOptionalType, param.biasOptionalFormat,
+                                                   param.ctgsBiasOptional);
+        tensors[nullIdx] = nullptr;
+
+        uint64_t workspaceSize = 0U;
+        aclOpExecutor* exe = nullptr;
+        aclnnStatus aclRet = aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize(
+            tensors[0], tensors[1], tensors[2], tensors[3], tensors[4], tensors[5], biasOptional, param.transposeX1,
+            param.transposeX2, param.level0GroupSize, param.level1GroupSize, tensors[6], &workspaceSize, &exe);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_NULLPTR) << "nullIdx = " << nullIdx;
+    }
+}
+
+// DAV_9201架构下全流程执行成功，覆盖CheckSocValid中DAV_9201分支
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav9201_general_success)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    auto param = MakeBaseParam("Dav9201_case_dual_a4w4_weight_nz");
+    aclTensor* x1 = CreateTensorDesc(param.x1, param.x1Type, param.x1Format, param.ctgsX1);
+    aclTensor* x2 = CreateTensorDesc(param.x2, param.x2Type, param.x2Format, param.ctgsX2);
+    aclTensor* x1Level0Scale = CreateTensorDesc(param.x1Level0Scale, param.x1Level0ScaleType, param.x1Level0ScaleFormat,
+                                                param.ctgsX1Level0Scale);
+    aclTensor* x1Level1Scale = CreateTensorDesc(param.x1Level1Scale, param.x1Level1ScaleType, param.x1Level1ScaleFormat,
+                                                param.ctgsX1Level1Scale);
+    aclTensor* x2Level0Scale = CreateTensorDesc(param.x2Level0Scale, param.x2Level0ScaleType, param.x2Level0ScaleFormat,
+                                                param.ctgsX2Level0Scale);
+    aclTensor* x2Level1Scale = CreateTensorDesc(param.x2Level1Scale, param.x2Level1ScaleType, param.x2Level1ScaleFormat,
+                                                param.ctgsX2Level1Scale);
+    aclTensor* biasOptional = CreateTensorDesc(param.biasOptional, param.biasOptionalType, param.biasOptionalFormat,
+                                               param.ctgsBiasOptional);
+    aclTensor* y = CreateTensorDesc(param.y, param.yType, param.yFormat, param.ctgsY);
+
+    uint64_t workspaceSize = 0U;
+    aclOpExecutor* exe = nullptr;
+    aclnnStatus aclRet = aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize(
+        x1, x2, x1Level0Scale, x2Level0Scale, x1Level1Scale, x2Level1Scale, biasOptional, param.transposeX1,
+        param.transposeX2, param.level0GroupSize, param.level1GroupSize, y, &workspaceSize, &exe);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+    EXPECT_NE(exe, nullptr);
+}
+
 TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_phase2_run)
 {
     aclnnStatus aclRet = aclnnDualLevelQuantMatmulWeightNz(nullptr, 0, nullptr, nullptr);
     EXPECT_NE(aclRet, ACLNN_SUCCESS);
+}
+
+// ==================== 直调白盒用例 ====================
+// 沿用本仓先例 matmul/batch_mat_mul_v3/tests/ut/op_host/test_aclnn_batch_matmul.cpp 的直调手法：
+// 直接 #include 被测源文件，对其内部静态函数做白盒单测。下列分支在公共API入口下不可达：
+//   - CheckTensorX2Ref 失败分支：InputTensorProcess 必先将 x2Ref 的 dtype 改写为 FLOAT4_E2M1；
+//   - SetNZC0FormatToNZFormat 的 NZ_C0_2 转换分支：CheckTensorX2 仅放行 FORMAT_FRACTAL_NZ；
+//   - ModifyTensorDtype 的 tensorMod 为空分支：唯一调用点恒传非空 tensor。
+// 隔离手段（宏作用域仅覆盖下列被 include 的源文件副本，include 结束后立即 #undef，先例同
+// rtGetSocSpec 改名手法）：
+//   - 重命名接口符号：避免本用例目标内编译出的接口定义抢占 libophost_nn_opapi.so 的同源
+//     定义，保证既有用例仍执行so内的正式实现；
+//   - 重命名 l0op/SwapLastTwoDimValue 依赖到本地桩符号：l0op 实现在
+//     libopapi_math_stub.so（不在可执行文件链接行），SwapLastTwoDimValue 在 so 内为隐藏符号，
+//     直连副本引用它们均无法解析，改由下方本地桩满足链接（桩不被用例执行）。
+//   - OP_LOG_LIBOPAPI_ONLY 与 ophost_nn_opapi_obj 编译参数（func.cmake）保持一致，防止
+//     opbase 的 op_common/log/log.h 以 GetOpInfo 版 OP_LOGE 覆盖 CANN opdev/op_log.h 的
+//     errno 版定义，导致 aclnn_kernels/op_error_check.h 中 OP_LOGE(int) 编译失败。
+#define OP_LOG_LIBOPAPI_ONLY
+#define aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize DlqbmUtHiddenGetWorkspaceSize
+#define aclnnDualLevelQuantMatmulWeightNz DlqbmUtHiddenRun
+#define l0op dlqbm_ut_l0op
+#define SwapLastTwoDimValue DlqbmUtSwapLastTwoDimValue
+#include "../../../op_host/op_api/aclnn_dual_level_quant_matmul.cpp"
+#undef SwapLastTwoDimValue
+#undef l0op
+#undef aclnnDualLevelQuantMatmulWeightNz
+#undef aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize
+#undef OP_LOG_LIBOPAPI_ONLY
+
+// 链接期弱桩：被测源文件副本的日志宏（OP_LOGE_LIBOPAPI_REPORT）直接引用 CheckLogLevel/
+// DlogRecord（强符号位于 libunified_dlog.so，不在 UT 可执行文件链接行上）。弱定义仅满足静态
+// 链接；运行时 libunified_dlog.so 的强符号按 ELF 规则抢占弱定义，实际日志行为不受影响。
+extern "C" __attribute__((weak)) int32_t CheckLogLevel(int32_t moduleId, int32_t logLevel)
+{
+    (void)moduleId;
+    (void)logLevel;
+    return 0;
+}
+
+extern "C" __attribute__((weak)) void DlogRecord(int32_t moduleId, int32_t level, const char* fmt, ...)
+{
+    (void)moduleId;
+    (void)level;
+    (void)fmt;
+}
+
+// 本地链接桩：满足被 include 副本（重命名后的死代码）对 l0op/SwapLastTwoDimValue 的符号
+// 引用，签名与重命名后头文件中的声明一致；不被任何用例执行。
+namespace dlqbm_ut_l0op {
+const aclTensor* Contiguous(const aclTensor* x, aclOpExecutor* executor)
+{
+    (void)executor;
+    return x;
+}
+
+const aclTensor* ViewCopy(const aclTensor* x, const aclTensor* y, aclOpExecutor* executor)
+{
+    (void)executor;
+    return y;
+}
+
+const aclTensor* DualLevelQuantBatchMatmul(const aclTensor* x1, const aclTensor* x2, const aclTensor* x1Level0Scale,
+                                           const aclTensor* x2Level0Scale, const aclTensor* x1Level1Scale,
+                                           const aclTensor* x2Level1Scale, const aclTensor* optionalBias, int64_t dtype,
+                                           bool transposeX1, bool transposeX2, int64_t level0GroupSize,
+                                           int64_t level1GroupSize, aclOpExecutor* executor)
+{
+    (void)x2;
+    (void)x1Level0Scale;
+    (void)x2Level0Scale;
+    (void)x1Level1Scale;
+    (void)x2Level1Scale;
+    (void)optionalBias;
+    (void)dtype;
+    (void)transposeX1;
+    (void)transposeX2;
+    (void)level0GroupSize;
+    (void)level1GroupSize;
+    // 返回非空tensor，使重命名副本的接口成功路径（ViewCopy/workspaceSize/ReleaseTo）可被执行
+    (void)x1;
+    return executor->AllocTensor(op::DataType::DT_FLOAT16, op::Format::FORMAT_ND, op::Format::FORMAT_ND);
+}
+} // namespace dlqbm_ut_l0op
+
+namespace Ops {
+namespace NN {
+// 与 matmul_util.h 中 SwapLastTwoDimValue 语义一致的本地实现（死代码，仅满足链接）
+op::Shape DlqbmUtSwapLastTwoDimValue(const op::Shape tensorShape, int64_t last, int64_t secondLast)
+{
+    op::Shape shape = tensorShape;
+    int64_t dimNum = static_cast<int64_t>(shape.GetDimNum());
+    std::swap(shape[dimNum - last], shape[dimNum - secondLast]);
+    return shape;
+}
+} // namespace NN
+} // namespace Ops
+
+// 直调 CheckTensorX2Ref：覆盖 dtype 校验失败分支（PR 变更行 return ACLNN_ERR_PARAM_INVALID）
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_x2ref_dtype_check_direct)
+{
+    // dtype 不在 {FLOAT4_E2M1} 支持列表内，走校验失败分支
+    aclTensor* x2RefInvalid = CreateTensorDesc({1536, 3584}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    EXPECT_EQ(CheckTensorX2Ref(x2RefInvalid), ACLNN_ERR_PARAM_INVALID);
+
+    // dtype 为转换后的 FLOAT4_E2M1，校验通过
+    aclTensor* x2RefValid = CreateTensorDesc({1536, 3584}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    EXPECT_EQ(CheckTensorX2Ref(x2RefValid), ACLNN_SUCCESS);
+}
+
+// 调用方 CHECK_RET 传播：x2Ref 非法 dtype 时，包含该校验的调用方应返回 161002，而不是按成功放行
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_x2ref_invalid_dtype_caller_ret)
+{
+    auto param = MakeBaseParam("Dav3510_case_x2ref_invalid_dtype_caller");
+    aclTensor* x1 = CreateTensorDesc(param.x1, param.x1Type, param.x1Format, param.ctgsX1);
+    aclTensor* y = CreateTensorDesc(param.y, param.yType, param.yFormat, param.ctgsY);
+    // dtype 不在 {FLOAT4_E2M1} 支持列表内，调用方 CHECK_RET 应透传 ACLNN_ERR_PARAM_INVALID（161002）
+    aclTensor* x2RefInvalid = CreateTensorDesc({1536, 7168}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    EXPECT_EQ(CheckX2RefAndOutputShape(x1, x2RefInvalid, nullptr, y), static_cast<aclnnStatus>(161002));
+
+    // dtype 为转换后的 FLOAT4_E2M1，调用方放行
+    aclTensor* x2RefValid = CreateTensorDesc({1536, 7168}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    EXPECT_EQ(CheckX2RefAndOutputShape(x1, x2RefValid, nullptr, y), ACLNN_SUCCESS);
+}
+
+// 直调 SetNZC0FormatToNZFormat：覆盖 NZ_C0_2 转 FRACTAL_NZ 的格式转换分支
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_nz_c02_to_nz_convert_direct)
+{
+    // NZ_C0_2 输入：view/original 格式置为 ND，storage 格式转为 FRACTAL_NZ
+    aclTensor* c02Input = CreateTensorDesc({1536, 3584}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ_C0_2, CONTIGUOUS);
+    EXPECT_EQ(SetNZC0FormatToNZFormat(c02Input), ACLNN_SUCCESS);
+    EXPECT_EQ(c02Input->GetStorageFormat(), op::Format::FORMAT_FRACTAL_NZ);
+    EXPECT_EQ(c02Input->GetViewFormat(), op::Format::FORMAT_ND);
+    EXPECT_EQ(c02Input->GetOriginalFormat(), op::Format::FORMAT_ND);
+
+    // 非 NZ_C0_2 输入：格式保持不变
+    aclTensor* nzInput = CreateTensorDesc({1536, 3584}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    EXPECT_EQ(SetNZC0FormatToNZFormat(nzInput), ACLNN_SUCCESS);
+    EXPECT_EQ(nzInput->GetStorageFormat(), op::Format::FORMAT_FRACTAL_NZ);
+    EXPECT_EQ(nzInput->GetViewFormat(), op::Format::FORMAT_FRACTAL_NZ);
+}
+
+// 直调 ModifyTensorDtype：覆盖 tensorMod 为空时经 CreateView 创建视图的分支
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_modify_tensor_dtype_direct)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    const aclTensor* x2 = CreateTensorDesc({1536, 3584}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    const aclTensor* x2Ref = x2;
+    EXPECT_EQ(ModifyTensorDtype(x2Ref, nullptr, DataType::DT_FLOAT4_E2M1, uniqueExecutor.get()), ACLNN_SUCCESS);
+    EXPECT_NE(x2Ref, x2);
+    EXPECT_EQ(x2Ref->GetDataType(), DataType::DT_FLOAT4_E2M1);
+}
+
+// 驱动重命名后的接口副本（DlqbmUtHidden*）走通完整成功路径：校验/预处理/EnableContiguous/
+// 落workspace各环节均在副本内执行，覆盖副本内仅被公共入口可达的语句；公共入口的真实行为
+// 仍由上方调用 so 内正式实现的用例承接
+TEST_F(l2_dual_level_quant_batch_matmul_nz_test_dav3510, dav3510_hidden_copy_full_flow_direct)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto param = MakeBaseParam("Dav3510_case_hidden_copy_full_flow");
+    aclTensor* x1 = CreateTensorDesc(param.x1, param.x1Type, param.x1Format, param.ctgsX1);
+    aclTensor* x2 = CreateTensorDesc(param.x2, param.x2Type, param.x2Format, param.ctgsX2);
+    aclTensor* x1Level0Scale = CreateTensorDesc(param.x1Level0Scale, param.x1Level0ScaleType, param.x1Level0ScaleFormat,
+                                                param.ctgsX1Level0Scale);
+    aclTensor* x1Level1Scale = CreateTensorDesc(param.x1Level1Scale, param.x1Level1ScaleType, param.x1Level1ScaleFormat,
+                                                param.ctgsX1Level1Scale);
+    aclTensor* x2Level0Scale = CreateTensorDesc(param.x2Level0Scale, param.x2Level0ScaleType, param.x2Level0ScaleFormat,
+                                                param.ctgsX2Level0Scale);
+    aclTensor* x2Level1Scale = CreateTensorDesc(param.x2Level1Scale, param.x2Level1ScaleType, param.x2Level1ScaleFormat,
+                                                param.ctgsX2Level1Scale);
+    aclTensor* biasOptional = CreateTensorDesc(param.biasOptional, param.biasOptionalType, param.biasOptionalFormat,
+                                               param.ctgsBiasOptional);
+    aclTensor* y = CreateTensorDesc(param.y, param.yType, param.yFormat, param.ctgsY);
+
+    uint64_t workspaceSize = 0U;
+    aclOpExecutor* exe = nullptr;
+    aclnnStatus aclRet = DlqbmUtHiddenGetWorkspaceSize(
+        x1, x2, x1Level0Scale, x2Level0Scale, x1Level1Scale, x2Level1Scale, biasOptional, param.transposeX1,
+        param.transposeX2, param.level0GroupSize, param.level1GroupSize, y, &workspaceSize, &exe);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+    EXPECT_NE(exe, nullptr);
+
+    // 与 dav3510_phase2_run 同法驱动副本的二段接口（空executor安全返回错误）
+    aclnnStatus runRet = DlqbmUtHiddenRun(nullptr, 0, nullptr, nullptr);
+    EXPECT_NE(runRet, ACLNN_SUCCESS);
 }

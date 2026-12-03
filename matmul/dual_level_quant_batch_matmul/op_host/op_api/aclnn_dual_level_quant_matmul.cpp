@@ -233,14 +233,14 @@ static aclnnStatus InputTensorProcess(TupleRequiredTensor mandatoryTensors, aclO
 
 static aclnnStatus CheckTensorX1(const aclTensor* x1)
 {
-    int64_t kX1 = x1->GetViewShape().GetDim(SECOND_DIM);
-
     OP_CHECK(IsContiguous(x1),
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON("aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize", "x1",
                                                    "not contiguous", "the value of x1 must be contiguous"),
              return ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(IsDimSupport(x1, DIM_RANGE_ONLY_TWO_DIM, "x1"), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(IsFormatSupport(x1, Format::FORMAT_ND, "x1"), ACLNN_ERR_PARAM_INVALID);
+    // 应该在x1校验之后，再对x1进行操作
+    int64_t kX1 = x1->GetViewShape().GetDim(SECOND_DIM);
     if (!CheckType(x1->GetDataType(), X1_X2_DTYPE_SUPPORT_LIST)) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON("aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize", "x1",
                                               op::ToString(x1->GetDataType()).GetString(),
@@ -373,6 +373,7 @@ static aclnnStatus CheckTensorY(const aclTensor* y)
             std::string("the dtype of y must be within the range ") + op::ToString(Y_DTYPE_SUPPORT_LIST).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
+    CHECK_RET(IsFormatSupport(y, Format::FORMAT_ND, "y"), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
 
@@ -465,8 +466,18 @@ static aclnnStatus CheckTensorX2Ref(const aclTensor* x2Ref)
                                               op::ToString(x2Ref->GetDataType()).GetString(),
                                               std::string("the dtype of x2Ref must be within the range ") +
                                                   op::ToString(X1_X2_DTYPE_SUPPORT_LIST).GetString());
-        return false;
+        return ACLNN_ERR_PARAM_INVALID;
     }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus CheckX2RefAndOutputShape(const aclTensor* x1, const aclTensor* x2Ref, const aclTensor* bias,
+                                            const aclTensor* y)
+{
+    aclnnStatus res = CheckTensorX2Ref(x2Ref);
+    CHECK_RET(res == ACLNN_SUCCESS, res);
+    res = CheckInputOutputShape(x1, x2Ref, bias, y);
+    CHECK_RET(res == ACLNN_SUCCESS, res);
     return ACLNN_SUCCESS;
 }
 
@@ -555,9 +566,7 @@ aclnnStatus AclnnDualLevelQuantMatmulGetWorkspaceSizeProcess(TupleRequiredTensor
     res = InputTensorProcess(mandatoryTensors, executor);
     CHECK_RET(res == ACLNN_SUCCESS, res);
 
-    res = CheckTensorX2Ref(x2Ref);
-    CHECK_RET(res == ACLNN_SUCCESS, res);
-    res = CheckInputOutputShape(x1, x2Ref, bias, y);
+    res = CheckX2RefAndOutputShape(x1, x2Ref, bias, y);
     CHECK_RET(res == ACLNN_SUCCESS, res);
     res = CheckAttrs(transposeX1Attr, transposeX2Attr, level0GroupSize, level1GroupSize);
     CHECK_RET(res == ACLNN_SUCCESS, res);

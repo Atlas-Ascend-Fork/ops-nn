@@ -122,7 +122,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT4_E2M1</td>
         <td>FRACTAL_NZ</td>
         <td>4</td>
-        <td>√</td>
+        <td>-</td>
       </tr>
       <tr>
         <td>x1Level0Scale(aclTensor*)</td>
@@ -258,7 +258,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
-        <td>✓</td>
+        <td>-</td>
       </tr>
       <tr>
         <td>workspaceSize(uint64_t)</td>
