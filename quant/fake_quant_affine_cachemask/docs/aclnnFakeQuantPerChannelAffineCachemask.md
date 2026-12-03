@@ -40,7 +40,7 @@
   $$
 
   $$
-  mask = (qval >= quant\_min)   \&  (qval <= quant\_max)
+  mask = (qval >= quant\_min) \& (qval <= quant\_max)
   $$
 
 - 特殊值语义（与 PyTorch `fake_quantize_per_channel_affine_cachemask` 对齐，scale/zero\_point 取对应通道值）：

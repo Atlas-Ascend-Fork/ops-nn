@@ -26,7 +26,7 @@
 - 算子功能：完成ModulateBackward反向传播中参数的计算，进行梯度更新。
 - 计算公式：
 
-    设输入input的shape为[B, L, D]，计算公式如下：
+    设输入input的shape为[B, L, D]（即参数表中的 batch_size、seq_len、hidden_dim），计算公式如下：
 
     $$
     \begin{cases}
@@ -277,7 +277,7 @@ aclnnStatus aclnnModulateBackward(
   - aclnnModulateBackward默认确定性实现。
 
 - scale和shift是2维张量，第一维需要和input的第一维shape相同，第二维需要和input的第三维shape相同。
-- 输入grad_output的shape需要和输入input的shape保持一致，均为3维 [B, L, D]。
+- 输入grad_output的shape需要和输入input的shape保持一致，均为3维 [B, L, D]，即参数表中的 (batch_size, seq_len, hidden_dim)。
 - 数据格式仅支持ND；各Tensor的dtype必须一致（FLOAT、FLOAT16、BFLOAT16）。
 - scale和shift为可选输入：未提供scale/shift时，对应的grad_scale/grad_shift不输出；未提供scale时，grad_input = grad_output。
 - 支持空Tensor（B/L/D任一为0）：直接返回对应shape的空输出；此时scale和shift必须为空或缺失。

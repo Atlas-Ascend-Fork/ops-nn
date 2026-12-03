@@ -197,7 +197,7 @@ aclnnStatus aclnnLSTM(
       <tr>
       <td>hasBias</td>
       <td>输入</td>
-      <td>表示是否有偏置。</td>
+      <td>表示是否提供偏置。True时params列表中每层每方向包含两份权重和两份偏置，False时仅包含两份权重。</td>
       <td>-</td>
       <td>BOOL</td>
       <td>-</td>

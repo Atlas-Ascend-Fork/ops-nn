@@ -42,7 +42,7 @@
   $$
 
   $$
-  mask = (qval >= quant\_min)   \&  (qval <= quant\_max)
+  mask = (qval >= quant\_min) \& (qval <= quant\_max)
   $$
 
 - Special-value semantics (aligned with PyTorch `fake_quantize_per_tensor_affine_cachemask`):

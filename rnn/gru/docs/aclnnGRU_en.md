@@ -246,7 +246,7 @@ aclnnStatus aclnnGRU(
       <td>rOut (aclTensorList*)</td>
       <td>Optional output</td>
       <td>Indicates the reset gate output in training mode, corresponding to $r_t$ in the formula.</td>
-      <td><ul><li>Must be passed in training mode; passing a null pointer in inference mode.</li><li>List length = dScale * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
+      <td><ul><li>Must be passed in training mode; passing a null pointer in inference mode.</li><li>List length = D * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -256,7 +256,7 @@ aclnnStatus aclnnGRU(
       <td>zOut (aclTensorList*)</td>
       <td>Optional output</td>
       <td>Indicates the update gate output in training mode, corresponding to $z_t$ in the formula.</td>
-      <td><ul><li>Must be passed in training mode; passing a null pointer in inference mode.</li><li>List length = dScale * numLayers.</li><li>Fixed-length mode: each in the list has a shape of [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each in the list has a shape of [sum(batch_size), hidden_size].</li></ul></td>
+      <td><ul><li>Must be passed in training mode; passing a null pointer in inference mode.</li><li>List length = D * numLayers.</li><li>Fixed-length mode: each in the list has a shape of [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each in the list has a shape of [sum(batch_size), hidden_size].</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnGRU(
       <td>nOut (aclTensorList*)</td>
       <td>Optional output</td>
       <td>Indicates the new gate output in training mode, corresponding to $n_t$ in the formula.</td>
-      <td><ul><li>Must be passed in training mode; pass a null pointer in inference mode.</li><li>List length = dScale * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
+      <td><ul><li>Must be passed in training mode; pass a null pointer in inference mode.</li><li>List length = D * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -276,7 +276,7 @@ aclnnStatus aclnnGRU(
       <td>hnOut (aclTensorList*)</td>
       <td>Optional output</td>
       <td>Indicates the hidden state - new gate output $W_{hn} h_{(t-1)} + b_{hn}$ in the training mode.</td>
-      <td><ul><li>Must be passed in the training mode; pass a null pointer in the inference mode.</li><li>List length = dScale * numLayers.</li><li>Fixed-length mode: each in the list has a shape of [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each in the list has a shape of [sum(batch_size), hidden_size].</li></ul></td>
+      <td><ul><li>Must be passed in the training mode; pass a null pointer in the inference mode.</li><li>List length = D * numLayers.</li><li>Fixed-length mode: each in the list has a shape of [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each in the list has a shape of [sum(batch_size), hidden_size].</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -286,7 +286,7 @@ aclnnStatus aclnnGRU(
       <td>hOut (aclTensorList*)</td>
       <td>Optional output</td>
       <td>Indicates the hidden state output in the training mode, that is, $h_t$ at each time step.</td>
-      <td><ul><li>Must be passed in training mode; pass a null pointer in inference mode.</li><li>List length = dScale * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
+      <td><ul><li>Must be passed in training mode; pass a null pointer in inference mode.</li><li>List length = D * numLayers.</li><li>Fixed-length mode: each shape in the list is [time_step, batch_size, hidden_size];</li><li>Variable-length mode: each shape in the list is [sum(batch_size), hidden_size].</li></ul></td>
       <td>FLOAT32, FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -348,10 +348,10 @@ aclnnStatus aclnnGRU(
       <td>The data types of input, elements in params, hx, output, hy, and the gated output in training mode are inconsistent.</td>
     </tr>
     <tr>
-      <td>The list length of params is incorrect (should be 2 * bScale * dScale * numLayers).</td>
+      <td>The list length of params is incorrect (should be 2 * B * D * numLayers).</td>
     </tr>
     <tr>
-      <td>In training mode, the list lengths of rOut, zOut, nOut, hnOut, and hOut are incorrect (should be dScale * numLayers).</td>
+      <td>In training mode, the list lengths of rOut, zOut, nOut, hnOut, and hOut are incorrect (should be D * numLayers).</td>
     </tr>
     <tr>
       <td>The dimension of input is not 2D or 3D.</td>
@@ -539,7 +539,7 @@ int main()
     bool bidirection = false;
     bool isTraining = true;
     double dropout = 0.0;
-    int64_t dScale = bidirection ? 2 : 1;
+    int64_t dScale = bidirection ? 2 : 1;  // dScale is D in the parameter description
     int64_t ldScale = numLayers * dScale;
 
     std::vector<int64_t> inputShape = {timeStep, batchSize, inputSize};

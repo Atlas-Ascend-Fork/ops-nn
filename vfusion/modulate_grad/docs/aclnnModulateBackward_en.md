@@ -28,7 +28,7 @@
 - Description: Computes the parameters in the ModulateBackward backward propagation for gradient update.
 - Formula:
 
-    Assume that the shape of input is [B, L, D]. The formula is as follows:
+    Assume that the shape of input is [B, L, D] (that is, batch_size, seq_len, hidden_dim in the parameter table). The formula is as follows:
     Formula:
 
     $$

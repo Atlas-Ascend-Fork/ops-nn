@@ -244,7 +244,7 @@ aclnnStatus aclnnGRU(
       <td>rOut（aclTensorList*）</td>
       <td>可选输出</td>
       <td>表示训练模式下的重置门输出，对应公式中的 $r_t$。</td>
-      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = dScale * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
+      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = D * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -254,7 +254,7 @@ aclnnStatus aclnnGRU(
       <td>zOut（aclTensorList*）</td>
       <td>可选输出</td>
       <td>表示训练模式下的更新门输出，对应公式中的 $z_t$。</td>
-      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = dScale * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
+      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = D * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -264,7 +264,7 @@ aclnnStatus aclnnGRU(
       <td>nOut（aclTensorList*）</td>
       <td>可选输出</td>
       <td>表示训练模式下的新门输出，对应公式中的 $n_t$。</td>
-      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = dScale * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
+      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = D * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -274,7 +274,7 @@ aclnnStatus aclnnGRU(
       <td>hnOut（aclTensorList*）</td>
       <td>可选输出</td>
       <td>表示训练模式下的隐状态-新门输出 $W_{hn} h_{(t-1)} + b_{hn}$。</td>
-      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = dScale * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
+      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = D * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -284,7 +284,7 @@ aclnnStatus aclnnGRU(
       <td>hOut（aclTensorList*）</td>
       <td>可选输出</td>
       <td>表示训练模式下的隐状态输出，即各时间步的 $h_t$。</td>
-      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = dScale * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
+      <td><ul><li>训练模式下必传，推理模式下传入空指针。</li><li>列表长度 = D * numLayers。</li><li>定长模式：列表中每个shape为[time_step, batch_size, hidden_size]。</li><li>不定长模式：列表中每个shape为[sum(batch_size), hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -346,10 +346,10 @@ aclnnStatus aclnnGRU(
       <td>input、params中元素、hx、output、hy或训练模式下的门控输出数据类型不一致。</td>
     </tr>
     <tr>
-      <td>params列表长度不正确（应为 2 * bScale * dScale * numLayers）。</td>
+      <td>params列表长度不正确（应为 2 * B * D * numLayers）。</td>
     </tr>
     <tr>
-      <td>训练模式下rOut、zOut、nOut、hnOut、hOut列表长度不正确（应为 dScale * numLayers）。</td>
+      <td>训练模式下rOut、zOut、nOut、hnOut、hOut列表长度不正确（应为 D * numLayers）。</td>
     </tr>
     <tr>
       <td>input维度与模式不匹配：batchSizes为空指针时input必须为3维，batchSizes非空指针时input必须为2维。</td>
@@ -543,7 +543,7 @@ int main()
     bool bidirection = false;
     bool isTraining = true;
     double dropout = 0.0;
-    int64_t dScale = bidirection ? 2 : 1;
+    int64_t dScale = bidirection ? 2 : 1;  // dScale 即参数说明中的 D
     int64_t ldScale = numLayers * dScale;
 
     std::vector<int64_t> inputShape = {timeStep, batchSize, inputSize};
