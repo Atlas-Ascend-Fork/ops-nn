@@ -10,6 +10,8 @@
 #include <float.h>
 #include "acl/acl_rt.h"
 #include <array>
+#include <new>
+#include <stdexcept>
 #include <vector>
 #include <thread>
 #include "gtest/gtest.h"
@@ -360,6 +362,35 @@ TEST_F(l2_ConvertWeightToINT4Pack_test, invalid_gmm_shape_mismatch)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_ConvertWeightToINT4Pack_test, invalid_gmm_nz_storage_group_mismatch)
+{
+    TensorDesc weight = TensorDesc({2, 32, 64}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({2, 32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {2048, 64, 1}, 0,
+                                           {1, 1, 2, 16, 64});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, invalid_gmm_nz_storage_rank)
+{
+    TensorDesc weight = TensorDesc({2, 32, 64}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({2, 32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {2048, 64, 1}, 0,
+                                           {1, 2, 16, 64});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, invalid_2d_nz_storage_rank)
+{
+    TensorDesc weight = TensorDesc({32, 64}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {64, 1}, 0, {1, 1, 2, 16, 64});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_ConvertWeightToINT4Pack_test, invalid_float_to_float4_shape)
 {
     TensorDesc weight = TensorDesc({32, 63}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -379,8 +410,51 @@ TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_invalid_nz_storage)
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_invalid_int4_c0)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc weight = TensorDesc({16, 18}, ACL_INT32, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({16, 18}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {18, 1}, 0, {5, 1, 16, 4});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_invalid_float4_nz_storage)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc weight = TensorDesc({32, 64}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({32, 64}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {64, 1}, 0,
+                                           {4, 1, 16, 16});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_invalid_float_nz_storage)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    TensorDesc weight = TensorDesc({32, 64}, ACL_FLOAT, ACL_FORMAT_ND);
+    TensorDesc weightInt4Pack = TensorDesc({32, 8}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ, {8, 1}, 0, {4, 2, 16, 1});
+    auto ut = OP_API_UT(aclnnConvertWeightToINT4Pack, INPUT(weight), OUTPUT(weightInt4Pack));
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
+
 // Include the host implementation to exercise its internal ND-to-NZ conversion directly.
-static aclError WhiteboxMemcpy(void*, size_t, const void*, size_t, aclrtMemcpyKind) { return ACL_ERROR_FAILURE; }
+static int whiteboxAllocationFailure = 0;
+static aclError WhiteboxMemcpy(void*, size_t, const void*, size_t, aclrtMemcpyKind)
+{
+    int failure = whiteboxAllocationFailure;
+    whiteboxAllocationFailure = 0;
+    if (failure == 1) {
+        throw std::bad_alloc();
+    }
+    if (failure == 2) {
+        throw std::length_error("injected host allocation failure");
+    }
+    return ACL_ERROR_FAILURE;
+}
 #define aclrtMemcpy WhiteboxMemcpy
 #define aclnnConvertWeightToINT4PackGetWorkspaceSize ConvertWeightWhiteboxGetWorkspaceSize
 #define aclnnConvertWeightToINT4Pack ConvertWeightWhiteboxRun
@@ -388,6 +462,138 @@ static aclError WhiteboxMemcpy(void*, size_t, const void*, size_t, aclrtMemcpyKi
 #undef aclnnConvertWeightToINT4Pack
 #undef aclnnConvertWeightToINT4PackGetWorkspaceSize
 #undef aclrtMemcpy
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, oversized_host_buffer_is_rejected_before_copy)
+{
+    // ToAclType creates descriptors only; no large host/device allocation is made.
+    const int64_t n = MAX_HOST_ELEMS + 1;
+    auto weight = TensorDesc({1, n}, ACL_INT32, ACL_FORMAT_ND, {n, 1}).ToAclType();
+    auto pack = TensorDesc({1, n / 8}, ACL_INT32, ACL_FORMAT_ND, {n / 8, 1}).ToAclType();
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor = nullptr;
+    whiteboxAllocationFailure = 1;
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(weight.get(), pack.get(), &workspaceSize, &executor),
+              ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(whiteboxAllocationFailure, 1);
+    whiteboxAllocationFailure = 0;
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, allocation_exceptions_are_converted_to_status)
+{
+    auto weight = TensorDesc({32, 64}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto pack = TensorDesc({32, 64}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor = nullptr;
+    whiteboxAllocationFailure = 1;
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(weight.get(), pack.get(), &workspaceSize, &executor),
+              ACLNN_ERR_INNER);
+    whiteboxAllocationFailure = 2;
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(weight.get(), pack.get(), &workspaceSize, &executor),
+              ACLNN_ERR_INNER);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, ceil_div_rejects_nonpositive_factor)
+{
+    int64_t result = 123;
+    EXPECT_FALSE(CeilDiv(18, 0, result));
+    EXPECT_EQ(result, 123);
+    EXPECT_FALSE(CeilDiv(18, -1, result));
+    EXPECT_EQ(result, 123);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, ceil_div_handles_rounding)
+{
+    int64_t result = 0;
+    ASSERT_TRUE(CeilDiv(0, 16, result));
+    EXPECT_EQ(result, 0);
+    ASSERT_TRUE(CeilDiv(32, 16, result));
+    EXPECT_EQ(result, 2);
+    ASSERT_TRUE(CeilDiv(18, 16, result));
+    EXPECT_EQ(result, 2);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_rejects_zero_storage_c0)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto weightInt4Pack = TensorDesc({16, 18}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {18, 1}, 0, {0, 1, 16, 0}).ToAclType();
+    bool c032Flag = false;
+
+    EXPECT_FALSE(CheckStorageShapeValid(weightInt4Pack.get(), 16, 18, &c032Flag));
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, workspace_outputs_are_initialized)
+{
+    auto weight = TensorDesc({32, 64}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({32, 64}, ACL_INT4, ACL_FORMAT_ND).ToAclType();
+    uint64_t workspaceSize = 123;
+    auto executor = reinterpret_cast<aclOpExecutor*>(1);
+
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(weight.get(), weightInt4Pack.get(), &workspaceSize, &executor),
+              ACLNN_ERR_RUNTIME_ERROR);
+    EXPECT_EQ(workspaceSize, 0);
+    EXPECT_EQ(executor, nullptr);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, null_workspace_outputs_are_rejected)
+{
+    aclOpExecutor* executor = nullptr;
+    uint64_t workspaceSize = 0;
+
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(nullptr, nullptr, nullptr, &executor), ACLNN_ERR_PARAM_NULLPTR);
+    EXPECT_EQ(ConvertWeightWhiteboxGetWorkspaceSize(nullptr, nullptr, &workspaceSize, nullptr),
+              ACLNN_ERR_PARAM_NULLPTR);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_test, valid_gmm_nz_storage_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_2201);
+    auto weight = TensorDesc({2, 32, 64}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({2, 32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {2048, 64, 1}, 0, {2, 1, 2, 16, 64})
+                              .ToAclType();
+
+    EXPECT_TRUE(CheckShapeValid(weight.get(), weightInt4Pack.get()));
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_valid_float4_nz_storage_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto weight = TensorDesc({32, 64}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({32, 64}, ACL_FLOAT4_E2M1, ACL_FORMAT_FRACTAL_NZ, {64, 1}, 0, {4, 2, 16, 16})
+                              .ToAclType();
+
+    EXPECT_TRUE(CheckShapeValid(weight.get(), weightInt4Pack.get()));
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_valid_float_nz_storage_shape)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto weight = TensorDesc({32, 64}, ACL_FLOAT, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({32, 8}, ACL_FLOAT, ACL_FORMAT_FRACTAL_NZ, {8, 1}, 0, {4, 2, 16, 2}).ToAclType();
+
+    EXPECT_TRUE(CheckShapeValid(weight.get(), weightInt4Pack.get()));
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_valid_int4_c0_16)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto weight = TensorDesc({32, 64}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {64, 1}, 0, {4, 2, 16, 16}).ToAclType();
+    bool c032Flag = true;
+
+    EXPECT_TRUE(CheckShapeValid(weight.get(), weightInt4Pack.get(), &c032Flag));
+    EXPECT_FALSE(c032Flag);
+}
+
+TEST_F(l2_ConvertWeightToINT4Pack_Dav3510_test, dav3510_valid_int4_c0_32)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto weight = TensorDesc({32, 64}, ACL_INT32, ACL_FORMAT_ND).ToAclType();
+    auto weightInt4Pack = TensorDesc({32, 64}, ACL_INT4, ACL_FORMAT_FRACTAL_NZ, {64, 1}, 0, {2, 2, 16, 32}).ToAclType();
+    bool c032Flag = false;
+
+    EXPECT_TRUE(CheckShapeValid(weight.get(), weightInt4Pack.get(), &c032Flag));
+    EXPECT_TRUE(c032Flag);
+}
 
 TEST_F(l2_ConvertWeightToINT4Pack_test, multigroup_nz_padding_preserves_groups)
 {
