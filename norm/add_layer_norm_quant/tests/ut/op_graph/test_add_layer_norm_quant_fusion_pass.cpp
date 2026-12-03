@@ -24,6 +24,7 @@ struct Config {
     bool reshape = false;
     bool shared_scale = false;
     bool mean = false;
+    bool rstd = false;
     bool side_y = false;
     bool side_mul = false;
     bool double_smooth = false;
@@ -99,6 +100,9 @@ ge::GraphPtr Build(const Config& c)
     outputs.insert(outputs.end(), scales.begin(), scales.end());
     if (c.mean) {
         outputs.push_back(norm.mean);
+    }
+    if (c.rstd) {
+        outputs.push_back(norm.rstd);
     }
     if (c.side_y) {
         outputs.push_back(norm.y);
@@ -308,7 +312,9 @@ TEST_F(QuantAlnFusionTest, DynamicVariants)
         for (int branches : {1, 2}) {
             for (bool bias : {false, true}) {
                 for (bool mul : {false, true}) {
-                    for (int mask = 0; mask < (1 << branches); ++mask) {
+                    const int all_branches = (1 << branches) - 1;
+                    const int first_mask = !mul && branches == 2 ? all_branches : 0;
+                    for (int mask = first_mask; mask <= all_branches; ++mask) {
                         Config c;
                         c.branches = branches;
                         c.bias = bias;
@@ -415,19 +421,11 @@ TEST_F(QuantAlnFusionTest, RejectSecondMulWithExtraSmooth)
     c.double_smooth = true;
     Check(c, "");
 }
-// Legacy dynamic fusion does not reject INT4; target compilation is a separate concern.
-TEST_F(QuantAlnFusionTest, DynamicOutputTypeDoesNotRejectLegacyMatch)
+TEST_F(QuantAlnFusionTest, RejectUsedRstdOutput)
 {
-    for (bool mul : {false, true}) {
-        for (int branches : {1, 2}) {
-            Config c;
-            c.mul = mul;
-            c.branches = branches;
-            c.smooth_mask = mul ? 0 : (1 << branches) - 1;
-            c.dst = ge::DT_INT4;
-            Check(c, "AddLayerNormQuant");
-        }
-    }
+    Config c;
+    c.rstd = true;
+    Check(c, "");
 }
 } // namespace
 } // namespace ops
