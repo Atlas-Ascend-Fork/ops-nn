@@ -1085,7 +1085,7 @@ All operator categories and operators provided by the project are as follows:
     <td><a href="../../conv/deformable_offsets/README_en.md">deformable_offsets</a></td>
     <td>✓</td>
     <td>✓</td>
-    <td>✓</td>
+    <td>✗</td>
     <td>✓</td>
     <td>AI Core</td>
     <td>A function used to compute the output of deformable convolution. By introducing the offsets parameter, the position of the convolution kernel on the input feature map can be dynamically adjusted to adapt to irregular geometric variations.</td>
