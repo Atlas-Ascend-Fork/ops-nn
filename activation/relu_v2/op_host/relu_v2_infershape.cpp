@@ -11,6 +11,7 @@
 #include "platform/platform_info.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "op_common/op_host/util/shape_util.h"
 #include <list>
 #include <algorithm>
 #include <string>
@@ -94,7 +95,9 @@ static ge::graphStatus CheckShape(const gert::InferShapeContext* context, const 
 {
     auto dimNum = origin_shape->GetDimNum();
     if (dimNum >= 1) {
-        if (origin_shape->GetDim(dimNum - 1) % LAST_DIM_EIGHT != 0) {
+        const int64_t lastDim = origin_shape->GetDim(dimNum - 1);
+        // 仅末维未知(未知维-1/未知秩-2)时跳过整除校验, 其余维度未知不影响末维校验
+        if (lastDim >= 0 && lastDim % LAST_DIM_EIGHT != 0) {
             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(*origin_shape),
                                                   "Shape[dimNum-1] of this parameter must be exactly divided by 8");
             return ge::GRAPH_FAILED;
