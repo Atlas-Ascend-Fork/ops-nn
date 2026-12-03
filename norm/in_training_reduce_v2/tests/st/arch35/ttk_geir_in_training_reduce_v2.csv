@@ -1,0 +1,2 @@
+testcase_name,op_name,op_type,input_shapes,input_dtypes,input_formats,output_shapes,output_dtypes,output_formats,attributes,input_data_ranges
+in_training_reduce_v2_nhwc_outputs,in_training_reduce_v2,INTrainingReduceV2,"((1,2,3,4),)","('float32',)","('NHWC',)","((1,1,1,4),(1,1,1,4))","('float32','float32')","('NHWC','NHWC')",{},"((-2,3),)"
