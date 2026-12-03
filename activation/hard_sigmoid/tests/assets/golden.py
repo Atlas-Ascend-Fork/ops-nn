@@ -197,7 +197,9 @@ def hard_sigmoid_torch_e2e_golden(input, inplace=False, **kwargs):
     del inplace
     source = _to_torch_tensor(input).detach().cpu()
     promoted = _promote_e2e_input(source)
-    result = _hard_sigmoid_golden_compute(promoted)
+    # The ACLNN alpha attribute is FP32 even when the reference computes in FP64.
+    alpha = np.float32(1.0 / 6.0)
+    result = _hard_sigmoid_golden_compute(promoted, alpha=alpha)
     # Promotion is only for numerical stability; the E2E contract preserves
     # the input dtype for every supported type, including BF16 and INT32.
     return [result.to(source.dtype)]

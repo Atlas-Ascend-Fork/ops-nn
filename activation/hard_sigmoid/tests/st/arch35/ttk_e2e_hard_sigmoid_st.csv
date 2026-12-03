@@ -1,0 +1,3 @@
+testcase_name,api_name,tensor_view_shapes,tensor_dtypes,tensor_formats,tensor_storage_shapes,tensor_view_offsets,tensor_view_strides,scalar_dtypes,attributes,output_tensor_indexes,precision_tolerances,absolute_precision,input_data_ranges,scalar_data_ranges,normal_distribution,remark,golden_api
+aclnnHardsigmoid_L1_003,torch.nn.functional.hardsigmoid,"((185, 476),)","('float32',)","('ND',)",,,,,,(),,,"((-10,-2,),)",,,,
+aclnnHardsigmoid_L1_159,torch.nn.functional.hardsigmoid,"((672, 12, 7, 13, 7, 11),)","('float32',)","('ND',)",,,,,,(),,,"((-10,-2,),)",,,,
