@@ -87,17 +87,21 @@ static ge::graphStatus InferShapeForClippedSwiglu(gert::InferShapeContext* conte
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }
-    auto splitDim = *splitDimPtr;
-    if (splitDim < 0) {
-        splitDim += xShape->GetDimNum();
+    const auto rank = static_cast<int64_t>(xShape->GetDimNum());
+    if (rank == 0) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            "ClippedSwiglu", "x", "0", "Input x must have at least one dimension; scalars are not supported.");
+        return ge::GRAPH_FAILED;
     }
-    if (splitDim < 0 || splitDim >= static_cast<int64_t>(xShape->GetDimNum())) {
+    const int64_t dim = *splitDimPtr;
+    if (dim < -rank || dim >= rank) {
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            "ClippedSwiglu", "dim", std::to_string(*splitDimPtr),
-            ("The value of attr [dim] must be in the range [-" + std::to_string(xShape->GetDimNum()) + ", " +
-             std::to_string(xShape->GetDimNum() - 1) + "], but got [" + std::to_string(splitDim) + "]."));
+            "ClippedSwiglu", "dim", std::to_string(dim),
+            ("The value of attr [dim] must be in the range [" + std::to_string(-rank) + ", " +
+             std::to_string(rank - 1) + "], but got [" + std::to_string(dim) + "]."));
         return GRAPH_FAILED;
     }
+    const int64_t splitDim = dim < 0 ? dim + rank : dim;
     OP_LOGD(context->GetNodeName(), "Begin to generate yShape");
     *yShape = *xShape;
     // dynamic shape

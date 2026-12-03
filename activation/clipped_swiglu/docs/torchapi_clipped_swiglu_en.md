@@ -145,6 +145,7 @@ cann_ops_nn.clipped_swiglu(
 - This API supports calls in single-operator mode and TorchAir graph mode.
 - `x` and `group_index` must both be NPU tensors; optional tensors can be passed as `None`.
 - `clamp_mode` supports only the values `0` or `1`; if the `aclnnClippedSwigluV2` kernel is not registered on the target chip, `aclnnClippedSwiglu` is called, and `clamp_mode=1` is ignored and executed as `clamp_mode=0`.
+- The function returns a new tensor. It does not modify or share storage with `x` or `group_index`.
 
 ## Deterministic Computation
 

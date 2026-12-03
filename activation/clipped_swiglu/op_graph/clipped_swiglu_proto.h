@@ -32,7 +32,7 @@ namespace ge {
 * y: A tensor. Type is bfloat16, float16, float32.
 
 * @par Attributes:
-* Five attributes, including:
+* Six attributes, including:
 * @li dim: An optional int. The dimension to be split, value in [-xDim, xDim-1], default is -1.
 * @li alpha: An optional float. The activation coefficient for the GLU activation function, default is 1.702.
 * @li limit: An optional float. The threshold limit for SWIGLU input, default is 7.0.

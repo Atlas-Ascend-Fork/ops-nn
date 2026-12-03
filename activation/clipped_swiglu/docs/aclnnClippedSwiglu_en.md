@@ -144,7 +144,7 @@ aclnnStatus aclnnClippedSwiglu(
       <td>x(aclTensor*)</td>
       <td>Input</td>
       <td>The input x in the formula.</td>
-      <td>Null pointers are not supported. The dimension must be greater than 0, and the shape size on the dimension corresponding to input parameter dim must be an even number. Empty tensors are supported.</td>
+      <td>Must not be null. The rank must be between 1 and 8, and the size along the dim axis must be even.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -154,7 +154,7 @@ aclnnStatus aclnnClippedSwiglu(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input</td>
       <td>The input group_index in the formula, indicating the grouping case.</td>
-      <td>Empty supported. If not a null pointer, the tensor must be 1-dimensional, and elements must be greater than or equal to 0. The i-th element indicates the number of x batches to be processed by the i-th group.</td>
+      <td>May be null. If provided, this must be a 1D tensor. Element i is the number of batches processed by group i. For a nonempty tensor, the counts must be nonnegative and their sum must be positive and at most the product of the dimensions of x before dim (1 when dim is 0).</td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -214,7 +214,7 @@ aclnnStatus aclnnClippedSwiglu(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>The output y in the formula.</td>
-      <td>Null pointer not supported. The shape is half of x on the dimension specified by the input dim, and the same as x on other dimensions. Empty tensor supported.</td>
+      <td>Must not be null. Its size along dim must be half that of x. All other dimensions must match x.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -245,11 +245,12 @@ aclnnStatus aclnnClippedSwiglu(
 
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT products</term>:
-    - For input parameter `groupIndexOptional`, empty tensor not supported. The number of supported groups is determined by the UB space size.
+    - `x` and `out` cannot be empty.
+    - If `groupIndexOptional` is not null, it must contain between 1 and 8192 elements. The number of groups is also limited by the available UB space.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - x1 is INT8, x2 is INT8, x1Scale is FLOAT32, and x2Scale is FLOAT32.
-    - For input parameter `groupIndexOptional`, empty tensor supported.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
+    - `x`, `out`, and `groupIndexOptional` can be empty. The number of groups is limited by the available UB space.
   <!-- end id8 -->
 
 - **Return Value**
@@ -277,15 +278,23 @@ aclnnStatus aclnnClippedSwiglu(
       <td>The input x or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data type of the input or output is not within the supported range.</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>The data type of x or out is not supported.</td>
     </tr>
     <tr>
-      <td>The dimensions of the input or output parameters are not within the supported range.</td>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
+      <td>The shape of x or out is not supported.</td>
+    </tr>
+    <tr>
+      <td>The data type or shape of groupIndexOptional is not supported.</td>
     </tr>
     <tr>
       <td>The value of dim is not within the specified range.</td>
+    </tr>
+    <tr>
+      <td>limit is less than or equal to 0.</td>
     </tr>
   </tbody>
   </table>
@@ -335,13 +344,15 @@ aclnnStatus aclnnClippedSwiglu(
 ## Constraints
 
 - Deterministic computation: aclnnClippedSwiglu defaults to a deterministic implementation. Non-deterministic implementation is not supported currently. Even if the deterministic computation configuration is set, it does not take effect.
+- Pass concrete shapes to this API. The output `out` must not overlap `x` or `groupIndexOptional` in memory. The inputs remain unchanged.
+- Intermediate computations use FLOAT32. The output has the same data type as `x`. Use finite inputs; infinite or NaN inputs are not guaranteed to produce finite results.
 - Non-contiguity of tensor parameters:
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT products</term>:
     - All input tensor parameters support non-contiguous tensors, while output tensor parameters do not support non-contiguous tensors.
   <!-- end id9 -->
   <!-- npu="A3,910b" id10 -->
-  - x1 is INT8, x2 is INT8, x1Scale is FLOAT32, and x2Scale is FLOAT32.
+  - <term>Atlas A3 products</term> and <term>Atlas A2 products</term>:
     - All input/output tensor parameters do not support non-contiguous tensors.
   <!-- end id10 -->
 

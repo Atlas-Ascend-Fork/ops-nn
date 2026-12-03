@@ -164,7 +164,7 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入x。</td>
-      <td><ul><li>不支持空指针，维度必须大于0且shape必须在入参dim对应维度上是偶数。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>不支持空指针或空Tensor。</li><li>维度数为1至8，dim轴的长度必须为偶数。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -174,7 +174,10 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>groupIndexOptional（aclTensor*）</td>
       <td>输入</td>
       <td>公式中的输入group_index，表示分组的情况。</td>
-      <td><ul><li>支持空指针。</li><li>不为空指针时，维度要求为1维，每个元素必须为大于等于0的整数，所有元素之和必须大于0，且必须小于等于x的shape中dim轴之前所有维度的乘积（即总行数）；当dim=0时，dim轴之前无维度，该乘积视为1，所有元素之和必须大于0且小于等于1。第i个元素代表第i组需要处理x的batch数量。</li><li>支持的group分组数量由UB空间大小决定。</li><li>不支持空Tensor。</li></ul></td>
+      <td><ul>
+        <li>支持空指针。传入张量时必须为1维，包含1至8192个非负整数。分组数量还受UB空间限制。</li>
+        <li>第i个元素表示第i组处理的批次数。元素之和必须大于0且不超过x在dim轴之前各维度的乘积；dim为0时，该乘积取1。</li>
+      </ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -244,7 +247,7 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>公式中的输出y。</td>
-      <td><ul><li>不支持空指针，shape在入参dim对应的维度上为x的一半，其他维度上与x一致。</li><li>支持空Tensor。</li></ul></td>
+      <td><ul><li>不支持空指针或空Tensor。</li><li>dim轴的长度为x对应轴长度的一半，其他维度与x相同。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -368,6 +371,8 @@ aclnnStatus aclnnClippedSwigluV2(
 
 - 确定性计算：aclnnClippedSwigluV2默认为确定性实现，暂不支持非确定性实现，即便通过确定性计算配置也不会生效。
 - 输出out超出groupIndexOptional所有元素之和的部分未进行清理，该部分内存为垃圾数据。
+- 本接口要求传入实际形状。输出`out`不能与`x`或`groupIndexOptional`共用存储空间；输入内容保持不变。
+- 中间计算使用FLOAT32，输出数据类型与`x`相同。建议使用有限输入值；不保证无穷大或NaN输入产生有限结果。
 
 ## 调用示例
 

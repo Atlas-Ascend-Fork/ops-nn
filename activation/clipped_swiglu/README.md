@@ -100,12 +100,12 @@
 
 ## 参数说明
 
-<table style="undefined;table-layout: fixed; width: 970px"><colgroup>
-  <col style="width: 181px">
-  <col style="width: 144px">
-  <col style="width: 273px">
-  <col style="width: 256px">
-  <col style="width: 116px">
+<table style="table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -119,7 +119,7 @@
     <tr>
       <td>x</td>
       <td>输入</td>
-      <td>公式中的输入x。维度必须大于0且必须在入参dim对应维度上是偶数。</td>
+      <td>公式中的输入x。维度数为1至8，dim轴的长度必须为偶数。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -181,17 +181,23 @@
     </tr>
   </tbody></table>
 
-- <term>Atlas A2系列产品/Atlas A3系列产品</term>：
+- <term>Ascend 950PR&950DT系列产品</term>：
+  - `x`和`y`不支持空Tensor。传入`group_index`时，其元素个数必须为1至8192。
+  - GE图模式下，未知维度用`-1`表示，输出的对应维度也为`-1`。输入维度数未知时，输入和输出形状均用`[-2]`表示。执行时，实际形状必须满足参数表中的约束。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+  - `x`和`y`支持空Tensor。
   - 属性`clamp_mode`为无效值，计算逻辑同clamp_mode=0。
 
 ## 约束说明
 
-无。
+- 本算子不修改输入。输出`y`不能与`x`或`group_index`共用存储空间。
+- 中间计算使用FLOAT32，输出数据类型与`x`相同。建议使用有限输入值；不保证无穷大或NaN输入产生有限结果。
 
 ## 调用说明
 
-| 调用方式 | 调用样例                                                                   | 说明                                                             |
-|--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn调用 | [test_aclnn_clipped_swiglu](./examples/test_aclnn_clipped_swiglu.cpp) | 通过[aclnnClippedSwiglu](./docs/aclnnClippedSwiglu.md)接口方式调用ClippedSwiglu算子。    |
-| aclnn调用 | [test_aclnn_clipped_swiglu_v2](./examples/test_aclnn_clipped_swiglu_v2.cpp) | 通过[aclnnClippedSwigluV2](./docs/aclnnClippedSwigluV2.md)接口方式调用ClippedSwiglu算子。    |
-| 图模式调用 | - | 通过[算子IR](./op_graph/clipped_swiglu_proto.h)构图方式调用ClippedSwiglu算子。    |
+| 调用方式 | 样例代码 | 说明 |
+| --- | --- | --- |
+| aclnn API | [test_aclnn_clipped_swiglu](./examples/test_aclnn_clipped_swiglu.cpp) | 调用[aclnnClippedSwiglu](./docs/aclnnClippedSwiglu.md)接口。 |
+| aclnn API | [test_aclnn_clipped_swiglu_v2](./examples/test_aclnn_clipped_swiglu_v2.cpp) | 调用[aclnnClippedSwigluV2](./docs/aclnnClippedSwigluV2.md)接口。 |
+| GE图模式 | - | 通过[算子IR](./op_graph/clipped_swiglu_proto.h)构图。 |
+| PyTorch API | [单算子和图模式示例](./docs/torchapi_clipped_swiglu.md#调用示例) | 调用[clipped_swiglu](./docs/torchapi_clipped_swiglu.md)接口。 |

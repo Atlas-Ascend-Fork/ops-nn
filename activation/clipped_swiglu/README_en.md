@@ -102,12 +102,12 @@ English | [简体中文](./README.md)
 
 ## Parameters
 
-<table style="undefined;table-layout: fixed; width: 970px"><colgroup>
-  <col style="width: 181px">
-  <col style="width: 144px">
-  <col style="width: 273px">
-  <col style="width: 256px">
-  <col style="width: 116px">
+<table style="table-layout: fixed; width: 910px"><colgroup>
+  <col style="width: 170px">
+  <col style="width: 170px">
+  <col style="width: 200px">
+  <col style="width: 200px">
+  <col style="width: 170px">
   </colgroup>
   <thead>
     <tr>
@@ -121,7 +121,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Input x in the formula. The number of dimensions must be greater than 0, and the dimension corresponding to the input parameter dim must be even.</td>
+      <td>Input x in the formula. Its rank must be between 1 and 8, and the size along the dim axis must be even.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -183,17 +183,23 @@ English | [简体中文](./README.md)
     </tr>
   </tbody></table>
 
-- <term>Atlas A2 products/Atlas A3 products</term>:
+- <term>Ascend 950PR&950DT products</term>:
+  - `x` and `y` cannot be empty. If provided, `group_index` must contain between 1 and 8192 elements.
+  - In GE graph mode, an unknown dimension is represented by `-1` in both the input and the corresponding output dimension. If the input rank is unknown, both shapes are `[-2]`. At execution time, the actual shape must meet the constraints in the parameter table.
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>:
+  - `x` and `y` can be empty.
   - When the attribute `clamp_mode` is an invalid value, the computation logic is the same as clamp_mode=0.
 
 ## Constraints
 
-None.
+- The operator leaves its inputs unchanged. The output `y` must not overlap `x` or `group_index` in memory.
+- Intermediate computations use FLOAT32. The output has the same data type as `x`. Use finite inputs; infinite or NaN inputs are not guaranteed to produce finite results.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                             |
-|--------------|------------------------------------------------------------------------|----------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_clipped_swiglu](./examples/test_aclnn_clipped_swiglu.cpp) | Invoke the ClippedSwiglu operator through the [aclnnClippedSwiglu](./docs/aclnnClippedSwiglu_en.md) interface.    |
-| aclnn invocation | [test_aclnn_clipped_swiglu_v2](./examples/test_aclnn_clipped_swiglu_v2.cpp) | Invoke the ClippedSwiglu operator through the [aclnnClippedSwigluV2](./docs/aclnnClippedSwigluV2_en.md) interface.    |
-| Graph-mode invocation | - | Invoke the ClippedSwiglu operator by constructing a graph through the [operator IR](./op_graph/clipped_swiglu_proto.h).    |
+| Invocation method | Sample code | Description |
+| --- | --- | --- |
+| aclnn API | [test_aclnn_clipped_swiglu](./examples/test_aclnn_clipped_swiglu.cpp) | Call [aclnnClippedSwiglu](./docs/aclnnClippedSwiglu_en.md). |
+| aclnn API | [test_aclnn_clipped_swiglu_v2](./examples/test_aclnn_clipped_swiglu_v2.cpp) | Call [aclnnClippedSwigluV2](./docs/aclnnClippedSwigluV2_en.md). |
+| GE graph mode | - | Build a graph using the [operator IR](./op_graph/clipped_swiglu_proto.h). |
+| PyTorch API | [Single-operator and graph mode examples](./docs/torchapi_clipped_swiglu_en.md#example) | Call [clipped_swiglu](./docs/torchapi_clipped_swiglu_en.md). |

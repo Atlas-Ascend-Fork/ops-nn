@@ -166,7 +166,10 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>x(aclTensor*)</td>
       <td>Input</td>
       <td>Input x in the formula.</td>
-      <td><ul><li>Does not support empty pointers. The dimension must be greater than 0, and the shape must be an even number on the dimension corresponding to input parameter dim.</li><li>Supports empty tensors.</li></ul></td>
+      <td><ul>
+        <li>Must not be null or empty.</li>
+        <li>The rank must be between 1 and 8, and the size along the dim axis must be even.</li>
+      </ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -176,7 +179,10 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input</td>
       <td>Input group_index in the formula, representing the grouping case.</td>
-      <td><ul><li>Supports null pointers.</li><li>If not a null pointer, it must be 1D, and its elements must be greater than or equal to 0. The i-th element represents the number of x batches to be processed by the i-th group.</li><li>The number of supported groups is determined by the UB space size.</li><li>Does not support empty tensor.</li></ul></td>
+      <td><ul>
+        <li>May be null. If provided, this must be a 1D tensor of 1 to 8192 nonnegative integers. The number of groups is also limited by the available UB space.</li>
+        <li>Element i is the number of batches processed by group i. The sum must be positive and must not exceed the product of the dimensions of x before dim (1 when dim is 0).</li>
+      </ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
@@ -246,7 +252,10 @@ aclnnStatus aclnnClippedSwigluV2(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>The output y in the formula.</td>
-      <td><ul><li>Does not support empty pointers. The shape is half of x on the dimension corresponding to the input dim, and the same as x on other dimensions.</li><li>Supports empty tensors.</li></ul></td>
+      <td><ul>
+        <li>Must not be null or empty.</li>
+        <li>Its size along dim must be half that of x. All other dimensions must match x.</li>
+      </ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -370,6 +379,8 @@ aclnnStatus aclnnClippedSwigluV2(
 
 - Deterministic computation: aclnnClippedSwigluV2 defaults to a deterministic implementation. Non-deterministic implementation is not currently supported; even if deterministic computation is configured, the configuration does not take effect.
 - The portion of output out beyond the sum of all elements in groupIndexOptional is not cleared, and the memory of this portion contains garbage data.
+- Pass concrete shapes to this API. The output `out` must not overlap `x` or `groupIndexOptional` in memory. The inputs remain unchanged.
+- Intermediate computations use FLOAT32. The output has the same data type as `x`. Use finite inputs; infinite or NaN inputs are not guaranteed to produce finite results.
 
 ## Example
 
