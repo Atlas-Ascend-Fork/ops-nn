@@ -31,7 +31,7 @@ namespace ge {
 * @li strides: A required tuple or list of ints,
 * specifying the stride of the sliding window for each dimension of the input tensor.
  * For Ascend 950PR&950DT products: "strides" length is 4, must be greater than 0. \n
-* @li padding: An optional string, specifying the type of the padding algorithm to use,
+* @li padding: A required string, specifying the type of the padding algorithm to use,
 * either "VALID", "SAME".
 * With "SAME" means that the outputs will have the same spatial dimensions as its inputs.
 * With "VALID" means no padding.
