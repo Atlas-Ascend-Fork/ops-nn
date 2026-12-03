@@ -205,13 +205,18 @@ ge::graphStatus INTrainingReduceV2RegbaseTilingBase::CheckOutputShapes()
 {
     const size_t rank = xStorageShape.GetDimNum();
     const size_t channelAxis = IsChannelLast(format) ? rank - 1 : DIM_1;
+    ge::Format expectedFormat = ge::FORMAT_ND;
     for (uint32_t index : {OUTPUT_SUM_INDEX, OUTPUT_SQUARE_SUM_INDEX}) {
         const char* outputName = index == OUTPUT_SUM_INDEX ? "sum" : "square_sum";
         auto outputDesc = context_->GetOutputDesc(index);
         OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
         const ge::Format outputFormat = outputDesc->GetFormat().GetStorageFormat();
-        OP_CHECK_IF(outputFormat != ge::FORMAT_ND,
-                    OP_LOGE_FOR_INVALID_FORMAT(GetNodeName(), outputName, ToString(outputFormat).c_str(), "ND"),
+        if (index == OUTPUT_SUM_INDEX && outputFormat != ge::FORMAT_ND) {
+            expectedFormat = format;
+        }
+        OP_CHECK_IF(outputFormat != expectedFormat,
+                    OP_LOGE_FOR_INVALID_FORMAT(GetNodeName(), outputName, ToString(outputFormat).c_str(),
+                                               ToString(expectedFormat).c_str()),
                     return ge::GRAPH_FAILED);
         auto outputShape = context_->GetOutputShape(index);
         OP_CHECK_NULL_WITH_CONTEXT(context_, outputShape);

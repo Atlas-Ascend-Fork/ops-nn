@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <set>
 #include <string>
 #include <vector>
@@ -249,13 +250,6 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, LpNormRedu
 
     auto xDesc = context->GetInputDesc(INPUT_X_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
-    // Check the selected storage format after graph format conversion.
-    OP_CHECK_IF(xDesc->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                    context->GetNodeName(), "x",
-                    ge::TypeUtils::FormatToSerialString(xDesc->GetFormat().GetStorageFormat()).c_str(),
-                    "the storage format of x must be ND"),
-                return ge::GRAPH_FAILED);
     ctx.xDtype = xDesc->GetDataType();
     // dtype 三档（批 b-6 对齐 canndev：fp16/fp32/bf16；bf16 与 fp16 同为 2 字节，
     // 走同一 B16 搬运/对齐路径，kernel 侧 fp32 累加）
@@ -383,12 +377,19 @@ static ge::graphStatus CheckOutputDesc(gert::TilingContext* context, const LpNor
                     "output dtype must be identical to input dtype (y.dtype = x.dtype, "
                     "no cross-dtype promotion)"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(yDesc->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-                OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
-                    context->GetNodeName(), "y",
-                    ge::TypeUtils::FormatToSerialString(yDesc->GetFormat().GetStorageFormat()).c_str(),
-                    "the storage format of y must be ND"),
-                return ge::GRAPH_FAILED);
+    const auto* xDesc = context->GetInputDesc(INPUT_X_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    const std::initializer_list<ge::Format> formats = {ge::FORMAT_ND,    ge::FORMAT_NCHW,  ge::FORMAT_NHWC,
+                                                       ge::FORMAT_NCDHW, ge::FORMAT_NDHWC, ge::FORMAT_HWCN,
+                                                       ge::FORMAT_CHWN,  ge::FORMAT_DHWCN, ge::FORMAT_NCL};
+    for (const auto format : {xDesc->GetStorageFormat(), yDesc->GetStorageFormat()}) {
+        OP_CHECK_IF(std::find(formats.begin(), formats.end(), format) == formats.end() ||
+                        (format == ge::FORMAT_NCL && ctx.xDtype == ge::DT_BF16),
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), "x or y",
+                                                           ge::TypeUtils::FormatToSerialString(format).c_str(),
+                                                           "unsupported storage format for this data type"),
+                    return ge::GRAPH_FAILED);
+    }
 
     // 期望 shape：非归约维保留原值；归约维 keepdim=true 置 1、false 删除
     std::vector<int64_t> expected;
