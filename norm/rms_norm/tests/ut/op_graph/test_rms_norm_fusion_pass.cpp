@@ -25,6 +25,7 @@
 
 #include <gtest/gtest.h>
 #include "../../../op_graph/fusion_pass/rms_norm_fusion_pass.h"
+#include "../../../../common/op_graph/fusion_report_utils.h"
 #include "es_math_ops.h"
 #include "es_nn_ops.h"
 #include "ge/compliant_node_builder.h"
@@ -87,6 +88,8 @@ struct Case {
     bool rootStream = false;
     bool sharedConstant = false;
     bool sharedCast = false;
+    bool sharedSquareCast = false;
+    bool exposeWeighted = false;
     bool downcastScale = false;
     bool wrongNormalizedType = false;
     bool valid = true;
@@ -430,6 +433,7 @@ ge::GraphPtr Build(const Case& c)
     if (c.wrongOutput) {
         Describe(y, {1, 64}, c.dtype);
     }
+    const auto weighted = y;
     if (c.casts == 3) {
         y = ge::es::Cast(y, c.dtype);
         Describe(y, c.dims, c.dtype);
@@ -455,6 +459,9 @@ ge::GraphPtr Build(const Case& c)
         Describe(y, c.dims, outputDtype);
     }
     std::vector<Tensor> outputs{y};
+    if (c.exposeWeighted) {
+        outputs.push_back(weighted);
+    }
     if (c.gammaSource != 0) {
         outputs.push_back(originalGamma);
     }
@@ -503,6 +510,9 @@ ge::GraphPtr Build(const Case& c)
     }
     if (c.sharedCast) {
         outputs.push_back(computeX);
+    }
+    if (c.sharedSquareCast) {
+        outputs.push_back(squareX);
     }
     if (c.sharedConstant) {
         outputs.push_back(epsilon);
@@ -1046,7 +1056,13 @@ TEST_P(RmsNormFusionPassTest, Contract)
     }
     size_t norms = 0;
     for (const auto& node : graph->GetAllNodes()) {
-        if (Type(node) != "RmsNorm") {
+        const auto type = Type(node);
+        if (expectedFusion) {
+            EXPECT_NE(type, "Fill");
+            EXPECT_NE(type, "ReduceMean");
+            EXPECT_NE(type, "ReduceSum");
+        }
+        if (type != "RmsNorm") {
             continue;
         }
         ++norms;
@@ -1056,42 +1072,51 @@ TEST_P(RmsNormFusionPassTest, Contract)
         ge::TensorDesc y;
         ASSERT_EQ(node.GetOutputDesc(0, y), ge::GRAPH_SUCCESS);
         EXPECT_EQ(y.GetShape().GetDims(), c.dims);
-        EXPECT_EQ(y.GetDataType(), ge::DT_FLOAT);
-        EXPECT_EQ(y.GetFormat(), ge::FORMAT_ND);
-        size_t begin = c.axes.empty() ? 0 : c.dims.size();
+        EXPECT_EQ(y.GetDataType(), GammaMulDtype(c));
+        ge::TensorDesc nativeX;
+        ge::TensorDesc rstd;
+        ASSERT_EQ(node.GetInputDesc(0, nativeX), ge::GRAPH_SUCCESS);
+        ASSERT_EQ(node.GetOutputDesc(1, rstd), ge::GRAPH_SUCCESS);
+        if (c.name == "t2_root_controls_gamma_cycle" || c.name == "t2_root_separate_stream" ||
+            c.name == "t2_observed_root_controls_gamma") {
+            const auto x = node.GetInDataNodesAndPortIndexs(0);
+            ASSERT_NE(x.first, nullptr);
+            ge::AscendString name;
+            ASSERT_EQ(x.first->GetName(name), ge::GRAPH_SUCCESS);
+            EXPECT_STREQ(name.GetString(), "x");
+        }
+        EXPECT_EQ(y.GetDataType(), nativeX.GetDataType());
+        EXPECT_EQ(rstd.GetDataType(), ge::DT_FLOAT);
+        size_t beginAxis = c.axes.empty() ? 0U : c.dims.size();
         for (auto axis : c.axes) {
-            begin = std::min(begin, static_cast<size_t>(axis < 0 ? axis + c.dims.size() : axis));
+            const auto canonical = axis < 0 ? axis + static_cast<int64_t>(c.dims.size()) : axis;
+            beginAxis = std::min(beginAxis, static_cast<size_t>(canonical));
         }
-        if (std::find(c.dims.begin() + begin, c.dims.end(), -1) != c.dims.end()) {
-            // Runtime gamma must be derived from X, never from external gamma:
-            // its shape defines the normalized axes of the native RmsNorm.
-            const auto gamma = node.GetInDataNodesAndPortIndexs(1);
-            ASSERT_NE(gamma.first, nullptr);
-            ASSERT_EQ(Type(*gamma.first), "Fill");
-            const auto slice = gamma.first->GetInDataNodesAndPortIndexs(0);
-            ASSERT_NE(slice.first, nullptr);
-            ASSERT_EQ(Type(*slice.first), "Slice");
-            const auto shape = slice.first->GetInDataNodesAndPortIndexs(0);
-            ASSERT_NE(shape.first, nullptr);
-            ASSERT_EQ(Type(*shape.first), "Shape");
-            const auto shapeInput = shape.first->GetInDataNodesAndPortIndexs(0);
-            const auto normInput = node.GetInDataNodesAndPortIndexs(0);
-            ASSERT_NE(shapeInput.first, nullptr);
-            ASSERT_NE(normInput.first, nullptr);
-            ge::AscendString shapeSource;
-            ge::AscendString normSource;
-            ASSERT_EQ(shapeInput.first->GetName(shapeSource), ge::GRAPH_SUCCESS);
-            ASSERT_EQ(normInput.first->GetName(normSource), ge::GRAPH_SUCCESS);
-            EXPECT_EQ(shapeSource, normSource);
-            EXPECT_EQ(shapeInput.second, normInput.second);
+        const Dims expectedGammaShape(c.dims.begin() + beginAxis, c.dims.end());
+        ge::TensorDesc nativeGamma;
+        ASSERT_EQ(node.GetInputDesc(1, nativeGamma), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(nativeGamma.GetShape().GetDims(), expectedGammaShape);
+        bool reshaped = false;
+        auto gamma = node.GetInDataNodesAndPortIndexs(1);
+        while (gamma.first && (Type(*gamma.first) == "Cast" || Type(*gamma.first) == "Reshape")) {
+            reshaped |= Type(*gamma.first) == "Reshape";
+            gamma = gamma.first->GetInDataNodesAndPortIndexs(0);
         }
+        EXPECT_EQ(reshaped, c.gamma != expectedGammaShape);
+        ASSERT_NE(gamma.first, nullptr);
+        ge::AscendString gammaName;
+        ASSERT_EQ(gamma.first->GetName(gammaName), ge::GRAPH_SUCCESS);
+        EXPECT_STREQ(gammaName.GetString(), "gamma");
+        EXPECT_EQ(y.GetFormat(), ge::FORMAT_ND);
     }
     EXPECT_EQ(norms, expectedFusion ? (c.repeat == 0 ? 1U : 2U) : 0U);
+    const size_t sharedCastEnd = originalOutputs.size() - c.sharedConstant;
+    const size_t sharedCastBegin = sharedCastEnd - c.sharedCast - c.sharedSquareCast;
     size_t rstdOutputBegin = originalOutputs.size();
     size_t rstdOutputEnd = originalOutputs.size();
     if (c.exposeRstd) {
         // The builder appends rstd before any shared Cast or constant outputs.
-        rstdOutputEnd -= (c.sharedCast ? 1U : 0U) + (c.sharedConstant ? 1U : 0U);
+        rstdOutputEnd = sharedCastBegin;
         const size_t rstdOutputs = c.duplicateRstd ? 2U : 1U;
         ASSERT_GE(rstdOutputEnd, rstdOutputs);
         rstdOutputBegin = rstdOutputEnd - rstdOutputs;
@@ -1108,6 +1133,33 @@ TEST_P(RmsNormFusionPassTest, Contract)
             EXPECT_EQ(desc.GetDataType(), originalOutputs[outputIndex].GetDataType());
             EXPECT_EQ(desc.GetShape().GetDims(), originalOutputs[outputIndex].GetShape().GetDims());
             EXPECT_EQ(desc.GetFormat(), originalOutputs[outputIndex].GetFormat());
+            if (expectedFusion && outputIndex == 0) {
+                auto producer = node.GetInDataNodesAndPortIndexs(static_cast<int32_t>(i));
+                ASSERT_NE(producer.first, nullptr);
+                if (c.casts == 3) {
+                    ASSERT_EQ(Type(*producer.first), "Cast");
+                    producer = producer.first->GetInDataNodesAndPortIndexs(0);
+                    ASSERT_NE(producer.first, nullptr);
+                }
+                EXPECT_EQ(Type(*producer.first), "RmsNorm");
+                EXPECT_EQ(producer.second, 0);
+            }
+            if (expectedFusion && c.exposeWeighted && outputIndex == 1) {
+                auto producer = node.GetInDataNodesAndPortIndexs(static_cast<int32_t>(i));
+                ASSERT_NE(producer.first, nullptr);
+                EXPECT_EQ(Type(*producer.first), "RmsNorm");
+                EXPECT_EQ(producer.second, 0);
+            }
+            if (expectedFusion && outputIndex >= sharedCastBegin && outputIndex < sharedCastEnd) {
+                auto cast = node.GetInDataNodesAndPortIndexs(static_cast<int32_t>(i));
+                ASSERT_NE(cast.first, nullptr);
+                ASSERT_EQ(Type(*cast.first), "Cast");
+                auto x = cast.first->GetInDataNodesAndPortIndexs(0);
+                ASSERT_NE(x.first, nullptr);
+                ge::AscendString name;
+                ASSERT_EQ(x.first->GetName(name), ge::GRAPH_SUCCESS);
+                EXPECT_STREQ(name.GetString(), "x");
+            }
             if (expectedFusion && outputIndex >= rstdOutputBegin && outputIndex < rstdOutputEnd) {
                 const auto producer = node.GetInDataNodesAndPortIndexs(static_cast<int32_t>(i));
                 ASSERT_NE(producer.first, nullptr);
@@ -1121,6 +1173,20 @@ TEST_P(RmsNormFusionPassTest, Contract)
     if (c.exposeRstd && c.control && expectedFusion) {
         // Both ends of this redundant internal control edge were replaced.
         EXPECT_TRUE(ControlEdges(*graph).empty());
+    } else if (expectedFusion && c.name == "t2_gamma_controls_root") {
+        // GE may bridge an external control edge with a NoOp during replacement.
+        const auto edges = ControlEdges(*graph);
+        for (const auto& node : graph->GetAllNodes()) {
+            if (Type(node) == "RmsNorm") {
+                ge::AscendString norm;
+                ASSERT_EQ(node.GetName(norm), ge::GRAPH_SUCCESS);
+                const std::string target = norm.GetString();
+                EXPECT_TRUE(edges.count({"gamma", target}) != 0 ||
+                            std::any_of(edges.begin(), edges.end(), [&](const auto& edge) {
+                                return edge.first == "gamma" && edges.count({edge.second, target}) != 0;
+                            }));
+            }
+        }
     } else {
         EXPECT_EQ(ControlEdges(*graph), originalControls);
     }
@@ -1145,6 +1211,26 @@ std::vector<Case> Cases()
         c.valid = valid;
         return c;
     };
+    auto t2Root = [&](const char* name, bool valid, int control, bool stream = false) {
+        auto& c = add(name, valid);
+        c.dtype = ge::DT_FLOAT16;
+        c.casts = 1;
+        c.rootControl = control;
+        c.rootStream = stream;
+        c.exposeRstd = true;
+    };
+#if GE_COMPILER_VERSION_NUM >= 90100000U
+    const bool canCheckT2 = ge::fusion::GraphFuseInspectorUtils::CanFuse != nullptr;
+#else
+    const bool canCheckT2 = false;
+#endif
+    t2Root("t2_gamma_controls_root", canCheckT2, 1);
+    t2Root("t2_root_controls_gamma_cycle", canCheckT2, 2);
+    t2Root("t2_root_separate_stream", canCheckT2, 0, true);
+    t2Root("t2_observed_root_controls_gamma", canCheckT2, 2);
+    cases.back().sharedCast = true;
+    cases.back().exposeRstd = false;
+    t2Root("t2_gamma_controls_square", false, 4);
     add("rsqrt");
     auto& reciprocal = add("sqrt_reciprocal");
     reciprocal.square = 1;
@@ -1178,18 +1264,98 @@ std::vector<Case> Cases()
     divide.exposeRstd = true;
     divide.control = true;
 
+    auto& mixed = add("t2_float_gamma");
+    mixed.dtype = ge::DT_BF16;
+    mixed.casts = 1;
+    mixed.gammaDtype = ge::DT_FLOAT;
+    mixed.exposeRstd = true;
+    mixed.inferSource = true;
+    auto& mixedLow = add("t4_mixed_low_gamma_reshape");
+    mixedLow.dtype = ge::DT_FLOAT16;
+    mixedLow.casts = 2;
+    mixedLow.gamma = {1, 64};
+    mixedLow.gammaDtype = ge::DT_BF16;
+    mixedLow.swaps = 8;
+    mixedLow.inferSource = true;
+    auto& gammaLeft = add("mixed_low_gamma_left_division", false);
+    gammaLeft.dtype = ge::DT_FLOAT16;
+    gammaLeft.gammaDtype = ge::DT_BF16;
+    gammaLeft.root = 4;
+    gammaLeft.casts = 2;
+    gammaLeft.swaps = 8;
+    gammaLeft.exposeRstd = true;
+    gammaLeft.inferSource = true;
+    auto& gammaRight = add("mixed_low_gamma_right_division");
+    gammaRight.dtype = ge::DT_FLOAT16;
+    gammaRight.gammaDtype = ge::DT_BF16;
+    gammaRight.root = 4;
+    gammaRight.casts = 2;
+    gammaRight.inferSource = true;
+    auto& scalarGamma = add("valid_broadcast_outside_reduction_suffix", false);
+    scalarGamma.gamma = {1};
+    auto& runtimeGamma = add("dynamic_gamma_static_tail", false);
+    runtimeGamma.gamma = {-1};
+    auto& differentLow = add("cannot_produce_requested_low_dtype", false);
+    differentLow.dtype = ge::DT_FLOAT16;
+    differentLow.casts = 1;
+    differentLow.normalizedCastType = ge::DT_BF16;
+    differentLow.gammaDtype = ge::DT_BF16;
+    auto& lossy = add("preserve_lossy_low_input_cast", false);
+    lossy.dtype = ge::DT_BF16;
+    lossy.rootCastType = ge::DT_FLOAT16;
+    lossy.casts = 1;
+    lossy.square = 2;
+    auto& shared = add("t2_shared_input_cast");
+    shared.dtype = ge::DT_FLOAT16;
+    shared.casts = 1;
+    shared.sharedCast = true;
+    auto& split = add("t4_both_input_casts_shared");
+    split.dtype = ge::DT_BF16;
+    split.casts = 2;
+    split.sharedCast = true;
+    split.sharedSquareCast = true;
+    split.exposeRstd = true;
+    auto& differentSource = add("t4_different_input_sources", false);
+    differentSource.dtype = ge::DT_FLOAT16;
+    differentSource.casts = 2;
+    differentSource.differentX = true;
+    auto& splitFp32 = add("t4_shared_square_cast_fp32_y");
+    splitFp32.dtype = ge::DT_FLOAT16;
+    splitFp32.gammaDtype = ge::DT_FLOAT;
+    splitFp32.casts = 2;
+    splitFp32.sharedSquareCast = true;
+    auto& lowScale = add("rstd_downcast", false);
+    lowScale.dtype = ge::DT_FLOAT16;
+    lowScale.casts = 1;
+    lowScale.downcastScale = true;
+
     auto& power = add("divide_power_fp32_gamma");
     power.root = 5;
     power.dtype = ge::DT_FLOAT16;
     power.casts = 3;
     power.eps = 0;
+    power.exposeWeighted = true;
 
     add("dynamic_prefix").dims = {-1, 64};
-    auto& dynamic = add("dynamic_tail");
+    auto& dynamic = add("dynamic_tail", false);
     dynamic.dims = {2, -1};
     dynamic.gamma = {-1};
     dynamic.root = 5;
+    auto& multiAxis = add("dynamic_reduction_with_static_last_dim", false);
+    multiAxis.dims = {2, -1, 64};
+    multiAxis.axes = {-2, -1};
+    multiAxis.tail = 2;
+    multiAxis.gamma = {64};
+    multiAxis.exposeRstd = true;
     add("reshape_gamma").gamma = {1, 64};
+    auto& shortGamma = add("reshape_gamma_to_two_axis_suffix");
+    shortGamma.dims = {2, 1, 64};
+    shortGamma.axes = {-2, -1};
+    shortGamma.tail = 2;
+    shortGamma.exposeRstd = true;
+    auto& batchGamma = add("gamma_includes_batch_outside_reduction", false);
+    batchGamma.gamma = {2, 64};
+    batchGamma.inferSource = true;
     add("keepdims_attr_false", false);
     add("non_tail_axis", false).axes = {0};
     add("runtime_epsilon", false).dynamicEpsilon = true;
