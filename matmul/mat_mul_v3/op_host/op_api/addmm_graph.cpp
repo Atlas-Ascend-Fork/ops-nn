@@ -67,6 +67,18 @@ static inline bool CheckNotNull(AclnnAddmmTensor& addmmTensor)
 }
 
 // 根据API定义，需要列出所能支持的所有dtype
+
+// alpha/beta 的零/一判定涉及两套精度，必须分别看：
+// 1) 选路判定以 aclScalar 的 double 权威值为准并做精确比较；epsilon 容差会把
+//    1e-8、1e-40 这类可表示的非零系数误判为 0，选中丢弃输入或填零的计算图。
+// 2) 乘法判定看实际下发给 kernel 的 float 乘子：Muls/Axpy 只接受 float，
+//    当 float 乘子恰为 1.0f 时乘法是恒等变换，走短路分支不影响数值。
+static inline bool IsZeroCoefficient(const aclScalar* coefficient) { return coefficient->ToDouble() == 0.0; }
+
+static inline bool IsUnitCoefficient(const aclScalar* coefficient) { return coefficient->ToDouble() == 1.0; }
+
+static inline bool IsIdentityMultiplier(const aclScalar* coefficient) { return coefficient->ToFloat() == 1.0f; }
+
 static const std::initializer_list<op::DataType> dtypeSupportList = {op::DataType::DT_FLOAT, op::DataType::DT_FLOAT16,
                                                                      op::DataType::DT_BF16};
 static const std::initializer_list<op::DataType> dtypeSupportListWithoutBf16 = {op::DataType::DT_FLOAT,
@@ -242,7 +254,7 @@ static const aclTensor* AddProcess(const aclTensor* mulOut, const aclTensor* mat
 
     // 进行Add计算
     const aclTensor* addOut = nullptr;
-    if (std::abs(alpha->ToFloat() - 1.0f) <= std::numeric_limits<float>::epsilon()) {
+    if (IsIdentityMultiplier(alpha)) {
         addOut = reinterpret_cast<void*>(l0op::AddInplace) != nullptr && !isInplace ?
                      l0op::AddInplace(mulOutCasted, matmulOutCasted, executor) :
                      l0op::Add(mulOutCasted, matmulOutCasted, executor);
@@ -260,7 +272,7 @@ static const aclTensor* MulsProcess(const aclTensor* mat, const aclScalar* scala
     const aclTensor* mulsOut = nullptr;
     auto matContiguous = l0op::Contiguous(mat, executor);
     CHECK_RET(matContiguous != nullptr, nullptr);
-    if (fabs(scalar->ToFloat() - 1.0f) <= numeric_limits<float>::epsilon()) {
+    if (IsIdentityMultiplier(scalar)) {
         mulsOut = matContiguous;
     } else {
         mulsOut = (reinterpret_cast<void*>(l0op::MulsInplace) != nullptr && isMulsInplace) ?
@@ -292,7 +304,7 @@ static const aclTensor* MatmulMulProcess(AclnnAddmmTensor& addmmTensor, int8_t c
     CHECK_RET(matmulOut != nullptr, nullptr);
 
     const aclTensor* mulOut = nullptr;
-    if (fabs(addmmTensor.alpha->ToFloat() - 1.0f) <= numeric_limits<float>::epsilon()) {
+    if (IsIdentityMultiplier(addmmTensor.alpha)) {
         mulOut = matmulOut;
     } else {
         mulOut = reinterpret_cast<void*>(l0op::MulsInplace) != nullptr ?
@@ -318,7 +330,7 @@ static const aclTensor* AddMatmulProcess(AclnnAddmmTensor& addmmTensor, int8_t c
     CHECK_RET(selfContiguous != nullptr, nullptr);
 
     const aclTensor* mulOut = nullptr;
-    if (fabs(addmmTensor.beta->ToFloat() - 1.0f) <= numeric_limits<float>::epsilon()) {
+    if (IsIdentityMultiplier(addmmTensor.beta)) {
         mulOut = selfContiguous;
     } else {
         mulOut = l0op::Muls(selfContiguous, addmmTensor.beta->ToFloat(), uniqueExecutor);
@@ -652,12 +664,13 @@ public:
                                isSupportNpuArch);
 
         const aclTensor* castOut = nullptr;
-        if (fabs(beta->ToFloat() - 0.0f) <= numeric_limits<float>::epsilon()) {
+        if (IsZeroCoefficient(beta)) {
             castOut = MatmulMulProcess(addmmTensor, cubeMathType, executor);
         } else if (useGemmFp32Add || useGemm16In32Out) {
             OP_LOGD("aclnnAddmmWeightNz run in ExecGemmV3WithAlphaBetaOp branch");
             castOut = ExecGemmV3WithAlphaBetaOp(self, mat1, mat2, alpha, beta, executor, enableGemm16In32Out);
-        } else if (NeedToConvertBias(self, mat1, mat2, beta, alpha) && check16In32Output(mat1, mat2, out)) {
+        } else if (IsUnitCoefficient(alpha) && IsUnitCoefficient(beta) &&
+                   NeedToConvertBias(self, mat1, mat2, beta, alpha) && check16In32Output(mat1, mat2, out)) {
             OP_LOGD("aclnnAddmmWeightNz run in NeedToConvertBias branch");
             auto biasMmOut = ExecMmOpWithBias(mat1, mat2, self, out, cubeMathType, executor, false, false);
             CHECK_RET(biasMmOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -798,8 +811,7 @@ static bool CheckFmmAddSupport(const aclTensor* self, const aclTensor* mat1, con
         return false;
     }
     // fmm 的 add 无缩放语义：仅覆盖 alpha==1 && beta==1 (out = self + mat1@mat2)
-    if (fabs(alpha->ToFloat() - 1.0f) > numeric_limits<float>::epsilon() ||
-        fabs(beta->ToFloat() - 1.0f) > numeric_limits<float>::epsilon()) {
+    if (!IsUnitCoefficient(alpha) || !IsUnitCoefficient(beta)) {
         return false;
     }
     // fmm x3 硬约束：self 必须已是完整 (M,N)，不支持 (n,)/(1,n) 广播（回退默认通路的广播链路）
@@ -912,8 +924,7 @@ std::shared_ptr<MatmulGraphImpl> CreateAddmmGraphImpl(const aclTensor* self, con
     }
 
     // alpha == 0 && beta == 0: neither input term participates in the result.
-    if (fabs(alpha->ToFloat()) <= numeric_limits<float>::epsilon() &&
-        fabs(beta->ToFloat()) <= numeric_limits<float>::epsilon()) {
+    if (IsZeroCoefficient(alpha) && IsZeroCoefficient(beta)) {
         return std::make_shared<AddmmAlpha0Beta0Graph>(mat1, mat2, self, out, alpha, beta, cubeMathType, executor);
     }
 
@@ -928,13 +939,13 @@ std::shared_ptr<MatmulGraphImpl> CreateAddmmGraphImpl(const aclTensor* self, con
     }
 
     // alpha == 0, 返回Beta self
-    if (fabs(alpha->ToFloat() - 0.0f) <= numeric_limits<float>::epsilon()) {
+    if (IsZeroCoefficient(alpha)) {
         matmulGraph = std::make_shared<AddmmAlpha0Graph>(mat1, mat2, self, out, alpha, beta, cubeMathType, executor);
         return matmulGraph;
     }
 
     // alpha != 0 && beta == 0
-    if (fabs(beta->ToFloat() - 0.0f) <= numeric_limits<float>::epsilon()) {
+    if (IsZeroCoefficient(beta)) {
         matmulGraph = std::make_shared<AddmmBeta0Graph>(mat1, mat2, self, out, alpha, beta, cubeMathType, executor);
         return matmulGraph;
     }
@@ -949,8 +960,7 @@ std::shared_ptr<MatmulGraphImpl> CreateAddmmGraphImpl(const aclTensor* self, con
 
     if (!isAclnnWeightNz) {
         MmOpInfo mmOpInfo;
-        if (fabs(alpha->ToFloat() - 1.0f) <= numeric_limits<float>::epsilon() &&
-            fabs(beta->ToFloat() - 1.0f) <= numeric_limits<float>::epsilon() && out->GetData() == self->GetData() &&
+        if (IsUnitCoefficient(alpha) && IsUnitCoefficient(beta) && out->GetData() == self->GetData() &&
             out->GetDataType() == op::DataType::DT_FLOAT && CheckGemmV3Support(mat1, mat2, mmOpInfo, cubeMathType)) {
             // 切换GemmV3算子条件：判断alpha和beta等于1 && self和out共地址 && shape属于支持范围 && 输出类型dtype=fp32
             matmulGraph = std::make_shared<AddmmGemmV3Graph>(mat1, mat2, self, out, alpha, beta, cubeMathType,
