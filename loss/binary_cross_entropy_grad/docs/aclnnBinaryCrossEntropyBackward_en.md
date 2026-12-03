@@ -248,6 +248,8 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
     </tbody>
     </table>
 
+> Note: When self is an empty tensor (any dimension of its shape is 0), the scenarios "The shape of out does not match the shape of self" and "gradOutput, target, and weightOptional fail to broadcast to the shape of self" in the table above are not validated — the API skips the shape-relationship checks and returns success early (see "Constraints - Empty tensor behavior").
+
 ## aclnnBinaryCrossEntropyBackward
 
 - **Parameters:**
@@ -302,7 +304,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
 - Input and output constraints:
   - Empty tensor behavior (differs by input role):
-    - When self is an empty tensor: the aclnn API returns success early without performing any computation, and the content of out remains uninitialized.
+    - When self is an empty tensor: the aclnn API skips all shape-relationship checks (the constraint that the shape of out is exactly the same as that of self, and the broadcast-to-self constraints for gradOutput/target/weightOptional, are not validated, and the corresponding 161002 scenarios in the error-code table are not triggered), sets workspaceSize to 0, and returns ACLNN_SUCCESS early without performing any computation; the content of out remains uninitialized.
     - When self is not empty while any of gradOutput/target/weightOptional is an empty tensor: rejected by the broadcast equality check (error code 161002).
     - In graph mode with reduction=mean and a zero-valued dimension in the output: an error is reported at the tiling stage.
   - The output dtype is consistent with self (independent of the dtypes of gradOutput/target/weightOptional).

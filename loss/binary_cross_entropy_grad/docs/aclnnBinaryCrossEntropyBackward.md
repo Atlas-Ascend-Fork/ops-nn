@@ -246,6 +246,8 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
     </tbody>
     </table>
 
+> 注：self为空Tensor（shape任一维为0）时，上表中"out的shape与self的shape不匹配"、"gradOutput、target和weightOptional的shape不能broadcast到self的shape"两场景不校验——接口跳过shape关系校验并提前返回成功，详见约束说明"空Tensor行为"。
+
 ## aclnnBinaryCrossEntropyBackward
 
 - **参数说明：**
@@ -300,7 +302,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackward(
 
 - 输入输出约束：
   - 空Tensor行为（依输入角色而不同）：
-    - self为空Tensor时：aclnn接口提前返回成功，不执行计算，out内容保持未初始化。
+    - self为空Tensor时：aclnn接口跳过全部shape关系校验（out与self的shape须完全相同的约束、gradOutput/target/weightOptional到self的broadcast约束均不校验，错误码表中对应161002场景不触发），置workspaceSize为0并提前返回ACLNN_SUCCESS，不执行计算，out内容保持未初始化。
     - self非空而gradOutput/target/weightOptional任一为空Tensor时：因broadcast等值校验失败被拒绝（错误码161002）。
     - 图模式reduction=mean且输出含0值维度时：tiling阶段报错。
   - 输出dtype与self保持一致（与gradOutput/target/weightOptional的dtype无关）。

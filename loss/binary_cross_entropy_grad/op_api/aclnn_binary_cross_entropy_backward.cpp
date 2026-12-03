@@ -225,6 +225,7 @@ aclnnStatus aclnnBinaryCrossEntropyBackwardGetWorkspaceSize(const aclTensor* gra
                                                             int64_t reduction, aclTensor* out, uint64_t* workspaceSize,
                                                             aclOpExecutor** executor)
 {
+    OP_CHECK_COMM_INPUT(workspaceSize, executor);
     L2_DFX_PHASE_1(aclnnBinaryCrossEntropyBackward, DFX_IN(gradOutput, self, target, weightOptional, reduction),
                    DFX_OUT(out));
 

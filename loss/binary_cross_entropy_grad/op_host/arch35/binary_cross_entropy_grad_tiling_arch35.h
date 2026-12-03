@@ -46,7 +46,7 @@ protected:
     ge::graphStatus CalcOutputDtype();
     ge::graphStatus CalcInputDtype();
     ge::graphStatus CheckInputShape();
-    float CalcMeanCof();
+    ge::graphStatus CalcMeanCof(float& meanCof);
     ge::graphStatus RunFp16BroadcastTiling(float meanCof);
     ge::graphStatus RunFp32BroadcastTiling(float meanCof);
 
