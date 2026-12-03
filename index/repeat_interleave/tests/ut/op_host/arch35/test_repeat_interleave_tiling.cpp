@@ -431,7 +431,7 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
                                   const std::vector<int64_t>& xStrides, const std::vector<int64_t>& repeatDims,
                                   const std::vector<int64_t>& yDims, int64_t axis, const NcTilingExpect& expect,
                                   const std::string& npuArch, ge::DataType xDtype = ge::DT_FLOAT16,
-                                  uint64_t expectedKey = 103U)
+                                  uint64_t expectedKey = 103U, ge::DataType repeatDtype = ge::DT_INT32)
 {
     string compileInfoString = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -478,7 +478,7 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
     repeatsStorageShape.MutableShape() = MakeShape(repeatDims);
     repeatsStorageShape.MutableStorageShape() = MakeShape(repeatDims);
     gert::TensorV2 repeatsTensor(repeatsStorageShape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
-                                 gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
+                                 gert::TensorPlacement::kOnHost, repeatDtype, nullptr, nullptr);
     std::vector<gert::TensorV2*> inputTensors = {&xTensor, &repeatsTensor};
 
     gert::StorageShape yShape;
@@ -510,7 +510,7 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
 
     ASSERT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tilingContext->GetTilingKey(), expectedKey);
-    if (expectedKey != 103U && expectedKey != 104U) {
+    if (expectedKey != 103U && expectedKey != 104U && expectedKey != 105U) {
         return;
     }
     auto rawTilingData = tilingContext->GetRawTilingData();
@@ -530,6 +530,10 @@ static void ExecuteNcViewTestCase(const std::vector<int64_t>& viewDims, const st
     EXPECT_EQ(tilingData->repeatScalarValue, -1);
     EXPECT_GT(tilingData->usedCoreNum, 0);
     EXPECT_GT(tilingData->copyBlockSize, 0);
+    if (expectedKey == 105U) {
+        constexpr int64_t vfLen = 256 / static_cast<int64_t>(sizeof(int32_t));
+        EXPECT_EQ(tilingData->repeatCapacity, (expect.axisLen + vfLen - 1) / vfLen * vfLen);
+    }
 }
 
 TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_SliceView_NonTailAxis_950)
@@ -584,6 +588,13 @@ TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K641)
 {
     NcTilingExpect expect{641, 16, 0, 1923, 1, {8, 0, 0}, {1, 0, 0}};
     ExecuteNcViewTestCase({641, 8}, {1282, 8}, {16, 1}, {641}, {1923, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K641_Int64Repeats)
+{
+    NcTilingExpect expect{641, 16, 0, 1923, 1, {8, 0, 0}, {1, 0, 0}};
+    ExecuteNcViewTestCase({641, 8}, {1282, 8}, {16, 1}, {641}, {1923, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U,
+                          ge::DT_INT64);
 }
 
 TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K872)
