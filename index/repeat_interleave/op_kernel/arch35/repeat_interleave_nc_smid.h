@@ -108,10 +108,9 @@ __aicore__ inline void RepeatInterleaveNcImpl<T, U, kPrefixKey>::Init(GM_ADDR x,
     pipe_.InitBuffer(dataQueue_, DOUBLE_BUFFER, xInCapacity * sizeof(T));
 
     if constexpr (kPrefixKey == SMID_PREFIX_KEY_UB_TABLE) {
-        const int64_t scanBytes = Ops::Base::CeilDiv(tilingData_.axisLen * static_cast<int64_t>(sizeof(int64_t)),
-                                                     MTE_ALIGN_BYTES) *
-                                      MTE_ALIGN_BYTES +
-                                  MTE_ALIGN_BYTES;
+        const int64_t vfLen = Ops::Base::GetVRegSize() / sizeof(int32_t);
+        const int64_t paddedLanes = Ops::Base::CeilDiv(tilingData_.axisLen, vfLen) * vfLen;
+        const int64_t scanBytes = paddedLanes * static_cast<int64_t>(sizeof(int64_t)) + MTE_ALIGN_BYTES;
         pipe_.InitBuffer(prefixScanTmpBuf_, static_cast<uint32_t>(scanBytes));
         if constexpr (!std::is_same_v<U, int64_t>) {
             pipe_.InitBuffer(prefixCastBuf_, static_cast<uint32_t>(scanBytes));

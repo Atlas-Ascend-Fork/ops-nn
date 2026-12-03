@@ -574,6 +574,24 @@ TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_MidRepeats_UbTable_LowerBound)
     ExecuteNcViewTestCase({128, 8}, {256, 8}, {16, 1}, {128}, {512, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U);
 }
 
+TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K300)
+{
+    NcTilingExpect expect{300, 16, 0, 900, 1, {8, 0, 0}, {1, 0, 0}};
+    ExecuteNcViewTestCase({300, 8}, {600, 8}, {16, 1}, {300}, {900, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K641)
+{
+    NcTilingExpect expect{641, 16, 0, 1923, 1, {8, 0, 0}, {1, 0, 0}};
+    ExecuteNcViewTestCase({641, 8}, {1282, 8}, {16, 1}, {641}, {1923, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U);
+}
+
+TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_UbTable_NonLaneMultiple_K872)
+{
+    NcTilingExpect expect{872, 16, 0, 2616, 1, {8, 0, 0}, {1, 0, 0}};
+    ExecuteNcViewTestCase({872, 8}, {1744, 8}, {16, 1}, {872}, {2616, 8}, 0, expect, "3510", ge::DT_FLOAT16, 105U);
+}
+
 TEST_F(RepeatInterleaveTilingAscendC, Nc_Claim_MidRepeats_UbTable_UpperBound)
 {
     NcTilingExpect expect{2047, 16, 0, 8188, 1, {8, 0, 0}, {1, 0, 0}};
