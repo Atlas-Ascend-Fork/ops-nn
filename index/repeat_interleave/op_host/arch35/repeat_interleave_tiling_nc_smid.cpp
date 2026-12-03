@@ -124,8 +124,11 @@ int64_t RepeatInterleaveTilingKernelNc::GetMaxInputElement()
     int64_t repeatBytes = repeatCapacity_ * repeatElemBytes_;
     int64_t scanBytes = 0;
     if (prefixMode_ == REPEAT_INTERLEAVE_SMID_TILING_KEY_PREFIX_UB) {
-        scanBytes = Ops::Base::CeilDiv(static_cast<int64_t>(axisLen_ * sizeof(int64_t)), UB_ALIGN) * UB_ALIGN +
-                    UB_ALIGN;
+        const int64_t vfLen = static_cast<int64_t>(Ops::Base::GetVRegSize(context_)) / sizeof(int32_t);
+        const int64_t paddedLanes = Ops::Base::CeilDiv(axisLen_, vfLen) * vfLen;
+        repeatCapacity_ = std::max(repeatCapacity_, paddedLanes);
+        repeatBytes = repeatCapacity_ * repeatElemBytes_;
+        scanBytes = paddedLanes * static_cast<int64_t>(sizeof(int64_t)) + UB_ALIGN;
         if (repeatElemBytes_ != sizeof(int64_t)) {
             scanBytes *= 2;
         }
