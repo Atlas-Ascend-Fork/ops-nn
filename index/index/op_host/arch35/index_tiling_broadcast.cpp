@@ -73,10 +73,10 @@ static bool IsXContinuous(gert::TilingContext* context)
 
 static bool IsIndicesContinuous(gert::TilingContext* context, uint32_t indicesNum)
 {
+    if (!context->InputIsView(BC_INDICES_IDX)) {
+        return true;
+    }
     for (uint32_t j = 0; j < indicesNum; ++j) {
-        if (!context->InputIsView(BC_INDICES_IDX + j)) {
-            continue;
-        }
         auto* indexStride = context->GetDynamicInputStride(BC_INDICES_IDX, j);
         if (indexStride == nullptr || indexStride->GetDimNum() == 0) {
             continue;
@@ -113,6 +113,31 @@ bool IndexBroadcastTiling::IsCapable()
     return true;
 }
 
+uint32_t IndexBroadcastTiling::ParamsDtypeImprove(uint32_t lastDimSize, uint32_t dataTypeBytes)
+{
+    uint32_t lastAxisByte = lastDimSize * dataTypeBytes;
+    if ((dataTypeBytes < DTYPE_SIZE_B128) && ((lastAxisByte % DTYPE_SIZE_B128) == 0)) {
+        OP_LOGD("IndexBroadcast", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B128", lastAxisByte);
+        return DTYPE_SIZE_B128 / dataTypeBytes;
+    }
+
+    if ((dataTypeBytes < DTYPE_SIZE_B64) && ((lastAxisByte % DTYPE_SIZE_B64) == 0)) {
+        OP_LOGD("IndexBroadcast", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B64", lastAxisByte);
+        return DTYPE_SIZE_B64 / dataTypeBytes;
+    }
+
+    if ((dataTypeBytes < DTYPE_SIZE_B32) && ((lastAxisByte % DTYPE_SIZE_B32) == 0)) {
+        OP_LOGD("IndexBroadcast", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B32", lastAxisByte);
+        return DTYPE_SIZE_B32 / dataTypeBytes;
+    }
+
+    if ((dataTypeBytes < DTYPE_SIZE_B16) && ((lastAxisByte % DTYPE_SIZE_B16) == 0)) {
+        OP_LOGD("IndexBroadcast", "ParamsDtypeImprove lastAxisByte %u, improve to DTYPE_SIZE_B16", lastAxisByte);
+        return DTYPE_SIZE_B16 / dataTypeBytes;
+    }
+    return 0;
+}
+
 uint64_t IndexBroadcastTiling::UpdateTilingData()
 {
     gert::Shape indexFlag;
@@ -124,8 +149,22 @@ uint64_t IndexBroadcastTiling::UpdateTilingData()
         nonTailIndex = nonTailIndex || (!indexFlag[inputDimNum_ - 1]);
     }
     if (nonTailIndex) {
-        uint64_t factor = ImproveLastAxisDtype(inputShapes_, inputDimNum_, inputLength_, outputLength_);
-        if (factor != 1) {
+        uint64_t dataTypeBytes = GenXDtype();
+        if (dataTypeBytes == 0UL) {
+            auto firstInput = context_->GetInputDesc(0);
+            if (firstInput != nullptr) {
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    "IndexBroadcast", "x", Ops::Base::ToString(firstInput->GetDataType()).c_str(),
+                    "x dtype not supported, must be in [DT_INT64, DT_INT32, DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT8, "
+                    "DT_UINT8, DT_BOOL, DT_COMPLEX64]");
+            }
+            return 0;
+        }
+        uint64_t factor = ParamsDtypeImprove(inputShapes_[inputDimNum_ - 1], dataTypeBytes);
+        if (factor) {
+            inputLength_ /= factor;
+            outputLength_ /= factor;
+            inputShapes_[inputDimNum_ - 1] /= factor;
             return factor;
         }
     }
@@ -138,7 +177,7 @@ ge::graphStatus IndexBroadcastTiling::ComputeBroadcastInfo()
     for (uint32_t j = 0; j < indicesNum_; ++j) {
         auto curShape = context_->GetDynamicInputShape(BC_INDICES_IDX, j);
         OP_CHECK_NULL_WITH_CONTEXT(context_, curShape);
-        indexShapes[j] = GetIndexShape(curShape, context_->InputIsView(BC_INDICES_IDX + j));
+        indexShapes[j] = curShape->GetStorageShape();
         broadcastDimNum_ = std::max(broadcastDimNum_, static_cast<uint32_t>(indexShapes[j].GetDimNum()));
     }
     OP_CHECK_IF(
@@ -197,7 +236,7 @@ ge::graphStatus IndexBroadcastTiling::GetShapeAttrsInfo()
 
     auto const inShape = context_->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inShape);
-    auto const inShapeVal = GetIndexShape(inShape, context_->InputIsView(0));
+    auto const inShapeVal = inShape->GetStorageShape();
     inputLength_ = inShapeVal.GetShapeSize();
     inputDimNum_ = inShapeVal.GetDimNum();
     for (size_t i = 0; i < static_cast<size_t>(inputDimNum_); ++i) {

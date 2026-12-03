@@ -22,12 +22,6 @@
 
 namespace optiling {
 
-// view 输入按逻辑 shape 计算，避免把底层 storage 形状误用于索引与输出大小。
-inline const gert::Shape& GetIndexShape(const gert::StorageShape* shape, bool isView)
-{
-    return isView ? shape->GetShape() : shape->GetStorageShape();
-}
-
 struct IndexCompileInfo {
     int32_t task_align;
     int32_t core_num;
@@ -128,13 +122,6 @@ protected:
     }
 
 protected:
-    // 按末轴字节对齐尝试提升分块因子（优先 16B，其次 8/4/2B），返回提升倍数，0 表示无需提升
-    uint64_t ParamsDtypeImprove(uint64_t lastDimSize, uint64_t dataTypeBytes);
-
-    // 校验 x dtype 并按末轴对齐提升分块因子；返回 0 表示 dtype 非法，>1 为提升倍数，1 表示无需提升
-    uint64_t ImproveLastAxisDtype(uint64_t* inputShapes, uint32_t inputDimNum, uint64_t& inputLength,
-                                  uint64_t& outputLength);
-
     static constexpr uint64_t DTYPE_SIZE_B8 = 1;
     static constexpr uint64_t DTYPE_SIZE_B16 = 2;
     static constexpr uint64_t DTYPE_SIZE_B32 = 4;

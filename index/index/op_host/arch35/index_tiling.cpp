@@ -25,57 +25,6 @@ using Ops::NN::Optiling::TilingRegistry;
 
 namespace optiling {
 
-uint64_t IndexTilingCommon::ParamsDtypeImprove(uint64_t lastDimSize, uint64_t dataTypeBytes)
-{
-    if (dataTypeBytes == 0) {
-        return 0;
-    }
-    uint64_t inputOffset = 0;
-    if (context_->InputIsView(0)) {
-        const int64_t signedOffset = context_->GetInputOffset(0);
-        if (signedOffset < 0) {
-            return 0;
-        }
-        inputOffset = static_cast<uint64_t>(signedOffset);
-    }
-
-    // Compare offsets in element units to avoid overflow from offset or last-dim byte multiplication.
-    for (const uint64_t width : {DTYPE_SIZE_B128, DTYPE_SIZE_B64, DTYPE_SIZE_B32, DTYPE_SIZE_B16}) {
-        if (dataTypeBytes >= width) {
-            continue;
-        }
-        const uint64_t factor = width / dataTypeBytes;
-        if (factor != 0 && lastDimSize % factor == 0 && inputOffset % factor == 0) {
-            OP_LOGD(context_->GetNodeName(), "ParamsDtypeImprove lastDimSize %lu, improve to %lu", lastDimSize, width);
-            return factor;
-        }
-    }
-    return 0;
-}
-
-uint64_t IndexTilingCommon::ImproveLastAxisDtype(uint64_t* inputShapes, uint32_t inputDimNum, uint64_t& inputLength,
-                                                 uint64_t& outputLength)
-{
-    uint64_t dataTypeBytes = GenXDtype();
-    if (dataTypeBytes == 0UL) {
-        auto firstInput = context_->GetInputDesc(0);
-        if (firstInput != nullptr) {
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                context_->GetNodeName(), "x", Ops::Base::ToString(firstInput->GetDataType()).c_str(),
-                "x dtype not supported, must be in [DT_INT64, DT_INT32, DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT8, "
-                "DT_UINT8, DT_BOOL, DT_COMPLEX64]");
-        }
-        return 0;
-    }
-    uint64_t factor = ParamsDtypeImprove(inputShapes[inputDimNum - 1], dataTypeBytes);
-    if (factor) {
-        inputLength /= factor;
-        outputLength /= factor;
-        inputShapes[inputDimNum - 1] /= factor;
-    }
-    return factor ? factor : 1;
-}
-
 static ge::graphStatus Tiling4Index(gert::TilingContext* context)
 {
     OP_LOGD("Index", "Tiling4Index rt2.0 is running.");

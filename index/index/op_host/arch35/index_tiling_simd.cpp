@@ -44,7 +44,7 @@ ge::graphStatus IndexTilingSimd::CheckShapeInfo()
 {
     auto xInputShape = context_->GetInputShape(X_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xInputShape);
-    inputShapes_ = Ops::NN::OpTiling::EnsureNotScalar(GetIndexShape(xInputShape, context_->InputIsView(X_INPUT_IDX)));
+    inputShapes_ = Ops::NN::OpTiling::EnsureNotScalar(xInputShape->GetStorageShape());
     auto maskInputShape = context_->GetInputShape(MASK_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, maskInputShape);
     maskShape_ = Ops::NN::OpTiling::EnsureNotScalar(maskInputShape->GetStorageShape());
@@ -70,8 +70,7 @@ ge::graphStatus IndexTilingSimd::GetShapeDtypeSize()
         } else {
             auto curIndexShape = context_->GetDynamicInputShape(INDICES_IDX, i);
             OP_CHECK_NULL_WITH_CONTEXT(context_, curIndexShape);
-            auto indexShape = Ops::NN::OpTiling::EnsureNotScalar(
-                GetIndexShape(curIndexShape, context_->InputIsView(INDICES_IDX + i)));
+            auto indexShape = Ops::NN::OpTiling::EnsureNotScalar(curIndexShape->GetStorageShape());
             indexSize_ = indexShape.GetShapeSize();
         }
     }
