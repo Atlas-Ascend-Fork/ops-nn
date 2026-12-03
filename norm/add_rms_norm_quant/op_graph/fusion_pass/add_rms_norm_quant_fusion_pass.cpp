@@ -22,7 +22,7 @@ using ge::es::EsTensorHolder;
 using namespace ge::fusion;
 
 const std::string kPass = "AddRmsNormQuantFusionPass";
-const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202", "5102"};
 
 constexpr int64_t kLastDimAlignment = 16;
 constexpr float kDefaultEpsilon = 1e-5f;

@@ -29,7 +29,7 @@ using ge::es::EsGraphBuilder;
 using ge::es::EsTensorHolder;
 using namespace ge::fusion;
 
-const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202"};
+const std::set<std::string> kSupportedNpuArchs = {"3510", "9201", "9202", "5102"};
 
 constexpr float kDefaultEpsilon = 1e-5f;
 
