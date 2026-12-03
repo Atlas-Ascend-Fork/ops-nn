@@ -1,4 +1,3 @@
-import torch
 #!/usr/bin/env python3
 # -*- coding: UTF-8 -*-
 # ----------------------------------------------------------------------------
@@ -11,6 +10,7 @@ import torch
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+import torch
 
 __golden__ = {
     "aclnn": {
