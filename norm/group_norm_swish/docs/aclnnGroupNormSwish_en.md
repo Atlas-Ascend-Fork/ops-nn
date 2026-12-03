@@ -1,26 +1,26 @@
 # aclnnGroupNormSwish
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:10:37.593Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:29:10.169Z pushedAt=2026-11-25T07:56:35.583Z nl=2 -->
 
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-- <term>Ascend 950PR&950DT products</term>: Supports
+- <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supports
+- <term>Atlas A3 products</term>: Supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supports
+- <term>Atlas A2 products</term>: Supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Does not support
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Does not support
+- <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Does not support
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
@@ -49,9 +49,9 @@
 
     When activateSwish is True, Swish is calculated. In this case, x in the Swish formula is the out obtained by the GroupNorm formula.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnGroupNormSwishGetWorkspaceSize" API to obtain the workspace size required for the calculation and the executor that contains the operator calculation process, and then call the "aclnnGroupNormSwish" API to perform the calculation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnGroupNormSwishGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation flow, and then call the "aclnnGroupNormSwish" API to execute the computation.
 
 ```c++
 aclnnStatus aclnnGroupNormSwishGetWorkspaceSize(
@@ -106,8 +106,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>x (aclTensor*)</td>
        <td>Input</td>
-       <td>Target tensor for group normalization, corresponding to x in the Formula of yOut.</td>
-       <td><ul><li>Does not support empty tensor.</li><li>Supports 2D to 8D dimensions. Dimension 0 is N, and dimension 1 is C. Dimensions 0 and 1 of x must be greater than 0, and dimension 1 must be divisible by group.</li></ul></td>
+       <td>Target tensor to be group-normalized, which is x in the yOut Formula.</td>
+       <td><ul><li>Empty tensors are not supported.</li><li>Dimensions from 2D to 8D are supported. The 0th dimension is N and the 1st dimension is C. The 0th and 1st dimensions of x must be greater than 0, and the 1st dimension must be divisible by group.</li></ul></td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
        <td>2-8</td>
@@ -116,8 +116,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>gamma (aclTensor*)</td>
        <td>Input</td>
-       <td>gamma parameter in group normalization, corresponding to γ in the Formula of yOut.</td>
-       <td><ul><li>Does not support empty tensors.</li><li>The number of elements must be the same as that of dimension 1 of input x. The data types of gamma and beta must be the same and must be the same as that of x or FLOAT.</li></ul></td>
+       <td>The gamma parameter in group normalization, which is γ in the yOut Formula.</td>
+       <td><ul><li>Empty tensors are not supported.</li><li>The number of elements must match the 1st dimension of input x. The data types of gamma and beta must be consistent, and the data type must be the same as x or FLOAT.</li></ul></td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
        <td>1</td>
@@ -126,11 +126,11 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>beta (aclTensor*)</td>
        <td>Input</td>
-       <td>beta parameter in group normalization, β in the yOut Formula.</td>
-       <td><ul><li>Does not support empty tensors.</li><li>The number of elements must be the same as that of dimension 1 of input x. The data types of gamma and beta must be the same and must be the same as that of x or FLOAT.</li></ul></td>
+       <td>The beta parameter in group normalization, which is β in the yOut Formula.</td>
+       <td><ul><li>Empty tensors are not supported.</li><li>The number of elements must match the 1st dimension of input x. The data types of gamma and beta must be consistent, and the data type must be the same as x or FLOAT.</li></ul></td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
-       <td>2</td>
+       <td>1</td>
        <td>√</td>
       </tr>
       <tr>
@@ -147,7 +147,7 @@ aclnnStatus aclnnGroupNormSwish(
        <td>dataFormatOptional (char*)</td>
        <td>Input</td>
        <td>Data format.</td>
-       <td>Recommended value: NCHW.</td>
+       <td>Only NCHW is supported. The 0th dimension is N and the 1st dimension is C.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -156,8 +156,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>eps (double)</td>
        <td>Input</td>
-       <td>Offset that prevents division by zero. eps in the calculation formulas of yOut and rstdOut.</td>
-       <td>Recommended value: 1e-5.</td>
+       <td>Offset to prevent division by zero, which is the eps value in the yOut and rstdOut Formulas.</td>
+       <td>Recommended value: 1e-5. After conversion to float, it must be a finite value and not less than 0. Positive zero and negative zero are allowed.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -166,8 +166,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>activateSwish (bool)</td>
        <td>Input</td>
-       <td>Whether swish calculation is supported.</td>
-       <td>If set to true, the swish calculation is performed after the group normalization calculation.</td>
+       <td>Whether swish computation is supported.</td>
+       <td>If set to true, swish computation continues after groupnorm computation.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -176,8 +176,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>swishScale (double)</td>
        <td>Input</td>
-       <td>The scale value used in the Swish calculation.</td>
-       <td>Recommended value: 1.0.</td>
+       <td>The scale value for Swish computation.</td>
+       <td>Recommended value: 1.0. When activateSwish is true, it must be a finite value after conversion to float.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnGroupNormSwish(
        <td>yOut (aclTensor*)</td>
        <td>Output</td>
        <td>Group normalization result.</td>
-       <td>Data type and shape are the same as those of x.</td>
+       <td>The data type and shape are the same as x.</td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
        <td>2-8</td>
@@ -196,8 +196,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>meanOut (aclTensor*)</td>
        <td>Output</td>
-       <td>meanOut in the formula.</td>
-       <td>The data type is the same as gamma. The shape is (N, numGroups), where N indicates the size of dimension 0 of x, and numGroups is a calculation input, indicating that dimension 1 of input x is divided into group groups.</td>
+       <td>meanOut in the Formula.</td>
+       <td>The data type is the same as gamma, and the shape is (N, numGroups), where N indicates the size of the 0th dimension of x, and numGroups is the compute input, indicating that the 1st dimension of input x is divided into group groups.</td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
        <td>2</td>
@@ -206,8 +206,8 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>rstdOut (aclTensor*)</td>
        <td>Output</td>
-       <td>The reciprocal of the standard deviation after grouping x.</td>
-       <td>Same data type as gamma. The shape is (N, numGroups), where N is the size of dimension 0 of x, and numGroups is the calculation input, indicating that dimension 1 of input x is divided into group groups.</td>
+       <td>Reciprocal of the standard deviation of x after grouping.</td>
+       <td>The data type is the same as gamma, and the shape is (N, numGroups), where N indicates the size of the 0th dimension of x, and numGroups is the compute input, indicating that the 1st dimension of input x is divided into group groups.</td>
        <td>FLOAT16, FLOAT, BFLOAT16</td>
        <td>ND</td>
        <td>2</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>workspaceSize (uint64_t*)</td>
        <td>Output</td>
-       <td>Returns the workspace size to be applied on the Device side.</td>
+       <td>Returns the workspace size to be allocated on the Device side.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -226,7 +226,7 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>executor (aclOpExecutor**)</td>
        <td>Output</td>
-       <td>Returns the op executor, which contains the operator calculation process.</td>
+       <td>Returns the op executor, which includes the operator computation flow.</td>
        <td>-</td>
        <td>-</td>
        <td>-</td>
@@ -257,12 +257,41 @@ aclnnStatus aclnnGroupNormSwish(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Returned when x, gamma, beta, yOut, meanOut, or rstdOut is a null pointer.</td>
+      <td>When the passed x, gamma, beta, yOut, meanOut, or rstdOut is a null pointer.</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_PARAM_INVALID</td>
-      <td>161002</td>
-      <td>The data types of x, gamma, beta, yOut, meanOut, and rstdOut are not in the supported range.</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
+      <td>The data type of x, gamma, beta, yOut, meanOut, or rstdOut is not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>The data type combination of the input and output parameters does not meet the support requirement. gamma and beta must be consistent, and must be the same as x or FLOAT. yOut must be consistent with x, and meanOut and rstdOut must be consistent with gamma.</td>
+    </tr>
+    <tr>
+      <td rowspan="8">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="8">561002</td>
+      <td>The dimension of the input or output parameter is not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>The shapes of the input and output parameters are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The 0th or 1st dimension of x is 0, which does not meet the requirement.</td>
+    </tr>
+    <tr>
+      <td>The 1st dimension (C) of x cannot be divided by numGroups.</td>
+    </tr>
+    <tr>
+      <td>numGroups is less than or equal to 0.</td>
+    </tr>
+    <tr>
+      <td>After conversion to float, eps becomes a non-finite value (NaN or Inf) or is less than 0.</td>
+    </tr>
+    <tr>
+      <td>When activateSwish is true, swishScale becomes a non-finite value (NaN or Inf) after conversion to float.</td>
+    </tr>
+    <tr>
+      <td>dataFormatOptional is not NCHW.</td>
     </tr>
   </tbody></table>
 
@@ -281,22 +310,22 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>workspace</td>
        <td>Input</td>
-       <td>Workspace memory address applied on the Device side.</td>
+       <td>Workspace memory address allocated on the Device side.</td>
       </tr>
       <tr>
        <td>workspaceSize</td>
        <td>Input</td>
-       <td>Workspace size applied on the Device side, obtained by the first-phase API aclnnGroupNormSwishGetWorkspaceSize.</td>
+       <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnGroupNormSwishGetWorkspaceSize.</td>
       </tr>
       <tr>
        <td>executor</td>
        <td>Input</td>
-       <td>Op executor, which contains the operator calculation flow.</td>
+       <td>Op executor, which includes the operator computation flow.</td>
       </tr>
       <tr>
        <td>stream</td>
        <td>Input</td>
-       <td>Stream for executing tasks.</td>
+       <td>Stream that specifies the task to be executed.</td>
       </tr>
   </tbody></table>
 
@@ -306,12 +335,14 @@ aclnnStatus aclnnGroupNormSwish(
 
 ## Constraints
 
+- Data Format
+  - Use the ND format as specified in the parameter table. This API does not guarantee to return an error for all non-ND format input parameters. A successful return does not mean that the format is supported.
 - Deterministic computation
   - aclnnGroupNormSwish defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -340,7 +371,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate for resource initialization
+  // Boilerplate: initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -354,35 +385,35 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to apply for memory on the device side.
+  // Call aclrtMalloc to allocate device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host-side data to device-side memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create an aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Boilerplate) Device/stream initialization. For details, see the acl API guide.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
-  // Handle the check as needed.
+  // Handle check based on your needs.
   CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-  // 2. Construct the input and output. The construction needs to be customized based on the API.
+  // 2. Construct inputs and outputs. Custom construction is required based on the API.
   std::vector<int64_t> xShape = {2, 3, 4};
   std::vector<int64_t> gammaShape = {3};
   std::vector<int64_t> betaShape = {3};
@@ -434,13 +465,13 @@ int main() {
   ret = CreateAclTensor(rstdOutHostData, rstdOutShape, &rstdOutDeviceAddr, aclDataType::ACL_FLOAT, &rstdOut);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Change it to the specific API.
+  // 3. Call the CANN operator library API. Modify it to the specific API.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnGroupNormSwish.
   ret = aclnnGroupNormSwishGetWorkspaceSize(x, gamma, beta, numGroups, dataFormatOptional, eps, activateSwish, scale, yOut, meanOut, rstdOut, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNormSwishGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -449,10 +480,10 @@ int main() {
   // Call the second-phase API of aclnnGroupNormSwish.
   ret = aclnnGroupNormSwish(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNormSwish failed. ERROR: %d\n", ret); return ret);
-  // 4. (boilerplate) Synchronously wait for the task to complete.
+  // 4. (Boilerplate) Synchronize and wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-  // 5. Obtain the output values, and copy the results on the device side to the host side. Modify the code according to the definition of the specific API.
+  // 5. Obtain the output value and copy the result from the device-side memory to the host side. Modify it based on the specific API definition.
   auto size = GetShapeSize(outShape);
   std::vector<float> outResultData(size, 0);
   ret = aclrtMemcpy(outResultData.data(), outResultData.size() * sizeof(outResultData[0]), outDeviceAddr, size * sizeof(float),
@@ -480,7 +511,7 @@ int main() {
     LOG_PRINT("rstdResultData[%ld] is: %f\n", i, rstdResultData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar, which needs to be modified based on the actual API definition.
+  // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
   aclDestroyTensor(x);
   aclDestroyTensor(gamma);
   aclDestroyTensor(beta);
@@ -488,7 +519,7 @@ int main() {
   aclDestroyTensor(meanOut);
   aclDestroyTensor(rstdOut);
 
-  // 7. Release device resources, which needs to be modified based on the actual API definition.
+  // 7. Release device resources. Modify it based on the specific API definition.
   aclrtFree(xDeviceAddr);
   aclrtFree(gammaDeviceAddr);
   aclrtFree(betaDeviceAddr);

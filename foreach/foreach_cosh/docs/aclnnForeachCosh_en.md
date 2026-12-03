@@ -1,6 +1,6 @@
 # aclnnForeachCosh
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T22:18:20.597Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:55:45.564Z pushedAt=2026-11-25T07:56:35.317Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,28 +25,26 @@
 
 ## Function
 
-- Description: Performs the hyperbolic cosine function operation element-wise.
+- Description: Computes the hyperbolic cosine element-wise.
 - Formula:
 
   $$
   x = [{x_0}, {x_1}, ... {x_{n-1}}]\\
-
   y = [{y_0}, {y_1}, ... {y_{n-1}}]\\
-
   $$
 
   $$
   {\rm y}_i = \cosh(x_i) (i=0,1,...n-1)
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnForeachCoshGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnForeachCosh" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnForeachCoshGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process. Then call the "aclnnForeachCosh" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnForeachCoshGetWorkspaceSize(
   const aclTensorList *x,
-  aclTensorList       *out,
+  aclTensorList *out,
   uint64_t            *workspaceSize,
   aclOpExecutor      **executor)
 ```
@@ -82,14 +80,14 @@ aclnnStatus aclnnForeachCosh(
         <th>Data Type</th>
         <th>Data Format</th>
         <th>Dimension (shape)</th>
-        <th>non-contiguous Tensor</th>
+        <th>Non-contiguous Tensor</th>
       </tr></thead>
     <tbody>
     <tr>
       <td>x (aclTensorList*)</td>
       <td>Input</td>
-      <td>Input tensor list for the hyperbolic cosine computation, corresponding to `x` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
+      <td>Indicates the input tensor list for the hyperbolic cosine function operation, corresponding to `x` in the formula.</td>
+      <td><ul><li>Supports empty Tensor.</li><li>The data type of all Tensors in this parameter must be consistent.</li><li>The upper limit of the number of TensorList members is 256.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -98,17 +96,17 @@ aclnnStatus aclnnForeachCosh(
     <tr>
       <td>out (aclTensorList*)</td>
       <td>Output</td>
-      <td>Output tensor list for the hyperbolic cosine computation, corresponding to `y` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter must have the same data type.</li><li>The data type and data format are the same as those of input parameter `x`, and the shape size is greater than or equal to the shape size of `x`.</li></ul></td>
+      <td>Indicates the output tensor list of the hyperbolic cosine function operation, corresponding to `y` in the formula.</td>
+      <td><ul><li>Supports empty Tensor.</li><li>The data type of all Tensors in this parameter must be consistent.</li><li>The data type and data format are consistent with the data type and data format of the input parameter `x`. The number of list members of `x` and `out` must be equal. The shape of each member must be exactly equal to the shape of the corresponding member of the input parameter `x`.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device.</td>
+      <td>Returns the workspace size to be requested on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -118,7 +116,7 @@ aclnnStatus aclnnForeachCosh(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor that contains the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -150,26 +148,33 @@ aclnnStatus aclnnForeachCosh(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x or out is a null pointer.</td>
+      <td>The passed x or out list pointer is null.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>The data type of x or out is out of the supported range.</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
+      <td>The data type of x or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of x and out are inconsistent.</td>
+      <td>The data type of x and out is inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
-      <td>The shapes of x and out do not meet the constraints.</td>
+      <td>The number of members of x and out is inconsistent.</td>
     </tr>
     <tr>
-      <td>The data types of the tensors in x or out are inconsistent.</td>
+      <td>The shape of x and out does not satisfy the constraints.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of the tensors in x or out exceeds 8.</td>
+      <td>The data type of the Tensors in x or out is inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The dimension of the Tensors in x or out exceeds 8 dimensions.</td>
+    </tr>
+    <tr>
+      <td>A null pointer exists in the list members of x or out.</td>
+    </tr>
+    <tr>
+      <td>x or out uses a private data format.</td>
     </tr>
   </tbody></table>
 
@@ -192,22 +197,22 @@ aclnnStatus aclnnForeachCosh(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Memory address of the workspace on the device.</td>
+      <td>The workspace memory address requested on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace on the device, obtained by calling the first-phase API aclnnForeachCoshGetWorkspaceSize.</td>
+      <td>The workspace size requested on the Device side, obtained by the first-phase API aclnnForeachCoshGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor containing the operator computation flow.</td>
+      <td>The op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Specifies the Stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
@@ -220,10 +225,14 @@ aclnnStatus aclnnForeachCosh(
 
 - Deterministic computation:
   - aclnnForeachCosh defaults to a deterministic implementation.
+- Empty TensorList: When the number of members of `x` and `out` is 0, it is treated as no operation. The first-phase API returns success with `workspaceSize=0`, and no output is written.
+- Dimension: Each Tensor in `x` and `out` supports 0-8 dimensions. If the dimension exceeds 8, 161002 is returned.
+- The upper limit of TensorList members is 256.
+- Data format: ND, NCHW, NHWC, HWCN, NDHWC, and NCDHW are supported. A private format returns 161002.
 
-## Example
+## Examples
 
-The sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -253,7 +262,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 
 int Init(int32_t deviceId, aclrtStream *stream)
 {
-    // Boilerplate, resource initialization.
+    // Boilerplate: initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -267,34 +276,34 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate memory on the device.
+  // Call aclrtMalloc to request device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy host data to the device memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensors.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call aclCreateTensor to create an aclTensor.
+  // Call the aclCreateTensor API to create aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API reference.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on the actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the input and output as required by the API.
+  // 2. Construct the input and output. Customize the construction based on the API definition.
   std::vector<int64_t> selfShape1 = {2, 3};
   std::vector<int64_t> selfShape2 = {1, 3};
   std::vector<int64_t> outShape1 = {2, 3};
@@ -333,13 +342,13 @@ int main() {
   std::vector<aclTensor*> tempOutput{out1, out2};
   aclTensorList* tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
 
-  // 3. Call the CANN operator library API. Change it to the specific API name.
+  // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnForeachCosh.
   ret = aclnnForeachCoshGetWorkspaceSize(tensorListInput, tensorListOutput, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachCoshGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Request device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -349,11 +358,11 @@ int main() {
   ret = aclnnForeachCosh(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachCosh failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize and wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value and copy the result from device memory to the host. Modify it according to the specific API definition.
+  // 5. Obtain the output value and copy the result on the device-side memory to the host side. Modify it based on the specific API definition.
   auto size = GetShapeSize(outShape1);
   std::vector<float> out1Data(size, 0);
   ret = aclrtMemcpy(out1Data.data(), out1Data.size() * sizeof(out1Data[0]), out1DeviceAddr,
@@ -372,11 +381,11 @@ int main() {
     LOG_PRINT("out2 result[%ld] is: %f\n", i, out2Data[i]);
   }
 
-  // 6. Destroy the aclTensor. Modify it according to the specific API definition.
+  // 6. Release aclTensor. Modify it based on the specific API definition.
   aclDestroyTensorList(tensorListInput);
   aclDestroyTensorList(tensorListOutput);
 
-  // 7. Release device resources. Modify it according to the specific API definition.
+  // 7. Release device resources. Modify it based on the specific API definition.
   aclrtFree(input1DeviceAddr);
   aclrtFree(input2DeviceAddr);
   aclrtFree(out1DeviceAddr);

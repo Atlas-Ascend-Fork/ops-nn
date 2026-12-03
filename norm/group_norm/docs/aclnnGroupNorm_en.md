@@ -1,6 +1,6 @@
 # aclnnGroupNorm
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:05:38.673Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:28:00.210Z pushedAt=2026-11-25T07:56:35.575Z nl=2 -->
 
 ## Applicable Products
 
@@ -42,9 +42,9 @@
   rstdOut = \frac{1}{\sqrt{Var[x] + eps}}
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the `aclnnGroupNormGetWorkspaceSize` API to obtain the workspace size required for the calculation and the executor that contains the operator computation process, and then call the `aclnnGroupNorm` API to execute the calculation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call `aclnnGroupNormGetWorkspaceSize` to obtain the workspace size required for computation and the executor that contains the operator computation process. Then call `aclnnGroupNorm` to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnGroupNormGetWorkspaceSize(
@@ -99,8 +99,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>self (aclTensor*)</td>
       <td>Input</td>
-      <td>Input for the normalization calculation, corresponding to `x` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li></ul></td>
+      <td>The input for normalization computation, corresponding to `x` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -109,8 +109,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>gamma (aclTensor*)</td>
       <td>Input</td>
-      <td>Scaling factor (weight) for the normalization calculation, corresponding to `γ` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>Same data type as self.</li><li>Same number of elements as C.</li></ul></td>
+      <td>The scaling factor (weight) for normalization computation, corresponding to `γ` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>Optional input: a null pointer is allowed, in which case γ=1 is used.</li><li>The data type is the same as self.</li><li>The number of elements must be the same as C.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -119,8 +119,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>beta (aclTensor*)</td>
       <td>Input</td>
-      <td>Offset for the normalization calculation, corresponding to `β` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>Same data type as self.</li><li>Same number of elements as C.</li></ul></td>
+      <td>The offset for normalization computation, corresponding to `β` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>Optional input: a null pointer is allowed, in which case β=0 is used.</li><li>The data type is the same as self.</li><li>The number of elements must be the same as C.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -129,7 +129,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>N (int64_t)</td>
       <td>Input</td>
-      <td>Represents the spatial size of input self dimension-wise in N.</td>
+      <td>The spatial size of the input self in the N dimension.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>C (int64_t)</td>
       <td>Input</td>
-      <td>Represents the dimension-wise spatial size of input self on the C dimension.</td>
+      <td>The spatial size of the input self in the C dimension.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -149,8 +149,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>HxW (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the spatial size of input self excluding the N and C dimensions.</td>
-      <td><ul><li>1 if there are no other dimensions.</li></ul></td>
+      <td>The spatial size of the input self in dimensions other than N and C.</td>
+      <td><ul><li>If there are no other dimensions, the value is 1.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>group (int64_t)</td>
       <td>Input</td>
-      <td>Indicates that the C dimension of input self is divided into group groups.</td>
+      <td>Divides the C dimension of the input self into group groups.</td>
       <td><ul><li>group must be greater than 0.</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -169,8 +169,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>eps (double)</td>
       <td>Input</td>
-      <td>The `eps` value in the formula for computing out and rstdOut, added to the denominator for numerical stability.</td>
-      <td><ul><li>Must be greater than 0. For precision, eps must be greater than or equal to 1e-5.</li></ul></td>
+      <td>The `eps` value in the formulas of out and rstdOut, added to the denominator for numerical stability.</td>
+      <td><ul><li>Must be greater than 0. To maintain precision, eps must be greater than or equal to 1e-5.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -179,8 +179,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the result of the normalization calculation, corresponding to `out` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>The data type and shape are the same as those of self.</li><li>The data format is the same as that of self.</li></ul></td>
+      <td>The result of normalization computation, corresponding to `out` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>The data type and shape are the same as self.</li><li>The data format is the same as self.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2-8</td>
@@ -189,8 +189,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>meanOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the mean after normalization, corresponding to `meanOut` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>Data type is the same as self.</li><li>Shape is (N, group).</li></ul></td>
+      <td>The mean after normalization, corresponding to `meanOut` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>The data type is the same as self.</li><li>The shape is (N, group).</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -199,8 +199,8 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the reciprocal of the standard deviation after normalization, corresponding to `rstdOut` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The data type is the same as that of self.</li><li>The shape is (N, group).</li></ul></td>
+      <td>The reciprocal of the standard deviation after normalization, corresponding to `rstdOut` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>The data type is the same as self.</li><li>The shape is (N, group).</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -209,7 +209,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that the user needs to request on the Device.</td>
+      <td>Returns the workspace size that the user needs to allocate on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -219,7 +219,7 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -262,10 +262,10 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td rowspan="15">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="15">161002</td>
-      <td>The data type of self, gamma, beta, out, meanOut, or rstdOut is not within the supported range.</td>
+      <td>The data type of self, gamma, beta, out, meanOut, or rstdOut is not in the supported range.</td>
     </tr>
     <tr>
-      <td>The data type of gamma, beta, out, meanOut, or rstdOut is different from that of self.</td>
+      <td>The data type of gamma, beta, out, meanOut, or rstdOut differs from that of self.</td>
     </tr>
     <tr>
       <td>The dimension of self is less than 2 or greater than 8.</td>
@@ -280,31 +280,31 @@ aclnnStatus aclnnGroupNorm(
       <td>eps is not greater than 0.</td>
     </tr>
     <tr>
-      <td>The shape of out is different from that of x.</td>
+      <td>The shape of out differs from that of x.</td>
     </tr>
     <tr>
-      <td>The shape of meanOut and rstdOut is not (N, group).</td>
+      <td>The shape of meanOut or rstdOut is not (N, group).</td>
     </tr>
     <tr>
-      <td>The dimension-wise spatial size of self in N is not equal to N.</td>
+      <td>The spatial size of self in the N dimension is not equal to N.</td>
     </tr>
     <tr>
-      <td>The dimension-wise spatial size of self in C is not equal to C.</td>
+      <td>The spatial size of self in the C dimension is not equal to C.</td>
     </tr>
     <tr>
-      <td>The product of the sizes of the third and subsequent dimensions of self is not equal to HxW (HxW must be 1 when self is a two-dimensional tensor).</td>
+      <td>The product of the sizes of the third and subsequent dimensions of self is not equal to HxW (when self is 2D, HxW must be 1).</td>
     </tr>
     <tr>
-      <td>The number of elements in self is not equal to N*C*HxW.</td>
+      <td>The number of elements of self is not equal to N*C*HxW.</td>
     </tr>
     <tr>
-      <td>gamma is not a 1-dimensional tensor and the number of its elements is not equal to C.</td>
+      <td>gamma is not 1D or its number of elements is not equal to C.</td>
     </tr>
     <tr>
-      <td>beta is not a 1-dimensional tensor and the number of its elements is not equal to C.</td>
+      <td>beta is not 1D or its number of elements is not equal to C.</td>
     </tr>
     <tr>
-      <td>The formats of self and out are different.</td>
+      <td>The formats of self and out differ.</td>
     </tr>
   </tbody></table>
 
@@ -327,22 +327,22 @@ aclnnStatus aclnnGroupNorm(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the Device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the Device, obtained by the first-phase API aclnnGroupNormGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained from the first-phase API aclnnGroupNormGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator calculation flow.</td>
+      <td>The op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream used to execute tasks.</td>
+      <td>The stream that executes the task.</td>
     </tr>
   </tbody>
   </table>
@@ -353,12 +353,20 @@ aclnnStatus aclnnGroupNorm(
 
 ## Constraints
 
+- Empty tensor description:
+  - An empty tensor is a tensor whose shape contains 0. It is not equivalent to a null pointer or a scalar.
+  - When the remaining shape and data type constraints are met, `self` can be an empty tensor. In this case, `out` is an empty tensor and no data is written.
+  - The shape of `meanOut` and `rstdOut` is (N, group), determined only by N and group:
+    - When N=0, `meanOut` and `rstdOut` are empty tensors.
+    - When N>0 and C=0 or HxW=0, `meanOut` and `rstdOut` are non-empty. By convention, `meanOut` outputs all 0 and `rstdOut` outputs all NaN (convention values, not computation results).
+  - Required parameters must still provide tensor objects.
+
 - Deterministic computation:
   - aclnnGroupNorm defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -389,29 +397,31 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate for resource initialization.
+    // Boilerplate: initialize resources. On failure, release the resources created by this function to avoid leaks.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); (void)aclFinalize();
+              return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
+              (void)aclrtResetDevice(deviceId); (void)aclFinalize(); return ret);
     return 0;
 }
 
 template <typename T>
-int CreateAclTensor(
-    const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
-    aclTensor** tensor)
+int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
+                    aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy data from the host to the device.
+    // Call aclrtMemcpy to copy host-side data to device-side memory. On failure, release the allocated device memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); (void)aclrtFree(*deviceAddr);
+              *deviceAddr = nullptr; return ret);
 
     // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
@@ -419,23 +429,24 @@ int CreateAclTensor(
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call aclCreateTensor to create an aclTensor.
-    *tensor = aclCreateTensor(
-        shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
-        *deviceAddr);
+    // Call aclCreateTensor to create aclTensor. On failure, release the allocated device memory.
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                              shape.data(), shape.size(), *deviceAddr);
+    CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); (void)aclrtFree(*deviceAddr);
+              *deviceAddr = nullptr; return ACL_ERROR_FAILURE);
     return 0;
 }
 
 int main()
 {
-    // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API documentation.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Handle the check as needed.
+    // Handle check as needed.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the input and output. You need to customize the construction based on the API.
+    // 2. Construct inputs and outputs. Customize the construction based on the API.
     std::vector<int64_t> selfShape = {2, 3, 4};
     std::vector<int64_t> gammaShape = {3};
     std::vector<int64_t> betaShape = {3};
@@ -448,12 +459,20 @@ int main()
     void* outDeviceAddr = nullptr;
     void* meanOutDeviceAddr = nullptr;
     void* rstdOutDeviceAddr = nullptr;
+    void* workspaceAddr = nullptr;
     aclTensor* self = nullptr;
     aclTensor* gamma = nullptr;
     aclTensor* beta = nullptr;
     aclTensor* out = nullptr;
     aclTensor* meanOut = nullptr;
     aclTensor* rstdOut = nullptr;
+    // Declare the variables used in subsequent steps in advance to ensure the failure path goto CLEAN_UP does not cross initialization.
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor = nullptr;
+    int64_t size = 0;
+    std::vector<float> outResultData;
+    std::vector<float> meanResultData;
+    std::vector<float> rstdResultData;
     std::vector<float> selfHostData = {1.0,  2.0,  3.0,  4.0,  5.0,  6.0,  7.0,  8.0,  9.0,  10.0, 11.0, 12.0,
                                        13.0, 14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 21.0, 22.0, 23.0, 24.0};
     std::vector<float> gammaHostData = {2.0, 2, 2};
@@ -469,95 +488,114 @@ int main()
     double eps = 1e-5;
     // Create the self aclTensor.
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor self failed. ERROR: %d\n", ret); goto CLEAN_UP);
     // Create the gamma aclTensor.
     ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT, &gamma);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create beta aclTensor.
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor gamma failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // Create the beta aclTensor.
     ret = CreateAclTensor(betaHostData, betaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT, &beta);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create out aclTensor.
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor beta failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // Create the out aclTensor.
     ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create meanOut aclTensor.
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor out failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // Create the meanOut aclTensor.
     ret = CreateAclTensor(meanOutHostData, meanOutShape, &meanOutDeviceAddr, aclDataType::ACL_FLOAT, &meanOut);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create rstdOut aclTensor.
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor meanOut failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // Create the rstdOut aclTensor.
     ret = CreateAclTensor(rstdOutHostData, rstdOutShape, &rstdOutDeviceAddr, aclDataType::ACL_FLOAT, &rstdOut);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor rstdOut failed. ERROR: %d\n", ret); goto CLEAN_UP);
 
-    // 3. Call the CANN operator library API, and replace it with the specific API.
-    uint64_t workspaceSize = 0;
-    aclOpExecutor* executor;
-    // Call the first-phase API aclnnGroupNorm.
-    ret = aclnnGroupNormGetWorkspaceSize(
-        self, gamma, beta, N, C, HxW, group, eps, out, meanOut, rstdOut, &workspaceSize, &executor);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNormGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Request device memory based on the workspaceSize calculated by the first-phase API.
-    void* workspaceAddr = nullptr;
+    // 3. Call the CANN operator library API. Replace with the specific API.
+    // Call the first-phase API of aclnnGroupNorm.
+    ret = aclnnGroupNormGetWorkspaceSize(self, gamma, beta, N, C, HxW, group, eps, out, meanOut, rstdOut,
+                                         &workspaceSize, &executor);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNormGetWorkspaceSize failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); goto CLEAN_UP);
     }
-    // Call the second-phase API aclnnGroupNorm.
+    // Call the second-phase API of aclnnGroupNorm.
     ret = aclnnGroupNorm(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNorm failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Synchronously wait for the task execution to complete.
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnGroupNorm failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output values, and copy the result from the device side to the host side. Modify the code based on the definition of the specific API.
-    auto size = GetShapeSize(outShape);
-    std::vector<float> outResultData(size, 0);
-    ret = aclrtMemcpy(
-        outResultData.data(), outResultData.size() * sizeof(outResultData[0]), outDeviceAddr, size * sizeof(float),
-        ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); goto CLEAN_UP);
+    // 5. Obtain the output values and copy the results from device-side memory to host side. Modify based on the specific API definition.
+    size = GetShapeSize(outShape);
+    outResultData.assign(size, 0);
+    ret = aclrtMemcpy(outResultData.data(), outResultData.size() * sizeof(outResultData[0]), outDeviceAddr,
+                      size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); goto CLEAN_UP);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("outResultData[%ld] is: %f\n", i, outResultData[i]);
     }
 
     size = GetShapeSize(meanOutShape);
-    std::vector<float> meanResultData(size, 0);
-    ret = aclrtMemcpy(
-        meanResultData.data(), meanResultData.size() * sizeof(meanResultData[0]), meanOutDeviceAddr,
-        size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+    meanResultData.assign(size, 0);
+    ret = aclrtMemcpy(meanResultData.data(), meanResultData.size() * sizeof(meanResultData[0]), meanOutDeviceAddr,
+                      size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); goto CLEAN_UP);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("meanResultData[%ld] is: %f\n", i, meanResultData[i]);
     }
 
     size = GetShapeSize(rstdOutShape);
-    std::vector<float> rstdResultData(size, 0);
-    ret = aclrtMemcpy(
-        rstdResultData.data(), rstdResultData.size() * sizeof(rstdResultData[0]), rstdOutDeviceAddr,
-        size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+    rstdResultData.assign(size, 0);
+    ret = aclrtMemcpy(rstdResultData.data(), rstdResultData.size() * sizeof(rstdResultData[0]), rstdOutDeviceAddr,
+                      size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); goto CLEAN_UP);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("rstdResultData[%ld] is: %f\n", i, rstdResultData[i]);
     }
 
-    // 6. Release aclTensor and aclScalar. Modify as required by the specific API definition.
-    aclDestroyTensor(self);
-    aclDestroyTensor(gamma);
-    aclDestroyTensor(beta);
-    aclDestroyTensor(out);
-    aclDestroyTensor(meanOut);
-    aclDestroyTensor(rstdOut);
+CLEAN_UP:
+    // 6. Release resources on both success and failure paths. Release only the created (non-null) resources to avoid leaks on the failure path.
+    if (self != nullptr) {
+        aclDestroyTensor(self);
+    }
+    if (gamma != nullptr) {
+        aclDestroyTensor(gamma);
+    }
+    if (beta != nullptr) {
+        aclDestroyTensor(beta);
+    }
+    if (out != nullptr) {
+        aclDestroyTensor(out);
+    }
+    if (meanOut != nullptr) {
+        aclDestroyTensor(meanOut);
+    }
+    if (rstdOut != nullptr) {
+        aclDestroyTensor(rstdOut);
+    }
 
-    // 7. Release device resources. Modify as required by the specific API definition.
-    aclrtFree(selfDeviceAddr);
-    aclrtFree(gammaDeviceAddr);
-    aclrtFree(betaDeviceAddr);
-    aclrtFree(outDeviceAddr);
-    aclrtFree(meanOutDeviceAddr);
-    aclrtFree(rstdOutDeviceAddr);
+    // 7. Release device resources. Modify based on the specific API definition.
+    if (selfDeviceAddr != nullptr) {
+        aclrtFree(selfDeviceAddr);
+    }
+    if (gammaDeviceAddr != nullptr) {
+        aclrtFree(gammaDeviceAddr);
+    }
+    if (betaDeviceAddr != nullptr) {
+        aclrtFree(betaDeviceAddr);
+    }
+    if (outDeviceAddr != nullptr) {
+        aclrtFree(outDeviceAddr);
+    }
+    if (meanOutDeviceAddr != nullptr) {
+        aclrtFree(meanOutDeviceAddr);
+    }
+    if (rstdOutDeviceAddr != nullptr) {
+        aclrtFree(rstdOutDeviceAddr);
+    }
 
-    if (workspaceSize > 0) {
+    if (workspaceAddr != nullptr) {
         aclrtFree(workspaceAddr);
     }
     aclrtDestroyStream(stream);
     aclrtResetDevice(deviceId);
     aclFinalize();
-    return 0;
+    return ret;
 }
 ```

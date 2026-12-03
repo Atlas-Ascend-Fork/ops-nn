@@ -1,6 +1,6 @@
 # aclnnShrink
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T13:33:31.246Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:41:12.351Z pushedAt=2026-11-25T07:56:35.165Z nl=2 -->
 
 ## Applicable Products
 
@@ -37,9 +37,9 @@
   \end{cases}
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnShrinkGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnShrink" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnShrinkGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation flow, and then call the "aclnnShrink" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnShrinkGetWorkspaceSize(
@@ -81,25 +81,25 @@ aclnnStatus aclnnShrink(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Shape</th>
+      <th>Dimension (shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>self (aclTensor*)</td>
       <td>Input</td>
-      <td>Tensor to be converted, which is self in the formula.</td>
-      <td>Empty tensors are supported.</td>
+      <td>Indicates the target tensor to be converted, which is self in the formula.</td>
+      <td><ul><li>Supports null tensors.</li><li>Supports dynamic shape (-1 unknown dimension) and dynamic rank (-2) marks. In graph mode, it is passed through according to the input, and at runtime it is verified according to the final specific shape.</li><li>The total number of elements is constrained by int64 and device memory.</li><li>NaN input is output as 0 according to the dead zone (NaN is not propagated). ±inf input is processed according to the positive region/negative region respectively, and the output is the IEEE arithmetic result of x∓bias (when combined with bias=±inf, it is inf∓inf=NaN).</li></ul></td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>ND; supports null tensors and -1/-2 dynamic marks</td>
       <td>√</td>
     </tr>
      <tr>
       <td>lambd (aclScalar*)</td>
       <td>Input</td>
-      <td>Threshold used to determine the size of self during conversion, which is lambd in the formula.</td>
-      <td>Value is a non-negative number.</td>
+      <td>Indicates the threshold used to determine the size of self during conversion, which is lambd in the formula. The dtype must be FLOAT (non-FLOAT returns 161002). For FLOAT16 input, lambd is first converted to the input dtype (`static_cast&lt;T&gt;`) before participating in comparison, and the result near the threshold may differ from the real-number formula (for example, when x=fp16(0.5009765625) and lambd=0.5008, the real-number formula determines the positive region, while the device determines the dead zone and outputs 0). The value is a non-negative number (NaN and negative numbers including -inf return 161002, because NaN is a non-number and does not belong to the non-negative number domain). When lambd=+inf, all inputs are output as 0 according to the dead zone (including ±inf input, because the strict comparison inf>inf is false).</td>
+      <td>The value is a non-negative number.</td>
       <td>FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -108,27 +108,27 @@ aclnnStatus aclnnShrink(
      <tr>
       <td>bias (aclScalar*)</td>
       <td>Input</td>
-      <td>Indicates the bias value added to the target tensor during the conversion, i.e., bias in the formula.</td>
-      <td>Value is any real number.</td>
+      <td>Indicates the bias value added to the target tensor during conversion, which is bias in the formula. The dtype must be FLOAT (non-FLOAT returns 161002). For FLOAT16 input, bias is also first converted to the input dtype before participating in addition and subtraction. When bias=±inf, the active region is calculated according to IEEE arithmetic: finite input outputs the corresponding ±inf, and ±inf input outputs NaN when it forms inf∓inf. The dead zone still outputs 0. When bias is NaN, 161002 is returned (NaN is a non-real number and does not belong to any real number domain).</td>
+      <td>The value is any real number.</td>
       <td>FLOAT</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
      <tr>
-      <td>out(aclTensor*)</td>
+      <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>Output tensor, which is out in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The shape must be the same as that of self.</li></ul></td>
+      <td>Outputs the target tensor, which is out in the formula.</td>
+      <td><ul><li>Supports null tensors.</li><li>The shape must be consistent with self.</li><li>The dtype must be consistent with self.</li><li>The format must be consistent with self (inconsistent returns 161002).</li></ul></td>
       <td>FLOAT, FLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>ND, shape consistent with self</td>
       <td>√</td>
     </tr>
        <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -138,7 +138,7 @@ aclnnStatus aclnnShrink(
       <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator calculation process.</td>
+      <td>Returns the op executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnShrink(
 
 - **Return value**
 
-aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -170,18 +170,30 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Input self, lambd, or out is a null pointer.</td>
+      <td>The passed self, lambd, bias, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data types of self, lambd, or out are not within the supported range.</td>
+      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="7">161002</td>
+      <td>The data type of self, lambd, or out is not within the supported range (lambd and bias only support FLOAT scalars).</td>
     </tr>
     <tr>
       <td>The shapes of self and out are inconsistent.</td>
     </tr>
     <tr>
-      <td>The value of lambd is negative.</td>
+      <td>The dtypes of self and out are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The formats of self and out are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>self or out uses a private storage format (such as FRACTAL_NZ; this operator only supports ND).</td>
+    </tr>
+    <tr>
+      <td>The value of lambd is a negative number.</td>
+    </tr>
+    <tr>
+      <td>lambd or bias is NaN (NaN is a non-number and does not belong to the declared value domain).</td>
     </tr>
   </tbody></table>
 
@@ -204,38 +216,38 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the Device side.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace memory requested on the Device side, obtained by the first-phase API aclnnShrinkGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnShrinkGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>opExecutor that contains the computing process of the operator.</td>
+      <td>The op executor, which includes the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for task execution.</td>
+      <td>Specifies the stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return value**
 
-aclnnStatus: return code. For details, see [aclnn Error Code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
 - Deterministic computation:
   - aclnnShrink defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -245,23 +257,24 @@ The following sample code is for reference only. For details about compilation a
 #include "aclnnop/aclnn_shrink.h"
 
 #define CHECK_RET(cond, return_expr) \
-  do {                               \
-    if (!(cond)) {                   \
-      return_expr;                   \
-    }                                \
-  } while (0)
+    do {                             \
+        if (!(cond)) {               \
+            return_expr;             \
+        }                            \
+    } while (0)
 
-#define LOG_PRINT(message, ...)     \
-  do {                              \
-    printf(message, ##__VA_ARGS__); \
-  } while (0)
+#define LOG_PRINT(message, ...)         \
+    do {                                \
+        printf(message, ##__VA_ARGS__); \
+    } while (0)
 
-int64_t GetShapeSize(const std::vector<int64_t>& shape) {
-  int64_t shapeSize = 1;
-  for (auto i : shape) {
-    shapeSize *= i;
-  }
-  return shapeSize;
+int64_t GetShapeSize(const std::vector<int64_t>& shape)
+{
+    int64_t shapeSize = 1;
+    for (auto i : shape) {
+        shapeSize *= i;
+    }
+    return shapeSize;
 }
 
 class AclResources {

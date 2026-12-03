@@ -2,7 +2,7 @@
 
 ## 融合模式
 
-该融合规则将PadD+DepthwiseConv2D算子融合为DepthwiseConv2D算子。
+该融合规则将Pad+DepthwiseConv2D算子融合为DepthwiseConv2D算子。
 
 ![PadDepthwiseConv2dFusionPass融合示意图](../../../docs/zh/figures/PadDepthwiseConv2dFusionPass_1.png)
 

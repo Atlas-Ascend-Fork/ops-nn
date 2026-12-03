@@ -1,5 +1,7 @@
 # aclnnClaGateBackward
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:37:10.962Z pushedAt=2026-11-25T07:56:35.121Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,41 +23,41 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API functions: A fused operator that computes the backward gradient of the CLA (Cross-Layer Attention) gate merge. The upstream gradient `G = ∂L/∂O`, the two original Attention outputs `O_g`/`O_l`, and the two gate logits `z_g`/`z_l` are taken as input, and four gradients are computed and returned in one call: the two Attention output gradients (`dO_g`, `dO_l`) and the two gate logits gradients (`dz_g`, `dz_l`). This API does not quantize gradients. The outputs keep the input precision (BF16/FP16), and no FP8 gradients are generated. The backward operator does not accept the forward Sigmoid intermediate results. `s_g`/`s_l` are recomputed inside the operator.
+- Description: Fusion operator. Computes backward gradients of the CLA (Cross-Layer Attention) gate merge. It takes the upstream gradient G = ∂L/∂O, two original Attention outputs O_g/O_l, and two gate logits z_g/z_l as inputs, and computes and returns four gradients at one time: two Attention output gradients (dO_g, dO_l) and two gate logits gradients (dz_g, dz_l). This API does not quantize gradients: the output keeps the input precision (BF16/FP16), and no FP8 gradient is generated. The backward operator does not receive the forward sigmoid intermediate result. s_g/s_l are recomputed inside the operator.
 
-- Computation formula:
+- Formula:
 
-  Let `T` be the number of tokens on the current rank, `N` the number of Attention heads, and `D` the value head dimension.
+  Let T be the number of tokens on this rank, N the number of attention heads, and D the value head dim.
 
-  **Stage 1: Sigmoid recomputation (recomputed inside the operator, FP32 domain)**
+  **Phase 1: Sigmoid recomputation (recomputed within the operator, FP32 domain)**
 
-  - Two head-wise Sigmoid gates and their derivative terms (`z_g` and `z_l` are the two gate logits):
+  - Head-wise Sigmoid gating for the two paths and their derivative terms (z_g and z_l are the two gate logits):
 
     $$
     s\_g = \sigma(z\_g), \qquad s\_l = \sigma(z\_l), \qquad \sigma(x) = \frac{1}{1 + e^{-x}}
     $$
 
-  **Stage 2: Attention output gradients (element-wise chain rule, `s_g`/`s_l` broadcast along the D axis)**
+  **Phase 2: Attention output gradients (element-wise chain rule, s_g/s_l broadcast along dimension D)**
 
   $$
   dO\_g = G \odot s\_g, \qquad dO\_l = G \odot s\_l
   $$
 
-  **Stage 3: Gate logits gradients (chain rule + Sigmoid derivative; `sum_d` reduces only along the head dimension D, not across tokens or heads)**
+  **Phase 3: Gate logits gradients (chain rule + Sigmoid derivative, sum_d reduces only along head_dim D, not across tokens or heads)**
 
   $$
   dz\_g = \left( \sum_{d=0}^{D-1} G \odot O\_g \right) \odot s\_g \odot (1 - s\_g), \qquad
   dz\_l = \left( \sum_{d=0}^{D-1} G \odot O\_l \right) \odot s\_l \odot (1 - s\_l)
   $$
 
-  - The products `G⊙O_g`/`G⊙O_l` and the reduction along D are all completed in the FP32 domain (within one pass, without extra memory round trips) to reduce the accumulated reduction error.
-  - There is no division/exponent overflow path. NaN/Inf inputs propagate according to the IEEE semantics (no special protection is required).
+  - The products G⊙O_g/G⊙O_l and the reduction along D are both performed in the FP32 domain (completed in a single pass, with no extra memory round trips) to reduce accumulated reduction error.
+  - No division/exponential overflow paths. NaN/Inf inputs propagate according to IEEE semantics (no special protection required).
 
 ## Prototype
 
-Each operator is a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnClaGateBackwardGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnClaGateBackward" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnClaGateBackwardGetWorkspaceSize" API first to obtain the workspace size required for computation and the executor that includes the operator computation process. Then call the "aclnnClaGateBackward" API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnClaGateBackwardGetWorkspaceSize(
@@ -100,18 +102,18 @@ aclnnStatus aclnnClaGateBackward(
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Instructions</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Shape</th>
+      <th>Dimension (shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>gradMerged (aclTensor*)</td>
       <td>Input</td>
-      <td>Gradient propagated back from the output projection to the gate merge, which is G in the formula.</td>
-      <td><ul><li>shape=[T, N, D], where D supports only 128 or 256.</li><li>Empty tensors are not supported.</li></ul></td>
+      <td>Gradient back-propagated from the output projection to the gate merge, G in the formula.</td>
+      <td><ul><li>shape=[T, N, D], D only supports 128 or 256.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -120,8 +122,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>globalAttn (aclTensor*)</td>
       <td>Input</td>
-      <td>Attention output of the forward Global/CLA branch, which is O_g in the formula.</td>
-      <td><ul><li>The shape is the same as that of gradMerged, which is [T, N, D].</li><li>The data type is the same as that of gradMerged.</li><li>Empty tensors are not supported.</li></ul></td>
+      <td>Forward Global/CLA branch Attention output, O_g in the formula.</td>
+      <td><ul><li>shape is consistent with gradMerged, [T, N, D].</li><li>Data type is consistent with gradMerged.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -130,8 +132,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>localAttn (aclTensor*)</td>
       <td>Input</td>
-      <td>Attention output of the forward Local/SWA branch, which is O_l in the formula.</td>
-      <td><ul><li>The shape is the same as that of gradMerged, which is [T, N, D].</li><li>The data type is the same as that of gradMerged.</li><li>Empty tensors are not supported.</li></ul></td>
+      <td>Forward Local/SWA branch Attention output, O_l in the formula.</td>
+      <td><ul><li>shape is consistent with gradMerged, [T, N, D].</li><li>Data type is consistent with gradMerged.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -140,8 +142,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>globalGateLogits (aclTensor*)</td>
       <td>Input</td>
-      <td>Forward global gate logits, which is z_g in the formula.</td>
-      <td><ul><li>shape=[T, N], where T and N are consistent with gradMerged.</li><li>The data type is the same as that of gradMerged.</li><li>Empty tensors are not supported.</li></ul></td>
+      <td>Forward Global gate logits, z_g in the formula.</td>
+      <td><ul><li>shape=[T, N], T and N are consistent with gradMerged.</li><li>Data type is consistent with gradMerged.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -150,8 +152,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>localGateLogits (aclTensor*)</td>
       <td>Input</td>
-      <td>Forward local gate logits, which is z_l in the formula.</td>
-      <td><ul><li>The shape is the same as that of globalGateLogits, which is [T, N].</li><li>The data type is the same as that of gradMerged.</li><li>Empty tensors are not supported.</li></ul></td>
+      <td>Forward Local gate logits, z_l in the formula.</td>
+      <td><ul><li>shape is consistent with globalGateLogits, [T, N].</li><li>Data type is consistent with gradMerged.</li><li>Does not support empty tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -160,8 +162,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>inputAttnLayout (const char*)</td>
       <td>Input</td>
-      <td>Layout format string of the input tensors.</td>
-      <td><ul><li>Currently, only "TND" is supported.</li><li>The default value is "TND". When a null pointer is passed, the default value is used.</li></ul></td>
+      <td>Layout format string of the input tensor.</td>
+      <td><ul><li>Currently only supports "TND".</li><li>Defaults to "TND". A null pointer is treated as the default value.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -170,8 +172,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>gradGlobalAttnOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the Global Attention branch, which is dO_g in the formula.</td>
-      <td><ul><li>shape=[T, N, D], the same as globalAttn.</li><li>The data type is the same as that of globalAttn.</li></ul></td>
+      <td>Global Attention branch gradient, dO_g in the formula.</td>
+      <td><ul><li>shape=[T, N, D], consistent with globalAttn.</li><li>Data type is consistent with globalAttn.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -180,8 +182,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>gradLocalAttnOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the Local Attention branch, which is dO_l in the formula.</td>
-      <td><ul><li>shape=[T, N, D], the same as localAttn.</li><li>The data type is the same as that of localAttn.</li></ul></td>
+      <td>Local Attention branch gradient, dO_l in the formula.</td>
+      <td><ul><li>shape=[T, N, D], consistent with localAttn.</li><li>Data type is consistent with localAttn.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -190,8 +192,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>gradGlobalGateLogitsOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the global gate logits, which is dz_g in the formula.</td>
-      <td><ul><li>shape=[T, N], the same as globalGateLogits.</li><li>The data type is the same as that of globalGateLogits.</li></ul></td>
+      <td>Global gate logits gradient, dz_g in the formula.</td>
+      <td><ul><li>shape=[T, N], consistent with globalGateLogits.</li><li>Data type is consistent with globalGateLogits.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -200,8 +202,8 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>gradLocalGateLogitsOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the local gate logits, which is dz_l in the formula.</td>
-      <td><ul><li>shape=[T, N], the same as localGateLogits.</li><li>The data type is the same as that of localGateLogits.</li></ul></td>
+      <td>Local gate logits gradient, dz_l in the formula.</td>
+      <td><ul><li>shape=[T, N], consistent with localGateLogits.</li><li>Data type is consistent with localGateLogits.</li></ul></td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -210,7 +212,7 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device.</td>
+      <td>Returns the workspace size to be applied on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -220,7 +222,7 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation process.</td>
+      <td>Returns the op executor, which includes the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -229,11 +231,11 @@ aclnnStatus aclnnClaGateBackward(
     </tr>
   </tbody></table>
 
-- **Return value**
+- **Return Value**
 
-  aclnnStatus: the return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API completes the following input validation and reports an error in the following scenarios:
+  The first-phase API validates the following input parameters and reports an error in the following use cases:
 
   <table style="undefined;table-layout: fixed;width: 1155px"><colgroup>
   <col style="width: 253px">
@@ -250,18 +252,18 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>A null pointer exists in gradMerged, globalAttn, localAttn, globalGateLogits, localGateLogits, gradGlobalAttnOut, gradLocalAttnOut, gradGlobalGateLogitsOut, or gradLocalGateLogitsOut.</td>
+      <td>gradMerged, globalAttn, localAttn, globalGateLogits, localGateLogits, gradGlobalAttnOut, gradLocalAttnOut, gradGlobalGateLogitsOut, or gradLocalGateLogitsOut contains a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="3">161002</td>
-      <td>The data type of one of the five inputs is outside the supported range.</td>
+      <td>The data type of the 5 path inputs is not in the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of the five inputs are inconsistent, or the data type of one of the four outputs is inconsistent with the corresponding input.</td>
+      <td>The data types of the 5 path inputs are inconsistent, or the data types of the 4 path outputs are inconsistent with the corresponding inputs.</td>
     </tr>
     <tr>
-      <td>The shape dimension of gradMerged, globalAttn, localAttn, globalGateLogits, or localGateLogits does not meet the requirements, or the shapes of inputs of the same type are inconsistent, or the shape of one of the four outputs is inconsistent with the corresponding input.</td>
+      <td>The shape dimension of gradMerged, globalAttn, localAttn, globalGateLogits, or localGateLogits does not meet the requirement, or the shapes of the same type of inputs are inconsistent, or the shapes of the 4 path outputs are inconsistent with the corresponding inputs.</td>
     </tr>
   </tbody></table>
 
@@ -284,36 +286,36 @@ aclnnStatus aclnnClaGateBackward(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Memory address of the workspace requested on the Device.</td>
+      <td>Workspace memory address applied on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the Device, obtained from the first-phase API aclnnClaGateBackwardGetWorkspaceSize.</td>
+      <td>Workspace size applied on the Device side, obtained by the first-phase API aclnnClaGateBackwardGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Op executor, which contains the operator computation process.</td>
+      <td>Op executor, which includes the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream that specifies the execution task.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody></table>
 
-- **Return value**
+- **Return Value**
 
-  aclnnStatus: the return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation: aclnnClaGateBackward is a deterministic implementation by default.
+- Deterministic computation: aclnnClaGateBackward defaults to a deterministic implementation.
 
 ## Examples
 
-The example code is as follows for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```cpp
   #include <cstdint>
@@ -380,7 +382,7 @@ The example code is as follows for reference only. For the specific compilation 
       return false;
   }
 
-  // Convert a float to the uint16_t representation of bfloat16.
+  // Convert float to the uint16_t representation of bfloat16.
   uint16_t FloatToBf16(float f)
   {
       uint32_t bits;
@@ -388,7 +390,7 @@ The example code is as follows for reference only. For the specific compilation 
       return static_cast<uint16_t>(bits >> 16);
   }
 
-  // Restore the uint16_t bit pattern of bfloat16 to a float.
+  // Restore the uint16_t bit pattern of bfloat16 to float.
   float Bf16ToFloat(uint16_t bf16)
   {
       uint32_t bits = static_cast<uint32_t>(bf16) << 16;
@@ -430,7 +432,7 @@ The example code is as follows for reference only. For the specific compilation 
           return ACL_SUCCESS;
       }
 
-      // token=8, head=64, dim=256: three TND inputs [T, N, D] and two gate logits [T, N].
+      // token=8, head=64, dim=256: three TND inputs [T, N, D], two gate logits [T, N].
       int64_t tokenCount = 8;
       int64_t headNum = 64;
       int64_t headDim = 256;
@@ -457,7 +459,7 @@ The example code is as follows for reference only. For the specific compilation 
       aclTensor* gradGlobalGateLogitsOut = nullptr;
       aclTensor* gradLocalGateLogitsOut = nullptr;
 
-      // The inputs are stored in BF16 (carried by uint16_t). The output host buffers are used only for readback.
+      // Inputs are stored in BF16 (carried by uint16_t); the output host buffer is only for readback.
       std::vector<uint16_t> gradMergedHostData(GetShapeSize(tndShape), FloatToBf16(0.5f));
       std::vector<uint16_t> globalAttnHostData(GetShapeSize(tndShape), FloatToBf16(1.0f));
       std::vector<uint16_t> localAttnHostData(GetShapeSize(tndShape), FloatToBf16(0.5f));
@@ -491,7 +493,7 @@ The example code is as follows for reference only. For the specific compilation 
                             &gradLocalGateLogitsOut);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-      // input_attn_layout: currently, only "TND" is supported.
+      // input_attn_layout: currently only supports "TND".
       const char* inputAttnLayout = "TND";
 
       uint64_t workspaceSize = 0;

@@ -1,6 +1,6 @@
 # aclnnRmsNormQuant
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:35:23.277Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:33:52.217Z pushedAt=2026-11-25T07:56:35.619Z nl=2 -->
 
 ## Applicable Products
 
@@ -36,9 +36,9 @@ $$
 y=round((quant\_in/scale)+offset)
 $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First, call the "aclnnRmsNormQuantGetWorkspaceSize" API to obtain the workspace size required for computation and the executor containing the operator computation process, and then call the "aclnnRmsNormQuant" API to perform computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). The "aclnnRmsNormQuantGetWorkspaceSize" API must be called first to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then the "aclnnRmsNormQuant" API is called to perform computation.
 
 ```Cpp
 aclnnStatus aclnnRmsNormQuantGetWorkspaceSize(
@@ -87,60 +87,60 @@ aclnnStatus aclnnRmsNormQuant(
       </tr></thead>
     <tbody>
     <tr>
-      <td>x (aclTensor*)</td>
+      <td>x (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to `x` in the formula.</td>
-      <td><ul><li>Does not support null tensors.</li></ul></td>
+      <td>Indicates the source data tensor during the normalization process. Corresponds to `x` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>gamma (aclTensor*)</td>
+      <td>gamma (const aclTensor*)</td>
       <td>Input</td>
-      <td>Weight tensor in the normalization process. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Does not support null tensor.</li><li>Data type must remain consistent with `x`.</li><li>If shape is 1-dimensional, it must remain consistent with the last dimension of `x`.</li><li>If shape is 2-dimensional, the first dimension must be 1, and the second dimension must remain consistent with the last dimension of `x`.</li></ul></td>
+      <td>Indicates the weight tensor during the normalization process. Corresponds to `gamma` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The data type must be consistent with `x`.</li><li>If the shape is 1D, the shape must be consistent with the last dimension of `x`.</li><li>If the shape is 2D, the first dimension must be 1, and the second dimension must be consistent with the last dimension of `x`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>beta (aclTensor*)</td>
+      <td>beta (const aclTensor*)</td>
       <td>Input</td>
-      <td>Offset tensor in the normalization process. Corresponds to `beta` in the formula.</td>
-      <td><ul><li>Does not support null tensor.</li><li>Data type must remain consistent with `x`.</li><li>If shape is 1-dimensional, it must remain consistent with the last dimension of `x`.</li><li>If shape is 2-dimensional, the first dimension must be 1, and the second dimension must remain consistent with the last dimension of `x`.</li></ul></td>
+      <td>Indicates the offset tensor during the normalization process. Corresponds to `beta` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The data type must be consistent with `x`.</li><li>If the shape is 1D, the shape must be consistent with the last dimension of `x`.</li><li>If the shape is 2D, the first dimension must be 1, and the second dimension must be consistent with the last dimension of `x`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scale (aclTensor*)</td>
+      <td>scale (const aclTensor*)</td>
       <td>Input</td>
-      <td>Scale tensor used for computing y during quantization, corresponding to `scale` in the formula.</td>
-      <td><ul><li>Does not support null tensors.</li><li>The shape is 1, and the number of dimensions is 1.</li><li>The value of this parameter cannot be 0.</li></ul></td>
+      <td>Indicates the scale tensor used to compute y during the quantization process. Corresponds to `scale` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The dimension is 1. For the length requirement, see the product description below.</li><li>The value of this parameter cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>offset(aclTensor*)</td>
+      <td>offset (const aclTensor*)</td>
       <td>Input</td>
-      <td>Represents the offset tensor used to compute y during quantization, corresponding to `offset` in the formula.</td>
-      <td><ul><li>Does not support null tensors.</li><li>shape must remain consistent with `scale`.</li></ul></td>
-      <td>FLOAT32, FLOAT16, BFLOAT16, INT8</td>
+      <td>Indicates the offset tensor used to compute y during the quantization process. Corresponds to `offset` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The shape must be consistent with `scale`.</li></ul></td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, INT8, INT32</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>epsilon(double)</td>
+      <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Input `epsilon` in the formula, used to prevent division-by-zero errors, with data type DOUBLE.</td>
-      <td>A small positive value is recommended.</td>
+      <td>The input `epsilon` in the formula, used to prevent division by zero. The data type is DOUBLE.</td>
+      <td>A small positive number is recommended.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -149,8 +149,8 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>y (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the final quantization output tensor, corresponding to `y` in the formula.</td>
-      <td><ul><li>Does not support null tensor.</li><li>For output types other than INT32, the shape must match input `x`. For INT32 output, `y` must have the same rank as `x`, all non-last dimensions must match, and the last dimension must be 1/8 of the last dimension of `x`.</li></ul></td>
+      <td>Indicates the final quantized output tensor. Corresponds to `y` in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>When the data type is not INT32, the shape must be consistent with the input `x`. When the data type is INT32, for the shape requirement, see Constraints.</li></ul></td>
       <td>INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
       <td>ND</td>
       <td>1-8</td>
@@ -159,7 +159,7 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the size of the workspace to be allocated on the Device.</td>
+      <td>Returns the workspace size to be allocated on the device memory.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -169,7 +169,7 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation process.</td>
+      <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -180,11 +180,15 @@ aclnnStatus aclnnRmsNormQuant(
   </table>
 
   <!-- npu="310p,310b" id7 -->
-  - <term>Atlas inference products</term> and <term>Atlas 200I/500 A2 inference products</term>: The data type of input parameters <code>x</code>, <code>gamma</code>, <code>beta</code>, and <code>scale</code> only supports FLOAT16.
+  - <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: The data type of the input parameters `x`, `gamma`, `beta`, and `scale` supports only FLOAT16. The shape of `scale` is `[1]`. The data type of the output parameter `y` supports only INT8.
   <!-- end id7 -->
   <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: the `x` data type, `gamma` data type, `beta` data type, and `scale` data type of the input parameters support only FLOAT16 and BFLOAT16, and the `offset` data type supports only INT8.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The data type of the input parameters `x`, `gamma`, `beta`, and `scale` supports only FLOAT16 and BFLOAT16. `offset` supports only INT8. The shape of `scale` is `[1]`. The data type of the output parameter `y` supports only INT8 and INT32 (the INT4 quantization result is carried by INT32, in which case the last dimension of `y` is 1/8 of the last dimension of `x`. Directly declaring the output with the INT4 data type is not supported).
   <!-- end id8 -->
+
+  <!-- npu="950" id15 -->
+  - <term>Ascend 950PR&950DT products</term>: The shape of `scale` is `[1]` or `[H]`, where `H` is the size of the tail axis of `x`. The shape of `offset` is the same as `scale`. Both `gamma` and `beta` support `[H]` or `[1,H]`, and their dimension counts are not required to be the same.
+  <!-- end id15 -->
 
 - **Return Value**
 
@@ -208,15 +212,15 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>If the input parameter is a required input, output, or required attribute and is a null pointer, 161001 is returned.</td>
+      <td>If the input parameter is a mandatory input, output, or mandatory attribute and is a null pointer, 161001 is returned.</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="2">161002</td>
-      <td>The input or output data type is out of the supported range, or the input and output data types do not satisfy the corresponding relationship described in Constraints.</td>
+      <td>The data type of the input or output is not within the supported range, or the data types of the input and output do not satisfy the corresponding relationship in Constraints.</td>
     </tr>
     <tr>
-      <td>The input/output shape relationship does not meet expectations.</td>
+      <td>The shape relationship between the input and output does not meet expectations.</td>
     </tr>
   </tbody></table>
 
@@ -239,87 +243,93 @@ aclnnStatus aclnnRmsNormQuant(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Pointer to the workspace memory allocated on the Device.</td>
+      <td>The workspace memory address allocated on the device memory.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace memory allocated on the Device, obtained by calling the first-phase API aclnnRmsNormQuantGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the device memory, obtained by the first-phase API aclnnRmsNormQuantGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the computation process of the operator.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the Stream for executing tasks.</td>
+      <td>The stream that specifies the task to be executed.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. (For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).)
 
 ## Constraints
+
+<!-- npu="950,A3,910b,310p,310b" id16 -->
+- <term>Ascend 950PR&950DT products</term>, <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: A null tensor is a tensor whose shape contains 0, and is not equivalent to a null pointer or a scalar. When the remaining shape and data type constraints are satisfied, both `x` and `y` can be null tensors. The first-phase API returns a 0-byte workspace, and the second-phase API does not perform computation. Mandatory parameters must still provide tensor objects.
+<!-- end id16 -->
 
 - If the value of input parameter scale or offset is NaN, or the RmsNorm computation result (corresponding to $quant\_in_i$ in the formula) is NaN, the final output of this API is 0.
 
 <!-- npu="310p" id9 -->
-- <term>Atlas inference products</term>: The tail axis lengths of x and y, and the tail axis length of gamma, must be greater than or equal to 32 bytes.
+- <term>Atlas inference products</term>: The length of the last dimension of x and y, and the length of the last dimension of gamma, must be greater than or equal to 32 bytes.
 <!-- end id9 -->
 <!-- npu="950" id10 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT4, the last dimension of <code>x</code>, <code>gamma</code>, and <code>beta</code> must be an even number.
+- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
 <!-- end id10 -->
 <!-- npu="950" id11 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT32, the last dimension of <code>x</code> must be divisible by 8. <code>y</code> must have the same rank as <code>x</code>, all non-last dimensions must match, and the last dimension of <code>y</code> must be 1/8 of the last dimension of <code>x</code>.
+- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last dimension of `y` must be 1/8 of the last dimension of `x`.
 <!-- end id11 -->
+<!-- npu="A3,910b" id18 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The INT4 quantization result must be declared with the INT32 data type. In this case, the last dimension of `y` must be 1/8 of the last dimension of `x`. Directly declaring the output with the INT4 data type is not supported.
+<!-- end id18 -->
 - Supported data types for each product model:
 
   <!-- npu="A3,910b" id12 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    | X Data Type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
+    | x data type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
     | --------- | ------------- | ------------- | ------------- | -------------- | --------- |--------- |
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT8      |
     | BFLOAT16  | BFLOAT16      | BFLOAT16      | BFLOAT16      | INT8           | DOUBLE      |INT8      |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT4      |
-    | BFLOAT16  | BFLOAT16      | BFLOAT16      | BFLOAT16      | INT8           | DOUBLE      |INT4      |
+    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT32 (carrying INT4)      |
+    | BFLOAT16  | BFLOAT16      | BFLOAT16      | BFLOAT16      | INT8           | DOUBLE      |INT32 (carrying INT4)      |
   <!-- end id12 -->
 
   <!-- npu="310p,310b" id13 -->
-  - <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>:
+  - <term>Atlas inference products</term> and <term>Atlas 200I/500 A2 inference products</term>:
 
-    | X Data Type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
+    | x data type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y data type
     | --------- | ------------- | ------------- | ------------- | -------------- | --------- |--------- |
     | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT8      |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT4      |
   <!-- end id13 -->
 
   <!-- npu="950" id14 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    | X Data Type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
+    | x data type | Gamma Data Type | Beta Data Type | Scale Data Type | Offset Data Type | Epsilon Data Type | y Data Type |
     | --------- | ------------- | ------------- | ------------- | -------------- | --------- |--------- |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | BFLOAT16   | BFLOAT16       | BFLOAT16       | BFLOAT16       | INT8           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | FLOAT16           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | BFLOAT16   | BFLOAT16       | BFLOAT16       | BFLOAT16       | BFLOAT16           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | FLOAT32   | FLOAT32       | FLOAT32       | FLOAT32       | FLOAT32           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | INT32           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32      | INT32           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
-    | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8     |
+    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | INT8           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | BFLOAT16   | BFLOAT16       | BFLOAT16       | BFLOAT16       | INT8           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT16       | FLOAT16           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | BFLOAT16   | BFLOAT16       | BFLOAT16       | BFLOAT16       | BFLOAT16           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | FLOAT32   | FLOAT32       | FLOAT32       | FLOAT32       | FLOAT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | INT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32      | INT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | FLOAT16   | FLOAT16       | FLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      |
+    | BFLOAT16   | BFLOAT16       | BFLOAT16       | FLOAT32       | FLOAT32           | DOUBLE      |INT32, INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8     |
   <!-- end id14 -->
 
 - Deterministic computation:
   - aclnnRmsNormQuant defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -350,7 +360,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate code, resource initialization.
+    // Boilerplate. Initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -362,42 +372,40 @@ int Init(int32_t deviceId, aclrtStream* stream)
 }
 
 template <typename T>
-int CreateAclTensor(
-    const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
-    aclTensor** tensor)
+int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
+                    aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to apply for device-side memory.
+    // Call aclrtMalloc to allocate device memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy host-side data to the device-side memory.
+    // Call aclrtMemcpy to copy host data to the device memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
-    *tensor = aclCreateTensor(
-        shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
-        *deviceAddr);
+    // Call aclCreateTensor to create an aclTensor.
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                              shape.data(), shape.size(), *deviceAddr);
     return 0;
 }
 
 int main()
 {
-    // 1. (Boilerplate) Initialize device/stream. Refer to the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on the actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Process the check as needed.
+    // Handle check based on your needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the input and output. Custom construction is required based on the API.
+    // 2. Construct the input and output. Customize the construction based on the API definition.
     std::vector<int64_t> xShape = {3, 5};
     std::vector<int64_t> gammaShape = {1, 5};
     std::vector<int64_t> betaShape = {1, 5};
@@ -439,7 +447,7 @@ int main()
     std::vector<int8_t> offsetHostData(1, 1);
     std::vector<int8_t> yHostData(15, 0);
     double epsilon = 1e-6;
-    // Create the self aclTensor.
+    // Create the x aclTensor.
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
@@ -453,13 +461,13 @@ int main()
     // Create the out aclTensor.
     ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, aclDataType::ACL_INT8, &y);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 3. Call the CANN operator library API. Replace it with the specific API.
+    // 3. Call the CANN operator library API. Modify it to the specific API.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // Call the first-phase API of aclnnRmsNormQuant.
     ret = aclnnRmsNormQuantGetWorkspaceSize(x, gamma, beta, scale, offset, epsilon, y, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnRmsNormQuantGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -468,22 +476,21 @@ int main()
     // Call the second-phase API of aclnnRmsNormQuant.
     ret = aclnnRmsNormQuant(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnRmsNormQuant failed. ERROR: %d\n", ret); return ret);
-    // 4. (boilerplate) Synchronously wait for the task execution to finish.
+    // 4. (Boilerplate) Synchronize and wait for the task to finish.
 
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output values and copy the results from device memory to host memory. Modify based on the specific API definition.
+    // 5. Obtain the output value. Copy the result on the device memory to the host. Modify it based on the API definition of the specific API.
     auto size = GetShapeSize(yShape);
     std::vector<int8_t> resultData(size, 0);
-    ret = aclrtMemcpy(
-        resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr, size * sizeof(int8_t),
-        ACL_MEMCPY_DEVICE_TO_HOST);
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr, size * sizeof(int8_t),
+                      ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
     }
 
-    // 6. Release the aclTensor. Modify based on the specific API definition.
+    // 6. Release the aclTensor. Modify it based on the API definition of the specific API.
     aclDestroyTensor(x);
     aclDestroyTensor(gamma);
     aclDestroyTensor(beta);
@@ -491,7 +498,7 @@ int main()
     aclDestroyTensor(offset);
     aclDestroyTensor(y);
 
-    // 7. Release device resources. Modify based on the specific API definition.
+    // 7. Release device resources. Modify it based on the API definition of the specific API.
     aclrtFree(xDeviceAddr);
     aclrtFree(gammaDeviceAddr);
     aclrtFree(betaDeviceAddr);

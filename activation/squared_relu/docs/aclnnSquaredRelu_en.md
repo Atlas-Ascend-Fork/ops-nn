@@ -1,6 +1,6 @@
 # aclnnSquaredRelu
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T14:56:24.963Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:42:30.746Z pushedAt=2026-11-25T07:56:35.177Z nl=2 -->
 
 ## Applicable Products
 
@@ -43,9 +43,9 @@
 
   Where *x* is the input tensor, *y* is the output tensor, and *i* is the position index of the element in the tensor.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnSquaredReluGetWorkspaceSize" API first to obtain the input parameters and calculate the required workspace size based on the computation flow, and then call the "aclnnSquaredRelu" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnSquaredReluGetWorkspaceSize" API to obtain the input parameters and compute the required workspace size according to the computation flow, and then call the "aclnnSquaredRelu" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnSquaredReluGetWorkspaceSize(
@@ -85,14 +85,14 @@ aclnnStatus aclnnSquaredRelu(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Shape</th>
+      <th>Dimension (shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
    <tbody>
       <tr>
       <td>input (aclTensor*)</td>
       <td>Input</td>
-      <td><ul><li>Empty tensors are supported.</li><li>Input tensor, x in the formula.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The input tensor, which is x in the formula.</li></ul></td>
       <td>Must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with out.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
@@ -102,8 +102,8 @@ aclnnStatus aclnnSquaredRelu(
      <tr>
       <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>Output tensor, y in the formula.</td>
-      <td>The data type, shape, and data format of the output are the same as those of the input.</td>
+      <td>The output tensor, which is y in the formula.</td>
+      <td>The output data type, shape, and data format are consistent with the input data type, shape, and data format. Supports non-contiguous tensors. The computation result is written according to the logical view of out.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -112,7 +112,7 @@ aclnnStatus aclnnSquaredRelu(
       <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the device.</td>
+      <td>Returns the workspace size to be requested on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -122,7 +122,7 @@ aclnnStatus aclnnSquaredRelu(
       <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -154,12 +154,21 @@ aclnnStatus aclnnSquaredRelu(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>input or out is a null pointer.</td>
+      <td>The input, out, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="1">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="1">161002</td>
-      <td>The data type of input is not within the supported range.</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
+      <td>The data type of input is not in the supported range.</td>
+    </tr>
+    <tr>
+      <td>The data type of out is inconsistent with input or not in the supported range.</td>
+    </tr>
+    <tr>
+      <td>The shape of out is inconsistent with input.</td>
+    </tr>
+    <tr>
+      <td>The number of input dimensions exceeds 8.</td>
     </tr>
   </tbody></table>
 
@@ -182,22 +191,22 @@ aclnnStatus aclnnSquaredRelu(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the device.</td>
+      <td>The workspace memory address requested on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the device, obtained via the first-phase API aclnnSquaredReluGetWorkspaceSize.</td>
+      <td>The workspace size requested on the Device side, obtained by the first-phase API aclnnSquaredReluGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Executor of the op, containing the operator computation flow.</td>
+      <td>The op executor, which includes the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for task execution.</td>
+      <td>The stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
@@ -214,10 +223,11 @@ aclnnStatus aclnnSquaredRelu(
 - If the input is NaN, the output is also NaN. If the input is Inf, the output is also Inf.
 - If the input is -Inf, the output is 0.
 - The input shape supports only 1 to 8 dimensions. An error is reported if the dimension count is out of this range.
+- out supports non-contiguous tensors. The computation result is written according to the logical view of out.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -302,8 +312,8 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 }
 
 int main() {
-  // 1. (boilerplate) Initialize the device/stream. For details, see the acl API documentation.
-  // Fill in the deviceId based on your actual device.
+  // 1. (Boilerplate) Initialize the device/stream. See the acl API manual.
+  // Fill in the deviceId according to your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
@@ -331,7 +341,7 @@ int main() {
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Replace it with the specific API name.
+  // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
 
@@ -345,7 +355,7 @@ int main() {
   &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSquaredReluGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Request device memory according to the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
   ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -360,18 +370,18 @@ int main() {
   stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSquaredRelu failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize and wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value. Copy the result from the device side to the host side. Modify it based on the specific API definition.
+  // 5. Obtain the output value and copy the result from the device memory to the host side. Modify it based on the specific API definition.
   PrintOutResult(outShape, &outDeviceAddr);
 
-  // 6. Release aclTensor. Modify according to the specific API definition.
+  // 6. Release the aclTensor. Modify it based on the specific API definition.
   aclDestroyTensor(input);
   aclDestroyTensor(out);
 
-  // 7. Release device resources. Modify according to the specific API definition.
+  // 7. Release the device resources. Modify it based on the specific API definition.
   aclrtFree(inputDeviceAddr);
   aclrtFree(outDeviceAddr);
   if (workspaceSize > 0) {

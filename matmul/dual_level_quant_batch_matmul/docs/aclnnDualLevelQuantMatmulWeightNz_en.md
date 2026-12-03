@@ -1,6 +1,6 @@
 # aclnnDualLevelQuantMatmulWeightNz
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T17:49:43.661Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:09:45.447Z pushedAt=2026-11-25T07:56:35.423Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Performs matrix multiplication computation for secondary quantization with mxfp4. x2 must be in NZ format. You can use [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) or [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md) to convert x2 in ND format to NZ format.
+- Description: completes the second-level quantization mxfp4 matrix multiplication computation. The parameter x2 must be in NZ format. You can process x2 in ND format to obtain the NZ format through [aclnnTransMatmulWeight](https://gitcode.com/cann/ops-math/blob/master/conversion/trans_data/docs/aclnnTransMatmulWeight.md) or [aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md).
 - Formula
 
   $$
@@ -39,9 +39,9 @@
   - level0GroupSize: the size of the first-level quantization groupsize, which only supports 512.
   - level1GroupSize specifies the groupsize of secondary quantization. Only 32 is supported.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize" first to obtain the workspace size required for computation and the executor containing the operator computation process. Then call "aclnnDualLevelQuantMatmulWeightNz" to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation flow. Then call the "aclnnDualLevelQuantMatmulWeightNz" API to execute the computation.
 
 ```c++
 aclnnStatus aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize(
@@ -91,7 +91,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <th>Instruction</th>
         <th>Data Type</th>
         <th>Data Format</th>
-        <th>Dimension (shape)</th>
+        <th>Shape</th>
         <th>Non-contiguous Tensor</th>
       </tr></thead>
     <tbody>
@@ -99,9 +99,10 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>x1(aclTensor*)</td>
         <td>Input</td>
         <td>Left matrix in the matrix multiplication operation.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only non-transpose is supported.</li>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports non-transpose.</li>
           </ul>
         </td>
         <td>FLOAT4_E2M1</td>
@@ -113,9 +114,11 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>x2(aclTensor*)</td>
         <td>Input</td>
         <td>Right matrix in the matrix multiplication operation.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only transpose is supported.</li>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports transpose.</li>
+            <li>Must be passed in with the INT8 data type. One int8 data contains two float4_e2m1 data.</li>
           </ul>
         </td>
         <td>FLOAT4_E2M1</td>
@@ -126,10 +129,11 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>x1Level0Scale(aclTensor*)</td>
         <td>Input</td>
-        <td>Scaling factor of the primary quantization parameters of x1, corresponding to x1Level0Scale in the formula.</td>
-        <td>        <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only non-transpose is supported.</li>
+        <td>Scaling factor of the first-level quantization parameter of x1, corresponding to x1Level0Scale in the formula.</td>
+        <td>
+        <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports non-transpose.</li>
           </ul>
           </td>
         <td>FLOAT32</td>
@@ -138,26 +142,13 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>-</td>
       </tr>
       <tr>
-        <td>x1Level1Scale(aclTensor*)</td>
-        <td>Input</td>
-        <td>Scaling factor of the secondary quantization parameters of x1, corresponding to x1Level1Scale in the formula.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only non-transpose is supported.</li>
-          </ul>
-        </td>
-        <td>FLOAT8_E8M0</td>
-        <td>ND</td>
-        <td>3</td>
-        <td>-</td>
-      </tr>
-      <tr>
         <td>x2Level0Scale(aclTensor*)</td>
         <td>Input</td>
-        <td>Scaling factor of the first-level quantization parameters of x2, which is x2Level0Scale in the corresponding formula.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only non-transpose is supported.</li>
+        <td>Scaling factor of the first-level quantization parameter of x2, corresponding to x2Level0Scale in the formula.</td>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports non-transpose.</li>
           </ul>
         </td>
         <td>FLOAT32</td>
@@ -166,16 +157,32 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>-</td>
       </tr>
       <tr>
+        <td>x1Level1Scale(aclTensor*)</td>
+        <td>Input</td>
+        <td>Scaling factor of the second-level quantization parameter of x1, corresponding to x1Level1Scale in the formula.</td>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports non-transpose.</li>
+          </ul>
+        </td>
+        <td>FLOAT8_E8M0</td>
+        <td>ND, NCL</td>
+        <td>3</td>
+        <td>-</td>
+      </tr>
+      <tr>
         <td>x2Level1Scale(aclTensor*)</td>
         <td>Input</td>
-        <td>Scaling factor of the secondary quantization parameters of x2, corresponding to x2Level1Scale in the formula.</td>
-        <td>         <ul>
-            <li>Empty tensors are not supported.</li>
-            <li>Only transpose is supported.</li>
+        <td>Scaling factor of the second-level quantization parameter of x2, corresponding to x2Level1Scale in the formula.</td>
+        <td>
+         <ul>
+            <li>Does not support null tensor.</li>
+            <li>Only supports transpose.</li>
          </ul>
         </td>
         <td>FLOAT8_E8M0</td>
-        <td>ND</td>
+        <td>ND, NCL</td>
         <td>3</td>
         <td>-</td>
       </tr>
@@ -183,8 +190,9 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
         <td>optionalBias(aclTensor*)</td>
         <td>Optional input</td>
         <td>Bias accumulated after the matrix multiplication operation, corresponding to bias in the formula.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
           </ul>
         </td>
         <td>FLOAT32</td>
@@ -195,7 +203,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>transposeX1(bool)</td>
         <td>Input</td>
-        <td>Specifies whether the input shape of x1 is transposed.</td>
+        <td>Indicates whether the input shape of x1 is transposed.</td>
         <td>-</td>
         <td>BOOL</td>
         <td>-</td>
@@ -215,9 +223,10 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>level0GroupSize(int64_t)</td>
         <td>Input</td>
-        <td>In primary quantization, the groupSize input used to dequantize inputs x1 and x2. It describes the size, along the Reduce direction, of the data to be dequantized by a set of dequantization parameters.</td>
-        <td>          <ul>
-            <li>Primary quantization groupsize, only 512 is supported</li>
+        <td>Under first-level quantization, the groupSize input for dequantization computation on inputs x1 and x2. Describes the size in the Reduce direction of the data to be dequantized corresponding to a group of dequantization parameters.</td>
+        <td>
+          <ul>
+            <li>First-level quantization groupsize. Only supports 512.</li>
           </ul>
         </td>
         <td>INT64</td>
@@ -228,9 +237,10 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>level1GroupSize(int64_t)</td>
         <td>Input</td>
-        <td>In secondary quantization, the groupSize input for dequantization of inputs x1 and x2. It specifies the amount of data to be dequantized along the Reduce direction for a group of dequantization parameters.</td>
-        <td>          <ul>
-            <li>Secondary quantization groupSize. Only 32 is supported</li>
+        <td>Under second-level quantization, the groupSize input for dequantization computation on inputs x1 and x2. Describes the size in the Reduce direction of the data to be dequantized corresponding to a group of dequantization parameters.</td>
+        <td>
+          <ul>
+            <li>Second-level quantization groupsize. Only supports 32.</li>
           </ul>
         </td>
         <td>INT64</td>
@@ -241,9 +251,10 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>out(aclTensor)</td>
         <td>Output</td>
-        <td>out is the output of the matrix computation.</td>
-        <td>          <ul>
-            <li>Empty tensors are not supported.</li>
+        <td>Output out of the matrix computation.</td>
+        <td>
+          <ul>
+            <li>Does not support null tensor.</li>
           </ul>
         </td>
         <td>FLOAT16, BFLOAT16</td>
@@ -254,7 +265,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>workspaceSize(uint64_t)</td>
         <td>Output</td>
-        <td>Returns the workspace size that needs to be applied for on the Device.</td>
+        <td>Returns the workspace size to be allocated on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -264,7 +275,7 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td style="white-space: nowrap">executor(aclOpExecutor)</td>
         <td>Output</td>
-        <td>Returns the op executor containing the operator computation process.</td>
+        <td>Returns the op executor, which includes the operator computation flow.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -294,21 +305,21 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, or out is a null pointer.</td>
+        <td>The passed-in x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, or out is a null pointer.</td>
       </tr>
       <tr>
         <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="4">161002</td>
-        <td>x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, level0GroupSize, or level1GroupSize is an empty tensor.</td>
+        <td>x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, or x2Level1Scale is a null tensor.</td>
       </tr>
       <tr>
-        <td>The data type and data format of x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, level0GroupSize, level1GroupSize, or out are not within the supported range.</td>
+        <td>The data type or data format of x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, or out is not in the supported range.</td>
       </tr>
       <tr>
-        <td>The shape of x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, level0GroupSize, level1GroupSize, or out does not meet the check requirements.</td>
+        <td>The shape of x1, x2, x1Level0Scale, x1Level1Scale, x2Level0Scale, x2Level1Scale, or out does not meet the validation conditions.</td>
       </tr>
       <tr>
-        <td>level0GroupSize or level1GroupSize does not meet the check requirements.</td>
+        <td>The passed-in level0GroupSize or level1GroupSize does not meet the validation conditions.</td>
       </tr>
     </tbody></table>
 
@@ -331,22 +342,22 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
   <tr>
     <td>workspace</td>
     <td>Input</td>
-    <td>Workspace memory address requested on the device.</td>
+    <td>Workspace memory address allocated on the Device side.</td>
   </tr>
   <tr>
     <td>workspaceSize</td>
     <td>Input</td>
-    <td>Size of the workspace memory requested on the device, obtained by the first-phase API aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize.</td>
+    <td>Workspace size allocated on the Device side. Obtained by the first-phase API aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize.</td>
   </tr>
   <tr>
     <td>executor</td>
     <td>Input</td>
-    <td>op executor, containing the operator computation process.</td>
+    <td>Op executor, which includes the operator computation flow.</td>
   </tr>
   <tr>
     <td>stream</td>
     <td>Input</td>
-    <td>Specifies the Stream for task execution.</td>
+    <td>Stream that specifies the task to execute.</td>
   </tr>
   </tbody></table>
 
@@ -358,9 +369,9 @@ aclnnStatus aclnnDualLevelQuantMatmulWeightNz(
 
   Deterministic computation: aclnnDualLevelQuantMatmulWeightNz defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include <iostream>
@@ -425,7 +436,7 @@ void PrintMat(std::vector<T> resultData, std::vector<int64_t> resultShape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate for resource initialization.
+    // Boilerplate. Initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -442,10 +453,10 @@ int CreateAclTensor(
     aclFormat format = aclFormat::ACL_FORMAT_ND)
 {
     auto size = hostData.size() * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy host-side data to device-side memory.
+    // Call aclrtMemcpy to copy host-side data to the device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
@@ -455,7 +466,7 @@ int CreateAclTensor(
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
+    // Call the aclCreateTensor API to create aclTensor.
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, format, storageShape, storageShapeSize, *deviceAddr);
     return 0;
@@ -471,7 +482,7 @@ void Finalize(int32_t deviceId, aclrtStream stream)
 int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
 {
     int ret = 0;
-    // 2. Construct the inputs and outputs; custom construction is required based on the API.
+    // 2. Construct the input and output. Custom construction is needed based on the API.
     constexpr int64_t B4_IN_B8_NUMS = 2L;
     constexpr int64_t B8_IN_B16_NUMS = 2L;
     int64_t m = 256;
@@ -512,39 +523,39 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     aclTensor* out = nullptr;
     aclTensor* outFp32 = nullptr;
 
-    // Binary representation of 1.0 in fp4: 0b0010. Each uint8_t represents two fp4 values, and fp4 is carried in uint8_t.
+    // Binary representation of 1.0 in fp4, 0b0010. Each uint8_t represents two fp4 values. Use uint8_t to carry fp4.
     std::vector<uint8_t> x1HostData(GetShapeSize(x1Shape) / 2, 0b0010'0010);
     std::vector<uint8_t> x2HostData(GetShapeSize(x2Shape), 0b0010'0010);
     std::vector<float> biasHostData(n, 1002.0f);
     std::vector<float> x1Level0ScaleHostData(GetShapeSize(x1Level0ScaleShape), 1.0f);
     std::vector<float> x2Level0ScaleHostData(GetShapeSize(x2Level0ScaleShape), 1.0f);
-    // Binary representation of 1.0 in fp8e8m0: 0b0111'1111
+    // Binary representation of 1.0 in fp8e8m0, 0b0111'1111.
     std::vector<uint8_t> x1Level1ScaleHostData(GetShapeSize(x1Level1ScaleShape), 0b0111'1111);
     std::vector<uint8_t> x2Level1ScaleHostData(GetShapeSize(x2Level1ScaleShape), 0b0111'1111);
     // Fill the output with 0.
     std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);
     std::vector<float> outFp32HostData(GetShapeSize(outShape), 0.0f);
 
-    // Create the x1 aclTensor.
+    // Create x1 aclTensor.
     ret = CreateAclTensor(
         x1HostData, x1Shape, x1Shape.data(), x1Shape.size(), &x1DeviceAddr, aclDataType::ACL_FLOAT4_E2M1, &x1);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1TensorPtr(x1, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x1DeviceAddrPtr(x1DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the x2 aclTensor.
-    // NpuFormatCast cannot convert the B4 type. B8 is used instead, so the inner axis is halved.
+    // Create x2 aclTensor.
+    // NpuFormatCast cannot convert the B4 type. Use B8 instead, so the inner axis is halved.
     x2Shape[1] /= 2;
     ret =
         CreateAclTensor(x2HostData, x2Shape, x2Shape.data(), x2Shape.size(), &x2DeviceAddr, aclDataType::ACL_INT8, &x2);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2TensorPtr(x2, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x2DeviceAddrPtr(x2DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Use the NpuFormatCast API to convert to the actual tensor, or directly construct weightNZ data.
+    // Use the NpuFormatCast API to convert to the actual tensor, or directly construct the weightNZ data.
     int64_t* x2NzShape = nullptr;
     uint64_t x2NzShapeSize = 0;
     int x2NzFormat;
-    // Calculate the shape and format of the target tensor.
+    // Compute the shape and format of the target tensor.
     ret = aclnnNpuFormatCastCalculateSizeAndFormat(
         x2, static_cast<int>(aclFormat::ACL_FORMAT_FRACTAL_NZ), static_cast<int>(aclDataType::ACL_INT8), &x2NzShape,
         &x2NzShapeSize, &x2NzFormat);
@@ -557,7 +568,7 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     std::unique_ptr<void, aclError (*)(void*)> x2NzDeviceAddrPtr(x2NzDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensorWithFormat failed. ERROR: %d\n", ret); return ret);
 
-    // Create the x1Level0Scale aclTensor.
+    // Create x1Level0Scale aclTensor.
     ret = CreateAclTensor(
         x1Level0ScaleHostData, x1Level0ScaleShape, x1Level0ScaleShape.data(), x1Level0ScaleShape.size(),
         &x1Level0ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x1Level0Scale);
@@ -566,7 +577,7 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     std::unique_ptr<void, aclError (*)(void*)> x1Level0ScaleDeviceAddrPtr(x1Level0ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the x1Level1Scale aclTensor.
+    // Create x1Level1Scale aclTensor.
     ret = CreateAclTensor(
         x1Level1ScaleHostData, x1Level1ScaleShape, x1Level1ScaleShape.data(), x1Level1ScaleShape.size(),
         &x1Level1ScaleDeviceAddr, aclDataType::ACL_FLOAT8_E8M0, &x1Level1Scale, aclFormat::ACL_FORMAT_NCL);
@@ -575,7 +586,7 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     std::unique_ptr<void, aclError (*)(void*)> x1Level1ScaleDeviceAddrPtr(x1Level1ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the x2Level0Scale aclTensor.
+    // Create x2Level0Scale aclTensor.
     ret = CreateAclTensor(
         x2Level0ScaleHostData, x2Level0ScaleShape, x2Level0ScaleShape.data(), x2Level0ScaleShape.size(),
         &x2Level0ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x2Level0Scale);
@@ -584,7 +595,7 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     std::unique_ptr<void, aclError (*)(void*)> x2Level0ScaleDeviceAddrPtr(x2Level0ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the x2Level1Scale aclTensor.
+    // Create x2Level1Scale aclTensor.
     ret = CreateAclTensor(
         x2Level1ScaleHostData, x2Level1ScaleShape, x2Level1ScaleShape.data(), x2Level1ScaleShape.size(),
         &x2Level1ScaleDeviceAddr, aclDataType::ACL_FLOAT8_E8M0, &x2Level1Scale, aclFormat::ACL_FORMAT_NCL);
@@ -593,73 +604,73 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     std::unique_ptr<void, aclError (*)(void*)> x2Level1ScaleDeviceAddrPtr(x2Level1ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the bias aclTensor.
+    // Create bias aclTensor.
     ret = CreateAclTensor(
         biasHostData, biasShape, biasShape.data(), biasShape.size(), &biasDeviceAddr, aclDataType::ACL_FLOAT, &bias);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> biasTensorPtr(bias, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> biasDeviceAddrPtr(biasDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the out aclTensor.
+    // Create out aclTensor.
     ret = CreateAclTensor(
         outHostData, outShape, outShape.data(), outShape.size(), &outDeviceAddr, aclDataType::ACL_FLOAT16, &out);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outTensorPtr(out, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> outDeviceAddrPtr(outDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the outFp32 aclTensor.
+    // Create outFp32 aclTensor.
     ret = CreateAclTensor(
         outFp32HostData, outShape, outShape.data(), outShape.size(), &outFp32DeviceAddr, aclDataType::ACL_FLOAT, &outFp32);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outFp32TensorPtr(outFp32, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> outFp32DeviceAddrPtr(outFp32DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // 3. Call the CANN operator library API. Replace it with the specific API name.
+    // 3. Call the CANN operator library API. Modify to the specific API name.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     void* workspaceAddr = nullptr;
     std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtr(nullptr, aclrtFree);
 
-    // Use NpuFormatCast to convert x2 to the NZ format first
-    // Call the first-phase API of aclnnNpuFormatCastGetWorkspaceSize
+    // First use NpuFormatCast to convert x2 to the NZ format.
+    // Call the aclnnNpuFormatCastGetWorkspaceSize first-phase API.
     ret = aclnnNpuFormatCastGetWorkspaceSize(x2, x2Nz, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
     void* workspaceNpuFormatCastAddr = nullptr;
     std::unique_ptr<void, aclError (*)(void*)> workspaceNpuFormatCastAddrPtr(nullptr, aclrtFree);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceNpuFormatCastAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
         workspaceNpuFormatCastAddrPtr.reset(workspaceNpuFormatCastAddr);
     }
-    // Call the second-phase API of aclnnNpuFormatCastGetWorkspaceSize
+    // Call the aclnnNpuFormatCast second-phase API.
     ret = aclnnNpuFormatCast(workspaceNpuFormatCastAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCast failed. ERROR: %d\n", ret); return ret);
 
-    // Call the first-phase API of aclnnDualLevelQuantMatmulWeightNz
+    // Call the aclnnDualLevelQuantMatmulWeightNz first-phase API.
     ret = aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize(
         x1, x2Nz, x1Level0Scale, x2Level0Scale, x1Level1Scale, x2Level1Scale, bias, transposeX1, transposeX2,
         level0GroupSize, level1GroupSize, out, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnDualLevelQuantMatmulWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
         workspaceAddrPtr.reset(workspaceAddr);
     }
-    // Call the second-phase API of aclnnDualLevelQuantMatmulWeightNz
+    // Call the aclnnDualLevelQuantMatmulWeightNz second-phase API.
     ret = aclnnDualLevelQuantMatmulWeightNz(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnDualLevelQuantMatmulWeightNz failed. ERROR: %d\n", ret); return ret);
 
-    // 4. (boilerplate) Synchronize and wait for the task to complete
+    // 4. (Boilerplate) Synchronously wait for the task execution to complete.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Obtain the output, convert the result on the device to FP32, and copy it to the host. Modify this step based on the definition of the specific API
+    // 5. Obtain the output value. Convert the result on the device-side memory to FP32 and copy it to the host side. Modify based on the specific API definition.
     ret = aclnnCastGetWorkspaceSize(out, aclDataType::ACL_FLOAT, outFp32, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCastGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
@@ -671,7 +682,7 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 6. Obtain the output value, copy the result from device memory to host memory, and modify it based on the definition of the specific API.
+    // 6. Obtain the output value. Copy the result on the device-side memory to the host side. Modify based on the specific API definition.
     auto size = GetShapeSize(outShape);
     ret = aclrtMemcpy(
         outFp32HostData.data(), size * sizeof(outFp32HostData[0]), outFp32DeviceAddr, size * sizeof(outFp32HostData[0]),
@@ -683,13 +694,13 @@ int AclnnDualLevelQuantMatmulWeightNz(int32_t deviceId, aclrtStream stream)
 
 int main()
 {
-    // 1. (boilerplate) Initialize device/stream. For details, see the acl API manual.
-    // Fill in deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId according to your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // Run the test process and release memory.
+    // Execute the test process and release the memory.
     AclnnDualLevelQuantMatmulWeightNz(deviceId, stream);
     Finalize(deviceId, stream);
     return 0;

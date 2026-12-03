@@ -1,6 +1,6 @@
 # aclnnFusedMatmulV2
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T18:06:51.857Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:11:50.194Z pushedAt=2026-11-25T07:56:35.432Z nl=2 -->
 
 ## Applicable Products
 
@@ -8,10 +8,10 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Supports the ND scenario where fusedOpType is relu (FLOAT16, BFLOAT16, and FLOAT32; FLOAT32 supports KEEP_DTYPE and HF32)
+- <term>Atlas A3 products</term>: Supports the ND use case where fusedOpType is relu (FLOAT16, BFLOAT16, FLOAT32; FLOAT32 supports KEEP_DTYPE and HF32)
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Supports the ND scenario where fusedOpType is relu (FLOAT16, BFLOAT16, and FLOAT32; FLOAT32 supports KEEP_DTYPE and HF32)
+- <term>Atlas A2 products</term>: Supports the ND use case where fusedOpType is relu (FLOAT16, BFLOAT16, FLOAT32; FLOAT32 supports KEEP_DTYPE and HF32)
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
 - <term>Atlas 200I/500 A2 inference products</term>: Not supported
@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Fuses matrix multiplication and general vector computation. Compared with [aclnnFusedMatmul](aclnnFusedMatmul_en.md), this API adds the optional inputs alphaOptional and betaOptional, which scale the matrix multiplication result and x3, respectively. Both parameters default to 1.0 when a null pointer is passed in. Choose an appropriate API based on the actual use case.
+- Description: Fuses matrix multiplication with general vector computation. Compared with [aclnnFusedMatmul](aclnnFusedMatmul.md), this API adds the optional inputs alphaOptional and betaOptional, which scale the matrix multiplication result and x3, respectively. If a null pointer is passed for either parameter, the value defaults to 1.0. Choose the appropriate API as required.
 - Formula:
 
   $$
@@ -64,6 +64,12 @@
   y = relu(x1 @ x2 + bias)
   $$
 
+  sigmoid operation:
+
+  $$
+  y = sigmoid(x1 @ x2 + bias) = \frac{1}{1 + \exp(-(x1 @ x2 + bias))}
+  $$
+
   16cast32 operation:
 
   $$
@@ -78,9 +84,9 @@
 
   This use case does not support bias. The operator completes the computation using the "scale_add" fusion mode internally.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call aclnnFusedMatmulV2GetWorkspaceSize to obtain the workspace size required for the computation and the executor that contains the operator computation process. Then call aclnnFusedMatmulV2 to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call aclnnFusedMatmulV2GetWorkspaceSize first to obtain the workspace size required for computation and the executor that includes the operator computation process. Then call aclnnFusedMatmulV2 to execute the computation.
 
 ```cpp
 aclnnStatus aclnnFusedMatmulV2GetWorkspaceSize(
@@ -126,26 +132,26 @@ aclnnStatus aclnnFusedMatmulV2(
         <th>Instruction</th>
         <th>Data Type</th>
         <th>Data Format</th>
-        <th>Dimensions</th>
+        <th>Dimension</th>
         <th>Non-contiguous</th>
       </tr></thead>
     <tbody>
       <tr>
         <td>x1</td>
         <td>Input</td>
-        <td>The first matrix for matrix multiplication, which is x1 in the corresponding formula.</td>
-        <td><li>The data type must satisfy the data type deduction rule with x2 (see also <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
+        <td>Indicates the first matrix of matrix multiplication, corresponding to x1 in the formula.</td>
+        <td><li>The data type must satisfy the data type deduction rules with x2 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
-        <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (for other values)</td>
+        <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
         <td>√</td>
       </tr>
       <tr>
         <td>x2</td>
         <td>Input</td>
-        <td>The second matrix for matrix multiplication, which is x2 in the corresponding formula.</td>
-        <td><li>The data type must satisfy the data type deduction rules with x1 (see also <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
-        <td>The data type is the same as that of x1</td>
+        <td>Indicates the second matrix of matrix multiplication, corresponding to x2 in the formula.</td>
+        <td><li>The data type must satisfy the data type deduction rules with x1 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li></td>
+        <td>The data type remains consistent with x1</td>
         <td>ND</td>
         <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
         <td>√</td>
@@ -153,8 +159,8 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>bias</td>
         <td>Input</td>
-        <td>Represents the bias term, corresponding to bias in the formula.</td>
-        <td><li>Takes effect only when fusedOpType is "", "16cast32", "relu", "add", "mul", "gelu_erf", or "gelu_tanh". For other cases, pass in a null pointer.</li></td>
+        <td>Indicates the bias term, corresponding to bias in the formula.</td>
+        <td><li>Takes effect only when fusedOpType is "", "16cast32", "relu", "add", "mul", "gelu_erf", "gelu_tanh", or "sigmoid". The shape must be (N,) or (1, N), where N is the last dimension of the logical shape of x2. Pass in a null pointer when bias is not used.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>1-2</td>
@@ -164,8 +170,8 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>x3</td>
         <td>Input</td>
         <td>Indicates the second matrix of the fusion operation, corresponding to x3 in the formula.</td>
-        <td>Takes effect only when fusedOpType is "add" or "mul". In other cases, pass a null pointer.</td>
-        <td>Same as x1</td>
+        <td>Takes effect only when fusedOpType is "add" or "mul". In other cases, pass in a null pointer.</td>
+        <td>The data type remains consistent with x1</td>
         <td>ND</td>
         <td>2-3</td>
         <td>√</td>
@@ -173,8 +179,8 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>alphaOptional</td>
         <td>Input</td>
-        <td>Optional scaling coefficient used to scale the matmul result.</td>
-        <td><li>If a null pointer is passed in, the value is 1.0.</li></td>
+        <td>Optional scaling factor used to scale the matrix multiplication result.</td>
+        <td><li>The value is 1.0 when a null pointer is passed in.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>-</td>
         <td>-</td>
@@ -183,8 +189,8 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>betaOptional</td>
         <td>Input</td>
-        <td>Optional scaling coefficient, used to scale x3.</td>
-        <td><li>Defaults to 1.0 when a null pointer is passed.</li></td>
+        <td>Optional scaling factor used to scale x3.</td>
+        <td><li>The value is 1.0 when a null pointer is passed in.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>-</td>
         <td>-</td>
@@ -193,9 +199,9 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>fusedOpType</td>
         <td>Input</td>
-        <td>Represents the fusion mode supported by the Matmul operator, corresponding to OP in the formula.</td>
-        <td><li>The fusion mode must be one of "" (no fusion), "16cast32", "add", "mul", "gelu_erf", "gelu_tanh", and "relu".</li>
-        <li>"scale_add" is a fusion mode used internally by the operator and cannot be passed in directly by users. When fusedOpType is "add" and alphaOptional or betaOptional is not 1, the operator internally uses "scale_add". Therefore, this value may appear in runtime logs.</li></td>
+        <td>Indicates the fusion mode supported by the specified Matmul operator, corresponding to OP in the formula.</td>
+        <td><li>The fusion mode value must be one of "" (indicating no fusion), "16cast32", "add", "mul", "gelu_erf", "gelu_tanh", "relu", or "sigmoid".</li>
+        <li>"scale_add" is a fusion mode used inside the operator and is not supported for direct user input. When fusedOpType is "add" and alphaOptional or betaOptional is not 1, the operator uses "scale_add" internally, so this value may appear in the run log.</li></td>
         <td>STRING</td>
         <td>-</td>
         <td>-</td>
@@ -205,12 +211,12 @@ aclnnStatus aclnnFusedMatmulV2(
         <td>cubeMathType</td>
         <td>Input</td>
         <td>Specifies the computation logic of the Cube unit.</td>
-        <td>If the input data types have a deduction relationship, this parameter processes the data type after deduction by default. Supported enumeration values are as follows: <ul>
+        <td>If the input data types have a deduction relationship, this parameter processes the deduced data type by default. The supported enumeration values are as follows:<ul>
           <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
-          <li>1: ALLOW_FP32_DOWN_PRECISION, supports computing the input data at reduced precision.</li>
-          <li>2: USE_FP16, supports computing the input at FLOAT16 precision.</li>
-          <li>3: USE_HF32, supports computing the input at the HFLOAT32 data type.</li>
-          <li>4: USE_FP32_ADD, supports computing in high-precision mode.</li></ul>
+          <li>1: ALLOW_FP32_DOWN_PRECISION, supports down-precision computation of the input data.</li>
+          <li>2: USE_FP16, supports down-precision of the input to FLOAT16 for computation.</li>
+          <li>3: USE_HF32, supports down-precision of the input to HFLOAT32 for computation.</li>
+          <li>4: USE_FP32_ADD, supports computation in high-precision mode.</li></ul>
         </td>
         <td>INT8</td>
         <td>-</td>
@@ -220,8 +226,8 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>y</td>
         <td>Output</td>
-        <td>Represents the output matrix of the computation, corresponding to y in the formula.</td>
-        <td><li>The data type must be the same as the deduced data type of x1 and x2 (see also <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>); when fusedOpType is "16cast32", the data type of y is fixed to FLOAT32.</li></td>
+        <td>Indicates the output matrix of the computation, corresponding to y in the formula.</td>
+        <td><li>The data type must be consistent with the deduced data type of x1 and x2 (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>). When fusedOpType is "16cast32", the data type of y is fixed to FLOAT32.</li></td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>2-6 (when fusedOpType is "" or "relu"); 2-3 (when fusedOpType is "add" or "mul"); 2 (other values)</td>
@@ -230,7 +236,7 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>workspaceSize</td>
         <td>Output</td>
-        <td>Returns the workspace size that users need to allocate on the Device.</td>
+        <td>Returns the workspace size that the user needs to allocate on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -240,7 +246,7 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>executor</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the computation flow of the operator.</td>
+        <td>Returns the op executor, which includes the operator computation process.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -262,9 +268,9 @@ aclnnStatus aclnnFusedMatmulV2(
   <!-- end id7 -->
   <!-- npu="A3,910b" id11 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-    - cubeMathType=0 (KEEP_DTYPE): when the input data type is FLOAT32, computation uses true FP32;
-    - cubeMathType=1: when the input data type is FLOAT32, it is converted to HFLOAT32 for computation; no processing is performed for other input data types;
-    - cubeMathType=3: when the input data type is FLOAT32, it is converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
+    - cubeMathType=0 (KEEP_DTYPE), computes in true FP32 when the input data type is FLOAT32;
+    - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
+    - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
 
   <!-- end id11 -->
 
@@ -286,41 +292,50 @@ aclnnStatus aclnnFusedMatmulV2(
       </tr></thead>
     <tbody>
       <tr>
-        <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
-        <td rowspan="2">161001</td>
-        <td>x1, x2, or y is a null pointer.</td>
+        <td rowspan="3">ACLNN_ERR_PARAM_NULLPTR</td>
+        <td rowspan="3">161001</td>
+        <td>The passed-in x1, x2, and y are null pointers.</td>
       </tr>
       <tr>
-        <td>When fusedOpType is add or mul, the input x3 is a null pointer.</td>
+        <td>When fusedOpType is add or mul, the passed-in x3 is a null pointer.</td>
       </tr>
       <tr>
-        <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-        <td rowspan="9">161002</td>
+        <td>When fusedOpType is sigmoid, the passed-in x3 is not a null pointer.</td>
+      </tr>
+      <tr>
+        <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+        <td rowspan="11">161002</td>
         <td>The data types of x1 and x2 are not within the supported range.</td>
       </tr>
       <tr>
-        <td>The data formats of x1, x2, or y are not within the supported range.</td>
+        <td>The data format of x1, x2, or y is not within the supported range.</td>
       </tr>
       <tr>
-        <td>The dimensions of x1, x2, or y do not meet requirements: 2-6 dimensions are supported when fusedOpType is "" or "relu"; 2-3 dimensions are supported when fusedOpType is "add" or "mul"; 2 dimensions, or 3 dimensions with a batch axis of 1, are supported when fusedOpType is "16cast32"; 2 dimensions are supported for other values.</td>
+        <td>The dimensions of x1, x2, or y do not meet the requirements: when fusedOpType is "" or "relu", 2-6 dimensions are supported; when fusedOpType is "add" or "mul", 2-3 dimensions are supported; when fusedOpType is "16cast32", two-dimensional or three-dimensional with a batch axis of 1 is supported; other values support two-dimensional.</td>
       </tr>
       <tr>
-        <td>The K-axis lengths of x1 and x2 used for matrix multiplication are inconsistent.</td>
+        <td>The K axis lengths of x1 and x2 used for matrix multiplication are inconsistent.</td>
       </tr>
       <tr>
-        <td>When fusedOpType is "add" or "mul", the shape of x3 does not meet requirements: if x3 is 2-dimensional, Shape[-2] and Shape[-1] must be the same as Shape[-2] and Shape[-1] of y; if x3 is 3-dimensional, Shape[-2] and Shape[-1] must be the same as Shape[-2] and Shape[-1] of y, and the batch axis must be the same as that of y or be 1.</td>
+        <td>When fusedOpType is "add" or "mul", the shape of x3 does not meet the requirements: when x3 is two-dimensional, Shape[-2] and Shape[-1] must remain consistent with Shape[-2] and Shape[-1] of y; when x3 is three-dimensional, Shape[-2] and Shape[-1] must remain consistent with Shape[-2] and Shape[-1] of y, and the batch axis must be consistent with y or be 1.</td>
       </tr>
       <tr>
-        <td>The input fusedOpType is not one of "", "16cast32", "add", "mul", "gelu_tanh", "gelu_erf", or "relu".</td>
+        <td>The passed-in fusedOpType is not one of "", "16cast32", "add", "mul", "gelu_tanh", "gelu_erf", "relu", or "sigmoid".</td>
       </tr>
       <tr>
         <td>Data type deduction cannot be performed for x1 and x2.</td>
       </tr>
       <tr>
-        <td>When fusedOpType is one of "", "add", "mul", or "relu" and the input data type is FLOAT32, cubeMathType supports only 3.</td>
+        <td>The shape of bias is not (N,) or (1, N), where N is the last dimension of the logical shape of x2.</td>
       </tr>
       <tr>
-        <td>The data type of alphaOptional or betaOptional is out of the supported range, or the non-default scaling coefficient use case does not satisfy the constraints.</td>
+        <td>When bias is passed in, the K axis length of matrix multiplication is 0.</td>
+      </tr>
+      <tr>
+        <td>When the passed-in fusedOpType is one of "", "add", "mul", or "relu", and the input data type is FLOAT32, cubeMathType only supports 3.</td>
+      </tr>
+      <tr>
+        <td>The data type of alphaOptional or betaOptional is not within the supported range, or the non-default scaling factor use case does not satisfy the constraints.</td>
       </tr>
   </tbody></table>
 
@@ -342,22 +357,22 @@ aclnnStatus aclnnFusedMatmulV2(
       <tr>
         <td>workspace</td>
         <td>Input</td>
-        <td>The workspace memory address allocated on the Device side.</td>
+        <td>Workspace memory address allocated on the Device side.</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
         <td>Input</td>
-        <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnFusedMatmulV2GetWorkspaceSize.</td>
+        <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnFusedMatmulV2GetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor</td>
         <td>Input</td>
-        <td>Op executor that contains the operator computation flow.</td>
+        <td>Op executor, which includes the operator computation process.</td>
       </tr>
       <tr>
         <td>stream</td>
         <td>Input</td>
-        <td>Specifies the Stream for task execution.</td>
+        <td>Specifies the Stream for executing the task.</td>
       </tr>
   </tbody></table>
 
@@ -367,34 +382,39 @@ aclnnStatus aclnnFusedMatmulV2(
 
 ## Constraints
 
-- GELU (gelu_erf, gelu_tanh) supports an optional bias. The computation order is to compute the matrix multiplication and add bias first, and then perform GELU. The data type of bias must be the same as that of the matrix input or be FLOAT32, and the shape must be (N,) or (1, N); when bias is passed in, the K axis of the matrix multiplication must be greater than 0.
-
+- All fusion modes that support bias require the shape of bias to be (N,) or (1, N), where N is the last dimension of the logical shape of x2. The data type of bias must be consistent with the matrix input or be FLOAT32. When bias is passed in, the K axis of matrix multiplication must be greater than 0.
+- For GELU (gelu_erf, gelu_tanh) and Sigmoid (sigmoid), the computation order is to compute matrix multiplication and add bias first, then perform activation element-wise. When bias is not passed in, no bias is added.
+- When fusedOpType is "sigmoid", only Ascend 950PR&950DT products are supported. x1, x2, and y must be two-dimensional, and the data types must all be FLOAT16 or all be BFLOAT16. The shape of x1 is (M, K), the shape of x2 is (K, N), and the shape of y is (M, N). M, N, and K must all be greater than 0, and x3 must be a null pointer.
+- When fusedOpType is "sigmoid", alphaOptional and betaOptional can only be null pointers or FLOAT16, BFLOAT16, or FLOAT32 Scalars with a value of 1.
 <!-- npu="A3,910b" id12 -->
-- On <term>Atlas A2 products</term> and <term>Atlas A3 products</term>, only fusedOpType "relu" is supported. Inputs and outputs are ND, and the data type of x1, x2, and y is FLOAT16, BFLOAT16, or FLOAT32. FLOAT32 supports cubeMathType=KEEP_DTYPE (true FP32) and cubeMathType=3 (HF32). The formula is y = relu(x1 @ x2 + bias). Rank 2 uses MatMulV3. Ranks 3 to 6 with matching batch dimensions use BatchMatMulV3. Non-default alpha and beta are not supported.
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term> only support fusedOpType "relu". The input and output are ND, and the data types of x1/x2/y are FLOAT16, BFLOAT16, or FLOAT32. FLOAT32 supports cubeMathType=KEEP_DTYPE (true FP32) and cubeMathType=3 (HF32). The formula is y = relu(x1 @ x2 + bias). Two-dimensional uses MatMulV3, and three-dimensional to six-dimensional with consistent batch dimensions uses BatchMatMulV3. Non-default alpha/beta values are not supported.
 <!-- end id12 -->
 
-- Deterministic computation description:
+- Determinism description:
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnFusedMatmulV2 defaults to a deterministic implementation.
   <!-- end id8 -->
   <!-- npu="A3" id9 -->
-  - <term>Atlas A3 products</term>: When fusedOpType is relu, the implementation is deterministic by default.
+  - <term>Atlas A3 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
   <!-- end id9 -->
   <!-- npu="910b" id10 -->
-  - <term>Atlas A2 products</term>: When fusedOpType is relu, the implementation is deterministic by default.
+  - <term>Atlas A2 products</term>: defaults to a deterministic implementation when fusedOpType is relu.
   <!-- end id10 -->
 
 - When fusedOpType is "gelu_erf" or "gelu_tanh", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and only 2-dimensional x1, x2, and y are supported. When fusedOpType is "" or "relu", the data types of x1 and x2 must be FLOAT32 (cubeMathType supports only 3), BFLOAT16, or FLOAT16. When fusedOpType is "16cast32", the data types of x1 and x2 must be BFLOAT16 or FLOAT16, and x1, x2, and y can be 2-dimensional or 3-dimensional with the batch axis being 1. When fusedOpType is "add" or "mul", the data types of x1, x2, and x3 must be FLOAT32 (cubeMathType supports only 3), BFLOAT16, or FLOAT16.
-- When fusedOpType is "", "relu", "add", or "mul", in multi-dimensional use cases where broadcasting is not applicable, the batch dimensions must be the same.
+- When fusedOpType is "", "relu", "add", or "mul", batch axis broadcasting is not supported in the multi-dimensional use case, and the batch dimensions must be consistent. The following relu shared-x2 use case is an exception.
+<!-- npu="950" -->
+- When fusedOpType is "relu", the use case where x1 is 3-6 dimensional, x1 is not transposed, and all batch axes of x2 are 1 (including x2 being two-dimensional) is supported. In this case, the number of dimensions of x1 and x2 can differ, and the output shape is determined by the MatMul batch axis broadcasting rule. The product of all batch axes of x1 and the M axis length must not exceed INT32_MAX.
+<!-- end -->
 - When fusedOpType is "add" or "mul", in the BMM (3-dimensional) use case, x1, x2, and y support 3 dimensions. x3 supports 2-3 dimensions. A 2-dimensional x3 can be broadcast as a matrix for a 3-dimensional output. For a 3-dimensional x3, its batch axis must be the same as that of y or be 1.
 - When fusedOpType is "16cast32", the data type of the output y must be FLOAT32.
-- If x1 or x2 is an empty tensor, the values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" of fusedOpType are supported, but the value "16cast32" is not supported.
-- In aclnnFusedMatmulV2, if alphaOptional or betaOptional is not 1, only the 3-dimensional "add" use case where B, M, N, and K are all greater than 0 is supported. This use case does not support bias, transposition, or batch axis broadcasting. The data types of x1, x2, x3, and y must all be FLOAT16, BFLOAT16 or FLOAT32 (FLOAT32 requires cubeMathType=3 and runs in HF32 mode).
+- When x1 or x2 is an empty Tensor, fusedOpType values "", "relu", "gelu_erf", "gelu_tanh", "add", and "mul" are supported, while "16cast32" and "sigmoid" are not supported.
+- In aclnnFusedMatmulV2, when alphaOptional or betaOptional is not 1, only the three-dimensional "add" use case where B, M, N, and K are all greater than 0 is supported. This use case does not support bias, transpose, or batch axis broadcasting. The data types of x1, x2, x3, and y must all be FLOAT16, BFLOAT16, or FLOAT32 (for FLOAT32, cubeMathType only supports 3, computed in HF32 mode).
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include <iostream>
@@ -423,7 +443,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate code for resource initialization
+  // Boilerplate, resource initialization
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -437,34 +457,34 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate memory on the device.
+  // Call aclrtMalloc to allocate device-side memory
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy host data to the device memory.
+  // Call aclrtMemcpy to copy host-side data to device-side memory
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Compute strides of a contiguous tensor.
+  // Compute the strides of the contiguous tensor
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call aclCreateTensor to create an aclTensor.
+  // Call aclCreateTensor to create aclTensor
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Boilerplate) Initialize device/stream. For details, see the acl API documentation.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on the actual device
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct inputs and outputs. Customize the construction based on the API.
+  // 2. Construct input and output. Customize the construction based on the API.
   std::vector<int64_t> xShape = {16, 32};
   std::vector<int64_t> x2Shape = {32, 16};
   std::vector<int64_t> x3Shape = {16, 16};
@@ -481,45 +501,45 @@ int main() {
   std::vector<float> x2HostData(512, 1);
   std::vector<float> x3HostData(256, 1);
   std::vector<float> yHostData(256, 0);
-  // Create x aclTensor.
+  // Create x aclTensor
   ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create x2 aclTensor.
+  // Create x2 aclTensor
   ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create x3 aclTensor.
+  // Create x3 aclTensor
   ret = CreateAclTensor(x3HostData, x3Shape, &x3DeviceAddr, aclDataType::ACL_FLOAT16, &x3);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create y aclTensor.
+  // Create y aclTensor
   ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, aclDataType::ACL_FLOAT16, &y);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Change it to the specific API name.
+  // 3. Call the CANN operator library API. Modify to the specific API name.
   int8_t cubeMathType = 0;
   const char* fusedOpType = "add";
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
-  // Call the first-phase API of aclnnFusedMatmulV2. The value is 1.0 if alphaOptional and betaOptional are null pointers.
+  // Call the first-phase API of aclnnFusedMatmulV2. The value is 1.0 when a null pointer is passed in for alphaOptional and betaOptional.
   ret = aclnnFusedMatmulV2GetWorkspaceSize(x, x2, nullptr, x3, nullptr, nullptr, fusedOpType, cubeMathType, y,
                                             &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS,
             LOG_PRINT("aclnnFusedMatmulV2GetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize computed by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
   }
-  // Call the second-phase API of aclnnFusedMatmulV2.
+  // Call the second-phase API of aclnnFusedMatmulV2
   ret = aclnnFusedMatmulV2(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnFusedMatmulV2 failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize and wait for task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value and copy the result from device memory to host memory. Modify the code based on the API definition.
+  // 5. Obtain the output value and copy the result from device-side memory to the host side. Modify based on the specific API definition.
   auto size = GetShapeSize(yShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
@@ -529,13 +549,13 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify the code based on the API definition.
+  // 6. Release aclTensor and aclScalar. Modify based on the specific API definition.
   aclDestroyTensor(x);
   aclDestroyTensor(x2);
   aclDestroyTensor(x3);
   aclDestroyTensor(y);
 
-  // 7. Release device resources. Modify the code based on the API definition.
+  // 7. Release device resources. Modify based on the specific API definition.
   aclrtFree(xDeviceAddr);
   aclrtFree(x2DeviceAddr);
   aclrtFree(x3DeviceAddr);

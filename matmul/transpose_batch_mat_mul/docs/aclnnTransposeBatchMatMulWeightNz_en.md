@@ -1,6 +1,6 @@
 # aclnnTransposeBatchMatMulWeightNz
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:08:58.892Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:20:36.001Z pushedAt=2026-11-25T07:56:35.505Z nl=2 -->
 
 ## Applicable Products
 
@@ -14,27 +14,27 @@
 - <term>Atlas A2 products</term>: Supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not Supported
+- <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
 
-- Description: Computes matrix multiplication of tensor x1 and tensor x2. x1 must be in ND format, and x2 must be in NZ format. x1 must be 3-dimensional, and x2 must be 5-dimensional. Tensor transposition is supported. The transpose sequence varies based on the input sequence. permX1 and permX2 give the input-view axis positions of logical [B,M,K] and [B,K,N], respectively. Their values are axis indices, not dimension sizes.
+- Description: Performs matrix multiplication of tensor x1 and tensor x2. Only x1 in ND format and x2 in NZ format are supported. Only 3-dimensional x1 and 5-dimensional x2 are supported. Tensor transpose is supported, and the transpose sequence changes according to the passed-in sequence. permX1 and permX2 respectively give the positions of the logical [B,M,K] and [B,K,N] axes in the input view. Their values are axis indices, not dimension sizes.
 
 - Example: (viewshape perspective corresponding to the conversion of x2 from NZ to ND)
   - When the shape of x1 is (B, M, K), the shape of x2 is (B, K, N), scale is None, and batchSplitFactor equals 1, the shape of the computed output out is (M, B, N).
   - When the shape of x1 is (B, M, K), the shape of x2 is (B, K, N), scale is not None, and batchSplitFactor equals 1, the shape of the computed output out is (M, 1, B * N).
   - When the shape of x1 is (B, M, K), the shape of x2 is (B, K, N), scale is None, and batchSplitFactor is greater than 1, the shape of the compute output out is (batchSplitFactor, M, B * N / batchSplitFactor).
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize" API to obtain input parameters and calculate the required workspace size based on the workflow. Then call the "aclnnTransposeBatchMatMulWeightNz" API to perform computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize" API to obtain the input parameters and calculate the required workspace size according to the process, and then call the "aclnnTransposeBatchMatMulWeightNz" API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize(
@@ -83,18 +83,19 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
         <th>Data Type</th>
         <th>Data Format</th>
         <th style="white-space: nowrap">Dimension</th>
-        <th>Non-Contiguous Tensor</th>
+        <th>Non-contiguous Tensor</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td>x1</td>
         <td>Input</td>
-        <td>Represents the first matrix in matrix multiplication.</td>
-        <td>          <ul>
-            <li>The data type needs to be consistent with x2 to satisfy the data type derivation rule (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
-            <li>Data type derivation is not supported when inputs x1 and x2 are BFLOAT16 and FLOAT16 respectively.</li>
-            <li>Data type derivation is not supported when inputs x1 and x2 are BFLOAT16 and FLOAT32 respectively.</li>
+        <td>Represents the first matrix of the matrix multiplication.</td>
+        <td>
+          <ul>
+            <li>The data type must satisfy the data type deduction rules with x2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
+            <li>Input x1 and x2 as BFLOAT16 and FLOAT16 data type deduction is not supported.</li>
+            <li>Input x1 and x2 as BFLOAT16 and FLOAT32 data type deduction is not supported.</li>
           </ul>
         </td>
         <td>BFLOAT16, FLOAT16</td>
@@ -105,12 +106,13 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>x2</td>
         <td>Input</td>
-        <td>Represents the second matrix in matrix multiplication.</td>
-        <td>        <ul>
-            <li>The data type needs to be consistent with x1 according to the data type derivation rule (See <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
-            <li>The size of the Reduce dimension of x2 needs to be equal to that of x1.</li>
-            <li>Data type derivation is not supported when input x1 and x2 are BFLOAT16 and FLOAT16 respectively.</li>
-            <li>The dimensions of the NZ format are (b, n1, k1, k0, n0), where k0 = 16 and n0 = 16. The k in the x1 shape and k1 in the x2 shape need to satisfy the following relationship: ceil(k, k0) = k1. The n1 in the x2 shape and n in out satisfy the following relationship: ceil(n, n0) = n1.</li>
+        <td>Represents the second matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+            <li>The data type must satisfy the data type deduction rules with x1 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
+            <li>The Reduce dimension of x2 must be equal to the Reduce dimension size of x1.</li>
+            <li>Input x1 and x2 as BFLOAT16 and FLOAT16 data type deduction is not supported.</li>
+            <li>Each dimension of the NZ format is represented as (b, n1, k1, k0, n0), where k0 = 16 and n0 is 16. The k in the x1 shape and k1 in the x2 shape must satisfy the following relationship: ceil(k, k0) = k1. The n1 in the x2 shape and n of out satisfy the following relationship: ceil(n, n0) = n1.</li>
         </ul>
         </td>
         <td>BFLOAT16, FLOAT16</td>
@@ -121,9 +123,10 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>bias</td>
         <td>Optional input</td>
-        <td>Represents the bias matrix of matrix multiplication.</td>
-        <td>        <ul>
-            <li>Pass a null pointer when unused. For product-specific support, see <a href="#constraints">Constraints</a>.</li>
+        <td>Represents the bias matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+            <li>Pass in a null pointer when not used. For specific support, see <a href="#constraints">Constraints</a>.</li>
         </ul>
         </td>
         <td>BFLOAT16, FLOAT16, FLOAT32</td>
@@ -134,9 +137,10 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
       <td>scale</td>
         <td>Input (optional)</td>
-        <td>Represents the quantization coefficient of the output matrix. This can be enabled when the input is FLOAT16 and the output is INT8.</td>
-        <td>        <ul>
-            <li>Only one-dimensional shape is supported, and it must be equal to [b*n].</li>
+        <td>Represents the quantization coefficient of the output matrix. It can be enabled when the input is FLOAT16 and the output is INT8.</td>
+        <td>
+        <ul>
+            <li>The shape only supports one dimension and must be equal to [b*n].</li>
         </ul>
         </td>
         <td>INT64, UINT64</td>
@@ -147,9 +151,10 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>permX1</td>
         <td>Input</td>
-        <td>Represents the transpose sequence of the first matrix in matrix multiplication.</td>
-        <td>        <ul>
-          <li>Supports [0, 1, 2], [1, 0, 2], and [0, 2, 1]. For product-specific support, see <a href="#constraints">Constraints</a>.</li>
+        <td>Represents the transpose sequence of the first matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+          <li>Supports [0, 1, 2], [1, 0, 2], and [0, 2, 1]. For specific support, see <a href="#constraints">Constraints</a>.</li>
         </ul>
         </td>
         <td>INT64</td>
@@ -160,9 +165,10 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>permX2</td>
         <td>Input</td>
-        <td>Represents the transpose sequence of the second matrix in the matrix multiplication.</td>
-        <td>        <ul>
-          <li> Supports [0, 1, 2] and [0, 2, 1].</li>
+        <td>Represents the transpose sequence of the second matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+          <li>Supports [0, 1, 2] and [0, 2, 1].</li>
         </ul>
         </td>
         <td>INT64</td>
@@ -173,9 +179,10 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>permY</td>
         <td>Input</td>
-        <td>Represents the transpose sequence of the output matrix in the matrix multiplication.</td>
-        <td>        <ul>
-            <li>Supports [1, 0, 2] and [0, 1, 2]. For product-specific support, see <a href="#constraints">Constraints</a>.</li>
+        <td>Represents the transpose sequence of the output matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+            <li>Supports [1, 0, 2] and [0, 1, 2]. For specific support, see <a href="#constraints">Constraints</a>.</li>
         </ul>
         </td>
         <td>INT64</td>
@@ -186,12 +193,12 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>cubeMathType</td>
         <td>Input</td>
-        <td>Specifies the compute logic of the Cube unit.</td>
-        <td>If the input data types have a deduction relationship, this parameter processes the derived data type by default. The enumeration values are as follows:<ul>
-            <li>0: KEEP_DTYPE, computes with the input data type unchanged.</li>
-            <li>1: ALLOW_FP32_DOWN_PRECISION, supports converting input data to a lower precision for computation. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. For other data types, the input type is kept for computation.</li>
-            <li>2: USE_FP16, supports converting the input to FLOAT16 for computation. This option does not take effect when the input data type is BFLOAT16; computation is performed with the input data type.</li>
-            <li>3: USE_HF32, supports converting the input to data type HFLOAT32 for computation. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation.</li></ul>
+        <td>Specifies the computation logic of the Cube unit.</td>
+        <td>If the input data types have a deduction relationship, this parameter processes the deduced data type by default. The specific enumeration values are as follows: <ul>
+            <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
+            <li>1: ALLOW_FP32_DOWN_PRECISION, supports down-precision computation of the input data. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the data is of other data types, the input type is kept for computation.</li>
+            <li>2: USE_FP16, supports down-converting the input to FLOAT16 precision for computation. When the input data type is BFLOAT16, this option does not take effect and the input data type is kept for computation.</li>
+            <li>3: USE_HF32, supports down-converting the input to the HFLOAT32 data type for computation. When the input data type is FLOAT32, it is converted to HFLOAT32 for computation.</li></ul>
         </td>
         <td>INT8</td>
         <td>-</td>
@@ -201,10 +208,11 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>batchSplitFactor</td>
         <td>Input</td>
-        <td>Specifies the split size of dimension B in the output matrix of matrix multiplication.</td>
-        <td>        <ul>
-          <li>Value range: [1, B]. The value must be divisible by B.</li>
-          <li>When scale is not empty, batchSplitFactor can only be equal to 1.</li>
+        <td>Specifies the split size of the B dimension in the output matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+          <li>The value range is [1, B] and B must be divisible by batchSplitFactor.</li>
+          <li>When scale is not empty, batchSplitFactor can only equal 1.</li>
         </ul>
         </td>
         <td>INT32</td>
@@ -215,16 +223,17 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>out</td>
         <td>Output</td>
-        <td>Represents the output matrix of matmul, i.e., out in the formula.</td>
-        <td>        <ul>
-          <li> The data type needs to be consistent with the data type derived from x1 and x2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
-          <li> When scale has a value, the output shape is (M, 1, B * N).</li>
+        <td>Represents the output matrix of the matrix multiplication, which is out in the formula.</td>
+        <td>
+        <ul>
+          <li>The data type must remain consistent with the data type deduced from x1 and x2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
+          <li>When scale has a value, the output shape is (M, 1, B * N).</li>
         </ul>
         <ul>
           <li>When batchSplitFactor is greater than 1, the output shape of out is (batchSplitFactor, M, B * N / batchSplitFactor).</li>
           <ul>
-            <li> Example 1: M, K, N, B = 32, 512, 128, 16; when batchSplitFactor = 2, the output shape size of out is (2, 32, 1024).</li>
-            <li> Example 2: M, K, N, B = 32, 512, 128, 16; when batchSplitFactor = 4, the output shape size of out is (4, 32, 512).</li>
+            <li>Example 1: M, K, N, B = 32, 512, 128, 16; when batchSplitFactor = 2, the output shape size of out is (2, 32, 1024).</li>
+            <li>Example 2: M, K, N, B = 32, 512, 128, 16; when batchSplitFactor = 4, the output shape size of out is (4, 32, 512).</li>
           </ul>
         </ul>
         </td>
@@ -236,7 +245,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td>workspaceSize</td>
         <td>Output</td>
-        <td>Returns the workspace size that needs to be applied for on the Device side.</td>
+        <td>Returns the workspace size to be allocated on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -246,7 +255,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <tr>
         <td style="white-space: nowrap">executor</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the compute process of the operator.</td>
+        <td>Returns the op executor, which includes the operator computation process.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -258,7 +267,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 
 - **Return value**
 
-  aclnnStatus: return status code, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -278,18 +287,18 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input x1, x2, or out is a null pointer.</td>
+      <td>The passed-in x1, x2, or out is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="16">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="16">161002</td>
-      <td>The data type of x1, x2, or out is not in the supported range, or the data types of x1 and x2 are different.</td>
+      <td>The data type of x1, x2, or out is not within the supported range, or the data types of x1 and x2 are inconsistent.</td>
     </tr>
     <tr>
-      <td>The dimension size of the ViewShape of x1 or x2 is not equal to 3.</td>
+      <td>The ViewShape dimension size of x1 or x2 is not equal to 3.</td>
     </tr>
     <tr>
-      <td>The length of permX1, permX2, or permY is not equal to 3, or their values are not in the supported range.</td>
+      <td>The length of permX1, permX2, or permY is not equal to 3, or its value is not within the supported range.</td>
     </tr>
     <tr>
       <td>The second dimension of x1 is not equal to the first dimension of x2, or the batch dimensions of x1 and x2 are not equal.</td>
@@ -307,28 +316,28 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       <td>The StorageShape dimension size of x2 is not equal to 5, or the k-axis or n-axis size of x2 is 1.</td>
     </tr>
     <tr>
-      <td>The data type of scale is not in the supported range, or its shape is not one-dimensional, or its length is not equal to B*N.</td>
+      <td>The data type of scale is not within the supported range, or its shape is not one-dimensional, or its length is not equal to B*N.</td>
     </tr>
     <tr>
-      <td>bias does not satisfy the constraints on shape, data type, format, or combinations with scale and batchSplitFactor for the current product.</td>
+      <td>The shape, data type, format of bias, or its combination with scale and batchSplitFactor is not within the supported range of the current product.</td>
     </tr>
     <tr>
-      <td>The value of cubeMathType is not in the supported range, or the current product does not support the configured data type combination.</td>
+      <td>The value of cubeMathType is not within the supported range, or the current product does not support the set data type combination.</td>
     </tr>
     <tr>
-      <td>batchSplitFactor is less than or equal to 0, or cannot evenly divide batch when it is greater than 1, or is not equal to 1 when scale is not null.</td>
+      <td>batchSplitFactor is less than or equal to 0, or when greater than 1 it cannot divide batch, or when scale is not empty it is not equal to 1.</td>
     </tr>
     <tr>
-      <td>B, N, K, or B*K is not in the supported range.</td>
+      <td>The value of B, N, K, or B*K is not within the supported range.</td>
     </tr>
     <tr>
-      <td>When x2 is transposed, the combination of permX2, scale, or batchSplitFactor is not in the supported range.</td>
+      <td>When x2 is transposed, the value combination of permX2, scale, or batchSplitFactor is not within the supported range.</td>
     </tr>
     <tr>
-      <td>batch*N is greater than INT64_MAX, or when scale is not null, B*N is not in the supported range.</td>
+      <td>batch*N is greater than INT64_MAX, or when scale is not empty the value of B*N is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The shape of out is inconsistent with the calculated shape.</td>
+      <td>The shape of out is inconsistent with the computed shape.</td>
     </tr>
   </tbody>
   </table>
@@ -352,32 +361,32 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   <tr>
     <td>workspace</td>
     <td>Input</td>
-    <td>Memory address of the workspace on the Device side.</td>
+    <td>Workspace memory address allocated on the Device side.</td>
   </tr>
   <tr>
     <td>workspaceSize</td>
     <td>Input</td>
-    <td>Size of the workspace on the Device side, obtained by the first-phase API aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize.</td>
+    <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize.</td>
   </tr>
   <tr>
     <td>executor</td>
     <td>Input</td>
-    <td>Op executor, including the operator compute flow.</td>
+    <td>Op executor, which includes the operator computation process.</td>
   </tr>
   <tr>
     <td>stream</td>
     <td>Input</td>
-    <td>Stream for task execution.</td>
+    <td>Specifies the Stream for executing the task.</td>
   </tr>
   </tbody></table>
 
 - **Return value**
 
-  aclnnStatus: return status code, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation:
+- Determinism description:
   - aclnnTransposeBatchMatMulWeightNz defaults to a deterministic implementation.
 
 <!-- npu="A3,910b" id7 -->
@@ -389,26 +398,26 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   - x1 and x2 must have the same dtype.
   - permX1 only supports input [1, 0, 2].
   - permX2 only supports input [0, 1, 2].
-  - When scale is not empty, the product of B and N must be less than 65536, and only the type derivation with input FLOAT16 and output INT8 is supported.
+  - When scale is not empty, the product of B and N must be less than 65536, and only the type deduction with input FLOAT16 and output INT8 is supported.
 
 <!-- end id7 -->
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - permX1 supports [0, 1, 2], [1, 0, 2], and [0, 2, 1].
+  - permX1 supports input [0, 1, 2], [1, 0, 2], and [0, 2, 1].
   - permX2 supports input [0, 1, 2] and [0, 2, 1].
-  - permY supports [1, 0, 2] and [0, 1, 2]. [0, 1, 2] produces the batch-first layout (B, M, N) and requires no scale and batchSplitFactor=1.
+  - permY supports input [1, 0, 2] and [0, 1, 2]; [0, 1, 2] indicates that the output is in (B, M, N) batch-first layout, which only supports the use case where scale is empty and batchSplitFactor is 1.
   - When scale is not empty, batchSplitFactor must equal 1, and only type inference with FLOAT16 input and INT8 output is supported.
-  - bias is supported with shape (N,) or (1,N) and the same data type as x1 or FLOAT32. It is shared across batches and rows and requires scale=None and batchSplitFactor=1.
-  - permX1=[0, 2, 1] requires permY=[0, 1, 2], no scale and batchSplitFactor=1. WeightNz does not support KBN B.
+  - Supports passing in bias with shape (N,) or (1,N), whose data type is the same as x1 or is FLOAT32; bias is shared across batches and rows, and only supports the use case where scale is empty and batchSplitFactor is 1.
+  - permX1=[0, 2, 1] requires permY=[0, 1, 2], scale empty, and batchSplitFactor=1; WeightNz does not support KBN B.
 <!-- end id8 -->
-- self only supports 3 dimensions, and mat2 only supports the Ascend private format. Before calling this API, you must complete the conversion of mat2 from ND to the Ascend private format.
-- The case where one of the last two axes of mat2 is 1, i.e., k=1 or n=1, is not supported.
+- x1 supports only 3 dimensions, and x2 supports only the Ascend proprietary format. Before calling this API, x2 must be converted from ND to the Ascend proprietary format.
+- The case where either of the last two axes of x2 is 1 is not supported, that is, k=1 or n=1.
 
-## Example
+## Examples
 
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-  The following is the sample code for the use case where the data type of x1 and x2 is float16 and x2 is in NZ format, for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+  The following is sample code for the use case where the data types of x1 and x2 are float16 and x2 is in NZ format. It is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```Cpp
   #include <iostream>
@@ -440,7 +449,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       return shapeSize;
   }
 
-  // Convert the uint16_t representation of FP16 to the float representation
+  // Convert the uint16_t representation of FP16 to float representation.
   float Fp16ToFloat(uint16_t h)
   {
       int s = (h >> 15) & 0x1;  // sign
@@ -466,7 +475,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 
   int Init(int32_t deviceId, aclrtStream* stream)
   {
-      // Boilerplate: resource initialization.
+      // Boilerplate, resource initialization.
       auto ret = aclInit(nullptr);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
       ret = aclrtSetDevice(deviceId);
@@ -482,21 +491,21 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       aclTensor** tensor)
   {
       auto size = GetShapeSize(shape) * sizeof(T);
-      // Call aclrtMalloc to allocate memory on the Device.
+      // Call aclrtMalloc to allocate Device-side memory.
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-      // Call aclrtMemcpy to copy data on the Host to the Device memory.
+      // Call aclrtMemcpy to copy Host-side data to the Device-side memory.
       ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Compute the strides of the contiguous tensor.
+      // Compute the strides of the continuous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = shape.size() - 2; i >= 0; i--) {
           strides[i] = shape[i + 1] * strides[i + 1];
       }
 
-      // Call the aclCreateTensor API to create an aclTensor.
+      // Call the aclCreateTensor API to create aclTensor.
       *tensor = aclCreateTensor(
           shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
           *deviceAddr);
@@ -515,14 +524,14 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnCalculateMatmulWeightSizeV2 failed. ERROR: %d\n", ret); return ret);
       size *= sizeof(T);
 
-      // Call aclrtMalloc to allocate memory on the device.
+      // Call aclrtMalloc to allocate device-side memory.
       ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-      // Call aclrtMemcpy to copy data from host to device memory.
+      // Call aclrtMemcpy to copy host-side data to the device-side memory.
       ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Compute the strides of the contiguous tensor.
+      // Compute the strides of the continuous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = shape.size() - 2; i >= 0; i--) {
           strides[i] = shape[i + 1] * strides[i + 1];
@@ -531,7 +540,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       std::vector<int64_t> storageShape;
       storageShape.push_back(GetShapeSize(shape));
 
-      // Call the aclCreateTensor API to create an aclTensor.
+      // Call the aclCreateTensor API to create aclTensor.
       *tensor = aclCreateTensor(
           shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, storageShape.data(),
           storageShape.size(), *deviceAddr);
@@ -540,15 +549,15 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 
   int main()
   {
-      // 1. (Boilerplate) Initialize device/stream. For details, see the acl API manual.
-      // Set deviceId according to the actual device.
+      // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+      // Fill in deviceId according to your actual device.
       int32_t deviceId = 0;
       aclrtStream stream;
       auto ret = Init(deviceId, &stream);
-      // Handle the check as needed.
+      // check: handle according to your own needs.
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-      // 2. Construct input and output. Custom construction is required based on the API.
+      // 2. Construct input and output. Custom construction is required according to the API.
       int32_t M = 32;
       int32_t K = 512;
       int32_t N = 128;
@@ -565,11 +574,11 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       aclTensor* x1 = nullptr;
       aclTensor* x2 = nullptr;
       aclTensor* out = nullptr;
-      // Use uint16_t to store float16 data.
-      std::vector<uint16_t> x1HostData(GetShapeSize(x1Shape), 0x3C00); // 1.0 of float16
-      std::vector<uint16_t> x2HostData(GetShapeSize(x2Shape), 0x3C00); // 1.0 of float16
+      // Use uint16_t type to store float16 data.
+      std::vector<uint16_t> x1HostData(GetShapeSize(x1Shape), 0x3C00); // 1.0 in float16
+      std::vector<uint16_t> x2HostData(GetShapeSize(x2Shape), 0x3C00); // 1.0 in float16
       std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);
-      int8_t cubeMathType = 0; // Consistent with BMMV3
+      int8_t cubeMathType = 0; // Keep consistent with BMMV3.
       int32_t batchSplitFactor = 1;
 
       // Create x1 aclTensor (ND format).
@@ -592,18 +601,18 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       ret = aclnnTransMatmulWeightGetWorkspaceSize(x2, &transWorkspaceSize, &transExecutor);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransMatmulWeightGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
-      // Allocate device memory based on the workspaceSize computed by the first-phase API.
+      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
       void* transWorkspaceAddr = nullptr;
       if (transWorkspaceSize > 0) {
           ret = aclrtMalloc(&transWorkspaceAddr, transWorkspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate trans workspace failed. ERROR: %d\n", ret); return ret);
       }
 
-      // Call the second-phase API aclnnTransMatmulWeight.
+      // Call the aclnnTransMatmulWeight second-phase API.
       ret = aclnnTransMatmulWeight(transWorkspaceAddr, transWorkspaceSize, transExecutor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransMatmulWeight failed. ERROR: %d\n", ret); return ret);
 
-      // 4. Call the dedicated TBMM Weight NZ API.
+      // 4. Call the TBMM Weight NZ dedicated API.
       uint64_t tbmmWorkspaceSize = 0;
       aclOpExecutor* tbmmExecutor = nullptr;
       ret = aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize(
@@ -611,22 +620,22 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
           batchSplitFactor, out, &tbmmWorkspaceSize, &tbmmExecutor);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
-      // Allocate device memory based on the workspaceSize computed by the first-phase API.
+      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
       void* tbmmWorkspaceAddr = nullptr;
       if (tbmmWorkspaceSize > 0) {
           ret = aclrtMalloc(&tbmmWorkspaceAddr, tbmmWorkspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate TBMM workspace failed. ERROR: %d\n", ret); return ret);
       }
 
-      // Call the second-phase API aclnnTransposeBatchMatMulWeightNz.
+      // Call the aclnnTransposeBatchMatMulWeightNz second-phase API.
       ret = aclnnTransposeBatchMatMulWeightNz(tbmmWorkspaceAddr, tbmmWorkspaceSize, tbmmExecutor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeBatchMatMulWeightNz failed. ERROR: %d\n", ret); return ret);
 
-      // 5. (boilerplate) Synchronize and wait for task execution to complete.
+      // 5. (Boilerplate) Synchronously wait for the task to complete.
       ret = aclrtSynchronizeStream(stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-      // 6. Obtain the output value and copy the result from the device memory to the host side.
+      // 6. Obtain the output value and copy the result on the Device-side memory to the Host side.
       auto size = GetShapeSize(outShape);
       std::vector<uint16_t> resultData(size, 0);
       ret = aclrtMemcpy(
@@ -671,7 +680,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 <!-- end id9 -->
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT products</term>:
-  The following is the sample code for the use case where the data types of x1 and x2 are float16 and x2 is in NZ format. For reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+  The following is sample code for the use case where the data types of x1 and x2 are float16 and x2 is in NZ format. It is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```Cpp
   #include <iostream>
@@ -702,7 +711,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       return shapeSize;
   }
 
-  // Convert the uint16_t representation of FP16 to the float representation.
+  // Convert the uint16_t representation of FP16 to float representation.
   float Fp16ToFloat(uint16_t h)
   {
       int s = (h >> 15) & 0x1;  // sign
@@ -728,7 +737,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
 
   int Init(int32_t deviceId, aclrtStream* stream)
   {
-      // Boilerplate: resource initialization.
+      // Boilerplate, resource initialization.
       auto ret = aclInit(nullptr);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
       ret = aclrtSetDevice(deviceId);
@@ -748,17 +757,17 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-      // Call aclrtMemcpy to copy Host-side data to Device-side memory.
+      // Call aclrtMemcpy to copy Host-side data to the Device-side memory.
       ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Compute strides of the contiguous tensor.
+      // Compute the strides of the continuous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = shape.size() - 2; i >= 0; i--) {
           strides[i] = shape[i + 1] * strides[i + 1];
       }
 
-      // Call the aclCreateTensor API to create an aclTensor.
+      // Call the aclCreateTensor API to create aclTensor.
       *tensor = aclCreateTensor(
           shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
           *deviceAddr);
@@ -774,11 +783,11 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       // Call aclrtMalloc to allocate device-side memory.
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-      // Call aclrtMemcpy to copy host-side data to device-side memory.
+      // Call aclrtMemcpy to copy host-side data to the device-side memory.
       ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Compute strides of the contiguous tensor.
+      // Compute the strides of the continuous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = shape.size() - 2; i >= 0; i--) {
           strides[i] = shape[i + 1] * strides[i + 1];
@@ -792,14 +801,14 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
   int main()
   {
       // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
-      // Set deviceId based on the actual device.
+      // Fill in deviceId according to your actual device.
       int32_t deviceId = 0;
       aclrtStream stream;
       auto ret = Init(deviceId, &stream);
-      // Handle the check as needed.
+      // check: handle according to your own needs.
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-      // 2. Construct the inputs and outputs. Use custom construction based on the API.
+      // 2. Construct input and output. Custom construction is required according to the API.
       int32_t M = 32;
       int32_t K = 512;
       int32_t N = 128;
@@ -820,11 +829,11 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       aclTensor* out = nullptr;
       aclTensor* x2NZ = nullptr;
 
-      // Use uint16_t to store float16 data.
-      std::vector<uint16_t> x1HostData(GetShapeSize(x1Shape), 0x3C00); // 1.0 in float16.
-      std::vector<uint16_t> x2HostData(GetShapeSize(x2Shape), 0x3C00); // 1.0 in float16.
+      // Use uint16_t type to store float16 data.
+      std::vector<uint16_t> x1HostData(GetShapeSize(x1Shape), 0x3C00); // 1.0 in float16
+      std::vector<uint16_t> x2HostData(GetShapeSize(x2Shape), 0x3C00); // 1.0 in float16
       std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);
-      int8_t cubeMathType = 0; // Consistent with BMMV3.
+      int8_t cubeMathType = 0; // Keep consistent with BMMV3.
       int32_t batchSplitFactor = 1;
 
       // Create x1 aclTensor (ND format).
@@ -843,7 +852,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       aclIntArray* permX2 = aclCreateIntArray(permX2Series.data(), permX2Series.size());
       aclIntArray* permY = aclCreateIntArray(permYSeries.data(), permYSeries.size());
 
-      // 3. Convert the weight tensor from ND to NZ. Call the npu_foramt_cast API.
+      // 3. Convert the weight tensor from ND to NZ. Call the npu_format_cast API.
       aclDataType additionalDtype = aclDataType::ACL_FLOAT16;
       aclDataType srcDtype = aclDataType::ACL_FLOAT16;
       int64_t* dstShape = nullptr;
@@ -865,17 +874,17 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
           static_cast<aclFormat>(actualFormat));
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensorWithFormat failed. ERROR: %d\n", ret); return ret);
 
-      // Call the first-phase API aclnnNpuFormatCastGetWorkspaceSize.
+      // Call the aclnnNpuFormatCastGetWorkspaceSize first-phase API.
       ret = aclnnNpuFormatCastGetWorkspaceSize(x2, x2NZ, &formatCastWorkspaceSize, &executor);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
 
-      // Allocate device memory based on the workspaceSize computed by the first-phase API.
+      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
       if (formatCastWorkspaceSize > 0) {
           ret = aclrtMalloc(&formatCastWorkspaceAddr, formatCastWorkspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate format cast workspace failed. ERROR: %d\n", ret); return ret);
       }
 
-      // Call the second-phase API aclnnNpuFormatCast.
+      // Call the aclnnNpuFormatCast second-phase API.
       ret = aclnnNpuFormatCast(formatCastWorkspaceAddr, formatCastWorkspaceSize, executor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCast failed. ERROR: %d\n", ret); return ret);
 
@@ -883,7 +892,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
       ret = aclrtSynchronizeStream(stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-      // 5. Call the dedicated TBMM Weight NZ API.
+      // 5. Call the TBMM Weight NZ dedicated API.
       ret = aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize(
           x1, x2NZ, (const aclTensor*)nullptr, (const aclTensor*)nullptr, permX1, permX2, permY, cubeMathType,
           batchSplitFactor, out, &tbmmWorkspaceSize, &executor);
@@ -891,21 +900,21 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
           ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeBatchMatMulWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret);
           return ret);
 
-      // Allocate device memory based on the workspaceSize computed by the first-phase API.
+      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
       if (tbmmWorkspaceSize > 0) {
           ret = aclrtMalloc(&tbmmWorkspaceAddr, tbmmWorkspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate TBMM workspace failed. ERROR: %d\n", ret); return ret);
       }
 
-      // Call the second-phase API aclnnTransposeBatchMatMulWeightNz.
+      // Call the aclnnTransposeBatchMatMulWeightNz second-phase API.
       ret = aclnnTransposeBatchMatMulWeightNz(tbmmWorkspaceAddr, tbmmWorkspaceSize, executor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeBatchMatMulWeightNz failed. ERROR: %d\n", ret); return ret);
 
-      // 6. (boilerplate) Synchronously wait for the task to complete.
+      // 6. (Boilerplate) Synchronously wait for the task to complete.
       ret = aclrtSynchronizeStream(stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-      // 7. Obtain the output value and copy the result on device memory to the Host.
+      // 7. Obtain the output value and copy the result on the Device-side memory to the Host side.
       auto size = GetShapeSize(outShape);
       std::vector<uint16_t> resultData(size, 0);
       ret = aclrtMemcpy(
@@ -920,7 +929,7 @@ aclnnStatus aclnnTransposeBatchMatMulWeightNz(
           LOG_PRINT("result[%ld] is: %f\n", i, fp16Float);
       }
 
-      // 8. Release the aclTensor and resources.
+      // 8. Release aclTensor and resources.
       aclDestroyTensor(x1);
       aclDestroyTensor(x2);
       aclDestroyTensor(x2NZ);

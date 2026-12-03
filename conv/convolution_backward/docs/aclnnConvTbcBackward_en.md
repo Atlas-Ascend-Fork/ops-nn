@@ -1,6 +1,6 @@
 # aclnnConvTbcBackward
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T16:58:02.444Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:50:01.815Z pushedAt=2026-11-25T07:56:35.263Z nl=2 -->
 
 ## Applicable Products
 
@@ -27,11 +27,12 @@
 
 - Description: Implements backward propagation for 1D convolution with input and output dimensions of **T** (time or spatial dimension), **B** (batch), and **C** (channel).
 
-- Formula: Assume that the shape of the input $input$ of forward Conv_tbc is $(H_{\text{in}},N,C_{\text{in}})$, and the output gradient $gradOutput$
-  has a shape of $(H_{\text{out}},N,C_{\text{out}})$, the convolution kernel $weight$ has a shape of $(K,C_{\text{in}},C_{\text{out}})$, the bias $bias$ has a shape of $(C_{\text{out}})$, and the padding for the input during backward propagation is $pad$. The relationship among these parameters is:
+- Formula: Assume that the shape of the forward input $input$ of Conv_tbc is $(T_{\text{in}},B,C_{\text{in}})$, and the output gradient $gradOutput$
+  has a shape of $(T_{\text{out}},B,C_{\text{out}})$, the convolution kernel $weight$ has a shape of $(K,C_{\text{in}},C_{\text{out}})$, the bias $bias$
+  has a shape of $(C_{\text{out}})$, and the padding for the input during backward propagation is $pad$. The relationship among the above parameters is:
 
   $$
-  H_{out} = {H_{in} + 2 \cdot pad - K} + 1
+  T_{out} = T_{in} + 2 \cdot pad - K + 1
   $$
 
   Convolution backward propagation requires computing the gradients with respect to the convolution forward input tensor $x$ (corresponding to the input parameter in the function prototype), the convolution kernel weight tensor $w$
@@ -40,27 +41,34 @@
     - For the gradient of $x$, $\frac{\partial L}{\partial x}$ (corresponding to the gradInput parameter in the function prototype):
 
       $$
-      \frac{\partial L}{\partial x_{t,b,c_{in}}} = \sum_{k=0}^{K-1} \sum_{c_{out}=0}^{C_{out}-1} \frac{\partial L}{\partial y_{t-k,b,c_{out}}} \cdot w_{k,c_{in},c_{out}}
+      \frac{\partial L}{\partial x_{t,b,c_{in}}} =
+      \sum_{k=0}^{K-1} \sum_{c_{out}=0}^{C_{out}-1}
+      \frac{\partial L}{\partial y_{t-k+pad,b,c_{out}}} \cdot w_{k,c_{in},c_{out}}
       $$
-
-      Where $N$ denotes the batch size, $C$ denotes the number of channels, $H$ denotes the temporal or spatial dimension, $L$
-      denotes the loss function, and $\frac{\partial L}{\partial y}$ represents the gradient of the output tensor $y$ with respect to $L$ (corresponding to the self parameter in the function prototype).
 
     - For the gradient of $w$, $\frac{\partial L}{\partial w}$ (corresponding to the gradWeight parameter in the function prototype):
 
       $$
-      \frac{\partial L}{\partial w_{k,c_{in},c_{out}}} = \sum_{b=0}^{N-1} \sum_{t=0}^{H_{out}-1} x_{t+k,b,c_{in}} \cdot \frac{\partial L}{\partial y_{t,b,c_{out}}}
+      \frac{\partial L}{\partial w_{k,c_{in},c_{out}}} =
+      \sum_{b=0}^{B-1} \sum_{t=0}^{T_{out}-1}
+      x_{t+k-pad,b,c_{in}} \cdot \frac{\partial L}{\partial y_{t,b,c_{out}}}
       $$
+      where $x_{t+k-pad,b,c_{in}}$ is treated as 0 when $t+k-pad$ exceeds the valid range of the input tensor.
 
     - For the gradient of $b$, $\frac{\partial L}{\partial b}$ (corresponding to the gradBias parameter in the function prototype):
 
       $$
-      \frac{\partial L}{\partial b_{c_{out}}} = \sum_{b=0}^{N-1}\sum_{t=0}^{H_{\text{out}}-1} \frac{\partial L}{\partial y_{t,b,c_{out}}}
+      \frac{\partial L}{\partial b_{c_{out}}} =
+      \sum_{b=0}^{B-1}\sum_{t=0}^{T_{\text{out}}-1} \frac{\partial L}{\partial y_{t,b,c_{out}}}
       $$
 
-## Function Prototype
+      where $T$ represents the time or spatial dimension, $B$ represents the batch size, $C_{\text{in}}$ and $C_{\text{out}}$ represent the input and output channel counts respectively, $K$ represents the convolution kernel size, $L$
+      represents the loss function, and $\frac{\partial L}{\partial y}$ represents the gradient of the output tensor $y$ with respect to $L$ (corresponding to the self parameter in the Function Prototype). $t$, $b$, $k$, $c_{\text{in}}$, and $c_{\text{out}}$
+      are the indices on the corresponding dimensions. When an index exceeds the valid range of the output tensor, the gradient is treated as 0.
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnConvTbcBackwardGetWorkspaceSize" API first to obtain the workspace size required for computation and the executor containing the operator computation process. Then call the "aclnnConvTbcBackward" API to perform the computation.
+## Prototype
+
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnConvTbcBackwardGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the "aclnnConvTbcBackward" API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnConvTbcBackwardGetWorkspaceSize(
@@ -115,8 +123,9 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>self</td>
      <td>Input</td>
-     <td>Gradient of the output tensor y with respect to L in the formula. It is the input of the backward convolution.</td>
-     <td>       <ul><li>Supports empty tensors.</li><li>The shape is (N,C<sub>out</sub>,H<sub>out</sub>).</li><li>The data type must meet the data type derivation rule together with the data type of weight (see also <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li></ul>
+     <td>The gradient of the output tensor y with respect to L in the formula, representing the input of the convolution backward.</td>
+     <td>
+       <ul><li>Supports null Tensor.</li><li>Shape is (T<sub>out</sub>,B,C<sub>out</sub>).</li><li>The data type and the data type of weight must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
@@ -124,13 +133,14 @@ aclnnStatus aclnnConvTbcBackward(
      <td>√</td>
     </tr>
     <tr>
+     <td>input</td>
      <td>Input</td>
-     <td>Input</td>
-     <td>x in the formula. It is the input of the forward convolution.</td>
-     <td>       <ul>
-        <li>Supports empty tensors.</li>
-        <li>Shape is (N,C<sub>in</sub>,H<sub>in</sub>).</li>
-        <li>The data type must satisfy the data type derivation rule with the data type of weight (see also <a href="../../../docs/en/context/deduction_relationship.md">derivation relationship</a>).</li></ul>
+     <td>x in the formula, representing the convolution forward input.</td>
+     <td>
+       <ul>
+        <li>Supports null Tensor.</li>
+        <li>Shape is (T<sub>in</sub>,B,C<sub>in</sub>).</li>
+        <li>The data type and the data type of weight must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
@@ -140,11 +150,12 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>weight</td>
      <td>Input</td>
-     <td>w in the formula, indicating the convolution weight.</td>
-     <td>       <ul>
-        <li>Supports empty tensors.</li>
-        <li>Shape is (C<sub>out</sub>,C<sub>in</sub>,K).</li>
-        <li>The data type must satisfy the data type derivation rule with the data types of input and self (see also <a href="../../../docs/en/context/deduction_relationship.md">derivation relationship</a>).</li>
+     <td>w in the formula, representing the convolution weight.</td>
+     <td>
+       <ul>
+        <li>Supports null Tensor.</li>
+        <li>Shape is (K,C<sub>in</sub>,C<sub>out</sub>).</li>
+        <li>The data type and the data types of input and self must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a>).</li>
       </ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
@@ -155,11 +166,12 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>bias</td>
      <td>Input</td>
-     <td>b in the formula, indicating the convolution bias.</td>
-     <td>       <ul>
+     <td>b in the formula, representing the convolution bias.</td>
+     <td>
+       <ul>
         <li>Shape is (C<sub>out</sub>).</li>
-        <li>One-dimensional and equal to the first dimension of weight. A null pointer cannot be passed.</li>
-        <li>The data type is the same as that of self and weight.</li></ul>
+        <li>One-dimensional and equal to the third dimension of weight. A null pointer is not allowed.</li>
+        <li>The data type must be within the supported range. Its value does not participate in gradient computation.</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND</td>
@@ -169,8 +181,9 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>pad</td>
      <td>Input</td>
-     <td>Number of paddings added to the left and right of the H dimension of the input during backward propagation.</td>
-     <td>       <ul><li>The value range is [0,2147483647].</li></ul>
+     <td>The number of padding elements on the left and right of the T dimension of the input during backward propagation.</td>
+     <td>
+       <ul><li>The size should be within the range [0,2147483647].</li></ul>
      </td>
      <td>INT64</td>
      <td>-</td>
@@ -180,13 +193,14 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>cubeMathType</td>
      <td>Input</td>
-     <td>Determines which computation logic the Cube unit uses for the computation.</td>
-     <td>       The supported enumeration values are as follows:
+     <td>Used to determine which computation logic the Cube unit should use for the operation.</td>
+     <td>
+       The supported enumeration values are as follows:
        <ul>
-       <li>0: KEEP_DTYPE, keeping the data type of the input for computation.</li>
-       <li>1: ALLOW_FP32_DOWN_PRECISION, allowing the input data to be computed at a lower precision.</li>
-       <li>2: USE_FP16, allowing conversion to data type FLOAT16 for computation. When the input data type is FLOAT, it is converted to FLOAT16 for computation.</li>
-       <li>3: USE_HF32, allowing conversion to data type HFLOAT32 for computation. When the input is FLOAT16, FLOAT16 is still used for computation.</li>
+       <li>0: KEEP_DTYPE, perform computation while maintaining the input data type.</li>
+       <li>1: ALLOW_FP32_DOWN_PRECISION, allow the input data to be computed with reduced precision.</li>
+       <li>2: USE_FP16, allow conversion to the FLOAT16 data type for computation. When the input data type is FLOAT, convert to FLOAT16 for computation.</li>
+       <li>3: USE_HF32, allow conversion to the HFLOAT32 data type for computation. When the input is FLOAT16, FLOAT16 is still used for computation.</li>
        </ul>
      </td>
      <td>-</td>
@@ -197,11 +211,12 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradInput</td>
      <td>Output</td>
-     <td>The gradient of the input tensor x in the formula with respect to L.</td>
-     <td>       <ul>
-        <li>Empty tensors are supported.</li>
-        <li>The data type is the same as that of input.</li>
-        <li>The shape is (N,C<sub>in</sub>,H<sub>in</sub>).</li></ul>
+     <td>The gradient of the input tensor x with respect to L in the formula.</td>
+     <td>
+       <ul>
+        <li>Supports null Tensor.</li>
+        <li>The data type must be within the supported range. When non-null, it must be the same type as input.</li>
+        <li>Shape is (T<sub>in</sub>,B,C<sub>in</sub>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
      <td>ND, NCL</td>
@@ -211,10 +226,11 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradWeight</td>
      <td>Output</td>
-     <td>Gradient of the convolution kernel weight tensor w with respect to L.</td>
-     <td>       <ul><li>Empty tensors are supported.</li>
-       <li>The data type is the same as that of weight.</li>
-       <li>The shape is (C<sub>out</sub>,C<sub>in</sub>,K).</li></ul>
+     <td>The gradient of the convolution kernel weight tensor w with respect to L.</td>
+     <td>
+       <ul><li>Supports null Tensor.</li>
+       <li>The data type must be within the supported range. When non-null, it must be the same type as weight.</li>
+       <li>Shape is (K,C<sub>in</sub>,C<sub>out</sub>).</li></ul>
      </td>
      <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, FLOAT8_E4M3FN</td>
      <td>ND, NCL</td>
@@ -224,9 +240,10 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>gradBias</td>
      <td>Output</td>
-     <td>Gradient of bias b with respect to L.</td>
-     <td>      <ul><li>Supports empty tensors.</li>
-      <li>Data type is consistent with the type of bias.</li>
+     <td>The gradient of the bias b with respect to L.</td>
+     <td>
+      <ul><li>Supports null Tensor.</li>
+      <li>The data type must be within the supported range. For specific constraints, see the following.</li>
       <li>Shape is (C<sub>out</sub>).</li></ul>
     </td>
      <td>FLOAT, FLOAT16, BFLOAT16</td>
@@ -237,7 +254,7 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
      <td>workspaceSize</td>
      <td>Output</td>
-     <td>Returns the workspace size to be requested on the device.</td>
+     <td>Returns the workspace size to be allocated on the Device side.</td>
      <td>-</td>
      <td>-</td>
      <td>-</td>
@@ -257,9 +274,18 @@ aclnnStatus aclnnConvTbcBackward(
     </tbody>
   </table>
 
+  <!-- npu="950" id12 -->
+  - <term>Ascend 950PR&950DT products</term>:
+    - When non-null, the gradBias data type must be consistent with self.
+  <!-- end id12 -->
+  <!-- npu="A3,910b,910" id13 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas training products</term>:
+    - When non-null, the gradBias data type must be within the supported range and may differ from self.
+  <!-- end id13 -->
+
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -279,21 +305,21 @@ aclnnStatus aclnnConvTbcBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The pointer-type input parameter is a null pointer.</td>
+      <td>The passed-in pointer-type input parameter is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="9">161002</td>
-      <td>The data types and data formats of self, input, weight, bias, gradInput, gradWeight, and gradBias are not within the supported range.</td>
+      <td>The data type and data format of self, input, weight, bias, gradInput, gradWeight, or gradBias are outside the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of self, input, weight, and bias are inconsistent.</td>
+      <td>In the non-null Tensor scenario, the data type of gradInput or gradWeight is inconsistent with the corresponding input, or the data type of gradBias does not satisfy the constraint.</td>
     </tr>
     <tr>
-      <td>The shapes of gradInput, gradWeight, and gradBias do not match the infershape result.</td>
+      <td>The shape of gradInput, gradWeight, or gradBias does not satisfy the infershape result.</td>
     </tr>
     <tr>
-      <td>The shapes of gradInput, gradWeight, and gradBias contain values less than 0.</td>
+      <td>The shape of gradInput, gradWeight, or gradBias contains a value less than 0.</td>
     </tr>
     <tr>
       <td>The dim of self, input, or weight is not 3.</td>
@@ -302,18 +328,18 @@ aclnnStatus aclnnConvTbcBackward(
       <td>The dim of bias is not 1.</td>
     </tr>
     <tr>
-      <td>The value of the third dimension of input is not equal to the value of the second dimension of weight.</td>
+      <td>The third dimension value of input is not equal to the second dimension value of weight.</td>
     </tr>
     <tr>
-      <td>The value of bias is not equal to the third dimension of weight.</td>
+      <td>The dimension value of bias is not equal to the third dimension value of weight.</td>
     </tr>
     <tr>
-      <td>The pad value does not meet the requirements.</td>
+      <td>The pad value does not satisfy the requirement.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>
       <td>561103</td>
-      <td>Internal API verification error, usually caused by input data or attribute specifications out of the supported range.</td>
+      <td>Internal API validation error, usually caused by the input data or attribute specifications being outside the supported range.</td>
       </tr>
       </tbody>
   </table>
@@ -338,36 +364,36 @@ aclnnStatus aclnnConvTbcBackward(
      <tr>
        <td>workspace</td>
        <td>Input</td>
-       <td>Workspace memory address applied for on the Device.</td>
+       <td>The workspace memory address allocated on the Device side.</td>
      </tr>
      <tr>
        <td>workspaceSize</td>
        <td>Input</td>
-       <td>Workspace size applied for on the Device, obtained by calling the first-phase API aclnnConvTbcBackwardGetWorkspaceSize.</td>
+       <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnConvTbcBackwardGetWorkspaceSize.</td>
      </tr>
      <tr>
        <td>executor</td>
        <td>Input</td>
-       <td>op executor, which contains the computation flow of the operator.</td>
+       <td>The op executor, which contains the operator computation flow.</td>
      </tr>
      <tr>
        <td>stream</td>
        <td>Input</td>
-       <td>Specifies the stream for executing tasks.</td>
+       <td>The Stream that specifies the task to be executed.</td>
      </tr>
     </tbody>
   </table>
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- deterministic computation
+- Deterministic computation
 
   <!-- npu="A3,910b,910,310b" id7 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas training products</term>: aclnnConvTbcBackward defaults to a non-deterministic implementation. Determinism can be enabled through aclrtCtxSetSysParamOpt.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, and <term>Atlas training products</term>: aclnnConvTbcBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled through aclrtSetSysParamOpt.
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>: aclnnConvTbcBackward defaults to a deterministic implementation.
@@ -382,82 +408,129 @@ aclnnStatus aclnnConvTbcBackward(
    <thead>
     <tr>
      <th>Constraint Type</th>
-
+     <!-- npu="950" id9 -->
      <th><term>Ascend 950PR&950DT products</term></th>
-
-
+     <!-- end id9 -->
+     <!-- npu="A3,910b" id10 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
-
-
+     <!-- end id10 -->
+     <!-- npu="910" id11 -->
      <th><term>Atlas training products</term></th>
-
+    <!-- end id11 -->
    </tr>
    </thead>
    <tbody>
    <tr>
      <th scope="row">self constraint</th>
-     <td>      <ul>
-        <li>Supports the N dimension greater than or equal to 0, and supports the C dimension greater than or equal to 0 (the use case where the value is 0 is supported only when the N dimension of weight is 0).</li>
-        <li>Supports the L dimension greater than or equal to 0 (the use case where the value is 0 is supported only when the L dimension of self is 0).</li>
+     <td>
+      <ul>
+        <li>Supports null Tensor.</li>
+        <li>T<sub>out</sub>, B, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+        <li>When non-null, must satisfy T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1, and B and C<sub>out</sub> of self must be consistent with B of input and C<sub>out</sub> of weight respectively.</li>
       </ul>
      </td>
-     <td colspan="2">        Supports the N, C, and L dimensions greater than or equal to 0 (the use case where the value is 0 is supported only when the N, C, or L dimension of self is 0).
+     <td colspan="2">
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>T<sub>out</sub>, B, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>When non-null, must satisfy T<sub>out</sub> = T<sub>in</sub> + 2 × pad - K + 1, and B and C<sub>out</sub> of self must be consistent with B of input and C<sub>out</sub> of weight respectively.</li>
+        </ul>
      </td>
    </tr>
    <tr>
      <th scope="row">input constraint</th>
-     <td>      input supports the N and C dimensions greater than or equal to 0, and supports the L dimension greater than or equal to 0 (the use case where the value is 0 is supported only when the L dimension of out is also 0).
+     <td>
+      <ul>
+        <li>Supports null Tensor.</li>
+        <li>T<sub>in</sub>, B, and C<sub>in</sub> must all be greater than or equal to 0.</li>
+        <li>C<sub>in</sub> must be equal to the second dimension of weight.</li>
+      </ul>
       </td>
-     <td>        The data type of input does not support HIFLOAT8. Supports the N, C, and L dimensions greater than or equal to 0.
+     <td>
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>T<sub>in</sub>, B, and C<sub>in</sub> must all be greater than or equal to 0.</li>
+          <li>C<sub>in</sub> must be equal to the second dimension of weight.</li>
+          <li>The input data type does not support HIFLOAT8.</li>
+        </ul>
      </td>
-     <td>        The input data type does not support BFLOAT16 or HIFLOAT8. Dimensions greater than or equal to 0 are supported for N, C, and L.
+     <td>
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>T<sub>in</sub>, B, and C<sub>in</sub> must all be greater than or equal to 0.</li>
+          <li>C<sub>in</sub> must be equal to the second dimension of weight.</li>
+          <li>The input data type does not support BFLOAT16 or HIFLOAT8.</li>
+        </ul>
      </td>
    </tr>
    <tr>
      <th scope="row">weight constraint</th>
-     <td>        <ul>
-          <li>weight supports dimensions greater than or equal to 0 for N and C, and dimensions greater than or equal to 0 for L (dimensions equal to 0 are supported only when the L dimension of the derived out is also equal to 0).</li>
-          <li>weight supports dimensions greater than or equal to 0 for N (dimensions equal to 0 are supported only when the N dimension of bias and the C dimension of out are also equal to 0); the supported C dimension size is consistent with the C dimension of self; the L dimension size should be within the range [1,255].</li>
+     <td>
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
+          <li>When non-null, the size of K should be within the range [1,255].</li>
         </ul>
      </td>
-     <td>          The weight data type does not support HIFLOAT8. Dimensions greater than or equal to 0 are supported for N, C, and L.
+     <td>
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
+          <li>The weight data type does not support HIFLOAT8.</li>
+        </ul>
      </td>
-     <td>          The weight data type does not support BFLOAT16 or HIFLOAT8. Dimensions greater than or equal to 0 are supported for N, C, and L.
+     <td>
+        <ul>
+          <li>Supports null Tensor.</li>
+          <li>K, C<sub>in</sub>, and C<sub>out</sub> must all be greater than or equal to 0.</li>
+          <li>C<sub>in</sub> must be equal to the third dimension of input, and C<sub>out</sub> must be equal to the last dimension of bias and self.</li>
+          <li>The weight data type does not support BFLOAT16 or HIFLOAT8.</li>
+        </ul>
      </td>
    </tr>
    <tr>
      <th scope="row">dtype constraint</th>
-     <td>        HIFLOAT8 and FLOAT8_E4M3FN are supported only in the gradWeight parameter, and are not supported in other parameters.
+     <td>
+        HIFLOAT8 and FLOAT8_E4M3FN are supported only in the gradWeight parameter. They are not supported in other parameters.
      </td>
-     <td>          HIFLOAT8 and FLOAT8_E4M3FN are not supported.
+     <td>
+        HIFLOAT8 and FLOAT8_E4M3FN are not supported.
      </td>
-     <td>          BFLOAT16, HIFLOAT8, and FLOAT8_E4M3FN are not supported.
+     <td>
+        BFLOAT16, HIFLOAT8, and FLOAT8_E4M3FN are not supported.
      </td>
    </tr>
    <tr>
      <th scope="row">cubeMathType description</th>
-     <td>        <ul>
-        <li>Enumeration value 1: When the input is FLOAT, the processor converts it to HFLOAT32 for computation. No processing is performed for other input data types.</li>
-        <li>Enumeration value 2: This option is not supported when the input is BFLOAT16. No processing is performed for other input data types.</li>
-        <li>Enumeration value 3: When the input is FLOAT, it is converted to HFLOAT32 for computation. No processing is performed for other input data types.</li>
+     <td>
+        <ul>
+        <li>Enumeration value 1: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 2: When the input is BFLOAT16, this option is not supported. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 3: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
         </ul>
      </td>
-     <td>        <ul><li>Enumeration value 0: When the input is FLOAT, the Cube computation unit is not supported temporarily, and an error is reported if 0 is used.</li>
-        <li>Enumeration value 1: When the input is FLOAT, it is converted to HFLOAT32 for computation. No processing is performed for other input data types.</li>
-        <li>Enumeration value 2: This option is not supported when the input is BFLOAT16.</li>
-        <li>Enumeration value 3: When the input is FLOAT, the Cube computation unit is not supported temporarily, and an error is reported if 3 is used.</li>
+     <td>
+        <ul><li>Enumeration value 0: Perform computation while maintaining the input data type.</li>
+        <li>Enumeration value 1: When the input is FLOAT, convert to HFLOAT32 for computation. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 2: When the input is FLOAT or BFLOAT16, convert to FLOAT16 for computation, and the output data type remains unchanged.</li>
+        <li>Enumeration value 3: When the input is FLOAT, convert to HFLOAT32 for computation. FLOAT16 or BFLOAT16 input does not undergo HF32 conversion.</li>
+        <li>The above precision conversion applies to the convolution Cube implementation. When the internal implementation switches to MatMul due to shape or resource constraints, computation follows the data type rule of the matrix multiplication path. For example, when cubeMathType is 2, BFLOAT16 input is not converted. When switching to the Vector computation path, FP16 or HF32 conversion is not performed, and computation follows the input data type.</li>
         </ul>
      </td>
-     <td>        <ul><li>Enumeration value 0: When the input is FLOAT, the Cube computation unit is not supported temporarily, and an error is reported if 0 is used.</li>
-        <li>Enumeration value 1: When the input is FLOAT, it is converted to FLOAT16 for computation. No processing is performed for other input data types.</li>
-        <li>Enumeration value 2: This option is not supported when the input is BFLOAT16.</li>
-        <li>Enumeration value 3: Not supported temporarily.</li>
+     <td>
+        <ul><li>Enumeration value 0: When the input is FLOAT, the Cube computation unit does not support it, and an error is reported when 0 is selected.</li>
+        <li>Enumeration value 1: When the input is FLOAT, convert to FLOAT16 for computation. When the input is another data type, no processing is performed.</li>
+        <li>Enumeration value 2: When the input is BFLOAT16, this option is not supported.</li>
+        <li>Enumeration value 3: Not supported for now.</li>
         </ul>
      </td>
    </tr>
    <tr>
      <th scope="row">Other constraints</th>
-     <td>        <ul>The computation behavior of the gradient in the padding area depends on the input shape. Depending on the operator optimization strategy, the gradient in the padding area may be directly set to 0.</ul>
+     <td>
+        <ul>The computation behavior of the gradient in the padding region depends on the input shape. Depending on the operator optimization strategy, the gradient in the padding region may be directly set to 0.</ul>
      </td>
      <td>-</td>
      <td>-</td>
@@ -465,9 +538,9 @@ aclnnStatus aclnnConvTbcBackward(
    </tbody>
 </table>
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about how to compile and run it, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -508,7 +581,7 @@ int64_t GetShapeSize(const std::vector<int64_t> &shape)
 
 int Init(int32_t deviceId, aclrtStream *stream)
 {
-    // Boilerplate: resource initialization.
+    // Boilerplate, resource initialization
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -523,20 +596,20 @@ int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &
                     aclDataType dataType, aclTensor **tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy data from the host to device memory.
+    // Call aclrtMemcpy to copy host-side data to the device-side memory
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
+    // Call the aclCreateTensor API to create aclTensor
     if (shape.size() == 4) {
         *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCHW,
                                   shape.data(), shape.size(), *deviceAddr);
@@ -557,10 +630,10 @@ void Finalize(int32_t deviceId, aclrtStream stream)
 
 int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
 {
-    // 1. Initialization.
+    // 1. Initialization
     auto ret = Init(deviceId, &stream);
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct inputs and outputs as required by the API.
+    // 2. Construct the input and output. Custom construction is required based on the API.
     std::vector<int64_t> selfShape = {5, 1, 2};
     std::vector<int64_t> inputShape = {5, 1, 2};
     std::vector<int64_t> weightShape = {1, 2, 2};
@@ -572,7 +645,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::vector<int64_t> gradWeightShape = {1, 2, 2};
     std::vector<int64_t> gradBiasShape = {2};
 
-    // Create the self aclTensor.
+    // Create the self aclTensor
     std::vector<float> selfData(GetShapeSize(selfShape), 1);
     aclTensor *self = nullptr;
     void *selfdeviceAddr = nullptr;
@@ -581,7 +654,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> selfdeviceAddrPtr(selfdeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the input aclTensor.
+    // Create the input aclTensor
     std::vector<float> inputData(GetShapeSize(inputShape), 1);
     aclTensor *input = nullptr;
     void *inputdeviceAddr = nullptr;
@@ -590,7 +663,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> inputDeviceAddrPtr(inputdeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the weight aclTensor.
+    // Create the weight aclTensor
     std::vector<float> weightData(GetShapeSize(weightShape), 1);
     aclTensor *weight = nullptr;
     void *weightDeviceAddr = nullptr;
@@ -599,7 +672,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> weightDeviceAddrPtr(weightDeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the bias aclTensor.
+    // Create the bias aclTensor
     std::vector<float> biasData(GetShapeSize(biasShape), 1);
     aclTensor *bias = nullptr;
     void *biasDeviceAddr = nullptr;
@@ -608,7 +681,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> biasDeviceAddrPtr(biasDeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the gradInput aclTensor.
+    // Create the gradInput aclTensor
     std::vector<float> gradInputData(GetShapeSize(inputShape), 1);
     aclTensor *gradInput = nullptr;
     void *gradInputDeviceAddr = nullptr;
@@ -617,7 +690,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> gradInputDeviceAddrPtr(gradInputDeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create gradWeight aclTensor.
+    // Create the gradWeight aclTensor
     std::vector<float> gradWeightData(GetShapeSize(weightShape), 1);
     aclTensor *gradWeight = nullptr;
     void *gradWeightDeviceAddr = nullptr;
@@ -626,7 +699,7 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> gradWeightDeviceAddrPtr(gradWeightDeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create gradBias aclTensor.
+    // Create the gradBias aclTensor
     std::vector<float> gradBiasData(GetShapeSize(gradBiasShape), 1);
     aclTensor *gradBias = nullptr;
     void *gradBiasDeviceAddr = nullptr;
@@ -635,15 +708,15 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
     std::unique_ptr<void, aclError (*)(void *)> gradBiasDeviceAddrPtr(gradBiasDeviceAddr, aclrtFree);
     CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // 3. Call the CANN operator library API. Replace it with the actual API name.
+    // 3. Call the CANN operator library API. Modify it to the specific API name.
     uint64_t workspaceSize = 0;
     aclOpExecutor *executor;
-    // Call the first-phase API of aclnnConvTbcBackward.
+    // Call the first-phase API of aclnnConvTbcBackward
     ret = aclnnConvTbcBackwardGetWorkspaceSize(self, input, weight, bias, pad, cubeMathType, gradInput, gradWeight,
                                                gradBias, &workspaceSize, &executor);
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvTbcBackwardGetWorkspaceSize failed. ERROR: %d\n", ret);
                    return ret);
-    // Request device memory based on the workspaceSize computed by the first-phase API.
+    // Allocate device memory based on the workspaceSize computed by the first-phase API
     void *workspaceAddr = nullptr;
     std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
     if (workspaceSize > 0) {
@@ -651,13 +724,13 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
         CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
         workspaceAddrPtr.reset(workspaceAddr);
     }
-    // Call the second-phase API of aclnnConvTbcBackward.
+    // Call the second-phase API of aclnnConvTbcBackward
     ret = aclnnConvTbcBackward(workspaceAddr, workspaceSize, executor, stream);
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvTbcBackward failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronously wait for the task execution to finish
     ret = aclrtSynchronizeStream(stream);
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output values. Copy the result from the device memory to the host memory. Modify the code based on the specific API definition.
+    // 5. Obtain the output value and copy the result from the device-side memory to the host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(gradInputShape);
     std::vector<float> gradInputResult(size, 0);
     ret = aclrtMemcpy(gradInputResult.data(), gradInputResult.size() * sizeof(gradInputResult[0]), gradInputDeviceAddr,
@@ -692,8 +765,8 @@ int aclnnConvTbcBackwardTest(int32_t deviceId, aclrtStream &stream)
 
 int main()
 {
-    // 1. (Boilerplate) Initialize device/stream.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Device/stream initialization
+    // Fill in the deviceId based on your actual device
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = aclnnConvTbcBackwardTest(deviceId, stream);

@@ -1,6 +1,6 @@
 # aclnnForeachNonFiniteCheckAndUnscale
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-21T01:23:23.753Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:56:42.097Z pushedAt=2026-11-25T07:56:35.330Z nl=2 -->
 
 ## Applicable Products
 
@@ -29,19 +29,19 @@
 
 - Formula:
 
-  $$
+  $
   foundInf = \begin{cases}1.0, & if (Inf \in  scaledGrads) or (NaN \in scaledGrads),\\
     foundInf, &otherwise.
   \end{cases}
-  $$
+  $
 
   $$
    scaledGrads_i = {scaledGrads}_{i}*{invScale}.
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the "aclnnForeachNonFiniteCheckAndUnscale" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the "aclnnForeachNonFiniteCheckAndUnscale" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize(
@@ -88,29 +88,29 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tbody>
     <tr>
       <td>scaledGrads (aclTensorList*)</td>
-      <td>input/output</td>
-      <td>Input and output tensor list for the unscale computation, that is, the `scaledGrads` in the corresponding formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>All tensors in this parameter must have the same data type.</li><li>A maximum of 256 tensors is supported.</li></ul></td>
+      <td>Input/Output</td>
+      <td>Represents the input and output tensor list for unscale computation, corresponding to `scaledGrads` in the formula.</td>
+      <td><ul><li>Null tensor or null TensorList is not supported.</li><li>The data types of all tensors in this parameter must be consistent.</li><li>The maximum supported length is 256.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>foundInf (aclTensor*)</td>
-      <td>input/output</td>
-      <td>Tensor that marks whether the input scaledGrads contains Inf or NaN, that is, the `foundInf` in the corresponding formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>Contains only one element.</li></ul></td>
+      <td>Input/Output</td>
+      <td>Represents the tensor used to mark whether Inf or NaN exists in the input scaledGrads, corresponding to `foundInf` in the formula. It is set to 1.0 when non-finite input is detected; otherwise, the value before the call is retained.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>Contains only one element.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>invScale (aclTensor*)</td>
       <td>Input</td>
-      <td>Tensor for inverse scaling computation, corresponding to `invScale` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>Contains only one element.</li></ul></td>
+      <td>Represents the tensor for unscale computation, corresponding to `invScale` in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>Contains only one element.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -119,7 +119,7 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -129,7 +129,7 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor that contains the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -161,23 +161,29 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>scaledGrads, foundInf, or invScale is a null pointer.</td>
+      <td>The passed scaledGrads, foundInf, invScale, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data types of scaledGrads, foundInf, or invScale are not within the supported range.</td>
+      <td>The data type of scaledGrads, foundInf, or invScale is not within the supported range, or the TensorList contains a null pointer element, or the tensor uses a private format.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="3">561002</td>
-      <td>The length of scaledGrads exceeds the limit.</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
+      <td>The length of scaledGrads is not within the range of 1 to 256.</td>
     </tr>
     <tr>
-      <td>The data types of tensors in scaledGrads are different.</td>
+      <td>The data types of the tensors in scaledGrads are not the same.</td>
     </tr>
     <tr>
       <td>The number of elements in foundInf or invScale is not 1.</td>
+    </tr>
+    <tr>
+      <td>A null tensor exists in scaledGrads.</td>
+    </tr>
+    <tr>
+      <td>The tensor dimension in scaledGrads, foundInf, or invScale exceeds 8.</td>
     </tr>
   </tbody></table>
 
@@ -200,22 +206,22 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size allocated on the Device, obtained by calling the first-phase API aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Op executor, which contains the operator computation process.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for executing tasks.</td>
+      <td>The stream that specifies the task to be executed.</td>
     </tr>
   </tbody>
   </table>
@@ -226,12 +232,16 @@ aclnnStatus aclnnForeachNonFiniteCheckAndUnscale(
 
 ## Constraints
 
+- aclnnForeachNonFiniteCheckAndUnscale supports in-place unscaling of non-contiguous scaledGrads on Atlas A2/A3 products. It only checks and updates the elements corresponding to the logical view of each tensor, while the storage data outside the view range remains unchanged.
+- foundInf and invScale support single-element sub-views with a non-zero offset that share a larger storage. The original value of foundInf is retained when no non-finite input is detected, and invScale is always read-only. The shape, stride, and offset of each tensor remain unchanged.
+- The caller must ensure that the writable logical elements of the gradients and each writable parameter region do not overlap, and do not overlap with the read region of invScale. Non-overlapping views in shared storage can be used.
+- When scaledGrads or foundInf is shared across multiple calls, the caller must establish the execution order of the streams.
 - Deterministic computation:
   - aclnnForeachNonFiniteCheckAndUnscale defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -260,7 +270,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate code for resource initialization.
+  // Boilerplate: initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -274,34 +284,34 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate memory on the device.
+  // Call aclrtMalloc to allocate device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy data from the host to the device memory.
+  // Call aclrtMemcpy to copy host-side data to device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call the aclCreateTensor API to create aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (boilerplate) device/stream initialization. For details, see the acl API manual.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on the actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct input and output. Custom construction is required based on the API.
+  // 2. Construct the input and output. Customize the construction based on the API.
   std::vector<int64_t> selfShape1 = {2, 3};
   std::vector<int64_t> selfShape2 = {1, 3};
   std::vector<int64_t> foundInfShape = {1};
@@ -318,22 +328,22 @@ int main() {
   std::vector<float> input2HostData = {7, 8, 9};
   std::vector<float> foundInfHostData = {-1.0f};
   std::vector<float> invScaleHostData = {3.1f};
-  // Create the input1 aclTensor.
+  // Create input1 aclTensor.
   ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the input2 aclTensor.
+  // Create input2 aclTensor.
   ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the foundInf aclTensor.
+  // Create foundInf aclTensor.
   ret = CreateAclTensor(foundInfHostData, foundInfShape, &foundInfDeviceAddr, aclDataType::ACL_FLOAT, &foundInf);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the invScale aclTensor.
+  // Create invScale aclTensor.
   ret = CreateAclTensor(invScaleHostData, invScaleShape, &invScaleDeviceAddr, aclDataType::ACL_FLOAT, &invScale);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   std::vector<aclTensor*> tempInput{input1, input2};
   aclTensorList* tensorListInput = aclCreateTensorList(tempInput.data(), tempInput.size());
 
-  // 3. Call the CANN operator library API, and change it to the specific API name.
+  // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnForeachNonFiniteCheckAndUnscale.
@@ -341,7 +351,7 @@ int main() {
                                                              &executor);
   CHECK_RET(ret == ACL_SUCCESS,
             LOG_PRINT("aclnnForeachNonFiniteCheckAndUnscaleGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -351,11 +361,11 @@ int main() {
   ret = aclnnForeachNonFiniteCheckAndUnscale(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachNonFiniteCheckAndUnscale failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (Boilerplate) Synchronize and wait until the task execution is complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output values, and copy the results from the device to the host. Modify the code based on the specific API definition.
+  // 5. Obtain the output value and copy the result from device-side memory to the host side. Modify it based on the specific API definition.
   auto size = GetShapeSize(selfShape1);
   std::vector<float> self1Data(size, 0);
   ret = aclrtMemcpy(self1Data.data(), self1Data.size() * sizeof(self1Data[0]), input1DeviceAddr,
@@ -384,12 +394,12 @@ int main() {
             LOG_PRINT("copy foundInf result from device to host failed. ERROR: %d\n", ret); return ret);
   LOG_PRINT("foundInf result is: %f\n", foundInfData[0]);
 
-  // 6. Release the aclTensor. Modify the code based on the specific API definition.
+  // 6. Release aclTensor. Modify it based on the specific API definition.
   aclDestroyTensorList(tensorListInput);
   aclDestroyTensor(foundInf);
   aclDestroyTensor(invScale);
 
-  // 7. Release the device resources. Modify the code based on the specific API definition.
+  // 7. Release device resources. Modify it based on the specific API definition.
   aclrtFree(input1DeviceAddr);
   aclrtFree(input2DeviceAddr);
   aclrtFree(foundInfDeviceAddr);

@@ -1,6 +1,6 @@
 # aclnnConvDepthwise2d
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T17:17:18.111Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:49:44.162Z pushedAt=2026-11-25T07:56:35.260Z nl=2 -->
 
 ## Applicable Products
 
@@ -37,9 +37,9 @@
 
   Where $\star$ represents the convolution operation, $N$ represents the batch size, $C$ represents the number of channels, and $W$ and $H$ represent the width and height, respectively.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First, call aclnnConvDepthwise2dGetWorkspaceSize to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then, call aclnnConvDepthwise2d to perform the computation.
+Each operator is divided into a <a href="../../../docs/en/context/two_phase_api.md">two-phase API</a>. First call the aclnnConvDepthwise2dGetWorkspaceSize API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the aclnnConvDepthwise2d API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnConvDepthwise2dGetWorkspaceSize(
@@ -82,8 +82,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>self (aclTensor*)</td>
   <td>Input</td>
-  <td>self in the formula, representing the convolution input.</td>
-  <td><ul><li>Supports empty tensors.</li><li>The data type must satisfy the data type deduction rule with the data type of weight (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (N,C<sub>in</sub>,H<sub>in</sub>,W<sub>in</sub>).</li><li>N≥0, C≥1, H≥0, W≥0.</li></ul></td>
+  <td>self in the formula, which represents the convolution input.</td>
+  <td><ul><li>Supports null tensor.</li><li>The data type of self and weight must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (N,C<sub>in</sub>,H<sub>in</sub>,W<sub>in</sub>).</li><li>N≥0, C≥1, H≥0, W≥0.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>NCHW</td>
   <td>4</td>
@@ -92,8 +92,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>weight (aclTensor*)</td>
   <td>Input</td>
-  <td>weight in the formula, representing the convolution weight.</td>
-  <td><ul><li>Supports empty tensors.</li><li>The data type must comply with the data type deduction rules for the data type of self (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>).</li><li>The value of the first dimension of weight must equal an integer multiple of the number of channels of self, and the value of the second dimension can only be 1.</li><li>All dimensions must be greater than or equal to 1, and the H and W dimensions must be smaller than the H and W dimensions of self.</li></ul></td>
+  <td>weight in the formula, which represents the convolution weight.</td>
+  <td><ul><li>Supports null tensor.</li><li>The data type of weight and self must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>The shape is (C<sub>out</sub>,C<sub>in</sub>/groups,K<sub>H</sub>,K<sub>W</sub>).</li><li>The value of the first dimension of weight should be an integer multiple of the number of channels of self, and the second dimension can only be 1.</li><li>All dimensions ≥1, and the H and W dimensions should be less than the H and W dimensions of self.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>NCHW</td>
   <td>4</td>
@@ -102,8 +102,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>kernelSize (aclIntArray*)</td>
   <td>Input</td>
-  <td>Kernel size.</td>
-  <td><ul><li>Tuple of (INT64, INT64).</li><li>The values are those of the H and W dimensions of weight.</li></ul></td>
+  <td>Convolution kernel size.</td>
+  <td><ul><li>A tuple of (INT64, INT64).</li><li>The values are the H and W dimensions of weight.</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -112,8 +112,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>bias (aclTensor*)</td>
   <td>Input</td>
-  <td>bias in the formula, which indicates the convolution bias.</td>
-  <td><ul><li>The shape is (C<sub>out</sub>).</li><li>1D, and the value must equal the first dimension of weight.</li></ul></td>
+  <td>bias in the formula, which represents the convolution bias.</td>
+  <td><ul><li>The shape is (C<sub>out</sub>).</li><li>One-dimensional, and its value is equal to the first dimension of weight.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16</td>
   <td>ND</td>
   <td>1</td>
@@ -122,8 +122,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>stride (aclIntArray*)</td>
   <td>Input</td>
-  <td>Scan stride of the convolution.</td>
-  <td><ul><li>The array length must equal the number of dimensions of self minus 2.</li><li>strideH and strideW ∈ [1,63].</li></ul></td>
+  <td>Convolution scan stride.</td>
+  <td><ul><li>The array length must be equal to the dimension of self minus 2.</li><li>strideH and strideW ∈ [1,63].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -132,8 +132,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>padding (aclIntArray*)</td>
   <td>Input</td>
-  <td>The padding for self.</td>
-  <td><ul><li>The array length must equal the self dimension minus 2.</li><li>paddingH and paddingW ∈ [0,255].</li></ul></td>
+  <td>Padding applied to self.</td>
+  <td><ul><li>The array length must be equal to the dimension of self minus 2.</li><li>paddingH and paddingW ∈ [0,255].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -142,8 +142,8 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>dilation (aclIntArray*)</td>
   <td>Input</td>
-  <td>The spacing between elements in the convolution kernel.</td>
-  <td><ul><li>Array length must equal the dimension of self minus 2.</li><li>dilationH and dilationW∈[1,255].</li></ul></td>
+  <td>Spacing between elements in the convolution kernel.</td>
+  <td><ul><li>The array length must be equal to the dimension of self minus 2.</li><li>dilationH and dilationW ∈ [1,255].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -152,18 +152,18 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>out (aclTensor*)</td>
   <td>Output</td>
-  <td>out in the formula, representing the convolution output.</td>
-  <td><ul><li>Supports empty tensor.</li><li>The shape is (N,C<sub>out</sub>,H<sub>out</sub>,W<sub>out</sub>).</li><li>The number of channels equals the first dimension of weight. H≥0, W≥0, and other dimensions ≥1.</li></ul></td>
+  <td>out in the formula, which represents the convolution output.</td>
+  <td><ul><li>Supports null tensor.</li><li>The shape is (N,C<sub>out</sub>,H<sub>out</sub>,W<sub>out</sub>).</li><li>The number of channels is equal to the first dimension of weight, H≥0, W≥0, and other dimensions ≥1.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>NCHW</td>
   <td>4</td>
   <td style="text-align:center">√</td>
   </tr>
   <tr>
-  <td>cubeMathType(int8_t)</td>
+  <td>cubeMathType (int8_t)</td>
   <td>Input</td>
-  <td>Determines the computation logic to be used by the Cube unit.</td>
-  <td><ul><li> 0 (KEEP_DTYPE): Computes with the input data type retained.</li></ul><ul><li> 1 (ALLOW_FP32_DOWN_PRECISION): Allows reduced-precision computation of FLOAT to improve performance.</li></ul><ul><li> 2 (USE_FP16): Computes with FLOAT16 precision.</li></ul><ul><li> 3 (USE_HF32): Computes with HFLOAT32 (mixed precision).</li></ul></td>
+  <td>Determines which computation logic the Cube unit should use for the operation.</td>
+  <td><ul><li> 0 (KEEP_DTYPE): Keep the input data type for computation.</li></ul><ul><li> 1 (ALLOW_FP32_DOWN_PRECISION): Allow FLOAT to be computed at reduced precision to improve performance.</li></ul><ul><li> 2 (USE_FP16): Use FLOAT16 precision for computation.</li></ul><ul><li> 3 (USE_HF32): Use HFLOAT32 (mixed precision) for computation.</li></ul></td>
   <td>INT8</td>
   <td>-</td>
   <td>-</td>
@@ -172,7 +172,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>workspaceSize (uint64_t*)</td>
   <td>Output</td>
-  <td>Returns the workspace size that needs to be applied by the Device side.</td>
+  <td>Returns the workspace size to be allocated on the Device side.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -182,7 +182,7 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>executor (aclOpExecutor**)</td>
   <td>Output</td>
-  <td>Returns the op executor, which includes the computation process of the operator.</td>
+  <td>Returns the op executor, which contains the operator computation flow.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnConvDepthwise2d(
 
 - **Return Value**
 
-  `aclnnStatus`: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn Return Codes</a>.
+  `aclnnStatus`: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
   <table style="undefined;table-layout: fixed; width: 1430px"><colgroup>
@@ -205,32 +205,32 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>Return Value</td>
   <td>Error Code</td>
-  <td>description</td>
+  <td>Description</td>
   </tr> </thead>
   <tr>
   <td align="left">ACLNN_ERR_PARAM_NULLPTR</td>
   <td align="left">161001</td>
-  <td align="left">The pointer-type input parameter is a null pointer.</td>
+  <td align="left">The passed pointer-type input parameter is a null pointer.</td>
   </tr>
   <tr>
   <td rowspan="6" align="left">ACLNN_ERR_PARAM_INVALID</td>
   <td rowspan="6" align="left">161002</td>
-  <td align="left">The data types and data formats of self, weight, bias, and out are not supported.</td>
+  <td align="left">The data type and data format of self, weight, bias, and out are out of the supported range.</td>
   </tr>
   <tr><td align="left">The data types of self, weight, and out are inconsistent.</td></tr>
   <tr><td align="left">The input shapes of stride, padding, and dilation are incorrect.</td></tr>
-  <tr><td align="left">The number of channels of weight and self does not meet the requirement.</td></tr>
-  <tr><td align="left">The shape of out does not match the infer_shape result.</td></tr>
-  <tr><td align="left">self, weight, bias, or out is an unsupported empty tensor input or output.</td></tr>
+  <tr><td align="left">The number of channels of weight and self does not satisfy the requirement.</td></tr>
+  <tr><td align="left">The shape of out does not satisfy the infer_shape result.</td></tr>
+  <tr><td align="left">self, weight, bias, or out is an unsupported null tensor input or output.</td></tr>
   <tr>
   <td align="left">ACLNN_ERR_INNER_NULLPTR</td>
   <td align="left">561103</td>
-  <td align="left">API internal verification error, usually caused by input data or attribute specifications that are out of the supported range.</td>
+  <td align="left">Internal API validation error, usually caused by input data or attribute specifications being out of the supported range.</td>
   </tr>
   <tr>
   <td align="left">ACLNN_ERR_RUNTIME_ERROR</td>
   <td align="left">361001</td>
-  <td align="left">API call to npu runtime fails, for example, soc_version is not supported.</td>
+  <td align="left">The API call to the npu runtime interface is abnormal, for example, soc_version is not supported.</td>
   </tr>
   </table>
 
@@ -247,28 +247,28 @@ aclnnStatus aclnnConvDepthwise2d(
   <tr>
   <td>workspace</td>
   <td>Input</td>
-  <td>Workspace memory address applied by the Device.</td>
+  <td>Workspace memory address allocated on the Device side.</td>
   </tr>
   <tr>
   <td>workspaceSize</td>
   <td>Input</td>
-  <td>Size of the workspace applied by the Device, obtained by the first-phase API aclnnConvDepthwise2dGetWorkspaceSize.</td>
+  <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnConvDepthwise2dGetWorkspaceSize.</td>
   </tr>
   <tr>
   <td>executor</td>
   <td>Input</td>
-  <td>op executor, which contains the operator computation flow.</td>
+  <td>Op executor, which contains the operator computation flow.</td>
   </tr>
   <tr>
   <td>stream</td>
   <td>Input</td>
-  <td>Stream for task execution.</td>
+  <td>Stream that specifies the task to be executed.</td>
   </tr>
   </table>
 
 - **Return Value**
 
-  `aclnnStatus`: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn Return Codes</a>.
+  `aclnnStatus`: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
 ## Constraints
 
@@ -283,64 +283,69 @@ aclnnStatus aclnnConvDepthwise2d(
   <thead>
   <tr>
     <th>Constraint Type</th>
-
+    <!-- npu="A3,910b" id7 -->
     <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
-
-
+    <!-- end id7 -->
+    <!-- npu="950" id8 -->
     <th><term>Ascend 950PR&950DT products</term></th>
-
+    <!-- end id8 -->
   </tr>
   </thead>
   <tbody>
   <tr>
     <th scope="row">self, weight</th>
-    <td>        <ul>
-          <li>HIFLOAT8 is not supported for the data types of self and weight.</li>
-          <li>The number of channels of self must be less than or equal to 65535.</li>
-        </ul>
-      </td>
+    <td>
+      <ul>
+        <li>The data type of self and weight does not support HIFLOAT8.</li>
+        <li>The number of channels of self should be less than or equal to 65535.</li>
+      </ul>
+    </td>
     <td> - </td>
   </tr>
   <tr>
     <th scope="row">bias</th>
-    <td>      HIFLOAT8 and FLOAT8_E4M3FN are not supported for the data type of bias. The data type of bias must be the same as those of self and weight.
+    <td>
+      The data type of bias does not support HIFLOAT8 or FLOAT8_E4M3FN. Its data type is consistent with input and weight.
     </td>
-    <td>      When the data type of self is HIFLOAT8, the data type of bias is eventually converted to FLOAT for computation.
+    <td>
+      When the data type of self is HIFLOAT8, the data type of bias is ultimately converted to FLOAT for computation.
     </td>
   </tr>
   <tr>
     <th scope="row">cubeMathType</th>
-    <td>        <ul>
-          <li>When cubeMathType is 1 (ALLOW_FP32_DOWN_PRECISION) and the input is FLOAT, the input is allowed to be converted to HFLOAT32 for computation.</li>
-          <li>When cubeMathType is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
-          <li>When cubeMathType is 3 (USE_HF32) and the input is FLOAT, the input is converted to HFLOAT32 for computation.</li>
-        </ul>
-      </td>
-    <td>        <ul>
-          <li>When cubeMathType is 1 (ALLOW_FP32_DOWN_PRECISION) and the input is FLOAT, the input is allowed to be converted to HFLOAT32 for computation.</li>
-          <li>When cubeMathType is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
-          <li>When cubeMathType is 3 (USE_HF32) and the input is FLOAT, the input is converted to HFLOAT32 for computation.</li>
-        </ul>
-      </td>
+    <td>
+      <ul>
+        <li>When it is 1 (ALLOW_FP32_DOWN_PRECISION), FLOAT input is allowed to be converted to HFLOAT32 for computation.</li>
+        <li>When it is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
+        <li>When it is 3 (USE_HF32), FLOAT input is converted to HFLOAT32 for computation.</li>
+      </ul>
+    </td>
+    <td>
+      <ul>
+        <li>When it is 1 (ALLOW_FP32_DOWN_PRECISION), FLOAT input is allowed to be converted to HFLOAT32 for computation.</li>
+        <li>When it is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
+        <li>When it is 3 (USE_HF32), FLOAT input is converted to HFLOAT32 for computation.</li>
+      </ul>
+    </td>
   </tr>
   <tr>
     <th scope="row">kernelSize constraint</th>
-    <td colspan="2">      The value of kernelSize is the size of the H and W dimensions of weight.
+    <td colspan="2">
+      The value of kernelSize is the size of the H and W dimensions of weight.
     </td>
   </tr>
   <tr>
     <th scope="row">Other constraints</th>
-    <td>      For self, weight, and bias, each dimension size of each tensor must not exceed 1000000.
-    </td>
-    <td>      For self, weight, and bias, each dimension size of each tensor must not exceed 1000000, except that the W-axis dimensions (the w of self, the kernel_w of weight, and the w of output) support up to 10000000.
+    <td colspan="2">
+      The size of each dimension of each tensor in self, weight, and bias should not be greater than 1000000.
     </td>
   </tr>
   </tbody>
 </table>
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include <iostream>
@@ -378,7 +383,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate for resource initialization.
+  // Boilerplate: initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -392,21 +397,21 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to apply for device memory.
+  // Call aclrtMalloc to allocate device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host data to device memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Compute the strides of a contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call the aclCreateTensor API to create aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCHW,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
@@ -422,10 +427,10 @@ void Finalize(int32_t deviceId, aclrtStream& stream)
 int aclnnConvDepthwise2dTest(int32_t deviceId, aclrtStream& stream)
 {
   auto ret = Init(deviceId, &stream);
-  // Handle the check as required.
+  // check: handle as needed.
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the input and output. Customize the construction according to the API.
+  // 2. Construct the input and output. Custom construction is required based on the API.
   std::vector<int64_t> shapeSelf = {2, 2, 2, 2};
   std::vector<int64_t> shapeWeight = {2, 1, 1, 1};
   std::vector<int64_t> shapeBias = {2};
@@ -454,25 +459,25 @@ int aclnnConvDepthwise2dTest(int32_t deviceId, aclrtStream& stream)
   std::vector<int64_t> paddingData = {0, 0};
   std::vector<int64_t> dilationData = {1, 1};
 
-  // Create self aclTensor.
+  // Create the self aclTensor.
   ret = CreateAclTensor(selfData, shapeSelf, &deviceDataSelf, aclDataType::ACL_FLOAT, &self);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> selfTensorPtr(self, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataSelfPtr(deviceDataSelf, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create weight aclTensor.
+  // Create the weight aclTensor.
   ret = CreateAclTensor(weightData, shapeWeight, &deviceDataWeight, aclDataType::ACL_FLOAT, &weight);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> weightTensorPtr(weight, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataWeightPtr(deviceDataWeight, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create bias aclTensor.
+  // Create the bias aclTensor.
   ret = CreateAclTensor(biasData, shapeBias, &deviceDataBias, aclDataType::ACL_FLOAT, &bias);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> biasTensorPtr(bias, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataBiasPtr(deviceDataBias, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create out aclTensor.
+  // Create the out aclTensor.
   ret = CreateAclTensor(outData, shapeResult, &deviceDataResult, aclDataType::ACL_FLOAT, &result);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outputTensorPtr(result, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataResultPtr(deviceDataResult, aclrtFree);
@@ -498,7 +503,7 @@ int aclnnConvDepthwise2dTest(int32_t deviceId, aclrtStream& stream)
   ret = aclnnConvDepthwise2dGetWorkspaceSize(self, weight, kernelSize, bias, stride, padding, dilation, result, 1,
                                              &workspaceSize, &executor);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvDepthwise2dGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
   if (workspaceSize > 0) {
@@ -510,11 +515,11 @@ int aclnnConvDepthwise2dTest(int32_t deviceId, aclrtStream& stream)
   ret = aclnnConvDepthwise2d(workspaceAddr, workspaceSize, executor, stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvDepthwise2d failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize and wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value, copy the result from device memory to host memory, and modify it according to the specific API definition.
+  // 5. Obtain the output value and copy the result from the device-side memory to the host side. Modify it based on the API definition of the specific API.
   auto size = GetShapeSize(shapeResult);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), deviceDataResult,
@@ -528,15 +533,12 @@ int aclnnConvDepthwise2dTest(int32_t deviceId, aclrtStream& stream)
 }
 
 int main() {
-  // 1. (boilerplate) Initialize device/stream, referring to the acl API manual.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. Refer to the acl API manual.
+  // Fill in deviceId according to the actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = aclnnConvDepthwise2dTest(deviceId, stream);
-  if (ret != ACL_SUCCESS) {
-    LOG_PRINT("aclnnConvDepthwise2dTest failed. ERROR: %d\n", ret);
-    return ret;
-  }
+  CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvDepthwise2dTest failed. ERROR: %d\n", ret); return ret);
 
   Finalize(deviceId, stream);
   return 0;

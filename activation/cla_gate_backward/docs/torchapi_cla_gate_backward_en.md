@@ -1,5 +1,7 @@
 # cla_gate_backward
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:36:31.997Z pushedAt=2026-11-25T07:56:35.112Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,39 +23,39 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API functions:
+- Description:
 
-  A fused operator that computes the backward gradient of the CLA (Cross-Layer Attention) gate merge. The upstream gradient `G = ∂L/∂O`, the two original Attention outputs `O_g`/`O_l`, and the two gate logits `z_g`/`z_l` are taken as input, and four gradients are computed and returned in one call: the two Attention output gradients (`dO_g`, `dO_l`) and the two gate logits gradients (`dz_g`, `dz_l`). This API does not quantize gradients. The outputs keep the input precision (BF16/FP16), and no FP8 gradients are generated. The backward operator does not accept the forward Sigmoid intermediate results. `s_g`/`s_l` are recomputed inside the operator.
+  Fused operator that implements the backward gradient computation of the CLA (Cross-Layer Attention) gate merge. It takes the input upstream gradient G = ∂L/∂O, the two raw Attention outputs O_g/O_l, and the two gate logits z_g/z_l, and computes and returns four gradients in one call: the two Attention output gradients (dO_g, dO_l) and the two gate logits gradients (dz_g, dz_l). This API does not perform gradient quantization: the output retains the input precision (BF16/FP16), and no FP8 gradients are generated. The backward operator does not receive the forward Sigmoid intermediate results; s_g/s_l are recomputed inside the operator.
 
-- Computation formula:
+- Formula:
 
-  Let `T` be the number of tokens on the current rank, `N` the number of Attention heads, and `D` the value head dimension.
+  Let T be the number of tokens on this rank, N the number of attention heads, and D the value head dim.
 
-  **Stage 1: Sigmoid recomputation (recomputed inside the operator, FP32 domain)**
+  **Phase 1: Sigmoid recomputation (recomputed within the operator, FP32 domain)**
 
-  - Two head-wise Sigmoid gates and their derivative terms (`z_g` and `z_l` are the two gate logits):
+  - Head-wise Sigmoid gating for the two paths and their derivative terms (z_g and z_l are the two gate logits):
 
     $$
     s\_g = \sigma(z\_g), \qquad s\_l = \sigma(z\_l), \qquad \sigma(x) = \frac{1}{1 + e^{-x}}
     $$
 
-  **Stage 2: Attention output gradients (element-wise chain rule, `s_g`/`s_l` broadcast along the D axis)**
+  **Phase 2: Attention output gradients (element-wise chain rule, s_g/s_l broadcast along dimension D)**
 
   $$
   dO\_g = G \odot s\_g, \qquad dO\_l = G \odot s\_l
   $$
 
-  **Stage 3: Gate logits gradients (chain rule + Sigmoid derivative; `sum_d` reduces only along the head dimension D, not across tokens or heads)**
+  **Phase 3: Gate logits gradients (chain rule + Sigmoid derivative, sum_d reduces only along head_dim D, not across tokens or heads)**
 
   $$
   dz\_g = \left( \sum_{d=0}^{D-1} G \odot O\_g \right) \odot s\_g \odot (1 - s\_g), \qquad
   dz\_l = \left( \sum_{d=0}^{D-1} G \odot O\_l \right) \odot s\_l \odot (1 - s\_l)
   $$
 
-  - The products `G⊙O_g`/`G⊙O_l` and the reduction along D are all completed in the FP32 domain (within one pass, without extra memory round trips) to reduce the accumulated reduction error.
-  - There is no division/exponent overflow path. NaN/Inf inputs propagate according to the IEEE semantics (no special protection is required).
+  - The products G⊙O_g/G⊙O_l and the reduction along D are both performed in the FP32 domain (completed in a single pass, with no extra memory round trips) to reduce accumulated reduction error.
+  - No division/exponential overflow paths. NaN/Inf inputs propagate according to IEEE semantics (no special protection required).
 
 ## Prototype
 
@@ -71,45 +73,45 @@ cann_ops_nn.cla_gate_backward(
 
 ## Parameters
 
-| Parameter | Type | Required/Optional | Description | Data Type | Shape |
+| Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| `grad_merged` | Tensor | Required | Gradient propagated back from the output projection to the gate merge, corresponding to `G` in the formula. Non-contiguous tensors are supported, and empty tensors are not. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]`, where `D` supports only 128 or 256 |
-| `global_attn` | Tensor | Required | Attention output of the forward Global/CLA branch, corresponding to `O_g` in the formula. Non-contiguous tensors are supported, and empty tensors are not. | `torch.float16`, `torch.bfloat16`. The data type is the same as that of `grad_merged`. | 3D `[T, N, D]`, identical to `grad_merged` |
-| `local_attn` | Tensor | Required | Attention output of the forward Local/SWA branch, corresponding to `O_l` in the formula. Non-contiguous tensors are supported, and empty tensors are not. | `torch.float16`, `torch.bfloat16`. The data type is the same as that of `grad_merged`. | 3D `[T, N, D]`, identical to `grad_merged` |
-| `global_gate_logits` | Tensor | Required | Forward global gate logits, corresponding to `z_g` in the formula. Non-contiguous tensors are supported, and empty tensors are not. | `torch.float16`, `torch.bfloat16`. The data type is the same as that of `grad_merged`. | 2D `[T, N]`, where `T` and `N` are the first two dimensions of the three TND inputs |
-| `local_gate_logits` | Tensor | Required | Forward local gate logits, corresponding to `z_l` in the formula. Non-contiguous tensors are supported, and empty tensors are not. | `torch.float16`, `torch.bfloat16`. The data type is the same as that of `grad_merged`. | 2D `[T, N]`, identical to `global_gate_logits` |
-| `input_attn_layout` | str | Optional | Layout format string of the input tensors. Currently, only `"TND"` is supported. The default value is `"TND"`. | - | - |
+| `grad_merged` | Tensor | Required | Gradient back-propagated from the output projection to the gate merge, corresponding to `G` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]`, `D` supports only 128 or 256 |
+| `global_attn` | Tensor | Required | Forward Global/CLA branch attention output, corresponding to `O_g` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 3D `[T, N, D]`, exactly identical to `grad_merged` |
+| `local_attn` | Tensor | Required | Forward Local/SWA branch attention output, corresponding to `O_l` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 3D `[T, N, D]`, exactly identical to `grad_merged` |
+| `global_gate_logits` | Tensor | Required | Forward Global gate logits, corresponding to `z_g` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 2D `[T, N]`, `T` and `N` consistent with the first two dimensions of the three-way TND inputs |
+| `local_gate_logits` | Tensor | Required | Forward Local gate logits, corresponding to `z_l` in the formula. Supports non-contiguous tensors. Does not support empty tensors. | `torch.float16`, `torch.bfloat16`, with the data type consistent with grad_merged | 2D `[T, N]`, exactly identical to `global_gate_logits` |
+| `input_attn_layout` | str | Optional | Layout format string of the input tensors. Currently only `"TND"` is supported. Default value: `"TND"`. | - | - |
 
-## Return Value
+## Return Values
 
-| Parameter | Type | Required/Optional | Description | Data Type | Shape |
+| Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| `grad_global_attn_out` | Tensor | Required | Gradient of the Global Attention branch, corresponding to `dO_g` in the formula. | Same as `global_attn` | Same as `global_attn` |
-| `grad_local_attn_out` | Tensor | Required | Gradient of the Local Attention branch, corresponding to `dO_l` in the formula. | Same as `local_attn` | Same as `local_attn` |
-| `grad_global_gate_logits_out` | Tensor | Required | Gradient of the global gate logits, corresponding to `dz_g` in the formula. | Same as `global_gate_logits` | Same as `global_gate_logits` |
-| `grad_local_gate_logits_out` | Tensor | Required | Gradient of the local gate logits, corresponding to `dz_l` in the formula. | Same as `local_gate_logits` | Same as `local_gate_logits` |
+| `grad_global_attn_out` | Tensor | Required | Gradient of the Global attention branch, corresponding to `dO_g` in the formula. | Same as `global_attn` | Same as `global_attn` |
+| `grad_local_attn_out` | Tensor | Required | Gradient of the Local attention branch, corresponding to `dO_l` in the formula. | Same as `local_attn` | Same as `local_attn` |
+| `grad_global_gate_logits_out` | Tensor | Required | Gradient of the Global gate logits, corresponding to `dz_g` in the formula. | Same as `global_gate_logits` | Same as `global_gate_logits` |
+| `grad_local_gate_logits_out` | Tensor | Required | Gradient of the Local gate logits, corresponding to `dz_l` in the formula. | Same as `local_gate_logits` | Same as `local_gate_logits` |
 
 ## Constraints
 
-- This API supports the training scenario.
-- This API supports single-operator calling.
-- The operator does not support empty tensors. Non-contiguous tensors are supported.
-- `D` supports only 128 or 256.
+- This API supports training use cases.
+- This API can be called in single-operator mode.
+- The operator does not support empty tensors; non-contiguous tensors are supported.
+- The value of `D` can only be 128 or 256.
 
 ## Deterministic Computation
 
-- Deterministic computation is supported by default.
+- Defaults to a deterministic implementation.
 
 ## Examples
 
-- Single-operator calling:
+- Single-operator mode call:
 
   ```python
   import torch
   import torch_npu
   import cann_ops_nn
 
-  # Construct inputs: three TND inputs [T, N, D] and two gate logits [T, N]. The dtypes must be the same.
+  # Construct inputs: three-path TND inputs [T, N, D], two-path gate logits [T, N], with the dtype required to be consistent
   grad_merged = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()
   global_attn = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()
   local_attn = torch.randn(8, 64, 256, dtype=torch.bfloat16).npu()

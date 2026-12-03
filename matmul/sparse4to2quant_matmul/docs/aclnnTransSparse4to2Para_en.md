@@ -1,26 +1,45 @@
 # aclnnTransSparse4to2Para
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:03:19.332Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:19:23.505Z pushedAt=2026-11-25T07:56:35.496Z nl=2 -->
 
 ## Applicable Products
 
-<!-- npu="A3" id1 -->
-- <term>Atlas A3 products</term>: Supported
+<!-- npu="950" id1 -->
+- <term>Ascend 950PR&950DT products</term>: Not supported
 <!-- end id1 -->
-<!-- npu="910b" id2 -->
-- <term>Atlas A2 products</term>: Supported
+
+<!-- npu="A3" id2 -->
+- <term>Atlas A3 products</term>: Supported
 <!-- end id2 -->
+
+<!-- npu="910b" id3 -->
+- <term>Atlas A2 products</term>: Supported
+<!-- end id3 -->
+
+<!-- npu="310b" id4 -->
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
+<!-- end id4 -->
+
+<!-- npu="310p" id5 -->
+- <term>Atlas inference products</term>: Not supported
+<!-- end id5 -->
+
+<!-- npu="910" id6 -->
+- <term>Atlas training products</term>: Not supported
+<!-- end id6 -->
+
+The above is the product support range of the matching API [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz.md). This API runs on the Host side.
 
 ## Function
 
-- Description:
+- API function: Compress the 4-to-2 sparse weight `weight`, and generate `sparseWeight` and `index` in FRACTAL_NZ layout for use by [aclnnSparse4to2QuantMatmulWeightNz](aclnnSparse4to2QuantMatmulWeightNz.md).
+- Process: Along the k axis, every 4 elements of `weight` contain at least 2 zeros. After compression, each group keeps 2 elements. Every 8 elements generate 4 INT8 weights and 1 UINT8 index. When the tail has fewer than 8 elements, pad with zeros. The output is padded and stored according to StorageShape.
 
-  Performs compression preprocessing on a structured sparse weight matrix, and outputs the compressed sparse matrix and the corresponding index matrix.
-  Assuming that every 4 elements in the original sparse matrix contains at least 2 zeros, the compressed sparse matrix is a matrix with 2 zeros filtered out from every 4 elements. During matrix compression, an index matrix is generated. For every 4 elements in the original matrix, 2 2-bit indices are generated in the index matrix and encoded according to the rules.
+## Prototype
 
-## Function Prototype
+This API executes synchronously. After success, the compression result can be read.
 
-```Cpp
+```cpp
 aclnnStatus aclnnTransSparse4to2Para(
     const int8_t* weight,
     aclIntArray*  shape,
@@ -34,17 +53,19 @@ aclnnStatus aclnnTransSparse4to2Para(
 
 ## aclnnTransSparse4to2Para
 
-- **Parameters:**
+- **Parameters**
 
-  <table style="undefined;table-layout: fixed; width: 1505px"><colgroup>
-  <col style="width: 150px">
+  None of the parameters can be a null pointer.
+
+  <table style="table-layout: fixed; width: 1500px"><colgroup>
+  <col style="width: 340px">
+  <col style="width: 100px">
+  <col style="width: 230px">
+  <col style="width: 390px">
   <col style="width: 120px">
-  <col style="width: 350px">
-  <col style="width: 360px">
-  <col style="width: 130px">
   <col style="width: 120px">
-  <col style="width: 130px">
-  <col style="width: 145px">
+  <col style="width: 100px">
+  <col style="width: 100px">
   </colgroup>
   <thead>
     <tr>
@@ -54,85 +75,85 @@ aclnnStatus aclnnTransSparse4to2Para(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (shape)</th>
+      <th>Shape</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
    <tbody>
       <tr>
-        <td>weight</td>
+        <td>weight (const int8_t*)</td>
         <td>Input</td>
-        <td>Uncompressed sparse right matrix in the matrix multiplication operation.</td>
-        <td><ul><li>shape can be expressed as (n, k).</li><li>Every 4 elements contain at least 2 zeros.</li></ul></td>
-        <td>INT8</td>
-        <td>ND</td>
-        <td>2</td>
-        <td>×</td>
+        <td>Pointer to the Host-side INT8 sparse weight.</td>
+        <td>Stored consecutively in (n, k) row-major order, containing at least n*k int8_t elements. Along the k axis, every 4 elements in each row contain at least 2 zeros. When a group is incomplete, pad with zeros before checking.</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
       </tr>
       <tr>
-        <td>shape</td>
+        <td>shape (aclIntArray*)</td>
         <td>Input</td>
-        <td>Shape of the uncompressed sparse right matrix in the matrix multiplication operation.</td>
-        <td><ul><li>Created by calling the aclCreateIntArray API.</li></ul></td>
+        <td>Shape of the Host-side uncompressed weight.</td>
+        <td>Created through aclCreateIntArray, containing two positive integers n and k. Call aclDestroyIntArray to release it after use.</td>
+        <td>INT64</td>
+        <td>-</td>
+        <td>-</td>
+        <td>-</td>
+      </tr>
+      <tr>
+        <td>sparseWeight (int8_t**)</td>
+        <td>Output</td>
+        <td>Returns the Host-side address of the compressed weight.</td>
+        <td>The output is INT8 data. The number of elements is the product of the elements of sparseWeightDims.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
       </tr>
       <tr>
-        <td>sparseWeight</td>
+        <td>sparseWeightDims (int64_t**)</td>
         <td>Output</td>
-        <td>The right matrix after compression in the matrix multiplication operation.</td>
-        <td><ul><li>The memory is released by the user.</li></ul></td>
+        <td>Returns the StorageShape array of the compressed weight.</td>
+        <td>The array content is (ceil(k / 64), ceil(n / 16), 16, 32).</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
       </tr>
       <tr>
-        <td>sparseWeightDims</td>
+        <td>sparseWeightDimsNum (uint64_t*)</td>
         <td>Output</td>
-        <td>Pointer to the StorageShape array corresponding to the right matrix after compression in the matrix multiplication operation.</td>
-        <td><ul><li>The memory is released by the user.</li><li>StorageShape can be expressed as (ceil(k_half / 32), ceil(n / 16), 16, 32), where k_half=ceil(k / 8) * 8 / 2.</li></ul></td>
+        <td>Returns the number of elements in the StorageShape array of the compressed weight.</td>
+        <td>Returns 4 on success.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
       </tr>
       <tr>
-        <td>sparseWeightDimsNum</td>
+        <td>index (uint8_t**)</td>
         <td>Output</td>
-        <td>Dimension of the StorageShape array of the right matrix after compression in the matrix multiplication operation.</td>
-        <td>-</td>
+        <td>Returns the Host-side address of the index data.</td>
+        <td>The output is UINT8 data. The number of elements is the product of the elements of indexDims.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
       </tr>
       <tr>
-        <td>index</td>
+        <td>indexDims (int64_t**)</td>
         <td>Output</td>
-        <td>The index matrix corresponding to the right matrix after compression in the matrix multiplication operation.</td>
-        <td><ul><li>Memory allocated by the user, released by the user.</li></ul></td>
+        <td>Returns the StorageShape array of the index data.</td>
+        <td>The array content is (ceil(k / 64), ceil(n / 16), 16, 8).</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
       </tr>
       <tr>
-        <td>indexDims</td>
+        <td>indexDimsNum (uint64_t*)</td>
         <td>Output</td>
-        <td>Pointer to the StorageShape array of the index matrix corresponding to the right matrix after compression in the matrix multiplication operation.</td>
-        <td><ul><li>The memory is released by the user.</li><li>StorageShape can be expressed as (ceil(k_half / 32), ceil(n / 16), 16, 8), where k_half=ceil(k / 8)* 8 / 2.</li></ul></td>
-        <td>-</td>
-        <td>-</td>
-        <td>-</td>
-        <td>-</td>
-      </tr>
-      <tr>
-        <td>indexDimsNum</td>
-        <td>Output</td>
-        <td>Number of dimensions of the StorageShape array of the index matrix corresponding to the right matrix after compression in the matrix multiplication operation.</td>
-        <td>-</td>
+        <td>Returns the number of elements in the StorageShape array of the index data.</td>
+        <td>Returns 4 on success.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -141,19 +162,22 @@ aclnnStatus aclnnTransSparse4to2Para(
   </tbody>
   </table>
 
-- **Return value**
+  Before the call, initialize `*sparseWeight`, `*sparseWeightDims`, `*index`, and `*indexDims` to nullptr. After the call succeeds, these four pointers point to Host memory allocated by the API. Call free to release each of them after use.
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+- **Return Value**
 
-  The first-phase API performs input parameter validation and returns an error in the following scenarios:
-    <table style="undefined;table-layout: fixed; width: 1149px"><colgroup>
-    <col style="width: 291px">
-    <col style="width: 135px">
-    <col style="width: 723px">
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+
+  This API performs input parameter validation and reports an error in the following cases:
+
+  <table style="table-layout: fixed; width: 1000px"><colgroup>
+  <col style="width: 300px">
+  <col style="width: 150px">
+  <col style="width: 550px">
   </colgroup>
   <thead>
     <tr>
-      <th>Error Code</th>
+      <th>Return Value</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -162,20 +186,32 @@ aclnnStatus aclnnTransSparse4to2Para(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed weight is a null pointer.</td>
+      <td>Any of the passed weight, shape, sparseWeight, sparseWeightDims, sparseWeightDimsNum, index, indexDims, or indexDimsNum is a null pointer.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The shape, format, and data type of weight do not meet the requirements; the data does not meet the requirement that at least 2 of every 4 elements are zero.</td>
+      <td>The size of shape is not 2, n or k is not greater than 0, the total number of elements before or after compression exceeds the int64_t range, or the grouped data of weight along the k axis does not satisfy that every 4 elements contain at least 2 zeros.</td>
     </tr>
   </tbody></table>
 
-## Example
+## Constraints
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- The total number of elements of the original weight and the compressed weight must not exceed the maximum value of int64_t.
+- When the compression result is used for aclnnSparse4to2QuantMatmulWeightNz, k must not exceed 65535, and the compressed weight and index must be used together.
+- Deterministic computation:
 
-  ```Cpp
+  <!-- npu="A3,910b" id7 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnTransSparse4to2Para defaults to a deterministic implementation.
+  <!-- end id7 -->
+
+## Examples
+
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+
+The sample first compresses the weight on the Host side, then calls aclnnSparse4to2QuantMatmulWeightNz for computation. Corresponding project sample: [test_aclnn_sparse4to2quant_matmul.cpp](../examples/test_aclnn_sparse4to2quant_matmul.cpp).
+
+  ```cpp
   #include <iostream>
   #include <memory>
   #include <vector>
@@ -227,7 +263,7 @@ The following sample code is for reference only. For details about the compilati
 
   int Init(int32_t deviceId, aclrtStream* stream)
   {
-      // Boilerplate code for resource initialization
+      // Boilerplate: initialize resources.
       auto ret = aclInit(nullptr);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
       ret = aclrtSetDevice(deviceId);
@@ -244,20 +280,20 @@ The following sample code is for reference only. For details about the compilati
   {
       auto size = static_cast<uint64_t>(GetShapeSize(storageShape)) * sizeof(T);
 
-      // Call aclrtMalloc to allocate memory on the device.
+      // Call aclrtMalloc to allocate device-side memory.
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-      // Call aclrtMemcpy to copy host data to device memory.
+      // Call aclrtMemcpy to copy the host-side data to the device-side memory.
       ret = aclrtMemcpy(*deviceAddr, size, sparseWeightData, size, ACL_MEMCPY_HOST_TO_DEVICE);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-      // Calculate the strides of the contiguous tensor.
+      // Compute the strides of the contiguous tensor.
       std::vector<int64_t> strides(viewShape.size(), 1);
       for (int64_t i = viewShape.size() - 2; i >= 0; i--) {
           strides[i] = viewShape[i + 1] * strides[i + 1];
       }
 
-      // Call the aclCreateTensor API to create an aclTensor.
+      // Call aclCreateTensor to create an aclTensor.
       *tensor = aclCreateTensor(
           viewShape.data(), viewShape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, storageShape.data(),
           storageShape.size(), *deviceAddr);
@@ -270,22 +306,22 @@ The following sample code is for reference only. For details about the compilati
       aclTensor** tensor)
   {
       auto size = GetShapeSize(shape) * sizeof(T);
-      // Call aclrtMalloc to allocate memory on the device.
+      // Call aclrtMalloc to allocate device-side memory.
       auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-      // Call aclrtMemcpy to copy host-side data to device-side memory.
+      // Call aclrtMemcpy to copy the host-side data to the device-side memory.
       if (hostData.size() > 0) {
           ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
       }
 
-      // Calculate the strides of the contiguous tensor.
+      // Compute the strides of the contiguous tensor.
       std::vector<int64_t> strides(shape.size(), 1);
       for (int64_t i = shape.size() - 2; i >= 0; i--) {
           strides[i] = shape[i + 1] * strides[i + 1];
       }
 
-      // Call the aclCreateTensor API to create aclTensor.
+      // Call aclCreateTensor to create an aclTensor.
       *tensor = aclCreateTensor(
           shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
           *deviceAddr);
@@ -335,7 +371,7 @@ The following sample code is for reference only. For details about the compilati
       auto ret = Init(deviceId, &stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-      // 2. Construct inputs and outputs. Custom construction is required based on the API.
+      // 2. Construct the input and output. Customize the construction according to the API definition.
       int64_t m = 64L;
       int64_t k = 512L;
       int64_t n = 128L;
@@ -362,7 +398,7 @@ The following sample code is for reference only. For details about the compilati
       aclTensor* out = nullptr;
       std::vector<int8_t> xHostData(GetShapeSize(xShape), 1);
       std::vector<int8_t> weightHostData(GetShapeSize(weightShape), 1);
-      std::vector<uint16_t> biasHostData(GetShapeSize(biasShape), 1); // Actually in bfloat16 half-precision format.
+      std::vector<uint16_t> biasHostData(GetShapeSize(biasShape), 1); // Actually bfloat16 half-precision.
       std::vector<float> xScaleHostData(GetShapeSize(xScaleShape), 1);
       std::vector<float> weightScaleHostData(GetShapeSize(weightScaleShape), 1);
       GenRandomSparseData(weightHostData);
@@ -374,18 +410,20 @@ The following sample code is for reference only. For details about the compilati
       int64_t* indexDims = nullptr;
       uint64_t indexDimsNum = 0UL;
       aclIntArray* weightShapeArray = aclCreateIntArray(weightShape.data(), weightShape.size());
+      CHECK_RET(weightShapeArray != nullptr, LOG_PRINT("aclCreateIntArray failed.\n"); return 1);
       ret = aclnnTransSparse4to2Para(
           weightHostData.data(), weightShapeArray, &sparseWeightHostData, &sparseWeightDims, &sparseWeightDimsNum,
           &indexHostData, &indexDims, &indexDimsNum);
+      aclDestroyIntArray(weightShapeArray);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransSparse4to2Para failed. ERROR: %d\n", ret); return ret);
-      std::unique_ptr<int8_t[]> sparseWeightHostDataPtr(sparseWeightHostData);
-      std::unique_ptr<uint8_t[]> indexHostDataPtr(indexHostData);
-      std::unique_ptr<int64_t[]> sparseWeightDimsPtr(sparseWeightDims);
-      std::unique_ptr<int64_t[]> indexDimsPtr(indexDims);
+      std::unique_ptr<int8_t, decltype(&free)> sparseWeightHostDataPtr(sparseWeightHostData, free);
+      std::unique_ptr<uint8_t, decltype(&free)> indexHostDataPtr(indexHostData, free);
+      std::unique_ptr<int64_t, decltype(&free)> sparseWeightDimsPtr(sparseWeightDims, free);
+      std::unique_ptr<int64_t, decltype(&free)> indexDimsPtr(indexDims, free);
 
       CREATE_TENSOR(xHostData, xShape, xDeviceAddr, aclDataType::ACL_INT8, x);
 
-      weightShape.back() = (weightShape.back() + 7) / 8 * 8 / 2; // After 4-out-of-2 selection, the K dimension is 8-aligned and halved.
+      weightShape.back() = (weightShape.back() + 7) / 8 * 8 / 2; // After 4-to-2, align K upward to 8 and halve it.
       auto sparseWeightStorageShape = GenStorageShape(sparseWeightDims, sparseWeightDimsNum);
       CREATE_SPARSE_TENSOR(
           sparseWeightHostData, weightShape, sparseWeightStorageShape, sparseWeightDeviceAddr, aclDataType::ACL_INT8,
@@ -402,31 +440,31 @@ The following sample code is for reference only. For details about the compilati
       aclOpExecutor* executor;
       void* workspaceAddr = nullptr;
 
-      // Call the first-phase API of aclnnSparse4to2QuantMatmul.
+      // Call the first-phase API of aclnnSparse4to2QuantMatmulWeightNz.
       ret = aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(
           x, sparseWeight, index, xScale, weightScale, bias, out, &workspaceSize, &executor);
 
       CHECK_RET(
           ret == ACL_SUCCESS, LOG_PRINT("aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret);
           return ret);
-      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+      // Allocate device memory according to the workspaceSize computed by the first-phase API.
       std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtrTrans(nullptr, aclrtFree);
       if (workspaceSize > 0) {
           ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
           CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
           workspaceAddrPtrTrans.reset(workspaceAddr);
       }
-      // Call the second-phase API of aclnnSparse4to2QuantMatmul.
+      // Call the second-phase API of aclnnSparse4to2QuantMatmulWeightNz.
       ret = aclnnSparse4to2QuantMatmulWeightNz(workspaceAddr, workspaceSize, executor, stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSparse4to2QuantMatmulWeightNz failed. ERROR: %d\n", ret); return ret);
 
-      // 4. (boilerplate) Synchronously wait for the task to complete.
+      // 4. (Boilerplate) Synchronously wait for the task to finish.
       ret = aclrtSynchronizeStream(stream);
       CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-      // 5. Obtain the output value, copy the result on the device memory to the host side, and modify it according to the specific API definition.
+      // 5. Obtain the output value and copy the result from the device-side memory to the host side. Modify according to the specific API definition.
       auto size = GetShapeSize(outShape);
-      // bf16 data cannot be printed directly in C. Read it out as uint16 and convert it to bf16 in binary format by yourself.
+      // bf16 data cannot be printed directly in C. Read it as uint16 and convert it to bf16 through binary.
       std::vector<uint16_t> resultData(size, 0);
       ret = aclrtMemcpy(
           resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr, size * sizeof(resultData[0]),
@@ -440,8 +478,8 @@ The following sample code is for reference only. For details about the compilati
 
   int main()
   {
-      // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API manual.
-      // Set deviceId according to the actual device.
+      // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+      // Fill in deviceId according to your actual device.
       int32_t deviceId = 0;
       aclrtStream stream;
       auto ret = aclnnSparse4to2QuantMatmulTest(deviceId, stream);

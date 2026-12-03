@@ -1,12 +1,12 @@
 # GatherToGatherV2FusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:55:46.482Z pushedAt=2026-10-13T01:47:29.727Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:58:10.759Z pushedAt=2026-11-25T07:56:35.353Z nl=2 -->
 
 ## Fusion Pattern
 
 This fusion changes a Gather operator that matches the graph fusion pattern to a GatherV2 operator.
 
-![](../../../docs/en/figures/GatherToGatherV2FusionPass_1.png)
+![](../../../docs/en/figures/gather_to_gather_v2_fusion_pass_1.png)
 
 ## Constraints
 
@@ -15,5 +15,5 @@ This fusion rule cannot be disabled.
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id1 -->

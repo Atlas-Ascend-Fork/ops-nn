@@ -1,5 +1,7 @@
 # aclnnUnsortedSegmentSum
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:03:24.840Z pushedAt=2026-11-25T07:56:35.367Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,18 +23,18 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- Operator function: Compute the segmented sum of a tensor.
-- Formula description:
+- Operator function: Computes the segment sum of a tensor.
+- Formula:
     $$
     y[i] = {\sum}_{j...:segment_ids[j...]==i} x[j...]
     $$
-    Here, the sum is taken over all positions j... that satisfy segment_ids[j...] == i. If segment i has no corresponding elements, y[i] = 0.
+    where the sum is taken over all positions j... that satisfy segment_ids[j...] == i. If a segment i has no corresponding elements, y[i] = 0.
 
 ## Prototype
 
-Each operator is a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnUnsortedSegmentSumGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnUnsortedSegmentSum" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnUnsortedSegmentSumGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the operator computation flow. Then call the "aclnnUnsortedSegmentSum" API to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnUnsortedSegmentSumGetWorkspaceSize(
@@ -71,10 +73,10 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <th>Parameter</th>
         <th>Input/Output</th>
         <th>Description</th>
-        <th>Instructions</th>
+        <th>Instruction</th>
         <th>Data Type</th>
         <th>Data Format</th>
-        <th>Shape</th>
+        <th>Dimension (shape)</th>
         <th>Non-contiguous Tensor</th>
       </tr></thead>
     <tbody>
@@ -92,7 +94,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>segmentIds (const aclTensor*)</td>
         <td>Input</td>
         <td>Segment indices.</td>
-        <td>The rank is not greater than the rank of x, and the shape is a prefix of x.shape.</td>
+        <td>The rank is not greater than the rank of x. The shape is the prefix of x.shape.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -112,7 +114,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Computation result.</td>
-        <td>The data type is the same as that of x.<br>The shape is [numSegments, x.shape[rank of segmentIds:]].</td>
+        <td>The data type is consistent with x.<br>The shape is [numSegments, x.shape[rank of segmentIds:]].</td>
         <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT64, UINT32, UINT64</td>
         <td>ND</td>
         <td>0-8</td>
@@ -121,7 +123,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to be requested on the Device.</td>
+        <td>Returns the workspace size to be allocated on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -131,7 +133,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the operator computation process.</td>
+        <td>Returns the op executor, which contains the operator computation flow.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -140,11 +142,11 @@ aclnnStatus aclnnUnsortedSegmentSum(
       </tr>
     </tbody></table>
 
-- **Return value:**
+- **Return value**
 
-  aclnnStatus: the return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API completes the input validation and reports an error in the following scenarios:
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
   <table style="undefined;table-layout: fixed; width: 1150px"><colgroup>
     <col style="width: 300px">
@@ -166,7 +168,7 @@ aclnnStatus aclnnUnsortedSegmentSum(
       <tr>
         <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="4">161002</td>
-        <td>An unsupported data type is passed in x, segmentIds, or out.</td>
+        <td>x, segmentIds, or out uses an unsupported data type.</td>
       </tr>
       <tr>
         <td>numSegments is less than or equal to 0.</td>
@@ -175,12 +177,12 @@ aclnnStatus aclnnUnsortedSegmentSum(
         <td>The shape of x is smaller than the shape of segmentIds.</td>
       </tr>
       <tr>
-        <td>Based on the number of dimensions of segmentIds, a dimension is inconsistent between x and segmentIds.</td>
+        <td>Based on the number of dimensions of segmentIds, x and segmentIds have inconsistent dimensions.</td>
       </tr>
       <tr>
         <td>ACLNN_ERR_RUNTIME_ERROR</td>
         <td>361001</td>
-        <td>Internal error, such as a tiling computation failure or a kernel lookup failure.</td>
+        <td>Internal error, such as Tiling computation failure or Kernel lookup failure.</td>
       </tr>
     </tbody></table>
 
@@ -203,17 +205,17 @@ aclnnStatus aclnnUnsortedSegmentSum(
       <tr>
         <td>workspace</td>
         <td>Input</td>
-        <td>Memory address of the workspace requested on the Device.</td>
+        <td>Workspace memory address allocated on the Device side.</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
         <td>Input</td>
-        <td>Workspace size requested on the Device, obtained from the first-phase API aclnnUnsortedSegmentSumGetWorkspaceSize.</td>
+        <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnUnsortedSegmentSumGetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor</td>
         <td>Input</td>
-        <td>Op executor, which contains the operator computation process.</td>
+        <td>Op executor, which contains the operator computation flow.</td>
       </tr>
       <tr>
         <td>stream</td>
@@ -222,21 +224,21 @@ aclnnStatus aclnnUnsortedSegmentSum(
       </tr>
     </tbody></table>
 
-- **Return value:**
+- **Return value**
 
-  aclnnStatus: the return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- Deterministic computation:
+- Determinism:
 
   <!-- npu="950" id9 -->
-  - <term>Ascend 950PR&950DT products</term>: A non-deterministic implementation by default. Determinism can be enabled through `aclrtSetSysParamOpt`.
+  - <term>Ascend 950PR&950DT products</term>: Defaults to non-deterministic implementation. Deterministic computation can be enabled through `aclrtSetSysParamOpt`.
   <!-- end id9 -->
 
 ## Examples
 
-The example code is as follows for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -266,7 +268,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Fixed boilerplate, resource initialization
+  // Boilerplate: resource initialization
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -280,35 +282,35 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to request device memory
+  // Call aclrtMalloc to allocate device-side memory
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host data to the device memory
+  // Call aclrtMemcpy to copy host-side data to the device-side memory
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Compute the strides of a contiguous tensor
+  // Compute the strides of the contiguous tensor
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor
+  // Call the aclCreateTensor API to create aclTensor
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Fixed boilerplate) device/stream initialization. See the acl external API list.
-  // Fill in the deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl external API list.
+  // Fill in deviceId based on your own actual device
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
-  // Handle the check as needed.
+  // check: handle it based on your own needs
   CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-  // 2. Construct the inputs and outputs. Construct them based on the API definition.
+  // 2. Construct input and output. Custom construction is needed based on the API definition.
   std::vector<int64_t> xShape = {3, 3};
   std::vector<int64_t> segmentIdsShape = {3};
   std::vector<int64_t> outShape = {5, 3};
@@ -333,14 +335,14 @@ int main() {
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Change it to the specific API.
+  // 3. Call the CANN operator library API. Modify it to the specific API.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnUnsortedSegmentSum
   ret = aclnnUnsortedSegmentSumGetWorkspaceSize(x, segmentIds, numSegments, out, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS,
             LOG_PRINT("aclnnUnsortedSegmentSumGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Request device memory based on the workspaceSize computed by the first-phase API
+  // Allocate device memory based on the workspaceSize computed by the first-phase API
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -351,10 +353,10 @@ int main() {
   ret = aclnnUnsortedSegmentSum(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnUnsortedSegmentSum failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (Fixed boilerplate) Synchronously wait for the task to complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-  // 5. Obtain the output values and copy the results on the device memory to the host. Modify based on the API definition.
+  // 5. Obtain the output value. Copy the result on the device-side memory to the host side. Modify it based on the specific API definition.
   auto size = GetShapeSize(outShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr, size * sizeof(float),
@@ -365,12 +367,12 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release the aclTensor and aclScalar. Modify based on the API definition.
+  // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
   aclDestroyTensor(x);
   aclDestroyTensor(segmentIds);
   aclDestroyTensor(out);
 
-  // 7. Release the device resources. Modify based on the API definition.
+  // 7. Release device resources. Modify it based on the specific API definition.
   aclrtFree(xDeviceAddr);
   aclrtFree(segmentIdsDeviceAddr);
   aclrtFree(outDeviceAddr);

@@ -1,6 +1,6 @@
 # aclnnAddRmsNorm
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:37:49.308Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:24:16.587Z pushedAt=2026-11-25T07:56:35.543Z nl=2 -->
 
 ## Applicable Products
 
@@ -36,9 +36,9 @@
   \operatorname{RmsNorm}(x_i)=\frac{x_i}{\operatorname{Rms}(\mathbf{x})} gamma_i, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call `aclnnAddRmsNormGetWorkspaceSize` first to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call `aclnnAddRmsNorm` to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the `aclnnAddRmsNormGetWorkspaceSize` API to obtain the workspace size required for the calculation and the executor that includes the operator calculation process, and then call the `aclnnAddRmsNorm` API to execute the calculation.
 
 ```Cpp
 aclnnStatus aclnnAddRmsNormGetWorkspaceSize(
@@ -90,8 +90,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>x1 (aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the first input for the Add computation. Corresponds to `x1` in the formula.</td>
-      <td>Supports empty tensors.</td>
+      <td>Indicates the first input used for the Add calculation. Corresponds to `x1` in the formula.</td>
+      <td>Supports null Tensor.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -100,8 +100,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>x2 (aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the second input for the Add computation. Corresponds to `x2` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>shape and data type must keep consistent with those of `x1`.</li></ul></td>
+      <td>Indicates the second input used for the Add calculation. Corresponds to `x2` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape and data type need to remain consistent with the shape and data type of `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -110,8 +110,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>gamma (aclTensor*)</td>
       <td>Input</td>
-      <td>Scaling factor (weight) for RmsNorm. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>Data type must keep consistent with that of `x1`.</li></ul></td>
+      <td>Indicates the scaling factor (weight) of RmsNorm. Corresponds to `gamma` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The data type remains consistent with the data type of `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -120,8 +120,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Value added to the denominator to ensure numerical stability. Corresponds to `epsilon` in the formula.</td>
-      <td><ul><li>The value of epsilon must be a finite value greater than or equal to zero.</li><li>The recommended value is 1e-6.</li></ul></td>
+      <td>Indicates the value added to the denominator to ensure numerical stability. Corresponds to `epsilon` in the formula.</td>
+      <td><ul><li>The value of epsilon needs to be greater than or equal to zero.</li><li>The recommended value is 1e-6.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -130,8 +130,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The final output. Corresponds to `RmsNorm(x)` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>shape and data type keep consistent with those of input `x1`.</li></ul></td>
+      <td>Indicates the final output. Corresponds to `RmsNorm(x)` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape and data type remain consistent with the shape and data type of input `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -140,8 +140,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the reciprocal of the standard deviation after normalization. Corresponds to the reciprocal of `Rms(x)` in the corresponding formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The number of dimensions must keep consistent with `x1`. Dimensions that do not need normalization keep consistent with the corresponding dimensions of `x1`. Dimensions that need normalization (the trailing dimensions with the same number of dimensions as `gamma`) are all 1. Example of the relationship among rstdOut shape, x1 shape, and gamma shape: if x1 shape is (2,3,4,8) and gamma shape is (8), rstdOut shape is (2,3,4,1); if x1 shape is (2,3,4,8) and gamma shape is (4,8), rstdOut shape is (2,3,1,1).</li><li>If nullptr is passed in, the final output of this parameter is invalid.</li></ul></td>
+      <td>Indicates the reciprocal of the standard deviation after normalization. Corresponds to the reciprocal of `Rms(x)` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The number of dimensions remains consistent with `x1`. The dimensions that do not need norm remain consistent with the corresponding dimensions of `x1`, and the dimensions that need norm (the last few dimensions with the same number of dimensions as `gamma`) are all 1. Example of the relationship among rstdOut shape, x1 shape, and gamma shape: if x1 shape is (2, 3, 4, 8) and gamma shape is (8), rstdOut shape is (2, 3, 4, 1); if x1 shape is (2, 3, 4, 8) and gamma shape is (4, 8), rstdOut shape is (2, 3, 1, 1).</li><li>When nullptr is passed in, the final output of this parameter is invalid.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -150,8 +150,8 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>xOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the result of the Add computation. Corresponds to `x` in the corresponding formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>shape and data type must keep consistent with those of input `x1`.</li><li>If nullptr is passed for `xOut`, the final output of this parameter is invalid.</li></ul></td>
+      <td>Indicates the result of the Add calculation. Corresponds to `x` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape and data type remain consistent with the shape and data type of input `x1`.</li><li>When nullptr is passed in for `xOut`, the final output of this parameter is invalid.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -160,7 +160,7 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device.</td>
+      <td>Returns the workspace size that needs to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor containing the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator calculation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -208,10 +208,10 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
       <td rowspan="2">161001</td>
-      <td>x1, x2, gamma, or yOut is a null pointer.</td>
+      <td>The passed-in x1, x2, gamma, and yOut are null pointers.</td>
     </tr>
     <tr>
-      <td>The preset value of rstdOut is not nullptr, but the preset value of xOut is nullptr.</td>
+      <td>When the preset value passed in for rstdOut is not nullptr, the preset value passed in for xOut is nullptr.</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -219,7 +219,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>The data type of the input or output is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The input and output parameters do not meet the constraints described in Parameters.</td>
+      <td>The input and output parameters do not satisfy the constraints in the parameter description.</td>
     </tr>
   </tbody></table>
 
@@ -242,44 +242,42 @@ aclnnStatus aclnnAddRmsNorm(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size allocated on the device, obtained by the first-phase API aclnnAddRmsNormGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnAddRmsNormGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation process.</td>
+      <td>The op executor, which includes the operator calculation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for task execution.</td>
+      <td>Specifies the Stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return code. (For details, see [aclnn return code](../../../docs/en/context/aclnn_return_code.md).)
+  aclnnStatus: return status code. (For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md))
 
 ## Constraints
 
 - Boundary value scenarios
-  - When the input contains Inf, Inf propagates by input position and reduction row: Inf in `x1`/`x2` propagates element-wise to `xOut`; `gamma` is not involved in the residual or `rstdOut`.
-  - When a residual (`x1`+`x2`) row contains Inf (or the mean of squares of that row overflows to Inf), `rstdOut` of that row is 0, and `yOut` of that row is NaN at the positions where the residual is Inf, 0 at the other positions when `gamma` is finite, and NaN at the positions where `gamma` is Inf; rows without Inf are not affected.
-  - When only `gamma` contains Inf (with a finite residual), `rstdOut` and `xOut` are not affected, and `yOut` is Inf at the corresponding positions.
+  - When the input is Inf, the output is Inf.
   - When the input is NaN, the output is NaN.
 
 - The supported combinations of inputs x1, x2, gamma, yOut, rstdOut, and xOut are as follows:
 
-  <!-- npu="950,A3,910b" id8 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>, <term>Ascend 950PR&950DT products</term>:
+  <!-- npu="A3,910b" id8 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    | x1 | x2 | Gamma | yOut | rstdOut | xOut |
+    | x1 | x2 | gamma | yOut | rstdOut | xOut |
     | --------| --------| --------| --------| --------| :------ |
     | FLOAT32 | FLOAT32 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT32 | FLOAT32 | Required | Required, FLOAT32 |
     | FLOAT16 | FLOAT16 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT16 | FLOAT16 | Required | Required, FLOAT16 |
@@ -290,10 +288,20 @@ aclnnStatus aclnnAddRmsNorm(
     | BFLOAT16 | BFLOAT16 | shape is [1, the last dimension of x1]; BFLOAT16 | BFLOAT16 | Null pointer. | Required, BFLOAT16 |
   <!-- end id8 -->
 
+  <!-- npu="950" id10 -->
+  - <term>Ascend 950PR&950DT products</term>:
+
+    | x1 | x2 | gamma | yOut | rstdOut | xOut |
+    | --------| --------| --------| --------| --------| :------ |
+    | FLOAT32 | FLOAT32 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT32 | FLOAT32 | Required | Required, FLOAT32 |
+    | FLOAT16 | FLOAT16 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT16 | FLOAT16 | Required | Required, FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; BFLOAT16 | BFLOAT16 | Required | Required, BFLOAT16 |
+  <!-- end id10 -->
+
   <!-- npu="310p" id9 -->
   - <term>Atlas inference products</term>:
 
-    | x1 | x2 | Gamma | yOut | rstdOut | xOut |
+    | x1 | x2 | gamma | yOut | rstdOut | xOut |
     | --------| --------| --------| --------| --------| :------ |
     | FLOAT32 | FLOAT32 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT32 | FLOAT32 | Required | Required, FLOAT32 |
     | FLOAT16 | FLOAT16 | shape must be consistent with the last few dimensions of `x1`, where the last few dimensions are the dimensions of `x1` to be normalized; FLOAT16 | FLOAT16 | Required | Required, FLOAT16 |
@@ -303,10 +311,13 @@ aclnnStatus aclnnAddRmsNorm(
 
 - Deterministic computation:
   - aclnnAddRmsNorm defaults to a deterministic implementation.
+- Batch consistency:
 
-## Example
+  Defaults to a non-Batch-consistent implementation. Supports enabling Batch consistency through aclrtSetSysParamOpt(ACL_OPT_DETERMINISTIC, 3). After it is enabled, the calculation result of the non-reduction axis is independent of the batch size and position; the reduction axis does not support Batch consistency. After Batch consistency is enabled, performance may degrade.
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+## Examples
+
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -337,7 +348,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate for resource initialization
+    // Boilerplate: resource initialization.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -356,21 +367,21 @@ int CreateAclTensor(
     aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy data from the host to the device memory.
+    // Call aclrtMemcpy to copy host-side data to the device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Compute the strides of the contiguous tensor.
+    // Calculate the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
+    // Call the aclCreateTensor API to create aclTensor.
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
@@ -379,14 +390,14 @@ int CreateAclTensor(
 
 int main()
 {
-    // 1. (Boilerplate) device/stream initialization. For details, see the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on its own actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Handle check as required.
+    // Handle check based on its own needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the input and output. Custom construction is required based on the API.
+    // 2. Construct input and output. Customize based on the API.
     std::vector<int64_t> xShape = {2, 16};
     std::vector<int64_t> gammaShape = {16};
     std::vector<int64_t> yShape = {2, 16};
@@ -415,31 +426,31 @@ int main()
                                     0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7};
     float epsilon = 1e-6;
 
-    // Create the x1 aclTensor.
+    // Create x1 aclTensor.
     ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT, &x1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the x2 aclTensor.
+    // Create x2 aclTensor.
     ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT, &x2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the gamma aclTensor.
+    // Create gamma aclTensor.
     ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT, &gamma);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the y aclTensor.
+    // Create y aclTensor.
     ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, aclDataType::ACL_FLOAT, &y);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the rstd aclTensor.
+    // Create rstd aclTensor.
     ret = CreateAclTensor(rstdHostData, rstdShape, &rstdDeviceAddr, aclDataType::ACL_FLOAT, &rstd);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the x aclTensor.
+    // Create x aclTensor.
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 3. Call the CANN operator library API, which needs to be replaced with the specific API.
+    // 3. Call the CANN operator library API. Modify to the specific API.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // Call the first-phase API of aclnnAddRmsNorm.
     ret = aclnnAddRmsNormGetWorkspaceSize(x1, x2, gamma, epsilon, y, rstd, x, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API.
+    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -448,10 +459,10 @@ int main()
     // Call the second-phase API of aclnnAddRmsNorm.
     ret = aclnnAddRmsNorm(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNorm failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output value, copy the result from the device memory to the host side, and modify it based on the specific API definition.
+    // 5. Obtain the output value and copy the result on the device-side memory to the host side. Modify based on the specific API definition.
     auto size = GetShapeSize(yShape);
     std::vector<float> resultData(size, 0);
     ret = aclrtMemcpy(
@@ -462,7 +473,7 @@ int main()
         LOG_PRINT("y result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor, and modify it based on the specific API definition.
+    // 6. Release aclTensor. Modify based on the specific API definition.
     aclDestroyTensor(x1);
     aclDestroyTensor(x2);
     aclDestroyTensor(gamma);
@@ -470,7 +481,7 @@ int main()
     aclDestroyTensor(rstd);
     aclDestroyTensor(x);
 
-    // 7. Release device resources, and modify it based on the specific API definition.
+    // 7. Release device resources. Modify based on the specific API definition.
     aclrtFree(x1DeviceAddr);
     aclrtFree(x2DeviceAddr);
     aclrtFree(xDeviceAddr);

@@ -1,6 +1,6 @@
 # aclnnConvTbc
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T17:38:13.517Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:51:11.637Z pushedAt=2026-11-25T07:56:35.268Z nl=2 -->
 
 ## Applicable Products
 
@@ -27,7 +27,7 @@
 
 - Description: Implements one-dimensional convolution with input and output dimensions of **H** (time or spatial dimension), **N** (batch), and **C** (channel).
 - Formula:
-  Assume that the input (self) shape is ($H_{\text{in}},N,C_{\text{in}}$) and the output (output) shape is ($H_{\text{out}},N,C_{\text{out}}$). The output is represented as:
+  Assume that the input (self) shape is ($H_{\text{in}},N,C_{\text{in}}$) and the output (output) shape is ($H_{\text{out}},N,C_{\text{out}}$). The output is expressed as:
 
   $$
   output_{N_i,C_{out j}} = bias(C_{out j}) + \sum_{k = 0}^{C_{in} - 1} weight(k, C_{out j}) \cdot self(N_i, k)
@@ -35,9 +35,9 @@
 
   Where $N$ represents the batch size, $C_{\text{in}}$ and $C_{\text{out}}$ represent the numbers of input and output channels respectively, $H_{\text{in}}$ and $H_{\text{out}}$ represent the input and output lengths in the time or spatial dimension respectively, $K$ represents the kernel length in the time or spatial dimension, $\text{weight}(k,C_{\text{out}j})$ represents the convolution weight between the $k$-th input channel and the $C_{\text{out}j}$-th output channel, $\text{bias}(C_{\text{out}j})$ represents the bias of the $C_{\text{out}j}$-th output channel, and $N_i$ and $C_{\text{out}j}$ represent the batch index and output-channel index respectively.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call aclnnConvTbcGetWorkspaceSize first to obtain the workspace size required for the computation and the executor containing the computation process of the operator, and then call aclnnConvTbc to perform the computation.
+Each operator is divided into a <a href="../../../docs/en/context/two_phase_api.md">two-phase API</a>. You must first call the aclnnConvTbcGetWorkspaceSize API to obtain the workspace size required for computation and the executor that includes the operator computation process, and then call the aclnnConvTbc API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnConvTbcGetWorkspaceSize(
@@ -77,12 +77,12 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>self (aclTensor*)</td>
   <td>Input</td>
-  <td>self in the formula, which denotes the convolution input.</td>
+  <td>self in the formula, indicating the convolution input.</td>
   <td><ul>
   <li>Supports empty tensor.</li>
-  <li>The data type must satisfy the data type deduction rule with the data type of weight (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li>
+  <li>The data type and the data type of weight must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li>
   <li>The shape is (H<sub>in</sub>,N,C<sub>in</sub>).</li>
-  <li>H≥0, N≥0, C<sub>in</sub>≥1.</li>
+  <li>H≥0, N≥0, C<sub>in</sub>≥0.</li>
   </ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>ND, NCL</td>
@@ -92,12 +92,12 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>weight (aclTensor*)</td>
   <td>Input</td>
-  <td>weight in the formula, which denotes the convolution weight.</td>
+  <td>weight in the formula, indicating the convolution weight.</td>
   <td><ul>
-  <li>Supports empty tensors.</li>
-  <li>The data type must satisfy the data type deduction rules with the data type of self. (See <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>.)</li>
+  <li>Supports empty tensor.</li>
+  <li>The data type and the data type of self must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li>
   <li>The shape is (K,C<sub>in</sub>,C<sub>out</sub>).</li>
-  <li>All dimensions ≥1.</li>
+  <li>K≥1, C<sub>in</sub>≥0, C<sub>out</sub>≥0.</li>
   </ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>ND, NCL</td>
@@ -107,10 +107,10 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>bias (aclTensor*)</td>
   <td>Input</td>
-  <td>bias in the formula, denoting the convolution bias.</td>
+  <td>bias in the formula, indicating the convolution bias.</td>
   <td><ul>
-  <li>The data type must be the same as those of self and weight.</li>
-  <li>One-dimensional and equal to the first dimension of weight. Passing a null pointer is not allowed.</li>
+  <li>The data type is consistent with self and weight.</li>
+  <li>One-dimensional, with a length equal to the number of output channels C<sub>out</sub> (that is, the third dimension of weight). A null pointer is not allowed.</li>
   </ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16</td>
   <td>ND</td>
@@ -120,8 +120,8 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>pad (int64_t)</td>
   <td>Input</td>
-  <td>Denotes the number of paddings on the left and right of the H dimension.</td>
-  <td>The size must be within the range of [0,255].</td>
+  <td>Indicates the number of padding elements on the left and right of the H dimension.</td>
+  <td>The size should be within the range of [0,255].</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -130,12 +130,12 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>output (aclTensor*)</td>
   <td>Output</td>
-  <td>Denotes convolution output.</td>
+  <td>Indicates the convolution output.</td>
   <td><ul>
   <li>Supports empty tensor.</li>
-  <li>Data type is the same as that of self.</li>
+  <li>The data type is consistent with self.</li>
   <li>The shape is (H<sub>out</sub>,N,C<sub>out</sub>).</li>
-  <li>The number of channels equals the first dimension of weight, and other dimensions are ≥0.</li>
+  <li>The number of channels is equal to the number of output channels C<sub>out</sub> (that is, the third dimension of weight), and other dimensions are ≥0.</li>
   </ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8</td>
   <td>ND, NCL</td>
@@ -145,11 +145,12 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>cubeMathType (int8_t)</td>
   <td>Input</td>
-  <td>Determines which computation logic the Cube unit uses for operations.</td>
-  <td>  <ul><li> 0 (KEEP_DTYPE): Retains the input data type for computation.</li></ul>
-  <ul><li> 1 (ALLOW_FP32_DOWN_PRECISION): Allows FLOAT computation with reduced precision to improve performance.</li></ul>
-  <ul><li> 2 (USE_FP16): Performs computation with FLOAT16 precision.</li></ul>
-  <ul><li> 3 (USE_HF32): Performs computation with HFLOAT32 (mixed precision).</li></ul>
+  <td>Used to determine which computation logic the Cube unit should use for the operation.</td>
+  <td>
+  <ul><li> 0 (KEEP_DTYPE): Keep the input data type for computation.</li></ul>
+  <ul><li> 1 (ALLOW_FP32_DOWN_PRECISION): Allow FLOAT to reduce precision for computation to improve performance.</li></ul>
+  <ul><li> 2 (USE_FP16): Use FLOAT16 precision for computation.</li></ul>
+  <ul><li> 3 (USE_HF32): Use HFLOAT32 (mixed precision) for computation.</li></ul>
   </td>
   <td>INT8</td>
   <td>-</td>
@@ -159,7 +160,7 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>workspaceSize (uint64_t*)</td>
   <td>Output</td>
-  <td>Returns the size of the workspace applied on the Device side.</td>
+  <td>Returns the workspace size to be allocated on the Device side.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -169,7 +170,7 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>executor (aclOpExecutor**)</td>
   <td>Output</td>
-  <td>Returns the op executor, which contains the operator computation flow.</td>
+  <td>Returns the op executor, which includes the operator computation process.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -180,7 +181,7 @@ aclnnStatus aclnnConvTbc(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -198,30 +199,30 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td align="left">ACLNN_ERR_PARAM_NULLPTR</td>
   <td align="left">161001</td>
-  <td align="left">The pointer-type input parameter is a null pointer.</td>
+  <td align="left">The passed pointer-type input parameter is a null pointer.</td>
   </tr>
   <tr>
   <td rowspan="9" align="left">ACLNN_ERR_PARAM_INVALID</td>
   <td rowspan="9" align="left">161002</td>
-  <td align="left">The data types and formats of self, weight, bias, and output are not within the supported range.</td>
+  <td align="left">The data type and format of self, weight, bias, and output are not within the supported range.</td>
   </tr>
   <tr><td align="left">The data types of self, weight, and output are inconsistent.</td></tr>
-  <tr><td align="left">The shape of output does not match the infershape result.</td></tr>
+  <tr><td align="left">The shape of output does not satisfy the infershape result.</td></tr>
   <tr><td align="left">The shape of output contains a value less than 0.</td></tr>
   <tr><td align="left">The dim of self is not 3.</td></tr>
   <tr><td align="left">The dim of weight is not 3.</td></tr>
   <tr><td align="left">The dim of bias is not 1.</td></tr>
-  <tr><td align="left">The second dimension of self is not equal to that of weight.</td></tr>
-  <tr><td align="left">The value of bias is not equal to the first dimension of weight.</td></tr>
+  <tr><td align="left">The third dimension value of self (C<sub>in</sub>) is not equal to the second dimension value of weight (C<sub>in</sub>).</td></tr>
+  <tr><td align="left">The length of bias is not equal to the number of output channels of weight C<sub>out</sub> (that is, the third dimension of weight).</td></tr>
   <tr>
   <td align="left">ACLNN_ERR_INNER_NULLPTR</td>
   <td align="left">561103</td>
-  <td align="left">API internal verification error, usually caused by input data or attribute specifications not within the supported range.</td>
+  <td align="left">Internal API validation error, usually caused by the input data or attribute specifications not being within the supported range.</td>
   </tr>
   <tr>
   <td align="left">ACLNN_ERR_RUNTIME_ERROR</td>
   <td align="left">361001</td>
-  <td align="left">An exception occurs when the API calls the NPU runtime interface, for example, unsupported SocVersion.</td>
+  <td align="left">The API call to the npu runtime API is abnormal, for example, SocVersion is not supported.</td>
   </tr>
   </table>
 
@@ -238,28 +239,28 @@ aclnnStatus aclnnConvTbc(
   <tr>
   <td>workspace</td>
   <td>Input</td>
-  <td>Workspace memory address applied on the side of the Device.</td>
+  <td>The workspace memory address allocated on the Device side.</td>
   </tr>
   <tr>
   <td>workspaceSize</td>
   <td>Input</td>
-  <td>Workspace size applied on the side of the Device, obtained by the first-phase API aclnnConvTbcGetWorkspaceSize.</td>
+  <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnConvTbcGetWorkspaceSize.</td>
   </tr>
   <tr>
   <td>executor</td>
   <td>Input</td>
-  <td>op executor containing the operator computation flow.</td>
+  <td>The op executor, which includes the operator computation process.</td>
   </tr>
   <tr>
   <td>stream</td>
   <td>Input</td>
-  <td>Stream for executing tasks.</td>
+  <td>Specifies the stream for executing the task.</td>
   </tr>
   </table>
 
 - **Return Value**
 
-aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
 ## Constraints
 
@@ -274,12 +275,12 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
    <thead>
     <tr>
      <th>Constraint Type</th>
-
+     <!-- npu="A3,910b" id7 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
-
-
+     <!-- end id7 -->
+     <!-- npu="950" id8 -->
      <th><term>Ascend 950PR&950DT products</term></th>
-
+     <!-- end id8 -->
    </tr>
    </thead>
    <tbody>
@@ -298,9 +299,11 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
    </tr>
    <tr>
      <th scope="row">bias</th>
-     <td>          The data format is not strictly validated. Formats such as ND and NCL can be passed in, but the shape and dimension sizes must still meet the constraints.
+     <td>
+          The data format is not strictly validated. Formats such as ND and NCL can be passed in, but the shape and dimension size must still satisfy the constraints.
      </td>
-     <td>          When the data type of self is HIFLOAT8, the data type of bias is finally converted to FLOAT for computation.
+     <td>
+          When the data type of self is HIFLOAT8, the data type of bias is finally converted to FLOAT for computation.
      </td>
    </tr>
    <tr>
@@ -315,26 +318,28 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
    </tr>
    <tr>
      <th scope="row">cubeMathType</th>
-     <td>        <ul>
-          <li>If the value is 0 (KEEP_DTYPE), this option is temporarily not supported when the input is FLOAT.</li>
-          <li>If the value is 1 (ALLOW_FP32_DOWN_PRECISION), when the input is FLOAT, it is allowed to be converted to HFLOAT32 for computation.</li>
-          <li>If the value is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
-          <li>If the value is 3 (USE_HF32), when the input is FLOAT, it is converted to HFLOAT32 for computation.</li>
+     <td>
+        <ul>
+          <li>When it is 0 (KEEP_DTYPE), FLOAT input is not supported.</li>
+          <li>When it is 1 (ALLOW_FP32_DOWN_PRECISION), FLOAT input allows conversion to HFLOAT32 for computation.</li>
+          <li>When it is 2 (USE_FP16), BFLOAT16 input does not support this option.</li>
+          <li>When it is 3 (USE_HF32), FLOAT input is converted to HFLOAT32 for computation.</li>
         </ul>
      </td>
-     <td>        <ul>
-          <li>If the value is 1 (ALLOW_FP32_DOWN_PRECISION), when the input is FLOAT, it is allowed to be converted to HFLOAT32 for computation.</li>
-          <li>If the value is 2 (USE_FP16), this option is not supported when the input is BFLOAT16.</li>
-          <li>If the value is 3 (USE_HF32), when the input is FLOAT, it is converted to HFLOAT32 for computation.</li>
+     <td>
+        <ul>
+          <li>When it is 1 (ALLOW_FP32_DOWN_PRECISION), FLOAT input allows conversion to HFLOAT32 for computation.</li>
+          <li>When it is 2 (USE_FP16), BFLOAT16 input does not support this option.</li>
+          <li>When it is 3 (USE_HF32), FLOAT input is converted to HFLOAT32 for computation.</li>
         </ul>
      </td>
    </tr>
    </tbody>
   </table>
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include <iostream>
@@ -372,7 +377,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate for resource initialization.
+  // Boilerplate: initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -386,11 +391,11 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor, aclFormat dataFormat) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to apply for device-side memory.
+  // Call aclrtMalloc to allocate device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host-side data to device-side memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
@@ -416,10 +421,10 @@ void Finalize(int32_t deviceId, aclrtStream& stream)
 int aclnnConvTbcTest(int32_t deviceId, aclrtStream& stream)
 {
   auto ret = Init(deviceId, &stream);
-  // Handle the check as needed.
+  // check: handle according to your own needs.
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the input and output. Customize the construction based on the API.
+  // 2. Construct the input and output. Custom construction is required according to the API.
   std::vector<int64_t> shapeInput = {2, 2, 3};
   std::vector<int64_t> shapeWeight = {3, 3, 4};
   std::vector<int64_t> shapeBias = {4};
@@ -463,13 +468,13 @@ int aclnnConvTbcTest(int32_t deviceId, aclrtStream& stream)
   std::unique_ptr<void, aclError (*)(void *)> deviceDataResultPtr(deviceDataResult, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-  // 3. Call the CANN operator library API. Replace it with the specific API name.
+  // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
-  // Call the aclnnConvTbc first-phase API.
+  // Call the first-phase API of aclnnConvTbc.
   ret = aclnnConvTbcGetWorkspaceSize(input, weight, bias, 1, result, 1, &workspaceSize, &executor);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvTbcGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory according to the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
   if (workspaceSize > 0) {
@@ -477,15 +482,15 @@ int aclnnConvTbcTest(int32_t deviceId, aclrtStream& stream)
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     workspaceAddrPtr.reset(workspaceAddr);
   }
-  // Call the aclnnConvTbc second-phase API.
+  // Call the second-phase API of aclnnConvTbc.
   ret = aclnnConvTbc(workspaceAddr, workspaceSize, executor, stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnConvTbc failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value, copy the result from the device memory to the host side, and modify it as required by the specific API definition.
+  // 5. Obtain the output value and copy the result on the device-side memory to the host side. Modify it according to the API definition of the specific API.
   auto size = GetShapeSize(shapeResult);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), deviceDataResult,
@@ -499,8 +504,8 @@ int aclnnConvTbcTest(int32_t deviceId, aclrtStream& stream)
 }
 
 int main() {
-  // 1. (Boilerplate) Initialize device/stream. For details, see the acl API manual.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. Refer to the acl API manual.
+  // Fill in deviceId according to your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = aclnnConvTbcTest(deviceId, stream);

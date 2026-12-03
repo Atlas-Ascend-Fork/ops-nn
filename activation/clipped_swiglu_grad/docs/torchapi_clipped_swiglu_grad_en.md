@@ -1,6 +1,6 @@
 # clipped_swiglu_grad
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T09:02:16.415Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:37:06.014Z pushedAt=2026-11-25T07:56:35.118Z nl=2 -->
 
 ## Applicable Products
 
@@ -45,7 +45,7 @@
      - $\mathbf{grad}_{x_1} = \text{grad\_y} \times \mathbf{x}_0' \times s \times \text{mask}_{x_1}$
   6. Scatter `grad_x0` and `grad_x1` back to `dx` (corresponding to the splitting method), and reshape the output to the same dimensions as `x`.
 
-## Function Prototype
+## Prototype
 
 ```python
 cann_ops_nn.clipped_swiglu_grad(
@@ -64,7 +64,7 @@ cann_ops_nn.clipped_swiglu_grad(
 
 ## Parameters
 
-| Name | Type | Type | Description | Data Type | Dimension (Shape) |
+| Parameter | Type | Required/Optional | Description | Data Type | Dimension (Shape) |
 | --- | --- | --- | --- | --- | --- |
 | `grad_y` | Tensor | Required | Gradient of the forward output `y`, with the `dim` dimension being half of `x`. | `torch.float16`, `torch.bfloat16`, `torch.float32` | Same as `x`, but the `dim` dimension is half of the corresponding dimension of `x` |
 | `x` | Tensor | Required | Forward input, used to recompute the forward intermediate quantities. | `torch.float16`, `torch.bfloat16`, `torch.float32` | 1 to 8 dimensions, with an even size in the `dim` dimension |
@@ -78,13 +78,13 @@ cann_ops_nn.clipped_swiglu_grad(
 
 ## Return Values
 
-| Name | Type | Description | Data Type | Dimension (Shape) |
+| Parameter | Type | Description | Data Type | Dimension (Shape) |
 | --- | --- | --- | --- | --- |
 | `grad_x` | Tensor | Gradient of input `x`. | Same as `x` | Same as `x` |
 
 ## Constraints
 
-- This API supports single-operator mode and TorchAir graph mode calls.
+- This API can be called in single-operator mode and TorchAir graph mode.
 - `grad_y` and `x` must both be NPU tensors; `group_index` can be `None`.
 - The data types of `grad_y` and `x` must be the same.
 - The rank of `x` must be greater than 0, and the size of the `dim` dimension must be an even number.
@@ -95,36 +95,53 @@ cann_ops_nn.clipped_swiglu_grad(
 
 ## Deterministic Computation
 
-Defaults to a deterministic computation.
+Deterministic computation is supported by default.
 
-## API Call
+## Calling Instructions
 
 - Single-operator mode call:
 
   ```python
   import torch
   import torch_npu
-  import cann_ops_nn.ops
+  import cann_ops_nn
 
   x = torch.randn(8, 512, dtype=torch.float16).npu()
   grad_y = torch.randn(8, 256, dtype=torch.float16).npu()
 
-  grad_x = torch.ops.cann_ops_nn.clipped_swiglu_grad(
-      grad_y, x, dim=-1, alpha=1.702, limit=7.0, bias=1.0, interleaved=True)
+  grad_x = cann_ops_nn.clipped_swiglu_grad(
+      grad_y, x,
+      group_index=None,
+      dim=-1,
+      alpha=1.702,
+      limit=7.0,
+      bias=1.0,
+      interleaved=True,
+      clamp_mode=0,
+  )
   print(grad_x.shape, grad_x.dtype)
   ```
 
-- Graph mode (torchair) call:
+- Call in graph mode (torchair):
 
   ```python
   import torch
   import torch_npu
   import torchair
-  import cann_ops_nn.ops
+  import cann_ops_nn
 
   class Model(torch.nn.Module):
       def forward(self, grad_y, x):
-          return torch.ops.cann_ops_nn.clipped_swiglu_grad(grad_y, x)
+          return cann_ops_nn.clipped_swiglu_grad(
+              grad_y, x,
+              group_index=None,
+              dim=-1,
+              alpha=1.702,
+              limit=7.0,
+              bias=1.0,
+              interleaved=True,
+              clamp_mode=0,
+          )
 
   model = torch.compile(Model().npu(), backend=torchair.get_npu_backend(), dynamic=False)
   grad_y = torch.randn(8, 256, dtype=torch.float16).npu()

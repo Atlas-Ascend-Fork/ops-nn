@@ -1,16 +1,16 @@
 # Conv2DSqueezeBiasaddFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-11T12:38:41.261Z pushedAt=2026-11-16T06:28:26.337Z nl=2 -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:46:12.836Z pushedAt=2026-11-25T07:56:35.222Z nl=2 -->
 
-## Description
+## Fusion Pattern
 
-Converts the Conv2D+Squeeze+BiasAdd structure into Conv2D+BiasAdd+Squeeze.
+This fusion converts the Conv2D+Squeeze+BiasAdd structure into Conv2D+BiasAdd+Squeeze.
 
 ![Conv2DSqueezeBiasaddFusionPass fusion diagram](../../../docs/en/figures/Conv2DSqueezeBiasaddFusionPass_1.png)
 
 ## Constraints
 
-- The input node of the Squeeze node must be Conv2D, and the output of the Squeeze node must be BiasAdd.
+- The input node of the Squeeze node must be Conv2D, and the output node of the Squeeze node must be BiasAdd on Atlas A3 products.
 - The bias input dimension of the BiasAdd node must be 1.
 - If the bias input of the BiasAdd node comes from a Variable node, no fusion is performed.
 - Both inputs of the BiasAdd node must have static shapes. Otherwise, no fusion is performed.

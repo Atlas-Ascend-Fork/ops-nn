@@ -1,12 +1,12 @@
 # GemmToMatmulFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:56:09.937Z pushedAt=2026-10-13T01:47:29.730Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:12:47.096Z pushedAt=2026-11-25T07:56:35.442Z nl=2 -->
 
 ## Fusion Pattern
 
 Since the Gemm API has no single-operator implementation, this fusion splits Gemm operators that match the graph fusion pattern into combinations of matmul, mul, and add operators.
 
-![](../../../docs/en/figures/GemmToMatmulFusionPass_1.png)
+![](../../../docs/en/figures/gemm_to_matmul_fusion_pass_1.png)
 
 ## Constraints
 
@@ -18,5 +18,5 @@ Since the Gemm API has no single-operator implementation, this fusion splits Gem
 ## Applicable Products
 
 <!-- npu="950" id1 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id1 -->
