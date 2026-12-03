@@ -51,17 +51,16 @@ TEST_F(HardswishContiguousTest, Transpose)
 
 TEST_F(HardswishContiguousTest, BroadcastTo)
 {
-    // TODO
-    //  auto selfDesc = TensorDesc({4, 5, 6, 7}, ACL_FLOAT, ACL_FORMAT_ND, {6, 0, 1, 0}, 0, {4, 1, 6, 1});
-    //  auto outDesc = TensorDesc({4, 5, 6, 7}, ACL_FLOAT, ACL_FORMAT_ND, {6, 0, 1, 0}, 0, {4, 1, 6, 1});
-    //
-    //  auto ut = OP_API_UT(aclnnHardswish, INPUT(selfDesc), OUTPUT(outDesc));
-    //
-    //  uint64_t workspaceSize = 0;
-    //  aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
-    //  EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
-    //
-    //  ut.TestPrecision();
+    auto selfDesc = TensorDesc({4, 5, 6, 7}, ACL_FLOAT, ACL_FORMAT_ND, {6, 0, 1, 0}, 0, {4, 1, 6, 1});
+    auto outDesc = TensorDesc({4, 5, 6, 7}, ACL_FLOAT, ACL_FORMAT_ND, {6, 0, 1, 0}, 0, {4, 1, 6, 1});
+
+    auto ut = OP_API_UT(aclnnHardswish, INPUT(selfDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+
+    ut.TestPrecision();
 }
 
 TEST_F(HardswishContiguousTest, aclnnInplaceHardswishStridedSlice)
