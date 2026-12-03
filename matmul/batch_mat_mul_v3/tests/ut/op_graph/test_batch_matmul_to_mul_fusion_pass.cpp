@@ -21,6 +21,7 @@
 #include "es_math_ops.h"
 #include "es_nn_ops.h"
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/batch_matmul_to_mul_fusion_pass.h"
 
@@ -57,6 +58,7 @@ void SetPlatformInfo910B()
     platformInfo.str_info.short_soc_version = "Ascend910B";
     PlatformInfoManager::Instance().platform_info_map_["Ascend910B1"] = platformInfo;
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    ops::ut::RegisterNpuArchResource("Ascend910B1", 2201);
 }
 
 void SetPlatformInfoDav3510()
@@ -76,6 +78,7 @@ void SetPlatformInfoDav3510()
     platformInfo.str_info.short_soc_version = "dav3510";
     PlatformInfoManager::Instance().platform_info_map_["dav3510"] = platformInfo;
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    ops::ut::RegisterNpuArchResource("dav3510", 3510);
 }
 
 TensorDesc MakeTensorDesc(const std::vector<int64_t>& dims, DataType dtype, Format format = FORMAT_ND)

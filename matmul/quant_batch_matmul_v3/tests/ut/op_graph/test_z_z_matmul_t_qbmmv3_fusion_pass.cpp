@@ -23,6 +23,7 @@
 #include "graph/graph.h"
 #define private public
 #include "platform/platform_info.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 #undef private
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/z_z_matmul_t_qbmmv3_fusion_pass.h"
@@ -171,6 +172,7 @@ static void SetPlatformInfo(const std::string& socVersion)
     fe::PlatformInfoManager::Instance().platform_info_map_.clear();
     fe::PlatformInfoManager::Instance().platform_info_map_[socVersion] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
+    ops::ut::RegisterNpuArchResource(socVersion, platformInfo.soc_info.arch_type);
 }
 
 static void ClearPlatformSupport() { fe::PlatformInfoManager::Instance().platform_info_map_.clear(); }

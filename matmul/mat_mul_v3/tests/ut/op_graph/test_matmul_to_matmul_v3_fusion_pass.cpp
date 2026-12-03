@@ -23,6 +23,7 @@
 #include "register/register_custom_pass.h"
 #include "../../../op_graph/fusion_pass/matmul_to_matmul_v3_fusion_pass.h"
 #include "../../../../common/op_graph/fusion_pass/matmul_fusion_utils_pass.h"
+#include "../../../../common/tests/ut/npu_arch_mock.h"
 
 using namespace ge;
 using namespace ge::es;
@@ -62,6 +63,7 @@ void SetPlatformInfoWithNpuArch(int32_t archType, const std::string& socName)
     platformInfo.ai_core_intrinsic_dtype_map["Intrinsic_data_move_l12bt"] = {"bf16"};
     platformInfo.str_info.short_soc_version = socName;
     PlatformInfoManager::Instance().platform_info_map_[socName] = platformInfo;
+    ops::ut::RegisterNpuArchResource(socName, archType);
     PlatformInfoManager::Instance().SetOptionalCompilationInfo(optionalInfo);
 }
 
@@ -407,13 +409,13 @@ TEST_F(MatMulToMatmulV3FusionPassTest, matMulFp32LegacyImplModeRemappedToHighPer
     CheckFusedV3Node({false, false, 0, kOpImplModeFp32CubeHighPerformance}, graph);
 }
 
-// aclplatformGetDeviceInfo 查询 ARCH 失败时按预A5处理（返回 false）
+// NpuArch 平台资源查询失败时按预A5处理（返回 false）
 TEST_F(MatMulToMatmulV3FusionPassTest, isNpuArch3510SeriesArchQueryFail)
 {
-    extern bool gAclPlatformArchQueryFailForTest;
-    gAclPlatformArchQueryFailForTest = true;
+    auto& manager = PlatformInfoManager::Instance();
+    manager.platform_infos_map_.erase("dav3510");
     EXPECT_FALSE(IsNpuArch3510Series());
-    gAclPlatformArchQueryFailForTest = false;
+    ops::ut::RegisterNpuArchResource("dav3510", static_cast<int32_t>(Ops::Base::DAV_3510));
     EXPECT_TRUE(IsNpuArch3510Series());
 }
 
