@@ -843,10 +843,9 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::ProcessOneRChunk(int64_t o
             // AR: split the contiguous row into 256-column slabs for coalesced reads.
             const uint32_t stride = denseAR ? POWER_THREADS : static_cast<uint32_t>(td_->aUbFactor);
             const uint32_t rows = denseAR ? static_cast<uint32_t>(rLen) / stride : static_cast<uint32_t>(rLen);
-            AscendC::Simt::VF_CALL<GroupPowerTile>(AscendC::Simt::Dim3(POWER_THREADS),
-                                                   reinterpret_cast<__ubuf__ float*>(preInBuf_.Get<DT>().GetPhyAddr()),
-                                                   dst, rows, stride, static_cast<uint32_t>(td_->pOrder),
-                                                   td_->powerLower, td_->powerSafe, td_->powerUpper);
+            asc_vf_call<GroupPowerTile>(
+                dim3(POWER_THREADS), reinterpret_cast<__ubuf__ float*>(preInBuf_.Get<DT>().GetPhyAddr()), dst, rows,
+                stride, static_cast<uint32_t>(td_->pOrder), td_->powerLower, td_->powerSafe, td_->powerUpper);
             SetFlag<HardEvent::V_MTE2>(evVtoMTE2_);
             return;
         }
@@ -1087,9 +1086,8 @@ __aicore__ inline void LpNormReduceBaseKernel<DType>::PreElewiseVf(__ubuf__ DT* 
         return;
     }
     if (td_->pOrder >= 256 && td_->pOrder < P_INF_SENTINEL) {
-        AscendC::Simt::VF_CALL<IntegerPowerTile<DT>>(AscendC::Simt::Dim3(POWER_THREADS), src, dst, totalElems,
-                                                     static_cast<uint32_t>(td_->pOrder), td_->powerLower,
-                                                     td_->powerSafe, td_->powerUpper);
+        asc_vf_call<IntegerPowerTile<DT>>(dim3(POWER_THREADS), src, dst, totalElems, static_cast<uint32_t>(td_->pOrder),
+                                          td_->powerLower, td_->powerSafe, td_->powerUpper);
         return;
     }
     if (td_->pOrder >= HUGE_FINITE_P_THRESHOLD) {

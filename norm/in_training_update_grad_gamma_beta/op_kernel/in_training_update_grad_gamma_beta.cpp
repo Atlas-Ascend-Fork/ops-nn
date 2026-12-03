@@ -15,8 +15,7 @@
 
 #include "arch35/in_training_update_grad_gamma_beta_base.h"
 #if !defined(__NPU_ARCH__) || __NPU_ARCH__ == 3510
-#include "simt_api/common_functions.h"
-#include "simt_api/device_functions.h"
+#include "simt_api/asc_simt.h"
 
 namespace NsINTrainingUpdateGradGammaBeta {
 constexpr uint32_t FLOAT_INF_BITS = 0x7f800000U;
@@ -241,8 +240,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SPLIT_THREADS) inline void MergeSections(
     uint32_t lanes, uint32_t pitch)
 {
     const uint32_t groups = FINAL ? 1U : (count + SPLIT_GROUP - 1) / SPLIT_GROUP;
-    for (uint32_t index = AscendC::Simt::GetBlockIdx() * SPLIT_THREADS + AscendC::Simt::GetThreadIdx();
-         index < groups * cols; index += grid * SPLIT_THREADS) {
+    for (uint32_t index = blockIdx.x * SPLIT_THREADS + threadIdx.x; index < groups * cols;
+         index += grid * SPLIT_THREADS) {
         const uint32_t col = index % cols;
         const uint32_t first = index / cols * SPLIT_GROUP;
         const uint32_t end = !FINAL && first + SPLIT_GROUP < count ? first + SPLIT_GROUP : count;
@@ -300,12 +299,12 @@ __aicore__ inline void SplitRows(GM_ADDR gamma, GM_ADDR beta, GM_ADDR outGamma, 
     auto betaPtr = reinterpret_cast<__gm__ float*>(beta);
     auto outG = reinterpret_cast<__gm__ float*>(outGamma);
     auto outB = reinterpret_cast<__gm__ float*>(outBeta);
-    AscendC::Simt::Dim3 threads(SPLIT_THREADS);
+    dim3 threads(SPLIT_THREADS);
     ProduceTiles(gamma, beta, workspace, rows, cols, lanes, pitch, height, tiles);
     AscendC::SyncAll<true>();
     while (count > SPLIT_GROUP) {
-        AscendC::Simt::VF_CALL<MergeSections<false>>(threads, parts, next, gammaPtr, betaPtr, outG, outB, rows, cols,
-                                                     count, grid, packed, lanes, pitch);
+        asc_vf_call<MergeSections<false>>(threads, parts, next, gammaPtr, betaPtr, outG, outB, rows, cols, count, grid,
+                                          packed, lanes, pitch);
         packed = nullptr;
         AscendC::SyncAll<true>();
         auto previous = parts;
@@ -313,8 +312,8 @@ __aicore__ inline void SplitRows(GM_ADDR gamma, GM_ADDR beta, GM_ADDR outGamma, 
         next = previous;
         count = (count + SPLIT_GROUP - 1) / SPLIT_GROUP;
     }
-    AscendC::Simt::VF_CALL<MergeSections<true>>(threads, parts, next, gammaPtr, betaPtr, outG, outB, rows, cols, count,
-                                                grid, packed, lanes, pitch);
+    asc_vf_call<MergeSections<true>>(threads, parts, next, gammaPtr, betaPtr, outG, outB, rows, cols, count, grid,
+                                     packed, lanes, pitch);
 }
 } // namespace NsINTrainingUpdateGradGammaBeta
 #endif

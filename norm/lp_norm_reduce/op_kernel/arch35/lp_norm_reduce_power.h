@@ -12,9 +12,7 @@
 #define LP_NORM_REDUCE_POWER_H_
 
 #include "kernel_operator.h"
-#include "simt_api/common_functions.h"
-#include "simt_api/device_functions.h"
-#include "simt_api/math_functions.h"
+#include "simt_api/asc_simt.h"
 
 namespace NsLpNormReduce {
 struct PowerPair {
@@ -96,7 +94,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(POWER_THREADS) inline void IntegerPowerTile(
                                                                                 uint32_t count, uint32_t exponent,
                                                                                 float lower, float safe, float upper)
 {
-    for (uint32_t i = AscendC::Simt::GetThreadIdx(); i < count; i += POWER_THREADS) {
+    for (uint32_t i = threadIdx.x; i < count; i += POWER_THREADS) {
         float x;
         if constexpr (std::is_same_v<T, bfloat16_t>) {
             x = __uint_as_float(static_cast<uint32_t>(reinterpret_cast<__ubuf__ uint16_t*>(src)[i]) << 16U);
@@ -117,7 +115,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(POWER_THREADS) inline void GroupPowerTile(__
                                                                               float lower, float safe, float upper)
 {
     uint32_t groups = ((rows + POWER_GROUP - 1) / POWER_GROUP) * stride;
-    for (uint32_t g = AscendC::Simt::GetThreadIdx(); g < groups; g += POWER_THREADS) {
+    for (uint32_t g = threadIdx.x; g < groups; g += POWER_THREADS) {
         const uint32_t row = (g / stride) * POWER_GROUP;
         const uint32_t base = row * stride + g % stride;
         float values[POWER_GROUP];
