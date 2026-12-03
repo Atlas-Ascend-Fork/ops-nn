@@ -25,7 +25,9 @@ protected:
 
 static void RunBNTrainingUpdateGradCase(const std::vector<std::vector<int64_t>>& inShapes,
                                         const std::vector<ge::DataType>& inDtypes,
-                                        const std::vector<std::vector<int64_t>>& expectOut)
+                                        const std::vector<std::vector<int64_t>>& expectOut,
+                                        ge::Format dataFormat = ge::FORMAT_ND,
+                                        ge::graphStatus expectedStatus = ge::GRAPH_SUCCESS)
 {
     std::vector<InfershapeContextPara::TensorDescription> inputs;
     for (size_t i = 0; i < inShapes.size(); i++) {
@@ -34,21 +36,21 @@ static void RunBNTrainingUpdateGradCase(const std::vector<std::vector<int64_t>>&
             s.MutableOriginShape().AppendDim(d);
             s.MutableStorageShape().AppendDim(d);
         }
-        inputs.emplace_back(s, inDtypes[i], ge::FORMAT_ND);
+        inputs.emplace_back(s, inDtypes[i], i < 2 ? dataFormat : ge::FORMAT_ND);
     }
     std::vector<InfershapeContextPara::TensorDescription> outputs;
     for (size_t i = 0; i < expectOut.size(); i++) {
         outputs.emplace_back(gert::StorageShape(), inDtypes[0], ge::FORMAT_ND);
     }
     InfershapeContextPara para("BNTrainingUpdateGrad", inputs, outputs);
-    ExecuteTestCase(para, ge::GRAPH_SUCCESS, expectOut);
+    ExecuteTestCase(para, expectedStatus, expectOut);
 }
 
 // 常规场景
 TEST_F(BNTrainingUpdateGradInfershape, bn_training_update_grad_infershape_test_1)
 {
-    RunBNTrainingUpdateGradCase({{4, 8},
-                                 {4, 8},
+    RunBNTrainingUpdateGradCase({{4, 4},
+                                 {4, 4},
                                  {
                                      4,
                                  },
@@ -108,4 +110,32 @@ TEST_F(BNTrainingUpdateGradInfershape, bn_training_update_grad_infershape_unknow
                                  {
                                      -2,
                                  }});
+}
+
+TEST_F(BNTrainingUpdateGradInfershape, NDAcceptChannelLength)
+{
+    RunBNTrainingUpdateGradCase({{2, 4, 8}, {2, 4, 8}, {4}, {4}},
+                                {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT}, {{4}, {4}}, ge::FORMAT_ND,
+                                ge::GRAPH_SUCCESS);
+}
+
+TEST_F(BNTrainingUpdateGradInfershape, NDRejectSpatialLength)
+{
+    RunBNTrainingUpdateGradCase({{2, 4, 8}, {2, 4, 8}, {8}, {4}},
+                                {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT}, {{8}, {8}}, ge::FORMAT_ND,
+                                ge::GRAPH_FAILED);
+}
+
+TEST_F(BNTrainingUpdateGradInfershape, NHWCAcceptChannelLength)
+{
+    RunBNTrainingUpdateGradCase({{2, 4, 8}, {2, 4, 8}, {8}, {8}},
+                                {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT}, {{8}, {8}}, ge::FORMAT_NHWC,
+                                ge::GRAPH_SUCCESS);
+}
+
+TEST_F(BNTrainingUpdateGradInfershape, NHWCRejectSpatialLength)
+{
+    RunBNTrainingUpdateGradCase({{2, 4, 8}, {2, 4, 8}, {4}, {8}},
+                                {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT}, {{4}, {4}}, ge::FORMAT_NHWC,
+                                ge::GRAPH_FAILED);
 }

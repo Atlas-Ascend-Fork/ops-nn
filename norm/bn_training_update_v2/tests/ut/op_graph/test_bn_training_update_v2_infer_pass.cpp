@@ -21,17 +21,15 @@ ge::graphStatus InferDataTypeBNTrainingUpdateV2(gert::InferDataTypeContext* cont
 }
 
 namespace {
-void RunBNTrainingUpdateV2InferDataType(ge::DataType inDtype)
+void RunBNTrainingUpdateV2InferDataType(ge::DataType inDtype, int32_t invalidStat = -1)
 {
     gert::OpInferDataTypeContextBuilder builder;
     builder.OpType("BNTrainingUpdateV2");
     builder.OpName("BNTrainingUpdateV2");
     builder.IONum(5, 3);
-    for (int32_t i = 0; i < 3; ++i) {
-        builder.InputTensorDesc(i, inDtype, ge::FORMAT_ND, ge::FORMAT_ND);
-    }
-    for (int32_t i = 3; i < 5; ++i) {
-        builder.InputTensorDesc(i, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(0, inDtype, ge::FORMAT_ND, ge::FORMAT_ND);
+    for (int32_t i = 1; i < 5; ++i) {
+        builder.InputTensorDesc(i, i == invalidStat ? ge::DT_FLOAT16 : ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
     }
     for (int32_t i = 0; i < 3; ++i) {
         builder.OutputTensorDesc(i, ge::FORMAT_ND, ge::FORMAT_ND);
@@ -39,12 +37,23 @@ void RunBNTrainingUpdateV2InferDataType(ge::DataType inDtype)
     auto holder = builder.Build();
     auto* context = holder.GetContext();
     ASSERT_NE(context, nullptr);
+    if (invalidStat >= 0) {
+        EXPECT_EQ(ops::InferDataTypeBNTrainingUpdateV2(context), ge::GRAPH_FAILED);
+        return;
+    }
     ASSERT_EQ(ops::InferDataTypeBNTrainingUpdateV2(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputDataType(0), inDtype);      // out0=x
     EXPECT_EQ(context->GetOutputDataType(1), ge::DT_FLOAT); // out1,2=scale
     EXPECT_EQ(context->GetOutputDataType(2), ge::DT_FLOAT); // out1,2=scale
 }
 } // namespace
+
+TEST(BNTrainingUpdateV2GraphInfer, RejectFloat16Statistics)
+{
+    for (int32_t index = 1; index < 5; ++index) {
+        RunBNTrainingUpdateV2InferDataType(ge::DT_FLOAT, index);
+    }
+}
 
 TEST(BNTrainingUpdateV2GraphInfer, InferDataTypeBfloat16) { RunBNTrainingUpdateV2InferDataType(ge::DT_BF16); }
 
