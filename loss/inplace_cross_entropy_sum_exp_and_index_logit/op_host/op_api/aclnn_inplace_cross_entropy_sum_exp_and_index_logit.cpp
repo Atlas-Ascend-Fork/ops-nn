@@ -11,10 +11,12 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "opdev/common_types.h"
+#include "opdev/data_type_utils.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
+#include "opdev/tensor_view_utils.h"
 #include "inplace_cross_entropy_sum_exp_and_index_logit.h"
 #include "aclnn_inplace_cross_entropy_sum_exp_and_index_logit.h"
 
@@ -25,6 +27,8 @@ extern "C" {
 #endif
 
 namespace {
+
+const std::initializer_list<DataType> LOGITS_DTYPE_LIST = {DataType::DT_FLOAT, DataType::DT_BF16};
 
 aclnnStatus InplaceCrossEntropySumExpAndIndexLogitCommonProcess(
     aclTensor* vocabParallelLogits, const aclTensor* target, const aclTensor* globalLogitsMax, int64_t vocabStartIndex,
@@ -40,6 +44,16 @@ aclnnStatus InplaceCrossEntropySumExpAndIndexLogitCommonProcess(
     CHECK_COND(targetMask != nullptr, ACLNN_ERR_PARAM_NULLPTR, "targetMask is nullptr.");
     CHECK_COND(workspaceSize != nullptr, ACLNN_ERR_PARAM_NULLPTR, "workspaceSize is nullptr.");
     CHECK_COND(executor != nullptr, ACLNN_ERR_PARAM_NULLPTR, "executor is nullptr.");
+
+    OP_CHECK_DTYPE_NOT_SUPPORT(vocabParallelLogits, LOGITS_DTYPE_LIST, return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK_DTYPE_NOT_MATCH(target, DataType::DT_INT32, return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK_DTYPE_NOT_SUPPORT(globalLogitsMax, LOGITS_DTYPE_LIST, return ACLNN_ERR_PARAM_INVALID);
+    OP_CHECK_DTYPE_NOT_SAME(globalLogitsMax, vocabParallelLogits, return ACLNN_ERR_PARAM_INVALID);
+
+    CHECK_COND(IsContiguous(predictedLogits), ACLNN_ERR_PARAM_INVALID, "predictedLogits must be contiguous.");
+    CHECK_COND(IsContiguous(sumExpLogits), ACLNN_ERR_PARAM_INVALID, "sumExpLogits must be contiguous.");
+    CHECK_COND(IsContiguous(targetOffset), ACLNN_ERR_PARAM_INVALID, "targetOffset must be contiguous.");
+    CHECK_COND(IsContiguous(targetMask), ACLNN_ERR_PARAM_INVALID, "targetMask must be contiguous.");
 
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
@@ -57,12 +71,13 @@ aclnnStatus InplaceCrossEntropySumExpAndIndexLogitCommonProcess(
     globalLogitsMax = l0op::Contiguous(globalLogitsMax, uniqueExecutor.get());
     CHECK_COND(globalLogitsMax != nullptr, ACLNN_ERR_INNER_NULLPTR, "Contiguous globalLogitsMax failed.");
 
-    // 输出（predicted / sum_exp / offset / mask）由调用方分配，均为连续张量；
+    // 输出（predicted / sum_exp / offset / mask）由调用方分配，连续性已在上方校验；
     // exp 不单独分配 —— 它被折叠成 logitsRef 本身（in-place 输出）
     bool ok = l0op::InplaceCrossEntropySumExpAndIndexLogit(logitsRef, target, globalLogitsMax, vocabStartIndex,
                                                            vocabEndIndex, predictedLogits, sumExpLogits, targetOffset,
                                                            targetMask, uniqueExecutor.get());
-    CHECK_RET(ok, ACLNN_ERR_INNER);
+    // l0op 内部 AddToLauncherList 失败即 tiling 阶段校验不过，对外返回 tiling 专用码而非泛化的 INNER
+    CHECK_RET(ok, ACLNN_ERR_INNER_TILING_ERROR);
 
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();
     uniqueExecutor.ReleaseTo(executor);

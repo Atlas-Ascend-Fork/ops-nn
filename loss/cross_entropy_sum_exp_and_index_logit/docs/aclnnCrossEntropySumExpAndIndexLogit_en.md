@@ -121,7 +121,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>target (aclTensor*)</td>
       <td>Input</td>
       <td>Global vocab index, corresponding to target in the formula.</td>
-      <td>Does not support empty Tensor. The value is a non-negative integer.</td>
+      <td>Does not support empty Tensor. The value must be a non-negative integer (the operator does not check target values; a negative value is treated as out of range, and targetMaskOut is set to 1).</td>
       <td>INT32</td>
       <td>ND</td>
       <td><ul><li>The shape is exactly the same as vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape), range: [1, 32K].</li></ul></td>
@@ -250,11 +250,16 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
   <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>vocabParallelLogits, target, globalLogitsMax, predictedLogits, sumExpLogits, expLogits, targetOffset, or targetMask is a null pointer.</td>
+      <td>vocabParallelLogits, target, globalLogitsMax, predictedLogitsOut, sumExpLogitsOut, expLogitsOut, targetOffsetOut, or targetMaskOut is a null pointer.</td>
   </tr>
   <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>The data type of vocabParallelLogits or globalLogitsMax is not in the supported range (FLOAT / BFLOAT16), or the two data types are inconsistent; the data type of target is not INT32.</td>
+  </tr>
+  <tr>
+      <td rowspan="9">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="9">561002</td>
       <td>The dimension of vocabParallelLogits is not 2 or 3.</td>
   </tr>
   <tr>
@@ -264,22 +269,22 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>globalLogitsMax.shape is inconsistent with target.shape.</td>
   </tr>
   <tr>
-      <td>vocabEndIndex &lt;= vocabStartIndex.</td>
+      <td>vocabStartIndex is less than 0, or vocabEndIndex &lt;= vocabStartIndex.</td>
   </tr>
   <tr>
       <td>vocabEndIndex - vocabStartIndex != vocabParallelLogits.size(-1).</td>
-  </tr>
-  <tr>
-      <td>The data type of vocabParallelLogits or globalLogitsMax is not in the supported range (FLOAT / BFLOAT16), or the two data types are inconsistent.</td>
-  </tr>
-  <tr>
-      <td>The data type of target is not INT32.</td>
   </tr>
   <tr>
       <td>V_local does not meet the alignment constraint (not a multiple of 16 for BFLOAT16 or a multiple of 8 for FLOAT).</td>
   </tr>
   <tr>
       <td>N is not in the range [1, 32K] or V_local is not in the range [16, 200K].</td>
+  </tr>
+  <tr>
+      <td>vocabParallelLogits, target, or globalLogitsMax is an empty Tensor (any dimension is 0).</td>
+  </tr>
+  <tr>
+      <td>Output shape mismatch: the shape of predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, or targetMaskOut is inconsistent with target.shape, or the shape of expLogitsOut is inconsistent with vocabParallelLogits.shape.</td>
   </tr>
   </tbody>
   </table>

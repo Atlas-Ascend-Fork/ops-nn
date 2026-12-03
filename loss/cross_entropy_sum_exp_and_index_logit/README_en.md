@@ -74,7 +74,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>target</td>
       <td>Input</td>
-      <td>The global vocab index, corresponding to target in the formula. The value is a non-negative integer. Non-contiguous tensors are supported.</td>
+      <td>The global vocab index, corresponding to target in the formula. The value must be a non-negative integer (the operator does not check target values; a negative value is treated as out of range, and target_mask is set to 1). Non-contiguous tensors are supported.</td>
       <td>INT32</td>
       <td>ND</td>
     </tr>
@@ -140,7 +140,11 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - `vocab_parallel_logits` supports only two dimensions `[N, V_local]` or three dimensions `[S, B, V_local]` (in this case, `N = S * B`). `shape[:-1]` must be completely consistent with `target.shape` and `global_logits_max.shape`.
+- Empty tensors are not supported: an error is returned when any dimension of `vocab_parallel_logits`, `target`, or `global_logits_max` is 0.
 - V_local alignment constraint: when the input is BFLOAT16, V_local must be a multiple of 16. When the input is FLOAT, V_local must be a multiple of 8 (to ensure 32-byte UB alignment).
+- `vocab_start_index` must be greater than or equal to 0.
+- The shape of `predicted_logits`, `sum_exp_logits`, `target_offset`, and `target_mask` must be completely consistent with `target.shape`, and the shape of `exp_logits` must be completely consistent with `vocab_parallel_logits.shape`.
+- The operator does not check `target` values; a negative value is treated as out of range (target_mask is set to 1).
 
 ### Specification Constraints
 
