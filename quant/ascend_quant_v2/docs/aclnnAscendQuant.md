@@ -227,7 +227,7 @@ aclnnStatus aclnnAscendQuant(
       <td>x、scale、offset、y的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>x、scale、offset、y的shape不满足限制条件。</td>
+      <td>x、scale、offset、y的shape不满足限制条件（除`scale`为多维张量且维度与`x`不一致的场景外）。</td>
     </tr>
     <tr>
       <td>roundMode不在有效取值范围。</td>
@@ -240,6 +240,11 @@ aclnnStatus aclnnAscendQuant(
     </tr>
     <tr>
       <td>y的数据类型为INT32时，y的shape尾轴不是x的shape尾轴大小的1/8，或者x与y的shape的非尾轴的大小不一致。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>`scale`为多维张量时，`scale`的维度与`x`不一致。</td>
     </tr>
   </tbody></table>
 
