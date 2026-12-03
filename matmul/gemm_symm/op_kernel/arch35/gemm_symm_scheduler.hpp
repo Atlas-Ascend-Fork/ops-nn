@@ -41,13 +41,8 @@ struct SyrkBlockScheduler {
             mainTasks = triangleTasks - tailTiles;
             if (tailTiles > 0) {
                 uint32_t parts = coreNum / tailTiles;
-                uint32_t minRows = tileMN.row();
-                for (uint32_t i = 0; i < tailTiles; ++i) {
-                    uint32_t tileRow = 0;
-                    uint32_t tileCol = 0;
-                    Locate(mainTasks + i, tileRow, tileCol);
-                    minRows = Min(minRows, TileRows(tileRow));
-                }
+                // The final task is the bottom-right tile, which has the fewest rows.
+                uint32_t minRows = TileRows(tileCount - 1);
                 uint32_t maxParts = minRows / kRowAlign;
                 if (maxParts == 0) {
                     maxParts = 1;

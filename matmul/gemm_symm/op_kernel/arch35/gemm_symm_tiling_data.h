@@ -14,6 +14,11 @@
 #include <cstdint>
 #endif
 
+namespace GemmSymmConfig {
+constexpr uint32_t kMaxTileLow = 256;
+constexpr uint32_t kMaxTileHigh = 192;
+} // namespace GemmSymmConfig
+
 #pragma pack(push, 8)
 struct alignas(8) GemmSymmTilingData {
     uint32_t m{0};
@@ -26,5 +31,6 @@ struct alignas(8) GemmSymmTilingData {
     uint8_t reserved{0};
     float alpha{1.0F};
     float beta{1.0F};
+    uint32_t tileSize{0};
 };
 #pragma pack(pop)
