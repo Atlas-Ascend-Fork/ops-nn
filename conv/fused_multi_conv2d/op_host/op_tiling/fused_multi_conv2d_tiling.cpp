@@ -15,6 +15,7 @@
 #include "../fused_multi_conv2d_tiling.h"
 
 #include "../../op_kernel/arch35/fused_multi_conv2d_geometry.h"
+#include "../../op_kernel/fused_multi_conv2d_tiling_key.h"
 
 #include "op_common/log/log.h"
 #include "register/op_def_registry.h"
@@ -23,9 +24,11 @@
 
 #include "../../../common/op_host/conv_npu_arch_resolver.h"
 
+#include "fused_multi_conv2d_tiling_repo.h"
+
 namespace FusedMultiConv2dShape {
 
-#define FC2D_GEOM_REV "geom13"
+#define FC2D_GEOM_REV "geom14"
 
 constexpr int L0B_BYTES = 64 * 1024;
 constexpr int L0B_SLOT_BYTES = L0B_BYTES / 2;
@@ -39,6 +42,8 @@ constexpr int FIX_L1_COST_FACTOR = 290;
 constexpr int FIX_GM_COST_FACTOR = 105;
 constexpr int FIX_GM_REQUEST_COST_X2 = 19;
 constexpr int SCALAR_TILE_COST = 420;
+constexpr int SCALAR_K_COST = 256;
+constexpr int SCALAR_WEIGHT_SEGMENT_COST = 64;
 constexpr int SCALAR_BASE_COST = 4000;
 
 // 根据输入宽度选择默认偏置宽度；elemBytes 为输入元素字节数。
@@ -197,10 +202,13 @@ struct ConvTilingGeometry {
     int l0bElements;                // 共享 L0B 元素容量
     int l0cElements;                // 共享 L0C 累加元素容量
     int l0cSlotStride;              // 第一层 L0C 槽跨度，单位元素
+    int l0cSlotStride2;             // 第二层 L0C 槽跨度，单位元素
     int weightRing1;                // 第一层权重循环搬运开关
     int weightRing2;                // 第二层权重循环搬运开关
     int inputBufferElements;        // L1 输入缓冲元素数
-    int intermediateBufferElements; // L1 中间缓冲元素数
+    int intermediateBufferElements; // L1 中间缓冲单槽元素数
+    int fmBufferCount;              // fm 双缓冲槽数（1=band 粗粒度窗口，2=M 块粒度 pingpong）
+    int midBufferCount;             // mid 双缓冲槽数（1=串行，2=band 重叠）
     int weightBufferElements1;      // L1 第一层权重元素数
     int weightBufferElements2;      // L1 第二层权重元素数
     int inputBufferAddress;         // L1 输入缓冲字节地址
@@ -235,8 +243,8 @@ struct ComputeTileChoice {
 
 // 选择 K 步长及 M 上限；reductionLength/kAlignment 为归约长度/粒度，inputBytes/weightBytes 为元素宽度，
 // outputChannels 为输出通道数，positions 为待划分的位置数。
-inline ComputeTileChoice PickTileK(int reductionLength, int kAlignment, int inputBytes, int outputChannels,
-                                   int positions, int weightBytes)
+inline ComputeTileChoice PickCompactMTile(int reductionLength, int kAlignment, int inputBytes, int outputChannels,
+                                          int positions, int weightBytes, bool forcePingpong = false, int maxTileK = 0)
 {
     ComputeTileChoice best;
     best.tileK = 0;
@@ -252,11 +260,17 @@ inline ComputeTileChoice PickTileK(int reductionLength, int kAlignment, int inpu
 
     const int weightKLimit = L0B_BYTES / (Align(outputChannels, MMAD_M0) * weightBytes);
     const int pingPongKLimit = L0B_SLOT_BYTES / (Align(outputChannels, MMAD_M0) * weightBytes);
+    // 强制overlap布局
+    // tileK ≤ min(RL / 2, 半块槽容量)
+    const int tileKCap = forcePingpong ? MinI(MinI(weightKLimit, pingPongKLimit), reductionLength / 2) : weightKLimit;
     for (int tileK = kAlignment; tileK <= reductionLength; tileK += kAlignment) {
         if ((reductionLength % tileK) != 0) {
             continue;
         }
-        if (tileK > weightKLimit) {
+        if (tileK > tileKCap) {
+            continue;
+        }
+        if (maxTileK > 0 && tileK > maxTileK) {
             continue;
         }
 
@@ -291,11 +305,12 @@ inline ComputeTileChoice PickTileK(int reductionLength, int kAlignment, int inpu
 
 // 选择整分 K 的权重段；outputChannels/reductionLength 为通道/归约长度，weightBytes 为元素宽度，
 // tileK 为归约步长，budgetBytes 为容量，segmentCount/segmentK 接收段数/段长。
+// minCount 为最小段数
 inline bool PickL0bChunksIn(int outputChannels, int reductionLength, int weightBytes, int tileK, int budgetBytes,
-                            int& segmentCount, int& segmentK)
+                            int& segmentCount, int& segmentK, int minCount = 1)
 {
     const int alignedChannels = Align(outputChannels, MMAD_M0);
-    for (int count = 1; count <= reductionLength / tileK; ++count) {
+    for (int count = MaxI(minCount, 1); count <= reductionLength / tileK; ++count) {
         if ((reductionLength % count) != 0) {
             continue;
         }
@@ -315,8 +330,15 @@ inline bool PickL0bChunksIn(int outputChannels, int reductionLength, int weightB
 // 优先选择 L0B ping/pong；outputChannels/reductionLength 为通道/归约长度，weightBytes/tileK 为元素宽度/步长，
 // segmentCount/segmentK/pingPong 接收段数/段长/缓冲开关。
 inline bool PickL0bChunks(int outputChannels, int reductionLength, int weightBytes, int tileK, int& segmentCount,
-                          int& segmentK, int& pingPong)
+                          int& segmentK, int& pingPong, bool forcePingpong = false)
 {
+    // overlap 布局要求两层L0B双槽
+    // 能全载L0B时也强拆为 >= 2段
+    if (forcePingpong) {
+        pingPong = 1;
+        return PickL0bChunksIn(outputChannels, reductionLength, weightBytes, tileK, L0B_SLOT_BYTES, segmentCount,
+                               segmentK, 2);
+    }
     // 整套权重能放入 L0B 时只搬入一次，无需为 ping/pong 拆段。
     if ((long long)Align(outputChannels, MMAD_M0) * reductionLength * weightBytes <= L0B_BYTES) {
         segmentCount = 1;
@@ -332,13 +354,81 @@ inline bool PickL0bChunks(int outputChannels, int reductionLength, int weightByt
     return PickL0bChunksIn(outputChannels, reductionLength, weightBytes, tileK, L0B_BYTES, segmentCount, segmentK);
 }
 
+// 估算一层分块的计算、搬运和调度代价；tiles 为实际 M 划分，tileK 为 K 步长，
+// reductionLength/inputBytes/outputChannels/weightBytes 为归约及数据宽度，segmentCount 为权重段数，
+// pingPong/weightRing 为缓冲策略，outputToGm 指示最终写出。
+inline long long EstimateComputeTileCost(const TileSpec& tiles, int tileK, int reductionLength, int inputBytes,
+                                         int outputChannels, int weightBytes, int segmentCount, bool pingPong,
+                                         bool outputToGm, bool weightRing)
+{
+    long long alignedPositions = 0;
+    for (int tileIndex = 0; tileIndex < tiles.n; ++tileIndex) {
+        alignedPositions += Align(TileRows(tiles, tileIndex), MMAD_M0);
+    }
+    const int alignedChannels = Align(outputChannels, MMAD_M0);
+    const int cubeKFactor = inputBytes == 2 ? 16 : 32;
+    const long long dispatches = (long long)tiles.n * (reductionLength / tileK);
+    const long long weightLoads = segmentCount == 1 ? 1 : tiles.n;
+    const long long featureCost = alignedPositions * reductionLength * inputBytes / MTE1_COST_FACTOR;
+    const long long weightCost = weightLoads * alignedChannels * reductionLength * weightBytes / MTE1_COST_FACTOR;
+    const long long cubeCost = alignedPositions / MMAD_M0 * (alignedChannels / MMAD_M0) *
+                               (reductionLength / cubeKFactor);
+    const long long fixCost = outputToGm ? (long long)tiles.n * alignedChannels * FIX_GM_REQUEST_COST_X2 / 2 :
+                                           alignedPositions * alignedChannels * 4 / FIX_L1_COST_FACTOR;
+    // L0B ping/pong 允许后续权重搬运与计算重叠；单槽则单独计入权重搬运。
+    const long long operandCost = featureCost + (pingPong ? weightCost : 0);
+    const long long pipelineCost = (cubeCost > operandCost ? cubeCost : operandCost) + (pingPong ? 0 : weightCost);
+    const long long ringCost = weightRing ?
+                                   weightLoads * alignedChannels * reductionLength * weightBytes / MTE2_COST_FACTOR :
+                                   0;
+    return pipelineCost + ringCost + fixCost + (long long)tiles.n * SCALAR_TILE_COST + dispatches * SCALAR_K_COST +
+           weightLoads * segmentCount * SCALAR_WEIGHT_SEGMENT_COST;
+}
+
+// 联合选择 M/K 分块；归约、元素宽度及通道决定容量，positions 为位置数，
+// outputToGm 指示最终输出，weightRing 指示权重循环搬运，accumulatorCapacity 为单块累加容量。
+inline ComputeTileChoice PickComputeTile(int reductionLength, int kAlignment, int inputBytes, int outputChannels,
+                                         int positions, int weightBytes, bool outputToGm, bool weightRing,
+                                         int accumulatorCapacity = L0C_ELEMS)
+{
+    ComputeTileChoice best{};
+    long long bestCost = 0;
+    if (reductionLength <= 0 || kAlignment <= 0 || outputChannels <= 0 || positions <= 0 || weightBytes <= 0) {
+        return best;
+    }
+    const int accumulatorLimit = accumulatorCapacity / Align(outputChannels, MMAD_M0);
+    const int weightKLimit = L0B_BYTES / (Align(outputChannels, MMAD_M0) * weightBytes);
+    for (int tileK = kAlignment; tileK <= MinI(reductionLength, weightKLimit); tileK += kAlignment) {
+        if ((reductionLength % tileK) != 0) {
+            continue;
+        }
+        const int operandLimit = L0A_SLOT_BYTES / (tileK * inputBytes);
+        const int maxPositions = MinI(MinI(operandLimit, accumulatorLimit) / MMAD_M0 * MMAD_M0, positions);
+        const TileSpec tiles = MakeTileSpec(positions, maxPositions, 1);
+        int segmentCount = 0, segmentK = 0, pingPong = 0;
+        if (tiles.n == 0 ||
+            !PickL0bChunks(outputChannels, reductionLength, weightBytes, tileK, segmentCount, segmentK, pingPong)) {
+            continue;
+        }
+        // 逐块计算 16 对齐开销，并计入 K 循环、权重重搬及输出请求，避免只追求较少 M 块。
+        const long long cost = EstimateComputeTileCost(tiles, tileK, reductionLength, inputBytes, outputChannels,
+                                                       weightBytes, segmentCount, pingPong != 0, outputToGm,
+                                                       weightRing);
+        if (!best.valid || cost < bestCost || (cost == bestCost && tileK > best.tileK)) {
+            best = {tileK, maxPositions, tiles.n, true};
+            bestCost = cost;
+        }
+    }
+    return best;
+}
+
 // 写入 kernel 共用参数；geometry 为推导结果，chunksPerCore 为每核任务上限，flat 接收扁平字段。
 inline void Flatten(const ConvTilingGeometry& geometry, int chunksPerCore, FlatGeom& flat)
 {
-    flat.n = geometry.inputs.batchSize;
-    flat.ci = geometry.inputs.inputChannels;
-    flat.hi = geometry.inputs.inputHeight;
-    flat.wi = geometry.inputs.inputWidth;
+    flat.batch = geometry.inputs.batchSize;
+    flat.cin = geometry.inputs.inputChannels;
+    flat.hin = geometry.inputs.inputHeight;
+    flat.win = geometry.inputs.inputWidth;
     flat.cout1 = geometry.inputs.outputChannels1;
     flat.cout2 = geometry.inputs.outputChannels2;
     flat.kh1 = geometry.inputs.kernelHeight1;
@@ -391,6 +481,7 @@ inline void Flatten(const ConvTilingGeometry& geometry, int chunksPerCore, FlatG
     flat.l0bElems = geometry.l0bElements;
     flat.l0cElems = geometry.l0cElements;
     flat.l0cStride = geometry.l0cSlotStride;
+    flat.l0cStride2 = geometry.l0cSlotStride2;
     flat.w1Stage = geometry.weightRing1;
     flat.w2Stage = geometry.weightRing2;
 
@@ -398,6 +489,7 @@ inline void Flatten(const ConvTilingGeometry& geometry, int chunksPerCore, FlatG
     flat.fmElems = geometry.inputBufferElements;
     flat.midAddr = geometry.intermediateBufferAddress;
     flat.midElems = geometry.intermediateBufferElements;
+
     flat.w1Addr = geometry.weightBufferAddress1;
     flat.w1Elems = geometry.weightBufferElements1;
     flat.w2Addr = geometry.weightBufferAddress2;
@@ -411,6 +503,40 @@ inline void Flatten(const ConvTilingGeometry& geometry, int chunksPerCore, FlatG
     flat.xPlane = geometry.inputImageElements;
     flat.yPlane = geometry.outputImageElements;
     flat.yPlaneM = geometry.outputHeight2 * geometry.outputWidth2;
+
+    // §3.2 host 预计算派生量：kernel 直接读字段（常量传播），不再成员转存现算。
+    flat.alignedCout1 = Align(geometry.inputs.outputChannels1, MMAD_M0);
+    flat.alignedCout2 = Align(geometry.inputs.outputChannels2, MMAD_M0);
+    flat.w1SegElems = geometry.weightSegmentK1 * flat.alignedCout1;
+    flat.w2SegElems = geometry.weightSegmentK2 * flat.alignedCout2;
+    // 整宽路径第二层 M 划分仅由 tiling 值决定（每 band 恒定）；通用路径自行现算不读。
+    const TileSpec secondRunTiles = MakeTileSpec(geometry.bandHeight * geometry.outputWidth2, geometry.tileMMax2, 1);
+    flat.conv2TileN = secondRunTiles.n;
+    flat.conv2TileBase = secondRunTiles.base;
+    flat.conv2TileExtra = secondRunTiles.extra;
+    flat.rowsPerRun = geometry.bandHeight;
+    flat.mRun = geometry.bandHeight * geometry.outputWidth2;
+    flat.nRun = 1;
+    flat.fmBufferCount = geometry.fmBufferCount;
+    flat.midBufferCount = geometry.midBufferCount;
+}
+
+// 权重轮换成本门槛：一次段装载支持的 n 轮（L0 装载 + 矩阵乘累加）总耗时不低于
+// 段装载本身耗时才开 ring；n = 段内 K 分块数。
+inline bool RingLoadWorthwhile(int outputChannels, int segmentK, int tileK, int positions, int weightBytes,
+                               int inputBytes)
+{
+    const int rounds = (tileK > 0) ? segmentK / tileK : 0;
+    if (rounds <= 0) {
+        return false;
+    }
+    const int alignedChannels = Align(outputChannels, MMAD_M0);
+    const long long loadCycles = (long long)alignedChannels * segmentK * weightBytes / MTE2_COST_FACTOR;
+    const int cubeKFactor = (inputBytes == 2) ? 16 : 32;
+    const long long roundCycles = (long long)alignedChannels * tileK * weightBytes / MTE1_COST_FACTOR +
+                                  (long long)(Align(positions, MMAD_M0) / MMAD_M0) * (alignedChannels / MMAD_M0) *
+                                      (tileK / cubeKFactor);
+    return rounds * roundCycles >= loadCycles;
 }
 
 // 分配 L1 字节地址；inputs 为通道配置，geometry 为缓冲大小及输出地址，
@@ -419,10 +545,11 @@ inline void LayOutL1(const ConvTilingInputs& inputs, ConvTilingGeometry& geometr
                      int weightBytes, int biasBytes)
 {
     geometry.inputBufferAddress = 0;
-    geometry.intermediateBufferAddress = Align(geometry.inputBufferAddress + geometry.inputBufferElements * xBytes,
-                                               L1_SEG_ALIGN);
+    geometry.intermediateBufferAddress = Align(
+        geometry.inputBufferAddress + geometry.inputBufferElements * xBytes * geometry.fmBufferCount, L1_SEG_ALIGN);
     geometry.weightBufferAddress1 = Align(
-        geometry.intermediateBufferAddress + geometry.intermediateBufferElements * midBytes, L1_SEG_ALIGN);
+        geometry.intermediateBufferAddress + geometry.intermediateBufferElements * midBytes * geometry.midBufferCount,
+        L1_SEG_ALIGN);
     geometry.weightBufferAddress2 = Align(geometry.weightBufferAddress1 + geometry.weightBufferElements1 * weightBytes,
                                           L1_SEG_ALIGN);
     geometry.biasBufferAddress1 = Align(geometry.weightBufferAddress2 + geometry.weightBufferElements2 * weightBytes,
@@ -531,7 +658,9 @@ inline int DeriveWindowGeometry(const ConvTilingInputs& inputs, int hb, int nwse
 }
 
 // 选择两层的 K 步长和 M 上限；inputs/geometry 为输入及窗口几何，mRunMax 为第二层单次 M 范围。
-inline int SelectComputeTiles(const ConvTilingInputs& inputs, int mRunMax, ConvTilingGeometry& geometry)
+// forcepingpong
+inline int SelectComputeTiles(const ConvTilingInputs& inputs, int mRunMax, ConvTilingGeometry& geometry,
+                              bool forcePingpong = false, int tileKCap1 = 0, int tileKCap2 = 0)
 {
     const int weightBytes = WeightElemBytes(inputs);
     const int kBlock1 = MaxI(geometry.inputC0, geometry.weightC0);
@@ -540,11 +669,12 @@ inline int SelectComputeTiles(const ConvTilingInputs& inputs, int mRunMax, ConvT
         Align(inputs.outputChannels2, MMAD_M0) * kBlock2 * weightBytes > L0B_BYTES) {
         return RJ_L0B;
     }
-    const ComputeTileChoice tileChoice1 = PickTileK(geometry.reductionLength1, kBlock1, inputs.inputElementBytes,
-                                                    inputs.outputChannels1, geometry.intermediatePositionsMax,
-                                                    weightBytes);
-    const ComputeTileChoice tileChoice2 = PickTileK(geometry.reductionLength2, kBlock2, MidElemBytes(inputs),
-                                                    inputs.outputChannels2, mRunMax, weightBytes);
+    const ComputeTileChoice tileChoice1 = PickCompactMTile(geometry.reductionLength1, kBlock1, inputs.inputElementBytes,
+                                                           inputs.outputChannels1, geometry.intermediatePositionsMax,
+                                                           weightBytes, forcePingpong, tileKCap1);
+    const ComputeTileChoice tileChoice2 = PickCompactMTile(geometry.reductionLength2, kBlock2, MidElemBytes(inputs),
+                                                           inputs.outputChannels2, mRunMax, weightBytes, forcePingpong,
+                                                           tileKCap2);
     if (!tileChoice1.valid || !tileChoice2.valid) {
         return RJ_TILE_K;
     }
@@ -556,13 +686,15 @@ inline int SelectComputeTiles(const ConvTilingInputs& inputs, int mRunMax, ConvT
 }
 
 // 配置权重段和 L0B 复用；inputs/geometry 为卷积配置及分块结果。
-inline int SelectWeightSegments(const ConvTilingInputs& inputs, ConvTilingGeometry& geometry)
+// overlap 布局
+inline int SelectWeightSegments(const ConvTilingInputs& inputs, ConvTilingGeometry& geometry,
+                                bool forcePingpong = false)
 {
     const int weightBytes = WeightElemBytes(inputs);
     if (!PickL0bChunks(inputs.outputChannels1, geometry.reductionLength1, weightBytes, geometry.tileK1,
-                       geometry.weightSegmentCount1, geometry.weightSegmentK1, geometry.l0bPingPong1) ||
+                       geometry.weightSegmentCount1, geometry.weightSegmentK1, geometry.l0bPingPong1, forcePingpong) ||
         !PickL0bChunks(inputs.outputChannels2, geometry.reductionLength2, weightBytes, geometry.tileK2,
-                       geometry.weightSegmentCount2, geometry.weightSegmentK2, geometry.l0bPingPong2)) {
+                       geometry.weightSegmentCount2, geometry.weightSegmentK2, geometry.l0bPingPong2, forcePingpong)) {
         return RJ_L0B;
     }
     if (geometry.weightSegmentCount1 == 1) {
@@ -625,41 +757,151 @@ inline int ConfigureAccumulatorBuffers(const ConvTilingInputs& inputs, ConvTilin
     if (MaxI(l0c1, l0c2) > L0C_ELEMS) {
         return RJ_L0C;
     }
-    // 第一层能容纳两份累加结果时启用 ping/pong，第二层仍复用 L0C 起始地址。
-    geometry.l0cSlotStride = (2 * l0c1 <= L0C_ELEMS) ? l0c1 : 0;
-    geometry.l0cElements = MaxI(geometry.l0cSlotStride + l0c1, l0c2);
+    const int sharedStride = MaxI(l0c1, l0c2);
+    if (2 * sharedStride <= L0C_ELEMS) {
+        // 两层使用相同物理槽，跨行带时无需排空上一层写回。
+        geometry.l0cSlotStride = geometry.l0cSlotStride2 = sharedStride;
+        geometry.l0cElements = 2 * sharedStride;
+    } else {
+        geometry.l0cSlotStride = (2 * l0c1 <= L0C_ELEMS) ? l0c1 : 0;
+        geometry.l0cSlotStride2 = (2 * l0c2 <= L0C_ELEMS) ? l0c2 : 0;
+        geometry.l0cElements = MaxI(geometry.l0cSlotStride + l0c1, geometry.l0cSlotStride2 + l0c2);
+    }
     return inputs.outputChannels1 > BT_SLOT_ELEMS || inputs.outputChannels2 > BT_SLOT_ELEMS ? RJ_BT : RJ_OK;
 }
 
-// 按驻留优先级选择 L1 权重布局；inputs/geometry 为配置及容量，l1Budget 为可用字节数。
-inline int SelectL1WeightLayout(const ConvTilingInputs& inputs, int l1Budget, ConvTilingGeometry& geometry)
+// 按 L1 预算选择布局：overlap（mid×2 + 两层 L0B 双槽）或常规（mid×1/fm×1）。
+inline int SelectL1LayoutV4(const ConvTilingInputs& inputs, int l1Budget, ConvTilingGeometry& geometry,
+                            bool overlapLayout = false)
 {
-    geometry.inputBufferElements = geometry.inputWindowRows * geometry.inputWindowWidthMax * inputs.inputChannels;
-    geometry.intermediateBufferElements = geometry.intermediatePositionsMax * inputs.outputChannels1;
+    const int midRowsCap = MinI(geometry.intermediateRows, geometry.outputHeight1);
+    const int wSub = geometry.intermediateWidthMax;
+    const int budget = (l1Budget > 0) ? l1Budget : 0x7fffffff;
     const int w1Full = Align(inputs.outputChannels1, MMAD_M0) * geometry.reductionLength1;
     const int w2Full = Align(inputs.outputChannels2, MMAD_M0) * geometry.reductionLength2;
     const int w1Ring = 2 * Align(inputs.outputChannels1, MMAD_M0) * geometry.weightSegmentK1;
     const int w2Ring = 2 * Align(inputs.outputChannels2, MMAD_M0) * geometry.weightSegmentK2;
-    const bool w1CanStage = (geometry.weightSegmentCount1 > 1) && (w1Ring < w1Full);
-    const bool w2CanStage = (geometry.weightSegmentCount2 > 1) && (w2Ring < w2Full);
-    const bool w2Bigger = (w2Full - w2Ring) >= (w1Full - w1Ring);
-    const int modes[4] = {0, w2Bigger ? 2 : 1, w2Bigger ? 1 : 2, 3};
-    const int budget = (l1Budget > 0) ? l1Budget : 0x7fffffff;
-    // 优先两套权重常驻；容量不足时先循环搬运更能节省空间的一层。
-    for (int modeIndex = 0; modeIndex < 4; ++modeIndex) {
-        const int mode = modes[modeIndex];
-        const int stage1 = (mode & 1) != 0 ? 1 : 0;
-        const int stage2 = (mode & 2) != 0 ? 1 : 0;
-        if ((stage1 != 0 && !w1CanStage) || (stage2 != 0 && !w2CanStage)) {
-            continue;
+    const int w1CanStage = (geometry.weightSegmentCount1 > 1) && (w1Ring < w1Full);
+    const int w2CanStage = (geometry.weightSegmentCount2 > 1) && (w2Ring < w2Full);
+    // ring 开启成本门槛（n 轮 L0+MMAD 耗时 ≥ 段装载耗时）。
+    const auto ringWorthwhile = [&](int layer) -> bool {
+        if (layer == 1) {
+            return RingLoadWorthwhile(inputs.outputChannels1, geometry.weightSegmentK1, geometry.tileK1,
+                                      geometry.tileMMax1, WeightElemBytes(inputs), inputs.inputElementBytes);
         }
+        return RingLoadWorthwhile(inputs.outputChannels2, geometry.weightSegmentK2, geometry.tileK2, geometry.tileMMax2,
+                                  WeightElemBytes(inputs), MidElemBytes(inputs));
+    };
+
+    // 单次布局尝试：设置 geometry 字段并检查 L1 预算（mid/fm 双缓冲时单槽按 32B 对齐）。
+    auto tryLayout = [&](int stage1, int stage2, int midBufferCount, int fmBufferCount) -> bool {
+        geometry.fmBufferCount = fmBufferCount;
+        geometry.midBufferCount = midBufferCount;
         geometry.weightRing1 = stage1;
         geometry.weightRing2 = stage2;
         geometry.weightBufferElements1 = (stage1 != 0) ? w1Ring : w1Full;
         geometry.weightBufferElements2 = (stage2 != 0) ? w2Ring : w2Full;
+        geometry.intermediateBufferElements = Align(midRowsCap * wSub * inputs.outputChannels1,
+                                                    midBufferCount == 2 ? 32 / MidElemBytes(inputs) : 1);
+        geometry.inputBufferElements = Align(
+            geometry.inputWindowRows * geometry.inputWindowWidthMax * inputs.inputChannels,
+            fmBufferCount == 2 ? 32 / inputs.inputElementBytes : 1);
         LayOutL1(inputs, geometry, inputs.inputElementBytes, MidElemBytes(inputs), WeightElemBytes(inputs),
                  ParamBiasElemBytes(inputs));
-        if (geometry.l1UsedBytes <= budget) {
+        return geometry.l1UsedBytes <= budget;
+    };
+
+    // overlap 布局：全载 → 小层 ring → 大层 ring → 双 ring，fm2 优先。
+    if (overlapLayout) {
+        if (geometry.l0bPingPong1 == 0 || geometry.l0bPingPong2 == 0) {
+            return RJ_L1;
+        }
+        const bool w1Smaller = w1Full <= w2Full;
+        const int smallS1 = w1Smaller ? 1 : 0, smallS2 = w1Smaller ? 0 : 1;
+        const int largeS1 = w1Smaller ? 0 : 1, largeS2 = w1Smaller ? 1 : 0;
+        struct OvlTry {
+            int s1, s2, fmBufferCount;
+        };
+        const OvlTry tries[] = {{0, 0, 2}, {smallS1, smallS2, 2}, {largeS1, largeS2, 2}, {1, 1, 2},
+                                {0, 0, 1}, {smallS1, smallS2, 1}, {largeS1, largeS2, 1}, {1, 1, 1}};
+        const auto canStageNow = [&](int layer) -> bool {
+            const int full = (layer == 1) ? w1Full : w2Full;
+            const int count = (layer == 1) ? geometry.weightSegmentCount1 : geometry.weightSegmentCount2;
+            const int segK = (layer == 1) ? geometry.weightSegmentK1 : geometry.weightSegmentK2;
+            const int cout = (layer == 1) ? inputs.outputChannels1 : inputs.outputChannels2;
+            return count > 1 && 2 * Align(cout, MMAD_M0) * segK < full && ringWorthwhile(layer);
+        };
+        for (const auto& t : tries) {
+            const bool gateOk = !((t.s1 != 0 && !canStageNow(1)) || (t.s2 != 0 && !canStageNow(2)));
+            if (!gateOk) {
+                continue;
+            }
+            if (tryLayout(t.s1, t.s2, 2, t.fmBufferCount)) {
+                return RJ_OK;
+            }
+        }
+        // 兜底一（ring 缩段）：段预算逐级减半（slot/2、slot/4）重选并重试八档；
+        // 缩段后补调 ConfigureOperandBuffers 保持 L0B 视图紧致。
+        for (int level = 2; level <= 4; level *= 2) {
+            const int segmentBudget = L0B_SLOT_BYTES / level;
+            int count1 = geometry.weightSegmentCount1, segK1 = geometry.weightSegmentK1;
+            int count2 = geometry.weightSegmentCount2, segK2 = geometry.weightSegmentK2;
+            const bool shrunk1 = PickL0bChunksIn(inputs.outputChannels1, geometry.reductionLength1,
+                                                 WeightElemBytes(inputs), geometry.tileK1, segmentBudget, count1, segK1,
+                                                 geometry.weightSegmentCount1);
+            const bool shrunk2 = PickL0bChunksIn(inputs.outputChannels2, geometry.reductionLength2,
+                                                 WeightElemBytes(inputs), geometry.tileK2, segmentBudget, count2, segK2,
+                                                 geometry.weightSegmentCount2);
+            if (!shrunk1 && !shrunk2) {
+                continue; // 段已最小，无法再缩
+            }
+            geometry.weightSegmentCount1 = count1;
+            geometry.weightSegmentK1 = segK1;
+            geometry.weightSegmentCount2 = count2;
+            geometry.weightSegmentK2 = segK2;
+            geometry.kTilesPerWeightSegment1 = segK1 / geometry.tileK1;
+            geometry.kTilesPerWeightSegment2 = segK2 / geometry.tileK2;
+            geometry.l0bPingPong1 = 1;
+            geometry.l0bPingPong2 = 1;
+            if (ConfigureOperandBuffers(inputs, geometry) != RJ_OK) {
+                continue;
+            }
+            for (const auto& t : tries) {
+                if ((t.s1 != 0 && !canStageNow(1)) || (t.s2 != 0 && !canStageNow(2))) {
+                    continue;
+                }
+                if (tryLayout(t.s1, t.s2, 2, t.fmBufferCount)) {
+                    return RJ_OK;
+                }
+            }
+        }
+        return RJ_L1;
+    }
+
+    // 常规布局仅 mid×1/fm×1：mid×2 只能由 overlap 路径产出。
+    struct LayoutTry {
+        int s1, s2, midBufferCount, fmBufferCount;
+    };
+    const LayoutTry fullLoad[] = {{0, 0, 1, 1}};
+    const LayoutTry ringDegrade[] = {{1, 0, 1, 1}, {0, 1, 1, 1}, {1, 1, 1, 1}};
+    for (const auto& t : fullLoad) {
+        if (tryLayout(t.s1, t.s2, t.midBufferCount, t.fmBufferCount)) {
+            return RJ_OK;
+        }
+    }
+    for (const auto& t : ringDegrade) {
+        if ((t.s1 != 0 && (!w1CanStage || !ringWorthwhile(1))) || (t.s2 != 0 && (!w2CanStage || !ringWorthwhile(2)))) {
+            continue;
+        }
+        const bool layoutOk = tryLayout(t.s1, t.s2, t.midBufferCount, t.fmBufferCount);
+        if (layoutOk) {
+            if (t.s1 != 0 || t.s2 != 0) {
+                geometry.l0cSlotStride = 0;
+                geometry.l0cSlotStride2 = 0;
+                geometry.l0cElements = MaxI(
+                    Align(geometry.tileMMax1, MMAD_M0) * Align(inputs.outputChannels1, MMAD_M0),
+                    Align(geometry.tileMMax2, MMAD_M0) * Align(inputs.outputChannels2, MMAD_M0));
+            }
             return RJ_OK;
         }
     }
@@ -667,32 +909,120 @@ inline int SelectL1WeightLayout(const ConvTilingInputs& inputs, int l1Budget, Co
 }
 
 // 推导一组完整候选；inputs 为卷积配置，hb/nwseg 为划分，l1Budget 为预算，geometry 接收结果。
-inline int DeriveWith(const ConvTilingInputs& inputs, int hb, int nwseg, int l1Budget, ConvTilingGeometry& geometry)
+inline int DeriveWith(const ConvTilingInputs& inputs, int hb, int nwseg, int l1Budget, ConvTilingGeometry& geometry,
+                      bool overlapLayout = false)
 {
     int status = ValidateDeriveInputs(inputs, hb);
     if (status != RJ_OK) {
         return status;
     }
-    status = DeriveConvolutionGeometry(inputs, geometry);
-    if (status != RJ_OK) {
-        return status;
+    // 单次推导：overlap 布局由调用方显式指定。
+    const auto attempt = [&](int tileKCap1, int tileKCap2) -> int {
+        int s = DeriveConvolutionGeometry(inputs, geometry);
+        if (s != RJ_OK) {
+            return s;
+        }
+        s = DeriveWindowGeometry(inputs, hb, nwseg, geometry);
+        if (s != RJ_OK) {
+            return s;
+        }
+        const int mRunMax = (geometry.widthSegmentCount == 1) ? (hb * geometry.outputWidth2) : geometry.segmentWidth;
+        if ((s = SelectComputeTiles(inputs, mRunMax, geometry, overlapLayout, tileKCap1, tileKCap2)) != RJ_OK ||
+            (s = SelectWeightSegments(inputs, geometry, overlapLayout)) != RJ_OK ||
+            (s = ValidateBandTiles(inputs, mRunMax, geometry)) != RJ_OK ||
+            (s = ConfigureOperandBuffers(inputs, geometry)) != RJ_OK ||
+            (s = ConfigureAccumulatorBuffers(inputs, geometry)) != RJ_OK ||
+            (s = SelectL1LayoutV4(inputs, l1Budget, geometry, overlapLayout)) != RJ_OK) {
+            return s;
+        }
+        return RJ_OK;
+    };
+    status = attempt(0, 0);
+    // 兜底二（tileK 逐级减半）：L1 放不下时 tileK 减半重推，常规与 overlap 均启用。
+    while (status == RJ_L1) {
+        const int cap1 = geometry.tileK1 / 2;
+        const int cap2 = geometry.tileK2 / 2;
+        if (cap1 <= 0 || cap2 <= 0) {
+            break;
+        }
+        status = attempt(cap1, cap2);
     }
-    status = DeriveWindowGeometry(inputs, hb, nwseg, geometry);
     if (status != RJ_OK) {
-        return status;
-    }
-    const int mRunMax = (geometry.widthSegmentCount == 1) ? (hb * geometry.outputWidth2) : geometry.segmentWidth;
-    if ((status = SelectComputeTiles(inputs, mRunMax, geometry)) != RJ_OK ||
-        (status = SelectWeightSegments(inputs, geometry)) != RJ_OK ||
-        (status = ValidateBandTiles(inputs, mRunMax, geometry)) != RJ_OK ||
-        (status = ConfigureOperandBuffers(inputs, geometry)) != RJ_OK ||
-        (status = ConfigureAccumulatorBuffers(inputs, geometry)) != RJ_OK ||
-        (status = SelectL1WeightLayout(inputs, l1Budget, geometry)) != RJ_OK) {
         return status;
     }
     geometry.inputImageElements = inputs.inputChannels * inputs.inputHeight * inputs.inputWidth;
     geometry.outputImageElements = inputs.outputChannels2 * geometry.outputHeight2 * geometry.outputWidth2;
     return RJ_OK;
+}
+
+// 在已选行带内优化 M/K 分块；inputs/l1Budget 为配置及容量，accumulatorCapacity 限制单块累加量，
+// geometry 接收结果，失败时保留原可行方案。
+inline void RefineComputeTiles(const ConvTilingInputs& inputs, int l1Budget, ConvTilingGeometry& geometry,
+                               int accumulatorCapacity = L0C_ELEMS)
+{
+    ConvTilingGeometry refined = geometry;
+    const int outputPositions = geometry.widthSegmentCount == 1 ? geometry.bandHeight * geometry.outputWidth2 :
+                                                                  geometry.segmentWidth;
+    const auto first = PickComputeTile(geometry.reductionLength1, MaxI(geometry.inputC0, geometry.weightC0),
+                                       inputs.inputElementBytes, inputs.outputChannels1,
+                                       geometry.intermediatePositionsMax, WeightElemBytes(inputs), false,
+                                       geometry.weightRing1 != 0, accumulatorCapacity);
+    const auto second = PickComputeTile(geometry.reductionLength2, MaxI(geometry.intermediateC0, geometry.weightC0),
+                                        MidElemBytes(inputs), inputs.outputChannels2, outputPositions,
+                                        WeightElemBytes(inputs), true, geometry.weightRing2 != 0, accumulatorCapacity);
+    if (!first.valid || !second.valid) {
+        return;
+    }
+    refined.tileK1 = first.tileK;
+    refined.tileMMax1 = first.maxPositions;
+    refined.tileK2 = second.tileK;
+    refined.tileMMax2 = second.maxPositions;
+    if (SelectWeightSegments(inputs, refined) != RJ_OK ||
+        ValidateBandTiles(inputs, outputPositions, refined) != RJ_OK ||
+        ConfigureOperandBuffers(inputs, refined) != RJ_OK || ConfigureAccumulatorBuffers(inputs, refined) != RJ_OK ||
+        SelectL1LayoutV4(inputs, l1Budget, refined) != RJ_OK || refined.weightRing1 > geometry.weightRing1 ||
+        refined.weightRing2 > geometry.weightRing2) {
+        return;
+    }
+    geometry = refined;
+}
+
+// 估算两层内部计算分块总开销；geometry 为保持同一行带和列段布局的候选。
+inline long long EstimateComputePairCost(const ConvTilingGeometry& geometry)
+{
+    const auto& inputs = geometry.inputs;
+    const int outputPositions = geometry.widthSegmentCount == 1 ? geometry.bandHeight * geometry.outputWidth2 :
+                                                                  geometry.segmentWidth;
+    const auto firstTiles = MakeTileSpec(geometry.intermediatePositionsMax, geometry.tileMMax1, 1);
+    const auto secondTiles = MakeTileSpec(outputPositions, geometry.tileMMax2, 1);
+    return EstimateComputeTileCost(firstTiles, geometry.tileK1, geometry.reductionLength1, inputs.inputElementBytes,
+                                   inputs.outputChannels1, WeightElemBytes(inputs), geometry.weightSegmentCount1,
+                                   geometry.l0bPingPong1 != 0, false, geometry.weightRing1 != 0) +
+           EstimateComputeTileCost(secondTiles, geometry.tileK2, geometry.reductionLength2, MidElemBytes(inputs),
+                                   inputs.outputChannels2, WeightElemBytes(inputs), geometry.weightSegmentCount2,
+                                   geometry.l0bPingPong2 != 0, true, geometry.weightRing2 != 0);
+}
+
+// 为连续行带选择共用 L0C 双槽；inputs/aicNum/l1Budget 为配置及资源，geometry 接收可接受的候选。
+inline void PreferSharedAccumulatorSlots(const ConvTilingInputs& inputs, int aicNum, int l1Budget,
+                                         ConvTilingGeometry& geometry)
+{
+    if (geometry.widthSegmentCount != 1 || geometry.weightRing1 != 0 || geometry.weightRing2 != 0 ||
+        geometry.totalBandTasks <= MaxI(aicNum, 1) ||
+        (geometry.l0cSlotStride != 0 && geometry.l0cSlotStride == geometry.l0cSlotStride2)) {
+        return;
+    }
+    ConvTilingGeometry candidate = geometry;
+    RefineComputeTiles(inputs, l1Budget, candidate, L0C_ELEMS / 2);
+    if (candidate.l0cSlotStride == 0 || candidate.l0cSlotStride != candidate.l0cSlotStride2) {
+        return;
+    }
+    const long long originalCost = EstimateComputePairCost(geometry);
+    const long long candidateCost = EstimateComputePairCost(candidate);
+    // 限制新增分块开销，避免为写回重叠显著增加矩阵乘发射次数。
+    if (candidateCost <= originalCost + originalCost / 20) {
+        geometry = candidate;
+    }
 }
 
 struct BandCost {
@@ -778,7 +1108,7 @@ inline long long EstimateBandFixCost(const ConvTilingGeometry& geometry, const B
 }
 
 // 估算最忙核心的候选代价；geometry 为候选几何，chunksPerCore 为每核最多处理的行带数。
-inline long long CoreCostCycles(const ConvTilingGeometry& geometry, int chunksPerCore)
+inline long long CoreCostCycles(const ConvTilingGeometry& geometry, int chunksPerCore, bool overlapPipelined)
 {
     FlatGeom flat;
     Flatten(geometry, chunksPerCore, flat);
@@ -814,33 +1144,18 @@ inline long long CoreCostCycles(const ConvTilingGeometry& geometry, int chunksPe
         residentWeightBytes += (long long)Align(geometry.inputs.outputChannels2, MMAD_M0) * geometry.reductionLength2 *
                                WeightElemBytes(geometry.inputs);
     }
-    return (long long)chunksPerCore * (worst.cube + worst.mte1 + worst.mte2 + worst.fix + worst.scalar) +
-           residentWeightBytes / MTE2_COST_FACTOR + SCALAR_BASE_COST;
+    // pipeMax 四流水建模：首 band 全串行，其后每 band = 最慢流水段 + scalar。
+    const long long serialBand = worst.cube + worst.mte1 + worst.mte2 + worst.fix + worst.scalar;
+    long long bandTotal = (long long)chunksPerCore * serialBand;
+    if (overlapPipelined && chunksPerCore >= 2) {
+        long long pipeMax = worst.cube;
+        pipeMax = worst.mte1 > pipeMax ? worst.mte1 : pipeMax;
+        pipeMax = worst.mte2 > pipeMax ? worst.mte2 : pipeMax;
+        pipeMax = worst.fix > pipeMax ? worst.fix : pipeMax;
+        bandTotal = (chunksPerCore - 1) * (pipeMax + worst.scalar) + serialBand;
+    }
+    return bandTotal + residentWeightBytes / MTE2_COST_FACTOR + SCALAR_BASE_COST;
 }
-
-struct RowBandChoice {
-    int height = 0;             // 最佳完整行带高
-    long long cost = 0;         // 行覆盖代价
-    int stagedLayers = 3;       // 循环搬运权重的层数
-    int firstReject = RJ_NO_HB; // 首个有效候选失败原因
-};
-
-struct SearchCostBounds {
-    long long fullWidth[4] = {-1, -1, -1, -1};  // 各驻留等级的完整行带最小代价
-    long long splitWidth[4] = {-1, -1, -1, -1}; // 各驻留等级的切列最小代价
-};
-
-struct SearchPreference {
-    int stagedLayers = -1;   // 允许的权重循环层数
-    bool allowSplit = false; // 是否允许切列
-    long long cutoff = 0;    // 候选代价上界
-};
-
-struct SplitBandChoice {
-    int height = 0;        // 最佳行带高
-    int segments = 1;      // 最佳列段数
-    int chunksPerCore = 0; // 每核最多行带数
-};
 
 // 校验搜索输入并得到最终输出高宽；inputs 为卷积配置，outputHeight/outputWidth 接收尺寸。
 inline int GetSearchOutputShape(const ConvTilingInputs& inputs, int& outputHeight, int& outputWidth)
@@ -871,7 +1186,32 @@ inline int GetSearchOutputShape(const ConvTilingInputs& inputs, int& outputHeigh
     return outputWidth <= 0 ? RJ_OUT_EMPTY : RJ_OK;
 }
 
+struct RowBandChoice {
+    int height = 0;             // 最佳完整行带高
+    long long cost = 0;         // 行覆盖代价
+    int stagedLayers = 3;       // 循环搬运权重的层数
+    int firstReject = RJ_NO_HB; // 首个有效候选失败原因
+};
+
+struct SearchCostBounds {
+    long long fullWidth[4] = {-1, -1, -1, -1};  // 各驻留等级的完整行带最小代价
+    long long splitWidth[4] = {-1, -1, -1, -1}; // 各驻留等级的切列最小代价
+};
+
+struct SearchPreference {
+    int stagedLayers = -1;   // 允许的权重循环层数
+    bool allowSplit = false; // 是否允许切列
+    long long cutoff = 0;    // 候选代价上界
+};
+
+struct SplitBandChoice {
+    int height = 0;        // 最佳行带高
+    int segments = 1;      // 最佳列段数
+    int chunksPerCore = 0; // 每核最多行带数
+};
+
 // 搜索完整行带；inputs 为输入，outputHeight/aicNum/l1Budget 为搜索约束，返回最优行带和失败原因。
+// stagedLayers 最少优先，rounds × intermediateRows 次级排名。
 inline RowBandChoice SearchFullWidthBands(const ConvTilingInputs& inputs, int outputHeight, int aicNum, int l1Budget)
 {
     RowBandChoice best;
@@ -921,7 +1261,7 @@ inline SearchCostBounds CollectSearchCosts(const ConvTilingInputs& inputs, int o
             }
             const int activeCores = MinI(aicNum, probe.totalBandTasks);
             const int chunksPerCore = CeilDiv(probe.totalBandTasks, activeCores);
-            const long long cost = CoreCostCycles(probe, chunksPerCore);
+            const long long cost = CoreCostCycles(probe, chunksPerCore, false);
             const int stagedLayers = probe.weightRing1 + probe.weightRing2;
             long long& minimum = nw == 1 ? bounds.fullWidth[stagedLayers] : bounds.splitWidth[stagedLayers];
             if (minimum < 0 || cost < minimum) {
@@ -933,6 +1273,7 @@ inline SearchCostBounds CollectSearchCosts(const ConvTilingInputs& inputs, int o
 }
 
 // 确定可接受的代价区间；bounds 为各驻留等级的最优代价，返回切列许可及阈值。
+// 梯级 stagedLayers 选择 + 切列 20% + 2% cutoff。
 inline SearchPreference ChooseSearchPreference(const SearchCostBounds& bounds)
 {
     SearchPreference preference;
@@ -959,6 +1300,7 @@ inline SearchPreference ChooseSearchPreference(const SearchCostBounds& bounds)
 
 // 在代价区间内择优；inputs 为卷积配置，outputHeight/maxSegments 为搜索范围，
 // aicNum/l1Budget 为资源，preference 为代价及驻留筛选规则。
+// stagedLayers 过滤 + cutoff + 均衡排名。
 inline SplitBandChoice SearchSplitBands(const ConvTilingInputs& inputs, int outputHeight, int maxSegments, int aicNum,
                                         int l1Budget, const SearchPreference& preference)
 {
@@ -975,7 +1317,7 @@ inline SplitBandChoice SearchSplitBands(const ConvTilingInputs& inputs, int outp
                 continue;
             }
             const int chunksPerCore = CeilDiv(probe.totalBandTasks, MinI(aicNum, probe.totalBandTasks));
-            if (CoreCostCycles(probe, chunksPerCore) > preference.cutoff) {
+            if (CoreCostCycles(probe, chunksPerCore, false) > preference.cutoff) {
                 continue;
             }
             if (best.height == 0 || chunksPerCore < best.chunksPerCore ||
@@ -991,7 +1333,8 @@ inline SplitBandChoice SearchSplitBands(const ConvTilingInputs& inputs, int outp
 }
 
 // 搜索行带高和列段数；inputs 为输入，aicNum/l1Budget 为资源，geometry 接收最终可执行几何。
-inline int PickHb(const ConvTilingInputs& inputs, int aicNum, int l1Budget, ConvTilingGeometry& geometry)
+// 全宽均衡捷径（板测保守基线）。
+inline int PickBandGeometry(const ConvTilingInputs& inputs, int aicNum, int l1Budget, ConvTilingGeometry& geometry)
 {
     if (aicNum <= 0) {
         aicNum = 1;
@@ -1018,6 +1361,93 @@ inline int PickHb(const ConvTilingInputs& inputs, int aicNum, int l1Budget, Conv
         return DeriveWith(inputs, splitChoice.height, splitChoice.segments, l1Budget, geometry);
     }
     return rowChoice.height == 0 ? rowChoice.firstReject : DeriveWith(inputs, rowChoice.height, 1, l1Budget, geometry);
+}
+
+// overlap 专属搜索：hb 全枚举（仅每核 ≥2 band），分 landed+fm2 / ring+fm2 / fm1 三桶。
+// landed 门槛对未精化基础档、ring+fm2 对精化基础档（均为 cost×7 ≤ base×8）；
+// fm1 仅按 ≥1/8 更优（fm1×8 ≤ fm2×7）取代。
+inline bool TryPickOverlap(const ConvTilingInputs& inputs, int aicNum, int l1Budget,
+                           const ConvTilingGeometry& unrefinedBase, ConvTilingGeometry& geometry)
+{
+    int outputHeight = 0, outputWidth = 0;
+    if (GetSearchOutputShape(inputs, outputHeight, outputWidth) != RJ_OK) {
+        return false;
+    }
+    const auto costOf = [&](const ConvTilingGeometry& candidate) -> long long {
+        const int active = MinI(aicNum, MaxI(candidate.totalBandTasks, 1));
+        const int chunksPerCore = CeilDiv(candidate.totalBandTasks, active);
+        return CoreCostCycles(candidate, chunksPerCore, false);
+    };
+    const long long unrefinedBaseCost = costOf(unrefinedBase);
+    ConvTilingGeometry refinedBase = unrefinedBase;
+    RefineComputeTiles(inputs, l1Budget, refinedBase);
+    PreferSharedAccumulatorSlots(inputs, aicNum, l1Budget, refinedBase);
+    const long long refinedBaseCost = costOf(refinedBase);
+
+    ConvTilingGeometry bucketBest[3];
+    long long bucketCost[3] = {-1, -1, -1};
+    ConvTilingGeometry probe;
+    for (int hb = 1; hb <= outputHeight; ++hb) {
+        if ((outputHeight % hb) != 0) {
+            continue;
+        }
+        if (DeriveWith(inputs, hb, 1, l1Budget, probe, true) != RJ_OK) {
+            continue;
+        }
+        const int active = MinI(aicNum, MaxI(probe.totalBandTasks, 1));
+        const int chunksPerCore = CeilDiv(probe.totalBandTasks, active);
+        if (chunksPerCore < 2) {
+            continue; // 每核 1 band：无 band 间重叠收益
+        }
+        const long long cost = CoreCostCycles(probe, chunksPerCore, true);
+        const int bucket = (probe.fmBufferCount == 1) ? 2 :
+                                                        ((probe.weightRing1 == 0 && probe.weightRing2 == 0) ? 0 : 1);
+        if (bucketCost[bucket] < 0 || cost < bucketCost[bucket]) {
+            bucketCost[bucket] = cost;
+            bucketBest[bucket] = probe;
+        }
+    }
+    // fm2 侧决胜：各自过门槛后取优（landed ≤ ringFm2 时取 landed）。
+    const bool landedQualifies = bucketCost[0] >= 0 && bucketCost[0] * 7 <= unrefinedBaseCost * 8;
+    const bool ringFm2Qualifies = bucketCost[1] >= 0 && bucketCost[1] * 7 <= refinedBaseCost * 8;
+    int winner = -1;
+    if (landedQualifies && (!ringFm2Qualifies || bucketCost[0] <= bucketCost[1])) {
+        winner = 0;
+    } else if (ringFm2Qualifies) {
+        winner = 1;
+    }
+    // fm1 取代 fm2 胜者：须同时满足精化门槛与 ≥1/8 更优；无 fm2 胜者时按精化门槛兜底。
+    const bool fm1Qualifies = bucketCost[2] >= 0 && bucketCost[2] * 7 <= refinedBaseCost * 8;
+    if (winner >= 0 && fm1Qualifies && bucketCost[2] * 8 <= bucketCost[winner] * 7) {
+        winner = 2;
+    }
+    if (winner < 0 && fm1Qualifies) {
+        winner = 2;
+    }
+    if (winner < 0) {
+        return false;
+    }
+    geometry = bucketBest[winner];
+    return true;
+}
+
+// 先确定行带和列段，再优化内部计算分块；inputs/aicNum/l1Budget 为输入及资源，geometry 接收结果。
+// 基础路径行为不变；overlap 胜出直接采用 overlap 几何（不跑 PreferShared）。
+inline int PickHb(const ConvTilingInputs& inputs, int aicNum, int l1Budget, ConvTilingGeometry& geometry)
+{
+    const int status = PickBandGeometry(inputs, aicNum, l1Budget, geometry);
+    if (status == RJ_OK) {
+        // 未精化基础档：landed 门槛的比较基准。
+        ConvTilingGeometry unrefinedBase = geometry;
+        RefineComputeTiles(inputs, l1Budget, geometry);
+        ConvTilingGeometry overlapGeometry;
+        if (TryPickOverlap(inputs, aicNum, l1Budget, unrefinedBase, overlapGeometry)) {
+            geometry = overlapGeometry;
+            return RJ_OK;
+        }
+        PreferSharedAccumulatorSlots(inputs, aicNum, l1Budget, geometry);
+    }
+    return status;
 }
 
 } // namespace FusedMultiConv2dShape
@@ -1728,6 +2158,7 @@ static ge::graphStatus SaveTilingData(gert::TilingContext* context, const S::Con
     blockDim = (total + chunksPerCore - 1) / chunksPerCore;
     S::FlatGeom flat;
     S::Flatten(geometry, static_cast<int>(chunksPerCore), flat);
+    const uint64_t tilingKey = FusedMultiConv2dTilingKey::SelectKey(flat);
     FusedMultiConv2dTilingData tilingData;
 #define FC2D_SET_FIELD(member, name) tilingData.set_##name(static_cast<uint32_t>(flat.member));
     FC2D_FLAT_FIELDS(FC2D_SET_FIELD)
@@ -1742,15 +2173,16 @@ static ge::graphStatus SaveTilingData(gert::TilingContext* context, const S::Con
     OP_LOGI(context->GetNodeName(),
             "fused_multi_conv2d tiling[%s]: hb=%d nchunk=%d wseg=%d nwseg=%d chunkTotal=%u blockDim=%u/%u "
             "mid=%dx%d inputWindow=%dx%d tileK=%d/%d maxM=%d/%d L0BSegments=%d/%d "
-            "weightStage=%d/%d L0CStride=%d L1=%d/%d",
+            "weightStage=%d/%d L0CStride=%d/%d L1=%d/%d tilingKey=%lu",
             FC2D_GEOM_REV, geometry.bandHeight, geometry.heightBandCount, geometry.segmentWidth,
             geometry.widthSegmentCount, total, blockDim, platformInfo.aicNum, geometry.intermediateRows,
             geometry.intermediateWidthMax, geometry.inputWindowRows, geometry.inputWindowWidthMax, geometry.tileK1,
             geometry.tileK2, geometry.tileMMax1, geometry.tileMMax2, geometry.weightSegmentCount1,
             geometry.weightSegmentCount2, geometry.weightRing1, geometry.weightRing2, geometry.l0cSlotStride,
-            geometry.l1UsedBytes, platformInfo.l1Budget);
+            geometry.l0cSlotStride2, geometry.l1UsedBytes, platformInfo.l1Budget,
+            static_cast<unsigned long>(tilingKey));
     context->SetBlockDim(blockDim);
-    context->SetTilingKey(0);
+    context->SetTilingKey(tilingKey);
     tilingData.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
     context->GetRawTilingData()->SetDataSize(tilingData.GetDataSize());
     size_t* workspaces = context->GetWorkspaceSizes(1);
@@ -1759,6 +2191,77 @@ static ge::graphStatus SaveTilingData(gert::TilingContext* context, const S::Con
     }
     workspaces[0] = static_cast<size_t>(16 * 1024 * 1024);
     return ge::GRAPH_SUCCESS;
+}
+
+// 汇总当前 case 的知识库签名;tensors/inputs/attrs 提供类型、几何与执行开关。
+static FusedMultiConv2dRepo::CaseSignature MakeCaseSignature(const ConvTensorMetadata& tensors,
+                                                             const S::ConvTilingInputs& inputs,
+                                                             const ConvExecutionAttributes& attrs)
+{
+    FusedMultiConv2dRepo::CaseSignature signature{};
+    signature.xDtype = tensors.xDesc->GetDataType();
+    signature.fDtype = tensors.f1Desc->GetDataType();
+    signature.yDtype = tensors.yDesc->GetDataType();
+    signature.batch = inputs.batchSize;
+    signature.cin = inputs.inputChannels;
+    signature.hin = inputs.inputHeight;
+    signature.win = inputs.inputWidth;
+    signature.cout1 = inputs.outputChannels1;
+    signature.cout2 = inputs.outputChannels2;
+    signature.kh1 = inputs.kernelHeight1;
+    signature.kw1 = inputs.kernelWidth1;
+    signature.kh2 = S::Kh2(inputs);
+    signature.kw2 = S::Kw2(inputs);
+    signature.stride1 = inputs.stride1;
+    signature.stride2 = inputs.stride2;
+    signature.padH1 = inputs.paddingHeight1;
+    signature.padW1 = inputs.paddingWidth1;
+    signature.padH2 = inputs.paddingHeight2;
+    signature.padW2 = inputs.paddingWidth2;
+    signature.biasFlag1 = tensors.hasBias1;
+    signature.biasFlag2 = tensors.hasBias2;
+    signature.reluFlag1 = attrs.relu1;
+    signature.reluFlag2 = attrs.relu2;
+    signature.elemBytes = inputs.inputElementBytes;
+    signature.weightElemBytes = S::WeightElemBytes(inputs);
+    signature.midElemBytes = S::MidElemBytes(inputs);
+    const int weightC0 = 32 / signature.weightElemBytes;
+    signature.filterStorageK1 = inputs.inputChannels / weightC0 * inputs.kernelHeight1 * inputs.kernelWidth1;
+    signature.filterStorageN1 = S::CeilDiv(inputs.outputChannels1, S::MMAD_M0);
+    signature.filterStorageK2 = inputs.outputChannels1 / weightC0 * signature.kh2 * signature.kw2;
+    signature.filterStorageN2 = S::CeilDiv(inputs.outputChannels2, S::MMAD_M0);
+    signature.f1Shape = tensors.f1Shape;
+    signature.f2Shape = tensors.f2Shape;
+    return signature;
+}
+
+// 知识库优先:打印匹配参数并查询知识库,命中即校验并直接下发(条目可人工调优,
+// 便于在最小修改下验证性能);未命中或条目非法返回 false,走原在线分块路径。
+static bool TrySaveFromKnowledgeBank(gert::TilingContext* context, const ConvTensorMetadata& tensors,
+                                     const S::ConvTilingInputs& inputs, const ConvExecutionAttributes& attrs,
+                                     const ConvTilingPlatformInfo& platformInfo)
+{
+    const FusedMultiConv2dRepo::CaseSignature signature = MakeCaseSignature(tensors, inputs, attrs);
+    // 平台能力门禁已由 ReadPlatformInfo 的 IsCubeVectorFuseSoc 统一把关（开源整改要求，
+    // 不再以 socVersion 字符串门禁）；知识库查询的平台维度改用 NPU 架构键。
+    const std::string npuArchKey = FusedMultiConv2dRepo::ReadNpuArchKey(context);
+    FusedMultiConv2dRepo::LogKbMatch(context, signature, npuArchKey, platformInfo.aicNum);
+    if (npuArchKey.empty()) {
+        return false;
+    }
+    S::FlatGeom flat;
+    int blockDim = 0;
+    if (!FusedMultiConv2dRepo::TryGetTiling(context, signature, npuArchKey, platformInfo.aicNum, flat, blockDim)) {
+        OP_LOGI(context->GetNodeName(), "fused_multi_conv2d kb-miss: fall back to online tiling");
+        return false;
+    }
+    OP_LOGI(context->GetNodeName(), "fused_multi_conv2d kb-hit: hb=%d nwseg=%d blockDim=%d", flat.hb, flat.nwseg,
+            blockDim);
+    return FusedMultiConv2dRepo::SaveFlatTilingData(context, flat, static_cast<uint32_t>(blockDim), platformInfo.aicNum,
+                                                    static_cast<uint32_t>(attrs.fixedShift1),
+                                                    static_cast<uint32_t>(attrs.fixedShift2),
+                                                    tensors.hasBias1 ? 1U : 0U, tensors.hasBias2 ? 1U : 0U,
+                                                    attrs.relu1 ? 1U : 0U, attrs.relu2 ? 1U : 0U) == ge::GRAPH_SUCCESS;
 }
 
 // 校验输入并生成分块；context 提供运行时张量、属性和 tiling 输出空间。
@@ -1773,8 +2276,14 @@ static ge::graphStatus TilingForFusedMultiConv2d(gert::TilingContext* context)
         !ReadTensorMetadata(context, tensors) || !ConfigureDataPath(context, tensors) ||
         !ReadOptionalTensors(context, tensors) || !ReadExecutionAttributes(context, tensors, executionAttrs) ||
         !ReadConvolutionInputs(context, tensors, inputs) ||
-        !ValidateConvolutionExtents(inputs, context->GetNodeName()) ||
-        !SelectConvolutionGeometry(inputs, platformInfo, context->GetNodeName(), geometry) ||
+        !ValidateConvolutionExtents(inputs, context->GetNodeName())) {
+        return ge::GRAPH_FAILED;
+    }
+    // 知识库优先:命中即跳过在线分块搜索;未命中走原路径(行为与此前完全一致)。
+    if (TrySaveFromKnowledgeBank(context, tensors, inputs, executionAttrs, platformInfo)) {
+        return ge::GRAPH_SUCCESS;
+    }
+    if (!SelectConvolutionGeometry(inputs, platformInfo, context->GetNodeName(), geometry) ||
         !ValidateDerivedTensorShapes(tensors, inputs, geometry, context->GetNodeName())) {
         return ge::GRAPH_FAILED;
     }

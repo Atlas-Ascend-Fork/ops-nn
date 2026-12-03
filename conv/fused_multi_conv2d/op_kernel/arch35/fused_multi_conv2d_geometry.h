@@ -96,10 +96,10 @@ FC2D_GEOM_CE FmLoadSpec MakeFmLoadSpec(int inputChannels, int channelBlock, int 
 }
 
 struct FlatGeom {
-    int n;               // 批次数。
-    int ci;              // 输入通道数。
-    int hi;              // 输入高度。
-    int wi;              // 输入宽度。
+    int batch;           // 批次数。
+    int cin;             // 输入通道数。
+    int hin;             // 输入高度。
+    int win;             // 输入宽度。
     int cout1;           // 第一层输出通道数。
     int cout2;           // 第二层输出通道数。
     int kh1;             // 第一层卷积核高度。
@@ -149,6 +149,7 @@ struct FlatGeom {
     int l0bElems;        // L0B 总元素容量。
     int l0cElems;        // L0C 总累加元素容量。
     int l0cStride;       // 第一层 L0C 交替槽元素跨距（0 为单槽）。
+    int l0cStride2;      // 第二层 L0C 交替槽元素跨距（0 为单槽）。
     int w1Stage;         // 第一层权重 L1 策略（0 完整区，1 环形区）。
     int w2Stage;         // 第二层权重 L1 策略（0 完整区，1 环形区）。
     int fmAddr;          // 输入 L1 字节地址。
@@ -167,13 +168,25 @@ struct FlatGeom {
     int xPlane;          // 输入单个批次元素跨度。
     int yPlane;          // 输出单个批次元素跨度。
     int yPlaneM;         // 输出单通道空间元素跨度。
+    int alignedCout1;    // 第一层 MMAD N 对齐（host 预计算）。
+    int alignedCout2;    // 第二层 MMAD N 对齐（host 预计算）。
+    int w1SegElems;      // 第一层单段权重元素数（host 预计算）。
+    int w2SegElems;      // 第二层单段权重元素数（host 预计算）。
+    int conv2TileN;      // 整宽路径第二层 M 块数（host 预计算）。
+    int conv2TileBase;   // 整宽路径第二层 M 块基准（host 预计算）。
+    int conv2TileExtra;  // 整宽路径第二层 M 块余量（host 预计算）。
+    int rowsPerRun;      // 每 run 输出行数（host 预计算，整宽路径）。
+    int fmBufferCount;   // fm 双缓冲槽数（1=band 粗粒度，2=M 块粒度）。
+    int midBufferCount;  // mid 双缓冲槽数（1=串行，2=计划4 band 重叠）。
+    int mRun;            // 每 run M 位置数（host 预计算，整宽路径）。
+    int nRun;            // 连续 run 数（host 预计算，整宽路径恒 1）。
 };
 
 #define FC2D_FLAT_FIELDS(X)             \
-    X(n, batch)                         \
-    X(ci, cin)                          \
-    X(hi, hin)                          \
-    X(wi, win)                          \
+    X(batch, batch)                     \
+    X(cin, cin)                         \
+    X(hin, hin)                         \
+    X(win, win)                         \
     X(cout1, cout1)                     \
     X(cout2, cout2)                     \
     X(kh1, kh1)                         \
@@ -223,6 +236,7 @@ struct FlatGeom {
     X(l0bElems, l0bElems)               \
     X(l0cElems, l0cElems)               \
     X(l0cStride, l0cStride)             \
+    X(l0cStride2, l0cStride2)           \
     X(w1Stage, w1Stage)                 \
     X(w2Stage, w2Stage)                 \
     X(fmAddr, fmAddr)                   \
@@ -240,7 +254,19 @@ struct FlatGeom {
     X(q2Addr, q2Addr)                   \
     X(xPlane, xPlane)                   \
     X(yPlane, yPlane)                   \
-    X(yPlaneM, yPlaneM)
+    X(yPlaneM, yPlaneM)                 \
+    X(alignedCout1, alignedCout1)       \
+    X(alignedCout2, alignedCout2)       \
+    X(w1SegElems, w1SegElems)           \
+    X(w2SegElems, w2SegElems)           \
+    X(conv2TileN, conv2TileN)           \
+    X(conv2TileBase, conv2TileBase)     \
+    X(conv2TileExtra, conv2TileExtra)   \
+    X(rowsPerRun, rowsPerRun)           \
+    X(fmBufferCount, fmBufferCount)     \
+    X(midBufferCount, midBufferCount)   \
+    X(mRun, mRun)                       \
+    X(nRun, nRun)
 
 struct BandLite {
     int aMid;           // 有效中间窗口起始行。
@@ -271,7 +297,8 @@ struct BandLite {
 };
 
 // 反推当前输入窗口及补边；geometry 为整体几何，rowBand/columnSegment 为输出块坐标，window 为计算结果。
-FC2D_GEOM_FN void MakeBandLite(const FlatGeom& geometry, int rowBand, int columnSegment, BandLite& window)
+template <typename GeomT>
+FC2D_GEOM_FN void MakeBandWindow(const GeomT& geometry, int rowBand, int columnSegment, BandLite& window)
 {
     window.outRow0 = rowBand * geometry.hb;
 
@@ -287,7 +314,7 @@ FC2D_GEOM_FN void MakeBandLite(const FlatGeom& geometry, int rowBand, int column
     const int requiredInputRows = geometry.stride1 * (window.midReal - 1) + geometry.kh1;
     window.xRow0 = MaxI(0, rawInputRow);
     window.padT1 = window.xRow0 - rawInputRow;
-    const int inputRowEnd = MinI(geometry.hi, rawInputRow + requiredInputRows);
+    const int inputRowEnd = MinI(geometry.hin, rawInputRow + requiredInputRows);
     window.xRows = inputRowEnd - window.xRow0;
     window.padB1 = rawInputRow + requiredInputRows - inputRowEnd;
 
@@ -306,12 +333,20 @@ FC2D_GEOM_FN void MakeBandLite(const FlatGeom& geometry, int rowBand, int column
     const int rawInputColumnBegin = window.midCol0 * geometry.stride1 - geometry.padW1;
     const int rawInputColumnEnd = (midColumnEnd - 1) * geometry.stride1 - geometry.padW1 + geometry.kw1;
     window.xCol0 = MaxI(0, rawInputColumnBegin);
-    const int inputColumnEnd = MinI(geometry.wi, rawInputColumnEnd);
+    const int inputColumnEnd = MinI(geometry.win, rawInputColumnEnd);
     window.padL1 = window.xCol0 - rawInputColumnBegin;
     window.padR1 = rawInputColumnEnd - inputColumnEnd;
     window.wIn = inputColumnEnd - window.xCol0;
 
     window.conv1MPerBand = window.midReal * window.wSub;
+}
+
+// 生成当前输出块的窗口和 M 分块；geometry 为整体几何（FlatGeom 或 tiling 结构），rowBand/columnSegment
+// 为块坐标，window 为计算结果。模板化以支持 kernel 侧直接携带 tiling 常量结构。
+template <typename GeomT>
+FC2D_GEOM_FN void MakeBandLite(const GeomT& geometry, int rowBand, int columnSegment, BandLite& window)
+{
+    MakeBandWindow(geometry, rowBand, columnSegment, window);
     window.conv1Tile = MakeTileSpec(window.conv1MPerBand, geometry.mMax1, 1);
 
     // 完整输出宽度可连续跨行；切列后按单行执行，避免把行间空隙误当作连续 M。

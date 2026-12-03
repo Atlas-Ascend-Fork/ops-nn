@@ -11,6 +11,7 @@
 #define K_MAX_SHAPE_DIM 0
 
 #include "arch35/fused_multi_conv2d_impl.h"
+#include "arch35/fused_multi_conv2d_overlap.h"
 
 using namespace AscendC;
 
@@ -27,28 +28,10 @@ __aicore__ inline GM_ADDR TensorListAt(GM_ADDR list, uint32_t index)
     return reinterpret_cast<GM_ADDR>(addresses[index]);
 }
 
-// 解码主机参数；tilingData 包含几何、缓存地址、两层定标及偏置/激活开关。
-template <typename TilingData>
-__aicore__ inline FusedMultiConv2d::KernelArgs BuildKernelArguments(const TilingData& tilingData)
-{
-    FusedMultiConv2d::KernelArgs kernelArguments;
-
-#define FC2D_GET_FIELD(member, name) kernelArguments.geometry.member = (int)tilingData.name;
-    FC2D_FLAT_FIELDS(FC2D_GET_FIELD)
-#undef FC2D_GET_FIELD
-
-    kernelArguments.fixedShift1 = (uint8_t)tilingData.fixedShift1;
-    kernelArguments.fixedShift2 = (uint8_t)tilingData.fixedShift2;
-    kernelArguments.hasBias1 = tilingData.hasBias1 != 0;
-    kernelArguments.hasBias2 = tilingData.hasBias2 != 0;
-    kernelArguments.relu1 = tilingData.relu1 != 0;
-    kernelArguments.relu2 = tilingData.relu2 != 0;
-
-    return kernelArguments;
-}
-
 // 执行融合卷积；x/y 为输入/输出，filters/bias/scale 为两层权重/偏置/定标列表，
 // relu_weight 为预留输入，workspace 为系统工作区，tiling 为主机参数。
+// tilingData 以 const 引用整链传入执行器（不拷贝为 KernelArgs），配合
+// FORCE_TILING_CONST_PROPAGATION 使 tiling 字段可实例化为编译期常量。
 extern "C" __global__ __aicore__ void fused_multi_conv2d(GM_ADDR x, GM_ADDR filters, GM_ADDR bias, GM_ADDR scale,
                                                          GM_ADDR relu_weight, GM_ADDR y, GM_ADDR workspace,
                                                          GM_ADDR tiling)
@@ -79,8 +62,66 @@ extern "C" __global__ __aicore__ void fused_multi_conv2d(GM_ADDR x, GM_ADDR filt
         }
     }
 
-    const auto kernelArguments = BuildKernelArguments(tilingData);
+    // key 固定两层的权重分段、L0C 策略、环形不全载（bit4/5）与共载（bit6，参考
+    // conv2d_v2 SmallKernel 的场景模板拆分），K 循环内场景分支编译期折叠。
+    // 编码与 host SelectKey 严格一致：key = 1 + profileMask，profileMask 低 4 位为
+    // 分段/L0C 双槽，bit4/5 为 WEIGHT1/2_STAGED，bit6 为 CO_LOAD。
+#define FC2D_RUN_PROFILE(key, mask, w1staged, w2staged, coload)                                                  \
+    if (TILING_KEY_IS(key)) {                                                                                    \
+        FusedMultiConv2d::KernelExecutor<FusedMultiConv2d::DefaultCfg, mask, coload, w1staged, w2staged,         \
+                                         FusedMultiConv2dTilingData>                                             \
+            executor(x, filter1, bias1, filter2, bias2, dequantScale2, quantScale1, quantScale2, y, tilingData); \
+        executor.Run();                                                                                          \
+    }
+#define FC2D_RUN_RING_GROUP(profileBits)                                    \
+    FC2D_RUN_PROFILE(1 + (profileBits), (profileBits), false, false, false) \
+    FC2D_RUN_PROFILE(65 + (profileBits), (profileBits), false, false, true) \
+    FC2D_RUN_PROFILE(17 + (profileBits), (profileBits), true, false, false) \
+    FC2D_RUN_PROFILE(81 + (profileBits), (profileBits), true, false, true)  \
+    FC2D_RUN_PROFILE(33 + (profileBits), (profileBits), false, true, false) \
+    FC2D_RUN_PROFILE(97 + (profileBits), (profileBits), false, true, true)  \
+    FC2D_RUN_PROFILE(49 + (profileBits), (profileBits), true, true, false)  \
+    FC2D_RUN_PROFILE(113 + (profileBits), (profileBits), true, true, true)
+    FC2D_RUN_RING_GROUP(0)
+    FC2D_RUN_RING_GROUP(1)
+    FC2D_RUN_RING_GROUP(2)
+    FC2D_RUN_RING_GROUP(3)
+    FC2D_RUN_RING_GROUP(4)
+    FC2D_RUN_RING_GROUP(5)
+    FC2D_RUN_RING_GROUP(6)
+    FC2D_RUN_RING_GROUP(7)
+    FC2D_RUN_RING_GROUP(8)
+    FC2D_RUN_RING_GROUP(9)
+    FC2D_RUN_RING_GROUP(10)
+    FC2D_RUN_RING_GROUP(11)
+    FC2D_RUN_RING_GROUP(12)
+    FC2D_RUN_RING_GROUP(13)
+    FC2D_RUN_RING_GROUP(14)
+    FC2D_RUN_RING_GROUP(15)
+#undef FC2D_RUN_RING_GROUP
+#undef FC2D_RUN_PROFILE
+    if (TILING_KEY_IS(0)) {
+        FusedMultiConv2d::KernelExecutor<FusedMultiConv2d::DefaultCfg, -1, false, false, false,
+                                         FusedMultiConv2dTilingData>
+            executor(x, filter1, bias1, filter2, bias2, dequantScale2, quantScale1, quantScale2, y, tilingData);
+        executor.Run();
+        return;
+    }
 
-    FusedMultiConv2d::FusedMultiConv2dKernel<FusedMultiConv2d::DefaultCfg>(
-        x, filter1, bias1, filter2, bias2, dequantScale2, quantScale1, quantScale2, y, kernelArguments);
+    // ==== overlap 路径（跨 band 层间重叠）====
+    // key 256+mask：mid 区双缓冲可容纳时由 host tiling 选择此路径。
+    // conv1 band N+1 与 conv2 band N 并行，band 级 mid ping-pong 消除数据冒险。
+    // 仅整宽专用路径（nwseg==1）、landed 权重（无 ring/CO_LOAD）。
+#define FC2D_OVERLAP_DISPATCH(key, w1ring, w2ring)                                                                  \
+    if (TILING_KEY_IS(key)) {                                                                                       \
+        FusedMultiConv2d::OverlapExecutor<FusedMultiConv2d::DefaultCfg, w1ring, w2ring, FusedMultiConv2dTilingData> \
+            executor(x, filter1, bias1, filter2, bias2, dequantScale2, quantScale1, quantScale2, y, tilingData);    \
+        executor.Run();                                                                                             \
+        return;                                                                                                     \
+    }
+    FC2D_OVERLAP_DISPATCH(256, false, false)
+    FC2D_OVERLAP_DISPATCH(768, true, false)
+    FC2D_OVERLAP_DISPATCH(1280, false, true)
+    FC2D_OVERLAP_DISPATCH(1792, true, true)
+#undef FC2D_OVERLAP_DISPATCH
 }
