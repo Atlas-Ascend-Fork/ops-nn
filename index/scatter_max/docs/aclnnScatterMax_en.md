@@ -82,7 +82,7 @@ aclnnStatus aclnnScatterMax(
     <tr>
       <td>varRef</td>
       <td>Input/Output</td>
-      <td>Input varRef in the formula, the initial tensor to be updated, updated in place.</td>
+      <td>Input varRef in the formula, the initial tensor to be updated, updated in place. The strides must be contiguous; contiguous views with a storage offset are supported; broadcast views and strided views are not supported.</td>
       <td>-</td>
       <td>FLOAT16, FLOAT32, INT32, INT8, UINT8</td>
       <td>ND</td>
