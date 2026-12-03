@@ -194,19 +194,43 @@ public:
                 y4Local = outQueueY4_.AllocTensor<T_X>();
             }
             SetOverflowMode<T_Y>(0);
-            if (outQuant1Flag_) {
-                DispatchMutlScale<T_X, T_SMOOTH_SCALE>(scale1Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal,
-                                                       smoothScale1Local, y1TmpLocal, y3Local, y4Local, baseN_, realM,
-                                                       baseN_, baseNDtypeAlign_, hasSmoothScale1_, hasBeta_);
+            // Both quant paths share the same norm chain. When both are active and both carry a
+            // smooth scale, run them fused: y_base is computed once, yTmp1 and yTmp2 are produced
+            // in the same loop body, and yTmp2 is written over xOutTmpLocal (x fp32 is dead by
+            // then), so no extra UB buffer is needed.
+            // The yTmp2 aliasing is only safe when both row strides coincide, otherwise fall back.
+            // Emitting both y3 and y4 lengthens the fused loop's critical path and regresses this shape, so keep
+            // the TTTT case on the serial path.
+            bool dualFuse = (outQuant1Flag_ != 0) && (outQuant2Flag_ != 0) && hasSmoothScale1_ && hasSmoothScale2_ &&
+                            (baseNB32Align_ == baseNDtypeAlign_) && !(Y3_MODE && Y4_MODE);
+            if (dualFuse) {
+                if (hasBeta_) {
+                    ComputeMutlScaleDual<float, T_X, T_SMOOTH_SCALE, true, Y3_MODE, Y4_MODE, T_Y>(
+                        scale1Local, scale2Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal, smoothScale1Local,
+                        smoothScale2Local, y1TmpLocal, y3Local, y4Local, baseN_, realM, baseN_, baseNDtypeAlign_);
+                } else {
+                    ComputeMutlScaleDual<float, T_X, T_SMOOTH_SCALE, false, Y3_MODE, Y4_MODE, T_Y>(
+                        scale1Local, scale2Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal, smoothScale1Local,
+                        smoothScale2Local, y1TmpLocal, y3Local, y4Local, baseN_, realM, baseN_, baseNDtypeAlign_);
+                }
                 PipeBarrier<PIPE_V>();
                 ComputeMutlY(y1Local, scale1Local, y1TmpLocal, baseN_, realM);
-            }
-            if (outQuant2Flag_) {
-                DispatchMutlScale<T_X, T_SMOOTH_SCALE>(scale2Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal,
-                                                       smoothScale2Local, y1TmpLocal, y3Local, y4Local, baseN_, realM,
-                                                       baseN_, baseNDtypeAlign_, hasSmoothScale2_, hasBeta_);
-                PipeBarrier<PIPE_V>();
-                ComputeMutlY(y2Local, scale2Local, y1TmpLocal, baseN_, realM);
+                ComputeMutlY(y2Local, scale2Local, xOutTmpLocal, baseN_, realM);
+            } else {
+                if (outQuant1Flag_) {
+                    DispatchMutlScale<T_X, T_SMOOTH_SCALE>(scale1Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal,
+                                                           smoothScale1Local, y1TmpLocal, y3Local, y4Local, baseN_,
+                                                           realM, baseN_, baseNDtypeAlign_, hasSmoothScale1_, hasBeta_);
+                    PipeBarrier<PIPE_V>();
+                    ComputeMutlY(y1Local, scale1Local, y1TmpLocal, baseN_, realM);
+                }
+                if (outQuant2Flag_) {
+                    DispatchMutlScale<T_X, T_SMOOTH_SCALE>(scale2Local, xOutTmpLocal, rstdLocal, gammaLocal, betaLocal,
+                                                           smoothScale2Local, y1TmpLocal, y3Local, y4Local, baseN_,
+                                                           realM, baseN_, baseNDtypeAlign_, hasSmoothScale2_, hasBeta_);
+                    PipeBarrier<PIPE_V>();
+                    ComputeMutlY(y2Local, scale2Local, y1TmpLocal, baseN_, realM);
+                }
             }
             SetOverflowMode<T_Y>(oriOverflowMode_);
 
@@ -599,6 +623,199 @@ private:
                             yAddr + curA * baseNB8Align_ + idx * V_LENGTH / 2, vregTmp2Y, mask4Int4);
                     }
                 }
+            }
+        }
+    }
+
+    template <typename T_YB8>
+    __aicore__ inline void MulsDivFactor(RegTensor<float>& dst, RegTensor<float>& src, MaskReg& mask)
+    {
+        if constexpr (IsSameType<T_YB8, int8_t>::value) {
+            Muls(dst, src, DIV_FACTOR_INT8, mask);
+        } else if constexpr (IsSameType<T_YB8, fp8_e4m3fn_t>::value) {
+            Muls(dst, src, DIV_FACTOR_FP8E4M3FN, mask);
+        } else if constexpr (IsSameType<T_YB8, fp8_e5m2_t>::value) {
+            Muls(dst, src, DIV_FACTOR_FP8E5M2, mask);
+        } else if constexpr (IsSameType<T_YB8, hifloat8_t>::value) {
+            Muls(dst, src, DIV_FACTOR_HIFP8, mask);
+        } else if constexpr (IsSameType<T_YB8, int4b_t>::value) {
+            Muls(dst, src, DIV_FACTOR_INT4, mask);
+        }
+    }
+
+    // Fused two-path scale pass: the norm chain (x*rstd*gamma[+beta]) is computed once and reused
+    // by both smooth paths, which removes the x/gamma reload and the two norm Muls that the second
+    // serial DispatchMutlScale call pays for. yTmp2 is written over xLocal in place (x in fp32 is
+    // dead once the norm chain is done), so this needs no extra UB buffer.
+    template <typename T_XPF32, typename T_GAMMA, typename T_SMOOTHSCALE, bool HAS_BETA, bool USE_Y3, bool USE_Y4,
+              typename T_YB8>
+    __aicore__ inline void ComputeMutlScaleDual(LocalTensor<float>& scale1Local, LocalTensor<float>& scale2Local,
+                                                LocalTensor<T_XPF32>& xLocal, LocalTensor<float>& rstdLocal,
+                                                LocalTensor<T_GAMMA>& gammaLocal, LocalTensor<T_GAMMA>& betaLocal,
+                                                LocalTensor<T_SMOOTHSCALE>& smooth1Local,
+                                                LocalTensor<T_SMOOTHSCALE>& smooth2Local,
+                                                LocalTensor<float>& yTmp1Local, LocalTensor<float>& y3Local,
+                                                LocalTensor<T_X>& y4Local, uint32_t calCount, uint32_t realM,
+                                                uint64_t baseN, uint64_t baseNDtypeAlign)
+    {
+        uint16_t repeatTimes = static_cast<uint16_t>(CeilDivision(calCount, V_LENGTH));
+        uint32_t remainderM = realM / NUM_TWO * NUM_TWO;
+        uint16_t remainderLoop = static_cast<uint16_t>(realM - remainderM);
+        uint16_t headLoops = static_cast<uint16_t>(remainderM / NUM_TWO);
+        uint32_t mStride = static_cast<uint32_t>(baseNDtypeAlign);
+        uint32_t m32Stride = static_cast<uint32_t>(baseNB32Align_);
+
+        __ubuf__ T_XPF32* xAddr = (__ubuf__ T_XPF32*)xLocal.GetPhyAddr(); // in: x fp32
+        __ubuf__ float* yTmp2Addr = (__ubuf__ float*)xLocal.GetPhyAddr(); // out: yTmp2, same buffer
+        __ubuf__ float* rstdAddr = (__ubuf__ float*)rstdLocal.GetPhyAddr();
+        __ubuf__ T_GAMMA* gammaAddr = (__ubuf__ T_GAMMA*)gammaLocal.GetPhyAddr();
+        __ubuf__ T_GAMMA* betaAddr;
+        if constexpr (HAS_BETA) {
+            betaAddr = (__ubuf__ T_GAMMA*)betaLocal.GetPhyAddr();
+        }
+        __ubuf__ T_SMOOTHSCALE* smooth1Addr = (__ubuf__ T_SMOOTHSCALE*)smooth1Local.GetPhyAddr();
+        __ubuf__ T_SMOOTHSCALE* smooth2Addr = (__ubuf__ T_SMOOTHSCALE*)smooth2Local.GetPhyAddr();
+        __ubuf__ float* scale1Addr = (__ubuf__ float*)scale1Local.GetPhyAddr();
+        __ubuf__ float* scale2Addr = (__ubuf__ float*)scale2Local.GetPhyAddr();
+        __ubuf__ float* yTmp1Addr = (__ubuf__ float*)yTmp1Local.GetPhyAddr();
+        __ubuf__ float* y3Addr;
+        if constexpr (USE_Y3) {
+            y3Addr = (__ubuf__ float*)y3Local.GetPhyAddr();
+        }
+        __ubuf__ T_X* y4Addr;
+        if constexpr (USE_Y4) {
+            y4Addr = (__ubuf__ T_X*)y4Local.GetPhyAddr();
+        }
+
+        __VEC_SCOPE__
+        {
+            RegTensor<float> rstdReg, rstdRegOne, scaleReg, scaleRegOne, scaleRegTwo, scaleRegTwoOne;
+            RegTensor<float> xRegFp32, xRegFp32One, yReg, yRegOne;
+            RegTensor<float> gammaRegFp32, betaRegFp32, smoothRegFp32;
+            MaskReg maskRegFull = CreateMask<float, MaskPattern::ALL>();
+            MaskReg maskRegOne = CreateMask<float, MaskPattern::VL1>();
+            MaskReg maskReg;
+
+            for (uint16_t curA = 0; curA < headLoops; curA++) {
+                Duplicate(scaleReg, static_cast<float>(-INFINITY), maskRegFull);
+                Duplicate(scaleRegOne, static_cast<float>(-INFINITY), maskRegFull);
+                Duplicate(scaleRegTwo, static_cast<float>(-INFINITY), maskRegFull);
+                Duplicate(scaleRegTwoOne, static_cast<float>(-INFINITY), maskRegFull);
+                LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdReg, rstdAddr + curA * NUM_TWO);
+                LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdRegOne, rstdAddr + NUM_ONE + curA * NUM_TWO);
+                uint32_t sregElewiseNum = calCount;
+                for (uint16_t idx = 0; idx < repeatTimes; idx++) {
+                    maskReg = UpdateMask<float>(sregElewiseNum);
+                    NormCommon::LoadCastRegVF(xRegFp32, xAddr + curA * NUM_TWO * mStride, idx, maskReg);
+                    NormCommon::LoadCastRegVF(xRegFp32One, xAddr + (curA * NUM_TWO + NUM_ONE) * mStride, idx, maskReg);
+                    NormCommon::LoadCastRegVF(gammaRegFp32, gammaAddr, idx, maskReg);
+                    if constexpr (HAS_BETA) {
+                        NormCommon::LoadCastRegVF(betaRegFp32, betaAddr, idx, maskReg);
+                    }
+                    Mul(xRegFp32, xRegFp32, rstdReg, maskReg);
+                    Mul(xRegFp32One, xRegFp32One, rstdRegOne, maskReg);
+                    {
+                        // Round the gamma product before adding beta; quantization can amplify cancellation residuals.
+                        Mul(xRegFp32, xRegFp32, gammaRegFp32, maskReg);
+                        Mul(xRegFp32One, xRegFp32One, gammaRegFp32, maskReg);
+                        if constexpr (USE_Y3) {
+                            StoreRegForDtype<float>(y3Addr + curA * NUM_TWO * m32Stride, xRegFp32, maskReg,
+                                                    idx * V_LENGTH);
+                            StoreRegForDtype<float>(y3Addr + (curA * NUM_TWO + NUM_ONE) * m32Stride, xRegFp32One,
+                                                    maskReg, idx * V_LENGTH);
+                        }
+                        if constexpr (USE_Y4) {
+                            StoreRegForDtype<T_X>(y4Addr + curA * NUM_TWO * mStride, xRegFp32, maskReg, idx * V_LENGTH);
+                            StoreRegForDtype<T_X>(y4Addr + (curA * NUM_TWO + NUM_ONE) * mStride, xRegFp32One, maskReg,
+                                                  idx * V_LENGTH);
+                        }
+                        if constexpr (HAS_BETA) {
+                            Add(xRegFp32, xRegFp32, betaRegFp32, maskReg);
+                            Add(xRegFp32One, xRegFp32One, betaRegFp32, maskReg);
+                        }
+                    }
+                    // path 1: y1 = y * smooth1
+                    NormCommon::LoadCastRegVF(smoothRegFp32, smooth1Addr, idx, maskReg);
+                    Mul(yReg, xRegFp32, smoothRegFp32, maskReg);
+                    Mul(yRegOne, xRegFp32One, smoothRegFp32, maskReg);
+                    StoreAlign<float>(yTmp1Addr + curA * NUM_TWO * m32Stride + idx * V_LENGTH, yReg, maskReg);
+                    StoreAlign<float>(yTmp1Addr + (curA * NUM_TWO + NUM_ONE) * m32Stride + idx * V_LENGTH, yRegOne,
+                                      maskReg);
+                    Abs(yReg, yReg, maskReg);                            // VF abs is zeroing mode
+                    Abs(yRegOne, yRegOne, maskReg);                      // VF abs is zeroing mode
+                    Max(scaleReg, scaleReg, yReg, maskRegFull);          // Using full mask
+                    Max(scaleRegOne, scaleRegOne, yRegOne, maskRegFull); // Using full mask
+                    // path 2: y2 = y * smooth2, written over xLocal (x is dead after the norm chain)
+                    NormCommon::LoadCastRegVF(smoothRegFp32, smooth2Addr, idx, maskReg);
+                    Mul(yReg, xRegFp32, smoothRegFp32, maskReg);
+                    Mul(yRegOne, xRegFp32One, smoothRegFp32, maskReg);
+                    StoreAlign<float>(yTmp2Addr + curA * NUM_TWO * m32Stride + idx * V_LENGTH, yReg, maskReg);
+                    StoreAlign<float>(yTmp2Addr + (curA * NUM_TWO + NUM_ONE) * m32Stride + idx * V_LENGTH, yRegOne,
+                                      maskReg);
+                    Abs(yReg, yReg, maskReg);                                  // VF abs is zeroing mode
+                    Abs(yRegOne, yRegOne, maskReg);                            // VF abs is zeroing mode
+                    Max(scaleRegTwo, scaleRegTwo, yReg, maskRegFull);          // Using full mask
+                    Max(scaleRegTwoOne, scaleRegTwoOne, yRegOne, maskRegFull); // Using full mask
+                }
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleReg, scaleReg, maskRegFull);
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleRegOne, scaleRegOne, maskRegFull);
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleRegTwo, scaleRegTwo, maskRegFull);
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleRegTwoOne, scaleRegTwoOne, maskRegFull);
+                MulsDivFactor<T_YB8>(scaleReg, scaleReg, maskRegOne);
+                MulsDivFactor<T_YB8>(scaleRegOne, scaleRegOne, maskRegOne);
+                MulsDivFactor<T_YB8>(scaleRegTwo, scaleRegTwo, maskRegOne);
+                MulsDivFactor<T_YB8>(scaleRegTwoOne, scaleRegTwoOne, maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale1Addr + curA * NUM_TWO, scaleReg, maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale1Addr + curA * NUM_TWO + NUM_ONE, scaleRegOne,
+                                                                     maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale2Addr + curA * NUM_TWO, scaleRegTwo,
+                                                                     maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale2Addr + curA * NUM_TWO + NUM_ONE,
+                                                                     scaleRegTwoOne, maskRegOne);
+            }
+            for (uint16_t curA = 0; curA < remainderLoop; curA++) {
+                Duplicate(scaleReg, static_cast<float>(-INFINITY), maskRegFull);
+                Duplicate(scaleRegTwo, static_cast<float>(-INFINITY), maskRegFull);
+                LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdReg, rstdAddr + remainderM);
+                uint32_t sregElewiseNum = calCount;
+                for (uint16_t idx = 0; idx < repeatTimes; idx++) {
+                    maskReg = UpdateMask<float>(sregElewiseNum);
+                    NormCommon::LoadCastRegVF(xRegFp32, xAddr + remainderM * mStride, idx, maskReg);
+                    NormCommon::LoadCastRegVF(gammaRegFp32, gammaAddr, idx, maskReg);
+                    if constexpr (HAS_BETA) {
+                        NormCommon::LoadCastRegVF(betaRegFp32, betaAddr, idx, maskReg);
+                    }
+                    Mul(xRegFp32, xRegFp32, rstdReg, maskReg);
+                    {
+                        // Round the gamma product before adding beta; quantization can amplify cancellation residuals.
+                        Mul(xRegFp32, xRegFp32, gammaRegFp32, maskReg);
+                        if constexpr (USE_Y3) {
+                            StoreRegForDtype<float>(y3Addr + remainderM * m32Stride, xRegFp32, maskReg, idx * V_LENGTH);
+                        }
+                        if constexpr (USE_Y4) {
+                            StoreRegForDtype<T_X>(y4Addr + remainderM * mStride, xRegFp32, maskReg, idx * V_LENGTH);
+                        }
+                        if constexpr (HAS_BETA) {
+                            Add(xRegFp32, xRegFp32, betaRegFp32, maskReg);
+                        }
+                    }
+                    NormCommon::LoadCastRegVF(smoothRegFp32, smooth1Addr, idx, maskReg);
+                    Mul(yReg, xRegFp32, smoothRegFp32, maskReg);
+                    StoreAlign<float>(yTmp1Addr + remainderM * m32Stride + idx * V_LENGTH, yReg, maskReg);
+                    Abs(yReg, yReg, maskReg);                   // VF abs is zeroing mode
+                    Max(scaleReg, scaleReg, yReg, maskRegFull); // Using full mask
+                    NormCommon::LoadCastRegVF(smoothRegFp32, smooth2Addr, idx, maskReg);
+                    Mul(yReg, xRegFp32, smoothRegFp32, maskReg);
+                    StoreAlign<float>(yTmp2Addr + remainderM * m32Stride + idx * V_LENGTH, yReg, maskReg);
+                    Abs(yReg, yReg, maskReg);                         // VF abs is zeroing mode
+                    Max(scaleRegTwo, scaleRegTwo, yReg, maskRegFull); // Using full mask
+                }
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleReg, scaleReg, maskRegFull);
+                Reduce<AscendC::Reg::ReduceType::MAX>(scaleRegTwo, scaleRegTwo, maskRegFull);
+                MulsDivFactor<T_YB8>(scaleReg, scaleReg, maskRegOne);
+                MulsDivFactor<T_YB8>(scaleRegTwo, scaleRegTwo, maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale1Addr + remainderM, scaleReg, maskRegOne);
+                StoreAlign<float, StoreDist::DIST_FIRST_ELEMENT_B32>(scale2Addr + remainderM, scaleRegTwo, maskRegOne);
             }
         }
     }
