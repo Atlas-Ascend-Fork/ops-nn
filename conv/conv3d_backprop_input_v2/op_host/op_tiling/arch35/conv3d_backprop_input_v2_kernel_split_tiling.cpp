@@ -1004,7 +1004,7 @@ void Conv3DDXV2KernelSplitTiling::BalanceBaseMForKernelSplit(L0TilingParams& l0P
 
     // 候选 baseM: master 值 + 逐档折半 + 逐档加倍(覆盖"核吃不满"与"waves>=2"两类场景)
     std::vector<uint32_t> cands;
-    auto addCand = [&](uint64_t v) {
+    auto addCand = [m0, baseMCap, &cands](uint64_t v) {
         if (v < m0 || v > baseMCap || (v % m0) != 0) {
             return;
         }
