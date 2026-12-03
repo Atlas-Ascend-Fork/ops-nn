@@ -157,18 +157,31 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::Init(const int64_t coreN
                 OP_LOGE(context_->GetNodeName(), "Failed to get or check attribute value."), return ge::GRAPH_FAILED);
 
     offsetValueDim_ = isModulated_ ? POINT_WEIGHT_SIZE : POINT_NOT_WEIGHT_SIZE;
-    deformableGroups_ = offsetChannel_ / (dimKh_ * dimKw_ * offsetValueDim_);
+    int64_t offsetChannelPerGroup = dimKh_ * dimKw_ * offsetValueDim_;
+    OP_CHECK_IF(offsetChannelPerGroup <= 0,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context_->GetNodeName(), "ksize, offsets and modulated",
+                    ("offsetChannelPerGroup:" + std::to_string(offsetChannelPerGroup)).c_str(),
+                    "ksizeH * ksizeW * valueDim must be greater than 0"),
+                return ge::GRAPH_FAILED);
+    deformableGroups_ = offsetChannel_ / offsetChannelPerGroup;
     OP_CHECK_IF(
-        strideH_ == 0 || strideW_ == 0,
+        strideH_ <= 0 || strideW_ <= 0,
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             context_->GetNodeName(), "strides",
             ("[" + std::to_string(stridesData_[0]) + ", " + std::to_string(stridesData_[1]) + ", " +
              std::to_string(stridesData_[2]) + ", " + std::to_string(stridesData_[3]) + "]")
                 .c_str(),
-            "H and W dimension of strides must NOT be 0. "
+            "H and W dimension of strides must be greater than 0. "
             "(The third dimension of stride is H dimension and the last dimension is W dimension in NCHW format; "
             "the second dimension of stride is H dimension and the third dimension is W dimension in NHWC format)"),
         return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dilationH_ <= 0 || dilationW_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context_->GetNodeName(), "dilations",
+                    ("[" + std::to_string(dilationH_) + ", " + std::to_string(dilationW_) + "]").c_str(),
+                    "H and W dimension of dilations must be greater than 0"),
+                return ge::GRAPH_FAILED);
     // conved img
     imgOutHeight_ = static_cast<int64_t>(
         (imgHeight_ + padsHeightUp_ + padsHeightDown_ - (dilationH_ * (dimKh_ - 1) + 1)) / strideH_ + 1);
@@ -204,6 +217,20 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::GetinputInfoAndCheck()
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "offsets",
                                   ge::TypeUtils::DataTypeToSerialString(offsetsDType).c_str(), "fp32, fp16 or bf16"),
         return ge::GRAPH_FAILED);
+    auto gradDescPtr = context_->GetInputDesc(INPUT_GRAD_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, gradDescPtr);
+    auto gradDType = gradDescPtr->GetDataType();
+    auto xDescPtr = context_->GetInputDesc(INPUT_X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, xDescPtr);
+    auto xDType = xDescPtr->GetDataType();
+    OP_CHECK_IF((gradDType != offsetsDType) || (xDType != offsetsDType),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "grad, x and offsets",
+                                                       (ge::TypeUtils::DataTypeToSerialString(gradDType) + ", " +
+                                                        ge::TypeUtils::DataTypeToSerialString(xDType) + " and " +
+                                                        ge::TypeUtils::DataTypeToSerialString(offsetsDType))
+                                                           .c_str(),
+                                                       "The dtypes of grad, x and offsets must be same"),
+                return ge::GRAPH_FAILED);
     auto inputOffset = context_->GetInputShape(INPUT_OFFSET_INDEX);
     OP_CHECK_IF(inputOffset == nullptr, OP_LOGE(context_->GetNodeName(), "Get input offset failed"),
                 return ge::GRAPH_FAILED);
@@ -275,6 +302,18 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::GetOutputInfoAndCheck(
                                                    .c_str(),
                                                "The dtypes of grad_offsets and grad_x must be same"),
         return ge::GRAPH_FAILED);
+    auto inputGradDescPtr = context_->GetInputDesc(INPUT_GRAD_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, inputGradDescPtr);
+    auto inputGradDType = inputGradDescPtr->GetDataType();
+    OP_CHECK_IF(
+        (outGradOffsetsType != inputGradDType) || (outputGradXDataType != inputGradDType),
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "grad_x, grad_offsets and grad",
+                                               (ge::TypeUtils::DataTypeToSerialString(outputGradXDataType) + ", " +
+                                                ge::TypeUtils::DataTypeToSerialString(outGradOffsetsType) + " and " +
+                                                ge::TypeUtils::DataTypeToSerialString(inputGradDType))
+                                                   .c_str(),
+                                               "The dtypes of grad_x and grad_offsets must be same as grad"),
+        return ge::GRAPH_FAILED);
     deformableOffsetsGradOffset.gradOffsetsBatchNum = outputGradOffsetsShape_.GetDim(LIST_INDEX_0);
     deformableOffsetsGradOffset.gradOffsetsImgOutHeight = outputGradOffsetsShape_.GetDim(LIST_INDEX_1);
     deformableOffsetsGradOffset.gradOffsetsImgOutWidth = outputGradOffsetsShape_.GetDim(LIST_INDEX_2);
@@ -337,7 +376,15 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::GetAttrInfoAndCheck()
     padsWidthRight_ = padsData[LIST_INDEX_3];
     dimKh_ = ksizesData[LIST_INDEX_0];
     dimKw_ = ksizesData[LIST_INDEX_1];
-    const string dataFormat = string(attrs->GetAttrPointer<char>(DATA_FORMAT_INDEX));
+    OP_CHECK_IF(dimKh_ <= 0 || dimKw_ <= 0,
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context_->GetNodeName(), "ksize",
+                    ("[" + std::to_string(dimKh_) + ", " + std::to_string(dimKw_) + "]").c_str(),
+                    "The H and W dimensions of ksize must be greater than 0"),
+                return ge::GRAPH_FAILED);
+    auto dataFormatPtr = attrs->GetAttrPointer<char>(DATA_FORMAT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, dataFormatPtr);
+    const string dataFormat = string(dataFormatPtr);
     OP_CHECK_IF(UpdateStrideAndDilationByFormat(context_, dataFormat, stridesData, dilatesData) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context_->GetNodeName(), "Get stride or dilation failed."), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
@@ -400,9 +447,21 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::GetParameterAndCheck(
     OP_CHECK_IF(imgChannel_ <= 0, OP_LOGE(context_->GetNodeName(), "Img channel must be greater than 0"),
                 return ge::GRAPH_FAILED);
 
+    int64_t offsetChannelPerGroup = dimKh_ * dimKw_ * offsetValueDim_;
+    OP_CHECK_IF(
+        deformableGroups_ <= 0 || offsetChannelPerGroup <= 0 || (offsetChannel_ % offsetChannelPerGroup) != 0,
+        OP_LOGE(context_->GetNodeName(), "Offsets channel %ld must be divisible by ksizeH * ksizeW * valueDim (%ld)",
+                offsetChannel_, offsetChannelPerGroup),
+        return ge::GRAPH_FAILED);
+
     OP_CHECK_IF(deformableGroupsAttr_ != deformableGroups_,
                 OP_LOGE(context_->GetNodeName(), "Deformable groups attr: %u is invalid when deformableGroups is %u",
                         deformableGroupsAttr_, deformableGroups_),
+                return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF((imgChannel_ % deformableGroupsAttr_) != 0,
+                OP_LOGE(context_->GetNodeName(), "Img channel %ld must be divisible by deformableGroups %ld",
+                        imgChannel_, deformableGroupsAttr_),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(deformableOffsetsGradOffset.gradOffsetsImgOutHeight != offsetHeight_,
