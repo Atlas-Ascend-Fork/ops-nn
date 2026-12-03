@@ -35,7 +35,7 @@
 aclnnStatus aclnnSoftsignBackwardGetWorkspaceSize(
   const aclTensor  *gradients,
   const aclTensor  *features,
-  const aclTensor  *output,
+  const aclTensor  *out,
   uint64_t         *workspaceSize,
   aclOpExecutor    **executor)
 ```
@@ -95,7 +95,7 @@ aclnnStatus aclnnSoftsignBackward(
       <td>√</td>
     </tr>
     <tr>
-      <td>output（const&nbsp;aclTensor*）</td>
+      <td>out（const&nbsp;aclTensor*）</td>
       <td>输出</td>
       <td>表示计算得到的梯度输出张量，对应公式中output。</td>
       <td><ul><li>不支持空Tensor。</li><li>数据类型需要与输入的数据类型一致。</li><li>shape需要与输入的shape相同。</li></ul></td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnSoftsignBackward(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>gradients、features、output存在空指针。</td>
+      <td>gradients、features、out存在空指针。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>

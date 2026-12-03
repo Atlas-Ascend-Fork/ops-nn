@@ -59,7 +59,7 @@
     <td>ND</td>
   </tr>
   <tr>
-    <td>output</td>
+    <td>out</td>
     <td>输出</td>
     <td>计算得到的梯度输出张量，对应公式中的output。shape与输入相同，数据类型与输入一致。</td>
     <td>FLOAT、FLOAT16、BFLOAT16</td>
