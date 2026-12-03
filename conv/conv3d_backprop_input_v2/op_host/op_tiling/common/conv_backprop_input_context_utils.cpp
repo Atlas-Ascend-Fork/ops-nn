@@ -1895,11 +1895,11 @@ bool Conv3DBackpropInputParseFunc(gert::TilingContext* context, optiling::OpType
 
 bool IsSocVersionFuse(const gert::TilingContext* context)
 {
-    const auto op_name = context->GetNodeName();
     if (context == nullptr) {
-        CUBE_INNER_ERR_REPORT(op_name, "context is null");
+        CUBE_INNER_ERR_REPORT("Conv3DBackpropInputV2", "context is null");
         return false;
     }
+    const auto op_name = context->GetNodeName();
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
     if (platformInfo == nullptr) {
         CUBE_INNER_ERR_REPORT(op_name, "platformInfoPtr is null");

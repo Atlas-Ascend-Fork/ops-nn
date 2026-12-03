@@ -120,11 +120,11 @@ float BinaryCrossEntropyGradTiling::CalcMeanCof()
 
 ge::graphStatus BinaryCrossEntropyGradTiling::DoOpTiling()
 {
-    OP_LOGD(context_->GetNodeName(), "BinaryCrossEntropyGradTiling RunTiling enter.");
     if (context_ == nullptr) {
         OP_LOGE("BinaryCrossEntropyGrad", "Tiling context is null");
         return ge::GRAPH_FAILED;
     }
+    OP_LOGD(context_->GetNodeName(), "BinaryCrossEntropyGradTiling RunTiling enter.");
 
     // check input dtype
     OP_CHECK_IF(CalcInputDtype() == ge::GRAPH_FAILED,

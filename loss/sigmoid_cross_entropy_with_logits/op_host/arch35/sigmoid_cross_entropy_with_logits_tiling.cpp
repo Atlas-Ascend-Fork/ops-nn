@@ -158,11 +158,11 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::DoElewiseTiling()
 
 ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::RunTiling()
 {
-    OP_LOGD(tilingContext_->GetNodeName(), "RunTiling enter.");
     if (tilingContext_ == nullptr) {
         OP_LOGE("SigmoidCrossEntropyWithLogits", "Get nullptr while obtaining tilingContext_.");
         return ge::GRAPH_FAILED;
     }
+    OP_LOGD(tilingContext_->GetNodeName(), "RunTiling enter.");
 
     OP_CHECK_IF(CalcInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_->GetNodeName(), "CalcInputDtype failed."),
                 return ge::GRAPH_FAILED);

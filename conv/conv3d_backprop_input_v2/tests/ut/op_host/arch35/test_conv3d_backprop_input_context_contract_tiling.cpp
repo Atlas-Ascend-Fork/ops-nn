@@ -68,4 +68,12 @@ TEST(GetFusionModeA5Contract, NonExtendBypassesAttributeAccess)
                                              optiling::OpTypeV2::kConv3DBackpropInputV2));
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+TEST(GetFusionModeA5Contract, IsSocVersionFuseNullContextReturnsFalse)
+{
+    FusionContractErrorScope errors;
+    EXPECT_FALSE(Ops::NN::Conv::IsSocVersionFuse(nullptr));
+    gert::TilingContext emptyContext{};
+    EXPECT_FALSE(Ops::NN::Conv::IsSocVersionFuse(&emptyContext));
+}
 } // namespace
