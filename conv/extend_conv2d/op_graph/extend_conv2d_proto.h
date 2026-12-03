@@ -28,7 +28,7 @@ namespace ge {
 * With the format "NCHW" which shape is [out_channels, in_channels / groups, kernel_h, kernel_w].
 * @li bias: An optional 1D tensor of additive biases to the outputs.
 * The data is stored in the order of: [out_channels].
-* @li offset: An optional quantitative offset tensor. Reserved.
+* @li offset_w: An optional quantitative offset tensor. Reserved.
 * @li scale0: An optional 1D tensor. Quantization/dequantization/weighting parameter corresponding to
 * the first output, which is of the channelwise type.
 * @li relu_weight0: An optional 1D tensor. Indicates the relu slope parameter corresponding to the
@@ -152,7 +152,7 @@ namespace ge {
 * x/filter/bias/offset_w/scale0/relu_weight0/clip_value0/scale1/relu_weight1/clip_value1/y shape exceeds max
 * 1000000 (except that the W-axis dimensions, i.e. the w of x, the kernel_w
 * of filter and the w of y, support up to 10000000), the product of each
-* dimension of x/filter/bias/scale/offset/y
+* dimension of x/filter/bias/scale/offset_w/y
 * shape exceeds max int32(2147483647) or the value of strides/pads/dilations/offset_x
 * exceeds the range in the above table, the correctness of the operator cannot be guaranteed.
 *\n
