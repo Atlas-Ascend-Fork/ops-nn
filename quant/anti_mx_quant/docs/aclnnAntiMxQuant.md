@@ -31,7 +31,7 @@
   X_{dq} = X_q \times 2^{sf - bias}
   $$
 
-  - 其中 $sf$ 是缩放因子，由输入mxscale提供；$bias$ 是指数位的偏移，对于FLOAT8_E8M0格式，$bias = 127$ ；$X_q$ 是量化得到的FLOAT4/FLOAT8张量；$X_{dq}$ 是反量化得到的FLOAT16/BFLOAT16/FLOAT32张量。
+  - 其中 $sf$ 是缩放因子，由输入mxscale提供；$bias$ 是指数位的偏移，对于FLOAT8_E8M0格式，$bias = 127$；$X_q$ 是量化得到的FLOAT4/FLOAT8张量；$X_{dq}$ 是反量化得到的FLOAT16/BFLOAT16/FLOAT32张量。
 
 ## 函数原型
 
@@ -94,7 +94,7 @@ aclnnStatus aclnnAntiMxQuant(
     <tr>
       <td>mxscale (aclTensor*)</td>
       <td>输入</td>
-      <td>调用DynamicMxQuant计算得到的量化尺度。对应公式中的sf。</td>
+      <td>调用DynamicMxQuant计算得到的缩放因子。对应公式中的sf。</td>
       <td><ul><li>仅当x为空Tensor时允许为空Tensor，其余情况不支持空Tensor（shape中含0维），返回161002。</li><li>shape需满足约束说明中的公式。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
@@ -129,7 +129,7 @@ aclnnStatus aclnnAntiMxQuant(
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>1-7</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -197,11 +197,6 @@ aclnnStatus aclnnAntiMxQuant(
   </tr>
   <tr>
     <td>仅x、mxscale、y中的部分输入为空Tensor。</td>
-  </tr>
-  <tr>
-    <td rowspan="1">ACLNN_ERR_RUNTIME_ERROR</td>
-    <td rowspan="1">361001</td>
-    <td>当前平台不在支持的平台范围内。</td>
   </tr>
   </tbody></table>
 

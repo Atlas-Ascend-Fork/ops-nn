@@ -96,7 +96,7 @@ aclnnStatus aclnnAntiMxQuant(
     <tr>
       <td>mxscale (aclTensor*)</td>
       <td>Input</td>
-      <td>Quantization scale computed by calling DynamicMxQuant. Corresponds to sf in the formula.</td>
+      <td>Scaling factor computed by calling DynamicMxQuant. Corresponds to sf in the formula.</td>
       <td><ul><li>Empty tensors are allowed only when x is an empty tensor. Otherwise, empty tensors (shapes containing a 0 dimension) are not supported and 161002 is returned.</li><li>The shape must satisfy the formula in Constraints.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnAntiMxQuant(
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1-7</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -199,11 +199,6 @@ aclnnStatus aclnnAntiMxQuant(
   </tr>
   <tr>
     <td>Only some of x, mxscale, and y are empty tensors.</td>
-  </tr>
-  <tr>
-    <td rowspan="1">ACLNN_ERR_RUNTIME_ERROR</td>
-    <td rowspan="1">361001</td>
-    <td>The current platform is not within the range of supported platforms.</td>
   </tr>
   </tbody></table>
 

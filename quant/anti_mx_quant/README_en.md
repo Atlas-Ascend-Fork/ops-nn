@@ -53,7 +53,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>mxscale</td>
       <td>Input</td>
-      <td>Quantization scale obtained through DynamicMxQuant computation.</td>
+      <td>Scaling factor obtained through DynamicMxQuant computation.</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>

@@ -51,7 +51,7 @@
     <tr>
       <td>mxscale</td>
       <td>输入</td>
-      <td>调用DynamicMxQuant计算得到的量化尺度。</td>
+      <td>调用DynamicMxQuant计算得到的缩放因子。</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>
