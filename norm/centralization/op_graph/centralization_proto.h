@@ -23,7 +23,7 @@ namespace ge {
  * @brief Computes Centralization. result = x - mean(x, axes).
  *
  * @par Inputs:
- * x: An ND tensor of type float16 or float32, with rank in [1, 8].
+ * x: An ND tensor of type float16 or float32 with at least one dimension.
  *
  * @par Attributes:
  * axes: The dimensions to reduce, in the range [-rank(x), rank(x)). Negative dimensions are accepted.

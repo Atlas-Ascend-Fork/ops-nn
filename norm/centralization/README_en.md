@@ -25,7 +25,7 @@ $$
 
 | Name | Input/Output/Attribute | Description | Data type | Data format |
 | :--- | :--- | :--- | :--- | :--- |
-| `x` | Input | Tensor to center, with rank 1 to 8. | FLOAT, FLOAT16 | ND |
+| `x` | Input | Tensor to center, with at least one dimension. | FLOAT, FLOAT16 | ND |
 | `y` | Output | Centered tensor with the same shape and data type as `x`. | FLOAT, FLOAT16 | ND |
 | `axes` | Attribute (optional in GE graphs) | List of reduction axes. Each axis must be in `[-rank(x), rank(x))`. Repeated axes count once. GE graphs use the last axis by default when this attribute is omitted. | LIST_INT | - |
 
@@ -33,7 +33,9 @@ When `axes=[]` is passed explicitly, the output is zero for each finite input el
 
 ## Constraints
 
-- <term>Ascend 950PR&950DT products</term> support empty tensors and allow dynamic shapes or ranks at graph construction. All input dimensions must be known at execution time.
+- On <term>Ascend 950PR&950DT products</term> with CANN 9.3.0, online compilation (JIT) accepts inputs with up to eight dimensions. Use the precompiled operator for inputs with nine or more dimensions. For inputs with 26 or more dimensions, also specify the full input shape when building the graph.
+- To run a static graph with an input of 26 or more dimensions, call `CompileGraph`, then pass an empty output vector to `RunGraphWithStreamAsync` so GE allocates and returns the output tensor with its full shape. The tensor descriptor returned by synchronous `ge::Session::RunGraph` preserves only the first 25 dimension sizes.
+- <term>Ascend 950PR&950DT products</term> support empty tensors and dynamic graphs. All input dimensions must be known at execution time. With CANN 9.3.0, an input whose rank is first determined at execution must have fewer than 25 dimensions.
 
 ## Invocation Description
 

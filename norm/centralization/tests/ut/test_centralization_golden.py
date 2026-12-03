@@ -42,6 +42,20 @@ class TestCentralizationGolden(unittest.TestCase):
         np.testing.assert_array_equal(golden(x, axes=[-1, np.int32(1)])[0], expected)
         np.testing.assert_array_equal(golden(x, axes=[-2])[0], [[-1.5] * 3, [1.5] * 3])
 
+    def test_high_rank_axes(self):
+        for rank in (9, 26):
+            with self.subTest(rank=rank):
+                shape = (2, 3) + (1,) * (rank - 3) + (4,)
+                x = np.arange(24, dtype=np.float32).reshape(shape)
+                axes = [1, rank - 1, -1]
+                expected = x - x.mean(axis=(1, -1), keepdims=True)
+                np.testing.assert_array_equal(golden(x, axes=axes)[0], expected)
+                compose = PLUGIN["CentralizationSpec"].third_party["torch"](axes=axes)
+                (actual,) = compose(torch.from_numpy(x))
+                np.testing.assert_array_equal(actual.numpy(), expected)
+                with self.assertRaises(ValueError):
+                    golden(x, axes=[rank])
+
     def test_tf_e2e_axes(self):
         tf_golden = PLUGIN[PLUGIN["__spec__"][TF_API]].golden
         x = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
@@ -64,9 +78,8 @@ class TestCentralizationGolden(unittest.TestCase):
             tf_golden(x, (-2.0,))
 
     def test_input_domain_and_promote(self):
-        for shape in ((), (1,) * 9):
-            with self.subTest(shape=shape), self.assertRaises(ValueError):
-                golden(np.zeros(shape, dtype=np.float32))
+        with self.assertRaises(ValueError):
+            golden(np.zeros((), dtype=np.float32))
         for dtype in (np.int32, np.bool_, np.float64):
             with self.subTest(dtype=dtype), self.assertRaises(TypeError):
                 golden(np.ones(3, dtype=dtype))

@@ -62,6 +62,24 @@ __simd_callee__ inline void AddWithResidual(AscendC::Reg::RegTensor<float>& sum,
     sum = next;
 }
 
+// Fold the correction into the high part without discarding the new rounding residual.
+__simd_callee__ inline void RenormalizeFiniteSum(AscendC::Reg::RegTensor<float>& sum,
+                                                 AscendC::Reg::RegTensor<float>& correction,
+                                                 AscendC::Reg::MaskReg& active)
+{
+    using namespace AscendC::Reg;
+    RegTensor<float> combined = sum;
+    RegTensor<float> error;
+    RegTensor<float> magnitude;
+    MaskReg finite;
+    Duplicate(error, 0.0f, active);
+    AddWithResidual(combined, error, correction, active);
+    Abs(magnitude, combined, active);
+    Compares<float, CMPMODE::LE>(finite, magnitude, 0x1.fffffep127f, active);
+    Select(sum, combined, sum, finite);
+    Select(correction, error, correction, finite);
+}
+
 // Retain the rounding residual of x - meanHi until the low part of the mean is subtracted.
 __simd_callee__ inline void SubtractMeanWithResidual(AscendC::Reg::RegTensor<float>& value,
                                                      AscendC::Reg::RegTensor<float>& negativeHi,

@@ -13,9 +13,53 @@
 """On-device regression tests for compensated means and independent reduction groups."""
 
 import importlib
+import multiprocessing
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
+
+
+class TestCentralizationHighRank(unittest.TestCase):
+    @staticmethod
+    def _check_overflow_residual():
+        import npu_device
+        import tensorflow as tf
+
+        npu_device.global_options().jit_compile = "false"
+        npu_device.open().as_default()
+        op = importlib.import_module("npu_device.npu_device").gen_npu_ops.Centralization
+        axes = (0, 2, 4, 6, 8)
+
+        @tf.function(autograph=False)
+        def centralize(x):
+            return op(x=x, axes=list(axes))
+
+        group = np.zeros(32, dtype=np.float32)
+        peak = 2.0**127
+        middle = 2.0**101
+        group[[0, 16, 17, 18, 19, 20, 21]] = [
+            peak,
+            peak,
+            middle,
+            2.0**76,
+            -middle,
+            -peak,
+            -peak,
+        ]
+        # Repeat the same group along the four kept axes.
+        x = np.broadcast_to(group.reshape((2, 1) * 4 + (2,)), (2,) * 9).copy()
+        # The two large pairs and the middle pair cancel. The exact mean is 2**76 / 32.
+        expected = (x.astype(np.float64) - 2.0**71).astype(np.float32)
+        actual = centralize(x).numpy()
+        np.testing.assert_array_equal(actual.view(np.uint32), expected.view(np.uint32))
+
+    def test_high_rank_overflow_preserves_residual(self):
+        # A fresh process configures the precompiled operator before the TF adapter opens the device.
+        with ProcessPoolExecutor(
+            max_workers=1, mp_context=multiprocessing.get_context("spawn")
+        ) as worker:
+            worker.submit(self._check_overflow_residual).result()
 
 
 class TestCentralizationNumerics(unittest.TestCase):

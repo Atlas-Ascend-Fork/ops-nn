@@ -18,8 +18,8 @@ import numpy as np
 
 
 def _normalized_axes(axes, rank):
-    if not 1 <= rank <= 8:
-        raise ValueError(f"x rank must be in [1, 8], got {rank}")
+    if rank < 1:
+        raise ValueError(f"x rank must be positive, got {rank}")
     if axes is None:
         return (rank - 1,)
     if not isinstance(axes, (list, tuple, np.ndarray)) or np.ndim(axes) != 1:

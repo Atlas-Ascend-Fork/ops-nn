@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include "register/op_impl_registry.h"
 #include "infershape_test_util.h"
+#include "infer_shape_context_faker.h"
 #include "infer_shaperange_context_faker.h"
 #include "op_common/op_host/util/shape_util.h"
 #include "ut_op_common.h"
@@ -79,7 +80,9 @@ TEST(CentralizationInferShape, CopyUnknownRank)
 
 TEST(CentralizationInferShape, CopyShapeRange)
 {
-    auto inferShapeRangeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization")->infer_shape_range;
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization");
+    ASSERT_NE(opImpl, nullptr);
+    const auto inferShapeRangeFunc = opImpl->infer_shape_range;
     ASSERT_NE(inferShapeRangeFunc, nullptr);
 
     gert::Shape inputMin{2, 100, 4};
@@ -108,8 +111,9 @@ TEST(CentralizationInferShape, CopyShapeRange)
 
 TEST(CentralizationInferShape, InferDataTypeRegistered)
 {
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization"), nullptr);
-    EXPECT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization")->infer_datatype, nullptr);
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization");
+    ASSERT_NE(opImpl, nullptr);
+    EXPECT_NE(opImpl->infer_datatype, nullptr);
 }
 
 TEST(CentralizationInferShape, RejectRank0)
@@ -121,12 +125,104 @@ TEST(CentralizationInferShape, RejectRank0)
     EXPECT_EQ(InferShapeTest(op, Runtime2TestParam{{"axes"}}), ge::GRAPH_FAILED);
 }
 
-TEST(CentralizationInferShape, RejectRank9)
+TEST(CentralizationInferShape, CopiesHighRankShape)
 {
     ge::op::Centralization op;
-    auto input = create_desc_with_ori({2, 1, 1, 1, 1, 1, 1, 1, 4}, ge::DT_FLOAT, ge::FORMAT_ND,
-                                      {2, 1, 1, 1, 1, 1, 1, 1, 4}, ge::FORMAT_ND);
-    op.UpdateInputDesc("x", input);
-    op.SetAttr("axes", std::vector<int64_t>{0});
-    EXPECT_EQ(InferShapeTest(op, Runtime2TestParam{{"axes"}}), ge::GRAPH_FAILED);
+    const ge::Shape shape({2, 3, 4, 5, 6, 7, 8, 9, 10});
+    ge::TensorDesc input(shape, ge::FORMAT_ND, ge::DT_FLOAT);
+    input.SetOriginShape(shape);
+    input.SetOriginFormat(ge::FORMAT_ND);
+    ASSERT_EQ(op.UpdateInputDesc("x", input), ge::GRAPH_SUCCESS);
+    op.SetAttr("axes", std::vector<int64_t>{8});
+    ASSERT_EQ(InferShapeTest(op, Runtime2TestParam{{"axes"}}), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDescByName("y").GetShape().GetDims(), shape.GetDims());
+}
+
+TEST(CentralizationInferShape, ChecksCapacityBeforeCopyingRuntimeShape)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization");
+    ASSERT_NE(opImpl, nullptr);
+    const auto infer = opImpl->infer_shape;
+    ASSERT_NE(infer, nullptr);
+    gert::Shape shape{1};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputShapes({&shape})
+                      .OutputShapes(std::vector<gert::Shape*>{nullptr})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    auto* input = const_cast<gert::Shape*>(context->GetInputShape(0));
+    auto* output = context->GetOutputShape(0);
+    ASSERT_NE(input, nullptr);
+    ASSERT_NE(output, nullptr);
+    constexpr size_t capacity = gert::Shape::kMaxDimNum;
+    input->SetDimNum(capacity);
+    for (size_t i = 0; i < capacity; ++i) {
+        input->SetDim(i, static_cast<int64_t>(i + 1));
+    }
+    ASSERT_EQ(infer(context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(output->GetDimNum(), capacity);
+    EXPECT_EQ(*output, *input);
+
+    const gert::Shape sentinel{7};
+    *output = sentinel;
+    // Some SDK versions retain the previous rank when the requested rank exceeds capacity.
+    input->SetDimNum(capacity + 1);
+    if (input->GetDimNum() == capacity + 1) {
+        EXPECT_EQ(infer(context), ge::GRAPH_FAILED);
+        input->SetDimNum(capacity);
+        EXPECT_EQ(*output, sentinel);
+    } else {
+        ASSERT_EQ(input->GetDimNum(), capacity);
+        ASSERT_EQ(infer(context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(*output, *input);
+    }
+}
+
+TEST(CentralizationInferShape, RejectsEitherRangeBoundBeforeUpdatingOutput)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("Centralization");
+    ASSERT_NE(opImpl, nullptr);
+    const auto infer = opImpl->infer_shape_range;
+    ASSERT_NE(infer, nullptr);
+    gert::Shape min{2};
+    gert::Shape max{3};
+    gert::Range<gert::Shape> range(&min, &max);
+    auto holder = gert::InferShapeRangeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .InputShapeRanges({&range})
+                      .OutputShapeRanges({nullptr})
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeRangeContext>();
+    ASSERT_NE(context, nullptr);
+    const auto* input = context->GetInputShapeRange(0);
+    auto* output = context->GetOutputShapeRange(0);
+    ASSERT_NE(input, nullptr);
+    ASSERT_NE(output, nullptr);
+    ASSERT_NE(output->GetMin(), nullptr);
+    ASSERT_NE(output->GetMax(), nullptr);
+    const gert::Shape sentinelMin{7};
+    const gert::Shape sentinelMax{11};
+    constexpr size_t requestedRank = gert::Shape::kMaxDimNum + 1;
+    for (const auto* bound : {input->GetMin(), input->GetMax()}) {
+        ASSERT_NE(bound, nullptr);
+        *output->GetMin() = sentinelMin;
+        *output->GetMax() = sentinelMax;
+        auto* shape = const_cast<gert::Shape*>(bound);
+        shape->SetDimNum(requestedRank);
+        if (shape->GetDimNum() == requestedRank) {
+            EXPECT_EQ(infer(context), ge::GRAPH_FAILED);
+            shape->SetDimNum(1);
+            EXPECT_EQ(*output->GetMin(), sentinelMin);
+            EXPECT_EQ(*output->GetMax(), sentinelMax);
+        } else {
+            ASSERT_EQ(shape->GetDimNum(), 1U);
+            ASSERT_EQ(infer(context), ge::GRAPH_SUCCESS);
+            EXPECT_EQ(*output->GetMin(), gert::Shape{2});
+            EXPECT_EQ(*output->GetMax(), gert::Shape{3});
+        }
+    }
 }
