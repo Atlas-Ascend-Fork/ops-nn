@@ -379,8 +379,8 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
    </tr>
    <tr>
-     <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="7">161002</td>
+     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="8">161002</td>
    </tr>
    <tr>
      <td>gradOutput、input、weight的数据类型不在支持的范围之内。</td>
@@ -393,6 +393,9 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <td>biasSizes、stride、padding、dilation、outputPadding的shape不符合约束。</td>
+   </tr>
+   <tr>
+     <td>Atlas A2系列产品、Atlas A3系列产品在3D transposed=false场景下，weight的D、H、W维度大小均为1时，stride大于1或padding大于0。</td>
    </tr>
    <tr>
      <td>不符合groups*weight的C维度=input的C维度。</td>
@@ -600,7 +603,10 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
      <th scope="row">其他约束</th>
      <td>
-        padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。
+        <ul>
+        <li>padding区域梯度的计算行为取决于输入shape，根据算子优化策略的不同，padding区域梯度可能直接置0。</li>
+        <li>3D transposed=false场景下，当weight的D、H、W维度大小均为1时，strideD、strideH、strideW仅支持1，paddingD、paddingH、paddingW仅支持0。</li>
+        </ul>
      </td>
      <td>-</td>
      <td>

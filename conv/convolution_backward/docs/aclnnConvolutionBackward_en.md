@@ -366,8 +366,8 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
    </tr>
    <tr>
-     <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="7">161002</td>
+     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="8">161002</td>
    </tr>
    <tr>
      <td>The data types of gradOutput, input, and weight are not within the supported range.</td>
@@ -380,6 +380,9 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <td>The shapes of biasSizes, stride, padding, dilation, and outputPadding do not meet the constraints.</td>
+   </tr>
+   <tr>
+     <td>For Atlas A2 and Atlas A3 series products in the 3D transposed=false scenario, when the D, H, and W dimensions of weight are all 1, stride is greater than 1 or padding is greater than 0.</td>
    </tr>
    <tr>
      <td>The condition groups * C dimension of weight = C dimension of input is not met.</td>
@@ -561,7 +564,10 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <th scope="row">Other constraints</th>
-     <td>        The computation behavior of the gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, the gradients in the padding area may be directly set to 0.
+     <td>        <ul>
+        <li>The computation behavior of the gradients in the padding area depends on the input shape. Depending on the operator optimization strategy, the gradients in the padding area may be directly set to 0.</li>
+        <li>For 3D transposed=false scenarios, when the D, H, and W dimensions of weight are all 1, strideD, strideH, and strideW must be 1, and paddingD, paddingH, and paddingW must be 0.</li>
+        </ul>
      </td>
      <td>-</td>
      <td>        Currently, only backward propagation of 1D and 2D convolutions is supported. Backward propagation of 3D convolutions is not supported.
