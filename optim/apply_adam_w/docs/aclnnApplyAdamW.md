@@ -163,7 +163,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta1Power（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">beta1^(t-1)参数。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -173,7 +173,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta2Power（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">beta2^(t-1)参数。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">lr（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">学习率，公式中的η，通常情况下为1e-3、1e-6、1e-9。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">weightDecay（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">权重衰减系数。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -203,7 +203,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta1（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">beta1参数。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -213,7 +213,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta2（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
       <td class="tg-0pky">beta2参数。</td>
-      <td class="tg-0pky">shape要求为[1]。</td>
+      <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -223,7 +223,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0lax">eps（aclTensor*）</td>
       <td class="tg-0lax">输入</td>
       <td class="tg-0lax">防止除数为0。</td>
-      <td class="tg-0lax">shape要求为[1]。</td>
+      <td class="tg-0lax">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0lax">与varRef保持一致</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1</td>
@@ -329,10 +329,10 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">传入的计算输入的shape不一致时。</td>
     </tr>
     <tr>
-      <td class="tg-0pky">当amsgrad为true时，maxGradNormOptional和varRef的数据类型或shape不一致时。</td>
+      <td class="tg-0pky">当maxGradNormOptional非空时，其数据类型或shape与varRef不一致时。</td>
     </tr>
     <tr>
-      <td class="tg-0pky">beta1Power、beta2Power、lr、weightDecay、beta1、beta2、eps的shape大小不为1时。</td>
+      <td class="tg-0pky">beta1Power、beta2Power、lr、weightDecay、beta1、beta2、eps的元素个数不为1时。</td>
     </tr>
   </tbody>
   </table>
@@ -382,6 +382,7 @@ aclnnStatus aclnnApplyAdamW(
 
 ## 约束说明
 
+- 空Tensor：当varRef为空Tensor（元素个数为0）时，接口直接返回ACLNN_SUCCESS，不执行计算、不写回结果（workspaceSize置0）；其余张量参数的空Tensor不支持。
 - 确定性计算：
   - aclnnApplyAdamW默认确定性实现。
 

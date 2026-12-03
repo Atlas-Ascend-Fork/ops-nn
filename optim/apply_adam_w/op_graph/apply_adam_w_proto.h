@@ -31,8 +31,8 @@ namespace ge {
  *   beta1_power_out = beta1_power * beta1
  *   beta2_power_out = beta2_power * beta2
  *   if amsgrad:
- *       max_grad_norm_out = max(max_grad_norm, v_out)
- *       denom = sqrt(-max_grad_norm_out / (beta2_power_out -1)) + epsilon
+ *       v_eff = max(max_grad_norm, v_out)
+ *       denom = sqrt(-v_eff / (beta2_power_out -1)) + epsilon
  *   else:
  *       denom = sqrt(-v_out / (beta2_power_out -1)) + epsilon
  *   var_out = var_t + ((lr / (beta1_power_out -1)) * (m_out / denom))
@@ -59,7 +59,7 @@ namespace ge {
  *     Should be a minimum value greater than 0 (e.g. 1e-8).
  * @li grad: A tensor of the same type as "var", dtype is float16 bfloat16 or float32.
  *     Specifying gradient.
- * @li max_grad_norm: A mutable tensor of the same type as "var", an optional input,
+ * @li max_grad_norm: A tensor of the same type as "var", an optional input,
  *     dtype is float16 bfloat16 or float32.
  *     Should be from a Variable().
  *

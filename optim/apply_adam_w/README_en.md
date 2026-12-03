@@ -38,20 +38,25 @@ English | [简体中文](./README.md)
   \beta_{2}^{t}=\beta_{2}^{t-1}\times\beta_{2}
   $$
   $$
-  v_t=\begin{cases}\max(maxGradNorm, v_t)
+  v_{\mathrm{eff}}=\begin{cases}\max(maxGradNorm, v_t)
   & \text{ if } amsgrad = true\\
   v_t  & \text{ if } amsgrad = false
   \end{cases}
   $$
+
+  where v_eff is an internal intermediate of the operator (never written back to any output; v holds the regular v_t update) and only participates in the denominator of the var update formula.
+
   $$
   \hat{m}_{t}=\frac{m_{t}}{1-\beta_{1}^{t}} \\
   $$
   $$
-  \hat{v}_{t}=\frac{v_{t}}{1-\beta_{2}^{t}} \\
+  \hat{v}_{\mathrm{eff}}=\frac{v_{\mathrm{eff}}}{1-\beta_{2}^{t}} \\
   $$
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t-1}
+  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{\mathrm{eff}}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
+
+## Parameters
 
 <table style="undefined;table-layout: fixed; width: 1305px"><colgroup>
   <col style="width: 171px">
@@ -74,37 +79,58 @@ English | [简体中文](./README.md)
   <tbody>
     <tr>
       <td>var</td>
-      <td>Computation input/computation output</td>
-      <td>Weight input to be computed and also the output, which is theta in the formula</td>
+      <td>Input</td>
+      <td>Weight to be computed, which is theta in the formula.</td>
+      <td>FLOAT16, BFLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>var</td>
+      <td>Output</td>
+      <td>Updated weight. It has the same name as the input var and is allocated to the same address as the input during actual execution (updated in place).</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>m</td>
-      <td>Computation input/computation output</td>
-      <td>m parameter in the adamW optimizer, which is m in the formula</td>
+      <td>Input</td>
+      <td>m parameter in the adamW optimizer, which is m in the formula.</td>
+      <td>FLOAT16, BFLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>m</td>
+      <td>Output</td>
+      <td>Updated first-order moment. It has the same name as the input m and is allocated to the same address as the input during actual execution (updated in place).</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
       <tr>
       <td>v</td>
-      <td>Computation input/computation output</td>
-      <td>v parameter in the adamW optimizer, which is v in the formula</td>
+      <td>Input</td>
+      <td>v parameter in the adamW optimizer, which is v in the formula.</td>
+      <td>FLOAT16, BFLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>v</td>
+      <td>Output</td>
+      <td>Updated second-order moment (holding the regular v_t update). It has the same name as the input v and is allocated to the same address as the input during actual execution (updated in place).</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
 
       <td>beta1_power</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>beta1^(t-1) parameter</td>
-      <td>FLOAT16, BFLOAT16, FLOAT32<</td>
+      <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
 
       <td>beta2_power</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>beta2^(t-1) parameter</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -112,7 +138,7 @@ English | [简体中文](./README.md)
     <tr>
 
       <td>lr</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>Learning rate, which is eta in the formula</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -120,7 +146,7 @@ English | [简体中文](./README.md)
 
       <tr>
       <td>weight_decay</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>Weight decay coefficient</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -128,7 +154,7 @@ English | [简体中文](./README.md)
 
       <tr>
       <td>beta1</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>beta1 parameter.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -136,7 +162,7 @@ English | [简体中文](./README.md)
 
       <tr>
       <td>beta2</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>beta2 parameter.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -145,7 +171,7 @@ English | [简体中文](./README.md)
     <tr>
 
       <td>epsilon</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>Prevents the divisor from being 0.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -154,7 +180,7 @@ English | [简体中文](./README.md)
     <tr>
 
       <td>grad</td>
-      <td>Computation input</td>
+      <td>Input</td>
       <td>Gradient data, which is g_t in the formula.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -162,24 +188,24 @@ English | [简体中文](./README.md)
     <tr>
 
       <td>max_grad_norm</td>
-      <td>Computation input</td>
-      <td>Stores the maximum value of the v parameter, which is v in the formula.</td>
+      <td>Optional input</td>
+      <td>Stores the historical maximum value of the v parameter, which is maxGradNorm in the formula. This parameter is required when amsgrad is true, and optional when amsgrad is false. The maximum value of maxGradNorm and v_t only participates in the denominator of the var update formula as an internal intermediate of the operator (never written back to any output; v holds the regular v_t update).</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>amsgrad</td>
-      <td>Attribute</td>
-      <td>Specifies whether to use the maxGradNormOptional variable</td>
+      <td>Optional attribute</td>
+      <td>Specifies whether to use the max_grad_norm variable. The default value is false.</td>
       <td>BOOL</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>maximize</td>
-      <td>Attribute</td>
-      <td>Specifies whether to negate the gradient grad and apply gradient ascent to optimize the weights to maximize the loss function</td>
+      <td>Optional attribute</td>
+      <td>Specifies whether to negate the gradient grad and apply gradient ascent to optimize the weights to maximize the loss function. The default value is false.</td>
       <td>BOOL</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
 
   </tbody></table>
@@ -187,14 +213,15 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The data types of the input tensors should be consistent. The supported data types are FLOAT16, BFLOAT16, and FLOAT32.
-- The shapes of the input tensors beta1Power, beta2Power, lr, weightDecay, beta1, beta2, and eps should be of size 1.
-- When the input Boolean value maximize is true, the maxGradNormOptional parameter is mandatory, and its data type and shape should be consistent with those of varRef.
-
-- Deterministic computation:
-  - aclnnApplyAdamW uses a deterministic implementation by default.
+- The number of elements in the input tensors beta1_power, beta2_power, lr, weight_decay, beta1, beta2, and epsilon should be 1 (rank-0 scalar tensors and any shape with 1 element are supported).
+- When the input Boolean value amsgrad is true, the max_grad_norm parameter is mandatory, and its data type and shape should be consistent with those of var.
+- When max_grad_norm is not empty, its data type and shape should be consistent with those of var regardless of the amsgrad value.
+- The value of the input tensor v should be greater than or equal to 0 (non-negative premise of the square-root term); the value range of beta1_power and beta2_power is (0,1).
+- Dynamic Shape (-1) and dynamic Rank (-2) are supported.
+- Empty tensors: on the kernel/graph path, a zero-dimension input is rejected at the tiling stage; for the handling of empty tensors by the aclnn API, refer to the aclnnApplyAdamW API document.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                           |
+| Invocation method | Sample code                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn invocation | [test_aclnn_apply_adam_w](./examples/arch35/test_aclnn_apply_adam_w.cpp) | Invokes the ApplyAdamW operator through the [aclnnApplyAdamW](./docs/aclnnApplyAdamW_en.md) interface. |
+| aclnn API | [test_aclnn_apply_adam_w](./examples/arch35/test_aclnn_apply_adam_w.cpp) | Invokes the ApplyAdamW operator through the [aclnnApplyAdamW](./docs/aclnnApplyAdamW_en.md) interface. |

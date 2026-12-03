@@ -167,7 +167,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta1Power (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">The beta1^(t-1) parameter.</td>
-      <td class="tg-0pky">The shape is required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef.</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta2Power (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">beta2^(t-1) parameter.</td>
-      <td class="tg-0pky">shape required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef.</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">lr (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Learning rate, η in the formula, typically 1e-3, 1e-6, or 1e-9.</td>
-      <td class="tg-0pky">The shape is required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef.</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">weightDecay (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">Weight decay coefficient.</td>
-      <td class="tg-0pky">The shape is required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -207,7 +207,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta1 (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">beta1 parameter.</td>
-      <td class="tg-0pky">The shape is required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">beta2 (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
       <td class="tg-0pky">beta2 parameter.</td>
-      <td class="tg-0pky">The shape is required to be [1].</td>
+      <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef.</td>
       <td class="tg-0pky">ND</td>
       <td class="tg-0pky">1</td>
@@ -227,7 +227,7 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0lax">eps (aclTensor*)</td>
       <td class="tg-0lax">Input</td>
       <td class="tg-0lax">Prevents division by zero.</td>
-      <td class="tg-0lax">The shape is required to be [1].</td>
+      <td class="tg-0lax">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0lax">Must remain consistent with varRef.</td>
       <td class="tg-0lax">ND</td>
       <td class="tg-0lax">1</td>
@@ -333,10 +333,10 @@ aclnnStatus aclnnApplyAdamW(
       <td class="tg-0pky">When the shapes of the incoming computation inputs are inconsistent.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">When amsgrad is true and the data type or shape of maxGradNormOptional and varRef is inconsistent.</td>
+      <td class="tg-0pky">When maxGradNormOptional is not empty and its data type or shape is inconsistent with varRef.</td>
     </tr>
     <tr>
-      <td class="tg-0pky">The shape size of beta1Power, beta2Power, lr, weightDecay, beta1, beta2, or eps is not 1.</td>
+      <td class="tg-0pky">The number of elements of beta1Power, beta2Power, lr, weightDecay, beta1, beta2, or eps is not 1.</td>
     </tr>
   </tbody>
   </table>
@@ -386,6 +386,7 @@ aclnnStatus aclnnApplyAdamW(
 
 ## Constraints
 
+- Empty tensors: when varRef is an empty tensor (with 0 elements), the API directly returns ACLNN_SUCCESS without performing any computation or writing back any result (workspaceSize is set to 0); empty tensors for other tensor parameters are not supported.
 - Deterministic computation:
   - aclnnApplyAdamW defaults to a deterministic implementation.
 
