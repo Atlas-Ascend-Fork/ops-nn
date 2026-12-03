@@ -79,13 +79,21 @@ TEST(L2NormalizeGraphVerify, RejectsConflictingDeclaredDataType)
     EXPECT_EQ(RunVerify(ge::Shape({17}), ge::Shape({17}), ge::DT_FLOAT16, ge::DT_FLOAT), ge::GRAPH_FAILED);
 }
 
-TEST(L2NormalizeGraphVerify, RejectsNonNDFormats)
+TEST(L2NormalizeGraphVerify, AcceptsNCHWBeforeFormatSelection)
 {
-    EXPECT_EQ(RunVerify(ge::Shape({2, 3}), ge::Shape({2, 3}), ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NCHW),
+    const ge::Shape shape({1, 3, 4, 5});
+    EXPECT_EQ(RunVerify(shape, shape, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunVerify(shape, shape, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NHWC), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunVerify(shape, shape, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NDHWC),
+              ge::GRAPH_SUCCESS);
+}
+
+TEST(L2NormalizeGraphVerify, RejectsUnsupportedDeclaredLayouts)
+{
+    const ge::Shape shape({1, 3, 4, 5});
+    EXPECT_EQ(RunVerify(shape, shape, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ),
               ge::GRAPH_FAILED);
-    EXPECT_EQ(RunVerify(ge::Shape({2, 3}), ge::Shape({2, 3}), ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND,
-                        ge::FORMAT_FRACTAL_NZ),
-              ge::GRAPH_FAILED);
+    EXPECT_EQ(RunVerify(shape, shape, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NC, ge::FORMAT_ND), ge::GRAPH_FAILED);
 }
 
 TEST(L2NormalizeGraphVerify, RejectsScalarAndRankAboveEight)

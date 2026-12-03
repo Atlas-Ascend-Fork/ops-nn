@@ -197,24 +197,14 @@ TEST(L2NormalizeInferShape, OverwritesPartialAndUnknownOutputShapes)
     EXPECT_EQ(ShapeToVector(declaredOutput), (std::vector<int64_t>{-2}));
 }
 
-TEST(L2NormalizeInferShape, RejectsNonNDInputAndOutputFormats)
+TEST(L2NormalizeInferShape, PropagatesShapeBeforeFormatSelection)
 {
-    gert::Shape inputShape = {2, 3};
+    gert::Shape inputShape = {1, 3, 4, 5};
     gert::Shape outputShape = {};
-
-    InitErrMgr();
-    EXPECT_EQ(RunInferShape(inputShape, outputShape, ge::FORMAT_NCHW), ge::GRAPH_FAILED);
-    EXPECT_TRUE(HasEZCode("EZ0018")) << "non-ND input format must report EZ0018";
-    EXPECT_EQ(GetEZCodeCount(), 1) << "non-ND input format must report no internal fallback code";
-
-    InitErrMgr();
-    EXPECT_EQ(RunInferShape(inputShape, outputShape, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ), ge::GRAPH_FAILED);
-    EXPECT_TRUE(HasEZCode("EZ0018")) << "non-ND output format must report EZ0018";
-    EXPECT_EQ(GetEZCodeCount(), 1) << "non-ND output format must report no internal fallback code";
-
-    InitErrMgr();
-    EXPECT_EQ(RunInferShape(inputShape, outputShape, ge::FORMAT_RESERVED, ge::FORMAT_RESERVED), ge::GRAPH_SUCCESS);
-    EXPECT_FALSE(HasEZCode("EZ0018")) << "FORMAT_RESERVED is accepted, EZ0018 must not be reported";
+    EXPECT_EQ(RunInferShape(inputShape, outputShape, ge::FORMAT_NHWC, ge::FORMAT_NHWC), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(ShapeToVector(outputShape), ShapeToVector(inputShape));
+    EXPECT_FALSE(HasEZCode("EZ0018"));
+    EXPECT_EQ(GetEZCodeCount(), 0);
 }
 
 // FR-P1-011：零元素张量在 GE 动态图下以未知秩 desc（GE_UNKNOWN_RANK，dims={-2}）到达

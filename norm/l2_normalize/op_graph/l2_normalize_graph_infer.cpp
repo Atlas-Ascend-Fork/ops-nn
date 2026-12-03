@@ -13,6 +13,8 @@
  * \brief Runtime 2.0 data type inference for L2Normalize.
  */
 
+#include <algorithm>
+#include <initializer_list>
 #include "register/op_impl_registry.h"
 #include "op_common/log/log.h"
 #include "l2_normalize_proto.h"
@@ -59,10 +61,14 @@ IMPLEMT_VERIFIER(L2Normalize, VerifyL2Normalize)
         OP_LOGE("L2Normalize", "Declared y dtype must match x dtype.");
         return GRAPH_FAILED;
     }
-    if ((x.GetFormat() != FORMAT_ND && x.GetFormat() != FORMAT_RESERVED) ||
-        (y.GetFormat() != FORMAT_ND && y.GetFormat() != FORMAT_RESERVED)) {
-        OP_LOGE("L2Normalize", "x and y must use ND format.");
-        return GRAPH_FAILED;
+    const std::initializer_list<Format> formats = {FORMAT_RESERVED, FORMAT_ND,    FORMAT_NCHW, FORMAT_NHWC,
+                                                   FORMAT_NCDHW,    FORMAT_NDHWC, FORMAT_HWCN, FORMAT_CHWN,
+                                                   FORMAT_DHWCN,    FORMAT_NCL};
+    for (const auto format : {x.GetFormat(), y.GetFormat()}) {
+        if (std::find(formats.begin(), formats.end(), format) == formats.end()) {
+            OP_LOGE("L2Normalize", "Unsupported declared format for x or y.");
+            return GRAPH_FAILED;
+        }
     }
     return GRAPH_SUCCESS;
 }
