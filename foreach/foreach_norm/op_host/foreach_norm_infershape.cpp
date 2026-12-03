@@ -55,8 +55,8 @@ static ge::graphStatus InferShape4ForeachNorm(gert::InferShapeContext* context)
         if ((xShape == nullptr) || (yShape == nullptr)) {
             return ge::GRAPH_FAILED;
         }
-        yShape->SetDimNum(1);
-        yShape->SetDim(0, 1);
+        // Each output is a scalar norm (shape size 1, rank 0), matching torch._foreach_norm semantics.
+        yShape->SetDimNum(0);
     }
     return ge::GRAPH_SUCCESS;
 }

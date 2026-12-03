@@ -64,13 +64,13 @@ TEST_F(ForeachNormTest, infer_shape_known_success)
     ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
 
     auto output_shape_0 = context->GetOutputShape(0);
-    EXPECT_EQ(Ops::Base::ToString(*output_shape_0), "[1]");
+    EXPECT_EQ(Ops::Base::ToString(*output_shape_0), "[]");
 
     auto output_shape_1 = context->GetOutputShape(1);
-    EXPECT_EQ(Ops::Base::ToString(*output_shape_1), "[1]");
+    EXPECT_EQ(Ops::Base::ToString(*output_shape_1), "[]");
 
     auto output_shape_2 = context->GetOutputShape(2);
-    EXPECT_EQ(Ops::Base::ToString(*output_shape_2), "[1]");
+    EXPECT_EQ(Ops::Base::ToString(*output_shape_2), "[]");
 }
 
 TEST_F(ForeachNormTest, infer_dtype_test_1)
