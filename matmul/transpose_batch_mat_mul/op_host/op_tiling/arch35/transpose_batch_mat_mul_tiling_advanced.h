@@ -36,7 +36,7 @@ protected:
 
     ge::graphStatus CheckArgs() override;
 
-    ge::graphStatus CheckScale(const gert::Shape& shape_scale) const;
+    ge::graphStatus CheckScale(const gert::Shape& shapeScale) const;
 
     MatMulV3BatchInfo batchInfo_{};
 };
