@@ -26,18 +26,6 @@ constexpr int64_t kParallelBfloat16DataNum = 10 * 1024;
 
 namespace aicpu {
 template <typename T>
-T TransType(float& val)
-{
-    return T(val);
-}
-
-template <>
-double TransType(float& val)
-{
-    return atof(std::to_string(val).c_str());
-}
-
-template <typename T>
 void EluDoCompute(const T* input, T* output, EluAttrInfo& eluInfo, int64_t start, int64_t end)
 {
     const T zeroVal = static_cast<T>(0);
@@ -56,9 +44,9 @@ void EluDoCompute(const T* input, T* output, EluAttrInfo& eluInfo, int64_t start
         return;
     }
 
-    const T alphaVal = TransType<T>(eluInfo.alpha);
-    const T scaleVal = TransType<T>(eluInfo.scale);
-    const T inputScaleVal = TransType<T>(eluInfo.inputScale);
+    const T alphaVal = static_cast<T>(eluInfo.alpha);
+    const T scaleVal = static_cast<T>(eluInfo.scale);
+    const T inputScaleVal = static_cast<T>(eluInfo.inputScale);
     if (std::fabs(eluInfo.scale - 1.0F) < FLT_EPSILON &&
         std::fabs(eluInfo.inputScale - 1.0F) < FLT_EPSILON) { // pytorch api, scale and input scale attr default var 1
         for (int64_t i = start; i < end; i++) {
