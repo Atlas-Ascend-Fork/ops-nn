@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: updates the values in updates into x according to indices, implementing the in-place update operation.
+- Operator function: according to the row positions specified by indices, updates the corresponding rows of v into a copy of x, and returns the update result through the output y. The input x itself is not modified.
 
 - Formula:
 
@@ -44,8 +44,8 @@ $$
     <tr>
       <td>x</td>
       <td>Input</td>
-      <td>Input tensor to be updated, supporting 1D~8D.</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>Input tensor, i.e. the x in the formula. It is the data source of the row update, its content is not modified, and it supports rank>=1.</td>
+      <td>FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -59,21 +59,24 @@ $$
       <td>v</td>
       <td>Input</td>
       <td>Update value tensor, with the same dtype as x; the size of the 0th dimension equals the length of indices.</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>Updated tensor, with the same shape as x and the same dtype as x.</td>
-      <td>FLOAT16, FLOAT32</td>
+      <td>Output tensor, i.e. the y in the formula. It is the new tensor produced by updating the rows of a copy of x specified by indices with v. Its shape is the same as x and its dtype is the same as x.</td>
+      <td>FLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
   </tbody></table>
 
 ## Constraints
 
-The input and output support only the ND format, the dtypes of x and v must be the same, v.shape[0] must equal the length of indices, and x.shape[1:] must equal v.shape[1:]. When duplicate values exist in indices, the result is non-deterministic.
+- The data types of x and v must be the same (FLOAT16 or FLOAT), and the data type of indices must be INT32.
+- The ranks of x and v must satisfy rank>=1; indices must be a one-dimensional tensor; v.shape[0] must equal the length of indices, and x.shape[1:] must equal v.shape[1:].
+- The value range of indices elements is [0, x.shape[0]). Out-of-range elements (negative values or values greater than or equal to x.shape[0]) are silently skipped without raising an error.
+- When indices contain duplicate values, the update result of the duplicated rows is non-deterministic.
 
 ## Invocation Description
 
@@ -87,7 +90,7 @@ The input and output support only the ND format, the dtypes of x and v must be t
   <tr>
     <td>Graph-mode invocation</td>
     <td><a href="./examples/test_geir_inplace_update.cpp">test_geir_inplace_update</a></td>
-    <td>Refer to <a href="../../docs/zh/invocation/quick_op_invocation.md">Operator Invocation</a> to complete the operator compilation and verification.</td>
+    <td>Invoke the InplaceUpdate operator by building a graph through the <a href="./op_graph/inplace_update_proto.h">operator IR</a>.</td>
   </tr>
 </tbody>
 </table>
