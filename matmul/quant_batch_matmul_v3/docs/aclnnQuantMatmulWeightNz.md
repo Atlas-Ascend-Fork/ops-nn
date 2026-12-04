@@ -523,7 +523,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
 <details>
 <summary><term>Ascend 950PR&950DT系列产品</term></summary>
 
-- **伪量化场景预处理方案说明：** 通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，请在调本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
+- **伪量化场景预处理方案说明：** 通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)等公共接口对伪量化输入进行预处理的方案（包括以FLOAT32承载紧密排布的FLOAT4_E2M1的输入数据类型）将在后续版本废弃。为确保预处理结果符合算子输入要求，自CANN 9.3.0版本起，请在调本接口前统一使用[aclnnWeightQuantPreprocess](https://gitcode.com/cann/ops-math/blob/master/conversion/weight_quant_preprocess/docs/aclnnWeightQuantPreprocess.md)预处理输入。该接口会为输入确定芯片亲和的数据类型和排布格式，用户无需自行选择。预处理后的x2为NZ格式时调用本接口，为ND格式时需调用[aclnnQuantMatmulV5](../../quant_batch_matmul_v4/docs/aclnnQuantMatmulV5.md)。
 
 - 其他量化场景，在调用本接口前需通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)对format为ND的x2处理得到NZ格式。
 
