@@ -190,3 +190,11 @@ TEST_F(l2_scaled_masked_softmax_test, issue7123_y_transposed_stride)
     auto outTensor = TensorDesc({2, 2, 2, 2}, ACL_FLOAT, ACL_FORMAT_ND, {1, 2, 4, 8}, 0, {2, 2, 2, 2});
     EXPECT_EQ(RunGetWorkspace(xTensor, maskTensor, outTensor), ACLNN_ERR_PARAM_INVALID);
 }
+
+TEST_F(l2_scaled_masked_softmax_test, aclnnScaledMaskedSoftmax_fixed_triu_mask_true)
+{
+    auto xTensor = TensorDesc({1, 2, 4, 128}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto maskTensor = TensorDesc({1, 2, 4, 128}, ACL_BOOL, ACL_FORMAT_ND);
+    auto outTensor = TensorDesc({1, 2, 4, 128}, ACL_FLOAT16, ACL_FORMAT_ND);
+    EXPECT_EQ(RunGetWorkspace(xTensor, maskTensor, outTensor, 1.0, true), ACLNN_ERR_PARAM_INVALID);
+}

@@ -61,8 +61,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_2000_and_maskmode0)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "1536", "8", "16", "bfloat16"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2000_and_maskmode0");
+    ASSERT_TRUE(kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data",
+                                      {"8", "16", "64", "1536", "8", "16", "bfloat16"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2000_and_maskmode0"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -110,8 +111,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_2001_and_maskmode1)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "1536", "1", "8", "half"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2001_and_maskmode1");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "1536", "1", "8", "half"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2001_and_maskmode1"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -158,8 +160,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_2002_and_maskmode2)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "1536", "8", "1", "float"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2002_and_maskmode2");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "1536", "8", "1", "float"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2002_and_maskmode2"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -205,8 +208,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_2002_and_not_align)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "1025", "4", "8", "float"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2002_and_not_align");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "1025", "4", "8", "float"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_2002_and_not_align"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -253,8 +257,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_1000_and_maskmode3)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "256", "1", "1", "bfloat16"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1000_and_maskmode3");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "256", "1", "1", "bfloat16"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1000_and_maskmode3"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -301,8 +306,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_1001_and_maskmode0)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "256", "4", "8", "half"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1001_and_maskmode0");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "256", "4", "8", "half"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1001_and_maskmode0"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -349,8 +355,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_1002_and_maskmode1)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "256", "1", "16", "float"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1002_and_maskmode1");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"8", "16", "64", "256", "1", "16", "float"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1002_and_maskmode1"));
 
     string path = kernel_ut::GetTestWorkDir();
 
@@ -397,8 +404,9 @@ TEST_F(scaled_masked_softmax_grad_v2_test, test_tiling_key_1002_and_not_align)
     kernel_ut::SetupTestEnvironment(
         "vfusion/scaled_masked_softmax_grad_v2/tests/ut/op_kernel/scaled_masked_softmax_grad_v2_data",
         "scaled_masked_softmax_grad_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "257", "4", "8", "float"});
-    kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1002_and_not_align");
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_grad_v2_data", {"4", "8", "32", "257", "4", "8", "float"}));
+    ASSERT_TRUE(kernel_ut::RunGenTiling("./scaled_masked_softmax_grad_v2_data", "test_tiling_key_1002_and_not_align"));
 
     string path = kernel_ut::GetTestWorkDir();
 

@@ -62,6 +62,8 @@ static inline bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor*
         OP_CHECK_DTYPE_NOT_SUPPORT(mask, {op::DataType::DT_BOOL}, return false);
     }
     OP_CHECK_DTYPE_NOT_SUPPORT(out, TYPE_SUPPORT_LIST, return false);
+    OP_CHECK_DTYPE_NOT_SAME(gradOutput, y, return false);
+    OP_CHECK_DTYPE_NOT_SAME(gradOutput, out, return false);
     return true;
 }
 static inline bool CheckFormat(const aclTensor* gradOutput, const aclTensor* y, const aclTensor* mask,

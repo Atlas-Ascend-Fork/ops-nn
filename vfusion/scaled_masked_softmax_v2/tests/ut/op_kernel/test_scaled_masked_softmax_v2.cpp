@@ -63,7 +63,7 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_half_align)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "128", "1", "32", "half"});
+    ASSERT_TRUE(kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "128", "1", "32", "half"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -152,7 +152,7 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_half_align_broadcastC)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "128", "1", "1", "half"});
+    ASSERT_TRUE(kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "128", "1", "1", "half"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -241,7 +241,7 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_half_align_broadcastN)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"32", "1", "32", "128", "1", "1", "half"});
+    ASSERT_TRUE(kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"32", "1", "32", "128", "1", "1", "half"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -330,7 +330,7 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_half_align_broadcastNC)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"4", "4", "32", "128", "1", "1", "half"});
+    ASSERT_TRUE(kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"4", "4", "32", "128", "1", "1", "half"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -419,7 +419,8 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_float_align)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "512", "1", "32", "float32"});
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "32", "32", "512", "1", "32", "float32"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -518,7 +519,8 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_float_align_softmaxbuff64k)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "16", "440", "440", "1", "16", "float32"});
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "16", "440", "440", "1", "16", "float32"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -608,7 +610,8 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_float_align_softmaxbuff64k_broad
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"2", "16", "440", "440", "1", "1", "float32"});
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"2", "16", "440", "440", "1", "1", "float32"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
@@ -698,7 +701,8 @@ TEST_F(scaled_masked_softmax_v2_test, test_case_float_unalign_softmaxbuff64k)
 
     kernel_ut::SetupTestEnvironment("vfusion/scaled_masked_softmax_v2/tests/ut/op_kernel/scaled_masked_softmax_v2_data",
                                     "scaled_masked_softmax_v2_data");
-    kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "8", "433", "433", "1", "8", "float32"});
+    ASSERT_TRUE(
+        kernel_ut::RunGenData("./scaled_masked_softmax_v2_data", {"1", "8", "433", "433", "1", "8", "float32"}));
 
     string path = kernel_ut::GetTestWorkDir();
     ReadFile(path + "/scaled_masked_softmax_v2_data/input_x.bin", x_size, x, x_size);
