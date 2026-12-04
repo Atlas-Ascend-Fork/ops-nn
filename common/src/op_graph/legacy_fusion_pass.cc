@@ -128,7 +128,7 @@ static ::fe::FusionPassRegistrar* stub_reg_matmul_quant_to_fixpipe __attribute__
 #endif // GE_COMPILER_VERSION_NUM >= 90200000
 
 #if GE_COMPILER_VERSION_NUM >= 90300000
-// ===== 编译门槛 9.3 组（10 个）：实现编译守卫 90300000，固定 kCompatibleInherited（运行门槛 9.0）=====
+// ===== 编译门槛 9.3 组（11 个）：实现编译守卫 90300000，固定 kCompatibleInherited（运行门槛 9.0）=====
 // fixpipe 3 个：canndev 注册类型 FixPipeAbilityProcessPass/FIXPIPEAPREQUANTFUSIONPASS/FIXPIPEARELUQUANTFusionPass
 // 为 GetGraphFusionPassType()（运行时按 npu_arch，3510 不在 SecondStage 集合 → BUILT_IN_GRAPH_PASS，
 // 桩在 ascend950 门控下照抄 A5 取值）
@@ -143,6 +143,7 @@ STUB_REG_PASS("FixPipeAbilityProcessPass", fe::BUILT_IN_GRAPH_PASS, 0x07, 900000
 STUB_REG_PASS("FIXPIPEAPREQUANTFUSIONPASS", fe::BUILT_IN_GRAPH_PASS, 0x04, 90000000);
 STUB_REG_PASS("FIXPIPEARELUQUANTFUSIONPASS", fe::BUILT_IN_GRAPH_PASS, 0, 90000000);
 STUB_REG_PASS("MatmulV2QuantProcessFusionPass", fe::BUILT_IN_QUANT_OPTIMIZATION_GRAPH_PASS, 0x04, 90000000);
+STUB_REG_PASS("TfMergeWeightQuantFusionPass", fe::BUILT_IN_TF_MERGE_SUB_GRAPH_PASS, 0x04, 90000000);
 #endif // GE_COMPILER_VERSION_NUM >= 90300000
 
 #endif // defined(GE_COMPILER_VERSION_NUM) && GE_COMPILER_VERSION_NUM >= 90000000

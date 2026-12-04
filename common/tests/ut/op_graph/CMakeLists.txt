@@ -17,5 +17,6 @@ if(UT_TEST_ALL OR OP_GRAPH_UT)
         ${CMAKE_CURRENT_SOURCE_DIR}/test_fixpipe_ability_process_pass.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/test_fixpipe_pre_quant_pass.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/test_fixpipe_relu_quant_pass.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/test_tf_tag_no_const_folding_fusion_pass.cpp)
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_tf_tag_no_const_folding_fusion_pass.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_tf_merge_weight_quant_fusion_pass.cpp)
 endif()
