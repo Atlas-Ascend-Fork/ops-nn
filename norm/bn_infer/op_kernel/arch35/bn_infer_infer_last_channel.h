@@ -60,10 +60,7 @@ public:
 
         yGm_.SetGlobalBuffer((__gm__ T*)yOutput);
 
-        pipe_->InitBuffer(betaQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(gammaQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(meanQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
-        pipe_->InitBuffer(varQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
+        params_.Init(pipe_, tilingData_->tileBlockALen);
 
         int64_t xShapeLen = tilingData_->tileBlockBLen * tilingData_->tileBlockALen;
         pipe_->InitBuffer(xQueue_, BUFFER_NUM, xShapeLen * sizeof(T));
@@ -74,17 +71,14 @@ public:
     {
         int64_t blockIdx = GetBlockIdx();
         int64_t beginIdx = blockIdx * tilingData_->tilesPerCore;
-        int64_t endIdx = beginIdx + tilingData_->tilesPerCore;
-        endIdx = endIdx > tilingData_->totalTiles ? tilingData_->totalTiles : endIdx;
+        int64_t remaining = tilingData_->totalTiles - beginIdx;
+        int64_t endIdx = beginIdx + (remaining < tilingData_->tilesPerCore ? remaining : tilingData_->tilesPerCore);
 
         int64_t paddingANumSizeT = tilingData_->tileBlockAPaddingNum * sizeof(T) / BLOCK_SIZE;
 
         for (int64_t curIdx = beginIdx; curIdx < endIdx; curIdx++) {
             int64_t curColumIdx = FloorDiv(curIdx, tilingData_->bOuter);
             int64_t curRowIdx = curIdx % tilingData_->bOuter;
-
-            // ping、pang搬运首次或者tile块沿B轴换列时需要拷贝mean、var、beta、gamma
-            bool needCopy = (curIdx <= beginIdx + 1) || (curRowIdx <= 1);
 
             int64_t curTileBLen = curRowIdx == (tilingData_->bOuter - 1) ? tilingData_->tileBlockBTail :
                                                                            tilingData_->tileBlockBLen;
@@ -103,10 +97,14 @@ public:
             int64_t xOffset = curRowIdx * tilingData_->totalALen * tilingData_->tileBlockBLen + betaOffset;
 
             CopyInX(xOffset, curTileBLen, curTileALen, ubStrideT);
-            CopyInBetaGammaMeanVar<T_GAMMA, T_RUNNING_MEAN>(needCopy, betaOffset, curTileALen, betaQueue_, gammaQueue_,
-                                                            meanQueue_, varQueue_, betaGm_, gammaGm_, meanGm_, varGm_);
+            if (curIdx == beginIdx || curRowIdx == 0) {
+                params_.Load(betaOffset, curTileALen, betaGm_, gammaGm_, meanGm_, varGm_);
+            }
             Compute(curTileBLen, curTileALen);
             CopyOutY(xOffset, curTileBLen, curTileALen, ubStrideT);
+            if (curIdx == endIdx - 1 || curRowIdx == tilingData_->bOuter - 1) {
+                params_.Free();
+            }
         }
     }
 
@@ -131,17 +129,13 @@ private:
     __aicore__ inline void Compute(int64_t curTileBLen, int64_t curTileALen)
     {
         LocalTensor<T> x = xQueue_.DeQue<T>();
-        LocalTensor<T_GAMMA> beta = betaQueue_.DeQue<T_GAMMA>();
-        LocalTensor<T_GAMMA> gamma = gammaQueue_.DeQue<T_GAMMA>();
-        LocalTensor<T_RUNNING_MEAN> mean = meanQueue_.DeQue<T_RUNNING_MEAN>();
-        LocalTensor<T_RUNNING_MEAN> var = varQueue_.DeQue<T_RUNNING_MEAN>();
         LocalTensor<T> y = yQueue_.AllocTensor<T>();
 
         __ubuf__ T* xLocal = (__ubuf__ T*)x.GetPhyAddr();
-        __ubuf__ T_GAMMA* betaLocal = (__ubuf__ T_GAMMA*)beta.GetPhyAddr();
-        __ubuf__ T_GAMMA* gammaLocal = (__ubuf__ T_GAMMA*)gamma.GetPhyAddr();
-        __ubuf__ T_RUNNING_MEAN* meanLocal = (__ubuf__ T_RUNNING_MEAN*)mean.GetPhyAddr();
-        __ubuf__ T_RUNNING_MEAN* varLocal = (__ubuf__ T_RUNNING_MEAN*)var.GetPhyAddr();
+        __ubuf__ T_GAMMA* betaLocal = (__ubuf__ T_GAMMA*)params_.beta.GetPhyAddr();
+        __ubuf__ T_GAMMA* gammaLocal = (__ubuf__ T_GAMMA*)params_.gamma.GetPhyAddr();
+        __ubuf__ T_RUNNING_MEAN* meanLocal = (__ubuf__ T_RUNNING_MEAN*)params_.mean.GetPhyAddr();
+        __ubuf__ T_RUNNING_MEAN* varLocal = (__ubuf__ T_RUNNING_MEAN*)params_.var.GetPhyAddr();
         __ubuf__ T* yLocal = (__ubuf__ T*)y.GetPhyAddr();
 
         VFNormalize(xLocal, gammaLocal, betaLocal, meanLocal, varLocal, yLocal, curTileBLen, curTileALen);
@@ -149,10 +143,6 @@ private:
         yQueue_.EnQue(y);
 
         xQueue_.FreeTensor<T>(x);
-        betaQueue_.FreeTensor<T_GAMMA>(beta);
-        gammaQueue_.FreeTensor<T_GAMMA>(gamma);
-        meanQueue_.FreeTensor<T_RUNNING_MEAN>(mean);
-        varQueue_.FreeTensor<T_RUNNING_MEAN>(var);
     }
 
     __aicore__ inline void VFNormalize(__ubuf__ T* xLocal, __ubuf__ T_GAMMA* gammaLocal, __ubuf__ T_GAMMA* betaLocal,
@@ -190,7 +180,7 @@ private:
 
                 AscendC::MicroAPI::MaskReg
                     pregRstdAll1 = AscendC::MicroAPI::CreateMask<float, AscendC::MicroAPI::MaskPattern::ALL>();
-                NormCommon::ComputeRstdNewtonRaphsonReg(var, rstd, pregRstdAll1, tilingData_->epsilon);
+                ComputeRstd(var, rstd, pregRstdAll1, tilingData_->epsilon);
 
                 // load mean
                 if constexpr (!IsSameType<T_RUNNING_MEAN, float>::value) {
@@ -206,6 +196,7 @@ private:
                 // load gamma、beta
                 LoadTensorForDtypeT(gammaLocal, gamma, pregMaskFp32, offset);
                 LoadTensorForDtypeT(betaLocal, beta, pregMaskFp32, offset);
+                PrepareScaleFactors(gamma, rstd, pregMaskFp32);
 
                 uint32_t tileBlockALenTmp = static_cast<uint32_t>(tilingData_->tileBlockALen);
                 for (uint16_t j = 0; j < curTileBLen; j++) {
@@ -214,10 +205,7 @@ private:
                     LoadTensorForDtypeT(xLocal, x, pregMaskFp32, xOffset);
 
                     // compute
-                    Sub(x, x, mean, pregMaskFp32);
-                    Mul(x, x, gamma, pregMaskFp32);
-                    Mul(x, x, rstd, pregMaskFp32);
-                    Add(y, x, beta, pregMaskFp32);
+                    NormalizeWithScaleBias(x, gamma, beta, mean, rstd, y, pregMaskFp32);
 
                     // copy out
                     if constexpr (IsSameType<T, float>::value) {
@@ -266,10 +254,7 @@ private:
     TPipe* pipe_;
 
     TQue<QuePosition::VECIN, BUFFER_DEPTH> xQueue_;
-    TQue<QuePosition::VECIN, BUFFER_DEPTH> betaQueue_;
-    TQue<QuePosition::VECIN, BUFFER_DEPTH> gammaQueue_;
-    TQue<QuePosition::VECIN, BUFFER_DEPTH> meanQueue_;
-    TQue<QuePosition::VECIN, BUFFER_DEPTH> varQueue_;
+    ChannelParams<T_GAMMA, T_RUNNING_MEAN> params_;
     TQue<QuePosition::VECOUT, BUFFER_DEPTH> yQueue_;
 
     GlobalTensor<T> yGm_;

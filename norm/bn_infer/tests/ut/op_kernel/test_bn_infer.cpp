@@ -13,9 +13,11 @@
  * \brief BNInfer arch35 kernel UT.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <vector>
 #include "data_utils.h"
 #include "gtest/gtest.h"
@@ -59,11 +61,13 @@ protected:
     static void TearDownTestCase() { cout << "BNInferKernelTest TearDown" << endl; }
 };
 
-TEST_F(BNInferKernelTest, fp32TilingKey910000ND)
+TEST_F(BNInferKernelTest, fp32TilingKey910000ReusesChannelParamsAcrossBTiles)
 {
-    constexpr int64_t n = 1;
-    constexpr int64_t c = 2;
-    constexpr int64_t hw = 8;
+    constexpr int64_t n = 3;
+    constexpr int64_t c = 4;
+    constexpr int64_t hw = 16;
+    constexpr int64_t cTile = 2;
+    constexpr int64_t hwTile = 8;
     constexpr int64_t total = n * c * hw;
 
     auto* x = reinterpret_cast<float*>(AscendC::GmAlloc(total * sizeof(float)));
@@ -80,11 +84,12 @@ TEST_F(BNInferKernelTest, fp32TilingKey910000ND)
         y[i] = 0.0f;
     }
     FillParams(scale, offset, mean, variance, c);
-    *tiling = {1, 1, c, hw, 1, 1, 1, n, n, c, c, hw, hw, 0, EPSILON};
+    // Split core ownership inside a channel group as well as across channel groups.
+    *tiling = {12, 7, c, hw, n, c / cTile, hw / hwTile, 1, 1, cTile, cTile, hwTile, hwTile, 0, EPSILON};
 
     ICPU_SET_TILING_KEY(910000);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
-    ICPU_RUN_KF(bn_infer, 1, reinterpret_cast<GM_ADDR>(x), reinterpret_cast<GM_ADDR>(scale),
+    ICPU_RUN_KF(bn_infer, 2, reinterpret_cast<GM_ADDR>(x), reinterpret_cast<GM_ADDR>(scale),
                 reinterpret_cast<GM_ADDR>(offset), reinterpret_cast<GM_ADDR>(mean), reinterpret_cast<GM_ADDR>(variance),
                 reinterpret_cast<GM_ADDR>(y), reinterpret_cast<GM_ADDR>(workspace), reinterpret_cast<GM_ADDR>(tiling));
 
@@ -109,10 +114,11 @@ TEST_F(BNInferKernelTest, fp32TilingKey910000ND)
     AscendC::GmFree(tiling);
 }
 
-TEST_F(BNInferKernelTest, fp32TilingKey900000NHWC)
+TEST_F(BNInferKernelTest, fp32TilingKey900000ReusesChannelParamsAcrossBTiles)
 {
-    constexpr int64_t b = 2;
-    constexpr int64_t c = 16;
+    constexpr int64_t b = 3;
+    constexpr int64_t c = 24;
+    constexpr int64_t cTile = 8;
     constexpr int64_t total = b * c;
 
     auto* x = reinterpret_cast<float*>(AscendC::GmAlloc(total * sizeof(float)));
@@ -130,7 +136,8 @@ TEST_F(BNInferKernelTest, fp32TilingKey900000NHWC)
         y[i] = 0.0f;
     }
     FillParams(scale, offset, mean, variance, c);
-    *tiling = {2, 1, c, 1, 2, c, c, 0, 1, 1, EPSILON};
+    // The second core starts in the middle of the second channel group.
+    *tiling = {9, 5, c, c / cTile, b, cTile, cTile, 0, 1, 1, EPSILON};
 
     ICPU_SET_TILING_KEY(900000);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
@@ -157,11 +164,12 @@ TEST_F(BNInferKernelTest, fp32TilingKey900000NHWC)
     AscendC::GmFree(tiling);
 }
 
-TEST_F(BNInferKernelTest, fp32TilingKey902000InitializesAlignedOffsetTail)
+namespace {
+void CheckCachedLastChannel(uint64_t tilingKey, int64_t c)
 {
-    constexpr int64_t b = 2;
-    constexpr int64_t c = 3;
-    constexpr int64_t total = b * c;
+    constexpr int64_t b = 3;
+    constexpr int64_t tileB = 2;
+    const int64_t total = b * c;
 
     auto* x = reinterpret_cast<float*>(AscendC::GmAlloc(total * sizeof(float)));
     auto* scale = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
@@ -178,9 +186,9 @@ TEST_F(BNInferKernelTest, fp32TilingKey902000InitializesAlignedOffsetTail)
         y[i] = 0.0f;
     }
     FillParams(scale, offset, mean, variance, c);
-    *tiling = {1, 1, c, 1, 1, c, c, 0, b, b, EPSILON};
+    *tiling = {2, 2, c, 1, 2, c, c, 0, tileB, b - tileB, EPSILON};
 
-    ICPU_SET_TILING_KEY(902000);
+    ICPU_SET_TILING_KEY(tilingKey);
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     ICPU_RUN_KF(bn_infer, 1, reinterpret_cast<GM_ADDR>(x), reinterpret_cast<GM_ADDR>(scale),
                 reinterpret_cast<GM_ADDR>(offset), reinterpret_cast<GM_ADDR>(mean), reinterpret_cast<GM_ADDR>(variance),
@@ -197,6 +205,87 @@ TEST_F(BNInferKernelTest, fp32TilingKey902000InitializesAlignedOffsetTail)
     AscendC::GmFree(offset);
     AscendC::GmFree(mean);
     AscendC::GmFree(variance);
+    AscendC::GmFree(y);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+} // namespace
+
+TEST_F(BNInferKernelTest, fp32TilingKey902000InitializesAlignedOffsetTail) { CheckCachedLastChannel(902000, 3); }
+
+TEST_F(BNInferKernelTest, fp32TilingKey901000ReusesCachedParamsForTail) { CheckCachedLastChannel(901000, 65); }
+
+TEST_F(BNInferKernelTest, fp32ScaleRangeAndSpecialValues)
+{
+    const float inf = std::numeric_limits<float>::infinity();
+    const float max = std::numeric_limits<float>::max();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    struct Sample {
+        float x;
+        float scale;
+        float mean;
+        float variance;
+        float expected;
+    };
+    const Sample samples[] = {
+        {0x1p100f, 0x1p70f, 0, 0x1p100f, 0x1p120f},
+        {0x1p100f, 0x1p70f, 0, inf, 0},
+        {0x1p120f, 0x1p-90f, 0, 0x1p-60f, 0x1p60f},
+        {0x1p-110f, 0x1p80f, 0, 0x1p110f, 0x1p-85f},
+        {0x1p-100f, 0x1p90f, 0, 0x1p-100f, 0x1p40f},
+        {0x1p110f, 0x1p-105f, 0, 0x1p100f, 0x1p-45f},
+        {inf, 1, 0, inf, nan},
+        {-inf, 1, 0, 1, -inf},
+        {0, 1, inf, 0x1p127f, -inf},
+        {0, 1, -inf, max, inf},
+        {0x1p63f, 1, 0, 0x1p126f, 1},
+        {0x1p63f, 1, 0, std::nextafter(0x1p126f, inf), 1},
+        {0x1p64f, 1, 0, max, 1},
+        {1, 1, 0, 0, inf},
+        {0, 1, 0, 0, nan},
+        {0x1p62f, 1, 0, 0x1p124f, 1},
+    };
+    constexpr int64_t c = sizeof(samples) / sizeof(samples[0]);
+
+    auto* x = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* gamma = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* mean = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* zero = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* var = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* y = reinterpret_cast<float*>(AscendC::GmAlloc(c * sizeof(float)));
+    auto* workspace = reinterpret_cast<uint8_t*>(AscendC::GmAlloc(WORKSPACE_BYTES));
+    auto* tiling = reinterpret_cast<BNInferLastChannelTilingData*>(
+        AscendC::GmAlloc(sizeof(BNInferLastChannelTilingData)));
+    for (int64_t i = 0; i < c; ++i) {
+        x[i] = samples[i].x;
+        gamma[i] = samples[i].scale;
+        mean[i] = samples[i].mean;
+        var[i] = samples[i].variance;
+    }
+    std::fill_n(zero, c, 0.0f);
+    std::fill_n(y, c, 1.0f);
+    *tiling = {1, 1, c, 1, 1, c, c, 0, 1, 1, 0.0f};
+
+    ICPU_SET_TILING_KEY(900000);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_RUN_KF(bn_infer, 1, reinterpret_cast<GM_ADDR>(x), reinterpret_cast<GM_ADDR>(gamma),
+                reinterpret_cast<GM_ADDR>(zero), reinterpret_cast<GM_ADDR>(mean), reinterpret_cast<GM_ADDR>(var),
+                reinterpret_cast<GM_ADDR>(y), reinterpret_cast<GM_ADDR>(workspace), reinterpret_cast<GM_ADDR>(tiling));
+    for (int64_t i = 0; i < c; ++i) {
+        if (std::isnan(samples[i].expected)) {
+            EXPECT_TRUE(std::isnan(y[i])) << "channel " << i;
+        } else if (std::isinf(samples[i].expected)) {
+            EXPECT_EQ(y[i], samples[i].expected) << "channel " << i;
+        } else {
+            EXPECT_FLOAT_EQ(y[i], samples[i].expected) << "channel " << i;
+        }
+    }
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(gamma);
+    AscendC::GmFree(zero);
+    AscendC::GmFree(mean);
+    AscendC::GmFree(var);
     AscendC::GmFree(y);
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);

@@ -15,6 +15,7 @@
 
 #include <cstring>
 #include <gtest/gtest.h>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -62,9 +63,10 @@ gert::StorageShape MakeStorageShape(const vector<int64_t>& dims)
     return storageShape;
 }
 
+template <typename TilingData = BNInferLastChannelTilingData>
 ge::graphStatus RunBNInferTiling(const vector<int64_t>& xDims, ge::DataType xDtype, ge::Format xFormat,
                                  uint64_t* tilingKey = nullptr, uint64_t* blockDim = nullptr,
-                                 BNInferLastChannelTilingData* lastChannelTilingData = nullptr)
+                                 TilingData* resultTilingData = nullptr)
 {
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("BNInfer");
     if (opImpl == nullptr || opImpl->tiling == nullptr) {
@@ -138,13 +140,13 @@ ge::graphStatus RunBNInferTiling(const vector<int64_t>& xDims, ge::DataType xDty
         if (blockDim != nullptr) {
             *blockDim = tilingContext->GetBlockDim();
         }
-        if (lastChannelTilingData != nullptr) {
+        if (resultTilingData != nullptr) {
             auto* rawTilingData = tilingContext->GetRawTilingData();
             if (rawTilingData == nullptr || rawTilingData->GetData() == nullptr ||
-                rawTilingData->GetDataSize() < sizeof(*lastChannelTilingData)) {
+                rawTilingData->GetDataSize() < sizeof(*resultTilingData)) {
                 return ge::GRAPH_FAILED;
             }
-            std::memcpy(lastChannelTilingData, rawTilingData->GetData(), sizeof(*lastChannelTilingData));
+            std::memcpy(resultTilingData, rawTilingData->GetData(), sizeof(*resultTilingData));
         }
     }
     return status;
@@ -161,6 +163,36 @@ TEST_F(BNInferTilingTest, ndRegularTilingKey910000)
     EXPECT_EQ(status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(tilingKey, 910000);
     EXPECT_GT(blockDim, 0);
+}
+
+TEST_F(BNInferTilingTest, ndMaxB1CoversWholeAxis)
+{
+    constexpr int64_t extent = std::numeric_limits<int64_t>::max();
+    uint64_t key = 0;
+    BNInferTilingData data{};
+    ASSERT_EQ(RunBNInferTiling({1, 1, extent}, ge::DT_FLOAT16, ge::FORMAT_ND, &key, nullptr, &data), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(key, 910000);
+    ASSERT_GT(data.tileBlockB1Len, 0);
+    EXPECT_EQ(data.b1Outer, 1 + (extent - 1) / data.tileBlockB1Len);
+    EXPECT_EQ(data.tileBlockB1Tail, 1 + (extent - 1) % data.tileBlockB1Len);
+    EXPECT_EQ(data.totalTiles, data.b1Outer);
+    EXPECT_GT(data.tilesPerCore, 0);
+}
+
+TEST_F(BNInferTilingTest, nhwcMaxBCoversWholeAxis)
+{
+    constexpr int64_t extent = std::numeric_limits<int64_t>::max();
+    for (auto dtype : {ge::DT_FLOAT16, ge::DT_BF16}) {
+        uint64_t key = 0;
+        BNInferLastChannelTilingData data{};
+        ASSERT_EQ(RunBNInferTiling({extent, 1, 1, 1}, dtype, ge::FORMAT_NHWC, &key, nullptr, &data), ge::GRAPH_SUCCESS);
+        ASSERT_EQ(key, dtype == ge::DT_FLOAT16 ? 902000 : 901000);
+        ASSERT_GT(data.tileBlockBLen, 0);
+        EXPECT_EQ(data.bOuter, 1 + (extent - 1) / data.tileBlockBLen);
+        EXPECT_EQ(data.tileBlockBTail, 1 + (extent - 1) % data.tileBlockBLen);
+        EXPECT_EQ(data.totalTiles, data.bOuter);
+        EXPECT_GT(data.tilesPerCore, 0);
+    }
 }
 
 TEST_F(BNInferTilingTest, ndSmallAB1FallsBackToGeneralTiling)

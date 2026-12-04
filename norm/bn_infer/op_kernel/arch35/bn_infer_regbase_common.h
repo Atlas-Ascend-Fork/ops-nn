@@ -50,6 +50,53 @@ constexpr static AscendC::MicroAPI::CastTrait castTraitB162B32 = {
     AscendC::RoundMode::UNKNOWN,
 };
 
+__aicore__ inline void ComputeRstd(RegTensor<float>& var, RegTensor<float>& rstd, MaskReg& preg, float epsilon)
+{
+    // Above 2^126 the Newton seed 1/v is subnormal and can flush to zero.
+    // Use 1/sqrt(v) = 0.5/sqrt(v/4) on those lanes; both scale factors are exact in FP32.
+    constexpr float reciprocalNormalLimit = 0x1p126f;
+    RegTensor<float> scaled;
+    MaskReg large;
+    Adds(var, var, epsilon, preg);
+    CompareScalar<float, AscendC::CMPMODE::GT>(large, var, reciprocalNormalLimit, preg);
+    Muls(scaled, var, 0.25f, large);
+    Select(var, scaled, var, large);
+    NormCommon::ComputeRstdNewtonRaphsonReg(var, rstd, preg, 0.0f);
+    Muls(scaled, rstd, 0.5f, large);
+    Select(rstd, scaled, rstd, large);
+}
+
+// With one attenuating factor and one amplifying factor, their combined magnitude
+// is bounded by the two inputs. Combine once per channel to avoid an intermediate
+// overflow or underflow while applying them to x. Keep IEEE ordering for zero/Inf/NaN.
+__aicore__ inline void PrepareScaleFactors(RegTensor<float>& scale, RegTensor<float>& rstd, MaskReg& preg)
+{
+    RegTensor<float> magnitude, gain, one;
+    MaskReg scaleLarge, rstdLarge, combine, valid;
+    Abs(magnitude, scale, preg);
+    CompareScalar<float, AscendC::CMPMODE::GT>(scaleLarge, magnitude, 1.0f, preg);
+    CompareScalar<float, AscendC::CMPMODE::GT>(rstdLarge, rstd, 1.0f, preg);
+    AscendC::MicroAPI::MaskXor(combine, scaleLarge, rstdLarge, preg);
+
+    Mul(gain, scale, rstd, combine);
+    Abs(magnitude, gain, combine);
+    CompareScalar<float, AscendC::CMPMODE::GT>(valid, magnitude, 0.0f, combine);
+    CompareScalar<float, AscendC::CMPMODE::LT>(combine, magnitude, __builtin_inff(), valid);
+    Duplicate(one, 1.0f, preg);
+    Select(rstd, gain, rstd, combine);
+    Select(scale, one, scale, combine);
+}
+
+__aicore__ inline void NormalizeWithScaleBias(RegTensor<float>& x, RegTensor<float>& scale, RegTensor<float>& bias,
+                                              RegTensor<float>& mean, RegTensor<float>& rstd, RegTensor<float>& y,
+                                              MaskReg& preg)
+{
+    Sub(x, x, mean, preg);
+    Mul(x, x, rstd, preg);
+    Mul(x, x, scale, preg);
+    Add(y, x, bias, preg);
+}
+
 struct RLessThanParams {
     uint32_t remainderOffset;
     uint32_t aLength;
@@ -133,47 +180,6 @@ __aicore__ inline void GatherRunningParamForDtypeT(__ubuf__ T_RUNNING_MEAN* src,
         AscendC::MicroAPI::UnPack((RegTensor<uint32_t>&)srcB16Unpack, (RegTensor<uint16_t>&)srcB16);
         AscendC::MicroAPI::Cast<float, T_RUNNING_MEAN, castTraitB162B32>(dst, srcB16Unpack, preg);
     }
-}
-
-template <typename T_GAMMA, typename T_RUNNING_MEAN, int32_t QUEUE_DEPTH>
-__aicore__ inline void CopyInBetaGammaMeanVar(bool needCopy, int64_t offset, int64_t curTileALen,
-                                              TQue<QuePosition::VECIN, QUEUE_DEPTH>& betaQueue,
-                                              TQue<QuePosition::VECIN, QUEUE_DEPTH>& gammaQueue,
-                                              TQue<QuePosition::VECIN, QUEUE_DEPTH>& meanQueue,
-                                              TQue<QuePosition::VECIN, QUEUE_DEPTH>& varQueue,
-                                              GlobalTensor<T_GAMMA>& betaGm, GlobalTensor<T_GAMMA>& gammaGm,
-                                              GlobalTensor<T_RUNNING_MEAN>& meanGm, GlobalTensor<T_RUNNING_MEAN>& varGm)
-{
-    LocalTensor<T_GAMMA> betaLocal = betaQueue.template AllocTensor<T_GAMMA>();
-    LocalTensor<T_GAMMA> gammaLocal = gammaQueue.template AllocTensor<T_GAMMA>();
-    LocalTensor<T_RUNNING_MEAN> meanLocal = meanQueue.template AllocTensor<T_RUNNING_MEAN>();
-    LocalTensor<T_RUNNING_MEAN> varLocal = varQueue.template AllocTensor<T_RUNNING_MEAN>();
-
-    if (needCopy) {
-        DataCopyExtParams extParam;
-        extParam.blockCount = 1;
-
-        extParam.blockLen = curTileALen * sizeof(T_GAMMA);
-
-        DataCopyPadExtParams<T_GAMMA> padExtParam;
-        padExtParam.isPad = false;
-
-        DataCopyPad(betaLocal, betaGm[offset], extParam, padExtParam);
-        DataCopyPad(gammaLocal, gammaGm[offset], extParam, padExtParam);
-
-        extParam.blockLen = curTileALen * sizeof(T_RUNNING_MEAN);
-
-        DataCopyPadExtParams<T_RUNNING_MEAN> padExtParams1;
-        padExtParams1.isPad = false;
-
-        DataCopyPad(meanLocal, meanGm[offset], extParam, padExtParams1);
-        DataCopyPad(varLocal, varGm[offset], extParam, padExtParams1);
-    }
-
-    betaQueue.EnQue(betaLocal);
-    gammaQueue.EnQue(gammaLocal);
-    meanQueue.EnQue(meanLocal);
-    varQueue.EnQue(varLocal);
 }
 
 template <typename T_GAMMA, typename T_RUNNING_MEAN, int32_t QUEUE_DEPTH>

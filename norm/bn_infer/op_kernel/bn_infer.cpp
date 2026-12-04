@@ -17,7 +17,6 @@
 #include "arch35/bn_infer_infer_last_channel.h"
 #include "arch35/bn_infer_infer_last_channel_continuous_a.h"
 #include "arch35/bn_infer_infer_last_channel_small_a.h"
-#include "arch35/bn_infer_infer_small_ab1.h"
 
 using namespace AscendC;
 using namespace BNInferOps;
@@ -27,7 +26,6 @@ namespace {
 #define TILING_KEY_LAST_CHANNEL_CONTINUOUS_A 901000
 #define TILING_KEY_LAST_CHANNEL_SMALL_A 902000
 #define TILING_KEY_INFER 910000
-#define TILING_KEY_INFER_SMALL_AB1 911000
 } // namespace
 
 extern "C" __global__ __aicore__ void bn_infer(GM_ADDR x, GM_ADDR scale, GM_ADDR offset, GM_ADDR mean, GM_ADDR variance,
@@ -60,10 +58,8 @@ extern "C" __global__ __aicore__ void bn_infer(GM_ADDR x, GM_ADDR scale, GM_ADDR
         BNInfer<DTYPE_X, DTYPE_SCALE, DTYPE_MEAN> op(&tilingDataIn);
         op.Init(x, scale, offset, mean, variance, y, &pipe);
         op.Process();
-    } else if (TILING_KEY_IS(TILING_KEY_INFER_SMALL_AB1)) {
-        GET_TILING_DATA_WITH_STRUCT(BNInferTilingData, tilingDataIn, tiling);
-        BNInferSmallAB1<DTYPE_X, DTYPE_SCALE, DTYPE_MEAN> op(&tilingDataIn);
-        op.Init(x, scale, offset, mean, variance, y, &pipe);
-        op.Process();
+    } else {
+        // An unknown key has no matching tiling-data layout.
+        AscendC::Trap();
     }
 }

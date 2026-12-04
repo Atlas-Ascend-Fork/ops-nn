@@ -139,17 +139,6 @@ void BNInferTiling::Reset()
     epsilon_ = 0;
 }
 
-inline static int64_t CeilDiv(int64_t value, int64_t factor)
-{
-    if (factor == 0) {
-        return value;
-    }
-
-    return (value + factor - 1) / factor;
-}
-
-inline static int64_t AlignUp(int64_t value, int64_t align) { return CeilDiv(value, align) * align; }
-
 inline static bool IsMulOverflow(int64_t lhs, int64_t rhs) { return lhs > 0 && rhs > 0 && lhs > INT64_MAX / rhs; }
 
 inline static bool TryMul(int64_t lhs, int64_t rhs, int64_t& result)
@@ -349,7 +338,7 @@ ge::graphStatus BNInferTiling::FillTilingData(int64_t b0Outer, int64_t aOuter, i
                     (std::to_string(b0Outer) + ", " + std::to_string(aOuter) + ", " + std::to_string(b1Outer)).c_str(),
                     "totalTiles exceeds int64 range"),
                 return ge::GRAPH_FAILED);
-    int64_t tilesPerCore = CeilDiv(totalTiles, static_cast<int64_t>(aicoreParams_.numBlocks));
+    int64_t tilesPerCore = Ops::Base::CeilDiv(totalTiles, static_cast<int64_t>(aicoreParams_.numBlocks));
     int64_t tileBlockB0Tail = fusedB0Len_ - b0Inner * (b0Outer - 1);
     int64_t tileBlockATail = fusedALen_ - aInner * (aOuter - 1);
     int64_t tileBlockB1Len = b1Inner * aTileBase_;
@@ -370,7 +359,7 @@ ge::graphStatus BNInferTiling::FillTilingData(int64_t b0Outer, int64_t aOuter, i
     tilingData_.tileBlockB1Tail = tileBlockB1Tail;
     tilingData_.tileBlockAPaddingNum = 0;
     tilingData_.epsilon = epsilon_;
-    usedCoreNums_ = CeilDiv(totalTiles, tilesPerCore);
+    usedCoreNums_ = Ops::Base::CeilDiv(totalTiles, tilesPerCore);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -395,14 +384,14 @@ ge::graphStatus BNInferTiling::CalcGeneralFactors(InferTilingFactors& factors)
                                 aTileBase_) /
                            bytesPerElement_ / INPUT_OUTPUT_NUM;
     int64_t factorMax = ubBufferSize / aTileBase_;
-    int64_t b1FactorMax = CeilDiv(fusedB1Len_, aTileBase_);
+    int64_t b1FactorMax = Ops::Base::CeilDiv(fusedB1Len_, aTileBase_);
     factors.b1Inner = std::min(factorMax, b1FactorMax);
     OP_CHECK_IF(factors.b1Inner <= 0,
                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context_->GetNodeName(), "b1Inner",
                                                        std::to_string(factors.b1Inner).c_str(),
                                                        "b1Inner must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    factors.b1Outer = CeilDiv(fusedB1Len_, factors.b1Inner * aTileBase_);
+    factors.b1Outer = Ops::Base::CeilDiv(fusedB1Len_, factors.b1Inner * aTileBase_);
 
     factorMax = factorMax / factors.b1Inner;
     factors.b0Inner = std::min(factorMax, fusedB0Len_);
@@ -411,7 +400,7 @@ ge::graphStatus BNInferTiling::CalcGeneralFactors(InferTilingFactors& factors)
                                                        std::to_string(factors.b0Inner).c_str(),
                                                        "b0Inner must be greater than 0"),
                 return ge::GRAPH_FAILED);
-    factors.b0Outer = CeilDiv(fusedB0Len_, factors.b0Inner);
+    factors.b0Outer = Ops::Base::CeilDiv(fusedB0Len_, factors.b0Inner);
 
     factorMax = factorMax / factors.b0Inner;
     factors.aInner = std::min(factorMax, fusedALen_);
@@ -434,7 +423,7 @@ ge::graphStatus BNInferTiling::CalcGeneralFactors(InferTilingFactors& factors)
                         .c_str(),
                     "aInner must be greater than 0 after UB tiling"),
                 return ge::GRAPH_FAILED);
-    factors.aOuter = CeilDiv(fusedALen_, factors.aInner);
+    factors.aOuter = Ops::Base::CeilDiv(fusedALen_, factors.aInner);
     return ge::GRAPH_SUCCESS;
 }
 

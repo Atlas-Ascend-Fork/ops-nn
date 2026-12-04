@@ -340,8 +340,9 @@ __aicore__ inline void VFPrepareParamCache(__ubuf__ T_GAMMA* gammaLocal, __ubuf_
         GatherParamForDtypeT(gammaLocal, gamma, paramOffset, pregMask, paramCacheElemLen);
         GatherParamForDtypeT(betaLocal, beta, paramOffset, pregMask, paramCacheElemLen);
         GatherRunningParamForDtypeT(varLocal, var, paramOffset, pregMask, paramCacheElemLen);
-        NormCommon::ComputeRstdNewtonRaphsonReg(var, rstd, pregMask, epsilon);
+        ComputeRstd(var, rstd, pregMask, epsilon);
         GatherRunningParamForDtypeT(meanLocal, mean, paramOffset, pregMask, paramCacheElemLen);
+        PrepareScaleFactors(gamma, rstd, pregMask);
 
         StoreAlign(gammaFp32Local, gamma, pregMask);
         StoreAlign(betaFp32Local, beta, pregMask);
@@ -415,22 +416,12 @@ __aicore__ inline void NormalizeUnalignWithParamCache(__ubuf__ T* xLocal, __ubuf
             uint32_t activeLen = elemLen - elemOffset > paramCacheElemLen ? paramCacheElemLen : elemLen - elemOffset;
             MaskReg pregMask = AscendC::MicroAPI::UpdateMask<float>(activeLen);
             NormCommon::LoadTensorUnAlignForDtypeT(xLocalTmp, x, uX, pregMask, activeLen);
-            NormCommon::NormalizeWithScaleBiasReg(x, gamma, beta, mean, rstd, y, pregMask);
+            NormalizeWithScaleBias(x, gamma, beta, mean, rstd, y, pregMask);
             NormCommon::StoreTensorUnAlignForDtypeT(yLocalTmp, y, uY, pregMask, activeLen);
             elemOffset += activeLen;
         }
         AscendC::MicroAPI::StoreUnAlignPost(yLocalTmp, uY, 0);
     }
-}
-
-template <typename T>
-__aicore__ inline void NormalizeSmallAB1Unalign(__local_mem__ T* xLocal, __local_mem__ float* gammaFp32Local,
-                                                __local_mem__ float* betaFp32Local, __local_mem__ float* meanFp32Local,
-                                                __local_mem__ float* rstdFp32Local, __local_mem__ T* yLocal,
-                                                uint32_t elemLen, uint32_t paramCacheElemLen)
-{
-    NormalizeUnalignWithParamCache(xLocal, gammaFp32Local, betaFp32Local, meanFp32Local, rstdFp32Local, yLocal, elemLen,
-                                   paramCacheElemLen);
 }
 
 template <typename T>

@@ -17,7 +17,16 @@ add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOU
                     COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR}
                     DISABLE_IN_OPP TRUE DEPENDENCIES norm_common)
 
-if(ENABLE_PACKAGE AND ENABLE_CUSTOM)
+# The dynamic wrapper is generated only for targets that register BNInfer.
+set(_bn_infer_supported_target FALSE)
+foreach(_soc IN LISTS ASCEND_COMPUTE_UNIT)
+    if(_soc IN_LIST SUPPORT_COMPUTE_UNIT)
+        set(_bn_infer_supported_target TRUE)
+        break()
+    endif()
+endforeach()
+
+if(ENABLE_PACKAGE AND ENABLE_CUSTOM AND NOT OPS_NN_PRIVATE_DEPENDENCY AND _bn_infer_supported_target)
     set(_bn_infer_compat_dir "${CMAKE_CURRENT_BINARY_DIR}/bn_infer_compat")
     file(MAKE_DIRECTORY "${_bn_infer_compat_dir}/impl/dynamic")
     file(WRITE "${_bn_infer_compat_dir}/impl/__init__.py" "'''\nBNInfer compatibility package.\n'''\n")

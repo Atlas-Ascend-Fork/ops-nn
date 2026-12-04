@@ -67,10 +67,10 @@ public:
         yGm_.SetGlobalBuffer((__gm__ T*)y);
 
         int64_t paramAlignLen = AlignUp(tilingData_->tileBlockALen, static_cast<int64_t>(VL_FP32));
-        pipe_->InitBuffer(betaQueue_, BUFFER_NUM, paramAlignLen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(gammaQueue_, BUFFER_NUM, paramAlignLen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(meanQueue_, BUFFER_NUM, paramAlignLen * sizeof(float));
-        pipe_->InitBuffer(varQueue_, BUFFER_NUM, paramAlignLen * sizeof(float));
+        pipe_->InitBuffer(betaQueue_, PARAM_BUFFER_NUM, paramAlignLen * sizeof(T_GAMMA));
+        pipe_->InitBuffer(gammaQueue_, PARAM_BUFFER_NUM, paramAlignLen * sizeof(T_GAMMA));
+        pipe_->InitBuffer(meanQueue_, PARAM_BUFFER_NUM, paramAlignLen * sizeof(float));
+        pipe_->InitBuffer(varQueue_, PARAM_BUFFER_NUM, paramAlignLen * sizeof(float));
         pipe_->InitBuffer(betaFp32Buf_, paramAlignLen * sizeof(float));
         pipe_->InitBuffer(gammaFp32Buf_, paramAlignLen * sizeof(float));
         pipe_->InitBuffer(meanFp32Buf_, paramAlignLen * sizeof(float));
@@ -85,8 +85,8 @@ public:
     {
         int64_t blockIdx = GetBlockIdx();
         int64_t beginIdx = blockIdx * tilingData_->tilesPerCore;
-        int64_t endIdx = beginIdx + tilingData_->tilesPerCore;
-        endIdx = endIdx > tilingData_->totalTiles ? tilingData_->totalTiles : endIdx;
+        int64_t remaining = tilingData_->totalTiles - beginIdx;
+        int64_t endIdx = beginIdx + (remaining < tilingData_->tilesPerCore ? remaining : tilingData_->tilesPerCore);
 
         if (beginIdx >= endIdx) {
             return;
@@ -202,8 +202,9 @@ private:
                 LoadParamForDtypeT(gammaLocal, gamma, preg, aOffset);
                 LoadParamForDtypeT(betaLocal, beta, preg, aOffset);
                 LoadRunningParamForDtypeT(varLocal, var, preg, aOffset);
-                NormCommon::ComputeRstdNewtonRaphsonReg(var, rstd, preg, tilingData_->epsilon);
+                ComputeRstd(var, rstd, preg, tilingData_->epsilon);
                 LoadRunningParamForDtypeT(meanLocal, mean, preg, aOffset);
+                PrepareScaleFactors(gamma, rstd, preg);
 
                 StoreAlign(gammaFp32Local + aOffset, gamma, preg);
                 StoreAlign(betaFp32Local + aOffset, beta, preg);
@@ -243,7 +244,7 @@ private:
                 for (uint16_t bIdx = 0; bIdx < curTileBLoop; bIdx++) {
                     uint32_t elemOffset = static_cast<uint32_t>(bIdx) * totalALen + aOffset;
                     NormCommon::LoadTensorUnAlignForDtypeT(xLocal + elemOffset, x, preg, activeLen);
-                    NormCommon::NormalizeWithScaleBiasReg(x, gamma, beta, mean, rstd, y, preg);
+                    NormalizeWithScaleBias(x, gamma, beta, mean, rstd, y, preg);
                     NormCommon::StoreTensorUnAlignForDtypeT(yLocal + elemOffset, y, preg, activeLen);
                 }
             }
