@@ -2,11 +2,10 @@
 
 English | [简体中文](./README.md)
 
-
 ## Applicable Products
 
 | Product | Support |
-| :----------------------------------------- | :------:|
+| :--- | :---: |
 | <term>Ascend 950PR&950DT products</term> | √ |
 | <term>Atlas A3 products</term> | √ |
 | <term>Atlas A2 products</term> | √ |
@@ -16,33 +15,34 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: an activation function that applies the HardSigmoid transformation element by element to the input tensor self, and outputs a tensor with the same shape as the input.
-- Formula:
+HardSigmoid applies the following formula to each element $x$ of the input tensor `self`. The output has the same shape as the input.
 
-  $$
-  HardSigmoid(self)=clip(\alpha \times self + \beta, 0, 1)
-  $$
+$$
+\operatorname{HardSigmoid}(x) = \operatorname{clip}(\alpha x + \beta,\, 0,\, 1)
+$$
 
-  The default values are $\alpha=\frac{1}{6}$ and $\beta=\frac{1}{2}$, which is equivalent to the following piecewise formula:
+The ACLNN interfaces use fixed coefficients $\alpha = 1/6$ and $\beta = 1/2$. GE graphs use the same defaults and accept custom `alpha` and `beta` attributes. With the default coefficients, HardSigmoid has the following piecewise form.
 
-  $$
-  HardSigmoid(self)=\begin{cases}
-  &1, &if(self\gt3) \\
-  &0, &if(self\le-3) \\
-  &\frac{self}{6} + \frac{1}{2}, &otherwise
-  \end{cases}
-  $$
+$$
+\operatorname{HardSigmoid}(x) =
+\begin{cases}
+1, & x > 3 \\
+0, & x \le -3 \\
+\dfrac{x}{6} + \dfrac{1}{2}, & -3 < x \le 3
+\end{cases}
+$$
 
-  When the input is INT32, the computation result is truncated and converted to INT32 output.
+For `INT32` input, the output values are truncated toward zero and converted to `INT32`.
 
 ## Parameters
 
-  <table style="table-layout: fixed; width: 800px"><colgroup>
-  <col style="width: 110px">
-  <col style="width: 130px">
-  <col style="width: 300px">
-  <col style="width: 180px">
-  <col style="width: 80px">
+<table style="table-layout: fixed; width: 800px">
+  <colgroup>
+    <col style="width: 110px">
+    <col style="width: 130px">
+    <col style="width: 300px">
+    <col style="width: 180px">
+    <col style="width: 80px">
   </colgroup>
   <thead>
     <tr>
@@ -51,50 +51,51 @@ English | [简体中文](./README.md)
       <th>Description</th>
       <th>Data type</th>
       <th>Data format</th>
-    </tr></thead>
+    </tr>
+  </thead>
   <tbody>
     <tr>
-      <td>self</td>
+      <td><code>self</code></td>
       <td>Input</td>
-      <td>Empty tensors are supported. Denotes the input of the activation function, the input self in the formula. The shape has no more than 8 dimensions.</td>
+      <td>Input tensor with up to 8 dimensions. Empty tensors are supported.</td>
       <td>FLOAT, FLOAT16, INT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>out</td>
+      <td><code>out</code></td>
       <td>Output</td>
-      <td>Empty tensors are supported. Denotes the output of the activation function, the output HardSigmoid(self) in the formula. Both the data type and the shape are consistent with the input self.</td>
+      <td>Output tensor with the same data type and shape as <code>self</code>. Empty tensors are supported.</td>
       <td>FLOAT, FLOAT16, INT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>alpha</td>
+      <td><code>alpha</code></td>
       <td>Attribute</td>
-      <td>Optional attribute, the slope of the activation function, α in the formula. The default value is 1/6.</td>
+      <td>Optional GE attribute for the slope α. The default is 1/6.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>beta</td>
+      <td><code>beta</code></td>
       <td>Attribute</td>
-      <td>Optional attribute, the offset of the activation function, β in the formula. The default value is 1/2.</td>
+      <td>Optional GE attribute for the offset β. The default is 1/2.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
   </tbody>
-  </table>
+</table>
 
-  - <term>Atlas training products</term>: the data types support FLOAT, FLOAT16, and INT32.
+<term>Atlas training products</term> support `FLOAT`, `FLOAT16`, and `INT32`.
 
 ## Constraints
 
-- Graph mode supports dynamic shapes: a dimension value of `-1` indicates an unknown dimension size, and a shape of `{-2}` indicates an unknown rank; the corresponding dynamic flags are retained during inference.
-- The input rank ranges from 0 to 8; when the rank is unknown, the actual rank is determined at runtime.
+- Input tensors can have rank 0 through 8, including scalars.
+- GE graphs support dynamic shapes. A dimension of `-1` denotes an unknown size. A shape of `{-2}` denotes an unknown rank, which is determined at runtime.
 
 ## Invocation Description
 
-| Invocation method | Invocation sample                                                                   | Description                                                           |
-|--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| aclnn API | [test_aclnn_hard_sigmoid](examples/test_aclnn_hard_sigmoid.cpp) | Calls the HardSigmoid operator through the [aclnnHardsigmoid&aclnnInplaceHardsigmoid](docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid_en.md) interface. |
-| aclnn API | [test_aclnn_inplace_hard_sigmoid](examples/test_aclnn_inplace_hard_sigmoid.cpp) | Calls the HardSigmoid operator through the [aclnnHardsigmoid&aclnnInplaceHardsigmoid](docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid_en.md) interface. |
-| GE graph mode | [test_geir_hard_sigmoid](examples/arch35/test_geir_hard_sigmoid.cpp) | Calls the HardSigmoid operator by building a graph through [operator IR](op_graph/hard_sigmoid_proto.h). |
+| Interface | Example | Description |
+| --- | --- | --- |
+| [aclnnHardsigmoid](docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid_en.md) | [C++ example](examples/test_aclnn_hard_sigmoid.cpp) | Writes the result to the output tensor. |
+| [aclnnInplaceHardsigmoid](docs/aclnnHardsigmoid&aclnnInplaceHardsigmoid_en.md) | [C++ example](examples/test_aclnn_inplace_hard_sigmoid.cpp) | Updates the input tensor in place. |
+| GE graph | [Graph example](examples/arch35/test_geir_hard_sigmoid.cpp) | Accepts `alpha` and `beta` at graph construction. |
