@@ -157,7 +157,7 @@ __aicore__ inline void RenormElementwise<D_T_X>::Process()
             PipeBarrier<PIPE_V>();
 
             if (normMode_ == NORM_MODE_P_ZERO) {
-                Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(aligned));
+                Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(aligned));
                 PipeBarrier<PIPE_V>();
                 Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                        static_cast<int32_t>(aligned));
@@ -166,7 +166,7 @@ __aicore__ inline void RenormElementwise<D_T_X>::Process()
 
             Compare(maskLocal, workLocal, maxNormLocal, CMPMODE::GT, static_cast<int32_t>(aligned));
             PipeBarrier<PIPE_V>();
-            Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(aligned));
+            NsRenorm::PrepareScaleDenominator(workLocal, workLocal, eps_, static_cast<int32_t>(aligned));
             PipeBarrier<PIPE_V>();
             Reciprocal(workLocal, workLocal, static_cast<int32_t>(aligned));
             PipeBarrier<PIPE_V>();

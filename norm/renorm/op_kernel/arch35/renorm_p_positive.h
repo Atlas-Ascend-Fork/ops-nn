@@ -26,7 +26,7 @@
  *     norm = |x|，直接取绝对值即可，跳过所有幂运算和归约，最快。
  *
  *   路径2（p=1 / p=2 直接路径）：p=1 时 norm = Σ|x|，p=2 时 norm = sqrt(Σ|x|²)。
- *     这两种情况中间值不会溢出，可以直接用 Abs→(Mul)→ReduceSum 计算，无需 log/exp。
+ *     直接用 Abs→(Mul)→ReduceSum 计算，无需 log/exp；溢出的幂和保留为正无穷。
  *
  *   路径3（通用 p 的 log-sum-exp 路径）：对任意 p，用 |x|^p = exp(p * log|x|) 来计算。
  *     因为 Ascend C 没有逐元素的 Pow 指令，只能用 Log+Muls+Exp 组合实现。
@@ -39,6 +39,19 @@ using namespace AscendC;
 
 // Accuracy fixes must be implemented by the p-norm formula or reduction
 // ordering.  Do not compensate the final scale with shape-specific constants.
+
+__aicore__ inline void AccumulateNormPartial(float value, float& sum, float& compensation)
+{
+    float corrected = value - compensation;
+    float next = sum + corrected;
+    // Preserve an overflowed norm without creating an Inf-Inf compensation.
+    if (next > 3.402823466e38f) {
+        compensation = 0.0f;
+    } else {
+        compensation = (next - sum) - corrected;
+    }
+    sum = next;
+}
 
 // Compensated positive-p reduction for long inner reductions.  The normal path
 // accumulates one vector-reduction result with a plain scalar add; over many
@@ -67,11 +80,7 @@ __aicore__ inline float ComputeNormPPositiveCompensated(LocalTensor<float>& work
                 Mul(workBuf, workBuf, workBuf, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
             } else {
-                // Match the generic path's zero guard, then replace Log/Exp
-                // with exact integer exponentiation for the selected integer
-                // exponent.
-                Maxs(workBuf, workBuf, eps, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
+                // Integer powers preserve true zeros, including padded lanes.
                 DataCopy(tmpBuf, workBuf, static_cast<int32_t>(alignedLen));
                 Duplicate(workBuf, 1.0f, static_cast<int32_t>(alignedLen));
                 int32_t power = exponent;
@@ -92,10 +101,7 @@ __aicore__ inline float ComputeNormPPositiveCompensated(LocalTensor<float>& work
             SetFlag<HardEvent::V_S>(eventID);
             WaitFlag<HardEvent::V_S>(eventID);
             float value = reduceLocal.GetValue(0);
-            float corrected = value - compensation;
-            float next = sum + corrected;
-            compensation = (next - sum) - corrected;
-            sum = next;
+            AccumulateNormPartial(value, sum, compensation);
             remaining -= chunkLen;
             chunkStart += chunkLen;
         }
@@ -174,8 +180,10 @@ __aicore__ inline float ComputeNormPPositiveStable(LocalTensor<float>& workBuf, 
             PipeBarrier<PIPE_V>();
             Muls(workBuf, workBuf, invMax, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
-            Maxs(workBuf, workBuf, eps, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
+            if (p >= 1.0f) {
+                Maxs(workBuf, workBuf, eps, static_cast<int32_t>(alignedLen));
+                PipeBarrier<PIPE_V>();
+            }
             Log(workBuf, workBuf, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
             Muls(workBuf, workBuf, p, static_cast<int32_t>(alignedLen));
@@ -187,10 +195,7 @@ __aicore__ inline float ComputeNormPPositiveStable(LocalTensor<float>& workBuf, 
             SetFlag<HardEvent::V_S>(eventID);
             WaitFlag<HardEvent::V_S>(eventID);
             float value = reduceLocal.GetValue(0);
-            float corrected = value - compensation;
-            float next = sumPow + corrected;
-            compensation = (next - sumPow) - corrected;
-            sumPow = next;
+            AccumulateNormPartial(value, sumPow, compensation);
             remaining -= chunkLen;
             chunkStart += chunkLen;
         }
@@ -222,7 +227,7 @@ __aicore__ inline float ComputeNormPPositive(LocalTensor<float>& workBuf, LocalT
         return workBuf.GetValue(0);
     }
 
-    // p=1 或 p=2: 直接路径，不会溢出
+    // Direct p=1/p=2 arithmetic retains an overflowed sum as positive infinity.
     if (p == 1.0f || p == 2.0f) {
         float norm = 0.0f;
         float compensation = 0.0f;
@@ -246,10 +251,7 @@ __aicore__ inline float ComputeNormPPositive(LocalTensor<float>& workBuf, LocalT
                     WaitFlag<HardEvent::V_S>(eventID);
                 }
                 float value = reduceLocal.GetValue(0);
-                float corrected = value - compensation;
-                float next = norm + corrected;
-                compensation = (next - norm) - corrected;
-                norm = next;
+                AccumulateNormPartial(value, norm, compensation);
                 remaining -= chunkLen;
                 chunkStart += chunkLen;
             }
@@ -268,10 +270,7 @@ __aicore__ inline float ComputeNormPPositive(LocalTensor<float>& workBuf, LocalT
     //   所以 |x|^p 只能拆解为：Log(|x|) → Muls(p) → Exp，即 exp(p * log|x|)。
     //   这在数学上等价于 |x|^p，且大值会自然溢出到 inf（与 CPU 行为一致）。
     //
-    // 【为什么需要 Maxs(eps)】
-    //   log(0) = -inf，如果某个元素 x=0，直接 Log 会产生 -inf，
-    //   后续 Exp(-inf*p) = 0 是对的，但 -inf 参与 ReduceSum 可能导致结果不确定。
-    //   Maxs(eps) 将所有 |x| 限制在不小于 eps，避免 log(0)=-inf 的问题。
+    // Keep the established unclamped Log/Exp path for all positive p.
     float sumPow = 0.0f;
     float compensation = 0.0f;
     for (int64_t b = 0; b < numBlocks; ++b) {
@@ -296,10 +295,7 @@ __aicore__ inline float ComputeNormPPositive(LocalTensor<float>& workBuf, LocalT
                 WaitFlag<HardEvent::V_S>(eventID);
             }
             float value = reduceLocal.GetValue(0);
-            float corrected = value - compensation;
-            float next = sumPow + corrected;
-            compensation = (next - sumPow) - corrected;
-            sumPow = next;
+            AccumulateNormPartial(value, sumPow, compensation);
             remaining -= chunkLen;
             chunkStart += chunkLen;
         }

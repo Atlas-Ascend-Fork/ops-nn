@@ -291,7 +291,7 @@ __aicore__ inline void RenormSmCr<D_T_X>::Process()
             Duplicate(zerosLocal, 0.0f, static_cast<int32_t>(totalElements));
             Duplicate(onesLocal, 1.0f, static_cast<int32_t>(totalElements));
             PipeBarrier<PIPE_V>();
-            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(totalElements));
+            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(totalElements));
             PipeBarrier<PIPE_V>();
             Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                    static_cast<int32_t>(totalElements));
@@ -301,14 +301,7 @@ __aicore__ inline void RenormSmCr<D_T_X>::Process()
                 Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(totalElements));
                 PipeBarrier<PIPE_V>();
             } else if (p_ != 1.0f) {
-                Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(totalElements));
-                PipeBarrier<PIPE_V>();
-                Log(workLocal, workLocal, static_cast<int32_t>(totalElements));
-                PipeBarrier<PIPE_V>();
-                Muls(workLocal, workLocal, p_, static_cast<int32_t>(totalElements));
-                PipeBarrier<PIPE_V>();
-                Exp(workLocal, workLocal, static_cast<int32_t>(totalElements));
-                PipeBarrier<PIPE_V>();
+                NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(totalElements));
             }
         }
 
@@ -386,8 +379,6 @@ __aicore__ inline void RenormSmCr<D_T_X>::Process()
             Sqrt(normLocal, normLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
         } else if (p_ != 1.0f) {
-            Maxs(normLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
             Log(normLocal, normLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
             Muls(normLocal, normLocal, 1.0f / p_, static_cast<int32_t>(alignedLen));
@@ -402,7 +393,7 @@ __aicore__ inline void RenormSmCr<D_T_X>::Process()
     Duplicate(tmpLocal, maxNorm_, static_cast<int32_t>(alignedLen));
     PipeBarrier<PIPE_V>();
 
-    Maxs(scaleLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
+    NsRenorm::PrepareScaleDenominator(scaleLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
     PipeBarrier<PIPE_V>();
     Reciprocal(scaleLocal, scaleLocal, static_cast<int32_t>(alignedLen));
     PipeBarrier<PIPE_V>();

@@ -180,7 +180,7 @@ RenormInnerSplit<D_T_X, COPY_IF_UNSCALED, NATIVE_PINF_REDUCE, SHORT_CIRCUIT_OVER
     Abs(workLocal, workLocal, static_cast<int32_t>(alignedLen));
     PipeBarrier<PIPE_V>();
     if (normMode_ == NORM_MODE_P_ZERO) {
-        Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(alignedLen));
+        Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
         Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                static_cast<int32_t>(alignedLen));
@@ -202,27 +202,13 @@ RenormInnerSplit<D_T_X, COPY_IF_UNSCALED, NATIVE_PINF_REDUCE, SHORT_CIRCUIT_OVER
                 Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
             } else if (p_ != 1.0f) {
-                Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Log(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Muls(workLocal, workLocal, p_, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Exp(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
+                NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(alignedLen));
             }
         } else if (p_ == 2.0f) {
             Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
         } else if (p_ != 1.0f) {
-            Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
-            Log(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
-            Muls(workLocal, workLocal, p_, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
-            Exp(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
+            NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(alignedLen));
         }
     }
 }
@@ -614,8 +600,6 @@ __aicore__ inline void RenormInnerSplit<D_T_X, COPY_IF_UNSCALED, NATIVE_PINF_RED
             Sqrt(partialLocal, partialLocal, static_cast<int32_t>(alignedSlice));
             PipeBarrier<PIPE_V>();
         } else if (p_ != 1.0f) {
-            Maxs(partialLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlice));
-            PipeBarrier<PIPE_V>();
             Log(partialLocal, partialLocal, static_cast<int32_t>(alignedSlice));
             PipeBarrier<PIPE_V>();
             Muls(partialLocal, partialLocal, 1.0f / p_, static_cast<int32_t>(alignedSlice));
@@ -627,7 +611,7 @@ __aicore__ inline void RenormInnerSplit<D_T_X, COPY_IF_UNSCALED, NATIVE_PINF_RED
     Duplicate(onesLocal, 1.0f, static_cast<int32_t>(alignedSlice));
     Duplicate(tmpLocal, maxNorm_, static_cast<int32_t>(alignedSlice));
     PipeBarrier<PIPE_V>();
-    Maxs(scaleLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlice));
+    NsRenorm::PrepareScaleDenominator(scaleLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlice));
     PipeBarrier<PIPE_V>();
     Reciprocal(scaleLocal, scaleLocal, static_cast<int32_t>(alignedSlice));
     PipeBarrier<PIPE_V>();

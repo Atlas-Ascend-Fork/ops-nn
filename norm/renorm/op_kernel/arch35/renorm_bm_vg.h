@@ -350,7 +350,7 @@ __aicore__ inline void RenormBmVg<D_T_X, PACKED_ROWS, EARLY_POW_OVERFLOW, NATIVE
 
                 if (normMode_ == NORM_MODE_P_ZERO) {
                     // P_ZERO: 非零计数
-                    Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(totalElements));
+                    Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(totalElements));
                     PipeBarrier<PIPE_V>();
                     Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                            static_cast<int32_t>(totalElements));
@@ -363,14 +363,7 @@ __aicore__ inline void RenormBmVg<D_T_X, PACKED_ROWS, EARLY_POW_OVERFLOW, NATIVE
                         Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(totalElements));
                         PipeBarrier<PIPE_V>();
                     } else if (p_ != 1.0f) {
-                        Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(totalElements));
-                        PipeBarrier<PIPE_V>();
-                        Log(workLocal, workLocal, static_cast<int32_t>(totalElements));
-                        PipeBarrier<PIPE_V>();
-                        Muls(workLocal, workLocal, p_, static_cast<int32_t>(totalElements));
-                        PipeBarrier<PIPE_V>();
-                        Exp(workLocal, workLocal, static_cast<int32_t>(totalElements));
-                        PipeBarrier<PIPE_V>();
+                        NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(totalElements));
                     }
                 }
 
@@ -399,8 +392,6 @@ __aicore__ inline void RenormBmVg<D_T_X, PACKED_ROWS, EARLY_POW_OVERFLOW, NATIVE
                 Sqrt(normLocal, normLocal, static_cast<int32_t>(vectorSliceLen));
                 PipeBarrier<PIPE_V>();
             } else if (p_ != 1.0f) {
-                Maxs(normLocal, normLocal, eps_, static_cast<int32_t>(vectorSliceLen));
-                PipeBarrier<PIPE_V>();
                 Log(normLocal, normLocal, static_cast<int32_t>(vectorSliceLen));
                 PipeBarrier<PIPE_V>();
                 Muls(normLocal, normLocal, 1.0f / p_, static_cast<int32_t>(vectorSliceLen));
@@ -412,7 +403,7 @@ __aicore__ inline void RenormBmVg<D_T_X, PACKED_ROWS, EARLY_POW_OVERFLOW, NATIVE
 
         // === Scale: 向量化计算 ===
         // scale = (norm > maxNorm) ? maxNorm / max(norm, eps) : 1.0
-        Maxs(tmpLocal, normLocal, eps_, static_cast<int32_t>(vectorSliceLen));
+        NsRenorm::PrepareScaleDenominator(tmpLocal, normLocal, eps_, static_cast<int32_t>(vectorSliceLen));
         PipeBarrier<PIPE_V>();
         Reciprocal(tmpLocal, tmpLocal, static_cast<int32_t>(vectorSliceLen));
         PipeBarrier<PIPE_V>();

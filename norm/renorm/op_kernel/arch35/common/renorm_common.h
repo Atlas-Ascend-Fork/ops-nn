@@ -63,6 +63,31 @@ using namespace AscendC;
 // FP32 对齐元素数（32 字节 / 4 字节 = 8）
 constexpr int64_t FP32_ALIGN = 8;
 
+// For 0 < p < 1, preserve zero operands without injecting eps^p into a norm.
+__aicore__ inline void PowNonNegative(const LocalTensor<float>& values, const LocalTensor<uint8_t>& nonzeroMask,
+                                      float exponent, float eps, int32_t count)
+{
+    if (exponent < 1.0f) {
+        CompareScalar(nonzeroMask, values, 0.0f, CMPMODE::NE, count);
+        PipeBarrier<PIPE_V>();
+        Select(values, nonzeroMask, values, 1.0f, SELMODE::VSEL_TENSOR_SCALAR_MODE, count);
+        PipeBarrier<PIPE_V>();
+    } else {
+        Maxs(values, values, eps, count);
+        PipeBarrier<PIPE_V>();
+    }
+    Log(values, values, count);
+    PipeBarrier<PIPE_V>();
+    Muls(values, values, exponent, count);
+    PipeBarrier<PIPE_V>();
+    Exp(values, values, count);
+    PipeBarrier<PIPE_V>();
+    if (exponent < 1.0f) {
+        Select(values, nonzeroMask, values, 0.0f, SELMODE::VSEL_TENSOR_SCALAR_MODE, count);
+        PipeBarrier<PIPE_V>();
+    }
+}
+
 // 将 chunkLen 向上对齐到 FP32_ALIGN
 __aicore__ inline int64_t AlignUpFp32(int64_t count) { return (count + FP32_ALIGN - 1) / FP32_ALIGN * FP32_ALIGN; }
 
@@ -145,6 +170,12 @@ __aicore__ inline float ComputeScale(float norm, float maxNorm, float eps)
         return maxNorm / denom;
     }
     return 1.0f;
+}
+
+__aicore__ inline void PrepareScaleDenominator(LocalTensor<float>& denominator, LocalTensor<float>& norm, float eps,
+                                               int32_t count)
+{
+    Maxs(denominator, norm, eps, count);
 }
 
 // 将 FP32 workBuf 转换回 D_T_X dtype 的 dataBuf
@@ -313,10 +344,12 @@ __aicore__ inline float ScalarSqrt(LocalTensor<float>& tmpBuf, float val)
 
 // 标量 Pow(val, exponent) = exp(exponent * log(val))
 // 同样走"写入UB→V指令计算→读回标量"的流程（详见 ScalarSqrt 的说明）。
-// 计算链：Maxs(防log(0)) → Log → Muls(乘exponent) → Exp，等价于 val^exponent。
-// 用 Maxs(val, eps) 防止 val=0 时 log(0)=-inf 导致后续结果异常。
+// Positive sums below eps must retain their value before taking the root.
 __aicore__ inline float ScalarPow(LocalTensor<float>& tmpBuf, float val, float exponent, float eps)
 {
+    if (val == 0.0f && exponent > 0.0f) {
+        return 0.0f;
+    }
     Duplicate(tmpBuf, 0.0f, static_cast<int32_t>(FP32_ALIGN));
     {
         TEventID eventID0 = GetTPipePtr()->FetchEventID(HardEvent::V_S);
@@ -329,7 +362,9 @@ __aicore__ inline float ScalarPow(LocalTensor<float>& tmpBuf, float val, float e
         SetFlag<HardEvent::S_V>(eventID);
         WaitFlag<HardEvent::S_V>(eventID);
     }
-    Maxs(tmpBuf, tmpBuf, eps, static_cast<int32_t>(FP32_ALIGN));
+    if (!(val > 0.0f && val < eps)) {
+        Maxs(tmpBuf, tmpBuf, eps, static_cast<int32_t>(FP32_ALIGN));
+    }
     PipeBarrier<PIPE_V>();
     Log(tmpBuf, tmpBuf, static_cast<int32_t>(FP32_ALIGN));
     PipeBarrier<PIPE_V>();
