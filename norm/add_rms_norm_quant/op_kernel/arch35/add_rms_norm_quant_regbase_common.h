@@ -104,6 +104,22 @@ constexpr AscendC::Reg::CastTrait castTraitFp162Int8 = {
     AscendC::RoundMode::CAST_TRUNC,
 };
 
+template <typename T>
+__simd_callee__ inline void LoadQuantScalar(RegTensor<float>& dst, __ubuf__ T* src, MaskReg& mask)
+{
+    if constexpr (IsSameType<T, float>::value) {
+        LoadAlign<float, LoadDist::DIST_BRC_B32>(dst, src);
+    } else if constexpr (IsSameType<T, int32_t>::value) {
+        RegTensor<int32_t> value;
+        LoadAlign<int32_t, LoadDist::DIST_BRC_B32>(value, src);
+        Cast<float, int32_t, castTraitInt322Fp32>(dst, value, mask);
+    } else {
+        RegTensor<T> value;
+        LoadAlign<T, LoadDist::DIST_BRC_B16>(value, src);
+        Cast<float, T, NormCommon::castTraitB162B32>(dst, value, mask);
+    }
+}
+
 template <typename T_X, typename T_Y, typename T_SCALES, typename T_ZEROPOINTS, uint64_t TILING_KEY>
 __aicore__ inline void SetQuantGlobalBuffers(
     GlobalTensor<T_X>& x1Gm, GlobalTensor<T_X>& x2Gm, GlobalTensor<T_X>& gammaGm, GlobalTensor<T_X>& betaGm,
@@ -111,7 +127,7 @@ __aicore__ inline void SetQuantGlobalBuffers(
     GlobalTensor<T_ZEROPOINTS>& zeroPoints2Gm, GlobalTensor<T_Y>& y1Gm, GlobalTensor<T_Y>& y2Gm, GlobalTensor<T_X>& xGm,
     GlobalTensor<T_X>& resOutGm, GM_ADDR x1, GM_ADDR x2, GM_ADDR gamma, GM_ADDR scales1, GM_ADDR scales2,
     GM_ADDR zeroPoints1, GM_ADDR zeroPoints2, GM_ADDR beta, GM_ADDR y1, GM_ADDR y2, GM_ADDR x, GM_ADDR res_out,
-    uint64_t blockIdx, uint64_t mPerCore, uint64_t mCore, uint64_t numN)
+    uint64_t blockIdx, uint64_t mPerCore, uint64_t mCore, uint64_t numN, bool perTensorQuant = false)
 {
     constexpr bool HAS_BETA = (((TILING_KEY % 1000) / 100) == 1);
     constexpr bool HAS_RESOUT = ((TILING_KEY / 1000) == 2);
@@ -128,7 +144,8 @@ __aicore__ inline void SetQuantGlobalBuffers(
     if constexpr (HAS_BETA) {
         betaGm.SetGlobalBuffer((__gm__ T_X*)beta, numN);
     }
-    scales1Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales1, numN);
+    const uint64_t quantNumel = perTensorQuant ? 1 : numN;
+    scales1Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales1, quantNumel);
     y1Gm.SetGlobalBuffer((__gm__ T_Y*)y1 + gmOffset, gmLen);
     y2Gm.SetGlobalBuffer((__gm__ T_Y*)y2 + gmOffset, gmLen);
     xGm.SetGlobalBuffer((__gm__ T_X*)x + gmOffset, gmLen);
@@ -136,13 +153,13 @@ __aicore__ inline void SetQuantGlobalBuffers(
         resOutGm.SetGlobalBuffer((__gm__ T_X*)res_out + gmOffset, gmLen);
     }
     if constexpr (HAS_SCALE2) {
-        scales2Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales2, numN);
+        scales2Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales2, quantNumel);
     }
     if constexpr (HAS_ZEROPOINTS1) {
-        zeroPoints1Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints1, numN);
+        zeroPoints1Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints1, quantNumel);
     }
     if constexpr (HAS_ZEROPOINTS2) {
-        zeroPoints2Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints2, numN);
+        zeroPoints2Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints2, quantNumel);
     }
 }
 
@@ -206,12 +223,12 @@ __aicore__ inline void InitQuantPipeBuffers(
  */
 template <typename T_X, typename T_Y, typename T_SCALES = float, typename T_ZEROPOINTS = float, bool HAS_SCALES = true,
           bool HAS_ZEROPOINTS = false, bool HAS_BETA = false, bool DIV_MODE = true, bool HAS_RESOUT = false,
-          bool COMPUTE_FP32_SUM_ON_THE_FLY = false>
-__aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLocal, LocalTensor<float>& rstdLocal,
-                                LocalTensor<T_X>& gammaLocal, LocalTensor<T_X>& betaLocal,
-                                LocalTensor<T_SCALES>& scalesLocal, LocalTensor<T_ZEROPOINTS>& zeroPointsLocal,
-                                uint32_t rstdOffset, uint32_t count, __ubuf__ T_X* resOutAddr = nullptr,
-                                __ubuf__ float* xOutFp32Addr = nullptr, __ubuf__ T_X* x2Addr = nullptr)
+          bool COMPUTE_FP32_SUM_ON_THE_FLY = false, bool PER_TENSOR = false>
+__aicore__ inline void ComputeYImpl(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLocal, LocalTensor<float>& rstdLocal,
+                                    LocalTensor<T_X>& gammaLocal, LocalTensor<T_X>& betaLocal,
+                                    LocalTensor<T_SCALES>& scalesLocal, LocalTensor<T_ZEROPOINTS>& zeroPointsLocal,
+                                    uint32_t rstdOffset, uint32_t count, __ubuf__ T_X* resOutAddr = nullptr,
+                                    __ubuf__ float* xOutFp32Addr = nullptr, __ubuf__ T_X* x2Addr = nullptr)
 {
     uint32_t sreg = (uint32_t)count;
     uint16_t repeatTimes = CeilDivision(count, V_LENGTH);
@@ -236,6 +253,15 @@ __aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLoc
             RegTensor<T_Y> yReg;
             MaskReg maskReg;
             LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdReg, rstdAddr + rstdOffset);
+            if constexpr (PER_TENSOR) {
+                MaskReg scalarMask = CreateMask<float, MaskPattern::ALL>();
+                if constexpr (HAS_SCALES) {
+                    LoadQuantScalar(scalesReg, scalesAddr, scalarMask);
+                }
+                if constexpr (HAS_ZEROPOINTS) {
+                    LoadQuantScalar(zeroPointsReg, zeroPointsAddr, scalarMask);
+                }
+            }
             for (uint16_t i = 0; i < (uint16_t)repeatTimes; i++) {
                 maskReg = UpdateMask<float>(sreg);
                 if constexpr (COMPUTE_FP32_SUM_ON_THE_FLY) {
@@ -250,10 +276,10 @@ __aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLoc
                 if constexpr (HAS_BETA) {
                     LoadAlign(betaReg, betaAddr + i * V_LENGTH);
                 }
-                if constexpr (HAS_SCALES) {
+                if constexpr (HAS_SCALES && !PER_TENSOR) {
                     LoadAlign(scalesReg, scalesAddr + i * V_LENGTH);
                 }
-                if constexpr (HAS_ZEROPOINTS) {
+                if constexpr (HAS_ZEROPOINTS && !PER_TENSOR) {
                     LoadAlign(zeroPointsReg, zeroPointsAddr + i * V_LENGTH);
                 }
                 Mul(xReg, xReg, rstdReg, maskReg);
@@ -315,20 +341,29 @@ __aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLoc
             RegTensor<T_Y> yReg;
             MaskReg maskReg;
             LoadAlign<float, LoadDist::DIST_BRC_B32>(rstdReg, rstdAddr + rstdOffset);
+            if constexpr (PER_TENSOR) {
+                MaskReg scalarMask = CreateMask<float, MaskPattern::ALL>();
+                if constexpr (HAS_SCALES) {
+                    LoadQuantScalar(scalesRegFp32, scalesAddr, scalarMask);
+                }
+                if constexpr (HAS_ZEROPOINTS) {
+                    LoadQuantScalar(zeroPointsRegFp32, zeroPointsAddr, scalarMask);
+                }
+            }
             for (uint16_t i = 0; i < (uint16_t)repeatTimes; i++) {
                 maskReg = UpdateMask<float>(sreg);
                 LoadAlign<T_X, LoadDist::DIST_UNPACK_B16>(gammaReg, gammaAddr + i * V_LENGTH);
                 if constexpr (HAS_BETA) {
                     LoadAlign<T_X, LoadDist::DIST_UNPACK_B16>(betaReg, betaAddr + i * V_LENGTH);
                 }
-                if constexpr (HAS_SCALES) {
+                if constexpr (HAS_SCALES && !PER_TENSOR) {
                     if constexpr (IsSameType<T_SCALES, float>::value) {
                         LoadAlign(scalesRegFp32, scalesAddr + i * V_LENGTH);
                     } else {
                         LoadAlign<T_SCALES, LoadDist::DIST_UNPACK_B16>(scalesReg, scalesAddr + i * V_LENGTH);
                     }
                 }
-                if constexpr (HAS_ZEROPOINTS) {
+                if constexpr (HAS_ZEROPOINTS && !PER_TENSOR) {
                     if constexpr (IsSameType<T_ZEROPOINTS, float>::value) {
                         LoadAlign(zeroPointsRegFp32, zeroPointsAddr + i * V_LENGTH);
                     } else if constexpr (IsSameType<T_ZEROPOINTS, int32_t>::value) {
@@ -342,10 +377,10 @@ __aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLoc
                 if constexpr (HAS_BETA) {
                     Cast<float, T_X, NormCommon::castTraitB162B32>(betaRegFp32, betaReg, maskReg);
                 }
-                if constexpr (!IsSameType<T_SCALES, float>::value && HAS_SCALES) {
+                if constexpr (!IsSameType<T_SCALES, float>::value && HAS_SCALES && !PER_TENSOR) {
                     Cast<float, T_SCALES, NormCommon::castTraitB162B32>(scalesRegFp32, scalesReg, maskReg);
                 }
-                if constexpr (HAS_ZEROPOINTS) {
+                if constexpr (HAS_ZEROPOINTS && !PER_TENSOR) {
                     if constexpr (IsSameType<T_ZEROPOINTS, int32_t>::value) {
                         Cast<float, T_ZEROPOINTS, castTraitInt322Fp32>(zeroPointsRegFp32, zeroPointsReg, maskReg);
                     } else {
@@ -411,6 +446,29 @@ __aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLoc
                 StoreAlign<T_Y, StoreDist::DIST_PACK4_B32>(yAddr + i * V_LENGTH, yReg, maskReg);
             }
         }
+    }
+}
+
+template <typename T_X, typename T_Y, typename T_SCALES = float, typename T_ZEROPOINTS = float, bool HAS_SCALES = true,
+          bool HAS_ZEROPOINTS = false, bool HAS_BETA = false, bool DIV_MODE = true, bool HAS_RESOUT = false,
+          bool COMPUTE_FP32_SUM_ON_THE_FLY = false>
+__aicore__ inline void ComputeY(LocalTensor<T_Y>& yLocal, LocalTensor<T_X>& xLocal, LocalTensor<float>& rstdLocal,
+                                LocalTensor<T_X>& gammaLocal, LocalTensor<T_X>& betaLocal,
+                                LocalTensor<T_SCALES>& scalesLocal, LocalTensor<T_ZEROPOINTS>& zeroPointsLocal,
+                                uint32_t rstdOffset, uint32_t count, __ubuf__ T_X* resOutAddr = nullptr,
+                                __ubuf__ float* xOutFp32Addr = nullptr, __ubuf__ T_X* x2Addr = nullptr,
+                                bool perTensorQuant = false)
+{
+    if (perTensorQuant) {
+        ComputeYImpl<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALES, HAS_ZEROPOINTS, HAS_BETA, DIV_MODE, HAS_RESOUT,
+                     COMPUTE_FP32_SUM_ON_THE_FLY, true>(yLocal, xLocal, rstdLocal, gammaLocal, betaLocal, scalesLocal,
+                                                        zeroPointsLocal, rstdOffset, count, resOutAddr, xOutFp32Addr,
+                                                        x2Addr);
+    } else {
+        ComputeYImpl<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALES, HAS_ZEROPOINTS, HAS_BETA, DIV_MODE, HAS_RESOUT,
+                     COMPUTE_FP32_SUM_ON_THE_FLY, false>(yLocal, xLocal, rstdLocal, gammaLocal, betaLocal, scalesLocal,
+                                                         zeroPointsLocal, rstdOffset, count, resOutAddr, xOutFp32Addr,
+                                                         x2Addr);
     }
 }
 

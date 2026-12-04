@@ -403,7 +403,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - 参数`x1`、`x2`、`gamma`、`scales1`、`scales2Optional`、`zeroPoints1Optional`、`zeroPoints2Optional`、`betaOptional`、`y1Out`、`y2Out`、`xOut`、`rmsNormOut`的shape中每一维大小都不大于INT32的最大值2147483647。
 
 <!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT系列产品</term>：`xOut`为必选输出，不支持传入空指针，缺失时返回`ACLNN_ERR_PARAM_NULLPTR`；`rmsNormOut`为可选输出，支持传入空指针。是否计算`rmsNormOut`仅由该输出是否请求决定。
+- <term>Ascend 950PR&950DT系列产品</term>：`xOut`与`rmsNormOut`至少一个非空，两者同时为空时返回`ACLNN_ERR_PARAM_NULLPTR`；`rmsNormOut`非空时允许`xOut`为空，也支持同时输出两者。是否计算`rmsNormOut`仅由该输出是否请求决定。
+- <term>Ascend 950PR&950DT系列产品</term>：当`scales1`与非空的`zeroPoints1Optional`均为shape `[1]`、`scales2Optional`与`zeroPoints2Optional`均为空指针、`divMode=True`时，支持第一路标量量化。同一个scale与zero point用于完整归一化尾轴的所有元素，数据类型关系仍须满足参数组合约束。
 - <term>Ascend 950PR&950DT系列产品</term>：支持`scales2Optional`传入空指针且`zeroPoints2Optional`非空。此时第二路量化的`scales2`按1处理，即无论`divMode`取值为True还是False，均有$y2Out=round(y+zero\_points2)$，且`y2Out`的shape与`x1`保持一致。
 <!-- end id13 -->
 
@@ -494,7 +495,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16、FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16、FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
 
-    `x1`、`x2`、`gamma`、非空的`betaOptional`、`xOut`和非空的`rmsNormOut`的数据类型必须一致；`y1Out`与`y2Out`的数据类型必须一致。两路量化参数的数据类型组合以表中同一行的组合为准；`zeroPoints2Optional`不支持INT8。
+    `x1`、`x2`、`gamma`、非空的`betaOptional`、非空的`xOut`和非空的`rmsNormOut`的数据类型必须一致；`y1Out`与`y2Out`的数据类型必须一致。两路量化参数的数据类型组合以表中同一行的组合为准；`zeroPoints2Optional`不支持INT8。
   <!-- end id12 -->
 
 - 确定性计算：

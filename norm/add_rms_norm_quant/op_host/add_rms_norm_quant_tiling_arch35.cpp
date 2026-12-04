@@ -218,11 +218,22 @@ bool AddRmsNormQuantRegbaseTiling::CheckQuantParamShapes(const gert::StorageShap
                                                          const gert::StorageShape* zeroPoints1Shape,
                                                          const gert::StorageShape* zeroPoints2Shape)
 {
-    if (!NormCheck::CheckShapeLastDim(gammaShape, scales1Shape, nodeName, "gamma", "scales1")) {
-        return false;
-    }
-    if (!NormCheck::CheckShapeNumel(gammaShape, scales1Shape, nodeName, "gamma", "scales1")) {
-        return false;
+    const auto isSingleElementVector = [](const gert::StorageShape* shape) {
+        return shape != nullptr && shape->GetStorageShape().GetDimNum() == 1 && shape->GetStorageShape().GetDim(0) == 1;
+    };
+    const auto* attrs = context_->GetAttrs();
+    const bool isV2 = attrs != nullptr && attrs->GetAttrNum() > OUTPUT_RES_ATTR_INDEX;
+    const bool* divMode = isV2 ? attrs->GetBool(DIV_MODE_ATTR_INDEX) : nullptr;
+    tilingParams.perTensorQuant = isV2 && (divMode == nullptr || *divMode) && !tilingParams.hasY2 &&
+                                  tilingParams.hasZeroPoints1 && isSingleElementVector(scales1Shape) &&
+                                  isSingleElementVector(zeroPoints1Shape);
+    if (!tilingParams.perTensorQuant) {
+        if (!NormCheck::CheckShapeLastDim(gammaShape, scales1Shape, nodeName, "gamma", "scales1")) {
+            return false;
+        }
+        if (!NormCheck::CheckShapeNumel(gammaShape, scales1Shape, nodeName, "gamma", "scales1")) {
+            return false;
+        }
     }
     if (tilingParams.hasScales2 &&
         !NormCheck::CheckShapeSame(scales1Shape, scales2Shape, nodeName, "scales1", "scales2")) {
@@ -802,6 +813,7 @@ void AddRmsNormQuantRegbaseTiling::SetTilingData()
     tilingData.set_mLastCore(tilingParams.mLastCore);
     tilingData.set_divMode(tilingParams.divMode ? 1 : 0);
     tilingData.set_hasResOut(tilingParams.hasResOut ? 1 : 0);
+    tilingData.set_perTensorQuant(tilingParams.perTensorQuant ? 1 : 0);
 }
 
 void AddRmsNormQuantRegbaseTiling::PrintTilingData()
@@ -810,11 +822,12 @@ void AddRmsNormQuantRegbaseTiling::PrintTilingData()
             "TilingData numM: %lu, numN: %lu, baseM: %lu, baseN: %lu, "
             "baseNDtypeAlign: %lu, baseNReduceAlign: %lu, powerSplit: %lu, powerLoop: %lu, "
             "mPerCore: %lu, mLastCore: %lu, "
-            "epsilon: %f, avgFactor: %f, divMode: %u, hasResOut: %u.",
+            "epsilon: %f, avgFactor: %f, divMode: %u, hasResOut: %u, perTensorQuant: %u.",
             tilingData.get_numM(), tilingData.get_numN(), tilingData.get_baseM(), tilingData.get_baseN(),
             tilingData.get_baseNDtypeAlign(), tilingData.get_baseNReduceAlign(), tilingData.get_powerSplit(),
             tilingData.get_powerLoop(), tilingData.get_mPerCore(), tilingData.get_mLastCore(), tilingData.get_epsilon(),
-            tilingData.get_avgFactor(), tilingData.get_divMode(), tilingData.get_hasResOut());
+            tilingData.get_avgFactor(), tilingData.get_divMode(), tilingData.get_hasResOut(),
+            tilingData.get_perTensorQuant());
     OP_LOGI(nodeName.c_str(), "PrintTilingData: hasResOut=%u", tilingData.get_hasResOut());
 }
 

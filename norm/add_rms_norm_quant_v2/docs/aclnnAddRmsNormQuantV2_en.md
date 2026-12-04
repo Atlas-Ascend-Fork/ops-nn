@@ -406,7 +406,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 - The size of each dimension in the shape of parameters `x1`, `x2`, `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, `betaOptional`, `y1Out`, `y2Out`, `xOut`, and `rmsNormOut` must not exceed the maximum INT32 value of 2147483647.
 
 <!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT products</term>: `xOut` is a required output and does not support passing a null pointer. If missing, `ACLNN_ERR_PARAM_NULLPTR` is returned. `rmsNormOut` is an optional output and supports passing a null pointer. Whether `rmsNormOut` is calculated is determined only by whether this output is requested.
+- <term>Ascend 950PR&950DT products</term>: At least one of `xOut` and `rmsNormOut` must be non-null; `ACLNN_ERR_PARAM_NULLPTR` is returned if both are null. `xOut` may be null when `rmsNormOut` is non-null, and both outputs may be requested. Whether `rmsNormOut` is computed depends only on whether that output is requested.
+- <term>Ascend 950PR&950DT products</term>: First-path per-tensor quantization is supported when `scales1` and the non-null `zeroPoints1Optional` both have shape `[1]`, `scales2Optional` and `zeroPoints2Optional` are null, and `divMode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The dtype combination constraints still apply.
 - <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
 <!-- end id13 -->
 
@@ -497,7 +498,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
 
-    The data types of `x1`, `x2`, `gamma`, non-null `betaOptional`, `xOut`, and non-null `rmsNormOut` must be consistent. The data types of `y1Out` and `y2Out` must be consistent. The data type combination of the two-pass quantization parameters is based on the combination in the same row of the table. `zeroPoints2Optional` does not support INT8.
+    The data types of `x1`, `x2`, `gamma`, non-null `betaOptional`, non-null `xOut`, and non-null `rmsNormOut` must be consistent. The data types of `y1Out` and `y2Out` must be consistent. The data type combination of the two-pass quantization parameters is based on the combination in the same row of the table. `zeroPoints2Optional` does not support INT8.
   <!-- end id12 -->
 
 - Deterministic computation:

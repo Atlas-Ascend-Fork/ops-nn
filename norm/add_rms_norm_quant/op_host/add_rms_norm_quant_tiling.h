@@ -54,8 +54,9 @@ TILING_DATA_FIELD_DEF(uint64_t, mPerCore);   // blockFactor 单核处理a的大�
 TILING_DATA_FIELD_DEF(uint64_t, mLastCore);  // blockTail 尾核处理a的大小
 TILING_DATA_FIELD_DEF(float, avgFactor);
 TILING_DATA_FIELD_DEF(float, epsilon);
-TILING_DATA_FIELD_DEF(uint32_t, divMode);   // add divMode
-TILING_DATA_FIELD_DEF(uint32_t, hasResOut); // V2: whether resOut is present
+TILING_DATA_FIELD_DEF(uint32_t, divMode);        // add divMode
+TILING_DATA_FIELD_DEF(uint32_t, hasResOut);      // V2: whether resOut is present
+TILING_DATA_FIELD_DEF(uint32_t, perTensorQuant); // V2: first scale/zero point are single-element tensors
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(AddRmsNormQuant, AddRMSNormQuantTilingData)
@@ -279,6 +280,7 @@ struct AddRmsNormQuantRegbaseTilingParams {
     bool hasY2{false};
     bool hasBeta{false};
     bool hasResOut{false};
+    bool perTensorQuant{false};
     bool needGetCompileInfo{false};
 };
 

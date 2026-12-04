@@ -48,6 +48,7 @@ public:
         epsilon = tilingData->epsilon;
         avgFactor = tilingData->avgFactor;
         divMode = tilingData->divMode != 0;
+        perTensorQuant = tilingData->perTensorQuant != 0;
 
         // dtype size
         xDtypeSize = blockSize / sizeof(T_X);
@@ -93,19 +94,19 @@ public:
         }
         // gamma + scales1
         gammaGm.SetGlobalBuffer((__gm__ T_X*)gamma, numN);
-        scales1Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales1, numN);
+        scales1Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales1, perTensorQuant ? 1 : numN);
 
         int64_t preloadDataSize = xGammaAlign * sizeof(T_X) + scalesAlign * sizeof(T_SCALES);
         if constexpr (HAS_SCALE2) {
-            scales2Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales2, numN);
+            scales2Gm.SetGlobalBuffer((__gm__ T_SCALES*)scales2, perTensorQuant ? 1 : numN);
             preloadDataSize = preloadDataSize + scalesAlign * sizeof(T_SCALES);
         }
         if constexpr (HAS_ZEROPOINTS1) {
-            zeroPoints1Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints1, numN);
+            zeroPoints1Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints1, perTensorQuant ? 1 : numN);
             preloadDataSize = preloadDataSize + zeroPointsAlign * sizeof(T_ZEROPOINTS);
         }
         if constexpr (HAS_ZEROPOINTS2) {
-            zeroPoints2Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints2, numN);
+            zeroPoints2Gm.SetGlobalBuffer((__gm__ T_ZEROPOINTS*)zeroPoints2, perTensorQuant ? 1 : numN);
             preloadDataSize = preloadDataSize + zeroPointsAlign * sizeof(T_ZEROPOINTS);
         }
         if constexpr (HAS_BETA) {
@@ -190,9 +191,15 @@ public:
 
             // 3. Quant
             SetOverflowMode<T_Y>(0);
-            CalculateQuant(xOutTmpLocal, rstdLocal, gammaLocal, betaLocal, scales1Local, scales2Local, zeroPoints1Local,
-                           zeroPoints2Local, y1Local, y2Local, realM, baseN, xGammaAlign, scalesAlign, zeroPointsAlign,
-                           yAlign, resOutAddr);
+            if (perTensorQuant) {
+                CalculateQuant<true>(xOutTmpLocal, rstdLocal, gammaLocal, betaLocal, scales1Local, scales2Local,
+                                     zeroPoints1Local, zeroPoints2Local, y1Local, y2Local, realM, baseN, xGammaAlign,
+                                     scalesAlign, zeroPointsAlign, yAlign, resOutAddr);
+            } else {
+                CalculateQuant<false>(xOutTmpLocal, rstdLocal, gammaLocal, betaLocal, scales1Local, scales2Local,
+                                      zeroPoints1Local, zeroPoints2Local, y1Local, y2Local, realM, baseN, xGammaAlign,
+                                      scalesAlign, zeroPointsAlign, yAlign, resOutAddr);
+            }
             SetOverflowMode<T_Y>(oriOverflowMode);
 
             if constexpr (HAS_RESOUT) {
@@ -239,7 +246,7 @@ private:
         dataCopyPadExtParamsScales.paddingValue = 0;
         DataCopyExtParams copyInParamsScales;
         copyInParamsScales.blockCount = 1;
-        copyInParamsScales.blockLen = scalesAlign * sizeof(T_SCALES);
+        copyInParamsScales.blockLen = (perTensorQuant ? 1 : scalesAlign) * sizeof(T_SCALES);
         copyInParamsScales.srcStride = 0;
         copyInParamsScales.dstStride = 0;
         DataCopyPad(scales1Local, scales1Gm, copyInParamsScales, dataCopyPadExtParamsScales);
@@ -252,7 +259,7 @@ private:
         dataCopyPadExtParamszeroPoints.paddingValue = 0;
         DataCopyExtParams copyInParamszeroPoints;
         copyInParamszeroPoints.blockCount = 1;
-        copyInParamszeroPoints.blockLen = zeroPointsAlign * sizeof(T_ZEROPOINTS);
+        copyInParamszeroPoints.blockLen = (perTensorQuant ? 1 : zeroPointsAlign) * sizeof(T_ZEROPOINTS);
         copyInParamszeroPoints.srcStride = 0;
         copyInParamszeroPoints.dstStride = 0;
 
@@ -431,6 +438,7 @@ private:
     }
 
     // template <bool HAS_ZEROPOINTS2, bool HAS_ZEROPOINTS1, bool HAS_SCALE2, bool DIV_MODE>
+    template <bool PER_TENSOR>
     __aicore__ inline void CalculateQuant(LocalTensor<float> xLocal, LocalTensor<float> rstdLocal,
                                           LocalTensor<T_X> gammaLocal, LocalTensor<T_X> betaLocal,
                                           LocalTensor<T_SCALES> scales1Local, LocalTensor<T_SCALES> scales2Local,
@@ -479,6 +487,19 @@ private:
             RegTensor<float> mul1Reg, mul2Reg;
             RegTensor<float> scales1ResultReg, scales2ResultReg;
             // ld scales and zeropoints
+            if constexpr (PER_TENSOR) {
+                MaskReg scalarMask = CreateMask<float, MaskPattern::ALL>();
+                LoadQuantScalar(scales1Reg, scales1Addr, scalarMask);
+                if constexpr (HAS_ZEROPOINTS1) {
+                    LoadQuantScalar(zeroPoints1Reg, zeroPoints1Addr, scalarMask);
+                }
+                if constexpr (HAS_SCALE2) {
+                    LoadQuantScalar(scales2Reg, scales2Addr, scalarMask);
+                }
+                if constexpr (HAS_ZEROPOINTS2) {
+                    LoadQuantScalar(zeroPoints2Reg, zeroPoints2Addr, scalarMask);
+                }
+            }
             for (uint16_t i = 0; i < loopsA; i++) {
                 // ld rstd
                 uint32_t sregElewiseNum = baseN;
@@ -497,10 +518,14 @@ private:
                         LoadTensorForDtypeTIn(betaAddr, betaReg, pregCurLoop, j * vectorLenB32);
                         Add(mul2Reg, mul2Reg, betaReg, pregCurLoop);
                     }
-                    LoadTensorForDtypeTIn(scales1Addr, scales1Reg, pregCurLoop, j * vectorLenB32);
+                    if constexpr (!PER_TENSOR) {
+                        LoadTensorForDtypeTIn(scales1Addr, scales1Reg, pregCurLoop, j * vectorLenB32);
+                    }
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
                     if constexpr (HAS_ZEROPOINTS1) {
-                        LoadTensorForDtypeTIn(zeroPoints1Addr, zeroPoints1Reg, pregCurLoop, j * vectorLenB32);
+                        if constexpr (!PER_TENSOR) {
+                            LoadTensorForDtypeTIn(zeroPoints1Addr, zeroPoints1Reg, pregCurLoop, j * vectorLenB32);
+                        }
                         if (!divMode) {
                             MulDstAdd<float, MaskMergeMode::ZEROING>(scales1Reg, mul2Reg, zeroPoints1Reg, pregCurLoop);
                             StoreTensorForDtypeTOut(y1Addr, scales1Reg, pregCurLoop,
@@ -521,7 +546,9 @@ private:
                         }
 
                         if constexpr (HAS_ZEROPOINTS1) {
-                            LoadTensorForDtypeTIn(zeroPoints1Addr, zeroPoints1Reg, pregCurLoop, j * vectorLenB32);
+                            if constexpr (!PER_TENSOR) {
+                                LoadTensorForDtypeTIn(zeroPoints1Addr, zeroPoints1Reg, pregCurLoop, j * vectorLenB32);
+                            }
                             Add(scales1ResultReg, scales1ResultReg, zeroPoints1Reg, pregCurLoop);
                         }
 
@@ -532,9 +559,13 @@ private:
                     if constexpr (HAS_Y2) {
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
                         if constexpr (HAS_ZEROPOINTS2) {
-                            LoadTensorForDtypeTIn(zeroPoints2Addr, zeroPoints2Reg, pregCurLoop, j * vectorLenB32);
+                            if constexpr (!PER_TENSOR) {
+                                LoadTensorForDtypeTIn(zeroPoints2Addr, zeroPoints2Reg, pregCurLoop, j * vectorLenB32);
+                            }
                             if constexpr (HAS_SCALE2) {
-                                LoadTensorForDtypeTIn(scales2Addr, scales2Reg, pregCurLoop, j * vectorLenB32);
+                                if constexpr (!PER_TENSOR) {
+                                    LoadTensorForDtypeTIn(scales2Addr, scales2Reg, pregCurLoop, j * vectorLenB32);
+                                }
                                 if (!divMode) {
                                     MulDstAdd<float>(scales2Reg, mul2Reg, zeroPoints2Reg, pregCurLoop);
                                     StoreTensorForDtypeTOut(y2Addr, scales2Reg, pregCurLoop,
@@ -554,7 +585,9 @@ private:
 #endif
                         {
                             if constexpr (HAS_SCALE2) {
-                                LoadTensorForDtypeTIn(scales2Addr, scales2Reg, pregCurLoop, j * vectorLenB32);
+                                if constexpr (!PER_TENSOR) {
+                                    LoadTensorForDtypeTIn(scales2Addr, scales2Reg, pregCurLoop, j * vectorLenB32);
+                                }
                                 if (divMode) {
                                     QuantDiv(scales2ResultReg, mul2Reg, scales2Reg, pregCurLoop);
                                 } else {
@@ -564,7 +597,10 @@ private:
                                 Muls(scales2ResultReg, mul2Reg, float(1.0), pregCurLoop);
                             }
                             if constexpr (HAS_ZEROPOINTS2) {
-                                LoadTensorForDtypeTIn(zeroPoints2Addr, zeroPoints2Reg, pregCurLoop, j * vectorLenB32);
+                                if constexpr (!PER_TENSOR) {
+                                    LoadTensorForDtypeTIn(zeroPoints2Addr, zeroPoints2Reg, pregCurLoop,
+                                                          j * vectorLenB32);
+                                }
                                 Add(scales2ResultReg, scales2ResultReg, zeroPoints2Reg, pregCurLoop);
                             }
                             StoreTensorForDtypeTOut(y2Addr, scales2ResultReg, pregCurLoop,
@@ -619,6 +655,7 @@ private:
     float epsilon{0};
     float avgFactor{0};
     bool divMode{false};
+    bool perTensorQuant{false};
 
     // Platform
     int64_t blockIdx{0};
