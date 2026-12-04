@@ -319,7 +319,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>dim</td>
         <td>输入</td>
         <td>指定了selfRef将要填充的维度。</td>
-        <td>当self为1-8维时，dim的取值范围在[-self.dim(), self.dim())，当self为0维时，dim的取值范围在[-1, 1)。</td>
+        <td>当selfRef为1-8维时，dim的取值范围在[-selfRef.dim(), selfRef.dim())，当selfRef为0维时，dim的取值范围在[-1, 1)。</td>
         <td>int64</td>
         <td>-</td>
         <td>-</td>
@@ -328,7 +328,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
       <tr>
         <td>index</td>
         <td>输入</td>
-        <td>指定self在dim维度将要填充的下标。</td>
+        <td>指定selfRef在dim维度将要填充的下标。</td>
         <td>其中的元素值小于selfRef对应的dim的维度大小。当index为空数组（数组长度为0）时，不填充任何位置，输出与输入一致。</td>
         <td>-</td>
         <td>-</td>
@@ -547,10 +547,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
   // 创建index aclIntArray
   index = aclCreateIntArray(&indexVal, 1);
-  CHECK_RET(index != nullptr, return ret);
+  CHECK_RET(index != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;
@@ -685,10 +685,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
   // 创建index aclIntArray
   index = aclCreateIntArray(&indexVal, 1);
-  CHECK_RET(index != nullptr, return ret);
+  CHECK_RET(index != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;

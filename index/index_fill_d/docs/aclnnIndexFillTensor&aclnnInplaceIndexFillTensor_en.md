@@ -321,7 +321,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
         <td>dim</td>
         <td>Input</td>
         <td>Specifies the dimension along which selfRef is filled.</td>
-        <td>When self is a 1-8 dimensional tensor, the value range of dim is [-self.dim(), self.dim()). When self is a 0-dimensional tensor, the value range of dim is [-1, 1).</td>
+        <td>When selfRef is a 1-8 dimensional tensor, the value range of dim is [-selfRef.dim(), selfRef.dim()). When selfRef is a 0-dimensional tensor, the value range of dim is [-1, 1).</td>
         <td>int64</td>
         <td>-</td>
         <td>-</td>
@@ -330,7 +330,7 @@ aclnnStatus aclnnInplaceIndexFillTensor(
       <tr>
         <td>index</td>
         <td>Input</td>
-        <td>Specifies the indices along the dim dimension of self to be filled.</td>
+        <td>Specifies the indices along the dim dimension of selfRef to be filled.</td>
         <td>Each element value is less than the size of the dim dimension corresponding to selfRef. When index is an empty array (array length is 0), no position is filled and the output is the same as the input.</td>
         <td>-</td>
         <td>-</td>
@@ -549,10 +549,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // Create the value aclScalar.
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
   // Create index aclIntArray.
   index = aclCreateIntArray(&indexVal, 1);
-  CHECK_RET(index != nullptr, return ret);
+  CHECK_RET(index != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. Call the CANN operator library API. Change to the specific API name.
   uint64_t workspaceSize = 0;
@@ -687,10 +687,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // Create the value aclScalar.
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
   // Create the index aclIntArray.
   index = aclCreateIntArray(&indexVal, 1);
-  CHECK_RET(index != nullptr, return ret);
+  CHECK_RET(index != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. Call the CANN operator library API. Replace it with the specific API name
   uint64_t workspaceSize = 0;

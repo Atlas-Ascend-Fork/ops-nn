@@ -339,7 +339,7 @@
         <td>value</td>
         <td>输入</td>
         <td>指定填充的数据值。</td>
-        <td>需要可转化为self的数据类型。</td>
+        <td>需要可转化为selfRef的数据类型。</td>
         <td>与selfRef数据类型范围一致</td>
         <td>-</td>
         <td>-</td>
@@ -553,7 +553,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;
@@ -692,7 +692,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;

@@ -555,7 +555,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // Create value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
@@ -694,7 +694,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // Create value aclScalar
   value = aclCreateScalar(&fillVal, aclDataType::ACL_FLOAT);
-  CHECK_RET(value != nullptr, return ret);
+  CHECK_RET(value != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // 3. Call the CANN operator library API. Modify it to the specific API name.
   uint64_t workspaceSize = 0;
