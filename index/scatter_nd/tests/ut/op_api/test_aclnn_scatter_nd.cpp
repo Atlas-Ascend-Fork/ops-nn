@@ -273,3 +273,19 @@ TEST_F(l2_scatter_nd_test, case_17)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// 空 indices/updates（issue #8183）：语义为 out = data 的拷贝，
+// 第一段接口需成功并正常编排拷贝（不得静默跳过输出写入）。
+TEST_F(l2_scatter_nd_test, case_18_empty_indices_updates)
+{
+    auto self = TensorDesc({8, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 4, 1.0f));
+    auto indices = TensorDesc({0, 1}, ACL_INT32, ACL_FORMAT_ND);
+    auto updates = TensorDesc({0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({8, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>(8 * 4, 0.0f));
+    auto ut = OP_API_UT(aclnnScatterNd, INPUT(self, indices, updates, out), OUTPUT());
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    // 空 indices/updates 走 Contiguous + ViewCopy 拷贝路径，编排成功即视为通过
+    // （数值级 out == data 的验证由 ST 在 NPU 上覆盖）
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+}

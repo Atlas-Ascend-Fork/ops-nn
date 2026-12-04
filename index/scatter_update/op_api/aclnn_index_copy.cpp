@@ -491,7 +491,20 @@ aclnnStatus ExecIndexCopyGetWorkspaceSize(aclTensor* selfRef, int64_t dim, const
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
     if (selfRef->IsEmpty() || index->IsEmpty()) {
-        *workspaceSize = 0;
+        if (copySelfRef && !selfRef->IsEmpty()) {
+            // 空 index/out-of-place 语义为 outRef = selfRef 的拷贝，早退前需补一次拷贝写入 outRef；
+            // inplace（copySelfRef=false）时 outRef 与 selfRef 为同一块内存，早退保持 selfRef 不变即正确；
+            // selfRef/outRef 均为空时无需写入
+            auto selfContiguous = l0op::Contiguous(selfRef, uniqueExecutor.get());
+            OP_CHECK(selfContiguous != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "selfContiguous is nullptr"),
+                     return ACLNN_ERR_INNER_NULLPTR);
+            auto viewCopyResult = l0op::ViewCopy(selfContiguous, outRef, uniqueExecutor.get());
+            OP_CHECK(viewCopyResult != nullptr, OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "viewCopyResult is nullptr"),
+                     return ACLNN_ERR_INNER_NULLPTR);
+            *workspaceSize = uniqueExecutor->GetWorkspaceSize();
+        } else {
+            *workspaceSize = 0;
+        }
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }

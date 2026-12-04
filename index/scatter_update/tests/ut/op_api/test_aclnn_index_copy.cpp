@@ -227,3 +227,43 @@ TEST_F(l2_index_copy_test, aclnnIndexCopy_self_source_view_offset)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+// 空 index 且非原地（issue #8184/#9132）：语义为 outRef = selfRef 的拷贝，
+// 第一段接口需成功并正常编排拷贝（不得静默跳过输出写入）。
+TEST_F(l2_index_copy_test, aclnnIndexCopy_empty_index_out_of_place)
+{
+    // self input
+    const vector<int64_t>& selfShape = {6, 4};
+    aclDataType selfDtype = ACL_FLOAT;
+    aclFormat selfFormat = ACL_FORMAT_ND;
+    // index input
+    const vector<int64_t>& indexShape = {0};
+    aclDataType indexDtype = ACL_INT64;
+    aclFormat indexFormat = ACL_FORMAT_ND;
+    // source input
+    const vector<int64_t>& sourceShape = {0, 4};
+    aclDataType sourceDtype = ACL_FLOAT;
+    aclFormat sourceFormat = ACL_FORMAT_ND;
+
+    auto selfTensorDesc = TensorDesc(selfShape, selfDtype, selfFormat).Value(vector<float>{1,  2,  3,  4,  5,  6,
+                                                                                           7,  8,  9,  10, 11, 12,
+                                                                                           13, 14, 15, 16, 17, 18,
+                                                                                           19, 20, 21, 22, 23, 24});
+    auto indexTensorDesc = TensorDesc(indexShape, indexDtype, indexFormat);
+    auto sourceTensorDesc = TensorDesc(sourceShape, sourceDtype, sourceFormat);
+    auto outTensorDesc = TensorDesc(selfShape, selfDtype, selfFormat).Value(vector<float>{1,  2,  3,  4,  5,  6,
+                                                                                          7,  8,  9,  10, 11, 12,
+                                                                                          13, 14, 15, 16, 17, 18,
+                                                                                          19, 20, 21, 22, 23, 24});
+
+    auto ut = OP_API_UT(aclnnIndexCopy, INPUT(selfTensorDesc, 0, indexTensorDesc, sourceTensorDesc),
+                        OUTPUT(outTensorDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+    // 空 index/out-of-place 走 Contiguous + ViewCopy 拷贝路径，期望输出 outRef = selfRef（1..24）；
+    // TestPrecision 当前为框架占位实现，数值级验证由 ST 在 NPU 上覆盖
+    EXPECT_EQ(aclRet, ACL_SUCCESS);
+
+    ut.TestPrecision();
+}
