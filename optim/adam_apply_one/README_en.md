@@ -19,20 +19,20 @@ English | [简体中文](./README.md)
 
 - Formula:
 
-$output_0 = input_0^2 \times mul_3\_x + input_1 \times mul_2\_x$
+$output0 = input0^2 \times mul3\_x + input1 \times mul2\_x$
 
-$output_1 = input_2 \times mul_0\_x + input_0 \times mul_1\_x$
+$output1 = input2 \times mul0\_x + input0 \times mul1\_x$
 
-$output_2 = input_3 - (\frac{output_1}{\sqrt(output_0) + add_2\_y}) \times input_4$
+$output2 = input3 - (\frac{output1}{\sqrt{output0} + add2\_y}) \times input4$
 
 ## Parameters
 
-<table style="undefined;table-layout: fixed; width: 980px"><colgroup>
-<col style="width: 100px">
-<col style="width: 150px">
-<col style="width: 280px">
-<col style="width: 330px">
-<col style="width: 120px">
+<table style="undefined;table-layout: fixed; width: 910px"><colgroup>
+<col style="width: 170px">
+<col style="width: 170px">
+<col style="width: 200px">
+<col style="width: 200px">
+<col style="width: 170px">
 </colgroup>
 <thead>
     <tr>
@@ -46,91 +46,91 @@ $output_2 = input_3 - (\frac{output_1}{\sqrt(output_0) + add_2\_y}) \times input
     <tr>
     <td>input0</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, input0 in the formula.</td>
+    <td>Gradient data, input0 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>input1</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, input1 in the formula.</td>
+    <td>Second moment, input1 in the formula. Values must be greater than or equal to 0.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>input2</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, input2 in the formula.</td>
+    <td>First moment, input2 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>input3</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, input3 in the formula.</td>
+    <td>Parameter to be updated, input3 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>input4</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, input4 in the formula.</td>
+    <td>Learning rate, input4 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>mul0_x</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, mul0_x in the formula.</td>
+    <td>Beta1 coefficient, mul0_x in the formula. Values must range from 0 to 1.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>mul1_x</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, mul1_x in the formula.</td>
+    <td>1 - beta1 coefficient, mul1_x in the formula. Values must range from 0 to 1.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>mul2_x</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, mul2_x in the formula.</td>
+    <td>Beta2 coefficient, mul2_x in the formula. Values must range from 0 to 1.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>mul3_x</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, mul3_x in the formula.</td>
+    <td>1 - beta2 coefficient, mul3_x in the formula. Values must range from 0 to 1.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>add2_y</td>
     <td>Input</td>
-    <td>Input parameter for the adam_apply_one computation, that is, add2_y in the formula.</td>
+    <td>Term for improving numerical stability, add2_y in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>output0</td>
     <td>Output</td>
-    <td>Output parameter of the adam_apply_one computation, that is, output0 in the formula.</td>
+    <td>Updated second moment, output0 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>output1</td>
     <td>Output</td>
-    <td>Output parameter of the adam_apply_one computation, that is, output1 in the formula.</td>
+    <td>Updated first moment, output1 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
     <tr>
     <td>output2</td>
     <td>Output</td>
-    <td>Output parameter of the adam_apply_one computation, that is, output2 in the formula.</td>
+    <td>Updated parameters, output2 in the formula.</td>
     <td>BFLOAT16, FLOAT16, FLOAT</td>
     <td>ND</td>
     </tr>
@@ -138,10 +138,20 @@ $output_2 = input_3 - (\frac{output_1}{\sqrt(output_0) + add_2\_y}) \times input
 
 ## Constraints
 
-None
+- All inputs and outputs must have the same data type (identical to input0).
+- The shapes of all inputs must be broadcastable to the output shapes; the three outputs have the same shape, which is the broadcast result of all inputs.
+- input1 (second moment) must be greater than or equal to 0; mul0_x, mul1_x, mul2_x and mul3_x must range from 0 to 1.
+- The rank of inputs and outputs is limited to 8 (broadcast framework limitation).
+- Dynamic shape (-1) and dynamic rank (-2) are supported.
+- Empty tensors (with a zero-length dimension or zero elements) are rejected in the tiling phase; rank-0 scalar tensors are supported as inputs (participating in broadcasting).
+- Non-contiguous tensor inputs are not supported; inputs must be contiguous ND tensors.
+- The operator performs non-in-place updates: the three outputs are independently allocated, there is no input write-back path, and input tensor data remains unchanged after the call.
+- Precision behavior: BFLOAT16 inputs are computed through FP32 intermediate values and written back as BFLOAT16; FLOAT16 inputs are computed in FLOAT16 throughout.
+- Special values: NaN/Inf inputs propagate according to floating-point arithmetic rules without special handling; when the divisor (sqrt(output0) + add2_y) is 0, the output is Inf or NaN.
+- Invalid inputs with non-broadcastable shapes or inconsistent data types will cause the call to fail, being rejected in the InferShape/tiling phase respectively.
 
 ## Invocation Description
 
 | Invocation method | Invocation sample                                                                   | Description                                                           |
 |--------------|------------------------------------------------------------------------|--------------------------------------------------------------|
-| Graph-mode invocation | [test_geir_adam_apply_one](./examples/test_geir_adam_apply_one.cpp)   | Calls the AdamApplyOne operator by constructing a graph through the [operator IR](./op_graph/adam_apply_one_proto.h). |
+| GE graph mode | [test_geir_adam_apply_one](./examples/test_geir_adam_apply_one.cpp)   | Calls the AdamApplyOne operator by constructing a graph through the [operator IR](./op_graph/adam_apply_one_proto.h). |
