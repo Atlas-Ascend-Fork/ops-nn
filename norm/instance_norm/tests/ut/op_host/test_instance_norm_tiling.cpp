@@ -154,6 +154,156 @@ static void RunInstanceNormReduceEmptyTilingForTest(int64_t n, int64_t c, ge::Da
         tilingData->GetData());
 }
 
+namespace optiling {
+struct InstanceNormARFullReduceTilingDataForTest {
+    uint64_t numN;
+    uint64_t numC;
+    uint64_t numR;
+    uint64_t rAlign;
+    uint64_t cInner;
+    uint64_t cOuter;
+    uint64_t cTail;
+    uint64_t binaryAddQuotient;
+    uint64_t perCoreCnt;
+    float epsilon;
+    float avgFactor;
+};
+
+struct InstanceNormARAFullReduceTilingDataForTest {
+    int64_t usedCoreNum;
+    int64_t totalTiles;
+    int64_t tilesPerCore;
+    int64_t totalA1Len;
+    int64_t totalRLen;
+    int64_t totalA0Len;
+    int64_t a0Outer;
+    uint64_t tileA0Len;
+    uint64_t tileA0Tail;
+    uint64_t powerOfTwoForR;
+    uint64_t binaryAddQuotient;
+    uint64_t binaryAddK;
+    uint64_t binaryAddLast;
+    float epsilon;
+};
+
+struct InstanceNormARAWelfordTilingDataForTest {
+    int64_t a1;
+    int64_t r;
+    int64_t a0;
+    int64_t usedCoreNum;
+    int64_t totalTiles;
+    int64_t tilesPerCore;
+    int64_t a0Outer;
+    uint64_t tileA0Len;
+    uint64_t tileA0Tail;
+    uint64_t welfordrFactor;
+    int64_t binaryAddQuotient;
+    int64_t binaryAddK;
+    int64_t binaryAddLast;
+    int64_t powerOfTwoForR;
+    float epsilon;
+};
+} // namespace optiling
+
+// 通用 tiling 驱动：按给定 shapes/数据格式/数据类型走注册的统一 tiling 入口，
+// 带出 tilingKey 与 tiling data 拷贝（调用方须传入缓冲容量以启用 memcpy_s 溢出保护）及 compile info（可空）
+static void RunInstanceNormTilingForTest(gert::StorageShape& x_shape, gert::StorageShape& gamma_shape,
+                                         gert::StorageShape& beta_shape, gert::StorageShape& out_y_shape,
+                                         gert::StorageShape& out_mean_shape, gert::StorageShape& out_variance_shape,
+                                         ge::DataType dtype, ge::Format dataFormat, const std::string& dataFormatStr,
+                                         uint64_t* tilingKeyOut, size_t* dataSizeOut, void* tilingDataOut,
+                                         size_t tilingDataOutCapacity,
+                                         optiling::InstanceNormCompileInfo* compileInfoOut)
+{
+    std::map<std::string, std::string> soc_version_infos = {{"NpuArch", "3510"}};
+    string compile_info_string = R"({
+       "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                         "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                         "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                         "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                         "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                         "CORE_NUM": 64, "socVersion": "Ascend950"}
+                })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::InstanceNormCompileInfo compile_info;
+
+    std::string op_type("InstanceNorm");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(3, 3)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(3, 3)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&x_shape, &gamma_shape, &beta_shape})
+                      .OutputShapes({&out_y_shape, &out_mean_shape, &out_variance_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, dtype, dataFormat, dataFormat)
+                      .NodeInputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, dtype, dataFormat, dataFormat)
+                      .NodeOutputTd(1, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"data_format", Ops::NN::AnyValue::CreateFrom<std::string>(dataFormatStr)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-06)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    const ge::graphStatus tilingStatus = tiling_func(tiling_context);
+    EXPECT_EQ(tilingStatus, ge::GRAPH_SUCCESS);
+    if (tilingStatus != ge::GRAPH_SUCCESS) {
+        return;
+    }
+    *tilingKeyOut = tiling_context->GetTilingKey();
+    auto tilingData = tiling_context->GetRawTilingData();
+    ASSERT_NE(tilingData, nullptr);
+    ASSERT_GE(tilingData->GetDataSize(), 1U);
+    *dataSizeOut = tilingData->GetDataSize();
+    ASSERT_LE(*dataSizeOut, tilingDataOutCapacity);
+    ASSERT_EQ(memcpy_s(tilingDataOut, tilingDataOutCapacity, tilingData->GetData(), *dataSizeOut), 0);
+    if (compileInfoOut != nullptr) {
+        *compileInfoOut = compile_info;
+    }
+}
+
 TEST_F(InstanceNormTilingTest, instance_norm_200000_001)
 {
     // dlog_setlevel(0, 0, 0);
@@ -1311,4 +1461,95 @@ TEST_P(InstanceNormGovernanceShape, ReportsShapeCauseWithoutGenericWrapper)
         }
     }
 }
+
+// r=1（NHWC 归约维 1，README 支持 reduce 轴为 0/1，合法输入）时
+// powerOfTwoForR 不得经 log(0)=-inf 的 float→uint64 UB 路径写入 TilingData；
+// 修复前实测写入 0x8000000000000000，修复后按消费方约定取 1（nFactor/nCorrectionFactor 均为 1）
+TEST_F(InstanceNormTilingTest, instance_norm_ara_r1_power_of_two_for_r)
+{
+    gert::StorageShape x_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    gert::StorageShape gamma_shape = {{3}, {3}};
+    gert::StorageShape beta_shape = {{3}, {3}};
+    gert::StorageShape out_y_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    gert::StorageShape out_mean_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    gert::StorageShape out_variance_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    uint64_t tilingKey = 0;
+    size_t dataSize = 0;
+    uint8_t tilingBuf[256] = {0};
+    RunInstanceNormTilingForTest(x_shape, gamma_shape, beta_shape, out_y_shape, out_mean_shape, out_variance_shape,
+                                 ge::DT_FLOAT, ge::FORMAT_NHWC, "NHWC", &tilingKey, &dataSize, tilingBuf,
+                                 sizeof(tilingBuf), nullptr);
+    ASSERT_EQ(tilingKey, 400000U);
+    ASSERT_EQ(dataSize, sizeof(optiling::InstanceNormARAFullReduceTilingDataForTest));
+    auto td = reinterpret_cast<const optiling::InstanceNormARAFullReduceTilingDataForTest*>(tilingBuf);
+    EXPECT_EQ(td->powerOfTwoForR, 1U);
+}
+
+// 边界回归：r=2 时"小于 r 的最大 2 的幂"= 1，与原浮点公式 log(1)→pow(2,0)=1 一致
+TEST_F(InstanceNormTilingTest, instance_norm_ara_r2_power_of_two_for_r)
+{
+    gert::StorageShape x_shape = {{4, 1, 2, 3}, {4, 1, 2, 3}};
+    gert::StorageShape gamma_shape = {{3}, {3}};
+    gert::StorageShape beta_shape = {{3}, {3}};
+    gert::StorageShape out_y_shape = {{4, 1, 2, 3}, {4, 1, 2, 3}};
+    gert::StorageShape out_mean_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    gert::StorageShape out_variance_shape = {{4, 1, 1, 3}, {4, 1, 1, 3}};
+    uint64_t tilingKey = 0;
+    size_t dataSize = 0;
+    uint8_t tilingBuf[256] = {0};
+    RunInstanceNormTilingForTest(x_shape, gamma_shape, beta_shape, out_y_shape, out_mean_shape, out_variance_shape,
+                                 ge::DT_FLOAT, ge::FORMAT_NHWC, "NHWC", &tilingKey, &dataSize, tilingBuf,
+                                 sizeof(tilingBuf), nullptr);
+    ASSERT_EQ(tilingKey, 400000U);
+    ASSERT_EQ(dataSize, sizeof(optiling::InstanceNormARAFullReduceTilingDataForTest));
+    auto td = reinterpret_cast<const optiling::InstanceNormARAFullReduceTilingDataForTest*>(tilingBuf);
+    EXPECT_EQ(td->powerOfTwoForR, 1U);
+}
+
+// welford 侧回归：大 r 时整数位运算与原浮点公式一致（r=15288 → 8192），
+// 同时锁定 r>1 主路径行为不因修复漂移
+TEST_F(InstanceNormTilingTest, instance_norm_ara_welford_power_of_two_for_r)
+{
+    gert::StorageShape x_shape = {{194, 2, 91, 84, 40}, {194, 2, 91, 84, 40}};
+    gert::StorageShape gamma_shape = {{40}, {40}};
+    gert::StorageShape beta_shape = {{40}, {40}};
+    gert::StorageShape out_y_shape = {{194, 2, 91, 84, 40}, {194, 2, 91, 84, 40}};
+    gert::StorageShape out_mean_shape = {{194, 1, 1, 1, 40}, {194, 1, 1, 1, 40}};
+    gert::StorageShape out_variance_shape = {{194, 1, 1, 1, 40}, {194, 1, 1, 1, 40}};
+    uint64_t tilingKey = 0;
+    size_t dataSize = 0;
+    uint8_t tilingBuf[256] = {0};
+    RunInstanceNormTilingForTest(x_shape, gamma_shape, beta_shape, out_y_shape, out_mean_shape, out_variance_shape,
+                                 ge::DT_FLOAT, ge::FORMAT_NDHWC, "NDHWC", &tilingKey, &dataSize, tilingBuf,
+                                 sizeof(tilingBuf), nullptr);
+    ASSERT_EQ(tilingKey, 500000U);
+    ASSERT_EQ(dataSize, sizeof(optiling::InstanceNormARAWelfordTilingDataForTest));
+    auto td = reinterpret_cast<const optiling::InstanceNormARAWelfordTilingDataForTest*>(tilingBuf);
+    EXPECT_EQ(td->powerOfTwoForR, 8192);
+}
+
+// N*C = 1024*64 = 65536 > 65535 的合法输入，tiling 数据 numN/numC 完整传递
+// （kernel 侧 meanLen 元数据类型修复由 TTK 真机验证，本用例锁定 tiling 侧对大 N*C 无取模/截断）
+TEST_F(InstanceNormTilingTest, instance_norm_ar_nc_gt_65535_tiling_data)
+{
+    gert::StorageShape x_shape = {{1024, 64, 3, 3}, {1024, 64, 3, 3}};
+    gert::StorageShape gamma_shape = {{64}, {64}};
+    gert::StorageShape beta_shape = {{64}, {64}};
+    gert::StorageShape out_y_shape = {{1024, 64, 3, 3}, {1024, 64, 3, 3}};
+    gert::StorageShape out_mean_shape = {{1024, 64, 1, 1}, {1024, 64, 1, 1}};
+    gert::StorageShape out_variance_shape = {{1024, 64, 1, 1}, {1024, 64, 1, 1}};
+    uint64_t tilingKey = 0;
+    size_t dataSize = 0;
+    uint8_t tilingBuf[256] = {0};
+    RunInstanceNormTilingForTest(x_shape, gamma_shape, beta_shape, out_y_shape, out_mean_shape, out_variance_shape,
+                                 ge::DT_FLOAT, ge::FORMAT_NCHW, "NCHW", &tilingKey, &dataSize, tilingBuf,
+                                 sizeof(tilingBuf), nullptr);
+    ASSERT_EQ(tilingKey, 200000U);
+    ASSERT_EQ(dataSize, sizeof(optiling::InstanceNormARFullReduceTilingDataForTest));
+    auto td = reinterpret_cast<const optiling::InstanceNormARFullReduceTilingDataForTest*>(tilingBuf);
+    EXPECT_EQ(td->numN, 1024U);
+    EXPECT_EQ(td->numC, 64U);
+    EXPECT_EQ(td->numN * td->numC, 65536U);
+}
+
 INSTANTIATE_TEST_SUITE_P(InvalidShape, InstanceNormGovernanceShape, testing::Range(0, 8));

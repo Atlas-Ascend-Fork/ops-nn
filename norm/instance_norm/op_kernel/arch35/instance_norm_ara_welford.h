@@ -65,8 +65,15 @@ public:
         this->epsilon = tilingData->epsilon;
 
         int64_t powerOfTwoForR = tilingData->powerOfTwoForR;
-        this->nFactor = static_cast<float>(1) / static_cast<float>(powerOfTwoForR);
-        this->nCorrectionFactor = static_cast<float>(powerOfTwoForR) / static_cast<float>(this->r);
+        // 按 r 守卫（r<=1 无除法语义）：r=0 时 powerOfTwoForR 约定值为 1，若按 powerOfTwoForR 判定
+        // 会落入 1/r 的除零路径；同时保留 powerOfTwoForR>0 双条件防御 tiling 数据异常来源
+        if (r > 1 && powerOfTwoForR > 0) {
+            this->nFactor = static_cast<float>(1) / static_cast<float>(powerOfTwoForR);
+            this->nCorrectionFactor = static_cast<float>(powerOfTwoForR) / static_cast<float>(this->r);
+        } else {
+            this->nFactor = 1;
+            this->nCorrectionFactor = 1;
+        }
     }
 
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR beta, GM_ADDR gamma, GM_ADDR y, GM_ADDR mean_out, GM_ADDR var_out)

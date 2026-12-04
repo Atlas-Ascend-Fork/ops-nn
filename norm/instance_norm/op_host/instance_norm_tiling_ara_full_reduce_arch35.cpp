@@ -28,8 +28,8 @@ constexpr int64_t DOUBLE_BUFFER = 2;
 constexpr int64_t BINARY_ADD_COEF = 2;
 constexpr int64_t BINARY_ADD_COEF_FOUR = 4;
 constexpr int64_t ARA_BINARY_ADD_THRESHOLD = 8;
-constexpr int64_t LOG_2 = 2;
 constexpr int64_t UB_ALIGN_BYTES = 32;
+constexpr uint32_t ULONG_BIT_LEN = 64;
 } // namespace
 
 namespace optiling {
@@ -141,8 +141,12 @@ ge::graphStatus InstanceNormARAFullReduceTiling::DoOpTiling()
     // attr
     td_.epsilon = epsilon;
 
-    uint64_t powerOfTwoForR = std::floor(std::log(r - 1) / std::log(2));
-    powerOfTwoForR = std::pow(LOG_2, powerOfTwoForR);
+    // 小于 r 的最大 2 的幂次；r<=1（合法输入，README 支持 reduce 轴为 0/1）时无该值，
+    // 按消费方约定取 1（nFactor=1、nCorrectionFactor=1），避免 log(0)=-inf 经 float→uint64 UB 写入 TilingData
+    uint64_t powerOfTwoForR = 1;
+    if (r > 2) {
+        powerOfTwoForR = 1ULL << (ULONG_BIT_LEN - 1U - __builtin_clzll(static_cast<uint64_t>(r - 1)));
+    }
     td_.powerOfTwoForR = powerOfTwoForR;
 
     if (r <= ARA_BINARY_ADD_THRESHOLD) {

@@ -61,7 +61,7 @@ public:
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR gamma, GM_ADDR beta, GM_ADDR y, GM_ADDR mean, GM_ADDR variance)
     {
         uint64_t gmLen = numN_ * numC_ * numR_;
-        uint16_t meanLen = numN_ * numC_;
+        uint64_t meanLen = numN_ * numC_;
         xGm_.SetGlobalBuffer((__gm__ T_X*)x, gmLen);
         gammaGm_.SetGlobalBuffer((__gm__ T_BETA*)gamma, numC_);
         betaGm_.SetGlobalBuffer((__gm__ T_BETA*)beta, numC_);
@@ -131,9 +131,14 @@ public:
             CopyOutY(offset * numR_, curCLen, numR_, rAlign_);
 
             if (cIdxPre != cIdx) {
+                cIdxPre = cIdx;
+            }
+
+            // gamma/beta 在本 cIdx 组最后一个 tile 用完之后再释放，避免同组后续 tile 使用已 Free 的句柄
+            bool isLastTileOfCGroup = (i + 1 == endIndex) || ((i + 1) / numN_ != cIdx);
+            if (isLastTileOfCGroup) {
                 inQueueGamma_.FreeTensor(gammaLocal);
                 inQueueBeta_.FreeTensor(betaLocal);
-                cIdxPre = cIdx;
             }
         }
     }
