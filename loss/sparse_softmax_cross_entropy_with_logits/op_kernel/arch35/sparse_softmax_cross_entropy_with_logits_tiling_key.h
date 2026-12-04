@@ -9,8 +9,8 @@
  */
 
 /*!
- * \file softmax_cross_entropy_with_logits_tiling_key.h
- * \brief softmax_cross_entropy_with_logits_tiling_key declare
+ * \file sparse_softmax_cross_entropy_with_logits_tiling_key.h
+ * \brief sparse_softmax_cross_entropy_with_logits_tiling_key declare
  */
 
 #ifndef SPARSE_SOFTMAX_CROSS_ENTROPY_WITH_LOGITS_TILING_KEY_H
