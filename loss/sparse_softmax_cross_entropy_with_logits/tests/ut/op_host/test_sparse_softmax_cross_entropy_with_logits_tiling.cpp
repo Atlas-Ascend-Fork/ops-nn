@@ -14,6 +14,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
+#include "../../../op_kernel/arch35/sparse_softmax_cross_entropy_with_logits_tiling_data.h"
 
 using namespace ut_util;
 using namespace std;
@@ -46,12 +48,11 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
     platFormInfo.Init();
 }
 
-static void DoSparseSoftmaxCrossEntropyWithLogitsTilingCase(std::initializer_list<int64_t>& featuresShape,
-                                                            std::initializer_list<int64_t>& labelsShape,
-                                                            std::initializer_list<int64_t>& lossShape,
-                                                            std::initializer_list<int64_t>& backPropShape,
-                                                            ge::DataType inputDtype, ge::DataType lablesDtype,
-                                                            std::string& expectStr)
+static void DoSparseSoftmaxCrossEntropyWithLogitsTilingCase(
+    std::initializer_list<int64_t>& featuresShape, std::initializer_list<int64_t>& labelsShape,
+    std::initializer_list<int64_t>& lossShape, std::initializer_list<int64_t>& backPropShape, ge::DataType inputDtype,
+    ge::DataType lablesDtype, std::string& expectStr, uint32_t* blockDimOut = nullptr,
+    SparseSoftmaxCrossEntropyWithLogitsTilingData* tilingDataOut = nullptr)
 {
     // init platform
     fe::PlatFormInfos platFormInfo;
@@ -126,6 +127,14 @@ static void DoSparseSoftmaxCrossEntropyWithLogitsTilingCase(std::initializer_lis
     auto block_dim = tiling_context->GetBlockDim();
     std::cout << tiling_key << std::endl;
     std::cout << block_dim << std::endl;
+    if (blockDimOut != nullptr) {
+        *blockDimOut = block_dim;
+    }
+    if (tilingDataOut != nullptr) {
+        auto rawTilingData = tiling_context->GetRawTilingData();
+        ASSERT_NE(rawTilingData, nullptr);
+        memcpy(tilingDataOut, rawTilingData->GetData(), sizeof(SparseSoftmaxCrossEntropyWithLogitsTilingData));
+    }
 }
 
 TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_fp32_r_split)
@@ -224,4 +233,45 @@ TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_NHWC)
 
     DoSparseSoftmaxCrossEntropyWithLogitsTilingCase(featuresShape, labelsShape, lossShape, backPropShape, inputDtype,
                                                     lablesDtype, expectStr);
+}
+
+static void DoEmptyBatchTilingCase(int64_t numClasses, ge::DataType inputDtype, ge::DataType lablesDtype)
+{
+    std::initializer_list<int64_t> featuresShape = {0, numClasses};
+    std::initializer_list<int64_t> labelsShape = {0};
+    std::initializer_list<int64_t> lossShape = {0};
+    std::initializer_list<int64_t> backPropShape = {0, numClasses};
+    std::string expectStr;
+    SparseSoftmaxCrossEntropyWithLogitsTilingData tilingData{};
+    uint32_t blockDim = 0;
+    DoSparseSoftmaxCrossEntropyWithLogitsTilingCase(featuresShape, labelsShape, lossShape, backPropShape, inputDtype,
+                                                    lablesDtype, expectStr, &blockDim, &tilingData);
+    // 空 batch（features=[0, C]）输出为空张量：tiling 成功，blockDim 不允许为 0 而取 1；
+    // realCoreNum 与各 A 轴循环次数为 0，kernel 侧由核守卫直接返回；
+    // aUbNumFactor / rUbNumFactor 仍按常规流程计算（非零），保证 kernel Init 分配的 UB buffer 长度非零
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_EQ(tilingData.a, 0);
+    EXPECT_EQ(tilingData.realCoreNum, 0);
+    EXPECT_EQ(tilingData.blockFactor, 0);
+    EXPECT_EQ(tilingData.tailBlockFactor, 0);
+    EXPECT_EQ(tilingData.aLoopTimes, 0);
+    EXPECT_EQ(tilingData.aLoopTimesT, 0);
+    EXPECT_EQ(tilingData.aLoopTail, 0);
+    EXPECT_EQ(tilingData.aLoopTailT, 0);
+    EXPECT_GT(tilingData.aUbNumFactor, 0);
+    EXPECT_GT(tilingData.rUbNumFactor, 0);
+}
+
+TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_empty_batch_full_load)
+{
+    DoEmptyBatchTilingCase(80, ge::DT_FLOAT, ge::DT_INT32);
+    DoEmptyBatchTilingCase(80, ge::DT_FLOAT16, ge::DT_INT64);
+    DoEmptyBatchTilingCase(80, ge::DT_BF16, ge::DT_INT32);
+}
+
+TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_empty_batch_r_split)
+{
+    DoEmptyBatchTilingCase(112595, ge::DT_FLOAT, ge::DT_INT32);
+    DoEmptyBatchTilingCase(112595, ge::DT_FLOAT16, ge::DT_INT64);
+    DoEmptyBatchTilingCase(112595, ge::DT_BF16, ge::DT_INT64);
 }

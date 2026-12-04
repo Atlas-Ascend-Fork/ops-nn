@@ -58,6 +58,7 @@ constexpr uint64_t SCHID_SPLIT_R = 1;
 constexpr uint64_t NEED_BROC = 1;
 constexpr uint64_t IS_SCALAR = 2;
 constexpr uint64_t SIMD_SIMT_DCACHE_SIZE = static_cast<uint64_t>(32 * 1024);
+constexpr int64_t EMPTY_TENSOR_BLOCK_DIM = 1;
 
 struct BaseTilingData {
     int64_t realCoreNum = 0;
@@ -398,7 +399,11 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
     GetTilingKey();
     FillTilingData();
     PrintTilingData();
-    context_->SetBlockDim(tilingData_->realCoreNum);
+    // 空 batch（a == 0，如 features=[0, C]）时输出为空张量、无需计算：TilingData 仍按常规流程生成（保证 kernel Init
+    // 分配的 UB buffer 长度非零），realCoreNum 为 0，kernel 侧由核守卫（blockIdx >= realCoreNum）直接返回。
+    // blockDim 不允许为 0，此时取 EMPTY_TENSOR_BLOCK_DIM 保证调度参数合法
+    int64_t blockDim = baseTiling_.a == 0 ? EMPTY_TENSOR_BLOCK_DIM : tilingData_->realCoreNum;
+    context_->SetBlockDim(blockDim);
     context_->SetScheduleMode(1);
     context_->SetLocalMemorySize(ubSize);
     size_t* workspaces = context_->GetWorkspaceSizes(1);

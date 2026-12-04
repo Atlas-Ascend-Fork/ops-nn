@@ -55,9 +55,13 @@ English | [简体中文](./README.md)
 - The last dimension (num_classes) of features must be greater than 0, that is, it contains at least one class.
 - The values of labels must fall in the range [0, num_classes).
 - The operator is compatible with the TensorFlow SparseSoftmaxCrossEntropyWithLogits operator.
+- Dynamic shapes and dynamic ranks are supported: the rank relationship between labels and features (the number of dimensions of labels equals that of features minus 1) and the equality check between each dimension of features except the last one and the corresponding dimension of labels are skipped when either side carries the unknown-rank flag (-2), and the unknown rank is propagated to the outputs as is; the equality check of a dimension is skipped when either side of the corresponding dimensions carries the unknown-dimension flag (-1). The constraint that features must have at least 2 dimensions is skipped only when features itself is of unknown rank. The specific shape relationship is validated as a fallback by Tiling.
+- The shape and data type of the outputs are inferred by the host side and cannot be configured by the caller.
+- The GE graph mode operator IR prototype ([sparse_softmax_cross_entropy_with_logits_proto.h](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h)) declares DT_DOUBLE on features/loss/backprop for TensorFlow compatibility. The AscendC implementation in this repository (OpDef registration, Tiling validation and binary delivery) supports only FLOAT16, FLOAT and BFLOAT16. DT_DOUBLE inputs are not dispatched to AI Core; they are executed by the AICPU TensorFlow operator kernel built into the CANN package (libtf_kernels.so).
+- The value range constraint of labels is guaranteed by the caller: the operator does not validate the element values of labels at runtime, and out-of-range values lead to undefined behavior.
 
 ## Invocation Description
 
 | Invocation method | Sample code                                                     | Description                                                         |
 | -------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| Graph-mode invocation | [test_geir_sparse_softmax_cross_entropy_with_logits](./examples/test_geir_sparse_softmax_cross_entropy_with_logits.cpp) | Calls the SparseSoftmaxCrossEntropyWithLogits operator by building a graph through the [operator IR](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h). |
+| GE graph mode | [test_geir_sparse_softmax_cross_entropy_with_logits](./examples/test_geir_sparse_softmax_cross_entropy_with_logits.cpp) | Calls the SparseSoftmaxCrossEntropyWithLogits operator by building a graph through the [operator IR](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h). |

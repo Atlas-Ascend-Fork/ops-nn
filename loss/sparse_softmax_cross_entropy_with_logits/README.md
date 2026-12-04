@@ -53,9 +53,13 @@
 - features的最后一维（num_classes）必须大于0，即至少包含一个类别。
 - labels的取值需落在[0, num_classes)范围内。
 - 兼容TensorFlow的SparseSoftmaxCrossEntropyWithLogits算子。
+- 支持动态shape与动态rank：labels与features的秩数关系（labels维数等于features维数减1）、features除最后一维外各维与labels对应维的相等校验，在任一侧为未知秩标记（-2）时跳过，未知秩原样传播到输出；对应维任一侧为未知维标记（-1）时跳过该维的相等比较；features至少2维的约束仅在features自身为未知秩时跳过校验。具体shape的关系由Tiling侧校验兜底。
+- 输出的shape与数据类型由Host侧推导，非调用方可配置。
+- GE图模式算子IR原型（[sparse_softmax_cross_entropy_with_logits_proto.h](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h)）为兼容TensorFlow，在features/loss/backprop上声明了DT_DOUBLE；本仓AscendC实现（算子注册OpDef、Tiling校验与二进制交付）仅支持FLOAT16、FLOAT、BFLOAT16，DT_DOUBLE输入不下发AI Core，而是由CANN软件包内置的AICPU TensorFlow算子内核（libtf_kernels.so）执行。
+- labels的取值范围约束由调用方保证：算子不在运行期校验labels元素取值，越界取值的行为未定义。
 
 ## 调用说明
 
 | 调用方式 | 样例代码                                                     | 说明                                                         |
 | -------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| 图模式调用 | [test_geir_sparse_softmax_cross_entropy_with_logits](./examples/test_geir_sparse_softmax_cross_entropy_with_logits.cpp) | 通过[算子IR](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h)构图方式调用SparseSoftmaxCrossEntropyWithLogits算子。 |
+| GE图模式 | [test_geir_sparse_softmax_cross_entropy_with_logits](./examples/test_geir_sparse_softmax_cross_entropy_with_logits.cpp) | 通过[算子IR](./op_graph/sparse_softmax_cross_entropy_with_logits_proto.h)构图方式调用SparseSoftmaxCrossEntropyWithLogits算子。 |
