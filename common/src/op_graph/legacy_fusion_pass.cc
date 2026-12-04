@@ -13,8 +13,9 @@
  * \brief 把桩头编入 libopgraph_nn.so，并在满足条件时登记 canndev 遗留（日落）fe 融合 pass 名字。
  */
 
-// 仅当编译 soc 为 ascend950 时，当前 cpp 中的打桩注册内容才编入
-#if defined(OP_GRAPH_NN_ASCEND950)
+// 仅当构建 soc 属于桩生效家族（ascend950/ascend350/ascend960dt/ascend960pr）时，
+// 当前 cpp 中的打桩注册内容才编入（宏由 common/src/op_graph/CMakeLists.txt 按家族注入）
+#if defined(OP_GRAPH_NN_STUB_ENABLED)
 
 #include "version/ge-compiler_version.h"
 #include "fe_fusion_pass_registry_stub.h"
@@ -147,4 +148,4 @@ STUB_REG_PASS("TfMergeWeightQuantFusionPass", fe::BUILT_IN_TF_MERGE_SUB_GRAPH_PA
 #endif // GE_COMPILER_VERSION_NUM >= 90300000
 
 #endif // defined(GE_COMPILER_VERSION_NUM) && GE_COMPILER_VERSION_NUM >= 90000000
-#endif // OP_GRAPH_NN_ASCEND950
+#endif // OP_GRAPH_NN_STUB_ENABLED

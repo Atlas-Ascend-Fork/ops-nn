@@ -15,10 +15,18 @@ if(OP_GRAPH_COMMON_SRCS)
     target_include_directories(${GRAPH_PLUGIN_NAME}_obj PRIVATE
         ${OPS_NN_DIR}/common/stub/inc/op_graph
     )
-    # 仅编译 soc 含 ascend950 时注入平台宏，桩注册内容才编入
-    if("ascend950" IN_LIST ASCEND_COMPUTE_UNIT)
+    # 桩生效 SoC 家族：950 族（ascend950/ascend350）与 960 族（ascend960dt/ascend960pr）；
+    # 构建芯片列表含任一即注入平台宏，桩注册内容才编入（其余芯片产物不含桩、无 fe 符号引用）
+    set(OP_GRAPH_STUB_SOC_LIST ascend950 ascend350 ascend960dt ascend960pr)
+    set(OP_GRAPH_STUB_SOC_HIT FALSE)
+    foreach(_stub_soc IN LISTS OP_GRAPH_STUB_SOC_LIST)
+        if(_stub_soc IN_LIST ASCEND_COMPUTE_UNIT)
+            set(OP_GRAPH_STUB_SOC_HIT TRUE)
+        endif()
+    endforeach()
+    if(OP_GRAPH_STUB_SOC_HIT)
         set_source_files_properties(${OP_GRAPH_COMMON_SRCS} PROPERTIES
-            COMPILE_DEFINITIONS OP_GRAPH_NN_ASCEND950=1
+            COMPILE_DEFINITIONS OP_GRAPH_NN_STUB_ENABLED=1
         )
     endif()
     target_sources(${GRAPH_PLUGIN_NAME}_obj PRIVATE ${OP_GRAPH_COMMON_SRCS})
