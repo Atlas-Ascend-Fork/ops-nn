@@ -105,8 +105,8 @@ def _torch_group_norm_third_party(x, gamma, beta, *, num_groups, eps=1e-4, **kwa
     x_t = torch.as_tensor(x)
     gamma_t = torch.as_tensor(gamma)
     beta_t = torch.as_tensor(beta)
-    batch, channel = x_t.shape[0], x_t.shape[1]
-    grouped = x_t.to(torch.float32).reshape(batch, num_groups, -1)
+    channel = x_t.shape[1]
+    grouped = x_t.to(torch.float32).unflatten(1, (num_groups, -1)).flatten(2)
     mean = grouped.mean(dim=-1)
     variance = (grouped - mean[..., None]).pow(2).mean(dim=-1)
     rstd = torch.rsqrt(variance + eps)
@@ -173,8 +173,8 @@ class TorchGroupNormTestSpec:
 
         # 独立参考实现：FP32 总体统计量的手写计算，不调用被测公开通路
         # torch.nn.functional.group_norm，保证 E2E 参考独立性。
-        batch, channel = input.shape[0], input.shape[1]
-        grouped = input.to(torch.float32).reshape(batch, num_groups, -1)
+        channel = input.shape[1]
+        grouped = input.to(torch.float32).unflatten(1, (num_groups, -1)).flatten(2)
         mean = grouped.mean(dim=-1, keepdim=True)
         variance = (grouped - mean).pow(2).mean(dim=-1, keepdim=True)
         normalized = (grouped - mean) * torch.rsqrt(variance + eps)
