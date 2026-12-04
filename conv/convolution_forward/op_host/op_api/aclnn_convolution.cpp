@@ -3625,7 +3625,6 @@ void GetConvOpInfo(const aclTensor* input, const aclTensor* weight, const aclTen
             GetConvolution3dOpFormat(opInfo, input, weight, output);
         } else {
             OP_LOGD("Entering normal C04 branch");
-            bool dmaFlag = !isNotDMA(input, weight, bias, output, stride, padding, dilation);
             GetConvolutionOpFormat(opInfo, input, weight, output);
         }
     }
