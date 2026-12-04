@@ -112,8 +112,8 @@ public:
         for (uint64_t mIdx = 0; mIdx < mCore_; mIdx++) {
             uint64_t xGmOffset = mIdx * numN_;
             // Cal Sum and Copy out xOut(x1+x2)
-            ComputeFormer<true>(rstdLocal, mIdx, xGmOffset, masterLoop, powerTailLoop, powerTailTail, avgFactor_,
-                                epsilon_);
+            ComputeFormer<true>(rstdLocal, RSTD_BUFFER_OFFSET, xGmOffset, masterLoop, powerTailLoop, powerTailTail,
+                                avgFactor_, epsilon_);
 
             for (uint32_t nIdx = 0; nIdx < nCnt_; nIdx++) {
                 uint64_t realN = (nIdx == nCnt_ - 1) ? tailN_ : baseN_;
@@ -145,7 +145,7 @@ public:
                 CopyInX(inQueueX1_, x1Gm_, gmOffset, realN, 0, realNDtypeAlign - realN);
                 CopyInX(inQueueX2_, x2Gm_, gmOffset, realN, 0, realNDtypeAlign - realN);
                 Compute(rstdLocal, gammaLocal, betaLocal, scales1Local, scales2Local, zeroPoints1Local,
-                        zeroPoints2Local, mIdx, nIdx);
+                        zeroPoints2Local);
                 CopyOutY(y1Gm_, outQueueY1_, gmOffset, realN);
                 if constexpr (HAS_Y2) {
                     CopyOutY(y2Gm_, outQueueY2_, gmOffset, realN);
@@ -306,7 +306,7 @@ private:
     __aicore__ inline void Compute(LocalTensor<float>& rstdLocal, LocalTensor<T_X>& gammaLocal,
                                    LocalTensor<T_X>& betaLocal, LocalTensor<T_SCALES>& scales1Local,
                                    LocalTensor<T_SCALES>& scales2Local, LocalTensor<T_ZEROPOINTS>& zeroPoints1Local,
-                                   LocalTensor<T_ZEROPOINTS>& zeroPoints2Local, uint64_t mIdx, uint64_t nIdx)
+                                   LocalTensor<T_ZEROPOINTS>& zeroPoints2Local)
     {
         LocalTensor<T_X> x1Local = inQueueX1_.DeQue<T_X>();
         LocalTensor<T_X> x2Local = inQueueX2_.DeQue<T_X>();
@@ -329,21 +329,21 @@ private:
         SetOverflowMode<T_Y>(0);
         if (divMode_) {
             ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, true, HAS_ZEROPOINTS1, HAS_BETA, true, HAS_RESOUT, true>(
-                y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, mIdx,
+                y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, RSTD_BUFFER_OFFSET,
                 baseNDtypeAlign_, resOutAddr, nullptr, x2Addr);
             if constexpr (HAS_Y2) {
                 ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALE2, HAS_ZEROPOINTS2, HAS_BETA, true, false, true>(
-                    y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local, zeroPoints2Local, mIdx,
-                    baseNDtypeAlign_, nullptr, nullptr, x2Addr);
+                    y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local, zeroPoints2Local,
+                    RSTD_BUFFER_OFFSET, baseNDtypeAlign_, nullptr, nullptr, x2Addr);
             }
         } else {
             ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, true, HAS_ZEROPOINTS1, HAS_BETA, false, HAS_RESOUT, true>(
-                y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, mIdx,
+                y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, RSTD_BUFFER_OFFSET,
                 baseNDtypeAlign_, resOutAddr, nullptr, x2Addr);
             if constexpr (HAS_Y2) {
                 ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALE2, HAS_ZEROPOINTS2, HAS_BETA, false, false, true>(
-                    y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local, zeroPoints2Local, mIdx,
-                    baseNDtypeAlign_, nullptr, nullptr, x2Addr);
+                    y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local, zeroPoints2Local,
+                    RSTD_BUFFER_OFFSET, baseNDtypeAlign_, nullptr, nullptr, x2Addr);
             }
         }
         SetOverflowMode<T_Y>(oriOverflowMode_);
