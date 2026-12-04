@@ -280,6 +280,8 @@ aclnnStatus aclnnMatmulEmuSplitWeight(
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -303,6 +305,13 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
     shapeSize *= i;
   }
   return shapeSize;
+}
+
+// Convert a float to the uint16_t bit pattern of bfloat16 (for example, 1.0f -> 0x3F80, 0.0f -> 0x0000).
+uint16_t FloatToBf16(float f) {
+  uint32_t bits = 0;
+  std::memcpy(&bits, &f, sizeof(uint32_t));
+  return static_cast<uint16_t>(bits >> 16);
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
@@ -355,10 +364,11 @@ int main() {
   aclTensor* wLow = nullptr;
   aclTensor* y = nullptr;
 
-  // Construct BF16 data (float is used as a placeholder here; pass BF16 data in actual use).
-  std::vector<float> xHostData(128 * 256, 1.0f);
-  std::vector<float> wHighHostData(256 * 128, 1.0f);
-  std::vector<float> wLowHostData(256 * 128, 0.0f);
+  // Construct BF16 data (stored as uint16_t bit patterns; a BF16 element is 2 bytes, so a float buffer must not be
+  // passed as ACL_BF16 directly).
+  std::vector<uint16_t> xHostData(128 * 256, FloatToBf16(1.0f));
+  std::vector<uint16_t> wHighHostData(256 * 128, FloatToBf16(1.0f));
+  std::vector<uint16_t> wLowHostData(256 * 128, FloatToBf16(0.0f));
   std::vector<float> yHostData(128 * 128, 0.0f);
 
   ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_BF16, &x);
@@ -400,6 +410,7 @@ int main() {
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+  // Expected output: every result[i] is 256.000000 (x and wHigh are all ones with K=256, wLow is all zeros).
   for (int64_t i = 0; i < std::min(size, 16L); i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }

@@ -278,6 +278,8 @@ aclnnStatus aclnnMatmulEmuSplitWeight(
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```cpp
+#include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -301,6 +303,13 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
     shapeSize *= i;
   }
   return shapeSize;
+}
+
+// 将float转换为bfloat16的uint16_t位模式（例如1.0f -> 0x3F80，0.0f -> 0x0000）
+uint16_t FloatToBf16(float f) {
+  uint32_t bits = 0;
+  std::memcpy(&bits, &f, sizeof(uint32_t));
+  return static_cast<uint16_t>(bits >> 16);
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
@@ -353,10 +362,10 @@ int main() {
   aclTensor* wLow = nullptr;
   aclTensor* y = nullptr;
 
-  // 构造BF16数据（这里用float占位，实际使用时需传入BF16数据）
-  std::vector<float> xHostData(128 * 256, 1.0f);
-  std::vector<float> wHighHostData(256 * 128, 1.0f);
-  std::vector<float> wLowHostData(256 * 128, 0.0f);
+  // 构造BF16数据（用uint16_t存储位模式；BF16每个元素占2字节，不能用float缓冲直接按ACL_BF16下发）
+  std::vector<uint16_t> xHostData(128 * 256, FloatToBf16(1.0f));
+  std::vector<uint16_t> wHighHostData(256 * 128, FloatToBf16(1.0f));
+  std::vector<uint16_t> wLowHostData(256 * 128, FloatToBf16(0.0f));
   std::vector<float> yHostData(128 * 128, 0.0f);
 
   ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_BF16, &x);
@@ -398,6 +407,7 @@ int main() {
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+  // 预期输出：result[i] 均为 256.000000（x与wHigh全1且K=256，wLow全0）
   for (int64_t i = 0; i < std::min(size, 16L); i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
