@@ -30,8 +30,7 @@ namespace ge {
  * in [1, 8], empty tensors are supported, and the element count must equal the product of all x dims
  * except the last one.
  * @li group_index: Optional int64 tensor. Count-mode group token numbers. It must be 1D, its element values
- * must be greater than or equal to 0, the sum of all its elements must be greater than 0, and it does not support
- * being an empty tensor on its own.
+ * must be greater than or equal to 0, and it does not support being an empty tensor on its own.
  *
  * @par Attributes:
  * @li clamp_limit: Optional float. Defaults to -1.0, which disables clamp. If set to a positive value,

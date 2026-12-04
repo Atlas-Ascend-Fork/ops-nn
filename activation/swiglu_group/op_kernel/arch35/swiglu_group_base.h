@@ -37,6 +37,16 @@ __aicore__ inline int32_t CeilDiv(int32_t a, int b)
     return (a + b - 1) / b;
 }
 
+// int64 overload: row counts derived from the group_index sum (realBs) are int64_t values from the
+// tiling data; using the int32 version silently truncates them and overflows in (a + b - 1).
+__aicore__ inline int64_t CeilDiv(int64_t a, int64_t b)
+{
+    if (b == 0) {
+        return a;
+    }
+    return (a + b - 1) / b;
+}
+
 __aicore__ inline int32_t CeilAlign(int32_t a, int b) { return CeilDiv(a, b) * b; }
 
 template <typename T>

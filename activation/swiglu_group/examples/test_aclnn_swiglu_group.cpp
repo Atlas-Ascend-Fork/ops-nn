@@ -40,9 +40,10 @@ int Init(int32_t deviceId, aclrtStream* stream)
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); aclFinalize(); return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); aclrtResetDevice(deviceId);
+              aclFinalize(); return ret);
     return ACL_SUCCESS;
 }
 
@@ -63,11 +64,30 @@ bool CheckHardwareSupport()
     return false;
 }
 
-void Finalize(int32_t deviceId, aclrtStream stream)
+// 公共资源释放函数：正常路径与错误路径统一在此显式释放，避免资源泄漏。
+static void ReleaseResources(aclTensor* x, aclTensor* y, void* xDeviceAddr, void* yDeviceAddr, void* workspaceAddr,
+                             aclrtStream stream, int32_t deviceId)
 {
-    (void)aclrtDestroyStream(stream);
-    (void)aclrtResetDevice(deviceId);
-    (void)aclFinalize();
+    if (x != nullptr) {
+        aclDestroyTensor(x);
+    }
+    if (y != nullptr) {
+        aclDestroyTensor(y);
+    }
+    if (xDeviceAddr != nullptr) {
+        aclrtFree(xDeviceAddr);
+    }
+    if (yDeviceAddr != nullptr) {
+        aclrtFree(yDeviceAddr);
+    }
+    if (workspaceAddr != nullptr) {
+        aclrtFree(workspaceAddr);
+    }
+    if (stream != nullptr) {
+        aclrtDestroyStream(stream);
+    }
+    aclrtResetDevice(deviceId);
+    aclFinalize();
 }
 
 template <typename T>
@@ -78,7 +98,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+        aclrtFree(*deviceAddr);
+        *deviceAddr = nullptr;
+        return ret;
+    }
 
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
@@ -93,13 +118,13 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 int main()
 {
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
     if (!CheckHardwareSupport()) {
         LOG_PRINT("\n=== Test SKIPPED (hardware not supported) ===\n");
-        Finalize(deviceId, stream);
+        ReleaseResources(nullptr, nullptr, nullptr, nullptr, nullptr, stream, deviceId);
         return ACL_SUCCESS;
     }
 
@@ -114,13 +139,16 @@ int main()
 
     void* xDeviceAddr = nullptr;
     void* yDeviceAddr = nullptr;
+    void* workspaceAddr = nullptr;
     aclTensor* x = nullptr;
     aclTensor* y = nullptr;
 
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, ACL_FLOAT16, &x);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
     ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, ACL_FLOAT16, &y);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
 
     // weight and group_index are optional; pass nullptr to skip them.
     double clampLimit = -1.0;
@@ -128,33 +156,30 @@ int main()
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     ret = aclnnSwigluGroupGetWorkspaceSize(x, nullptr, nullptr, clampLimit, y, &workspaceSize, &executor);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroupGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroupGetWorkspaceSize failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
-    void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret);
+                  ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     }
 
     ret = aclnnSwigluGroup(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     ret = aclrtSynchronizeStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     std::vector<uint16_t> resultData(GetShapeSize(yShape), 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
                       resultData.size() * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     LOG_PRINT("result[0] is: %u\n", resultData[0]);
 
-    aclDestroyTensor(x);
-    aclDestroyTensor(y);
-    aclrtFree(xDeviceAddr);
-    aclrtFree(yDeviceAddr);
-    if (workspaceSize > 0) {
-        aclrtFree(workspaceAddr);
-    }
-    Finalize(deviceId, stream);
+    ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
     return ACL_SUCCESS;
 }
