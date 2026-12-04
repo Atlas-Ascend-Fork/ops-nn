@@ -17,6 +17,7 @@
 #include <graph/utils/type_utils.h>
 #include "../../op_kernel/arch35/adam_apply_one_with_decay_dag.h"
 #include "atvoss/broadcast/broadcast_tiling.h"
+#include "error_util.h"
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "register/op_impl_registry.h"
@@ -37,13 +38,17 @@ constexpr static int32_t BETA3_INDEX = 7;
 constexpr static int32_t BETA4_INDEX = 8;
 constexpr static int32_t BETA5_INDEX = 9;
 constexpr static int32_t ADD2_INDEX = 10;
+constexpr const char* K_OP_NAME = "AdamApplyOneWithDecay";
+constexpr const char* kInputNames[] = {"input0", "input1", "input2", "input3", "input4", "mul0_x",
+                                       "mul1_x", "mul2_x", "mul3_x", "mul4_x", "add2_y"};
+constexpr const char* kOutputNames[] = {"output0", "output1", "output2"};
 
 static ge::graphStatus TilingPrepareForAdamApplyOneWithDecay(gert::TilingParseContext* context)
 {
     auto compileInfoPtr = context->GetCompiledInfo<AdamApplyOneWithDecayCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfoPtr, "compile info is null in TilingParse");
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfoPtr, "platform info is null in TilingParse");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     compileInfoPtr->coreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfoPtr->ubSize);
@@ -53,14 +58,13 @@ static ge::graphStatus TilingPrepareForAdamApplyOneWithDecay(gert::TilingParseCo
 ge::graphStatus AdamApplyOneWithDecayTiling::GetShapeAttrsInfo()
 {
     auto input0Desc = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, input0Desc);
+    OP_CHECK_IF(input0Desc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), kInputNames[0]),
+                return ge::GRAPH_FAILED);
     ge::DataType input0DType = input0Desc->GetDataType();
-    static const char* kInputNames[] = {"input0", "input1", "input2", "input3", "input4", "mul0_x",
-                                        "mul1_x", "mul2_x", "mul3_x", "mul4_x", "add2_y"};
-    static const char* kOutputNames[] = {"output0", "output1", "output2"};
     for (int32_t inputIdx = 1; inputIdx < INPUT_NUM; inputIdx++) {
         auto inputDesc = context_->GetInputDesc(inputIdx);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, inputDesc);
+        OP_CHECK_IF(inputDesc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), kInputNames[inputIdx]),
+                    return ge::GRAPH_FAILED);
 
         auto curDtype = inputDesc->GetDataType();
         if (curDtype != input0DType) {
@@ -75,7 +79,7 @@ ge::graphStatus AdamApplyOneWithDecayTiling::GetShapeAttrsInfo()
 
     for (int32_t outputIdx = 0; outputIdx < OUTPUT_NUM; outputIdx++) {
         auto outputDesc = context_->GetOutputDesc(outputIdx);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputDesc, kOutputNames[outputIdx]);
 
         auto curDtype = outputDesc->GetDataType();
         if (curDtype != input0DType) {
@@ -96,7 +100,8 @@ bool AdamApplyOneWithDecayTiling::IsCapable() { return true; }
 ge::graphStatus AdamApplyOneWithDecayTiling::DoOpTiling()
 {
     auto input0Desc = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, input0Desc);
+    OP_CHECK_IF(input0Desc == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), kInputNames[0]),
+                return ge::GRAPH_FAILED);
     ge::DataType input0DType = input0Desc->GetDataType();
     if (input0DType == ge::DT_FLOAT16) {
         BroadcastBaseTiling<AdamApplyOneWithDecayOp::AdamApplyOneWithDecayCompute<half, float>::OpDag> brcBaseTiling(
@@ -144,19 +149,11 @@ static ge::graphStatus TilingForAdamApplyOneWithDecay(gert::TilingContext* conte
 {
     OP_LOGD("AdamApplyOneWithDecayTiling", "Enter TilingForAdamApplyOneWithDecay");
     if (context == nullptr) {
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {
-            "AdamApplyOneWithDecay",
-            "TilingForAdamApplyOneWithDecay: TilingContext is nullptr. Check the GE tiling invocation."};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-        OP_LOGE_WITHOUT_REPORT(
-            "AdamApplyOneWithDecay",
-            "TilingForAdamApplyOneWithDecay: TilingContext is nullptr. Check the GE tiling invocation.");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(K_OP_NAME, "TilingContext is nullptr in TilingForAdamApplyOneWithDecay");
     }
 
     auto compileInfo = reinterpret_cast<const AdamApplyOneWithDecayCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo, "compile info is null in TilingForAdamApplyOneWithDecay");
 
     OP_LOGD(context, "Enter ascendc AdamApplyOneWithDecayTiling");
     return TilingRegistry::GetInstance().DoTilingImpl(context);

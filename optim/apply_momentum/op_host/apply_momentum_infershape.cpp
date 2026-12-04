@@ -26,7 +26,10 @@ static ge::graphStatus InferShapeForApplyMomentum(gert::InferShapeContext* conte
     OP_LOGD(context, "InferShapeForApplyMomentum begin.");
     ge::graphStatus ret = ge::GRAPH_FAILED;
     ret = Ops::Base::InferShape4Elewise(context);
-    OP_CHECK_IF(ret == ge::GRAPH_FAILED, OP_LOGE(context, "InferShapeForApplyMomentum failed."),
+    // InferShape4Elewise 已在下层首报，本层仅补 PLOG 并透传，不重复上报。
+    OP_CHECK_IF(ret == ge::GRAPH_FAILED,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "InferShape4Elewise failed; propagate the lower-layer first error."),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context, "InferShapeForApplyMomentum end");
     OP_LOGI(context->GetNodeName(), "[InferShape] output0 shape=%s",

@@ -33,6 +33,7 @@ constexpr static int32_t SCALAR_INPUT_INDEX = 4;
 constexpr static int32_t INPUT_GRAD_INDEX = 3;
 constexpr static float ATTR_INIT_VALUE = 0.1;
 constexpr static float EPS_INIT_VALUE = 1e-8;
+constexpr const char* K_OP_NAME = "ApplyAdamWV2";
 const static std::map<size_t, string> TENSOR_INDEX_LIST = {{1, "m"}, {2, "v"}};
 void ApplyAdamWV2RegbaseTiling::PrintInfo()
 {
@@ -61,21 +62,16 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::SetTilingData()
         tiling_->gt = 1.0f;
     }
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, currentWorkspace);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace sizes is null in SetTilingData");
     currentWorkspace[0] = 0;
     PrintInfo();
     tilingKey = GET_TPL_TILING_KEY(schMode, amsgrad);
     tilingContext_->SetTilingKey(tilingKey);
     uint32_t numBlocks = static_cast<uint32_t>(tiling_->elewiseTiling.blockNum);
-    if (numBlocks <= 0) {
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {
-            "ApplyAdamWV2",
-            "RunTiling: the blockNum of elewiseTiling is not positive. Check the ElewiseBaseTiling result."};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-        OP_LOGE_WITHOUT_REPORT("ApplyAdamWV2", "RunTiling: the blockNum of elewiseTiling is not positive.");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(numBlocks <= 0,
+                ReportTilingExecutionFailure(tilingContext_->GetNodeName(),
+                                             "the blockNum of elewiseTiling is not positive in SetTilingData"),
+                return ge::GRAPH_FAILED);
     tilingContext_->SetBlockDim(numBlocks);
     return ge::GRAPH_SUCCESS;
 }
@@ -84,7 +80,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckScalarInput()
 {
     size_t index = SCALAR_INPUT_INDEX;
     auto inputShape = tilingContext_->GetInputShape(index);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputShape, "step");
     auto storageShape = inputShape->GetStorageShape();
     OP_CHECK_IF((!storageShape.IsScalar() && storageShape.GetShapeSize() != 1),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext_->GetNodeName(), "step",
@@ -98,7 +94,10 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckScalarInput()
 ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckSameShape(size_t inputIdx, const gert::Shape& input0Shape)
 {
     auto inputShape = tilingContext_->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    // 调用方已完成必选输入判空并首报，此处仅做防御性日志，不重复上报。
+    OP_CHECK_IF(inputShape == nullptr,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing input shape of index %zu", inputIdx),
+                return ge::GRAPH_FAILED);
     auto curStorageShape = inputShape->GetStorageShape();
     if (curStorageShape != input0Shape) {
         return ge::GRAPH_FAILED;
@@ -109,7 +108,10 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckSameShape(size_t inputIdx, const
 ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckSameDtype(size_t inputIdx, ge::DataType& input0Dtype)
 {
     auto inputDesc = tilingContext_->GetInputDesc(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputDesc);
+    // 调用方已完成必选输入判空并首报，此处仅做防御性日志，不重复上报。
+    OP_CHECK_IF(inputDesc == nullptr,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing input desc of index %zu", inputIdx),
+                return ge::GRAPH_FAILED);
     auto curDtype = inputDesc->GetDataType();
     if (curDtype != input0Dtype) {
         return ge::GRAPH_FAILED;
@@ -120,7 +122,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckSameDtype(size_t inputIdx, ge::D
 ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckMixAndOptionalInput(const gert::Shape& inputStorageShape)
 {
     auto inputGradShape = tilingContext_->GetInputShape(INPUT_GRAD_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputGradShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputGradShape, "grad");
     auto gradStorageShape = inputGradShape->GetStorageShape();
 
     OP_CHECK_IF(gradStorageShape != inputStorageShape,
@@ -130,7 +132,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckMixAndOptionalInput(const gert::
                     "The shape of input grad must be the same as that of input var"),
                 return ge::GRAPH_FAILED);
     auto inputGradDesc = tilingContext_->GetInputDesc(INPUT_GRAD_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputGradDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputGradDesc, "grad");
     auto gradDtype = inputGradDesc->GetDataType();
     // check optional input
     auto maxGradNormDesc = tilingContext_->GetOptionalInputDesc(OPTIONAL_INPUT_INDEX);
@@ -165,11 +167,11 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckMixAndOptionalInput(const gert::
 ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckShapeAndType()
 {
     auto inputShape = tilingContext_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputShape, "var");
     auto inputStorageShape = inputShape->GetStorageShape();
 
     auto inputDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputDesc, "var");
     auto inputDtype = inputDesc->GetDataType();
     // check scalar input
     OP_CHECK_IF(CheckScalarInput() != ge::GRAPH_SUCCESS,
@@ -178,19 +180,24 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::CheckShapeAndType()
                 return ge::GRAPH_FAILED);
     // check tensor input
     for (const auto& pair : TENSOR_INDEX_LIST) {
-        OP_CHECK_IF(CheckSameShape(pair.first, inputStorageShape) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                        tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
-                        (Ops::Base::ToString(inputStorageShape) + " and " +
-                         Ops::Base::ToString(tilingContext_->GetInputShape(pair.first)->GetStorageShape()))
-                            .c_str(),
-                        (string("The shapes of input ") + pair.second + " and var must be the same").c_str()),
-                    return ge::GRAPH_FAILED);
+        // 先判空再进入探针 helper：避免 helper 返回失败后消息参数解引用空指针，也保证一次故障只有一个首错。
+        const gert::StorageShape* curShape = tilingContext_->GetInputShape(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curShape, pair.second.c_str());
+        auto curDesc = tilingContext_->GetInputDesc(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curDesc, pair.second.c_str());
+        OP_CHECK_IF(
+            CheckSameShape(pair.first, inputStorageShape) != ge::GRAPH_SUCCESS,
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
+                (Ops::Base::ToString(inputStorageShape) + " and " + Ops::Base::ToString(curShape->GetStorageShape()))
+                    .c_str(),
+                (string("The shapes of input ") + pair.second + " and var must be the same").c_str()),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF(CheckSameDtype(pair.first, inputDtype) != ge::GRAPH_SUCCESS,
                     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                         tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
                         (ge::TypeUtils::DataTypeToSerialString(inputDtype) + " and " +
-                         ge::TypeUtils::DataTypeToSerialString(tilingContext_->GetInputDesc(pair.first)->GetDataType()))
+                         ge::TypeUtils::DataTypeToSerialString(curDesc->GetDataType()))
                             .c_str(),
                         (string("The dtypes of input ") + pair.second + " and var must be the same").c_str()),
                     return ge::GRAPH_FAILED);
@@ -265,11 +272,11 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::DoElewiseTiling()
 {
     ElewiseBaseTiling eleBaseTiling(tilingContext_);
     auto varDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, varDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, varDesc, "var");
     auto gradDesc = tilingContext_->GetInputDesc(3);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, gradDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, gradDesc, "grad");
     auto stepDesc = tilingContext_->GetInputDesc(4);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, stepDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, stepDesc, "step");
 
     ge::DataType varDType = varDesc->GetDataType();
     ge::DataType gradDType = gradDesc->GetDataType();
@@ -286,7 +293,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::DoElewiseTiling()
 ge::graphStatus ApplyAdamWV2RegbaseTiling::GetAttributes()
 {
     auto attrs = tilingContext_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, attrs);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, attrs, "attrs is null in GetAttributes");
 
     const float* lr = attrs->GetAttrPointer<float>(0);
     lrAttr_ = lr != nullptr ? *lr : ATTR_INIT_VALUE;
@@ -314,12 +321,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::GetAttributes()
 ge::graphStatus ApplyAdamWV2RegbaseTiling::RunTiling()
 {
     if (tilingContext_ == nullptr) {
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {
-            "ApplyAdamWV2", "RunTiling: TilingContext is nullptr. Check the GE tiling invocation."};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-        OP_LOGE_WITHOUT_REPORT("ApplyAdamWV2", "RunTiling: TilingContext is nullptr. Check the GE tiling invocation.");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(K_OP_NAME, "TilingContext is nullptr in RunTiling");
     }
     OP_CHECK_IF(GetAttributes() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
@@ -332,14 +334,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::RunTiling()
                 return ge::GRAPH_FAILED);
 
     tiling_ = tilingContext_->GetTilingData<ApplyAdamWV2RegbaseTilingData>();
-    if (tiling_ == nullptr) {
-        const std::vector<const char*> msgKey = {"opName", "reason"};
-        const std::vector<const char*> msgValue = {
-            "ApplyAdamWV2", "RunTiling: GetTilingData returns nullptr. Check the GE tiling data allocation."};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
-        OP_LOGE_WITHOUT_REPORT("ApplyAdamWV2", "RunTiling: GetTilingData returns nullptr.");
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, tiling_, "tiling data is null in RunTiling");
     OP_CHECK_IF(DoElewiseTiling() != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
                                        "DoElewiseTiling failed; propagate the lower-layer first error."),

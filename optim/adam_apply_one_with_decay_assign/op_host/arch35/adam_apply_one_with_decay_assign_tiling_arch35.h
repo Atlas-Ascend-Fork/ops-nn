@@ -42,7 +42,7 @@ protected:
     ge::graphStatus GetWorkspaceSize() override;
     ge::graphStatus PostTiling() override;
 
-    bool CheckIsScalar(int32_t inputIdx, std::string param);
+    ge::graphStatus CheckIsScalar(int32_t inputIdx, const char* param);
     ge::graphStatus CheckShape();
 
 private:

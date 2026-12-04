@@ -14,6 +14,7 @@
  */
 
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 #include "log/log.h"
 #include "infershape_broadcast_util.h"
 
@@ -27,22 +28,23 @@ constexpr size_t OUTPUT2_IDX = 2;
 constexpr size_t INPUT_NUM = 10;
 constexpr const char* kInputNames[INPUT_NUM] = {"input0", "input1", "input2", "input3", "input4",
                                                 "mul0_x", "mul1_x", "mul2_x", "mul3_x", "add2_y"};
+constexpr const char* kOutputNames[] = {"output0", "output1", "output2"};
 
 static ge::graphStatus InferShape4AdamApplyOne(gert::InferShapeContext* context)
 {
     auto output0_shape = context->GetOutputShape(OUTPUT0_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output0_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output0_shape, kOutputNames[OUTPUT0_IDX]);
     auto output1_shape = context->GetOutputShape(OUTPUT1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output1_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output1_shape, kOutputNames[OUTPUT1_IDX]);
     auto output2_shape = context->GetOutputShape(OUTPUT2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output2_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output2_shape, kOutputNames[OUTPUT2_IDX]);
 
     auto input0_shape = context->GetInputShape(INPUT0_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input0_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input0_shape, kInputNames[INPUT0_IDX]);
     gert::Shape broadcastShape = *input0_shape;
     for (size_t idx = 1; idx < INPUT_NUM; idx++) {
         auto curShape = context->GetInputShape(idx);
-        OP_CHECK_NULL_WITH_CONTEXT(context, curShape);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(context, curShape, kInputNames[idx]);
         gert::Shape tmpShape;
         OP_CHECK_IF(!BroadcastShape(&broadcastShape, curShape, &tmpShape),
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(

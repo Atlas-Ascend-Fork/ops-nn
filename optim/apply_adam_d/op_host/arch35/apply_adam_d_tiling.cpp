@@ -15,6 +15,7 @@
 #include "apply_adam_d_tiling.h"
 #include <graph/utils/type_utils.h>
 #include "platform/platform_ascendc.h"
+#include "error_util.h"
 #include "log/log.h"
 #include "register/tilingdata_base.h"
 #include "register/op_impl_registry.h"
@@ -44,6 +45,8 @@ constexpr int32_t V_OUT_INDEX = 2;
 constexpr int32_t OUTPUT_NUM = 3;
 constexpr const char* kInputNames[] = {"var", "m",     "v",     "beta1_power", "beta2_power",
                                        "lr",  "beta1", "beta2", "epsilon",     "grad"};
+constexpr const char* kOutputNames[] = {"var", "m", "v"};
+constexpr const char* K_OP_NAME = "ApplyAdamD";
 
 class ApplyAdamDTiling {
 public:
@@ -73,14 +76,12 @@ ge::graphStatus ApplyAdamDTiling::SetTilingData()
     tiling_->useNesterov = useNesterov_;
 
     auto rawTilingData = tilingContext_->GetRawTilingData();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, rawTilingData);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, rawTilingData, "raw tiling data is null in SetTilingData");
 
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    OP_CHECK_IF(currentWorkspace == nullptr,
-                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing tiling currentWorkspace"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace sizes is null in SetTilingData");
     fe::PlatFormInfos* platformInfoPtr = tilingContext_->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, platformInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, platformInfoPtr, "platform info is null in SetTilingData");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     currentWorkspace[0] = static_cast<size_t>(ascendcPlatform.GetLibApiWorkSpaceSize());
 
@@ -99,14 +100,13 @@ ge::graphStatus ApplyAdamDTiling::SetTilingData()
 ge::graphStatus ApplyAdamDTiling::CheckDtype()
 {
     auto varDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, varDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, varDesc, kInputNames[VAR_INDEX]);
 
     this->varDtype_ = varDesc->GetDataType();
-    static const char* kOutputNames[] = {"var", "m", "v"};
 
     for (int32_t inputIdx = M_INDEX; inputIdx < INPUT_NUM; inputIdx++) {
         auto inputDesc = tilingContext_->GetInputDesc(inputIdx);
-        OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputDesc);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputDesc, kInputNames[inputIdx]);
 
         auto curDtype = inputDesc->GetDataType();
         if (curDtype != varDtype_) {
@@ -121,7 +121,7 @@ ge::graphStatus ApplyAdamDTiling::CheckDtype()
 
     for (int32_t outputIdx = 0; outputIdx < OUTPUT_NUM; outputIdx++) {
         auto outputDesc = tilingContext_->GetOutputDesc(outputIdx);
-        OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, outputDesc);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, outputDesc, kOutputNames[outputIdx]);
 
         auto curDtype = outputDesc->GetDataType();
         if (curDtype != varDtype_) {
@@ -184,13 +184,17 @@ ge::graphStatus ApplyAdamDTiling::RunTiling()
     ElewiseBaseTiling eleBaseTiling(tilingContext_);
     tiling_ = tilingContext_->GetTilingData<ApplyAdamDTilingData>();
 
-    OP_CHECK_IF(CheckDtype() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_->GetNodeName(), "Dtype check failed."),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShape() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_->GetNodeName(), "Shape check failed."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, tiling_, "tiling data is null in RunTiling");
+    // CheckDtype/CheckShape 在根因层已正式首报，本层只透传返回值，不再追加错误码。
+    if (CheckDtype() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckShape() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     auto attrs = tilingContext_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, attrs);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, attrs, "attrs is null in RunTiling");
 
     const bool* useLockingAttr = attrs->GetAttrPointer<bool>(0);
     useLocking_ = useLockingAttr != nullptr ? *useLockingAttr : false;
@@ -198,16 +202,21 @@ ge::graphStatus ApplyAdamDTiling::RunTiling()
     const bool* useNesterovAttr = attrs->GetAttrPointer<bool>(1);
     useNesterov_ = useNesterovAttr != nullptr ? *useNesterovAttr : false;
 
+    // ElewiseBaseTiling::DoTiling 内部已产生首错，本层仅补 PLOG 并透传，不重复上报。
     if (useNesterov_) {
         if (this->varDtype_ == ge::DT_FLOAT16 || this->varDtype_ == ge::DT_BF16) {
             OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdamDDagFusionNesterov<half>::OpDag>(tiling_->baseTiling) !=
                             ge::GRAPH_SUCCESS,
-                        OP_LOGE(tilingContext_->GetNodeName(), "do tiling failed for fp16/bf16 with nesterov"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                               "DoTiling failed for fp16/bf16 with nesterov; propagate the "
+                                               "lower-layer first error."),
                         return ge::GRAPH_FAILED);
         } else if (this->varDtype_ == ge::DT_FLOAT) {
             OP_CHECK_IF(eleBaseTiling.DoTiling<ApplyAdamDDagFusionNesterov<float>::OpDag>(tiling_->baseTiling) !=
                             ge::GRAPH_SUCCESS,
-                        OP_LOGE(tilingContext_->GetNodeName(), "do tiling failed for fp32 with nesterov"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                               "DoTiling failed for fp32 with nesterov; propagate the lower-layer "
+                                               "first error."),
                         return ge::GRAPH_FAILED);
         } else {
             OP_LOGE_FOR_INVALID_DTYPE(tilingContext_->GetNodeName(), "var (nesterov)",
@@ -218,11 +227,17 @@ ge::graphStatus ApplyAdamDTiling::RunTiling()
         if (this->varDtype_ == ge::DT_FLOAT16 || this->varDtype_ == ge::DT_BF16) {
             OP_CHECK_IF(
                 eleBaseTiling.DoTiling<ApplyAdamDDagFusion<half>::OpDag>(tiling_->baseTiling) != ge::GRAPH_SUCCESS,
-                OP_LOGE(tilingContext_->GetNodeName(), "do tiling failed for fp16"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                       "DoTiling failed for fp16/bf16 without nesterov; propagate the lower-layer "
+                                       "first error."),
+                return ge::GRAPH_FAILED);
         } else if (this->varDtype_ == ge::DT_FLOAT) {
             OP_CHECK_IF(
                 eleBaseTiling.DoTiling<ApplyAdamDDagFusion<float>::OpDag>(tiling_->baseTiling) != ge::GRAPH_SUCCESS,
-                OP_LOGE(tilingContext_->GetNodeName(), "do tiling failed for fp32"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                       "DoTiling failed for fp32 without nesterov; propagate the lower-layer first "
+                                       "error."),
+                return ge::GRAPH_FAILED);
         } else {
             OP_LOGE_FOR_INVALID_DTYPE(tilingContext_->GetNodeName(), "var (non-nesterov)",
                                       Ops::Base::ToString(this->varDtype_).c_str(), "fp16, bf16 or fp32");
@@ -236,9 +251,9 @@ ge::graphStatus ApplyAdamDTiling::RunTiling()
 static ge::graphStatus TilingPrepareForApplyAdamD(gert::TilingParseContext* context)
 {
     auto compileInfoPtr = context->GetCompiledInfo<ApplyAdamDCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfoPtr, "compile info is null in TilingParse");
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfoPtr, "platform info is null in TilingParse");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     compileInfoPtr->coreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfoPtr->ubSize);
@@ -249,12 +264,11 @@ static ge::graphStatus TilingForApplyAdamD(gert::TilingContext* context)
 {
     OP_LOGD("ApplyAdamDTiling", "Enter TilingForApplyAdamD");
     if (context == nullptr) {
-        OP_LOGE("ApplyAdamDTiling", "Tiling context is null");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure(K_OP_NAME, "TilingContext is nullptr in TilingForApplyAdamD");
     }
 
     auto compileInfo = static_cast<const ApplyAdamDCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo, "compile info is null in TilingForApplyAdamD");
 
     OP_LOGD("ApplyAdamDTiling", "Enter new ApplyAdamDTiling");
     ApplyAdamDTiling tiling(context);
