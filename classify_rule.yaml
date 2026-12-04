@@ -1873,7 +1873,7 @@ HPTG3@ops-nn:
         - ops/ops-nn/optim/adam_apply_one/op_host/config/ascend950/
         - ops/ops-nn/optim/adam_apply_one/op_host/adam_apply_one_def.cpp
         - ops/ops-nn/optim/adam_apply_one/op_kernel/arch35/
-        - ops/ops-nn/optim/adam_apply_one/op_kernel/adam_apply_one_apt.cpp
+        - ops/ops-nn/optim/adam_apply_one/op_kernel/arch35/adam_apply_one.cpp
         - ops/ops-nn/optim/adam_apply_one_with_decay/op_host/arch35/
         - ops/ops-nn/optim/adam_apply_one_with_decay/op_host/config/ascend950/
         - ops/ops-nn/optim/adam_apply_one_with_decay/op_host/adam_apply_one_with_decay_def.cpp

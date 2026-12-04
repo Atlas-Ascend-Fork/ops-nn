@@ -45,7 +45,7 @@ bfloat16.
 *\n
 * output1 = input2 * mul0_x + input0 * mul1_x
 *\n
-* output2 = input3 - (output1 / sqrt(output0) + add2_y) * input4
+* output2 = input3 - (output1 / (sqrt(output0) + add2_y)) * input4
 *\n
 * @par attention Constraints:
 * @li All input shapes must can be broadcasted to the output shapes.
