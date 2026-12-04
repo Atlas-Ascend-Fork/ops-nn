@@ -24,7 +24,7 @@ namespace ge {
 
 * @par Inputs:
 * The input x and weight must have the same type. Inputs include:
-* @li x: A 2D or 4D tensor with shape (N, C) or (N, C, H, W). Support dtype: float32/bfloat16/float16.
+* @li x: A 1D, 2D or 4D tensor with shape (C), (N, C) or (N, C, H, W). Support dtype: float32/bfloat16/float16.
 * @li target: A 1D or 3D tensor with shape (N) or (N, H, W). When x is 2D(shape (N, C)),target should be 1D(shape(N)) or
 scalar, when x is 4D(shape(N, C, H, W)), target should be 3d(shape(N, H, W)). Indicating the real label. Support dtype:
 int32/int64/uint8.
