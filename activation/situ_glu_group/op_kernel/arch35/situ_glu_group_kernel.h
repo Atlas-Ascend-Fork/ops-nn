@@ -71,22 +71,22 @@ constexpr int32_t COPY_MODE_NARROW_F32 = 3;
 // enough row words in the (double-buffered) tile buffer to stay inside it.
 constexpr int64_t PAIR16_MIN_ROW_FACTOR = 5;
 
-__aicore__ inline int32_t CeilDiv(int32_t a, int b)
+__aicore__ inline int32_t CeilDiv(int32_t dividend, int divisor)
 {
-    if (b == 0) {
-        return a;
+    if (divisor == 0) {
+        return dividend;
     }
-    return (a + b - 1) / b;
+    return (dividend + divisor - 1) / divisor;
 }
 
 // int64 overload: row counts / d extents are int64_t on the host side; using the int32 version
 // silently truncates very large shapes.
-__aicore__ inline int64_t CeilDiv(int64_t a, int64_t b)
+__aicore__ inline int64_t CeilDiv(int64_t dividend, int64_t divisor)
 {
-    if (b == 0) {
-        return a;
+    if (divisor == 0) {
+        return dividend;
     }
-    return (a + b - 1) / b;
+    return (dividend + divisor - 1) / divisor;
 }
 
 __aicore__ inline int64_t Gcd(int64_t a, int64_t b)
@@ -164,35 +164,37 @@ __aicore__ inline float SafeReciprocal(float value)
     return inv;
 }
 
-constexpr AscendC::Reg::CastTrait castTraitB162B32Even = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN,
-                                                          AscendC::Reg::MaskMergeMode::ZEROING,
-                                                          AscendC::RoundMode::UNKNOWN};
+constexpr AscendC::Reg::CastTrait castTraitB16ToB32Even = {
+    AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN, AscendC::Reg::MaskMergeMode::ZEROING,
+    AscendC::RoundMode::UNKNOWN};
 
-constexpr AscendC::Reg::CastTrait castTraitB322B16Even = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
-                                                          AscendC::Reg::MaskMergeMode::ZEROING,
-                                                          AscendC::RoundMode::CAST_RINT};
+constexpr AscendC::Reg::CastTrait castTraitB32ToB16Even = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
+                                                           AscendC::Reg::MaskMergeMode::ZEROING,
+                                                           AscendC::RoundMode::CAST_RINT};
 
 template <typename T>
-__simd_callee__ inline void LoadInputData(RegTensor<float>& dst, __ubuf__ T* src, MaskReg preg, uint32_t srcOffset)
+__simd_callee__ inline void LoadInputData(RegTensor<float>& outData, __ubuf__ T* srcData, MaskReg pregMask,
+                                          uint32_t srcOff)
 {
     if constexpr (IsSameType<T, float>::value) {
-        AscendC::Reg::LoadAlign(dst, src + srcOffset);
+        AscendC::Reg::LoadAlign(outData, srcData + srcOff);
     } else {
-        RegTensor<T> tmp;
-        AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(tmp, src + srcOffset);
-        AscendC::Reg::Cast<float, T, castTraitB162B32Even>(dst, tmp, preg);
+        RegTensor<T> halfVals;
+        AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(halfVals, srcData + srcOff);
+        AscendC::Reg::Cast<float, T, castTraitB16ToB32Even>(outData, halfVals, pregMask);
     }
 }
 
 template <typename T>
-__simd_callee__ inline void StoreOutputData(__ubuf__ T* dst, RegTensor<float>& src, MaskReg preg, uint32_t dstOffset)
+__simd_callee__ inline void StoreOutputData(__ubuf__ T* outData, RegTensor<float>& srcData, MaskReg pregMask,
+                                            uint32_t dstOff)
 {
     if constexpr (IsSameType<T, float>::value) {
-        AscendC::Reg::StoreAlign(dst + dstOffset, src, preg);
+        AscendC::Reg::StoreAlign(outData + dstOff, srcData, pregMask);
     } else {
-        RegTensor<T> tmp;
-        AscendC::Reg::Cast<T, float, castTraitB322B16Even>(tmp, src, preg);
-        AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_PACK_B32>(dst + dstOffset, tmp, preg);
+        RegTensor<T> halfVals;
+        AscendC::Reg::Cast<T, float, castTraitB32ToB16Even>(halfVals, srcData, pregMask);
+        AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_PACK_B32>(outData + dstOff, halfVals, pregMask);
     }
 }
 
@@ -222,14 +224,14 @@ __simd_callee__ inline void VFTanhVf(RegTensor<float>& dst, RegTensor<float>& in
 }
 
 // sigmoid(x) = 1 / (1 + exp(-x))
-__simd_callee__ inline void VFSigmoidVf(RegTensor<float>& dst, RegTensor<float>& src, RegTensor<float>& tmp,
-                                        MaskReg preg)
+__simd_callee__ inline void VFSigmoidVf(RegTensor<float>& sigOut, RegTensor<float>& sigIn, RegTensor<float>& onesReg,
+                                        MaskReg pregMask)
 {
-    AscendC::Reg::Muls(dst, src, -1.0f, preg);
-    AscendC::Reg::Exp(dst, dst, preg);
-    AscendC::Reg::Adds(dst, dst, 1.0f, preg);
-    AscendC::Reg::Duplicate(tmp, 1.0f, preg);
-    AscendC::Reg::Div(dst, tmp, dst, preg);
+    AscendC::Reg::Muls(sigOut, sigIn, -1.0f, pregMask);
+    AscendC::Reg::Exp(sigOut, sigOut, pregMask);
+    AscendC::Reg::Adds(sigOut, sigOut, 1.0f, pregMask);
+    AscendC::Reg::Duplicate(onesReg, 1.0f, pregMask);
+    AscendC::Reg::Div(sigOut, onesReg, sigOut, pregMask);
 }
 
 template <typename T, bool hasWeight, bool hasLinearBeta>
@@ -453,32 +455,32 @@ __simd_vf__ inline void VFSituNarrowF32Vf(__ubuf__ T* yAddr, __ubuf__ float* xAd
                                           float invLinearBeta)
 {
     constexpr uint32_t VL = static_cast<uint32_t>(VL_FP32);
-    RegTensor<uint32_t> index;
-    RegTensor<uint32_t> indexUpTable;
-    RegTensor<uint32_t> weightIndexTable;
-    RegTensor<uint32_t> indexUpd;
-    RegTensor<uint32_t> indexUpUpd;
-    RegTensor<uint32_t> weightIndex;
+    RegTensor<uint32_t> gateIdxTable;
+    RegTensor<uint32_t> upIdxTable;
+    RegTensor<uint32_t> weightIdxTable;
+    RegTensor<uint32_t> gateIdxUpd;
+    RegTensor<uint32_t> upIdxUpd;
+    RegTensor<uint32_t> weightIdx;
     RegTensor<float> gate;
     RegTensor<float> up;
     RegTensor<float> weight;
-    AscendC::Reg::LoadAlign(index, (__ubuf__ uint32_t*)idxAddr);
-    AscendC::Reg::LoadAlign(indexUpTable, (__ubuf__ uint32_t*)idxAddr + VL);
+    AscendC::Reg::LoadAlign(gateIdxTable, (__ubuf__ uint32_t*)idxAddr);
+    AscendC::Reg::LoadAlign(upIdxTable, (__ubuf__ uint32_t*)idxAddr + VL);
     if constexpr (hasWeight) {
-        AscendC::Reg::LoadAlign(weightIndexTable, (__ubuf__ uint32_t*)idxAddr + 2u * VL);
+        AscendC::Reg::LoadAlign(weightIdxTable, (__ubuf__ uint32_t*)idxAddr + 2u * VL);
     }
     for (uint32_t base = 0; base < rowNum; base += rowsPerIter) {
         uint32_t left = (rowNum - base) * splitD;
         uint32_t active = left > VL ? VL : left;
         MaskReg preg = AscendC::Reg::UpdateMask<float>(active);
         const uint32_t rowBase = base * 2u * splitD;
-        AscendC::Reg::Adds(indexUpd, index, rowBase, preg);
-        AscendC::Reg::Gather(gate, xAddr, indexUpd, preg);
-        AscendC::Reg::Adds(indexUpUpd, indexUpTable, rowBase, preg);
-        AscendC::Reg::Gather(up, xAddr, indexUpUpd, preg);
+        AscendC::Reg::Adds(gateIdxUpd, gateIdxTable, rowBase, preg);
+        AscendC::Reg::Gather(gate, xAddr, gateIdxUpd, preg);
+        AscendC::Reg::Adds(upIdxUpd, upIdxTable, rowBase, preg);
+        AscendC::Reg::Gather(up, xAddr, upIdxUpd, preg);
         if constexpr (hasWeight) {
-            AscendC::Reg::Adds(weightIndex, weightIndexTable, base, preg);
-            AscendC::Reg::Gather(weight, weightAddr, weightIndex, preg);
+            AscendC::Reg::Adds(weightIdx, weightIdxTable, base, preg);
+            AscendC::Reg::Gather(weight, weightAddr, weightIdx, preg);
         }
         VFSituComputeVf<T, hasWeight, hasLinearBeta>(yAddr, gate, up, weight, base * splitD, preg, beta, invBeta,
                                                      linearBeta, invLinearBeta);
@@ -535,7 +537,7 @@ __aicore__ inline void VFConvertToF32(const LocalTensor<float>& dstLocal, const 
 
 // 16-bit splitD == 1: every row is a single 32-bit word [gate(低16位), up(高16位)]. The tile is copied
 // contiguously, then each word is split by masking/shifting. Both extracted halves then sit in the
-// low 16 bits of a 32-bit lane, which is exactly the layout castTraitB162B32Even (RegLayout::ZERO)
+// low 16 bits of a 32-bit lane, which is exactly the layout castTraitB16ToB32Even (RegLayout::ZERO)
 // consumes, so no DIST_DINTLV / 16-bit pack-cast is involved.
 template <typename T, bool gateIsHigh, bool hasLinearBeta>
 __simd_vf__ inline void VFSituPair16Vf(__ubuf__ T* yAddr, __ubuf__ T* xAddr, uint32_t rowNum, float beta, float invBeta,
@@ -559,11 +561,11 @@ __simd_vf__ inline void VFSituPair16Vf(__ubuf__ T* yAddr, __ubuf__ T* xAddr, uin
         AscendC::Reg::And(lo, words, lowMask, preg);
         AscendC::Reg::ShiftRights(hi, words, static_cast<int16_t>(16), preg);
         if constexpr (gateIsHigh) {
-            AscendC::Reg::Cast<float, T, castTraitB162B32Even>(gate, (RegTensor<T>&)hi, preg);
-            AscendC::Reg::Cast<float, T, castTraitB162B32Even>(up, (RegTensor<T>&)lo, preg);
+            AscendC::Reg::Cast<float, T, castTraitB16ToB32Even>(gate, (RegTensor<T>&)hi, preg);
+            AscendC::Reg::Cast<float, T, castTraitB16ToB32Even>(up, (RegTensor<T>&)lo, preg);
         } else {
-            AscendC::Reg::Cast<float, T, castTraitB162B32Even>(gate, (RegTensor<T>&)lo, preg);
-            AscendC::Reg::Cast<float, T, castTraitB162B32Even>(up, (RegTensor<T>&)hi, preg);
+            AscendC::Reg::Cast<float, T, castTraitB16ToB32Even>(gate, (RegTensor<T>&)lo, preg);
+            AscendC::Reg::Cast<float, T, castTraitB16ToB32Even>(up, (RegTensor<T>&)hi, preg);
         }
         VFSituComputeVf<T, false, hasLinearBeta>(yAddr, gate, up, weight, base, preg, beta, invBeta, linearBeta,
                                                  invLinearBeta);
@@ -812,18 +814,18 @@ __aicore__ inline void VFProcessGroupIndex(const LocalTensor<T>& yLocal, const L
 {
     __ubuf__ T* yLocalAddr = (__ubuf__ T*)yLocal.GetPhyAddr();
     __ubuf__ T* xLocalAddr = (__ubuf__ T*)xLocal.GetPhyAddr();
-    uint16_t vlLen = REPEAT_SIZE / sizeof(T);
-    uint16_t loopCount = CeilDiv(curColNum, vlLen);
-    uint16_t fullBlocks = curColNum / vlLen;
+    uint16_t vecLen = REPEAT_SIZE / sizeof(T);
+    uint16_t loopCount = CeilDiv(curColNum, vecLen);
+    uint16_t fullBlocks = curColNum / vecLen;
     uint16_t fourLoopCount = fullBlocks / FOUR_UNFOLD;
     uint16_t tailLoopNum = loopCount - fourLoopCount * FOUR_UNFOLD;
-    uint32_t tailReminder = curColNum - fourLoopCount * vlLen * FOUR_UNFOLD;
+    uint32_t tailReminder = curColNum - fourLoopCount * vecLen * FOUR_UNFOLD;
     if (loopCount < FOUR_UNFOLD) {
-        AscendC::VF_CALL<VFProcessGroupIndexSmallVf<T, withUbReduce, withSum>>(yLocalAddr, xLocalAddr, curColNum, vlLen,
-                                                                               loopCount, cap);
+        AscendC::VF_CALL<VFProcessGroupIndexSmallVf<T, withUbReduce, withSum>>(yLocalAddr, xLocalAddr, curColNum,
+                                                                               vecLen, loopCount, cap);
     } else {
         AscendC::VF_CALL<VFProcessGroupIndexLargeVf<T, withUbReduce, withSum>>(
-            yLocalAddr, xLocalAddr, vlLen, fourLoopCount, tailLoopNum, tailReminder, cap);
+            yLocalAddr, xLocalAddr, vecLen, fourLoopCount, tailLoopNum, tailReminder, cap);
     }
 }
 
@@ -831,18 +833,18 @@ template <typename T>
 __aicore__ inline void CopyIn(const GlobalTensor<T>& inputGm, const LocalTensor<T>& inputTensor, const uint16_t nBurst,
                               const uint32_t copyLen, uint32_t srcStride = 0)
 {
-    DataCopyPadExtParams<T> dataCopyPadExtParams;
-    dataCopyPadExtParams.isPad = false;
-    dataCopyPadExtParams.leftPadding = 0;
-    dataCopyPadExtParams.rightPadding = 0;
-    dataCopyPadExtParams.paddingValue = 0;
+    DataCopyPadExtParams<T> padExtParams;
+    padExtParams.isPad = false;
+    padExtParams.leftPadding = 0;
+    padExtParams.rightPadding = 0;
+    padExtParams.paddingValue = 0;
 
     DataCopyExtParams dataCopyExtParams;
     dataCopyExtParams.blockCount = nBurst;
     dataCopyExtParams.blockLen = copyLen * sizeof(T);
     dataCopyExtParams.srcStride = srcStride * sizeof(T);
     dataCopyExtParams.dstStride = 0;
-    DataCopyPad(inputTensor, inputGm, dataCopyExtParams, dataCopyPadExtParams);
+    DataCopyPad(inputTensor, inputGm, dataCopyExtParams, padExtParams);
 }
 
 // Row tiling derived from the real row count and the number of ROW blocks (blockNum), not from the
@@ -850,7 +852,7 @@ __aicore__ inline void CopyIn(const GlobalTensor<T>& inputGm, const LocalTensor<
 // and the runtime may also enable fewer blocks than the host blockDim (core limiting / fused
 // scheduling), so rows assigned to blocks that do not exist would be silently skipped.
 __aicore__ inline void ComputeBlockTiling(const SituGluGroupTilingData* tilingData, int64_t realBs, int64_t blockNum,
-                                          int64_t& usedCoreNums, int64_t& rowOfFormerBlock, int64_t& rowOfTailBlock,
+                                          int64_t& usedCoreNums, int64_t& rowsOfFormerBlock, int64_t& rowOfTailBlock,
                                           int64_t& rowLoopOfFormerBlock, int64_t& rowLoopOfTailBlock,
                                           int64_t& tailRowFactorOfFormerBlock, int64_t& tailRowFactorOfTailBlock)
 {
@@ -859,16 +861,16 @@ __aicore__ inline void ComputeBlockTiling(const SituGluGroupTilingData* tilingDa
         return;
     }
 
-    rowOfFormerBlock = CeilDiv(realBs, blockNum);
-    int64_t blocksNeeded = CeilDiv(realBs, rowOfFormerBlock);
-    usedCoreNums = blocksNeeded < blockNum ? blocksNeeded : blockNum;
-    rowOfTailBlock = realBs - (usedCoreNums - 1) * rowOfFormerBlock;
+    rowsOfFormerBlock = CeilDiv(realBs, blockNum);
+    int64_t blocksUsed = CeilDiv(realBs, rowsOfFormerBlock);
+    usedCoreNums = blocksUsed < blockNum ? blocksUsed : blockNum;
+    rowOfTailBlock = realBs - (usedCoreNums - 1) * rowsOfFormerBlock;
 
-    rowLoopOfFormerBlock = CeilDiv(rowOfFormerBlock, tilingData->rowFactor);
+    rowLoopOfFormerBlock = CeilDiv(rowsOfFormerBlock, tilingData->rowFactor);
     rowLoopOfTailBlock = CeilDiv(rowOfTailBlock, tilingData->rowFactor);
-    tailRowFactorOfFormerBlock = rowOfFormerBlock % tilingData->rowFactor == 0 ?
+    tailRowFactorOfFormerBlock = rowsOfFormerBlock % tilingData->rowFactor == 0 ?
                                      tilingData->rowFactor :
-                                     rowOfFormerBlock % tilingData->rowFactor;
+                                     rowsOfFormerBlock % tilingData->rowFactor;
     tailRowFactorOfTailBlock = rowOfTailBlock % tilingData->rowFactor == 0 ? tilingData->rowFactor :
                                                                              rowOfTailBlock % tilingData->rowFactor;
 }
@@ -1064,12 +1066,12 @@ template <typename T, AscendC::PaddingMode mode = AscendC::PaddingMode::Normal>
 __aicore__ inline void CopyOut(const LocalTensor<T>& outputTensor, const GlobalTensor<T>& outputGm,
                                const uint16_t nBurst, const uint32_t copyLen, uint32_t dstStride = 0)
 {
-    DataCopyExtParams dataCopyParams;
-    dataCopyParams.blockCount = nBurst;
-    dataCopyParams.blockLen = copyLen * sizeof(T);
-    dataCopyParams.srcStride = 0;
-    dataCopyParams.dstStride = dstStride * sizeof(T);
-    DataCopyPad<T, mode>(outputGm, outputTensor, dataCopyParams);
+    DataCopyExtParams copyParams;
+    copyParams.blockCount = nBurst;
+    copyParams.blockLen = copyLen * sizeof(T);
+    copyParams.srcStride = 0;
+    copyParams.dstStride = dstStride * sizeof(T);
+    DataCopyPad<T, mode>(outputGm, outputTensor, copyParams);
 }
 
 // Contiguous tile copies emitted as <= 32KB bursts. A fused row tile is rowFactor rows wide, so a

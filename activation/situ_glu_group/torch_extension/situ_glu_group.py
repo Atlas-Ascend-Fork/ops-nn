@@ -18,18 +18,18 @@ from cann_ops_nn.op_builder import OpBuilder, get_as_library
 def _situ_glu_group_shape(x, dim=-1):
     if x.dim() < 1:
         raise RuntimeError("x rank should be greater than 0")
-    actual_dim = dim if dim >= 0 else dim + x.dim()
-    if actual_dim < 0 or actual_dim >= x.dim():
+    dimIndex = dim if dim >= 0 else dim + x.dim()
+    if dimIndex < 0 or dimIndex >= x.dim():
         raise RuntimeError(
             f"dim should be in [{-x.dim()}, {x.dim() - 1}], but got {dim}"
         )
-    dim_size = x.size(actual_dim)
-    if dim_size % 2 != 0:
+    dimSize = x.size(dimIndex)
+    if dimSize % 2 != 0:
         raise RuntimeError(
-            f"x size at dim {actual_dim} should be even, but got {dim_size}"
+            f"x size at dim {dimIndex} should be even, but got {dimSize}"
         )
     shape = list(x.shape)
-    shape[actual_dim] = dim_size // 2
+    shape[dimIndex] = dimSize // 2
     return shape
 
 

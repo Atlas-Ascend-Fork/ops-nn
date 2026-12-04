@@ -385,97 +385,96 @@ __aicore__ inline void SituGluGroupGradDispatcher(const LocalTensor<T>& gradGate
 
 // group_index (count mode) helpers, mirrored from the SituGluGroup forward: realBs = min(sum(group_index), bs).
 template <typename T, bool withUbReduce = false>
-__simd_vf__ inline void VFProcessGroupIndexSmallVf(__ubuf__ T* yLocalAddr, __ubuf__ T* xLocalAddr, uint16_t curColNum,
-                                                   uint16_t vlLen, uint16_t loopCount)
+__simd_vf__ inline void VFProcessGroupIndexSmallVf(__ubuf__ T* sumAddr, __ubuf__ T* srcAddr, uint16_t colNum,
+                                                   uint16_t vecLenPerRep, uint16_t loopNum)
 {
-    RegTensor<T> x;
-    RegTensor<T> sum;
-    MaskReg pregMain = CreateMask<T, AscendC::Reg::MaskPattern::ALL>();
-    MaskReg pregMerge = CreateMask<T, AscendC::Reg::MaskPattern::VL1>();
-    Duplicate(sum, static_cast<T>(0), pregMain);
-    uint32_t sreg = curColNum;
-    MaskReg pregLoop;
-    for (uint16_t i = 0; i < loopCount; i++) {
-        pregLoop = UpdateMask<T>(sreg);
-        LoadAlign(x, xLocalAddr + i * vlLen);
-        Adds(x, x, static_cast<T>(0), pregLoop);
-        Add(sum, sum, x, pregMain);
+    RegTensor<T> xVal;
+    RegTensor<T> sumVal;
+    MaskReg pregAll = CreateMask<T, AscendC::Reg::MaskPattern::ALL>();
+    MaskReg pregVl1 = CreateMask<T, AscendC::Reg::MaskPattern::VL1>();
+    Duplicate(sumVal, static_cast<T>(0), pregAll);
+    uint32_t sregVal = colNum;
+    MaskReg pregCur;
+    for (uint16_t k = 0; k < loopNum; k++) {
+        pregCur = UpdateMask<T>(sregVal);
+        LoadAlign(xVal, srcAddr + k * vecLenPerRep);
+        Adds(xVal, xVal, static_cast<T>(0), pregCur);
+        Add(sumVal, sumVal, xVal, pregAll);
     }
-    Reduce<ReduceType::SUM>(sum, sum, pregMain);
+    Reduce<ReduceType::SUM>(sumVal, sumVal, pregAll);
     if constexpr (withUbReduce) {
-        RegTensor<T> origin;
-        LoadAlign(origin, yLocalAddr);
-        Add(sum, sum, origin, pregMerge);
+        RegTensor<T> originVal;
+        LoadAlign(originVal, sumAddr);
+        Add(sumVal, sumVal, originVal, pregVl1);
     }
-    StoreAlign(yLocalAddr, sum, pregMerge);
+    StoreAlign(sumAddr, sumVal, pregVl1);
 }
 
 template <typename T, bool withUbReduce = false>
-__simd_vf__ inline void VFProcessGroupIndexLargeVf(__ubuf__ T* yLocalAddr, __ubuf__ T* xLocalAddr, uint16_t vlLen,
-                                                   uint16_t fourLoopCount, uint16_t tailLoopNum, uint32_t tailReminder)
+__simd_vf__ inline void VFProcessGroupIndexLargeVf(__ubuf__ T* sumAddr, __ubuf__ T* srcAddr, uint16_t vecLenPerRep,
+                                                   uint16_t quadLoopCount, uint16_t tailLoopCount, uint32_t tailElems)
 {
-    RegTensor<T> x0;
-    RegTensor<T> x1;
-    RegTensor<T> x2;
-    RegTensor<T> x3;
-    RegTensor<T> sum0;
-    RegTensor<T> sum1;
-    RegTensor<T> sum2;
-    RegTensor<T> sum3;
-    MaskReg pregMain = CreateMask<T, AscendC::Reg::MaskPattern::ALL>();
-    MaskReg pregMerge = CreateMask<T, AscendC::Reg::MaskPattern::VL1>();
-    Duplicate(sum0, static_cast<T>(0), pregMain);
-    Duplicate(sum1, static_cast<T>(0), pregMain);
-    Duplicate(sum2, static_cast<T>(0), pregMain);
-    Duplicate(sum3, static_cast<T>(0), pregMain);
-    MaskReg pregLoop;
-    for (uint16_t i = 0; i < fourLoopCount; i++) {
-        LoadAlign(x0, xLocalAddr + i * FOUR_UNFOLD * vlLen);
-        Add(sum0, sum0, x0, pregMain);
-        LoadAlign(x1, xLocalAddr + (i * FOUR_UNFOLD + 1) * vlLen);
-        Add(sum1, sum1, x1, pregMain);
-        LoadAlign(x2, xLocalAddr + (i * FOUR_UNFOLD + 2) * vlLen);
-        Add(sum2, sum2, x2, pregMain);
-        LoadAlign(x3, xLocalAddr + (i * FOUR_UNFOLD + 3) * vlLen);
-        Add(sum3, sum3, x3, pregMain);
+    RegTensor<T> xv0;
+    RegTensor<T> xv1;
+    RegTensor<T> xv2;
+    RegTensor<T> xv3;
+    RegTensor<T> acc0;
+    RegTensor<T> acc1;
+    RegTensor<T> acc2;
+    RegTensor<T> acc3;
+    MaskReg pregAll = CreateMask<T, AscendC::Reg::MaskPattern::ALL>();
+    MaskReg pregVl1 = CreateMask<T, AscendC::Reg::MaskPattern::VL1>();
+    Duplicate(acc0, static_cast<T>(0), pregAll);
+    Duplicate(acc1, static_cast<T>(0), pregAll);
+    Duplicate(acc2, static_cast<T>(0), pregAll);
+    Duplicate(acc3, static_cast<T>(0), pregAll);
+    MaskReg pregCur;
+    for (uint16_t k = 0; k < quadLoopCount; k++) {
+        LoadAlign(xv0, srcAddr + k * FOUR_UNFOLD * vecLenPerRep);
+        Add(acc0, acc0, xv0, pregAll);
+        LoadAlign(xv1, srcAddr + (k * FOUR_UNFOLD + 1) * vecLenPerRep);
+        Add(acc1, acc1, xv1, pregAll);
+        LoadAlign(xv2, srcAddr + (k * FOUR_UNFOLD + 2) * vecLenPerRep);
+        Add(acc2, acc2, xv2, pregAll);
+        LoadAlign(xv3, srcAddr + (k * FOUR_UNFOLD + 3) * vecLenPerRep);
+        Add(acc3, acc3, xv3, pregAll);
     }
-    uint32_t sreg = tailReminder;
-    for (uint16_t i = 0; i < tailLoopNum; i++) {
-        pregLoop = UpdateMask<T>(sreg);
-        LoadAlign(x0, xLocalAddr + (fourLoopCount * FOUR_UNFOLD + i) * vlLen);
-        Adds(x0, x0, static_cast<T>(0), pregLoop);
-        Add(sum0, sum0, x0, pregMain);
+    uint32_t sregVal = tailElems;
+    for (uint16_t k = 0; k < tailLoopCount; k++) {
+        pregCur = UpdateMask<T>(sregVal);
+        LoadAlign(xv0, srcAddr + (quadLoopCount * FOUR_UNFOLD + k) * vecLenPerRep);
+        Adds(xv0, xv0, static_cast<T>(0), pregCur);
+        Add(acc0, acc0, xv0, pregAll);
     }
-    Add(sum0, sum0, sum1, pregMain);
-    Add(sum2, sum2, sum3, pregMain);
-    Add(sum0, sum0, sum2, pregMain);
-    Reduce<ReduceType::SUM>(sum0, sum0, pregMain);
+    Add(acc0, acc0, acc1, pregAll);
+    Add(acc2, acc2, acc3, pregAll);
+    Add(acc0, acc0, acc2, pregAll);
+    Reduce<ReduceType::SUM>(acc0, acc0, pregAll);
     if constexpr (withUbReduce) {
-        RegTensor<T> origin;
-        LoadAlign(origin, yLocalAddr);
-        Add(sum0, sum0, origin, pregMerge);
+        RegTensor<T> originVal;
+        LoadAlign(originVal, sumAddr);
+        Add(acc0, acc0, originVal, pregVl1);
     }
-    StoreAlign(yLocalAddr, sum0, pregMerge);
+    StoreAlign(sumAddr, acc0, pregVl1);
 }
 
 template <typename T, bool withUbReduce = false>
-__aicore__ inline void VFProcessGroupIndex(const LocalTensor<T>& yLocal, const LocalTensor<T>& xLocal,
-                                           uint16_t curColNum)
+__aicore__ inline void VFProcessGroupIndex(const LocalTensor<T>& yTensor, const LocalTensor<T>& xTensor,
+                                           uint16_t colNum)
 {
-    __ubuf__ T* yLocalAddr = (__ubuf__ T*)yLocal.GetPhyAddr();
-    __ubuf__ T* xLocalAddr = (__ubuf__ T*)xLocal.GetPhyAddr();
-    uint16_t vlLen = REPEAT_SIZE / sizeof(T);
-    uint16_t loopCount = CeilDiv(curColNum, vlLen);
-    uint16_t fullBlocks = curColNum / vlLen;
-    uint16_t fourLoopCount = fullBlocks / FOUR_UNFOLD;
-    uint16_t tailLoopNum = loopCount - fourLoopCount * FOUR_UNFOLD;
-    uint32_t tailReminder = curColNum - fourLoopCount * vlLen * FOUR_UNFOLD;
-    if (loopCount < FOUR_UNFOLD) {
-        AscendC::VF_CALL<VFProcessGroupIndexSmallVf<T, withUbReduce>>(yLocalAddr, xLocalAddr, curColNum, vlLen,
-                                                                      loopCount);
+    __ubuf__ T* sumAddr = (__ubuf__ T*)yTensor.GetPhyAddr();
+    __ubuf__ T* srcAddr = (__ubuf__ T*)xTensor.GetPhyAddr();
+    uint16_t vecLenPerRep = REPEAT_SIZE / sizeof(T);
+    uint16_t loopNum = CeilDiv(colNum, vecLenPerRep);
+    uint16_t fullVecCount = colNum / vecLenPerRep;
+    uint16_t quadLoopCount = fullVecCount / FOUR_UNFOLD;
+    uint16_t tailLoopCount = loopNum - quadLoopCount * FOUR_UNFOLD;
+    uint32_t tailElems = colNum - quadLoopCount * vecLenPerRep * FOUR_UNFOLD;
+    if (loopNum < FOUR_UNFOLD) {
+        AscendC::VF_CALL<VFProcessGroupIndexSmallVf<T, withUbReduce>>(sumAddr, srcAddr, colNum, vecLenPerRep, loopNum);
     } else {
-        AscendC::VF_CALL<VFProcessGroupIndexLargeVf<T, withUbReduce>>(yLocalAddr, xLocalAddr, vlLen, fourLoopCount,
-                                                                      tailLoopNum, tailReminder);
+        AscendC::VF_CALL<VFProcessGroupIndexLargeVf<T, withUbReduce>>(sumAddr, srcAddr, vecLenPerRep, quadLoopCount,
+                                                                      tailLoopCount, tailElems);
     }
 }
 
@@ -483,62 +482,61 @@ template <typename T>
 __aicore__ inline void CopyIn(const GlobalTensor<T>& inputGm, const LocalTensor<T>& inputTensor, const uint16_t nBurst,
                               const uint32_t copyLen, uint32_t srcStride = 0)
 {
-    DataCopyPadExtParams<T> dataCopyPadExtParams;
-    dataCopyPadExtParams.isPad = false;
-    dataCopyPadExtParams.leftPadding = 0;
-    dataCopyPadExtParams.rightPadding = 0;
-    dataCopyPadExtParams.paddingValue = 0;
+    DataCopyPadExtParams<T> extPadParams;
+    extPadParams.isPad = false;
+    extPadParams.leftPadding = 0;
+    extPadParams.rightPadding = 0;
+    extPadParams.paddingValue = 0;
 
     DataCopyExtParams dataCopyExtParams;
     dataCopyExtParams.blockCount = nBurst;
     dataCopyExtParams.blockLen = copyLen * sizeof(T);
     dataCopyExtParams.srcStride = srcStride * sizeof(T);
     dataCopyExtParams.dstStride = 0;
-    DataCopyPad(inputTensor, inputGm, dataCopyExtParams, dataCopyPadExtParams);
+    DataCopyPad(inputTensor, inputGm, dataCopyExtParams, extPadParams);
 }
 
-__aicore__ inline void SetDefaultBlockTiling(const SituGluGroupGradTilingData* tilingData, int64_t& usedCoreNums,
+__aicore__ inline void SetDefaultBlockTiling(const SituGluGroupGradTilingData* tilingPtr, int64_t& usedCoreNums,
                                              int64_t& rowOfFormerBlock, int64_t& rowOfTailBlock,
                                              int64_t& rowLoopOfFormerBlock, int64_t& rowLoopOfTailBlock,
                                              int64_t& tailRowFactorOfFormerBlock, int64_t& tailRowFactorOfTailBlock)
 {
-    rowOfFormerBlock = tilingData->rowOfFormerBlock;
-    rowOfTailBlock = tilingData->rowOfTailBlock;
-    rowLoopOfFormerBlock = tilingData->rowLoopOfFormerBlock;
-    rowLoopOfTailBlock = tilingData->rowLoopOfTailBlock;
-    tailRowFactorOfFormerBlock = tilingData->tailRowFactorOfFormerBlock;
-    tailRowFactorOfTailBlock = tilingData->tailRowFactorOfTailBlock;
+    rowOfFormerBlock = tilingPtr->rowOfFormerBlock;
+    rowOfTailBlock = tilingPtr->rowOfTailBlock;
+    rowLoopOfFormerBlock = tilingPtr->rowLoopOfFormerBlock;
+    rowLoopOfTailBlock = tilingPtr->rowLoopOfTailBlock;
+    tailRowFactorOfFormerBlock = tilingPtr->tailRowFactorOfFormerBlock;
+    tailRowFactorOfTailBlock = tilingPtr->tailRowFactorOfTailBlock;
     usedCoreNums = GetBlockNum();
 }
 
-__aicore__ inline void SetGroupIndexBlockTiling(const SituGluGroupGradTilingData* tilingData, int64_t realBs,
+__aicore__ inline void SetGroupIndexBlockTiling(const SituGluGroupGradTilingData* tilingPtr, int64_t realRowCount,
                                                 int64_t& usedCoreNums, int64_t& rowOfFormerBlock,
                                                 int64_t& rowOfTailBlock, int64_t& rowLoopOfFormerBlock,
                                                 int64_t& rowLoopOfTailBlock, int64_t& tailRowFactorOfFormerBlock,
                                                 int64_t& tailRowFactorOfTailBlock)
 {
-    if (realBs <= 0) {
+    if (realRowCount <= 0) {
         usedCoreNums = 0;
         return;
     }
 
-    // Split over the block count actually launched (GetBlockNum()), not tilingData->coreNum.
+    // Split over the block count actually launched (GetBlockNum()), not tilingPtr->coreNum.
     // Host sets blockDim = coreNum, but the runtime may enable fewer blocks (core limiting /
     // fused scheduling); rows assigned to blocks that do not exist would be silently skipped.
     // This also keeps the core-count source identical to SetDefaultBlockTiling.
-    const int64_t blockNum = static_cast<int64_t>(GetBlockNum());
-    rowOfFormerBlock = CeilDiv(realBs, blockNum);
-    int64_t blocksNeeded = CeilDiv(realBs, rowOfFormerBlock);
-    usedCoreNums = blocksNeeded < blockNum ? blocksNeeded : blockNum;
-    rowOfTailBlock = realBs - (usedCoreNums - 1) * rowOfFormerBlock;
+    const int64_t blockTotal = static_cast<int64_t>(GetBlockNum());
+    rowOfFormerBlock = CeilDiv(realRowCount, blockTotal);
+    int64_t blocksNeeded = CeilDiv(realRowCount, rowOfFormerBlock);
+    usedCoreNums = blocksNeeded < blockTotal ? blocksNeeded : blockTotal;
+    rowOfTailBlock = realRowCount - (usedCoreNums - 1) * rowOfFormerBlock;
 
-    rowLoopOfFormerBlock = CeilDiv(rowOfFormerBlock, tilingData->rowFactor);
-    rowLoopOfTailBlock = CeilDiv(rowOfTailBlock, tilingData->rowFactor);
-    tailRowFactorOfFormerBlock = rowOfFormerBlock % tilingData->rowFactor == 0 ?
-                                     tilingData->rowFactor :
-                                     rowOfFormerBlock % tilingData->rowFactor;
-    tailRowFactorOfTailBlock = rowOfTailBlock % tilingData->rowFactor == 0 ? tilingData->rowFactor :
-                                                                             rowOfTailBlock % tilingData->rowFactor;
+    rowLoopOfFormerBlock = CeilDiv(rowOfFormerBlock, tilingPtr->rowFactor);
+    rowLoopOfTailBlock = CeilDiv(rowOfTailBlock, tilingPtr->rowFactor);
+    tailRowFactorOfFormerBlock = rowOfFormerBlock % tilingPtr->rowFactor == 0 ? tilingPtr->rowFactor :
+                                                                                rowOfFormerBlock % tilingPtr->rowFactor;
+    tailRowFactorOfTailBlock = rowOfTailBlock % tilingPtr->rowFactor == 0 ? tilingPtr->rowFactor :
+                                                                            rowOfTailBlock % tilingPtr->rowFactor;
 }
 
 template <typename TBufPoolType>
@@ -620,12 +618,12 @@ template <typename T, AscendC::PaddingMode mode = AscendC::PaddingMode::Normal>
 __aicore__ inline void CopyOut(const LocalTensor<T>& outputTensor, const GlobalTensor<T>& outputGm,
                                const uint16_t nBurst, const uint32_t copyLen, uint32_t dstStride = 0)
 {
-    DataCopyExtParams dataCopyParams;
-    dataCopyParams.blockCount = nBurst;
-    dataCopyParams.blockLen = copyLen * sizeof(T);
-    dataCopyParams.srcStride = 0;
-    dataCopyParams.dstStride = dstStride * sizeof(T);
-    DataCopyPad<T, mode>(outputGm, outputTensor, dataCopyParams);
+    DataCopyExtParams outCopyParams;
+    outCopyParams.blockCount = nBurst;
+    outCopyParams.blockLen = copyLen * sizeof(T);
+    outCopyParams.srcStride = 0;
+    outCopyParams.dstStride = dstStride * sizeof(T);
+    DataCopyPad<T, mode>(outputGm, outputTensor, outCopyParams);
 }
 
 template <typename T>
