@@ -89,6 +89,13 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>reduction</td>
+      <td>Attribute</td>
+      <td>Reduction mode, default value is <code>mean</code>. The output is a per-sample loss of shape (N,) (numerically equivalent to <code>none</code>). The reduction attribute is not consumed by the current implementations and is retained only for interface compatibility.</td>
+      <td>STRING</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>neg_log_likelihood</td>
       <td>Output</td>
       <td>Denotes the output loss value, h in the formula.</td>

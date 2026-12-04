@@ -40,7 +40,7 @@ public:
         this->Output("neg_log_likelihood").ParamType(REQUIRED).DataType(log_probs).Format(formats);
         this->Output("log_alpha").ParamType(REQUIRED).DataType(log_probs).Format(formats);
         this->Attr("blank").AttrType(OPTIONAL).Int(0);
-        this->Attr("reduction").AttrType(OPTIONAL).String("none");
+        this->Attr("reduction").AttrType(OPTIONAL).String("mean");
         this->Attr("zero_infinity").AttrType(OPTIONAL).Bool(false);
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true).DynamicRankSupportFlag(true).DynamicShapeSupportFlag(true);

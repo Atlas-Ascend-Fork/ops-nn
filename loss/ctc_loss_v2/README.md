@@ -87,6 +87,13 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>reduction</td>
+      <td>属性</td>
+      <td>归约模式，默认值为<code>mean</code>。输出为逐样本损失（shape为(N,)，数值语义等效<code>none</code>）；reduction属性当前不被实现消费，仅为接口兼容保留。</td>
+      <td>STRING</td>
+      <td>-</td>
+    </tr>
+    <tr>
       <td>neg_log_likelihood</td>
       <td>输出</td>
       <td>表示输出的损失值，公式中的h。</td>
