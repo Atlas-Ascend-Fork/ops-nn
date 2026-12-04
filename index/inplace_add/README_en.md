@@ -126,6 +126,9 @@ English | [简体中文](./README.md)
   - When `x`, `v`, and `y` are FLOAT16, `indices` must be a compile-time constant, only static shapes are supported, and ND input -> ND output applies.
   - Index rule: $0\leq indices_j<N$ is required; empty tensors are not supported.
 
+- Error codes for rejection: during graph-mode execution, errors are returned at different stages (InferShape/InferDataType/Tiling/Kernel); the specific error code depends on the stage where rejection occurs.
+- When index values in `indices` do not satisfy the index rule of the corresponding product, the behavior is undefined.
+
 ## Invocation Description
 
 | Invocation method | Sample code | Description |
