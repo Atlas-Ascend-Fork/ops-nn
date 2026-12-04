@@ -13,7 +13,7 @@ set -euo pipefail
 
 # Map soc version to arch-specific ST case directory name
 declare -A SOC_TO_ST_ARCH
-SOC_TO_ST_ARCH=(["ascend910b"]="arch22" ["ascend950"]="arch35")
+SOC_TO_ST_ARCH=(["ascend910b"]="arch22" ["ascend950"]="arch35" ["ascend960"]="arch92")
 
 # Ops running kernel RDV with dynamic-shape compilation (-d=true, no -b).
 # These ops' installed binary_info_config.json carries a mis-injected
@@ -232,7 +232,7 @@ usage() {
     echo "Usage: bash ops_st_test.sh [--soc_version=ascend950] [--ops=op1,op2,op3] [--test_type=kernel,aclnn,e2e] [--pr_filelist=pr_filelist.txt]"
     echo "       bash ops_st_test.sh pr_filelist.txt"
     echo "Options:"
-    echo "    --soc_version   (Optional) Specify soc version. Supported: ascend910b, ascend950. If not specified, auto-detect via 'python3 -m ttk info'."
+    echo "    --soc_version   (Optional) Specify soc version. Supported: ascend910b, ascend950, ascend960. If not specified, auto-detect via 'python3 -m ttk info'."
     echo "    --ops           (Optional) Specify operators to test (comma-separated). If not specified, extract from git diff."
     echo "    --test_type     (Optional) Specify test types to run (comma-separated). Supported: kernel, aclnn, e2e. Default: all types."
     echo "    --pr_filelist   (Optional) Path to file containing list of changed files (one per line). If not specified, extract from git diff."
@@ -251,6 +251,7 @@ usage() {
     echo "    bash ops_st_test.sh --soc_version=ascend910b --ops=mat_mul_v3,conv2d_v2"
     echo "    bash ops_st_test.sh --soc_version=ascend950 --test_type=kernel"
     echo "    bash ops_st_test.sh --soc_version=ascend950 --test_type=kernel,e2e"
+    echo "    bash ops_st_test.sh --soc_version=ascend960 --test_type=kernel"
     echo "    bash ops_st_test.sh --update_ttk"
 }
 
@@ -364,6 +365,8 @@ detect_soc_version() {
         detected_soc="ascend910b"
     elif echo "${ttk_info_output}" | grep -qi "Ascend950\|Ascend 950"; then
         detected_soc="ascend950"
+    elif echo "${ttk_info_output}" | grep -qi "Ascend960\|Ascend 960"; then
+        detected_soc="ascend960"
     fi
 
     if [[ -z "${soc_version}" ]]; then
@@ -374,8 +377,8 @@ detect_soc_version() {
         soc_version="${detected_soc}"
         print_msg "Auto-detected soc_version: ${soc_version}"
     else
-        if [[ "${soc_version}" != "ascend910b" && "${soc_version}" != "ascend950" ]]; then
-            print_error "Unsupported soc_version: ${soc_version}. Supported: ascend910b, ascend950"
+        if [[ "${soc_version}" != "ascend910b" && "${soc_version}" != "ascend950" && "${soc_version}" != "ascend960" ]]; then
+            print_error "Unsupported soc_version: ${soc_version}. Supported: ascend910b, ascend950, ascend960"
             exit 1
         fi
 
