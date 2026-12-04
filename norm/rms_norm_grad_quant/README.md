@@ -137,7 +137,7 @@
 ## 约束说明
 
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - 各输入Tensor支持空Tensor。
+  - dy、x、rstd、gamma及输出dx、dgamma支持shape满足约束的空Tensor；scales\_x不支持空Tensor，shape必须为[1]；offset\_x为可选输入，支持空指针传入，非空指针时不支持空Tensor，shape必须为[1]。
   - dy、x、rstd、gamma支持非连续Tensor；scales\_x、offset\_x不支持非连续Tensor。
 
 ## 调用说明

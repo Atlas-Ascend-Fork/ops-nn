@@ -166,7 +166,7 @@ aclnnStatus aclnnRmsNormGradQuant(
       <td>quantMode（char*）</td>
       <td>输入</td>
       <td>量化模式。</td>
-      <td><ul><li>仅支持“static”，表示静态量化模式。</li></ul></td>
+      <td><ul><li>仅支持“static”，表示静态量化模式。</li><li>支持传入空指针，传入空指针时按“static”处理。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -247,12 +247,17 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针，则返回161001。</td>
+      <td>如果传入参数是必选输入、输出，且是空指针，则返回161001；quantMode传入空指针时按“static”处理，不返回该错误码。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>输入或输出的数据类型不在支持范围之内。</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>输入的shape、维度或者quantMode取值不满足约束时，算子tiling校验失败，返回561103。例如：x与dy的shape不一致，rstd或gamma的shape与x不匹配，scalesX或offsetXOptional的shape不为[1]，quantMode不为“static”。</td>
     </tr>
   </tbody></table>
 
@@ -328,6 +333,8 @@ aclnnStatus aclnnRmsNormGradQuant(
     | BFLOAT16     | BFLOAT16    | FLOAT32        | FLOAT32         | BFLOAT16                  | INT32                        | INT8            | FLOAT32             |
   <!-- end id7 -->
 
+- 本接口只接收具体的Tensor shape：`dy`、`x`、`dxOut`的rank为2-8，`rstd`、`gamma`、`dgammaOut`的rank为1-7，`scalesX`、`offsetXOptional`的维度为1。`-1`、`-2`不能作为实际维长传入。
+- 参数表中标注支持非连续的输入由本接口连续化后参与计算；输出`dxOut`、`dgammaOut`支持非连续视图，计算结果回写到调用者提供的视图。
 - 确定性计算：
   - aclnnRmsNormGradQuant默认确定性实现。
 
