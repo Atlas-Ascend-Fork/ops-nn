@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -442,10 +442,8 @@ private:
         offset += singleSize * sizeof(int32_t);
         AscendC::LocalTensor<T> absMaxBrcb = calcBuf.GetWithOffset<T>(singleSize, offset);
 
-        if (validSize < static_cast<uint32_t>(singleSize)) {
-            AscendC::Duplicate<T>(state.template ReinterpretCast<T>(), static_cast<T>(0), singleSize);
-            AscendC::PipeBarrier<PIPE_V>();
-        }
+        // Cast/Gather must run on raw uint8 indices first. Zeroing state as T before
+        // Cast would wipe the copied-in indices when validSize < singleSize (tail block).
         AscendC::Cast<half, uint8_t>(gatherOffset[singleSize >> 1].template ReinterpretCast<half>(), state,
                                      AscendC::RoundMode::CAST_NONE, singleSize);
         AscendC::PipeBarrier<PIPE_V>();
@@ -466,6 +464,11 @@ private:
         uint32_t dstShape[2] = {static_cast<uint32_t>(singleBlockNum), blockSize};
         AscendC::Broadcast<T, BROADCAST_DIM2, BROADCAST_AXIS1>(absMaxBrcb, absMax, dstShape, srcShape);
         AscendC::PipeBarrier<PIPE_V>();
+        // Pad unused region before Mul writes dequant result into state as T.
+        if (validSize < static_cast<uint32_t>(singleSize)) {
+            AscendC::Duplicate<T>(state.template ReinterpretCast<T>(), static_cast<T>(0), singleSize);
+            AscendC::PipeBarrier<PIPE_V>();
+        }
         AscendC::Mul<T>(state.template ReinterpretCast<T>(), dqState, absMaxBrcb, validSize);
         AscendC::PipeBarrier<PIPE_V>();
     }
