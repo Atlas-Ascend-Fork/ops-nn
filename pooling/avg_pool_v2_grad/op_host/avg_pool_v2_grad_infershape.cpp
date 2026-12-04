@@ -58,6 +58,22 @@ inline bool IsConstTensor(const gert::Tensor* inputTensor)
     return false;
 }
 
+// 校验 ksize/strides 列表中所有元素必须为正数
+static ge::graphStatus CheckAttrValuePositive(const gert::InferShapeContext* context, const int64_t* attrData,
+                                              const char* attrName)
+{
+    for (size_t idx = 0; idx < ATTR_LIST_SHAPE_SIZE; ++idx) {
+        if (attrData[idx] <= 0) {
+            std::string attrElemName = std::string(attrName) + "[" + std::to_string(idx) + "]";
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), attrElemName.c_str(),
+                                                  std::to_string(attrData[idx]).c_str(),
+                                                  "elements of the list should be greater than 0");
+            return GRAPH_FAILED;
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 // 校验 ksize/strides 列表中 batch 维与 channel 维必须为 1 (NCHW 检查 [0][1], NHWC 检查 [0][3])
 static ge::graphStatus CheckNonSpatialDimIsOne(const gert::InferShapeContext* context, const int64_t* attrData,
                                                const char* attrName, size_t batchDimIdx, size_t channelDimIdx)
@@ -143,9 +159,14 @@ ge::graphStatus InferShape4AvgPoolV2Grad(gert::InferShapeContext* context)
     }
     auto ksize_data = static_cast<const int64_t*>(ksize->GetData());
 
+    ge::graphStatus ret = CheckAttrValuePositive(context, ksize_data, "ksize");
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
+
     if (dataFormatStr == "NCHW" || dataFormatStr == "NHWC") {
         size_t channelDimIdx = dataFormatStr == "NHWC" ? IDX_THREE : IDX_ONE;
-        ge::graphStatus ret = CheckNonSpatialDimIsOne(context, ksize_data, "ksize", IDX_ZERO, channelDimIdx);
+        ret = CheckNonSpatialDimIsOne(context, ksize_data, "ksize", IDX_ZERO, channelDimIdx);
         if (ret != ge::GRAPH_SUCCESS) {
             return ret;
         }
@@ -164,9 +185,14 @@ ge::graphStatus InferShape4AvgPoolV2Grad(gert::InferShapeContext* context)
     }
     auto strides_data = static_cast<const int64_t*>(strides->GetData());
 
+    ret = CheckAttrValuePositive(context, strides_data, "strides");
+    if (ret != ge::GRAPH_SUCCESS) {
+        return ret;
+    }
+
     if (dataFormatStr == "NCHW" || dataFormatStr == "NHWC") {
         size_t channelDimIdx = dataFormatStr == "NHWC" ? IDX_THREE : IDX_ONE;
-        ge::graphStatus ret = CheckNonSpatialDimIsOne(context, strides_data, "strides", IDX_ZERO, channelDimIdx);
+        ret = CheckNonSpatialDimIsOne(context, strides_data, "strides", IDX_ZERO, channelDimIdx);
         if (ret != ge::GRAPH_SUCCESS) {
             return ret;
         }
