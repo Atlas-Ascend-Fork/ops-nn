@@ -16,4 +16,5 @@ target_sources(${CUBE_UTILS_PLUGIN_NAME}_obj PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/fixpipe_ability_process_pass.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/fixpipe_pre_quant_pass.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/fixpipe_relu_quant_pass.cc
-    ${CMAKE_CURRENT_SOURCE_DIR}/tf_tag_no_const_folding_fusion_pass.cpp)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tf_tag_no_const_folding_fusion_pass.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tf_merge_weight_quant_fusion_pass.cpp)
