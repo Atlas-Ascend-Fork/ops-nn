@@ -261,8 +261,8 @@ aclnnStatus aclnnAddLayerNormQuant(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>表示对应LayerNorm中的epsilon，添加到分母中的值，以确保数值稳定。对应公式中的`epsilon`。</td>
-      <td>-</td>
+      <td>用于保证LayerNorm计算的数值稳定性，对应公式中的`epsilon`。</td>
+      <td>须为有限正数，建议取1e-6。转换为float32后仍须大于0。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
