@@ -277,7 +277,7 @@ __aicore__ inline void ComputeMaxExpOCP(__ubuf__ T* srcAddr, __ubuf__ uint16_t* 
 
 template <typename T1, typename T2>
 __aicore__ inline void ComputeScaleOCP(__ubuf__ uint16_t* maxExpAddr, __ubuf__ uint16_t* mxScaleLocalAddr,
-                                       __ubuf__ uint16_t* halfScaleLocalAddr, uint32_t totalScaleInUB,
+                                       __ubuf__ uint16_t* reciprocalScaleAddr, uint32_t totalScaleInUB,
                                        uint16_t loopNumScale)
 {
     uint16_t dtypeEmax = 0;
@@ -295,7 +295,6 @@ __aicore__ inline void ComputeScaleOCP(__ubuf__ uint16_t* maxExpAddr, __ubuf__ u
         AscendC::Reg::RegTensor<uint16_t> vdMaxExp;
         AscendC::Reg::MaskReg cmpResult;
         AscendC::Reg::RegTensor<uint16_t> expMask;
-        AscendC::Reg::MaskReg zeroMask;
         AscendC::Reg::MaskReg preMaskScale;
         AscendC::Reg::Duplicate(expMask, MAX_EXP_FOR_BF16);
         AscendC::Reg::RegTensor<uint16_t> maxExpValue;
@@ -303,15 +302,13 @@ __aicore__ inline void ComputeScaleOCP(__ubuf__ uint16_t* maxExpAddr, __ubuf__ u
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
         AscendC::Reg::Duplicate(maxExpValue, static_cast<uint16_t>(BF16_ONE - dtypeEmax));
 #endif
-        AscendC::Reg::RegTensor<uint16_t> sharedExp;
+        AscendC::Reg::RegTensor<uint16_t> scaleExpBits;
         AscendC::Reg::RegTensor<uint16_t> scaleValue;
         AscendC::Reg::RegTensor<uint16_t> scaleBias;
         AscendC::Reg::Duplicate(scaleBias, BF16_EXP_BIAS);
-        AscendC::Reg::RegTensor<uint16_t> halfScale;
+        AscendC::Reg::RegTensor<uint16_t> reciprocalScale;
         AscendC::Reg::RegTensor<uint16_t> fp8NanRegTensor;
         AscendC::Reg::Duplicate(fp8NanRegTensor, MAX_EXP_FOR_FP8);
-        AscendC::Reg::RegTensor<uint16_t> zeroRegTensor;
-        AscendC::Reg::Duplicate(zeroRegTensor, 0);
         AscendC::Reg::RegTensor<uint16_t> nanRegTensor;
         AscendC::Reg::Duplicate(nanRegTensor, NAN_CUSTOMIZATION);
         AscendC::Reg::MaskReg invalidDataMask;
@@ -324,19 +321,20 @@ __aicore__ inline void ComputeScaleOCP(__ubuf__ uint16_t* maxExpAddr, __ubuf__ u
                                                                                            VL_B16);
             AscendC::Reg::Compare<uint16_t, CMPMODE::NE>(cmpResult, vdMaxExp, expMask, preMaskScale); // INF/NAN
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-            AscendC::Reg::Mul<bfloat16_t>((AscendC::Reg::RegTensor<bfloat16_t>&)sharedExp,
-                                          (AscendC::Reg::RegTensor<bfloat16_t>&)vdMaxExp,
-                                          (AscendC::Reg::RegTensor<bfloat16_t>&)maxExpValue, preMaskScale);
+            AscendC::Reg::RegTensor<bfloat16_t> bf16Scale;
+            AscendC::Reg::Mul(bf16Scale, (AscendC::Reg::RegTensor<bfloat16_t>&)vdMaxExp,
+                              (AscendC::Reg::RegTensor<bfloat16_t>&)maxExpValue, preMaskScale);
             AscendC::Reg::Cast<fp8_e8m0_t, bfloat16_t, castTraitBf16ToE8m0>(
-                (AscendC::Reg::RegTensor<fp8_e8m0_t>&)scaleValue, (AscendC::Reg::RegTensor<bfloat16_t>&)sharedExp,
-                preMaskScale);
+                (AscendC::Reg::RegTensor<fp8_e8m0_t>&)scaleValue, bf16Scale, preMaskScale);
+            // BF16 subnormal scales have mantissa bits, but their E8M0 exponent code is zero.
+            AscendC::Reg::And(scaleExpBits, (AscendC::Reg::RegTensor<uint16_t>&)bf16Scale, expMask, preMaskScale);
 #else
             AscendC::Reg::Compare<uint16_t, CMPMODE::LE>(invalidDataMask, vdMaxExp, maxExpValue, preMaskScale);
 
             AscendC::Reg::Select<uint16_t>(vdMaxExp, maxExpValue, vdMaxExp, invalidDataMask);
 
-            AscendC::Reg::Sub(sharedExp, vdMaxExp, maxExpValue, preMaskScale);
-            AscendC::Reg::ShiftRights(scaleValue, sharedExp, SHR_NUM_FOR_BF16, preMaskScale);
+            AscendC::Reg::Sub(scaleExpBits, vdMaxExp, maxExpValue, preMaskScale);
+            AscendC::Reg::ShiftRights(scaleValue, scaleExpBits, SHR_NUM_FOR_BF16, preMaskScale);
 
             AscendC::Reg::Select<uint16_t>(scaleValue, scaleValue, fp8NanRegTensor, cmpResult);
 
@@ -345,15 +343,14 @@ __aicore__ inline void ComputeScaleOCP(__ubuf__ uint16_t* maxExpAddr, __ubuf__ u
                                      AscendC::Reg::StoreDist::DIST_PACK_B16>(mxScaleLocalAddr, scaleValue,
                                                                              VL_B16 / NUM_TWO, preMaskScale);
 
-            AscendC::Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroRegTensor, preMaskScale);
-            AscendC::Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, sharedExp, scaleBias, preMaskScale);
-            AscendC::Reg::Sub(halfScale, scaleBias, sharedExp, preMaskScale);
-            AscendC::Reg::Select<uint16_t>(halfScale, halfScale, nanRegTensor, cmpResult);
-            AscendC::Reg::Select<uint16_t>(halfScale, halfScale, zeroRegTensor, zeroMask);
-            AscendC::Reg::Select<uint16_t>(halfScale, specialExpRegTensor, halfScale, specialDataMask);
+            AscendC::Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, scaleExpBits, scaleBias, preMaskScale);
+            // E8M0 code 0 represents 2^-127, so this subtraction gives its reciprocal 2^127.
+            AscendC::Reg::Sub(reciprocalScale, scaleBias, scaleExpBits, preMaskScale);
+            AscendC::Reg::Select<uint16_t>(reciprocalScale, reciprocalScale, nanRegTensor, cmpResult);
+            AscendC::Reg::Select<uint16_t>(reciprocalScale, specialExpRegTensor, reciprocalScale, specialDataMask);
 
             AscendC::Reg::StoreAlign<uint16_t, AscendC::Reg::PostLiteral::POST_MODE_UPDATE>(
-                halfScaleLocalAddr, halfScale, VL_B16, preMaskScale);
+                reciprocalScaleAddr, reciprocalScale, VL_B16, preMaskScale);
         }
     }
     return;

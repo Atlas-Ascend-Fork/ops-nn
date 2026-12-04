@@ -59,10 +59,6 @@ def torch_mx_quantize(value, dst_type, scale_alg, round_mode):
         (maximum.isinf() | maximum.isnan() | (exponent > 127)), torch.nan, exponent
     )
     scaled = source / torch.exp2(exponent)
-    if ocp:
-        scaled = torch.where(
-            exponent == -127, torch.copysign(torch.zeros_like(source), source), scaled
-        )
     codes = torch.arange(max_code + 1, dtype=torch.int64)
     raw_exp = codes >> mantissa_bits
     raw_mantissa = codes & ((1 << mantissa_bits) - 1)
