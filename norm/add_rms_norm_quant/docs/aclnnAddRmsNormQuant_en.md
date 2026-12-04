@@ -362,9 +362,9 @@ aclnnStatus aclnnAddRmsNormQuant(
 
 ## Constraints
 
-- This API accepts specific Tensor shapes: rank is 1-8, and rank=0 scalar is not supported. The `-1` (unknown dimension) and `[-2]` (unknown rank) of dynamic shape/rank belong to the GE graph definition. They must be specified before calling this API and cannot be passed in as the actual dimension length.
-- The input Tensor supports non-contiguous views. The API converts them to contiguous storage before computation. The outputs `y1Out`, enabled `y2Out`, and `xOut` support non-contiguous views. The result is written back to the passed view. For the layout requirement of the GE graph path, see [operator description](../README.md). The non-contiguous support of this API does not replace the graph path constraint.
-- When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second-path quantization is not enabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table. However, the API does not write a valid quantization result. Its value should not be read as the second-path output. In graph mode, the corresponding `y2` is a placeholder output with shape `[1]`.
+- This API accepts concrete tensor shapes with rank 1-8. Rank-0 scalars are not supported. `-1` and `-2` cannot be passed as actual dimension lengths.
+- Input tensors support non-contiguous views and are made contiguous by this API before computation. The outputs `y1Out`, enabled `y2Out`, and `xOut` support non-contiguous views, and results are copied back to the views provided by the caller.
+- When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second quantization path is disabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but the API does not write a valid quantization result to it. Its value must not be read as a valid second-path output.
 - A valid null Tensor does not perform element computation. The first-phase API returns success and workspaceSize is 0. The output Tensor description is provided by the caller according to the parameter table.
 
 <!-- npu="950" id15 -->
@@ -500,7 +500,15 @@ public:
     ~AclResources()
     {
         // An error after enqueueing work must not free memory still in use.
-        aclrtSynchronizeStream(stream_);
+        auto ret = aclrtSynchronizeStream(stream_);
+        if (ret != ACL_SUCCESS) {
+            // Abort the remaining work; if that also fails, leave all resources to process exit.
+            auto abortRet = aclrtStreamAbort(stream_);
+            if (abortRet != ACL_SUCCESS) {
+                LOG_PRINT("aclrtSynchronizeStream and aclrtStreamAbort failed. ERROR: %d, %d\n", ret, abortRet);
+                return;
+            }
+        }
         if (executor_ != nullptr) {
             aclDestroyAclOpExecutor(executor_);
         }

@@ -57,7 +57,15 @@ public:
     ~AclResources()
     {
         // An error after enqueueing work must not free memory still in use.
-        aclrtSynchronizeStream(stream_);
+        auto ret = aclrtSynchronizeStream(stream_);
+        if (ret != ACL_SUCCESS) {
+            // Abort the remaining work; if that also fails, leave all resources to process exit.
+            auto abortRet = aclrtStreamAbort(stream_);
+            if (abortRet != ACL_SUCCESS) {
+                LOG_PRINT("aclrtSynchronizeStream and aclrtStreamAbort failed. ERROR: %d, %d\n", ret, abortRet);
+                return;
+            }
+        }
         if (executor_ != nullptr) {
             aclDestroyAclOpExecutor(executor_);
         }
