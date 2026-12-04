@@ -13,7 +13,7 @@
 
 ## 功能说明
 
-- 接口功能：带截断的Swish门控线性单元激活函数，实现x的SwiGlu计算。本算子相较于SwiGlu算子，新增了部分输入参数：groupIndex、alpha、limit、bias、interleaved，clamp_mode，用于支持GPT-OSS模型使用的变体SwiGlu、MoE模型使用的分组场景以及部分新模型需要将clamp操作后移的场景。
+- 接口功能：带截断的Swish门控线性单元激活函数，实现x的SwiGLU计算。本算子相较于SwiGLU算子，新增了部分输入参数：group_index、alpha、limit、bias、interleaved，clamp_mode，用于支持GPT-OSS模型使用的变体SwiGLU、MoE模型使用的分组场景以及部分新模型需要将clamp操作后移的场景。
 
 - 计算流程：
 
@@ -33,7 +33,7 @@
 
      其中sum表示group_index的所有元素之和。当不输入group_index时，跳过该步骤。
 
-  3. 根据输入参数interleaved，对x进行切分，公式如下：
+  1. 根据输入参数interleaved，对x进行切分，公式如下：
 
      当interleaved为true时，表示奇偶切分：
 
@@ -58,7 +58,8 @@
      $$
      B = x[ : , h : ]
      $$
-  4. 根据输入参数alpha、limit、bias、clamp_mode进行变体SwiGlu计算，公式如下：
+
+  1. 根据输入参数alpha、limit、bias、clamp_mode进行变体SwiGLU计算，公式如下：
 
      当clamp_mode为0时，表示clamp操作在silu之前：
 
@@ -96,7 +97,7 @@
      y = y\_glu * B
      $$
 
-  5. 重塑输出张量y的维度数量与合轴前的x的维度数量一致，dim轴上的大小为x的一半，其他维度与x相同。
+  1. 重塑输出张量y的维度数量与合轴前的x的维度数量一致，dim轴上的大小为x的一半，其他维度与x相同。
 
 ## 参数说明
 
@@ -140,21 +141,21 @@
     <tr>
       <td>alpha</td>
       <td>可选属性</td>
-      <td>公式中的输入alpha，表示变体SwiGlu使用的参数。默认为1.702。</td>
+      <td>公式中的输入alpha，表示变体SwiGLU使用的参数。默认为1.702。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>limit</td>
       <td>可选属性</td>
-      <td>公式中的输入limit，表示变体SwiGlu使用的门限值。必须大于0。默认为7.0。</td>
+      <td>公式中的输入limit，表示变体SwiGLU使用的门限值。必须大于0。默认为7.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>bias</td>
       <td>可选属性</td>
-      <td>公式中的输入bias，表示变体SwiGlu使用的偏差参数。默认为1.0。</td>
+      <td>公式中的输入bias，表示变体SwiGLU使用的偏差参数。默认为1.0。</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>

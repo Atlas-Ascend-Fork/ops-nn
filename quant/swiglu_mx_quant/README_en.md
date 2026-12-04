@@ -24,7 +24,7 @@ English | [简体中文](./README.md)
   **Stage 1: SwiGLU activation function**
 
   <p style="text-align: center">
-  gate, hidden = split(x, dim=dim)
+  gate, hidden = split(x, dim=activate_dim)
   </p>
   <p style="text-align: center">
   swish = sigmoid(gate) * gate
@@ -165,7 +165,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>dst_type</td>
       <td>Attribute</td>
-      <td>Target quantization type: 40=FP4_E2M1, 41=FP4_E1M2, 36=FP8_E4M3FN, 35=FP8_E5M2. The default value is 40 (FP4_E2M1).</td>
+      <td>Target quantization type: 40=FLOAT4_E2M1, 41=FLOAT4_E1M2, 36=FLOAT8_E4M3FN, 35=FLOAT8_E5M2. The default value is 40 (FLOAT4_E2M1).</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -198,7 +198,7 @@ English | [简体中文](./README.md)
 - activate_dim and axis must take the last two dimensions of input x. The value range is [-1, -2, xDim-2, xDim-1] (xDim is the number of dimensions of input x).
 - When activate_dim is not the last dimension, swiglu_mode cannot be 1.
 - When swiglu_mode is 2 or 3, axis must be -1.
-- When activate_dim = -2 or axis = -2 and group_index exists, input x must be 2-dimensional.
+- When group_index exists and either activate_dim or axis is -2, input x must be 2-dimensional.
 - When dst_type is an FP4 type, the last dimension of the output shape must be divisible by 2.
 - When dst_type is an FP4 type, scale_alg must be 0.
 - When group_index exists, it must be 1-dimensional, and shape[0] must be greater than 0 and less than or equal to 256; each value of data must be an integer greater than or equal to 0, the sum of all values must be greater than 0, and the sum must be less than or equal to the total number of rows of x after the SwiGLU operation (that is, the total number of rows of the SwiGLU output y: when activate_dim is the last axis, it equals the product of the remaining axes of x excluding the last axis; when activate_dim is not the last axis, it equals half of the total number of rows of x).

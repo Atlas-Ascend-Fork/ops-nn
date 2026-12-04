@@ -28,11 +28,11 @@
 - Description: Adds dequant and quant operations before and after the Swish gated linear unit activation function to implement the DequantSwigluQuant computation of x. Compared with [aclnnDequantSwigluQuant](aclnnDequantSwigluQuant.md), this API has two types of added parameters:
 
   <!-- npu="950" id9 -->
-  1) Adds three input parameters used on <term>Ascend 950PR&950DT products</term>: dstType, roundModeOptional, and activateDim.
+  1\) Adds three input parameters used on <term>Ascend 950PR&950DT products</term>: dstType, roundModeOptional, and activateDim.
   <!-- end id9 -->
 
   <!-- npu="950,A3,910b" id8 -->
-  2) On <term>Atlas A3 products</term> and <term>Atlas A2 products</term>, adds four parameters for the GPT-OSS variant SwiGLU: swigluMode, clampLimit, gluAlpha, and gluBias. When this API is used on <term>Ascend 950PR&950DT products</term>, these four parameters must be set to their default values. Select the appropriate API according to the actual case.
+  2\) On <term>Atlas A3 products</term> and <term>Atlas A2 products</term>, adds four parameters for the GPT-OSS variant SwiGLU: swigluMode, clampLimit, gluAlpha, and gluBias. When this API is used on <term>Ascend 950PR&950DT products</term>, these four parameters must be set to their default values. Select the appropriate API according to the actual case.
   <!-- end id8 -->
 
 - Formula when swigluMode is 0:
@@ -42,7 +42,7 @@
   $$
 
   $$
-  swigluOut_i = Swiglu(dequantOut_i)=Swish(A_i)*B_i
+  swigluOut_i = SwiGLU(dequantOut_i)=Swish(A_i)*B_i
   $$
 
   $$
@@ -280,7 +280,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <tr>
       <td>activateLeft (bool)</td>
       <td>Input</td>
-      <td>Indicates whether to perform swiglu activation on the left half of the input.</td>
+      <td>Indicates whether to perform SwiGLU activation on the left half of the input.</td>
       <td>When the value is false, activation is performed on the right half of the input. If swigluMode is 1, activateLeft must be true.</td>
       <td>-</td>
       <td>-</td>
@@ -330,8 +330,8 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <tr>
       <td>swigluMode (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the computation mode of swiglu.</td>
-      <td><ul><li>Value range: [0, 1, 2, 3]. The default value is 0.</li><li>0: indicates the traditional swiglu computation method.</li><li>1: indicates a swiglu variant (GPT-OSS variant) that uses parity-based splitting and supports the clampLimit, gluAlpha activation coefficient, and gluBias bias.</li><li>2: the computation method is the same as 1 (also a swiglu variant, supporting clampLimit, gluAlpha, and gluBias). The difference is that it uses contiguous first-half/second-half splitting (consistent with the split method of 0) instead of parity-based splitting.</li><li>3: a swiglu variant. The split method is the same as 0 and 2, using contiguous first-half/second-half splitting. The difference from 2 is that clamp is applied after silu, and gluAlpha and gluBias are not supported.</li></ul></td>
+      <td>Indicates the computation mode of SwiGLU.</td>
+      <td><ul><li>Value range: [0, 1, 2, 3]. The default value is 0.</li><li>0: indicates the traditional SwiGLU computation method.</li><li>1: indicates a SwiGLU variant (GPT-OSS variant) that uses parity-based splitting and supports the clampLimit, gluAlpha activation coefficient, and gluBias bias.</li><li>2: the computation method is the same as 1 (also a SwiGLU variant, supporting clampLimit, gluAlpha, and gluBias). The difference is that it uses contiguous first-half/second-half splitting (consistent with the split method of 0) instead of parity-based splitting.</li><li>3: a SwiGLU variant. The split method is the same as 0 and 2, using contiguous first-half/second-half splitting. The difference from 2 is that clamp is applied after silu, and gluAlpha and gluBias are not supported.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -340,8 +340,8 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <tr>
       <td>clampLimit (double)</td>
       <td>Input</td>
-      <td>Indicates the threshold value used by the swiglu variant.</td>
-      <td><ul><li>This parameter is optional.</li><li>Used to clip the input. Its value must be greater than 0 and less than infinity to avoid excessively large values affecting the stability of swiglu computation. The default value is 7.0.</li></ul></td>
+      <td>Indicates the threshold value used by the SwiGLU variant.</td>
+      <td><ul><li>This parameter is optional.</li><li>Used to clip the input. Its value must be greater than 0 and less than infinity to avoid excessively large values affecting the stability of SwiGLU computation. The default value is 7.0.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -350,7 +350,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <tr>
       <td>gluAlpha (double)</td>
       <td>Input</td>
-      <td>Indicates the parameter used by the swiglu variant.</td>
+      <td>Indicates the parameter used by the SwiGLU variant.</td>
       <td><ul><li>This parameter is optional.</li><li>Used to adjust the scaling of the linear part in the glu activation function. The default value is 1.702.</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -360,8 +360,8 @@ aclnnStatus aclnnDequantSwigluQuantV2(
       <tr>
       <td>gluBias (double)</td>
       <td>Input</td>
-      <td>Indicates the bias parameter used by the swiglu variant.</td>
-      <td><ul><li>This parameter is optional.</li><li>Used to add an offset in the linear computation of swiglu. The default value is 1.0.</li></ul></td>
+      <td>Indicates the bias parameter used by the SwiGLU variant.</td>
+      <td><ul><li>This parameter is optional.</li><li>Used to add an offset in the linear computation of SwiGLU. The default value is 1.0.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -431,6 +431,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
   <!-- end id7 -->
   <!-- npu="950" id11 -->
   - <term>Ascend 950PR&950DT products</term>:
+    - Empty tensors are not supported for input x or outputs yOut and scaleOut. If any dimension of the shape is 0 or the total number of elements is 0, parameter validation fails.
     - In the quantScaleOptional parameter, the data type must be FLOAT, and the shape supports 1 dimension or 2 dimensions; when quantModeOptional is static, it must be input, and when dynamic, a null pointer can be passed (H is the last dimension of y):
       - When groupIndexOptional is a null pointer: under static, the shape is [1] or [H]; under dynamic, the shape is [H] or [1, H].
       - When groupIndexOptional is not a null pointer (groupNum is the 0th dimension of groupIndexOptional): under static, the 0th dimension must be groupNum, and the shape is [groupNum] or [groupNum, H] (for 2 dimensions, the last dimension is H or 1); under dynamic, the shape must be [groupNum, H].

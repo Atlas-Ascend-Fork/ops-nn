@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Description: the Swish gated linear unit activation function with clipping, which implements the SwiGlu computation of x. Compared with the SwiGlu operator, this operator adds some input parameters: groupIndex, alpha, limit, bias, interleaved, and clamp_mode. These parameters support the variant SwiGlu used by the GPT-OSS model, the grouped scenario used by MoE models, and the scenario where some new models need to move the clamp operation to a later stage.
+- Description: the Swish gated linear unit activation function with clipping, which implements the SwiGLU computation of x. Compared with the SwiGLU operator, this operator adds some input parameters: group_index, alpha, limit, bias, interleaved, and clamp_mode. These parameters support the variant SwiGLU used by the GPT-OSS model, the grouped scenario used by MoE models, and the scenario where some new models need to move the clamp operation to a later stage.
 
 - Computation process:
 
@@ -35,7 +35,7 @@ English | [简体中文](./README.md)
 
      Here sum is the sum of all elements of group_index. When group_index is not provided, this step is skipped.
 
-  3. Split x based on the input parameter interleaved. The formulas are as follows:
+  1. Split x based on the input parameter interleaved. The formulas are as follows:
 
      When interleaved is true, it indicates odd-even splitting:
 
@@ -60,7 +60,8 @@ English | [简体中文](./README.md)
      $$
      B = x[ : , h : ]
      $$
-  4. Perform the variant SwiGlu computation based on the input parameters alpha, limit, bias, and clamp_mode. The formulas are as follows:
+
+  1. Perform the variant SwiGLU computation based on the input parameters alpha, limit, bias, and clamp_mode. The formulas are as follows:
 
      When clamp_mode is 0, the clamp operation is performed before silu:
 
@@ -98,7 +99,7 @@ English | [简体中文](./README.md)
      y = y\_glu * B
      $$
 
-  5. Reshape the output tensor y so that its number of dimensions is the same as the number of dimensions of x before the axis merge. The size on the dim axis is half of that of x, and the other dimensions are the same as x.
+  1. Reshape the output tensor y so that its number of dimensions is the same as the number of dimensions of x before the axis merge. The size on the dim axis is half of that of x, and the other dimensions are the same as x.
 
 ## Parameters
 
@@ -142,21 +143,21 @@ English | [简体中文](./README.md)
     <tr>
       <td>alpha</td>
       <td>Optional attribute</td>
-      <td>Input alpha in the formula, indicating the parameter used by the variant SwiGlu. The default value is 1.702.</td>
+      <td>Input alpha in the formula, indicating the parameter used by the variant SwiGLU. The default value is 1.702.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>limit</td>
       <td>Optional attribute</td>
-      <td>Input limit in the formula, indicating the threshold used by the variant SwiGlu. It must be greater than 0. The default value is 7.0.</td>
+      <td>Input limit in the formula, indicating the threshold used by the variant SwiGLU. It must be greater than 0. The default value is 7.0.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>bias</td>
       <td>Optional attribute</td>
-      <td>Input bias in the formula, indicating the bias parameter used by the variant SwiGlu. The default value is 1.0.</td>
+      <td>Input bias in the formula, indicating the bias parameter used by the variant SwiGLU. The default value is 1.0.</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>

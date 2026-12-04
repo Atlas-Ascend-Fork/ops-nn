@@ -82,6 +82,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The data types that can actually be executed are FLOAT, FLOAT16, and BFLOAT16, and the input dim that can actually be executed is 2D ([N, C]).
+- <term>Atlas training products</term> and <term>Atlas inference products</term>: Only FLOAT and FLOAT16 are supported. BFLOAT16 is not supported.
 
 ## Invocation Description
 

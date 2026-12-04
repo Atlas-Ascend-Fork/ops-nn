@@ -175,7 +175,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>mx_scale2</td>
       <td>Output</td>
-      <td>Scale factor corresponding to each quantization block along the -2 axis. When groupIndex exists, the shape is [floor(M/64) + G, N, 2]; when groupIndex does not exist, the shape is [ceil(M/64), N, 2]. Even padding is required, and the padding value is 0. The output needs to be interleaved for every two rows of data.</td>
+      <td>Scale factor corresponding to each quantization block along the -2 axis. When group_index exists, the shape is [floor(M/64) + G, N, 2]; when group_index does not exist, the shape is [ceil(M/64), N, 2]. The operator interleaves the scale factors of every two quantization blocks along the last dimension (size 2) and zero-fills any unpaired slot. Allocate the output tensor with the listed shape; no additional padding or interleaving is required.</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>

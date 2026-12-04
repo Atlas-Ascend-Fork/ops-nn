@@ -29,7 +29,7 @@
 - Formula when swigluMode is 0:
 
   $$
-  swigluOut_i = Swiglu(x_i)=Swish(A_i)*B_i
+  swigluOut_i = SwiGLU(x_i)=Swish(A_i)*B_i
   $$
 
   $$
@@ -123,7 +123,7 @@
 
     - emax: The exponent of the maximum normal number of the corresponding data type.
 
-        | DataType | Emax |
+        | DataType | emax |
         | :-----------: | :--: |
         |  FLOAT4_E2M1  |  2   |
         |  FLOAT4_E1M2  |  0   |
@@ -148,7 +148,7 @@
     $$
   - Calculate the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
   - Calculate the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-  - The final step applied to quantization: for each element in a block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^n)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the scale factor of the block, which is $S_{ue8m0}^b$ here, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
+  - The final step applied to quantization: for each element in a block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the scale factor of the block, which is $S_{ue8m0}^b$ here, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
 
 ## Function Prototype
 
@@ -243,7 +243,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>activateLeft (bool)</td>
       <td>Input</td>
-      <td>Indicates whether to perform swiglu activation on the left half of the input.</td>
+      <td>Indicates whether to perform SwiGLU activation on the left half of the input.</td>
       <td><ul><li>If the value is false, activation is performed on the right half of the input. If swigluMode is 1, activation is performed on the even-indexed parts of x (this parameter does not take effect).</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -253,8 +253,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>swigluMode (int64_t)</td>
       <td>Input</td>
-      <td>Specifies the calculation mode of swiglu.</td>
-      <td><ul><li>Value range: [0, 3].</li><li>0: the traditional swiglu calculation method.</li><li>1: a variant of swiglu. It uses odd-even chunking and supports clampLimit, the activation coefficient, and bias.</li><li>2: a variant of swiglu. It uses first-half/second-half splitting, applies clamp first and then sigmoid(alpha) activation, and supports bias. This mode requires axis=-1.</li><li>3: a variant of swiglu. It uses first-half/second-half splitting, applies sigmoid activation first (alpha is fixed to 1) and then clamp, and does not support bias. This mode requires axis=-1.</li></ul></td>
+      <td>Specifies the calculation mode of SwiGLU.</td>
+      <td><ul><li>Value range: [0, 3].</li><li>0: the traditional SwiGLU calculation method.</li><li>1: a variant of SwiGLU. It uses odd-even chunking and supports clampLimit, the activation coefficient, and bias.</li><li>2: a variant of SwiGLU. It uses first-half/second-half splitting, applies clamp first and then sigmoid(alpha) activation, and supports bias. This mode requires axis=-1.</li><li>3: a variant of SwiGLU. It uses first-half/second-half splitting, applies sigmoid activation first (alpha is fixed to 1) and then clamp, and does not support bias. This mode requires axis=-1.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -263,8 +263,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>clampLimit (double)</td>
       <td>Input</td>
-      <td>Indicates the threshold value used by the swiglu variant.</td>
-      <td><ul><li>This parameter is an optional parameter.</li><li>Used to clip the input. The value must be greater than 0 and less than infinity to prevent excessively large values from affecting the stability of the swiglu computation.</li></ul></td>
+      <td>Indicates the threshold value used by the SwiGLU variant.</td>
+      <td><ul><li>This parameter is an optional parameter.</li><li>Used to clip the input. The value must be greater than 0 and less than infinity to prevent excessively large values from affecting the stability of the SwiGLU computation.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -273,7 +273,7 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>gluAlpha (double)</td>
       <td>Input</td>
-      <td>Indicates the scaling parameter used by the swiglu variant.</td>
+      <td>Indicates the scaling parameter used by the SwiGLU variant.</td>
       <td><ul><li>This parameter is an optional parameter.</li><li>Adjusts the scaling of the linear part in the glu activation function.</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -283,8 +283,8 @@ aclnnStatus aclnnSwigluMxQuant(
       <tr>
       <td>gluBias (double)</td>
       <td>Input</td>
-      <td>Bias parameter used by the swiglu variant.</td>
-      <td><ul><li>This parameter is an optional parameter.</li><li>Adds an offset in the linear computation of swiglu.</li></ul></td>
+      <td>Bias parameter used by the SwiGLU variant.</td>
+      <td><ul><li>This parameter is an optional parameter.</li><li>Adds an offset in the linear computation of SwiGLU.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

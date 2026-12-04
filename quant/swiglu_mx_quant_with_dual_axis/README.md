@@ -173,7 +173,7 @@
     <tr>
       <td>mx_scale2</td>
       <td>输出</td>
-      <td>-2轴每个量化块对应的缩放因子。当groupIndex存在时shape为[floor(M/64) + G, N, 2]，当groupIndex不存在时shape为[ceil(M/64), N, 2]，需进行偶数pad，pad填充值为0。输出需要对每两行数据进行交织处理。</td>
+      <td>-2轴每个量化块对应的缩放因子。当group_index存在时shape为[floor(M/64) + G, N, 2]，当group_index不存在时shape为[ceil(M/64), N, 2]。算子已将每两个量化块的缩放因子交织存放在最后一维（大小为2），未成对的槽位由算子补零。调用者按上述shape分配输出张量，无需额外进行填充或交织。</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
     </tr>

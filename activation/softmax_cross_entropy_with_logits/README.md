@@ -79,6 +79,7 @@
 ## 约束说明
 
 - 实际可执行的数据类型为FLOAT、FLOAT16、BFLOAT16，实际可执行的输入维度为2维（[N, C]）。
+- <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：数据类型仅支持FLOAT、FLOAT16，不支持BFLOAT16。
 
 ## 调用说明
 

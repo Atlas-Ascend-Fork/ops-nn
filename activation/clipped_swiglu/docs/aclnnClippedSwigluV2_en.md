@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Clipped Swish gated linear unit activation function, which performs SwiGlu computation on x. Compared with aclnnClippedSwiglu, this API adds an input parameter: clamp_mode, to support use cases where some new models require the clamp operation to be performed after the silu activation.
+- Description: Clipped Swish gated linear unit activation function, which performs SwiGLU computation on x. Compared with aclnnClippedSwiglu, this API adds an input parameter: clampMode, to support use cases where some new models require the clamp operation to be performed after the silu activation.
 
 - Formula:
 
@@ -43,9 +43,9 @@
      x = x[ : sum, : ]
      $$
 
-where sum represents the sum of all elements in group_index. This step is skipped when group_index is not provided.
+     where sum represents the sum of all elements in group_index. This step is skipped when group_index is not provided.
 
-  3. Split x according to the input parameter interleaved. The formula is as follows:
+  1. Split x according to the input parameter interleaved. The formula is as follows:
 
      When interleaved is true, an odd-even split is performed:
 
@@ -70,7 +70,8 @@ where sum represents the sum of all elements in group_index. This step is skippe
      $$
      B = x[ : , h : ]
      $$
-  4. Perform variant SwiGlu computation based on the input parameters alpha, limit, bias, and clamp_mode. The formula is as follows:
+
+  1. Perform variant SwiGLU computation based on the input parameters alpha, limit, bias, and clampMode. The formula is as follows:
 
      When clampMode is 0, the clamp operation is performed before silu:
 
@@ -108,7 +109,7 @@ where sum represents the sum of all elements in group_index. This step is skippe
      y = y\_glu * B
      $$
 
-  5. Reshape the output tensor y to have the same number of dimensions as x before concatenation, with the size on the dim axis being half of that of x, and other dimensions identical to x.
+  1. Reshape the output tensor y to have the same number of dimensions as x before concatenation, with the size on the dim axis being half of that of x, and other dimensions identical to x.
 
 ## Function Prototype
 
@@ -201,7 +202,7 @@ aclnnStatus aclnnClippedSwigluV2(
     <tr>
       <td>alpha (double)</td>
       <td>Input</td>
-      <td>Input alpha in the formula, represents the parameter used by variant SwiGlu.</td>
+      <td>Input alpha in the formula, represents the parameter used by variant SwiGLU.</td>
       <td>The recommended value is 1.702.</td>
       <td>-</td>
       <td>-</td>
@@ -211,7 +212,7 @@ aclnnStatus aclnnClippedSwigluV2(
     <tr>
       <td>limit (double)</td>
       <td>Input</td>
-      <td>Input limit in the formula, representing the threshold value used by variant SwiGlu.</td>
+      <td>Input limit in the formula, representing the threshold value used by variant SwiGLU.</td>
       <td>Must be greater than 0. 7.0 is recommended.</td>
       <td>-</td>
       <td>-</td>
@@ -221,7 +222,7 @@ aclnnStatus aclnnClippedSwigluV2(
     <tr>
       <td>bias (double)</td>
       <td>Input</td>
-      <td>Input bias in the formula, which represents the bias parameter used by variant SwiGlu.</td>
+      <td>Input bias in the formula, which represents the bias parameter used by variant SwiGLU.</td>
       <td>The recommended value is 1.0.</td>
       <td>-</td>
       <td>-</td>

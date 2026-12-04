@@ -22,7 +22,7 @@
   **阶段1：SwiGLU激活函数**
 
   <p style="text-align: center">
-  gate, hidden = split(x, dim=dim)
+  gate, hidden = split(x, dim=activate_dim)
   </p>
   <p style="text-align: center">
   swish = sigmoid(gate) * gate
@@ -163,7 +163,7 @@
     <tr>
       <td>dst_type</td>
       <td>属性</td>
-      <td>目标量化类型：40=FP4_E2M1, 41=FP4_E1M2, 36=FP8_E4M3FN, 35=FP8_E5M2。默认值为40（即FP4_E2M1）。</td>
+      <td>目标量化类型：40=FLOAT4_E2M1, 41=FLOAT4_E1M2, 36=FLOAT8_E4M3FN, 35=FLOAT8_E5M2。默认值为40（即FLOAT4_E2M1）。</td>
       <td>INT64</td>
       <td>-</td>
     </tr>
@@ -196,7 +196,7 @@
 - activate_dim和axis必须取输入x的最后两维，取值范围为[-1, -2, xDim-2, xDim-1]（xDim为输入x的维度）。
 - activate_dim为非最后一维时，swiglu_mode不能为1。
 - swiglu_mode为2或3时，axis必须为-1。
-- 当activate_dim = -2 或者axis = -2, group_index存在时，输入x必须为2维。
+- 当group_index存在，且activate_dim或axis为-2时，输入x必须为2维。
 - 当dst_type为FP4类型时，输出shape的最后一维必须能被2整除。
 - 当dst_type为FP4类型时，scale_alg必须为0。
 - group_index存在时，必须为1维，且shape[0]大于0且小于等于256；data的每个值必须为大于等于0的整数，所有值的和必须大于0，且必须小于等于x经SwiGLU操作后的总行数（即SwiGLU输出y的总行数：activate_dim为尾轴时等于x除尾轴之外剩余轴的乘积，activate_dim为非尾轴时等于x总行数的一半）。
