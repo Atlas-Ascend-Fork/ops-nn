@@ -177,7 +177,7 @@ ge::graphStatus GroupNormGradTilingBase::ParamsCheck()
     if (commonParams.CPerG == 0 || commonParams.C % commonParams.G != 0 || commonParams.CPerG > UPPER_CARRYING_LIMIT) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
             context_->GetNodeName(), "dy", Ops::Base::ToString(dyShape).c_str(),
-            ("The C axis(first axis) of parameter dy must can be completely divided into num_groups(" +
+            ("The C axis(second axis) of parameter dy must can be completely divided into num_groups(" +
              std::to_string(commonParams.G) +
              ") uniform groups, "
              "and each group must not be empty or exceed the operator's current carrying capacity( " +

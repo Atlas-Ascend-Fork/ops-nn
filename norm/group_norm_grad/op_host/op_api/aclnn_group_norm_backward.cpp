@@ -89,8 +89,7 @@ static inline bool isBatchNormSupportNcdhw(void)
              GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9202));
 }
 
-static bool CheckMaskNotNull(const aclTensor* gradInput, const aclTensor* gradGammaOut, const aclTensor* gradBetaOut,
-                             const aclBoolArray* outputMask)
+static bool CheckMaskSize(const aclBoolArray* outputMask)
 {
     OP_CHECK_NULL(outputMask, return false);
     if (outputMask->Size() != SHAPE_DIM) {
@@ -98,6 +97,13 @@ static bool CheckMaskNotNull(const aclTensor* gradInput, const aclTensor* gradGa
                 outputMask->Size());
         return false;
     }
+    return true;
+}
+
+static bool CheckMaskNotNull(const aclTensor* gradInput, const aclTensor* gradGammaOut, const aclTensor* gradBetaOut,
+                             const aclBoolArray* outputMask)
+{
+    OP_CHECK_NULL(outputMask, return false);
 
     if ((*outputMask)[AXIS_ZERO]) {
         OP_CHECK_NULL(gradInput, return false);
@@ -269,8 +275,9 @@ static aclnnStatus CheckParams(const aclTensor* gradOut, const aclTensor* input,
     // 1. 检查参数是否为空指针
     CHECK_RET(CheckNotNull(gradOut, input, mean, rstd), ACLNN_ERR_PARAM_NULLPTR);
 
-    // 2. 检查对应输出元素是否为空
-    CHECK_RET(CheckMaskNotNull(gradInput, gradGammaOut, gradBetaOut, outputMask), ACLNN_ERR_PARAM_INVALID);
+    // 2. 检查outputMask长度是否为3，对应输出元素是否为空
+    CHECK_RET(CheckMaskSize(outputMask), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckMaskNotNull(gradInput, gradGammaOut, gradBetaOut, outputMask), ACLNN_ERR_PARAM_NULLPTR);
 
     // 3. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
     CHECK_RET(CheckDtypeValid(gradOut, input, mean, rstd, gamma, gradInput, gradGammaOut, gradBetaOut, outputMask),
