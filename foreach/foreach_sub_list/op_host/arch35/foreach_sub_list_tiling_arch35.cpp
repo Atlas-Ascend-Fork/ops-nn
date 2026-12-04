@@ -27,7 +27,7 @@
 
 namespace optiling {
 
-constexpr uint32_t WS_SYS_SIZE = 0U;
+constexpr int64_t WS_ALIGN = 128;
 constexpr int32_t INPUT_IDX_X1 = 0;
 constexpr int32_t INPUT_IDX_X2 = 1;
 constexpr int32_t INPUT_IDX_ALPHA = 2;
@@ -182,7 +182,8 @@ static ge::graphStatus CheckInputCompatibility(gert::TilingContext* context, uin
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
+static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum,
+                                       uint64_t& sysWorkspaceSize)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
@@ -192,14 +193,25 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize <= DCACHE_SIZE, OP_LOGE(context, "ubSize %lu must be greater than %u", ubSize, DCACHE_SIZE),
                 return ge::GRAPH_FAILED);
+    sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;
+}
+
+// User workspace holds the flat-path prefix table relayed to the SIMT VF:
+// [0..tensorCount] = tensorStarts (the last entry is the totalElements sentinel).
+// It cannot live in tiling: under dynamic compile the tiling parameter is folded and unbound.
+static int64_t ComputeUserWorkspaceSize(uint64_t tensorNum)
+{
+    int64_t rawSize = (static_cast<int64_t>(tensorNum) + 1) * static_cast<int64_t>(sizeof(int64_t));
+    return ((rawSize + WS_ALIGN - 1) / WS_ALIGN) * WS_ALIGN;
 }
 
 static ge::graphStatus ForeachSubListTilingFunc(gert::TilingContext* context)
 {
     uint64_t ubSize;
     int64_t coreNum;
-    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
+    uint64_t sysWorkspaceSize;
+    OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum, sysWorkspaceSize) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
     auto computeNodeInfoPtr = context->GetComputeNodeInfo();
@@ -272,7 +284,7 @@ static ge::graphStatus ForeachSubListTilingFunc(gert::TilingContext* context)
 
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, currentWorkspace);
-    currentWorkspace[0] = WS_SYS_SIZE;
+    currentWorkspace[0] = static_cast<size_t>(ComputeUserWorkspaceSize(tensorNum)) + sysWorkspaceSize;
 
     uint64_t localMemorySize = ubSize - DCACHE_SIZE;
     OP_CHECK_IF(localMemorySize > std::numeric_limits<uint32_t>::max(),
