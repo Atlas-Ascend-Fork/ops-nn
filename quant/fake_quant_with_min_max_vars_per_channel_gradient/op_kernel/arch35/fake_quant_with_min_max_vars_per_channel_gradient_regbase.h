@@ -615,6 +615,32 @@ __aicore__ inline void Kernel<T>::MergePhase()
         DataCopyPad(bpMaxAccLocal, workspaceGm_[maxBase], cp, pad);
         PipeBarrier<PIPE_ALL>();
 
+        // WHY: the cross-core merge must carry a Kahan compensation term, otherwise folding
+        // the per-core partials with plain fp32 add loses the per-core compensation and
+        // leaves a few ULP of error. Zero the merge compensation for this channel range first.
+#ifdef __CCE_AICORE__
+        {
+            LocalTensor<T> bpMinCompLocal = bpMinCompBuf_.template Get<T>();
+            LocalTensor<T> bpMaxCompLocal = bpMaxCompBuf_.template Get<T>();
+            __ubuf__ T* compMinPtr = (__ubuf__ T*)bpMinCompLocal.GetPhyAddr();
+            __ubuf__ T* compMaxPtr = (__ubuf__ T*)bpMaxCompLocal.GetPhyAddr();
+            uint16_t loopNum = static_cast<uint16_t>((dCount + FP32_VL - 1) / FP32_VL);
+            __VEC_SCOPE__
+            {
+                AscendC::Reg::RegTensor<float> vZero;
+                AscendC::Reg::MaskReg pMask;
+                AscendC::Reg::Duplicate(vZero, 0.0f);
+                uint32_t remain = dCount;
+                for (uint16_t i = 0; i < loopNum; ++i) {
+                    pMask = AscendC::Reg::UpdateMask<float>(remain);
+                    AscendC::Reg::DataCopy(compMinPtr + i * FP32_VL, vZero, pMask);
+                    AscendC::Reg::DataCopy(compMaxPtr + i * FP32_VL, vZero, pMask);
+                }
+            }
+        }
+        PipeBarrier<PIPE_ALL>();
+#endif
+
         for (uint32_t core = 1; core < usedCoreNum_; ++core) {
             uint64_t minOffset = static_cast<uint64_t>(core) * wsStride_ + mergeStart;
             uint64_t maxOffset = static_cast<uint64_t>(usedCoreNum_) * wsStride_ + minOffset;
@@ -626,8 +652,12 @@ __aicore__ inline void Kernel<T>::MergePhase()
             PipeBarrier<PIPE_ALL>();
 
 #ifdef __CCE_AICORE__
+            LocalTensor<T> bpMinCompLocal = bpMinCompBuf_.template Get<T>();
+            LocalTensor<T> bpMaxCompLocal = bpMaxCompBuf_.template Get<T>();
             __ubuf__ T* accMinPtr = (__ubuf__ T*)bpMinAccLocal.GetPhyAddr();
             __ubuf__ T* accMaxPtr = (__ubuf__ T*)bpMaxAccLocal.GetPhyAddr();
+            __ubuf__ T* compMinPtr = (__ubuf__ T*)bpMinCompLocal.GetPhyAddr();
+            __ubuf__ T* compMaxPtr = (__ubuf__ T*)bpMaxCompLocal.GetPhyAddr();
             __ubuf__ T* srcMinPtr = (__ubuf__ T*)minLocal.GetPhyAddr();
             __ubuf__ T* srcMaxPtr = (__ubuf__ T*)maxLocal.GetPhyAddr();
             uint16_t loopNum = static_cast<uint16_t>((dCount + FP32_VL - 1) / FP32_VL);
@@ -635,19 +665,49 @@ __aicore__ inline void Kernel<T>::MergePhase()
             {
                 AscendC::Reg::RegTensor<float> vAcc;
                 AscendC::Reg::RegTensor<float> vSrc;
+                AscendC::Reg::RegTensor<float> vComp;
+                AscendC::Reg::RegTensor<float> vY;
+                AscendC::Reg::RegTensor<float> vT;
+                AscendC::Reg::RegTensor<float> vCNew;
+                AscendC::Reg::RegTensor<float> vAbsT;
+                AscendC::Reg::RegTensor<float> vFltMax;
                 AscendC::Reg::MaskReg pMask;
+                AscendC::Reg::MaskReg infMask;
+                AscendC::Reg::Duplicate(vFltMax, 3.4028234663852886e+38f); // FLT_MAX
                 uint32_t remain = dCount;
                 for (uint16_t i = 0; i < loopNum; ++i) {
                     pMask = AscendC::Reg::UpdateMask<float>(remain);
-                    AscendC::Reg::DataCopy(vAcc, accMinPtr + i * FP32_VL);
-                    AscendC::Reg::DataCopy(vSrc, srcMinPtr + i * FP32_VL);
-                    AscendC::Reg::Add(vAcc, vAcc, vSrc, pMask);
-                    AscendC::Reg::DataCopy(accMinPtr + i * FP32_VL, vAcc, pMask);
 
+                    // Kahan merge for bp_min over the per-core partials:
+                    //   y = src - c;  t = acc + y;  c = (t - acc) - y;  acc = t
+                    // WHY freeze c when |t| is inf: t-acc would be inf-inf=NaN; keeping the
+                    // old c matches TF's simple-sum inf absorption (same guard as per-core).
+                    AscendC::Reg::DataCopy(vAcc, accMinPtr + i * FP32_VL);
+                    AscendC::Reg::DataCopy(vComp, compMinPtr + i * FP32_VL);
+                    AscendC::Reg::DataCopy(vSrc, srcMinPtr + i * FP32_VL);
+                    AscendC::Reg::Sub(vY, vSrc, vComp, pMask);
+                    AscendC::Reg::Add(vT, vAcc, vY, pMask);
+                    AscendC::Reg::Abs(vAbsT, vT, pMask);
+                    AscendC::Reg::Compare<float, CMPMODE::GT>(infMask, vAbsT, vFltMax, pMask);
+                    AscendC::Reg::Sub(vCNew, vT, vAcc, pMask);
+                    AscendC::Reg::Sub(vCNew, vCNew, vY, pMask);
+                    AscendC::Reg::Select(vComp, vComp, vCNew, infMask);
+                    AscendC::Reg::DataCopy(compMinPtr + i * FP32_VL, vComp, pMask);
+                    AscendC::Reg::DataCopy(accMinPtr + i * FP32_VL, vT, pMask);
+
+                    // Kahan merge for bp_max (same scheme).
                     AscendC::Reg::DataCopy(vAcc, accMaxPtr + i * FP32_VL);
+                    AscendC::Reg::DataCopy(vComp, compMaxPtr + i * FP32_VL);
                     AscendC::Reg::DataCopy(vSrc, srcMaxPtr + i * FP32_VL);
-                    AscendC::Reg::Add(vAcc, vAcc, vSrc, pMask);
-                    AscendC::Reg::DataCopy(accMaxPtr + i * FP32_VL, vAcc, pMask);
+                    AscendC::Reg::Sub(vY, vSrc, vComp, pMask);
+                    AscendC::Reg::Add(vT, vAcc, vY, pMask);
+                    AscendC::Reg::Abs(vAbsT, vT, pMask);
+                    AscendC::Reg::Compare<float, CMPMODE::GT>(infMask, vAbsT, vFltMax, pMask);
+                    AscendC::Reg::Sub(vCNew, vT, vAcc, pMask);
+                    AscendC::Reg::Sub(vCNew, vCNew, vY, pMask);
+                    AscendC::Reg::Select(vComp, vComp, vCNew, infMask);
+                    AscendC::Reg::DataCopy(compMaxPtr + i * FP32_VL, vComp, pMask);
+                    AscendC::Reg::DataCopy(accMaxPtr + i * FP32_VL, vT, pMask);
                 }
             }
 #endif

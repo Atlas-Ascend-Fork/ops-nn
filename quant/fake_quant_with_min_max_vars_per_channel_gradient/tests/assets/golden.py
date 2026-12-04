@@ -138,6 +138,51 @@ class _TfCompetitor:
         self.num_bits = 8 if num_bits is None else int(num_bits)
         self.narrow_range = False if narrow_range is None else bool(narrow_range)
 
+    def _composed(self, tf, g, x, mn, mx):
+        # Same math as the registered op, expressed with basic TF ops only: every op here
+        # ships a GPU kernel, while the registered FakeQuant* op is CPU-only. Used when TF
+        # sees a GPU so the third-party reference can actually run on device for the
+        # three-way comparison (NPU vs GPU third party vs CPU golden).
+        if int(x.shape.rank) == 0:
+            x = tf.reshape(x, [1])
+        q_min = tf.constant(1.0 if self.narrow_range else 0.0, tf.float32)
+        q_max = tf.constant(float((1 << int(self.num_bits)) - 1), tf.float32)
+        q_range = q_max - q_min
+        mn = tf.reshape(mn, [-1])
+        mx = tf.reshape(mx, [-1])
+        scale = (mx - mn) / q_range
+        zp = q_min - mn / scale
+        # Half away from zero, as the registered op's std::round (tf.round is half-to-even).
+        rounded = tf.sign(zp) * tf.floor(tf.abs(zp) + 0.5)
+        nzp = tf.clip_by_value(rounded, q_min, q_max)
+        n_min = (q_min - nzp) * scale
+        n_max = (q_max - nzp) * scale
+        shape = tf.concat(
+            [tf.ones([tf.rank(x) - 1], tf.int32), [tf.shape(mn)[0]]], axis=0
+        )
+        n_min = tf.reshape(n_min, shape)
+        n_max = tf.reshape(n_max, shape)
+        zero_both = tf.reshape((mn == 0) & (mx == 0), shape)
+        between = tf.cast((x >= n_min) & (x <= n_max), tf.float32)
+        # A both-zero channel passes gradients through unconditionally, including NaN x
+        # (registered-op behaviour); its bp_min/bp_max contributions are exactly zero so
+        # +/-inf gradients cannot leak inf*0 = NaN into the reductions.
+        bpx = tf.where(zero_both, g, g * between)
+        min_mask = tf.cast((x < n_min) & ~zero_both, tf.float32)
+        max_mask = tf.cast((x > n_max) & ~zero_both, tf.float32)
+        zero_g = tf.zeros_like(g)
+        min_contrib = tf.where(zero_both, zero_g, g * min_mask)
+        max_contrib = tf.where(zero_both, zero_g, g * max_mask)
+        if int(x.shape.rank) > 1:
+            axes = list(range(int(x.shape.rank) - 1))
+            bpm = tf.reduce_sum(min_contrib, axis=axes)
+            bpmx = tf.reduce_sum(max_contrib, axis=axes)
+        else:
+            # rank-1: one row per channel, the per-channel gradient is already the result.
+            bpm = min_contrib
+            bpmx = max_contrib
+        return [bpx, bpm, bpmx]
+
     def __call__(self, gradients, x=None, min=None, max=None, inputs=None, **kwargs):
         # TF 新版签名第二形参由 x 改名 inputs：双名兼容新旧形态，未传 inputs 时回落旧名 x。
         if inputs is None:
@@ -152,13 +197,14 @@ class _TfCompetitor:
         def arr(value):
             if torch is not None and isinstance(value, torch.Tensor):
                 value = value.detach().cpu().numpy()
-            return np.asarray(value)
+            return np.asarray(value, dtype=np.float32)
 
+        arrays = tuple(arr(value) for value in (gradients, inputs, min, max))
+        if tf.config.list_physical_devices("GPU"):
+            tensors = tuple(tf.convert_to_tensor(a) for a in arrays)
+            return self._composed(tf, *tensors)
         return tf.quantization.fake_quant_with_min_max_vars_per_channel_gradient(
-            arr(gradients),
-            arr(inputs),
-            arr(min),
-            arr(max),
+            *arrays,
             num_bits=self.num_bits,
             narrow_range=self.narrow_range,
         )
@@ -173,13 +219,8 @@ class FakeQuantWithMinMaxVarsPerChannelGradientKernelSpec:
         )
 
     third_party = {"tf": _TfCompetitor}
-    # 对齐算子仓修复定版口径（cann/ops-nn tests/assets/golden.py：mix_tolerance rtol=atol=1e-5）。
-    # cross_check L1 比率判定在本 golden 形态下不可用：golden(torch 实现)与 third_party(TF) 为
-    # 独立实现，部分元素 b-g 恰为 0，NPU 归约顺序的正常舍入差(4 ULP/rel≈4e-7)在该处无解
-    # （L0_037 Output 1 实测）。golden 为真值，按 spec.yaml 容差判定。
-    tolerance = {
-        "float32": {"standard": "mix_tolerance", "rtol": 1.0e-5, "atol": 1.0e-5}
-    }
+    # 浮点判据按仓内标准形态走三方 cross_check（level=L1），三方腿见 _TfCompetitor._composed。
+    tolerance = {"float32": {"standard": "cross_check", "level": "L1"}}
 
 
 class TfFakeQuantWithMinMaxVarsPerChannelGradientSpec:
@@ -189,7 +230,5 @@ class TfFakeQuantWithMinMaxVarsPerChannelGradientSpec:
         )
 
     third_party = {"tf": _TfCompetitor}
-    # 同上：对齐算子仓修复定版口径（mix_tolerance rtol=atol=1e-5）
-    tolerance = {
-        "float32": {"standard": "mix_tolerance", "rtol": 1.0e-5, "atol": 1.0e-5}
-    }
+    # 同上：浮点判据按三方 cross_check（level=L1）
+    tolerance = {"float32": {"standard": "cross_check", "level": "L1"}}

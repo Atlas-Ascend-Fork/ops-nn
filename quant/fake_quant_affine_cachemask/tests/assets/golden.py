@@ -250,7 +250,8 @@ class _AtenThirdParty:
     """third_party 交叉验证入口：按接口分发 per-channel/per-tensor ATen 调用。
 
     TTK 执行器按类实例化（cls(**kwargs) 后 cls(*args)）：__init__ 吸收执行器
-    注入的命名参数，__call__ 收位置参数。per-tensor 接口额外读 fakeQuantEnabled。
+    注入的命名参数，__call__ 按名/按位置双通道取参。per-tensor 接口额外读
+    fakeQuantEnabled。
     """
 
     def __init__(self, **kwargs):
@@ -270,8 +271,18 @@ class _AtenThirdParty:
 
         merged = dict(self._extra)
         merged.update(kwargs)
-        if len(args) >= 3:
-            x, scale, zp = _t(args[0]), _t(args[1]), _t(args[2])
+
+        # 旧版 xpu-server 把非 self 名输入只经 **kwargs 送达：按名/按位置双通道取参
+        def _arg(idx, *names):
+            for n in names:
+                if n in merged:
+                    return merged[n]
+            return args[idx] if len(args) > idx else None
+
+        x = args[0] if args else _arg(0, "x", "input")
+        scale, zp = _arg(1, "scale"), _arg(2, "zeroPoint", "zero_point")
+        if x is not None and scale is not None and zp is not None:
+            x, scale, zp = _t(x), _t(scale), _t(zp)
             if x.numel() == 0:
                 return [x.clone(), torch.ones(x.shape, dtype=torch.bool)]
             qmin = int(merged.get("quant_min", merged.get("quantMin", -128)))
@@ -323,6 +334,37 @@ def _to_fp32(t):
     return t if t.dtype == torch.float32 else t.float()
 
 
+def _composed_affine(x, scale, zero_point, axis, quant_min, quant_max):
+    """量化-反量化显式公式的组合式参考（仅 torch 公开算子）：q = round(x/scale)+zp
+    （int32 zp 两步式）或 round(x/scale+zp)（浮点 zp 一步式），非有限商取 INT32 哨兵
+    （NaN/−Inf→INT32_MIN、+Inf→INT32_MAX），mask = q ∈ [quant_min, quant_max]。"""
+    orig_scalar = x.dim() == 0
+    x2 = x.reshape(1) if orig_scalar else x
+    ax = int(axis) % x2.dim()
+    moved = torch.movedim(x2.float(), ax, 0)
+    bc = (-1,) + (1,) * (moved.dim() - 1)
+    s_b = scale.float().reshape(bc)
+    z_b = zero_point.to(torch.float32).reshape(bc)
+    two_step = zero_point.dtype == torch.int32
+    quot = torch.div(moved, s_b)
+    t = quot if two_step else torch.add(quot, z_b)
+    q = torch.where(
+        torch.logical_or(torch.isnan(t), torch.isneginf(t)),
+        -2147483648.0,
+        torch.where(torch.isposinf(t), 2147483647.0, torch.round(t)),
+    )
+    if two_step:
+        q = torch.add(q, z_b)
+    q = torch.clamp(q, min=-2147483648.0, max=2147483647.0)
+    q_c = torch.clamp(q, min=float(quant_min), max=float(quant_max))
+    y = torch.mul(torch.sub(q_c, z_b), s_b).to(x.dtype)
+    m = torch.logical_and(torch.ge(q, quant_min), torch.le(q, quant_max))
+    y, m = torch.movedim(y, 0, ax), torch.movedim(m, 0, ax)
+    if orig_scalar:
+        y, m = y.reshape(()), m.reshape(())
+    return y, m
+
+
 def _aten_per_channel(x, scale, zero_point, axis, quant_min, quant_max):
     """ATen per-channel 独立参考：仅做 dtype/shape/axis 适配，语义完全交 ATen。"""
     orig_scalar = x.dim() == 0
@@ -344,12 +386,12 @@ def _aten_per_channel(x, scale, zero_point, axis, quant_min, quant_max):
     if x2.numel() == 0:
         return x2.to(x.dtype), torch.zeros(x2.shape, dtype=torch.bool)
     # ATen 前置约束 zp∈[quant_min, quant_max]：本算子允许越界 zp（q 钳位处理），
-    # 越界形态退回显式公式（与 NaN/±Inf 同属 ATen 支持域外）
+    # 越界形态退回组合式参考（与 NaN/±Inf 同属 ATen 支持域外）
     if zp2 is not None and zp2.numel() > 0:
         zmin = zp2.min().item()
         zmax = zp2.max().item()
         if zmin < quant_min or zmax > quant_max:
-            return _explicit_formula(x, scale, zero_point, axis, quant_min, quant_max)
+            return _composed_affine(x, scale, zero_point, axis, quant_min, quant_max)
     y, m = _ATEN_PC(x2, scale2, zp2, axis2, quant_min, quant_max)
     y = y.to(x.dtype)
     if orig_scalar:
@@ -361,8 +403,9 @@ def _aten_per_channel(x, scale, zero_point, axis, quant_min, quant_max):
 def _aten_per_tensor(x, scale, zero_point, quant_min, quant_max):
     """ATen per-tensor 独立参考（scale 标量、zp int）。
 
-    ATen 支持域外退显式公式：zp 越出 [quant_min, quant_max]（ATen 前置拒绝）、
-    NaN/±Inf、超大商（int64 wrap 域）。显式公式要求 scale/zero_point 为
+    ATen 支持域外按域回退：zp 越出 [quant_min, quant_max]（ATen 前置拒绝）退
+    组合式参考（_composed_affine）；NaN/±Inf、超大商（int64 wrap 域）退显式公式。
+    显式公式要求 scale/zero_point 为
     tensor（_to_fp32/​.to 链路），python 标量先包装。
     """
     x2 = _to_fp32(x.reshape(1) if x.dim() == 0 else x)
@@ -382,9 +425,9 @@ def _aten_per_tensor(x, scale, zero_point, quant_min, quant_max):
     )
     scale_v = float(scale_t.reshape(-1)[0])
     zp_v = int(zp_t.reshape(-1)[0])
-    # zp 越界：ATen 前置拒绝（zp 必须落在 quant 边界内）——退显式公式
+    # zp 越界：ATen 前置拒绝（zp 必须落在 quant 边界内）——退组合式参考
     if not (quant_min <= zp_v <= quant_max):
-        y, m = _explicit_formula(x, scale_t, zp_t, 0, quant_min, quant_max)
+        y, m = _composed_affine(x, scale_t, zp_t, 0, quant_min, quant_max)
         return y, m
     # NaN/±Inf / 超大商域
     if torch.isnan(x2).any() or torch.isinf(x2).any():
@@ -434,7 +477,7 @@ def torch_fake_quant_per_tensor_golden(
     (Tensor self, float scale, int zero_point, int quant_min, int quant_max)
     -> (Tensor output, Tensor mask)。
     复用 _aten_per_tensor 的支持域适配（0 维 reshape、空张量短路、越界 zp
-    退显式公式、输出回转输入 dtype），与 third_party 参考口径一致。
+    退组合式参考、输出回转输入 dtype），与 third_party 参考口径一致。
     """
     out_t, mask_t = _aten_per_tensor(
         _to_fp32(self), scale, zero_point, int(quant_min), int(quant_max)
@@ -451,7 +494,7 @@ def torch_fake_quant_per_channel_golden(
     (Tensor self, Tensor scale, Tensor zero_point, int axis, int quant_min, int quant_max)
     -> (Tensor output, Tensor mask)。
     复用 _aten_per_channel 的支持域适配（负 axis 归一化、0 维 reshape、空张量
-    短路、越界 zp 退显式公式、输出回转输入 dtype），与 third_party 参考口径一致。
+    短路、越界 zp 退组合式参考、输出回转输入 dtype），与 third_party 参考口径一致。
     """
     out_t, mask_t = _aten_per_channel(
         _to_fp32(self),
@@ -470,7 +513,7 @@ class FakeQuantPerTensorAffineCachemaskGraph(torch.nn.Module):
     forward 仅做可捕图操作（张量 dtype 归一化 + 原生 ATen 直调 + 输出回转
     输入 dtype）：不含读运行时张量值的 Python 分支（.any()/.item() 等），
     否则 fullgraph 捕图报 Data-dependent branching。支持域适配（空张量/
-    0 维/越界 zp/NaN/±Inf 退显式公式）由 single golden 的 _aten_per_* 兜底。
+    0 维/NaN/±Inf 退显式公式、越界 zp 退组合式参考）由 single golden 的 _aten_per_* 兜底。
     """
 
     def __init__(self, quant_min=-128, quant_max=127, **kwargs):
