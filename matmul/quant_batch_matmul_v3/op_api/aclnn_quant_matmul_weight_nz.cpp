@@ -162,7 +162,9 @@ bool checkNotSupportParam(TupleTensor mandatoryTensors, const aclTensor* pertoke
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support yScale.");
             return false;
         }
+    }
 
+    if (!(isA8W4Float(x1, x2) || isMx(scale) || isHif4(scale))) {
         if (groupSize != 0 && !isPerblockGroup && !(isArch92S8S4 && !isMsd)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support groupSize.");
             return false;

@@ -16,6 +16,7 @@
 #define OPS_MATMUL_QUANT_BATCH_MATMUL_V3_PROTO_H_
 
 #include "graph/operator_reg.h"
+#include "../../../common/inc/op_host/op_const_def_nn.h"
 
 namespace ge {
 /**
@@ -24,17 +25,17 @@ namespace ge {
 * @par Inputs:
 * Six inputs, including:
 * @li x1: A matrix tensor. Must be one of the following types: int8, int4, hifloat8, float8_e5m2, float8_e4m3fn,
-float4_e2m1. \n when the data type is int8, int4, hifloat8, float8_e5m2, float8_e4m3fn, float4_e2m1, the format only
-supports ND format. \n
+float4_e2m1, hifloat4. \n when the data type is int8, int4, hifloat8, float8_e5m2, float8_e4m3fn, float4_e2m1,
+hifloat4, the format only supports ND format. \n
           - In ND format and Non-int4 type, the shape ranges from 2D to 6D. When transpose_x1 is false, the shape is
 (batch,m,k), where batch is optional; In int4 type, shape only supports 2D. \n
           - In NZ (Ascend affinity) format, the shape ranges from 4D to 8D. When tranpose_x1 is true, the shape is
           (batch,x1_m1,x1_k1,x1_k0,x1_m0), where batch is optional, x1_m0 = 32, and x1_k0 = 16. When transpose_x1 is
 false, the shape is (batch,x1_k1,x1_m1,x1_m0,x1_k0), where batch is optional, x1_m0 = 16, and x1_k0 = 32. \n When the
-data type is int4, float4_e2m1, the last dim must be even. \n
+data type is int4, float4_e2m1, hifloat4, the last dim must be even. \n
 * @li x2: A matrix tensor. Must be one of the following types: int8, int4, hifloat8, float8_e5m2, float8_e4m3fn,
-float4_e2m1. \n when the data type is int8, hifloat8, float8_e4m3fn, float4_e2m1, the format supports ND and NZ formats.
-\n when the data type is int4, float8_e5m2, the format only supports ND. \n
+float4_e2m1, hifloat4. \n when the data type is int8, hifloat8, float8_e4m3fn, float4_e2m1, hifloat4, the format
+supports ND and NZ formats. \n when the data type is int4, float8_e5m2, the format only supports ND. \n
           - In ND format and Non-int4 type, the shape ranges from 2D to 6D. When transpose_x2 is false, the shape is
 (batch,k,n), where batch is optional; In int4 type, shape only supports 2D. \n
           - In NZ (Ascend affinity) format, the shape ranges from 4D to 8D. \n
@@ -42,19 +43,26 @@ float4_e2m1. \n when the data type is int8, hifloat8, float8_e4m3fn, float4_e2m1
 = 32, and x2_n0 = 16. \n
               - When transpose_x2 is false, the shape is (batch,x2_n1,x2_k1,x2_k0,x2_n0), where batch is optional, x2_k0
 = 16, and x2_n0 = 32. \n
+              - When the data type is hifloat4, the NZ storage is (batch,x2_n1,x2_k1,64,16) when transpose_x2 is false,
+where x2_k1 = ceil(k / 16) and x2_n1 = ceil(n / 64); and (batch,x2_k1,x2_n1,16,64) when transpose_x2 is true, where
+x2_k1 = ceil(k / 64) and x2_n1 = ceil(n / 16). \n
               - When x1 is ND format, k in the shape of x1 and the shape of x2 must meet the following requirement: \n
                     ceil(k / x2_k0) == x2_k1. \n
               - When x1 is NZ format, the shape of x1 and x2 must meet the following requirement: \n
                   - when x1_k0 == x2_k0, x1_k1 == x2_k1, \n
                   - when x1_k0 > x2_k0, ceil((x2_k0 * x2_k1) / x1_k0) == x1_k1, \n
                   - when x1_k0 < x2_k0, ceil((x1_k0 * x1_k1) / x2_k0) == x2_k1. \n
-          When the data type is int4, float4_e2m1, the last dim must be even. \n
+          When the data type is int4, float4_e2m1, hifloat4, the last dim must be even. \n
 * @li scale: A matrix tensor, quantization parameter,
-             Must be one of the following types: uint64, float32, int64, bfloat16, float8_e8m0, supports ND format. \n
+             Must be one of the following types: uint64, float32, int64, bfloat16, float8_e8m0, hifloat4_scale,
+             supports ND format. \n
             - When the data type is bfloat16, uint64 or int64,
              the shape is 1D (t,), with t equal to 1 or n, where n is the same as that of x2. \n
             - When the data type is float8_e8m0, the shape is (batch, n, z, 2) when the shape of x2 is (batch, n, k),
 and (batch, z, n, 2) when the shape of x2 is (batch, k, n), where z = ceil(k / 64), k is the reduce axis of x2, and
+batch is optional and consistent with the batch dimension of x2. \n
+            - When the data type is hifloat4_scale, the shape is (batch, n, z, 1) when the shape of x2 is (batch, n, k),
+and (batch, z, n, 1) when the shape of x2 is (batch, k, n), where z = ceil(k / 64), k is the reduce axis of x2, and
 batch is optional and consistent with the batch dimension of x2. \n
             - when the data type is float32,
              the dimension of shape should be 1D or same as that of x2. \n
@@ -66,14 +74,19 @@ group_size). \n
             - When x2 format is NZ and the data type of x1 and x2 is hifloat8 or float8_e4m3fn,
              scale must be uint64 or int64 in static quantization, or scale and pertoken_scale must both be float32
              in dynamic quantization. \n
+            - When the data type of x1 and x2 is hifloat4, scale and pertoken_scale must both be hifloat4_scale. \n
 * @li offset: An optional matrix tensor, quantization parameter. Must be one of the following types: float32.
               supports ND format. The shape is 1D (t,), with t equal to 1 or n, where n is the same as that of x2.
 * @li bias: An optional matrix tensor. Must be one of the following types: int32, bfloat16, float16, float32, supports
 ND format. The shape is 1D (t,) or 3D (batch, 1, n), with t equal to n, where n is the same as that of x2.
-* @li pertoken_scale: An optional matrix tensor. The type supports float32, float8_e8m0, supports ND format. \n
+* @li pertoken_scale: An optional matrix tensor. The type supports float32, float8_e8m0, hifloat4_scale, supports
+ND format. \n
                       - When the data type is float8_e8m0, the shape is (batch, m, z, 2) when the shape of x1 is (batch,
 m, k), and (batch, z, m, 2) when the shape of x1 is (batch, k, m), where z = ceil(k / 64), k is the reduce axis of x1,
 and batch is optional and consistent with the batch dimension of x1. \n
+                      - When the data type is hifloat4_scale, the shape is (batch, m, z, 1) when the shape of x1 is
+(batch, m, k), and (batch, z, m, 1) when the shape of x1 is (batch, k, m), where z = ceil(k / 64), k is the reduce
+axis of x1, and batch is optional and consistent with the batch dimension of x1. \n
                       - When the data type is float32, the dimension of shape should be 1D or same as that of x1. \n,
                         - When the quant mode of x1 is pertoken or pertensor, the shape is 1D (t,),
                           with t equal to 1 or m, where m is the same as that of x1. \n
@@ -100,6 +113,7 @@ values in x1 along the k-dimension. \n
 * input shape, eg: group_size_m = m / scale_m （m % scale_m must be 0). \n
 * Final group_size_m, group_size_n, group_size_k should satisify following requirements: \n
 * In mx quantification, the supported final [group_size_m, group_size_n, group_size_k] combinations are [1, 1, 32]. \n
+* In hif4 quantification, the supported final [group_size_m, group_size_n, group_size_k] combinations are [1, 1, 64]. \n
 * In pergroup-perblock && perblock-perblock quantification,
 * the supported final [group_size_m, group_size_n, group_size_k] combinations are [1, 128, 128] and [128, 128, 128].
 * For other input types, the group_size value must be 0. \n
@@ -140,6 +154,13 @@ float8_e8m0:
 *      - transpose_x1 must be false.
 *      - when transpose_x2 is false, n must be greater than 2.
 *      - when transpose_x2 is true, n must be greater than 1.
+* @li In hif4 quantification, when x1 type and x2 type are both hifloat4 and pertoken_scale/scale types are
+hifloat4_scale:
+*      - x1 and x2 inner axis (the last dimension of view shape, independent of transpose_x1/transpose_x2) must be even.
+*      - k must be greater than 2.
+*      - supported final [group_size_m, group_size_n, group_size_k] is [1, 1, 64].
+*      - the type of bias must be float32, and offset must be null.
+*      - only Ascend 950PR&950DT products are supported.
 * @li Only weight supports ND and NZ format on Ascend 950PR&950DT products. All other inputs and outputs only support ND
 format.
 * @li When x2 is NZ format and input type of x1 and x2 is hifloat8 or float8_e4m3fn, static quantization supports
@@ -187,6 +208,8 @@ float8_e4m3fn/float8_e5m2 | float8_e8m0          | null          | null/float32 
 float16/bfloat16/float32               | | float4_e2m1               | float4_e2m1               | float8_e8m0 | null |
 null/float32                | float8_e8m0 | float16/bfloat16/float32               | | int8                      | int8
 | float32/bfloat16     | null          | null/int32                  | null        | int32 |
+* | hifloat4                  | hifloat4                  | hifloat4_scale       | null          |
+null/float32                | hifloat4_scale | float16/bfloat16 |
 *\n
 * - Ascend 950PR&950DT products, supported data type and quant mode combinations:
 *\n
@@ -223,6 +246,12 @@ mx quant：
   | float8_e4m3fn/float8_e5m2 | float8_e4m3fn/float8_e5m2 | float8_e8m0      | float8_e8m0      |
   | float4_e2m1               | float4_e2m1               | float8_e8m0      | float8_e8m0      |
 *\n
+hif4 quant：
+*\n
+  | x1 type                   | x2 type                   | pertoken type    | scale type       |
+  | ------------------------- | ------------------------- | ---------------- | ---------------- |
+  | hifloat4                  | hifloat4                  | hifloat4_scale   | hifloat4_scale   |
+*\n
 * - Ascend 950PR&950DT products with group_sizes scenarios, supported data type and shapes combinations:
 *\n
 | quantization      | x1 type                            | scale type  | x1 shape      | x2 shape      | scale shape |
@@ -256,18 +285,28 @@ n) | (batch, ceil(k / 64), n, 2)                  | (batch, m, ceil(k / 64), 2) 
 / 64), n, 2) | (batch, ceil(k / 64), m, 2)                  | [1, 1, 32]      | | mx                | float4_e2m1 |
 float8_e8m0 | (batch, k, m) | (batch, n, k) | (batch, n, ceil(k / 64), 2)                  | (batch, ceil(k / 64), m,
 2)                  | [1, 1, 32]      |
+| hif4              | hifloat4                           | hifloat4_scale | (batch, m, k) | (batch, k, n) | (batch,
+ceil(k / 64), n, 1) | (batch, m, ceil(k / 64), 1) | [1, 1, 64] |
+| hif4              | hifloat4                           | hifloat4_scale | (batch, m, k) | (batch, n, k) | (batch, n,
+ceil(k / 64), 1) | (batch, m, ceil(k / 64), 1) | [1, 1, 64] |
+| hif4              | hifloat4                           | hifloat4_scale | (batch, k, m) | (batch, k, n) | (batch,
+ceil(k / 64), n, 1) | (batch, ceil(k / 64), m, 1) | [1, 1, 64] |
+| hif4              | hifloat4                           | hifloat4_scale | (batch, k, m) | (batch, n, k) | (batch, n,
+ceil(k / 64), 1) | (batch, ceil(k / 64), m, 1) | [1, 1, 64] |
 
 *\n
 */
 #ifndef OPS_PROTO_DEF_QUANTBATCHMATMULV3
 #define OPS_PROTO_DEF_QUANTBATCHMATMULV3
 REG_OP(QuantBatchMatmulV3)
-    .INPUT(x1, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1}))
-    .INPUT(x2, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1}))
-    .INPUT(scale, TensorType({DT_UINT64, DT_FLOAT, DT_INT64, DT_BF16, DT_FLOAT8_E8M0}))
+    .INPUT(x1, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1,
+                           Ops::NN::DT_HIFLOAT4}))
+    .INPUT(x2, TensorType({DT_INT8, DT_INT4, DT_HIFLOAT8, DT_FLOAT8_E5M2, DT_FLOAT8_E4M3FN, DT_FLOAT4_E2M1,
+                           Ops::NN::DT_HIFLOAT4}))
+    .INPUT(scale, TensorType({DT_UINT64, DT_FLOAT, DT_INT64, DT_BF16, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
     .OPTIONAL_INPUT(offset, TensorType({DT_FLOAT}))
     .OPTIONAL_INPUT(bias, TensorType({DT_INT32, DT_BF16, DT_FLOAT16, DT_FLOAT}))
-    .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0}))
+    .OPTIONAL_INPUT(pertoken_scale, TensorType({DT_FLOAT, DT_FLOAT8_E8M0, Ops::NN::DT_HIFLOAT4_SCALE}))
     .OUTPUT(y, TensorType({DT_FLOAT16, DT_INT8, DT_BF16, DT_INT32, DT_FLOAT}))
     .REQUIRED_ATTR(dtype, Int)
     .ATTR(transpose_x1, Bool, false)

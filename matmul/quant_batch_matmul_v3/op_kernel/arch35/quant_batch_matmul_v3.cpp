@@ -450,18 +450,25 @@ UT_STATIC __global__ __aicore__ void quant_batch_matmul_v3(GM_ADDR x1, GM_ADDR x
     if constexpr (DequantBmm::IsHif4Type<DTYPE_X1, DTYPE_SCALE>()) {
         // hif4: 9201 ASW/StreamK 均走 Blaze（BASIC 仅兜底 tensorapi 不可用）；
         //       9202 仅 StreamK 走 Blaze，其余 ASW 走 CMCT
+#if IS_BLAZE
+#if defined(FORMAT_X2) && FORMAT_X2 == FORMAT_FRACTAL_NZ
+        using Hif4TeBLayout = TeBLayoutNz;
+#else
+        using Hif4TeBLayout = TeBLayoutNd;
+#endif
+#endif
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201) && IS_BLAZE
         if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH && TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI &&
                       TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, TeBLayoutNd, asc::te::nd_ext_layout_ptn, 0);
+            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
         } else if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH &&
                              TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_CUSTOM_GMTOAL1_WITH_MMAPI &&
                              TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, TeBLayoutNd, asc::te::nd_ext_layout_ptn,
+            QUANT_BMMV3_MX_WITHOUT_BATCH_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn,
                                                           Blaze::Gemm::A_FULL_LOAD_MODE);
         } else if constexpr (TPL_BATCHMODE == TPL_WITH_BATCH && TPL_KERNELTYPE == TPL_NO_VEC_EPILOGUE_WITH_MMAPI &&
                              TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
-            QUANT_BMMV3_MX_BLAZE_IMPL_CLASS(TeALayout, TeBLayoutNd, asc::te::nd_ext_layout_ptn, 0);
+            QUANT_BMMV3_MX_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
         }
 #endif
         // 9202 ASW / 9201 tensorapi fallback
@@ -478,7 +485,7 @@ UT_STATIC __global__ __aicore__ void quant_batch_matmul_v3(GM_ADDR x1, GM_ADDR x
         if constexpr (TPL_BATCHMODE == TPL_WITHOUT_BATCH && TPL_KERNELTYPE == TPL_VEC_EPILOGUE_STREAMK_WITH_MMAPI &&
                       TPL_APILEVEL == TPL_API_LEVEL_BLAZE) {
             // hif4 streamk: 9201/9202 均走 Blaze
-            QUANT_BMMV3_MX_STREAMK_BLAZE_IMPL_CLASS(TeALayout, TeBLayoutNd, asc::te::nd_ext_layout_ptn, 0);
+            QUANT_BMMV3_MX_STREAMK_BLAZE_IMPL_CLASS(TeALayout, Hif4TeBLayout, asc::te::nd_ext_layout_ptn, 0);
         }
 #endif
     } else

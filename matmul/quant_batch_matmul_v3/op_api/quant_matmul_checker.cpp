@@ -43,16 +43,13 @@ static const int X2_FIXED_DIM_NUM_A4W4 = 2;
 static const int64_t INT4_NUMS_IN_INT8 = 2;
 static const int64_t MIN_DIM_NUM_ND = 2;
 static const size_t MX_SCALE_DIM = 3;
-static const size_t MX_SCALE_MIN_DIM = 3;
-static const size_t HIFP4_SCALE_DIM = 3;
-static const size_t HIFP4_SCALE_MAX_DIM = 7;
+static const size_t GROUPED_SCALE_DIM = 3;
+static const size_t GROUPED_SCALE_MAX_DIM = 7;
+static const int64_t HIFP4_SCALE_LAST_DIM = 1;
 static const size_t PENULTIMATE_DIM = 2;
 static const size_t BATCH_TAILENDER_DIM = 3;
 static const size_t NZ_K1_INDEX = 3;
 static const size_t NZ_K1_INDEX_TRANS = 4;
-static const int64_t NZ_K0_VALUE_INT8_INT4 = 16;
-static const int64_t NZ_K0_VALUE_INT8_TRANS = 32;
-static const int64_t NZ_K0_VALUE_INT4_TRANS = 64;
 static constexpr int64_t OUTPUT_INFER_FAIL = -1L;
 static const int64_t PERGROUP_GROUP_SIZE = 32;
 static const int64_t PERGROUP_GROUPSIZEK_SIZE = 256;
@@ -427,26 +424,107 @@ void QuantMatmulChecker::GetX1X2DimValue()
     }
 }
 
-bool QuantMatmulChecker::CheckShapeForWeightNz() const
+bool QuantMatmulChecker::CheckWeightNzStorageShape(int64_t k0, int64_t inner, size_t minDimNum, size_t maxDimNum,
+                                                   bool perDim) const
 {
     const op::Shape x2Shape = x2_->GetStorageShape();
-    auto x2DimNum = x2_->GetStorageShape().GetDimNum();
-    int64_t x2K1Dim = transposeX2_ ? x2Shape[x2DimNum - NZ_K1_INDEX_TRANS] : x2Shape[x2DimNum - NZ_K1_INDEX];
-    int64_t nz_k0_value_trans = (x1_->GetDataType() == op::DataType::DT_INT32 ||
-                                 x1_->GetDataType() == op::DataType::DT_INT4 ||
-                                 x1_->GetDataType() == op::DataType::DT_FLOAT4_E2M1) ?
-                                    NZ_K0_VALUE_INT4_TRANS :
-                                    NZ_K0_VALUE_INT8_TRANS;
-    int64_t aligneValue = transposeX2_ ? nz_k0_value_trans : NZ_K0_VALUE_INT8_INT4;
-    int64_t alignedX1K = ((x1KDim_ + aligneValue - 1) / aligneValue) * aligneValue;
-    if (alignedX1K != x2K1Dim * aligneValue) {
+    const auto x2DimNum = static_cast<int64_t>(x2Shape.GetDimNum());
+    if (x2DimNum < static_cast<int64_t>(minDimNum) || x2DimNum > static_cast<int64_t>(maxDimNum)) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            apiName_, "x2", FormatString("%ld", x2DimNum).c_str(),
+            FormatString("when the format of x2 is FRACTAL_NZ, the storage dim of x2 must be in [%zu, %zu]", minDimNum,
+                         maxDimNum)
+                .c_str());
+        return false;
+    }
+    if (!perDim) {
+        const int64_t x2K1Dim = transposeX2_ ? x2Shape[x2DimNum - NZ_K1_INDEX_TRANS] : x2Shape[x2DimNum - NZ_K1_INDEX];
+        const int64_t alignedValue = transposeX2_ ? k0 : inner;
+        const int64_t alignedX1K = CeilDiv(x1KDim_, alignedValue) * alignedValue;
+        if (alignedX1K != x2K1Dim * alignedValue) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                apiName_, "alignedX1K, x2K1Dim * alignedValue",
+                FormatString("%ld, %ld", alignedX1K, x2K1Dim * alignedValue).c_str(),
+                "when the format of x2 is FRACTAL_NZ, alignedX1K must be equal to x2K1Dim multiplied by "
+                "alignedValue");
+            return false;
+        }
+        return true;
+    }
+    const auto viewDimNum = static_cast<int64_t>(x2_->GetViewShape().GetDimNum());
+    const int64_t batchDimNum = x2DimNum - 4;
+    if (batchDimNum + MIN_DIM_NUM_ND != viewDimNum) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            apiName_, "x2 storage dim, x2 view dim", FormatString("%ld, %ld", x2DimNum, viewDimNum).c_str(),
+            "when the format of x2 is FRACTAL_NZ, the storage dim of x2 must be the view dim plus 2");
+        return false;
+    }
+    const auto& x2ViewShape = x2_->GetViewShape();
+    for (int64_t i = 0; i < batchDimNum; ++i) {
+        if (x2Shape.GetDim(i) != x2ViewShape.GetDim(i)) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                apiName_, "x2 batch storage dimension, x2 batch view dimension",
+                FormatString("%ld, %ld", x2Shape.GetDim(i), x2ViewShape.GetDim(i)).c_str(),
+                "when the format of x2 is FRACTAL_NZ, the batch storage dimensions of x2 must be equal to its view "
+                "dimensions");
+            return false;
+        }
+    }
+    const int64_t innerDirDim = transposeX2_ ? x2NDim_ : x2KDim_;
+    const int64_t outerDirDim = transposeX2_ ? x2KDim_ : x2NDim_;
+    const int64_t expectedOuterBlocks = CeilDiv(outerDirDim, k0);
+    const int64_t expectedInnerBlocks = CeilDiv(innerDirDim, inner);
+    if (x2Shape[x2DimNum - 1] != k0) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_, "alignedX1K, x2K1Dim * alignedValue",
-            FormatString("%ld, %ld", alignedX1K, x2K1Dim * aligneValue).c_str(),
-            "when the format of x2 is FRACTAL_NZ, alignedX1K must be equal to x2K1Dim multiplied by alignedValue");
+            apiName_, "x2 last storage dimension", std::to_string(x2Shape[x2DimNum - 1]).c_str(),
+            FormatString("when the format of x2 is FRACTAL_NZ and its dtype is %s, the last storage dimension of x2 "
+                         "must be %ld",
+                         op::ToString(x2_->GetDataType()).GetString(), k0)
+                .c_str());
+        return false;
+    }
+    if (x2Shape[x2DimNum - PENULTIMATE_DIM] != inner) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            apiName_, "x2 penultimate storage dimension", std::to_string(x2Shape[x2DimNum - PENULTIMATE_DIM]).c_str(),
+            FormatString("when the format of x2 is FRACTAL_NZ, the penultimate storage dimension of x2 must be %ld",
+                         inner)
+                .c_str());
+        return false;
+    }
+    if (x2Shape[x2DimNum - NZ_K1_INDEX] != expectedInnerBlocks) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            apiName_, "x2 last third storage dimension, expected",
+            FormatString("%ld, %ld", x2Shape[x2DimNum - NZ_K1_INDEX], expectedInnerBlocks).c_str(),
+            FormatString("when the format of x2 is FRACTAL_NZ, the last third storage dimension of x2 must be "
+                         "ceil(%ld / %ld)",
+                         innerDirDim, inner)
+                .c_str());
+        return false;
+    }
+    if (x2Shape[x2DimNum - NZ_K1_INDEX_TRANS] != expectedOuterBlocks) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            apiName_, "x2 last fourth storage dimension, expected",
+            FormatString("%ld, %ld", x2Shape[x2DimNum - NZ_K1_INDEX_TRANS], expectedOuterBlocks).c_str(),
+            FormatString("when the format of x2 is FRACTAL_NZ, the last fourth storage dimension of x2 must be "
+                         "ceil(%ld / %ld)",
+                         outerDirDim, k0)
+                .c_str());
+        return false;
+    }
+    if (x2_->GetViewOffset() != 0) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, "x2 view offset", std::to_string(x2_->GetViewOffset()).c_str(),
+                                              "when the format of x2 is FRACTAL_NZ, the view offset of x2 must be 0");
         return false;
     }
     return true;
+}
+
+bool QuantMatmulChecker::CheckShapeForWeightNz() const
+{
+    const int64_t k0 = quant_matmul_v4::SelectNzK0Value(x2_->GetDataType(), quant_matmul_v4::isA8W4Float(x1_, x2_));
+    const bool perDim = IsHif4Input(x1_, x2_) || IsMicroScaling(x1Scale_, x2Scale_);
+    return CheckWeightNzStorageShape(k0, quant_matmul_v4::NZ_STORAGE_PENULTIMATE_DIM, quant_matmul_v4::MIN_DIM_NUM_NZ,
+                                     quant_matmul_v4::MAX_DIM_NUM_NZ, perDim);
 }
 
 bool QuantMatmulChecker::CheckMXFP4FP8ParamsNDOrNZ() const
@@ -474,14 +552,15 @@ bool QuantMatmulChecker::CheckMXFP4FP8ParamsNDOrNZ() const
     return true;
 }
 
-bool QuantMatmulChecker::CheckDimValueMicroScaling() const
+bool QuantMatmulChecker::CheckDimValueGroupedScale(int64_t groupSize, int64_t scaleLastDim, bool scaleNzAware,
+                                                   bool checkFp4ParamsForAllInputs, const char* quantMode) const
 {
-    size_t x1ScaleBatchDimNum = x1Scale_->GetViewShape().GetDimNum() - MX_SCALE_DIM;
-    size_t x2ScaleBatchDimNum = x2Scale_->GetViewShape().GetDimNum() - MX_SCALE_DIM;
+    size_t x1ScaleBatchDimNum = x1Scale_->GetViewShape().GetDimNum() - GROUPED_SCALE_DIM;
+    size_t x2ScaleBatchDimNum = x2Scale_->GetViewShape().GetDimNum() - GROUPED_SCALE_DIM;
     auto x1ScaleMDimIndex = x1ScaleBatchDimNum + (transposeX1_ ? 1 : 0);
     auto x1ScaleKDimIndex = x1ScaleBatchDimNum + (transposeX1_ ? 0 : 1);
     // ScaleNZ is packed from canonical [Kg, N, 2]; only ND scales follow B transpose.
-    const bool scaleTransposed = transposeX2_ && !quant_matmul_v4::IsScaleNzFormat(x2Scale_);
+    const bool scaleTransposed = transposeX2_ && (!scaleNzAware || !quant_matmul_v4::IsScaleNzFormat(x2Scale_));
     auto x2ScaleNDimIndex = x2ScaleBatchDimNum + (scaleTransposed ? 0 : 1);
     auto x2ScaleKDimIndex = x2ScaleBatchDimNum + (scaleTransposed ? 1 : 0);
     auto x1ScaleMDim = x1Scale_->GetViewShape().GetDim(x1ScaleMDimIndex);
@@ -490,125 +569,62 @@ bool QuantMatmulChecker::CheckDimValueMicroScaling() const
     auto x2ScaleKDim = x2Scale_->GetViewShape().GetDim(x2ScaleKDimIndex);
     // shape里有1时,x和scale的转置可以不一致,放开转置一致性校验
     bool x1ScaleHasOne = (x1ScaleMDim == 1 && x1ScaleKDim == x1MDim_) || (x1ScaleMDim == x1MDim_ && x1ScaleKDim == 1) ||
-                         (x1ScaleMDim == 1 && x1ScaleKDim == CeilDiv(x1KDim_, MXFP_DIVISOR_SIZE)) ||
-                         (x1ScaleMDim == CeilDiv(x1KDim_, MXFP_DIVISOR_SIZE) && x1ScaleKDim == 1);
+                         (x1ScaleMDim == 1 && x1ScaleKDim == CeilDiv(x1KDim_, groupSize)) ||
+                         (x1ScaleMDim == CeilDiv(x1KDim_, groupSize) && x1ScaleKDim == 1);
     bool x2ScaleHasOne = (x2ScaleNDim == 1 && x2ScaleKDim == x2NDim_) || (x2ScaleNDim == x2NDim_ && x2ScaleKDim == 1) ||
-                         (x2ScaleNDim == 1 && x2ScaleKDim == CeilDiv(x2KDim_, MXFP_DIVISOR_SIZE)) ||
-                         (x2ScaleNDim == CeilDiv(x2KDim_, MXFP_DIVISOR_SIZE) && x2ScaleKDim == 1);
+                         (x2ScaleNDim == 1 && x2ScaleKDim == CeilDiv(x2KDim_, groupSize)) ||
+                         (x2ScaleNDim == CeilDiv(x2KDim_, groupSize) && x2ScaleKDim == 1);
     if ((!x1ScaleHasOne && x1ScaleMDim != x1MDim_) || (!x2ScaleHasOne && x2ScaleNDim != x2NDim_)) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_,
             FormatString("x1 M, %s M, x2 N, %s N", GetX1ScaleName().c_str(), GetX2ScaleName().c_str()).c_str(),
             FormatString("%ld, %ld, %ld, %ld", x1MDim_, x1ScaleMDim, x2NDim_, x2ScaleNDim).c_str(),
             FormatString(
-                "when the quantization mode is mx, the M dimension of x1 and %s must be equal, and the N dimension "
+                "when the quantization mode is %s, the M dimension of x1 and %s must be equal, and the N dimension "
                 "of x2 and %s must be equal",
-                GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
+                quantMode, GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
                 .c_str());
         return false;
     }
-    if ((!x1ScaleHasOne && (CeilDiv(x1KDim_, MXFP_DIVISOR_SIZE) != x1ScaleKDim)) ||
-        (!x2ScaleHasOne && (CeilDiv(x2KDim_, MXFP_DIVISOR_SIZE) != x2ScaleKDim))) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_,
-            FormatString("x1 K, %s K, x2 K, %s K", GetX1ScaleName().c_str(), GetX2ScaleName().c_str()).c_str(),
-            FormatString("%ld, %ld, %ld, %ld", x1KDim_, x1ScaleKDim, x2KDim_, x2ScaleKDim).c_str(),
-            FormatString(
-                "when the quantization mode is mx, the K dimension of %s must be equal to the K dimension of x1 "
-                "ceildivided by 64, and the K dimension of %s must be equal to the K dimension of x2 ceildivided by 64",
-                GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
-                .c_str());
-        return false;
-    }
-    if (x1Scale_->GetViewShape().GetDim(x1Scale_->GetViewShape().GetDimNum() - 1) != MXFP_MULTI_BASE_SIZE ||
-        x2Scale_->GetViewShape().GetDim(x2Scale_->GetViewShape().GetDimNum() - 1) != MXFP_MULTI_BASE_SIZE) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_,
-            FormatString("%s last dimension, %s last dimension", GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
-                .c_str(),
-            FormatString("%ld, %ld", x1Scale_->GetViewShape().GetDim(x1Scale_->GetViewShape().GetDimNum() - 1),
-                         x2Scale_->GetViewShape().GetDim(x2Scale_->GetViewShape().GetDimNum() - 1))
-                .c_str(),
-            FormatString("when the quantization mode is mx, the last dimension of %s and %s must be 2",
-                         GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
-                .c_str());
-        return false;
-    }
-    if (IsFp4Input(x1_, x2_)) {
-        CHECK_RET(CheckMXFP4FP8ParamsNDOrNZ(), false);
-    }
-    return true;
-}
-
-bool QuantMatmulChecker::CheckDimValueHif4() const
-{
-    size_t x1ScaleBatchDimNum = x1Scale_->GetViewShape().GetDimNum() - HIFP4_SCALE_DIM;
-    size_t x2ScaleBatchDimNum = x2Scale_->GetViewShape().GetDimNum() - HIFP4_SCALE_DIM;
-    auto x1ScaleMDimIndex = x1ScaleBatchDimNum + (transposeX1_ ? 1 : 0);
-    auto x1ScaleKDimIndex = x1ScaleBatchDimNum + (transposeX1_ ? 0 : 1);
-    auto x2ScaleNDimIndex = x2ScaleBatchDimNum + (transposeX2_ ? 0 : 1);
-    auto x2ScaleKDimIndex = x2ScaleBatchDimNum + (transposeX2_ ? 1 : 0);
-    auto x1ScaleMDim = x1Scale_->GetViewShape().GetDim(x1ScaleMDimIndex);
-    auto x1ScaleKDim = x1Scale_->GetViewShape().GetDim(x1ScaleKDimIndex);
-    auto x2ScaleNDim = x2Scale_->GetViewShape().GetDim(x2ScaleNDimIndex);
-    auto x2ScaleKDim = x2Scale_->GetViewShape().GetDim(x2ScaleKDimIndex);
-    bool x1ScaleHasOne = (x1ScaleMDim == 1 && x1ScaleKDim == x1MDim_) || (x1ScaleMDim == x1MDim_ && x1ScaleKDim == 1) ||
-                         (x1ScaleMDim == 1 && x1ScaleKDim == CeilDiv(x1KDim_, HIFP4_GROUP_SIZE)) ||
-                         (x1ScaleMDim == CeilDiv(x1KDim_, HIFP4_GROUP_SIZE) && x1ScaleKDim == 1);
-    bool x2ScaleHasOne = (x2ScaleNDim == 1 && x2ScaleKDim == x2NDim_) || (x2ScaleNDim == x2NDim_ && x2ScaleKDim == 1) ||
-                         (x2ScaleNDim == 1 && x2ScaleKDim == CeilDiv(x2KDim_, HIFP4_GROUP_SIZE)) ||
-                         (x2ScaleNDim == CeilDiv(x2KDim_, HIFP4_GROUP_SIZE) && x2ScaleKDim == 1);
-    if ((!x1ScaleHasOne && x1ScaleMDim != x1MDim_) || (!x2ScaleHasOne && x2ScaleNDim != x2NDim_)) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_,
-            FormatString("x1 M, %s M, x2 N, %s N", GetX1ScaleName().c_str(), GetX2ScaleName().c_str()).c_str(),
-            FormatString("%ld, %ld, %ld, %ld", x1MDim_, x1ScaleMDim, x2NDim_, x2ScaleNDim).c_str(),
-            FormatString("when the quantization mode is hif4, the M dimension of x1 and %s must be equal, and the N "
-                         "dimension of x2 and %s must be equal",
-                         GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
-                .c_str());
-        return false;
-    }
-
-    if (!x1ScaleHasOne && CeilDiv(x1KDim_, HIFP4_GROUP_SIZE) != x1ScaleKDim) {
+    if (!x1ScaleHasOne && CeilDiv(x1KDim_, groupSize) != x1ScaleKDim) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, FormatString("x1 K, %s K", GetX1ScaleName().c_str()).c_str(),
             FormatString("%ld, %ld", x1KDim_, x1ScaleKDim).c_str(),
-            FormatString("when the quantization mode is hif4, the K dimension of %s must be equal to the K dimension "
-                         "of x1 ceildivided by 64",
-                         GetX1ScaleName().c_str())
+            FormatString("when the quantization mode is %s, the K dimension of %s must be equal to the K dimension "
+                         "of x1 ceildivided by %ld",
+                         quantMode, GetX1ScaleName().c_str(), groupSize)
                 .c_str());
         return false;
     }
-
-    if (!x2ScaleHasOne && CeilDiv(x2KDim_, HIFP4_GROUP_SIZE) != x2ScaleKDim) {
+    if (!x2ScaleHasOne && CeilDiv(x2KDim_, groupSize) != x2ScaleKDim) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, FormatString("x2 K, %s K", GetX2ScaleName().c_str()).c_str(),
             FormatString("%ld, %ld", x2KDim_, x2ScaleKDim).c_str(),
-            FormatString("when the quantization mode is hif4, the K dimension of %s must be equal to the K dimension "
-                         "of x2 ceildivided by 64",
-                         GetX2ScaleName().c_str())
+            FormatString("when the quantization mode is %s, the K dimension of %s must be equal to the K dimension "
+                         "of x2 ceildivided by %ld",
+                         quantMode, GetX2ScaleName().c_str(), groupSize)
                 .c_str());
         return false;
     }
-
-    auto x1ScaleLastDim = x1Scale_->GetViewShape().GetDimNum() - 1;
-    auto x2ScaleLastDim = x2Scale_->GetViewShape().GetDimNum() - 1;
-    if (x1Scale_->GetViewShape().GetDim(x1ScaleLastDim) != 1 || x2Scale_->GetViewShape().GetDim(x2ScaleLastDim) != 1) {
+    auto x1ScaleLastDimIndex = x1Scale_->GetViewShape().GetDimNum() - 1;
+    auto x2ScaleLastDimIndex = x2Scale_->GetViewShape().GetDimNum() - 1;
+    if (x1Scale_->GetViewShape().GetDim(x1ScaleLastDimIndex) != scaleLastDim ||
+        x2Scale_->GetViewShape().GetDim(x2ScaleLastDimIndex) != scaleLastDim) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_,
             FormatString("%s last dimension, %s last dimension", GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
                 .c_str(),
-            FormatString("%ld, %ld", x1Scale_->GetViewShape().GetDim(x1ScaleLastDim),
-                         x2Scale_->GetViewShape().GetDim(x2ScaleLastDim))
+            FormatString("%ld, %ld", x1Scale_->GetViewShape().GetDim(x1ScaleLastDimIndex),
+                         x2Scale_->GetViewShape().GetDim(x2ScaleLastDimIndex))
                 .c_str(),
-            FormatString("when the quantization mode is hif4, the last dimension of %s and %s must be 1",
-                         GetX1ScaleName().c_str(), GetX2ScaleName().c_str())
+            FormatString("when the quantization mode is %s, the last dimension of %s and %s must be %ld", quantMode,
+                         GetX1ScaleName().c_str(), GetX2ScaleName().c_str(), scaleLastDim)
                 .c_str());
         return false;
     }
-
-    CHECK_RET(CheckMXFP4FP8ParamsNDOrNZ(), false);
+    if (checkFp4ParamsForAllInputs || IsFp4Input(x1_, x2_)) {
+        CHECK_RET(CheckMXFP4FP8ParamsNDOrNZ(), false);
+    }
     return true;
 }
 
@@ -925,10 +941,10 @@ bool QuantMatmulChecker::CheckDimValue() const
 {
     if (x1Scale_ != nullptr) {
         if (IsMicroScaling(x1Scale_, x2Scale_)) {
-            CHECK_RET(CheckDimValueMicroScaling(), false);
+            CHECK_RET(CheckDimValueGroupedScale(MXFP_DIVISOR_SIZE, MXFP_MULTI_BASE_SIZE, true, false, "mx"), false);
             return true;
         } else if (IsHif4Input(x1_, x2_)) {
-            CHECK_RET(CheckDimValueHif4(), false);
+            CHECK_RET(CheckDimValueGroupedScale(HIFP4_GROUP_SIZE, HIFP4_SCALE_LAST_DIM, false, true, "hif4"), false);
             return true;
         } else if (IsA4W4PergroupNonSymmetric()) {
             return CheckDimValueA4W4PergroupNonSymmetric();
@@ -1136,48 +1152,76 @@ bool QuantMatmulChecker::CheckShapeInt4() const
     return true;
 }
 
-bool QuantMatmulChecker::CheckMxScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim) const
+bool QuantMatmulChecker::CheckGroupedScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const
 {
-    if (x1ScaleDim < MX_SCALE_MIN_DIM) {
+    if (x1ScaleDim < GROUPED_SCALE_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
             apiName_, GetX1ScaleName().c_str(), FormatString("%zuD", x1ScaleDim).c_str(),
-            FormatString("when the quantization mode is mx, the shape dim of %s must be at least %zuD",
-                         GetX1ScaleName().c_str(), MX_SCALE_MIN_DIM)
+            FormatString("when the quantization mode is %s, the shape dim of %s must be at least %zuD", quantMode,
+                         GetX1ScaleName().c_str(), GROUPED_SCALE_DIM)
                 .c_str());
         return false;
     }
-    if (x2ScaleDim < MX_SCALE_MIN_DIM) {
+    if (x2ScaleDim < GROUPED_SCALE_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
             apiName_, GetX2ScaleName().c_str(), FormatString("%zuD", x2ScaleDim).c_str(),
-            FormatString("when the quantization mode is mx, the shape dim of %s must be at least %zuD",
-                         GetX2ScaleName().c_str(), MX_SCALE_MIN_DIM)
+            FormatString("when the quantization mode is %s, the shape dim of %s must be at least %zuD", quantMode,
+                         GetX2ScaleName().c_str(), GROUPED_SCALE_DIM)
                 .c_str());
         return false;
     }
     return true;
 }
 
-bool QuantMatmulChecker::CheckMxScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim) const
+bool QuantMatmulChecker::CheckGroupedScaleMaxDim(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const
 {
-    // batch dim count alignment: scale removes MX fixed 3 dims, x removes last 2 dims
+    if (x1ScaleDim > GROUPED_SCALE_MAX_DIM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            apiName_, GetX1ScaleName().c_str(), FormatString("%zuD", x1ScaleDim).c_str(),
+            FormatString("when the quantization mode is %s, the shape dim of %s must be at most %zuD", quantMode,
+                         GetX1ScaleName().c_str(), GROUPED_SCALE_MAX_DIM)
+                .c_str());
+        return false;
+    }
+    if (x2ScaleDim > GROUPED_SCALE_MAX_DIM) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            apiName_, GetX2ScaleName().c_str(), FormatString("%zuD", x2ScaleDim).c_str(),
+            FormatString("when the quantization mode is %s, the shape dim of %s must be at most %zuD", quantMode,
+                         GetX2ScaleName().c_str(), GROUPED_SCALE_MAX_DIM)
+                .c_str());
+        return false;
+    }
+    return true;
+}
+
+bool QuantMatmulChecker::CheckGroupedScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim,
+                                                        const char* quantMode) const
+{
+    // batch dim count alignment: scale removes grouped fixed dims, x removes last 2 dims
     size_t x1DimNum = x1_->GetViewShape().GetDimNum();
     size_t x2DimNum = x2_->GetViewShape().GetDimNum();
-    size_t x1BatchDimNum = x1ScaleDim - MX_SCALE_DIM;
-    size_t x2BatchDimNum = x2ScaleDim - MX_SCALE_DIM;
+    size_t x1BatchDimNum = x1ScaleDim - GROUPED_SCALE_DIM;
+    size_t x2BatchDimNum = x2ScaleDim - GROUPED_SCALE_DIM;
     size_t x1InputBatchDimNum = (x1DimNum > MIN_DIM_NUM_ND) ? (x1DimNum - MIN_DIM_NUM_ND) : 0;
     size_t x2InputBatchDimNum = (x2DimNum > MIN_DIM_NUM_ND) ? (x2DimNum - MIN_DIM_NUM_ND) : 0;
     if (x1BatchDimNum != x1InputBatchDimNum) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, "pertokenBatchDimNum, x1BatchDimNum",
             FormatString("%zu, %zu", x1BatchDimNum, x1InputBatchDimNum).c_str(),
-            "when the quantization mode is mx, the batch dimension num of x1Scale must be equal to that of x1");
+            FormatString("when the quantization mode is %s, the batch dimension num of x1Scale must be equal to "
+                         "that of x1",
+                         quantMode)
+                .c_str());
         return false;
     }
     if (x2BatchDimNum != x2InputBatchDimNum) {
         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
             apiName_, "scaleBatchDimNum, x2BatchDimNum",
             FormatString("%zu, %zu", x2BatchDimNum, x2InputBatchDimNum).c_str(),
-            "when the quantization mode is mx, the batch dimension num of x2Scale must be equal to that of x2");
+            FormatString("when the quantization mode is %s, the batch dimension num of x2Scale must be equal to "
+                         "that of x2",
+                         quantMode)
+                .c_str());
         return false;
     }
     // per-batch dim value match
@@ -1190,7 +1234,10 @@ bool QuantMatmulChecker::CheckMxScaleBatchDimMatch(size_t x1ScaleDim, size_t x2S
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                 apiName_, "dimIndex, x1Batch, pertokenBatch",
                 FormatString("%zu, %ld, %ld", i, x1Shape.GetDim(i), x1ScaleShape.GetDim(i)).c_str(),
-                "when the quantization mode is mx, the batch dimension of x1Scale must be equal to that of x1");
+                FormatString("when the quantization mode is %s, the batch dimension of x1Scale must be equal to "
+                             "that of x1",
+                             quantMode)
+                    .c_str());
             return false;
         }
     }
@@ -1199,124 +1246,25 @@ bool QuantMatmulChecker::CheckMxScaleBatchDimMatch(size_t x1ScaleDim, size_t x2S
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                 apiName_, "dimIndex, x2Batch, scaleBatch",
                 FormatString("%zu, %ld, %ld", i, x2Shape.GetDim(i), x2ScaleShape.GetDim(i)).c_str(),
-                "when the quantization mode is mx, the batch dimension of x2Scale must be equal to that of x2");
+                FormatString("when the quantization mode is %s, the batch dimension of x2Scale must be equal to "
+                             "that of x2",
+                             quantMode)
+                    .c_str());
             return false;
         }
     }
     return true;
 }
 
-bool QuantMatmulChecker::CheckMxScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim) const
+bool QuantMatmulChecker::CheckGroupedScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const
 {
-    if (!CheckMxScaleMinDim(x1ScaleDim, x2ScaleDim)) {
+    if (!CheckGroupedScaleMinDim(x1ScaleDim, x2ScaleDim, quantMode)) {
         return false;
     }
-    if (!CheckMxScaleBatchDimMatch(x1ScaleDim, x2ScaleDim)) {
+    if (!CheckGroupedScaleMaxDim(x1ScaleDim, x2ScaleDim, quantMode)) {
         return false;
     }
-    return true;
-}
-
-bool QuantMatmulChecker::CheckHif4ScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim) const
-{
-    if (x1ScaleDim < HIFP4_SCALE_DIM) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            apiName_, GetX1ScaleName().c_str(), FormatString("%zuD", x1ScaleDim).c_str(),
-            FormatString("when the quantization mode is hif4, the shape dim of %s must be at least %zuD",
-                         GetX1ScaleName().c_str(), HIFP4_SCALE_DIM)
-                .c_str());
-        return false;
-    }
-    if (x2ScaleDim < HIFP4_SCALE_DIM) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            apiName_, GetX2ScaleName().c_str(), FormatString("%zuD", x2ScaleDim).c_str(),
-            FormatString("when the quantization mode is hif4, the shape dim of %s must be at least %zuD",
-                         GetX2ScaleName().c_str(), HIFP4_SCALE_DIM)
-                .c_str());
-        return false;
-    }
-    return true;
-}
-
-bool QuantMatmulChecker::CheckHif4ScaleMaxDim(size_t x1ScaleDim, size_t x2ScaleDim) const
-{
-    if (x1ScaleDim > HIFP4_SCALE_MAX_DIM) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            apiName_, GetX1ScaleName().c_str(), FormatString("%zuD", x1ScaleDim).c_str(),
-            FormatString("when the quantization mode is hif4, the shape dim of %s must be at most %zuD",
-                         GetX1ScaleName().c_str(), HIFP4_SCALE_MAX_DIM)
-                .c_str());
-        return false;
-    }
-    if (x2ScaleDim > HIFP4_SCALE_MAX_DIM) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-            apiName_, GetX2ScaleName().c_str(), FormatString("%zuD", x2ScaleDim).c_str(),
-            FormatString("when the quantization mode is hif4, the shape dim of %s must be at most %zuD",
-                         GetX2ScaleName().c_str(), HIFP4_SCALE_MAX_DIM)
-                .c_str());
-        return false;
-    }
-    return true;
-}
-
-bool QuantMatmulChecker::CheckHif4ScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim) const
-{
-    // batch dim count alignment: scale removes hif4 fixed 3 dims, x removes last 2 dims
-    size_t x1DimNum = x1_->GetViewShape().GetDimNum();
-    size_t x2DimNum = x2_->GetViewShape().GetDimNum();
-    size_t x1BatchDimNum = x1ScaleDim - HIFP4_SCALE_DIM;
-    size_t x2BatchDimNum = x2ScaleDim - HIFP4_SCALE_DIM;
-    size_t x1InputBatchDimNum = (x1DimNum > MIN_DIM_NUM_ND) ? (x1DimNum - MIN_DIM_NUM_ND) : 0;
-    size_t x2InputBatchDimNum = (x2DimNum > MIN_DIM_NUM_ND) ? (x2DimNum - MIN_DIM_NUM_ND) : 0;
-    if (x1BatchDimNum != x1InputBatchDimNum) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_, "pertokenBatchDimNum, x1BatchDimNum",
-            FormatString("%zu, %zu", x1BatchDimNum, x1InputBatchDimNum).c_str(),
-            "when the quantization mode is hif4, the batch dimension num of x1Scale must be equal to that of x1");
-        return false;
-    }
-    if (x2BatchDimNum != x2InputBatchDimNum) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-            apiName_, "scaleBatchDimNum, x2BatchDimNum",
-            FormatString("%zu, %zu", x2BatchDimNum, x2InputBatchDimNum).c_str(),
-            "when the quantization mode is hif4, the batch dimension num of x2Scale must be equal to that of x2");
-        return false;
-    }
-    // per-batch dim value match
-    const auto& x1Shape = x1_->GetViewShape();
-    const auto& x2Shape = x2_->GetViewShape();
-    const auto& x1ScaleShape = x1Scale_->GetViewShape();
-    const auto& x2ScaleShape = x2Scale_->GetViewShape();
-    for (size_t i = 0; i < x1BatchDimNum; ++i) {
-        if (x1ScaleShape.GetDim(i) != x1Shape.GetDim(i)) {
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                apiName_, "dimIndex, x1Batch, pertokenBatch",
-                FormatString("%zu, %ld, %ld", i, x1Shape.GetDim(i), x1ScaleShape.GetDim(i)).c_str(),
-                "when the quantization mode is hif4, the batch dimension of x1Scale must be equal to that of x1");
-            return false;
-        }
-    }
-    for (size_t i = 0; i < x2BatchDimNum; ++i) {
-        if (x2ScaleShape.GetDim(i) != x2Shape.GetDim(i)) {
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                apiName_, "dimIndex, x2Batch, scaleBatch",
-                FormatString("%zu, %ld, %ld", i, x2Shape.GetDim(i), x2ScaleShape.GetDim(i)).c_str(),
-                "when the quantization mode is hif4, the batch dimension of x2Scale must be equal to that of x2");
-            return false;
-        }
-    }
-    return true;
-}
-
-bool QuantMatmulChecker::CheckHif4ScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim) const
-{
-    if (!CheckHif4ScaleMinDim(x1ScaleDim, x2ScaleDim)) {
-        return false;
-    }
-    if (!CheckHif4ScaleMaxDim(x1ScaleDim, x2ScaleDim)) {
-        return false;
-    }
-    if (!CheckHif4ScaleBatchDimMatch(x1ScaleDim, x2ScaleDim)) {
+    if (!CheckGroupedScaleBatchDimMatch(x1ScaleDim, x2ScaleDim, quantMode)) {
         return false;
     }
     return true;
@@ -1359,9 +1307,9 @@ bool QuantMatmulChecker::CheckScaleDimRange() const
     auto x1ScaleDim = x1Scale_->GetViewShape().GetDimNum();
     auto x2ScaleDim = x2Scale_->GetViewShape().GetDimNum();
     if (IsMicroScaling(x1Scale_, x2Scale_)) {
-        CHECK_RET(CheckMxScaleDimRange(x1ScaleDim, x2ScaleDim), false);
+        CHECK_RET(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "mx"), false);
     } else if (IsHif4Input(x1_, x2_)) {
-        CHECK_RET(CheckHif4ScaleDimRange(x1ScaleDim, x2ScaleDim), false);
+        CHECK_RET(CheckGroupedScaleDimRange(x1ScaleDim, x2ScaleDim, "hif4"), false);
     } else if (IsA4W4PergroupNonSymmetric()) {
         CHECK_RET(OpCheckWrongDimension(interfaceType_, X1SCALE_NAME, x1Scale_, 2UL, apiName_), false);
         CHECK_RET(OpCheckWrongDimension(interfaceType_, X2SCALE_NAME, x2Scale_, 2UL, apiName_), false);
@@ -1460,13 +1408,14 @@ bool QuantMatmulChecker::CheckWeightNzAbDtypes() const
     if (!(x1_->GetDataType() == op::DataType::DT_INT8 || IsHif8Input(x1_, x2_) ||
           (x1_->GetDataType() == op::DataType::DT_FLOAT8_E4M3FN &&
            x2_->GetDataType() == op::DataType::DT_FLOAT8_E4M3FN) ||
-          (x1_->GetDataType() == op::DataType::DT_FLOAT4_E2M1 && x2_->GetDataType() == op::DataType::DT_FLOAT4_E2M1))) {
+          (x1_->GetDataType() == op::DataType::DT_FLOAT4_E2M1 && x2_->GetDataType() == op::DataType::DT_FLOAT4_E2M1) ||
+          IsHif4Input(x1_, x2_))) {
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(apiName_, "x1, x2",
                                                FormatString("%s, %s", op::ToString(x1_->GetDataType()).GetString(),
                                                             op::ToString(x2_->GetDataType()).GetString())
                                                    .c_str(),
                                                "when the format of x2 is FRACTAL_NZ, the dtypes of x1 and x2 must be "
-                                               "INT8/HIFLOAT8/FLOAT8_E4M3FN/FLOAT4_E2M1");
+                                               "INT8/HIFLOAT8/FLOAT8_E4M3FN/FLOAT4_E2M1/HIFLOAT4");
         return false;
     }
     return true;
@@ -1500,6 +1449,21 @@ bool QuantMatmulChecker::CheckWeightNzDtype4Fp8E4M3() const
             "FLOAT8_E8M0 for mx quantization, or both be FLOAT for G-B/B-B/K-C/K-T quantization, or x1Scale must be "
             "null "
             "and x2Scale must exist and its dtype must be UINT64/INT64");
+        return false;
+    }
+    return true;
+}
+
+bool QuantMatmulChecker::CheckWeightNzDtype4Hif4() const
+{
+    if (!IsHif4Scale(x1Scale_, x2Scale_)) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            apiName_, FormatString("%s, %s", GetX1ScaleName().c_str(), GetX2ScaleName().c_str()).c_str(),
+            FormatString("%s, %s", x1Scale_ == nullptr ? "null" : op::ToString(x1Scale_->GetDataType()).GetString(),
+                         x2Scale_ == nullptr ? "null" : op::ToString(x2Scale_->GetDataType()).GetString())
+                .c_str(),
+            "when the format of x2 is FRACTAL_NZ and input dtype is HIFLOAT4, the dtypes of x1Scale and x2Scale "
+            "must be HIFLOAT4_SCALE");
         return false;
     }
     return true;
@@ -1572,6 +1536,10 @@ bool QuantMatmulChecker::CheckDtype4WeightNz() const
 
     if (IsHif8Input(x1_, x2_)) {
         return CheckWeightNzDtype4Hifloat8();
+    }
+
+    if (IsHif4Input(x1_, x2_)) {
+        return CheckWeightNzDtype4Hif4();
     }
 
     if (x1_->GetDataType() == op::DataType::DT_FLOAT4_E2M1 && x2_->GetDataType() == op::DataType::DT_FLOAT4_E2M1) {
@@ -2125,9 +2093,7 @@ bool QuantMatmulChecker::CheckHif4Scaling() const
     }
 
     if (bias_ != nullptr) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName_, GetInputName(BIAS_NAME, interfaceType_).c_str(), "not null",
-                                              "when x1 and x2 are HIFLOAT4, bias must be null");
-        return false;
+        CHECK_RET(OpCheckDtypeNotMatch(interfaceType_, BIAS_NAME, bias_, op::DataType::DT_FLOAT, apiName_), false);
     }
     CHECK_RET(OpCheckDtypeNotSupport(interfaceType_, OUT_NAME, out_, HIFP4_OUT_TYPE_SUPPORT_LIST, apiName_), false);
     if (x2Offset_ != nullptr) {

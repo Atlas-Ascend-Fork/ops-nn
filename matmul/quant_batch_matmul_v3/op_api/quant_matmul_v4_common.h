@@ -140,6 +140,14 @@ static inline bool isMx(const aclTensor* scale)
     return scale->GetDataType() == op::DataType::DT_FLOAT8_E8M0;
 }
 
+static inline bool isHif4(const aclTensor* scale)
+{
+    if (scale == nullptr) {
+        return false;
+    }
+    return scale->GetDataType() == Ops::NN::DT_HIFLOAT4_SCALE;
+}
+
 static inline bool isA8W4Msd(const aclTensor* x1, const aclTensor* x2, const aclTensor* scale,
                              const aclTensor* pertokenScale)
 {

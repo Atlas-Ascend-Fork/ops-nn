@@ -19,7 +19,6 @@
 #include "platform/platform_infos_def.h"
 #include "quant_batch_matmul_v3_checker.h"
 #include "quant_batch_matmul_v3_checker_for_mmads8s4.h"
-#include "quant_batch_matmul_v3_checker_arch_9201.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 namespace optiling {
@@ -323,10 +322,11 @@ bool QuantBatchMatMulV3TilingUtil::CheckDtype(gert::TilingContext* context, cons
 {
     switch (compileInfo.npuArch) {
         case Ops::Base::DAV_3510:
-            return CheckDtypeWithChecker<QuantBatchMatmulV3Checker>(context, inputParams);
         case Ops::Base::DAV_9201:
-        case Ops::Base::DAV_9202:
-            return CheckDtypeWithChecker<QuantBatchMatmulV3CheckerArch9201>(context, inputParams);
+        case Ops::Base::DAV_9202: {
+            QuantBatchMatmulV3Checker checker(context, inputParams, compileInfo.npuArch);
+            return checker.CheckDtype();
+        }
         case NpuArch::DAV_RESV:
             return CheckDtypeWithChecker<QuantBatchMatmulV3Checker4MmadS8S4>(context, inputParams);
         default:
@@ -345,12 +345,11 @@ bool QuantBatchMatMulV3TilingUtil::CheckShape(gert::TilingContext* context, cons
 {
     switch (compileInfo.npuArch) {
         case Ops::Base::DAV_3510:
-            return CheckShapeWithChecker<QuantBatchMatmulV3Checker>(context, inputParams, mandatoryShape, biasShape,
-                                                                    pertokenShape, dimValueOfMKN);
         case Ops::Base::DAV_9201:
-        case Ops::Base::DAV_9202:
-            return CheckShapeWithChecker<QuantBatchMatmulV3CheckerArch9201>(context, inputParams, mandatoryShape,
-                                                                            biasShape, pertokenShape, dimValueOfMKN);
+        case Ops::Base::DAV_9202: {
+            QuantBatchMatmulV3Checker checker(context, inputParams, compileInfo.npuArch);
+            return checker.CheckShape(mandatoryShape, biasShape, pertokenShape, dimValueOfMKN);
+        }
         case NpuArch::DAV_RESV:
             return CheckShapeWithChecker<QuantBatchMatmulV3Checker4MmadS8S4>(context, inputParams, mandatoryShape,
                                                                              biasShape, pertokenShape, dimValueOfMKN);

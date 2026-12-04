@@ -340,6 +340,10 @@ TEST_P(l2_QuantBatchMatmulWeightNz_test, QuantBatchMatmulWeightNzFromCsv)
     std::unique_ptr<op::NpuArchManager> archManager;
     if (param.arch == "DAV_3510") {
         archManager = std::make_unique<op::NpuArchManager>(Ops::Base::DAV_3510);
+    } else if (param.arch == "DAV_9201") {
+        archManager = std::make_unique<op::NpuArchManager>(Ops::Base::DAV_9201);
+    } else if (param.arch == "DAV_9202") {
+        archManager = std::make_unique<op::NpuArchManager>(Ops::Base::DAV_9202);
     }
 
     const aclnnStatus aclRet = RunCaseWithMask(param);
@@ -466,6 +470,65 @@ TEST(QuantBatchMatmulWeightNzEmptyTensor, RejectsZeroKWithNonEmptyOutput)
         OUTPUT(outDesc));
     uint64_t workspaceSize = 0;
     EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST(QuantBatchMatmulWeightNzEmptyTensor, Arch92Hif4ZeroMReturnsEmptyOutputWithoutWorkspace)
+{
+    for (const auto arch : {Ops::Base::DAV_9201, Ops::Base::DAV_9202}) {
+        SCOPED_TRACE(static_cast<int>(arch));
+        op::NpuArchManager archManager(arch);
+        TensorDesc x1Desc({0, 256}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+        TensorDesc x2Desc({256, 32}, ACL_HIFLOAT4, ACL_FORMAT_FRACTAL_NZ, {}, 0, {1, 16, 16, 64});
+        TensorDesc x1ScaleDesc({0, 4, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc x2ScaleDesc({4, 32, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc outDesc({0, 32}, ACL_BF16, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, x1ScaleDesc, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  false, false, 4295032896LL),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 1;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0U);
+    }
+}
+
+TEST(QuantBatchMatmulWeightNzEmptyTensor, Arch92Hif4ZeroNReturnsEmptyOutputWithoutWorkspace)
+{
+    for (const auto arch : {Ops::Base::DAV_9201, Ops::Base::DAV_9202}) {
+        SCOPED_TRACE(static_cast<int>(arch));
+        op::NpuArchManager archManager(arch);
+        TensorDesc x1Desc({4, 256}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+        TensorDesc x2Desc({256, 0}, ACL_HIFLOAT4, ACL_FORMAT_FRACTAL_NZ, {}, 0, {0, 16, 16, 64});
+        TensorDesc x1ScaleDesc({4, 4, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc x2ScaleDesc({4, 0, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc outDesc({4, 0}, ACL_BF16, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, x1ScaleDesc, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  false, false, 4295032896LL),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 1;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0U);
+    }
+}
+
+TEST(QuantBatchMatmulWeightNzEmptyTensor, Arch92Hif4RejectsZeroK)
+{
+    for (const auto arch : {Ops::Base::DAV_9201, Ops::Base::DAV_9202}) {
+        SCOPED_TRACE(static_cast<int>(arch));
+        op::NpuArchManager archManager(arch);
+        TensorDesc x1Desc({4, 0}, ACL_HIFLOAT4, ACL_FORMAT_ND);
+        TensorDesc x2Desc({0, 64}, ACL_HIFLOAT4, ACL_FORMAT_FRACTAL_NZ, {}, 0, {1, 0, 16, 64});
+        TensorDesc x1ScaleDesc({4, 0, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc x2ScaleDesc({0, 64, 1}, ACL_HIFLOAT4_SCALE, ACL_FORMAT_ND);
+        TensorDesc outDesc({4, 64}, ACL_BF16, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnQuantMatmulWeightNz,
+                            INPUT(x1Desc, x2Desc, x1ScaleDesc, x2ScaleDesc, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  false, false, 4295032896LL),
+                            OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_NE(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
 }
 
 TEST(QuantBatchMatmulWeightNzScaleStorage, ModifyScaleStorageShapeNormal)

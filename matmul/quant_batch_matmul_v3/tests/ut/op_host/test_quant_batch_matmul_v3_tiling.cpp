@@ -87,6 +87,11 @@ static gert::Shape MakeHif4ScaleShape(int64_t batchDimNum, int64_t batchValue, i
     return shape;
 }
 
+static int64_t GetWeightNzC0(ge::DataType dtype)
+{
+    return (dtype == ge::DT_INT4 || dtype == ge::DT_FLOAT4_E2M1 || dtype == Ops::NN::DT_HIFLOAT4) ? 64 : 32;
+}
+
 static gert::Shape TransNd2Nz(const gert::Shape& inShape, int64_t c0 = 32)
 {
     gert::Shape outShape;
@@ -509,7 +514,9 @@ void QuantBatchMatmulV3TilingTestParam::Prepare(QuantBatchMatmulV3CompileInfo& c
     } else if (quantMode == 6) { // double per-tensor scale: x1Scale {1}, x2Scale {1}.
         pertokenShape.MutableStorageShape() = gert::Shape({1});
         scaleShape.MutableStorageShape() = gert::Shape({1});
-    } else if (quantMode == 8) { // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
+    } else if (quantMode == 8 || quantMode == 9) {
+        // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
+        // quantMode 9 keeps group_size = 0 so the defaulting path is exercised.
         const int64_t groups = ops::CeilDiv<int64_t>(k, 64);
         // Batch HIF4 keeps x1Dim - 2 / x2Dim - 2 leading batch dims before the logical scale axes.
         const int64_t pertokenBatchDimNum = x1Dim > 2 ? x1Dim - 2 : 0;
@@ -528,13 +535,13 @@ void QuantBatchMatmulV3TilingTestParam::Prepare(QuantBatchMatmulV3CompileInfo& c
     biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
     pertokenShape.MutableOriginShape() = pertokenShape.MutableStorageShape();
     if (fmapNz) {
-        x1Shape.MutableStorageShape() = TransNd2Nz(x1Shape.MutableOriginShape(), x1Dtype == ge::DT_INT4 ? 64 : 32);
+        x1Shape.MutableStorageShape() = TransNd2Nz(x1Shape.MutableOriginShape(), GetWeightNzC0(x1Dtype));
     } else {
         x1Shape.MutableStorageShape() = x1Shape.MutableOriginShape();
     }
 
     if (weightNz) {
-        x2Shape.MutableStorageShape() = TransNd2Nz(x2Shape.MutableOriginShape(), x2Dtype == ge::DT_INT4 ? 64 : 32);
+        x2Shape.MutableStorageShape() = TransNd2Nz(x2Shape.MutableOriginShape(), GetWeightNzC0(x2Dtype));
     } else {
         x2Shape.MutableStorageShape() = x2Shape.MutableOriginShape();
     }
@@ -759,7 +766,9 @@ void QuantBatchMatmulV3TilingTestParam::InvokeTilingFunc(QuantBatchMatmulV3Compi
     } else if (quantMode == 6) { // double per-tensor scale: x1Scale {1}, x2Scale {1}.
         pertokenShape.MutableStorageShape() = gert::Shape({1});
         scaleShape.MutableStorageShape() = gert::Shape({1});
-    } else if (quantMode == 8) { // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
+    } else if (quantMode == 8 || quantMode == 9) {
+        // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
+        // quantMode 9 keeps group_size = 0 so the defaulting path is exercised.
         const int64_t groups = ops::CeilDiv<int64_t>(k, 64);
         // Batch HIF4 keeps x1Dim - 2 / x2Dim - 2 leading batch dims before the logical scale axes.
         const int64_t pertokenBatchDimNum = x1Dim > 2 ? x1Dim - 2 : 0;
@@ -778,13 +787,13 @@ void QuantBatchMatmulV3TilingTestParam::InvokeTilingFunc(QuantBatchMatmulV3Compi
     biasShape.MutableOriginShape() = biasShape.MutableStorageShape();
     pertokenShape.MutableOriginShape() = pertokenShape.MutableStorageShape();
     if (fmapNz) {
-        x1Shape.MutableStorageShape() = TransNd2Nz(x1Shape.MutableOriginShape(), x1Dtype == ge::DT_INT4 ? 64 : 32);
+        x1Shape.MutableStorageShape() = TransNd2Nz(x1Shape.MutableOriginShape(), GetWeightNzC0(x1Dtype));
     } else {
         x1Shape.MutableStorageShape() = x1Shape.MutableOriginShape();
     }
 
     if (weightNz) {
-        x2Shape.MutableStorageShape() = TransNd2Nz(x2Shape.MutableOriginShape(), x2Dtype == ge::DT_INT4 ? 64 : 32);
+        x2Shape.MutableStorageShape() = TransNd2Nz(x2Shape.MutableOriginShape(), GetWeightNzC0(x2Dtype));
     } else {
         x2Shape.MutableStorageShape() = x2Shape.MutableOriginShape();
     }

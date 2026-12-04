@@ -169,7 +169,8 @@ namespace QuantBatchMatmulV3Arch35TilingKey {
 #endif
 
 #if defined(__CCE_AICORE__) && defined(FORMAT_X2) && defined(FORMAT_FRACTAL_NZ)
-#define QBMMV3_IS_NON_MX_WEIGHT_NZ_TPL (!QBMMV3_IS_MX_DTYPE_TPL && FORMAT_X2 == FORMAT_FRACTAL_NZ)
+#define QBMMV3_IS_NON_MX_WEIGHT_NZ_TPL \
+    (!QBMMV3_IS_MX_DTYPE_TPL && !QBMMV3_IS_HIF4_DTYPE_TPL && FORMAT_X2 == FORMAT_FRACTAL_NZ)
 #else
 #define QBMMV3_IS_NON_MX_WEIGHT_NZ_TPL false
 #endif

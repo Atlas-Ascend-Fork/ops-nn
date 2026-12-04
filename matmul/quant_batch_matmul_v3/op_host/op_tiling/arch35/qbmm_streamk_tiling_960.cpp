@@ -20,7 +20,7 @@
 #include "op_host/tiling_templates_registry.h"
 #include "error_util.h"
 #include "log/log.h"
-#include "quant_batch_matmul_v3_checker_arch_9201.h"
+#include "quant_batch_matmul_v3_checker.h"
 #include "quant_batch_matmul_v3_tiling_strategy.h"
 #include "base_block_calculator.h"
 #include "../quant_batch_matmul_v3_compile_info.h"
@@ -331,7 +331,7 @@ ge::graphStatus QBMMV3StreamKTiling960::GetShapeAttrsInfo()
 
 bool QBMMV3StreamKTiling960::CheckDtype() const
 {
-    QuantBatchMatmulV3CheckerArch9201 qmmV3Checker(context_, inputParams_);
+    QuantBatchMatmulV3Checker qmmV3Checker(context_, inputParams_, compileInfo_.npuArch);
     OP_TILING_CHECK(!qmmV3Checker.CheckDtype(), CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckDtype fail"),
                     return false);
     return true;
@@ -341,7 +341,7 @@ bool QBMMV3StreamKTiling960::CheckShape(const std::vector<gert::Shape*>& mandato
                                         const gert::StorageShape* biasShape, const gert::StorageShape* pertokenShape,
                                         const std::vector<int64_t>& dimValueOfMKN) const
 {
-    QuantBatchMatmulV3CheckerArch9201 qmmV3Checker(context_, inputParams_);
+    QuantBatchMatmulV3Checker qmmV3Checker(context_, inputParams_, compileInfo_.npuArch);
     OP_TILING_CHECK(!qmmV3Checker.CheckShape(mandatoryShape, biasShape, pertokenShape, dimValueOfMKN),
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckShape fail"), return false);
     return true;

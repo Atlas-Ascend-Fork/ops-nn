@@ -294,6 +294,8 @@ inline aclDataType ParseAclDataType(const std::string& value, aclDataType defaul
         {"ACL_FLOAT8_E5M2", ACL_FLOAT8_E5M2},
         {"ACL_FLOAT8_E8M0", ACL_FLOAT8_E8M0},
         {"ACL_FLOAT4_E2M1", ACL_FLOAT4_E2M1},
+        {"ACL_HIFLOAT4", ACL_HIFLOAT4},
+        {"ACL_HIFLOAT4_SCALE", ACL_HIFLOAT4_SCALE},
     };
     const auto it = kDtypeMap.find(Trim(value));
     if (it != kDtypeMap.end()) {

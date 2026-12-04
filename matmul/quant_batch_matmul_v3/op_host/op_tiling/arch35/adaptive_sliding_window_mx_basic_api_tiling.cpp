@@ -25,7 +25,7 @@
 #include "l1_tiling_data_calculator.h"
 #include "quant_batch_matmul_v3_tiling_strategy.h"
 #include "quant_batch_matmul_v3_tiling_util.h"
-#include "quant_batch_matmul_v3_checker_arch_9201.h"
+#include "quant_batch_matmul_v3_checker.h"
 
 namespace {
 constexpr uint32_t STEP_K_TWO = 2U;
@@ -171,7 +171,7 @@ bool AdaptiveSlidingWindowMXBasicAPITiling::CheckDtype() const
 {
     if (GetMxTilingCapabilities(compileInfo_.npuArch).useDedicatedChecker) {
         // tiling_util's arch switch has no DAV_9201/DAV_9202 case, so the MX checker is invoked directly here.
-        QuantBatchMatmulV3CheckerArch9201 checker(context_, inputParams_);
+        QuantBatchMatmulV3Checker checker(context_, inputParams_, compileInfo_.npuArch);
         return checker.CheckDtype();
     }
     return AdaptiveSlidingWindowTiling::CheckDtype();
@@ -183,7 +183,7 @@ bool AdaptiveSlidingWindowMXBasicAPITiling::CheckShape(const std::vector<gert::S
                                                        const std::vector<int64_t>& dimValueOfMKN) const
 {
     if (GetMxTilingCapabilities(compileInfo_.npuArch).useDedicatedChecker) {
-        QuantBatchMatmulV3CheckerArch9201 checker(context_, inputParams_);
+        QuantBatchMatmulV3Checker checker(context_, inputParams_, compileInfo_.npuArch);
         return checker.CheckShape(mandtoryShape, biasShape, pertokenShape, dimValueOfMKN);
     }
     return AdaptiveSlidingWindowTiling::CheckShape(mandtoryShape, biasShape, pertokenShape, dimValueOfMKN);

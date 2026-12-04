@@ -52,6 +52,37 @@ TEST(QuantBatchMatmulV3GraphInfer, RegistersShapeInference)
     EXPECT_NE(opImpl->infer_shape, nullptr);
 }
 
+gert::ContextHolder<gert::InferDataTypeContext> BuildHif4Context(const int64_t* dtype = nullptr)
+{
+    gert::OpInferDataTypeContextBuilder builder;
+    builder.OpType(kOpType).OpName("qbmmv3_infer_dtype_hif4");
+    builder.IONum(6, 1);
+    builder.InputTensorDesc(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(1, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(2, ge::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.InputTensorDesc(5, ge::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND);
+    builder.OutputTensorDesc(0, ge::FORMAT_ND, ge::FORMAT_ND);
+    if (dtype != nullptr) {
+        builder.AppendAttr(*dtype);
+    }
+    return builder.Build();
+}
+
+TEST(QuantBatchMatmulV3GraphInfer, AcceptsHif4InputsAndHif4Scale)
+{
+    for (int64_t dtype : {ge::DT_BF16, ge::DT_FLOAT16}) {
+        SCOPED_TRACE(static_cast<int32_t>(dtype));
+        auto holder = BuildHif4Context(&dtype);
+        auto* context = holder.GetContext();
+        ASSERT_NE(context, nullptr);
+        ASSERT_EQ(context->SetOutputDataType(0, kInitialOutputDtype), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(ops::InferDataTypeForQuantBatchMatmulV3(context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(context->GetOutputDataType(0), static_cast<ge::DataType>(dtype));
+    }
+}
+
 TEST(QuantBatchMatmulV3GraphInfer, RejectsNullContext)
 {
     EXPECT_EQ(ops::InferDataTypeForQuantBatchMatmulV3(nullptr), ge::GRAPH_FAILED);

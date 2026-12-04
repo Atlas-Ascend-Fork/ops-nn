@@ -48,6 +48,7 @@ private:
     bool CheckDtype4WeightNz() const;
     bool CheckWeightNzAbDtypes() const;
     bool CheckWeightNzDtype4Hifloat8() const;
+    bool CheckWeightNzDtype4Hif4() const;
     bool CheckWeightNzDtype4Fp4() const;
     bool CheckWeightNzDtype4Fp8E4M3() const;
     aclnnStatus CheckDtype() const;
@@ -70,13 +71,10 @@ private:
     bool CheckFormat() const;
     bool CheckShape() const;
     bool CheckScaleDimRange() const;
-    bool CheckMxScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckHif4ScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckMxScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckMxScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckHif4ScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckHif4ScaleMaxDim(size_t x1ScaleDim, size_t x2ScaleDim) const;
-    bool CheckHif4ScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim) const;
+    bool CheckGroupedScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const;
+    bool CheckGroupedScaleMinDim(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const;
+    bool CheckGroupedScaleMaxDim(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const;
+    bool CheckGroupedScaleBatchDimMatch(size_t x1ScaleDim, size_t x2ScaleDim, const char* quantMode) const;
     bool CheckNormalScaleDimRange(size_t x1ScaleDim, size_t x2ScaleDim) const;
     bool CheckGroupSize() const;
     bool CheckOutShape(bool twoDimMatmulCaseFlag, const std::vector<int64_t>& batchRecord) const;
@@ -88,9 +86,10 @@ private:
     bool CheckDimValuePerblock() const;
     bool CheckGroupSizeShape(uint64_t groupSizeM) const;
     bool CheckMXFP4FP8ParamsNDOrNZ() const;
-    bool CheckDimValueMicroScaling() const;
-    bool CheckDimValueHif4() const;
+    bool CheckDimValueGroupedScale(int64_t groupSize, int64_t scaleLastDim, bool scaleNzAware,
+                                   bool checkFp4ParamsForAllInputs, const char* quantMode) const;
     bool CheckShapeForWeightNz() const;
+    bool CheckWeightNzStorageShape(int64_t k0, int64_t inner, size_t minDimNum, size_t maxDimNum, bool perDim) const;
     bool CheckShapeInt4() const;
     bool CheckDtypeValidOnOnlyL0c2outForA4W4() const;
     bool CheckFormatInt4() const;

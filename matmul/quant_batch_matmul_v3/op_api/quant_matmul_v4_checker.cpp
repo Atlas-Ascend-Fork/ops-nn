@@ -421,7 +421,7 @@ bool CheckDimRange(const aclTensor* x1, const aclTensor* x2, const aclTensor* sc
     OP_CHECK_MIN_DIM(out, MIN_DIM_NUM_ND, return false);
     OP_CHECK_MAX_DIM(x1, MAX_DIM_NUM_ND, return false);
     OP_CHECK_MAX_DIM(out, MAX_DIM_NUM_ND, return false);
-    if (isMx(scale)) {
+    if (isMx(scale) || isHif4(scale)) {
         OP_CHECK_MIN_DIM(scale, MX_SCALE_DIM_NUM, return false);
         OP_CHECK_MAX_DIM(scale, MX_SCALE_MAX_DIM_NUM, return false);
     } else {

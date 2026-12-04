@@ -1266,7 +1266,7 @@ aclnnStatus aclnnQuantMatmulV5GetWorkspaceSize(const aclTensor* x1, const aclTen
                           groupSize),
                    DFX_OUT(out));
     OP_CHECK_COMM_INPUT(workspaceSize, executor);
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 || IsNpuArch92()) {
         OP_CHECK_NULL(x2, return ACLNN_ERR_PARAM_NULLPTR);
         OP_CHECK(
             x2Scale == nullptr || !IsScaleNzFormat(x2Scale),

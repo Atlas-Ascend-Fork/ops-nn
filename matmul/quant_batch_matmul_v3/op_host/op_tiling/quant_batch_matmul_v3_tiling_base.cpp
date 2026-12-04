@@ -249,6 +249,7 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeDtype()
     inputParams_.perTokenScaleDtype = pertokenScaleDesc != nullptr ? pertokenScaleDesc->GetDataType() :
                                                                      inputParams_.perTokenScaleDtype;
     auto biasDesc = context_->GetOptionalInputDesc(GetBiasIdx());
+    inputParams_.hasBias = biasDesc != nullptr;
     inputParams_.biasDtype = biasDesc != nullptr ? biasDesc->GetDataType() : ge::DT_INT32;
     inputParams_.cDtype = context_->GetOutputDesc(0)->GetDataType();
     isUbQuant_ = inputParams_.cDtype == ge::DT_BF16 || pertokenScaleDesc != nullptr;
@@ -362,6 +363,41 @@ but x1 dimension: %zu, x2 dimension: %zu",
 bool QuantBatchMatmulV3TilingBase::CheckStorageShape4WeightNz(const gert::Shape& x2StorageShape,
                                                               size_t& x2StorageDim) const
 {
+    if (IsHif4Scale()) {
+        // HIF4 NZ packs 64 four-bit elements in the inner axis (32 bytes), so C0 is fixed to 64.
+        OP_TILING_CHECK(
+            x2StorageShape[x2StorageDim - LAST_FIRST_DIM_INDEX] != WEIGHTNZ_STORAGE_LAST_DIM_64,
+            CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                                  "When format of x2 is FRACTAL_NZ and the dtype of x2 is HIFLOAT4, the last first "
+                                  "dim of x2 should be 64, actual is %ld.",
+                                  x2StorageShape[x2StorageDim - LAST_FIRST_DIM_INDEX]),
+            return false);
+        OP_TILING_CHECK(x2StorageShape[x2StorageDim - LAST_SECOND_DIM_INDEX] != WEIGHTNZ_STORAGE_PENULTIMATE_DIM,
+                        CUBE_INNER_ERR_REPORT(
+                            inputParams_.opName,
+                            "When format of x2 is FRACTAL_NZ, the last second dim of x2 should be 16, actual is %ld.",
+                            x2StorageShape[x2StorageDim - LAST_SECOND_DIM_INDEX]),
+                        return false);
+        const uint64_t innerDim = inputParams_.transB ? inputParams_.nSize : inputParams_.kSize;
+        const uint64_t outerDim = inputParams_.transB ? inputParams_.kSize : inputParams_.nSize;
+        const auto x2StorageLastThirdDim = static_cast<uint64_t>(x2StorageShape[x2StorageDim - LAST_THIRD_DIM_INDEX]);
+        const auto x2StorageLastFourthDim = static_cast<uint64_t>(x2StorageShape[x2StorageDim - LAST_FOURTH_DIM_INDEX]);
+        OP_TILING_CHECK(x2StorageLastThirdDim != ops::CeilDiv(innerDim, WEIGHTNZ_STORAGE_PENULTIMATE_DIM),
+                        CUBE_INNER_ERR_REPORT(
+                            inputParams_.opName,
+                            "When format of x2 is FRACTAL_NZ and the dtype of x2 is HIFLOAT4, the last third dim "
+                            "of x2 should be the inner axis [%lu] ceil div 16 = %lu, actual is %lu.",
+                            innerDim, ops::CeilDiv(innerDim, WEIGHTNZ_STORAGE_PENULTIMATE_DIM), x2StorageLastThirdDim),
+                        return false);
+        OP_TILING_CHECK(x2StorageLastFourthDim != ops::CeilDiv(outerDim, WEIGHTNZ_STORAGE_LAST_DIM_64),
+                        CUBE_INNER_ERR_REPORT(
+                            inputParams_.opName,
+                            "When format of x2 is FRACTAL_NZ and the dtype of x2 is HIFLOAT4, the last fourth dim "
+                            "of x2 should be the outer axis [%lu] ceil div 64 = %lu, actual is %lu.",
+                            outerDim, ops::CeilDiv(outerDim, WEIGHTNZ_STORAGE_LAST_DIM_64), x2StorageLastFourthDim),
+                        return false);
+        return true;
+    }
     std::set<uint64_t> weightStorageLastDims = {WEIGHTNZ_STORAGE_LAST_DIM_32, WEIGHTNZ_STORAGE_LAST_DIM_64};
     OP_TILING_CHECK(
         weightStorageLastDims.find(x2StorageShape[x2StorageDim - LAST_FIRST_DIM_INDEX]) == weightStorageLastDims.end(),

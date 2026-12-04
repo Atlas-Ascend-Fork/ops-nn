@@ -280,7 +280,8 @@ inline bool IsMxBasicApiCapable(const QuantBatchMatmulInfo& inputParams)
 
 inline bool IsHif4BasicApiCapable(const QuantBatchMatmulInfo& inputParams)
 {
-    return inputParams.isHif4PerGroup && inputParams.bFormat == ge::FORMAT_ND;
+    return inputParams.isHif4PerGroup &&
+           (inputParams.bFormat == ge::FORMAT_ND || inputParams.bFormat == ge::FORMAT_FRACTAL_NZ);
 }
 
 constexpr uint64_t GHZ_TO_MHZ = 1000UL;

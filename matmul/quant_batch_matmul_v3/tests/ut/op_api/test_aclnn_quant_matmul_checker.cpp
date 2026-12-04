@@ -255,6 +255,331 @@ TEST(QuantMatmulCheckerScaleNz, NullX2ScaleWithE8M0X1ScaleInFp4NzBranchReturnsCl
     EXPECT_EQ(checker.CheckParams(), ACLNN_ERR_PARAM_INVALID);
 }
 
+aclnnStatus CheckMxWeightNzStorage(const std::vector<int64_t>& storage, int64_t offset = 0)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto x1 = ::TensorDesc({16, 128}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND).ToAclType();
+    auto x2 = ::TensorDesc({128, 256}, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, offset, storage).ToAclType();
+    auto x1Scale = ::TensorDesc({16, 2, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND).ToAclType();
+    auto x2Scale = ::TensorDesc({2, 256, 2}, ACL_FLOAT8_E8M0, ACL_FORMAT_ND).ToAclType();
+    auto out = ::TensorDesc({16, 256}, ACL_BF16, ACL_FORMAT_ND).ToAclType();
+    const int64_t groupSize = (1LL << 32) | (1LL << 16) | 32;
+    const int64_t interfaceType = 5;
+    const TupleQuant quant{x1Scale.get(), x2Scale.get(), nullptr,   nullptr,      nullptr,
+                           nullptr,       nullptr,       groupSize, interfaceType};
+    op::QuantMatmulCheckerForUT checker({x1.get(), x2.get()}, quant, {false, false}, out.get(), true,
+                                        "QuantMatmulCheckerWeightNz");
+    checker.Init();
+    return checker.CheckParams();
+}
+
+TEST(QuantMatmulCheckerWeightNz, MxValidatesStorageShapePerDim)
+{
+    EXPECT_EQ(CheckMxWeightNzStorage({8, 8, 16, 32}), ACLNN_SUCCESS);
+    EXPECT_EQ(CheckMxWeightNzStorage({8, 8, 16, 64}), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({8, 8, 8, 32}), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({9, 8, 16, 32}), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({8, 7, 16, 32}), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({8, 8, 16, 32}, 1), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({32, 32, 32}), ACLNN_ERR_PARAM_INVALID);
+    EXPECT_EQ(CheckMxWeightNzStorage({1, 1, 1, 1, 1, 8, 8, 16, 32}), ACLNN_ERR_PARAM_INVALID);
+}
+
+struct MxWeightNzStorageCase {
+    std::vector<int64_t> x1Shape{16, 128};
+    std::vector<int64_t> x2Shape{128, 256};
+    std::vector<int64_t> x1ScaleShape{16, 2, 2};
+    std::vector<int64_t> x2ScaleShape{2, 256, 2};
+    std::vector<int64_t> outShape{16, 256};
+    std::vector<int64_t> storage{8, 8, 16, 32};
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    int64_t offset = 0;
+};
+
+aclnnStatus CheckMxWeightNzStorageCase(const MxWeightNzStorageCase& param)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto x1 = ::TensorDesc(param.x1Shape, ACL_FLOAT8_E4M3FN, ACL_FORMAT_ND).ToAclType();
+    auto x2 = ::TensorDesc(param.x2Shape, ACL_FLOAT8_E4M3FN, ACL_FORMAT_FRACTAL_NZ, {}, param.offset, param.storage)
+                  .ToAclType();
+    auto x1Scale = ::TensorDesc(param.x1ScaleShape, ACL_FLOAT8_E8M0, ACL_FORMAT_ND).ToAclType();
+    auto x2Scale = ::TensorDesc(param.x2ScaleShape, ACL_FLOAT8_E8M0, ACL_FORMAT_ND).ToAclType();
+    auto out = ::TensorDesc(param.outShape, ACL_BF16, ACL_FORMAT_ND).ToAclType();
+    const int64_t groupSize = (1LL << 32) | (1LL << 16) | 32;
+    const int64_t interfaceType = 5;
+    const TupleQuant quant{x1Scale.get(), x2Scale.get(), nullptr,   nullptr,      nullptr,
+                           nullptr,       nullptr,       groupSize, interfaceType};
+    op::QuantMatmulCheckerForUT checker({x1.get(), x2.get()}, quant, {param.transposeX1, param.transposeX2}, out.get(),
+                                        true, "QuantMatmulCheckerMxWeightNz");
+    checker.Init();
+    return checker.CheckParams();
+}
+
+TEST(QuantMatmulCheckerWeightNz, MxValidatesStorageShapePerDimWithTranspose)
+{
+    MxWeightNzStorageCase param;
+    param.x2Shape = {256, 128};
+    param.x2ScaleShape = {256, 2, 2};
+    param.transposeX2 = true;
+    param.storage = {4, 16, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_SUCCESS);
+    param.storage = {4, 15, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {3, 16, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {4, 16, 8, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {4, 16, 16, 16};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {4, 16, 16, 32};
+    param.offset = 1;
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerWeightNz, MxValidatesStorageShapePerDimWithBatch)
+{
+    MxWeightNzStorageCase param;
+    param.x1Shape = {2, 16, 128};
+    param.x2Shape = {2, 128, 256};
+    param.x1ScaleShape = {2, 16, 2, 2};
+    param.x2ScaleShape = {2, 2, 256, 2};
+    param.outShape = {2, 16, 256};
+    param.storage = {2, 8, 8, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_SUCCESS);
+    param.storage = {3, 8, 8, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {8, 8, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 8, 7, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 7, 8, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 8, 8, 8, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 8, 8, 16, 16};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerWeightNz, MxValidatesStorageShapePerDimWithBatchAndTranspose)
+{
+    MxWeightNzStorageCase param;
+    param.x1Shape = {2, 16, 128};
+    param.x2Shape = {2, 256, 128};
+    param.x1ScaleShape = {2, 16, 2, 2};
+    param.x2ScaleShape = {2, 256, 2, 2};
+    param.outShape = {2, 16, 256};
+    param.transposeX2 = true;
+    param.storage = {2, 4, 16, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_SUCCESS);
+    param.storage = {2, 3, 16, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 4, 15, 16, 32};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.storage = {2, 4, 16, 16, 16};
+    EXPECT_EQ(CheckMxWeightNzStorageCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+struct Hif4NzCheckerCase {
+    std::vector<int64_t> x1Shape{16, 256};
+    std::vector<int64_t> x2Shape{256, 32};
+    std::vector<int64_t> x2Storage{1, 16, 16, 64};
+    std::vector<int64_t> x1ScaleShape{16, 4, 1};
+    std::vector<int64_t> x2ScaleShape{4, 32, 1};
+    std::vector<int64_t> outShape{16, 32};
+    std::vector<int64_t> biasShape;
+    aclDataType biasType = ACL_FLOAT;
+    ge::DataType x1Dtype = Ops::NN::DT_HIFLOAT4;
+    ge::DataType x2Dtype = Ops::NN::DT_HIFLOAT4;
+    ge::DataType x1ScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    ge::DataType x2ScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    ge::DataType outDtype = ge::DT_BF16;
+    int64_t groupSize = 4295032896LL;
+    int64_t x2Offset = 0;
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    bool x1ScaleNull = false;
+    bool x2ScaleNull = false;
+};
+
+TensorPtr MakeHif4NzTensor(const std::vector<int64_t>& shape, ge::DataType dtype, aclFormat format,
+                           const std::vector<int64_t>& storage = {}, int64_t offset = 0)
+{
+    aclDataType aclType = ACL_INT8;
+    if (dtype == ge::DT_FLOAT) {
+        aclType = ACL_FLOAT;
+    } else if (dtype == ge::DT_INT32) {
+        aclType = ACL_INT32;
+    } else if (dtype == ge::DT_FLOAT16) {
+        aclType = ACL_FLOAT16;
+    } else if (dtype == ge::DT_BF16) {
+        aclType = ACL_BF16;
+    }
+    auto tensor = ::TensorDesc(shape, aclType, format, {}, offset, storage).ToAclType();
+    if (dtype == Ops::NN::DT_HIFLOAT4 || dtype == Ops::NN::DT_HIFLOAT4_SCALE) {
+        tensor->SetDataType(dtype);
+    }
+    return tensor;
+}
+
+aclnnStatus CheckHif4NzCase(const Hif4NzCheckerCase& param)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_9201);
+    auto x1 = MakeHif4NzTensor(param.x1Shape, param.x1Dtype, ACL_FORMAT_ND);
+    auto x2 = MakeHif4NzTensor(param.x2Shape, param.x2Dtype, ACL_FORMAT_FRACTAL_NZ, param.x2Storage, param.x2Offset);
+    TensorPtr x1Scale(nullptr, [](aclTensor*) {});
+    TensorPtr x2Scale(nullptr, [](aclTensor*) {});
+    if (!param.x1ScaleNull) {
+        x1Scale = MakeHif4NzTensor(param.x1ScaleShape, param.x1ScaleDtype, ACL_FORMAT_ND);
+    }
+    if (!param.x2ScaleNull) {
+        x2Scale = MakeHif4NzTensor(param.x2ScaleShape, param.x2ScaleDtype, ACL_FORMAT_ND);
+    }
+    TensorPtr bias(nullptr, [](aclTensor*) {});
+    if (!param.biasShape.empty()) {
+        bias = ::TensorDesc(param.biasShape, param.biasType, ACL_FORMAT_ND).ToAclType();
+    }
+    auto out = MakeHif4NzTensor(param.outShape, param.outDtype, ACL_FORMAT_ND);
+    const int64_t interfaceType = 5;
+    const TupleQuant quant{x1Scale.get(), x2Scale.get(), nullptr,         nullptr,      nullptr,
+                           nullptr,       bias.get(),    param.groupSize, interfaceType};
+    op::QuantMatmulCheckerForUT checker({x1.get(), x2.get()}, quant, {param.transposeX1, param.transposeX2}, out.get(),
+                                        true, "QuantMatmulCheckerHif4Nz");
+    checker.Init();
+    return checker.CheckParams();
+}
+
+TEST(QuantMatmulCheckerHif4Nz, AcceptsValidStorageShapes)
+{
+    Hif4NzCheckerCase param;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_SUCCESS);
+
+    param.x2Shape = {32, 256};
+    param.x2Storage = {4, 2, 16, 64};
+    param.x2ScaleShape = {32, 4, 1};
+    param.transposeX2 = true;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_SUCCESS);
+
+    Hif4NzCheckerCase batched;
+    batched.x1Shape = {2, 16, 256};
+    batched.x2Shape = {2, 256, 32};
+    batched.x2Storage = {2, 1, 16, 16, 64};
+    batched.x1ScaleShape = {2, 16, 4, 1};
+    batched.x2ScaleShape = {2, 4, 32, 1};
+    batched.outShape = {2, 16, 32};
+    EXPECT_EQ(CheckHif4NzCase(batched), ACLNN_SUCCESS);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsInvalidStorageShapes)
+{
+    Hif4NzCheckerCase param;
+    param.x2Storage = {1, 16, 16, 32};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.x2Storage = {1, 16, 8, 64};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.x2Storage = {2, 16, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.x2Storage = {1, 15, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.x2Storage = {16, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.x2Storage = {1, 1, 1, 1, 1, 1, 16, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsBatchAndViewDimMismatch)
+{
+    Hif4NzCheckerCase batched;
+    batched.x1Shape = {2, 16, 256};
+    batched.x2Shape = {2, 256, 32};
+    batched.x1ScaleShape = {2, 16, 4, 1};
+    batched.x2ScaleShape = {2, 4, 32, 1};
+    batched.outShape = {2, 16, 32};
+    batched.x2Storage = {3, 1, 16, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(batched), ACLNN_ERR_PARAM_INVALID);
+
+    batched.x2Storage = {1, 16, 16, 64};
+    EXPECT_EQ(CheckHif4NzCase(batched), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsNonZeroViewOffset)
+{
+    Hif4NzCheckerCase param;
+    param.x2Offset = 1;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, AcceptsFloatBias)
+{
+    Hif4NzCheckerCase param;
+    param.biasShape = {32};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_SUCCESS);
+
+    Hif4NzCheckerCase batched;
+    batched.x1Shape = {2, 16, 256};
+    batched.x2Shape = {2, 256, 32};
+    batched.x2Storage = {2, 1, 16, 16, 64};
+    batched.x1ScaleShape = {2, 16, 4, 1};
+    batched.x2ScaleShape = {2, 4, 32, 1};
+    batched.outShape = {2, 16, 32};
+    batched.biasShape = {2, 1, 32};
+    EXPECT_EQ(CheckHif4NzCase(batched), ACLNN_SUCCESS);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsInvalidBias)
+{
+    Hif4NzCheckerCase param;
+    param.biasShape = {32};
+    param.biasType = ACL_INT32;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.biasType = ACL_FLOAT;
+    param.biasShape = {1, 32};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.biasShape = {31};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.biasShape = {1, 1, 32};
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsWrongScaleOrMixedPair)
+{
+    Hif4NzCheckerCase param;
+    param.x1ScaleDtype = ge::DT_FLOAT;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+
+    Hif4NzCheckerCase missingPertoken;
+    missingPertoken.x1ScaleNull = true;
+    EXPECT_EQ(CheckHif4NzCase(missingPertoken), ACLNN_ERR_PARAM_INVALID);
+
+    Hif4NzCheckerCase missingScale;
+    missingScale.x2ScaleNull = true;
+    EXPECT_EQ(CheckHif4NzCase(missingScale), ACLNN_ERR_PARAM_INVALID);
+
+    Hif4NzCheckerCase wrongX2Scale;
+    wrongX2Scale.x2ScaleDtype = ge::DT_FLOAT;
+    EXPECT_EQ(CheckHif4NzCase(wrongX2Scale), ACLNN_ERR_PARAM_INVALID);
+
+    Hif4NzCheckerCase mixedPair;
+    mixedPair.x1Dtype = ge::DT_INT8;
+    EXPECT_EQ(CheckHif4NzCase(mixedPair), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, RejectsInvalidGroupSize)
+{
+    Hif4NzCheckerCase param;
+    param.groupSize = 32;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+    param.groupSize = 128LL | (1LL << 16) | (1LL << 32);
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST(QuantMatmulCheckerHif4Nz, AcceptsFloat16Output)
+{
+    Hif4NzCheckerCase param;
+    param.outDtype = ge::DT_FLOAT16;
+    EXPECT_EQ(CheckHif4NzCase(param), ACLNN_SUCCESS);
+}
+
 TEST_P(QuantMatmulCheckerTest, ValidatesMetadataAndGroupInference)
 {
     const auto& param = GetParam();

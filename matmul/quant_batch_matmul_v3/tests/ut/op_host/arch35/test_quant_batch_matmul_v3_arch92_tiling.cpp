@@ -26,17 +26,26 @@
 #include "../test_quant_batch_matmul_v3_tiling.h"
 #include "../../../../op_kernel/arch35/quant_batch_matmul_v3_apt_tiling_key.h"
 #include "../../../../op_host/op_tiling/arch35/qbmm_streamk_tiling_960.h"
-#include "../../../../op_host/op_tiling/arch35/quant_batch_matmul_v3_checker_arch_9201.h"
+#include "../../../../op_host/op_tiling/arch35/quant_batch_matmul_v3_checker.h"
 #include "../../../../op_host/op_tiling/arch35/tiling_cost_evaluator.h"
 #include "../../../../op_host/op_tiling/arch35/l1_tiling_data_calculator.h"
 #include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_mx_basic_api_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/adaptive_sliding_window_perblock_basic_api_tiling.h"
 #include "../../../../op_host/op_tiling/arch35/quant_batch_matmul_v3_tiling_util.h"
+#include "../../../../op_host/op_tiling/quant_batch_matmul_v3_tiling_cache_key.h"
 #undef protected
 #undef private
 
 namespace optiling {
 namespace {
+constexpr uint64_t HIF4_GROUP_SIZE = 64UL;
+constexpr int64_t HIF4_SCALE_LAST_DIM = 1L;
+
+gert::ContinuousVector* ToContinuousVector(uint8_t* data)
+{
+    return static_cast<gert::ContinuousVector*>(static_cast<void*>(data));
+}
+
 TEST(QuantBatchMatmulV3Perblock960, KeepsFixedBlockAndTailWindowForBothArchitectures)
 {
     for (auto arch : {NpuArch::DAV_9201, NpuArch::DAV_9202}) {
@@ -754,41 +763,48 @@ TEST(QuantBatchMatmulV3Checker960, Hif4ScaleShapesRespectTransposeAndBroadcast)
     for (bool transpose : {false, true}) {
         SCOPED_TRACE(transpose);
         input.transA = input.transB = transpose;
-        QuantBatchMatmulV3CheckerArch9201 checker(nullptr, input);
+        QuantBatchMatmulV3Checker checker(nullptr, input, NpuArch::DAV_9201);
         gert::Shape scale = transpose ? gert::Shape({48, 3, 1}) : gert::Shape({3, 48, 1});
         gert::Shape token = transpose ? gert::Shape({3, 16, 1}) : gert::Shape({16, 3, 1});
         auto tokenStorage = MakeStorageShape(token);
-        EXPECT_TRUE(checker.Hif4ScaleShapeCheck(scale));
-        EXPECT_TRUE(checker.Hif4PertokenScaleShapeCheck(&tokenStorage));
+        EXPECT_TRUE(checker.CheckPerGroupScaleShapeCheck(scale, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
+        EXPECT_TRUE(
+            checker.CheckPerGroupPertokenScaleShapeCheck(&tokenStorage, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4"));
         for (const auto& broadcast : {gert::Shape({1, 3, 1}), gert::Shape({3, 1, 1})}) {
             auto storage = MakeStorageShape(broadcast);
-            EXPECT_TRUE(checker.Hif4ScaleShapeCheck(broadcast));
-            EXPECT_TRUE(checker.Hif4PertokenScaleShapeCheck(&storage));
+            EXPECT_TRUE(
+                checker.CheckPerGroupScaleShapeCheck(broadcast, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
+            EXPECT_TRUE(
+                checker.CheckPerGroupPertokenScaleShapeCheck(&storage, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4"));
         }
         for (const auto& broadcast : {gert::Shape({1, 48, 1}), gert::Shape({48, 1, 1})}) {
-            EXPECT_TRUE(checker.Hif4ScaleShapeCheck(broadcast));
+            EXPECT_TRUE(
+                checker.CheckPerGroupScaleShapeCheck(broadcast, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
         }
         for (const auto& broadcast : {gert::Shape({1, 16, 1}), gert::Shape({16, 1, 1})}) {
             auto storage = MakeStorageShape(broadcast);
-            EXPECT_TRUE(checker.Hif4PertokenScaleShapeCheck(&storage));
+            EXPECT_TRUE(
+                checker.CheckPerGroupPertokenScaleShapeCheck(&storage, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4"));
         }
         scale.SetDim(transpose ? 1 : 0, 2); // ceil(130/64) is three, not two.
-        EXPECT_FALSE(checker.Hif4ScaleShapeCheck(scale));
+        EXPECT_FALSE(checker.CheckPerGroupScaleShapeCheck(scale, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
         token.SetDim(transpose ? 0 : 1, 2);
         tokenStorage = MakeStorageShape(token);
-        EXPECT_FALSE(checker.Hif4PertokenScaleShapeCheck(&tokenStorage));
+        EXPECT_FALSE(
+            checker.CheckPerGroupPertokenScaleShapeCheck(&tokenStorage, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4"));
     }
 }
 
 TEST(QuantBatchMatmulV3Checker960, Hif4ScaleShapesRejectMalformedRankTailAndMn)
 {
-    QuantBatchMatmulV3CheckerArch9201 checker(nullptr, MakeHif4Info());
+    QuantBatchMatmulV3Checker checker(nullptr, MakeHif4Info(), NpuArch::DAV_9201);
     for (const auto& shape : {gert::Shape({3, 48}), gert::Shape({3, 48, 2}), gert::Shape({3, 47, 1})}) {
-        EXPECT_FALSE(checker.Hif4ScaleShapeCheck(shape));
+        EXPECT_FALSE(checker.CheckPerGroupScaleShapeCheck(shape, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
     }
     for (const auto& shape : {gert::Shape({16, 3}), gert::Shape({16, 3, 2}), gert::Shape({15, 3, 1})}) {
         auto storage = MakeStorageShape(shape);
-        EXPECT_FALSE(checker.Hif4PertokenScaleShapeCheck(&storage));
+        EXPECT_FALSE(
+            checker.CheckPerGroupPertokenScaleShapeCheck(&storage, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4"));
     }
 }
 
@@ -799,7 +815,7 @@ TEST(QuantBatchMatmulV3Checker960, Hif4GroupValidationRejectsMissingScaleAndWron
     const gert::StorageShape token({16, 3, 1}, {16, 3, 1});
     const gert::Shape x1Shape({16, 130});
     const gert::Shape x2Shape({130, 48});
-    QuantBatchMatmulV3CheckerArch9201 valid(nullptr, input);
+    QuantBatchMatmulV3Checker valid(nullptr, input, NpuArch::DAV_9201);
     EXPECT_TRUE(valid.CheckInputValidInHif4PerGroupMode(scale, &token, x1Shape, x2Shape, {130, 16, 130, 48}));
     EXPECT_FALSE(valid.CheckInputValidInHif4PerGroupMode(scale, nullptr, x1Shape, x2Shape, {130, 16, 130, 48}));
     for (int axis = 0; axis < 3; ++axis) {
@@ -813,7 +829,7 @@ TEST(QuantBatchMatmulV3Checker960, Hif4GroupValidationRejectsMissingScaleAndWron
         if (axis == 2) {
             invalid.groupSizeK = 32;
         }
-        QuantBatchMatmulV3CheckerArch9201 checker(nullptr, invalid);
+        QuantBatchMatmulV3Checker checker(nullptr, invalid, NpuArch::DAV_9201);
         EXPECT_FALSE(checker.CheckInputValidInHif4PerGroupMode(scale, &token, x1Shape, x2Shape, {130, 16, 130, 48}));
     }
     EXPECT_FALSE(valid.CheckInputValidInHif4PerGroupMode(scale, &token, x1Shape, x2Shape, {129, 16, 130, 48}));
@@ -851,13 +867,15 @@ TEST(QuantBatchMatmulV3Checker960, Hif4ScaleShapesAcceptBatchDimsUpToSevenD)
     for (bool transpose : {false, true}) {
         SCOPED_TRACE(transpose);
         input.transA = input.transB = transpose;
-        QuantBatchMatmulV3CheckerArch9201 checker(nullptr, input);
+        QuantBatchMatmulV3Checker checker(nullptr, input, NpuArch::DAV_9201);
         for (const auto& batch : batchDims) {
             gert::Shape scale = MakeHif4BatchShape(batch, transpose ? 48 : 3, transpose ? 3 : 48);
             gert::Shape token = MakeHif4BatchShape(batch, transpose ? 3 : 16, transpose ? 16 : 3);
             auto tokenStorage = MakeStorageShape(token);
-            EXPECT_TRUE(checker.Hif4ScaleShapeCheck(scale));
-            EXPECT_TRUE(checker.Hif4PertokenScaleShapeCheck(&tokenStorage));
+            EXPECT_TRUE(
+                checker.CheckPerGroupScaleShapeCheck(scale, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM, "hif4", false));
+            EXPECT_TRUE(checker.CheckPerGroupPertokenScaleShapeCheck(&tokenStorage, HIF4_GROUP_SIZE,
+                                                                     HIF4_SCALE_LAST_DIM, "hif4"));
             gert::Shape x1Shape = MakeHif4InputShape(batch, transpose ? 130 : 16, transpose ? 16 : 130);
             gert::Shape x2Shape = MakeHif4InputShape(batch, transpose ? 48 : 130, transpose ? 130 : 48);
             EXPECT_TRUE(
@@ -873,7 +891,7 @@ TEST(QuantBatchMatmulV3Checker960, Hif4BatchValidationRejectsMismatchedBatchDims
     const gert::StorageShape token({2, 16, 3, 1}, {2, 16, 3, 1});
     const gert::Shape x1Shape({2, 16, 130});
     const gert::Shape x2Shape({2, 130, 48});
-    QuantBatchMatmulV3CheckerArch9201 checker(nullptr, input);
+    QuantBatchMatmulV3Checker checker(nullptr, input, NpuArch::DAV_9201);
     EXPECT_TRUE(checker.CheckInputValidInHif4PerGroupMode(scale, &token, x1Shape, x2Shape, {130, 16, 130, 48}));
 
     const gert::StorageShape tokenExtraBatch({2, 2, 16, 3, 1}, {2, 2, 16, 3, 1});
@@ -889,6 +907,328 @@ TEST(QuantBatchMatmulV3Checker960, Hif4BatchValidationRejectsMismatchedBatchDims
     const gert::Shape scaleWrongBatch({3, 3, 48, 1});
     EXPECT_FALSE(
         checker.CheckInputValidInHif4PerGroupMode(scaleWrongBatch, &token, x1Shape, x2Shape, {130, 16, 130, 48}));
+}
+
+gert::Shape MakeHif4NzStorageShape(int64_t n, int64_t k, bool transB, int64_t c0 = 64)
+{
+    gert::Shape storage;
+    const int64_t outer = transB ? k : n;
+    const int64_t inner = transB ? n : k;
+    storage.AppendDim(ops::CeilDiv(outer, c0));
+    storage.AppendDim((inner + 15) / 16);
+    storage.AppendDim(16);
+    storage.AppendDim(c0);
+    return storage;
+}
+
+struct Hif4NzContextOptions {
+    int64_t m = 16;
+    int64_t n = 48;
+    int64_t k = 130;
+    bool transB = false;
+    bool hasBias = false;
+    bool hasPertoken = true;
+    ge::DataType biasDtype = ge::DT_FLOAT;
+    ge::DataType x1Dtype = Ops::NN::DT_HIFLOAT4;
+    ge::DataType x2Dtype = Ops::NN::DT_HIFLOAT4;
+    ge::DataType scaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    ge::DataType tokenDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    ge::DataType yDtype = ge::DT_BF16;
+    ge::Format x2Format = ge::FORMAT_FRACTAL_NZ;
+    gert::Shape x2Storage;
+};
+
+// Keeps every fake-context buffer alive so the tiling objects can outlive the builder call.
+class Hif4NzContext {
+public:
+    explicit Hif4NzContext(const Hif4NzContextOptions& opt)
+    {
+        platform_.Init();
+        rawTilingData_ = gert::TilingData::CreateCap(4096);
+        workspace_ = gert::ContinuousVector::Create<size_t>(1);
+        x1Shape_ = gert::StorageShape({opt.m, opt.k}, {opt.m, opt.k});
+        const gert::Shape x2Origin = opt.transB ? gert::Shape({opt.n, opt.k}) : gert::Shape({opt.k, opt.n});
+        x2Shape_.MutableOriginShape() = x2Origin;
+        x2Shape_.MutableStorageShape() = opt.x2Storage;
+        const int64_t groups = (opt.k + 63) / 64;
+        const gert::Shape scaleShape = opt.transB ? gert::Shape({opt.n, groups, 1}) : gert::Shape({groups, opt.n, 1});
+        scaleShape_.MutableOriginShape() = scaleShape;
+        scaleShape_.MutableStorageShape() = scaleShape;
+        const gert::Shape tokenShape({opt.m, groups, 1});
+        tokenShape_.MutableOriginShape() = tokenShape;
+        tokenShape_.MutableStorageShape() = tokenShape;
+        biasShape_ = gert::StorageShape({opt.n}, {opt.n});
+        outShape_ = gert::StorageShape({opt.m, opt.n}, {opt.m, opt.n});
+        holder_ = gert::TilingContextFaker()
+                      .SetOpType("QuantBatchMatmulV3")
+                      .NodeIoNum(6, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1})
+                      .InputShapes({&x1Shape_, &x2Shape_, &scaleShape_, nullptr, opt.hasBias ? &biasShape_ : nullptr,
+                                    opt.hasPertoken ? &tokenShape_ : nullptr})
+                      .OutputShapes({&outShape_})
+                      .NodeInputTd(0, opt.x1Dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, opt.x2Dtype, ge::FORMAT_ND, opt.x2Format)
+                      .NodeInputTd(2, opt.scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, opt.biasDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, opt.tokenDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, opt.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(opt.yDtype)},
+                                  {"transpose_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"transpose_x2", Ops::NN::AnyValue::CreateFrom<bool>(opt.transB)},
+                                  {"group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(4295032896LL)}})
+                      .PlatformInfo(&platform_)
+                      .CompileInfo(&compileInfo_)
+                      .TilingData(rawTilingData_.get())
+                      .Workspace(ToContinuousVector(workspace_.get()))
+                      .Build();
+    }
+
+    gert::TilingContext* Context() { return holder_.GetContext<gert::TilingContext>(); }
+
+private:
+    fe::PlatFormInfos platform_;
+    QuantBatchMatmulV3CompileInfo compileInfo_{};
+    std::unique_ptr<uint8_t[]> rawTilingData_;
+    std::unique_ptr<uint8_t[]> workspace_;
+    gert::StorageShape x1Shape_;
+    gert::StorageShape x2Shape_;
+    gert::StorageShape scaleShape_;
+    gert::StorageShape tokenShape_;
+    gert::StorageShape biasShape_;
+    gert::StorageShape outShape_;
+    gert::KernelRunContextHolder holder_;
+};
+
+void PrepareHif4NzInputParams(QuantBatchMatmulInfo& input, const Hif4NzContextOptions& opt)
+{
+    input.Reset();
+    input.opName = "QuantBatchMatmulV3Hif4Nz";
+    input.aDtype = opt.x1Dtype;
+    input.bDtype = opt.x2Dtype;
+    input.cDtype = opt.yDtype;
+    input.hasBias = opt.hasBias;
+    input.biasDtype = opt.biasDtype;
+    input.scaleDtype = opt.scaleDtype;
+    input.perTokenScaleDtype = opt.tokenDtype;
+    input.mSize = static_cast<uint64_t>(opt.m);
+    input.nSize = static_cast<uint64_t>(opt.n);
+    input.kSize = static_cast<uint64_t>(opt.k);
+    input.transB = opt.transB;
+    input.bFormat = opt.x2Format;
+    input.isHif4PerGroup = true;
+    input.groupSizeM = 1UL;
+    input.groupSizeN = 1UL;
+    input.groupSizeK = 64UL;
+}
+
+bool RunHif4NzStorageCheck(const gert::Shape& x2Storage, bool transB, int64_t n = 48, int64_t k = 130)
+{
+    Hif4NzContextOptions opt;
+    opt.transB = transB;
+    opt.n = n;
+    opt.k = k;
+    opt.x2Storage = x2Storage;
+    Hif4NzContext context(opt);
+    AdaptiveSlidingWindowMXBasicAPITiling tiling(context.Context());
+    PrepareHif4NzInputParams(tiling.inputParams_, opt);
+    tiling.compileInfo_.npuArch = NpuArch::DAV_9201;
+    tiling.compileInfo_.supportMmadS8S4 = true;
+    return tiling.CheckShape4WeightNz();
+}
+
+// U-F01/U-E01: HIF4 NZ storage layout is [.., ceil(outer/64), ceil(inner/16), 16, 64].
+TEST(QuantBatchMatmulV3Hif4Nz960, StorageShapeAcceptsC064ForBothTransposes)
+{
+    for (bool transB : {false, true}) {
+        SCOPED_TRACE(transB);
+        EXPECT_TRUE(RunHif4NzStorageCheck(MakeHif4NzStorageShape(48, 130, transB), transB));
+        EXPECT_TRUE(RunHif4NzStorageCheck(MakeHif4NzStorageShape(64, 64, transB), transB, 64, 64));
+        EXPECT_TRUE(RunHif4NzStorageCheck(MakeHif4NzStorageShape(16, 16, transB), transB, 16, 16));
+    }
+}
+
+TEST(QuantBatchMatmulV3Hif4Nz960, StorageShapeRejectsWrongC0PenultimateAndTailBlocks)
+{
+    for (bool transB : {false, true}) {
+        SCOPED_TRACE(transB);
+        for (int64_t c0 : {32, 16}) {
+            EXPECT_FALSE(RunHif4NzStorageCheck(MakeHif4NzStorageShape(48, 130, transB, c0), transB));
+        }
+        for (int64_t penultimate : {8, 32}) {
+            auto storage = MakeHif4NzStorageShape(48, 130, transB);
+            storage.SetDim(2, penultimate);
+            EXPECT_FALSE(RunHif4NzStorageCheck(storage, transB));
+        }
+        auto wrongThird = MakeHif4NzStorageShape(48, 130, transB);
+        wrongThird.SetDim(1, wrongThird.GetDim(1) + 1);
+        EXPECT_FALSE(RunHif4NzStorageCheck(wrongThird, transB));
+        auto wrongFourth = MakeHif4NzStorageShape(48, 130, transB);
+        wrongFourth.SetDim(0, wrongFourth.GetDim(0) + 1);
+        EXPECT_FALSE(RunHif4NzStorageCheck(wrongFourth, transB));
+    }
+    gert::Shape tooSmall({9, 9, 16});
+    EXPECT_FALSE(RunHif4NzStorageCheck(tooSmall, false));
+    gert::Shape tooLarge;
+    for (int64_t i = 0; i < 9; ++i) {
+        tooLarge.AppendDim(1);
+    }
+    EXPECT_FALSE(RunHif4NzStorageCheck(tooLarge, false));
+}
+
+// U-F02/U-E04: HIF4 NZ dtype/group gating in the host checker.
+TEST(QuantBatchMatmulV3Hif4Nz960, HostDtypeCheckAcceptsHif4NzAndRejectsWrongScaleOrPair)
+{
+    Hif4NzContextOptions opt;
+    opt.x2Storage = MakeHif4NzStorageShape(48, 130, false);
+    auto makeInput = [](ge::Format bFormat) {
+        auto input = MakeHif4Info();
+        input.bFormat = bFormat;
+        input.cDtype = ge::DT_BF16;
+        return input;
+    };
+    {
+        Hif4NzContext context(opt);
+        QuantBatchMatmulV3Checker checker(context.Context(), makeInput(ge::FORMAT_FRACTAL_NZ), NpuArch::DAV_9201);
+        EXPECT_TRUE(checker.CheckDtype());
+    }
+    {
+        auto badOpt = opt;
+        badOpt.scaleDtype = ge::DT_FLOAT;
+        Hif4NzContext context(badOpt);
+        auto input = makeInput(ge::FORMAT_FRACTAL_NZ);
+        input.scaleDtype = ge::DT_FLOAT;
+        QuantBatchMatmulV3Checker checker(context.Context(), input, NpuArch::DAV_9201);
+        EXPECT_FALSE(checker.CheckDtype());
+    }
+    {
+        auto badOpt = opt;
+        badOpt.x1Dtype = ge::DT_INT8;
+        Hif4NzContext context(badOpt);
+        auto input = makeInput(ge::FORMAT_FRACTAL_NZ);
+        input.aDtype = ge::DT_INT8;
+        QuantBatchMatmulV3Checker checker(context.Context(), input, NpuArch::DAV_9201);
+        EXPECT_FALSE(checker.CheckDtype());
+    }
+    {
+        auto noTokenOpt = opt;
+        noTokenOpt.hasPertoken = false;
+        Hif4NzContext context(noTokenOpt);
+        QuantBatchMatmulV3Checker checker(context.Context(), makeInput(ge::FORMAT_FRACTAL_NZ), NpuArch::DAV_9201);
+        EXPECT_FALSE(checker.CheckDtype());
+    }
+}
+
+TEST(QuantBatchMatmulV3Hif4Nz960, HostDtypeCheckAcceptsFp16Output)
+{
+    Hif4NzContextOptions opt;
+    opt.x2Storage = MakeHif4NzStorageShape(48, 130, false);
+    opt.yDtype = ge::DT_FLOAT16;
+    Hif4NzContext context(opt);
+    auto input = MakeHif4Info();
+    input.bFormat = ge::FORMAT_FRACTAL_NZ;
+    input.cDtype = ge::DT_FLOAT16;
+    QuantBatchMatmulV3Checker checker(context.Context(), input, NpuArch::DAV_9201);
+    EXPECT_TRUE(checker.CheckDtype());
+}
+
+// U-F03/U-E03: HIF4 now accepts a FLOAT bias and still rejects other bias dtypes.
+TEST(QuantBatchMatmulV3Checker960, Hif4BiasAcceptsFloatForNdAndNzAndRejectsOtherDtypes)
+{
+    for (bool weightNz : {false, true}) {
+        SCOPED_TRACE(weightNz);
+        auto input = MakeHif4Info();
+        input.bFormat = weightNz ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND;
+        input.hasBias = true;
+        input.biasDtype = ge::DT_FLOAT;
+        QuantBatchMatmulV3Checker checker(nullptr, input, NpuArch::DAV_9201);
+        EXPECT_TRUE(checker.CheckBiasDtype());
+        for (ge::DataType biasDtype : {ge::DT_INT32, ge::DT_BF16, ge::DT_FLOAT16}) {
+            auto invalid = input;
+            invalid.biasDtype = biasDtype;
+            QuantBatchMatmulV3Checker invalidChecker(nullptr, invalid, NpuArch::DAV_9201);
+            EXPECT_FALSE(invalidChecker.CheckBiasDtype());
+        }
+    }
+}
+
+// U-F04: switching x2 to NZ must not change the HIF4 scale layout checks.
+TEST(QuantBatchMatmulV3Checker960, Hif4ScaleLayoutIsIndependentOfWeightNz)
+{
+    for (bool weightNz : {false, true}) {
+        SCOPED_TRACE(weightNz);
+        auto input = MakeHif4Info();
+        input.bFormat = weightNz ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND;
+        for (bool transpose : {false, true}) {
+            input.transA = input.transB = transpose;
+            QuantBatchMatmulV3Checker transposedChecker(nullptr, input, NpuArch::DAV_9201);
+            const gert::Shape scale = transpose ? gert::Shape({48, 3, 1}) : gert::Shape({3, 48, 1});
+            const gert::Shape token = transpose ? gert::Shape({3, 16, 1}) : gert::Shape({16, 3, 1});
+            auto tokenStorage = MakeStorageShape(token);
+            EXPECT_TRUE(transposedChecker.CheckPerGroupScaleShapeCheck(scale, HIF4_GROUP_SIZE, HIF4_SCALE_LAST_DIM,
+                                                                       "hif4", false));
+            EXPECT_TRUE(transposedChecker.CheckPerGroupPertokenScaleShapeCheck(&tokenStorage, HIF4_GROUP_SIZE,
+                                                                               HIF4_SCALE_LAST_DIM, "hif4"));
+        }
+    }
+}
+
+// U-F07: bias reaches the tiling data fields consumed by the kernel.
+TEST(QuantBatchMatmulV3Hif4Nz960, TilingDataCarriesBiasDtypeAndThreeDimFlag)
+{
+    QuantBatchMatmulInfo info;
+    info.Reset();
+    info.hasBias = true;
+    info.biasDtype = ge::DT_FLOAT;
+    info.batchBias = 2UL;
+    DequantBmm::QuantBatchMatmulV3TilingDataParams batched{};
+    QuantBatchMatMulV3TilingUtil::SetCommonTilingData(info, batched);
+    EXPECT_EQ(batched.params.biasDtype, static_cast<uint32_t>(ge::DT_FLOAT));
+    EXPECT_EQ(batched.params.biasThreeDim, 1U);
+    info.batchBias = 1UL;
+    DequantBmm::QuantBatchMatmulV3TilingDataParams broadcast{};
+    QuantBatchMatMulV3TilingUtil::SetCommonTilingData(info, broadcast);
+    EXPECT_EQ(broadcast.params.biasThreeDim, 0U);
+}
+
+// U-F08: the tiling cache key already distinguishes ND/NZ, bias presence and bias shape.
+TEST(QuantBatchMatmulV3Hif4Nz960, TilingCacheKeySeparatesFormatBiasAndBiasShape)
+{
+    QuantBatchMatmulInfo info;
+    info.Reset();
+    info.aDtype = info.bDtype = Ops::NN::DT_HIFLOAT4;
+    info.scaleDtype = info.perTokenScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    info.mSize = 16;
+    info.nSize = 48;
+    info.kSize = 130;
+    info.isHif4PerGroup = true;
+    Ops::NN::Optiling::AiCoreParams aicore{};
+    QuantBatchMatmulV3HashInput nd(info, aicore);
+    EXPECT_EQ(nd.bitField.bFormatNd, 1U);
+    EXPECT_EQ(nd.bitField.hasBias, 0U);
+
+    auto nzInfo = info;
+    nzInfo.bFormat = ge::FORMAT_FRACTAL_NZ;
+    QuantBatchMatmulV3HashInput nz(nzInfo, aicore);
+    EXPECT_EQ(nz.bitField.bFormatNd, 0U);
+
+    auto bias1dInfo = nzInfo;
+    bias1dInfo.hasBias = true;
+    bias1dInfo.biasDtype = ge::DT_FLOAT;
+    bias1dInfo.batchBias = 1UL;
+    QuantBatchMatmulV3HashInput bias1d(bias1dInfo, aicore);
+    EXPECT_EQ(bias1d.bitField.hasBias, 1U);
+    EXPECT_EQ(bias1d.batchBias, 1U);
+
+    auto bias3dInfo = bias1dInfo;
+    bias3dInfo.batchBias = 2UL;
+    QuantBatchMatmulV3HashInput bias3d(bias3dInfo, aicore);
+    EXPECT_EQ(bias3d.batchBias, 2U);
+
+    auto int32BiasInfo = bias1dInfo;
+    int32BiasInfo.biasDtype = ge::DT_INT32;
+    QuantBatchMatmulV3HashInput int32Bias(int32BiasInfo, aicore);
+    EXPECT_NE(int32Bias.biasDtype, bias1d.biasDtype);
 }
 
 class TestableMxBasicApiTiling : public AdaptiveSlidingWindowMXBasicAPITiling {
@@ -950,6 +1290,54 @@ TEST(QuantBatchMatmulV3Checker960, Hif4BatchUsesBlazeBatchTilingKeyOn9201)
 
         // batchC == 1 still selects the WithoutBatch Blaze tiling data and key.
         tiling.tensorApiEnabled = true;
+        input.batchA = input.batchB = input.batchC = 1;
+        input.batchA1 = input.batchB1 = input.batchC1 = 1;
+        EXPECT_TRUE(tiling.IsWithoutBatchTilingData());
+        EXPECT_EQ(tiling.GetBatchMode(), static_cast<uint64_t>(TPL_WITHOUT_BATCH));
+        EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITHOUT_BATCH),
+                                                            static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
+                                                            static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
+    }
+}
+
+// U-F05/U-F10: ND and NZ rely on the same Blaze tiling key fields (no FORMAT field is added).
+TEST(QuantBatchMatmulV3Checker960, Hif4WeightNzKeepsBlazeTilingKey)
+{
+    using namespace QuantBatchMatmulV3Arch35TilingKey;
+    for (bool transpose : {false, true}) {
+        SCOPED_TRACE(transpose);
+        const auto trans = static_cast<uint64_t>(transpose);
+        TestableMxBasicApiTiling tiling;
+        auto& input = tiling.inputParams_;
+        input.Reset();
+        input.opName = "QuantBatchMatmulV3Hif4WeightNzTiling";
+        input.aDtype = input.bDtype = Ops::NN::DT_HIFLOAT4;
+        input.scaleDtype = input.perTokenScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+        input.mSize = 268;
+        input.nSize = 3680;
+        input.kSize = 160;
+        input.batchA = input.batchB = input.batchC = 2;
+        input.batchA1 = input.batchB1 = input.batchC1 = 2;
+        input.groupSizeM = input.groupSizeN = 1UL;
+        input.groupSizeK = 64UL;
+        input.isHif4PerGroup = true;
+        input.transA = input.transB = transpose;
+        input.bFormat = ge::FORMAT_FRACTAL_NZ;
+        tiling.compileInfo_.npuArch = NpuArch::DAV_9201;
+        tiling.isAFullLoad_ = false;
+
+        EXPECT_TRUE(IsHif4BasicApiCapable(input));
+        auto unsupportedFormat = input;
+        unsupportedFormat.bFormat = ge::FORMAT_NCHW;
+        EXPECT_FALSE(IsHif4BasicApiCapable(unsupportedFormat));
+
+        EXPECT_EQ(tiling.GetBatchMode(), static_cast<uint64_t>(TPL_WITH_BATCH));
+        EXPECT_EQ(tiling.GetApiLevel(NpuArch::DAV_9201), static_cast<uint64_t>(TPL_API_LEVEL_BLAZE));
+        EXPECT_EQ(tiling.GetKernelType(), static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI));
+        EXPECT_EQ(tiling.GetTilingKey(), GET_TPL_TILING_KEY(trans, trans, static_cast<uint64_t>(TPL_WITH_BATCH),
+                                                            static_cast<uint64_t>(TPL_NO_VEC_EPILOGUE_WITH_MMAPI),
+                                                            static_cast<uint64_t>(TPL_API_LEVEL_BLAZE)));
+
         input.batchA = input.batchB = input.batchC = 1;
         input.batchA1 = input.batchB1 = input.batchC1 = 1;
         EXPECT_TRUE(tiling.IsWithoutBatchTilingData());
@@ -1211,7 +1599,7 @@ protected:
                                  {"transpose_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                                  {"group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
                      .TilingData(raw.get())
-                     .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                     .Workspace(ToContinuousVector(workspace.get()))
                      .Build();
         ASSERT_NE(holder.GetContext<gert::TilingContext>(), nullptr);
         tiling = std::make_unique<QBMMV3StreamKTiling960>(holder.GetContext<gert::TilingContext>());
@@ -1277,6 +1665,49 @@ TEST_F(QuantBatchMatmulV3StreamK960, CapabilityAcceptsHif4PerGroupWithoutBatch)
     EXPECT_FALSE(tiling->IsCapable());
 }
 
+// U-F05: StreamK must stay selectable for HIF4 WeightNZ (still batchC == 1 only).
+TEST_F(QuantBatchMatmulV3StreamK960, CapabilityAcceptsHif4WeightNz)
+{
+    auto& input = tiling->inputParams_;
+    input.isPerTensor = false;
+    input.isHif4PerGroup = true;
+    input.bFormat = ge::FORMAT_FRACTAL_NZ;
+    EXPECT_EQ(tiling->IsCapable(), IsTensorapiCapable());
+    tiling->compileInfo_.aivNum = 64;
+    EXPECT_FALSE(tiling->IsCapable());
+    tiling->compileInfo_.aivNum = tiling->compileInfo_.aicNum;
+    input.batchC = 2;
+    EXPECT_FALSE(tiling->IsCapable());
+    input.batchC = 1;
+    input.isHif4PerGroup = false;
+    EXPECT_FALSE(tiling->IsCapable());
+}
+
+// U-F07: HIF4 NZ + FLOAT bias writes isBias/biasDtype/biasThreeDim into the StreamK tiling data.
+TEST_F(QuantBatchMatmulV3StreamK960, Hif4WeightNzBiasWritesTilingDataFields)
+{
+    auto& input = tiling->inputParams_;
+    input.aDtype = input.bDtype = Ops::NN::DT_HIFLOAT4;
+    input.scaleDtype = input.perTokenScaleDtype = Ops::NN::DT_HIFLOAT4_SCALE;
+    input.isPerTensor = false;
+    input.isHif4PerGroup = true;
+    input.bFormat = ge::FORMAT_FRACTAL_NZ;
+    input.hasBias = true;
+    input.biasDtype = ge::DT_FLOAT;
+    input.batchBias = 1UL;
+    ASSERT_EQ(tiling->DoLibApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->tilingData_.matmulTiling.isBias, 1);
+    tiling->tilingDataSize_ = sizeof(tiling->tilingData_);
+    tiling->SetTilingData();
+    EXPECT_EQ(tiling->tilingData_.params.biasDtype, static_cast<uint32_t>(ge::DT_FLOAT));
+    EXPECT_EQ(tiling->tilingData_.params.biasThreeDim, 0U);
+    EXPECT_EQ(tiling->tilingData_.params.x1QuantMode, static_cast<uint32_t>(BasicQuantMode::HIF4_PERGROUP_MODE));
+    EXPECT_EQ(tiling->tilingData_.params.x2QuantMode, static_cast<uint32_t>(BasicQuantMode::HIF4_PERGROUP_MODE));
+    input.hasBias = false;
+    ASSERT_EQ(tiling->DoLibApiTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->tilingData_.matmulTiling.isBias, 0);
+}
+
 TEST_F(QuantBatchMatmulV3StreamK960, FloatingBiasMustMatchScaleAndAccumulationDomain)
 {
     auto& input = tiling->inputParams_;
@@ -1336,8 +1767,8 @@ TEST_F(QuantBatchMatmulV3StreamK960, WorkspaceAndSerializedDataMatchKernelContra
     EXPECT_EQ(context->GetScheduleMode(), 1U);
     EXPECT_EQ(context->GetRawTilingData()->GetDataSize(), sizeof(tiling->tilingData_));
     EXPECT_EQ(context->GetWorkspaceSizes(1)[0], tiling->workspaceSize_);
-    const auto* data = reinterpret_cast<const DequantBmm::QuantBatchMatmulV3StreamKBasicAPITilingData*>(
-        context->GetRawTilingData()->GetData());
+    const auto* data = static_cast<const DequantBmm::QuantBatchMatmulV3StreamKBasicAPITilingData*>(
+        static_cast<const void*>(context->GetRawTilingData()->GetData()));
     EXPECT_EQ(data->matmulTiling.m, 256);
     EXPECT_EQ(data->matmulTiling.n, 256);
     EXPECT_EQ(data->matmulTiling.k, 8192);
