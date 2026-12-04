@@ -177,14 +177,7 @@ __aicore__ inline void RenormBmCrTiled<D_T_X, GENERIC_POSITIVE>::Process()
                     Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(currentElements));
                     PipeBarrier<PIPE_V>();
                 } else if (p_ != 1.0f) {
-                    Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(currentElements));
-                    PipeBarrier<PIPE_V>();
-                    Log(workLocal, workLocal, static_cast<int32_t>(currentElements));
-                    PipeBarrier<PIPE_V>();
-                    Muls(workLocal, workLocal, p_, static_cast<int32_t>(currentElements));
-                    PipeBarrier<PIPE_V>();
-                    Exp(workLocal, workLocal, static_cast<int32_t>(currentElements));
-                    PipeBarrier<PIPE_V>();
+                    NsRenorm::PowNonNegative(workLocal, patternLocal, p_, eps_, static_cast<int32_t>(currentElements));
                 }
             } else {
                 Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(currentElements));
@@ -246,8 +239,6 @@ __aicore__ inline void RenormBmCrTiled<D_T_X, GENERIC_POSITIVE>::Process()
             Sqrt(partialLocal, partialLocal, static_cast<int32_t>(alignedSlices));
             PipeBarrier<PIPE_V>();
         } else if (p_ != 1.0f) {
-            Maxs(partialLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlices));
-            PipeBarrier<PIPE_V>();
             Log(partialLocal, partialLocal, static_cast<int32_t>(alignedSlices));
             PipeBarrier<PIPE_V>();
             Muls(partialLocal, partialLocal, 1.0f / p_, static_cast<int32_t>(alignedSlices));
@@ -262,7 +253,7 @@ __aicore__ inline void RenormBmCrTiled<D_T_X, GENERIC_POSITIVE>::Process()
     Duplicate(workLocal, 1.0f, static_cast<int32_t>(alignedSlices));
     Duplicate(scaleTensor, maxNorm_, static_cast<int32_t>(alignedSlices));
     PipeBarrier<PIPE_V>();
-    Maxs(scaleLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlices));
+    NsRenorm::PrepareScaleDenominator(scaleLocal, partialLocal, eps_, static_cast<int32_t>(alignedSlices));
     PipeBarrier<PIPE_V>();
     Reciprocal(scaleLocal, scaleLocal, static_cast<int32_t>(alignedSlices));
     PipeBarrier<PIPE_V>();

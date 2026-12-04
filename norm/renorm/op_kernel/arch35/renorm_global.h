@@ -542,7 +542,7 @@ __aicore__ inline void RenormGlobal<D_T_X, OPTIMIZED_SINGLE_SLICE, SAFE_PER_CORE
         Abs(workLocal, workLocal, static_cast<int32_t>(al));
         PipeBarrier<PIPE_V>();
         if (normMode_ == NORM_MODE_P_ZERO) {
-            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(al));
+            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(al));
             PipeBarrier<PIPE_V>();
             Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                    static_cast<int32_t>(al));
@@ -556,14 +556,7 @@ __aicore__ inline void RenormGlobal<D_T_X, OPTIMIZED_SINGLE_SLICE, SAFE_PER_CORE
                 Mul(workLocal, workLocal, workLocal, static_cast<int32_t>(al));
                 PipeBarrier<PIPE_V>();
             } else {
-                Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(al));
-                PipeBarrier<PIPE_V>();
-                Log(workLocal, workLocal, static_cast<int32_t>(al));
-                PipeBarrier<PIPE_V>();
-                Muls(workLocal, workLocal, p_, static_cast<int32_t>(al));
-                PipeBarrier<PIPE_V>();
-                Exp(workLocal, workLocal, static_cast<int32_t>(al));
-                PipeBarrier<PIPE_V>();
+                NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(al));
             }
         }
         if (normMode_ == NORM_MODE_P_INF) {

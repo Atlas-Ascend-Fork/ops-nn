@@ -213,7 +213,7 @@ __aicore__ inline void RenormGlobalHighP<D_T_X, LARGE_GM_OFFSET>::ProcessMultiCo
         if (normMode_ == NORM_MODE_P_INF) {
             ReduceMax<float, Pattern::Reduce::AR, false>(reduceLocal, workLocal, patternTmpLocal, shape, false);
         } else if (normMode_ == NORM_MODE_P_ZERO) {
-            Compare(patternTmpLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(al));
+            Compare(patternTmpLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(al));
             PipeBarrier<PIPE_V>();
             Select(workLocal, patternTmpLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                    static_cast<int32_t>(al));
@@ -456,7 +456,7 @@ __aicore__ inline void RenormGlobalHighP<D_T_X, LARGE_GM_OFFSET>::Process()
         Abs(workLocal, workLocal, static_cast<int32_t>(al));
         PipeBarrier<PIPE_V>();
         if (normMode_ == NORM_MODE_P_ZERO) {
-            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(al));
+            Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(al));
             PipeBarrier<PIPE_V>();
             Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
                    static_cast<int32_t>(al));

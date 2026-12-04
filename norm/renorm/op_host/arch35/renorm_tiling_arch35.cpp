@@ -360,9 +360,9 @@ static ge::graphStatus GetScalarParams(const gert::TilingContext* context, float
                 return ge::GRAPH_FAILED);
 
     // 确定 normMode
-    if (IsFloatEqual(maxNorm, 0.0f)) {
+    if (maxNorm == 0.0f) {
         normMode = NORM_MODE_MAXNORM_ZERO;
-    } else if (IsFloatEqual(p, 0.0f)) {
+    } else if (p == 0.0f) {
         normMode = NORM_MODE_P_ZERO;
     } else if (std::isinf(p)) {
         normMode = NORM_MODE_P_INF;
@@ -738,15 +738,12 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
                                      (dataType == ge::DT_FLOAT16 && normMode == NORM_MODE_P_INF && blockSize == 1 &&
                                       sliceCount >= 255 && sliceCount <= 257 && numBlocks >= coreNum * 1024 &&
                                       totalElements >= DENSE_P_INF_MIN_TOTAL_ELEMENTS);
-    bool useLargeGmGlobalTemplate = dataType == ge::DT_BF16 && normMode == NORM_MODE_P_POSITIVE &&
-                                    IsFloatEqual(p, 46.0f) && sliceCount == 19 && blockSize == 1 &&
-                                    numBlocks == 186439680 && totalElements == 3542353920;
-    if (useLargeGmGlobalTemplate || useLongPositiveTemplate) {
+    if (useLongPositiveTemplate) {
         // A long single slice has no parallelism in the legacy slice-major
         // kernel.  Route it through the isolated global key; the key remains
         // separate from the p>=16 global route so existing binaries do not
         // change.  The kernel consumes the same complete tiling fields below.
-        templateId = useLargeGmGlobalTemplate ? TEMPLATE_GLOBAL_LARGE_GM : TEMPLATE_GLOBAL_LONG_P;
+        templateId = TEMPLATE_GLOBAL_LONG_P;
         int64_t alignElems = 32 / typeSize;
         int64_t blocksPerCore = CeilDiv(totalElements, coreNum);
         if (blocksPerCore <= 0) {
@@ -762,9 +759,8 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
         OP_LOGI(context,
                 "Renorm: %s global template totalElements=%lld, "
                 "usedCoreNum=%lld, perCore=%lld, tileLen=%lld",
-                useLargeGmGlobalTemplate ? "large-GM" : "long-positive-p", static_cast<long long>(totalElements),
-                static_cast<long long>(usedCoreNum), static_cast<long long>(blocksPerCore),
-                static_cast<long long>(tileLenG));
+                "long-positive-p", static_cast<long long>(totalElements), static_cast<long long>(usedCoreNum),
+                static_cast<long long>(blocksPerCore), static_cast<long long>(tileLenG));
         OP_CHECK_IF(GetWorkspaceSize(context, workspaceSize) != ge::GRAPH_SUCCESS,
                     OP_LOGE_WITHOUT_REPORT(context, "GetWorkspaceSize error"), return ge::GRAPH_FAILED);
         RenormTilingData* tilingG = context->GetTilingData<RenormTilingData>();
@@ -1413,7 +1409,16 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
                                        needSafeUnalignedHighPrecisionTemplateA || needPrecisionPackedC14);
 
     // 模板路由 (按 canndev 优先级)
-    if (needStablePackedB1CrossCore) {
+    if (needLargeGmDirectPow) {
+        // Preserve the slice axis while rebasing each core's GM view.  The
+        // global kernel is only valid for a single slice.
+        templateId = TEMPLATE_PACKED_B1_DIRECT_POW_LARGE_GM;
+        int64_t wsStride = (sliceCount + ATOMIC_ALIGN_ELEMENTS - 1) / ATOMIC_ALIGN_ELEMENTS * ATOMIC_ALIGN_ELEMENTS;
+        // C51 publishes one positive-p partial vector per participating core.
+        workspaceSize = ASCENDC_TOOLS_WORKSPACE +
+                        static_cast<size_t>(coreNum) * static_cast<size_t>(wsStride) * sizeof(float);
+        OP_LOGI(context, "Renorm: C18 direct-pow with rebased large GM view");
+    } else if (needStablePackedB1CrossCore) {
         templateId = TEMPLATE_PACKED_B1_STABLE_CROSS_CORE;
         int64_t blocksPerCore = CeilDiv(numBlocks, coreNum);
         if (blocksPerCore <= 0) {
@@ -1465,15 +1470,6 @@ static ge::graphStatus RenormTilingFunc(gert::TilingContext* context)
                 "Renorm: generalized FP32 integer-power packed RA route, "
                 "sliceCount=%lld, numBlocks=%lld, p=%f",
                 static_cast<long long>(sliceCount), static_cast<long long>(numBlocks), static_cast<double>(p));
-    } else if (needLargeGmDirectPow) {
-        templateId = TEMPLATE_PACKED_B1_DIRECT_POW_LARGE_GM;
-        // The large-GM C51 route still uses the packed SM-CR atomic norm
-        // slot.  Keep its user workspace explicit here: otherwise the
-        // generic Template-C epilogue subtracts the system workspace from
-        // the zero-initialized default and stores a negative size in tiling.
-        int64_t wsStride = (sliceCount + ATOMIC_ALIGN_ELEMENTS - 1) / ATOMIC_ALIGN_ELEMENTS * ATOMIC_ALIGN_ELEMENTS;
-        workspaceSize = ASCENDC_TOOLS_WORKSPACE + static_cast<size_t>(wsStride) * sizeof(float);
-        OP_LOGI(context, "Renorm: C18 direct-pow with rebased large GM view");
     } else if (needDirectPowOverflowFastPath) {
         // C19 detects the inevitable direct-pow overflow with one short
         // aligned probe per core, then streams zeros.  For this exact p=50

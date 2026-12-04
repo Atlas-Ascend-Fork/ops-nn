@@ -214,8 +214,8 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
         //       即 WaitFlag(v2mIds[b%2])。这样间隔 2 轮，保证 V 已读完。
         // 预分配 2 个 V→MTE2 事件 ID (双缓冲交替复用)
         TEventID v2mIds[2];
-        v2mIds[0] = GetTPipePtr()->FetchEventID(HardEvent::V_MTE2);
-        v2mIds[1] = GetTPipePtr()->FetchEventID(HardEvent::V_MTE2);
+        v2mIds[0] = GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>();
+        v2mIds[1] = GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>();
 
         for (int64_t b = 0; b < numBlocks_; ++b) {
             // blockSize=1, GM layout: [numBlocks, sliceCount]
@@ -262,7 +262,7 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
                 // P_ZERO: 非零计数
                 Abs(workLocal, workLocal, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
-                Compare(maskLocal, workLocal, zerosLocal, CMPMODE::GT, static_cast<int32_t>(alignedLen));
+                Compare(maskLocal, workLocal, zerosLocal, CMPMODE::NE, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
                 // Select: 1.0 where > 0, else 0.0
                 Select(workLocal, maskLocal, onesLocal, zerosLocal, SELMODE::VSEL_TENSOR_TENSOR_MODE,
@@ -315,14 +315,7 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
                     }
                 } else {
                     // Generic p: |x|^p = exp(p * log(|x|))
-                    Maxs(workLocal, workLocal, eps_, static_cast<int32_t>(alignedLen));
-                    PipeBarrier<PIPE_V>();
-                    Log(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-                    PipeBarrier<PIPE_V>();
-                    Muls(workLocal, workLocal, p_, static_cast<int32_t>(alignedLen));
-                    PipeBarrier<PIPE_V>();
-                    Exp(workLocal, workLocal, static_cast<int32_t>(alignedLen));
-                    PipeBarrier<PIPE_V>();
+                    NsRenorm::PowNonNegative(workLocal, maskLocal, p_, eps_, static_cast<int32_t>(alignedLen));
                 }
             }
 
@@ -336,6 +329,9 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
         if (numBlocks_ >= 2) {
             WaitFlag<HardEvent::V_MTE2>(v2mIds[(numBlocks_ - 2) % 2]);
         }
+        for (int32_t buffer = 0; buffer < 2; ++buffer) {
+            GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(v2mIds[buffer]);
+        }
 
         // 后处理: Sqrt/Pow 向量化
         if (normMode_ == NORM_MODE_P_POSITIVE) {
@@ -344,8 +340,6 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
                 PipeBarrier<PIPE_V>();
             } else if (p_ != 1.0f) {
                 // norm = (sum |x|^p)^(1/p) = exp((1/p) * log(sum))
-                Maxs(normLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
                 Log(normLocal, normLocal, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
                 Muls(normLocal, normLocal, 1.0f / p_, static_cast<int32_t>(alignedLen));
@@ -365,7 +359,7 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
         //   5) Select: scale = mask ? scale : 1.0    ← 超过 maxNorm 用 scale，否则用 1.0(不缩放)
         // 注意: 第 1-3 步对所有元素都算了 maxNorm/max(norm,eps)，第 5 步 Select 才真正"挑选"。
         // scale = (norm > maxNorm) ? maxNorm / max(norm, eps) : 1.0
-        Maxs(tmpLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
+        NsRenorm::PrepareScaleDenominator(tmpLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
         Reciprocal(tmpLocal, tmpLocal, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
@@ -388,8 +382,8 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
         // 同步用 MTE3→MTE2 事件: 第 b 轮覆写 buffer 前等第 b-2 轮的 MTE3(写)完成。
         // 预分配 2 个 MTE3→MTE2 事件 ID (双缓冲交替复用)
         TEventID m3m2Ids[2];
-        m3m2Ids[0] = GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2);
-        m3m2Ids[1] = GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2);
+        m3m2Ids[0] = GetTPipePtr()->AllocEventID<HardEvent::MTE3_MTE2>();
+        m3m2Ids[1] = GetTPipePtr()->AllocEventID<HardEvent::MTE3_MTE2>();
 
         for (int64_t b = 0; b < numBlocks_; ++b) {
             // 双缓冲: 偶数用 dataLocal0, 奇数用 dataLocal1
@@ -456,6 +450,9 @@ __aicore__ inline void RenormBmVd<D_T_X>::Process()
         WaitFlag<HardEvent::MTE3_MTE2>(m3m2Ids[(numBlocks_ - 1) % 2]);
         if (numBlocks_ >= 2) {
             WaitFlag<HardEvent::MTE3_MTE2>(m3m2Ids[(numBlocks_ - 2) % 2]);
+        }
+        for (int32_t buffer = 0; buffer < 2; ++buffer) {
+            GetTPipePtr()->ReleaseEventID<HardEvent::MTE3_MTE2>(m3m2Ids[buffer]);
         }
     }
 }

@@ -119,8 +119,8 @@ __aicore__ inline void RenormSmStPipelined::Process()
 
         TEventID loadReady[2] = {GetTPipePtr()->FetchEventID(HardEvent::MTE2_V),
                                  GetTPipePtr()->FetchEventID(HardEvent::MTE2_V)};
-        TEventID dataFree[2] = {GetTPipePtr()->FetchEventID(HardEvent::V_MTE2),
-                                GetTPipePtr()->FetchEventID(HardEvent::V_MTE2)};
+        TEventID dataFree[2] = {GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>(),
+                                GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>()};
         DataCopyPad(dataLocal0, inputGM[sliceTile], copyParams, padParams);
         SetFlag<HardEvent::MTE2_V>(loadReady[0]);
 
@@ -145,14 +145,7 @@ __aicore__ inline void RenormSmStPipelined::Process()
                 Mul(currentData, currentData, currentData, static_cast<int32_t>(alignedLen));
                 PipeBarrier<PIPE_V>();
             } else if (p_ != 1.0f) {
-                Maxs(currentData, currentData, eps_, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Log(currentData, currentData, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Muls(currentData, currentData, p_, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
-                Exp(currentData, currentData, static_cast<int32_t>(alignedLen));
-                PipeBarrier<PIPE_V>();
+                NsRenorm::PowNonNegative(currentData, maskLocal, p_, eps_, static_cast<int32_t>(alignedLen));
             }
             Add(normLocal, normLocal, currentData, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
@@ -162,13 +155,14 @@ __aicore__ inline void RenormSmStPipelined::Process()
         if (numBlocks_ > 1) {
             WaitFlag<HardEvent::V_MTE2>(dataFree[(numBlocks_ - 2) & 1]);
         }
+        for (int32_t buffer = 0; buffer < 2; ++buffer) {
+            GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(dataFree[buffer]);
+        }
 
         if (p_ == 2.0f) {
             Sqrt(normLocal, normLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
         } else if (p_ != 1.0f) {
-            Maxs(normLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
-            PipeBarrier<PIPE_V>();
             Log(normLocal, normLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
             Muls(normLocal, normLocal, 1.0f / p_, static_cast<int32_t>(alignedLen));
@@ -176,7 +170,7 @@ __aicore__ inline void RenormSmStPipelined::Process()
             Exp(normLocal, normLocal, static_cast<int32_t>(alignedLen));
             PipeBarrier<PIPE_V>();
         }
-        Maxs(tmpLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
+        NsRenorm::PrepareScaleDenominator(tmpLocal, normLocal, eps_, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
         Reciprocal(tmpLocal, tmpLocal, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
@@ -190,8 +184,8 @@ __aicore__ inline void RenormSmStPipelined::Process()
 
         TEventID outputReady[2] = {GetTPipePtr()->FetchEventID(HardEvent::V_MTE3),
                                    GetTPipePtr()->FetchEventID(HardEvent::V_MTE3)};
-        TEventID storeDone[2] = {GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2),
-                                 GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2)};
+        TEventID storeDone[2] = {GetTPipePtr()->AllocEventID<HardEvent::MTE3_MTE2>(),
+                                 GetTPipePtr()->AllocEventID<HardEvent::MTE3_MTE2>()};
         DataCopyPad(dataLocal0, inputGM[sliceTile], copyParams, padParams);
         SetFlag<HardEvent::MTE2_V>(loadReady[0]);
 
@@ -220,6 +214,9 @@ __aicore__ inline void RenormSmStPipelined::Process()
         WaitFlag<HardEvent::MTE3_MTE2>(storeDone[(numBlocks_ - 1) & 1]);
         if (numBlocks_ > 1) {
             WaitFlag<HardEvent::MTE3_MTE2>(storeDone[(numBlocks_ - 2) & 1]);
+        }
+        for (int32_t buffer = 0; buffer < 2; ++buffer) {
+            GetTPipePtr()->ReleaseEventID<HardEvent::MTE3_MTE2>(storeDone[buffer]);
         }
     }
 }
