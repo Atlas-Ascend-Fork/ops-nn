@@ -264,9 +264,11 @@ TEST_F(GNTrainingReduceTilingTest, BaseLargeAFp32)
 }
 
 // tilingKey 1 (group) | small A, large R -> 走 group 模板（A x R 2D 网格）。
+// 张量总量须 > 2^20：小输出且总量 ≤ 2^20 的形态会被路由到 base 模板去命中补偿求和
+// （见 SmallOutputRoutesToBase）。
 TEST_F(GNTrainingReduceTilingTest, GroupFp32)
 {
-    const TilingResult r = RunTiling({1, 2, 200, 200}, ge::DT_FLOAT, ge::FORMAT_NCHW, 2);
+    const TilingResult r = RunTiling({1, 2, 1024, 1024}, ge::DT_FLOAT, ge::FORMAT_NCHW, 2);
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.tilingKey, 1U); // group 模板
     EXPECT_GE(r.blockDim, 1U);
@@ -276,11 +278,23 @@ TEST_F(GNTrainingReduceTilingTest, GroupFp32)
 // tilingKey 1 (group) | NHWC tail-A view -> non-burst ComputeRUbFactor path.
 TEST_F(GNTrainingReduceTilingTest, GroupNhwcFp32)
 {
-    const TilingResult r = RunTiling({1, 200, 200, 2}, ge::DT_FLOAT, ge::FORMAT_NHWC, 2);
+    const TilingResult r = RunTiling({1, 1024, 1024, 2}, ge::DT_FLOAT, ge::FORMAT_NHWC, 2);
     ASSERT_TRUE(r.ok);
     EXPECT_EQ(r.tilingKey, 1U); // group 模板
     EXPECT_GE(r.blockDim, 1U);
     ExpectGroupTiling(r);
+}
+
+// tilingKey 0 (base) | 小输出（A ≤ 8）且总量 ≤ 2^20 不走 group 模板：
+// group 的 Phase1/Phase2 是普通 fp32 树合并，没有补偿通路，1 ULP 残差会被
+// cross_check 的 rmse 比值放大（L1_176 / L1_460）。这类形态改走 base 模板以命中补偿求和。
+TEST_F(GNTrainingReduceTilingTest, SmallOutputRoutesToBase)
+{
+    const TilingResult r = RunTiling({1, 2, 200, 200}, ge::DT_FLOAT, ge::FORMAT_NCHW, 2);
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(r.tilingKey, 0U); // base 模板（补偿通路）
+    EXPECT_GE(r.blockDim, 1U);
+    ExpectBaseTiling(r);
 }
 
 // tilingKey 2 (empty) | EMPTY_A: N == 0 -> blockDim 1, kernel early-exits.

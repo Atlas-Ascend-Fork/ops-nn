@@ -537,7 +537,27 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
     // （无 mask 的 LoadAlign 读满整个向量寄存器，见 GN_TRAINING_REDUCE_UB_READ_SLACK），
     // 故可用池要把这 4 份余量一并扣除，避免实际占用越过 ubSize。
     const int64_t ubReadSlack = (kPpre + kPpreExt + 1) * GN_TRAINING_REDUCE_UB_READ_SLACK;
-    const int64_t ubAvailable = ubSize - kCacheBufUbSize - ubReadSlack;
+
+    // OnePass 内核（rLoopCntTotal > 1）会额外 InitBuffer 一个 Kahan 误差项 buffer，
+    // 尺寸公式与 kernel 侧 Initialize 完全一致（vector 通路 4*laneN*REP_F32*4B ≤ 4KB，
+    // 否则逐 tile 通路 2*alignN*4B ≤ 4KB，再否则 32B）。这里必须同额扣减，否则 tiling
+    // 会把 UB 填到只剩几十字节、kernel 侧 InitBuffer 越界或各 buffer 物理地址重叠。
+    constexpr int64_t kKahanLaneCap = 4; // laneN ≤ 4 才启用逐元素向量通路
+    constexpr int64_t kKahanVecMaxA = 8; // 输出 ≤ 8 个才启用向量通路
+    constexpr int64_t kKahanBytesMax = 4096;
+    int64_t aTotalForKahan = 1;
+    for (int32_t i = 0; i < axisNum; i += 2) {
+        aTotalForKahan *= axisShape[i];
+    }
+    const int64_t alignNForKahan = AlignUp(aUnit, blockSize / 4);
+    const int64_t kahanVecBytes = 4 * aUnit * 64 * static_cast<int64_t>(sizeof(float));
+    int64_t kahanReserveBytes = 32;
+    if (aTotalForKahan <= kKahanVecMaxA && aUnit <= kKahanLaneCap && kahanVecBytes <= kKahanBytesMax) {
+        kahanReserveBytes = kahanVecBytes;
+    } else if (2 * alignNForKahan * static_cast<int64_t>(sizeof(float)) <= kKahanBytesMax) {
+        kahanReserveBytes = 2 * alignNForKahan * static_cast<int64_t>(sizeof(float));
+    }
+    const int64_t ubAvailable = ubSize - kCacheBufUbSize - ubReadSlack - kahanReserveBytes;
     int64_t postBufSize = AlignUp(aUnit * maxDtypeSize, blockSize);
     int32_t rSplitIdx = 0;
     int64_t rUbFactor = 0;
@@ -732,6 +752,19 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
     for (int64_t k = 0; k < axisNum; k += 2) {
         aTotal *= axisShape[k];
     }
+    // 小输出 + 小张量不走 group 模板：group 的 Phase1/Phase2 是普通 fp32 ReduceSum +
+    // 普通合并，没有补偿通路，1 ULP 残差会被 cross_check 的 rmse 比值放大
+    // （L1_176：A=2、R=63504 → 1.90；L1_460：A=2、R=9144 → 4.69）。这类形态数据量小，
+    // 不依赖 group 的 R 向并行，改走 base 模板以命中补偿求和。
+    if (isGroup) {
+        int64_t totalElems = 1;
+        for (int32_t i = 0; i < axisNum; ++i) {
+            totalElems *= axisShape[i];
+        }
+        if (aTotal <= 8 && totalElems <= (static_cast<int64_t>(1) << 20)) {
+            isGroup = false;
+        }
+    }
     int64_t rGroupCnt = 0;
     if (isGroup) {
         // ---- ComputeGroupSplit ----
@@ -758,7 +791,11 @@ ge::graphStatus TilingForGNTrainingReduce(gert::TilingContext* context)
         return ge::GRAPH_FAILED;
     }
     if (isGroup) {
-        currentWorkspace[0] = static_cast<size_t>(rGroupCnt) * static_cast<size_t>(aTotal) * sizeof(float) +
+        // laneN ≤ 8（小输出）时 Phase1 写 hi/lo 两块平面做精确合并，workspace 翻倍；
+        // 条件必须与 kernel 的 compGroup_ 完全一致。
+        const int64_t laneNGroup = aUbFactor * innerAProdAlign;
+        const int64_t planes = (laneNGroup <= 8) ? 2 : 1;
+        currentWorkspace[0] = static_cast<size_t>(rGroupCnt) * static_cast<size_t>(aTotal) * planes * sizeof(float) +
                               static_cast<size_t>(sysWorkspace);
     } else {
         currentWorkspace[0] = static_cast<size_t>(sysWorkspace);

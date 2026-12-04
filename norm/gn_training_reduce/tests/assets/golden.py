@@ -68,18 +68,11 @@ def _resolve_format(kwargs):
 
 
 # 归约分块宽度:每块内部求和,块结果再成对归约(same dtype end to end)。
-# 见 `_row_block_sum` 的注释 —— 参考真值在 fp64 上累加,这是纯规约顺序调整。
 _REDUCE_CHUNK = 8192
 
-# 参考真值的累加档。arch35 内核的 Σx 走 double-double two-sum(约 48 bit 有效精度,
-# 见 gn_training_reduce_base.h 的 ReduceSumCompensated),其设计目标就是「对齐 fp64
-# golden」;参考实现若停在 fp32,给出的只是另一种 fp32 舍入,而不是真值。
-# 三方 cross_check 的 mare/mere/rmse 都是「NPU 误差 / 竞品误差」的比值:在 Σx 发生
-# 抵消(near-zero 和)的位置上,1 ULP 的绝对偏差就放大成很大的相对误差;若竞品恰好与
-# fp32 参考逐位重合,分母会塌到 small_value 地板,此时**内核即使逐位精确也判 FAIL**。
-# 参考抬到 fp64 后两侧都在跟真值比,比值恢复成「谁更接近真值」的本义。
-_ACC_DTYPE = torch.float64
-# 单次抬档的元素数上限(≈256 MB fp64),只影响峰值内存,不改变结果。
+# golden 的浮点输入主动抬到 fp64,中间计算与输出都保持 fp64(不降档);
+# 竞品(gpu)按 fp32 计算,输出 cast 到指定输出类型。
+# 单次处理的元素数上限,只影响峰值内存,不改变结果。
 _ACC_ELEM_BUDGET = 1 << 25
 
 
@@ -125,9 +118,8 @@ def _pairwise_sum_last(x):
 def _chunked_row_sum(rows, square=False):
     """Sum of every row: blockwise sums, then a pairwise merge (same dtype end to end).
 
-    分块只为限制 fp64 临时的峰值内存(每个 ``_REDUCE_CHUNK`` 列块一次 ``torch.sum``),
-    并在 fp32 回落档下顺带把累加链深度压到 O(log R)。调用方保证 ``rows`` 已是
-    ``_ACC_DTYPE``(见 `_row_block_sum`)。
+    分块只为限制临时的峰值内存(每个 ``_REDUCE_CHUNK`` 列块一次 ``torch.sum``),
+    并顺带把累加链深度压到 O(log R)。
     """
     width = int(rows.shape[1])
     if width == 0:  # empty reduce: torch.sum over an empty dim is 0
@@ -144,44 +136,30 @@ def _chunked_row_sum(rows, square=False):
 
 
 def _row_block_sum(rows, square=False):
-    """True value of every row: reduce in ``_ACC_DTYPE`` blockwise over rows.
+    """True value of every row: blockwise reduce over rows, in the input dtype.
 
-    输入保持原 dtype 的视图/拷贝(``_grouped_rows`` 不产生 fp64 副本),按
-    ``_ACC_ELEM_BUDGET`` 逐块抬档,使 fp64 临时只与块大小相关,整网级 shape 也不会
-    因参考实现本身 OOM。
+    输入为 fp64;按 ``_ACC_ELEM_BUDGET`` 逐块处理只为限制峰值内存,
+    整网级 shape 也不会因参考实现本身 OOM。
     """
     total = int(rows.shape[0])
     width = int(rows.shape[1])
     if total == 0:
-        return torch.zeros((0,), dtype=_ACC_DTYPE, device=rows.device)
+        return torch.zeros((0,), dtype=rows.dtype, device=rows.device)
     step = max(1, _ACC_ELEM_BUDGET // max(width, 1))
     parts = []
     for start in range(0, total, step):
-        block = rows[start : start + step]
-        if block.dtype != _ACC_DTYPE:
-            block = block.to(_ACC_DTYPE)
-        parts.append(_chunked_row_sum(block, square=square))
+        parts.append(_chunked_row_sum(rows[start : start + step], square=square))
     return parts[0] if len(parts) == 1 else torch.cat(parts)
 
 
 def _torch_group_reduce(x, num_groups, fmt):
-    """tier-3 golden body: torch.reshape + torch.square + torch.sum, in fp64.
+    """tier-3 golden body: torch.reshape + torch.square + torch.sum, fp64 in/out.
 
-    参考真值在 **fp64** 上累加,而不是跟随内核的 fp32 寄存器档:
-    arch35 内核的 Σx 是 double-double two-sum(R ≤ 4096 的补偿路径,约 48 bit 有效
-    精度),其注释明确以「对齐 fp64 golden」为目标;Σx² 全正无抵消,fp32 树归约已够。
-    参考若也停在 fp32,给出的只是另一种 fp32 舍入 —— 在 near-zero 和(抵消)的位置,
-    它与内核的 1 ULP 差被 (|g|+1e-7) 放大成很大的相对误差,而与内核共享舍入的竞品
-    又让 cross_check 的分母塌到 small_value 地板,**内核逐位精确也会 FAIL**。
-    抬到 fp64 后 golden 是真值,mare/mere/rmse 回到「NPU 与竞品谁更接近真值」。
+    累加与出口都保持 fp64。
 
-    累加 dtype 与**出口** dtype 无关:出口仍取 TTK **下发**的 output_dtypes ——
-    Promote(三方档)是 fp64(零 cast),两方档是 fp32(正确舍入到算子契约档,
-    不把 fp64 真值写进 fp32 槽之外的地方)。
-
-    归约只在 fp64 内做:`_grouped_rows` 把每个输出的被归约元素摊到最后一根连续轴上,
-    再按 `_REDUCE_CHUNK` 分块 + 块间成对合并。语义(哪些元素进同一个输出、NCHW/NHWC
-    轴、num_groups、D=C/G)与逐元素加法完全相同,只是 dtype 档与规约顺序不同。
+    `_grouped_rows` 把每个输出的被归约元素摊到最后一根连续轴上,再按 `_REDUCE_CHUNK`
+    分块 + 块间成对合并 —— 只调整规约顺序,语义(哪些元素进同一个输出、NCHW/NHWC 轴、
+    num_groups、D=C/G)与逐元素加法完全相同。
     """
     rows = _grouped_rows(x, num_groups, fmt)
     sum_out = _row_block_sum(rows)
@@ -194,15 +172,15 @@ def _torch_group_reduce(x, num_groups, fmt):
     return torch.reshape(sum_out, out_shape), torch.reshape(square_sum_out, out_shape)
 
 
-def _torch_oracle_group_reduce(x, num_groups, fmt):
-    """Independent competitor (third_party): fp32 ones-vector multiply-accumulate.
+def _torch_oracle_group_reduce(x, num_groups, fmt, out_dtypes=None):
+    """Independent competitor (third_party): ones-vector multiply-accumulate in fp32.
 
-    The competitor mirrors the arch35 kernel's float32 arithmetic, which is the
-    operator contract (``spec.yaml accumulator_dtype: float32``): fp16/bf16 lanes
-    are promoted to fp32, the reduction accumulates in fp32, and both outputs are
-    stored as fp32.  An fp64 competitor would be effectively exact, collapsing the
-    cross_check ratio denominator onto the ``small_value`` floor and turning a
-    peer-to-peer comparison into an absolute-error-vs-floor test.
+    竞品的 dtype 口径与 golden 相反——它按**算子契约**取 fp32：
+      · 输入**一律 cast 到 fp32** 再计算（fp16/bf16 抬档，fp32 不动）；
+      · 归约在 fp32 内完成；
+      · 输出再 cast 到**指定输出类型**（TTK 下发的 output_dtypes，缺省 fp32）。
+    若竞品也用 golden 那样的高精度档，cross_check 的分母会塌到 ``small_value``
+    地板，判据就从"谁更接近真值"退化成"绝对误差 vs 地板"。
 
     Same value semantics as the formula but a different computation form from the
     golden's torch.sum: the group axis is flattened and reduced with torch.matmul
@@ -211,8 +189,7 @@ def _torch_oracle_group_reduce(x, num_groups, fmt):
     g = int(num_groups)
     if not isinstance(x, torch.Tensor):
         x = torch.from_numpy(np.ascontiguousarray(np.asarray(x)))
-    if x.dtype in (torch.float16, torch.bfloat16):
-        x = x.to(torch.float32)
+    x = x.to(torch.float32)
     if fmt == _NHWC:
         n, h, w, c = (int(s) for s in x.shape)
         d = c // g
@@ -233,7 +210,12 @@ def _torch_oracle_group_reduce(x, num_groups, fmt):
     if permute_to_nhwc:  # (N,G,1,1,1) -> (N,1,1,G,1)
         sum_out = torch.permute(sum_out, (0, 2, 3, 1, 4))
         square_sum_out = torch.permute(square_sum_out, (0, 2, 3, 1, 4))
-    return sum_out.to(torch.float32), square_sum_out.to(torch.float32)
+    names = [_normalize_dtype_name(d) for d in (out_dtypes or ())]
+    targets = []
+    for index in range(2):
+        target = _dtype_from_token(names[index]) if index < len(names) else None
+        targets.append(target if target is not None else torch.float32)
+    return sum_out.to(targets[0]), square_sum_out.to(targets[1])
 
 
 # The competitor is a small-operator composition (reshape/permute/matmul); for a
@@ -271,25 +253,17 @@ def _dtype_from_token(token):
     return _STAT_DTYPE_ALIAS.get(_normalize_dtype_name(token))
 
 
-def _group_reduce(x, num_groups, fmt, output_dtypes=None):
+def _group_reduce(x, num_groups, fmt):
     """Dispatch on the input container: torch (ACLNN) vs numpy (Kernel/GEIR).
 
-    出口 dtype 取 TTK **下发**的 `output_dtypes`;
-    下发缺省时回落到算子契约 dtype fp32(两方泛化档跟 NPU 输出 dtype)。
-    不读算子"声明"的 dtype —— 那会把 Promote 抬上去的精度砍回来。
+    浮点输入统一 cast 到 fp64 后计算,输出保持 fp64。
     """
     is_torch = isinstance(x, torch.Tensor)
     x_t = x if is_torch else torch.from_numpy(np.ascontiguousarray(np.asarray(x)))
+    if x_t.is_floating_point():
+        x_t = x_t.to(torch.float64)
     outs = list(_torch_group_reduce(x_t, num_groups, fmt))
-    names = [_normalize_dtype_name(d) for d in (output_dtypes or ())]
-    result = []
-    for index, out in enumerate(outs):
-        target = _dtype_from_token(names[index]) if index < len(names) else None
-        if target is None:
-            target = torch.float32
-        out = out.to(target)
-        result.append(out if is_torch else out.numpy())
-    return result
+    return [out if is_torch else out.numpy() for out in outs]
 
 
 class GNTrainingReduceTorchOracle:
@@ -307,7 +281,11 @@ class GNTrainingReduceTorchOracle:
         fmt = _resolve_format(
             kwargs
         )  # no layout attr exists; defaults to canonical NCHW
-        return list(_torch_oracle_group_reduce(x, self.num_groups, fmt))
+        return list(
+            _torch_oracle_group_reduce(
+                x, self.num_groups, fmt, kwargs.get("output_dtypes")
+            )
+        )
 
 
 class GNTrainingReduceTestSpec:
@@ -321,7 +299,7 @@ class GNTrainingReduceTestSpec:
 
     def golden(x, num_groups=2, sumOut=None, squareSumOut=None, **kwargs):
         fmt = _resolve_format(kwargs)
-        return _group_reduce(x, num_groups, fmt, kwargs.get("output_dtypes"))
+        return _group_reduce(x, num_groups, fmt)
 
     third_party = {"torch": GNTrainingReduceTorchOracle}
 
