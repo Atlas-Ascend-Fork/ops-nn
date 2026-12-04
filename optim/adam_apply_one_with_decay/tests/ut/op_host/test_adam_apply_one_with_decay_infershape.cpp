@@ -48,10 +48,10 @@ TEST_F(AdamApplyOneWithDecayProtoTest, adam_apply_one_with_decay_case_0)
     gert::Shape output_shape_0 = {};
 
     auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(10, 3)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .NodeIoNum(11, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
                       .InputShapes({&inputShape1, &inputShape1, &inputShape1, &inputShape1, &inputShape2, &inputShape2,
-                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2})
+                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2})
                       .OutputShapes({&output_shape_0, &output_shape_0, &output_shape_0})
                       .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -63,6 +63,7 @@ TEST_F(AdamApplyOneWithDecayProtoTest, adam_apply_one_with_decay_case_0)
                       .NodeInputTd(7, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(8, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(9, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(10, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -101,10 +102,10 @@ TEST_F(AdamApplyOneWithDecayProtoTest, infer_axis_type_with_input_dim_num_equals
     gert::Shape output_shape_0 = {};
 
     auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(10, 3)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .NodeIoNum(11, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
                       .InputShapes({&inputShape1, &inputShape1, &inputShape1, &inputShape1, &inputShape2, &inputShape2,
-                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2})
+                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2})
                       .OutputShapes({&output_shape_0, &output_shape_0, &output_shape_0})
                       .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -116,6 +117,7 @@ TEST_F(AdamApplyOneWithDecayProtoTest, infer_axis_type_with_input_dim_num_equals
                       .NodeInputTd(7, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(8, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(9, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(10, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -154,10 +156,10 @@ TEST_F(AdamApplyOneWithDecayProtoTest, infer_axis_type_with_input_dim_num_great_
     gert::Shape output_shape_0 = {};
 
     auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(10, 3)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .NodeIoNum(11, 3)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
                       .InputShapes({&inputShape1, &inputShape1, &inputShape1, &inputShape1, &inputShape2, &inputShape2,
-                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2})
+                                    &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2, &inputShape2})
                       .OutputShapes({&output_shape_0, &output_shape_0, &output_shape_0})
                       .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -169,6 +171,7 @@ TEST_F(AdamApplyOneWithDecayProtoTest, infer_axis_type_with_input_dim_num_great_
                       .NodeInputTd(7, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(8, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(9, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(10, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
