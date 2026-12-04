@@ -314,8 +314,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>如果传入参数是必选输入，输出或者必选属性，且是空指针，则返回161001。</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>输入或输出的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -331,15 +331,23 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out或y2Out的数据类型为DT_INT32时，y1Out或y2Out的尾轴不为x1尾轴的1/8。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型不为DT_INT32时，y1Out或y2Out的shape和x1的shape不一致。</td>
-    </tr>
-    <tr>
-      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="2">561002</td>
-      <td>输入或输出的数据类型不在支持的范围之内。</td>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
+      <td>输入或输出的维度数不在2到8的范围之内。</td>
     </tr>
     <tr>
       <td>输入或输出的shape不满足约束条件。</td>
+    </tr>
+    <tr>
+      <td>y1Out或y2Out的数据类型不为DT_INT32时，y1Out或y2Out的shape和x1的shape不一致。</td>
+    </tr>
+    <tr>
+      <td rowspan="2">ACLNN_ERR_INNER_NULLPTR</td>
+      <td rowspan="2">561103</td>
+      <td>y1Out或y2Out的数据类型为DT_INT32时，除尾轴满足与x1尾轴的1/8关系外，其他维度与x1不一致。</td>
+    </tr>
+    <tr>
+      <td>y2Out为无效输出时，其占位shape不为[1]。</td>
     </tr>
   </tbody></table>
 
@@ -425,8 +433,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     |                     FLOAT16                      |           INT32           |     FLOAT16     |              FLOAT32             |
     |                     BFLOAT16                     |           INT32           |    BFLOAT16     |              FLOAT32             |
   <!-- end id7 -->
-  <!-- npu="A3,910b" id8 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
+  <!-- npu="A3" id8 -->
+  - <term>Atlas A3系列产品</term>：
 
     | `x1`/`x2`/`gamma`/`smoothScale1Optional`/`smoothScale2Optional`/`betaOptional`数据类型 | `y1Out`/`y2Out`数据类型 | `xOut`数据类型 | `scale1Out`/`scale2Out`数据类型 |
     | :----------------------------------------------: | :-----------------------: | :-------------: | :------------------------------: |
@@ -435,6 +443,18 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
     |                     FLOAT16                      |           INT4            |     FLOAT16     |              FLOAT32             |
     |                     BFLOAT16                     |           INT4            |    BFLOAT16     |              FLOAT32             |
   <!-- end id8 -->
+  <!-- npu="910b" id9 -->
+  - <term>Atlas A2系列产品</term>：
+
+    | `x1`/`x2`/`gamma`/`smoothScale1Optional`/`smoothScale2Optional`/`betaOptional`数据类型 | `y1Out`/`y2Out`数据类型 | `xOut`数据类型 | `scale1Out`/`scale2Out`数据类型 |
+    | :----------------------------------------------: | :-----------------------: | :-------------: | :------------------------------: |
+    |                     FLOAT16                      |           INT8            |     FLOAT16     |              FLOAT32             |
+    |                     BFLOAT16                     |           INT8            |    BFLOAT16     |              FLOAT32             |
+    |                     FLOAT16                      |           INT4            |     FLOAT16     |              FLOAT32             |
+    |                     BFLOAT16                     |           INT4            |    BFLOAT16     |              FLOAT32             |
+    |                     FLOAT16                      |           INT32           |     FLOAT16     |              FLOAT32             |
+    |                     BFLOAT16                     |           INT32           |    BFLOAT16     |              FLOAT32             |
+  <!-- end id9 -->
 - 确定性计算：
   - aclnnAddRmsNormDynamicQuantV2默认确定性实现。
 
