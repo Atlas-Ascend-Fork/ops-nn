@@ -159,7 +159,7 @@ aclnnStatus aclnnUniqueConsecutiveGetWorkspaceSize(const aclTensor* self, bool r
     // 调用UniqueConsecutive算子
     auto opRet = l0op::UniqueConsecutive(selfContiguous, returnInverse, returnCounts, dim, valueOutContiguous,
                                          inverseOutContiguous, countsOutContiguous, uniqueExecutor.get());
-    CHECK_RET(opRet == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
+    CHECK_RET(opRet == ACLNN_SUCCESS, opRet);
 
     // 固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
     if (valueOutContiguous != valueOut) {

@@ -115,6 +115,31 @@ TEST_F(UniqueConsecutiveTest, unique_consecutive_infer_data_ype)
     EXPECT_EQ(context->GetOutputDataType(0), y_datatype);
 }
 
+// out_idx 属性不在 {INT32, INT64} 内（DT_FLOAT=0）时 InferDataType 失败，并正式上报 EZ0024 参数值错误
+TEST_F(UniqueConsecutiveTest, unique_consecutive_infer_data_type_invalid_out_idx)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("UniqueConsecutive"), nullptr);
+    auto data_type_func = gert::OpImplRegistry::GetInstance().GetOpImpl("UniqueConsecutive")->infer_datatype;
+    ASSERT_NE(data_type_func, nullptr);
+
+    ge::DataType input_x = ge::DT_FLOAT;
+    ge::DataType y_datatype = ge::DT_FLOAT;
+    ge::DataType idx_datatype = ge::DT_INT64;
+    auto context_holder = gert::InferDataTypeContextFaker()
+                              .IrInputNum(1)
+                              .NodeIoNum(1, 3)
+                              .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeAttrs({{"return_idx", Ops::NN::AnyValue::CreateFrom<bool>(0)},
+                                          {"return_counts", Ops::NN::AnyValue::CreateFrom<bool>(0)},
+                                          {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                          {"out_idx", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                              .InputDataTypes({&input_x})
+                              .OutputDataTypes({&y_datatype, &idx_datatype, &idx_datatype})
+                              .Build();
+    auto context = context_holder.GetContext<gert::InferDataTypeContext>();
+    EXPECT_EQ(data_type_func(context), ge::GRAPH_FAILED);
+}
+
 TEST_F(UniqueConsecutiveTest, unique_consecutive_infer_range_test0)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("UniqueConsecutive"), nullptr);

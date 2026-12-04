@@ -102,7 +102,8 @@ static ge::graphStatus InferDtype4UniqueConsecutive(gert::InferDataTypeContext* 
             output_dtype = ge::DT_INT32;
         } else {
             if (count_dtype != static_cast<int64_t>(ge::DataType::DT_INT64)) {
-                OP_LOGE(context->GetNodeName(), "The dtype of idx/count only support int32 or int64.");
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "out_idx",
+                                          ToString(static_cast<ge::DataType>(count_dtype)).c_str(), "INT32 or INT64");
                 return GRAPH_FAILED;
             }
         }
