@@ -274,9 +274,14 @@ aclnnStatus aclnnGatherV3GetWorkspaceSize(const aclTensor* self, int64_t dim, co
     }
 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
-        aclTensor* selfContiguous_new = uniqueExecutor->CreateView(
-            selfContiguous, selfContiguous->GetViewShape(), selfContiguous->GetStorageShape(),
-            selfContiguous->GetViewStrides(), selfContiguous->GetViewOffset());
+        // Contiguous无拷贝路径返回的视图storageShape被收缩为viewShape, offset仍指向原storage,
+        // 需用原self的storageShape描述真实storage范围, 否则CreateView校验offset超出storage size
+        const auto& storageShape = selfContiguous->GetStorage() == self->GetStorage() ?
+                                       self->GetStorageShape() :
+                                       selfContiguous->GetStorageShape();
+        aclTensor* selfContiguous_new = uniqueExecutor->CreateView(selfContiguous, selfContiguous->GetViewShape(),
+                                                                   storageShape, selfContiguous->GetViewStrides(),
+                                                                   selfContiguous->GetViewOffset());
         CHECK_RET(selfContiguous_new != nullptr, ACLNN_ERR_INNER_NULLPTR);
         auto gatherV2Result = l0op::GatherV2(selfContiguous_new, dim, indexContiguous, uniqueExecutor.get(), batchDims);
         CHECK_RET(gatherV2Result != nullptr, ACLNN_ERR_INNER_NULLPTR);

@@ -321,7 +321,11 @@ ge::graphStatus Gatherv2TilingBase::MargeAxis()
         innerSize_ *= xShape_.GetDim(i);
     }
 
-    gatherSize_ = indicesSize / batchSize_;
+    if (batchSize_ == 0) {
+        gatherSize_ = 0;
+    } else {
+        gatherSize_ = indicesSize / batchSize_;
+    }
 
     innerSizeB16_ = innerSize_;
     innerSize_ = innerSize_ / (XDtypeImprove() / ge::GetSizeByDataType(xDtype_));
@@ -399,6 +403,9 @@ ge::graphStatus Gatherv2TilingBase::CalcEmptyCoreElement()
 
     if (needCoreNum_ > aivNum_) {
         needCoreNum_ = aivNum_;
+    }
+    if (needCoreNum_ == 0) {
+        needCoreNum_ = 1; // 输出为空时仅启动1核空跑，避免下方除零
     }
 
     int64_t perCoreElements = (ySizeLen_ + needCoreNum_ - 1) / needCoreNum_;
@@ -771,7 +778,7 @@ ge::graphStatus Gatherv2TilingBase::DoOpTiling()
     if (MargeAxis() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    if (gatherDimSize_ == 0) {
+    if (gatherDimSize_ == 0 || ySize_ == 0) {
         tilingMode_ = TILING_EMPTY;
         return CalcEmptyCoreElement();
     }

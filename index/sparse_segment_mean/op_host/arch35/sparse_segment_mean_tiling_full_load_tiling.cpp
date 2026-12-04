@@ -41,9 +41,19 @@ static constexpr int64_t NEED_NUM1 = 3;
 static constexpr int64_t NEED_NUM2 = 2;
 static constexpr int64_t NUM_TWO = 2;
 static constexpr int64_t TOLERANCE_THRESHOLD = 20;
+static constexpr int64_t ASCEND96_INNERSIZE = 3072;
+static constexpr int64_t ASCEND96_DUPLICATE = 60;
 
 bool SparseSegmentMeanFullLoadTiling::IsCapable()
 {
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
+    bool isAscend96 = ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9201 ||
+                      ascendcPlatform.GetCurNpuArch() == NpuArch::DAV_9202;
+    if (isAscend96 && inputData.innerSize >= ASCEND96_INNERSIZE &&
+        inputData.outterSize / inputData.gatherSize > ASCEND96_DUPLICATE) {
+        return false;
+    }
     int64_t allCoreNum = std::min(hardwareData.coreNum, inputData.outterSize);
     fullLoadData.normalCoreIndicesNum = Ops::Base::CeilDiv(inputData.outterSize, allCoreNum);
     fullLoadData.usedCoreNum = Ops::Base::CeilDiv(inputData.outterSize, fullLoadData.normalCoreIndicesNum);
