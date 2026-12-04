@@ -97,7 +97,9 @@ def _as_float_tensor(value):
     必须降回 fp32——fp64 下 zp 半整数边界（如 127.5）的舍入方向与 fp32
     kernel 相差 1 个量化级，保留高精度反而引入虚假精度分歧。
     """
-    return torch.as_tensor(value, dtype=torch.float32)
+    if isinstance(value, torch.Tensor):
+        return value.float() if value.dtype != torch.float32 else value
+    return torch.as_tensor(np.asarray(value), dtype=torch.float32)
 
 
 def _nudge_per_channel(min_vec, max_vec, num_bits, narrow_range):
@@ -224,7 +226,7 @@ def _forward(x_t, min_t, max_t, num_bits, narrow_range):
 
 
 def fake_quant_with_min_max_vars_per_channel_golden(
-    x: np.ndarray,
+    inputs: np.ndarray,
     min: np.ndarray,
     max: np.ndarray,
     num_bits: int = 8,
@@ -234,18 +236,18 @@ def fake_quant_with_min_max_vars_per_channel_golden(
     """kernel/geir 通路 golden（输入为 numpy 数组，属性经 kwargs 传入）。
 
     Args:
-        x: 输入 Tensor，最后一轴为 channel C
+        inputs: 输入 Tensor，最后一轴为 channel C
         min: per-channel 量化下界，1-D（长度 C）
         max: per-channel 量化上界，1-D（长度 C）
         num_bits: 量化位宽，[2, 16]，默认 8
         narrow_range: 窄量化范围（qMin=1），默认 False
 
     Returns:
-        Tuple[np.ndarray]: 单输出 y（shape 与 x 一致）
+        Tuple[np.ndarray]: 单输出 y（shape 与 inputs 一致）
     """
     num_bits = int(num_bits)
     narrow_range = bool(narrow_range)
-    x_t = _as_float_tensor(x)
+    x_t = _as_float_tensor(inputs)
     min_t = _as_float_tensor(min).reshape(-1)
     max_t = _as_float_tensor(max).reshape(-1)
     out = _forward(x_t, min_t, max_t, num_bits, narrow_range)
@@ -253,7 +255,7 @@ def fake_quant_with_min_max_vars_per_channel_golden(
 
 
 def fake_quant_with_min_max_vars_per_channel_e2e_golden(
-    x, min, max, num_bits: int = 8, narrow_range: bool = False, **kwargs
+    inputs, min, max, num_bits: int = 8, narrow_range: bool = False, **kwargs
 ) -> Tuple[np.ndarray]:
     """e2e（TF）通路 golden：输入为 torch.Tensor / numpy 均可，按输入精度计算。
 
@@ -262,7 +264,7 @@ def fake_quant_with_min_max_vars_per_channel_e2e_golden(
     """
     num_bits = int(num_bits)
     narrow_range = bool(narrow_range)
-    x_t = _as_float_tensor(x)
+    x_t = _as_float_tensor(inputs)
     min_t = _as_float_tensor(min).reshape(-1)
     max_t = _as_float_tensor(max).reshape(-1)
     out = _forward(x_t, min_t, max_t, num_bits, narrow_range)
@@ -282,12 +284,14 @@ class _TfCompetitor:
         self.num_bits = int(num_bits)
         self.narrow_range = bool(narrow_range)
 
-    def __call__(self, x, min, max, **kwargs):
+    def __call__(self, inputs=None, min=None, max=None, x=None, **kwargs):
+        if inputs is None:
+            inputs = x
         import tensorflow as tf
 
         return [
             tf.quantization.fake_quant_with_min_max_vars_per_channel(
-                x, min, max, num_bits=self.num_bits, narrow_range=self.narrow_range
+                inputs, min, max, num_bits=self.num_bits, narrow_range=self.narrow_range
             )
         ]
 
@@ -298,9 +302,9 @@ class _TfCompetitor:
 class FakeQuantWithMinMaxVarsPerChannelKernelSpec:
     """geir / kernel 通路 — golden 收 numpy.ndarray."""
 
-    def golden(x, min, max, *, num_bits=8, narrow_range=False, **kwargs):
+    def golden(inputs, min, max, num_bits=8, narrow_range=False, **kwargs):
         return fake_quant_with_min_max_vars_per_channel_golden(
-            x, min, max, num_bits, narrow_range
+            inputs, min, max, num_bits, narrow_range
         )
 
     third_party = {
@@ -314,9 +318,9 @@ class FakeQuantWithMinMaxVarsPerChannelKernelSpec:
 class TfFakeQuantWithMinMaxVarsPerChannelSpec:
     """E2E (TF) 通路 — golden 收 torch.Tensor."""
 
-    def golden(x, min, max, *, num_bits=8, narrow_range=False, **kwargs):
+    def golden(inputs, min, max, num_bits=8, narrow_range=False, **kwargs):
         return fake_quant_with_min_max_vars_per_channel_e2e_golden(
-            x, min, max, num_bits, narrow_range
+            inputs, min, max, num_bits, narrow_range
         )
 
     third_party = {
