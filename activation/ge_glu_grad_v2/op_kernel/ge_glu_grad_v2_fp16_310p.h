@@ -68,12 +68,14 @@ __aicore__ inline void GeGluGradV2FP16By310p::ComputeLeftHalf(const int64_t& rea
     outQueueDX1.EnQue(outLocalLeft);
     inQueueGelu.FreeTensor(ubGelu);
     LocalTensor<half> ubX1 = inQueueX1.DeQue<half>();
-    PipeBarrier<PIPE_V>();
-    Mul(ubX1, ubX1, ubDY, realProcCount); // x1 = x1 * dy
-    inQueueDY.FreeTensor(ubDY);
     LocalTensor<float> xBufLeft = resultTempBuf1.Get<float>();
+    LocalTensor<float> dyFp32 = resultTempBuf2.Get<float>();
     PipeBarrier<PIPE_V>();
     Cast(xBufLeft, ubX1, RoundMode::CAST_NONE, realProcCount);
+    Cast(dyFp32, ubDY, RoundMode::CAST_NONE, realProcCount);
+    PipeBarrier<PIPE_V>();
+    Mul(xBufLeft, xBufLeft, dyFp32, realProcCount);
+    inQueueDY.FreeTensor(ubDY);
     inQueueX1.FreeTensor(ubX1);
 }
 

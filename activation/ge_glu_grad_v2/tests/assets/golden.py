@@ -90,7 +90,7 @@ def gelu_grad_erf(dy, x):
 
 def ge_glu_grad_v2_golden_v2(dy, x, gelu, dim, approximate, activate_left):
     dy_dtype = dy.dtype
-    if dy_dtype.name == "bfloat16":
+    if dy_dtype == np.float16 or dy_dtype.name == "bfloat16":
         dy = dy.astype(np.float32)
         x = x.astype(np.float32)
         gelu = gelu.astype(np.float32)
@@ -99,26 +99,18 @@ def ge_glu_grad_v2_golden_v2(dy, x, gelu, dim, approximate, activate_left):
         x1, x2 = x2, x1
 
     x1 = dy * x1
-    if dy_dtype == np.float16:
-        x1 = x1.astype(np.float32)
-        x2 = x2.astype(np.float32)
 
     if approximate == 1:
         dx2 = gelu_grad_tanh(x1, x2)
     else:
         dx2 = gelu_grad_erf(x1, x2)
 
-    if dy_dtype == np.float16:
-        dx2 = dx2.astype(dy_dtype)
-
     dx1 = dy * gelu
     if activate_left:
         dx1, dx2 = dx2, dx1
 
     x_grad = np.concatenate((dx1, dx2), axis=dim)
-    if dy_dtype.name == "bfloat16":
-        x_grad = x_grad.astype(dy_dtype)
-    return x_grad
+    return x_grad.astype(dy_dtype, copy=False)
 
 
 def ge_glu_grad_v2_golden(

@@ -73,9 +73,11 @@ __aicore__ inline void GeGluGradV2TanhFP16::ComputeLeftHalf(const int64_t& realP
     LocalTensor<half> outLocalLeft = outQueueDX1.AllocTensor<half>();
     LocalTensor<half> ubX1 = inQueueX1.DeQue<half>();
     LocalTensor<float> xBufLeft = resultTempBuf0.Get<float>();
+    LocalTensor<float> dyFp32 = resultTempBuf4.Get<float>();
     Mul(outLocalLeft, ubGelu, ubDY, realProcCount); // dx1 = gelu * dy
-    Mul(ubX1, ubX1, ubDY, realProcCount);           // x1 = x1 * dy
     Cast(xBufLeft, ubX1, RoundMode::CAST_NONE, realProcCount);
+    Cast(dyFp32, ubDY, RoundMode::CAST_NONE, realProcCount);
+    Mul(xBufLeft, xBufLeft, dyFp32, realProcCount);
     inQueueDY.FreeTensor(ubDY);
     inQueueGelu.FreeTensor(ubGelu);
     inQueueX1.FreeTensor(ubX1);
