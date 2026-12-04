@@ -312,11 +312,11 @@ aclnnStatus aclnnTopKTopPSample(
         <td>logitsTopKPSelect</td>
         <td>输出</td>
         <td>表示经过topK-topP计算流程后，输入logits中剩余未被过滤的logits。</td>
-        <td><ul><li>不支持空Tensor。</li><li>shape 需要与 `logits` 一致。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`一致。</li><li>仅支持连续Tensor。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
-        <td>√</td>
+        <td>×</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
