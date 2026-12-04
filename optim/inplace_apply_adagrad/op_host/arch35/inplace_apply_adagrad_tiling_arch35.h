@@ -36,6 +36,7 @@ protected:
     bool CheckIsScalar(int32_t inputIdx);
     ge::graphStatus CheckShape();
     ge::graphStatus CheckDtype();
+    ge::graphStatus CheckFormat();
     ge::graphStatus ComputeTiling();
     ge::graphStatus InitTilingData();
     ge::graphStatus ComputeBlockTiling(int64_t coreNum);

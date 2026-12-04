@@ -123,6 +123,21 @@
 - TensorFlow `ApplyAdagrad` / `ResourceApplyAdagrad` 在 Ascend950 映射到本算子，映射由 `framework/inplace_apply_adagrad_tf_plugin.cpp` 提供；其他产品回退到内置 `ApplyAdagrad`。
 - 本算子不提供aclnn对外接口；调用方式为GE图模式和TensorFlow映射。
 
+## 错误行为说明
+
+算子无独立命名错误码；对无效输入一律返回ge::GRAPH_FAILED并以OP_LOGE输出日志（各场景日志特征见下表）。调用方在框架层接到的错误码由GE包装产生、随框架版本而变，不属于本算子契约。
+
+| 违约场景 | 拒绝阶段 | 日志特征 |
+|---|---|---|
+| 必选输入/输出缺失 | GE图构造参数检查；Host InferShape判空兜底 | required input/output shape must not be null |
+| var/accum/grad rank > 8 | Host InferShape / Tiling | var ... should be rank 0..8 |
+| accum/grad shape与var不一致 | Host InferShape / Tiling | accum/grad ... should be the same as var |
+| lr非rank-0标量或`{1}` | Host InferShape / Tiling | lr ... should be rank-0 scalar or shape {1} / lr must be a scalar |
+| dtype域外或与var不一致 | Host InferDataType / Tiling | var ... should be float16, bfloat16 or float32 / Their dtypes should be the same |
+| format非ND | Tiling | input/output ... should be ND |
+
+注：动态Shape图（含 `-1` 未知维标记）在图构造期不做shape关系判定，由Tiling以绑定后的实际shape校验。
+
 ## 调用说明
 
 | 调用方式 | 调用样例 | 说明 |

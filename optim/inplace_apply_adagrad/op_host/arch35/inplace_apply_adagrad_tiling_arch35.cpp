@@ -154,6 +154,32 @@ ge::graphStatus InplaceApplyAdagradTiling::CheckDtype()
     return ge::GRAPH_SUCCESS;
 }
 
+ge::graphStatus InplaceApplyAdagradTiling::CheckFormat()
+{
+    static const char* kInputNames[] = {"var", "accum", "lr", "grad"};
+    for (int32_t inputIdx = 0; inputIdx < INPUT_NUM; inputIdx++) {
+        auto inputDesc = tilingContext_->GetInputDesc(inputIdx);
+        OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputDesc);
+        const auto format = inputDesc->GetFormat().GetStorageFormat();
+        OP_CHECK_IF(format != ge::FORMAT_ND,
+                    OP_LOGE_FOR_INVALID_FORMAT(tilingContext_->GetNodeName(), kInputNames[inputIdx],
+                                               Ops::Base::ToString(format).c_str(), "ND"),
+                    return ge::GRAPH_FAILED);
+    }
+
+    static const char* kOutputNames[] = {"var", "accum"};
+    for (int32_t outputIdx = 0; outputIdx < OUTPUT_NUM; outputIdx++) {
+        auto outputDesc = tilingContext_->GetOutputDesc(outputIdx);
+        OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, outputDesc);
+        const auto format = outputDesc->GetFormat().GetStorageFormat();
+        OP_CHECK_IF(format != ge::FORMAT_ND,
+                    OP_LOGE_FOR_INVALID_FORMAT(tilingContext_->GetNodeName(), kOutputNames[outputIdx],
+                                               Ops::Base::ToString(format).c_str(), "ND"),
+                    return ge::GRAPH_FAILED);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 bool InplaceApplyAdagradTiling::CheckIsScalar(int32_t inputIdx)
 {
     auto inputShape = tilingContext_->GetInputShape(inputIdx);
@@ -189,6 +215,12 @@ ge::graphStatus InplaceApplyAdagradTiling::CheckShape()
     const gert::Shape& gradShape = EnsureNotScalar(gradStorageShape->GetStorageShape());
     const gert::Shape& varOutShape = EnsureNotScalar(varOutStorageShape->GetStorageShape());
     const gert::Shape& accumOutShape = EnsureNotScalar(accumOutStorageShape->GetStorageShape());
+    // FORMAT_ND 公开契约 rank 0..8
+    constexpr size_t MAX_TENSOR_RANK = 8;
+    OP_CHECK_IF(varShape.GetDimNum() > MAX_TENSOR_RANK,
+                OP_LOGE_FOR_INVALID_SHAPE(tilingContext_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
+                                          "rank 0..8"),
+                return ge::GRAPH_FAILED);
     if (varShape != accumShape || varShape != gradShape || varShape != varOutShape || varShape != accumOutShape) {
         std::string varShapeStr = Ops::Base::ToString(varShape);
         std::string accumShapeStr = Ops::Base::ToString(accumShape);
@@ -313,6 +345,9 @@ ge::graphStatus InplaceApplyAdagradTiling::ComputeUbTiling(uint64_t ubSize)
 ge::graphStatus InplaceApplyAdagradTiling::RunTiling()
 {
     if (CheckDtype() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    if (CheckFormat() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     if (CheckShape() != ge::GRAPH_SUCCESS) {

@@ -40,7 +40,7 @@ bash build.sh --help
 | -O${n}           | 可选     | 指定编译优化级别，支持O0/O1/O2/O3（如：-O3），${n}为优化级别标识。                                |
 | -u               | 可选     | 启用单元测试（UT）编译模式，编译所有UT目标。                                                    |
 | --help, -h       | 可选     | 打印脚本使用帮助信息。                                                               |
-| --ops            | 可选     | 指定待编译的算子，如：mat_mul_v3,mse_loss，多个算子用英文逗号“,”分隔，不可与--ophost、--opapi、--opgraph同时使用。 |
+| --ops            | 可选     | 指定待编译的算子，如：mat_mul_v3,mse_loss，多个算子用英文逗号“,”分隔，不可与--ophost、--opapi、--opgraph同时使用（-u单元测试模式下可与--ops组合，仅编译指定算子的UT）。 |
 | --soc            | 可选     | 指定NPU型号，每次编译只支持1个NPU型号。                                                   |
 | --jit            | 可选     | 静态图场景下，编译`cann-${soc_name}-ops-nn_${cann_version}_linux-${arch}.run`整包时不需要编译算子二进制文件（图的运行态会在线编译），可以配置该选项，以提升编译速度。 |
 | --static         | 可选     | 配置后，表示生成静态库文件，包含libcann_nn_static.a和aclnn接口头文件，搭配--pkg参数，生成静态库压缩包。|
@@ -58,9 +58,9 @@ bash build.sh --help
 | --ccache         | 可选     | 启用或禁用ccache编译加速，取值：on/off/true/false/disable，默认为on。                                |
 | --tfplugin       | 可选     | 编译liboptf_plugin_nn.so库。                                                          |
 | --onnxplugin     | 可选     | 编译liboponnx_plugin_nn.so库。                                                        |
-| --opgraph        | 可选     | 编译libopgraph_nn.so库，不可与--pkg、--ops同时使用。                                      |
-| --ophost         | 可选     | 编译libophost_nn.so库，不可与--pkg、--ops同时使用。                                       |
-| --opapi          | 可选     | 编译libopapi_nn.so库，不可与--pkg、--ops同时使用。                                        |
+| --opgraph        | 可选     | 编译libopgraph_nn.so库，不可与--pkg同时使用；非-u模式下不可与--ops同时使用。                                      |
+| --ophost         | 可选     | 编译libophost_nn.so库，不可与--pkg同时使用；非-u模式下不可与--ops同时使用。                                       |
+| --opapi          | 可选     | 编译libopapi_nn.so库，不可与--pkg同时使用；非-u模式下不可与--ops同时使用。                                        |
 | --run_example    | 可选     | 编译指定算子及模式的样例并执行编译后的可执行文件，使用--run_example --help查看使用方法。     |
 | --example_name   | 可选     | 与--run_example配合使用，指定需要执行的样例名称。                                             |
 | --genop          | 可选     | 创建AI Core自定义算子初始目录，格式为--genop=op_class/op_name。                         |

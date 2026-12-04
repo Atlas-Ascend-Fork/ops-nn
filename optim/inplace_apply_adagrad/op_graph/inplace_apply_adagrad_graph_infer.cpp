@@ -39,11 +39,17 @@ VERIFY_FUNC_REG(InplaceApplyAdagrad, VerifyInplaceApplyAdagrad);
 namespace ops {
 using namespace ge;
 
+static bool IsSupportedDtype(DataType dtype) { return dtype == DT_FLOAT16 || dtype == DT_BF16 || dtype == DT_FLOAT; }
+
 // Legacy graph-op InferDataType slot. The V2 op_impl slot is registered by
 // op_host/inplace_apply_adagrad_infershape.cpp; both slots are required by the GE graph paths.
 ge::graphStatus InferDataTypeInplaceApplyAdagrad(gert::InferDataTypeContext* context)
 {
     const ge::DataType varDtype = context->GetInputDataType(INPUT_VAR_INDEX);
+    OP_CHECK_IF(!IsSupportedDtype(varDtype),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "var", Ops::Base::ToString(varDtype).c_str(),
+                                          "float16, bfloat16 or float32"),
+                return ge::GRAPH_FAILED);
     for (size_t inputIdx = INPUT_VAR_INDEX + 1; inputIdx < INPUT_NUM; ++inputIdx) {
         OP_CHECK_IF(context->GetInputDataType(inputIdx) != varDtype,
                     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "input and var", "dtypes differ",
