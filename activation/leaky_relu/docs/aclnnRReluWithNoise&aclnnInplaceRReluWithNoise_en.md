@@ -342,8 +342,8 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
   <tbody>
       <tr>
       <td>self</td>
-      <td>Input</td>
-      <td>self in the formula.</td>
+      <td>Input|Output</td>
+      <td>self and out in the formula. The result is written back to the memory of self.</td>
       <td>The supported dimensions of shape do not exceed 25.</td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
