@@ -396,9 +396,9 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 
 ## Constraints
 
-- This API receives specific Tensor shapes with rank 1-8. The `-1` and `[-2]` of dynamic shape/rank belong to the GE graph definition and must be concretized before calling this API. rank=0 scalars are not supported.
-- When `scales2Optional` and `zeroPoints2Optional` are both null pointers, the second-pass quantization is not enabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but no valid quantization result is written. It should not be read as a valid output. In graph mode, the corresponding `y2` is a placeholder output with shape `[1]`.
-- Inputs marked as supporting non-contiguous in the parameter table are made contiguous by this API. Enabled outputs are written back to the view provided by the caller. For the layout convention of the GE graph path, see [Operator Description](../README.md).
+- This API accepts concrete tensor shapes with rank 1-8. Rank-0 scalars are not supported. `-1` and `-2` cannot be passed as actual dimension lengths.
+- When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second quantization path is disabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but the API does not write a valid quantization result to it. Its value must not be read as a valid second-path output.
+- Inputs marked as supporting non-contiguous in the parameter table are made contiguous by this API. Enabled outputs are written back to the views provided by the caller.
 
 <!-- npu="950" id15 -->
 - For <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
