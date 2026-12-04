@@ -49,11 +49,12 @@
 
 ## 约束说明
 
-- 当传入`group_index`时，数据类型为INT64，为count模式分组token数，`group_index`中的值须大于等于0，实际处理行数为`group_index`所有元素之和与`bs`两者中的较小值（`bs`为`x`除最后一维外的维度乘积）。
+- 当传入`group_index`时，数据类型为INT64，为count模式分组token数，`group_index`中的值须大于等于0，实际处理行数为`group_index`所有元素之和与`bs`两者中的较小值（`bs`为`x`除最后一维外的维度乘积）。仅前`min(sum, bs)`行的计算结果写入`y`；元素之和小于`bs`（含和为0）时，`y`中其余行不被写出，内容为未定义（不保证保留原值或清零）。
 
 ## 调用说明
 
-| 调用方式 | 调用样例 | 说明 |
+| 调用方式 | 样例代码 | 说明 |
 | :--- | :--- | :--- |
-| aclnn调用 | [test_aclnn_swiglu_group](./examples/test_aclnn_swiglu_group.cpp) | 通过[aclnnSwigluGroup](./docs/aclnnSwigluGroup.md)接口方式调用SwigluGroup算子。 |
-| 图模式调用 | [test_geir_swiglu_group](./examples/test_geir_swiglu_group.cpp) | 通过[算子IR](./op_graph/swiglu_group_proto.h)构图方式调用SwigluGroup算子。 |
+| aclnn API | [test_aclnn_swiglu_group](./examples/test_aclnn_swiglu_group.cpp) | 通过[aclnnSwigluGroup](./docs/aclnnSwigluGroup.md)接口方式调用SwigluGroup算子。 |
+| GE图模式 | [test_geir_swiglu_group](./examples/test_geir_swiglu_group.cpp) | 通过[算子IR](./op_graph/swiglu_group_proto.h)构图方式调用SwigluGroup算子。 |
+| PyTorch API | - | 通过[swiglu_group](./docs/torchapi_swiglu_group.md)接口调用SwigluGroup算子。 |
