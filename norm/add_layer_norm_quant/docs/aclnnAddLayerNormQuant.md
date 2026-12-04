@@ -463,6 +463,7 @@ aclnnStatus aclnnAddLayerNormQuant(
 
 ## 约束说明
 
+- 输入张量应使用有限值。输入含NaN或±Inf时，接口可能返回成功，受影响的输出结果不保证。
 - 功能维度：
 
   * 可选输入（scales1Optional、scales2Optional、zeroPoints1Optional、zeroPoints2Optional）支持的可选输入组合如下所示：
