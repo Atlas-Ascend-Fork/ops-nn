@@ -253,6 +253,10 @@ English | [简体中文](./README.md)
   - y1, y3, y4, and scale1 are always valid outputs.
   - y2 and scale2 are valid outputs only when both smooth_scale1 and smooth_scale2 are valid; otherwise, they are invalid outputs.
 
+- In operator IR graphs, `-1` denotes an unknown dimension and `[-2]` denotes unknown rank. Tiling checks the concrete dimensions.
+  - For known ranks, infer output shapes as described above. Unresolved dimensions remain `-1`.
+  - If `x1` or `gamma` has unknown rank, `x` and active outputs among `y1` through `y4` take the shape of `x1`. Active scale outputs have unknown rank and inactive outputs have shape `[1]`. An unknown rank for `x2` alone follows the known-rank rules.
+
 ## Invocation Description
 
 | Invocation method   | Sample code           | Description                                         |
