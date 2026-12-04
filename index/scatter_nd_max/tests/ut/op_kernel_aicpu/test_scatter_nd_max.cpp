@@ -23,7 +23,7 @@
 #include "node_def_builder.h"
 #undef private
 #undef protected
-#include "Eigen/Core"
+#include "Eigen/Dense"
 
 using namespace std;
 using namespace aicpu;
@@ -107,6 +107,30 @@ TEST_F(TEST_SCATTER_ND_MAX_UT, DATA_TYPE_DT_INT32_INT64_SUCC)
     int64_t input_indices[2] = {0, 1};
     int32_t input_updates[6] = {10, 2, 11, 1, 2, 9};
     int32_t expect_output[6] = {10, 7, 11, 4, 5, 9};
+    RunScatterNdMaxKernel(shapes, data_types, input_x, input_indices, input_updates, expect_output);
+}
+
+TEST_F(TEST_SCATTER_ND_MAX_UT, DATA_TYPE_DT_BOOL_INT32_SUCC)
+{
+    vector<DataType> data_types = {DT_BOOL, DT_INT32, DT_BOOL, DT_BOOL};
+    vector<vector<int64_t>> shapes = {{4}, {2, 1}, {2}, {4}};
+    bool input_x[4] = {false, true, false, true};
+    int32_t input_indices[2] = {0, 2};
+    bool input_updates[2] = {true, true};
+    bool expect_output[4] = {true, true, true, true};
+    RunScatterNdMaxKernel(shapes, data_types, input_x, input_indices, input_updates, expect_output);
+}
+
+TEST_F(TEST_SCATTER_ND_MAX_UT, DATA_TYPE_DT_BFLOAT16_INT32_SUCC)
+{
+    vector<DataType> data_types = {DT_BFLOAT16, DT_INT32, DT_BFLOAT16, DT_BFLOAT16};
+    vector<vector<int64_t>> shapes = {{4}, {2, 1}, {2}, {4}};
+    Eigen::bfloat16 input_x[4] = {Eigen::bfloat16(1.0f), Eigen::bfloat16(2.0f), Eigen::bfloat16(3.0f),
+                                  Eigen::bfloat16(4.0f)};
+    int32_t input_indices[2] = {0, 2};
+    Eigen::bfloat16 input_updates[2] = {Eigen::bfloat16(9.0f), Eigen::bfloat16(10.0f)};
+    Eigen::bfloat16 expect_output[4] = {Eigen::bfloat16(9.0f), Eigen::bfloat16(2.0f), Eigen::bfloat16(10.0f),
+                                        Eigen::bfloat16(4.0f)};
     RunScatterNdMaxKernel(shapes, data_types, input_x, input_indices, input_updates, expect_output);
 }
 

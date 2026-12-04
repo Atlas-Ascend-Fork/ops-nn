@@ -1,30 +1,31 @@
 # ----------------------------------------------------------------------------
 # Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of 
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
 cmake_minimum_required(VERSION 3.16)
- 
+
 if(UT_TEST_ALL OR OP_KERNEL_AICPU_UT)
     ## set variables
     set(AICPU_OP_KERNEL_UT_EXE ${PKG_NAME}_aicpu_op_kernel_ut)
- 
+
     ## add opkernel ut cases dynamic lib: libcv_op_kernel_ut_cases.so
     add_aicpu_opkernel_ut_modules(${AICPU_OP_KERNEL_MODULE_NAME})
- 
+    target_link_libraries(${AICPU_OP_KERNEL_MODULE_NAME}_cases PRIVATE metadef)
+
     message(STATUS ">>>> Defined targets 111: ${AICPU_OP_KERNEL_MODULE_NAME}_cases")
     add_executable(${AICPU_OP_KERNEL_UT_EXE}
         test_op_kernel_aicpu_main.cpp
     )
- 
+
     get_target_property(tmp ${AICPU_OP_KERNEL_MODULE_NAME}_cases NAME)
     message(STATUS ">>> Linking target: ${tmp}")
- 
+
     message(STATUS ">>>> Defined targets 222: ${AICPU_OP_KERNEL_MODULE_NAME}_cases")
     target_link_libraries(${AICPU_OP_KERNEL_UT_EXE} PRIVATE
         $<BUILD_INTERFACE:intf_llt_pub_asan>
@@ -44,7 +45,7 @@ if(UT_TEST_ALL OR OP_KERNEL_AICPU_UT)
         c_sec
         Eigen3::Eigen
     )
- 
+
     if(ENABLE_UT_EXEC)
         if(ENABLE_ASAN)
             execute_process(
@@ -72,7 +73,7 @@ if(UT_TEST_ALL OR OP_KERNEL_AICPU_UT)
             )
         endif()
     endif()
- 
+
     if(ENABLE_VALGRIND)
         add_custom_command(
                 TARGET ${AICPU_OP_KERNEL_UT_EXE} POST_BUILD
@@ -80,6 +81,6 @@ if(UT_TEST_ALL OR OP_KERNEL_AICPU_UT)
                 COMMENT "Run fast op utest with valgrind"
         )
     endif()
- 
+
     # add_custom_target(${AICPU_OP_KERNEL_UT_EXE})
 endif()

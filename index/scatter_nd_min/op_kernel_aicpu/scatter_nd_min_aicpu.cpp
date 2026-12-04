@@ -53,6 +53,8 @@ uint32_t ScatterNdMinCpuKernel::Compute(CpuKernelContext& ctx)
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_DOUBLE, double, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_FLOAT, float, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_FLOAT16, Eigen::half, data_type_indices, ctx);
+        DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_BFLOAT16, Eigen::bfloat16, data_type_indices, ctx);
+        DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_BOOL, bool, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_INT16, int16_t, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_INT32, int32_t, data_type_indices, ctx);
         DO_SCATTER_ND_MIN_COMPUTE_CASE(DT_INT64, int64_t, data_type_indices, ctx);
@@ -64,7 +66,7 @@ uint32_t ScatterNdMinCpuKernel::Compute(CpuKernelContext& ctx)
         default: {
             std::string unsupported_dtype_msg = ConcatString(
                 "Input[0] data type[", DTypeStr(data_type), "] is unsupported.",
-                "It should be double|float|float16|int16|int32|int64|int8|uint16|uint32|uint64|uint8");
+                "It should be double|float|float16|bfloat16|bool|int16|int32|int64|int8|uint16|uint32|uint64|uint8");
             KERNEL_LOG_ERROR("%s", unsupported_dtype_msg.c_str());
             return KERNEL_STATUS_PARAM_INVALID;
         }
