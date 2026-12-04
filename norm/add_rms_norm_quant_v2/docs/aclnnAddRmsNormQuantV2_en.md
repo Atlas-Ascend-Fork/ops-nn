@@ -215,7 +215,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>The input eps in the formula, used to prevent division-by-zero errors. The data type is double. It is recommended to pass a small positive number.</td>
+      <td>The input eps in the formula, used to prevent division-by-zero errors. The data type is double. It is recommended to pass a small positive number. For nonempty computation on <term>Ascend 950PR&950DT products</term>, the value must remain finite and positive after conversion to float32.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -346,6 +346,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>161002</td>
       <td>
       The data type of the input or output is not within the supported range, the rank or dimension length exceeds the API limit, or the parameter combination is not supported by the current product.
+      On <term>Ascend 950PR&950DT products</term>, epsilon is not finite and positive after conversion to float32.
       </td>
     </tr>
   </tbody></table>

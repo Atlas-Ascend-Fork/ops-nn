@@ -213,7 +213,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>epsilon（double）</td>
       <td>输入</td>
-      <td>公式中的输入eps，用于防止除0错误，数据类型为double。建议传较小的正数。</td>
+      <td>公式中的输入eps，用于防止除0错误，数据类型为double。建议传较小的正数。<term>Ascend 950PR&950DT系列产品</term>的非空计算场景要求该值转换为float32后仍为有限正数。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -343,7 +343,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>
-      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，或参数组合不受当前产品支持。
+      输入或输出的数据类型不在支持范围内，rank或维长超出接口限制，或参数组合不受当前产品支持。<term>Ascend 950PR&950DT系列产品</term>上，epsilon转换为float32后不是有限正数。
       </td>
     </tr>
   </tbody></table>

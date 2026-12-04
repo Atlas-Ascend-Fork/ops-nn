@@ -7,6 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <cmath>
+
 #include "aclnn/aclnn_base.h"
 #include "op_api/op_api_def_nn.h"
 
@@ -1194,6 +1196,14 @@ aclnnStatus aclnnAddRmsNormQuantV2GetWorkspaceSize(const aclTensor* x1, const ac
     if (HandleEmptyTensorV2(anyEmptyTensor, workspaceSize)) {
         uniqueExecutorForV2.ReleaseTo(executor);
         return ACLNN_SUCCESS;
+    }
+
+    if (AddRmsNormQuantV2ACLNN::IsRegbase()) {
+        const float epsilonF32 = static_cast<float>(epsilon);
+        OP_CHECK(std::isfinite(epsilonF32) && epsilonF32 > 0.0f,
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                         "epsilon must be a finite positive number at float32 precision, but got %lf.", epsilon),
+                 return ACLNN_ERR_PARAM_INVALID);
     }
 
     // 固定写法，将输入转换成连续的tensor，可选输入不做判空校验
