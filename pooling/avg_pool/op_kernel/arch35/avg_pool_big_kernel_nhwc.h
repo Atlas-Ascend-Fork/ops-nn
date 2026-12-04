@@ -460,8 +460,12 @@ __aicore__ inline void AvgPoolNhwcBigKernel<T>::ComputeSingleNormForAvgNotFp32(i
             auto dstAddr = dstLocalAddr + i * repeatElm;
             Reg::Duplicate(resFp32, 0);
             for (uint16_t j = 0; j < loopNum; j++) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+                Reg::Load(in, srcAddr + j * channelStride);
+#else
                 Reg::AddrReg offset = Reg::CreateAddrReg<T>(j, channelStride);
                 Reg::LoadAlign(in, srcAddr, offset);
+#endif
                 Reg::UnPack((Reg::RegTensor<uint32_t>&)in, (Reg::RegTensor<uint16_t>&)in);
                 Reg::Cast<float, T, castTraitT2Fp32>(inFp32, in, p0);
                 Reg::Add(resFp32, inFp32, resFp32, p0);

@@ -117,7 +117,14 @@ void AvgPoolCommonNHWCSmallKernelTiling::InitializationVars()
     // 并发度
     paraNum_ = platform::GetVRegSize(context_) / DIGIT_FOUR / inputData_.dtypeSize;
     // gather 需 channels <= maxGatherScatterElm_（= repeatElm，b8/b16 用 uint16 索引），否则 kernel wFactor=0 除零
-    notGatherThreshold_ = std::min(NOT_GATHER_THRESHOLD, maxGatherScatterElm_ * inputData_.dtypeSize + 1);
+    if (platform_ascendc::PlatformAscendC(context_->GetPlatformInfo()).GetCurNpuArch() == Ops::Base::DAV_5162) {
+        // channel-broadcast 路径 oneRegChannel = VL/sizeof(float32_t)/channel 需 >= 1，即 channels <= VL/B32
+        int64_t oneRegChannels = static_cast<int64_t>(platform::GetVRegSize(context_) / B32);
+        notGatherThreshold_ = std::min(NOT_GATHER_THRESHOLD,
+                                       std::min(maxGatherScatterElm_, oneRegChannels) * inputData_.dtypeSize + 1);
+    } else {
+        notGatherThreshold_ = std::min(NOT_GATHER_THRESHOLD, maxGatherScatterElm_ * inputData_.dtypeSize + 1);
+    }
     CalcDivsiorUbSize(isPadding_);
     availableUb_ = static_cast<int64_t>(ubSize_ - divisorUbSize_ - UB_RESVERVED_SIZE) / inputData_.dtypeSize;
 }

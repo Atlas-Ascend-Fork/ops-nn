@@ -51,8 +51,12 @@ __aicore__ inline void AccumulateSumFp32(const AscendC::LocalTensor<T>& xLocal,
         for (uint16_t i = 0; i < repeatTimes; i++) {
             mask = AscendC::Reg::UpdateMask<float>(num);
             auto sumReg = AscendC::Reg::CreateAddrReg<float>(i, static_cast<uint16_t>(repeatElm));
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 5162)
+            AscendC::Reg::Load(in, xLocalAddr + i * repeatElm);
+#else
             auto srcReg = AscendC::Reg::CreateAddrReg<T>(i, static_cast<uint16_t>(repeatElm));
             AscendC::Reg::LoadAlign(in, xLocalAddr, srcReg);
+#endif
             AscendC::Reg::LoadAlign(sum, sumLocalAddr, sumReg);
             AscendC::Reg::UnPack((AscendC::Reg::RegTensor<uint32_t>&)in, (AscendC::Reg::RegTensor<uint16_t>&)in);
             AscendC::Reg::Cast<float, T, POOL_SUM_CAST_T2FP32>(inFp32, in, mask);
