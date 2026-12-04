@@ -56,6 +56,9 @@ constexpr Reg::CastTrait CAST_32_TO_16 = {Reg::RegLayout::ZERO, Reg::SatMode::NO
 
 constexpr uint32_t VREG_BYTES = Ops::Base::GetVRegSize();
 
+constexpr Reg::SqrtSpecificMode SQRT_0ULP_FTZ_FALSE = {Reg::MaskMergeMode::ZEROING, true,
+                                                       SqrtAlgo::PRECISION_0ULP_FTZ_FALSE};
+
 template <typename T, typename U>
 __aicore__ inline void CalcCastNonZeroVF(__ubuf__ U* dst, __ubuf__ T* src, uint32_t totalLen, uint32_t oneRepeat,
                                          uint16_t repeatTimes)
@@ -234,7 +237,11 @@ __aicore__ inline void CalcSqrtMaxsCastVF(__ubuf__ T* dst, __ubuf__ U* src, U ep
             pregUp = Reg::UpdateMask<U>(totalLen);
 
             Reg::LoadAlign<U, Reg::PostLiteral::POST_MODE_UPDATE>(regIn, src, (int32_t)oneRepeat);
-            Reg::Sqrt(regSqrt, regIn, pregUp);
+            if constexpr (IsSameType<T, float>::value) {
+                Reg::Sqrt<U, &SQRT_0ULP_FTZ_FALSE>(regSqrt, regIn, pregUp);
+            } else {
+                Reg::Sqrt(regSqrt, regIn, pregUp);
+            }
             Reg::Maxs(regOut, regSqrt, epsilon, pregUp);
 
             if constexpr (IsSameType<T, U>::value) {
