@@ -191,9 +191,6 @@ ge::graphStatus ClippedSwigluGradTiling::ParseAndCheckAttrs()
         const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                        "clipped_swiglu_grad" :
                                                        (context_)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
-            msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
             (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
@@ -232,8 +229,8 @@ ge::graphStatus ClippedSwigluGradTiling::ParseXShapeInfo()
     OP_CHECK_IF((cutDim_ > (xDims_ - 1) || cutDim_ < -1 * xDims_),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "dim", std::to_string(cutDim_),
-                    ("dim should in [-" + std::to_string(xDims_) + ", " + std::to_string(xDims_ - 1) + "], but get " +
-                     std::to_string(cutDim_) + ",")),
+                    ("dim should be in [-" + std::to_string(xDims_) + ", " + std::to_string(xDims_ - 1) +
+                     "], but got " + std::to_string(cutDim_) + ",")),
                 return ge::GRAPH_FAILED);
     cutDim_ = cutDim_ < 0 ? (cutDim_ + xDims_) : cutDim_;
     xCutDimNum_ = inputShapeX.GetDim(cutDim_);
@@ -251,7 +248,7 @@ ge::graphStatus ClippedSwigluGradTiling::ParseXShapeInfo()
     OP_CHECK_IF((inputShapeX.GetDim(cutDim_) % 2 == 1),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context_->GetNodeName(), "x", std::to_string(inputShapeX.GetDim(cutDim_)),
-                    ("x[dim] should be divisible by 2, but get " + std::to_string(inputShapeX.GetDim(cutDim_)))),
+                    ("x[dim] should be divisible by 2, but got " + std::to_string(inputShapeX.GetDim(cutDim_)))),
                 return ge::GRAPH_FAILED);
     auto descX = context_->GetInputDesc(X_INDEX);
     OP_CHECK_IF(descX == nullptr,
@@ -264,7 +261,7 @@ ge::graphStatus ClippedSwigluGradTiling::ParseXShapeInfo()
     OP_CHECK_IF((SUPPORT_DTYPE.find(xDtype_) == SUPPORT_DTYPE.end()),
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x",
                                                       std::to_string(static_cast<int>(descX->GetDataType())),
-                                                      "x dtype only support float, half or bfloat16, please check."),
+                                                      "x dtype only supports float, half or bfloat16, please check."),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -338,9 +335,6 @@ ge::graphStatus ClippedSwigluGradTiling::CheckAndGetGroupIndex()
         if (descGroupIndex == nullptr) {
             const std::string msgOpName = std::string(
                 (context_->GetNodeName() == nullptr ? "clipped_swiglu_grad" : context_->GetNodeName()));
-            OP_LOGE_WITHOUT_REPORT(
-                msgOpName.c_str(), "%s",
-                "group_index shape is already present; its missing descriptor violates the Tiling context contract.");
             REPORT_PREDEFINED_ERR_MSG(
                 "EZ1008", (std::vector<const char*>{"opName", "reason"}),
                 (std::vector<const char*>{msgOpName.c_str(), "group_index shape is already present; its missing "
@@ -354,14 +348,14 @@ ge::graphStatus ClippedSwigluGradTiling::CheckAndGetGroupIndex()
         OP_CHECK_IF((groupIndexDim != 1),
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                         context_->GetNodeName(), "group_index", std::to_string(groupIndexDim),
-                        ("the number of dimensions of group_index should be 1, but get " +
+                        ("the number of dimensions of group_index should be 1, but got " +
                          std::to_string(groupIndexDim) + ".")),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             (groupIndexDtype != ge::DT_INT64),
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "group_index",
                                                   std::to_string(static_cast<int>(descGroupIndex->GetDataType())),
-                                                  "groupIndex dtype only support int64, please check."),
+                                                  "groupIndex dtype only supports int64, please check."),
             return ge::GRAPH_FAILED);
         if (groupNum_ == 0) {
             isGroup_ = 0;
@@ -406,14 +400,14 @@ ge::graphStatus ClippedSwigluGradTiling::CheckGradX()
     OP_CHECK_IF((gradXDims != xDims_),
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                     context_->GetNodeName(), "x,grad_x", std::to_string(xDims_) + "," + std::to_string(gradXDims),
-                    ("the number of dimensions of grad_x should be equal to dimensions of x, but get " +
+                    ("the number of dimensions of grad_x should be equal to dimensions of x, but got " +
                      std::to_string(gradXDims) + ".")),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF((gradXDtype != xDtype_),
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "x,grad_x",
                                                        std::to_string(static_cast<int>(xDtype_)) + "," +
                                                            std::to_string(static_cast<int>(descGradX->GetDataType())),
-                                                       "grad_x dtype should be the same as x, please cheack."),
+                                                       "grad_x dtype should be the same as x, please check."),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -453,13 +447,13 @@ ge::graphStatus ClippedSwigluGradTiling::CountMaxPair()
     // 对齐 ubMaxPair_ 到 64（CompareScalar 的 CMP_ALIGN），避免 alignedCount 越界
     ubMaxPair_ = ubMaxPair_ / 64 * 64;
 
-    OP_CHECK_IF(
-        (numerator <= 0 || ubMaxPair_ <= 0),
-        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-            context_->GetNodeName(), "group_index", std::to_string(groupNum_),
-            std::string("The group_index buffer leaves no usable UB tile: group_count=") + std::to_string(groupNum_) +
-                ", availableUB=" + std::to_string(ubSize_) + ", remainingBytes=" + std::to_string(numerator)),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((numerator <= 0 || ubMaxPair_ <= 0),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context_->GetNodeName(), "group_index", std::to_string(groupNum_),
+                    std::string("The group_index buffer leaves no usable UB tile: group_count=") +
+                        std::to_string(groupNum_) + ", availableUB=" + std::to_string(ubSize_) + ", remainingBytes=" +
+                        std::to_string(numerator) + ", ubMaxPair=" + std::to_string(ubMaxPair_) + ", expected > 0"),
+                return ge::GRAPH_FAILED);
     isLongH_ = ubMaxPair_ * SWI_FACTOR < dim2H_ ? 1 : 0;
     if (isInterleaved_ == 0 && isLongH_ == 0) {
         int64_t sizeofT = (xDtype_ == ge::DT_FLOAT) ? 4 : 2;
@@ -508,8 +502,8 @@ ge::graphStatus TilingPrepareForClippedSwigluGrad(gert::TilingParseContext* cont
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo->ubSize = ubSize;
     if ((compileInfo->ubSize <= 0)) {
-        ReportTilingError(context,
-                          "Get ub size failed, ub size: " + std::to_string(static_cast<uint32_t>(compileInfo->ubSize)));
+        ReportTilingError(context, "Get ub size failed, ub size: " +
+                                       std::to_string(static_cast<uint32_t>(compileInfo->ubSize)) + " bytes");
         return ge::GRAPH_FAILED;
     };
 
