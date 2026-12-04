@@ -64,7 +64,7 @@ public:
         this->tailBlock = totalBlock - curCoreNum * this->perCoreBlock;
         this->extraCoreBlock = this->perCoreBlock + 1;
     }
-    int64_t GetCurCoreBlockNum(int64_t coreIdx)
+    int64_t GetCurCoreBlockNum(int64_t coreIdx) const
     {
         return coreIdx >= this->tailBlock ? this->perCoreBlock : this->extraCoreBlock;
     }
@@ -78,7 +78,7 @@ static RoundModeList GetRoundMode(const std::string& roundMode)
     return RoundModeList::MODE_UNDEFINED;
 }
 
-ge::graphStatus DynamicBlockQuantI8::CheckParams(DynamicBlockQuantTilingParam& tilingParam)
+ge::graphStatus DynamicBlockQuantI8::CheckParams(DynamicBlockQuantTilingParam& tilingParam) const
 {
     OP_CHECK_IF(CheckDtype() != ge::GRAPH_SUCCESS, OP_LOGE_WITHOUT_REPORT(context, "The dtype check failed."),
                 return ge::GRAPH_FAILED);
@@ -416,7 +416,7 @@ void DynamicBlockQuantI8::CalcTilingData(DynamicBlockQuantTilingParam& tilingPar
     tilingParam.usedCoreNum = tilingParam.totalCoreNum;
 }
 
-void DynamicBlockQuantI8::CalcTilingKey(DataType inputType, DynamicBlockQuantTilingParam& tilingParam)
+void DynamicBlockQuantI8::CalcTilingKey(DataType inputType, DynamicBlockQuantTilingParam& tilingParam) const
 {
     // 十分位为0、1，分别表示输入为float16，bfloat16
     int64_t tenDigit = inputType == DT_FLOAT16 ? 0 : 1;
