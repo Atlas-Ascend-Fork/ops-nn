@@ -565,12 +565,9 @@ ge::graphStatus SparseTensorDenseMatMulTilingArch35::GetAndCheckInputParams()
         }
         if (nnz_ >= INT32_MAX_INTEGER / p_) {
             std::string shapeMsg = x2Matrix + " and " + ToString(x1IndicesShape_);
-            std::string
-                reasonMsg = "The compute workload of matrix multiplication from x1 and x2 must not exceed INT32_MAX, "
-                            "but now it is nnz * p (" +
-                            std::to_string(nnz_) + " * " + std::to_string(p_) +
-                            "), where p is derived from x2 matrix [n, p], "
-                            "and nnz (i.e., the number of non-zero elements of x1) is the 0th dim of input x1_indices";
+            std::string reasonMsg = "nnz must be less than floor(INT32_MAX / p) (" +
+                                    std::to_string(INT32_MAX_INTEGER / p_) +
+                                    "), but got nnz = " + std::to_string(nnz_) + " and p = " + std::to_string(p_);
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x2 and x1_indices", shapeMsg.c_str(),
                                                    reasonMsg.c_str());
             return ge::GRAPH_FAILED;
@@ -582,7 +579,7 @@ ge::graphStatus SparseTensorDenseMatMulTilingArch35::GetAndCheckInputParams()
         std::string
             reasonMsg = "nnz cannot be greater than m * n, where m and n is derived from x1 matrix [m, n]: " +
                         x1Matrix +
-                        ", and nnz (i.e., the number of non-zero elements of x1) is the 1st dim of input x1_indices";
+                        ", and nnz (i.e., the number of non-zero elements of x1) is dimension 0 of input x1_indices";
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x1_indices", shapeMsg.c_str(),
                                               reasonMsg.c_str());
         return ge::GRAPH_FAILED;

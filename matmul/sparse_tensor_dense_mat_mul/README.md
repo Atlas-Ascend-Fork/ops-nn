@@ -96,9 +96,11 @@
 
 ## 约束说明
 
+- 转置前，每个坐标(row, column)必须满足`0 <= row < x1_shape[0]`且`0 <= column < x1_shape[1]`。相同坐标的各条记录分别参与求和。
+
 - x1\_values和x2的数据类型必须一致。
 - x1\_indices支持INT32和INT64两种类型，与x1\_values的类型自由组合。
-- m、n、p、nnz、`m*p`、`n*p`、`nnz*p`的值需在`[0, INT32_MAX)`范围内。
+- m、n、p、nnz、`m*p`、`n*p`、`nnz*p`的值需在`[0, INT32_MAX)`范围内。当`p > 0`时，tiling校验还要求`nnz < floor(INT32_MAX / p)`。
 - nnz的值需在`[0, m*n]`范围内。
 - 不支持确定性计算。
 - 不支持非连续Tensor。

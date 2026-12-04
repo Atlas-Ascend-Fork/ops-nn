@@ -98,9 +98,11 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
+- Each coordinate (row, column) must satisfy `0 <= row < x1_shape[0]` and `0 <= column < x1_shape[1]` before transposition. Repeated coordinates contribute separately to the sum.
+
 - The data types of x1\_values and x2 must be consistent.
 - x1\_indices supports the INT32 and INT64 types, freely combined with the type of x1\_values.
-- The values of m, n, p, nnz, `m*p`, `n*p`, and `nnz*p` must be within the range `[0, INT32_MAX)`.
+- The values of m, n, p, nnz, `m*p`, `n*p`, and `nnz*p` must be within the range `[0, INT32_MAX)`. For positive `p`, the tiling check also requires `nnz < floor(INT32_MAX / p)`.
 - The value of nnz must be within the range `[0, m*n]`.
 - Deterministic computation is not supported.
 - Non-contiguous tensors are not supported.
