@@ -24,7 +24,7 @@
 ## 功能说明
 
 - **与V1版本的差异**：
-  - V2版本新增了`group_list`、`group_list_type`参数，用于指定量化分组情况。
+  - V2版本新增了`groupList`、`groupListType`参数，用于指定量化分组情况。
 
 - **用户选择建议**：
   - 若需要指定量化的分组情况，请选择V2版本。
@@ -166,8 +166,8 @@ aclnnStatus aclnnRotateQuantV2GetWorkspaceSize(
   const aclTensor   *x,
   const aclTensor   *rotation,
   const aclTensor   *alpha,
-  const aclTensor   *group_list,
-  int64_t            group_list_type,
+  const aclTensor   *groupList,
+  int64_t            groupListType,
   int64_t            axis,
   char              *roundMode,
   int64_t            scaleAlg,
@@ -245,7 +245,7 @@ aclnnStatus aclnnRotateQuantV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>group_list(aclTensor*)</td>
+      <td>groupList(aclTensor*)</td>
       <td>可选输入</td>
       <td>代表输入`x`的量化分组大小分布。</td>
       <td>不支持空Tensor。</td>
@@ -255,10 +255,10 @@ aclnnStatus aclnnRotateQuantV2(
       <td>√</td>
     </tr>
     <tr>
-      <td>group_list_type(int64_t)</td>
+      <td>groupListType(int64_t)</td>
       <td>输入</td>
-      <td>代表group_list输入的分组方式。</td>
-      <td>当group_list不为nullptr时支持取值0，1。</td>
+      <td>代表groupList输入的分组方式。</td>
+      <td>当groupList不为nullptr时支持取值0，1。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -436,16 +436,16 @@ aclnnStatus aclnnRotateQuantV2(
 
 <!-- npu="950" id9 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - group_list支持传入nullptr。
-  - group_list不为nullptr时：
-    - group_list_type必须从[0, 1]中取值。
-    - group_list的shape为(E,)，E表示分组数，E需要大于等于1且小于等于1024。
-    - group_list的数值需要满足以下条件，否则无法保证输出是否符合预期：
-      - 当group_list_type为0时，group_list必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中Tensor的第一维。
-      - 当group_list_type为1时，group_list必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中Tensor的第一维。
+  - groupList支持传入nullptr。
+  - groupList不为nullptr时：
+    - groupListType必须从[0, 1]中取值。
+    - groupList的shape为(E,)，E表示分组数，E需要大于等于1且小于等于1024。
+    - groupList的数值需要满足以下条件，否则无法保证输出是否符合预期：
+      - 当groupListType为0时，groupList必须为非负单调非递减数列，表示分组后每组大小的cumsum结果（累计和），最后一个值应小于等于x中Tensor的第一维。
+      - 当groupListType为1时，groupList必须为非负数列，表示分组后每组大小，数值的总和应小于等于x中Tensor的第一维。
     - 不支持rotation为空Tensor。
-  - group_list传入nullptr时，x的shape为(*, N)，维度范围[1, 7]；rotation的shape为(K, K)或(N/K, K, K)，维度范围[2, 3]，K当前版本仅支持取32、64、128、256。
-  - group_list不为nullptr时，x的shape为(M, N)，维度仅限二维；rotation的shape为(E, K, K)或(E, N/K, K, K)，维度范围[3, 4]，K当前版本仅支持取32、64、128、256。
+  - groupList传入nullptr时，x的shape为(*, N)，维度范围[1, 7]；rotation的shape为(K, K)或(N/K, K, K)，维度范围[2, 3]，K当前版本仅支持取32、64、128、256。
+  - groupList不为nullptr时，x的shape为(M, N)，维度仅限二维；rotation的shape为(E, K, K)或(E, N/K, K, K)，维度范围[3, 4]，K当前版本仅支持取32、64、128、256。
   - x最后一维的长度(N)必须是K的整数倍。
   - yOut的输出类型为FLOAT4_E2M1、FLOAT8_E4M3FN或FLOAT8_E5M2，shape与x相同。
   - x和rotation的数据类型必须相同，必须同时为BFLOAT16或FLOAT16。
@@ -461,7 +461,7 @@ aclnnStatus aclnnRotateQuantV2(
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
-  - group_list仅支持传入nullptr。
+  - groupList仅支持传入nullptr。
   - x的shape为(M, N)，rotation的shape为(K, K)。
   - rotation的shape必须是方阵(K, K)。
   - x第二维的长度(N)必须是K的整数倍，N必须可以整除8。
@@ -489,7 +489,7 @@ aclnnStatus aclnnRotateQuantV2(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-本示例使用V2接口执行普通RotateQuant：group_list传入nullptr，group_list_type设为0。根据运行设备选择受支持的输出数据类型和scale布局，不启用分组量化。
+本示例使用V2接口执行普通RotateQuant：groupList传入nullptr，groupListType设为0。根据运行设备选择受支持的输出数据类型和scale布局，不启用分组量化。
 
 ```cpp
 #include <algorithm>

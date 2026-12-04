@@ -26,7 +26,7 @@
 ## Function
 
 - **Differences from V1**:
-  - The V2 version adds the `group_list` and `group_list_type` parameters to specify the quantization grouping.
+  - The V2 version adds the `groupList` and `groupListType` parameters to specify the quantization grouping.
 
 - **User selection suggestions**:
   - Select the V2 version if you need to specify quantization grouping.
@@ -168,8 +168,8 @@ aclnnStatus aclnnRotateQuantV2GetWorkspaceSize(
   const aclTensor   *x,
   const aclTensor   *rotation,
   const aclTensor   *alpha,
-  const aclTensor   *group_list,
-  int64_t            group_list_type,
+  const aclTensor   *groupList,
+  int64_t            groupListType,
   int64_t            axis,
   char              *roundMode,
   int64_t            scaleAlg,
@@ -247,7 +247,7 @@ aclnnStatus aclnnRotateQuantV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>group_list (aclTensor*)</td>
+      <td>groupList (aclTensor*)</td>
       <td>Optional input</td>
       <td>Represents the quantization group size distribution of input `x`.</td>
       <td>Does not support null tensor.</td>
@@ -257,10 +257,10 @@ aclnnStatus aclnnRotateQuantV2(
       <td>√</td>
     </tr>
     <tr>
-      <td>group_list_type (int64_t)</td>
+      <td>groupListType (int64_t)</td>
       <td>Input</td>
-      <td>Represents the grouping mode of the group_list input.</td>
-      <td>Supports values 0 and 1 when group_list is not nullptr.</td>
+      <td>Represents the grouping mode of the groupList input.</td>
+      <td>Supports values 0 and 1 when groupList is not nullptr.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -438,16 +438,16 @@ aclnnStatus aclnnRotateQuantV2(
 
 <!-- npu="950" id9 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - group_list supports passing in nullptr.
-  - When group_list is not nullptr:
-    - group_listType must take a value from [0, 1].
-    - The shape of group_list is (E,), where E represents the number of groups. E must be greater than or equal to 1 and less than or equal to 1024.
-    - The values of group_list must satisfy the following conditions. Otherwise, whether the output conforms to expectations cannot be guaranteed:
-      - When group_list_type is 0, group_list must be a non-negative monotonically non-decreasing sequence, representing the cumsum result (cumulative sum) of the size of each group after grouping. The last value must be less than or equal to the first dimension of the tensor in x.
-      - When group_list_type is 1, group_list must be a non-negative sequence, representing the size of each group after grouping. The sum of the values must be less than or equal to the first dimension of the tensor in x.
+  - groupList supports passing in nullptr.
+  - When groupList is not nullptr:
+    - groupListType must take a value from [0, 1].
+    - The shape of groupList is (E,), where E represents the number of groups. E must be greater than or equal to 1 and less than or equal to 1024.
+    - The values of groupList must satisfy the following conditions. Otherwise, whether the output conforms to expectations cannot be guaranteed:
+      - When groupListType is 0, groupList must be a non-negative monotonically non-decreasing sequence, representing the cumsum result (cumulative sum) of the size of each group after grouping. The last value must be less than or equal to the first dimension of the tensor in x.
+      - When groupListType is 1, groupList must be a non-negative sequence, representing the size of each group after grouping. The sum of the values must be less than or equal to the first dimension of the tensor in x.
     - A null tensor is not supported for rotation.
-  - When group_list is passed in as nullptr, the shape of x is (*, N), with a dimension range of [1, 7]; the shape of rotation is (K, K) or (N/K, K, K), with a dimension range of [2, 3]. K currently only supports values 32, 64, 128, and 256.
-  - When group_list is not nullptr, the shape of x is (M, N), limited to two dimensions; the shape of rotation is (E, K, K) or (E, N/K, K, K), with a dimension range of [3, 4]. K currently only supports values 32, 64, 128, and 256.
+  - When groupList is passed in as nullptr, the shape of x is (*, N), with a dimension range of [1, 7]; the shape of rotation is (K, K) or (N/K, K, K), with a dimension range of [2, 3]. K currently only supports values 32, 64, 128, and 256.
+  - When groupList is not nullptr, the shape of x is (M, N), limited to two dimensions; the shape of rotation is (E, K, K) or (E, N/K, K, K), with a dimension range of [3, 4]. K currently only supports values 32, 64, 128, and 256.
   - The length (N) of the last dimension of x must be an integer multiple of K.
   - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2, and the shape is the same as that of x.
   - x and rotation must have the same data type, and both must be BFLOAT16 or FLOAT16.
@@ -463,7 +463,7 @@ aclnnStatus aclnnRotateQuantV2(
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
-  - group_list only supports passing in nullptr.
+  - groupList only supports passing in nullptr.
   - The shape of x is (M, N), and the shape of rotation is (K, K).
   - The shape of rotation must be a square matrix (K, K).
   - The length (N) of the second dimension of x must be a multiple of K, and N must be divisible by 8.
@@ -491,7 +491,7 @@ aclnnStatus aclnnRotateQuantV2(
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-This example uses the V2 API to execute normal RotateQuant: group_list is passed in as nullptr, and group_list_type is set to 0. Select the supported output data type and scale layout according to the running device. Grouped quantization is not enabled.
+This example uses the V2 API to execute normal RotateQuant: groupList is passed in as nullptr, and groupListType is set to 0. Select the supported output data type and scale layout according to the running device. Grouped quantization is not enabled.
 
 ```cpp
 #include <algorithm>
