@@ -1,6 +1,6 @@
 # aclnnModulateBackward
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T21:57:37.401Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:41:44.007Z pushedAt=2026-11-25T07:56:35.684Z nl=2 -->
 
 ## Applicable Products
 
@@ -28,12 +28,11 @@
 - Description: Computes the parameters in the ModulateBackward backward propagation for gradient update.
 - Formula:
 
-    Assume that the shape of input is [B, L, D]. The formula is as follows:
-    Formula:
+    Assume the shape of input is [B, L, D]. The formula is as follows:
 
     $$
     \begin{cases}
-    \text{grad\_input} = \text{grad\_output} \odot (1 + \text{scale})^{\uparrow L} \\
+    \text{grad\_input} = \text{grad\_output} \odot \text{scale}^{\uparrow L} \\
     \text{grad\_scale} = \sum_{l=1}^{L} (\text{grad\_output} \odot \text{input})_{b,l,d} \\
     \text{grad\_shift} = \sum_{l=1}^{L} \text{grad\_output}_{b,l,d}
     \end{cases}
@@ -42,12 +41,12 @@
     Symbol description:
     - $\odot$: Indicates element-wise multiplication.
     - $\sum_{l=1}^{L}$: Summation operation, performed along the sequence dimension $L$ (i.e., dim=1).
-    - $(1 + \text{scale})^{\uparrow L}$: Adds the constant 1 from the forward formula to scale and then broadcasts (expands) the result along the sequence dimension $L$.
     - $b,l,d$: Subscripts, representing the dimension indices of the tensor (typically Batch, Length, Dimension).
+    - $\text{scale}^{\uparrow L}$: indicates broadcasting (expanding) the scale tensor along the sequence dimension $L$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnModulateBackwardGetWorkspaceSize" first to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call "aclnnModulateBackward" to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnModulateBackwardGetWorkspaceSize" to obtain the workspace size required for computation and the executor that includes the operator computation flow. Then call "aclnnModulateBackward" to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnModulateBackwardGetWorkspaceSize(
@@ -98,7 +97,7 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>grad_output</td>
       <td>Input</td>
-      <td>Represents the feature tensor passed in, corresponding to grad_output in the formula.</td>
+      <td>Indicates the input feature tensor, grad_output in the formula.</td>
       <td>-</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -108,7 +107,7 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>input</td>
       <td>Input</td>
-      <td>Represents the feature tensor in forward propagation, corresponding to input in the formula.</td>
+      <td>Indicates the feature tensor of forward propagation, input in the formula.</td>
       <td>-</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -118,8 +117,8 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>scale</td>
       <td>Input</td>
-      <td>Optional parameter that specifies the scaling coefficient, which is scale in the formula.</td>
-      <td>The data type must be the same as that of grad_output, and only 2D input is supported.</td>
+      <td>Optional parameter representing the scaling coefficient, scale in the formula.</td>
+      <td>The data type must be consistent with grad_output and only supports 2-dimensional input.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>(batch_size, hidden_dim)</td>
@@ -128,8 +127,8 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>shift</td>
       <td>Input</td>
-      <td>Optional parameter. Specifies the shift coefficient and determines whether the corresponding output exists.</td>
-      <td>The data type must be the same as that of grad_output. Only 2D input is supported.</td>
+      <td>Optional parameter representing the translation coefficient, which determines whether there is a corresponding output.</td>
+      <td>The data type must be consistent with grad_output and only supports 2-dimensional input.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>(batch_size, hidden_dim)</td>
@@ -138,37 +137,37 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>grad_input</td>
       <td>Output</td>
-      <td>Gradient of the input tensor, corresponding to grad_input in the formula.</td>
-      <td>The data type and shape must be the same as those of input.</td>
+      <td>Indicates the gradient of the input tensor, grad_input in the formula.</td>
+      <td>The data type and shape must be consistent with input.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>(batch_size, seq_len, hidden_dim)</td>
       <td>√</td>
     </tr>
     <tr>
       <td>grad_scale</td>
       <td>Output</td>
-      <td>Gradient of the scaling, corresponding to grad_scale in the formula.</td>
-      <td>Data type and shape must be the same as scale.</td>
+      <td>Indicates the gradient of scaling, grad_scale in the formula.</td>
+      <td>The data type and shape must be consistent with scale.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>(batch_size, hidden_dim)</td>
       <td>√</td>
     </tr>
         <tr>
       <td>grad_shift</td>
       <td>Output</td>
-      <td>Gradient of the shift, corresponding to grad_shift in the formula.</td>
-      <td>The data type and shape must be the same as those of shift.</td>
+      <td>Indicates the gradient of translation, grad_shift in the formula.</td>
+      <td>The data type and shape must be consistent with shift.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>-</td>
+      <td>(batch_size, hidden_dim)</td>
       <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,7 +177,7 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>executor</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation flow.</td>
+      <td>Returns the operator executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -198,26 +197,41 @@ aclnnStatus aclnnModulateBackward(
   </colgroup>
   <thead>
     <tr>
-      <th>Return Value</th>
       <th>Error Code</th>
+      <th>Code Value</th>
       <th>Description</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Input parameters such as grad_output or input are null pointers.</td>
+      <td>grad_output, input, or grad_input is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data types and data formats of grad_output, input, scale, and shift are out of the supported range.</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
+      <td>The data type of grad_output, input, scale, shift, grad_input, grad_scale, or grad_shift is not in the supported range.</td>
     </tr>
     <tr>
-      <td>The shapes of grad_output, input, scale, and shift do not meet the constraints.</td>
+      <td>The data type of input, scale, shift, grad_input, grad_scale, or grad_shift is inconsistent with the data type of grad_output.</td>
     </tr>
     <tr>
-      <td>input is an empty tensor, and scale or shift is a non-empty tensor.</td>
+      <td>The data format of grad_output, input, scale, shift, grad_input, grad_scale, or grad_shift is not ND.</td>
+    </tr>
+    <tr>
+      <td>grad_output or input is not 3-dimensional.</td>
+    </tr>
+    <tr>
+      <td>The shapes of grad_output, input, and grad_input are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>scale or shift is not 2-dimensional, or its shape does not satisfy the constraint with grad_output.</td>
+    </tr>
+    <tr>
+      <td>The shapes of grad_scale and scale are inconsistent, the shapes of grad_shift and shift are inconsistent, or grad_scale is provided without scale, or grad_shift is provided without shift.</td>
+    </tr>
+    <tr>
+      <td>When grad_output is an empty tensor, scale or shift is not an empty tensor.</td>
     </tr>
   </tbody>
   </table>
@@ -236,22 +250,22 @@ aclnnStatus aclnnModulateBackward(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace allocated on the Device, obtained by calling the first-phase API aclnnModulateBackwardGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnModulateBackwardGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Executor of the op, which contains the operator calculation process.</td>
+      <td>Operator executor, which includes the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for task execution.</td>
+      <td>Specifies the stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
@@ -259,56 +273,32 @@ aclnnStatus aclnnModulateBackward(
 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input parameter validation and returns an error in the following scenarios:
-  <table style="undefined;table-layout: fixed; width: 1030px"><colgroup>
-  <col style="width: 250px">
-  <col style="width: 130px">
-  <col style="width: 650px">
-  </colgroup>
-  <thead>
-    <tr>
-      <th>Return Values</th>
-      <th>Error Code</th>
-      <th>Description</th>
-    </tr></thead>
-  <tbody>
-    <tr>
-      <td>ACLNN_ERR_PARAM_NULLPTR</td>
-      <td>161001</td>
-      <td>The passed grad_output or input is a null pointer.</td>
-    </tr>
-    <tr>
-      <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="3">161002</td>
-      <td>The data types and data formats of the input and output are beyond the supported range.</td>
-    </tr>
-    <tr>
-      <td>The shapes of input, scale, and shift do not meet the constraints.</td>
-    </tr>
-    <tr>
-      <td>The number of input dimensions exceeds 3.</td>
-    </tr>
-  </tbody>
-  </table>
-
 ## Constraints
 
 - Deterministic computation:
   - aclnnModulateBackward defaults to a deterministic implementation.
 
 - scale and shift are two-dimensional vectors. The first dimension must match the first dimension of input, and the second dimension must match the third dimension of input.
-- The shape of grad_output must be the same as the shape of input.
-- An output tensor's view strides must not be zero on a non-singleton dimension (e.g. broadcast/expanded output views): writing through such an aliased view is undefined, and the API rejects it with ACLNN_ERR_PARAM_INVALID. Clone a contiguous output before writing a broadcast view.
+- The shape of input grad_output must be consistent with the shape of input, both 3-dimensional [B, L, D].
+- Only the ND data format is supported. The dtype of each tensor must be consistent (FLOAT16/FLOAT/BFLOAT16).
+- scale and shift are optional inputs. When scale/shift is not provided, the corresponding grad_scale/grad_shift is not output. When scale is not provided, grad_input = grad_output.
+- Empty tensors are supported (any of B/L/D is 0). The corresponding empty output of the same shape is returned directly. In this case, scale and shift must be empty or absent.
+- Dynamic shapes are supported (including the -1 dimension). Tiling computes the multi-core and UB split based on the actual shape at runtime, without recompilation. The rank is fixed at 3.
+- The view stride of the output tensor must not be 0 on non-singleton dimensions (for example, a zero-stride output view obtained from broadcast/expand). When multiple logical positions map to the same physical element, the copy-back semantics are undefined. The API rejects this with ACLNN_ERR_PARAM_INVALID. To write a broadcast view, clone a contiguous output first.
 
-## Example
 
-The following is sample code for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+- Precision description:
+  - The kernel accumulates and reduces in fp32 (grad_scale = Σ input·grad_output, grad_shift = Σ grad_output). The result is rounded back to the output dtype with RNE.
+  - The test reference (golden) computes in fp64 and then rounds back to the output dtype with RNE, consistent with the kernel rounding path.
+  - The fp32 accumulation saturation behavior is consistent with ordinary summation. Same-sign overflow outputs ±Inf (consistent with torch summation). NaN is output only when a ±Inf term meets a term of the opposite sign and produces NaN.
+
+## Examples
+
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
 #include <vector>
-#include <string>
-#include <algorithm>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_modulate_backward.h"
 
@@ -348,7 +338,7 @@ void PrintOutResult(const std::vector<int64_t>& shape, void* deviceAddr, const s
 }
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate: resource initialization.
+    // Boilerplate. Resource initialization.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -371,13 +361,13 @@ int CreateAclTensor(
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
+    // Call aclCreateTensor to create aclTensor.
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
@@ -386,14 +376,14 @@ int CreateAclTensor(
 
 int main()
 {
-    // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-    // 2. Construct the input and output as required by the API.
+    // 2. Construct input and output. Customize the construction based on the API.
     std::vector<int64_t> grad_outputShape = {2, 1, 1};
     std::vector<int64_t> inputShape = {2, 1, 1};
     std::vector<int64_t> scaleShape = {2, 1};
@@ -422,36 +412,36 @@ int main()
     std::vector<float> grad_inputHostData{0, 0};
     std::vector<float> grad_scaleHostData{0, 0};
     std::vector<float> grad_shiftHostData{0, 0};
-    // Create the grad_output aclTensor.
+    // Create grad_output aclTensor.
     ret = CreateAclTensor(grad_outputHostData, grad_outputShape, &grad_outputDeviceAddr, aclDataType::ACL_FLOAT, &grad_output);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the input aclTensor.
+    // Create input aclTensor.
     ret = CreateAclTensor(inputHostData, inputShape, &inputDeviceAddr, aclDataType::ACL_FLOAT, &input);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the scale aclTensor.
+    // Create scale aclTensor.
     ret = CreateAclTensor(
         scaleHostData, scaleShape, &scaleDeviceAddr, aclDataType::ACL_FLOAT, &scale);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the shift aclTensor.
+    // Create shift aclTensor.
     ret = CreateAclTensor(
         shiftHostData, shiftShape, &shiftDeviceAddr, aclDataType::ACL_FLOAT, &shift);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the grad_input aclTensor.
+    // Create grad_input aclTensor.
     ret = CreateAclTensor(grad_inputHostData, grad_inputShape, &grad_inputDeviceAddr, aclDataType::ACL_FLOAT, &grad_input);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the grad_scale aclTensor.
+    // Create grad_scale aclTensor.
     ret = CreateAclTensor(grad_scaleHostData, grad_scaleShape, &grad_scaleDeviceAddr, aclDataType::ACL_FLOAT, &grad_scale);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the grad_shift aclTensor.
+    // Create grad_shift aclTensor.
     ret = CreateAclTensor(grad_shiftHostData, grad_shiftShape, &grad_shiftDeviceAddr, aclDataType::ACL_FLOAT, &grad_shift);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 3. Call the CANN operator library API, and change it to the specific API name.
+    // 3. Call the CANN operator library API. Modify it to the specific API name.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor = nullptr;
     // Call the first-phase API of aclnnModulateBackward.
     ret = aclnnModulateBackwardGetWorkspaceSize(grad_output, input, scale, shift, grad_input, grad_scale, grad_shift, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnModulateBackwardGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -461,16 +451,16 @@ int main()
     ret = aclnnModulateBackward(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnModulateBackward failed. ERROR: %d\n", ret); return ret);
 
-    // 4.(Boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronize and wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Obtain the output values and copy the results from device memory to host memory. Modify the code based on the actual API definition.
-    PrintOutResult(grad_inputShape, grad_inputDeviceAddr,"grad_input");
-    PrintOutResult(grad_scaleShape, grad_scaleDeviceAddr,"grad_scale");
-    PrintOutResult(grad_shiftShape, grad_shiftDeviceAddr,"grad_shift");
+    // 5. Obtain the output value. Copy the result on device-side memory to the host side. Modify it based on the specific API definition.
+   PrintOutResult(grad_inputShape, grad_inputDeviceAddr,"grad_input");
+   PrintOutResult(grad_scaleShape, grad_scaleDeviceAddr,"grad_scale");
+   PrintOutResult(grad_shiftShape, grad_shiftDeviceAddr,"grad_shift");
 
-    // 6. Release aclTensor. Modify the code based on the actual API definition.
+    // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
     aclDestroyTensor(grad_output);
     aclDestroyTensor(input);
     aclDestroyTensor(scale);
@@ -479,7 +469,7 @@ int main()
     aclDestroyTensor(grad_scale);
     aclDestroyTensor(grad_shift);
 
-    // 7. Release device resources. Modify the code based on the actual API definition.
+    // 7. Release device resources. Modify it based on the specific API definition.
     aclrtFree(grad_outputDeviceAddr);
     aclrtFree(inputDeviceAddr);
     aclrtFree(scaleDeviceAddr);

@@ -1,5 +1,7 @@
 # aclnnRotateQuantV2
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:18:58.832Z pushedAt=2026-11-25T07:56:35.489Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,16 +23,16 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
 - **Differences from V1**:
-  - The V2 version adds the `group_list` and `group_list_type` parameters, which specify the quantization grouping.
+  - The V2 version adds the `group_list` and `group_list_type` parameters to specify the quantization grouping.
 
-- **User selection recommendation**:
-  - If you need to specify the quantization grouping, select the V2 version.
+- **User selection suggestions**:
+  - Select the V2 version if you need to specify quantization grouping.
 
-- API function: Performs a rotation transformation on tensor x, then applies an optional clamp operation, and finally performs MX quantization (the destination data type is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2).
-- Computation formula:
+- Description: performs a rotation transformation on tensor x, then performs an optional clamp operation, and finally performs MX quantization (the target data type is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2).
+- Formula:
   1. Rotation transformation
 
     $$
@@ -39,7 +41,7 @@
 
     Where: $\mathbf{x} \in \mathbb{R}^{m \times n}$, $\mathbf{Y} \in \mathbb{R}^{m \times n}$, $\mathbf{rotation} \in \mathbb{R}^{k \times k}$.
 
-  2. When alpha is within the valid value range (0.0, 1.0), perform the clamp computation
+  2. When alpha is within the valid range (0.0, 1.0), perform the clamp computation
 
     $$
     groupMaxVal = GroupMax(|Y|) \\
@@ -47,13 +49,13 @@
     Y = Y.clamp(min=-limit, max=limit)
     $$
 
-    Where: GroupMax indicates that every 32 elements form a group, and the maximum value within each group is computed.
+    Where: GroupMax indicates that every 32 elements form a group, and the maximum value within each group is calculated.
 
   3. Perform quantization
 
     <!-- npu="A3,910b" id7 -->
     - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: symmetric dynamic quantization (pertoken row-wise quantization)
-      - Scale factor computation (row-wise computation)
+      - Scale factor calculation (row-wise calculation)
 
         $$
         s_i = \frac{\max_{j \in [0,\ n-1]} |Y_{i,j}|}{C_{\text{MAX}}}
@@ -83,13 +85,13 @@
 
         - emax: The exponent of the maximum normal number of the corresponding data type.
 
-            | DataType | emax |
+            |   DataType    | emax |
             | :-----------: | :--: |
             |  FLOAT4_E2M1  |  2   |
             | FLOAT8_E4M3FN |  8   |
             |  FLOAT8_E5M2  |  15  |
 
-      - Scenario 2, when scaleAlg is 1, only FP8 types are involved:
+      - Scenario 2: When scaleAlg is 1, only FP8 types are involved:
         - Divide the long vector into blocks, each with a length of k. Compute a block scale factor $S_{fp32}^b$ for each block individually, and then map all elements within the block to the target low-precision type FP8 using the same $S_{fp32}^b$. If the last block has fewer than k elements, treat the missing values as 0 and process it as a complete block.
         - Find the maximum absolute value in the block:
 
@@ -97,31 +99,31 @@
           Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
           $$
 
-        - Map FP32 to the representable range of the target data type FP8, where $Amax(DType)$ is the maximum value that the target precision can represent
+        - Map FP32 to the representable range of the target data type FP8, where $Amax(DType)$ is the maximum value that the target precision can represent.
 
           $$
           S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
           $$
 
-        - Convert the block scale factor $S_{fp32}^b$ to the representable scale value $S_{ue8m0}^b$ in FP8 format
-        - Extract the unbiased exponent $E_{int}^b$ and mantissa $M_{fixp}^b$ from the block floating-point scale factor $S_{fp32}^b$
+        - Convert the block scale factor $S_{fp32}^b$ to the representable scale value $S_{ue8m0}^b$ in FP8 format.
+        - Extract the unbiased exponent $E_{int}^b$ and mantissa $M_{fixp}^b$ from the block floating-point scale factor $S_{fp32}^b$.
         - To ensure no overflow during quantization, round up the exponent and keep it within the representable range of FP8:
 
-          $$
-          E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为非正规数，且} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{否则} \end{cases}
-          $$
+          $
+          E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{ if} S_{fp32}^b \text{ is a normal number, and} E_{int}^b < 254 \text{ and} M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{ if} S_{fp32}^b \text{ is a subnormal number, and} M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{ otherwise} \end{cases}
+          $
 
-        - Compute the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
-        - Compute the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-        - The final step applied for quantization: for each element in a block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantization output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the scale factor of the block, that is, $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
+        - Calculate the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
+        - Calculate the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
+        - The final step of quantization: for each element in the block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the block scaling factor, that is, $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
 
-      - Scenario 3, when scaleAlg is 2, only the FP4_E2M1 type is involved:
+      - Use case 3: when scaleAlg is 2, only the FP4_E2M1 type is involved:
         - When dstTypeMax = 6.0/7.0:
-          - Group the input x along the axis dimension into groups of k = 32 numbers. Each group of k numbers  $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized to $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = 32:
+          - Group the input x along the axis dimension into groups of k = 32 values. Each group of k values  $\{\{V_i\}_{i=1}^{k}\}$ is dynamically quantized to $\{mxscale1, \{P_i\}_{i=1}^{k}\}$, k = 32:
 
-            $$
-            shared\_exp = \begin{cases} ceil(log_2(max_i(|V_i|))) - emax, & \text{如果} 尾数位的高比特前一/两位 \text{为1，且尾数不全为0} \\ floor(log_2(max_i(|V_i|))) - emax, & \text{其它} \end{cases} \\
-            $$
+            $
+            shared\_exp = \begin{cases} ceil(log_2(max_i(|V_i|))) - emax, & \text{ if} the one/two bits preceding the high bits of the mantissa \text{ are 1, and the mantissa is not all 0} \\ floor(log_2(max_i(|V_i|))) - emax, & \text{ otherwise} \end{cases} \\
+            $
 
             $$
             P_i = cast\_to\_dst\_type(V_i/mxscale, round\_mode), \space i\space from\space 1\space to\space 32\\
@@ -129,37 +131,37 @@
 
           - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output mxscaleOut according to the corresponding groups along the axis dimension.
         - When dstTypeMax != 6.0/7.0:
-          - Divide the long vector into blocks, each of length k. Compute a block scale factor $S_{fp32}^b$ for each block separately, and then map all elements in the block to the target low-precision type using the same $S_{fp32}^b$. If the last block contains fewer than k elements, treat the missing values as 0 and process the block as a complete one.
+          - The long vector is divided into blocks, each with a length of k. A block scale factor $S_{fp32}^b$ is computed separately for each block, and then all elements in the block are mapped to the target low-precision type using the same $S_{fp32}^b$. If the last block has fewer than k elements, the missing values are treated as 0, and the block is processed as a complete one.
           - Find the maximum absolute value in the block:
 
             $$
             Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
             $$
 
-          - Map FP32 to the representable range of the target data type, where when dst_max_value=0, $Amax(DType)$ is the maximum value that the target precision can represent; when dst_max_value!=0, $Amax(DType)$ is the value passed in for dst_max_value.
+          - Map FP32 to within the range representable by the target data type, where if dst_max_value=0, $Amax(DType)$ is the maximum value representable by the target precision; if dst_max_value!=0, $Amax(DType)$ is the value passed in for dst_max_value.
 
             $$
             S_{fp32}^b = \frac{Amax(D_{fp32}^b)}{Amax(DType)}
             $$
 
-          - Convert the block scale factor $S_{fp32}^b$ to the representable scale value $S_{ue8m0}^b$ in FP4_E2M1 format.
-          - Extract the unbiased exponent $E_{int}^b$ and mantissa $M_{fixp}^b$ from the block floating-point scale factor $S_{fp32}^b$.
-          - To ensure no overflow during quantization, round up the exponent and keep it within the representable range of FP4_E2M1:
+          - Convert the block scaling factor $S_{fp32}^b$ to the scale value $S_{ue8m0}^b$ representable in FP4_E2M1 format.
+          - Extract the unbiased exponent $E_{int}^b$ and the mantissa $M_{fixp}^b$ from the floating-point quantization scale factor $S_{fp32}^b$ of the block.
+          - To prevent overflow during quantization, round up the exponent, keeping it within the range representable by FP4_E2M1:
 
-            $$
-            E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{如果} S_{fp32}^b \text{为正规数，且} E_{int}^b < 254 \text{且} M_{fixp}^b > 0 \\ E_{int}^b, & \text{否则} \end{cases}
-            $$
+            $
+            E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{ if} S_{fp32}^b \text{ is a normal number, and} E_{int}^b < 254 \text{ and} M_{fixp}^b > 0 \\ E_{int}^b, & \text{ otherwise} \end{cases}
+            $
 
-          - Compute the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
-          - Compute the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-          - The final step applied for quantization: for each element in a block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantization output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the scale factor of the block, that is, $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
+          - Calculate the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
+          - Calculate the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
+          - The final step of quantization: for each element in the block, $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$. The final quantized output is $\left(S^b, [d^i]_{i=1}^k\right)$, where $S^b$ denotes the block scaling factor, that is, $S_{ue8m0}^b$, and $[d^i]_{i=1}^k$ denotes the quantized data in the block.
           - The quantized $P_{i}$ values form the output yOut according to the positions of the corresponding $V_{i}$, and mxscale values form the output mxscaleOut according to the corresponding groups along the axis dimension.
 
     <!-- end id8 -->
 
 ## Prototype
 
-Each operator is divided into [two-phase APIs](../../../docs/en/context/two_phase_api.md): you must first call the `aclnnRotateQuantV2GetWorkspaceSize` API to obtain the input parameters and compute the required workspace size according to the process, then call the `aclnnRotateQuantV2` API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md): first call the `aclnnRotateQuantV2GetWorkspaceSize` API to obtain the input parameters and compute the required workspace size according to the process, then call the `aclnnRotateQuantV2` API to execute the computation.
 
 ```c++
 aclnnStatus aclnnRotateQuantV2GetWorkspaceSize(
@@ -206,7 +208,7 @@ aclnnStatus aclnnRotateQuantV2(
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Usage</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
       <th>Dimension (shape)</th>
@@ -215,129 +217,129 @@ aclnnStatus aclnnRotateQuantV2(
   </thead>
   <tbody>
     <tr>
-      <td>x(aclTensor*)</td>
+      <td>x (aclTensor*)</td>
       <td>Input</td>
-      <td>The input tensor to be rotation-quantized</td>
-      <td>Empty tensors are supported.</td>
+      <td>Input tensor to be rotated and quantized.</td>
+      <td>Supports null tensor.</td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>rotation(aclTensor*)</td>
+      <td>rotation (aclTensor*)</td>
       <td>Input</td>
-      <td>The rotation matrix</td>
-      <td>Empty tensors are supported.</td>
+      <td>Rotation matrix.</td>
+      <td>Supports null tensor.</td>
       <td>BFLOAT16, FLOAT16</td>
       <td>ND</td>
       <td>2 or 3 or 4</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>alpha(aclTensor*)</td>
+      <td>alpha (aclTensor*)</td>
       <td>Input</td>
-      <td>The scale factor for the range to be limited by clamp</td>
-      <td>Optional parameter. The shape is (1,), the data type is BFLOAT16, and the valid value range is (0.0, 1.0). No clamp processing is performed when the value is outside the valid range.</td>
+      <td>Scale factor of the range to be limited by clamp.</td>
+      <td>Optional parameter. The shape is (1,), the data type is BFLOAT16, and the valid value range is (0.0, 1.0). No clamp operation is performed when the value is out of the valid range.</td>
       <td>BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>group_list(aclTensor*)</td>
+      <td>group_list (aclTensor*)</td>
       <td>Optional input</td>
-      <td>Represents the quantization group size distribution of the input `x`.</td>
-      <td>Empty tensors are not supported.</td>
+      <td>Represents the quantization group size distribution of input `x`.</td>
+      <td>Does not support null tensor.</td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>group_list_type(int64_t)</td>
+      <td>group_list_type (int64_t)</td>
       <td>Input</td>
-      <td>Represents the grouping method of the group_list input.</td>
-      <td>Supports the values 0 and 1 when group_list is not nullptr.</td>
+      <td>Represents the grouping mode of the group_list input.</td>
+      <td>Supports values 0 and 1 when group_list is not nullptr.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>axis(int64_t)</td>
+      <td>axis (int64_t)</td>
       <td>Input</td>
-      <td>The axis on which quantization occurs (the reduce axis)</td>
-      <td>Currently only -1 or the positive index of the last dimension is supported.</td>
+      <td>Represents the axis (reduce axis) on which quantization occurs.</td>
+      <td>Currently only supports -1 or the positive index of the last dimension.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>roundMode(char*)</td>
+      <td>roundMode (char*)</td>
       <td>Input</td>
-      <td>The data conversion mode</td>
-      <td>Supports "rint", "round", and "floor". When a null pointer is passed, the "rint" mode is used.</td>
+      <td>Represents the data conversion mode.</td>
+      <td>Supports "rint", "round", and "floor". When a null pointer is passed in, the "rint" mode is adopted.</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>scaleAlg(int64_t)</td>
+      <td>scaleAlg (int64_t)</td>
       <td>Input</td>
-      <td>The computation algorithm of scale</td>
-      <td>Supports the values 0, 1, and 2.</td>
+      <td>Represents the scale computation algorithm.</td>
+      <td>Supports values 0, 1, and 2.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>dstTypeMax(double)</td>
+      <td>dstTypeMax (double)</td>
       <td>Input</td>
-      <td>The maximum value of the quantization target type</td>
-      <td>Supports 0.0 or a value within the range [6.0, 12.0] (indicating that Amax is the passed value).</td>
+      <td>Represents the maximum value of the quantization target type.</td>
+      <td>Supports value 0.0 or a value within the range [6.0, 12.0] (representing Amax as the input value).</td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>trans(bool)</td>
+      <td>trans (bool)</td>
       <td>Input</td>
-      <td>Whether the output y is transposed</td>
-      <td>Currently only false is supported.</td>
+      <td>Represents whether the output y is transposed.</td>
+      <td>Currently only supports false.</td>
       <td>BOOL</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>yOut(aclTensor*)</td>
+      <td>yOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The quantized output tensor</td>
-      <td>The output Tensor must be pre-allocated. The data type of yOut is the quantization output type (y_dtype). For a torch single-operator call, it is passed through a parameter; for an aclnn call, you do not need to pass the y_dtype parameter separately, and you can obtain the dtype through yOut.</td>
+      <td>Quantized output tensor.</td>
+      <td>The output tensor must be pre-allocated. The data type of yOut is the quantization output type (y_dtype). For a torch single-operator call, it is passed in through a parameter. For an aclnn call, there is no need to pass in the y_dtype parameter separately; the dtype is obtained through yOut.</td>
       <td>FLOAT4_E2M1, FLOAT8_E4M3FN, FLOAT8_E5M2, INT8, INT32</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scaleOut(aclTensor*)</td>
+      <td>scaleOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The scale factor computed by dynamic quantization</td>
-      <td>The output Tensor must be pre-allocated.</td>
+      <td>Scale factor computed by dynamic quantization.</td>
+      <td>The output tensor must be pre-allocated.</td>
       <td>FLOAT8_E8M0, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>workspaceSize(uint64_t*)</td>
+      <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device side</td>
+      <td>Returns the workspace size to be applied on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -345,9 +347,9 @@ aclnnStatus aclnnRotateQuantV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor(aclOpExecutor**)</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation process</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -359,9 +361,9 @@ aclnnStatus aclnnRotateQuantV2(
 
 - **Return Value**
 
-  Returns the aclnnStatus status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  Returns the aclnnStatus status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input validation. An error is reported in the following scenarios:
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
   <table style="undefined;table-layout: fixed; width: 1155px"><colgroup>
   <col style="width: 288px">
@@ -370,7 +372,7 @@ aclnnStatus aclnnRotateQuantV2(
   </colgroup>
   <thead>
     <tr>
-      <th>Return Code</th>
+      <th>Error Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -384,7 +386,7 @@ aclnnStatus aclnnRotateQuantV2(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type, dimension, shape, or parameter value of the input parameters does not meet the constraints.</td>
+      <td>The data type, dimension, shape, or parameter value of the input parameters does not conform to the constraints.</td>
     </tr>
   </tbody>
   </table>
@@ -408,88 +410,88 @@ aclnnStatus aclnnRotateQuantV2(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address allocated on the Device side.</td>
+      <td>Workspace memory address applied on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The workspace size allocated on the Device side, obtained from the first-phase API aclnnRotateQuantV2GetWorkspaceSize.</td>
+      <td>Workspace size applied on the Device side, obtained by the first-phase API aclnnRotateQuantV2GetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>The op executor, which contains the operator computation process.</td>
+      <td>Op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>The Stream for executing the task.</td>
+      <td>Specifies the Stream on which the task is executed.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  Returns the aclnnStatus status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  Returns the aclnnStatus status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
 <!-- npu="950" id9 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - group_list supports passing nullptr.
+  - group_list supports passing in nullptr.
   - When group_list is not nullptr:
     - group_listType must take a value from [0, 1].
-    - The shape of group_list is (E,), where E represents the number of groups, and E must be greater than or equal to 1 and less than or equal to 1024.
-    - The values of group_list must satisfy the following conditions; otherwise, the output cannot be guaranteed to be as expected:
-      - When group_list_type is 0, group_list must be a non-negative monotonically non-decreasing sequence, which represents the cumsum result (cumulative sum) of each group size after grouping, and the last value must be less than or equal to the first dimension of x.
-      - When group_list_type is 1, group_list must be a non-negative sequence, which represents each group size after grouping, and the sum of the values must be less than or equal to the first dimension of x.
-    - Empty rotation tensors are not supported.
-  - When group_list is passed as nullptr, the shape of x is (*, N) with a dimension range of [1, 7]; the shape of rotation is (K, K) or (N/K, K, K) with a dimension range of [2, 3], K current version only supports the values 32, 64, 128, and 256.
-  - When group_list is not nullptr, the shape of x is (M, N) and the dimension is limited to 2D; the shape of rotation is (E, K, K) or (E, N/K, K, K) with a dimension range of [3, 4], K current version only supports the values 32, 64, 128, and 256.
+    - The shape of group_list is (E,), where E represents the number of groups. E must be greater than or equal to 1 and less than or equal to 1024.
+    - The values of group_list must satisfy the following conditions. Otherwise, whether the output conforms to expectations cannot be guaranteed:
+      - When group_list_type is 0, group_list must be a non-negative monotonically non-decreasing sequence, representing the cumsum result (cumulative sum) of the size of each group after grouping. The last value must be less than or equal to the first dimension of the tensor in x.
+      - When group_list_type is 1, group_list must be a non-negative sequence, representing the size of each group after grouping. The sum of the values must be less than or equal to the first dimension of the tensor in x.
+    - A null tensor is not supported for rotation.
+  - When group_list is passed in as nullptr, the shape of x is (*, N), with a dimension range of [1, 7]; the shape of rotation is (K, K) or (N/K, K, K), with a dimension range of [2, 3]. K currently only supports values 32, 64, 128, and 256.
+  - When group_list is not nullptr, the shape of x is (M, N), limited to two dimensions; the shape of rotation is (E, K, K) or (E, N/K, K, K), with a dimension range of [3, 4]. K currently only supports values 32, 64, 128, and 256.
   - The length (N) of the last dimension of x must be an integer multiple of K.
-  - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2, and its shape is the same as x.
-  - The data types of x and rotation must be the same, and both must be BFLOAT16 or FLOAT16.
+  - The output type of yOut is FLOAT4_E2M1, FLOAT8_E4M3FN, or FLOAT8_E5M2, and the shape is the same as that of x.
+  - x and rotation must have the same data type, and both must be BFLOAT16 or FLOAT16.
   - The lengths of the last two dimensions of rotation must be the same.
-  - The shape of scaleOut must be (*, CeilDiv(N,64), 2), the number of dimensions of the shape supports 2-8, and the data type is FLOAT8_E8M0.
-  - The data type of yOut must be in [FLOAT4_E2M1,FLOAT8_E4M3FN,FLOAT8_E5M2], and the shape of yOut must be consistent with the shape of x.
-  - alpha is an optional input. When it is not a null pointer, the shape is (1,), the data type is BFLOAT16, and the valid value range is (0.0, 1.0). No clamp processing is performed when a null pointer is passed or the value is outside the valid range.
-  - Currently, axis only supports -1 or D-1, where D is the number of dimensions of the shape of x.
-  - roundMode supports "rint", "round", and "floor". When a null pointer is passed, the "rint" mode is used. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, roundMode supports only "rint".
-  - scaleAlg supports the values 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported.
-  - dstTypeMax: when scaleAlg=2, dstTypeMax must be within the range [6.0, 12.0]; in other scenarios, only 0.0 is supported.
-  - Currently, trans only supports false.
+  - The shape of scaleOut must be (*, CeilDiv(N,64), 2). The number of dimensions of the shape ranges from 2 to 8, and the data type is FLOAT8_E8M0.
+  - The data type of yOut must be in [FLOAT4_E2M1,FLOAT8_E4M3FN,FLOAT8_E5M2], and the shape of yOut must be the same as that of x.
+  - alpha is an optional input. If it is not a null pointer, the shape is (1,), the data type is BFLOAT16, and the valid value range is (0.0, 1.0). If a null pointer is passed in or the value is out of the valid range, no clamp operation is performed.
+  - Currently, only -1 or D-1 is supported for axis, where D is the number of dimensions of the shape of x.
+  - roundMode supports "rint", "round", and "floor". If a null pointer is passed in, the "rint" mode is used. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only "rint" is supported for roundMode.
+  - The valid values of scaleAlg are 0, 1, and 2. When the data type of yOut is FLOAT8_E4M3FN or FLOAT8_E5M2, only 0 and 1 are supported; when the data type of yOut is FLOAT4_E2M1, only 0 and 2 are supported.
+  - dstTypeMax: When scaleAlg=2, dstTypeMax must be in the range [6.0, 12.0]. In other use cases, only 0.0 is supported.
+  - trans supports only false.
 <!-- end id9 -->
 <!-- npu="A3,910b" id10 -->
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
-  - group_list supports only passing nullptr.
+  - group_list only supports passing in nullptr.
   - The shape of x is (M, N), and the shape of rotation is (K, K).
   - The shape of rotation must be a square matrix (K, K).
-  - The length (N) of the second dimension of x must be an integer multiple of K, and N must be divisible by 8.
-  - When the output type of yOut is int8, the shape of y must be the same as x (M, N).
-  - When the output type of yOut is int32, the shape of y must be (M, N//8).
-  - The data types of x and rotation must be the same.
-  - The shape of scaleOut must be (M), and the data type is FLOAT.
-  - alpha is an optional input, and the current version supports only passing a null pointer.
-  - Currently, axis only supports -1 or 1.
+  - The length (N) of the second dimension of x must be a multiple of K, and N must be divisible by 8.
+  - When the output data type of yOut is int8, the shape of y must be the same as the shape of x (M, N).
+  - When the output data type of yOut is int32, the shape of y must be (M, N//8).
+  - x and rotation must have the same data type.
+  - The shape of scaleOut must be (M), and the data type must be FLOAT.
+  - alpha is an optional input. In the current version, only a null pointer can be passed.
+  - axis currently supports only -1 or 1.
   <!-- npu="A3,910b" id11 -->
-  - The roundMode of <term>Atlas A3 products</term> and <term>Atlas A2 products</term> currently supports only rint.
+  - The roundMode of <term>Atlas A3 products</term> and <term>Atlas A2 products</term> currently only supports rint.
   <!-- end id11 -->
-  - Currently, scaleAlg only supports 0.
-  - Currently, dstTypeMax only supports 0.0.
-  - Currently, trans only supports false.
-  - The range of N is [128, 16000].
-  - The range of K is [16, 1024].
-  - The shape of scaleOut supports only 1D.
+  - scaleAlg supports only 0.
+  - dstTypeMax supports only 0.0.
+  - trans supports only false.
+  - The value range of N is [128, 16000].
+  - The value range of K is [16, 1024].
+  - scaleOut supports only 1D shapes.
 
 <!-- end id10 -->
 - Deterministic computation:
-  - aclnnRotateQuantV2 is implemented deterministically by default.
+  - aclnnRotateQuantV2 defaults to a deterministic implementation.
 
 ## Examples
 
-The sample code is as follows and is for reference only. For details about the compilation and execution process, see [Compile and run the sample](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-This sample uses the V2 API to perform ordinary RotateQuant: group_list is passed as nullptr, and group_list_type is set to 0. Select the supported output data type and scale layout according to the running device, and do not enable grouped quantization.
+This example uses the V2 API to execute normal RotateQuant: group_list is passed in as nullptr, and group_list_type is set to 0. Select the supported output data type and scale layout according to the running device. Grouped quantization is not enabled.
 
 ```cpp
 #include <algorithm>
@@ -553,7 +555,7 @@ static aclTensor* CreateDeviceTensor(Resources& resources, const std::vector<int
     resources.buffers.push_back(*deviceData);
     Check(aclrtMemcpy(*deviceData, bytes, hostData, bytes, ACL_MEMCPY_HOST_TO_DEVICE), "aclrtMemcpy H2D");
 
-    // stride is computed by logical elements; the number of Device storage bytes is explicitly provided by the caller according to dtype.
+    // stride is computed by logical elements; the Device storage byte count is explicitly provided by the caller according to dtype.
     std::vector<int64_t> strides(shape.size(), 1);
     for (size_t i = shape.size(); i > 1; --i) {
         strides[i - 2] = strides[i - 1] * shape[i - 1];
@@ -607,14 +609,14 @@ int main()
         std::vector<int64_t> scaleShape = isMx ? std::vector<int64_t>{M, (N + 63) / 64, 2} :
                                                std::vector<int64_t>{M};
 
-        // uint16_t stores the FP16 raw bits: 0x3800=0.5, 0x3c00=1.0. Use a 2D identity rotation matrix.
+        // uint16_t stores the FP16 original bits: 0x3800=0.5, 0x3c00=1.0. Use a two-dimensional identity rotation matrix.
         std::vector<uint16_t> xHost(M * N, 0x3800);
         std::vector<uint16_t> rotHost(K * K, 0);
         for (int64_t j = 0; j < K; ++j) {
             rotHost[j * K + j] = 0x3c00;
         }
 
-        // Both INT8 and FP8 use one byte per element; the FP8 branch only prints the raw code.
+        // INT8 and FP8 each occupy one byte per element; the FP8 branch only prints the original encoding.
         std::vector<int8_t> yHost(M * N, 0);
         std::vector<float> scaleFloatHost(isMx ? 0 : M, 0.0f);
         std::vector<uint8_t> scaleMxHost(isMx ? M * scaleSlots : 0, 0);
@@ -645,7 +647,7 @@ int main()
         uint64_t workspaceSize = 0;
         aclOpExecutor* executor = nullptr;
 
-        // V2 is compatible with the ordinary mode: all platforms pass an empty group list, and group_list_type explicitly uses the default semantic value 0.
+        // V2 is compatible with the normal mode: all platforms pass in a null group list, and group_list_type explicitly adopts the default semantic value 0.
         Check(
             aclnnRotateQuantV2GetWorkspaceSize(x, rotation, nullptr, nullptr, group_list_type, axis, roundMode,
                                                scaleAlg, dstTypeMax, trans, yOut, scaleOut, &workspaceSize, &executor),
@@ -662,7 +664,7 @@ int main()
               "aclrtMemcpy scale D2H");
 
         if (isMx) {
-            // The raw codes of FP8/E8M0 cannot be directly interpreted as the integer values of the quantization result.
+            // The original encoding of FP8/E8M0 cannot be directly interpreted as the integer value of the quantization result.
             std::printf("Y first code=0x%02x, scale first code=0x%02x\n",
                         static_cast<unsigned>(static_cast<uint8_t>(yHost[0])),
                         static_cast<unsigned>(scaleMxHost[0]));

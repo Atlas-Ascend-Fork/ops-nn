@@ -1,6 +1,6 @@
 # aclnnDequantSwigluQuant
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T21:11:11.730Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:37:14.562Z pushedAt=2026-11-25T07:56:35.650Z nl=2 -->
 
 ## Applicable Products
 
@@ -8,7 +8,7 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Not supported
+- <term>Atlas A3 products</term>: Supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
 - <term>Atlas A2 products</term>: Supported
@@ -42,9 +42,9 @@
 
   where A represents the first half of dequantOut, and B represents the second half of dequantOut.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnDequantSwigluQuantGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnDequantSwigluQuant" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnDequantSwigluQuantGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process. Then call the "aclnnDequantSwigluQuant" API to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnDequantSwigluQuantGetWorkspaceSize(
@@ -93,14 +93,14 @@ aclnnStatus aclnnDequantSwigluQuant(
       <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (shape)</th>
+      <th>Shape</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
    <tbody>
        <tr>
       <td>x (aclTensor*)</td>
       <td>Input</td>
-      <td>Input data to be processed, x in the formula.</td>
+      <td>Input data to be processed, which is x in the formula.</td>
       <td>The shape is (N...,H). The last dimension must be a multiple of 2, and the number of dimensions of x must be greater than 1.</td>
       <td>FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
@@ -110,8 +110,8 @@ aclnnStatus aclnnDequantSwigluQuant(
      <tr>
       <td>weightScaleOptional (aclTensor*)</td>
       <td>Input</td>
-      <td>Dequantization scale of weight, weightScaleOptional in the formula.</td>
-      <td><ul><li>Optional parameter. Supports passing a null pointer.</li></ul></td>
+      <td>Dequantization scale of weight, which is weightScaleOptional in the formula.</td>
+      <td><ul><li>Optional parameter. Passing a null pointer is supported. When the data type of input x is INT32, this parameter is mandatory and cannot be a null pointer.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1 or 2</td>
@@ -120,8 +120,8 @@ aclnnStatus aclnnDequantSwigluQuant(
     <tr>
       <td>activationScaleOptional (aclTensor*)</td>
       <td>Input</td>
-      <td>Dequant scale of the activation function, activationScaleOptional in the formula.</td>
-      <td><ul><li>Optional parameter. Supports passing a null pointer.</li></ul></td>
+      <td>Dequantization scale of the activation function, which is activationScaleOptional in the formula.</td>
+      <td><ul><li>Optional parameter. Passing a null pointer is supported.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1</td>
@@ -130,8 +130,8 @@ aclnnStatus aclnnDequantSwigluQuant(
       <tr>
       <td>biasOptional (aclTensor*)</td>
       <td>Input</td>
-      <td>Matmul bias, which is biasOptional in the formula.</td>
-      <td><ul><li>The shape supports 1 or 2 dimensions, represented as [H] or [groupNum, H], and the value of H must keep consistent with the last dimension of x. When groupIndexOptional is a null pointer, the shape is [H]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H].</li><li>Optional parameter. Supports passing a null pointer.</li></ul></td>
+      <td>Bias of Matmul, which is biasOptional in the formula.</td>
+      <td><ul><li>The shape supports 1D or 2D, expressed as [H] or [groupNum, H], where H must be consistent with the last dimension of x. When groupIndexOptional is a null pointer, the shape is [H]. When groupIndexOptional is not a null pointer, the shape is [groupNum, H].</li><li>Optional parameter. Passing a null pointer is supported.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
       <td>1</td>
@@ -140,7 +140,7 @@ aclnnStatus aclnnDequantSwigluQuant(
        <tr>
       <td>quantScaleOptional (aclTensor*)</td>
       <td>Input</td>
-      <td>Scale for quantization, quantScaleOptional in the formula.</td>
+      <td>Quantization scale, which is quantScaleOptional in the formula.</td>
       <td>-</td>
       <td>FLOAT</td>
       <td>ND</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnDequantSwigluQuant(
        <tr>
       <td>quantOffsetOptional (aclTensor*)</td>
       <td>Input</td>
-      <td>Quantization offset, quantOffsetOptional in the formula.</td>
+      <td>Quantization offset, which is quantOffsetOptional in the formula.</td>
       <td>-</td>
       <td>FLOAT</td>
       <td>ND</td>
@@ -161,14 +161,14 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input</td>
       <td>group_index required for MoE grouping.</td>
-      <td><ul><li>Optional parameter, supports passing null.</li></ul></td>
+      <td><ul><li>Optional parameter. Passing a null pointer is supported.</li></ul></td>
       <td>INT32, INT64</td>
       <td>ND</td>
       <td>1</td>
       <td>x</td>
     </tr>
       <tr>
-      <td>activateLeft(bool)</td>
+      <td>activateLeft (bool)</td>
       <td>Input</td>
       <td>Indicates whether to apply swiglu activation to the left half of the input.</td>
       <td>When the value is false, activation is applied to the right half of the input.</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnDequantSwigluQuant(
     <tr>
       <td>quantModeOptional (char*)</td>
       <td>Input</td>
-      <td>Specifies whether to use dynamic quantization or static quantization.</td>
+      <td>Indicates whether dynamic quantization or static quantization is used.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -210,7 +210,7 @@ aclnnStatus aclnnDequantSwigluQuant(
        <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the required Device side-applied workspace size.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -234,20 +234,21 @@ aclnnStatus aclnnDequantSwigluQuant(
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
     - In the parameter weightScaleOptional, shape is represented as [H], and the value of H keeps consistent with the last dimension of x.
     - In the parameter activationScaleOptional, shape is [N..., 1], the last dimension is 1, and other dimensions keep consistent with x.
-    - In the quantScaleOptional parameter, the shape validation rules are determined by whether groupIndexOptional is a null pointer and by the value of quantModeOptional (H is the last dimension of x, and H must be an even number):
-      - When groupIndexOptional is a null pointer, the rules are the same for static and dynamic: a null pointer is supported; if not null, the number of elements is validated and must be H/2 (per channel) or 1 (per tensor), with no limit on the number of dimensions.
-      - When groupIndexOptional is not a null pointer (groupNum is the first dimension of groupIndexOptional):
-        - static: mandatory. The shape is [groupNum] (one quantization parameter per group) or [groupNum, H/2] (per channel per group). quantOffsetOptional must follow the same shape rules.
-        - dynamic: optional. If not null, the shape is [H/2] or [1, H/2] (when groupNum is 1), or [groupNum, H/2] (when groupNum is greater than 1, the first dimension must be groupNum).
-    - In the quantOffsetOptional parameter, its constraints are also determined by whether groupIndexOptional is a null pointer and by the value of quantModeOptional (H is the last dimension of x):
+    - In the quantScaleOptional parameter, the shape validation rule is determined by whether groupIndexOptional is null and the value of quantModeOptional (H is the last dimension of x, and H must be an even number):
+      - When groupIndexOptional is a null pointer, the rules for static and dynamic are the same: passing a null pointer is supported. When it is not null, validation is based on the total number of elements. The number of elements in the shape must be H/2 (per-channel) or 1 (per-tensor), with no restriction on the number of dimensions.
+      - When groupIndexOptional is not a null pointer (groupNum is the 0th dimension of groupIndexOptional):
+        - static: It must be provided. The shape is [groupNum] (one quantization parameter per group) or [groupNum, H/2] (per-channel for each group). quantOffsetOptional must follow the same shape rule.
+        - dynamic: Passing a null pointer is supported. When it is not null, the shape is [H/2] or [1, H/2] (when groupNum is 1), or [groupNum, H/2] (when groupNum is greater than 1, the 0th dimension must equal groupNum).
+    - In the quantOffsetOptional parameter, its constraint is also determined by whether groupIndexOptional is null and the value of quantModeOptional (H is the last dimension of x):
       - When groupIndexOptional is a null pointer:
-        - static: if quantScaleOptional is a null pointer, this parameter does not take effect, and passing a null pointer is recommended; if quantScaleOptional is not a null pointer, this parameter is mandatory and its data type must be FLOAT. The number of elements is validated and must be H/2 (per channel) or 1 (per tensor), with no limit on the number of dimensions.
-        - dynamic: this parameter does not take effect, and passing a null pointer is recommended.
-      - When groupIndexOptional is not a null pointer (groupNum is the first dimension of groupIndexOptional):
-        - static: mandatory, and the data type and shape must be the same as those of quantScaleOptional.
-        - dynamic: must be a null pointer.
-    - In the parameter quantModeOptional, "dynamic" and "static" are supported.
+        - static: When quantScaleOptional is a null pointer, this parameter has no effect, and passing a null pointer is recommended. When quantScaleOptional is not a null pointer, this parameter must be provided. The data type must be FLOAT. The shape is validated by the total number of elements, which must be H/2 (per-channel) or 1 (per-tensor), with no restriction on the number of dimensions.
+        - dynamic: This parameter has no effect, and passing a null pointer is recommended.
+      - When groupIndexOptional is not a null pointer (groupNum is the 0th dimension of groupIndexOptional):
+        - static: It must be provided. The data type and shape must be consistent with quantScaleOptional.
+        - dynamic: A null pointer must be passed.
+    - In the quantModeOptional parameter, "dynamic" and "static" are supported.
   <!-- end id7 -->
+
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
     - In the weightScaleOptional parameter, the shape is represented as [H] or [groupNum, H], and the value of H must keep consistent with the last dimension of x. When groupIndexOptional is a null pointer, the shape is [H] or [1, H]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H].
@@ -262,7 +263,7 @@ aclnnStatus aclnnDequantSwigluQuant(
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -281,26 +282,32 @@ aclnnStatus aclnnDequantSwigluQuant(
   <tr>
     <td>ACLNN_ERR_PARAM_NULLPTR</td>
     <td>161001</td>
-    <td>x, yOut, or scaleOut is a null pointer.</td>
+    <td>The passed x, yOut, or scaleOut is a null pointer.</td>
   </tr>
   <tr>
-    <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-    <td rowspan="4">161002</td>
+    <td>ACLNN_ERR_PARAM_INVALID</td>
+    <td>161002</td>
     <td>The data type of the input or output is not in the supported range.</td>
   </tr>
   <tr>
-    <td>The number of dimensions of the input or output is not in the supported range.</td>
+    <td rowspan="6">ACLNN_ERR_INNER_TILING_ERROR</td>
+    <td rowspan="6">561002</td>
+    <td>The memory size of the input tensor exceeds the upper limit.</td>
   </tr>
   <tr>
-    <td>The shape of the input or output does not meet the constraint requirements.</td>
+    <td>The number of dimensions of the input or output parameter is not in the supported range (for example, the number of dimensions of x is less than 2).</td>
   </tr>
   <tr>
-    <td>The input values do not meet the requirements.</td>
+    <td>The shape of the input or output does not meet the constraint requirements (for example, the last dimension of x is not a multiple of 2, or the shape of yOut/scaleOut is inconsistent with the result derived from x).</td>
   </tr>
   <tr>
-    <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-    <td>561002</td>
-    <td>The tensor memory size of the input exceeds the upper limit.</td>
+    <td>The input value does not meet the requirements (for example, the shape of quantScaleOptional or quantOffsetOptional does not meet the constraint with x).</td>
+  </tr>
+  <tr>
+    <td>When the data type of x is int32, weightScaleOptional is a null pointer.</td>
+  </tr>
+  <tr>
+    <td>When groupIndexOptional is not a null pointer and quantModeOptional is static, quantScaleOptional is a null pointer.</td>
   </tr>
   </tbody>
   </table>
@@ -324,40 +331,41 @@ aclnnStatus aclnnDequantSwigluQuant(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address side-applied on the Device.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace side-applied on the Device, obtained by the first-phase API aclnnDequantSwigluQuantGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnDequantSwigluQuantGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator calculation process.</td>
+      <td>Op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the Stream for task execution.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- deterministic computation:
+- Deterministic computation:
   - aclnnDequantSwigluQuant defaults to a deterministic implementation.
 
 <!-- npu="A3,910b" id9 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
   - The last dimension of x must be a multiple of 2, and the dimension of x must be greater than 1.
-  - The operator imposes an upper limit on the memory size of input tensors. Verification formula: weightScaleOptional tensor memory size + biasOptional tensor memory size + quantScaleOptional tensor memory size + quantOffsetOptional tensor memory size + (activationScaleOptional tensor memory size + scaleOut tensor memory size) / 40 + x tensor last dimension H memory size * 10 < 192 KB.
+  - The memory size of the input tensors supported by the operator has an upper limit. Validation formula: weightScaleOptional tensor memory size + biasOptional tensor memory size + quantScaleOptional tensor memory size + quantOffsetOptional tensor memory size + (activationScaleOptional tensor memory size + scaleOut tensor memory size) / 40 + x tensor last dimension H memory size * 10 < 192KB.
 <!-- end id9 -->
+
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT products</term>:
   - The last dimension of input x must be a multiple of 2, and the number of dimensions of x must be greater than 1.
@@ -367,9 +375,9 @@ aclnnStatus aclnnDequantSwigluQuant(
   - The trailing axis of output yOut must not exceed 5120.
 <!-- end id10 -->
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```C++
 #include <iostream>

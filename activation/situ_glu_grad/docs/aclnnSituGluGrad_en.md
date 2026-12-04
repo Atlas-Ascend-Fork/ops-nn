@@ -1,6 +1,6 @@
 # aclnnSituGluGrad
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T14:09:00.121Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:41:25.944Z pushedAt=2026-11-25T07:56:35.171Z nl=2 -->
 
 ## Applicable Products
 
@@ -50,7 +50,7 @@
 
   1. Split x into gate and up based on activateLeft (each with shape [..., h]).
 
-  2. Compute forward intermediate quantities:
+  2. Compute the forward intermediates:
 
      $$
      t = \tanh\left(\frac{gate}{\beta}\right), \quad s = \sigma(gate), \quad situ\_a = \beta \cdot t \cdot s
@@ -76,7 +76,7 @@
      grad\_gate = grad\_situ\_a \cdot s \cdot \left[ (1 - t^2) + \beta \cdot t \cdot (1 - s) \right]
      $$
 
-  5. Gradient of up:
+  5. up gradient:
 
      - When linearBeta > 0:
 
@@ -92,9 +92,9 @@
 
   6. Concatenate grad_gate and grad_up into grad_x based on activateLeft (with the same shape as x).
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnSituGluGradGetWorkspaceSize" first to obtain the workspace size required for the computation and the executor containing the operator computation process, and then call "aclnnSituGluGrad" to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnSituGluGradGetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call "aclnnSituGluGrad" to execute the computation.
 
 ```cpp
 aclnnStatus aclnnSituGluGradGetWorkspaceSize(
@@ -147,7 +147,7 @@ aclnnStatus aclnnSituGluGrad(
       <td>gradY (aclTensor*)</td>
       <td>Input</td>
       <td>Input gradY in the formula, indicating the upstream gradient.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The shape is half of x in the dimension corresponding to the input parameter dim, and the same as x in other dimensions.</li><li>The data type is the same as x.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The shape is half of x along the dimension corresponding to the input parameter dim, and consistent with x along other dimensions.</li><li>The data type is consistent with x.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -157,7 +157,7 @@ aclnnStatus aclnnSituGluGrad(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Input x in the formula, indicating the forward input.</td>
-      <td><ul><li>Supports empty tensors (the output is the corresponding empty tensor).</li><li>The shape must be even on the dimension corresponding to the input dim.</li></ul></td>
+      <td><ul><li>Supports empty tensors (the output is the corresponding empty tensor).</li><li>The shape must be an even number along the dimension corresponding to the input parameter dim.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -166,8 +166,8 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>dim (int64_t)</td>
       <td>Input</td>
-      <td>The input dim in the formula, indicating the dimension index along which x is concatenated and split.</td>
-      <td>Value range: [-x.dim(), x.dim()-1].</td>
+      <td>Input dim in the formula, indicating the dimension index along which x is merged and split.</td>
+      <td>The value range is [-x.dim(), x.dim()-1].</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>beta (double)</td>
       <td>Input</td>
-      <td>Input beta in the formula, the scaling coefficient of the SiTU gate part.</td>
+      <td>Input beta in the formula, the scaling coefficient of the SiTU gating part.</td>
       <td>A non-zero value is recommended.</td>
       <td>-</td>
       <td>-</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>linearBeta (double)</td>
       <td>Input</td>
-      <td>Input linearBeta in the formula, the scaling coefficient of linear tanh in the up path. When the value is less than or equal to 0, no transformation is performed on the up path.</td>
+      <td>Input linearBeta in the formula, the scaling coefficient of the linear tanh on the up path. When it is less than or equal to 0, the up path is not transformed.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -196,8 +196,8 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>activateLeft (bool)</td>
       <td>Input</td>
-      <td>Input activateLeft in the formula, which indicates whether gate is the first half when x is split.</td>
-      <td>If true, gate is the first half and up is the second half; if false, gate is the second half and up is the first half.</td>
+      <td>Input activateLeft in the formula, indicating whether gate is the first half when x is split.</td>
+      <td>true indicates that gate is the first half and up is the second half. false indicates that gate is the second half and up is the first half.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -206,8 +206,8 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>out (aclTensor*)</td>
       <td>Output</td>
-      <td>Output grad_x in the formula, which indicates the gradient of the input.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The shape is the same as x.</li><li>The data type is the same as x.</li></ul></td>
+      <td>Output grad_x in the formula, indicating the input gradient.</td>
+      <td><ul><li>Supports empty tensors.</li><li>The shape is consistent with x.</li><li>The data type is consistent with x.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size that needs to be requested on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -226,7 +226,7 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation process.</td>
+      <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnSituGluGrad(
 
 - **Return Value**
 
-  aclnnStatus: return value of status codes. For details, see [aclnn Return Codes](../../../docs/zh/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -257,26 +257,26 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>gradY, x, or out is a null pointer.</td>
+      <td>gradY, x, or out contains a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="2">161002</td>
-      <td>The data type of gradY, x, or out is not supported.</td>
+      <td>The data type of gradY, x, or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data type of gradY does not match that of x.</td>
+      <td>The data type of gradY does not match x.</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
       <td rowspan="3">561002</td>
-      <td>The shape dimension of gradY, x, or out is not supported.</td>
+      <td>The shape dimension of gradY, x, or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>dim is out of the specified value range, or x cannot be evenly divided by 2 along the dimension specified by dim.</td>
+      <td>dim is not within the specified value range, or x cannot be divided by 2 along the dimension corresponding to dim.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of gradY is inconsistent with that of x, or the size of gradY along the dimension specified by dim is not half of that of x.</td>
+      <td>The number of dimensions of gradY is inconsistent with x, or the size of gradY along the dimension corresponding to dim is not equal to half of x.</td>
     </tr>
   </tbody></table>
 
@@ -300,22 +300,22 @@ aclnnStatus aclnnSituGluGrad(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Memory address of the workspace allocated on the Device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace allocated on the Device, obtained by calling the first-phase API aclnnSituGluGradGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnSituGluGradGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation flow.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream on which the task is executed.</td>
+      <td>The stream that specifies the task to execute.</td>
     </tr>
   </tbody></table>
 
@@ -327,162 +327,141 @@ aclnnStatus aclnnSituGluGrad(
 
 - Deterministic computation: aclnnSituGluGrad defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/zh/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
   ```cpp
-  #include <iostream>
-  #include <vector>
-  #include "acl/acl.h"
-  #include "aclnnop/aclnn_situ_glu_grad.h"
 
-  #define CHECK_RET(cond, return_expr) \
-      do {                             \
-          if (!(cond)) {               \
-              return_expr;             \
-          }                            \
-      } while (0)
+#include <iostream>
+#include <vector>
+#include "acl/acl.h"
+#include "aclnnop/aclnn_situ_glu_grad.h"
 
-  #define LOG_PRINT(message, ...)         \
-      do {                                \
-          printf(message, ##__VA_ARGS__); \
-      } while (0)
+#define CHECK_RET(cond, return_expr) \
+    do {                             \
+        if (!(cond)) {               \
+            return_expr;             \
+        }                            \
+    } while (0)
 
-  int64_t GetShapeSize(const std::vector<int64_t>& shape)
-  {
-      int64_t shapeSize = 1;
-      for (auto i : shape) {
-          shapeSize *= i;
-      }
-      return shapeSize;
-  }
+#define LOG_PRINT(message, ...)         \
+    do {                                \
+        printf(message, ##__VA_ARGS__); \
+    } while (0)
 
-  int Init(int32_t deviceId, aclrtStream* stream)
-  {
-      // Boilerplate for acl initialization
-      auto ret = aclInit(nullptr);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
-      ret = aclrtSetDevice(deviceId);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
-      ret = aclrtCreateStream(stream);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
-      return 0;
-  }
+int64_t GetShapeSize(const std::vector<int64_t>& shape)
+{
+    int64_t shapeSize = 1;
+    for (auto i : shape) {
+        shapeSize *= i;
+    }
+    return shapeSize;
+}
 
-  template <typename T>
-  int CreateAclTensor(
-      const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
-      aclTensor** tensor)
-  {
-      auto size = GetShapeSize(shape) * sizeof(T);
-      // Call aclrtMalloc to allocate memory on the device.
-      auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-      // Call aclrtMemcpy to copy host data to device memory.
-      ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
-      // Compute the strides of the contiguous tensor.
-      std::vector<int64_t> strides(shape.size(), 1);
-      for (int64_t i = shape.size() - 2; i >= 0; i--) {
-          strides[i] = shape[i + 1] * strides[i + 1];
-      }
+int Init(const int32_t deviceId, aclrtStream* stream)
+{
+    auto ret = aclInit(nullptr);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtSetDevice(deviceId);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtCreateStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    return 0;
+}
 
-      // Call the aclCreateTensor API to create an aclTensor.
-      *tensor = aclCreateTensor(
-          shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
-          *deviceAddr);
-      return 0;
-  }
+template <typename T>
+int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
+                    const aclDataType dataType, aclTensor** tensor)
+{
+    auto size = GetShapeSize(shape) * sizeof(T);
+    auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    std::vector<int64_t> strides(shape.size(), 1);
+    for (int64_t i = shape.size() - 2; i >= 0; i--) {
+        strides[i] = shape[i + 1] * strides[i + 1];
+    }
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                              shape.data(), shape.size(), *deviceAddr);
+    return 0;
+}
 
-  int main()
-  {
-      // 1. (Boilerplate) Initialize the device and stream. For details, see the acl API documentation.
-      int32_t deviceId = 0;
-      aclrtStream stream;
-      auto ret = Init(deviceId, &stream);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
+int main()
+{
+    int32_t deviceId = 0;
+    aclrtStream stream;
+    auto ret = Init(deviceId, &stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-      // 2. Construct the inputs and outputs.
-      std::vector<int64_t> xShape = {2, 32};
-      std::vector<int64_t> gradYShape = {2, 16};
-      std::vector<int64_t> gradXShape = {2, 32};
-      void* gradYDeviceAddr = nullptr;
-      void* xDeviceAddr = nullptr;
-      void* gradXDeviceAddr = nullptr;
-      aclTensor* gradY = nullptr;
-      aclTensor* x = nullptr;
-      aclTensor* gradX = nullptr;
-      std::vector<float> gradYHostData = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
-                                          16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
-      std::vector<float> xHostData = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
-                                      16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
-                                      32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-                                      48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63};
-      std::vector<float> gradXHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    std::vector<int64_t> xShape = {2, 32};
+    std::vector<int64_t> gradYShape = {2, 16};
+    std::vector<int64_t> gradXShape = {2, 32};
+    void* gradYDeviceAddr = nullptr;
+    void* xDeviceAddr = nullptr;
+    void* gradXDeviceAddr = nullptr;
+    aclTensor* gradY = nullptr;
+    aclTensor* x = nullptr;
+    aclTensor* gradX = nullptr;
+    std::vector<float> gradYHostData = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                                        16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
+    std::vector<float> xHostData = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+                                    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                                    32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
+                                    48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63};
+    std::vector<float> gradXHostData = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 
-      int64_t dim = -1;
-      double beta = 1.0;
-      double linearBeta = 0.0;
-      bool activateLeft = true;
-      // Create the gradY aclTensor.
-      ret = CreateAclTensor(gradYHostData, gradYShape, &gradYDeviceAddr, aclDataType::ACL_FLOAT, &gradY);
-      CHECK_RET(ret == ACL_SUCCESS, return ret);
-      // Create the x aclTensor.
-      ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT, &x);
-      CHECK_RET(ret == ACL_SUCCESS, return ret);
-      // Create the gradX aclTensor.
-      ret = CreateAclTensor(gradXHostData, gradXShape, &gradXDeviceAddr, aclDataType::ACL_FLOAT, &gradX);
-      CHECK_RET(ret == ACL_SUCCESS, return ret);
+    int64_t dim = -1;
+    double beta = 1.0;
+    double linearBeta = 0.0;
+    bool activateLeft = true;
+    ret = CreateAclTensor(gradYHostData, gradYShape, &gradYDeviceAddr, aclDataType::ACL_FLOAT, &gradY);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT, &x);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    ret = CreateAclTensor(gradXHostData, gradXShape, &gradXDeviceAddr, aclDataType::ACL_FLOAT, &gradX);
+    CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-      // 3. Call the CANN operator library API.
-      uint64_t workspaceSize = 0;
-      aclOpExecutor* executor;
-      // Call the first-phase API of aclnnSituGluGrad.
-      ret = aclnnSituGluGradGetWorkspaceSize(gradY, x, dim, beta, linearBeta, activateLeft, gradX,
-                                              &workspaceSize, &executor);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSituGluGradGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-      // Allocate device memory based on the workspaceSize calculated by the first-phase API.
-      void* workspaceAddr = nullptr;
-      if (workspaceSize > 0) {
-          ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-          CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
-      }
-      // Call the second-phase API of aclnnSituGluGrad.
-      ret = aclnnSituGluGrad(workspaceAddr, workspaceSize, executor, stream);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSituGluGrad failed. ERROR: %d\n", ret); return ret);
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor;
+    ret = aclnnSituGluGradGetWorkspaceSize(gradY, x, dim, beta, linearBeta, activateLeft, gradX, &workspaceSize,
+                                           &executor);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSituGluGradGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+    void* workspaceAddr = nullptr;
+    if (workspaceSize > 0) {
+        ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    }
+    ret = aclnnSituGluGrad(workspaceAddr, workspaceSize, executor, stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSituGluGrad failed. ERROR: %d\n", ret); return ret);
 
-      // 4. (Boilerplate) Synchronize and wait for the task to complete.
-      ret = aclrtSynchronizeStream(stream);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    ret = aclrtSynchronizeStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-      // 5. Obtain the output value and copy the result from device memory to host memory.
-      auto size = GetShapeSize(gradXShape);
-      std::vector<float> resultData(size, 0);
-      ret = aclrtMemcpy(
-          resultData.data(), resultData.size() * sizeof(resultData[0]), gradXDeviceAddr, size * sizeof(resultData[0]),
-          ACL_MEMCPY_DEVICE_TO_HOST);
-      CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
-      for (int64_t i = 0; i < size; i++) {
-          LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
-      }
-      // 6. Release the aclTensor.
-      aclDestroyTensor(gradY);
-      aclDestroyTensor(x);
-      aclDestroyTensor(gradX);
-      // 7. Release device resources.
-      aclrtFree(gradYDeviceAddr);
-      aclrtFree(xDeviceAddr);
-      aclrtFree(gradXDeviceAddr);
-      if (workspaceSize > 0) {
-          aclrtFree(workspaceAddr);
-      }
-      aclrtDestroyStream(stream);
-      aclrtResetDevice(deviceId);
-      aclFinalize();
-      return 0;
-  }
+    auto size = GetShapeSize(gradXShape);
+    std::vector<float> resultData(size, 0);
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), gradXDeviceAddr,
+                      size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+    for (int64_t i = 0; i < size; i++) {
+        LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+    }
+    aclDestroyTensor(gradY);
+    aclDestroyTensor(x);
+    aclDestroyTensor(gradX);
+    aclrtFree(gradYDeviceAddr);
+    aclrtFree(xDeviceAddr);
+    aclrtFree(gradXDeviceAddr);
+    if (workspaceSize > 0) {
+        aclrtFree(workspaceAddr);
+    }
+    aclrtDestroyStream(stream);
+    aclrtResetDevice(deviceId);
+    aclFinalize();
+    return 0;
+}
+
   ```

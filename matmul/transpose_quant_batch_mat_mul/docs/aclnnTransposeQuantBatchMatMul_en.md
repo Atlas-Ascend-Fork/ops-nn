@@ -1,6 +1,6 @@
 # aclnnTransposeQuantBatchMatMul
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:09:40.685Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:20:57.205Z pushedAt=2026-11-25T07:56:35.509Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,14 +25,14 @@
 
 ## Function
 
-- Description: Performs the quantized matrix multiplication of tensor x1 and tensor x2, and supports the K-C, MX, and T-C [quantization mode](../../../docs/en/context/quant_mode_introduction.md). Only 3D tensors are supported as input. Tensors support transposition, and the transpose sequence changes based on the input value sequence. permX1 represents the transpose sequence of tensor x1, and permX2 represents the transpose sequence of tensor x2. The dimension with a sequence value of 0 is the batch dimension, and matrix multiplication is performed on the other two dimensions.
+- API function: completes the quantized matrix multiplication of tensor x1 and tensor x2, and supports K-C, MX, and T-C [quantization modes](../../../docs/en/context/quant_mode_introduction.md). Only three-dimensional tensors are supported. The tensors support transposition, and the transpose sequence changes based on the passed-in array. permX1 represents the transpose sequence of tensor x1, and permX2 represents the transpose sequence of tensor x2. The dimension with a sequence value of 0 is the batch dimension, and the other two dimensions perform matrix multiplication.
 
 - Example:
   Assume that the shape of x1 is (M, B, K), the shape of x2 is (B, K, N), x1Scale and x2Scale are not None, and batchSplitFactor equals 1. The shape of the computed output out is (M, B, N).
 
-## Function Prototype
+## Prototype
 
-Each operator corresponds to a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnTransposeQuantBatchMatMulGetWorkspaceSize" API to obtain the input parameters and calculate the required workspace size based on the process, and then call the "aclnnTransposeQuantBatchMatMul" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnTransposeQuantBatchMatMulGetWorkspaceSize" API to obtain the input parameters and compute the required workspace size based on the process, then call the "aclnnTransposeQuantBatchMatMul" API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnTransposeQuantBatchMatMulGetWorkspaceSize(
@@ -90,10 +90,11 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td>x1 (aclTensor*)</td>
         <td>Input</td>
-        <td>Denotes the first matrix of the matrix multiplication.</td>
-        <td>          <ul>
-            <li>The data type must conform to the data type deduction rule with x2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
-            <li>Currently, FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, and INT8 are supported.</li>
+        <td>Represents the first matrix of the matrix multiplication.</td>
+        <td>
+          <ul>
+            <li>The data type must satisfy the data type deduction rules with x2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
+            <li>The data type currently supports FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, and INT8.</li>
           </ul>
         </td>
         <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, INT8</td>
@@ -104,11 +105,12 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td>x2 (aclTensor*)</td>
         <td>Input</td>
-        <td>Denotes the second matrix of the matrix multiplication.</td>
-        <td>        <ul>
-            <li>The data type must satisfy the data type deduction rules with x1 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li>
-            <li>The k dimension of x2 must be of the same size as the k dimension of x1.</li>
-            <li>Currently, the data types FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, and INT8 are supported.</li>
+        <td>Represents the second matrix of the matrix multiplication.</td>
+        <td>
+        <ul>
+            <li>The data type must satisfy the data type deduction rules with x1 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li>
+            <li>The k dimension of x2 must be equal to the k dimension size of x1.</li>
+            <li>The data type currently supports FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, and INT8.</li>
         </ul>
         </td>
         <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, HIFLOAT8, INT8</td>
@@ -119,8 +121,8 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td>bias (aclTensor*)</td>
         <td>Input</td>
-        <td>Represents the bias matrix for matmul.</td>
-        <td>Reserved parameter. Currently not supported.</td>
+        <td>Represents the bias matrix of the matrix multiplication.</td>
+        <td>Reserved parameter. Not supported currently.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -129,12 +131,13 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
       <td>x1Scale (aclTensor*)</td>
         <td>Input</td>
-        <td>Represents the quantization scale of the left matrix.</td>
-        <td>        <ul>
-          <li>For the K-C Quantization Scenario, the shape supports one dimension and must equal [m].</li>
-          <li>For the INT8 W8A8 K-C scenario, the shape is [M, B].</li>
-          <li>For the MX Quantization Scenario, the shape supports four dimensions.</li>
-          <li>For the T-C Quantization Scenario, the shape can be empty. If not empty, it supports one dimension and must equal [1].</li>
+        <td>Represents the quantization coefficient of the left matrix.</td>
+        <td>
+        <ul>
+          <li>In the K-C quantization scenario, the shape supports one dimension and must be equal to [m].</li>
+          <li>In the INT8 W8A8 K-C scenario, the shape is [M, B].</li>
+          <li>In the MX quantization scenario, the shape supports four dimensions.</li>
+          <li>In the T-C quantization scenario, the shape can be empty. In the non-empty scenario, it supports one dimension and must be equal to [1].</li>
         </ul>
         </td>
         <td>FLOAT32, FLOAT8_E8M0, UINT64, INT64</td>
@@ -145,11 +148,12 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
       <td>x2Scale (aclTensor*)</td>
         <td>Input</td>
-        <td>Represents the quantization coefficients of the right matrix.</td>
-        <td>        <ul>
-          <li>For K-C and T-C Quantization Scenarios, shape is one-dimensional and must be [n].</li>
-          <li>For the INT8 W8A8 K-C scenario, the shape is [B, N].</li>
-          <li>For the MX Quantization Scenario, shape is four-dimensional.</li>
+        <td>Represents the quantization coefficient of the right matrix.</td>
+        <td>
+        <ul>
+          <li>In the K-C and T-C quantization scenarios, the shape supports one dimension and must be equal to [n].</li>
+          <li>In the INT8 W8A8 K-C scenario, the shape is [B, N].</li>
+          <li>In the MX quantization scenario, the shape supports four dimensions.</li>
         </ul>
         </td>
         <td>FLOAT32, FLOAT8_E8M0, UINT64, INT64</td>
@@ -161,10 +165,11 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>dtype (int32_t)</td>
         <td>Input</td>
         <td>Specifies the data type of the output matrix. Supported values: 1, 27, 34.</td>
-        <td>        <ul>
-          <li>Value Range 1, indicating the output matrix type is FLOAT16.</li>
-          <li>Value Range 27, indicating the output matrix type is BFLOAT16. INT8 W8A8 supports only this value.</li>
-          <li>Value Range 34, indicating the output matrix type is HIFLOAT8 (only supported in T-C quantization).</li>
+        <td>
+        <ul>
+          <li>Value 1 indicates that the output matrix type is FLOAT16.</li>
+          <li>Value 27 indicates that the output matrix type is BFLOAT16. INT8 W8A8 only supports this value.</li>
+          <li>Value 34 indicates that the output matrix type is HIFLOAT8 (only supported in T-C quantization).</li>
         </ul>
         </td>
         <td>INT32</td>
@@ -175,8 +180,10 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td>groupSize (int64_t)</td>
         <td>Input</td>
-        <td>Specifies the quantization group sizes along the m, n, and k directions.</td>
-        <td>Composed of three values: groupSizeM, groupSizeN, and groupSizeK in three directions. Each value occupies 16 bits, taking up the lower 48 bits of the int64_t groupSize (the value of the upper 16 bits in groupSize is invalid).</td>
+        <td>Specifies the quantization group size in the m, n, and k directions.</td>
+        <td>
+        Composed of three values: groupSizeM, groupSizeN, and groupSizeK in the three directions. Each value occupies 16 bits, occupying the lower 48 bits of the int64_t groupSize (the upper 16 bits of groupSize are invalid).
+        </td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -185,42 +192,43 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td>permX1 (aclIntArray*)</td>
         <td>Input</td>
-        <td>Specifies the transpose sequence of the first matrix in matrix multiplication. It is an aclIntArray on the host.</td>
-        <td>Only [1, 0, 2] is supported.</td>
+        <td>Represents the transpose sequence of the first matrix of the matrix multiplication. It is an aclIntArray on the host side.</td>
+        <td>Supports [1, 0, 2].</td>
         <td>INT64</td>
         <td>-</td>
-        <td>3 elements</td>
+        <td>Number of elements: 3</td>
         <td>-</td>
       </tr>
       <tr>
         <td>permX2 (aclIntArray*)</td>
         <td>Input</td>
-        <td>Indicates the transpose sequence of the second matrix in the matmul, an aclIntArray on the host.</td>
-        <td>        <ul>
-          <li>In K-C quantization scenarios, [0, 1, 2] is supported.</li>
-          <li>In MX and T-C quantization scenarios, [0, 1, 2] or [0, 2, 1] is supported.</li>
+        <td>Represents the transpose sequence of the second matrix of the matrix multiplication. It is an aclIntArray on the host side.</td>
+        <td>
+        <ul>
+          <li>In the K-C quantization scenario, supports [0, 1, 2].</li>
+          <li>In the MX and T-C quantization scenarios, supports [0, 1, 2] or [0, 2, 1].</li>
         </ul>
         </td>
         <td>INT64</td>
         <td>-</td>
-        <td>3 elements</td>
+        <td>Number of elements: 3</td>
         <td>-</td>
       </tr>
       <tr>
         <td>permY (aclIntArray*)</td>
         <td>Input</td>
-        <td>Represents the transpose sequence of the matmul output matrix. It is an aclIntArray on the host.</td>
-        <td>Only [1, 0, 2] is supported.</td>
+        <td>Represents the transpose sequence of the output matrix of the matrix multiplication. It is an aclIntArray on the host side.</td>
+        <td>Supports [1, 0, 2].</td>
         <td>INT64</td>
         <td>-</td>
-        <td>3 elements</td>
+        <td>Number of elements: 3</td>
         <td>-</td>
       </tr>
       <tr>
         <td>batchSplitFactor (int32_t)</td>
         <td>Input</td>
-        <td>Specifies the size of the B-dimension split in the output matrix of the matrix multiplication. Integer on the host. Currently only 1 is supported.</td>
-        <td>Only 1 is supported.</td>
+        <td>Specifies the split size of the B dimension in the output matrix of the matrix multiplication. It is an integer on the host side. Currently only supports the value 1.</td>
+        <td>Currently only supports the value 1.</td>
         <td>INT32</td>
         <td>-</td>
         <td>-</td>
@@ -230,7 +238,9 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>Represents the output matrix of the matrix multiplication, which is out in the formula.</td>
-        <td>Empty tensors are not supported.</td>
+        <td>
+        Empty tensors are not supported.
+        </td>
         <td>BFLOAT16, FLOAT16, HIFLOAT8</td>
         <td>ND</td>
         <td>3</td>
@@ -239,7 +249,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
             <tr>
         <td>workspaceSize</td>
         <td>Output</td>
-        <td>Returns the workspace size to be allocated on the Device.</td>
+        <td>Returns the workspace size to be allocated on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -249,7 +259,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
       <tr>
         <td style="white-space: nowrap">executor</td>
         <td>Output</td>
-        <td>Returns the op executor that contains the operator computation flow.</td>
+        <td>Returns the op executor, which contains the operator computation process.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -261,7 +271,7 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -281,27 +291,27 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x1, x2, out, x2Scale, permX1, permX2, or permY is a null pointer. In the T-C quantization scenario, x1Scale is allowed to be a null pointer; in other quantization scenarios, an error is reported when x1Scale is a null pointer.</td>
+      <td>The passed-in x1, x2, out, x2Scale, permX1, permX2, and permY are null pointers. In the T-C quantization scenario, x1Scale can be a null pointer. In other quantization scenarios, an error is reported when x1Scale is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="6">161002</td>
-      <td>The data type of x1, x2, x1Scale, x2Scale, or out is not in the supported range.</td>
+      <td>The data type of x1, x2, x1Scale, x2Scale, or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The shape of x1, x2, x1Scale, x2Scale, or out does not meet the validation conditions.</td>
+      <td>The shape of x1, x2, x1Scale, x2Scale, or out does not satisfy the verification conditions.</td>
     </tr>
     <tr>
-      <td>The dimension size of x1 or x2 is not 3.</td>
+      <td>The dimension size of x1 or x2 is not equal to 3.</td>
     </tr>
     <tr>
-      <td>The number of elements in permX1, permX2, or permY is not 3.</td>
+      <td>The number of elements of permX1, permX2, or permY is not equal to 3.</td>
     </tr>
     <tr>
-      <td>batchSplitFactor is not in the supported range.</td>
+      <td>batchSplitFactor is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The values of permX1, permX2, and permY are not in the supported range.</td>
+      <td>The value of permX1, permX2, or permY is not within the supported range.</td>
     </tr>
   </tbody>
   </table>
@@ -326,22 +336,22 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace memory allocated on the Device, obtained by the first-phase API aclnnTransposeQuantBatchMatMulGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnTransposeQuantBatchMatMulGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation flow.</td>
+      <td>Op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Specifies the stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
@@ -349,24 +359,24 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Code](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
 - Deterministic computation description: aclnnTransposeQuantBatchMatMul defaults to a deterministic implementation.
 
 <!-- npu="A3,910b" id7 -->
-- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: Only INT8 W8A8 K-C is supported. x1 and x2 are INT8 ND, x1Scale and x2Scale are FLOAT32, and y is BF16. x1 is [M, B, K], x2 is [B, K, N], x1Scale is [M, B], x2Scale is [B, N], and y is [M, B, N]. permX1 and permY are [1, 0, 2], and permX2 is [0, 1, 2]. K is a multiple of 32, N is a multiple of 16, and batchSplitFactor is 1. On A2, B*K must be less than 65536. dtype supports only 27 (BF16). When x2 is FRACTAL_NZ, use [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz_en.md).
+- <term>Atlas A2 products</term> and <term>Atlas A3 products</term>: only supports INT8 W8A8 K-C. x1 and x2 are INT8 ND, x1Scale and x2Scale are FLOAT32, and y is BF16. x1 is [M, B, K], x2 is [B, K, N], x1Scale is [M, B], x2Scale is [B, N], and y is [M, B, N]. permX1 and permY are [1, 0, 2], and permX2 is [0, 1, 2]. K is a multiple of 32, N is a multiple of 16, and batchSplitFactor is 1. On A2, B*K is less than 65536. dtype only supports 27 (BF16). When x2 is FRACTAL_NZ, use [aclnnTransposeQuantBatchMatMulWeightNz](aclnnTransposeQuantBatchMatMulWeightNz.md).
 <!-- end id7 -->
 
 <!-- npu="950" id8 -->
 - <term>Ascend 950PR&950DT products</term>:
-  - K-C[Quantization Mode](../../../docs/en/context/quant_mode_introduction.md), K supports only 512, and N supports only 128. x1Scale and x2Scale support only 1 dimension. x1Scale requires a shape of (M,), and x2Scale requires a shape of (N,). groupSize supports only the value 0, and other values do not take effect. The x1/x2 inputs support two data types: FLOAT8_E5M2 and FLOAT8_E4M3FN. x1Scale/x2Scale supports only the FLOAT32 data type.
-  - MX[Quantization Mode](../../../docs/en/context/quant_mode_introduction.md), which supports two data types: MXFP8 and MXFP4. K supports only multiples of 64. x1Scale and x2Scale support only 4 dimensions. x1Scale requires a shape of (M, B, K/64, 2). When permX2 is [0, 1, 2], x2Scale requires a shape of (B, K/64, N, 2); when permX2 is [0, 2, 1], x2Scale requires a shape of (B, N, K/64, 2). groupSizeM and groupSizeN in groupSize support only 0 or 1, and groupSizeK supports only 32. The x1/x2 inputs support the FLOAT8_E4M3FN and FLOAT4_E2M1 data types. x1Scale/x2Scale supports only the FLOAT8_E8M0 data type.
-  - T-C[Quantization Mode](../../../docs/en/context/quant_mode_introduction.md), which supports only static quantization. x1Scale can be set to empty or (1,). x2Scale requires a shape of (N,). The groupSize configuration does not take effect. When x1Scale is not empty, it supports only the INT64/INT64 data type. x2Scale must be preprocessed by [trans_quant_param](../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md) and converted to the UINT64/INT64 data type. x1/x2 support only the HIFLOAT8 data type.
+  - K-C [quantization mode](../../../docs/en/context/quant_mode_introduction.md): K only supports 512, and N only supports 128. x1Scale and x2Scale only support 1 dimension, where x1Scale requires a shape of (M,) and x2Scale requires a shape of (N,). groupSize can only be configured as 0, and other values do not take effect. x1/x2 inputs support FLOAT8_E5M2 and FLOAT8_E4M3FN data types, and x1Scale/x2Scale only support the FLOAT32 data type.
+  - MX [quantization mode](../../../docs/en/context/quant_mode_introduction.md): MXFP8 and MXFP4 data types are supported. K only supports multiples of 64. x1Scale and x2Scale only support 4 dimensions, where x1Scale requires a shape of (M, B, K/64, 2). When permX2 is [0, 1, 2], x2Scale requires a shape of (B, K/64, N, 2); when permX2 is [0, 2, 1], x2Scale requires a shape of (B, N, K/64, 2). groupSizeM and groupSizeN in groupSize only support 0 or 1, and groupSizeK only supports 32. x1/x2 inputs support FLOAT8_E4M3FN and FLOAT4_E2M1 data types, and x1Scale/x2Scale only support the FLOAT8_E8M0 data type.
+  - T-C [quantization mode](../../../docs/en/context/quant_mode_introduction.md): only supports static quantization. x1Scale can be configured as empty or (1,), x2Scale requires a shape of (N,), and the groupSize configuration does not take effect. When x1Scale is non-empty, it only supports the UINT64/INT64 data type. x2Scale must be preprocessed by [trans_quant_param](../../../quant/trans_quant_param_v2/docs/aclnnTransQuantParamV2.md) and converted to the UINT64/INT64 data type. x1/x2 only support the HIFLOAT8 data type.
   - Constraints on groupSize:
-    - Takes effect only in the MX quantization scenario.
-    - The input groupSize is internally decomposed into groupSizeM, groupSizeN, and groupSizeK by the following formula. If one or more of them is 0, groupSizeM, groupSizeN, and groupSizeK are reset based on the input shapes of x1/x2/x1Scale/x2Scale for computation. Principle: assume groupSizeM=0. This means that the quantization group value along the M dimension is inferred by the API. The inference formula is groupSizeM = M / scaleM (M must be divisible by scaleM), where M is the same as M in the x1 shape, and scaleM is the same as M in the x1Scale shape.
+    - Takes effect only in the MX quantization use case.
+    - The passed-in groupSize is internally decomposed into groupSizeM, groupSizeN, and groupSizeK according to the following formula. If one or more of them is 0, groupSizeM, groupSizeN, and groupSizeK are reset based on the input shapes of x1/x2/x1Scale/x2Scale for computation. Principle: If groupSizeM=0, the quantization group value along the M dimension is inferred by the API. The inference formula is groupSizeM = M / scaleM (M must be divisible by scaleM), where M is the same as M in the x1 shape, and scaleM is the same as M in the x1Scale shape.
 
     $$
     groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32
@@ -374,9 +384,9 @@ aclnnStatus aclnnTransposeQuantBatchMatMul(
 
 <!-- end id8 -->
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution procedure, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -418,7 +428,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate for resource initialization
+    // Boilerplate: resource initialization.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -428,32 +438,32 @@ int Init(int32_t deviceId, aclrtStream* stream)
     return 0;
 }
 
-// BF16-to-float conversion function
+// Conversion function from BF16 to float.
 float bf16_to_float(uint16_t bf16)
 {
     uint16_t sign = (bf16 >> 15) & 0x1;
-    uint16_t exp = (bf16 >> 7) & 0xFF; // 8-bit exponent
+    uint16_t exp = (bf16 >> 7) & 0xFF; // 8-bit exponent.
     uint16_t mant = bf16 & 0x7F;
 
-    // Special value handling
+    // Handle special values.
     if (exp == 0) {
         if (mant == 0) {
             return sign ? -0.0f : 0.0f;
         } else {
-            // Denormalized BF16 -> float
+            // Denormalized BF16 -> float.
             return (sign ? -1.0f : 1.0f) * (float)mant * (1.0f / (1 << 7) / std::ldexp(1.0, 126));
         }
     } else if (exp == 255) {
-        // Infinity or NaN
+        // Infinity or NaN.
         if (mant == 0) {
             return sign ? -std::numeric_limits<float>::infinity() : std::numeric_limits<float>::infinity();
         } else {
             return std::numeric_limits<float>::quiet_NaN();
         }
     } else {
-        // Normalized numbers
-        float f_exp = (float)(exp - 127);      // Offset 127
-        float f_mant = (float)mant / (1 << 7); // 7 fractional bits
+        // Normalized number.
+        float f_exp = (float)(exp - 127);      // Offset 127.
+        float f_mant = (float)mant / (1 << 7); // 7-bit fraction.
         float f = (sign ? -1.0f : 1.0f) * (1.0f + f_mant) * (1 << (int)f_exp);
         return f;
     }
@@ -465,21 +475,21 @@ int CreateAclTensor(
     aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate device memory.
+    // Call aclrtMalloc to allocate Device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy host data to device memory.
+    // Call aclrtMemcpy to copy Host-side data to the Device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
+    // Call aclCreateTensor to create an aclTensor.
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
@@ -496,10 +506,10 @@ void Finalize(int32_t deviceId, aclrtStream stream)
 int AclnnTransposeQuantBatchMatmulTest(int32_t deviceId, aclrtStream& stream)
 {
     auto ret = Init(deviceId, &stream);
-    // Handle the check according to your needs.
+    // check: process as needed.
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-    // 2. Construct the inputs and outputs. Customize the construction based on the API.
+    // 2. Construct the input and output. Custom construction is required based on the API.
     int32_t M = 32;
     int32_t K = 512;
     int32_t N = 128;
@@ -528,30 +538,30 @@ int AclnnTransposeQuantBatchMatmulTest(int32_t deviceId, aclrtStream& stream)
     std::vector<float> x2ScaleHostData(GetShapeSize(x2ScaleShape), 1);
     std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0); // bf16
 
-    // Create x1 aclTensor.
+    // Create the x1 aclTensor.
     ret = CreateAclTensor(x1HostData, x1Shape, &x1DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x1);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1TensorPtr(x1, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x1deviceAddrPtr(x1DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create x2 aclTensor.
+    // Create the x2 aclTensor.
     ret = CreateAclTensor(x2HostData, x2Shape, &x2DeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &x2);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2TensorPtr(x2, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x2deviceAddrPtr(x2DeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create x1Scale aclTensor.
+    // Create the x1Scale aclTensor.
     ret = CreateAclTensor(x1ScaleHostData, x1ScaleShape, &x1ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x1Scale);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x1ScaleTensorPtr(x1Scale, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x1ScaledeviceAddrPtr(x1ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create x2Scale aclTensor.
+    // Create the x2Scale aclTensor.
     ret = CreateAclTensor(x2ScaleHostData, x2ScaleShape, &x2ScaleDeviceAddr, aclDataType::ACL_FLOAT, &x2Scale);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> x2ScaleTensorPtr(x2Scale, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> x2ScaledeviceAddrPtr(x2ScaleDeviceAddr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create out aclTensor.
+    // Create the out aclTensor.
     ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_BF16, &out);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outTensorPtr(out, aclDestroyTensor);
     std::unique_ptr<void, aclError (*)(void*)> outdeviceAddrPtr(outDeviceAddr, aclrtFree);
@@ -569,29 +579,29 @@ int AclnnTransposeQuantBatchMatmulTest(int32_t deviceId, aclrtStream& stream)
     int32_t dtype = 27; // bf16
 
     // Example of calling the aclnnTransposeQuantBatchMatMul API.
-    // 3. Call the CANN operator library API. Replace it with the specific API name.
+    // 3. Call the CANN operator library API. Modify it to the specific API name.
     // Call the first-phase API of aclnnTransposeQuantBatchMatMul.
     ret = aclnnTransposeQuantBatchMatMulGetWorkspaceSize(
         x1, x2, (const aclTensor*)nullptr, x1Scale, x2Scale, dtype, groupSize, permX1, permX2, permY, batchSplitFactor,
         out, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeQuantBatchMatMulGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
-    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
         executorAddrPtr.reset(workspaceAddr);
     }
-    // Call the aclnnTransposeQuantBatchMatMul second-phase API.
+    // Call the second-phase API of aclnnTransposeQuantBatchMatMul.
     ret = aclnnTransposeQuantBatchMatMul(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnTransposeQuantBatchMatMul failed. ERROR: %d\n", ret); return ret);
 
-    // 4. (boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronously wait for the task to complete.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Obtain the output value and copy the result from Device memory to Host memory. Modify the code based on the specific API definition.
+    // 5. Obtain the output value and copy the result from the Device-side memory to the Host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(outShape);
     std::vector<uint16_t> resultData(size, 0); // bf16
     ret = aclrtMemcpy(
@@ -609,8 +619,8 @@ int AclnnTransposeQuantBatchMatmulTest(int32_t deviceId, aclrtStream& stream)
 
 int main()
 {
-    // 1. (boilerplate) Initialize device/stream. For details, see the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize the device/stream. Refer to the acl API manual.
+    // Fill in the deviceId based on the actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = AclnnTransposeQuantBatchMatmulTest(deviceId, stream);

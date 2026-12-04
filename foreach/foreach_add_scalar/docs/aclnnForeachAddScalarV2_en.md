@@ -1,6 +1,6 @@
 # aclnnForeachAddScalarV2
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T20:51:17.278Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:54:49.335Z pushedAt=2026-11-25T07:56:35.307Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Adds the specified scalar value to each tensor in the tensor list. Compared with [aclnnForeachAddScalar](aclnnForeachAddScalar_en.md), this API changes the structure type of the input parameter scalar from aclTensor to aclScalar. Select an appropriate API as required.
+- Description: Adds the specified scalar value to each tensor in the tensor list. Compared with [aclnnForeachAddScalar](aclnnForeachAddScalar.md), this API changes the structure type of the input parameter scalar from aclTensor to aclScalar. Select an appropriate API based on actual requirements.
 - Formula:
 
   $$
@@ -37,9 +37,9 @@
   y_i = {x}_{i}+{scalar} (i=0,1,...n-1)
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnForeachAddScalarV2GetWorkspaceSize" first to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call "aclnnForeachAddScalarV2" to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnForeachAddScalarV2GetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the "aclnnForeachAddScalarV2" API to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnForeachAddScalarV2GetWorkspaceSize(
@@ -86,17 +86,17 @@ aclnnStatus aclnnForeachAddScalarV2(
     <tr>
       <td>x (aclTensorList*)</td>
       <td>Input</td>
-      <td>Input tensor list of the addition, corresponding to `x` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
+      <td>Input tensor list of the addition operation, corresponding to `x` in the formula.</td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data types of all tensors in this parameter must be consistent.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>scalar (aclScalar*)</td>
       <td>Input</td>
-      <td>Input scalar of the addition, corresponding to `scalar` in the formula.</td>
+      <td>Input scalar of the addition operation, corresponding to `scalar` in the formula.</td>
       <td>-</td>
       <td>FLOAT32, FLOAT16, INT32, DOUBLE, INT64</td>
       <td>-</td>
@@ -107,16 +107,16 @@ aclnnStatus aclnnForeachAddScalarV2(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Output tensor list of the addition operation, corresponding to `y` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>All tensors in this parameter have the same data type.</li><li>The data type and data format are the same as those of input parameter `x`, and the shape size is greater than or equal to the shape size of input parameter `x`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data types of all tensors in this parameter must be consistent.</li><li>The data type and data format are consistent with those of the input parameter `x`. The shape size is greater than or equal to the shape size of the input parameter `x`. The tensor list lengths of out and x must satisfy a certain constraint relationship. See <a href="#constraints">Constraints</a>.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -126,7 +126,7 @@ aclnnStatus aclnnForeachAddScalarV2(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor containing the computation process of the operator.</td>
+      <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,11 +178,11 @@ aclnnStatus aclnnForeachAddScalarV2(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x, scalar, or out is a null pointer.</td>
+      <td>The passed x, scalar, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>The data types of x, scalar, and out are not within the supported range.</td>
     </tr>
     <tr>
@@ -190,14 +190,24 @@ aclnnStatus aclnnForeachAddScalarV2(
     </tr>
     <tr>
       <td>The shapes of x and out do not satisfy the constraints.</td>
-    <tr>
-      <td>The data types of tensors in x or out are inconsistent.</td>
     </tr>
     <tr>
-      <td>The dimensions of tensors in x or out exceed 8.</td>
+      <td>The data types of the tensors in x or out are inconsistent.</td>
     </tr>
+    <tr>
+      <td>The dimension of a tensor in x or out exceeds 8.</td>
+    </tr>
+    <tr>
+      <td>The tensor list length of x (the number of tensors it contains) is greater than the tensor list length of out (the number of tensors it contains).</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950" id13 -->
+  > Note:
+  >
+  > <term>Ascend 950PR&950DT products</term>: If the tensor list length of x (the number of tensors it contains) is less than the tensor list length of out (the number of tensors it contains), the Error Code and error code are 'ACLNN_ERR_INNER_TILING_ERROR' and '561002', respectively.
+
+  <!-- end id13 -->
 
 ## aclnnForeachAddScalarV2
 
@@ -218,38 +228,48 @@ aclnnStatus aclnnForeachAddScalarV2(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the Device.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the Device, obtained by the first-phase API aclnnForeachAddScalarV2GetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnForeachAddScalarV2GetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor that contains the computation process of the operator.</td>
+      <td>Op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Stream that specifies the task to be executed.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
 - Deterministic computation:
   - aclnnForeachAddScalarV2 defaults to a deterministic implementation.
+- The constraint relationship of the tensor list lengths of out and x on different products is as follows:
+  <!-- npu="A3,910b" id10 -->
+  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+    The tensor list length of out (the number of tensors it contains) must be greater than or equal to the tensor list length of x (the number of tensors it contains).
+  <!-- end id10 -->
 
-## Example
+  <!-- npu="950" id11 -->
+  - <term>Ascend 950PR&950DT products</term>
+    The tensor list lengths of x and out (the number of tensors they contain) must be consistent.
+  <!-- end id11 -->
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+## Examples
+
+The sample code is as follows, for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -278,7 +298,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate: resource initialization
+  // Boilerplate. Initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -292,34 +312,34 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate memory on the device.
+  // Call aclrtMalloc to allocate Device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy data from the host to the device memory.
+  // Call aclrtMemcpy to copy host-side data to Device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Compute the strides of the contiguous tensor.
+  // Compute the strides of contiguous tensors.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API reference.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on the actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the input and output. Construct them as required by the API.
+  // 2. Construct inputs and outputs. Customize the construction based on the API.
   std::vector<int64_t> selfShape1 = {2, 3};
   std::vector<int64_t> selfShape2 = {1, 3};
   std::vector<int64_t> outShape1 = {2, 3};
@@ -338,13 +358,13 @@ int main() {
   std::vector<float> out1HostData(6, 0);
   std::vector<float> out2HostData(3, 0);
   float alphaValue = 1.2f;
-  // Create the input1 aclTensor.
+  // Create input1 aclTensor.
   ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the input2 aclTensor.
+  // Create input2 aclTensor.
   ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the alpha aclScalar.
+  // Create alpha aclScalar.
   alpha = aclCreateScalar(&alphaValue, aclDataType::ACL_FLOAT);
   CHECK_RET(alpha != nullptr, return -1);
   // Create out1 aclTensor.
@@ -358,13 +378,13 @@ int main() {
   std::vector<aclTensor*> tempOutput{out1, out2};
   aclTensorList* tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
 
-  // 3. Call CANN operator library APIs. Change to the actual API name.
+  // 3. Call the CANN operator library API. Change it to the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnForeachAddScalarV2.
   ret = aclnnForeachAddScalarV2GetWorkspaceSize(tensorListInput, alpha, tensorListOutput, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachAddScalarV2GetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate Device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -374,11 +394,11 @@ int main() {
   ret = aclnnForeachAddScalarV2(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachAddScalarV2 failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronize and wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output values and copy the results from device memory to host memory. Modify according to the actual API definition.
+  // 5. Obtain the output value. Copy the result from Device-side memory to the host side. Modify it based on the specific API definition.
   auto size = GetShapeSize(outShape1);
   std::vector<float> out1Data(size, 0);
   ret = aclrtMemcpy(out1Data.data(), out1Data.size() * sizeof(out1Data[0]), out1DeviceAddr,
@@ -397,12 +417,12 @@ int main() {
     LOG_PRINT("out2 result[%ld] is: %f\n", i, out2Data[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify according to the actual API definition.
+  // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
   aclDestroyTensorList(tensorListInput);
   aclDestroyTensorList(tensorListOutput);
   aclDestroyScalar(alpha);
 
-  // 7. Release device resources. Modify according to the actual API definition.
+  // 7. Release Device resources. Modify it based on the specific API definition.
   aclrtFree(input1DeviceAddr);
   aclrtFree(input2DeviceAddr);
   aclrtFree(out1DeviceAddr);

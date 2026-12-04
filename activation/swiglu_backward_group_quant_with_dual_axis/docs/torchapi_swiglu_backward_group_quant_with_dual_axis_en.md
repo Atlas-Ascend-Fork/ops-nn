@@ -1,5 +1,7 @@
 # swiglu_backward_group_quant_with_dual_axis
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:43:43.627Z pushedAt=2026-11-25T07:56:35.190Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,20 +23,20 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API function:
+- Description:
 
-  `swiglu_backward_group_quant_with_dual_axis` is the PyTorch API of the fused operator. It completes the SwiGLU backward computation with optional Clamp and weight, and the dynamic MX quantization along the last dimension and the second-to-last dimension. The underlying `aclnnSwigluBackwardGroupQuantWithDualAxis` API is encapsulated.
+  `swiglu_backward_group_quant_with_dual_axis` is a PyTorch API of the fused operator. It performs SwiGLU backward computation with optional Clamp and weight, and dynamic MX quantization along the last dimension and the second-to-last dimension. The underlying implementation is encapsulated as `aclnnSwigluBackwardGroupQuantWithDualAxis`.
 
 - Return values:
 
-  - In the non-group scenario and the group scenario without weight, `y1`, `scale1`, `y2`, and `scale2` are returned.
-  - In the group scenario, when `weight` and `y_origin` are passed in pairs, `grad_weight` is additionally returned.
+  - In non-group use cases and group use cases without weight, `y1`, `scale1`, `y2`, and `scale2` are returned.
+  - When `weight` and `y_origin` are passed in as a pair in the group use case, `grad_weight` is additionally returned.
 
-- Computation convention:
+- Calculation conventions:
 
-  The shape of `x` is `[T, 2H]`, and the shape of `grad_y` is `[T, H]`. `group_index` uses the cumsum mode, which indicates the cumulative row end of each group.
+  The shape of `x` is `[T, 2H]`, and the shape of `grad_y` is `[T, H]`. `group_index` adopts the cumsum mode, indicating the cumulative row end point of each group.
 
 ## Prototype
 
@@ -56,16 +58,16 @@ cann_ops_nn.swiglu_backward_group_quant_with_dual_axis(
 
 ## Parameters
 
-|Parameter|Parameter Type|Required/Optional|Description|Data Type|Dimension(shape)|
+|Parameter|Type|Required/Optional|Description|Data Type|Dimension (Shape)|
 |:---|:---|:---|:---|:---|:---|
 |`grad_y`|Tensor|Required|Backward gradient of the SwiGLU output.|`torch.float16`, `torch.bfloat16`|`[T, H]`|
-|`x`|Tensor|Required|Forward input of SwiGLU, whose last dimension is split into two equal parts.|`torch.float16`, `torch.bfloat16`|`[T, 2H]`|
-|`weight`|Tensor|Optional|Weight of each token, supported only in the group scenario.|`torch.float16`, `torch.bfloat16`, `torch.float32`|`[T]`|
-|`y_origin`|Tensor|Optional|Original value of the SwiGLU forward output. When passed in pairs with `weight`, it is used to compute `grad_weight`.|Same as `x`|`[T, H]`|
-|`group_index`|Tensor|Optional|Cumulative row end of groups, in the cumsum mode.|`torch.int64`|`[G]`|
-|`clamp_limit`|float|Optional|Clamp threshold. The default value `-1.0` indicates that Clamp is disabled.|—|—|
-|`alpha`|float|Optional|alpha coefficient in the SwiGLU backward computation. The default value is `1.0`.|—|—|
-|`bias`|float|Optional|bias coefficient in the SwiGLU backward computation. The default value is `0.0`.|—|—|
+|`x`|Tensor|Required|Forward input of SwiGLU, with the last dimension evenly split into two parts.|`torch.float16`, `torch.bfloat16`|`[T, 2H]`|
+|`weight`|Tensor|Optional|Weight of each token, only supported in the group use case.|`torch.float16`, `torch.bfloat16`, `torch.float32`|`[T]`|
+|`y_origin`|Tensor|Optional|Original value of the SwiGLU forward output, used to compute `grad_weight` when passed in as a pair with `weight`.|Same as `x`|`[T, H]`|
+|`group_index`|Tensor|Optional|Cumulative row end point of each group, adopting the cumsum mode.|`torch.int64`|`[G]`|
+|`clamp_limit`|float|Optional|Clamp threshold. The default value `-1.0` indicates that Clamp is not enabled.|—|—|
+|`alpha`|float|Optional|Alpha coefficient in the SwiGLU backward computation. The default value is `1.0`.|—|—|
+|`bias`|float|Optional|Bias coefficient in the SwiGLU backward computation. The default value is `0.0`.|—|—|
 |`quant_mode`|int|Optional|Quantization mode. Currently, only `1` is supported.|—|—|
 |`dst_type`|int|Optional|Target FP8 type. The default value is `36`.|—|—|
 
@@ -76,35 +78,35 @@ cann_ops_nn.swiglu_backward_group_quant_with_dual_axis(
 |`35`|FLOAT8_E5M2|`torch.float8_e5m2`|
 |`36`|FLOAT8_E4M3FN|`torch.float8_e4m3fn`|
 
-## Return Value
+## Return Values
 
-|Parameter|Parameter Type|Description|Data Type|Dimension(shape)|
+|Parameter|Type|Description|Data Type|Dimension (Shape)|
 |:---|:---|:---|:---|:---|
 |`y1`|Tensor|MX quantization result along the last dimension.|`torch.float8_e4m3fn` or `torch.float8_e5m2`|Same as `x`|
 |`scale1`|Tensor|E8M0 scale factor along the last dimension.|`torch.float8_e8m0fnu`|`[T, ceil(2H/64), 2]`|
 |`y2`|Tensor|MX quantization result along the second-to-last dimension.|`torch.float8_e4m3fn` or `torch.float8_e5m2`|Same as `x`|
-|`scale2`|Tensor|E8M0 scale factor along the second-to-last dimension.|`torch.float8_e8m0fnu`|`[ceil(T/64), 2H, 2]` for non-group; `[floor(T/64)+G, 2H, 2]` for group|
-|`grad_weight`|Tensor|Gradient of `weight`, returned only when both `weight` and `y_origin` are passed.|Same as `weight`|`[T]`|
+|`scale2`|Tensor|E8M0 scale factor along the second-to-last dimension.|`torch.float8_e8m0fnu`|`[ceil(T/64), 2H, 2]` for the non-group use case; `[floor(T/64)+G, 2H, 2]` for the group use case|
+|`grad_weight`|Tensor|Gradient of `weight`, returned only when both `weight` and `y_origin` are passed in.|same as `weight`|`[T]`|
 
-Here, the non-group scenario or the group scenario without `weight` returns the first four tensors. The fifth tensor is returned only when both `weight` and `y_origin` are passed.
+For the non-group use case or the group use case without `weight` passed in, the first four tensors are returned; the fifth tensor is returned only when `weight` and `y_origin` are passed in.
 
 ## Constraints
 
-- This API supports single-operator mode and TorchAir graph mode.
-- `grad_y` and `x` must be NPU tensors and must be 2-dimensional in the form of `[T, H]` and `[T, 2H]` respectively; the last dimension of `x` must be a multiple of 64.
-- In the non-group scenario, `group_index`, `weight`, and `y_origin` are not passed; in the group scenario, `group_index` must be passed.
-- `group_index` uses the cumsum mode. When `T>0`, it must be strictly increasing and its last element must equal `T`.
-- `weight` is supported only in the group scenario; `weight` and `y_origin` must be passed together or omitted together.
-- `quant_mode` supports only `1`; `dst_type` supports only `35` and `36`.
-- `clamp_limit` supports only `-1.0` or values greater than 0, and `alpha` must be greater than 0.
-- Non-contiguous tensors are supported. The operator prototype converts the inputs to a contiguous layout.
-- Undefined parameters such as `interleaved` and `dim` are not supported, and the batch consistency configuration is not supported.
+- This API can be called in single-operator mode and TorchAir graph mode.
+- `grad_y` and `x` must be NPU tensors, and must be 2D with shapes `[T, H]` and `[T, 2H]` respectively. The last dimension of `x` must be a multiple of 64.
+- For the non-group use case, do not pass in `group_index`, `weight`, or `y_origin`; for the group use case, `group_index` must be passed in.
+- `group_index` uses cumsum mode. When `T>0`, it must be strictly increasing and its last element must equal `T`.
+- `weight` is only supported in the group use case. `weight` and `y_origin` must be passed in together or not passed in at all.
+- `quant_mode` only supports `1`. `dst_type` only supports `35` and `36`.
+- `clamp_limit` only supports `-1.0` or a value greater than 0. `alpha` must be greater than 0.
+- Non-contiguous tensors are supported. The operator prototype converts the input to a contiguous layout.
+- Undefined parameters such as `interleaved` and `dim` are not supported. Neither is the Batch consistency configuration.
 
 ## Deterministic Computation
 
-Deterministic computation is supported by default.
+A deterministic computation is supported by default.
 
-## Call Notes
+## Calling Instructions
 
 - Single-operator mode call:
 

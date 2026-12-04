@@ -1,6 +1,6 @@
 # aclnnQuantConvolutionWeightNz
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T17:55:20.180Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:52:00.856Z pushedAt=2026-11-25T07:56:35.277Z nl=2 -->
 
 ## Applicable Products
 
@@ -35,7 +35,7 @@
   \text{output}(N_i, C_{\text{out}_j}, D_{\text{out}}, H_{\text{out}}, W_{\text{out}}) = \left[\sum_{k = 0}^{C_{\text{in}} - 1} \text{weight}(C_{\text{out}_j}, k) \star \text{input}(N_i, k)\right] \times \text{scale}(C_{\text{out}_j}) + \text{bias}(C_{\text{out}_j})
   $$
 
-  Where $\star$ represents convolution. The type of convolution (dilated convolution (`dilations` > 1), grouped convolution (`groups` > 1)) depends on the dimensions of the convolution input. $N$ represents the batch size, $C$ represents the number of channels, and $D$, $H$, and $W$ represent depth, height, and width, respectively. The formulas for calculating the corresponding output dimensions are as follows:
+  where $\star$ indicates convolution computation, which depends on the dimension of the convolution input and the convolution type (dilated convolution (`dilations` > 1), grouped convolution (`groups` > 1)). $N$ represents the batch size, $C$ represents the number of channels, and $D$, $H$, and $W$ represent the depth, height, and width respectively. The formulas for the corresponding output dimensions are as follows:
 
   $$
   D_{\text{out}}=[(D + 2 \times padding[0] - dilation[0] \times (K_d - 1) - 1 ) / stride[0]] + 1 \\
@@ -43,9 +43,9 @@
   W_{\text{out}}=[(W + 2 \times padding[2] - dilation[2] \times (K_w - 1) - 1 ) / stride[2]] + 1
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call aclnnQuantConvolutionWeightNzGetWorkspaceSize first to obtain the workspace size required for the computation and the executor that contains the operator computation process. Then call aclnnQuantConvolutionWeightNz to perform the computation.
+Each operator is divided into a <a href="../../../docs/en/context/two_phase_api.md">two-phase API</a>. You must first call the aclnnQuantConvolutionWeightNzGetWorkspaceSize API to obtain the workspace size required for computation and the executor that includes the operator computation process, and then call the aclnnQuantConvolutionWeightNz API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnQuantConvolutionWeightNzGetWorkspaceSize(
@@ -93,8 +93,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
     <tr>
   <td>input (aclTensor*)</td>
   <td>Input</td>
-  <td>input in the formula, which represents convolution input.</td>
-  <td><ul><li>The dimensions of input, the original shape of weight, and output must be the same.</li><li>Empty tensors are not supported.</li><li>The data type of input and the data type of weight must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>N≥0, C≥1, D≥0, H≥0, W≥0.</li></ul></td>
+  <td>input in the formula, indicating the convolution input.</td>
+  <td><ul><li>The dimensions of input, the original shape of weight, and output must be the same.</li><li>Null tensors are not supported.</li><li>The data type and the data type of weight must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>All dimensions ≥ 1.</li></ul></td>
   <td>INT8</td>
   <td>NCDHW</td>
   <td>5</td>
@@ -103,18 +103,18 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>weight (aclTensor*)</td>
   <td>Input</td>
-  <td>weight in the formula, which represents convolution weight.</td>
-  <td><ul><li>The C dimension of its original shape must be the same as that of input.</li><li>Does not support null tensors.</li><li>The data type and the data type of input must satisfy the data type deduction rules (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>FRACTAL_Z_3D is the 3D convolution weight format. The dimensions of the format are (D * C1 * H * W, N1, N0, C0), where D, H, and W are the NCDHW dimensions before transdata. N0=16, C0=32, and N1 and N satisfy the relationship N1=CEIL(N,N0).</li><li>All dimensions are ≥1.</li></ul></td>
+  <td>weight in the formula, indicating the convolution weight.</td>
+  <td><ul><li>The C dimension of its original shape must be consistent with the C dimension of input.</li><li>Null tensors are not supported.</li><li>The data type and the data type of input must satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a>).</li><li>FRACTAL_Z_3D is the 3D convolution weight format. The dimensions of the format are: (D * C1 * H * W, N1, N0, C0), where D, H, and W are NCDHW before transdata. N0=16, C0=32, N1 and C<sub>out</sub> satisfy the relationship: N1=CEIL(C<sub>out</sub>,N0), and C1 and C<sub>in</sub> satisfy the relationship: C1=CEIL(C<sub>in</sub>,C0). </li><li>All dimensions ≥ 1.</li></ul></td>
   <td>INT8</td>
-  <td>Fractal_Z_3D</td>
+  <td>FRACTAL_Z_3D</td>
   <td>4</td>
   <td style="text-align:center">√</td>
   </tr>
   <tr>
   <td>bias (aclTensor*)</td>
   <td>Input</td>
-  <td>bias in the formula, which represents the convolution bias.</td>
-  <td>One-dimensional, and equal to the first dimension of the original shape of weight.</td>
+  <td>bias in the formula, indicating the convolution bias.</td>
+  <td>One-dimensional and equal to the first dimension of the original shape of weight.</td>
   <td>BFLOAT16, FLOAT16, FLOAT</td>
   <td>ND</td>
   <td>1</td>
@@ -123,8 +123,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>scale (aclTensor*)</td>
   <td>Input</td>
-  <td>scale in the formula, representing the quantization parameter.</td>
-  <td>One dimension, equal to the first dimension of the original shape of weight.</td>
+  <td>scale in the formula, indicating the quantization parameter.</td>
+  <td>One-dimensional and equal to the first dimension of the original shape of weight.</td>
   <td>FLOAT</td>
   <td>ND</td>
   <td>1</td>
@@ -134,7 +134,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>offset (aclTensor*)</td>
   <td>Input</td>
   <td>Reserved quantization parameter.</td>
-  <td>Currently not supported; passing a null pointer (nullptr) is sufficient.</td>
+  <td>Currently not supported. Pass a null pointer nullptr.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -144,7 +144,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>stride (aclIntArray*)</td>
   <td>Input</td>
   <td>Convolution scan stride.</td>
-  <td><ul><li>Array length = 3.</li><li>strideH and strideW should be in the range [1,63].</li><li>In conv3d use cases, strideD should be in the range [1,1000000].</li></ul></td>
+  <td><ul><li>Array length = 3.</li><li>strideH and strideW should be within the range [1,63].</li><li>In the conv3d scenario, strideD should be within the range [1,1000000].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -154,17 +154,17 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>padding (aclIntArray*)</td>
   <td>Input</td>
   <td>Padding of input.</td>
-  <td><ul><li>Value should be ≥0.</li><li>paddingH and paddingW should be in the range [0,255].</li><li>In conv3d use cases, paddingD should be in the range [0,1000000].</li></ul></td>
+  <td><ul><li>Values should be ≥ 0.</li><li>paddingH and paddingW should be within the range [0,255].</li><li>In the conv3d scenario, paddingD should be within the range [0,1000000].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
   <td style="text-align:center">-</td>
   </tr>
   <tr>
-  <td>dilation(aclIntArray*)</td>
+  <td>dilation (aclIntArray*)</td>
   <td>Input</td>
   <td>Spacing between elements in the convolution kernel.</td>
-  <td><ul><li>Value should be >0.</li><li>dilationH and dilationW should be in the range [1,255].</li><li>In conv3d use cases, dilationD should be in the range [1,1000000].</li></ul></td>
+  <td><ul><li>Values should be > 0.</li><li>dilationH and dilationW should be within the range [1,255].</li><li>In the conv3d scenario, dilationD should be within the range [1,1000000].</li></ul></td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <td>transposed (bool)</td>
   <td>Input</td>
   <td>Reserved parameter. Indicates whether it is a transposed quantized convolution.</td>
-  <td>Currently not supported. Pass in false.</td>
+  <td>Currently not supported. Pass false.</td>
   <td>BOOL</td>
   <td>-</td>
   <td>-</td>
@@ -183,8 +183,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>outputPadding (aclIntArray*)</td>
   <td>Input</td>
-  <td>Reserved parameter. Represents the padding on all edges of the output in the case of transposed convolution.</td>
-  <td>In the case of non-transposed convolution, this attribute is ignored. Currently not supported. Passing a null pointer nullptr is sufficient.</td>
+  <td>Reserved parameter. Indicates the padding of all edges of the output in the case of transposed convolution.</td>
+  <td>In the case of non-transposed convolution, ignore this attribute configuration. Currently not supported. Pass a null pointer nullptr.</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -193,8 +193,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>groups (int64_t)</td>
   <td>Input</td>
-  <td>Represents the number of block links from the input channel to the output channel.</td>
-  <td>Value=1</td>
+  <td>Indicates the number of block connections from input channels to output channels.</td>
+  <td>Value = 1</td>
   <td>INT64</td>
   <td>-</td>
   <td>-</td>
@@ -203,8 +203,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>offsetx (int32_t)</td>
   <td>Input</td>
-  <td>Represents the quantization factor.</td>
-  <td>[-128,127] or 0</td>
+  <td>Indicates the quantization factor.</td>
+  <td>[-128,127] or 0.</td>
   <td>INT32</td>
   <td>-</td>
   <td>-</td>
@@ -213,8 +213,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>roundMode (char*)</td>
   <td>Input</td>
-  <td>Represents the rounding mode.</td>
-  <td>rint, round, or nullptr</td>
+  <td>Indicates the rounding mode.</td>
+  <td>rint, round, or nullptr.</td>
   <td>CHAR*</td>
   <td>-</td>
   <td>-</td>
@@ -223,8 +223,8 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>output (aclTensor*)</td>
   <td>Output</td>
-  <td>output in the formula, which represents the convolution output.</td>
-  <td><ul><li>The shape complies with the convolution deduction rules.</li><li>Does not support null Tensor output.</li><li>The number of channels equals the first dimension of the original shape of weight, and other dimensions are ≥ 0.</li></ul></td>
+  <td>output in the formula, indicating the convolution output.</td>
+  <td><ul><li>Its shape satisfies the convolution deduction rule.</li><li>Null tensor output is not supported.</li><li>The number of channels is equal to the first dimension of the original shape of weight, and other dimensions ≥ 1.</li></ul></td>
   <td>BFLOAT16, FLOAT16</td>
   <td>NCDHW</td>
   <td>5</td>
@@ -233,7 +233,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>workspaceSize (uint64_t*)</td>
   <td>Output</td>
-  <td>Returns the size of the workspace applied by the Device side.</td>
+  <td>Returns the workspace size to be allocated on the Device side.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -243,7 +243,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>executor (aclOpExecutor**)</td>
   <td>Output</td>
-  <td>Returns the op executor, containing the operator computation flow.</td>
+  <td>Returns the op executor, which includes the operator computation process.</td>
   <td>-</td>
   <td>-</td>
   <td>-</td>
@@ -254,7 +254,7 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -272,32 +272,32 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
     <tr>
     <td align="left">ACLNN_ERR_PARAM_NULLPTR</td>
     <td align="left">161001</td>
-    <td align="left">The passed-in parameter of pointer type is a null pointer.</td>
+    <td align="left">The passed-in pointer-type input parameter is a null pointer.</td>
     </tr>
     <tr>
     <td rowspan="11" align="left">ACLNN_ERR_PARAM_INVALID</td>
     <td rowspan="11" align="left">161002</td>
-    <td align="left">The data types and data formats of input, weight, bias, scale, offset, and output are not in the supported range.</td>
+    <td align="left">The data type and data format of input, weight, bias, scale, offset, and output are not within the supported range.</td>
     </tr>
     <tr><td align="left">The input shapes of stride, padding, and dilation are incorrect.</td></tr>
-    <tr><td align="left">The input of groups is incorrect.</td></tr>
+    <tr><td align="left">The case where the groups input is incorrect.</td></tr>
     <tr><td align="left">The input shapes of scale and bias are incorrect.</td></tr>
-    <tr><td align="left">The shape of output does not match the infershape result.</td></tr>
-    <tr><td align="left">Tensors with any dimension set to 0 do not meet the requirements.</td></tr>
-    <tr><td align="left">The spatial size of input after padding is smaller than that of weight (after dilation expansion, if dilation > 1).</td></tr>
-    <tr><td align="left">The number of channels of weight and input does not meet the requirements.</td></tr>
-    <tr><td align="left">The shapes of weight before and after conversion do not match the conversion relationship.</td></tr>
-    <tr><td align="left">Values of stride and dilation less than 0 do not meet the requirements.</td></tr>
+    <tr><td align="left">The shape of output does not satisfy the infershape result.</td></tr>
+    <tr><td align="left">Any tensor with a zero dimension in the passed-in tensors does not meet requirements.</td></tr>
+    <tr><td align="left">The spatial scale of input after the padding operation is less than the spatial scale of weight (after dilation expansion, if dilation > 1 exists).</td></tr>
+    <tr><td align="left">The number of channels of weight and input does not meet requirements.</td></tr>
+    <tr><td align="left">The shape of weight before and after conversion does not satisfy the conversion relationship.</td></tr>
+    <tr><td align="left">The case where stride and dilation are less than 0 does not meet requirements.</td></tr>
     <tr><td align="left">The current processor does not support convolution.</td></tr>
     <tr>
     <td align="left">ACLNN_ERR_INNER_NULLPTR</td>
     <td align="left">561103</td>
-    <td align="left">API internal check error, usually caused by input data or attributes out of the supported range.</td>
+    <td align="left">Internal API validation error, usually caused by the specification of input data or attributes not being within the supported range.</td>
     </tr>
     <tr>
     <td align="left">ACLNN_ERR_RUNTIME_ERROR</td>
     <td align="left">361001</td>
-    <td align="left">An exception occurs when the API calls the NPU runtime API, for example, the SocVersion is not supported.</td>
+    <td align="left">The API call to the npu runtime interface is abnormal, such as SocVersion not supported.</td>
     </tr>
     </table>
 
@@ -314,28 +314,28 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
   <tr>
   <td>workspace</td>
   <td>Input</td>
-  <td>Workspace memory address applied by the Device side.</td>
+  <td>Workspace memory address allocated on the Device side.</td>
   </tr>
   <tr>
   <td>workspaceSize</td>
   <td>Input</td>
-  <td>Workspace size applied by the Device side, obtained by calling the first-phase API aclnnQuantConvolutionWeightNzGetWorkspaceSize.</td>
+  <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnQuantConvolutionWeightNzGetWorkspaceSize.</td>
   </tr>
   <tr>
   <td>executor</td>
   <td>Input</td>
-  <td>Op executor that contains the operator computation flow.</td>
+  <td>Op executor, which includes the operator computation process.</td>
   </tr>
   <tr>
   <td>stream</td>
   <td>Input</td>
-  <td>Stream for executing tasks.</td>
+  <td>Specifies the Stream for executing the task.</td>
   </tr>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see <a href="../../../docs/en/context/aclnn_return_code.md">aclnn return code</a>.
 
 ## Constraints
 
@@ -349,67 +349,76 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
    <thead>
     <tr>
      <th>Constraint Type</th>
-
+     <!-- npu="A3,910b" id7 -->
      <th><term>Atlas A2 products</term>, <term>Atlas A3 products</term></th>
-
+     <!-- end id7 -->
    </tr>
    </thead>
    <tbody>
    <tr>
      <th scope="row">input, weight</th>
-     <td>        -
+     <td>
+        -
      </td>
    </tr>
    <tr>
      <th scope="row">bias</th>
-     <td>          -
+     <td>
+          -
      </td>
    </tr>
    <tr>
      <th scope="row">scale</th>
-     <td>          -
+     <td>
+          -
      </td>
    </tr>
    <tr>
      <th scope="row">padding</th>
-     <td>          The length of the padding array must be 3.
+     <td>
+          The array length of padding must be equal to 3.
      </td>
    </tr>
    <tr>
      <th scope="row">groups</th>
-     <td>          The groups value must be 1.
+     <td>
+          The value of groups must be 1.
      </td>
    </tr>
    <tr>
      <th scope="row">offsetx</th>
-     <td>          offsetx is currently not supported. Pass in 0.
+     <td>
+          offsetx is not supported yet. Pass 0.
      </td>
    </tr>
    <tr>
      <th scope="row">roundMode</th>
-     <td>          roundMode is currently not supported. Pass in a null pointer nullptr.
+     <td>
+          roundMode is not supported yet. Pass a null pointer nullptr.
      </td>
    </tr>
    <tr>
      <th scope="row">output</th>
-     <td>          -
+     <td>
+          -
      </td>
    </tr>
    <tr>
-     <th scope="row">Other Constraints</th>
-     <td>        <ul>
-          <li>The operator can be called only in inference use cases.</li>
+     <th scope="row">Other constraints</th>
+     <td>
+        <ul>
+          <li>The operator can only be called in the inference scenario.</li>
           <li>Only forward 3D convolution is supported.</li>
-          <li>The size of each dimension of each group of tensors in input, the original shape of weight, bias, and scale should be less than 1000000.</li>
+          <li>Each dimension size of each tensor in input, the original shape of weight, bias, and scale should be less than 1000000.</li>
         </ul>
      </td>
    </tr>
    </tbody>
   </table>
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 For different product models, use different main functions.
 
@@ -424,7 +433,7 @@ The sample constructs the weight in FRACTAL_Z_3D format through the view/storage
 #include "aclnnop/aclnn_npu_format_cast.h"
 #include "aclnnop/aclnn_quant_convolution.h"
 
-// The macro with the same name is already defined in aclnn/opdev/common_types.h. Undefine it first to avoid macro redefinition warnings.
+// A macro with the same name is defined in aclnn/opdev/common_types.h. Undefine it first to avoid macro redefinition warnings.
 #undef CHECK_RET
 #define CHECK_RET(cond, return_expr) \
   do {                               \
@@ -455,7 +464,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate. Resource initialization
+  // Boilerplate. Initialize resources.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -473,7 +482,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host-side data to device-side memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
@@ -483,7 +492,7 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create an aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_NCDHW,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
@@ -496,7 +505,7 @@ int CreateAclTensorWithFormat(const std::vector<T>& hostData, const std::vector<
     // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy host-side data to device-side memory.
+    // Call aclrtMemcpy to copy host-side data to the device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
@@ -519,17 +528,17 @@ int CreateAclTensorND(const std::vector<T>& hostData, const std::vector<int64_t>
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-  // Call aclrtMemcpy to copy host-side data to device-side memory.
+  // Call aclrtMemcpy to copy host-side data to the device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create an aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
@@ -545,10 +554,10 @@ void Finalize(int32_t deviceId, aclrtStream& stream)
 int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std::vector<aclDataType> dtypesInfo)
 {
   auto ret = Init(deviceId, &stream);
-  // Handle the check based on your needs.
+  // check: handle it according to your own needs.
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the inputs and outputs. Customize the construction based on the API.
+  // 2. Construct the input and output. Customize the construction according to the API definition.
   std::vector<int64_t> shapeInput = {2, 2, 32, 32, 32};
   std::vector<int64_t> shapeWeight = {2, 2, 3, 3, 3};
   std::vector<int64_t> shapeScale = {2};
@@ -596,19 +605,19 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
   std::unique_ptr<void, aclError (*)(void *)> deviceDataBPtr(deviceDataB, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the scale.
+    // Create scale.
   ret = CreateAclTensorND(scaleData, shapeScale, &deviceDataScale, scaleDtype, &scale);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> scaleTensorPtr(scale, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataScalePtr(deviceDataScale, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-    // Create the bias.
+    // Create bias.
   ret = CreateAclTensorND(biasData, shapeBias, &deviceDataBias, biasDtype, &bias);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> biasTensorPtr(bias, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataBiasPtr(deviceDataBias, aclrtFree);
   CHECK_FREE_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create the out aclTensor.
+  // Create the output aclTensor.
   ret = CreateAclTensor(outputData, shapeResult, &deviceDataResult, outputDtype, &result);
   std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor *)> outputTensorPtr(result, aclDestroyTensor);
   std::unique_ptr<void, aclError (*)(void *)> deviceDataResultPtr(deviceDataResult, aclrtFree);
@@ -624,7 +633,7 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
   std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray *)> dilationsPtr(dilations, aclDestroyIntArray);
   CHECK_FREE_RET(dilations != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
-  // 3. Call the CANN operator library API, and replace it with the specific API.
+  // 3. Call the CANN operator library API. Modify it to the specific API.
   aclOpExecutor* executor;
   void* workspaceAddrNz = nullptr;
 
@@ -632,11 +641,11 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
   uint64_t dstShapeSize = 0;
   int actualFormat;
   // Convert weight to FRACTAL_Z_3D.
-  // Calculate the shape and format of the target tensor.
+  // Compute the shape and format of the target tensor.
   ret = aclnnNpuFormatCastCalculateSizeAndFormat(weight, aclFormat::ACL_FRACTAL_Z_3D, -1, &dstShape, &dstShapeSize, &actualFormat);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnNpuFormatCastCalculateSizeAndFormat failed. ERROR: %d\n", ret); return ret);
-  // The current CANN version does not support converting NCDHW data directly to FRACTAL_Z_3D via aclnnNpuFormatCast,
-  // rearrange the weight data on the host in the FRACTAL_Z_3D layout (D*C1*H*W, N1, N0, C0), and pad the alignment part with 0s,
+  // The current CANN version does not support directly converting NCDHW data to FRACTAL_Z_3D through aclnnNpuFormatCast.
+  // Rearrange the weight data on the host side according to the FRACTAL_Z_3D layout (D*C1*H*W, N1, N0, C0), and fill the aligned part with 0.
   // where C1=CEIL(Cin, C0), N1=CEIL(Cout, N0), N0=16, C0=32.
   std::vector<int64_t> shapeWeightNz(dstShape, dstShape + dstShapeSize);
   std::vector<int8_t> weightNzData(GetShapeSize(shapeWeightNz), 0);
@@ -657,22 +666,22 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
       }
     }
   }
-  // The viewShape/originalShape of weightNz is 5D NCDHW (same dimensions as input/output), and the storageShape is 4D FRACTAL_Z_3D.
+  // The viewShape/originalShape of weightNz is 5-dimensional NCDHW (consistent with the input/output dimensions), and the storageShape is 4-dimensional FRACTAL_Z_3D.
   ret = CreateAclTensorWithFormat(weightNzData, shapeWeight, &dstShape, &dstShapeSize, &deviceDataBNz, weightDtype, &weightNz, aclFormat::ACL_FRACTAL_Z_3D);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensorWithFormat failed. ERROR: %d\n", ret); return ret);
-  // After the tensor is created with FRACTAL_Z_3D via aclCreateTensor, also set the view/original format and original shape to NCDHW so that the operator can correctly parse the N/C/D/H/W axis information of the weight.
+  // After creating with aclCreateTensor in FRACTAL_Z_3D, set the view/original format and original shape to NCDHW so that the operator can correctly parse the N/C/D/H/W axis information of weight.
   op::Shape weightNcdhwShape = {shapeWeight[0], shapeWeight[1], shapeWeight[2], shapeWeight[3], shapeWeight[4]};
   weightNz->SetViewFormat(op::Format::FORMAT_NCDHW);
   weightNz->SetOriginalFormat(op::Format::FORMAT_NCDHW);
   weightNz->SetOriginalShape(weightNcdhwShape);
 
   uint64_t workspaceSizeNz = 0;
-  // Call the first-phase API of aclnnConvolutionWeightNz.
+  // Call the first-phase API of aclnnQuantConvolutionWeightNz.
   ret = aclnnQuantConvolutionWeightNzGetWorkspaceSize(input, weightNz, bias, scale, nullptr, strides, pads, dilations,
                                               false, nullptr, 1, 0, nullptr, result, &workspaceSizeNz, &executor);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT(
     "aclnnQuantConvolutionWeightNzGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Allocate device memory according to the workspaceSize computed by the first-phase API.
 
   std::unique_ptr<void, aclError (*)(void *)> workspaceAddrPtr(nullptr, aclrtFree);
   if (workspaceSizeNz > 0) {
@@ -680,15 +689,15 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
     CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     workspaceAddrPtr.reset(workspaceAddrNz);
   }
-  // Call the second-phase API aclnnConvolutionWeightNz.
+  // Call the second-phase API of aclnnQuantConvolutionWeightNz.
   ret = aclnnQuantConvolutionWeightNz(workspaceAddrNz, workspaceSizeNz, executor, stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantConvolutionWeightNz failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Wait synchronously for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task execution to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value, copy the result from the device side to the host side, and modify it based on the specific API definition.
+  // 5. Obtain the output value and copy the result on the device-side memory to the host side. Modify it according to the specific API definition.
   auto size = GetShapeSize(shapeResult);
   std::vector<uint16_t> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), deviceDataResult,
@@ -703,12 +712,12 @@ int aclnnQuantConvolutionWeightNzTest(int32_t deviceId, aclrtStream& stream, std
 }
 
 int main() {
-  // 1. (boilerplate) Initialize the device/stream. For details, see the acl API manual.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId according to your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   std::vector<aclDataType> dtypesInfo = {aclDataType::ACL_INT8, aclDataType::ACL_INT8, aclDataType::ACL_FLOAT,
-    aclDataType::ACL_FLOAT, aclDataType::ACL_BF16}; // Data types of input/weight/bias/scale/output, respectively.
+    aclDataType::ACL_FLOAT, aclDataType::ACL_BF16}; // The datatypes of input/weight/bias/scale/output respectively.
   auto ret = aclnnQuantConvolutionWeightNzTest(deviceId, stream, dtypesInfo);
   CHECK_FREE_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnQuantConvolutionWeightNzTest failed. ERROR: %d\n", ret); return ret);
 

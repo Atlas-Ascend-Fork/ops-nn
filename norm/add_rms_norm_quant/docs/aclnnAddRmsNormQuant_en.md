@@ -1,6 +1,6 @@
 # aclnnAddRmsNormQuant
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:51:24.129Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:27:34.168Z pushedAt=2026-11-25T07:56:35.568Z nl=2 -->
 
 ## Applicable Products
 
@@ -56,9 +56,9 @@
     y2Out=round((y*scales2)+zero\_points2)
     $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnAddRmsNormQuantGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor containing the operator computation process, and then call the "aclnnAddRmsNormQuant" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnAddRmsNormQuantGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call the "aclnnAddRmsNormQuant" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnAddRmsNormQuantGetWorkspaceSize(
@@ -114,9 +114,9 @@ aclnnStatus aclnnAddRmsNormQuant(
       </tr></thead>
     <tbody>
     <tr>
-      <td>x1 (aclTensor*)</td>
+      <td>x1 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to `x1` in the corresponding formula.</td>
+      <td>Indicates the source data tensor during normalization. Corresponds to `x1` in the formula.</td>
       <td><ul><li>Supports null Tensor.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
@@ -124,60 +124,60 @@ aclnnStatus aclnnAddRmsNormQuant(
       <td>√</td>
     </tr>
     <tr>
-      <td>x2 (aclTensor*)</td>
+      <td>x2 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to `x2` in the corresponding formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The shape and data type keep consistent with `x1`.</li></ul></td>
+      <td>Indicates the source data tensor during normalization. Corresponds to `x2` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape and data type remain consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>gamma (aclTensor*)</td>
+      <td>gamma (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the weight tensor in the normalization process. Corresponds to `g` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The shape keeps consistent with the dimensions of `x1` that require norm (layer normalization), and the data type keeps consistent with `x1`.</li></ul></td>
+      <td>Indicates the weight tensor during normalization. Corresponds to `g` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape remains consistent with the dimension of `x1` that requires norm (layer normalization), and the data type remains consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scales1 (aclTensor*)</td>
+      <td>scales1 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the scales tensor used to obtain y1Out in the quantization process, corresponding to `scales1` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>The shape must keep consistent with `gamma`.</li></ul></td>
+      <td>Indicates the scales tensor used to obtain y1Out during quantization. Corresponds to `scales1` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape remains consistent with `gamma`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scales2Optional (aclTensor*)</td>
+      <td>scales2Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Scales tensor used to obtain y2Out in the quantization process. Corresponds to `scales2` in the formula.</td>
-      <td><ul><li>Supports empty Tensor.</li><li>Optional parameter. Supports passing in a null pointer. The shape and data type keep consistent with `scales1`. For combination constraints with `zeroPoints2Optional`, see <a href="#constraints">Constraints</a>.</li><li>If the value of `divMode` is True, the value of this parameter cannot be 0.</li></ul></td>
+      <td>Indicates the scales tensor used to obtain y2Out during quantization. Corresponds to `scales2` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>Optional parameter. Supports passing in a null pointer. The shape and data type remain consistent with `scales1`. For the combination constraint with `zeroPoints2Optional`, see <a href="#constraints">Constraints</a>.</li><li>When the value of the `divMode` parameter is True, the value of this parameter cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>zeroPoints1Optional (aclTensor*)</td>
+      <td>zeroPoints1Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Offset tensor used to obtain y1Out in the quantization process. It corresponds to `zero_points1` in the corresponding formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>Optional parameter, supports passing in a null pointer. The shape must be kept consistent with `scales1`.</li></ul></td>
+      <td>Indicates the offset tensor used to obtain y1Out during quantization. Corresponds to `zero_points1` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>Optional parameter. Supports passing in a null pointer. The shape remains consistent with `scales1`.</li></ul></td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>zeroPoints2Optional(aclTensor*)</td>
+      <td>zeroPoints2Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Offset tensor used to obtain y2Out in the quantization process. It corresponds to `zero_points2` in the corresponding formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Optional parameter. Supports passing in a null pointer. The shape keeps consistent with `scales1`, and the data type keeps consistent with `zeroPoints1Optional`. For the constraints combined with `scales2Optional`, see <a href="#constraints">Constraints</a>.</li></ul></td>
+      <td>Indicates the offset tensor used to obtain y2Out during quantization. Corresponds to `zero_points2` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>Optional parameter. Supports passing in a null pointer. The shape remains consistent with `scales1`, and the data type remains consistent with `zeroPoints1Optional`. For the combination constraint with `scales2Optional`, see <a href="#constraints">Constraints</a>.</li></ul></td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>axis (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the elewise axis on which quantization is performed. Other axes are broadcast. The specified axis cannot exceed the number of dimensions of the input `x1`. Currently, only -1 is supported. Other values do not take effect.</td>
+      <td>Indicates the elementwise axis that requires quantization. Other axes perform broadcast. The specified axis cannot exceed the dimension count of the input `x1`. Currently only -1 is supported. Passing other values has no effect.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -196,7 +196,7 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Input eps in the formula, used to prevent division-by-zero errors. The data type is double. A small positive value is recommended.</td>
+      <td>The input eps in the formula, used to prevent division-by-zero errors. The data type is double. A small positive number is recommended.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -204,9 +204,9 @@ aclnnStatus aclnnAddRmsNormQuant(
       <td>-</td>
     </tr>
     <tr>
-      <td>divMode(bool)</td>
+      <td>divMode (bool)</td>
       <td>Input</td>
-      <td>Parameter that determines whether division is used in the quantization formula. The data type is bool.</td>
+      <td>The parameter in the formula that determines whether the quantization formula uses division. The data type is bool.</td>
       <td>Supports True and False.</td>
       <td>-</td>
       <td>-</td>
@@ -214,10 +214,10 @@ aclnnStatus aclnnAddRmsNormQuant(
       <td>-</td>
     </tr>
     <tr>
-      <td>y1Out(aclTensor*)</td>
+      <td>y1Out (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the quantization output tensor, corresponding to `y1Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>The shape is the same as input `x1`/`x2`.</li></ul></td>
+      <td>Indicates the quantized output Tensor. Corresponds to `y1Out` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape remains consistent with the input `x1`/`x2`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
@@ -226,8 +226,8 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>y2Out (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the quantization output tensor, corresponding to `y2Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape and data type are consistent with `y1Out`.</li></ul></td>
+      <td>Indicates the quantized output Tensor. Corresponds to `y2Out` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape and data type remain consistent with `y1Out`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
@@ -236,8 +236,8 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>xOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the sum of x1 and x2, corresponding to `x` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>Shape and data type are consistent with `x1`.</li></ul></td>
+      <td>Indicates the sum of x1 and x2. Corresponds to `x` in the formula.</td>
+      <td><ul><li>Supports null Tensor.</li><li>The shape remains consistent with `x1`, and the data type remains consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -300,7 +300,7 @@ aclnnStatus aclnnAddRmsNormQuant(
   <thead>
     <tr>
       <th>Error Code</th>
-      <th>Error code</th>
+      <th>Error Code</th>
       <th>Description</th>
     </tr>
   </thead>
@@ -308,12 +308,12 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>If the passed parameter is a required input, output, or attribute and is a null pointer.</td>
+      <td>The passed parameter is a required input, output, or required attribute, and is a null pointer.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type of the input or output is out of the supported range, or the optional parameter combination is not supported by the current product.</td>
+      <td>The data type of the input or output is not in the supported range, the rank or dimension length exceeds the API restriction, the shapes between inputs or outputs do not match, or the optional parameter combination is not supported by the current product.</td>
     </tr>
     </tbody></table>
 
@@ -336,22 +336,22 @@ aclnnStatus aclnnAddRmsNormQuant(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address requested on the Device side.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The workspace size requested on the Device side, obtained by calling the first-phase API aclnnAddRmsNormQuantGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side. Obtained by the first-phase API aclnnAddRmsNormQuantGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation flow.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Specifies the Stream that executes the task.</td>
     </tr>
   </tbody>
   </table>
@@ -362,18 +362,27 @@ aclnnStatus aclnnAddRmsNormQuant(
 
 ## Constraints
 
+- This API accepts specific Tensor shapes: rank is 1-8, and rank=0 scalar is not supported. The `-1` (unknown dimension) and `[-2]` (unknown rank) of dynamic shape/rank belong to the GE graph definition. They must be specified before calling this API and cannot be passed in as the actual dimension length.
+- The input Tensor supports non-contiguous views. The API converts them to contiguous storage before computation. The outputs `y1Out`, enabled `y2Out`, and `xOut` support non-contiguous views. The result is written back to the passed view. For the layout requirement of the GE graph path, see [operator description](../README.md). The non-contiguous support of this API does not replace the graph path constraint.
+- When both `scales2Optional` and `zeroPoints2Optional` are null pointers, the second-path quantization is not enabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table. However, the API does not write a valid quantization result. Its value should not be read as the second-path output. In graph mode, the corresponding `y2` is a placeholder output with shape `[1]`.
+- A valid null Tensor does not perform element computation. The first-phase API returns success and workspaceSize is 0. The output Tensor description is provided by the caller according to the parameter table.
+
+<!-- npu="950" id15 -->
+- For <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
+<!-- end id15 -->
+
 - Each dimension size of the shapes of parameters `x1`, `x2`, `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, `y1Out`, `y2Out`, and `xOut` must not be greater than the INT32 maximum value 2147483647.
 
 <!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT products</term>: supports passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is not null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` keeps consistent with that of `x1`.
+- <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
 <!-- end id13 -->
 
 <!-- npu="A3,910b,310p" id14 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas inference products</term>: do not support passing in `zeroPoints2Optional` without `scales2Optional`. When `zeroPoints2Optional` is not null, `scales2Optional` must also be not null.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas inference products</term>: passing in only `zeroPoints2Optional` without `scales2Optional` is not supported; when `zeroPoints2Optional` is non-null, `scales2Optional` must also be non-null.
 <!-- end id14 -->
 
 <!-- npu="310p" id9 -->
-- <term>Atlas inference products</term>: The norm-axis lengths of `x1`, `x2`, `y1Out`, `y2Out`, and `xOut`, and the lengths of `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` must be greater than or equal to 32 Bytes.
+- <term>Atlas inference products</term>: The norm axis length of `x1`, `x2`, `y1Out`, `y2Out`, and `xOut`, as well as the length of `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional`, must be greater than or equal to 32 Bytes.
 <!-- end id9 -->
 
 - Data format description:
@@ -385,7 +394,7 @@ aclnnStatus aclnnAddRmsNormQuant(
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type |     scales2Optional Data Type | zeroPoints1Optional Data Type |     zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
     | - | - | - | - | - | - | - | - | - | - |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 |     INT8 | INT8 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 |     BFLOAT16 | INT8 | INT8 | BFLOAT16 |
@@ -394,7 +403,7 @@ aclnnStatus aclnnAddRmsNormQuant(
   <!-- npu="310p" id11 -->
   - <term>Atlas inference products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type |     scales2Optional Data Type | zeroPoints1Optional Data Type |     zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
     | - | - | - | - | - | - | - | - | - | - |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 |     INT8 | INT8 | FLOAT16 |
   <!-- end id11 -->
@@ -402,7 +411,7 @@ aclnnStatus aclnnAddRmsNormQuant(
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type |     scales2Optional Data Type | zeroPoints1Optional Data Type |     zeroPoints2Optional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type |
     | - | - | - | - | - | - | - | - | - | - |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 |     INT8 | INT8 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | INT32 |     INT32 | INT8 | INT8 | BFLOAT16 |
@@ -437,9 +446,9 @@ aclnnStatus aclnnAddRmsNormQuant(
 - Deterministic computation:
   - aclnnAddRmsNormQuant defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -470,56 +479,94 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate: resource initialization.
+    // Boilerplate. Initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); aclFinalize(); return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS,
-        LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
-        aclrtResetDevice(deviceId); aclFinalize(); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); aclrtResetDevice(deviceId);
+              aclFinalize(); return ret);
 
     return 0;
 }
 
+class AclResources {
+public:
+    AclResources(int32_t deviceId, aclrtStream stream) : deviceId_(deviceId), stream_(stream) {}
+    AclResources(const AclResources&) = delete;
+    AclResources& operator=(const AclResources&) = delete;
+
+    ~AclResources()
+    {
+        // An error after enqueueing work must not free memory still in use.
+        aclrtSynchronizeStream(stream_);
+        if (executor_ != nullptr) {
+            aclDestroyAclOpExecutor(executor_);
+        }
+        for (auto it = tensors_.rbegin(); it != tensors_.rend(); ++it) {
+            aclDestroyTensor(*it);
+        }
+        for (auto it = allocations_.rbegin(); it != allocations_.rend(); ++it) {
+            aclrtFree(*it);
+        }
+        aclrtDestroyStream(stream_);
+        aclrtResetDevice(deviceId_);
+        aclFinalize();
+    }
+
+    void OwnMemory(void* address) { allocations_.push_back(address); }
+    void OwnTensor(aclTensor* tensor) { tensors_.push_back(tensor); }
+    void OwnExecutor(aclOpExecutor* executor) { executor_ = executor; }
+    void ReleaseExecutor() { executor_ = nullptr; }
+
+private:
+    int32_t deviceId_;
+    aclrtStream stream_;
+    aclOpExecutor* executor_ = nullptr;
+    std::vector<void*> allocations_;
+    std::vector<aclTensor*> tensors_;
+};
+
 template <typename T>
-int CreateAclTensor(
-    const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
-    aclTensor** tensor)
+int CreateAclTensor(AclResources& resources, const std::vector<T>& hostData, const std::vector<int64_t>& shape,
+                    void** deviceAddr, aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to apply for memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+    resources.OwnMemory(*deviceAddr);
 
-    // Call aclrtMemcpy to copy host-side data to the device memory.
+    // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call the aclCreateTensor API to create an aclTensor.
-    *tensor = aclCreateTensor(
-        shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
-        *deviceAddr);
+    // Call aclCreateTensor to create aclTensor.
+    *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                              shape.data(), shape.size(), *deviceAddr);
+    CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_FAILURE);
+    resources.OwnTensor(*tensor);
     return 0;
 }
 
 int main()
 {
-    // 1. (boilerplate) Initialize device/stream. For details, see the acl API manual.
-    // Fill in deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId based on your actual device.
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
-    // Handle the check as needed.
+    // Handle check based on your needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the input and output. The construction must be customized based on the API.
+    AclResources resources(deviceId, stream);
+    // 2. Construct inputs and outputs. Customize the construction based on the API definition.
     std::vector<int64_t> xShape = {64, 2};
     std::vector<int64_t> gammaShape = {2};
     std::vector<int64_t> yShape = {64, 2};
@@ -552,88 +599,66 @@ int main()
     float epsilon = 1e-6;
     int64_t axis = -1;
     bool divMode = true;
-    // Create the x1 aclTensor.
-    ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
+    // Create x1 aclTensor.
+    ret = CreateAclTensor(resources, x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the x2 aclTensor.
-    ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
+    // Create x2 aclTensor.
+    ret = CreateAclTensor(resources, x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create the gamma aclTensor.
-    ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
+    // Create gamma aclTensor.
+    ret = CreateAclTensor(resources, gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create scales1 aclTensor.
-    ret = CreateAclTensor(scales1HostData, gammaShape, &scales1DeviceAddr, aclDataType::ACL_FLOAT, &scales1);
+    ret = CreateAclTensor(resources, scales1HostData, gammaShape, &scales1DeviceAddr, aclDataType::ACL_FLOAT, &scales1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create zeroPoints1 aclTensor.
-    ret =
-        CreateAclTensor(zeroPoints1HostData, gammaShape, &zeroPoints1DeviceAddr, aclDataType::ACL_INT32, &zeroPoints1);
+    ret = CreateAclTensor(resources, zeroPoints1HostData, gammaShape, &zeroPoints1DeviceAddr, aclDataType::ACL_INT32,
+                          &zeroPoints1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create y1 aclTensor.
-    ret = CreateAclTensor(y1HostData, yShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
+    ret = CreateAclTensor(resources, y1HostData, yShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create y2 aclTensor.
-    ret = CreateAclTensor(y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
+    ret = CreateAclTensor(resources, y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create x aclTensor.
-    ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
+    ret = CreateAclTensor(resources, xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 3. Call the CANN operator library API. Change it to the specific API.
+    // 3. Call the CANN operator library API. Modify it to the specific API.
     uint64_t workspaceSize = 0;
-    aclOpExecutor* executor;
+    aclOpExecutor* executor = nullptr;
     // Call the first-phase API of aclnnAddRmsNormQuant.
-    ret = aclnnAddRmsNormQuantGetWorkspaceSize(
-        x1, x2, gamma, scales1, nullptr, zeroPoints1, nullptr, axis, epsilon, divMode, y1, y2, x, &workspaceSize,
-        &executor);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+    ret = aclnnAddRmsNormQuantGetWorkspaceSize(x1, x2, gamma, scales1, nullptr, zeroPoints1, nullptr, axis, epsilon,
+                                               divMode, y1, y2, x, &workspaceSize, &executor);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantGetWorkspaceSize failed. ERROR: %d\n", ret);
+              return ret);
+    resources.OwnExecutor(executor);
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+        resources.OwnMemory(workspaceAddr);
     }
     // Call the second-phase API of aclnnAddRmsNormQuant.
+    // The second stage consumes a non-repeatable executor, including on failure.
+    resources.ReleaseExecutor();
     ret = aclnnAddRmsNormQuant(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuant failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Wait synchronously for the task to complete.
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output values and copy the result from device memory to host memory. Modify the code based on the actual API definition
+    // 5. Obtain the output value. Copy the result from device-side memory to the host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(yShape);
     std::vector<int8_t> resultData(size, 0);
-    ret = aclrtMemcpy(
-        resultData.data(), resultData.size() * sizeof(resultData[0]), y1DeviceAddr, size * sizeof(int8_t),
-        ACL_MEMCPY_DEVICE_TO_HOST);
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), y1DeviceAddr, size * sizeof(int8_t),
+                      ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor and aclScalar. Modify the code based on the actual API definition
-    aclDestroyTensor(x1);
-    aclDestroyTensor(x2);
-    aclDestroyTensor(gamma);
-    aclDestroyTensor(scales1);
-    aclDestroyTensor(zeroPoints1);
-    aclDestroyTensor(y1);
-    aclDestroyTensor(y2);
-    aclDestroyTensor(x);
-
-    // 7. Release device resources. Modify the code based on the actual API definition
-    aclrtFree(x1DeviceAddr);
-    aclrtFree(x2DeviceAddr);
-    aclrtFree(gammaDeviceAddr);
-    aclrtFree(scales1DeviceAddr);
-    aclrtFree(zeroPoints1DeviceAddr);
-    aclrtFree(y1DeviceAddr);
-    aclrtFree(y2DeviceAddr);
-    aclrtFree(xDeviceAddr);
-
-    if (workspaceSize > 0) {
-        aclrtFree(workspaceAddr);
-    }
-    aclrtDestroyStream(stream);
-    aclrtResetDevice(deviceId);
-    aclFinalize();
+    // All success and failure paths release owned resources on scope exit.
     return 0;
 }
 ```

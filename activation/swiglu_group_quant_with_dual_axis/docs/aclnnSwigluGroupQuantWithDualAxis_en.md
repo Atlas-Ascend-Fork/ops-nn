@@ -1,5 +1,7 @@
 # aclnnSwigluGroupQuantWithDualAxis
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:46:08.437Z pushedAt=2026-11-25T07:56:35.218Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,22 +23,23 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-### API Function
+### Description
 
-Integrates Clipped-SwiGLU, optional per-row weight multiplication, and MX FP8 quantization in **two directions**, and outputs five results in a single call:
+Fuses Clipped-SwiGLU, optional row-wise weight multiplication, and MX FP8 quantization in **two directions**, and outputs five results in a single call:
 
-- `y1Out`, `y1ScaleOut`: quantized along the last dimension (-1 axis), with every 32 elements in each token row sharing one scale.
-- `y2Out`, `y2ScaleOut`: quantized along the row direction (-2 axis); when `groupIndexOptional` is provided, the quantization follows group boundaries, with every 32 rows within a group sharing one scale per column; when it is not provided, all rows form blocks.
-- `yOriginOut`: the optional activation result before weight multiplication.
+- `y1Out`, `y1ScaleOut`: Quantized along the last dimension (-1 axis). Every 32 elements within each token row share one scale.
+- `y2Out` and `y2ScaleOut`: quantized along the row direction (-2 axis); when `groupIndexOptional` is provided, scales are shared at group boundaries,
+  with one scale per 32 rows within a group and per column; when it is not provided, blocks are formed over all rows.
+- `yOriginOut`: optional activation result before weight multiplication.
 
-`groupIndexOptional` uses **cumsum (cumulative group-end index)** semantics; `weightOptional` is allowed only in group scenarios.
-The quantization values of the first path are byte-for-byte consistent with those of the single-axis operator `aclnnSwigluGroupQuant` (`quantMode=5`).
+`groupIndexOptional` uses the **cumsum (cumulative group end index)** semantics; `weightOptional` is only allowed in the group use case.
+The quantized values of the first output are byte-for-byte consistent with those of the single-axis operator `aclnnSwigluGroupQuant` (`quantMode=5`).
 
-### Computation Formula
+### Formula
 
-The Clipped-SwiGLU activation can be written uniformly as:
+The Clipped-SwiGLU activation can be written in a unified form:
 
 $$
 A' =
@@ -55,58 +58,58 @@ $$
 F = A' \cdot \sigma(\alpha \cdot A') \cdot (B' + \beta)
 $$
 
-where $A = x[:, :H]$, $B = x[:, H:]$, and $H = D/2$; $L$ is `clampLimit`, $\alpha$ is `alpha`, and $\beta$ is `bias`; $L=-1$ indicates that Clamp is disabled.
+where $A = x[:, :H]$, $B = x[:, H:]$, $H = D/2$, $L$ is `clampLimit`, $\alpha$ is `alpha`, $\beta$ is `bias`; $L=-1$ means Clamp is disabled.
 
 <details>
-<summary><strong>Stage 1: Clipped-SwiGLU activation</strong></summary>
+<summary><strong>Phase 1: Clipped-SwiGLU activation</strong></summary>
 
-1. **Split** (split only along the last dimension, the -1 axis): $A = x[:,\ :H]$, $B = x[:,\ H:]$
-2. **Clamp** (before SiLU, takes effect when `clampLimit > 0`):
-   $A' = \min(A, L)$, which applies an upper-bound truncation only to the gating branch; $B' = \min(\max(B, -L), L)$, which applies a symmetric truncation to the linear branch.
+1. **Split** (split into front and back parts only along the last dimension, -1 axis): $A = x[:,\ :H]$, $B = x[:,\ H:]$
+2. **Clamp** (takes effect before SiLU when `clampLimit > 0`):
+   $A' = \min(A, L)$, i.e., only the gate branch is clamped to the upper bound; $B' = \min(\max(B, -L), L)$, i.e., the linear branch is clamped symmetrically.
    When `clampLimit = -1.0`, $A'=A$ and $B'=B$.
 3. **Variant SwiGLU**: $F = A' \cdot \sigma(\alpha \cdot A') \cdot (B' + \beta)$.
-   When `alpha=1.0`, `bias=0.0`, and `clampLimit=-1.0`, it degenerates to standard SwiGLU.
+   When `alpha=1.0`, `bias=0.0`, and `clampLimit=-1.0`, it degrades to standard SwiGLU.
 4. **Per-token weighting** (when `weightOptional` is not empty): $u = R_T(R_T(F) \cdot w[t])$;
-   when `weight` is absent, $u = R_T(F)$. $R_T(\cdot)$ indicates rounding to the input dtype, and $u$ is the quantization input.
+   When `weight` is not specified, $u = R_T(F)$. $R_T(\cdot)$ denotes rounding to the input dtype, and $u$ is the quantization input.
 
 </details>
 
 <details>
-<summary><strong>Stage 2: Two-path MX FP8 quantization (cuBLAS, block size 32)</strong></summary>
+<summary><strong>Stage 2: dual-path MX FP8 quantization (cuBLAS, block size 32)</strong></summary>
 
-Both paths use the cuBLAS (`scaleAlg=1`) scale algorithm, and the block size is fixed at 32. The maximum absolute value
-$amax$ within a block is mapped to the representable range $s^{raw} = amax / Amax(DType)$ of the target type (448 for E4M3FN and 57344 for E5M2).
+Both paths use the cuBLAS (`scaleAlg=1`) scaling algorithm, and the block size is fixed at 32. The maximum absolute value
+$amax$ in a block is mapped to the representable range of the target data type $s^{raw} = amax / Amax(DType)$ (448 for E4M3FN and 57344 for E5M2).
 
-For a finite non-zero $s^{raw}$, interpret it as an FP32 bit pattern. Let $E_b$ be the **8-bit biased exponent field** of FP32
-and $m \in [0,1)$ be the fractional part corresponding to the mantissa field; then the exponent rounding rule of cuBLAS is:
+For a finite, non-zero $s^{raw}$, interpret it in the FP32 bit pattern. Let $E_b$ be the **8-bit biased exponent field** of FP32, and
+$m \in [0,1)$ be the fractional part of the mantissa field. The cuBLAS exponent rounding rule is:
 
-$$
+$
 E_b^{*} =
 \begin{cases}
-E_b + 1, & 0 < E_b < 254 \text{ 且 } m > 0 \\
-E_b + 1, & E_b = 0 \text{ 且 } m > 0.5 \\
-E_b, & \text{否则}
+E_b + 1, & 0 < E_b < 254 \text{ and } m > 0 \\
+E_b + 1, & E_b = 0 \text{ and } m > 0.5 \\
+E_b, & \text{ otherwise}
 \end{cases}
-$$
+$
 
-E8M0 directly stores this biased exponent encoding:
+E8M0 directly stores the biased exponent encoding:
 
 $$
 mxScale = E_b^{*}, \qquad s = 2^{E_b^{*}-127}
 $$
 
-The data within a block is $d = Q8(u / s)$, and FP32→FP8 uses **RINT (round to nearest)**; for an all-zero block, `mxScale = 0`.
-Unused scale padding or reserved positions are not valid results, and the caller should not rely on their values.
+In-block data $d = Q8(u / s)$. FP32→FP8 uses **RINT (round to nearest)**; `mxScale = 0` for all-zero blocks.
+Unused scale padding/reserved positions are not part of valid results, and the caller should not depend on its value.
 
-- **First path (-1 axis)**: independent per row within `[T, H]`, with every 32 elements in a row forming a block.
-- **Second path (-2 axis)**: in group scenarios, group by the cumulative group-end index of `groupIndexOptional`, with every 32 rows within a group forming a block,
-  an independent scale per column, and blocks not crossing groups; when the last group has fewer than 32 rows, pad with 0 only within the temporary block used for scale computation. In non-group scenarios, all rows form blocks.
+- **First output (-1 axis)**: Each row in `[T, H]` is independent, and every 32 elements within a row form a block.
+- **Second output (-2 axis)**: In the group use case, rows are grouped by the cumulative group end index in `groupIndexOptional`, and every 32 rows within a group form a block,
+  each column has an independent scale, and blocks do not cross groups; when a group ends with fewer than 32 rows, zeros are padded only in temporary blocks for scale calculation. In the non-group use case, blocks are formed over all rows.
 
 </details>
 
 ## Prototype
 
-Each operator is divided into a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnSwigluGroupQuantWithDualAxisGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the "aclnnSwigluGroupQuantWithDualAxis" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnSwigluGroupQuantWithDualAxisGetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call "aclnnSwigluGroupQuantWithDualAxis" to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnSwigluGroupQuantWithDualAxisGetWorkspaceSize(
@@ -155,15 +158,15 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Usage Description</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (shape)</th>
+      <th>Shape</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
-      <td>x(aclTensor*)</td>
+      <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>SwiGLU input.</td>
       <td><ul><li>The shape is [T, D] (D = 2H).</li><li>D must be even, <b>64-element aligned</b>, and H ≥ 32 (that is, D ≥ 64).</li></ul></td>
@@ -173,69 +176,69 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <td>√</td>
     </tr>
     <tr>
-      <td>weightOptional(aclTensor*)</td>
-      <td>Input (Optional)</td>
-      <td>Per-token weight, used for the weighted computation of the Clipped-SwiGLU output.</td>
-      <td><ul><li>Optional parameter.</li><li><b>Allowed only when groupIndexOptional is provided</b>; a non-empty value in a non-group scenario is rejected.</li><li>The number of elements must equal the number of combined-axis rows T.</li></ul></td>
+      <td>weightOptional (aclTensor*)</td>
+      <td>Input (optional)</td>
+      <td>Per-token weight used for the weighted computation of the Clipped-SwiGLU output.</td>
+      <td><ul><li>Optional parameter.</li><li><b>Allowed only when groupIndexOptional is provided</b>. A non-null value in the non-group use case will be rejected.</li><li>The number of elements must equal the combined-axis row count T.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>groupIndexOptional(aclTensor*)</td>
-      <td>Input (Optional)</td>
-      <td><b>Cumulative group-end index (cumsum semantics; the element value itself is the group-end row index)</b>, used only for the second-path grouped quantization.</td>
-      <td><ul><li>Optional parameter; empty Tensors are not supported.</li><li>NULL default = degenerates to non-group, and the second path forms blocks over all rows.</li><li>When not empty, it must be INT64, 1D [G], with elements ≥ 0 and <b>non-decreasing</b>, and the last element equals T.</li><li>Equal adjacent elements indicate an empty group and produce no block.</li><li><b>Does not perform output truncation</b>: the activation and the first path always process all T rows.</li><li>The element values are validated on the device side. For details, see "Constraints".</li></ul></td>
+      <td>groupIndexOptional (aclTensor*)</td>
+      <td>Input (optional)</td>
+      <td><b>Cumulative group end index (cumsum semantics, where each element value is the group end row index)</b>, used only for second-path grouped quantization.</td>
+      <td><ul><li>Optional parameter. Does not support an empty tensor.</li><li>NULL default = degenerates to non-group, where the second path is blocked by all rows.</li><li>When non-null, it must be INT64, 1D [G], with elements ≥ 0 and <b>non-decreasing</b>, and the last element equal to T.</li><li>Equal adjacent elements indicate an empty group, which produces no block.</li><li><b>Does not perform output truncation</b>: the activation and the first path always process all T rows.</li><li>Element values are validated on the device. See "Constraints".</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>dstType(int64_t)</td>
+      <td>dstType (int64_t)</td>
       <td>Input</td>
       <td>Target quantization type.</td>
-      <td><ul><li>Supports <b>36</b> (FLOAT8_E4M3FN, the default) and <b>35</b> (FLOAT8_E5M2).</li></ul></td>
+      <td><ul><li>Supports <b>36</b> (FLOAT8_E4M3FN, default) and <b>35</b> (FLOAT8_E5M2).</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>quantMode(int64_t)</td>
+      <td>quantMode (int64_t)</td>
       <td>Input</td>
       <td>Quantization mode.</td>
-      <td><ul><li><b>Only 1</b> is supported (dual-axis MX FP8).</li></ul></td>
+      <td><ul><li><b>Only supports 1</b> (dual-axis MX FP8).</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>clampLimit(double)</td>
+      <td>clampLimit (double)</td>
       <td>Input</td>
-      <td>The clamp threshold of Clipped-SwiGLU (L in the formula).</td>
-      <td><ul><li>-1.0 indicates that clamp is not enabled.</li><li>When enabled, it must be a finite positive number.</li></ul></td>
+      <td>Clamp threshold of Clipped-SwiGLU (L in the formula).</td>
+      <td><ul><li>-1.0 means clamp is disabled.</li><li>When enabled, it must be a finite positive number.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>outputOrigin(bool)</td>
+      <td>outputOrigin (bool)</td>
       <td>Input</td>
-      <td>Whether to additionally output the activation y_origin before weight multiplication.</td>
-      <td><ul><li>When true, yOriginOut is the pre-quantization activation of [T, H] (used to cache intermediate results for training backward).</li><li>When false, yOriginOut is a [0] placeholder with invalid content.</li></ul></td>
+      <td>Whether to additionally output the pre-weight activation y_origin.</td>
+      <td><ul><li>When true, yOriginOut is the pre-quantization activation of shape [T, H] (used to cache intermediate results for training backward propagation).</li><li>When false, yOriginOut is a [0] placeholder with invalid content.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>alpha(double)</td>
+      <td>alpha (double)</td>
       <td>Input</td>
-      <td>The silu scaling coefficient of the variant SwiGLU.</td>
+      <td>Silu scaling coefficient of the SwiGLU variant.</td>
       <td><ul><li>Must be a finite positive number.</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -243,9 +246,9 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <td>-</td>
     </tr>
     <tr>
-      <td>bias(double)</td>
+      <td>bias (double)</td>
       <td>Input</td>
-      <td>The bias of the linear branch of the variant SwiGLU.</td>
+      <td>Linear branch bias of the SwiGLU variant.</td>
       <td><ul><li>Must be a finite number.</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -253,59 +256,59 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <td>-</td>
     </tr>
     <tr>
-      <td>y1Out(aclTensor*)</td>
+      <td>y1Out (aclTensor*)</td>
       <td>Output</td>
-      <td>First-path (-1 axis) quantization output.</td>
-      <td><ul><li>The shape is [T, H].</li><li>The data type must be consistent with dstType.</li></ul></td>
+      <td>Quantized output of the first path (-1 axis).</td>
+      <td><ul><li>The shape is [T, H].</li><li>The data type must match dstType.</li></ul></td>
       <td>FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>y1ScaleOut(aclTensor*)</td>
+      <td>y1ScaleOut (aclTensor*)</td>
       <td>Output</td>
-      <td>First-path quantization scale.</td>
-      <td><ul><li>The shape is [T, ceil(ceil(H/32)/2), 2].</li><li>The last dimension stores at most 2 adjacent 32-element block scales; unused padding positions have no validity guarantee, and the caller should not rely on their content.</li></ul></td>
+      <td>Quantization scale of the first path.</td>
+      <td><ul><li>The shape is [T, ceil(ceil(H/32)/2), 2].</li><li>The last dimension stores at most two adjacent 32-element block scales. Unused padding positions have no valid value guarantee, and the caller must not rely on their content.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>y2Out(aclTensor*)</td>
+      <td>y2Out (aclTensor*)</td>
       <td>Output</td>
-      <td>Second-path (-2 axis) quantization output.</td>
-      <td><ul><li>The shape is [T, H].</li><li>The data type must be consistent with dstType.</li></ul></td>
+      <td>Quantized output of the second path (-2 axis).</td>
+      <td><ul><li>The shape is [T, H].</li><li>The data type must match dstType.</li></ul></td>
       <td>FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>y2ScaleOut(aclTensor*)</td>
+      <td>y2ScaleOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Second-path quantization scale.</td>
-      <td><ul><li>The shape is [floor(T/64) + G, H, 2] (group) or [ceil(T/64), H, 2] (non-group), where G is the number of elements of groupIndexOptional.</li><li>The last dimension slot0/slot1 corresponds to at most two adjacent 32-row block scales; group scenarios may contain physical positions reserved for group boundaries, and unused reserved slots have no validity guarantee, so the caller should not rely on their content.</li></ul></td>
+      <td>Quantization scale of the second path.</td>
+      <td><ul><li>The shape is [floor(T/64) + G, H, 2] (group) or [ceil(T/64), H, 2] (non-group), where G is the number of elements of groupIndexOptional.</li><li>Slot0/slot1 in the last dimension correspond to at most two adjacent 32-row block scales. In the group use case, physical positions reserved for group boundaries may exist. Unused reserved slots have no valid value guarantee, and the caller must not rely on their content.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>yOriginOut(aclTensor*)</td>
+      <td>yOriginOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The activation result before weight multiplication (including the effects of clamp/alpha/bias).</td>
-      <td><ul><li>When outputOrigin is true, the shape is [T, H] and the data type is consistent with x; when false, it is a [0] placeholder.</li><li>Null pointers are not supported.</li></ul></td>
+      <td>Activation result before weight multiplication (including clamp/alpha/bias effects).</td>
+      <td><ul><li>When outputOrigin is true, the shape is [T, H] and the data type matches x. When false, it is a [0] placeholder.</li><li>Does not support a null pointer.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2 (outputOrigin=true) / 1 (outputOrigin=false)</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>workspaceSize(uint64_t*)</td>
+      <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the size of the workspace to be allocated on the Device side.</td>
+      <td>Returns the workspace size to be allocated on the device.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -313,7 +316,7 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor(aclOpExecutor**)</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
       <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
@@ -324,11 +327,11 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
     </tr>
   </tbody></table>
 
-- **Return Value:**
+- **Return value**
 
-  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API completes parameter validation and reports an error in the following scenarios:
+  The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
   <table style="undefined;table-layout: fixed; width: 1155px"><colgroup>
   <col style="width: 253px">
@@ -337,7 +340,7 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
   </colgroup>
   <thead>
     <tr>
-      <th>Return Code</th>
+      <th>Error Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -346,29 +349,29 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x, y1Out, y1ScaleOut, y2Out, y2ScaleOut, yOriginOut, workspaceSize, or executor is a null pointer.</td>
+      <td>A null pointer exists in x, y1Out, y1ScaleOut, y2Out, y2ScaleOut, yOriginOut, workspaceSize, or executor.</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>The data type of the input or output is not within the supported range.</td>
+      <td>The data type of the input or output is outside the supported range.</td>
     </tr>
     <tr>
       <td>The shape of the input or output does not satisfy the constraints (for example, x is not 2D, or D is not 64-aligned).</td>
     </tr>
     <tr>
-      <td>dstType or quantMode does not match the supported values.</td>
+      <td>dstType or quantMode does not match a supported value.</td>
     </tr>
     <tr>
-      <td>The value of clampLimit, alpha, or bias is invalid (non-finite, alpha not positive, and so on).</td>
+      <td>The value of clampLimit, alpha, or bias is invalid (non-finite, non-positive alpha, and so on).</td>
     </tr>
     <tr>
-      <td>The combination of weightOptional and groupIndexOptional is invalid (weight passed in a non-group scenario).</td>
+      <td>The combination of weightOptional and groupIndexOptional is invalid (weight passed in the non-group use case).</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>The tiling stage fails, for example, the number of weight elements does not match T, or the dimension or number of elements of groupIndexOptional is invalid.</td>
+      <td>Failure in the tiling phase, for example, the number of weight elements does not match T, or the number of dimensions or elements of groupIndexOptional is invalid.</td>
     </tr>
   </tbody></table>
 
@@ -391,45 +394,45 @@ aclnnStatus aclnnSwigluGroupQuantWithDualAxis(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The memory address of the workspace allocated on the Device side.</td>
+      <td>Workspace memory address allocated on the device.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The size of the workspace allocated on the Device side, obtained from the first-phase API aclnnSwigluGroupQuantWithDualAxisGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the device, obtained by the first-phase API aclnnSwigluGroupQuantWithDualAxisGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>The op executor, which contains the operator computation flow.</td>
+      <td>Op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>The Stream for executing the task.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody></table>
 
-- **Return Value:**
+- **Return value**
 
-  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
-- `x` supports only 2D `[T, 2H]`, FLOAT16, or BFLOAT16, and `2H >= 64` and is divisible by 64.
-- `quantMode` supports only `1`; `dstType` supports only FLOAT8_E4M3FN (the default) and FLOAT8_E5M2.
-- `weightOptional` is allowed only when `groupIndexOptional` is provided, and the number of elements must equal `T`; passing `weight` in a non-group scenario is rejected.
-- The element values of `groupIndexOptional` are validated **during device execution**: an invalid value (negative, decreasing, out of range, or the last element not equal to `T`)
-  triggers a device execution exception; an asynchronous call may report the failure only during a subsequent stream synchronization, and after a failure all outputs are unusable.
-  The `GetWorkspaceSize` stage validates only the metadata (dtype, number of dimensions, and non-zero number of elements) and does not guarantee that the element values are valid.
-- Both true and false are supported for `outputOrigin`: when true, `yOriginOut` is `[T, H]`; when false, it is a `[0]` placeholder.
-- The quantization values of the first path are byte-for-byte consistent with those of the single-axis operator `aclnnSwigluGroupQuant` (`quantMode=5`).
-- Deterministic computation is supported by default; only forward is supported.
-- `x`, `weightOptional`, and `groupIndexOptional` all support non-contiguous Tensors.
+- `x` only supports the 2D shape `[T, 2H]` and data type FLOAT16 or BFLOAT16. `2H >= 64` is required, and `2H` must be divisible by 64.
+- `quantMode` only supports `1`; `dstType` only supports FLOAT8_E4M3FN (default) and FLOAT8_E5M2.
+- `weightOptional` is allowed only when `groupIndexOptional` is provided, and the number of elements must be equal to `T`. Passing `weight` in non-group use cases is rejected.
+- The element values of `groupIndexOptional` are validated **during device execution**: invalid values (negative values, decreasing values, out-of-range values, or a last element not equal to `T`)
+  trigger a device execution exception; for asynchronous calls, the failure may be reported only during subsequent stream synchronization. After the failure, all outputs are unusable.
+  The `GetWorkspaceSize` phase validates only metadata (dtype, number of dimensions, and non-zero element count) and does not guarantee valid element values.
+- `outputOrigin` supports both true and false: when it is true, `yOriginOut` is `[T, H]`; when it is false, it is a `[0]` placeholder.
+- The quantization values of the first output are consistent with those of the single-axis operator `aclnnSwigluGroupQuant` (`quantMode=5`) byte by byte.
+- Supports deterministic computation by default; only supports forward.
+- `x`, `weightOptional`, and `groupIndexOptional` all support non-contiguous tensors.
 
 ## Examples
 
-The sample code is as follows and is for reference only. For details about the compilation and execution process, see [Compilation and Running Sample](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <cstdint>

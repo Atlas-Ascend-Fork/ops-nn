@@ -1,5 +1,7 @@
 # aclnnSwigluBackwardGroupQuantWithDualAxis
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:43:38.364Z pushedAt=2026-11-25T07:56:35.184Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,9 +23,9 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API function: a fused operator that performs the SwiGLU backward computation with optional Clamp and weight, dynamically MX-quantizes grad_x along the -1 axis and the -2 axis using the CuBLAS algorithm, and outputs FP8 results and E8M0 scaling factors.
+- Description: A fused operator that performs SwiGLU backward computation with optional clamp and weight, applies dynamic MX quantization using the CuBLAS algorithm to grad_x along axis -1 and axis -2 respectively, and outputs FP8 results and E8M0 scaling factors.
 
 - Backward computation formula:
 
@@ -49,7 +51,7 @@
   s = \sigma(\alpha a_c) = \frac{1}{1+\exp(-\alpha a_c)}
   $$
 
-  If weight is not passed, $g=\mathbf{gradY}$; if weight is passed, $g=\mathbf{gradY}\times\mathbf{weight}[:,None]$. The backward results are:
+  If weight is not passed in, $g=\mathbf{gradY}$; if weight is passed in, $g=\mathbf{gradY}\times\mathbf{weight}[:,None]$. The backward results are:
 
   $$
   \mathbf{grad}_{a} =
@@ -62,15 +64,15 @@
   g \times a_c \times s \times \text{mask}_{b}
   $$
 
-  where $\text{mask}_{a}=\mathbb{I}(a\leq\text{clampLimit})$ and
+  where $\text{mask}_{a}=\mathbb{I}(a\leq\text{clampLimit})$,
   $\text{mask}_{b}=\mathbb{I}(-\text{clampLimit}\leq b\leq\text{clampLimit})$.
-  When Clamp is not enabled, both masks are 1. Finally:
+  If Clamp is disabled, both masks are 1. The final result is:
 
   $$
   \mathbf{gradX} = \operatorname{concat}(\mathbf{grad}_{a}, \mathbf{grad}_{b})
   $$
 
-- gradWeight computation formula (computed only when both weight and yOrigin are passed):
+- gradWeight computation formula (computed only when both weight and yOrigin are provided):
 
   $$
   \mathbf{gradWeight}[t] =
@@ -79,7 +81,7 @@
 
 - Dual-axis dynamic MX quantization:
 
-  Use 32 elements as one MX quantization block and compute the power-of-two scaling factor corresponding to the maximum absolute value within the block:
+  Take 32 elements as one MX quantization block, and compute the power-of-two scaling factor corresponding to the maximum absolute value within the block:
 
   $$
   \text{scale} =
@@ -93,27 +95,28 @@
   \left(\frac{\mathbf{gradX}}{\text{scale}}\right)
   $$
 
-  When dstType=36, use the fp8_max corresponding to FLOAT8_E4M3FN and convert to that format; when dstType=35, use the fp8_max corresponding to FLOAT8_E5M2 and convert to that format.
+  When dstType=36, use the fp8_max corresponding to FLOAT8_E4M3FN and convert to this format; when dstType=35, use the fp8_max corresponding to FLOAT8_E5M2 and convert to this format.
 
-  - The -1 axis quantization results are y1Out and scale1Out.
-  - The -2 axis quantization results are y2Out and scale2Out.
-  - The data types of scale1Out and scale2Out are both FLOAT8_E8M0.
+  - The -1 axis quantization result consists of y1Out and scale1Out.
+  - The -2 axis quantization result consists of y2Out and scale2Out.
+  - The data types of both scale1Out and scale2Out are FLOAT8_E8M0.
 
+- In the group use case, groupIndexOptional uses the cumsum mode. Let its elements be
   $\{t_0,t_1,\ldots,t_{G-1}\}$, which must satisfy:
 
   $$
   0 < t_0 < t_1 < \cdots < t_{G-1}=T
   $$
 
-  The g-th group covers the row interval $[t_{g-1},t_g)$, where $t_{-1}=0$. groupIndexOptional is used only for the -2 axis quantization group boundaries and does not change all T rows of the SwiGLU backward computation.
+  Group g covers the row interval $[t_{g-1},t_g)$, where $t_{-1}=0$. groupIndexOptional is used only for the -2 axis quantization group boundaries and does not change any of the T rows in the SwiGLU backward computation.
 
-  In group scenarios, the scale2Out shape is [floor(T/64)+G, 2H, 2]. The additional group rows are used to implement the group boundary offset layout and are not ordinary invalid padding; when reading scale2Out, you must follow the same group layout.
+  In the group use case, the shape of scale2Out is [floor(T/64)+G, 2H, 2]. The additional grouped rows are used to implement the group boundary offset layout, not ordinary invalid padding; the same group layout must be followed when reading scale2Out.
 
 ## Prototype
 
-Each operator is divided into a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the aclnnSwigluBackwardGroupQuantWithDualAxis API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). The aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize API must be called first to obtain the required workspace size and the executor containing the operator computation flow. Then the aclnnSwigluBackwardGroupQuantWithDualAxis API is called to execute the computation.
 
-```cpp
+```Cpp
 aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize(
     const aclTensor *gradY,
     const aclTensor *x,
@@ -134,7 +137,7 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize(
     aclOpExecutor   **executor)
 ```
 
-```cpp
+```Cpp
 aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
     void          *workspace,
     uint64_t       workspaceSize,
@@ -161,106 +164,106 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Usage Description</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Dimension (shape)</th>
+      <th>Shape</th>
       <th>Non-contiguous Tensor</th>
     </tr>
   </thead>
   <tbody>
     <tr>
-      <td>gradY(aclTensor*)</td>
+      <td>gradY (aclTensor*)</td>
       <td>Input</td>
-      <td>The backward gradient of the SwiGLU output.</td>
-      <td><ul><li>The shape is [T, H].</li><li>The data type must be consistent with x.</li></ul></td>
+      <td>Backward gradient of the SwiGLU output.</td>
+      <td><ul><li>Shape is [T, H].</li><li>The data type must be the same as x.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>x(aclTensor*)</td>
+      <td>x (aclTensor*)</td>
       <td>Input</td>
-      <td>The SwiGLU forward input.</td>
-      <td><ul><li>The shape is [T, 2H].</li><li>The last dimension must be an integer multiple of 64.</li><li>The data type must be FLOAT16 or BFLOAT16.</li></ul></td>
+      <td>Forward input of SwiGLU.</td>
+      <td><ul><li>Shape is [T, 2H].</li><li>The last dimension must be a multiple of 64.</li><li>The data type must be FLOAT16 or BFLOAT16.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>weightOptional(aclTensor*)</td>
-      <td>Input (Optional)</td>
-      <td>The weight corresponding to each token.</td>
-      <td><ul><li>The shape is [T].</li><li>Passing is supported only in group scenarios.</li><li>When weight is passed, yOrigin must be passed at the same time.</li></ul></td>
+      <td>weightOptional (aclTensor*)</td>
+      <td>Input (optional)</td>
+      <td>Weight corresponding to each token.</td>
+      <td><ul><li>Shape is [T].</li><li>Supported only in the group scenario.</li><li>When weight is passed in, yOrigin must be passed in together.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>yOriginOptional(aclTensor*)</td>
-      <td>Input (Optional)</td>
-      <td>The raw value of the SwiGLU forward output, used to compute gradWeight.</td>
-      <td><ul><li>The shape is [T, H], which must be consistent with gradY.</li><li>The data type must be consistent with x.</li><li>It must be passed in pairs with weight.</li></ul></td>
+      <td>yOriginOptional (aclTensor*)</td>
+      <td>Input (optional)</td>
+      <td>Original value of the SwiGLU forward output, used to compute gradWeight.</td>
+      <td><ul><li>Shape is [T, H], which must be the same as gradY.</li><li>The data type must be the same as x.</li><li>Must be passed in together with weight.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>groupIndexOptional(aclTensor*)</td>
-      <td>Input (Optional)</td>
-      <td>Grouped quantization boundaries.</td>
-      <td><ul><li>The shape is [G] and the dtype is INT64.</li><li>Uses cumsum mode; when T&gt;0, it is strictly increasing and the last element is T.</li><li>Passing a null pointer indicates a non-group scenario.</li></ul></td>
+      <td>groupIndexOptional (aclTensor*)</td>
+      <td>Input (optional)</td>
+      <td>Boundary of group quantization.</td>
+      <td><ul><li>Shape is [G], dtype is INT64.</li><li>Uses the cumsum mode. When T&gt;0, it is strictly increasing and the last element is T.</li><li>A null pointer indicates the non-group scenario.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>clampLimit(double)</td>
+      <td>clampLimit (double)</td>
       <td>Input</td>
-      <td>The Clamp backward propagation threshold.</td>
-      <td><ul><li>The value is -1.0 or greater than 0.</li><li>-1.0 indicates that Clamp is not enabled.</li></ul></td>
+      <td>Clamp backward propagation threshold.</td>
+      <td><ul><li>Value is -1.0 or greater than 0.</li><li>-1.0 indicates that Clamp is not enabled.</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>alpha(double)</td>
+      <td>alpha (double)</td>
       <td>Input</td>
-      <td>The alpha coefficient of the SwiGLU variant.</td>
-      <td>The alpha coefficient; the value must be greater than 0.</td>
+      <td>Alpha coefficient of the SwiGLU variant.</td>
+      <td>Alpha coefficient. The value must be greater than 0.</td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>bias(double)</td>
+      <td>bias (double)</td>
       <td>Input</td>
-      <td>The bias coefficient of the SwiGLU variant.</td>
-      <td>The bias coefficient.</td>
+      <td>Bias coefficient of the SwiGLU variant.</td>
+      <td>Bias coefficient.</td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>quantMode(int64_t)</td>
+      <td>quantMode (int64_t)</td>
       <td>Input</td>
       <td>Quantization mode.</td>
-      <td>Currently only 1 is supported, which indicates dual-axis MX quantization.</td>
+      <td>Currently only 1 is supported, indicating dual-axis MX quantization.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
     </tr>
     <tr>
-      <td>dstType(int64_t)</td>
+      <td>dstType (int64_t)</td>
       <td>Input</td>
       <td>FP8 output type.</td>
       <td>35 indicates FLOAT8_E5M2, and 36 indicates FLOAT8_E4M3FN.</td>
@@ -270,59 +273,59 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
       <td>-</td>
     </tr>
     <tr>
-      <td>y1Out(aclTensor*)</td>
+      <td>y1Out (aclTensor*)</td>
       <td>Output</td>
-      <td>The -1 axis quantization result.</td>
-      <td>The shape is consistent with x, and the data type is determined by dstType.</td>
+      <td>-1 axis quantization result.</td>
+      <td>Shape is the same as x. The data type is determined by dstType.</td>
       <td>FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scale1Out(aclTensor*)</td>
+      <td>scale1Out (aclTensor*)</td>
       <td>Output</td>
-      <td>The -1 axis MX scaling factor.</td>
-      <td>The shape is [T, ceil(2H/64), 2], and the dtype is FLOAT8_E8M0.</td>
+      <td>-1 axis MX scale factor.</td>
+      <td>Shape is [T, ceil(2H/64), 2], dtype is FLOAT8_E8M0.</td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>y2Out(aclTensor*)</td>
+      <td>y2Out (aclTensor*)</td>
       <td>Output</td>
-      <td>The -2 axis quantization result.</td>
-      <td>The shape is consistent with x, and the data type is determined by dstType.</td>
+      <td>-2 axis quantization result.</td>
+      <td>Shape is the same as x. The data type is determined by dstType.</td>
       <td>FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scale2Out(aclTensor*)</td>
+      <td>scale2Out (aclTensor*)</td>
       <td>Output</td>
-      <td>The -2 axis MX scaling factor.</td>
-      <td><ul><li>Non-group: the shape is [ceil(T/64), 2H, 2].</li><li>Group: the shape is [floor(T/64)+G, 2H, 2], and the additional rows are used for the group offset layout.</li><li>The dtype is FLOAT8_E8M0.</li></ul></td>
+      <td>-2 axis MX scale factor.</td>
+      <td><ul><li>Non-group: shape is [ceil(T/64), 2H, 2].</li><li>Group: shape is [floor(T/64)+G, 2H, 2]. The additional rows are used for the group offset layout.</li><li>dtype is FLOAT8_E8M0.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>gradWeightOutOptional(aclTensor*)</td>
-      <td>Output (Optional)</td>
-      <td>The gradient of weight.</td>
-      <td><ul><li>Output only when weight and yOrigin are passed at the same time.</li><li>The shape is [T], and the dtype is consistent with weight.</li></ul></td>
+      <td>gradWeightOutOptional (aclTensor*)</td>
+      <td>Output (optional)</td>
+      <td>Gradient of weight.</td>
+      <td><ul><li>Output only when weight and yOrigin are passed in together.</li><li>Shape is [T], dtype is the same as weight.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>workspaceSize(uint64_t*)</td>
+      <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the size of the workspace on the Device side required for operator execution, in bytes.</td>
+      <td>Returns the Device-side workspace size required for operator execution, in bytes.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -330,9 +333,9 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor(aclOpExecutor**)</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the executor that contains the operator execution flow, used for the second-phase API.</td>
+      <td>Returns the executor containing the operator execution flow, used for the second-phase API.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -342,11 +345,11 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
   </tbody>
   </table>
 
-- **Return Value:**
+- **Return value**
 
-  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API completes parameter validation, and the errors include:
+  The first-phase API performs input parameter validation. Errors include:
 
   <table><colgroup>
   <col style="width: 260px">
@@ -355,7 +358,7 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
   </colgroup>
   <thead>
     <tr>
-      <th>Return Code</th>
+      <th>Error Code</th>
       <th>Error Code</th>
       <th>Description</th>
     </tr>
@@ -364,17 +367,17 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>A required input, output, or workspace/executor pointer is empty.</td>
+      <td>A required input, output, or workspace/executor pointer is null.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type, data format, shape, or attribute value of the input or output does not satisfy the constraints.</td>
+      <td>The input/output data type, data format, shape, or attribute value does not satisfy the constraints.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_RUNTIME_ERROR</td>
       <td>361001</td>
-      <td>The current platform is not within the operator support range.</td>
+      <td>The current platform is not within the supported range of the operator.</td>
     </tr>
   </tbody>
   </table>
@@ -399,29 +402,29 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The memory address of the workspace allocated on the Device side.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The size of the workspace on the Device side, in bytes. Pass the value returned by the first-phase API aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize.</td>
+      <td>Size of the Device-side workspace, in bytes. Pass in the value returned by the first-phase API aclnnSwigluBackwardGroupQuantWithDualAxisGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>The operator executor returned by the first-phase API.</td>
+      <td>Operator executor returned by the first-phase API.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>The Stream for executing the task.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
 
-- **Return Value:**
+- **Return value**
 
-  aclnnStatus: Returns the status code. For details, see [aclnn return codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
@@ -430,7 +433,7 @@ aclnnStatus aclnnSwigluBackwardGroupQuantWithDualAxis(
 
 ## Examples
 
-The sample code is as follows and is for reference only. For details about the compilation and execution process, see [Compilation and Running Sample](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>

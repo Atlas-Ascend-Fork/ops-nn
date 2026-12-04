@@ -1,5 +1,7 @@
 # cla_gate_quant
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:36:33.825Z pushedAt=2026-11-25T07:56:35.115Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,19 +23,25 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API function:
+- Description:
 
-  This fused operator applies head-wise gate weighting and merging to the two paths of the CLA (Cross-Layer Attention) and performs dual-axis dynamic block quantization. It is registered through the Torch Extension mechanism and encapsulates the underlying `aclnnClaGateQuant` API. It first applies the Sigmoid gate to the Attention outputs of the Global/CLA and Local/SWA branches separately and merges them with weighting, then reshapes the merged result to `[T, K]` (`K = N × D`) and performs block-based dynamic quantization along the K axis (`[1,32]` block, row-wise) and the T axis (`[32,1]` block, col-wise), outputting low-precision FP8/FP4 tensors and the corresponding E8M0 scale factors.
+  Fused operator for the weighted merging of two head-wise gate paths of CLA (Cross-Layer Attention) and dual-axis dynamic block quantization,
+  registered as a Torch Extension and encapsulating `aclnnClaGateQuant` at the bottom layer.
+  First, Sigmoid gating is applied to the Attention outputs of the Global/CLA branch and the Local/SWA branch, and the outputs are weighted and merged.
+  Then, the merged result is reshaped to `[T, K]` (`K = N × D`), and block-based dynamic quantization is performed along the K direction (`[1,32]` block, row-wise)
+  and the T direction (`[32,1]` block, col-wise), outputting low-precision FP8/FP4 tensors and
+  the corresponding E8M0 scale factors.
 
-- Computation flow:
+- Calculation Process:
 
-  1. Apply the two head-wise Sigmoid gates: `s_g = sigmoid(global_gate_logits)`, `s_l = sigmoid(local_gate_logits)`;
-  2. Merge the gates: `merged = s_g * global_attn + s_l * local_attn`;
-  3. Define the logical matrix before quantization: `X = reshape(merged, [T, K])`, where `K = N × D`;
-  4. Perform row-wise quantization (along the K axis, `[1,32]` block) to obtain `row_data` and `row_scale`;
-  5. When `dual_axis_flag=True`, additionally perform col-wise quantization (along the T axis, `[32,1]` block) to obtain `col_data` and `col_scale`; when `dual_axis_flag=False`, `col_data`/`col_scale` return empty tensors.
+  1. Two-path head-wise Sigmoid gating: `s_g = sigmoid(global_gate_logits)`, `s_l = sigmoid(local_gate_logits)`;
+  2. Gate fusion: `merged = s_g * global_attn + s_l * local_attn`;
+  3. Logical matrix before quantization: `X = reshape(merged, [T, K])`, `K = N × D`;
+  4. row-wise quantization (K direction, `[1,32]` block) to obtain `row_data` and `row_scale`;
+  5. When `dual_axis_flag=True`, col-wise quantization (T direction, `[32,1]` block) is additionally performed to obtain
+     `col_data` and `col_scale`; when `dual_axis_flag=False`, `col_data`/`col_scale` return empty Tensors.
 
 ## Prototype
 
@@ -54,61 +62,65 @@ cann_ops_nn.cla_gate_quant(
 
 ## Parameters
 
-| Parameter | Parameter Type | Required/Optional | Description | Data Type | Dimension (shape) |
+| Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| `global_attn` | Tensor | Required | Attention output `O_g` of the Global/CLA branch. | `torch.float16`, `torch.bfloat16` | 3-dimension `[T, N, D]` |
-| `local_attn` | Tensor | Required | Attention output `O_l` of the Local/SWA branch, with the same shape as `global_attn`. | `torch.float16`, `torch.bfloat16` | 3-dimension `[T, N, D]` |
-| `global_gate_logits` | Tensor | Required | Value before the Sigmoid of the Global gate, `z_g`, with the same dtype as `global_attn`. | `torch.float16`, `torch.bfloat16` | 2-dimension `[T, N]` |
-| `local_gate_logits` | Tensor | Required | Value before the Sigmoid of the Local gate, `z_l`, with the same shape as `global_gate_logits`. | `torch.float16`, `torch.bfloat16` | 2-dimension `[T, N]` |
-| `dst_type` | int | Optional | Torch dtype encoding of the target quantization type. See the `dst_type Encoding Description` section below. Passing `None` is equivalent to `24` (`torch.float8_e4m3fn`). A value of the torch.dtype type is also supported. | - | - |
-| `round_mode` | str | Optional | Rounding mode. FP8 supports only `"rint"`; FP4 supports `"rint"`, `"round"`, and `"floor"`. The default value is `"rint"`. | - | - |
-| `scale_alg` | int | Optional | Scale computation method, where `1` is cuBLAS and `0` is OCP. FP4 supports only `0`. The default value is `1`. | - | - |
-| `input_attn_layout` | str | Optional | Layout of the input `global_attn`/`local_attn`. Currently, only `"TND"` is supported. The default value is `"TND"`. | - | - |
-| `dual_axis_flag` | bool | Optional | When `True`, dual-axis quantization is performed (both row and col results are output). When `False`, single-axis quantization is performed (only row-wise is output, and the col output is an empty tensor). The default value is `False`. | - | - |
+| `global_attn` | Tensor | Required | Attention output `O_g` of the Global/CLA branch. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]` |
+| `local_attn` | Tensor | Required | Attention output `O_l` of the Local/SWA branch, with a shape consistent with `global_attn`. | `torch.float16`, `torch.bfloat16` | 3D `[T, N, D]` |
+| `global_gate_logits` | Tensor | Required | Pre-Sigmoid value `z_g` of the Global gate, with a dtype consistent with `global_attn`. | `torch.float16`, `torch.bfloat16` | 2D `[T, N]` |
+| `local_gate_logits` | Tensor | Required | Pre-Sigmoid value `z_l` of the Local gate, with a shape consistent with `global_gate_logits`. | `torch.float16`, `torch.bfloat16` | 2D `[T, N]` |
+| `dst_type` | int | Optional | torch dtype encoding of the target quantization type. See `dst_type encoding description` below. Passing `None` is equivalent to `24` (`torch.float8_e4m3fn`). The torch.dtype type is supported. | - | - |
+| `round_mode` | str | Optional | Rounding mode. For FP8, only `"rint"` is supported. For FP4, `"rint"`, `"round"`, and `"floor"` are supported. The default is `"rint"`. | - | - |
+| `scale_alg` | int | Optional | Scale computation method. `1` indicates cuBLAS, and `0` indicates OCP. For FP4, only `0` is supported. The default is `1`. | - | - |
+| `input_attn_layout` | str | Optional | Layout format of the input `global_attn`/`local_attn`. Currently, only `"TND"` is supported. The default is `"TND"`. | - | - |
+| `dual_axis_flag` | bool | Optional | `True` indicates dual-axis quantization (outputs both the row and col results); `False` indicates single-axis quantization (outputs only the row-wise result, and the col output is an empty Tensor). The default is `False`. | - | - |
 
 ### dst_type Encoding Description
 
-| `dst_type` | Corresponding Type | Source | Type Sent to GE/ACL |
+| `dst_type` | Corresponding Type | Source | Type Dispatched To GE/ACL |
 | --- | --- | --- | --- |
-| `23` | `torch.float8_e5m2` | PyTorch native dtype int value | `DT_FLOAT8_E5M2` / `ACL_FLOAT8_E5M2`(35) |
-| `24` | `torch.float8_e4m3fn` | PyTorch native dtype int value | `DT_FLOAT8_E4M3FN` / `ACL_FLOAT8_E4M3FN`(36) |
+| `23` | `torch.float8_e5m2` | Native PyTorch dtype int value | `DT_FLOAT8_E5M2` / `ACL_FLOAT8_E5M2`(35) |
+| `24` | `torch.float8_e4m3fn` | Native PyTorch dtype int value | `DT_FLOAT8_E4M3FN` / `ACL_FLOAT8_E4M3FN`(36) |
 | `296` | `torch_npu.float4_e2m1fn_x2` | torch_npu extended dtype encoding | `DT_FLOAT4_E2M1` / `ACL_FLOAT4_E2M1`(40) |
 | `297` | `torch_npu.float4_e1m2fn_x2` | torch_npu extended dtype encoding | `DT_FLOAT4_E1M2` / `ACL_FLOAT4_E1M2`(41) |
 
-Note: `None` is normalized to `24` (`torch.float8_e4m3fn`). In the graph mode (TorchAir) path, `convert_cla_gate_quant` converts the torch dtype encodings in the preceding table to GE dtype attrs. In the ACLNN path, the corresponding `aclDataType` is converted and then the underlying API is called.
+NOTE: `None` is normalized to `24` (`torch.float8_e4m3fn`). In the graph mode (TorchAir) path,
+`convert_cla_gate_quant` converts the torch dtype encodings in the preceding table to GE dtype attrs. In the ACLNN path, they are converted to
+the corresponding `aclDataType` before the underlying API is called.
 
-## Return Value
+## Return Values
 
-| Parameter | Parameter Type | Description | Data Type | Dimension (shape) |
+| Parameter | Type | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- |
-| `row_data` | Tensor | Row-wise (K direction) quantization data `P_i`. | For FP8, `torch.float8_e5m2`/`torch.float8_e4m3fn`; for FP4, packed and stored in `torch.uint8` on the torch side (2 FP4 values occupy 1 byte). | For FP8, `[T, K]`; for FP4, `[T, K/2]` |
-| `row_scale` | Tensor | E8M0 scale factor of each `[1,32]` group in the row-wise quantization. The factors are stored in pairs in the last dimension, with even pads filled with 0. | `torch.uint8` (raw E8M0 value) | `[T, ceil(K/64), 2]` |
-| `col_data` | Tensor | Col-wise (T direction) quantization data `P_j`; an empty tensor when `dual_axis_flag=False`. | Same as `row_data` | Dual-axis: same as `row_data`; single-axis: `[0]` |
-| `col_scale` | Tensor | E8M0 scale factor of each `[32,1]` group in the col-wise quantization, with even pads filled with 0; an empty tensor when `dual_axis_flag=False`. | `torch.uint8` (raw E8M0 value) | Dual-axis: `[ceil(T/64), K, 2]`; single-axis: `[0]` |
+| `row_data` | Tensor | Row-wise (K direction) quantized data `P_i`. | For FP8, `torch.float8_e5m2`/`torch.float8_e4m3fn`; for FP4, packed and stored as `torch.uint8` on the torch side (two FP4 values occupy 1 byte). | For FP8, `[T, K]`; for FP4, `[T, K/2]` |
+| `row_scale` | Tensor | E8M0 scaling factor of each row-wise `[1,32]` group, stored in the last dimension in pairs, with even pads filled with 0. | `torch.uint8` (raw E8M0 values) | `[T, ceil(K/64), 2]` |
+| `col_data` | Tensor | Col-wise (T direction) quantized data `P_j`; an empty Tensor when `dual_axis_flag=False`. | Same as `row_data` | Dual-axis: same as `row_data`; single-axis: `[0]` |
+| `col_scale` | Tensor | E8M0 scaling factor of each col-wise `[32,1]` group, with even pads filled with 0; an empty Tensor when `dual_axis_flag=False`. | `torch.uint8` (raw E8M0 values) | Dual-axis: `[ceil(T/64), K, 2]`; single-axis: `[0]` |
 
-Here, `T = global_attn.shape[0]`, `N = global_attn.shape[1]`, `D = global_attn.shape[2]`, and `K = N × D`.
+where `T = global_attn.shape[0]`, `N = global_attn.shape[1]`, `D = global_attn.shape[2]`, and `K = N × D`.
 
 ## Constraints
 
-- This API supports single-operator mode and TorchAir graph mode.
-- `global_attn`, `local_attn`, `global_gate_logits`, and `local_gate_logits` must be NPU tensors.
-- `global_attn`/`local_attn` must be 3-dimensional tensors with identical shapes, in the form of `[T, N, D]`; `N ∈ [1,128]`, and `D ∈ {128, 256}`.
-- `global_gate_logits`/`local_gate_logits` must be 2-dimensional tensors in the form of `[T, N]`, with the same dtype as `global_attn`/`local_attn`.
+- This API supports calls in single-operator mode and TorchAir graph mode.
+- `global_attn`, `local_attn`, `global_gate_logits`, and `local_gate_logits` must all be NPU Tensors.
+- `global_attn`/`local_attn` must be 3D tensors with the same shape, which is `[T, N, D]`; `N ∈ [1,128]`,
+  `D ∈ {128, 256}`.
+- `global_gate_logits`/`local_gate_logits` must be 2D tensors of shape `[T, N]`, with the same dtype as `global_attn`/`local_attn`.
 - When `dst_type` is FP4 (`296`/`297`), `K = N × D` must be divisible by 4, and `scale_alg` must be `0`.
-- The FP8 output types (`23`/`24`) support only `round_mode="rint"`.
-- When `dual_axis_flag=False`, `col_data`/`col_scale` are empty tensors and the underlying API does not access these outputs; the row outputs are bitwise identical to those of the dual-axis mode.
-- `round_mode` must be one of `"rint"`, `"round"`, and `"floor"`; `scale_alg` must be `0` or `1`.
-- `input_attn_layout` supports only `"TND"`.
+- FP8 output types (`23`/`24`) only support `round_mode="rint"`.
+- When `dual_axis_flag=False`, `col_data`/`col_scale` are empty tensors and are not accessed by the underlying API;
+  the row outputs are bit-wise consistent with those in the dual-axis mode.
+- `round_mode` must be one of `"rint"`, `"round"`, `"floor"`; `scale_alg` must be `0` or `1`.
+- `input_attn_layout` only supports `"TND"`.
 
-## Deterministic/Batch Consistency
+## Determinism/Batch Consistency
 
 - Deterministic computation:
-  - Deterministic computation is supported by default: the core partitioning, the in-core reduction order, and the quantization block division are fixed, so the same input produces the same output.
+  - Defaults to a deterministic implementation: fixed kernel partitioning, reduction order, and quantization block division. Same input yields the same output.
 
 - Batch consistency:
-  - Single-axis implements batch consistency by default. Dual-axis supports it by default when the T axis is a multiple of 64; otherwise, it is not supported.
+  - Single-axis defaults to a Batch-consistent implementation. Dual-axis is supported by default when the T axis is a multiple of 64; otherwise, it is not supported.
 
-## Call Notes
+## Calling Instructions
 
 - Single-operator mode call (dual-axis FP8 quantization):
 
@@ -136,7 +148,7 @@ Here, `T = global_attn.shape[0]`, `N = global_attn.shape[1]`, `D = global_attn.s
   )
   ```
 
-- Single-axis FP4 quantization (`col_data`/`col_scale` are empty tensors):
+- Single-axis FP4 quantization (`col_data`/`col_scale` are empty Tensors):
 
   ```python
   row_data, row_scale, col_data, col_scale = cann_ops_nn.cla_gate_quant(

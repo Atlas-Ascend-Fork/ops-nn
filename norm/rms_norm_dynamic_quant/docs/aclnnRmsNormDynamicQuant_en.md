@@ -1,6 +1,6 @@
 # aclnnRmsNormDynamicQuant
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:35:21.181Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:33:45.079Z pushedAt=2026-11-25T07:56:35.616Z nl=2 -->
 
 ## Applicable Products
 
@@ -57,11 +57,11 @@
    yOut=round(input/scaleOut)
   $$
 
-  Here, row\_max represents the maximum value of each row. max\_val is 127 for INT8.
+  where row\_max denotes the maximum value of each row. max\_val is 127 for INT8.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call `aclnnRmsNormDynamicQuantGetWorkspaceSize` first to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call `aclnnRmsNormDynamicQuant` to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the `aclnnRmsNormDynamicQuantGetWorkspaceSize` API to obtain the workspace size required for computation and the executor that includes the operator computation flow, and then call the `aclnnRmsNormDynamicQuant` API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnRmsNormDynamicQuantGetWorkspaceSize(
@@ -114,18 +114,18 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>x (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the source data tensor in the normalization process, which is x in the corresponding formula.</td>
-      <td>Does not support empty tensors.</td>
+      <td>Represents the source data tensor in the normalization process, corresponding to x in the formula.</td>
+      <td>Null tensor is not supported.</td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
-      <td>2-8</td>
+      <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>gamma (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the weight tensor in the normalization process, which is gamma in the corresponding formula.</td>
-      <td><ul><li>Does not support empty tensor.</li><li>The data type must remain consistent with x.</li><li>The shape must be consistent with the last dimension of x.</li></ul></td>
+      <td>Represents the weight tensor in the normalization process, corresponding to gamma in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>The data type must be the same as x.</li><li>The shape must be the same as the last dimension of x.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -134,8 +134,8 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>smoothScalesOptional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the smoothScale tensor used in the quantization process. Corresponds to smoothScalesOptional in the corresponding formula.</td>
-      <td><ul><li>Does not support empty tensor.</li><li>Optional parameter. A null pointer can be passed in.</li><li>The shape and data type must remain consistent with gamma.</li></ul></td>
+      <td>Represents the smoothScale tensor used in the quantization process, corresponding to smoothScalesOptional in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>Optional parameter. A null pointer is supported.</li><li>The shape and data type must be the same as gamma.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -144,8 +144,8 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>betaOptional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the bias term in the normalization process. Corresponds to beta in the corresponding formula.</td>
-      <td><ul><li>Does not support empty Tensor.</li><li>Optional parameter. A null pointer can be passed in.</li><li>The shape and data type must remain consistent with gamma.</li></ul></td>
+      <td>Represents the bias term in the normalization process, corresponding to beta in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>Optional parameter. A null pointer is supported.</li><li>The shape and data type must be the same as gamma.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -154,7 +154,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Indicates the epsilon in the corresponding formula, used to prevent division-by-zero errors.</td>
+      <td>Indicates the value used to prevent division by zero, corresponding to epsilon in the formula.</td>
       <td>A small positive number is recommended.</td>
       <td>-</td>
       <td>-</td>
@@ -164,7 +164,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>dstType (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the data type enumeration value of output yOut.</td>
+      <td>Indicates the data type enumeration value of the output yOut.</td>
       <td>DT_INT8(2) is supported.</td>
       <td>-</td>
       <td>-</td>
@@ -174,27 +174,27 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the quantization output Tensor, which is yOut in the corresponding formula.</td>
-      <td><ul><li>Does not support empty tensor.</li><li>The shape must be consistent with that of input x.</li></ul></td>
+      <td>Represents the quantized output tensor, corresponding to yOut in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>The shape must be the same as the input x.</li></ul></td>
       <td>INT8</td>
-      <td>ND</td>
-      <td>2-8</td>
-      <td>×</td>
-    </tr>
-    <tr>
-      <td>scaleOut (aclTensor*)</td>
-      <td>Output</td>
-      <td>Indicates quantization scale output, corresponding to scaleOut in the formula.</td>
-      <td><ul><li>Does not support empty tensor.</li><li>The shape must be consistent with the shape of input x excluding the last dimension.</li></ul></td>
-      <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
       <td>×</td>
     </tr>
     <tr>
+      <td>scaleOut (aclTensor*)</td>
+      <td>Output</td>
+      <td>Represents the quantized scale output, corresponding to scaleOut in the formula.</td>
+      <td><ul><li>Null tensor is not supported.</li><li>The shape must be the same as the shape of the input x after removing the last dimension.</li></ul></td>
+      <td>FLOAT32</td>
+      <td>ND</td>
+      <td>0-7</td>
+      <td>×</td>
+    </tr>
+    <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device side.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -204,7 +204,7 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -236,12 +236,23 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>x, gamma, yOut, or scaleOut is a null pointer.</td>
+      <td>x, gamma, yOut, or scaleOut contains a null pointer.</td>
     </tr>
     <tr>
-      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td>561002</td>
-      <td>An exception occurs during the tiling call.</td>
+      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="2">161002</td>
+      <td>The input or output data type is not in the supported range.</td>
+    </tr>
+    <tr>
+      <td>The input or output data type does not meet the constraints in Parameters (for example, the data type of gamma, smoothScalesOptional, or betaOptional is inconsistent with x).</td>
+    </tr>
+    <tr>
+      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="2">561002</td>
+      <td>The input or output shape does not match or is not in the supported dimension range, or input attributes such as epsilon and dstType are not in the valid range (see Parameters).</td>
+    </tr>
+    <tr>
+      <td>The input or output is a null tensor (null tensor is not supported; see Parameters).</td>
     </tr>
   </tbody></table>
 
@@ -264,29 +275,29 @@ aclnnStatus aclnnRmsNormDynamicQuant(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Memory address of the workspace allocated on the Device.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace allocated on the Device, obtained by the first-phase API aclnnRmsNormDynamicQuantGetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side, obtained by the first-phase API aclnnRmsNormDynamicQuantGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation flow.</td>
+      <td>Op executor, which includes the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Specifies the Stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. (For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md))
 
 ## Constraints
 
@@ -296,9 +307,9 @@ aclnnStatus aclnnRmsNormDynamicQuant(
 
 - Input value range restriction: `x` does not support all-zero input.
 
-## Example
+## Examples
 
-The sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -329,7 +340,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape)
 
 int Init(int32_t deviceId, aclrtStream* stream)
 {
-    // Boilerplate code, resource initialization
+    // Boilerplate: initialize resources.
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
@@ -346,15 +357,15 @@ int CreateAclTensor(
     aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate Device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy data from the host to the device memory.
+    // Call aclrtMemcpy to copy Host-side data to the Device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate the strides of the contiguous tensor.
+    // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
@@ -369,14 +380,14 @@ int CreateAclTensor(
 
 int main()
 {
-    // 1. (Boilerplate code) Initialize device/stream. For details, see the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. Refer to the acl API manual.
+    // Fill in deviceId based on your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Handle the check as needed.
+    // Handle check based on your own needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the input and output as required by the API.
+    // 2. Construct the input and output. Customize the construction based on the API definition.
     std::vector<int64_t> xShape = {2, 8};
     std::vector<int64_t> gammaShape = {8};
     std::vector<int64_t> scaleShape = {2};
@@ -427,14 +438,14 @@ int main()
     ret = CreateAclTensor(scaleHostData, scaleShape, &scaleDeviceAddr, aclDataType::ACL_FLOAT, &scale);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // 3. Call the CANN operator library API, and change it to the specific API.
+    // 3. Call the CANN operator library API. Modify it to the specific API.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // Call the first-phase API of aclnnRmsNormDynamicQuant.
     ret = aclnnRmsNormDynamicQuantGetWorkspaceSize(
         x, gamma, smooth, beta, epsilon, dstType, y, scale, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("GetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Request device memory based on the workspaceSize calculated by the first-phase API.
+    // Allocate Device memory based on the workspaceSize computed by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -443,11 +454,11 @@ int main()
     ret = aclnnRmsNormDynamicQuant(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnRmsNormDynamicQuant failed. ERROR: %d\n", ret); return ret);
 
-    // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Obtain the output value and copy the result on device memory to the host side. Modify it based on the interface definition of the specific API.
+    // 5. Obtain the output value and copy the result from the Device-side memory to the Host side. Modify it based on the specific API definition.
     // Print y (INT8).
     std::vector<int8_t> yRet(xShapeSize, 0);
     ret = aclrtMemcpy(yRet.data(), xShapeSize, yDeviceAddr, xShapeSize, ACL_MEMCPY_DEVICE_TO_HOST);
@@ -466,7 +477,7 @@ int main()
         LOG_PRINT("scale[%ld]: %f\n", i, sRet[i]);
     }
 
-    // 6. Release aclTensor and aclScalar. Modify it based on the interface definition of the specific API.
+    // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
     aclDestroyTensor(x);
     aclDestroyTensor(gamma);
     aclDestroyTensor(smooth);
@@ -474,7 +485,7 @@ int main()
     aclDestroyTensor(y);
     aclDestroyTensor(scale);
 
-    // 7. Release device resources, which must be modified according to the specific API definition.
+    // 7. Release Device resources. Modify it based on the specific API definition.
     aclrtFree(xDeviceAddr);
     aclrtFree(gammaDeviceAddr);
     aclrtFree(smoothDeviceAddr);

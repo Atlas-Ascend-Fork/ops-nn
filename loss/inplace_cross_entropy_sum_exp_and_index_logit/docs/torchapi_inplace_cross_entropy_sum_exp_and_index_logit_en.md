@@ -1,5 +1,7 @@
 # inplace_cross_entropy_sum_exp_and_index_logit
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:06:03.268Z pushedAt=2026-11-25T07:56:35.394Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,17 +23,17 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API function: This operator is a fused operator (in-place update version) for the local computation segment of CrossEntropy in the vocab parallel (Tensor Parallelism) scenario. For the local logits of the TP rank split along the vocab dimension, after `all_reduce(MAX)` and before the `all_reduce(SUM)` of `predicted_logits` / `sum_exp_logits`, it completes in one step the logits shifting (subtracting the global maximum), the target out-of-bounds mask determination, the local target offset computation, the gather of the logit corresponding to the target, and the `exp` and the local sum along the vocab dimension. The difference from [cross_entropy_sum_exp_and_index_logit](../../cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit_en.md) is that `exp_logits` is no longer returned as an independent output but overwrites the input parameter `vocab_parallel_logits` in place, reducing the intermediate tensor materialization overhead. It is intended for training scenarios of large models with very large vocabularies.
+- Description: This operator is a fused operator (in-place update version) for the local computation segment of CrossEntropy in the vocab parallelism (Tensor Parallelism) scenario. For the local logits of the TP rank after vocab-dimension sharding, it completes, after `all_reduce(MAX)` and before the `all_reduce(SUM)` of `predicted_logits` / `sum_exp_logits`, the logits shift (subtract the global maximum), target out-of-bounds mask determination, local target offset computation, gather of the logit corresponding to the target, and `exp` with local sum along the vocab dimension. The difference from [cross_entropy_sum_exp_and_index_logit](../../cross_entropy_sum_exp_and_index_logit/docs/torchapi_cross_entropy_sum_exp_and_index_logit.md) is that `exp_logits` is no longer returned as an independent output. Instead, it overwrites the input parameter `vocab_parallel_logits` in place, reducing the materialization overhead of intermediate tensors. It targets the training of large models with very large vocabularies.
 
 - Formula:
 
-  Let the local vocab shard of the current rank be `vocab_parallel_logits`, the global maximum logit be `global_logits_max`, and the vocab shard range be `[vocab_start_index, vocab_end_index)`. For each token `i` and each local vocab position `j`:
+  Assume that the local vocab shard of the current rank is `vocab_parallel_logits`, the global maximum logit is `global_logits_max`, and the vocab shard range is `[vocab_start_index, vocab_end_index)`. For each token `i` and each local vocab position `j`:
 
-  $$
-  target\_mask[i] = \begin{cases} 1, & target[i] < vocab\_start\_index \text{ 或 } target[i] \geq vocab\_end\_index \\ 0, & \text{otherwise} \end{cases}
-  $$
+  $
+  target\_mask[i] = \begin{cases} 1, & target[i] < vocab\_start\_index \text{ or } target[i] \geq vocab\_end\_index \\ 0, & \text{otherwise} \end{cases}
+  $
 
   $$
   target\_offset[i] = \begin{cases} 0, & target\_mask[i] = 1 \\ target[i] - vocab\_start\_index, & target\_mask[i] = 0 \end{cases}
@@ -62,9 +64,9 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 
 ## Parameters
 
->**Note:**<br>
+>**NOTE:**<br>
 >
->- Dimension meanings of the parameters: N (`prod(target.shape)`) indicates the total number of tokens after flattening, and V_local indicates the length of the local vocab shard of the current rank. The shape of 2-dimensional input is `[N, V_local]`, and the shape of 3-dimensional input is `[S, B, V_local]` (in this case, `N = S * B`).
+>- Parameter dimensions: N (`prod(target.shape)`) indicates the total number of flattened tokens, and V_local indicates the length of the local vocab shard on the current rank. The 2D input shape is `[N, V_local]`, and the 3D input shape is `[S, B, V_local]` (where `N = S * B`).
 
 <table style="undefined;table-layout: fixed; width:1625px"><colgroup>
 <col style="width: 147px">
@@ -78,57 +80,57 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 <tr>
     <th>Parameter</th>
     <th>Parameter Type</th>
-    <th>Required/Optional</th>
+    <th>Optional/Required</th>
     <th>Description</th>
     <th>Data Type</th>
-    <th>Dimension(shape)</th>
+    <th>Dimension (shape)</th>
 </tr>
 </thead>
 <tbody>
     <tr>
         <td>vocab_parallel_logits</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Local vocab shard logits of the current TP rank, which is vocab_parallel_logits in the formula. Non-contiguous tensors are supported, and the data format is ND. Empty tensors are not supported. After the call, it is overwritten in place by the exp result.</td>
+        <td>required</td>
+        <td>Local vocab shard logits of the current TP rank, that is, vocab_parallel_logits in the formula. Supports non-contiguous tensors with data format ND. Does not support empty tensors. Overwritten in place by the exp result after the call.</td>
         <td>float32, bfloat16</td>
-        <td>2-dimension [N, V_local] or 3-dimension [S, B, V_local], where shape[:-1] must be consistent with target.shape</td>
+        <td>2D [N, V_local] or 3D [S, B, V_local]. shape[:-1] must match target.shape.</td>
     </tr>
     <tr>
         <td>target</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Global vocab index, which is target in the formula. Non-contiguous tensors are supported, the data format is ND, and the values are non-negative integers. Empty tensors are not supported.</td>
+        <td>required</td>
+        <td>Global vocab index, that is, target in the formula. Supports non-contiguous tensors with data format ND. Values are non-negative integers. Does not support empty tensors.</td>
         <td>int32</td>
-        <td>shape consistent with vocab_parallel_logits.shape[:-1], with the flattened N in the range [1, 32K]</td>
+        <td>shape matches vocab_parallel_logits.shape[:-1]. N range after flattening is [1, 32K].</td>
     </tr>
     <tr>
         <td>global_logits_max</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Global maximum logit obtained after all_reduce(MAX), which is global_logits_max in the formula. Non-contiguous tensors are supported, and the data format is ND. Empty tensors are not supported.</td>
+        <td>required</td>
+        <td>Global maximum logit obtained after all_reduce(MAX), that is, global_logits_max in the formula. Supports non-contiguous tensors with data format ND. Does not support empty tensors.</td>
         <td>Same as vocab_parallel_logits</td>
-        <td>shape same as target</td>
+        <td>shape matches target</td>
     </tr>
     <tr>
         <td>vocab_start_index</td>
         <td>int</td>
-        <td>Required</td>
-        <td>Start index (global) of the vocab shard of the current rank, which is vocab_start_index in the formula. Must satisfy vocab_start_index greater than or equal to 0</td>
+        <td>required</td>
+        <td>Start index (global) of the vocab shard on the current rank, that is, vocab_start_index in the formula. Must satisfy vocab_start_index >= 0.</td>
         <td>-</td>
         <td>-</td>
     </tr>
     <tr>
         <td>vocab_end_index</td>
         <td>int</td>
-        <td>Required</td>
-        <td>End index (global) of the vocab shard of the current rank, which is vocab_end_index in the formula. Must satisfy vocab_end_index > vocab_start_index and vocab_end_index - vocab_start_index == V_local.</td>
+        <td>required</td>
+        <td>End index (global) of the vocab shard on the current rank, that is, vocab_end_index in the formula. Must satisfy vocab_end_index > vocab_start_index and vocab_end_index - vocab_start_index == V_local.</td>
         <td>-</td>
         <td>-</td>
     </tr>
 </tbody>
 </table>
 
-## Return Value
+## Return Values
 
 <table style="undefined;table-layout: fixed; width:1625px"><colgroup>
 <col style="width: 147px">
@@ -140,44 +142,44 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 </colgroup>
 <thead>
 <tr>
-    <th>Output Name</th>
+    <th>Output</th>
     <th>Output Type</th>
-    <th>Required/Optional</th>
+    <th>Optional/Required</th>
     <th>Description</th>
     <th>Data Type</th>
-    <th>Dimension(shape)</th>
+    <th>Dimension (shape)</th>
 </tr>
 </thead>
 <tbody>
     <tr>
         <td>predicted_logits</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Result of subtracting global_max from the logit corresponding to target, which is predicted_logits in the formula. The corresponding position is 0 when target is not in the shard of the current rank.</td>
+        <td>required</td>
+        <td>Result of the logit corresponding to the target minus global_max, that is, predicted_logits in the formula. The corresponding position is 0 when the target is not within the current rank shard.</td>
         <td>float32</td>
         <td>Same as target.shape</td>
     </tr>
     <tr>
         <td>sum_exp_logits</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Sum of the local exp(logits - global_max) along the last dimension, which is sum_exp_logits in the formula.</td>
+        <td>required</td>
+        <td>Local sum of exp(logits - global_max) along the last dimension, that is, sum_exp_logits in the formula.</td>
         <td>float32</td>
         <td>Same as target.shape</td>
     </tr>
     <tr>
         <td>target_offset</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>target - vocab_start_index, which is target_offset in the formula. It is set to 0 when target is not in the shard of the current rank.</td>
+        <td>required</td>
+        <td>target - vocab_start_index, that is, target_offset in the formula. Set to 0 when the target is not within the current rank shard.</td>
         <td>int32</td>
         <td>Same as target.shape</td>
     </tr>
     <tr>
         <td>target_mask</td>
         <td>Tensor</td>
-        <td>Required</td>
-        <td>Vocab out-of-bounds mask, where 1 indicates that target is not in the shard of the current rank and 0 indicates that it is, which is target_mask in the formula.</td>
+        <td>required</td>
+        <td>Vocab out-of-bounds mask. 1 indicates that the target is not within the current rank shard, and 0 indicates that it is within. This is target_mask in the formula.</td>
         <td>int32</td>
         <td>Same as target.shape</td>
     </tr>
@@ -186,14 +188,14 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 
 ## Constraints
 
-- This API supports training scenarios.
-- This API supports single-operator mode and TorchAir graph mode.
-- **In-place semantics**: `vocab_parallel_logits` is both an input and an output. After the call, it is overwritten in place by exp(vocab_parallel_logits - global_logits_max). exp_logits is obtained from `vocab_parallel_logits` after the call, and its dtype follows the input. The operator returns four outputs, excluding exp_logits.
-- `vocab_parallel_logits` supports only 2-dimension `[N, V_local]` or 3-dimension `[S, B, V_local]`, and `shape[:-1]` must be exactly consistent with `target.shape` and `global_logits_max.shape`.
-- V_local alignment constraint: for `bfloat16` input, V_local must be a multiple of 16; for `float32` input, V_local must be a multiple of 8.
-- Range of N (`prod(target.shape)`): [1, 32K]; range of V_local: [16, 200K].
-- The operator does not support empty tensor inputs.
-- vocabParallelLogits supports non-contiguous input, and exp_logits is a non-contiguous output. The row stride of a non-contiguous `vocab_parallel_logits` (stride[0] for 2D, stride[1] for 3D) must be >= V_local. as_strided views with overlapping rows are forbidden.
+- This API supports training use cases.
+- This API can be called in single-operator mode and TorchAir graph mode.
+- **In-place semantics**: `vocab_parallel_logits` is both input and output. After the call, it is overwritten in place by exp(vocab_parallel_logits - global_logits_max). exp_logits is obtained from `vocab_parallel_logits` after the call, and its dtype follows the input. The operator returns 4 outputs and does not include exp_logits.
+- `vocab_parallel_logits` supports only 2D `[N, V_local]` or 3D `[S, B, V_local]`, and its `shape[:-1]` must be exactly the same as `target.shape` and `global_logits_max.shape`.
+- V_local alignment constraint: V_local must be a multiple of 16 for `bfloat16` input, and a multiple of 8 for `float32` input.
+- N (`prod(target.shape)`) range: [1, 32K]; V_local range: [16, 200K].
+- The operator does not support empty tensor input.
+- vocabParallelLogits supports non-contiguous input, and exp_logits is a non-contiguous output. The row stride of non-contiguous `vocab_parallel_logits` (stride[0] for 2D, stride[1] for 3D) must be >= V_local. Overlapping as_strided views between rows are prohibited.
 
 ## Deterministic/Batch Consistency
 
@@ -202,14 +204,14 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 
 ## Examples
 
-- Single-operator mode call (eager):
+- Single-operator mode call (eager)
 
     ```python
     import torch
     import torch_npu
     import cann_ops_nn
 
-    # Parameter settings (2-dimension [N, V_local])
+    # Parameter setting (2D [N, V_local])
     N = 4096
     V_local = 37888
     vocab_start_index = 0
@@ -218,12 +220,12 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
     # Generate random data and send it to the NPU
     vocab_parallel_logits = torch.randn(N, V_local, dtype=torch.bfloat16).npu()
     target = torch.randint(vocab_start_index, vocab_end_index, (N,), dtype=torch.int32).npu()
-    # global_logits_max usually comes from the cross-rank all_reduce(MAX); here, the local max is used for simulation
+    # global_logits_max usually comes from cross-rank all_reduce(MAX). Simulate it with the local max here.
     global_logits_max = vocab_parallel_logits.to(torch.float32).max(dim=-1)[0].to(torch.bfloat16).contiguous()
 
     # Call the inplace_cross_entropy_sum_exp_and_index_logit operator
-    # Return four outputs (predicted, sum_exp, offset, mask)
-    # exp_logits = the vocab_parallel_logits after the call (in-place carrier)
+    # Return 4 outputs (predicted, sum_exp, offset, mask)
+    # exp_logits = vocab_parallel_logits after the call (in-place carrier)
     predicted_logits, sum_exp_logits, target_offset, target_mask = \
         cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
             vocab_parallel_logits,
@@ -236,7 +238,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
     exp_logits = vocab_parallel_logits
     ```
 
-- Graph mode (torchair) call:
+- Graph mode (torchair) call
 
     ```python
     import torch
@@ -267,7 +269,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
 
 
     def inplace_cross_entropy_sum_exp_and_index_logit_test():
-        # Parameter settings (2-dimension [N, V_local])
+        # Parameter setting (2D [N, V_local])
         N = 256
         V_local = 16
         vocab_start_index = 0

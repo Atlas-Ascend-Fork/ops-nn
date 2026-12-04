@@ -1,6 +1,6 @@
 # aclnnBaddbmm&aclnnInplaceBaddbmm
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T18:00:18.696Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:07:42.132Z pushedAt=2026-11-25T07:56:35.408Z nl=2 -->
 
 ## Applicable Products
 
@@ -41,12 +41,12 @@ self must be able to broadcast to the result shape of batch1@batch2. Broadcast f
 
   The shape of self is [1, M, K], the shape of batch1@batch2 is [A, M, 1], and the shape of the output out is [A, M, K]. The numbers in each dimension must be identical or one of them must be 1. In this case, if the shape of self is [2, M, K], the broadcast condition is not met and an error is reported.
 
-## Function Prototype
+## Prototype
 
 - aclnnBaddbmm and aclnnInplaceBaddbmm implement the same functionality. The differences are as follows. Select the appropriate operator based on your actual scenario.
   - aclnnBaddbmm: Requires creating a new output tensor object to store the computation result.
   - aclnnInplaceBaddbmm: Does not require creating a new output tensor object. The computation result is stored directly in the memory of the input tensor.
-- Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnBaddbmmGetWorkspaceSize" API to obtain the input parameters and calculate the required workspace size according to the process, and then call the "aclnnBaddbmm" API to perform the computation.
+- Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnBaddbmmGetWorkspaceSize" API first to obtain the input parameters and calculate the required workspace size according to the process. Then call the "aclnnBaddbmm" API to perform the computation.
 
 ```cpp
 aclnnStatus aclnnBaddbmmGetWorkspaceSize(
@@ -117,10 +117,10 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>self</td>
       <td>Input</td>
-      <td>The input self in the formula.</td>
+      <td>Input self in the formula.</td>
       <td><ul><li>The data type needs to be consistent with out.</li>
-      <li>The shape needs to satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with the shape of the last two dimensions of batch1@batch2 (Note: only self can be broadcast to the same shape as the last two dimensions of batch1@batch2. The last two dimensions of batch1@batch2 cannot be broadcast to the same shape as self. For example: self: [2, 3, 5], batch1@batch2: [1, 1, 1] causes an error.).</li>
-      <li>Supports empty tensors.</li></ul></td>
+      <li>The shape needs to satisfy the <a href="../../../docs/en/context/broadcast_relationship.md">broadcast relationship</a> with the shape of the last two dimensions of batch1@batch2 (Note: only self can be broadcast to the same shape as the last two dimensions of batch1@batch2. The last two dimensions of batch1@batch2 cannot be broadcast to the same shape as self. For example, self: [2, 3, 5], batch1@batch2: [1, 1, 1] reports an error.).</li>
+      <li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1-3 dimensions</td>
@@ -129,8 +129,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>batch1</td>
       <td>Input</td>
-      <td>The input batch1 in the formula.</td>
-      <td><ul><li>The data type needs to satisfy the data type derivation rule with the data types of self and batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch2.</li><li>Supports empty Tensor.</li></ul></td>
+      <td>Input batch1 in the formula.</td>
+      <td><ul><li>The data type of batch1, self, and batch2 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch2.</li><li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -140,7 +140,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>batch2</td>
       <td>Input</td>
       <td>Input batch2 in the formula.</td>
-      <td><ul><li>The data type needs to satisfy the data type derivation rule with the data types of self and batch1 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch1.</li><li>Supports empty Tensor.</li></ul></td>
+      <td><ul><li>The data type of batch2, self, and batch1 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch1.</li><li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -149,8 +149,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>beta</td>
       <td>Input</td>
-      <td>The input β in the formula.</td>
-      <td>The data type needs to be convertible to the data type of self and batch1@batch2 after derivation (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</td>
+      <td>Input β in the formula.</td>
+      <td>The data type needs to be convertible to the deduced data type of self and batch1@batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
       <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -159,8 +159,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>alpha</td>
       <td>Input</td>
-      <td>The input α in the formula.</td>
-      <td>The data type needs to be convertible to the data type after derivation from self and batch1@batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</td>
+      <td>Input α in the formula.</td>
+      <td>The data type needs to be convertible to the deduced data type of self and batch1@batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
       <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -169,8 +169,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>out</td>
       <td>Output</td>
-      <td>Output out in the Formula.</td>
-      <td><ul><li>The data type needs to keep consistent with self.</li><li>The shape needs to keep consistent with the last two dimensions of batch1@batch2.</li><li>The format needs to keep consistent with self and batch1@batch2.</li>
+      <td>Output out in the formula.</td>
+      <td><ul><li>The data type needs to be consistent with self.</li><li>The shape needs to be consistent with the shape of batch1@batch2.</li><li>The format needs to be consistent with self and batch1@batch2.</li>
       </ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
@@ -181,12 +181,12 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>cubeMathType</td>
       <td>Input</td>
       <td>Specifies the computation logic of the Cube unit.</td>
-      <td>If the input data types have a deduction relationship, this parameter processes the data type after derivation by default. The supported enumeration values are as follows:<ul>
+      <td>If the input data types have a deduction relationship, this parameter processes the deduced data type by default. The supported enumeration values are as follows:<ul>
         <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
-        <li>1: ALLOW_FP32_DOWN_PRECISION, supports precision reduction of the input data for computation.</li>
-        <li>2: USE_FP16, supports converting the input to FLOAT16 for computation.</li>
-        <li>3: USE_HF32, supports converting the input to the data type HFLOAT32 for computation.</li>
-        <li>4: USE_FP32_ADD, supports computation in high-precision mode.</li></ul>
+        <li>1: ALLOW_FP32_DOWN_PRECISION, supports reducing the input data precision for computation.</li>
+        <li>2: USE_FP16, supports reducing the input precision to FLOAT16 for computation.</li>
+        <li>3: USE_HF32, supports reducing the input precision to the HFLOAT32 data type for computation.</li>
+        <li>4: USE_FP32_ADD, supports computation using high-precision mode.</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -195,8 +195,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
     <tr>
       <td>workspaceSize</td>
-      <td>Output</td>
-      <td>Returns the workspace size that needs to be applied for on the Device side.</td>
+      <td>Output parameter</td>
+      <td>Returns the workspace size to be requested on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -205,8 +205,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
     <tr>
       <td>executor</td>
-      <td>Output</td>
-      <td>Returns the op executor, which includes the operator computation flow.</td>
+      <td>Output parameter</td>
+      <td>Returns the op executor, which includes the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -216,7 +216,7 @@ aclnnStatus aclnnInplaceBaddbmm(
   </tbody></table>
 
   <!-- npu="910,310p" id7 -->
-  - <term>Atlas training products</term> and <term>Atlas inference products</term>:
+  - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
     - When the input data type is FLOAT32, cubeMathType=0 is not supported.
     - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
@@ -261,30 +261,30 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input self, batch1, or batch2 is a null pointer.</td>
+      <td>The passed-in self, batch1, or batch2 is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="7">161002</td>
-      <td>The data type of self, batch1, batch2, or out is not in the supported range.</td>
+      <td>The data type of self, batch1, batch2, or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data format of self, batch1, batch2, or out is not in the supported range.</td>
+      <td>The data format of self, batch1, batch2, or out is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of self, batch1, batch2, and out are inconsistent.</td>
+      <td>The data type of self, batch1, batch2, or out is inconsistent.</td>
     </tr>
     <tr>
-      <td>The data formats of self, batch1, batch2, and out are inconsistent.</td>
+      <td>The data format of self, batch1, batch2, or out is inconsistent.</td>
     </tr>
     <tr>
-      <td>self cannot be broadcast with batch1@batch2.</td>
+      <td>self cannot perform a broadcast operation with batch1@batch2.</td>
     </tr>
     <tr>
-      <td>self and batch1@batch2 must be empty tensors or non-empty tensors at the same time.</td>
+      <td>self and batch1@batch2 must both be empty tensors or both be non-empty tensors.</td>
     </tr>
     <tr>
-      <td>The data types of self, batch1, batch2, and out do not satisfy the derivation rule.</td>
+      <td>The data type of self, batch1, batch2, or out does not satisfy the deduction rule.</td>
     </tr>
   </tbody>
   </table>
@@ -307,22 +307,22 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address applied on the Device side.</td>
+      <td>Workspace memory address requested on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The size of the workspace applied on the Device side, obtained by calling the first-phase API aclnnBaddbmmGetWorkspaceSize.</td>
+      <td>Workspace size requested on the Device side, obtained by the first-phase API aclnnBaddbmmGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, includes the operator sub-computation flow.</td>
+      <td>Op executor, which includes the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the Stream for task execution.</td>
+      <td>Stream specified to execute the task.</td>
     </tr>
   </tbody>
   </table>
@@ -359,10 +359,10 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>selfRef</td>
       <td>Input|Output</td>
-      <td>Input/output tensor, which is the input self and out in the formula.</td>
+      <td>Input and output tensor, that is, input self and out in the formula.</td>
       <td><ul>
-      <li>The data type and the data type of batch1@batch2 need to satisfy the data type derivation rule (See <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#Constraints">Constraints</a>).</li><li>The last two dimensions of shape need to be consistent with the last two dimensions of batch1@batch2.</li>
-      <li>Support empty Tensor.</li></ul></td>
+      <li>The data type of selfRef and batch1@batch2 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The last two dimensions of the shape need to be consistent with the last two dimensions of batch1@batch2.</li>
+      <li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -372,7 +372,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>batch1</td>
       <td>Input</td>
       <td>Input batch1 in the formula.</td>
-      <td><ul><li>The data type needs to satisfy the data type derivation rule with the data types of self and batch2 (See <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch2.</li><li>Supports empty tensors.</li></ul></td>
+      <td><ul><li>The data type of batch1, self, and batch2 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch2.</li><li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -381,8 +381,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>batch2</td>
       <td>Input</td>
-      <td>The input batch2 in the Formula.</td>
-      <td><ul><li>The data type needs to satisfy the data type derivation rule with the data types of self and batch1 (See <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch1.</li><li>Supports empty tensors.</li></ul></td>
+      <td>Input batch2 in the formula.</td>
+      <td><ul><li>The data type of batch2, self, and batch1 needs to satisfy the data type deduction rule (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</li><li>The shape needs to satisfy the bmm input constraint relationship with batch1.</li><li>Supports empty Tensor.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>3</td>
@@ -391,8 +391,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>beta</td>
       <td>Input</td>
-      <td>The input β in the formula.</td>
-      <td>The data type needs to be convertible to the data type of self and batch1@batch2 after derivation (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</td>
+      <td>Input β in the formula.</td>
+      <td>The data type needs to be convertible to the deduced data type of self and batch1@batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
       <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -402,7 +402,7 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>alpha</td>
       <td>Input</td>
       <td>Input α in the formula.</td>
-      <td>The data type needs to be convertible to the data type of self and batch1@batch2 after derivation (see <a href="../../../docs/en/context/deduction_relationship.md">Deduction Relationship</a> and <a href="#constraints">Constraints</a>).</td>
+      <td>The data type needs to be convertible to the deduced data type of self and batch1@batch2 (see <a href="../../../docs/en/context/deduction_relationship.md">deduction relationship</a> and <a href="#constraints">Constraints</a>).</td>
       <td>FLOAT, FLOAT16, DOUBLE, INT32, INT64, INT16, INT8, UINT8, BOOL</td>
       <td>-</td>
       <td>-</td>
@@ -412,12 +412,12 @@ aclnnStatus aclnnInplaceBaddbmm(
       <td>cubeMathType</td>
       <td>Input</td>
       <td>Specifies the computation logic of the Cube unit.</td>
-      <td>If the input data types have a deduction relationship, this parameter processes the data type after derivation by default. The supported enumeration values are as follows:<ul>
+      <td>If the input data types have a deduction relationship, this parameter processes the deduced data type by default. The supported enumeration values are as follows:<ul>
         <li>0: KEEP_DTYPE, keeps the input data type for computation.</li>
-        <li>1: ALLOW_FP32_DOWN_PRECISION, supports converting the input data to a lower precision for computation.</li>
-        <li>2: USE_FP16, supports converting the input to FLOAT16 for computation.</li>
-        <li>3: USE_HF32, supports converting the input to the data type HFLOAT32 for computation.</li>
-        <li>4: USE_FP32_ADD, supports computation in high-precision mode.</li></ul>
+        <li>1: ALLOW_FP32_DOWN_PRECISION, supports reducing the input data precision for computation.</li>
+        <li>2: USE_FP16, supports reducing the input precision to FLOAT16 for computation.</li>
+        <li>3: USE_HF32, supports reducing the input precision to the HFLOAT32 data type for computation.</li>
+        <li>4: USE_FP32_ADD, supports computation using high-precision mode.</li></ul>
       </td>
       <td>INT8</td>
       <td>-</td>
@@ -426,8 +426,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
     <tr>
       <td>workspaceSize</td>
-      <td>Output</td>
-      <td>Returns the size of the workspace to be applied on the Device side.</td>
+      <td>Output parameter</td>
+      <td>Returns the workspace size to be requested on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -436,8 +436,8 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
     <tr>
       <td>executor</td>
-      <td>Output</td>
-      <td>Returns the op executor, which includes the operator sub-computation flow.</td>
+      <td>Output parameter</td>
+      <td>Returns the op executor, which includes the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -446,13 +446,6 @@ aclnnStatus aclnnInplaceBaddbmm(
     </tr>
   </tbody></table>
 
-  <!-- npu="910,310p" id10 -->
-  - <term>Atlas training products</term>, <term>Atlas inference products</term>:
-    - BFLOAT16 data type is not supported.
-    - When the input data type is FLOAT32, cubeMathType=0 is not supported.
-    - For cubeMathType=1, when the input data type is FLOAT32, it is converted to FLOAT16 for computation. When the input is of other data types, no processing is performed.
-    - cubeMathType=3 and 4 are not supported.
-  <!-- end id10 -->
   <!-- npu="910,310p" id11 -->
   - <term>Atlas training products</term>, <term>Atlas inference products</term>:
     - BFLOAT16 data type is not supported.
@@ -498,30 +491,30 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input selfRef, batch1, or batch2 is a null pointer.</td>
+      <td>The passed-in selfRef, batch1, or batch2 is a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="7">161002</td>
-      <td>The data type of selfRef, batch1, or batch2 is not in the supported range.</td>
+      <td>The data type of selfRef, batch1, or batch2 is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data format of selfRef, batch1, or batch2 is not in the supported range.</td>
+      <td>The data format of selfRef, batch1, or batch2 is not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data formats of selfRef, batch1, and batch2 are inconsistent.</td>
+      <td>The data format of selfRef, batch1, or batch2 is inconsistent.</td>
     </tr>
     <tr>
-      <td>selfRef cannot be broadcast with batch1@batch2.</td>
+      <td>selfRef cannot perform a broadcast operation with batch1@batch2.</td>
     </tr>
     <tr>
-      <td>The first dimension of batch1 is not equal to that of batch2.</td>
+      <td>The first dimension of batch1 and batch2 is not equal.</td>
     </tr>
     <tr>
-      <td>The dimensions of batch1 and batch2 are not three-dimensional.</td>
+      <td>The dimension of batch1 and batch2 is not three-dimensional.</td>
     </tr>
     <tr>
-      <td>The last dimension of batch1 is not equal to the second-to-last dimension of batch2.</td>
+      <td>The last dimension of batch1 and the second-to-last dimension of batch2 are not equal.</td>
     </tr>
   </tbody>
   </table>
@@ -544,22 +537,22 @@ aclnnStatus aclnnInplaceBaddbmm(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>The workspace memory address applied on the device side.</td>
+      <td>Workspace memory address requested on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>The workspace size applied on the device side, obtained by the first-phase API aclnnInplaceBaddbmmGetWorkspaceSize.</td>
+      <td>Workspace size requested on the Device side, obtained by the first-phase API aclnnInplaceBaddbmmGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, includes the operator computation flow.</td>
+      <td>Op executor, which includes the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the Stream for task execution.</td>
+      <td>Stream specified to execute the task.</td>
     </tr>
   </tbody>
   </table>
@@ -570,23 +563,23 @@ aclnnStatus aclnnInplaceBaddbmm(
 
 ## Constraints
 
-- Deterministic computation:
+- Determinism:
 aclnnBaddbmm&aclnnInplaceBaddbmm default to a deterministic implementation.
 
 <!-- npu="910,310p" id14 -->
-- <term>Atlas training products</term>, <term>Atlas inference products</term>: The Cube unit does not support FLOAT32 computation. When the input is FLOAT32, set cubeMathType=1 (ALLOW_FP32_DOWN_PRECISION) to allow the API to internally cast to FLOAT16 for computation.
+- <term>Atlas training products</term>, <term>Atlas inference products</term>: The Cube unit does not support FLOAT32 computation. If the input is FLOAT32, set cubeMathType=1 (ALLOW_FP32_DOWN_PRECISION) to allow the API to cast the input to FLOAT16 for internal computation.
 <!-- end id14 -->
 <!-- npu="A3,910b" id15 -->
 - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-  - Data type derivation is not supported when one of the two inputs batch1 and batch2 is BFLOAT16 and the other is FLOAT or FLOAT16.
+  - Data type deduction is not supported when one of the two inputs batch1 and batch2 is BFLOAT16 and the other is FLOAT or FLOAT16.
   - In the precision promotion use case, currently only the following is supported: the data types of inputs batch1 and batch2 are both FLOAT16 or BFLOAT16, and the data type of out is FLOAT32.
   - In use cases where self does not need to be broadcast, inputs whose data formats of batch1, batch2, and out are all FRACTAL_NZ are supported. The internal implementation converts the NZ format to ND. Directly using inputs in ND format is recommended.
 
 <!-- end id15 -->
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -615,7 +608,7 @@ int64_t GetShapeSize(const std::vector<int64_t>& shape) {
 }
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-  // Boilerplate, resource initialization
+  // Boilerplate, resource initialization.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -629,7 +622,7 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to apply for memory on the Device side.
+  // Call aclrtMalloc to request Device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
@@ -643,22 +636,22 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   return 0;
 }
 
 int main() {
-  // 1. (Boilerplate) Initialize the device/stream. For details, see the acl API Reference.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. Refer to the acl API manual.
+  // Fill in deviceId according to your own actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
-  // Process the check as needed.
+  // Handle check according to your own needs.
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-  // 2. Construct the input and output. Custom construction is required based on the API.
+  // 2. Construct input and output. Customize the construction according to the API definition.
   std::vector<int64_t> selfShape = {1, 2, 4};
   std::vector<int64_t> batch1Shape = {1, 2, 3};
   std::vector<int64_t> batch2Shape = {1, 3, 4};
@@ -680,48 +673,48 @@ int main() {
   int8_t cubeMathType = 1;
   float alphaValue = 1.2f;
   float betaValue = 1.0f;
-  // Create the self aclTensor.
+  // Create self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the batch1 aclTensor.
+  // Create batch1 aclTensor.
   ret = CreateAclTensor(batch1HostData, batch1Shape, &batch1DeviceAddr, aclDataType::ACL_FLOAT, &batch1);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the batch2 aclTensor.
+  // Create batch2 aclTensor.
   ret = CreateAclTensor(batch2HostData, batch2Shape, &batch2DeviceAddr, aclDataType::ACL_FLOAT, &batch2);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // Create the alpha aclScalar.
+  // Create alpha aclScalar.
   alpha = aclCreateScalar(&alphaValue,aclDataType::ACL_FLOAT);
   CHECK_RET(alpha != nullptr, return ret);
-  // Create the beta aclScalar.
+  // Create beta aclScalar.
   beta = aclCreateScalar(&betaValue,aclDataType::ACL_FLOAT);
   CHECK_RET(beta != nullptr, return ret);
-  // Create the out aclTensor.
+  // Create out aclTensor.
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
 
-  // Example of the aclnnBaddbmm API call.
+  // aclnnBaddbmm API call example.
   // 3. Call the CANN operator library API.
-  // Call the first-phase API of aclnnBaddbmm.
+  // Call the aclnnBaddbmm first-phase API.
   ret = aclnnBaddbmmGetWorkspaceSize(self, batch1, batch2, beta, alpha, out, cubeMathType, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBaddbmmGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Request device memory according to the workspaceSize calculated by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
   }
-  // Call the second-phase API aclnnBaddbmm.
+  // Call the aclnnBaddbmm second-phase API.
   ret = aclnnBaddbmm(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBaddbmm failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize to wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task to complete.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value and copy the result from the Device memory to the Host memory. Modify this step based on the specific API definition.
+  // 5. Obtain the output value. Copy the result on the Device-side memory to the Host side. Modify according to the specific API definition.
   auto size = GetShapeSize(outShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
@@ -731,27 +724,27 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // aclnnInplaceBaddbmm API call example
+  // aclnnInplaceBaddbmm API call example.
   // 3. Call the CANN operator library API.
   LOG_PRINT("\ntest aclnnInplaceBaddbmm\n");
-  // Call the first-phase API aclnnInplaceBaddbmm.
+  // Call the aclnnInplaceBaddbmm first-phase API.
   ret = aclnnInplaceBaddbmmGetWorkspaceSize(self, batch1, batch2, beta, alpha, cubeMathType, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnInplaceBaddbmmGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Request device memory according to the workspaceSize calculated by the first-phase API.
   void* inplaceWorkspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&inplaceWorkspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
   }
-  // Call the second-phase API aclnnInplaceBaddbmm.
+  // Call the aclnnInplaceBaddbmm second-phase API.
   ret = aclnnInplaceBaddbmm(inplaceWorkspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnInplaceBaddbmm failed. ERROR: %d\n", ret); return ret);
 
-  // 4. (boilerplate) Synchronize to wait for the task execution to complete.
+  // 4. (Boilerplate) Synchronously wait for the task to complete.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-  // 5. Obtain the output value and copy the result from the Device memory to the Host. Modify the code based on the specific API definition.
+  // 5. Obtain the output value. Copy the result on the Device-side memory to the Host side. Modify according to the specific API definition.
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), selfDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
@@ -759,7 +752,7 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify the code based on the specific API definition.
+  // 6. Release aclTensor and aclScalar. Modify according to the specific API definition.
   aclDestroyTensor(self);
   aclDestroyTensor(batch1);
   aclDestroyTensor(batch2);
@@ -767,15 +760,17 @@ int main() {
   aclDestroyScalar(beta);
   aclDestroyTensor(out);
 
-  // 7. Release device resources. Modify the code based on the specific API definition.
+  // 7. Release device resources. Modify according to the specific API definition.
   aclrtFree(selfDeviceAddr);
   aclrtFree(batch1DeviceAddr);
   aclrtFree(batch2DeviceAddr);
   aclrtFree(outDeviceAddr);
-  if (workspaceSize > 0) {
+  if (workspaceAddr != nullptr) {
     aclrtFree(workspaceAddr);
   }
-  aclrtFree(inplaceWorkspaceAddr);
+  if (inplaceWorkspaceAddr != nullptr){
+    aclrtFree(inplaceWorkspaceAddr);
+  }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();

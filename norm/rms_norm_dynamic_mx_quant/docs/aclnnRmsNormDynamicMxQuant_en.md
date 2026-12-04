@@ -1,6 +1,6 @@
 # aclnnRmsNormDynamicMxQuant
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:30:48.200Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:33:40.988Z pushedAt=2026-11-25T07:56:35.613Z nl=2 -->
 
 ## Applicable Products
 
@@ -8,32 +8,32 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Not Supported
+- <term>Atlas A3 products</term>: Not supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Not Supported
+- <term>Atlas A2 products</term>: Not supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Not Supported
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Not Supported
+- <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Not Supported
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
 
-- Description: The RmsNorm operator is a normalization operation commonly used in large models. Compared with the LayerNorm operator, it removes the mean subtraction part. The DynamicMxQuant operator performs dynamic MX quantization in groups of blocksize along the last axis. The RmsNormDynamicMxQuant operator fuses the DynamicMxQuant operator with the RmsNorm normalization output to reduce move-in and move-out operations. On the last axis of the input, for each group of blocksize=32 numbers, the operator calculates the quantization scale mxscale of the group, divides each number in the group by mxscale, converts the result to the corresponding dst_type based on round_mode, and obtains the quantization result y. When dst_type is FLOAT8_E4M3FN or FLOAT8_E5M2, the value of scale_alg specifies the algorithm for calculating mxscale.
+- Description: The RmsNorm operator is a common normalization operation in large models. Compared with the LayerNorm operator, it removes the part of subtracting the mean. The DynamicMxQuant operator performs dynamic MX quantization by grouping on the trailing axis according to blocksize. The RmsNormDynamicMxQuant operator fuses the RmsNorm normalization output with the DynamicMxQuant operator to reduce data movement in and out. On the input trailing axis, for each blocksize of 32 values, it computes the quantization scale mxscale corresponding to this group, then divides each value in this group by mxscale, and converts to the corresponding dstType based on roundMode to obtain the quantization result y. When dstType is FLOAT8_E4M3FN or FLOAT8_E5M2, the value of scaleAlg specifies different algorithms for computing mxscale.
 - Formula:
 
-  $$
+  $
   y = \operatorname{RmsNorm}(x)=\frac{x}{\operatorname{Rms}(\mathbf{x})}\cdot gamma+beta, \quad \text { where } \operatorname{Rms}(\mathbf{x})=\sqrt{\frac{1}{n} \sum_{i=1}^n x_i^2+epsilon}
-  $$
+  $
   Use case 1: When scaleAlg is 0:
 
-   - Group the RmsNorm output y along the last axis into groups of k = 32 values. Each group of k values $\{V_i\}_{i=1}^{k}$ is dynamically quantized to $\{mxscale,\{P_i\}_{i=1}^{k}\}$
+   - Group the RmsNorm output y along the trailing axis into groups of k = 32 numbers. Each group of k numbers $\{V_i\}_{i=1}^{k}$ is dynamically quantized to $\{mxscale,\{P_i\}_{i=1}^{k}\}$
     $$
     shared\_exp = floor(log_2(max_i(|V_i|))) - emax
     $$
@@ -45,9 +45,9 @@
     $$
     P_i = cast\_to\_dst\_type(V_i/mxscale, round\_mode), \space i\space from\space 1\space to\space blocksize\\
     $$
-    - emax: The exponent of the maximum normal number of the corresponding data type.
+    - emax: Exponent bits of the maximum normal number for the corresponding data type.
 
-        | DataType | Emax |
+        |   DataType    | emax |
         | :-----------: | :--: |
         |  FLOAT4_E2M1  |  2   |
         |  FLOAT4_E1M2  |  0   |
@@ -55,8 +55,8 @@
         |  FLOAT8_E5M2  |  15  |
 
   Scenario 2: When scaleAlg is 1, only FP8 types are involved:
-    - Divide the long vector into blocks, each of length k, compute a block scaling factor $S_{fp32}^b$ for each block independently, and then map all elements in the block to the target low-precision type FP8 using the same $S_{fp32}^b$.
-    - Find the maximum absolute value in the block:
+    - Divide the long vector into blocks, each of length k. Compute a block scaling factor $S_{fp32}^b$ for each block independently, and then map all elements in the block to the target low-precision type FP8 using the same $S_{fp32}^b$.
+    - Find the maximum absolute value of the elements in the block:
 
       $$
       Amax(D_{fp32}^b)=max(\{|d_{i}|\}_{i=1}^{k})
@@ -70,7 +70,7 @@
 
     - Convert to the scale value representable in FP8 format: $S_{ue8m0}^b$
     - Extract the unbiased exponent $E_{int}^b$ and mantissa $M_{fixp}^b$ from the block floating-point scale factor $S_{fp32}^b$.
-    - To avoid overflow during quantization, round up the exponent:
+    - To prevent overflow during quantization, round up the exponent:
 
       $
       E_{int}^b = \begin{cases} E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a normal number, and } E_{int}^b < 254 \text{ and } M_{fixp}^b > 0 \\ E_{int}^b + 1, & \text{if } S_{fp32}^b \text{ is a subnormal number, and } M_{fixp}^b > 0.5 \\ E_{int}^b, & \text{otherwise} \end{cases}
@@ -78,11 +78,11 @@
 
     - Calculate the block scale factor: $S_{ue8m0}^b=2^{E_{int}^b}$
     - Calculate the block conversion factor: $R_{fp32}^b=\frac{1}{fp32(S_{ue8m0}^b)}$
-    - Apply the final step to quantization: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^b)$
+    - Apply the final step to quantization: $d^i = DType(d_{fp32}^i \cdot R_{fp32}^n)$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call `aclnnRmsNormDynamicMxQuantGetWorkspaceSize` first to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call `aclnnRmsNormDynamicMxQuant` to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the `aclnnRmsNormDynamicMxQuantGetWorkspaceSize` API to obtain the workspace size required for computation and the executor that contains the operator computation flow, and then call the `aclnnRmsNormDynamicMxQuant` API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnRmsNormDynamicMxQuantGetWorkspaceSize(
@@ -136,30 +136,30 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
       </tr></thead>
     <tbody>
     <tr>
-      <td>x (aclTensor*)</td>
+      <td>x (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to x in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>For details, see Constraints.</li></ul></td>
+      <td>Indicates the source data tensor during the normalization process. Corresponds to x in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>For specific constraints, see Constraints.</li></ul></td>
       <td>FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-7</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>gamma (aclTensor*)</td>
+      <td>gamma (const aclTensor*)</td>
       <td>Input</td>
-      <td>Weight tensor in the normalization process. Corresponds to gamma in the formula.</td>
-      <td><ul><li>Support empty Tensor.</li><li>The shape must be one-dimensional and match the last dimension of x.</li><li>The data type defaults to the same as input x; if inconsistent, explicitly set it to FLOAT32.</li></ul></td>
+      <td>Indicates the weight tensor during the normalization process. Corresponds to gamma in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The shape must be one-dimensional and must match the last dimension of x.</li><li>The data type defaults to the same as input x. If not the same, it is explicitly set to FLOAT32.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>beta (aclTensor*)</td>
+      <td>beta (const aclTensor*)</td>
       <td>Input</td>
-      <td>Represents the bias term in the standardization process. Corresponds to beta in the formula.</td>
-      <td><ul><li>Support empty Tensor.</li><li>Optional parameter. Passing in a null pointer is supported.</li><li>If provided, the shape and data type must keep consistent with gamma.</li></ul></td>
+      <td>Indicates the bias term during the normalization process. Corresponds to beta in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>Optional parameter, supports passing a null pointer.</li><li>If provided, the shape and data type must remain consistent with gamma.</li></ul></td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1</td>
@@ -168,8 +168,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Value added to the denominator to ensure numerical stability. Corresponds to epsilon in the formula.</td>
-      <td><ul><li>It is recommended to set a small positive value, such as 1e-6.</li></ul></td>
+      <td>Indicates the value added to the denominator to ensure numerical stability. Corresponds to epsilon in the formula.</td>
+      <td><ul><li>It is recommended to pass in a small positive number, such as 1e-6.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -178,8 +178,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>scaleAlg (int64_t)</td>
       <td>Input</td>
-      <td>Represents the calculation method of mxscaleOut, which is scaleAlg in the corresponding formula.</td>
-      <td><ul><li>Value Range is 0 or 1. 0 indicates use case 1, and 1 indicates use case 2.</li><li>If dstType is FLOAT4_E2M1/FLOAT4_E1M2, only 0 is supported.</li></ul></td>
+      <td>Indicates the computation method of mxscaleOut. Corresponds to scaleAlg in the formula.</td>
+      <td><ul><li>Supports values 0 and 1. A value of 0 indicates use case 1, and a value of 1 indicates use case 2.</li><li>When dstType is FLOAT4_E2M1/FLOAT4_E1M2, only the value 0 is supported.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -188,8 +188,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>roundMode (char*)</td>
       <td>Input</td>
-      <td>Specifies the mode of data conversion, corresponding to round_mode in the formula.</td>
-      <td><ul><li>Empty pointers are not supported. A supported string must be explicitly passed in.</li><li>When dstType is 40/41, {"rint", "floor", "round"} are supported.</li><li>When dstType is 36/35, only {"rint"} is supported.</li></ul></td>
+      <td>Indicates the data conversion mode. Corresponds to round_mode in the formula.</td>
+      <td><ul><li>Passing a null pointer is not supported. You must explicitly pass in a supported string.</li><li>When dstType is 40/41, {"rint", "floor", "round"} is supported.</li><li>When dstType is 36/35, only {"rint"} is supported.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -198,8 +198,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>dstType (int64_t)</td>
       <td>Input</td>
-      <td>Specifies the type of yOut after data conversion, corresponding to DType in the formula.</td>
-      <td><ul><li>The value range is {35, 36, 40, 41}, corresponding to {35:FLOAT8_E5M2, 36:FLOAT8_E4M3FN, 40:FLOAT4_E2M1, 41:FLOAT4_E1M2}.</li></ul></td>
+      <td>Indicates the type of yOut after the specified data conversion. Corresponds to DType in the formula.</td>
+      <td><ul><li>The input range is {35, 36, 40, 41}, corresponding to {35:FLOAT8_E5M2, 36:FLOAT8_E4M3FN, 40:FLOAT4_E2M1, 41:FLOAT4_E1M2}.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -208,8 +208,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>outputRstd (bool)</td>
       <td>Input</td>
-      <td>Specifies whether to output a valid rstdOut.</td>
-      <td><ul><li>Supports True and False.</li><li>If outputRstd is False, rstdOut is an invalid output.</li></ul></td>
+      <td>Indicates whether to output a valid rstdOut.</td>
+      <td><ul><li>Supports True and False.</li><li>When outputRstd is False, rstdOut is an invalid output.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -218,8 +218,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the normalized and quantized result, corresponding to Pi and di in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The shape must be the same as that of input x.</li><li>The data type must be consistent with dstType.</li></ul></td>
+      <td>Indicates the result after normalization and quantization. Corresponds to Pi and di in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>The shape must be the same as input x.</li><li>The data type must remain consistent with dstType.</li></ul></td>
       <td>FLOAT4_E2M1, FLOAT4_E1M2, FLOAT8_E4M3FN, FLOAT8_E5M2</td>
       <td>ND</td>
       <td>1-7</td>
@@ -228,8 +228,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>mxscaleOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Quantization scale for each group: mxscale when scaleAlg is 0, or the block scale factor S<sub>ue8m0</sub><sup>b</sup> when scaleAlg is 1.</td>
-      <td><ul><li>Supports empty tensors.</li><li>On the trailing axis, the shape is the corresponding value of x divided by blocksize=32, rounded up, and padded to an even number. The fill value is 0.</li><li>The remaining dimensions Keep Consistent with the first few dimensions of input x. The first few dimensions refer to the dimensions of x minus the dimensions of gamma, indicating the dimensions that do not need norm.</li><li>See Constraints for the detailed calculation process.</li></ul></td>
+      <td>Indicates the quantization scale corresponding to each group. Corresponds to mxscale and Sb in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>Every 32 elements along the trailing axis of x correspond to one quantization scale. The scale count is rounded up and then padded to an even number, with the padded positions filled with 0.</li><li>The shape is x.shape[:-1] + (ceil(ceil(x.shape[-1] / 32) / 2), 2).</li><li>For the specific computation process, see Constraints.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>2-8</td>
@@ -238,8 +238,8 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the reciprocal of the standard deviation after normalization. The reciprocal of Rms(x) in the corresponding formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>When outputRstd is True, the number of dimensions is kept consistent with input `x`. All dimensions except the last one are kept consistent with the corresponding dimensions of `x`, and the last dimension is 1. Example of the relationship between the `rstdOut` shape and the `x` shape: if the `x` shape is (2,3,4,8), the `rstdOut` shape is (2,3,4,1).</li><li>When outputRstd is False, the final output of this parameter is invalid.</li></ul></td>
+      <td>Indicates the reciprocal of the normalization denominator. Corresponds to the reciprocal of Rms(x) in the formula.</td>
+      <td><ul><li>Supports null tensor.</li><li>When outputRstd is True, the number of dimensions remains consistent with input x. All dimensions except the last dimension remain consistent with the corresponding dimensions of x, and the last dimension is 1. Example of the relationship between the shape of rstdOut and the shape of x: if the shape of x is (2,3,4,8), the shape of rstdOut is (2,3,4,1).</li><li>When outputRstd is False, the final output of this parameter is invalid.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-7</td>
@@ -248,7 +248,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the size of the workspace to be allocated on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -258,7 +258,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor containing the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -272,7 +272,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
 
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
-  The first-phase API performs input parameter validation and returns an error in the following scenarios:
+  The first-phase API checks the required pointers. For x with an empty dimension outside the trailing axis, it returns success directly after the pointer check passes, without triggering subsequent shape, dtype, and attribute validation. For use cases that are not returned early, subsequent checks continue, and an error is reported in the following cases:
 
   <table style="undefined;table-layout: fixed;width: 1170px"><colgroup>
   <col style="width: 268px">
@@ -290,7 +290,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
       <td rowspan="2">161001</td>
-      <td>Any of x, gamma, roundMode, yOut, or mxscaleOut is a null pointer.</td>
+      <td>The passed-in x, gamma, roundMode, yOut, or mxscaleOut is a null pointer.</td>
     </tr>
     <tr>
       <td>When outputRstd is True, the passed-in rstdOut is a null pointer.</td>
@@ -298,28 +298,28 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td rowspan="8">ACLNN_ERR_INNER_NULLPTR</td>
       <td rowspan="8">561103</td>
-      <td>The dimension count and data type of the input or output parameters are out of range, or the data type of dstType does not match that of yOut.</td>
+      <td>The number of dimensions or data type of the input or output parameter is out of range, or the data types of dstType and yOut do not match.</td>
     </tr>
     <tr>
       <td>The shapes of input x and output yOut are not exactly the same.</td>
     </tr>
     <tr>
-      <td>The shapes of gamma and beta (if present) are not exactly the same, or the dimension count of either is not 1, or the axis length is not equal to the size of the last axis of x, or their types are different.</td>
+      <td>The shapes of gamma and beta (if present) are not exactly the same, or the number of dimensions of either is not 1, or the axis length is not equal to the trailing axis size of x, or the types are not the same.</td>
     </tr>
     <tr>
-      <td>The dimensions of gamma do not match the dimensions of x to be normalized, or the dimensions of rstdOut do not match the dimensions of x not to be normalized, or the axis length of rstdOut corresponding to the normalized dimensions of x is not 1.</td>
+      <td>The dimension of gamma and the dimension of x that requires norm are not the same, or the dimension of rstdOut and the dimension of x that does not require norm are not the same, or the axis length of rstdOut corresponding to the normalization dimension of x is not 1.</td>
     </tr>
     <tr>
-      <td>scaleAlg is not 0 or 1, or roundMode is not one of {"rint", "floor", "round"}.</td>
+      <td>scaleAlg is not 0 or 1, or roundMode does not belong to {"rint", "floor", "round"}.</td>
     </tr>
     <tr>
       <td>When dstType is FP8, roundMode is not "rint".</td>
     </tr>
     <tr>
-      <td>When dstType is fp4, scaleAlg is not 0, or the size of the last axis of input x is not divisible by 2.</td>
+      <td>When dstType is fp4, scaleAlg is not 0, or the trailing axis of input x is not divisible by 2.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of mxscaleOut is not equal to the number of dimensions of input x + 1, or the axis length does not comply with Constraints.</td>
+      <td>The number of dimensions of mxscaleOut is not equal to the number of dimensions of input x plus 1, or the axis length does not comply with Constraints.</td>
     </tr>
   </tbody></table>
 
@@ -342,22 +342,22 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the Device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the Device, obtained by calling the first-phase API aclnnRmsNormDynamicMxQuantGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnRmsNormDynamicMxQuantGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Op executor that contains the operator computation flow.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream where the task is executed.</td>
+      <td>Specifies the Stream for executing the task.</td>
     </tr>
   </tbody>
   </table>
@@ -367,6 +367,9 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- The rank of x is 1-7. gamma and optional beta are one-dimensional, with a length equal to the trailing axis length of x.
+- When the trailing axis of x is empty, yOut and mxscaleOut are empty, and the enabled rstdOut is NaN. When an empty dimension exists outside the trailing axis, there is no valid output data.
 
 - **Boundary Value Scenario Description**
   - When the input is Inf: 1) output yOut is 0; 2) output mxscaleOut is 255, and the fill value of even pads is 0; 3) output rstdOut is 0.
@@ -381,7 +384,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
   <!-- npu="950" id7 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    | `x` Data Type | `gamma` Data Type | `beta` Data Type | `yOut` Data Type | `mxscaleOut` Data Type | `rstdOut` Data Type |
+    | `x` data type | `gamma` Data Type | `beta` Data Type | `yOut` Data Type | `mxscaleOut` Data Type | `rstdOut` Data Type |
     | ----------- | -------------- | ------------- | -------------- | ------------------- | ---------------- |
     | FLOAT16     | FLOAT16        | FLOAT16       | FLOAT4_E2M1    | FLOAT8_E8M0         | FLOAT32          |
     | FLOAT16     | FLOAT16        | FLOAT16       | FLOAT4_E1M2    | FLOAT8_E8M0         | FLOAT32          |
@@ -403,7 +406,7 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
 
 - The shape constraints of mxscaleOut are as follows:
   - rank(mxscaleOut) = rank(x) + 1.
-  - mxscaleOut.shape[-2] = (ceil(x.shape[-1] / 32) + 2 - 1) / 2.
+  - mxscaleOut.shape[-2] = ceil(ceil(x.shape[-1] / 32) / 2).
   - mxscaleOut.shape[-1] = 2.
   - Other dimensions are consistent with input x.
 
@@ -413,30 +416,27 @@ aclnnStatus aclnnRmsNormDynamicMxQuant(
 - Deterministic computation:
   - aclnnRmsNormDynamicMxQuant defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-For a default installation of the `custom_nn` package built from this repository, save the example as `test_aclnn_rms_norm_dynamic_mx_quant.cpp` and set `CANN_INSTALL_DIR` to the CANN installation directory. If you installed the package with `--install-path`, set `VENDOR_OPP_PATH` to `<install-path>/vendors/custom_nn` and source its `bin/set_env.bash` before compiling.
+When using a self-built operator package, save the following code as `test_aclnn_rms_norm_dynamic_mx_quant.cpp`. After configuring the CANN environment, set `VENDOR_OPP_PATH` to the installation directory of the custom operator package, load the environment configuration of the package, and compile and run:
 
 ```bash
-CANN_INSTALL_DIR=/path/to/Ascend/cann
-source "${CANN_INSTALL_DIR}/set_env.sh"
-VENDOR_OPP_PATH="${ASCEND_OPP_PATH}/vendors/custom_nn"
+export VENDOR_OPP_PATH="${ASCEND_HOME_PATH}/vendors/custom_nn"
+source "${VENDOR_OPP_PATH}/bin/set_env.bash"
 g++ -std=c++11 test_aclnn_rms_norm_dynamic_mx_quant.cpp \
     -I"${VENDOR_OPP_PATH}/op_api/include" -I"${ASCEND_HOME_PATH}/include" \
     -I"${ASCEND_HOME_PATH}/include/aclnnop" \
     -L"${VENDOR_OPP_PATH}/op_api/lib" -L"${ASCEND_HOME_PATH}/lib64" \
-    -Wl,-rpath,"${VENDOR_OPP_PATH}/op_api/lib" \
-    -lcust_opapi -lacl_rt -lnnopbase -o test_aclnn_rms_norm_dynamic_mx_quant
+    -lcust_opapi -lascendcl -lnnopbase -o test_aclnn_rms_norm_dynamic_mx_quant
 ./test_aclnn_rms_norm_dynamic_mx_quant
 ```
 
-```Cpp
+```cpp
 #include <iostream>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <vector>
 #include <cmath>
 #include "acl/acl.h"
@@ -479,20 +479,20 @@ template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
                     aclDataType dataType, aclTensor** tensor) {
   auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate memory on the device.
+  // Call aclrtMalloc to allocate device-side memory
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy host data to the device memory.
+  // Call aclrtMemcpy to copy host-side data to device-side memory
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-  // Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
     strides[i] = shape[i + 1] * strides[i + 1];
   }
 
-  // Call the aclCreateTensor API to create an aclTensor.
+  // Call aclCreateTensor to create aclTensor
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
   CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed\n"); return 1);
@@ -530,28 +530,14 @@ bool CheckOutputs(const std::vector<uint8_t>& y, const std::vector<uint8_t>& mxs
     return true;
 }
 
-aclError WaitForStream(aclrtStream stream)
-{
-    const auto syncRet = aclrtSynchronizeStream(stream);
-    if (syncRet != ACL_SUCCESS) {
-        const auto abortRet = aclrtStreamAbort(stream);
-        if (abortRet != ACL_SUCCESS) {
-            // The stream may still use the buffers. Exit this standalone sample without running their deleters.
-            std::fprintf(stderr, "Stream synchronization and abort failed. ERROR: %d, %d\n", syncRet, abortRet);
-            std::_Exit(EXIT_FAILURE);
-        }
-    }
-    return syncRet;
-}
-
 int main() {
-  // 1. (Boilerplate) Initialize the device and stream. For details, see the acl API reference.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+  // Fill in deviceId based on your actual device
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-  // 2. Construct the input and output. The construction must be customized based on the API.
+  // 2. Construct input and output. Custom construction is required based on the API.
   std::vector<int64_t> xShape = {2, 64};
   std::vector<int64_t> gammaShape = {64};
   std::vector<int64_t> mxscaleShape = {2, 1, 2};  // CeilDiv(CeilDiv(64, 32), 2) = 1
@@ -594,6 +580,8 @@ int main() {
       }
   };
   auto releaseResources = [&]() {
+      // Finish any submitted work before freeing tensors or device memory.
+      checkCleanup("aclrtSynchronizeStream", aclrtSynchronizeStream(stream));
       freeDeviceAddr(workspaceAddr);
       destroyTensor(x);
       destroyTensor(gamma);
@@ -625,49 +613,47 @@ int main() {
 
   double epsilon = 1e-6;
   char roundMode[] = "rint";
-  constexpr int64_t ocpScaleAlg = 0;
-  constexpr auto dstType = aclDataType::ACL_FLOAT8_E4M3FN;
-  bool outputRstd = true;
+  bool outputRstd = true;  // Set to true to output a valid rstdOut
 
-  // Create the x aclTensor.
+  // Create x aclTensor
   ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
   CHECK_RET(ret == ACL_SUCCESS, releaseResources(); return ret);
-  // Create the gamma aclTensor.
+  // Create gamma aclTensor
   ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
   CHECK_RET(ret == ACL_SUCCESS, releaseResources(); return ret);
 
-  // Create the y aclTensor (FLOAT8_E4M3FN).
-  ret = CreateAclTensor(yHostData, xShape, &yDeviceAddr, dstType, &y);
+  // Create y aclTensor (FLOAT8_E4M3FN)
+  ret = CreateAclTensor(yHostData, xShape, &yDeviceAddr, aclDataType::ACL_FLOAT8_E4M3FN, &y);
   CHECK_RET(ret == ACL_SUCCESS, releaseResources(); return ret);
-  // Create the mxscale aclTensor (FLOAT8_E8M0).
+  // Create mxscale aclTensor (FLOAT8_E8M0)
   ret = CreateAclTensor(mxscaleHostData, mxscaleShape, &mxscaleDeviceAddr, aclDataType::ACL_FLOAT8_E8M0, &mxscale);
   CHECK_RET(ret == ACL_SUCCESS, releaseResources(); return ret);
-  // Create the rstd aclTensor.
+  // Create rstd aclTensor
   ret = CreateAclTensor(rstdHostData, rstdShape, &rstdDeviceAddr, aclDataType::ACL_FLOAT, &rstd);
   CHECK_RET(ret == ACL_SUCCESS, releaseResources(); return ret);
 
-  // 3. Call the CANN operator library API.
+  // 3. Call the CANN operator library API
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
-  // Call the first-phase API of aclnnRmsNormDynamicMxQuant.
+  // Call the first-phase API of aclnnRmsNormDynamicMxQuant
   ret = aclnnRmsNormDynamicMxQuantGetWorkspaceSize(
-      x, gamma, nullptr, epsilon, ocpScaleAlg, roundMode, dstType, outputRstd, y, mxscale, rstd, &workspaceSize, &executor);
+      x, gamma, nullptr, epsilon, 0, roundMode, 36, outputRstd, y, mxscale, rstd, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS,
       LOG_PRINT("aclnnRmsNormDynamicMxQuantGetWorkspaceSize failed. ERROR: %d\n", ret); releaseResources(); return ret);
-  // Allocate device memory according to the workspaceSize computed by the first-phase API.
+  // Allocate device memory based on the workspaceSize computed by the first-phase API
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); releaseResources(); return ret);
   }
-  // Call the second-phase API of aclnnRmsNormDynamicMxQuant.
+  // Call the second-phase API of aclnnRmsNormDynamicMxQuant
   ret = aclnnRmsNormDynamicMxQuant(workspaceAddr, workspaceSize, executor, stream);
-  // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
-  const auto syncRet = WaitForStream(stream);
   CHECK_RET(ret == ACL_SUCCESS,
       LOG_PRINT("aclnnRmsNormDynamicMxQuant failed. ERROR: %d\n", ret); releaseResources(); return ret);
-  CHECK_RET(syncRet == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", syncRet); releaseResources(); return syncRet);
+  // 4. (Boilerplate) Synchronously wait for the task to finish
+  ret = aclrtSynchronizeStream(stream);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); releaseResources(); return ret);
 
-  // 5. Copy the outputs to the host and check their values.
+  // 5. Obtain and check the output
   std::vector<uint8_t> yRet(xShapeSize, 0);
   std::vector<uint8_t> mxscaleRet(mxscaleShapeSize, 0);
   std::vector<float> rstdRet(rstdShapeSize, 0);

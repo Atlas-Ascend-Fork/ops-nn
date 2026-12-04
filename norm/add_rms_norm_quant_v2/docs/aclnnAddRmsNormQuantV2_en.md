@@ -1,6 +1,6 @@
 # aclnnAddRmsNormQuantV2
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T19:53:34.842Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:32:34.515Z pushedAt=2026-11-25T07:56:35.606Z nl=2 -->
 
 ## Applicable Products
 
@@ -61,11 +61,11 @@
     y2Out=round((y*scales2)+zero\_points2)
     $$
 
-  > **NOTE**: `rmsNormOut` is the RmsNorm normalization result (excluding beta). `betaOptional` and `rmsNormOut` are independent of each other and can be used in any combination.
+  > **Note**: `rmsNormOut` is the RmsNorm normalization result (excluding beta). For valid combinations of `betaOptional`, `xOut`, and `rmsNormOut`, see [Constraints](#constraints).
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnAddRmsNormQuantV2GetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the computation process. Then call the "aclnnAddRmsNormQuantV2" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnAddRmsNormQuantV2GetWorkspaceSize" API to obtain the workspace size required for the calculation and the executor that includes the operator calculation process. Then call the "aclnnAddRmsNormQuantV2" API to execute the calculation.
 
 ```Cpp
 aclnnStatus aclnnAddRmsNormQuantV2GetWorkspaceSize(
@@ -125,8 +125,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>x1 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to `x1` in the formula.</td>
-      <td>Supports null Tensor.</td>
+      <td>Indicates the source data tensor during the standardization process. Corresponds to `x1` in the formula.</td>
+      <td>Supports an empty Tensor.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -135,8 +135,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>x2 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Source data tensor in the normalization process. Corresponds to `x2` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>shape and data type remain consistent with `x1`.</li></ul></td>
+      <td>Indicates the source data tensor during the standardization process. Corresponds to `x2` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>The shape and data type remain consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -145,8 +145,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>gamma (const aclTensor*)</td>
       <td>Input</td>
-      <td>Weight tensor in the normalization. Corresponds to `g` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>shape remains consistent with the dimensions of `x1` that require norm (layer normalization), and the data type remains consistent with `x1`.</li></ul></td>
+      <td>Indicates the weight tensor during the standardization process. Corresponds to `g` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>The shape remains consistent with the dimension of `x1` that requires norm (layer normalization). For other supported shapes and applicable use cases, see <a href="#constraints">Constraints</a>.</li><li>The data type remains consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -155,8 +155,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>scales1 (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the scales tensor used to obtain y1Out in quantization, corresponding to `scales1` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>The shape remains consistent with `gamma`.</li></ul></td>
+      <td>Indicates the scales tensor used to obtain y1Out during the quantization process. Corresponds to `scales1` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>The shape remains consistent with `gamma`, or is [1]. For specific applicable use cases, see <a href="#constraints">Constraints</a>.</li><li>When the value of the `divMode` parameter is True, the value of this parameter cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -165,8 +165,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>scales2Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Scales tensor used to obtain y2Out in quantization. Corresponds to `scales2` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>Optional parameter, supports passing in a null pointer. Shape and data type remain consistent with `scales1`. For combined constraints with `zeroPoints2Optional`, see <a href="#constraints">Constraints</a>.</li><li>When `divMode` is set to True, the value of this parameter cannot be 0.</li></ul></td>
+      <td>Indicates the scales tensor used to obtain y2Out during the quantization process. Corresponds to `scales2` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>Optional parameter. Supports passing a null pointer. The shape remains consistent with `scales1`. For the data type relationship and the combination constraint with `zeroPoints2Optional`, see <a href="#constraints">Constraints</a>.</li><li>When the value of the `divMode` parameter is True, the value of this parameter cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -175,9 +175,9 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>zeroPoints1Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the offset tensor used to obtain y1Out during quantization. Corresponds to `zero_points1` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>Optional parameter, supports passing in a null pointer. shape remains consistent with `scales1`.</li></ul></td>
-      <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
+      <td>Indicates the offset tensor used to obtain y1Out during the quantization process. Corresponds to `zero_points1` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>Optional parameter. Supports passing a null pointer. The shape remains consistent with `scales1`.</li></ul></td>
+      <td>INT8, INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -185,8 +185,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>zeroPoints2Optional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Indicates the offset tensor used to obtain y2Out during quantization. Corresponds to `zero_points2` in the formula.</td>
-      <td><ul><li>Null tensors are supported.</li><li>Optional parameter. Null pointers are supported. The shape must remain consistent with `scales1`, and the data type must remain consistent with `zeroPoints1Optional`. For combination constraints with `scales2Optional`, see <a href="#constraints">Constraints</a>.</li></ul></td>
+      <td>Indicates the offset tensor used to obtain y2Out during the quantization process. Corresponds to `zero_points2` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>Optional parameter. Supports passing a null pointer. The shape remains consistent with `scales1`. For the data type relationship and the combination constraint with `scales2Optional`, see <a href="#constraints">Constraints</a>.</li></ul></td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -195,8 +195,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>betaOptional (const aclTensor*)</td>
       <td>Input</td>
-      <td>Bias term in normalization. Corresponds to `beta` in the formula.</td>
-      <td><ul><li>Null tensors are supported.</li><li>Optional parameter. Null pointers are supported.</li><li>The shape and data type must remain consistent with `gamma`.</li></ul></td>
+      <td>Indicates the bias term during the standardization process. Corresponds to `beta` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>Optional parameter. Supports passing a null pointer.</li><li>The shape and data type need to remain consistent with `gamma`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -205,7 +205,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>axis (int64_t)</td>
       <td>Input</td>
-      <td>Indicates the elewise axis to quantize. Other axes are broadcast. The specified axis cannot exceed the number of dimensions of input `x1`. Currently only -1 is supported. Other values have no effect.</td>
+      <td>Indicates the elementwise axis that requires quantization. Other axes perform broadcast. The specified axis cannot exceed the number of dimensions of the input `x1`. Currently only -1 is supported. Passing other values has no effect.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -215,7 +215,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>eps in the formula, used to prevent division-by-zero errors. The data type is double. A small positive number is recommended.</td>
+      <td>The input eps in the formula, used to prevent division-by-zero errors. The data type is double. It is recommended to pass a small positive number.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>divMode (bool)</td>
       <td>Input</td>
-      <td>Parameter that determines whether the quantization formula uses division. The data type is bool.</td>
+      <td>The parameter in the formula that determines whether the quantization formula uses division. The data type is bool.</td>
       <td>Supports True and False.</td>
       <td>-</td>
       <td>-</td>
@@ -235,8 +235,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>y1Out (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the quantization output tensor, corresponding to `y1Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>The shape is consistent with that of input `x1`/`x2`.</li></ul></td>
+      <td>Indicates the quantization output Tensor. Corresponds to `y1Out` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>The shape is consistent with the input `x1`/`x2`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
@@ -245,18 +245,18 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>y2Out (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the quantization output tensor, corresponding to `y2Out` in the formula.</td>
-      <td><ul><li>Supports null tensor.</li><li>The shape and data type remain consistent with those of `y1Out`.</li></ul></td>
+      <td>Indicates the quantization output Tensor. Corresponds to `y2Out` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>The shape and data type remain consistent with `y1Out`.</li></ul></td>
       <td>INT8, HIFLOAT8, FLOAT8_E5M2, FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>xOut(aclTensor*)</td>
+      <td>xOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the sum of x1 and x2, corresponding to `x` in the formula.</td>
-      <td><ul><li>Supports empty Tensor.</li><li>The shape and data type remain consistent with `x1`.</li></ul></td>
+      <td>Indicates the sum of x1 and x2. Corresponds to `x` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>For whether passing a null pointer is allowed and the combination constraint with other parameters, see <a href="#constraints">Constraints</a>.</li><li>When non-null, the shape and data type remain consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -265,8 +265,8 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>rmsNormOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the result after RmsNorm (excluding beta), corresponding to `rmsNormOut` in the corresponding formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>Optional output. Supports passing in a null pointer. When a null pointer is passed in, rmsNormOut is not output.</li><li>The shape and data type remain consistent with `x1`.</li></ul></td>
+      <td>Indicates the result after RmsNorm (excluding beta). Corresponds to `rmsNormOut` in the formula.</td>
+      <td><ul><li>Supports an empty Tensor.</li><li>Optional output. Supports passing a null pointer. When a null pointer is passed, rmsNormOut is not output. For the combination constraint with other parameters, see <a href="#constraints">Constraints</a>.</li><li>When non-null, the shape and data type remain consistent with `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -275,7 +275,7 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device.</td>
+      <td>Returns the workspace size that needs to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -283,9 +283,9 @@ aclnnStatus aclnnAddRmsNormQuantV2(
       <td>-</td>
     </tr>
     <tr>
-      <td>executor(aclOpExecutor**)</td>
+      <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor containing the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator calculation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -297,21 +297,21 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 
   <!-- npu="310p" id7 -->
   - <term>Atlas inference products</term>:
-    - Data type:
+    - Data type (for specific combinations, see [Constraints](#constraints)):
       - Input parameters `x1`, `x2`, and `gamma`, and output parameters `xOut` and `rmsNormOut` only support FLOAT16.
-      - The input parameters `scales1` and `scales2Optional` only support FLOAT32.
-      - The optional parameters `zeroPoints1Optional` and `zeroPoints2Optional` only support INT32.
+      - The input parameter `scales1` supports FLOAT16 and FLOAT32. `scales2Optional` only supports FLOAT32.
+      - The optional parameter `zeroPoints1Optional` supports INT8 and INT32. `zeroPoints2Optional` only supports INT32.
       - Optional parameter `betaOptional` only supports FLOAT16.
       - The output parameters `y1Out` and `y2Out` only support INT8.
-    - Input parameter `divMode` on the native V2 path only supports True. When `xOut` is non-null, `rmsNormOut` is null, and other parameters meet the V1 fallback path constraints, passing in False is supported. The API falls back to the V1 path and runs in multiplication mode.
+    - The input parameter `divMode` only supports True in the native V2 path. When `xOut` is non-null, `rmsNormOut` is null, and other parameters meet the V1 fallback path constraints, the API supports passing in False. It falls back to the V1 path and executes in multiplication mode.
   <!-- end id7 -->
 
   <!-- npu="A3,910b" id8 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-    - Data types:
+    - Data type (for specific combinations, see [Constraints](#constraints)):
       - The input parameters `x1`, `x2`, and `gamma` and output parameters `xOut` and `rmsNormOut` only support FLOAT16 and BFLOAT16.
-      - The input parameters `scales1` and `scales2Optional` only support FLOAT32 and BFLOAT16.
-      - The optional parameters `zeroPoints1Optional` and `zeroPoints2Optional` only support INT32 and BFLOAT16.
+      - The input parameter `scales1` supports FLOAT16, FLOAT32, and BFLOAT16. `scales2Optional` supports FLOAT32 and BFLOAT16.
+      - The optional parameter `zeroPoints1Optional` supports INT8, INT32, and BFLOAT16. `zeroPoints2Optional` supports INT32 and BFLOAT16.
       - The optional parameter `betaOptional` only supports FLOAT16 and BFLOAT16.
       - The output parameters `y1Out` and `y2Out` only support INT8.
     - The input parameter `divMode` only supports True in the native V2 path. When `xOut` is non-null, `rmsNormOut` is null, and other parameters meet the V1 fallback path constraints, the API supports passing in False. It falls back to the V1 path and executes in multiplication mode.
@@ -339,12 +339,13 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>If a passed-in parameter is a required input, output, or required attribute, and is a null pointer.</td>
+      <td>If the passed parameter is a required input, output, or required attribute, and is a null pointer.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type of the input or output is not within the supported range.
+      <td>
+      The data type of the input or output is not within the supported range, the rank or dimension length exceeds the API limit, or the parameter combination is not supported by the current product.
       </td>
     </tr>
   </tbody></table>
@@ -368,22 +369,22 @@ aclnnStatus aclnnAddRmsNormQuantV2(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the Device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Size of the workspace allocated on the Device, obtained by the first-phase API aclnnAddRmsNormQuantV2GetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnAddRmsNormQuantV2GetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Executor of the op, containing the operator computation flow.</td>
+      <td>The op executor, which includes the operator calculation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for task execution.</td>
+      <td>The Stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
@@ -394,91 +395,116 @@ aclnnStatus aclnnAddRmsNormQuantV2(
 
 ## Constraints
 
+- This API receives specific Tensor shapes with rank 1-8. The `-1` and `[-2]` of dynamic shape/rank belong to the GE graph definition and must be concretized before calling this API. rank=0 scalars are not supported.
+- When `scales2Optional` and `zeroPoints2Optional` are both null pointers, the second-pass quantization is not enabled. `y2Out` must still satisfy the non-null, shape, and dtype constraints in the parameter table, but no valid quantization result is written. It should not be read as a valid output. In graph mode, the corresponding `y2` is a placeholder output with shape `[1]`.
+- Inputs marked as supporting non-contiguous in the parameter table are made contiguous by this API. Enabled outputs are written back to the view provided by the caller. For the layout convention of the GE graph path, see [Operator Description](../README.md).
+
+<!-- npu="950" id15 -->
+- For <term>Ascend 950PR&950DT products</term>, the RMS reduction covers the complete normalization tail axis corresponding to `gamma`. `axis=-1` does not restrict the reduction of a multi-dimensional `gamma` to the last dimension. Element value constraints (such as a non-zero scale in division quantization) are guaranteed by the caller. The API does not scan the Tensor element by element and return a dedicated parameter error code.
+<!-- end id15 -->
 - The size of each dimension in the shape of parameters `x1`, `x2`, `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, `betaOptional`, `y1Out`, `y2Out`, `xOut`, and `rmsNormOut` must not exceed the maximum INT32 value of 2147483647.
 
 <!-- npu="950" id13 -->
-- <term>Ascend 950PR&950DT products</term>: Supports passing in a null pointer for `scales2Optional` with `zeroPoints2Optional` non-null. In this case, `scales2` of the second quantization is processed as 1. That is, $y2Out=round(y+zero\_points2)$ holds regardless of whether `divMode` is True or False, and the shape of `y2Out` remains consistent with that of `x1`.
+- <term>Ascend 950PR&950DT products</term>: `xOut` is a required output and does not support passing a null pointer. If missing, `ACLNN_ERR_PARAM_NULLPTR` is returned. `rmsNormOut` is an optional output and supports passing a null pointer. Whether `rmsNormOut` is calculated is determined only by whether this output is requested.
+- <term>Ascend 950PR&950DT products</term>: support passing in a null pointer for `scales2Optional` while `zeroPoints2Optional` is non-null. In this case, `scales2` of the second quantization is processed as 1; that is, regardless of whether `divMode` is True or False, $y2Out=round(y+zero\_points2)$ always holds, and the shape of `y2Out` remains consistent with that of `x1`.
 <!-- end id13 -->
 
 <!-- npu="A3,910b,310p" id14 -->
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas inference products</term>: Do not support passing in only `zeroPoints2Optional` without `scales2Optional`. If `zeroPoints2Optional` is non-null, `scales2Optional` must also be non-null.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>Atlas inference products</term>: passing in only `zeroPoints2Optional` without `scales2Optional` is not supported; when `zeroPoints2Optional` is non-null, `scales2Optional` must also be non-null.
 <!-- end id14 -->
 
 <!-- npu="310p" id9 -->
-- <term>Atlas inference products</term>: The norm axis length of `x1`, `x2`, `y1Out`, `y2Out`, `xOut`, and `rmsNormOut`, and the length of `gamma`, `scales1`, `scales2Optional`, `zeroPoints1Optional`, `zeroPoints2Optional`, and `betaOptional` must be greater than or equal to 32 Bytes.
+- <term>Atlas inference products</term>: In the combination where the following quantization parameters have the same shape as `gamma`, the number of elements of `gamma` (that is, the product of the sizes of the dimensions of `x1` that require norm) must not be less than 32. The input does not support containing inf and NaN.
 <!-- end id9 -->
 
-- `betaOptional` and `rmsNormOut` are independent of each other:
+<!-- npu="A3,910b" id17 -->
+- <term>Atlas A2 products</term>, <term>Atlas A3 products</term>: The following parameter combinations are supported, where N indicates the size of the last dimension of `x1`:
+  - Single-element quantization parameter: the shape of `gamma` is [N] or [1, N]. `scales1` and `zeroPoints1Optional` are all mandatory with shape [1]. `scales2Optional` and `zeroPoints2Optional` are both null pointers. `divMode` is True. The output and bias must satisfy one of the following combinations:
+    - `betaOptional` is mandatory and its shape is consistent with `gamma`. `xOut` is mandatory. `rmsNormOut` is a null pointer.
+    - `betaOptional` and `xOut` are both null pointers. `rmsNormOut` is mandatory.
+
+    In the above two combinations, `y1Out` and `y2Out` are all mandatory. `y2Out` has no valid quantization result.
+  - Quantization parameter with the same shape as `gamma`: the shape of `gamma` is consistent with the dimension of `x1` that requires norm. The shape of `scales1` is consistent with `gamma`. `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are optional. When non-null, their shape is consistent with `scales1`. `betaOptional` is optional. When non-null, its shape is consistent with `gamma`. `divMode` supports True and False. `y1Out`, `y2Out`, and `xOut` are all mandatory. `rmsNormOut` is a null pointer. When `scales2Optional` is non-null, `y2Out` is a valid quantization result. Otherwise, `y2Out` has no valid quantization result.
+<!-- end id17 -->
+
+<!-- npu="310p" id18 -->
+- <term>Atlas inference products</term>: The combination where the quantization parameter has the same shape as `gamma` is supported: the shape of `gamma` is consistent with the dimension of `x1` that requires norm. The shape of `scales1` is consistent with `gamma`. `scales2Optional`, `zeroPoints1Optional`, and `zeroPoints2Optional` are optional. When non-null, their shape is consistent with `scales1`. `betaOptional` is optional. When non-null, its shape is consistent with `gamma`. `divMode` supports True and False. `y1Out`, `y2Out`, and `xOut` are all mandatory. `rmsNormOut` is a null pointer. When `scales2Optional` is non-null, `y2Out` is a valid quantization result. Otherwise, `y2Out` has no valid quantization result.
+<!-- end id18 -->
+
+<!-- npu="950" id16 -->
+- On <term>Ascend 950PR&950DT products</term>, `betaOptional` and `rmsNormOut` are independent of each other:
   - When `rmsNormOut` is output, `betaOptional` can be present or absent.
   - When `rmsNormOut` is not output (a null pointer is passed in), `betaOptional` can still be present or absent.
   - The computation result of `rmsNormOut` is $\frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * g_i$, excluding the beta computation.
+<!-- end id16 -->
 
 - Data format description:
 
   It is recommended to use the ND format for all input and output tensors. Other data formats are converted to the ND format by the framework by default for processing.
 
-- Supported data types for each product model:
+- The supported data type combinations for each product model are as follows. The data types listed in the table are all the types passed when calling the API. Types separated by "," in the same cell can be selected arbitrarily, but each parameter must satisfy the combination in the same row. For parameters that allow passing a null pointer, the data type is checked only when non-null.
 
   <!-- npu="A3,910b" id10 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
     | - | - | - | - | - | - | - | - | - | - | - | - |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
   <!-- end id10 -->
 
   <!-- npu="310p" id11 -->
   - <term>Atlas inference products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
     | - | - | - | - | - | - | - | - | - | - | - | - |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
   <!-- end id11 -->
 
   <!-- npu="950" id12 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    | x1 Data Type | x2 Data Type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
+    | x1 data type | x2 data type | Gamma Data Type | scales1 Data Type | scales2Optional Data Type | zeroPoints1Optional Data Type | zeroPoints2Optional Data Type | betaOptional Data Type | y1Out Data Type | y2Out Data Type | xOut Data Type | rmsNormOut Data Type |
     | - | - | - | - | - | - | - | - | - | - | - | - |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
     | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | INT8 | INT8 | FLOAT32 | FLOAT32 |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | HIFLOAT8 | HIFLOAT8 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | BFLOAT16 | HIFLOAT8 | HIFLOAT8 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | INT8 | INT8 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | HIFLOAT8 | HIFLOAT8 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | BFLOAT16 | HIFLOAT8 | HIFLOAT8 | BFLOAT16 | BFLOAT16 |
     | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | HIFLOAT8 | HIFLOAT8 | FLOAT32 | FLOAT32 |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | HIFLOAT8 | HIFLOAT8 | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | HIFLOAT8 | HIFLOAT8 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | HIFLOAT8 | HIFLOAT8 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | HIFLOAT8 | HIFLOAT8 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | BFLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | HIFLOAT8 | HIFLOAT8 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | HIFLOAT8 | HIFLOAT8 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | BFLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | BFLOAT16 | BFLOAT16 |
     | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT32 | FLOAT32 |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | INT32 | INT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E5M2 | FLOAT8_E5M2 | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | INT8, INT32 | INT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
     | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT32 | FLOAT32 |
     | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
     | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
-    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
-    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
+    | FLOAT16 | FLOAT16 | FLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | FLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | FLOAT16 | FLOAT16 |
+    | BFLOAT16 | BFLOAT16 | BFLOAT16 | FLOAT16, FLOAT32 | FLOAT32 | FLOAT32 | FLOAT32 | BFLOAT16 | FLOAT8_E4M3FN | FLOAT8_E4M3FN | BFLOAT16 | BFLOAT16 |
 
-    The data types of `x1`, `x2`, `gamma`, non-null `betaOptional`, `xOut`, and non-null `rmsNormOut` must be the same; the data types of `scales1` and non-null `scales2Optional` must be the same; when `zeroPoints1Optional` and `zeroPoints2Optional` are both non-null, their data types must be the same; the data types of `y1Out` and `y2Out` must be the same. The data type combinations of quantization parameters must follow those in the table.
+    The data types of `x1`, `x2`, `gamma`, non-null `betaOptional`, `xOut`, and non-null `rmsNormOut` must be consistent. The data types of `y1Out` and `y2Out` must be consistent. The data type combination of the two-pass quantization parameters is based on the combination in the same row of the table. `zeroPoints2Optional` does not support INT8.
   <!-- end id12 -->
 
 - Deterministic computation:
   - aclnnAddRmsNormQuantV2 defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -526,21 +552,21 @@ int CreateAclTensor(
     aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy host data to device memory.
+    // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate strides of the contiguous tensor.
+    // Calculate the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Call aclCreateTensor to create an aclTensor.
+    // Call the aclCreateTensor API to create aclTensor.
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
@@ -549,14 +575,14 @@ int CreateAclTensor(
 
 int main()
 {
-    // 1. (Boilerplate) Device/stream initialization. For details, see the acl API manual.
-    // Set deviceId based on the actual device.
+    // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
+    // Fill in deviceId according to your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Handle check as required.
+    // Handle check according to your needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct the inputs and outputs. Customize the construction based on the API.
+    // 2. Construct inputs and outputs. Custom construction is needed based on the API.
     std::vector<int64_t> xShape = {64, 32};
     std::vector<int64_t> gammaShape = {32};
     std::vector<int64_t> yShape = {64, 32};
@@ -595,38 +621,38 @@ int main()
     float epsilon = 1e-6;
     int64_t axis = -1;
     bool divMode = true;
-    // Create x1 aclTensor
+    // Create the x1 aclTensor.
     ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create x2 aclTensor
+    // Create the x2 aclTensor.
     ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create gamma aclTensor
+    // Create the gamma aclTensor.
     ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create beta aclTensor
+    // Create the beta aclTensor.
     ret = CreateAclTensor(betaHostData, gammaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT16, &beta);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create scales1 aclTensor
+    // Create the scales1 aclTensor.
     ret = CreateAclTensor(scales1HostData, gammaShape, &scales1DeviceAddr, aclDataType::ACL_FLOAT, &scales1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create zeroPoints1 aclTensor
+    // Create the zeroPoints1 aclTensor.
     ret =
         CreateAclTensor(zeroPoints1HostData, gammaShape, &zeroPoints1DeviceAddr, aclDataType::ACL_INT32, &zeroPoints1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create y1 aclTensor
+    // Create the y1 aclTensor.
     ret = CreateAclTensor(y1HostData, yShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create y2 aclTensor
+    // Create the y2 aclTensor.
     ret = CreateAclTensor(y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // Create x aclTensor
+    // Create the x aclTensor.
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the rmsNormOut aclTensor.
     ret = CreateAclTensor(rmsNormOutHostData, xShape, &rmsNormOutDeviceAddr, aclDataType::ACL_FLOAT16, &rmsNormOut);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 3. Call the CANN operator library API. Replace it with the specific API.
+    // 3. Call the CANN operator library API. Modify it to the specific API.
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // Call the first-phase API of aclnnAddRmsNormQuantV2.
@@ -635,7 +661,7 @@ int main()
         &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantV2GetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
-    // Allocate device memory using the workspaceSize calculated by the first-phase API.
+    // Allocate device memory according to the workspaceSize calculated by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
@@ -644,10 +670,10 @@ int main()
     // Call the second-phase API of aclnnAddRmsNormQuantV2.
     ret = aclnnAddRmsNormQuantV2(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantV2 failed. ERROR: %d\n", ret); return ret);
-    // 4. (Boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (Boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
-    // 5. Obtain the output value and copy the result from device memory to the host side. Modify the code based on the specific API definition.
+    // 5. Obtain the output value and copy the result on device-side memory to the host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(yShape);
     std::vector<int8_t> resultData(size, 0);
     ret = aclrtMemcpy(
@@ -658,7 +684,7 @@ int main()
         LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor and aclScalar. Modify the code based on the specific API definition.
+    // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
     aclDestroyTensor(x1);
     aclDestroyTensor(x2);
     aclDestroyTensor(gamma);
@@ -670,7 +696,7 @@ int main()
     aclDestroyTensor(x);
     aclDestroyTensor(rmsNormOut);
 
-    // 7. Release device resources. Modify the code based on the specific API definition.
+    // 7. Release device resources. Modify it based on the specific API definition.
     aclrtFree(x1DeviceAddr);
     aclrtFree(x2DeviceAddr);
     aclrtFree(gammaDeviceAddr);

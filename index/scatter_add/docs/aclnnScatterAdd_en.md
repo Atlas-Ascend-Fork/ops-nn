@@ -1,6 +1,6 @@
 # aclnnScatterAdd
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T16:50:59.270Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:02:27.697Z pushedAt=2026-11-25T07:56:35.363Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,9 +25,9 @@
 
 ## Function
 
-- Description: Fills values from the src tensor into the self tensor element by element according to the specified dimension and the positional relationships in the index tensor. If more than one src value is filled into the same position of self, these values are accumulated at that position.
+- Description: Fills the values in the src tensor into the self tensor one by one according to the specified axis direction and the positional relationship in the index tensor. If more than one src value is filled into the same position of self, these values are accumulated at that position.
 
-  Example:
+  Use case:
   For a 3D tensor, self is updated according to the following rules:
 
   ```text
@@ -39,8 +39,8 @@
   The following requirements must be met during computation:
   - self, index, and src must have the same number of dimensions.
   - For each dimension d, index.size(d) <= src.size(d).
-  - For each dimension d where d != dim, index.size(d) <= self.size(d).
-  - dim ranges from [-self.dim(), self.dim() - 1].
+  - For each dimension d, if d != dim, index.size(d) <= self.size(d).
+  - The value range of dim is [-self.dim(), self.dim() - 1].
 
 - Example:
 
@@ -49,7 +49,7 @@
   source tensor $src = \begin{bmatrix} [10&11&12] \\ [13&14&15] \end{bmatrix}$,
   output tensor $output = \begin{bmatrix} [11&14&14] \\ [31&20&6] \\ [7&8&9] \end{bmatrix}$
 
-  dim = 1 indicates that scatter_add accumulates values along the columns of the tensor based on $index$.
+  dim = 1 indicates that scatter_add accumulates on the columns of the tensor according to $index$.
 
   $output[0][0] = self[0][0] + src[0][0]$ = 1 + 10,
 
@@ -69,11 +69,11 @@
 
   $output[2][2] = self[2][2]$ = 9.
 
-  Here, the Number of Dimensions of $self$, $index$, and $src$ are all 2. Each dimension size {2, 3} of $index$ is not greater than the corresponding dimension size {2, 3} of $src$. In the dimension where dim != 1 (dim = 0), the dimension size {2} of $index$ is not greater than the corresponding dimension size {3} of $self$. The maximum value {2} in $index$ is less than the size {3} of $self$ in the dim = 1 dimension.
+  Here, the number of dimensions of $self$, $index$, and $src$ is 2. Each dimension size {2, 3} of $index$ is not greater than the corresponding dimension size {2, 3} of $src$. On the dimension where dim != 1 (dim = 0), the dimension size {2} of $index$ is not greater than the corresponding dimension size {3} of $self$. The maximum value {2} in $index$ is less than the size {3} of $self$ on the dim = 1 dimension.
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnScatterAddGetWorkspaceSize" first to obtain the workspace size required for computation and the executor containing the operator computation process, and then call "aclnnScatterAdd" to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnScatterAddGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that includes the operator computation process, and then call the "aclnnScatterAdd" API to execute the computation.
 
 ```Cpp
 aclnnStatus aclnnScatterAddGetWorkspaceSize(
@@ -123,8 +123,8 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>self (aclTensor*)</td>
         <td>Input</td>
-        <td>Input self in the formula. The target tensor of the scatter operation.</td>
-        <td>The number of dimensions must be the same as that of index and src.<br>The data type must be the same as that of src.</td>
+        <td>The input self in the formula, the target tensor of scatter.</td>
+        <td>The number of dimensions must be consistent with index and src.<br>The data type is consistent with the data type of src.</td>
         <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>0-8</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>dim (int64_t)</td>
         <td>Input</td>
-        <td>Input dim in the formula.</td>
+        <td>The input dim in the formula.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -143,8 +143,8 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>index (aclTensor*)</td>
         <td>Input</td>
-        <td>Index input in the formula.</td>
-        <td>The number of dimensions must be the same as that of src.</td>
+        <td>The input index in the formula.</td>
+        <td>The number of dimensions must be consistent with src.</td>
         <td>INT32, INT64</td>
         <td>ND</td>
         <td>-</td>
@@ -153,27 +153,27 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>src (aclTensor*)</td>
         <td>Input</td>
-        <td>Input src in the formula, which is the source tensor.</td>
-        <td>The number of dimensions must be the same as that of index.<br>The data type must be the same as that of self.</td>
+        <td>The input src in the formula, the source tensor.</td>
+        <td>The number of dimensions must be consistent with index.<br>The data type is consistent with the data type of self.</td>
         <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>-</td>
-        <td>×</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>The output in the formula.</td>
-        <td>The shape must be the same as that of self.<br>The data type must be the same as the data type of self.</td>
+        <td>The shape must be consistent with self.<br>The data type is consistent with the data type of self.</td>
         <td>BFLOAT16, FLOAT16, FLOAT32, DOUBLE, INT64, INT32, INT16, INT8, UINT8, BOOL, COMPLEX64, COMPLEX128</td>
         <td>ND</td>
         <td>-</td>
-        <td>×</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>workspaceSize (uint64_t*)</td>
         <td>Output</td>
-        <td>Returns the workspace size to be allocated on the Device.</td>
+        <td>Returns the workspace size requested on the Device side.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the operator computation process.</td>
+        <td>Returns the op executor, which includes the operator computation process.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -213,12 +213,12 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>self, index, src, or out is a null pointer.</td>
+        <td>The passed self, index, src, or out is a null pointer.</td>
       </tr>
       <tr>
         <td rowspan="3">ACLNN_ERR_PARAM_INVALID</td>
         <td rowspan="3">161002</td>
-        <td>The data type of self, index, src, or out is not supported.</td>
+        <td>The data type of self, index, src, or out is not within the supported range.</td>
       </tr>
       <tr>
         <td>The shapes of self and out are inconsistent.</td>
@@ -247,22 +247,22 @@ aclnnStatus aclnnScatterAdd(
       <tr>
         <td>workspace</td>
         <td>Input</td>
-        <td>Workspace memory address applied for on the Device.</td>
+        <td>The workspace memory address requested on the Device side.</td>
       </tr>
       <tr>
         <td>workspaceSize</td>
         <td>Input</td>
-        <td>Workspace size applied for on the Device, obtained by the first-phase API aclnnScatterAddGetWorkspaceSize.</td>
+        <td>The workspace size requested on the Device side, obtained by the first-phase API aclnnScatterAddGetWorkspaceSize.</td>
       </tr>
       <tr>
         <td>executor</td>
         <td>Input</td>
-        <td>Op executor, containing the operator computation process.</td>
+        <td>The op executor, which includes the operator computation process.</td>
       </tr>
       <tr>
         <td>stream</td>
         <td>Input</td>
-        <td>Specifies the stream for task execution.</td>
+        <td>The Stream that specifies the task to execute.</td>
       </tr>
     </tbody></table>
 
@@ -282,9 +282,9 @@ Determinism description:
 
 <!-- end id8 -->
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -293,27 +293,27 @@ The following sample code is for reference only. For details about compilation a
 #include "aclnnop/aclnn_scatter_add.h"
 
 #define CHECK_RET(cond, return_expr) \
-do {                               \
-  if (!(cond)) {                   \
-    return_expr;                   \
-      }                                \
-    } while (0)
+  do {                               \
+    if (!(cond)) {                   \
+      return_expr;                   \
+    }                                \
+  } while (0)
 
 #define LOG_PRINT(message, ...)     \
-do {                              \
-  printf(message, ##__VA_ARGS__); \
-    } while (0)
+  do {                              \
+    printf(message, ##__VA_ARGS__); \
+  } while (0)
 
 int64_t GetShapeSize(const std::vector<int64_t>& shape) {
-int64_t shapeSize = 1;
+  int64_t shapeSize = 1;
   for (auto i : shape) {
-  shapeSize *= i;
-    }
-  return shapeSize;
+    shapeSize *= i;
   }
+  return shapeSize;
+}
 
 int Init(int32_t deviceId, aclrtStream* stream) {
-// Boilerplate for resource initialization.
+  // Boilerplate: resource initialization.
   auto ret = aclInit(nullptr);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
   ret = aclrtSetDevice(deviceId);
@@ -321,40 +321,40 @@ int Init(int32_t deviceId, aclrtStream* stream) {
   ret = aclrtCreateStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
   return 0;
-  }
+}
 
 template <typename T>
 int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr,
-aclDataType dataType, aclTensor** tensor) {
-                    auto size = GetShapeSize(shape) * sizeof(T);
-  // Call aclrtMalloc to allocate device memory.
+                    aclDataType dataType, aclTensor** tensor) {
+  auto size = GetShapeSize(shape) * sizeof(T);
+  // Call aclrtMalloc to request Device-side memory.
   auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-  // Call aclrtMemcpy to copy host data to the device memory.
+  // Call aclrtMemcpy to copy host-side data to Device-side memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-// Calculate the strides of the contiguous tensor.
+  // Compute the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
   for (int64_t i = shape.size() - 2; i >= 0; i--) {
-  strides[i] = shape[i + 1] * strides[i + 1];
-    }
-
-// Call the aclCreateTensor API to create an aclTensor.
-  *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
-  shape.data(), shape.size(), *deviceAddr);
-                            return 0;
+    strides[i] = shape[i + 1] * strides[i + 1];
   }
 
+  // Call aclCreateTensor to create an aclTensor.
+  *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
+                            shape.data(), shape.size(), *deviceAddr);
+  return 0;
+}
+
 int main() {
-// 1. (Boilerplate) Initialize the device/stream. For details, see the acl API documentation.
-  // Set deviceId based on the actual device.
+  // 1. (Boilerplate) Initialize the device/stream. See the acl API manual.
+  // Fill in the deviceId based on your actual device.
   int32_t deviceId = 0;
   aclrtStream stream;
   auto ret = Init(deviceId, &stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-// 2. Construct the input and output. Perform custom construction based on the API definition.
+  // 2. Construct the input and output. Customize the construction based on the API.
   std::vector<int64_t> selfShape = {4, 4};
   std::vector<int64_t> indexShape = {3, 4};
   std::vector<int64_t> srcShape = {4, 4};
@@ -385,53 +385,51 @@ int main() {
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-// 3. Call the CANN operator library API. Replace it with the actual API name.
+  // 3. Call the CANN operator library API. Replace with the specific API name.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnScatterAdd.
   ret = aclnnScatterAddGetWorkspaceSize(self, dim, index, src, out, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnScatterAddGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-  // Allocate device memory based on the workspaceSize calculated by the first-phase API.
+  // Request Device memory based on the workspaceSize computed by the first-phase API.
   void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
-  ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
+    ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
-    }
+  }
   // Call the second-phase API of aclnnScatterAdd.
   ret = aclnnScatterAdd(workspaceAddr, workspaceSize, executor, stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnScatterAdd failed. ERROR: %d\n", ret); return ret);
 
-// 4. (Boilerplate) Synchronize and wait until the task execution is complete.
+  // 4. (Boilerplate) Synchronize and wait for the task to finish.
   ret = aclrtSynchronizeStream(stream);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-// 5. Obtain the output values. Copy the result from device memory to host memory. Modify it as required by the API definition.
+  // 5. Obtain the output value. Copy the result from Device-side memory to the host side. Modify based on the specific API definition.
   auto size = GetShapeSize(outShape);
   std::vector<float> resultData(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
-  size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-                    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+                    size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
-  LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
-    }
+    LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
+  }
 
-// 6. Release the aclTensor and aclScalar. Modify it as required by the API definition.
+  // 6. Release aclTensor and aclScalar. Modify based on the specific API definition.
   aclDestroyTensor(self);
   aclDestroyTensor(index);
   aclDestroyTensor(src);
   aclDestroyTensor(out);
-  // 7. Release device resources. Modify it as required by the parameters in the API definition.
+  // 7. Release Device resources. Modify the parameters based on the specific API definition.
   aclrtFree(selfDeviceAddr);
   aclrtFree(indexDeviceAddr);
   aclrtFree(srcDeviceAddr);
   aclrtFree(outDeviceAddr);
   if (workspaceSize > 0) {
-  aclrtFree(workspaceAddr);
-    }
+    aclrtFree(workspaceAddr);
+  }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();
   return 0;
-  }
-
-```
+}

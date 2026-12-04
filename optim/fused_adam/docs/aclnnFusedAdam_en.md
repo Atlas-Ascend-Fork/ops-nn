@@ -1,6 +1,6 @@
 # aclnnFusedAdam
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:47:28.862Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:36:32.619Z pushedAt=2026-11-25T07:56:35.643Z nl=2 -->
 
 ## Applicable Products
 
@@ -8,19 +8,19 @@
 - <term>Ascend 950PR&950DT products</term>: Supported
 <!-- end id1 -->
 <!-- npu="A3" id2 -->
-- <term>Atlas A3 products</term>: Does not support
+- <term>Atlas A3 products</term>: Not supported
 <!-- end id2 -->
 <!-- npu="910b" id3 -->
-- <term>Atlas A2 products</term>: Does not support
+- <term>Atlas A2 products</term>: Not supported
 <!-- end id3 -->
 <!-- npu="310b" id4 -->
-- <term>Atlas 200I/500 A2 inference products</term>: Does not support
+- <term>Atlas 200I/500 A2 inference products</term>: Not supported
 <!-- end id4 -->
 <!-- npu="310p" id5 -->
-- <term>Atlas inference products</term>: Does not support
+- <term>Atlas inference products</term>: Not supported
 <!-- end id5 -->
 <!-- npu="910" id6 -->
-- <term>Atlas training products</term>: Does not support
+- <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
 ## Function
@@ -65,9 +65,9 @@ max\_v_{t-1} & \text{otherwise}
 \end{aligned}
 $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call "aclnnFusedAdamGetWorkspaceSize" first to obtain the workspace size required for computation and the executor that contains the operator's computation process, and then call "aclnnFusedAdam" to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call the "aclnnFusedAdamGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that includes the operator computation process. Then call the "aclnnFusedAdam" API to execute the computation.
 
 ```cpp
 aclnnStatus aclnnFusedAdamGetWorkspaceSize(
@@ -120,14 +120,14 @@ aclnnStatus aclnnFusedAdam(
         <th>Instruction</th>
         <th>Data Type</th>
         <th>Data Format</th>
-        <th>Dimension (shape)</th>
+        <th>Shape</th>
         <th>Non-contiguous Tensor</th>
       </tr></thead>
     <tbody>
       <tr>
         <td>paramsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support empty tensors.</li><li>List of weights to be calculated, θ in the formula.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>Weight list to be computed, which is θ in the formula.</li></ul></td>
         <td>-</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
@@ -137,7 +137,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>gradsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support empty tensors.</li><li>List of gradient data, g<sub>t</sub> in the formula. The gradient is updated only when the gradScale input is not empty.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>Gradient data list, which is g<sub>t</sub> in the formula. The gradient is updated only when the gradScale input is non-empty.</li></ul></td>
         <td>-</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
@@ -147,7 +147,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>expAvgsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support empty tensors.</li><li>First moment list, m in the formula.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>First-order momentum list, which is m in the formula.</li></ul></td>
         <td>-</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
@@ -157,7 +157,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>expAvgSqsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support empty tensor.</li><li>Second moment list (v in the formula), which cannot be negative.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>Second-order momentum list, which is v in the formula. It cannot be negative.</li></ul></td>
         <td>-</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
@@ -167,8 +167,8 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>maxExpAvgSqsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support empty tensors.</li><li>Saves the list of maximum second moments, and outputs the maximum value after comparison with the updated expAvgSqsRef.</li></ul></td>
-        <td>This parameter is required when amsgrad is true, and optional when amsgrad is false.</td>
+        <td><ul><li>Does not support empty tensors.</li><li>List that stores the maximum second-order moment. It is compared with the updated expAvgSqsRef and the maximum value is output.</li></ul></td>
+        <td>This parameter is mandatory when the amsgrad parameter is true, and optional when the amsgrad parameter is false.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>stateSteps (aclTensorList*)</td>
         <td>Input</td>
-        <td><ul><li>Empty tensors are not supported.</li><li>List of iteration counts, that is, t in the formula. The value must be greater than 0.</li></ul></td>
+        <td><ul><li>Does not support empty tensors.</li><li>Iteration count list, which is t in the formula. It must be greater than 0.</li></ul></td>
         <td>-</td>
         <td>INT64, FLOAT32</td>
         <td>ND</td>
@@ -187,8 +187,8 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>gradScaleOptional (aclTensor*)</td>
         <td>Input</td>
-        <td>Optional input, gradient scaling factor s.</td>
-        <td>When gradScaleOptional is not empty, the gradient is updated and output accordingly (overwriting the original gradient).</td>
+        <td>Optional input, the gradient scaling factor s.</td>
+        <td>When gradScaleOptional is non-empty, the gradient is updated and output accordingly (overwriting the original gradient).</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -197,8 +197,8 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>foundInfOptional (aclTensor*)</td>
         <td>Input</td>
-        <td>Optional input that indicates whether Inf/NaN occurs.</td>
-        <td>The update stops when foundInfOptional is not empty and its value equals 1.</td>
+        <td>Optional input that indicates whether Inf/NaN appears.</td>
+        <td>When foundInfOptional is non-empty and its value equals 1, the update stops.</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -207,7 +207,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>lr (double)</td>
         <td>Input</td>
-        <td>Learning rate, η in the formula.</td>
+        <td>Learning rate, which is η in the formula.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>weightDecay (double)</td>
         <td>Input</td>
-        <td>Weight decay coefficient, λ in the formula.</td>
+        <td>Weight decay coefficient, which is λ in the formula.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -257,8 +257,8 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>amsgrad (bool)</td>
         <td>Input</td>
-        <td>Variable indicating whether the AMSGrad update logic is enabled.</td>
-        <td>See Function</td>
+        <td>Variable that indicates whether to enable the AMSGrad update logic.</td>
+        <td>Refer to Function.</td>
         <td>BOOL</td>
         <td>-</td>
         <td>-</td>
@@ -268,7 +268,7 @@ aclnnStatus aclnnFusedAdam(
         <td>maximize (bool)</td>
         <td>Input</td>
         <td>Whether to maximize the parameters.</td>
-        <td>See Function</td>
+        <td>Refer to Function.</td>
         <td>BOOL</td>
         <td>-</td>
         <td>-</td>
@@ -287,7 +287,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>executor (aclOpExecutor**)</td>
         <td>Output</td>
-        <td>Returns the op executor, which contains the operator computation flow.</td>
+        <td>Returns the op executor, which includes the operator computation process.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -298,7 +298,7 @@ aclnnStatus aclnnFusedAdam(
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, refer to [aclnn return code](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -317,24 +317,21 @@ aclnnStatus aclnnFusedAdam(
       <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>When the passed-in paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or stateSteps is a null pointer.</td>
+      <td>When the passed paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or stateSteps is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
-      <td>When the data types of paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or maxExpAvgSqsRef are not within the supported range.</td>
+      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="4">161002</td>
+      <td>When the data type of paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or maxExpAvgSqsRef is not in the supported range.</td>
       </tr>
       <tr>
-      <td>When the data formats of paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or maxExpAvgSqsRef are not within the supported range.</td>
+      <td>When the data format of paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, or maxExpAvgSqsRef is not in the supported range.</td>
       </tr>
       <tr>
       <td>When the shapes of gradsRef, expAvgsRef, expAvgSqsRef, and paramsRef are inconsistent.</td>
       </tr>
       <tr>
-      <td>When amsgrad is true and the shapes of maxExpAvgSqsRef and paramsRef are inconsistent.</td>
-      </tr>
-      <tr>
-      <td>When the number of tensors in stateSteps is inconsistent with that of paramsRef.</td>
+      <td>When the number of tensors in stateSteps is inconsistent with that in paramsRef.</td>
       </tr>
     </tbody></table>
 
@@ -367,18 +364,18 @@ aclnnStatus aclnnFusedAdam(
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>op executor, which contains the operator computation flow.</td>
+      <td>Op executor, which includes the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Specifies the stream for task execution.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody></table>
 
 - **Return value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, refer to [aclnn return code](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
 
@@ -386,16 +383,16 @@ aclnnStatus aclnnFusedAdam(
 
 - In the input tensorLists paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef, the number of tensors must be consistent, and the tensors at the same index must have consistent shapes.
 
-- stateSteps is of the tensorList type and supports INT64 and FLOAT32. The number of tensors in it must be consistent with that of paramsRef, gradsRef, expAvgsRef, expAvgSqsRef, and maxExpAvgSqsRef. Each tensor contains at least one element. If the number of elements is greater than 1, the value of the 0th element is used as the value of stateSteps.
+- stateSteps is of the tensorList type and supports INT64 and FLOAT32. Its number of tensors must be consistent with that of paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef. When amsgrad is true, the number of tensors in maxExpAvgSqsRef must also be consistent with these tensorLists. Each stateSteps tensor has at least one element. If the number of elements is greater than 1, the value of the 0th element is used as the value of stateSteps.
 
 - When amsgrad is false, maxExpAvgSqsRef can be empty; when amsgrad is true, maxExpAvgSqsRef is required, and the number of tensors, and the shape and dtype of each tensor, must be consistent with paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef.
 
 - Deterministic computation:
   - aclnnFusedAdam defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, refer to [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include "acl/acl.h"
@@ -469,14 +466,14 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
 int main()
 {
-    // 1.(boilerplate) Device/stream initialization. See the ACL API manual.
-    // Set deviceId based on the actual device.
+    // 1. (boilerplate) Initialize device/stream. Refer to the acl API manual.
+    // Fill in deviceId according to your actual device.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
-    // Handle the check as needed.
+    // Handle check according to your needs.
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-    // 2. Construct inputs and outputs as required by the API.
+    // 2. Construct the input and output. Customize the construction according to the API.
     std::vector<float> paramsRefHostData1 = {1, 2, 3, 4, 5, 6, 7, 8};
     std::vector<float> gradsHostData1 = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8};
     std::vector<float> expavgsHostData1 = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8};
@@ -542,7 +539,7 @@ int main()
     ret = CreateAclTensor(maxexpavgsqsHostData1, inputShape1, &maxexpavgsqs1DeviceAddr, aclDataType::ACL_FLOAT,
                           &maxexpavgsqs1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(stepsHostData1, scalarShape, &steps1DeviceAddr, aclDataType::ACL_FLOAT, &steps1);
+    ret = CreateAclTensor(stepsHostData1, inputShape1, &steps1DeviceAddr, aclDataType::ACL_FLOAT, &steps1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     ret = CreateAclTensor(paramsRefHostData2, inputShape2, &paramsRef2DeviceAddr, aclDataType::ACL_FLOAT, &paramsRef2);
@@ -556,7 +553,7 @@ int main()
     ret = CreateAclTensor(maxexpavgsqsHostData2, inputShape2, &maxexpavgsqs2DeviceAddr, aclDataType::ACL_FLOAT,
                           &maxexpavgsqs2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(stepsHostData2, scalarShape, &steps2DeviceAddr, aclDataType::ACL_FLOAT, &steps2);
+    ret = CreateAclTensor(stepsHostData2, inputShape2, &steps2DeviceAddr, aclDataType::ACL_FLOAT, &steps2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     ret = CreateAclTensor(gradScaleOptionalHostData, scalarShape, &gradScaleOptionalDeviceAddr, aclDataType::ACL_FLOAT,
@@ -576,10 +573,10 @@ int main()
     aclTensorList* maxexpavgsqsList = aclCreateTensorList(maxexpavgsqsData.data(), maxexpavgsqsData.size());
     aclTensorList* stepsList = aclCreateTensorList(stepsListData.data(), stepsListData.size());
 
-    double lr = 0.001;
-    double beta1 = 0.9;
-    double beta2 = 0.999;
-    double weightDecay = 0.0;
+    double lr = 0.001f;
+    double beta1 = 0.9f;
+    double beta2 = 0.999f;
+    double weightDecay = 0.0f;
     double eps = 1e-8;
     bool amsgrad = true;
     bool maximize = false;
@@ -591,21 +588,21 @@ int main()
                                          stepsList, gradScaleOptional, foundInfOptional, lr, beta1, beta2, weightDecay,
                                          eps, amsgrad, maximize, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnFusedAdamGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
-    // Allocate device memory based on the workspaceSize computed by the first-phase API.
+    // Allocate device memory according to the workspaceSize calculated by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
-    // Call the second-phase API aclnnFusedAdam.
+    // Call the second-phase API aclnnXxx.
     ret = aclnnFusedAdam(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnFusedAdam failed. ERROR: %d\n", ret); return ret);
 
-    // 4.(boilerplate) Synchronize and wait for the task execution to complete.
+    // 4. (boilerplate) Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
-    // 5. Obtain the output value, and copy the result from the device side to the host side.
+    // 5. Obtain the output value and copy the result from the device memory to the host side.
     LOG_PRINT("====== Tensor 1-1 paramsRef1 results ======\n");
     PrintOutResult(inputShape1, &paramsRef1DeviceAddr);
     LOG_PRINT("====== Tensor 1-2 grads1 results ======\n");
@@ -628,7 +625,7 @@ int main()
     LOG_PRINT("====== Tensor 2-5 maxexpavgsqs2 results ======\n");
     PrintOutResult(inputShape2, &maxexpavgsqs2DeviceAddr);
 
-    // 6. Release the aclTensor.
+    // 6. Release aclTensor.
     aclDestroyTensorList(paramsRefList);
     aclDestroyTensorList(gradsList);
     aclDestroyTensorList(expavgsList);

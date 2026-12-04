@@ -1,5 +1,7 @@
 # aclnnThnnFusedGruCellBackward
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:41:12.537Z pushedAt=2026-11-25T07:56:35.677Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,16 +23,16 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API functions: Completes the fused backward gradient computation of a single time step of the GRU (Gated Recurrent Unit). The upstream gradient `gradHy (B, H)` and the `storage (B, 5H)` saved by the forward `_thnn_fused_gru_cell` (the five H-wide planes `[r, z, n, hx, hn]` are stored in order within a row) are taken as input, and a single fused kernel computes 5 gradient outputs. It is aligned with PyTorch `aten::_thnn_fused_gru_cell_backward`.
-- Computation formula:
+- API function: completes the fused backward gradient computation of a single GRU (gated recurrent unit) time step. It takes the upstream gradient `gradHy (B, H)` and the `storage (B, 5H)` saved by the forward `_thnn_fused_gru_cell` (stored inline in row-major order as five H-wide planes `[r, z, n, hx, hn]`), and computes five gradient outputs in a single kernel. It corresponds to PyTorch `aten::_thnn_fused_gru_cell_backward`.
+- Formula:
 
   For each batch row $b \in [0, B)$ and hidden column $j \in [0, H)$, split five planes from the `storage` row ($h = H$):
 
   $$r_{b,j} = \mathrm{storage}_{b,\ j},\quad z_{b,j} = \mathrm{storage}_{b,\ h+j},\quad n_{b,j} = \mathrm{storage}_{b,\ 2h+j},\quad hx_{b,j} = \mathrm{storage}_{b,\ 3h+j},\quad hn_{b,j} = \mathrm{storage}_{b,\ 4h+j}$$
 
-  Let $go_{b,j} = \mathrm{grad\_hy}_{b,j}$. The five gradient chains ($\sigma'(o)=o(1-o)$, $\tanh'(o)=1-o^2$):
+  Let $go_{b,j} = \mathrm{grad\_hy}_{b,j}$, five gradient chains ($\sigma'(o)=o(1-o)$, $\tanh'(o)=1-o^2$):
 
   $$\mathrm{gin}_{b,j} = go_{b,j} \cdot (1 - z_{b,j}) \cdot (1 - n_{b,j}^2) \tag{tanh\_backward}$$
 
@@ -42,7 +44,7 @@
 
   $$\mathrm{ghx}_{b,j} = go_{b,j} \cdot z_{b,j}$$
 
-  Output concatenation ($\big\|$ indicates concatenation along dim=1) and reduction:
+  Output concatenation ($\big\|$ denotes concatenation along dim=1) and reduction:
 
   $$\mathrm{grad\_input\_gates} = [\,\mathrm{grg} \;\big\|\; \mathrm{gig} \;\big\|\; \mathrm{gin}\,] \in \mathbb{R}^{B \times 3H}$$
 
@@ -52,11 +54,11 @@
 
   $$\mathrm{grad\_input\_bias}_{k} = \sum_{b=0}^{B-1} \mathrm{grad\_input\_gates}_{b,k},\qquad \mathrm{grad\_hidden\_bias}_{k} = \sum_{b=0}^{B-1} \mathrm{grad\_hidden\_gates}_{b,k}$$
 
-  When `hasBias = false`, the two bias outputs are empty tensors `(0,)`. In this case, the two slots can also be passed a null pointer (indicating that the output is not requested) or an arbitrary tensor (returned as is without reading or writing).
+  When `hasBias = false`, the two bias outputs are empty tensors `(0,)`; in this case, both slots can also pass a null pointer (indicating that the output is not requested) or any tensor (returned as-is, neither read nor written).
 
 ## Prototype
 
-Each operator is a two-phase API. You must first call the "aclnnThnnFusedGruCellBackwardGetWorkspaceSize" API to obtain the workspace size required for computation and the executor that contains the operator computation process, and then call the "aclnnThnnFusedGruCellBackward" API to execute the computation.
+Each operator uses a two-phase API. First call "aclnnThnnFusedGruCellBackwardGetWorkspaceSize" to obtain the workspace size required for computation and the executor that includes the operator computation flow. Then call "aclnnThnnFusedGruCellBackward" to perform the computation.
 
 ```cpp
 aclnnStatus aclnnThnnFusedGruCellBackwardGetWorkspaceSize(
@@ -99,18 +101,18 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
       <th>Parameter</th>
       <th>Input/Output</th>
       <th>Description</th>
-      <th>Instructions</th>
+      <th>Instruction</th>
       <th>Data Type</th>
       <th>Data Format</th>
-      <th>Shape</th>
+      <th>Dimension (shape)</th>
       <th>Non-contiguous Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
       <td>gradHy (const aclTensor*)</td>
       <td>Input</td>
-      <td>Upstream gradient ∂L/∂hy (the gradient of the forward output hy), corresponding to go in the computation formula.</td>
-      <td><li>Empty tensors are supported.</li><li>The data type must be FLOAT, FLOAT16, or BFLOAT16, and consistent with the storage data type.</li><li>Non-contiguous tensors are supported (automatically normalized to contiguous by the framework before computation).</li></td>
+      <td>Upstream gradient ∂L/∂hy (the gradient of the forward output hy), corresponding to go in the Formula.</td>
+      <td><li>Supports empty tensors.</li><li>The data type must be FLOAT, FLOAT16, or BFLOAT16, consistent with the storage data type.</li><li>Supports non-contiguous tensors (the framework automatically normalizes to contiguous before computation).</li></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2, (B, H)</td>
@@ -119,9 +121,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>storage (const aclTensor*)</td>
       <td>Input</td>
-      <td>The storage saved by the forward _thnn_fused_gru_cell, with the five H-wide planes [r, z, n, hx, hn] stored in order within a row, corresponding to r, z, n, hx, and hn in the computation formula.</td>
-      <td><li>Empty tensors are supported.</li><li>The data type is consistent with gradHy.</li><li>The shape must satisfy the (B, 5H) constraint, that is, the second dimension is 5 times the second dimension (H) of gradHy, and the B dimension is consistent with gradHy.</li><li>Non-contiguous tensors are supported (automatically normalized to contiguous by the framework before computation).</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The storage saved by the forward _thnn_fused_gru_cell, stored inline in row-major order as five H-wide planes [r, z, n, hx, hn], corresponding to r, z, n, hx, hn in the Formula.</td>
+      <td><li>Supports empty tensors.</li><li>The data type remains consistent with gradHy.</li><li>The shape must satisfy the (B, 5H) constraint, that is, the second dimension is 5 times the second dimension (H) of gradHy, and the B dimension is consistent with gradHy.</li><li>Supports non-contiguous tensors (the framework automatically normalizes to contiguous before computation).</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>2, (B, 5H)</td>
       <td>√</td>
@@ -129,7 +131,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>hasBias (bool)</td>
       <td>Input</td>
-      <td>Whether the forward input_bias is defined, corresponding to the has_bias attribute. When true, the two bias gradients (3H,) are output. When false, empty tensors (0,) are output.</td>
+      <td>Indicates whether the forward input_bias is defined, corresponding to the attribute has_bias. When true, outputs two bias gradients (3H,); when false, outputs empty tensors (0,).</td>
       <td>The value is true or false.</td>
       <td>BOOL</td>
       <td>-</td>
@@ -139,9 +141,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradInputGatesOut (const aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the input-side gate pre-activation, with the three segments [grg, gig, gin] concatenated within a row, corresponding to grad_input_gates in the computation formula.</td>
-      <td><li>Empty tensors are supported.</li><li>The data type is consistent with gradHy.</li><li>The shape is (B, 3H).</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The input-side gate pre-activation gradient, a three-segment concatenation of [grg, gig, gin] inline, corresponding to grad_input_gates in the Formula.</td>
+      <td><li>Supports empty tensors.</li><li>The data type remains consistent with gradHy.</li><li>The shape is (B, 3H).</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>2, (B, 3H)</td>
       <td>√</td>
@@ -149,9 +151,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHiddenGatesOut (const aclTensor*)</td>
       <td>Output</td>
-      <td>Gradient of the hidden-side gate pre-activation, with the three segments [grg, gig, ghn] concatenated within a row, corresponding to grad_hidden_gates in the computation formula.</td>
-      <td><li>Empty tensors are supported.</li><li>The data type is consistent with gradHy.</li><li>The shape is (B, 3H).</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The hidden-side gate pre-activation gradient, a three-segment concatenation of [grg, gig, ghn] inline, corresponding to grad_hidden_gates in the Formula.</td>
+      <td><li>Supports empty tensors.</li><li>The data type remains consistent with gradHy.</li><li>The shape is (B, 3H).</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>2, (B, 3H)</td>
       <td>√</td>
@@ -159,9 +161,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHxOut (const aclTensor*)</td>
       <td>Output</td>
-      <td>Direct gradient of the hidden state, corresponding to grad_hx in the computation formula.</td>
-      <td><li>Empty tensors are supported.</li><li>The data type is consistent with gradHy.</li><li>The shape is (B, H).</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The direct gradient of the hidden state, corresponding to grad_hx in the Formula.</td>
+      <td><li>Supports empty tensors.</li><li>The data type remains consistent with gradHy.</li><li>The shape is (B, H).</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>2, (B, H)</td>
       <td>√</td>
@@ -169,9 +171,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradInputBiasOutOptional (const aclTensor*)</td>
       <td>Output</td>
-      <td>The reduction result of grad_input_gates along batch (axis 0), corresponding to grad_input_bias in the computation formula. When hasBias=false, it is an empty tensor (0,).</td>
-      <td><li>When hasBias=true, it is required and cannot be a null pointer, and the shape is (3H,). When B=0, it is all zeros (3H,).</li><li>When hasBias=false, a null pointer (recommended, indicating that the output is not requested) or an arbitrary tensor (returned as is without reading or writing) can be passed. In tensor form, the shape is (0,).</li><li>The data type is consistent with gradHy.</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The reduction result of grad_input_gates along batch (axis 0), corresponding to grad_input_bias in the Formula. When hasBias=false, it is an empty tensor (0,).</td>
+      <td><li>When hasBias=true, it is required and cannot be a null pointer, with shape (3H,); when B=0, it is all zeros (3H,).</li><li>When hasBias=false, it can pass a null pointer (recommended, indicating that the output is not requested) or any tensor (returned as-is, neither read nor written); when the tensor shape is used, the shape is (0,).</li><li>The data type remains consistent with gradHy.</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>1, (3H,) or (0,)</td>
       <td>√</td>
@@ -179,9 +181,9 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>gradHiddenBiasOutOptional (const aclTensor*)</td>
       <td>Output</td>
-      <td>The independent reduction result of grad_hidden_gates along batch (axis 0), corresponding to grad_hidden_bias in the computation formula. When hasBias=false, it is an empty tensor (0,).</td>
-      <td><li>When hasBias=true, it is required and cannot be a null pointer, and the shape is (3H,). When B=0, it is all zeros (3H,).</li><li>When hasBias=false, a null pointer (recommended, indicating that the output is not requested) or an arbitrary tensor (returned as is without reading or writing) can be passed. In tensor form, the shape is (0,).</li><li>The data type is consistent with gradHy.</li></td>
-      <td>Consistent with gradHy.</td>
+      <td>The independent reduction result of grad_hidden_gates along batch (axis 0), corresponding to grad_hidden_bias in the Formula. When hasBias=false, it is an empty tensor (0,).</td>
+      <td><li>When hasBias=true, it is required and cannot be a null pointer, with shape (3H,); when B=0, it is all zeros (3H,).</li><li>When hasBias=false, it can pass a null pointer (recommended, indicating that the output is not requested) or any tensor (returned as-is, neither read nor written); when the tensor shape is used, the shape is (0,).</li><li>The data type remains consistent with gradHy.</li></td>
+      <td>The data type remains consistent with gradHy.</td>
       <td>ND</td>
       <td>1, (3H,) or (0,)</td>
       <td>√</td>
@@ -189,7 +191,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device.</td>
+      <td>Returns the workspace size to be requested on the Device side.</td>
       <td>-</td>
       <td>UINT64</td>
       <td>-</td>
@@ -199,7 +201,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor, which contains the operator computation process.</td>
+      <td>Returns the op executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -208,11 +210,11 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     </tr>
   </tbody></table>
 
-- **Return value**
+- **Return Value**
 
-    aclnnStatus: the return status code. For details, see aclnn Return Code.
+    aclnnStatus: return status code. For details, see aclnn return code.
 
-    The first-phase API completes the input validation and reports an error in the following scenarios:
+    The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
     <table style="table-layout: fixed; width: 1000px"><colgroup>
     <col style="width: 300px">
@@ -230,18 +232,18 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td> ACLNN_ERR_PARAM_NULLPTR </td>
       <td> 161001 </td>
-      <td>A null pointer exists in gradHy, storage, gradInputGatesOut, gradHiddenGatesOut, gradHxOut, workspaceSize, or executor, or when hasBias=true, a null pointer exists in gradInputBiasOutOptional or gradHiddenBiasOutOptional.</td>
+      <td>gradHy, storage, gradInputGatesOut, gradHiddenGatesOut, gradHxOut, workspaceSize, or executor contains a null pointer; or when hasBias=true, gradInputBiasOutOptional or gradHiddenBiasOutOptional contains a null pointer.</td>
     </tr>
     <tr>
       <td rowspan="4"> ACLNN_ERR_PARAM_INVALID </td>
       <td rowspan="4"> 161002 </td>
-      <td>The data type of gradHy or storage is outside the supported range (only FLOAT, FLOAT16, and BFLOAT16 are supported).</td>
+      <td>The data type of gradHy or storage is not in the supported range (only FLOAT, FLOAT16, and BFLOAT16 are supported).</td>
     </tr>
     <tr>
-      <td>The data types of gradHy and storage are inconsistent.</td>
+      <td>The data type of gradHy and storage is inconsistent.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of gradHy or storage is not 2.</td>
+      <td>The dimension of gradHy or storage is not 2.</td>
     </tr>
     <tr>
       <td>The shape of storage does not satisfy the (B, 5H) constraint (the B dimension is inconsistent with gradHy, or the second dimension is not 5*H).</td>
@@ -249,7 +251,7 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
     <tr>
       <td> ACLNN_ERR_INNER </td>
       <td> 561000 </td>
-      <td>The current chip is not an Ascend 950PR&Ascend 950DT product (IsRegbase gating rejection: this operator supports only Ascend 950PR&Ascend 950DT products).</td>
+      <td>The current chip is not of the ascend950 series (IsRegbase gate rejection: this operator only supports ascend950).</td>
     </tr>
     </tbody></table>
 
@@ -266,36 +268,36 @@ aclnnStatus aclnnThnnFusedGruCellBackward(
             <tr><th>Parameter</th><th>Input/Output</th><th>Description</th></tr>
         </thead>
         <tbody>
-            <tr><td>workspace</td><td>Input</td><td>Memory address of the workspace requested on the Device.</td></tr>
-            <tr><td>workspaceSize </td><td>Input</td><td>Workspace size requested on the Device, obtained from the first-phase API aclnnThnnFusedGruCellBackwardGetWorkspaceSize.</td></tr>
-            <tr><td>executor</td><td>Input</td><td> Op executor, which contains the operator computation process.</td></tr>
-            <tr><td>stream </td><td>Input</td><td> Stream that specifies the execution task.</td></tr>
+            <tr><td>workspace</td><td>Input</td><td>The workspace memory address requested on the Device side.</td></tr>
+            <tr><td>workspaceSize </td><td>Input</td><td>The workspace size requested on the Device side, obtained through the first-phase API aclnnThnnFusedGruCellBackwardGetWorkspaceSize.</td></tr>
+            <tr><td>executor</td><td>Input</td><td> The op executor, which includes the operator computation flow. </td></tr>
+            <tr><td>stream </td><td>Input</td><td> The Stream that specifies the task to execute. </td></tr>
         </tbody>
     </table>
 
-- **Return value**
+- **Return Value**
 
-  aclnnStatus: the return status code. For details, see aclnn Return Code.
+  aclnnStatus: return status code. For details, see aclnn return code.
 
 ## Constraints
 
-- Deterministic computation: aclnnThnnFusedGruCellBackward is a deterministic implementation by default.
+- Deterministic computation: aclnnThnnFusedGruCellBackward defaults to a deterministic implementation.
 
-- Data types: the data types of gradHy and storage must be consistent, and only FLOAT, FLOAT16, and BFLOAT16 are supported. All output data types are consistent with gradHy.
+- Data type: the data type of gradHy and storage must be consistent, and only FLOAT, FLOAT16, and BFLOAT16 are supported. All output data types remain consistent with gradHy.
 
-- Data formats: the inputs and outputs support only ND.
+- Data format: input and output only support ND.
 
-- Dimension constraints: gradHy and storage must be 2D, and the shape of storage must satisfy (B, 5H), that is, the second dimension of storage is 5 times the second dimension (H) of gradHy, and the B dimension is consistent with gradHy.
+- Dimension constraint: gradHy and storage must be 2-dimensional, and the shape of storage must satisfy (B, 5H), that is, the second dimension of storage is 5 times the second dimension (H) of gradHy, and the B dimension is consistent with gradHy.
 
-- Non-contiguous tensors: both inputs and outputs support non-contiguous tensors. The inputs are normalized to a contiguous buffer by Contiguous before being handed to the kernel for computation. The outputs are scattered and written back by ViewCopy according to the view provided by the user (empty outputs are skipped as no-ops).
+- Non-contiguous tensor: both input and output support non-contiguous tensors. Input is normalized to a contiguous buffer through Contiguous before being passed to the kernel for computation. Output is scattered back through ViewCopy according to the user-provided view (empty output is skipped as a no-op).
 
-- Empty tensors: empty tensor inputs are supported. B=0 (empty batch) or H=0 (empty hidden) is a valid degenerate case. The gate gradients and gradHx outputs are empty. When hasBias=true and B=0, the two bias outputs are all zeros (3H,). When hasBias=false, the two bias outputs are empty tensors (0,) (in this form, the two slots can also be passed a null pointer or an arbitrary tensor, which is returned as is without reading or writing).
+- Empty tensor: empty tensor input is supported. B=0 (empty batch) or H=0 (empty hidden) is a valid degenerate case. The gate gradients and gradHx output are empty. When hasBias=true and B=0, the two bias outputs are all zeros (3H,). When hasBias=false, the two bias outputs are empty tensors (0,) (in this shape, both slots can also pass a null pointer or any tensor, returned as-is, neither read nor written).
 
 - <term>Ascend 950PR&950DT products</term>: only this product model is supported, and other products are not supported.
 
 ## Examples
 
-The example code is as follows for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```cpp
 #include <cstdint>
@@ -323,14 +325,14 @@ The example code is as follows for reference only. For the specific compilation 
     } while (0)
 
 int main() {
-    // 1. device/stream initialization
+    // 1. Initialize device/stream.
     int32_t deviceId = 0;
     aclrtStream stream = nullptr;
     CHECK_ACL(aclInit(nullptr));
     CHECK_ACL(aclrtSetDevice(deviceId));
     CHECK_ACL(aclrtCreateStream(&stream));
 
-    // 2. Construct the inputs and outputs.
+    // 2. Construct input and output.
     //    grad_hy (B, H) = (4, 8), storage (B, 5H) = (4, 40)
     //    grad_input_gates/grad_hidden_gates (B, 3H) = (4, 24)
     //    grad_hx (B, H) = (4, 8), bias (3H,) = (24,)
@@ -360,7 +362,7 @@ int main() {
     CHECK_ACL(aclrtMalloc(&devGradInputBias, 3 * H * elemBytes, ACL_MEM_MALLOC_HUGE_FIRST));
     CHECK_ACL(aclrtMalloc(&devGradHiddenBias, 3 * H * elemBytes, ACL_MEM_MALLOC_HUGE_FIRST));
 
-    // Clear the inputs (fill in real data in actual use).
+    // Clear the input (fill in real data in actual use).
     CHECK_ACL(aclrtMemset(devGradHy, B * H * elemBytes, 0, B * H * elemBytes));
     CHECK_ACL(aclrtMemset(devStorage, B * 5 * H * elemBytes, 0, B * 5 * H * elemBytes));
 
@@ -393,11 +395,11 @@ int main() {
         CHECK_ACL(aclrtMalloc(&workspace, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST));
     }
 
-    // 4. Call the second-phase API to execute the computation.
+    // 4. Call the second-phase API to perform computation.
     CHECK_ACLNN(aclnnThnnFusedGruCellBackward(workspace, workspaceSize, executor, stream));
     CHECK_ACL(aclrtSynchronizeStream(stream));
 
-    // 5. Release the resources.
+    // 5. Release resources.
     if (workspace != nullptr) {
         aclrtFree(workspace);
     }

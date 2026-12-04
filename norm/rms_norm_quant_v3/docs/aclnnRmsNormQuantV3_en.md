@@ -1,6 +1,6 @@
 # aclnnRmsNormQuantV3
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-22T20:36:41.579Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:35:03.345Z pushedAt=2026-11-25T07:56:35.623Z nl=2 -->
 
 ## Applicable Products
 
@@ -44,9 +44,9 @@
     y=round((quant\_in*scale)+offset)
     $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnRmsNormQuantV3GetWorkspaceSize" API first to obtain the workspace size required for computation and the executor containing the operator computation process. Then call the "aclnnRmsNormQuantV3" API to perform the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnRmsNormQuantV3GetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation process. Then call "aclnnRmsNormQuantV3" to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnRmsNormQuantV3GetWorkspaceSize(
@@ -93,55 +93,55 @@ aclnnStatus aclnnRmsNormQuantV3(
         <th>Instruction</th>
         <th>Data Type</th>
         <th>Data Format</th>
-        <th>Dimension (shape)</th>
+        <th>Shape</th>
         <th>Non-contiguous Tensor</th>
       </tr></thead>
     <tbody>
     <tr>
-      <td>x (aclTensor*)</td>
+      <td>x (const aclTensor*)</td>
       <td>Input</td>
       <td>Source data tensor in the normalization process. Corresponds to `x` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>For details, see Constraints.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>gamma (aclTensor*)</td>
+      <td>gamma (const aclTensor*)</td>
       <td>Input</td>
       <td>Weight tensor in the normalization process. Corresponds to `gamma` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The data type must be the same as that of `x`.</li><li>If the shape is one-dimensional, it must be the same as the last dimension of `x`.</li><li>If the shape is two-dimensional, the first dimension must be 1, and the second dimension must be the same as the last dimension of `x`.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The data type must be the same as that of `x`.</li><li>If the shape is 1D, it must match the last dimension of `x`.</li><li>If the shape is 2D, the first dimension must be 1, and the second dimension must match the last dimension of `x`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-2</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>scale (aclTensor*)</td>
+      <td>scale (const aclTensor*)</td>
       <td>Input</td>
-      <td>Scale tensor used to obtain y during quantization, corresponding to `scale` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The dimension is 1. The shape size is 1 or the last dimension size of `x`.</li><li>For data type constraints, see Constraints.</li><li>The value cannot be 0.</li></ul></td>
+      <td>Scale tensor applied to y in the quantization process. Corresponds to `scale` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>Dimension is 1. The shape size is 1 or the size of the last dimension of x.</li><li>For data type constraints, see Constraints.</li><li>The value of this parameter cannot be 0.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>offset (aclTensor*)</td>
+      <td>offset (const aclTensor*)</td>
       <td>Optional input</td>
-      <td>Offset tensor used to obtain y during quantization, corresponding to `offset` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>Optional parameter. A null pointer can be passed.</li><li>The shape must be the same as that of `scale`.</li><li>For data type constraints, see Constraints.</li></ul></td>
-      <td>FLOAT32, FLOAT16, BFLOAT16, INT8</td>
+      <td>Offset tensor applied to y in the quantization process. Corresponds to `offset` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>Optional parameter. A null pointer is allowed.</li><li>The shape must be the same as that of `scale`.</li><li>For data type constraints, see Constraints.</li></ul></td>
+      <td>FLOAT32, FLOAT16, BFLOAT16, INT8, INT32</td>
       <td>ND</td>
       <td>1</td>
       <td>√</td>
     </tr>
     <tr>
-      <td>beta (aclTensor*)</td>
+      <td>beta (const aclTensor*)</td>
       <td>Optional input</td>
-      <td>Represents the offset tensor in the normalization process. Corresponds to `beta` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>Optional parameter. A null pointer can be passed in.</li><li>The data type must be the same as that of `x`.</li><li>If the shape is one-dimensional, the shape must be the same as the last dimension of `x`.</li><li>If the shape is two-dimensional, the first dimension must be 1, and the second dimension must be the same as the last dimension of `x`.</li></ul></td>
+      <td>Offset tensor in the normalization process. Corresponds to `beta` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>Optional parameter. A null pointer is allowed.</li><li>The data type must be the same as that of `x`.</li><li>If the shape is 1D, it must match the last dimension of `x`.</li><li>If the shape is 2D, the first dimension must be 1, and the second dimension must match the last dimension of `x`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-2</td>
@@ -150,8 +150,8 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>epsilon (double)</td>
       <td>Input</td>
-      <td>Input `epsilon` in the formula, used to prevent division by zero. Data type: DOUBLE.</td>
-      <td>A small positive value is recommended.</td>
+      <td>Input `epsilon` in the formula. Used to prevent division by zero. The data type is DOUBLE.</td>
+      <td>A small positive number is recommended.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -160,7 +160,7 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>divMode (bool)</td>
       <td>Input</td>
-      <td>Parameter in the formula that determines whether the quantization formula uses division. Data type: bool.</td>
+      <td>Parameter in the formula that determines whether division is used in the quantization formula. The data type is bool.</td>
       <td>Supports True and False.</td>
       <td>-</td>
       <td>-</td>
@@ -170,8 +170,8 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>outputRstd (bool)</td>
       <td>Input</td>
-      <td>Specifies whether to output a valid rstdOut.</td>
-      <td><ul><li>Supports True and False.</li><li>When outputRstd is False, rstdOut is an invalid output.</li></ul></td>
+      <td>Specifies whether to output a valid rstd.</td>
+      <td><ul><li>Supports True and False.</li><li>When outputRstd is False, rstd is an invalid output.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -180,9 +180,9 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>y (aclTensor*)</td>
       <td>Output</td>
-      <td>Final quantization output tensor, corresponding to `y` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The shape must be the same as that of input `x`.</li></ul></td>
-      <td>INT8, INT32, INT4, FLOAT8, HIF8</td>
+      <td>Final quantized output tensor. Corresponds to `y` in the formula.</td>
+      <td><ul><li>Supports empty tensors.</li><li>When the data type is not INT32, the shape must be the same as that of input `x`. When the data type is INT32, the dimensions except the last axis must match `x`, and the last axis size is 1/8 of the last axis size of `x`.</li></ul></td>
+      <td>INT8, INT32, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -190,17 +190,17 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>rstd (aclTensor*)</td>
       <td>Output</td>
-      <td>Represents the reciprocal of the standard deviation after normalization. Corresponds to the reciprocal of Rms(x) in the corresponding formula.</td>
-      <td><ul><li>When outputRstd is True, empty tensors are not supported. The shape must be the same as the first few dimensions of input x, that is, the dimensions of x minus 1, indicating the dimensions that do not require normalization. The -1 axis of rstdOut is 1.</li><li>When outputRstd is False, the final output of this parameter is invalid. An empty pointer or an empty tensor can be passed as a placeholder.</li></ul></td>
+      <td>Reciprocal of the standard deviation after normalization. Corresponds to the reciprocal of Rms(x) in the formula.</td>
+      <td><ul><li>When outputRstd is True, empty tensors are supported. The last dimension of rstd is 1, and the other dimensions match x. When x is a 1D non-empty tensor, rstd also supports a scalar.</li><li>When outputRstd is False, the final output of this parameter is invalid. A null pointer or an empty tensor placeholder is allowed.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -210,7 +210,7 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns the op executor containing the operator computation flow.</td>
+      <td>Returns the op executor, which contains the operator computation process.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnRmsNormQuantV3(
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -242,44 +242,49 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_NULLPTR</td>
       <td rowspan="2">161001</td>
-      <td>x, gamma, scale, or y is a null pointer.</td>
+      <td>The passed x, gamma, scale, y, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td>When outputRstd is True, rstd is a null pointer.</td>
-    </tr>
-  <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
-      <td>When the output yDtype is int32, the size of the last dimension of y is not 1/8 of the size of the last dimension of x, and the last dimension of x is not divisible by 8.</td>
-    </tr>
-        <tr>
-      <td>gamma is not 1D or 2D, beta (if present) is not 1D or 2D, or scale is not 1D.</td>
+      <td>When outputRstd is True, the passed rstd is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="7">ACLNN_ERR_INNER_NULLPTR</td>
-      <td rowspan="7">561103</td>
-      <td>The number of dimensions and data type of the input or output parameters are out of range.</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
+      <td>The number of dimensions of x or y is not in the range 1-8. The number of dimensions of gamma or beta (if present) is not 1-2. The number of dimensions of scale is not 1.</td>
     </tr>
     <tr>
-      <td>The data type combination of input or output parameters is not within the described Constraints.</td>
+      <td>The data types and combinations of x, gamma, scale, offset (if present), beta (if present), or y do not meet the constraints. When outputRstd is True, the data type of rstd is not FLOAT32.</td>
     </tr>
     <tr>
-      <td>The shapes of input x and output y are not exactly the same.</td>
+      <td>When y is INT32, the last axis size of x is not divisible by 8, or the last axis size of y is not 1/8 of the last axis size of x.</td>
     </tr>
     <tr>
-      <td>When output yDtype is int4, the size of the last dimension of x is not an even number.</td>
+      <td>When the data type of y is not INT32, the shapes of x and y are different. When the data type of y is INT32, the shapes except the last axis differ from x.</td>
     </tr>
     <tr>
-      <td>The last dimensions of gamma and beta (if present) are different, or their last dimension sizes are not equal to the size of the last dimension of x, or their data types are different.</td>
+      <td>When y is INT4, the last axis size of x is not an even number.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of rstdOut is different from that of x, or the shape of rstdOut is inconsistent with the preceding dimensions of the shape of input x (the preceding dimensions refer to the dimensions of x minus 1), or the last dimension of rstdOut is not 1.</td>
+      <td>The shape of gamma or beta (if present) is not [H] or [1,H], where H is the last axis size of x.</td>
     </tr>
     <tr>
-      <td>The shapes of scale and offset (if present) are not exactly the same, or the axis size is not 1 or the size of the last dimension of x, or the data types do not satisfy the following Constraints.</td>
+      <td>The length of scale is neither 1 nor equal to the last axis size of x, or the shape of offset (if present) differs from scale.</td>
+    </tr>
+    <tr>
+      <td>When outputRstd is True, the shape of rstd is not the shape obtained by setting the last axis size of x to 1, and it does not meet the condition that x is a 1D tensor and rstd is a scalar.</td>
+    </tr>
+    <tr>
+      <td>When x is an empty tensor and outputRstd is True, rstd is not an empty tensor.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>A null pointer is returned during internal tensor construction, contiguity conversion, computation task construction, or result copy.</td>
     </tr>
 
   </tbody></table>
+
+  When `outputRstd` is False, the shape and data type of the invalid output `rstd` are not checked. A null pointer or an empty tensor placeholder is allowed. This does not change the check requirements for the valid output `y`.
 
 ## aclnnRmsNormQuantV3
 
@@ -300,72 +305,70 @@ aclnnStatus aclnnRmsNormQuantV3(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address requested on the Device side.</td>
+      <td>Workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size requested on the Device side, obtained by calling the first-phase API aclnnRmsNormQuantV3GetWorkspaceSize.</td>
+      <td>Workspace size allocated on the Device side. Obtained from the first-phase API aclnnRmsNormQuantV3GetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Op executor, containing the operator computation flow.</td>
+      <td>Op executor, which contains the operator computation process.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for executing tasks.</td>
+      <td>Stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
 
 - **Return Value**
 
-  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
+  aclnnStatus: Return status code. (For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).)
 
 ## Constraints
 
-- This API accepts concrete tensor shapes. The graph-definition markers `-1` (unknown dimension) and `[-2]` (unknown rank) must be resolved before calling this API and must not be passed as actual dimension sizes.
+- An empty tensor is a tensor whose shape contains 0. It is not equivalent to a null pointer or a scalar. When the other shape and data type constraints are met, `x` and all valid outputs can be empty tensors: when `outputRstd` is False, only `y` is required to be empty; when True, `rstd` is also required to be empty. For example, when `x` is `[0,H]`, empty output is supported. When `x` is `[B,0]` with `B>0` and `outputRstd` is True, it is not supported. For a valid empty output use case, the first-phase API returns a 0-byte workspace, and the second-phase API does not perform computation.
 
 <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT4, the last dimension of <code>x</code>, <code>gamma</code>, and <code>beta</code> must be an even number.
+- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT4, the last dimension of `x`, `gamma`, and `beta` must be an even number.
 <!-- end id7 -->
 <!-- npu="950" id8 -->
-- <term>Ascend 950PR&950DT products</term>: When the data type of <code>y</code> is INT32, the last dimension of <code>y</code> must be 1/8 of the last dimension of <code>x</code>.
+- <term>Ascend 950PR&950DT products</term>: When the data type of `y` is INT32, the last axis size of `x` must be a multiple of 8.
 <!-- end id8 -->
 - Supported data types for each product model:
 
   <!-- npu="950" id9 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    | X Data Type | Gamma Data Type | Scale Data Type | offset Data Type | beta Data Type | Epsilon Data Type | y Data Type | Rstd Data Type |
+    | x data type | Gamma Data Type | Scale Data Type | Offset Data Type | Beta Data Type |Epsilon Data Type | y Data Type | Rstd Data Type |
     | --------- | ------------- |  ------------- | -------------- |------------- | --------- |--------- |--------- |
-    | FLOAT16   | FLOAT16       |  FLOAT16       | INT8           |FLOAT16       | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | BFLOAT16   | BFLOAT16       |  BFLOAT16       | INT8           | BFLOAT16       |DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | FLOAT16   | FLOAT16       |  FLOAT16       | FLOAT16           | FLOAT16       |DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | BFLOAT16   | BFLOAT16       |  BFLOAT16       | BFLOAT16           |BFLOAT16       | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | FLOAT32   | FLOAT32       |  FLOAT32       | FLOAT32           |FLOAT32       | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | FLOAT16   | FLOAT16       |  FLOAT32       | INT32           |FLOAT16       |DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | BFLOAT16   | BFLOAT16       |  FLOAT32      | INT32           |BFLOAT16       | DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | FLOAT16   | FLOAT16       |  FLOAT32       | FLOAT32           | FLOAT16       |DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
-    | BFLOAT16   | BFLOAT16       |  FLOAT32       | FLOAT32           | BFLOAT16       |DOUBLE      |INT8, INT4, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8     | FLOAT32       |
+    | FLOAT16   | FLOAT16       |  FLOAT16       | INT8           |FLOAT16       | DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | BFLOAT16   | BFLOAT16       |  BFLOAT16       | INT8           | BFLOAT16       |DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | FLOAT16   | FLOAT16       |  FLOAT16       | FLOAT16           | FLOAT16       |DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | BFLOAT16   | BFLOAT16       |  BFLOAT16       | BFLOAT16           |BFLOAT16       | DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | FLOAT32   | FLOAT32       |  FLOAT32       | FLOAT32           |FLOAT32       | DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | FLOAT16   | FLOAT16       |  FLOAT32       | INT32           |FLOAT16       |DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | BFLOAT16   | BFLOAT16       |  FLOAT32      | INT32           |BFLOAT16       | DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | FLOAT16   | FLOAT16       |  FLOAT32       | FLOAT32           | FLOAT16       |DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8      | FLOAT32       |
+    | BFLOAT16   | BFLOAT16       |  FLOAT32       | FLOAT32           | BFLOAT16       |DOUBLE      |INT8, INT4, INT32, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8     | FLOAT32       |
   <!-- end id9 -->
 
 - Deterministic computation:
   - aclnnRmsNormQuantV3 defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The following is sample code for reference only. For the compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 <!-- npu="950" id10 -->
 ```Cpp
 #include <iostream>
-#include <cstdio>
-#include <cstdlib>
 #include <vector>
-#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include "acl/acl.h"
@@ -440,11 +443,11 @@ int CreateAclTensor(
     aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Call aclrtMalloc to allocate memory on the device.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
 
-    // Call aclrtMemcpy to copy data from the host to the device memory.
+    // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
@@ -458,33 +461,25 @@ int CreateAclTensor(
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
-    CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed\n"); return 1);
     return 0;
 }
 
-aclError WaitForStream(aclrtStream stream)
+int main()
 {
-    const auto syncRet = aclrtSynchronizeStream(stream);
-    if (syncRet != ACL_SUCCESS) {
-        const auto abortRet = aclrtStreamAbort(stream);
-        if (abortRet != ACL_SUCCESS) {
-            // The stream may still use the buffers. Exit this standalone sample without running their deleters.
-            std::fprintf(stderr, "Stream synchronization and abort failed. ERROR: %d, %d\n", syncRet, abortRet);
-            std::_Exit(EXIT_FAILURE);
-        }
-    }
-    return syncRet;
-}
+    // 1. (Boilerplate) Initialize the device/stream.
+    int32_t deviceId = 0;
+    aclrtStream stream;
+    auto ret = Init(deviceId, &stream);
+    CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-int RunExample(aclrtStream stream)
-{
     // Check hardware support.
     if (!CheckHardwareSupport()) {
         LOG_PRINT("\n=== Test SKIPPED (hardware not supported) ===\n");
+        Finalize(deviceId, stream);
         return 0;
     }
 
-    // 2. Construct the inputs and outputs.
+    // 2. Construct inputs and outputs.
     // x: [2, 64] FP16, gamma: [64] FP16, scale: [1] FP16, offset: [1] INT8, beta: [64] FP16
     // y: [2, 64] INT8, rstd: [2, 1] FLOAT32
     std::vector<int64_t> x_shape = {2, 64};
@@ -542,59 +537,59 @@ int RunExample(aclrtStream stream)
               epsilon, divMode ? "true" : "false", outputRstd ? "true" : "false");
 
     // Create the x aclTensor (FP16).
-    auto ret = CreateAclTensor(x_host_data, x_shape, &x_device_addr, aclDataType::ACL_FLOAT16, &x);
-    std::unique_ptr<void, aclError (*)(void*)> xDeviceAddrPtr(x_device_addr, aclrtFree);
+    ret = CreateAclTensor(x_host_data, x_shape, &x_device_addr, aclDataType::ACL_FLOAT16, &x);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> xTensorPtr(x, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> xDeviceAddrPtr(x_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor x failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the gamma aclTensor (FP16).
     ret = CreateAclTensor(gamma_host_data, gamma_shape, &gamma_device_addr, aclDataType::ACL_FLOAT16, &gamma);
-    std::unique_ptr<void, aclError (*)(void*)> gammaDeviceAddrPtr(gamma_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> gammaTensorPtr(gamma, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> gammaDeviceAddrPtr(gamma_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor gamma failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the scale aclTensor (FP16).
     ret = CreateAclTensor(scale_host_data, scale_shape, &scale_device_addr, aclDataType::ACL_FLOAT16, &scale);
-    std::unique_ptr<void, aclError (*)(void*)> scaleDeviceAddrPtr(scale_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> scaleTensorPtr(scale, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> scaleDeviceAddrPtr(scale_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor scale failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the offset aclTensor (INT8).
     ret = CreateAclTensor(offset_host_data, offset_shape, &offset_device_addr, aclDataType::ACL_INT8, &offset);
-    std::unique_ptr<void, aclError (*)(void*)> offsetDeviceAddrPtr(offset_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> offsetTensorPtr(offset, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> offsetDeviceAddrPtr(offset_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor offset failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the beta aclTensor (FP16).
     ret = CreateAclTensor(beta_host_data, beta_shape, &beta_device_addr, aclDataType::ACL_FLOAT16, &beta);
-    std::unique_ptr<void, aclError (*)(void*)> betaDeviceAddrPtr(beta_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> betaTensorPtr(beta, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> betaDeviceAddrPtr(beta_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor beta failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the y aclTensor (INT8 output).
     ret = CreateAclTensor(y_host_data, y_shape, &y_device_addr, aclDataType::ACL_INT8, &y);
-    std::unique_ptr<void, aclError (*)(void*)> yDeviceAddrPtr(y_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> yTensorPtr(y, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> yDeviceAddrPtr(y_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor y failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     // Create the rstd aclTensor (FLOAT32 output).
     ret = CreateAclTensor(rstd_host_data, rstd_shape, &rstd_device_addr, aclDataType::ACL_FLOAT, &rstd);
-    std::unique_ptr<void, aclError (*)(void*)> rstdDeviceAddrPtr(rstd_device_addr, aclrtFree);
     std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> rstdTensorPtr(rstd, aclDestroyTensor);
+    std::unique_ptr<void, aclError (*)(void*)> rstdDeviceAddrPtr(rstd_device_addr, aclrtFree);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("CreateAclTensor rstd failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
-    // 3. Call the CANN operator library API
+    // 3. Call the CANN operator library API.
     uint64_t workspace_size = 0;
     aclOpExecutor* executor = nullptr;
 
-    // Call the first-phase API of aclnnRmsNormQuantV3
+    // Call the first-phase API of aclnnRmsNormQuantV3.
     LOG_PRINT("Calling aclnnRmsNormQuantV3GetWorkspaceSize...\n");
     ret = aclnnRmsNormQuantV3GetWorkspaceSize(
         x, gamma, scale, offset, beta, epsilon, divMode, outputRstd,
@@ -602,56 +597,57 @@ int RunExample(aclrtStream stream)
 
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnRmsNormQuantV3GetWorkspaceSize failed. ERROR: %d\n", ret);
-              return ret);
+              Finalize(deviceId, stream); return ret);
 
     LOG_PRINT("Workspace size: %lu bytes (%.2f KB)\n", workspace_size, workspace_size / 1024.0);
 
-    // Allocate device memory based on the workspaceSize computed by the first-phase API
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     std::unique_ptr<void, aclError (*)(void*)> workspaceAddrPtr(nullptr, aclrtFree);
     if (workspace_size > 0) {
         ret = aclrtMalloc(&workspace_addr, workspace_size, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS,
                   LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret);
-                  return ret);
+                  Finalize(deviceId, stream); return ret);
         workspaceAddrPtr.reset(workspace_addr);
     }
 
-    // Call the second-phase API of aclnnRmsNormQuantV3
+    // Call the second-phase API of aclnnRmsNormQuantV3.
     LOG_PRINT("Calling aclnnRmsNormQuantV3...\n");
     ret = aclnnRmsNormQuantV3(workspaceAddrPtr.get(), workspace_size, executor, stream);
-    // 4. Wait synchronously for task execution to complete
-    const auto syncRet = WaitForStream(stream);
     CHECK_RET(ret == ACL_SUCCESS,
               LOG_PRINT("aclnnRmsNormQuantV3 failed. ERROR: %d\n", ret);
-              return ret);
-    CHECK_RET(syncRet == ACL_SUCCESS,
-              LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", syncRet);
-              return syncRet);
+              Finalize(deviceId, stream); return ret);
 
-    // 5. Obtain the output values and copy the results from the device side to the host side
+    // 4. Synchronize and wait for task execution to finish.
+    ret = aclrtSynchronizeStream(stream);
+    CHECK_RET(ret == ACL_SUCCESS,
+              LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret);
+              Finalize(deviceId, stream); return ret);
+
+    // 5. Obtain the output values and copy the results from device-side memory to the host side.
     {
-        // Copy the y result (INT8)
+        // Copy the y result (INT8).
         auto size = GetShapeSize(y_shape);
         std::vector<int8_t> y_result(size, 0);
         ret = aclrtMemcpy(y_result.data(), y_result.size() * sizeof(y_result[0]),
                           yDeviceAddrPtr.get(), size * sizeof(int8_t), ACL_MEMCPY_DEVICE_TO_HOST);
         CHECK_RET(ret == ACL_SUCCESS,
                   LOG_PRINT("copy y from device to host failed. ERROR: %d\n", ret);
-                  return ret);
+                  Finalize(deviceId, stream); return ret);
 
         LOG_PRINT("Output y (first 10 values):\n");
         for (int64_t i = 0; i < std::min(size, (int64_t)10); i++) {
             LOG_PRINT("  y[%ld] = %d\n", i, y_result[i]);
         }
 
-        // Copy the rstd result (FLOAT32)
+        // Copy the rstd result (FLOAT32).
         size = GetShapeSize(rstd_shape);
         std::vector<float> rstd_result(size, 0.0f);
         ret = aclrtMemcpy(rstd_result.data(), rstd_result.size() * sizeof(rstd_result[0]),
                           rstdDeviceAddrPtr.get(), size * sizeof(float), ACL_MEMCPY_DEVICE_TO_HOST);
         CHECK_RET(ret == ACL_SUCCESS,
                   LOG_PRINT("copy rstd from device to host failed. ERROR: %d\n", ret);
-                  return ret);
+                  Finalize(deviceId, stream); return ret);
 
         LOG_PRINT("Output rstd values:\n");
         for (int64_t i = 0; i < size; i++) {
@@ -661,21 +657,10 @@ int RunExample(aclrtStream stream)
 
     LOG_PRINT("\n=== RmsNormQuantV3 Test PASSED ===\n");
 
+    // 6. Release resources automatically.
+    Finalize(deviceId, stream);
+
     return 0;
 }
-
-int main()
-{
-    // 1. (Boilerplate) device/stream initialization
-    int32_t deviceId = 0;
-    aclrtStream stream;
-    auto ret = Init(deviceId, &stream);
-    CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
-
-    ret = RunExample(stream);
-    Finalize(deviceId, stream);
-    return ret;
-}
 ```
-
 <!-- end id10 -->

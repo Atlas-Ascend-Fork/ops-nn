@@ -1,6 +1,6 @@
 # aclnnSwigluGroupGrad
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-20T15:22:59.404Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:44:52.735Z pushedAt=2026-11-25T07:56:35.199Z nl=2 -->
 
 ## Applicable Products
 
@@ -25,15 +25,15 @@
 
 ## Function
 
-- Description: The SwigluGroupGrad operator implements the backward propagation computation of the SwiGLU activation function. It computes the input gradient `grad_x` and the weight gradient `grad_weight`.
+- Description: The SwigluGroupGrad operator implements the backward propagation computation of the SwiGLU activation function. It is used to compute the input gradient `grad_x` and the weight gradient `grad_weight`.
 
 -  Formula
 
--  Basic computation flow
+- Basic computation flow
 
 ```text
 Step 0: GroupIndex processing (optional) → compute trunc
-Step 1: Input splitting (split x into x0 and x1)
+Step 1: Input split (split x into x0 and x1)
 Step 2: Clamp processing (optional)
 Step 3: SwiGLU backward propagation computation
 Step 4: Weight gradient computation (optional)
@@ -49,30 +49,36 @@ $$
 $$
 
 Where:
+
 - $G$ is the number of MoE expert groups
+
 - All subsequent steps process only the first $\text{trunc}$ rows of data
 
 **MoE use case description**: In MoE inference backward propagation, different experts may process different numbers of tokens. groupIndex allows dynamic adjustment of the processing range.
 
-Step 1: Input Splitting
+Step 1: Input split
 
 The input tensor $\mathbf{x} \in \mathbb{R}^{T \times 2H}$ or $\mathbb{R}^{B \times S \times 2H}$ is split into two parts along the last dimension:
 
 $$
 \mathbf{x}_0[t, h] = \mathbf{x}[t, h], \quad h \in [0, H)
+$$
 
 $$
 \mathbf{x}_1[t, h] = \mathbf{x}[t, h + H], \quad h \in [0, H)
+$$
 
-Step 2: Clamp Processing (Optional)
+Step 2: Clamp processing (optional)
 
 When `clamp_limit > 0`, the input is clamped:
 
 $$
 \mathbf{x}_0'[t, h] = \min(\mathbf{x}_0[t, h], c)
+$$
 
 $$
 \mathbf{x}_1'[t, h] = \min(\max(\mathbf{x}_1[t, h], -c), c)
+$$
 
 where $c$ is `clamp_limit`.
 
@@ -87,21 +93,21 @@ $$
 \mathbf{y}_{\text{swiglu}} = \text{Swish}(\mathbf{x}_0) \cdot \mathbf{x}_1
 $$
 
-**Backward Propagation Gradient Calculation**:
+**Backward propagation gradient computation**:
 
-First, calculate the Sigmoid:
+First compute the Sigmoid:
 
 $$
 \sigma(\mathbf{x}_0') = \frac{1}{1 + e^{-\mathbf{x}_0'}}
 $$
 
-Then, calculate the SiLU:
+Then compute the SiLU:
 
 $$
 \text{SiLU}(\mathbf{x}_0') = \mathbf{x}_0' \cdot \sigma(\mathbf{x}_0')
 $$
 
-**SiLU Gradient Formula**:
+**SiLU gradient formula**:
 
 $$
 \frac{d\text{SiLU}}{d\mathbf{x}_0'} = \sigma(\mathbf{x}_0') \cdot \left(1 + \mathbf{x}_0' \cdot (1 - \sigma(\mathbf{x}_0'))\right)
@@ -118,23 +124,27 @@ $$
 $$
 
 Where:
+
 - $\mathbf{grad}_{y_0}$ is the processed gradient input (see Step 4)
-- If weight is provided, $\mathbf{grad}_{y_0} = \mathbf{grad}_{\text{output}} \cdot \mathbf{weight}$
-- If weight is not provided, $\mathbf{grad}_{y_0} = \mathbf{grad}_{\text{output}}$
 
-Step 4: Weight Gradient Computation (Optional)
+- If weight is provided, then $\mathbf{grad}_{y_0} = \mathbf{grad}_{\text{output}} \cdot \mathbf{weight}$
+- If weight is not provided, then $\mathbf{grad}_{y_0} = \mathbf{grad}_{\text{output}}$
 
-When `weight` is provided, compute the weight gradient:
+Step 4: Weight gradient computation (optional)
+
+When `weight` is provided, the weight gradient is computed:
 
 $$
 \mathbf{grad}_{\text{weight}}[t] = \sum_{h=0}^{H-1} \mathbf{grad}_{\text{output}}[t, h] \cdot \mathbf{y}_{\text{origin}}[t, h]
 $$
 
 Where:
-- $\mathbf{y}_{\text{origin}}$ is the original activation output of SwiGLU forward propagation
-- Summed along the last dimension (H dimension)
 
-**GroupIndex handling**:
+- $\mathbf{y}_{\text{origin}}$ is the original activation output of SwiGLU forward propagation
+
+- Sum along the last dimension (H dimension)
+
+**GroupIndex processing**:
 
 When `groupIndex` is provided, only the weight gradients of the first $\text{trunc}$ rows are valid:
 
@@ -146,7 +156,7 @@ where $\mathbb{I}$ is the indicator function.
 
 Step 5: Clamp backward propagation (optional)
 
-When `clamp_limit > 0`, apply the gradient mask for Clamp:
+When `clamp_limit > 0`, the Clamp gradient mask is applied:
 
 **Clamp mask of x0**:
 
@@ -170,7 +180,7 @@ $$
 \mathbf{grad}_{x_1}[t, h] = \mathbf{grad}_{x_1}[t, h] \cdot \mathbf{m}_{x_1}[t, h]
 $$
 
-Step 6: Gradient Concatenation and GroupIndex Processing
+Step 6: Gradient concatenation and GroupIndex processing
 
 **Gradient concatenation**:
 
@@ -183,17 +193,17 @@ $$
 
 **GroupIndex processing**:
 
-When `groupIndex` is provided, only gradients in the first $\text{trunc}$ rows are valid:
+When `groupIndex` is provided, only the gradients of the first $\text{trunc}$ rows are valid:
 
 $$
 \mathbf{grad}_x[t, :] = \mathbf{grad}_x[t, :] \cdot \mathbb{I}(t < \text{trunc})
 $$
 
+---
 
+## Prototype
 
-## Function Prototype
-
-Each operator consists of a two-phase API. You must first call the "aclnnSwigluGroupGradGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the operator computation process, and then call the "aclnnSwigluGroupGrad" API to perform the computation.
+Each operator uses a two-phase API. You must first call the "aclnnSwigluGroupGradGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor that contains the operator computation process, and then call the "aclnnSwigluGroupGrad" API to perform the computation.
 
 ```cpp
 aclnnStatus aclnnSwigluGroupGradGetWorkspaceSize(
@@ -247,7 +257,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradY (aclTensor*)</td>
       <td>Input</td>
       <td>Gradient output tensor, which is the gradient from the downstream layer.</td>
-      <td><ul><li>shape=[..., H]. Common shapes are [T, H] or [B, S, H].</li><li>Empty tensors are supported. Returns directly when the tensor is empty.</li></ul></td>
+      <td><ul><li>shape=[..., H]. The commonly used shapes are [T, H] or [B, S, H].</li><li>Empty tensor is supported. It directly returns when the tensor is empty.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -256,8 +266,8 @@ aclnnStatus aclnnSwigluGroupGrad(
     <tr>
       <td>x (aclTensor*)</td>
       <td>Input</td>
-      <td>Input tensor for forward propagation.</td>
-      <td><ul><li>shape=[..., 2H]. Common shapes are [T, 2H] or [B, S, 2H]. The last dimension must be an even number.</li><li>Empty tensors are supported. The API returns directly when the tensor is empty.</li></ul></td>      <td>BFLOAT16, FLOAT16, FLOAT</td>
+      <td>Input tensor of forward propagation.</td>
+      <td><ul><li>shape=[..., 2H]. The commonly used shapes are [T, 2H] or [B, S, 2H]. The last dimension must be even.</li><li>Empty tensor is supported. It directly returns when the tensor is empty.</li></ul></td>      <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -266,7 +276,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>weightOptional (aclTensor*)</td>
       <td>Input (optional)</td>
       <td>MoE weight tensor.</td>
-      <td><ul><li>The number of elements equals the number of elements in gradY excluding the last dimension.</li><li>Can be provided alone; in that case it is only used to compute gradX, and gradWeight is computed only when yOriginOptional is also provided.</li></ul></td>
+      <td><ul><li>The number of elements equals the number of elements of gradY excluding the last dimension.</li><li>Must be provided together with yOriginOptional.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -275,8 +285,8 @@ aclnnStatus aclnnSwigluGroupGrad(
     <tr>
       <td>yOriginOptional (aclTensor*)</td>
       <td>Input (optional)</td>
-      <td>SwiGLU forward activation SiLU(g̃)·ũ, before the weight multiplication.</td>
-      <td><ul><li>shape=[..., H]. Common shapes are [T, H] or [B, S, H].</li><li>Can only be provided together with weightOptional.</li><li>The number of non-trailing axis elements equals that of gradY.</li></ul></td>
+      <td>SwiGLU forward output. When weight exists, this output has been multiplied by weight.</td>
+      <td><ul><li>shape=[..., H]. The commonly used shapes are [T, H] or [B, S, H].</li><li>Must be provided together with weightOptional.</li><li>The number of non-trailing-axis elements equals the number of non-trailing-axis elements of gradY.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -286,7 +296,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>groupIndexOptional (aclTensor*)</td>
       <td>Input (optional)</td>
       <td>GroupIndex tensor for dynamic kernel allocation.</td>
-      <td><ul><li>shape=[G], G > 0.</li><li>Data type: INT64.</li></ul></td>
+      <td><ul><li>shape=[G], G > 0.</li><li>The data type is INT64.</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
       <td>1 ([G])</td>
@@ -296,7 +306,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>clampLimit (float)</td>
       <td>Input</td>
       <td>Clamp threshold.</td>
-      <td><ul><li>Value range: -1.0 or >0.0.</li><li>clampLimit=-1.0 indicates that the Clamp backward propagation mask is disabled. If enabled, clampLimit must be >0.0.</li></ul></td>
+      <td><ul><li>The value range is -1.0 or > 0.0.</li><li>clampLimit=-1.0 indicates that the Clamp backward propagation mask is not enabled. When enabled, clampLimit must be > 0.0.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
       <td>-</td>
@@ -306,7 +316,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradXOut (aclTensor*)</td>
       <td>Output</td>
       <td>Input gradient tensor.</td>
-      <td><ul><li>shape=[..., 2H]. Common shapes are [T, 2H] or [B, S, 2H], consistent with x.</li></ul></td>
+      <td><ul><li>shape=[..., 2H]. The commonly used shapes are [T, 2H] or [B, S, 2H], consistent with x.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT</td>
       <td>ND</td>
       <td>1-8</td>
@@ -316,7 +326,7 @@ aclnnStatus aclnnSwigluGroupGrad(
       <td>gradWeightOutOptional (aclTensor*)</td>
       <td>Output (optional)</td>
       <td>Weight gradient tensor.</td>
-      <td><ul><li>Output only when both weightOptional and yOriginOptional are provided.</li><li>shape is consistent with weightOptional.</li></ul></td>
+      <td><ul><li>Output when weightOptional and yOriginOptional are provided together.</li><li>The shape is consistent with weightOptional.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
       <td>Same as weightOptional</td>
@@ -325,7 +335,7 @@ aclnnStatus aclnnSwigluGroupGrad(
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be allocated on the Device side.</td>
+      <td>Returns the workspace size to be applied on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -335,7 +345,7 @@ aclnnStatus aclnnSwigluGroupGrad(
     <tr>
       <td>executor (aclOpExecutor**)</td>
       <td>Output</td>
-      <td>Returns an op executor containing the operator computation flow.</td>
+      <td>Returns the op executor, which includes the operator computation flow.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -346,7 +356,7 @@ aclnnStatus aclnnSwigluGroupGrad(
 
 - **Return Value**
 
-aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../../docs/zh/context/aclnn_return_code.md).
+  aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
   The first-phase API performs input parameter validation and returns an error in the following scenarios:
 
@@ -366,18 +376,18 @@ aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>Required parameter gradY, x, or gradXOut is nullptr.</td>
+      <td>The required parameters gradY, x, and gradXOut are nullptr.</td>
     </tr>
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>clampLimit is not -1.0 or greater than 0.0 (including NaN and 0.0).</td>
+      <td>clampLimit does not satisfy -1.0 or greater than 0.0 (including NaN and 0.0).</td>
     </tr>
     <tr>
-      <td>The last dimension of x is not twice the last dimension of gradY.</td>
+      <td>The last dimension of x is not equal to twice the last dimension of gradY.</td>
     </tr>
     <tr>
-      <td>The total number of non-trailing axis elements in gradY is not equal to that in x.</td>
+      <td>The total number of non-trailing-axis elements of gradY and x are not equal.</td>
     </tr>
     <tr>
       <td>The parameter shape is invalid.</td>
@@ -400,10 +410,10 @@ aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../
     <tr><th>Parameter</th><th>Input/Output</th><th>Description</th></tr>
   </thead>
   <tbody>
-    <tr><td>workspace</td><td>Input</td><td>Workspace memory address requested on the Device.</td></tr>
-    <tr><td>workspaceSize</td><td>Input</td><td>Workspace size requested on the Device, obtained by calling the first-phase API aclnnSwigluGroupGradGetWorkspaceSize.</td></tr>
-    <tr><td>executor</td><td>Input</td><td>Op executor that contains the operator computation flow.</td></tr>
-    <tr><td>stream</td><td>Input</td><td>Specifies the Stream for executing tasks.</td></tr>
+    <tr><td>workspace</td><td>Input</td><td>Workspace memory address applied on the Device side.</td></tr>
+    <tr><td>workspaceSize</td><td>Input</td><td>Workspace size applied on the Device side, obtained by the first-phase API aclnnSwigluGroupGradGetWorkspaceSize.</td></tr>
+    <tr><td>executor</td><td>Input</td><td>Op executor, which includes the operator computation flow.</td></tr>
+    <tr><td>stream</td><td>Input</td><td>Stream that specifies the task to execute.</td></tr>
   </tbody></table>
 
 - **Return Value**
@@ -416,18 +426,16 @@ aclnnStatus: Returns a status code. For details, see [aclnn Return Codes](../../
 - H must be greater than 0.
 - The last dimension of x must be an even number (2H). The last dimension of gradY is H, which is half of the last dimension of x.
 - The trailing axes of gradY and x satisfy x.shape[-1] == 2 * gradY.shape[-1], and the total numbers of non-trailing axis elements are equal.
-- weightOptional can be provided alone, in which case it is only used to compute gradX and gradWeight is not computed; yOriginOptional can only be provided together with weightOptional; the number of elements in weightOptional is equal to the number of non-trailing axis elements in gradY; the last dimension of yOriginOptional is the same as that of gradY, and the number of non-trailing axis elements is equal to that of gradY.
+- weightOptional and yOriginOptional must be provided together or left empty together; the number of elements in weightOptional is equal to the number of non-trailing axis elements in gradY; the last dimension of yOriginOptional is the same as that of gradY, and the number of non-trailing axis elements is equal to that of gradY.
 - When groupIndexOptional is non-empty, it must be a 1-D non-empty tensor.
 - gradY, x, yOriginOptional, and gradXOut must have the same data type (FLOAT, FLOAT16, or BFLOAT16).
 - weightOptional and gradWeightOutOptional must be of the FLOAT type.
 - groupIndexOptional must be of the INT64 type.
 - The value of clampLimit is -1.0 or greater than 0.0. A value of -1.0 indicates that the Clamp backward propagation mask is disabled. When the mask is enabled, clampLimit must be greater than 0.0.
 
-## Example
+## Examples
 
-The sample code is for reference only. For details about how to compile and run the sample, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
-
-<term>Ascend 950PR&950DT products</term>:
+The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <iostream>
@@ -489,7 +497,7 @@ int CreateAclTensor(const std::vector<T> &hostData, const std::vector<int64_t> &
 
 int main()
 {
-    // 1. Initialize Device and Stream.
+    // 1. Initialize the Device and Stream.
     int32_t deviceId = 0;
     aclrtStream stream;
     auto ret = Init(deviceId, &stream);
@@ -560,7 +568,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroupGradGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
 
-    // 5. Request the workspace and perform computation.
+    // 5. Apply the workspace and perform computation.
     void *workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);

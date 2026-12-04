@@ -1,6 +1,6 @@
 # aclnnForeachZeroInplace
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-09-21T03:40:54.957Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:57:43.844Z pushedAt=2026-11-25T07:56:35.344Z nl=2 -->
 
 ## Applicable Products
 
@@ -37,9 +37,9 @@
   x_i = 0 (i=0,1,...n-1)
   $$
 
-## Function Prototype
+## Prototype
 
-Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnForeachZeroInplaceGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor containing the operator computation process, and then call the "aclnnForeachZeroInplace" API to execute the computation.
+Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). First call "aclnnForeachZeroInplaceGetWorkspaceSize" to obtain the workspace size required for computation and the executor that contains the operator computation flow. Then call "aclnnForeachZeroInplace" to perform the computation.
 
 ```Cpp
 aclnnStatus aclnnForeachZeroInplaceGetWorkspaceSize(
@@ -85,17 +85,17 @@ aclnnStatus aclnnForeachZeroInplace(
     <tr>
       <td>x (aclTensorList*)</td>
       <td>Input/Output</td>
-      <td>Input and output tensor list for the zeroing operation, corresponding to `x` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The number of tensors in the TensorList ranges from 0 to 256. If the number is 0 (empty list), the API returns success without performing computation.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
+      <td>Represents the input and output tensor list for the zeroing operation, corresponding to `x` in the formula.</td>
+      <td><ul><li>Empty tensors are supported.</li><li>The number of tensors in the tensor list ranges from 0 to 256. When the number is 0 (empty list), the API returns success directly without performing computation.</li><li>The data types of all tensors in this parameter must be consistent.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT16, INT32</td>
       <td>ND</td>
       <td>0-8</td>
-      <td>×</td>
+      <td>√</td>
     </tr>
     <tr>
       <td>workspaceSize (uint64_t*)</td>
       <td>Output</td>
-      <td>Returns the workspace size to be requested on the Device.</td>
+      <td>Returns the workspace size to be allocated on the Device side.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -137,21 +137,23 @@ aclnnStatus aclnnForeachZeroInplace(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The input x is a null pointer.</td>
+      <td>The passed x, workspaceSize, or executor is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
-      <td>The data type of x is not supported.</td>
+      <td>ACLNN_ERR_PARAM_INVALID</td>
+      <td>161002</td>
+      <td>The data type of x is not within the supported range, or a null pointer element exists in the TensorList, or the tensor uses a private format.</td>
     </tr>
     <tr>
-      <td>The data types of tensors in x are inconsistent.</td>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
+      <td>The data types of the tensors in x are inconsistent.</td>
     </tr>
     <tr>
-      <td>The number of dimensions of a tensor in x exceeds 8.</td>
+      <td>The dimension of a tensor in x exceeds 8.</td>
     </tr>
     <tr>
-      <td>The number of tensors in x exceeds 256.</td>
+      <td>The length of x exceeds 256.</td>
     </tr>
   </tbody></table>
 
@@ -174,22 +176,22 @@ aclnnStatus aclnnForeachZeroInplace(
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address allocated on the device.</td>
+      <td>The workspace memory address allocated on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
       <td>Input</td>
-      <td>Workspace size allocated on the device, obtained by calling the first-phase API aclnnForeachZeroInplaceGetWorkspaceSize.</td>
+      <td>The workspace size allocated on the Device side, obtained by the first-phase API aclnnForeachZeroInplaceGetWorkspaceSize.</td>
     </tr>
     <tr>
       <td>executor</td>
       <td>Input</td>
-      <td>Op executor that contains the operator computation flow.</td>
+      <td>The op executor, which contains the operator computation flow.</td>
     </tr>
     <tr>
       <td>stream</td>
       <td>Input</td>
-      <td>Stream for task execution.</td>
+      <td>The stream that specifies the task to execute.</td>
     </tr>
   </tbody>
   </table>
@@ -201,13 +203,15 @@ aclnnStatus aclnnForeachZeroInplace(
 ## Constraints
 
 - All tensors in the TensorList must use the same data type.
-- If x is an empty TensorList or all tensors in x are empty, the API returns success without performing computation.
+- aclnnForeachZeroInplace supports in-place zeroing of non-contiguous tensors on Atlas A2/A3 products. It updates only the elements corresponding to the logical view of each tensor. The shape, stride, and offset remain unchanged. The storage data outside the view range remains unchanged.
+- When x is an empty TensorList or all tensors are empty, a successful no-op is executed.
+- The caller must ensure that the logical elements of writable tensors and the writable regions of tensors in the list do not overlap. Multiple non-overlapping views that share storage can be used.
 - Deterministic computation:
   - aclnnForeachZeroInplace defaults to a deterministic implementation.
 
-## Example
+## Examples
 
-The following code demonstrates initialization, input construction, the two-phase call, synchronization, result copy-back, and resource cleanup.
+The following code shows initialization, input construction, two-phase call, synchronization, result return, and resource release.
 
 ```Cpp
 #include <iostream>
@@ -265,20 +269,20 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     *deviceAddr = nullptr;
     *tensor = nullptr;
     auto size = GetShapeSize(shape) * sizeof(T);
-    // Allocate device memory.
+    // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Copy input data from the host to the device.
+    // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
 
-    // Calculate strides for a contiguous tensor.
+    // Compute the strides of contiguous tensors.
     std::vector<int64_t> strides(shape.size(), 1);
     for (int64_t i = shape.size() - 2; i >= 0; i--) {
         strides[i] = shape[i + 1] * strides[i + 1];
     }
 
-    // Create an aclTensor.
+    // Call aclCreateTensor to create an aclTensor.
     *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                               shape.data(), shape.size(), *deviceAddr);
     CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed\n"); return ACL_ERROR_FAILURE);
@@ -370,11 +374,11 @@ int main()
     std::vector<float> input1HostData = {1, 2, 3, 4, 5, 6};
     std::vector<float> input2HostData = {7, 8, 9};
 
-    // Create input1.
+    // Create the input1 aclTensor.
     ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
     CHECK_RET(ret == ACL_SUCCESS, return cleanup(ret));
 
-    // Create input2.
+    // Create the input2 aclTensor.
     ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
     CHECK_RET(ret == ACL_SUCCESS, return cleanup(ret));
 
@@ -383,26 +387,26 @@ int main()
     CHECK_RET(tensorListInput != nullptr, LOG_PRINT("aclCreateTensorList failed\n"); return cleanup(ACL_ERROR_FAILURE));
 
     // 3. Call the two-phase API.
-    // Call the first-phase API.
+    // Call the first-phase API of aclnnForeachZeroInplace.
     ret = aclnnForeachZeroInplaceGetWorkspaceSize(tensorListInput, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachZeroInplaceGetWorkspaceSize failed. ERROR: %d\n", ret);
               return cleanup(ret));
-    // Allocate workspace based on workspaceSize.
+    // Allocate device memory based on the workspaceSize computed by the first-phase API.
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return cleanup(ret));
     }
-    // Call the second-phase API.
+    // Call the second-phase API of aclnnForeachZeroInplace.
     ret = aclnnForeachZeroInplace(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachZeroInplace failed. ERROR: %d\n", ret); return cleanup(ret));
     streamHasPendingWork = true;
 
-    // 4. Wait for execution to complete.
+    // 4. Synchronously wait for the task to finish.
     ret = aclrtSynchronizeStream(stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return cleanup(ret));
     streamHasPendingWork = false;
 
-    // 5. Copy the in-place results back to the host.
+    // 5. Copy the in-place updated input back to the host.
     auto size = GetShapeSize(selfShape1);
     std::vector<float> self1Data(size, 0);
     ret = aclrtMemcpy(self1Data.data(), self1Data.size() * sizeof(self1Data[0]), input1DeviceAddr,
@@ -423,7 +427,7 @@ int main()
         LOG_PRINT("out2 result[%ld] is: %f\n", i, self2Data[i]);
     }
 
-    // 6. Release tensor and device resources.
+    // 6. Release the aclTensor and device resources.
     return cleanup(ACL_SUCCESS);
 }
 ```

@@ -1,5 +1,7 @@
 # confidence_head_fused
 
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:08:28.814Z pushedAt=2026-11-25T07:56:35.417Z nl=2 -->
+
 ## Applicable Products
 
 <!-- npu="950" id1 -->
@@ -21,33 +23,33 @@
 - <term>Atlas training products</term>: Not supported
 <!-- end id6 -->
 
-## Description
+## Function
 
-- API function: hidden and the optional markov_emb are logically concatenated along the last dimension, a matrix-vector multiplication is performed with weight, the optional bias is added, and after temperature scaling, optional truncation, and Sigmoid computation, the confidence of each row is output. The data types of the matrix multiplication accumulation, post-processing, and output are FLOAT32.
+- Description: logically concatenate hidden and the optional markov_emb along the last dimension, perform matrix-vector multiplication with weight, add the optional bias, and after temperature scaling, optional truncation, and Sigmoid computation, output the confidence of each row. The data type of the matrix multiplication accumulation, post-processing, and output is FLOAT32.
 - Formula:
 
-  The following uses the 3-dimensional input as an example; for the 2-dimensional input, the batch subscript $b$ is omitted. $K_1$ is the length of the last dimension of hidden. When markov_emb is None, $K_2=0$; otherwise, $K_2$ is the length of the last dimension of markov_emb. The length of weight is $K_1+K_2$.
+  The following uses a three-dimensional input as an example; for a two-dimensional input, omit the batch subscript $b$. $K_1$ is the length of the last dimension of hidden. When markov_emb is None, $K_2=0$; otherwise, $K_2$ is the length of the last dimension of markov_emb. The length of weight is $K_1+K_2$.
 
-  1. After the logical concatenation along the last dimension, compute the matrix-vector multiplication and add the bias:
+  1. After logical concatenation along the last dimension, compute the matrix-vector multiplication and add bias:
 
      $$
      z_{b,n}=\sum_{k=0}^{K_1-1}\mathrm{hidden}_{b,n,k}\,\mathrm{weight}_k
      +\sum_{k=0}^{K_2-1}\mathrm{markov\_emb}_{b,n,k}\,\mathrm{weight}_{K_1+k}+p_n
      $$
 
-     When $K_2=0$, the second term is 0. When bias is None, $p_n=0$; when bias is passed, $p_n=\mathrm{bias}_n$, and it is shared across batches.
+     When $K_2=0$, the second term is 0. When bias is None, $p_n=0$; when bias is passed in, $p_n=\mathrm{bias}_n$, and it is shared in each batch.
 
   2. Scale by temperature to obtain the input of the exponential function:
 
      $$
      T=\begin{cases}
-     1, & \mathrm{temperature}=\mathrm{None}\text{或}\mathrm{temperature}[0]=0,\\
-     \mathrm{temperature}[0], & \text{其他情况},
+     1, & \mathrm{temperature}=\mathrm{None}\text{ or }\mathrm{temperature}[0]=0,\\
+     \mathrm{temperature}[0], & \text{ other cases},
      \end{cases}
      \qquad u_{b,n}=-\frac{z_{b,n}}{T}
      $$
 
-  3. Process the lower bound first, then the upper bound, and finally compute the Sigmoid:
+  3. Handle the lower limit first, then the upper limit, and finally compute Sigmoid:
 
      $$
      \begin{aligned}
@@ -57,7 +59,7 @@
      \end{aligned}
      $$
 
-     $C=\operatorname{FP32}(\mathrm{INT32\_MAX})=2147483648.0$. When clamp_low is None, $L=-C$; when clamp_low is passed, $L$ is its FLOAT32 value. When clamp_high is None, $H=C$; when clamp_high is passed, $H$ is its FLOAT32 value. Explicitly passing the agreed value also skips the corresponding truncation.
+     $C=\operatorname{FP32}(\mathrm{INT32\_MAX})=2147483648.0$. When clamp_low is None, $L=-C$; when clamp_low is passed in, $L$ is its FLOAT32 value. When clamp_high is None, $H=C$; when clamp_high is passed in, $H$ is its FLOAT32 value. Explicitly passing in the agreed value also skips the corresponding truncation.
 
 ## Prototype
 
@@ -76,37 +78,37 @@ cann_ops_nn.confidence_head_fused(
 
 ## Parameters
 
-| Parameter | Parameter Type | Required/Optional | Description | Data Type | Dimension (shape) |
+| Parameter | Type | Required/Optional | Description | Data Type | Dimensions (Shape) |
 | --- | --- | --- | --- | --- | --- |
-| hidden | Tensor | Required | Feature to be projected, whose last dimension is K1. | torch.float16, torch.bfloat16 | (N, K1) or (B, N, K1) |
-| weight | Tensor | Required | One-dimensional projection weight shared by all rows and batches, with the length of K1+K2. | Same as hidden | (K1+K2,) |
-| markov_emb | Tensor | Optional | Logically concatenated with hidden along the last dimension; the leading dimensions are consistent with hidden. The default value is None, in which case K2=0. | Same as hidden | (N, K2) or (B, N, K2) |
-| temperature | Tensor | Optional | Temperature coefficient used to determine T in the formula. When it is None or the current value is positive or negative zero, it is calculated as 1. | torch.float32 | (1,) |
-| bias | Tensor | Optional | Bias used to determine p_n in the formula. When bias is None, no bias is added; when bias is passed, it is shared across batches along the N dimension. | torch.float32 | (N,) |
-| clamp_low | float | Optional | Lower bound of the exponential input, corresponding to L in the formula. When clamp_low is None or is equal to -2147483648.0 after being converted to FLOAT32, no lower-bound truncation is performed. | - | - |
-| clamp_high | float | Optional | Upper bound of the exponential input, corresponding to H in the formula. When clamp_high is None or is equal to 2147483648.0 after being converted to FLOAT32, no upper-bound truncation is performed. | - | - |
+| hidden | Tensor | Required | Feature to be projected, with the last dimension being K1. | torch.float16, torch.bfloat16 | (N, K1) or (B, N, K1) |
+| weight | Tensor | Required | One-dimensional projection weight shared by all rows and batches, with a length of K1+K2. | same as hidden | (K1+K2,) |
+| markov_emb | Tensor | Optional | Logically concatenated with hidden along the last dimension; leading dimensions and hidden are consistent. The default value is None, in which case K2=0. | same as hidden | (N, K2) or (B, N, K2) |
+| temperature | Tensor | Optional | Temperature coefficient, used to determine T in the formula. When it is None or the current value is positive or negative zero, it is computed as 1. | torch.float32 | (1,) |
+| bias | Tensor | Optional | Bias, used to determine p_n in the formula. When bias is None, no bias is added; when bias is passed in, it is shared by the N dimension in each batch. | torch.float32 | (N,) |
+| clamp_low | float | Optional | Lower limit of the exponent input, corresponding to L in the formula. When clamp_low is None or equals -2147483648.0 after conversion to FLOAT32, no lower-limit truncation is performed. | - | - |
+| clamp_high | float | Optional | Upper limit of the exponent input, corresponding to H in the formula. When clamp_high is None or equals 2147483648.0 after conversion to FLOAT32, no upper-limit truncation is performed. | - | - |
 
-## Return Value
+## Return Values
 
-| Output Name | Output Type | Description | Data Type | Dimension(shape) |
+| Output | Output Type | Description | Data Type | Dimension (Shape) |
 | --- | --- | --- | --- | --- |
-| out | Tensor | Confidence of each row, with the shape being hidden without the last dimension. | torch.float32 | (N,) or (B, N) |
+| out | Tensor | Confidence of each row, with the shape being hidden with the last dimension removed. | torch.float32 | (N,) or (B, N) |
 
 ## Constraints
 
-- This API supports the Torch single-operator mode, and all tensors must be on the same NPU device.
-- Valid basic formats and non-contiguous tensors are supported; FRACTAL_NZ is not supported.
-- The data types of hidden, weight, and markov_emb must all be FLOAT16 or all be BFLOAT16; temperature, bias, and out are FLOAT32. The length of weight is K1+K2, the leading dimensions of markov_emb are consistent with hidden, the shape of bias is [N], and the shape of out is consistent with the shape of hidden without the last dimension.
-- Each dimension, B*N, and K1+K2 must be in [0,UINT32_MAX]. The 2-dimensional input is interpreted as B=1.
-- When K1+K2=0, the bias, temperature, optional truncation, and Sigmoid computation are still performed; when B=0 or N=0, the output is empty.
+- This API supports a Torch single-operator mode call. All tensors must be on the same NPU device.
+- Legal basic formats and non-contiguous tensors are supported. FRACTAL_NZ is not supported.
+- The data type of hidden, weight, and markov_emb must all be FLOAT16 or all be BFLOAT16; temperature, bias, and out are FLOAT32. The length of weight is K1+K2, the leading dimensions of markov_emb are consistent with hidden, the shape of bias is [N], and the shape of out is consistent with the shape of hidden after removing the last dimension.
+- Each dimension, B*N, and K1+K2 must be in [0, UINT32_MAX]. A two-dimensional input is understood as B=1.
+- When K1+K2=0, bias, temperature, optional truncation, and Sigmoid computation are still performed; when B=0 or N=0, the output is empty.
 
 ## Deterministic Computation
 
-Deterministic computation is supported by default.
+Defaults to a deterministic implementation.
 
 ## Examples
 
-- Single-operator mode call (eager):
+- Single-operator mode call (eager)
 
   ```python
   import torch
