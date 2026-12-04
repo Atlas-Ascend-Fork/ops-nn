@@ -296,8 +296,9 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetLargeHkWkTilingMode()
     uint32_t minBaseN = BLOCK_CUBE;
     uint32_t minBaseM = MAX_BASE_MN;
     int32_t curHo = CalFmapH(minBaseM);
-    uint64_t minA1Size = static_cast<uint64_t>(dtypeByteL0a_) * curHo * runInfo_.dedy_w * runInfo_.stride_w *
-                         blockSize_;
+    // A1 实际展开宽度为 (dedy_w-1)*stride_w+1
+    uint64_t a1WoExpand = static_cast<uint64_t>(runInfo_.dedy_w - 1) * runInfo_.stride_w + 1;
+    uint64_t minA1Size = static_cast<uint64_t>(dtypeByteL0a_) * curHo * a1WoExpand * blockSize_;
     uint64_t minB1Size = static_cast<uint64_t>(dtypeByteL0b_) * tilingRunInfo_.lenHkWkC0 * minBaseN;
     if ((minA1Size + minB1Size) <= platformInfo_.l1_size && runInfo_.backprop_pad_l <= PAD_DIM_UP &&
         bpPadRight <= PAD_DIM_UP && runInfo_.backprop_pad_u <= PAD_DIM_UP && runInfo_.backprop_pad_d <= PAD_DIM_UP &&
@@ -312,7 +313,7 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetLargeHkWkTilingMode()
     runInfo_.initOutputFlag = 1; // 存在跳过场景，默认开启清零
     minB1Size /= runInfo_.kernel_h;
     curHo = CalFmapH(minBaseM, true);
-    minA1Size = static_cast<uint64_t>(dtypeByteL0a_) * curHo * runInfo_.dedy_w * runInfo_.stride_w * blockSize_;
+    minA1Size = static_cast<uint64_t>(dtypeByteL0a_) * curHo * a1WoExpand * blockSize_;
     if ((minA1Size + minB1Size) <= platformInfo_.l1_size && runInfo_.dilation_w <= PAD_DIM_UP &&
         runInfo_.backprop_pad_l <= PAD_DIM_UP && bpPadRight <= PAD_DIM_UP) {
         tilingRunInfo_.tilingHkWkMode = TILING_HK;
@@ -1701,8 +1702,13 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::DoLibApiTiling()
     if (!IsL1ParamsValid(l1Params, l0Params)) {
         LegalProtection(l1Params, l0Params); // L1合法性兜底, 兜底也不行就报错
         if (IsL1ParamsValid(l1Params, l0Params)) {
-            SetSingleCoreInfo(coreParams, l0Params); // 重新设置核间切分数据
-        } else {
+            SetSingleCoreInfo(coreParams, l0Params); // 重新设置核间切分数据, AdjustBaseMNK可能重新放大基本块
+            if (!IsL1ParamsValid(l1Params, l0Params)) {
+                // 重设核间切分后基本块可能重新放大超过L1, 需再次兜底
+                LegalProtection(l1Params, l0Params);
+            }
+        }
+        if (!IsL1ParamsValid(l1Params, l0Params)) {
             CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "params exceed max L1 limit size.");
             return ge::GRAPH_FAILED;
         }
@@ -1907,8 +1913,9 @@ bool Conv3DDXV2InnerProductTiling::IsL1ParamsValid(const L1TilingParams& l1Param
     }
     bool isL1SplitHk = tilingRunInfo_.tilingHkWkMode != NO_TILING_HWK;
     const uint64_t coutNum = std::max(static_cast<uint64_t>(l1Params.stepKa) * l0Params.baseK / kernelHW, ONE_U64);
-    uint64_t a1PixelNum = static_cast<uint64_t>(CalFmapH(l0Params.baseM, isL1SplitHk)) * runInfo_.dedy_w *
-                          runInfo_.stride_w * coutNum;
+    // A1 实际展开宽度为 (dedy_w-1)*stride_w+1
+    const uint64_t a1WoExpand = static_cast<uint64_t>(runInfo_.dedy_w - 1) * runInfo_.stride_w + 1;
+    uint64_t a1PixelNum = static_cast<uint64_t>(CalFmapH(l0Params.baseM, isL1SplitHk)) * a1WoExpand * coutNum;
     if (enableLocalWSplit_) {
         const uint64_t localL1W = GetLocalWSplitL1Width(l0Params.baseM);
         if (localL1W == 0) {
