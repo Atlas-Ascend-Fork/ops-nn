@@ -295,9 +295,13 @@ aclnnStatus aclnnEmbeddingGetWorkspaceSize(const aclTensor* weight, const aclTen
                                                          uniqueExecutor.get());
         } else {
             if (CheckEmbeddingKernel(weight, indices)) {
-                auto weightView = uniqueExecutor->CreateView(
-                    weightContiguous, weightContiguous->GetViewShape(), weightContiguous->GetStorageShape(),
-                    weightContiguous->GetViewStrides(), weightContiguous->GetViewOffset());
+                // Contiguous may shrink storageShape on the no-copy path while retaining the original offset.
+                const auto& storageShape = weightContiguous->GetStorage() == weight->GetStorage() ?
+                                               weight->GetStorageShape() :
+                                               weightContiguous->GetStorageShape();
+                auto weightView = uniqueExecutor->CreateView(weightContiguous, weightContiguous->GetViewShape(),
+                                                             storageShape, weightContiguous->GetViewStrides(),
+                                                             weightContiguous->GetViewOffset());
                 CHECK_RET(weightView != nullptr, ACLNN_ERR_INNER_NULLPTR);
                 // Keep the tiling TensorV2 offset consistent with the ACL view on older CANN packages.
                 weightView->GetTensor()->SetOffset(weightView->GetViewOffset());

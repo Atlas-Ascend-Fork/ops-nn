@@ -45,6 +45,39 @@ TEST_F(l2_embedding_test, regbase_contiguous_weight_view_offset)
     }
 }
 
+TEST_F(l2_embedding_test, regbase_contiguous_weight_large_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    // The offset may reach or exceed the view size while remaining valid in the original storage.
+    for (int64_t offset : {0, 55, 56, 57, 4096, 4097}) {
+        SCOPED_TRACE(offset);
+        for (int64_t outputOffset : {0, 1}) {
+            SCOPED_TRACE(outputOffset);
+            auto weightDesc = TensorDesc({7, 8}, ACL_INT8, ACL_FORMAT_ND, {8, 1}, offset, {offset + 56});
+            auto indicesDesc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{0, 3, 6});
+            auto outDesc = TensorDesc({3, 8}, ACL_INT8, ACL_FORMAT_ND, {8, 1}, outputOffset, {outputOffset + 24});
+            auto ut = OP_API_UT(aclnnEmbedding, INPUT(weightDesc, indicesDesc), OUTPUT(outDesc));
+            uint64_t workspaceSize = 0;
+            EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        }
+    }
+}
+
+TEST_F(l2_embedding_test, regbase_noncontiguous_weight_large_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    for (int64_t offset : {4096, 4097}) {
+        SCOPED_TRACE(offset);
+        // One-dimensional indices force the Contiguous copy path for the transposed weight.
+        auto weightDesc = TensorDesc({7, 8}, ACL_FLOAT, ACL_FORMAT_ND, {1, 7}, offset, {offset + 56});
+        auto indicesDesc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int>{0, 3, 6});
+        auto outDesc = TensorDesc({3, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnEmbedding, INPUT(weightDesc, indicesDesc), OUTPUT(outDesc));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    }
+}
+
 // normal
 TEST_F(l2_embedding_test, case_1)
 {
