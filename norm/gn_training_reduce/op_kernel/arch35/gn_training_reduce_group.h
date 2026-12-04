@@ -37,6 +37,11 @@ public:
         for (int32_t k = 0; k < Base::td_->axisNum; k += AXIS_INTERVAL) {
             aTotal_ *= Base::td_->axisShape[k];
         }
+        const int64_t laneNInit = Base::td_->aUbFactor * Base::td_->innerAProdAlign;
+        compGroup_ = (laneNInit <= 8);
+        if (compGroup_) {
+            evStoMte3_ = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
+        }
     }
 
     // Tuple Reduce: processIdx=0 → Σx，=1 → Σx²；Phase1 全核写 → SyncAll → Phase2 全核读。
@@ -56,6 +61,14 @@ private:
 
     GlobalTensor<float> wsGm_;
     int64_t aTotal_ = 0;
+    // 小输出（laneN ≤ 8）时把跨 tile / 跨核的合并改成精确 two-sum：
+    // 每 tile 的 ReduceSum 只负责块内求和（误差 ~u·|块和|，可忽略），块间用
+    // hi/lo 标量 two-sum 累加并写两块 workspace，Phase2 再对 2×rGroupCnt 个
+    // 分量做 two-sum。L0_026/L1_089/L1_539 的 ~1 ULP 误差正来自普通树合并。
+    bool compGroup_ = false;
+    event_t evStoMte3_ = static_cast<event_t>(0);
+    static constexpr int64_t kCompHiOff = 2048; // 借用 cacheBuf 尾部（level 区 ≤ 128 float）
+    static constexpr int64_t kCompLoOff = 2064;
 };
 
 template <typename DType>
@@ -124,6 +137,14 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::DoOneAChunkGroup(int6
     }
     const int64_t bisectionPos = static_cast<int64_t>(Base::FindNearestPower2(static_cast<uint64_t>(rCount)));
     const int64_t bisectionTail = rCount - bisectionPos;
+    const uint32_t laneA = static_cast<uint32_t>(Base::td_->aUbFactor * Base::td_->innerAProdAlign);
+    __ubuf__ float* cachePtr2 = reinterpret_cast<__ubuf__ float*>(Base::cacheBuf_.template Get<float>().GetPhyAddr());
+    if (compGroup_) {
+        for (uint32_t a = 0; a < laneA; ++a) {
+            cachePtr2[kCompHiOff + a] = 0.0f;
+            cachePtr2[kCompLoOff + a] = 0.0f;
+        }
+    }
 
     for (int64_t rIdx = 0; rIdx < bisectionPos; ++rIdx) {
         if (rIdx != 0) {
@@ -177,7 +198,6 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::DoOneAChunkGroup(int6
         }
 
         const uint16_t cacheID = Base::GetCacheID(rIdx);
-        const uint32_t laneA = static_cast<uint32_t>(Base::td_->aUbFactor * Base::td_->innerAProdAlign);
         const uint32_t levelStride = Ops::Base::CeilAlign(laneA, UB_BLOCK_F32);
         const int32_t levelOff = static_cast<int32_t>(cacheID) * static_cast<int32_t>(levelStride);
 
@@ -194,7 +214,26 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::DoOneAChunkGroup(int6
                 Base::cacheBuf_.template Get<float>()[levelOff], Base::preReduceResult_.template Get<float>(),
                 Base::preReduceResultTail_.template Get<uint8_t>(), srcShape, /*srcInnerPad=*/true);
         }
-        Base::DoCachingVf(cacheID);
+        if (compGroup_) {
+            // 块间精确累加：tile 部分和与 running hi/lo 做标量 two-sum。
+            SetFlag<HardEvent::V_S>(Base::evVtoS_);
+            WaitFlag<HardEvent::V_S>(Base::evVtoS_);
+            for (uint32_t a = 0; a < laneA; ++a) {
+                const float x = cachePtr2[levelOff + a];
+                float sh = cachePtr2[kCompHiOff + a];
+                float sl = cachePtr2[kCompLoOff + a];
+                const float t = sh + x;
+                const float bb = t - sh;
+                const float err = (sh - (t - bb)) + (x - bb);
+                if (err == err) {
+                    sl += err;
+                }
+                cachePtr2[kCompHiOff + a] = t;
+                cachePtr2[kCompLoOff + a] = sl;
+            }
+        } else {
+            Base::DoCachingVf(cacheID);
+        }
 
         if (rIdx != bisectionPos - 1) {
             SetFlag<HardEvent::V_MTE2>(Base::evVtoMTE2_);
@@ -249,6 +288,15 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::Phase1OutputToWorkspa
     ext.rsv = 0;
 
     int64_t wsOff = rChunkIdx * aTotal_ + wsColOff;
+    if (compGroup_) {
+        // hi/lo 两块平面：第二块紧接在 rGroupCnt 个 rChunk 槽之后。
+        SetFlag<HardEvent::S_MTE3>(evStoMte3_);
+        WaitFlag<HardEvent::S_MTE3>(evStoMte3_);
+        const int64_t planeOff = Base::td_->rGroupCnt * aTotal_;
+        DataCopyPad(wsGm_[wsOff], cacheLocal[kCompHiOff], ext);
+        DataCopyPad(wsGm_[planeOff + wsOff], cacheLocal[kCompLoOff], ext);
+        return;
+    }
     DataCopyPad(wsGm_[wsOff], cacheLocal[rootOff], ext);
 }
 
@@ -302,6 +350,7 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::Phase2Process()
         }
 
         auto preReduceLocal = Base::preReduceResult_.template Get<float>();
+        auto preReduceTailLocal = Base::preReduceResultTail_.template Get<float>();
         {
             DataCopyExtParams ext;
             ext.blockLen = static_cast<uint32_t>(aLen * static_cast<int64_t>(sizeof(float)));
@@ -311,18 +360,55 @@ __aicore__ inline void GNTrainingReduceGroupKernel<DType>::Phase2Process()
             ext.rsv = 0;
             DataCopyPadExtParams<float> padParams{false, 0, 0, 0.0f};
             DataCopyPad(preReduceLocal, wsGm_[aOff], ext, padParams);
+            if (compGroup_) {
+                const int64_t planeOff = Base::td_->rGroupCnt * aTotal_;
+                DataCopyPad(Base::preReduceResultTail_.template Get<float>(), wsGm_[planeOff + aOff], ext, padParams);
+            }
         }
 
         {
-            SetFlag<HardEvent::MTE2_V>(Base::evMTE2toV_);
-            WaitFlag<HardEvent::MTE2_V>(Base::evMTE2toV_);
-
             auto cacheLocal = Base::cacheBuf_.template Get<float>();
-            uint32_t srcShape[REDUCE_SHAPE_DIM] = {static_cast<uint32_t>(Base::td_->rGroupCnt),
-                                                   static_cast<uint32_t>(aLenUb)};
-            AscendC::ReduceSum<float, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/true>(
-                cacheLocal, preReduceLocal, Base::preReduceResultTail_.template Get<uint8_t>(), srcShape,
-                /*srcInnerPad=*/true);
+            if (compGroup_) {
+                // 2×rGroupCnt 个分量逐个 two-sum（A 很小，标量代价可忽略）。
+                SetFlag<HardEvent::MTE2_S>(Base::evMTE2toS_);
+                WaitFlag<HardEvent::MTE2_S>(Base::evMTE2toS_);
+                const int64_t rg = Base::td_->rGroupCnt;
+                for (int64_t a = 0; a < aLen; ++a) {
+                    float sh = 0.0f;
+                    float sl = 0.0f;
+                    for (int64_t k = 0; k < rg; ++k) {
+                        const float x = preReduceLocal.GetValue(static_cast<uint32_t>(k * aLenUb + a));
+                        const float t = sh + x;
+                        const float bb = t - sh;
+                        const float err = (sh - (t - bb)) + (x - bb);
+                        if (err == err) {
+                            sl += err;
+                        }
+                        sh = t;
+                    }
+                    for (int64_t k = 0; k < rg; ++k) {
+                        const float x = preReduceTailLocal.GetValue(static_cast<uint32_t>(k * aLenUb + a));
+                        const float t = sh + x;
+                        const float bb = t - sh;
+                        const float err = (sh - (t - bb)) + (x - bb);
+                        if (err == err) {
+                            sl += err;
+                        }
+                        sh = t;
+                    }
+                    cacheLocal.SetValue(static_cast<uint32_t>(a), sh + sl);
+                }
+                SetFlag<HardEvent::S_V>(Base::evStoV_);
+                WaitFlag<HardEvent::S_V>(Base::evStoV_);
+            } else {
+                SetFlag<HardEvent::MTE2_V>(Base::evMTE2toV_);
+                WaitFlag<HardEvent::MTE2_V>(Base::evMTE2toV_);
+                uint32_t srcShape[REDUCE_SHAPE_DIM] = {static_cast<uint32_t>(Base::td_->rGroupCnt),
+                                                       static_cast<uint32_t>(aLenUb)};
+                AscendC::ReduceSum<float, AscendC::Pattern::Reduce::RA, /*isReuseSource=*/true>(
+                    cacheLocal, preReduceLocal, Base::preReduceResultTail_.template Get<uint8_t>(), srcShape,
+                    /*srcInnerPad=*/true);
+            }
 
             __ubuf__ float* srcPtr = reinterpret_cast<__ubuf__ float*>(cacheLocal.GetPhyAddr());
             __ubuf__ float* dstPtr = reinterpret_cast<__ubuf__ float*>(

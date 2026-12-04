@@ -227,7 +227,7 @@ __simd_vf__ inline void DualMomentWriteVfImpl(__ubuf__ DType* src, __ubuf__ floa
 // 实测会被 tmp 踩掉（L1_148 直接打崩），也不能占用 tmp 头部。
 __simd_vf__ inline void KahanAccumVfImpl(__ubuf__ float* acc, __ubuf__ float* err, __ubuf__ float* x, uint32_t n)
 {
-    AscendC::Reg::RegTensor<float> a, e, p, y, t, en, zero;
+    AscendC::Reg::RegTensor<float> a, e, p, t, bb, s1, er, zero;
     AscendC::Reg::MaskReg mask;
     AscendC::Reg::MaskReg isNan;
     AscendC::Reg::Duplicate(zero, 0.0f);
@@ -237,27 +237,34 @@ __simd_vf__ inline void KahanAccumVfImpl(__ubuf__ float* acc, __ubuf__ float* er
         AscendC::Reg::LoadAlign(a, acc + i);
         AscendC::Reg::LoadAlign(e, err + i);
         AscendC::Reg::LoadAlign(p, x + i);
-        AscendC::Reg::Sub(y, p, e, mask);   // y = x - c
-        AscendC::Reg::Add(t, a, y, mask);   // t = sum + y
-        AscendC::Reg::Sub(en, t, a, mask);  // (t - sum)
-        AscendC::Reg::Sub(en, en, y, mask); // c = (t - sum) - y
-        AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, en, en, mask);
-        AscendC::Reg::Select(en, zero, en, isNan);
-        AscendC::Reg::StoreAlign(acc + i, t, mask);
-        AscendC::Reg::StoreAlign(err + i, en, mask);
+        // 完整 two-sum（与 KahanTileAccumVfImpl 一致）：hi=acc、lo=err，每 tile 的舍入
+        // 误差精确累进 lo；调用方收尾做一次 hi+lo 得正确舍入结果（旧教科书 Kahan 的
+        // 一阶误差 2u·|sum| 在跨 tile 链上仍是 ~1 ULP，L1_097 的 mare=6.4 即此）。
+        AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(t, a, p, mask);
+        AscendC::Reg::Sub(bb, t, a, mask);
+        AscendC::Reg::Sub(s1, t, bb, mask);
+        AscendC::Reg::Sub(s1, a, s1, mask);
+        AscendC::Reg::Sub(er, p, bb, mask);
+        AscendC::Reg::Add(er, s1, er, mask);
+        AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, er, er, mask);
+        AscendC::Reg::Select(er, zero, er, isNan);
+        AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(e, e, er, mask);
+        AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(a, t, zero, mask);
+        AscendC::Reg::StoreAlign(acc + i, a, mask);
+        AscendC::Reg::StoreAlign(err + i, e, mask);
     }
 }
 
-// ── 向量 Kahan 逐 tile 累加（Σx）──
-// 用于「输出极少 + R 极大 + 数据跨零」的形态：每个 A 行用 64 lane 的 hi/lo 寄存器
-// 直接对上百万个元素做 Kahan 累加（误差 ≈ u²·Σ|x|，实测可对齐 fp64 真值），
+// ── 向量 two-sum 逐 tile 累加（Σx / Σx²）──
+// 用于「输出极少 + R 极大（或数据跨零）」的形态：每个 A 行用 64 lane 的 hi/lo 寄存器
+// 直接对上百万个元素做 double-double two-sum 累加（约 48 bit，实测可对齐 fp64 真值），
 // 避免「tile 内 ReduceSum 顺序累加」的 √R 级误差被 cross_check 的 rmse 比值放大
 // （L0_013：R=5e7、2 个输出，实测 6 ULP vs 竞品 0.1~2.6 ULP，比值 3.2 > 1.5）。
 // 结束时由调用方对标量 hi/lo 做精确 two-sum。
 __simd_vf__ inline void KahanTileAccumVfImpl(__ubuf__ float* src, __ubuf__ float* hi, __ubuf__ float* lo, uint32_t rows,
                                              uint32_t rowStride)
 {
-    AscendC::Reg::RegTensor<float> a, e, p, y, t, en, zero;
+    AscendC::Reg::RegTensor<float> a, e, p, t, bb, s1, err, zero;
     AscendC::Reg::MaskReg mask;
     AscendC::Reg::MaskReg isNan;
     AscendC::Reg::Duplicate(zero, 0.0f);
@@ -274,13 +281,22 @@ __simd_vf__ inline void KahanTileAccumVfImpl(__ubuf__ float* src, __ubuf__ float
         for (uint32_t i = 0; i < rowStride; i += REP_F32) {
             mask = AscendC::Reg::UpdateMask<float>(remaining);
             AscendC::Reg::LoadAlign(p, s + i);
-            AscendC::Reg::Sub(y, p, e, mask);   // y = x - c
-            AscendC::Reg::Add(t, a, y, mask);   // t = sum + y
-            AscendC::Reg::Sub(en, t, a, mask);  // (t - sum)
-            AscendC::Reg::Sub(en, en, y, mask); // c = (t - sum) - y
-            AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, en, en, mask);
-            AscendC::Reg::Select(en, zero, en, isNan);
-            AscendC::Reg::Add(a, t, zero, mask); // a = t
+            // 完整 two-sum（Dekker），与标量通路 / CompensatedSumArVfImpl 的写法一致：
+            // 逐次累加都把本次加法的**精确舍入误差**累进 lo，最终 hi+lo 约 48 bit。
+            // 不能用教科书 Kahan（y=x-c; t=sum+y; c=(t-sum)-y）——那一阶误差是
+            // 2u·|sum|，311 次累加后仍差 ~1 ULP（L1_461 的 rmse 比值 1.66）。
+            // 累加/回写一律 MERGING：末轮 lane 不足时掩码外的 lane 必须保留已有部分和
+            // （默认 ZEROING 会清零，rProd 不是 64 的倍数时整行少算 (64-rProd%64)/64）。
+            AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(t, a, p, mask); // t = hi + x
+            AscendC::Reg::Sub(bb, t, a, mask);                                             // bb = t - hi
+            AscendC::Reg::Sub(s1, t, bb, mask);                                            // t - bb
+            AscendC::Reg::Sub(s1, a, s1, mask);                                            // hi - (t - bb)
+            AscendC::Reg::Sub(err, p, bb, mask);                                           // x - bb
+            AscendC::Reg::Add(err, s1, err, mask);                                         // err = 两项之和
+            AscendC::Reg::Compare<float, AscendC::CMPMODE::NE>(isNan, err, err, mask);
+            AscendC::Reg::Select(err, zero, err, isNan);
+            AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(e, e, err, mask);  // lo += err
+            AscendC::Reg::Add<float, AscendC::Reg::MaskMergeMode::MERGING>(a, t, zero, mask); // hi = t
         }
         AscendC::Reg::StoreAlign(h, a, all);
         AscendC::Reg::StoreAlign(l, e, all);
@@ -416,7 +432,12 @@ __aicore__ inline void GNTrainingReduceOnePassKernel<DType>::RunDualWrite(int64_
         }
     }
 
-    if (kahanVecOn) {
+    if (kahanOn && !kahanVecOn) {
+        // 逐 tile two-sum 收尾：hi（accSum/accSq）与 lo（kahanErrS/Q）相加即正确舍入结果。
+        auto kbuf = kahanBuf_.template Get<float>();
+        AscendC::Add(accSum, accSum, kbuf, static_cast<int32_t>(alignN));
+        AscendC::Add(accSq, accSq, kbuf[static_cast<int32_t>(alignN)], static_cast<int32_t>(alignN));
+    } else if (kahanVecOn) {
         // 向量 Kahan 收尾：每 A 行对 64 个 lane 的 hi/lo 做精确 two-sum，写入 accSum / accSq。
         SetFlag<HardEvent::V_S>(Base::evVtoS_);
         WaitFlag<HardEvent::V_S>(Base::evVtoS_);

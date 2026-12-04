@@ -546,7 +546,17 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADD
     // 输出极少（A ≤ 8）时把「单 tile 即覆盖整段 R」的补偿阈值放宽到 16384：这类形态
     // 没有统计平均，普通向量归约的 1 ULP 残差就能把 rmse 比值推过 1.5
     // （L1_445：A=6、R=8224 → 1.512）。补偿代价只有 A*R 量级，可忽略。
-    const int64_t compRProdLimit = (aTotalCnt <= 8) ? 16384 : COMPENSATED_SUM_MAX_R;
+    // 小输出（A ≤ 8）改用**工作量预算**而不是固定 R 上限：补偿代价 ≈ A*compRProd，
+    // 预算 2^20 次标量/向量运算足够便宜，却能覆盖 R 更大的形态
+    // （L1_461：A=6、R=27720、compRProd≈29120，原 16384 上限把它挡在补偿之外，
+    // Σx² 的 rmse 比值 1.566 > 1.5）。
+    int64_t compRProdLimit = COMPENSATED_SUM_MAX_R;
+    if (aTotalCnt <= 8) {
+        const int64_t budgetLimit = (static_cast<int64_t>(1) << 20) / aTotalCnt;
+        if (budgetLimit > compRProdLimit) {
+            compRProdLimit = budgetLimit;
+        }
+    }
     useCompensatedSum_ = (td_->rLoopCntTotal == 1) && (compRProd <= compRProdLimit);
     smallTensorExact_ = useCompensatedSum_ && (aTotalCnt <= COMPENSATED_EXACT_MAX_A);
     // 标量 two-sum 是逐元素开销（约 1 element/cycle）；只有小张量承担得起。大张量的
@@ -560,9 +570,21 @@ __aicore__ inline void GNTrainingReduceBaseKernel<DType>::Init(GM_ADDR x, GM_ADD
     // 超大输出（A > 1e6）不做补偿：输出极多时判据有统计平均，1 ULP 噪声不影响结论；
     // 而补偿路径是逐 A 行的 8 元素向量循环，L1_195（A=2.6e6、R=44）实测比普通
     // ReduceSum 慢 3 倍，把 gpu/npu 比值从 0.46 压到 0.15。
-    constexpr int64_t COMPENSATED_MAX_A_OUT = 1 << 20;
-    useCompensatedSum_ = useCompensatedSum_ && (smallTensorExact_ || vectorCompUsable) &&
-                         (aTotalCnt <= COMPENSATED_MAX_A_OUT);
+    // 曾试过对 R ≤ 8 的大 A 形态放开（标量 two-sum）：L1_181/L1_197 实测 63ms/80ms，
+    // gpu/npu 比值 0.094/0.114 < 0.185，性能不达标，已回退；L1_070 属判据边缘，
+    // 见 issue 分析（15.6M 个输出里的近零和极值统计），需向量化精确水平归约才能两全。
+    // A 向 lane 数上限：补偿通路按 A 行逐行做向量 two-sum + 每行标量跨 lane 合并，
+    // 开销随 A 线性增长。A=7070、R=4225 的 L1_178 实测 131µs → 13.2ms（gpu/npu
+    // 3.24 → 0.029）；A≤1024 时最坏约 1ms，仍可接受，更大的 A 回落到普通 ReduceSum。
+    //
+    // 但 fp16 输入是例外：尾数短，promote 到 fp32 后逐行累加的残差在近零和处仍会被
+    // 放大（L1_071：A=123796、R=910，去掉补偿后 mare 7.62 > 5）。因此按输入 dtype
+    // 分档：fp32 大 A 不需要补偿（输出极多、判据有统计平均），fp16/bf16 保留原范围。
+    constexpr bool IsFp32Input = std::is_same_v<DT, float>;
+    constexpr int64_t COMPENSATED_MAX_A_FP32 = 1 << 10;
+    constexpr int64_t COMPENSATED_MAX_A_HALF = 1 << 20;
+    const int64_t compMaxA = IsFp32Input ? COMPENSATED_MAX_A_FP32 : COMPENSATED_MAX_A_HALF;
+    useCompensatedSum_ = useCompensatedSum_ && (smallTensorExact_ || vectorCompUsable) && (aTotalCnt <= compMaxA);
     // 注：曾试过「内层 R 被大幅补齐时改用库 ReduceSum」来省向量指令（L1_024），
     // 但会把所有 axisNum=4 的补齐形态从补偿路径切走、并导致精度判红，已回退；
     // L1_024 现在走下面的密集内层通路（denseInner_）。
