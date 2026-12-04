@@ -24,9 +24,14 @@
 #define FOREACH_POW_SCALAR_REGBASE_H
 
 #include "../../foreach_utils/arch35/foreach_flat_flow_regbase.h"
+#include "adv_api/math/power.h"
 
 namespace NsForeachPowScalarRegbase {
 using namespace AscendC;
+
+// Namespace-scope so it can be used as a reference non-type template argument
+// for AscendC::Power (a function-local constexpr is not a valid NTTP here).
+constexpr PowerConfig POW_DOUBLE_FLOAT_CONFIG = {PowerAlgo::DOUBLE_FLOAT_TECH};
 
 constexpr uint32_t POW_VL = VECTOR_REG_WIDTH / sizeof(float); // 64 lanes per 256B register
 constexpr float POW_INT_EXP_BOUND = 16777216.0f;              // 2^24, fp32 integral precision bound
@@ -298,6 +303,34 @@ template <typename T, typename ScalarT>
 struct PowPolicy {
     static constexpr bool kUsesExtraUb = false;
     static constexpr bool kScalarBatchEnabled = true;
+    // General int/fractional exponents on float32 are evaluated with the
+    // double-float Power implementation, which needs a small UB scratch. The
+    // exact classes (0/1/2/3/-1/-2/inf/nan) keep the register fast path; their
+    // values are exact and the naive Ln/Exp is only used where it cannot cost
+    // accuracy.
+    static constexpr uint32_t kTmpBytes = IsSameType<T, float>::value ? 6144U : 0U;
+
+    __aicore__ static inline void RunWithTmp(LocalTensor<T>* inputs, LocalTensor<T> output, ScalarT scalar,
+                                             uint32_t dataCount, LocalTensor<uint8_t> tmp)
+    {
+        if (dataCount == 0U) {
+            return;
+        }
+        if constexpr (IsSameType<T, float>::value) {
+            float sFloat = PowScalarToFloat<T>(static_cast<float>(scalar));
+            int32_t powClass = PowClassify<T>(sFloat);
+            if (powClass == POW_GENERAL_INT || powClass == POW_GENERAL_FRAC) {
+                // The register-resident exp(s*ln|x|) body carries ~20 ULP
+                // (~2.5e-6) relative error because Ln's absolute error is
+                // amplified by |s|; torch's powf stays within a few ULP. The
+                // double-float Power path does a log2 range reduction (exact
+                // exponent, FMA hi/lo) and lands at powf-level accuracy.
+                AscendC::Power<T, false, POW_DOUBLE_FLOAT_CONFIG>(output, inputs[0], sFloat, tmp, dataCount);
+                return;
+            }
+        }
+        Run(inputs, output, scalar, dataCount);
+    }
 
     __aicore__ static inline void Run(LocalTensor<T>* inputs, LocalTensor<T> output, ScalarT scalar, uint32_t dataCount)
     {

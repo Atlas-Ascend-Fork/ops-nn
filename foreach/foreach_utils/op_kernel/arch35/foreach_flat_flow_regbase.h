@@ -34,6 +34,17 @@ template <typename Policy>
 struct HasScalarBatch<Policy, std::void_t<decltype(Policy::kScalarBatchEnabled)>>
     : std::integral_constant<bool, Policy::kScalarBatchEnabled> {};
 
+// Compute policies that need a per-tile UB scratch (e.g. the high-precision
+// Power path) opt in with `static constexpr uint32_t kTmpBytes = N;`. The
+// mover allocates N bytes from the 16KB tiling reserve and hands the policy a
+// `LocalTensor<uint8_t>` scratch; policies without the member keep the no-UB
+// contract (`kUsesExtraUb == false`).
+template <typename Policy, typename = void>
+struct PolicyTmpBytes : std::integral_constant<uint32_t, 0U> {};
+template <typename Policy>
+struct PolicyTmpBytes<Policy, std::void_t<decltype(Policy::kTmpBytes)>>
+    : std::integral_constant<uint32_t, Policy::kTmpBytes> {};
+
 /**
  * Dtype-independent tensor-list dispatcher for multi-flow operators. All input
  * flows share the same flat partition, so per-tensor cursors are computed once.
@@ -87,7 +98,8 @@ private:
 template <typename T, typename ScalarT, int InputFlows, typename ComputePolicy>
 class TypedFlowMover {
 public:
-    static_assert(!ComputePolicy::kUsesExtraUb, "flat RegBase compute policies must not allocate extra UB");
+    static_assert(PolicyTmpBytes<ComputePolicy>::value > 0U || !ComputePolicy::kUsesExtraUb,
+                  "flat RegBase compute policies must not allocate extra UB");
 
     __aicore__ inline void Init(uint32_t tileElements, TPipe* pipe)
     {
@@ -96,6 +108,22 @@ public:
             pipe->InitBuffer(inputQueues_[flow], BUFFER_NUM, tileElements_ * sizeof(T));
         }
         pipe->InitBuffer(outputQueue_, BUFFER_NUM, tileElements_ * sizeof(T));
+        if constexpr (PolicyTmpBytes<ComputePolicy>::value > 0U) {
+            pipe->InitBuffer(tmpBuf_, PolicyTmpBytes<ComputePolicy>::value);
+        }
+    }
+
+    // Dispatch to the policy; policies that asked for a UB scratch get the
+    // high-precision entry point, the rest keep the plain Run signature.
+    __aicore__ inline void RunCompute(LocalTensor<T>* inputLocals, LocalTensor<T>& outputLocal, ScalarT scalar,
+                                      uint32_t dataCount)
+    {
+        if constexpr (PolicyTmpBytes<ComputePolicy>::value > 0U) {
+            LocalTensor<uint8_t> tmp = tmpBuf_.template Get<uint8_t>();
+            ComputePolicy::RunWithTmp(inputLocals, outputLocal, scalar, dataCount, tmp);
+        } else {
+            ComputePolicy::Run(inputLocals, outputLocal, scalar, dataCount);
+        }
     }
 
     __aicore__ inline void SetScalar(ScalarT value) { scalar_ = value; }
@@ -165,7 +193,7 @@ public:
                 inputLocals[flow] = inputQueues_[flow].template DeQue<T>();
             }
             LocalTensor<T> outputLocal = outputQueue_.template AllocTensor<T>();
-            ComputePolicy::Run(inputLocals, outputLocal, scalar_, m * SLOT_ELEMS);
+            RunCompute(inputLocals, outputLocal, scalar_, m * SLOT_ELEMS);
             for (int flow = 0; flow < InputFlows; ++flow) {
                 inputQueues_[flow].FreeTensor(inputLocals[flow]);
             }
@@ -229,7 +257,7 @@ private:
             inputLocals[flow] = inputQueues_[flow].template DeQue<T>();
         }
         LocalTensor<T> outputLocal = outputQueue_.template AllocTensor<T>();
-        ComputePolicy::Run(inputLocals, outputLocal, tensorScalar_, dataCount);
+        RunCompute(inputLocals, outputLocal, tensorScalar_, dataCount);
         for (int flow = 0; flow < InputFlows; ++flow) {
             inputQueues_[flow].FreeTensor(inputLocals[flow]);
         }
@@ -251,6 +279,7 @@ private:
     static constexpr int32_t BUFFER_NUM = 2;
     TQue<QuePosition::VECIN, BUFFER_NUM> inputQueues_[InputFlows];
     TQue<QuePosition::VECOUT, BUFFER_NUM> outputQueue_;
+    TBuf<TPosition::VECCALC> tmpBuf_;
     GlobalTensor<T> inputGlobals_[InputFlows];
     GlobalTensor<T> outputGlobal_;
     uint32_t tileElements_ = 0;
