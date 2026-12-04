@@ -8,8 +8,14 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+# 设置算子定义时支持的芯片类型
+set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")
+# 设置每种芯片类型对应的tiling文件目录，即采用op_host目录下哪个文件夹下的tiling文件编译
+set(SUPPORT_TILING_DIR "arch35" "arch35" "arch35")
+
 add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOURCE_DIR}
-    OPTYPE unique_consecutive ACLNNTYPE aclnn_exclude)
+    OPTYPE unique_consecutive ACLNNTYPE aclnn_exclude
+    COMPUTE_UNIT ${SUPPORT_COMPUTE_UNIT} TILING_DIR ${SUPPORT_TILING_DIR})
 if (TARGET ${OPHOST_NAME}_tiling_obj)
     target_sources(${OPHOST_NAME}_tiling_obj PRIVATE op_host/unique_consecutive_def.cpp)
 endif()

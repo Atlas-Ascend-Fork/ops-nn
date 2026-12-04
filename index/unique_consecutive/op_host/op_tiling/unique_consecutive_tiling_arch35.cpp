@@ -233,8 +233,7 @@ void UniqueConsecutiveTilingHelper::SetTilingDataAndTilingKeyAndWorkSpace(Unique
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
     this->useCoreNums_ = (this->useCoreNums_ > 0) ? this->useCoreNums_ : 1;
 
-    currentWorkspace[0] = (this->useCoreNums_ == 1) ? this->sysWorkspaceSize_ + 0 :
-                                                      this->sysWorkspaceSize_ + this->coreWorkSpace_;
+    currentWorkspace[0] = (this->useCoreNums_ == 1) ? 0 : this->sysWorkspaceSize_ + this->coreWorkSpace_;
 
     uint64_t tilingKey = (this->useCoreNums_ == 1) ? TILING_KEY_SINGLE_CORE : TILING_KEY_MULTI_CORE;
     if (this->retCounts_) {
