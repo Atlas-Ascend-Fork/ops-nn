@@ -228,7 +228,7 @@ ge::graphStatus LpNormV2Tiling::HandlePOther(const ReduceOpCompileInfo* compileI
 bool LpNormV2Tiling::ChechReduceAxisIsOne()
 {
     auto xShape = tilingContext_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, xShape);
+    OP_CHECK_IF(xShape == nullptr, OP_LOGE(tilingContext_->GetNodeName(), "xShape is nullptr!"), return false);
     auto xStorageShape = Ops::NN::OpTiling::EnsureNotScalar(xShape->GetStorageShape());
 
     for (auto index : reduceAxis_) {
