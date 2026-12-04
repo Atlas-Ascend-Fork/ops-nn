@@ -143,7 +143,8 @@ static void DoTest(gert::StorageShape& var, gert::StorageShape& accum, gert::Sto
 static void DoFailedTest(gert::StorageShape& var, gert::StorageShape& accum, gert::StorageShape& lr,
                          gert::StorageShape& grad, ge::DataType varDtype, ge::DataType accumDtype, ge::DataType lrDtype,
                          ge::DataType gradDtype, gert::StorageShape* outputShape = nullptr,
-                         ge::DataType outputDtype = ge::DT_UNDEFINED, bool missingLrShape = false)
+                         ge::DataType outputDtype = ge::DT_UNDEFINED, bool missingLrShape = false,
+                         ge::Format format = ge::FORMAT_ND)
 {
     optiling::InplaceApplyAdagradCompileInfo compileInfo;
     compileInfo.coreNum = 64;
@@ -175,12 +176,12 @@ static void DoFailedTest(gert::StorageShape& var, gert::StorageShape& accum, ger
                       .OutputShapes({varOut, &defaultAccumOutputShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, accumDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, lrDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, gradDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, varOutDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, varDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, varDtype, format, format)
+                      .NodeInputTd(1, accumDtype, format, format)
+                      .NodeInputTd(2, lrDtype, format, format)
+                      .NodeInputTd(3, gradDtype, format, format)
+                      .NodeOutputTd(0, varOutDtype, format, format)
+                      .NodeOutputTd(1, varDtype, format, format)
                       .NodeAttrs({{"update_slots", Ops::NN::AnyValue::CreateFrom<bool>(true)},
                                   {"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
                       .TilingData(param.get())
@@ -399,4 +400,25 @@ TEST_F(InplaceApplyAdagradTilingTest, inplace_apply_adagrad_tiling_output_dtype_
     gert::StorageShape lr = {{1}, {1}};
     gert::StorageShape grad = var;
     DoFailedTest(var, accum, lr, grad, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, nullptr, ge::DT_FLOAT16);
+}
+
+TEST_F(InplaceApplyAdagradTilingTest, inplace_apply_adagrad_tiling_rank9_var_failed)
+{
+    // FORMAT_ND 公开契约 rank 0..8, rank-9 在 tiling 阶段独立拒绝
+    gert::StorageShape varRank9 = {{2, 3, 4, 5, 6, 7, 8, 9, 10}, {2, 3, 4, 5, 6, 7, 8, 9, 10}};
+    gert::StorageShape accum = varRank9;
+    gert::StorageShape lr = {{1}, {1}};
+    gert::StorageShape grad = varRank9;
+    DoFailedTest(varRank9, accum, lr, grad, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT);
+}
+
+TEST_F(InplaceApplyAdagradTilingTest, inplace_apply_adagrad_tiling_non_nd_format_failed)
+{
+    // 逻辑 format 非 ND (如 FRACTAL_NZ) 在 tiling 阶段独立拒绝, 不只依赖 OpDef 注册拦截
+    gert::StorageShape var = {{16}, {16}};
+    gert::StorageShape accum = var;
+    gert::StorageShape lr = {{1}, {1}};
+    gert::StorageShape grad = var;
+    DoFailedTest(var, accum, lr, grad, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, nullptr,
+                 ge::DT_UNDEFINED, false, ge::FORMAT_FRACTAL_NZ);
 }

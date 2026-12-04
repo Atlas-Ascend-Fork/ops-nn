@@ -42,7 +42,7 @@ bash build.sh --help
 | -O${n}           | Optional     | Specifies the compilation optimization level. Supports O0/O1/O2/O3 (for example, -O3). ${n} is the optimization level identifier.                                |
 | -u               | Optional     | Enables the unit test (UT) compilation mode and compiles all UT targets.                                                    |
 | --help, -h       | Optional     | Prints the script help information.                                                               |
-| --ops            | Optional     | Specifies the operators to be compiled, for example, mat_mul_v3,mse_loss. Multiple operators are separated by commas ",". Cannot be used together with --ophost, --opapi, or --opgraph. |
+| --ops            | Optional     | Specifies the operators to be compiled, for example, mat_mul_v3,mse_loss. Multiple operators are separated by commas ",". Cannot be used together with --ophost, --opapi, or --opgraph (in -u unit test mode it can be combined with --ops to build the UT of the specified operators only). |
 | --soc            | Optional     | Specifies the NPU model. Each compilation supports only one NPU model.                                                   |
 | --jit            | Optional     | In static graph scenarios, when compiling the entire package `cann-${soc_name}-ops-nn_${cann_version}_linux-${arch}.run`, the operator binary files do not need to be compiled (the graph runtime compiles them online). Configure this option to improve compilation speed. |
 | --static         | Optional     | After configuration, generates static library files, including libcann_nn_static.a and aclnn API header files. Used with --pkg to generate a static library package.|
@@ -60,9 +60,9 @@ bash build.sh --help
 | --ccache         | Optional     | Enables or disables ccache compilation acceleration. Values: on/off/true/false/disable. The default is on.                                |
 | --tfplugin       | Optional     | Compiles the liboptf_plugin_nn.so library.                                                          |
 | --onnxplugin     | Optional     | Compiles the liboponnx_plugin_nn.so library.                                                        |
-| --opgraph        | Optional     | Compiles the libopgraph_nn.so library. Cannot be used together with --pkg or --ops.                                      |
-| --ophost         | Optional     | Compiles the libophost_nn.so library. Cannot be used together with --pkg or --ops.                                       |
-| --opapi          | Optional     | Compiles the libopapi_nn.so library. Cannot be used together with --pkg or --ops.                                        |
+| --opgraph        | Optional     | Compiles the libopgraph_nn.so library. Cannot be used together with --pkg; cannot be used together with --ops unless -u is specified.                                      |
+| --ophost         | Optional     | Compiles the libophost_nn.so library. Cannot be used together with --pkg; cannot be used together with --ops unless -u is specified.                                       |
+| --opapi          | Optional     | Compiles the libopapi_nn.so library. Cannot be used together with --pkg; cannot be used together with --ops unless -u is specified.                                        |
 | --run_example    | Optional     | Compiles the samples of the specified operators and modes and runs the compiled executable files. Use --run_example --help to view the usage.     |
 | --example_name   | Optional     | Used with --run_example to specify the name of the sample to be run.                                             |
 | --genop          | Optional     | Creates the initial directory of an AI Core custom operator. The format is --genop=op_class/op_name.                         |
