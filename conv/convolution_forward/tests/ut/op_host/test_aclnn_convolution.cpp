@@ -3752,6 +3752,8 @@ TEST_F(convolution_test, ascend_test_empty_tensor_conv2dTranspose_W)
 
 TEST_F(convolution_test, ascend_test_conv3DTransPose_outputpadding)
 {
+    // 8bit 转置卷积仅在 DAV_3510(RegBase) 系列 dtype 白名单中放行，需在 3510 平台语义下校验
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
     // test conv3d
     vector<aclDataType> ValidList = {ACL_FLOAT16, ACL_BF16, ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
     int length = ValidList.size();
@@ -3784,13 +3786,56 @@ TEST_F(convolution_test, ascend_test_conv3DTransPose_outputpadding)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-        EXPECT_EQ(ACL_SUCCESS, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
         // ut.TestPrecision();
+    }
+}
+
+TEST_F(convolution_test, ascend_test_conv3DTransPose_8bit_default_arch_err)
+{
+    // test conv3dTranspose 8bit on default arch: 8bit 转置卷积仅在 DAV_3510(RegBase)
+    // 系列 dtype 白名单中放行，默认平台 8bit 迭代必须被 DtypeChecker 拒绝（上一
+    // 正向用例的镜像负向用例：去掉 NpuArchManager、ValidList 仅 8bit、bias=nullptr，
+    // 使 arch 相关 dtype 白名单成为唯一拒绝源，门控回归时用例翻红）
+    vector<aclDataType> ValidList = {ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
+    int length = ValidList.size();
+
+    bool transposed = true;
+    const int64_t groups = 1;
+    vector<int64_t> inp_dims = {2, 2, 32, 32, 11};
+    vector<int64_t> weight_dims = {2, 2 / groups, 1, 1, 1};
+    vector<int64_t> bias_dims = {2 / groups};
+    vector<int64_t> output_dims = {2, 2, 32, 32, 32};
+    vector<int64_t> strides_dims = {1, 1, 3};
+    vector<int64_t> padding_dims = {0, 0, 0};
+    vector<int64_t> dilation_dims = {1, 1, 1};
+    vector<int64_t> output_padding_dims = {0, 0, 1};
+
+    for (int i = 0; i < length; i++) {
+        auto inp_desc = TensorDesc(inp_dims, ValidList[i], ACL_FORMAT_NCDHW).ValueRange(0, 2);
+        auto weight_desc = TensorDesc(weight_dims, ValidList[i], ACL_FORMAT_NCDHW).ValueRange(0, 2);
+        auto bias_desc = nullptr;
+        auto strides_desc = IntArrayDesc(strides_dims);
+        auto padding_desc = IntArrayDesc(padding_dims);
+        auto dilation_desc = IntArrayDesc(dilation_dims);
+        auto output_padding_desc = IntArrayDesc(output_padding_dims);
+        auto output_desc = TensorDesc(output_dims, ValidList[i], ACL_FORMAT_NCDHW).Precision(0.01, 0.01);
+
+        auto ut = OP_API_UT(aclnnConvolution, // host api第二段接口名称
+                            INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc,
+                                  transposed, output_padding_desc, groups), // host api输入
+                            OUTPUT(output_desc), cubeMathType);
+
+        uint64_t workspace_size = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
 }
 
 TEST_F(convolution_test, ascend_test_conv2DTransPose_outputpadding)
 {
+    // 8bit 转置卷积仅在 DAV_3510(RegBase) 系列 dtype 白名单中放行，需在 3510 平台语义下校验
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
     // test conv3d
     vector<aclDataType> ValidList = {ACL_FLOAT16, ACL_BF16, ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
     int length = ValidList.size();
@@ -3823,8 +3868,49 @@ TEST_F(convolution_test, ascend_test_conv2DTransPose_outputpadding)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-        EXPECT_EQ(ACL_SUCCESS, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
         // ut.TestPrecision();
+    }
+}
+
+TEST_F(convolution_test, ascend_test_conv2DTransPose_8bit_default_arch_err)
+{
+    // test conv2dTranspose 8bit on default arch: 8bit 转置卷积仅在 DAV_3510(RegBase)
+    // 系列 dtype 白名单中放行，默认平台 8bit 迭代必须被 DtypeChecker 拒绝（上一
+    // 正向用例的镜像负向用例：去掉 NpuArchManager、ValidList 仅 8bit、bias=nullptr，
+    // 使 arch 相关 dtype 白名单成为唯一拒绝源，门控回归时用例翻红）
+    vector<aclDataType> ValidList = {ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
+    int length = ValidList.size();
+
+    bool transposed = true;
+    const int64_t groups = 1;
+    vector<int64_t> inp_dims = {2, 2, 32, 11};
+    vector<int64_t> weight_dims = {2, 2 / groups, 1, 1};
+    vector<int64_t> bias_dims = {2 / groups};
+    vector<int64_t> output_dims = {2, 2, 32, 32};
+    vector<int64_t> strides_dims = {1, 3};
+    vector<int64_t> padding_dims = {0, 0};
+    vector<int64_t> dilation_dims = {1, 1};
+    vector<int64_t> output_padding_dims = {0, 1};
+
+    for (int i = 0; i < length; i++) {
+        auto inp_desc = TensorDesc(inp_dims, ValidList[i], ACL_FORMAT_NCHW).ValueRange(0, 2);
+        auto weight_desc = TensorDesc(weight_dims, ValidList[i], ACL_FORMAT_NCHW).ValueRange(0, 2);
+        auto bias_desc = nullptr;
+        auto strides_desc = IntArrayDesc(strides_dims);
+        auto padding_desc = IntArrayDesc(padding_dims);
+        auto dilation_desc = IntArrayDesc(dilation_dims);
+        auto output_padding_desc = IntArrayDesc(output_padding_dims);
+        auto output_desc = TensorDesc(output_dims, ValidList[i], ACL_FORMAT_NCHW).Precision(0.01, 0.01);
+
+        auto ut = OP_API_UT(aclnnConvolution, // host api第二段接口名称
+                            INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc,
+                                  transposed, output_padding_desc, groups), // host api输入
+                            OUTPUT(output_desc), cubeMathType);
+
+        uint64_t workspace_size = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
 }
 
@@ -3981,6 +4067,8 @@ TEST_F(convolution_test, ascend_test_conv2DTransPose_dataType_error)
 
 TEST_F(convolution_test, ascend_test_conv1DTranspose_outputpadding)
 {
+    // 8bit 转置卷积仅在 DAV_3510(RegBase) 系列 dtype 白名单中放行，需在 3510 平台语义下校验
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
     vector<aclDataType> ValidList = {ACL_FLOAT16, ACL_BF16, ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
     int length = ValidList.size();
 
@@ -4011,7 +4099,47 @@ TEST_F(convolution_test, ascend_test_conv1DTranspose_outputpadding)
 
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
-        EXPECT_EQ(ACL_SUCCESS, ACL_SUCCESS);
+        EXPECT_EQ(aclRet, ACL_SUCCESS);
+    }
+}
+
+TEST_F(convolution_test, ascend_test_conv1DTranspose_8bit_default_arch_err)
+{
+    // test conv1dTranspose 8bit on default arch: 8bit 转置卷积仅在 DAV_3510(RegBase)
+    // 系列 dtype 白名单中放行，默认平台 8bit 迭代必须被 DtypeChecker 拒绝（上一
+    // 正向用例的镜像负向用例：去掉 NpuArchManager、ValidList 仅 8bit、bias=nullptr，
+    // 使 arch 相关 dtype 白名单成为唯一拒绝源，门控回归时用例翻红）
+    vector<aclDataType> ValidList = {ACL_HIFLOAT8, ACL_FLOAT8_E4M3FN};
+    int length = ValidList.size();
+
+    bool transposed = true;
+    const int64_t groups = 1;
+    vector<int64_t> inp_dims = {2, 2, 11};
+    vector<int64_t> weight_dims = {2, 2 / groups, 1};
+    vector<int64_t> output_dims = {2, 2, 32};
+    vector<int64_t> strides_dims = {3};
+    vector<int64_t> padding_dims = {0};
+    vector<int64_t> dilation_dims = {1};
+    vector<int64_t> output_padding_dims = {1};
+
+    for (int i = 0; i < length; i++) {
+        auto inp_desc = TensorDesc(inp_dims, ValidList[i], ACL_FORMAT_NCL).ValueRange(0, 2);
+        auto weight_desc = TensorDesc(weight_dims, ValidList[i], ACL_FORMAT_NCL).ValueRange(0, 2);
+        auto bias_desc = nullptr;
+        auto strides_desc = IntArrayDesc(strides_dims);
+        auto padding_desc = IntArrayDesc(padding_dims);
+        auto dilation_desc = IntArrayDesc(dilation_dims);
+        auto output_padding_desc = IntArrayDesc(output_padding_dims);
+        auto output_desc = TensorDesc(output_dims, ValidList[i], ACL_FORMAT_NCL).Precision(0.01, 0.01);
+
+        auto ut = OP_API_UT(aclnnConvolution, // host api第二段接口名称
+                            INPUT(inp_desc, weight_desc, bias_desc, strides_desc, padding_desc, dilation_desc,
+                                  transposed, output_padding_desc, groups), // host api输入
+                            OUTPUT(output_desc), cubeMathType);
+
+        uint64_t workspace_size = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
 }
 
