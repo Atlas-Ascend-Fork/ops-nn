@@ -340,8 +340,8 @@ aclnnStatus aclnnInplaceRReluWithNoise(
   <tbody>
       <tr>
       <td>self</td>
-      <td>输入</td>
-      <td>公式中的self。</td>
+      <td>输入|输出</td>
+      <td>公式中的self与out，计算结果写回self的内存。</td>
       <td>shape支持的维度不超过25。</td>
       <td>BFLOAT16、FLOAT16、FLOAT</td>
       <td>ND</td>
