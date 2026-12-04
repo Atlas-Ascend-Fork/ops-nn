@@ -56,7 +56,8 @@ struct TilingResult {
     AssertAsyncTilingData data;
 };
 
-TilingResult RunTilingFull(ge::DataType dtype, gert::StorageShape* inputShape, const std::string& assertMsg)
+TilingResult RunTilingFull(ge::DataType dtype, gert::StorageShape* inputShape, const std::string& assertMsg,
+                           const char* socVersion = "Ascend950", const char* npuArch = "3510")
 {
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
@@ -105,7 +106,7 @@ TilingResult RunTilingFull(ge::DataType dtype, gert::StorageShape* inputShape, c
     context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
     std::map<std::string, std::string> socVersionInfos = {
-        {"SoC_version", "Ascend950"}, {"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+        {"SoC_version", socVersion}, {"Short_SoC_version", socVersion}, {"NpuArch", npuArch}};
     context->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
 
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
@@ -269,5 +270,30 @@ TEST_F(AssertAsyncTiling, AA_L2_all_supported_dtypes)
         EXPECT_EQ(r.status, ge::GRAPH_SUCCESS);
         EXPECT_EQ(r.data.elemByteSize, c.elemByteSize);
         EXPECT_EQ(r.data.kind, c.kind);
+    }
+}
+
+TEST_F(AssertAsyncTiling, A2_A3_all_supported_dtypes)
+{
+    const std::vector<ge::DataType> dtypes = {ge::DT_BOOL,  ge::DT_INT8,   ge::DT_INT16,     ge::DT_INT32,
+                                              ge::DT_INT64, ge::DT_UINT8,  ge::DT_FLOAT16,   ge::DT_FLOAT,
+                                              ge::DT_BF16,  ge::DT_DOUBLE, ge::DT_COMPLEX64, ge::DT_COMPLEX128};
+    for (const char* socVersion : {"Ascend910B1", "Ascend910_9391"}) {
+        SCOPED_TRACE(socVersion);
+        for (auto dtype : dtypes) {
+            SCOPED_TRACE(static_cast<int>(dtype));
+            gert::StorageShape shape = {{1}, {1}};
+            auto result = RunTilingFull(dtype, &shape, std::string(254, 'a'), socVersion, "2201");
+            ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+            EXPECT_EQ(result.blockDim, 1U);
+            EXPECT_EQ(result.tilingKey, 0U);
+            EXPECT_EQ(result.data.elemByteSize, static_cast<uint32_t>(ge::GetSizeByDataType(dtype)));
+            EXPECT_STREQ(result.data.assertMsg, std::string(254, 'a').c_str());
+        }
+        gert::StorageShape shape = {{1}, {1}};
+        EXPECT_NE(RunTilingFull(ge::DT_FLOAT, &shape, std::string(255, 'a'), socVersion, "2201").status,
+                  ge::GRAPH_SUCCESS);
+        gert::StorageShape invalidShape = {{2}, {2}};
+        EXPECT_NE(RunTilingFull(ge::DT_FLOAT, &invalidShape, "", socVersion, "2201").status, ge::GRAPH_SUCCESS);
     }
 }
