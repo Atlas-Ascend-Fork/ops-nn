@@ -20,6 +20,11 @@
 #include "../../quant_batch_matmul_v3/arch35/qbmm_cube_on_the_fly_bl1_full_load.h"
 #include "../../quant_batch_matmul_v3/arch35/qbmm_cube_on_the_fly_iterbatch.h"
 #include "fused_quant_mat_mul_tilingkey.h"
+#if defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) && __FIXED_POINT_ONLY_CUBE_TO_L0C__
+// DAV_RESV X2 per-group CMCT composition (shared with qbmmv3/v4); relu runs in the AIV
+// epilogue and requant is carried by y_scale.
+#include "../../quant_batch_matmul_v3/arch35/quant_batch_matmul_v3_pergroup.h"
+#endif
 
 // if run with ttk without bias, can't get DTYPE_BIAS macro
 #if defined(ORIG_DTYPE_X1) && defined(DT_INT8) && ORIG_DTYPE_X1 == DT_INT8
@@ -71,6 +76,27 @@ __global__ __aicore__ void fused_quant_mat_mul(GM_ADDR x1, GM_ADDR x2, GM_ADDR b
     }
 
     if (TPL_OPTYPE == F_OPTYPE_RELU) {
+#if defined(__FIXED_POINT_ONLY_CUBE_TO_L0C__) && __FIXED_POINT_ONLY_CUBE_TO_L0C__
+        if constexpr (TPL_KERNELTYPE == TPL_VEC_EPILOGUE_X2_PERGROUP ||
+                      TPL_KERNELTYPE == TPL_VEC_EPILOGUE_X2_PERGROUP_AFULL ||
+                      TPL_KERNELTYPE == TPL_VEC_EPILOGUE_X2_PERGROUP_BFULL) {
+            // DAV_RESV X2 per-group + relu: the coupled 1 AIC + 1 AIV CMCT kernel shared
+            // with qbmmv3/v4. ReLU runs in the vector epilogue after the FP32 cross-group
+            // accumulation (FixPipe only sees partial sums); the FP32 multi-dim scale
+            // always selects the UbDequant variant. y_scale (nullptr when absent) enables
+            // the INT8 requant epilogue.
+            GET_TILING_DATA_WITH_STRUCT(DequantBmm::QuantBatchMatmulV3BasicAPITilingData, tilingData, tiling);
+            constexpr bool transB = static_cast<bool>(TPL_BTRANS);
+            constexpr uint64_t loadMode = TPL_KERNELTYPE == TPL_VEC_EPILOGUE_X2_PERGROUP_AFULL ?
+                                              Cmct::Gemm::A_FULL_LOAD_MODE :
+                                              (TPL_KERNELTYPE == TPL_VEC_EPILOGUE_X2_PERGROUP_BFULL ?
+                                                   Cmct::Gemm::B_FULL_LOAD_MODE :
+                                                   Cmct::Gemm::NONE_FULL_LOAD_MODE);
+            QuantBatchMatmulV3::QbmmX2PerGroupCmctKernel<DTYPE_X2, transB, loadMode, /*UbDequant=*/true>(
+                x1, x2, x2Scale, bias, y, tilingData, &tPipe, yScale, /*hasRelu=*/true);
+            return;
+        }
+#endif
         // 复用DequantBmm::QuantBatchMatmulV3TilingDataParams
         REGISTER_TILING_DEFAULT(DequantBmm::QuantBatchMatmulV3TilingDataParams);
         GET_TILING_DATA(tilingData, tiling);

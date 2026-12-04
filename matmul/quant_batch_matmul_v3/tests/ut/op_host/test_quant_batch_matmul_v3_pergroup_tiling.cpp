@@ -34,6 +34,9 @@ constexpr uint64_t L0C_BYTES = 262144UL;
 constexpr uint64_t NO_FULL_LOAD = 12UL;
 constexpr uint64_t A_FULL_LOAD = 13UL;
 constexpr uint64_t B_FULL_LOAD = 14UL;
+constexpr uint64_t NO_FULL_LOAD_FP32 = 15UL;
+constexpr uint64_t A_FULL_LOAD_FP32 = 16UL;
+constexpr uint64_t B_FULL_LOAD_FP32 = 17UL;
 
 struct PerGroupCase {
     int64_t m = 35;
@@ -41,6 +44,8 @@ struct PerGroupCase {
     int64_t n = 80;
     int64_t groupK = 384;
     ge::DataType weightType = ge::DT_INT8;
+    ge::DataType scaleType = ge::DT_UINT64;
+    ge::DataType biasType = ge::DT_FLOAT16;
     bool transB = false;
     bool bias = true;
     int64_t batchA = 1;
@@ -98,6 +103,10 @@ void CheckResources(const PerGroupCase& param, const DequantBmm::QuantBatchMatmu
                     uint64_t kernelType)
 {
     const auto& mm = tiling.matmulTiling;
+    const bool fp32Scale = param.scaleType == ge::DT_FLOAT;
+    const bool aFull = kernelType == A_FULL_LOAD || kernelType == A_FULL_LOAD_FP32;
+    const bool bFull = kernelType == B_FULL_LOAD || kernelType == B_FULL_LOAD_FP32;
+    const bool fullLoad = aFull || bFull;
     ASSERT_GT(mm.baseM, 0U);
     ASSERT_GT(mm.baseN, 0U);
     ASSERT_GT(mm.baseK, 0U);
@@ -112,32 +121,46 @@ void CheckResources(const PerGroupCase& param, const DequantBmm::QuantBatchMatmu
     const uint64_t pack = param.weightType == ge::DT_INT4 ? 2UL : 1UL;
     const uint64_t c0 = 32UL * pack;
     const uint64_t tileElements = static_cast<uint64_t>(mm.baseM) * mm.baseN;
-    EXPECT_LE(14UL * tileElements + (param.bias ? 6UL * mm.baseN : 0UL), UB_BYTES);
+    // Both routes budget 14 B/elem: FIXPIPE = 2 FP16 slots + acc + castTmp + out;
+    // UBDEQUANT = 2 INT32 slots + acc + out (register-fused dequant needs no castTmp).
+    // baseN shares the FIXPIPE 256 cap (NoQuant dstStride 256 = pertile 1:1 template value).
+    const uint64_t ubFactor = 14UL;
+    if (fp32Scale) {
+        EXPECT_LE(mm.baseN, 256U);
+    }
+    const uint64_t columnUbSize = (param.bias ? 6UL * mm.baseN : 0UL) +
+                                  (fp32Scale ? 4UL * (mm.baseN + 64UL) * sizeof(float) : 0UL);
+    EXPECT_LE(ubFactor * tileElements + columnUbSize, UB_BYTES);
     EXPECT_LE(static_cast<uint64_t>(mm.baseM) * mm.baseK * 2UL, L0AB_BYTES);
     EXPECT_LE(static_cast<uint64_t>(mm.baseN) * mm.baseK / pack * 2UL, L0AB_BYTES);
     ASSERT_TRUE(mm.dbL0C == 1U || mm.dbL0C == 2U);
     EXPECT_LE(tileElements * sizeof(int32_t) * mm.dbL0C, L0C_BYTES);
 
-    const uint64_t aK = kernelType == A_FULL_LOAD ? param.k : mm.kAL1;
-    const uint64_t bK = kernelType == B_FULL_LOAD ? param.k : mm.kBL1;
+    const uint64_t aK = aFull ? param.k : mm.kAL1;
+    const uint64_t bK = bFull ? param.k : mm.kBL1;
     const uint64_t aBytes = AlignTo(mm.baseM, 16UL) * AlignTo(aK, 32UL);
     const uint64_t bBytes = AlignTo(mm.baseN, param.transB ? 16UL : c0) * AlignTo(bK, c0) / pack;
-    const uint64_t scaleRowBytes = AlignTo(mm.baseN, 16UL) * sizeof(uint64_t);
+    // The FP32 route stages no scale rows in L1; the UINT64 route reserves uint64 rows.
+    const uint64_t scaleRowBytes = fp32Scale ? 0UL : AlignTo(mm.baseN, 16UL) * sizeof(uint64_t);
     uint64_t usedL1 = 2UL * (aBytes + bBytes + scaleRowBytes);
-    if (kernelType == A_FULL_LOAD || kernelType == B_FULL_LOAD) {
-        const uint64_t dataBytes = kernelType == A_FULL_LOAD ? aBytes + 4UL * bBytes : 4UL * aBytes + bBytes;
+    if (fullLoad) {
+        const uint64_t dataBytes = aFull ? aBytes + 4UL * bBytes : 4UL * aBytes + bBytes;
         ASSERT_LT(dataBytes, L1_BYTES);
-        const uint64_t groups = (param.k + param.groupK - 1) / param.groupK;
-        const uint64_t scaleRows = std::min(
-            {groups, std::max(1UL, 32768UL / scaleRowBytes), (L1_BYTES - dataBytes) / (2UL * scaleRowBytes)});
-        ASSERT_GT(scaleRows, 0UL);
-        usedL1 = dataBytes + 2UL * scaleRows * scaleRowBytes;
+        if (!fp32Scale) {
+            const uint64_t groups = (param.k + param.groupK - 1) / param.groupK;
+            const uint64_t scaleRows = std::min(
+                {groups, std::max(1UL, 32768UL / scaleRowBytes), (L1_BYTES - dataBytes) / (2UL * scaleRowBytes)});
+            ASSERT_GT(scaleRows, 0UL);
+            usedL1 = dataBytes + 2UL * scaleRows * scaleRowBytes;
+        } else {
+            usedL1 = dataBytes;
+        }
     }
     EXPECT_LE(usedL1, L1_BYTES);
-    if (kernelType == A_FULL_LOAD) {
+    if (aFull) {
         EXPECT_GE(mm.kAL1, static_cast<uint64_t>(param.k));
         EXPECT_EQ(static_cast<uint64_t>(param.groupK) % mm.kBL1, 0UL);
-    } else if (kernelType == B_FULL_LOAD) {
+    } else if (bFull) {
         EXPECT_GE(mm.kBL1, static_cast<uint64_t>(param.k));
         EXPECT_EQ(static_cast<uint64_t>(param.groupK) % mm.kAL1, 0UL);
     } else {
@@ -147,8 +170,8 @@ void CheckResources(const PerGroupCase& param, const DequantBmm::QuantBatchMatmu
 
 void RunCase(const PerGroupCase& param, uint64_t kernelType, bool success = true)
 {
-    SCOPED_TRACE(::testing::Message() << "M=" << param.m << " K=" << param.k << " N=" << param.n
-                                      << " G=" << param.groupK << " weight=" << param.weightType
+    SCOPED_TRACE(::testing::Message() << "M=" << param.m << " K=" << param.k << " N=" << param.n << " G="
+                                      << param.groupK << " weight=" << param.weightType << " scale=" << param.scaleType
                                       << " transB=" << param.transB << " kernelType=" << kernelType);
     const bool batched = param.batchA != 1 || param.batchB != 1;
     const int64_t batchC = std::max(param.batchA, param.batchB);
@@ -176,9 +199,9 @@ void RunCase(const PerGroupCase& param, uint64_t kernelType, bool success = true
                       .PlatformInfo(reinterpret_cast<char*>(&platform))
                       .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, param.weightType, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
-                      .NodeInputTd(2, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, param.scaleType, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, param.biasType, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
@@ -239,6 +262,11 @@ void RunCase(const PerGroupCase& param, uint64_t kernelType, bool success = true
     EXPECT_EQ(tiling.params.groupSizeN, 1U);
     EXPECT_EQ(tiling.params.groupSizeK, static_cast<uint32_t>(param.groupK));
     EXPECT_EQ(tiling.params.x2QuantMode, static_cast<uint32_t>(optiling::BasicQuantMode::PERGROUP_MODE));
+    if (param.bias) {
+        // D7 revision: the bias dtype (FP16/FP32) must survive into the tiling data - the
+        // kernel derives its biasIsFp32 route from this field.
+        EXPECT_EQ(tiling.params.biasDtype, static_cast<uint32_t>(param.biasType));
+    }
     if (param.expectedBaseK != 0U) {
         EXPECT_EQ(tiling.matmulTiling.baseK, param.expectedBaseK);
     }
@@ -346,4 +374,74 @@ TEST(QuantBatchMatmulV3PerGroupTiling, RejectsInvalidGroupSizes)
         param.groupK = groupK;
         RunCase(param, NO_FULL_LOAD, false);
     }
+}
+
+TEST(QuantBatchMatmulV3PerGroupTiling, ChecksFp32ScaleAllLoadModesForBothWeightTypesAndTransposes)
+{
+    for (const auto dtype : {ge::DT_INT8, ge::DT_INT4}) {
+        for (const bool transB : {false, true}) {
+            PerGroupCase param;
+            param.weightType = dtype;
+            param.transB = transB;
+            param.scaleType = ge::DT_FLOAT;
+            RunCase(param, NO_FULL_LOAD_FP32);
+            param.m = 32;
+            param.n = 8192;
+            RunCase(param, A_FULL_LOAD_FP32);
+            param.m = 8192;
+            param.n = 32;
+            RunCase(param, B_FULL_LOAD_FP32);
+        }
+    }
+}
+
+TEST(QuantBatchMatmulV3PerGroupTiling, ChecksFp32ScaleGroupBoundariesAndSingleGroup)
+{
+    const std::pair<int64_t, int64_t> cases[] = {{64, 64}, {384, 770}, {65472, 65472}};
+    for (const auto& gk : cases) {
+        PerGroupCase param;
+        param.groupK = gk.first;
+        param.k = gk.second;
+        param.bias = false;
+        param.scaleType = ge::DT_FLOAT;
+        param.expectedBaseK = param.groupK <= 128 ? static_cast<uint32_t>(param.groupK) : 192U;
+        RunCase(param, NO_FULL_LOAD_FP32);
+    }
+}
+
+TEST(QuantBatchMatmulV3PerGroupTiling, RejectsFp32ScaleWithInvalidGroupSizes)
+{
+    for (const int64_t groupK : {63, 65535}) {
+        PerGroupCase param;
+        param.scaleType = ge::DT_FLOAT;
+        param.groupK = groupK;
+        RunCase(param, NO_FULL_LOAD_FP32, false);
+    }
+}
+
+// D7 revision: the Add-derived pergroup bias may be FP16 or FP32. FP32 loads straight into
+// the FP32 UB buffer (no cast) on both scale routes; the tiling must accept it and relay
+// the dtype through tiling data params.biasDtype for the kernel's biasIsFp32 switch.
+TEST(QuantBatchMatmulV3PerGroupTiling, ChecksFp32BiasOnBothScaleRoutesAndWeightTypes)
+{
+    for (const auto scaleType : {ge::DT_UINT64, ge::DT_FLOAT}) {
+        for (const auto weightType : {ge::DT_INT8, ge::DT_INT4}) {
+            PerGroupCase param;
+            param.scaleType = scaleType;
+            param.weightType = weightType;
+            param.biasType = ge::DT_FLOAT;
+            const uint64_t kernelType = scaleType == ge::DT_FLOAT ? NO_FULL_LOAD_FP32 : NO_FULL_LOAD;
+            RunCase(param, kernelType);
+        }
+    }
+}
+
+TEST(QuantBatchMatmulV3PerGroupTiling, RejectsInt32BiasOnPergroup)
+{
+    PerGroupCase param;
+    param.biasType = ge::DT_INT32;
+    RunCase(param, NO_FULL_LOAD, false);
+    param.scaleType = ge::DT_FLOAT;
+    param.biasType = ge::DT_INT32;
+    RunCase(param, NO_FULL_LOAD_FP32, false);
 }

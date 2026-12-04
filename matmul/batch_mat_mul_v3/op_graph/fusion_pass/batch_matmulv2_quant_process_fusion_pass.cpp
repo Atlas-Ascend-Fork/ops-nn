@@ -231,6 +231,26 @@ ge::Status BatchMatmulV2QuantProcessFusionPass::GetQuantProcessMode(const ge::GN
         quantProcessMode = QuantProcessMode::QUANT_ROLLBACK;
         return ge::SUCCESS;
     }
+    // 1952 per-group: amct keeps a multi-dim deq_scale ([..., ceilDiv(K, G), N]) on the
+    // AscendDequant node; the perchannel BiasOptimize chain assumes a 1-D scale
+    // (JudgeDeqscaleShape) and failing it would abort the whole graph fusion. Skip the
+    // chain gracefully (match-but-skip, UNDEFINED semantics) so the downstream
+    // MatmulQuantToFixpipe pass owns this subgraph.
+    const auto pergroupDequant = GetDequantConsumer(*cubeNode);
+    if (pergroupDequant != nullptr) {
+        ge::TensorDesc deqScaleDesc;
+        if (pergroupDequant->GetInputDesc(static_cast<int32_t>(DEQUANT_SCALE_INPUT_INDEX), deqScaleDesc) ==
+            ge::GRAPH_SUCCESS) {
+            if (deqScaleDesc.GetShape().GetDimNum() != 1U) {
+                OPS_LOG_I(
+                    kPassName,
+                    "[OPS_NN_BATCHMATMULV2_QUANT_PROCESS] skip per-group chain for node[%s]: deq_scale dimNum is %zu.",
+                    NodeNameOf(*cubeNode).c_str(), deqScaleDesc.GetShape().GetDimNum());
+                quantProcessMode = QuantProcessMode::QUANT_UNDEFINED;
+                return ge::SUCCESS;
+            }
+        }
+    }
     const auto weightPeer = cubeNode->GetInDataNodesAndPortIndexs(static_cast<int32_t>(GetWeightInputIndex()));
     if (weightPeer.first != nullptr && HasType(weightPeer.first, ASCEND_QUANT)) {
         OPS_LOG_D(kPassName, "Node[%s] weight node is ascend quant.", NodeNameOf(*cubeNode).c_str());

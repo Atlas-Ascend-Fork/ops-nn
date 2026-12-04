@@ -179,6 +179,11 @@ protected:
     bool SetX1QuantMode(BasicQuantMode& x1QuantMode, bool isFp8Hif8Input, const gert::StorageShape* pertokenShape);
     bool SetX2QuantMode(BasicQuantMode& x2QuantMode, bool isFp8Hif8Input, const gert::Shape& scaleShape);
     bool IsX2PerGroupScale(const gert::Shape& scaleShape) const;
+    // X2 per-group output-dtype gate used by IsX2PerGroupScale. qbmmv3 keeps FP16-only;
+    // the qbmmv4/fqmm wrappers override to also admit INT8 (the requant form) so the mode
+    // is still recognised there and the per-operator contract is enforced later by the
+    // checker's CheckX2PerGroupOutputDtype.
+    virtual bool IsX2PerGroupOutputDtype() const;
     std::string QuantModeMapToString(const std::vector<BasicQuantMode>& quantModeList) const;
     bool IsMicroScaling() const;
     bool IsHif4Scale() const;

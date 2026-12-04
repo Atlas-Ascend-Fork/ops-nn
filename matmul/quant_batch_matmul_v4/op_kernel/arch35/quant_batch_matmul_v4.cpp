@@ -81,6 +81,8 @@
 #include "../../quant_batch_matmul_v3/quant_batch_matmul_v3_base.h"
 #include "../../quant_batch_matmul_v3/arch35/qbmm_cube_on_the_fly.h"
 #include "../../quant_batch_matmul_v3/arch35/qbmm_cube_on_the_fly_al1_full_load.h"
+// DAV_RESV X2 per-group CMCT composition (shared with qbmmv3/fqmm); requant is carried by y_scale.
+#include "../../quant_batch_matmul_v3/arch35/quant_batch_matmul_v3_pergroup.h"
 using namespace AscendC;
 #endif
 
@@ -169,27 +171,46 @@ __global__ __aicore__ void quant_batch_matmul_v4(GM_ADDR x1, GM_ADDR x2, GM_ADDR
 #endif
 
 #else
-    GM_ADDR userWS = AscendC::GetUserWorkspace(workspace);
-    if (userWS == nullptr) {
-        return;
-    }
-    AscendC::TPipe tPipe;
-    // 复用DequantBmm::QuantBatchMatmulV3TilingDataParams
-    REGISTER_TILING_DEFAULT(DequantBmm::QuantBatchMatmulV3TilingDataParams);
-    GET_TILING_DATA(tilingData, tiling);
-    if (KERNEL_TEMPLATE_TYPE == QBMMV4_LUT_ASW) {
-        MatMulASWKernel<DTYPE_X1, DTYPE_X2, uint64_t, int32_t, DTYPE_Y, CubeFormat::ND, CubeFormat::NZ, CubeFormat::ND,
-                        false, false, true, FusedOpType::NONE>
-            op;
-        op.Init(x1, x2, bias, x2_scale, x1_scale, x2_table, y, userWS, &tilingData, &tPipe);
-        op.Process();
-    } else if (KERNEL_TEMPLATE_TYPE == QBMMV4_LUT_AL1FULL) {
-        QuantBatchMatmulV3::MatmulAswKernelAL1FullLoad<DTYPE_X1, DTYPE_X2, uint64_t, int32_t, DTYPE_Y, CubeFormat::ND,
-                                                       CubeFormat::NZ, CubeFormat::ND, false, false, true,
-                                                       FusedOpType::NONE>
-            op;
-        op.Init(x1, x2, bias, x2_scale, x1_scale, x2_table, y, userWS, &tilingData, &tPipe);
-        op.Process();
+    // DAV_RESV X2 per-group: AIC+AIV coupled CMCT kernel. Unlike the LUT route it has no
+    // user-workspace dependency, so it runs before the workspace guard. The FP32 multi-dim
+    // scale always selects the UbDequant variant; y_scale (absent -> nullptr) enables the
+    // requant epilogue inside BlockEpilogueX2PerGroup.
+    if constexpr (KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP || KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP_AFULL ||
+                  KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP_BFULL) {
+        GET_TILING_DATA_WITH_STRUCT(DequantBmm::QuantBatchMatmulV3BasicAPITilingData, tilingData, tiling);
+        // The pergroup checker enforces transpose_x1 == false; transpose_x2 is either way.
+        constexpr bool transB = (TRANS == QBMMV4_B_TRANS) || (TRANS == QBMMV4_ALL_TRANS);
+        constexpr uint64_t loadMode = KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP_AFULL ?
+                                          Cmct::Gemm::A_FULL_LOAD_MODE :
+                                          (KERNEL_TEMPLATE_TYPE == QBMMV4_X2_PERGROUP_BFULL ?
+                                               Cmct::Gemm::B_FULL_LOAD_MODE :
+                                               Cmct::Gemm::NONE_FULL_LOAD_MODE);
+        AscendC::TPipe tPipe;
+        QuantBatchMatmulV3::QbmmX2PerGroupCmctKernel<DTYPE_X2, transB, loadMode, /*UbDequant=*/true>(
+            x1, x2, x2_scale, bias, y, tilingData, &tPipe, y_scale, /*hasRelu=*/false);
+    } else {
+        GM_ADDR userWS = AscendC::GetUserWorkspace(workspace);
+        if (userWS == nullptr) {
+            return;
+        }
+        AscendC::TPipe tPipe;
+        // 复用DequantBmm::QuantBatchMatmulV3TilingDataParams
+        REGISTER_TILING_DEFAULT(DequantBmm::QuantBatchMatmulV3TilingDataParams);
+        GET_TILING_DATA(tilingData, tiling);
+        if (KERNEL_TEMPLATE_TYPE == QBMMV4_LUT_ASW) {
+            MatMulASWKernel<DTYPE_X1, DTYPE_X2, uint64_t, int32_t, DTYPE_Y, CubeFormat::ND, CubeFormat::NZ,
+                            CubeFormat::ND, false, false, true, FusedOpType::NONE>
+                op;
+            op.Init(x1, x2, bias, x2_scale, x1_scale, x2_table, y, userWS, &tilingData, &tPipe);
+            op.Process();
+        } else if (KERNEL_TEMPLATE_TYPE == QBMMV4_LUT_AL1FULL) {
+            QuantBatchMatmulV3::MatmulAswKernelAL1FullLoad<DTYPE_X1, DTYPE_X2, uint64_t, int32_t, DTYPE_Y,
+                                                           CubeFormat::ND, CubeFormat::NZ, CubeFormat::ND, false, false,
+                                                           true, FusedOpType::NONE>
+                op;
+            op.Init(x1, x2, bias, x2_scale, x1_scale, x2_table, y, userWS, &tilingData, &tPipe);
+            op.Process();
+        }
     }
 #endif
 }

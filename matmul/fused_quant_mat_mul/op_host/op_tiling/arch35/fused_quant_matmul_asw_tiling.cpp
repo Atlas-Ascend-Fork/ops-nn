@@ -176,10 +176,16 @@ bool FusedQuantMatMulASWTiling::AnalyzeDtype()
     inputParams_.aDtype = context_->GetInputDesc(GetX1Idx())->GetDataType();
     auto x2Desc = context_->GetInputDesc(GetX2Idx());
     inputParams_.bDtype = x2Desc->GetDataType();
-    OP_TILING_CHECK(
-        !(inputParams_.aDtype == ge::DT_INT8 && inputParams_.bDtype == ge::DT_INT8),
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "x1 and x2 of FusedQuantMatmul dtype only support INT8!"),
-        return false);
+    // A8W8 and A8W4 both run the perchannel FixPipe relu route: the swiglu sibling (which
+    // inherits this class) already runs INT4 weights through the same ASW machinery, and
+    // the relu kernel path reuses the MatMulASWKernel template that serves the qbmmv3
+    // perchannel a8w4 single-op flow. The checker's CheckABDtypes stays the dtype
+    // authority.
+    OP_TILING_CHECK(!(inputParams_.aDtype == ge::DT_INT8 &&
+                      (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_INT4)),
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                                          "x1 of FusedQuantMatmul only supports INT8 and x2 only supports INT8/INT4!"),
+                    return false);
 
     auto biasDesc = context_->GetOptionalInputDesc(GetBiasIdx());
     inputParams_.biasDtype = biasDesc != nullptr ? biasDesc->GetDataType() : ge::DT_INT32;

@@ -88,6 +88,17 @@ public:
     static constexpr uint64_t MAX_GROUP_SIZE = 0xFFFFUL;
     static constexpr uint64_t ACC_BYTES = sizeof(float);
     static constexpr uint64_t UB_BYTES_PER_ELEMENT = 2UL * sizeof(uint16_t) + 2UL * sizeof(float);
+    // FP32-scale route: verbatim INT32 slots (+2 B each over the FIXPIPE half slots) plus the
+    // staged FP32 scale rows below.
+    // NoQuant ND width follows the pertile 1:1 template: dstStride up to UB_FOUR_BANK_STRIDE
+    // (256 elements) is the verified configuration, so the full 256-wide tile is allowed.
+    static constexpr uint64_t MAX_BASE_N_UBDEQUANT = 256UL;
+    // Two banks of two staged FP32 scale rows: one bank per pair, rotated so a copy drains only
+    // the pair two batches back (the in-flight pair's read never blocks the next copy).
+    static constexpr uint64_t SCALE_FP32_UB_ROWS = 4UL;
+    // Register lane block in FP32 elements (GetVecLen is 256B); each staged scale row is padded
+    // to a full lane block so full-lane tail loads stay in-bounds.
+    static constexpr uint64_t SCALE_FP32_UB_LANE_PAD = 64UL;
     static constexpr uint64_t W4_STREAM_SCALE_ROWS = 2UL;
     static constexpr uint64_t W8_STREAM_SCALE_ROWS = 4UL;
     static constexpr uint64_t MAX_BASE_M = 256UL; // Retained tile-search bound.

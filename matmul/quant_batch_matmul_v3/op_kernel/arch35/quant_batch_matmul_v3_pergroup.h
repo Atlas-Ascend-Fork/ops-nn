@@ -14,6 +14,9 @@
  */
 #pragma once
 #include "quant_batch_matmul_v3_tiling_data.h"
+// Provides the kernel-visible dtype constants (DT_FLOAT etc.) for the bias dtype test
+// below; the v4/fqmm entries include this header before their own base chains.
+#include "../quant_batch_matmul_v3_base.h"
 #include "cmct/block/block_mmad_qbmm_pergroup.h"
 #include "cmct/epilogue/block_epilogue_qbmm_pergroup.h"
 #include "cmct/kernel/kernel_qbmm_pergroup.h"
@@ -116,10 +119,12 @@ __aicore__ inline void SetPerGroupBatchOrder(BatchParams& batch, uint64_t batchC
 
 // This bridge is the only operator-ABI conversion. Each CMCT component receives
 // its own Params, following BlockMmadMx / QuantMmBatchPertile composition.
+// yScale/hasRelu extend the epilogue for the DAV_RESV requant/relu forms (qbmmv4/fqmm);
+// both default off, so the qbmmv3 baseline call sites keep their exact behavior.
 template <class Kernel>
 __aicore__ inline typename Kernel::Params MakeX2PerGroupCmctTiling(
     GM_ADDR x1, GM_ADDR x2, GM_ADDR scale, GM_ADDR bias, GM_ADDR y,
-    const DequantBmm::QuantBatchMatmulV3BasicAPITilingData& data)
+    const DequantBmm::QuantBatchMatmulV3BasicAPITilingData& data, GM_ADDR yScale = nullptr, bool hasRelu = false)
 {
     using BlockMmad = typename Kernel::BlockMmadOp;
     using WeightTraits = typename BlockMmad::WeightTraits;
@@ -157,7 +162,10 @@ __aicore__ inline typename Kernel::Params MakeX2PerGroupCmctTiling(
         }
     }
 
-    result.epilogueParams = {y, bias, mm.m, mm.n, mm.baseM, mm.baseN, pairReduction};
+    // The Add-derived bias may arrive as FP16 (staged + cast) or FP32 (direct load).
+    result.epilogueParams = {y,          bias,          yScale,  scale,
+                             groupCount, mm.m,          mm.n,    mm.baseM,
+                             mm.baseN,   pairReduction, hasRelu, p.biasDtype == static_cast<uint32_t>(DT_FLOAT)};
     result.groupParams = {p.groupSizeK, pairReduction};
     const bool useWindow = loadMode == Cmct::Gemm::NONE_FULL_LOAD_MODE && !compute.broadcastReuse;
     result.schParams = {useWindow ? mm.baseM : 1U,
@@ -194,17 +202,21 @@ __aicore__ inline typename Kernel::Params MakeX2PerGroupCmctTiling(
 }
 
 // The dispatch selects INT8 or INT4 weights; both use this CMCT composition.
-template <class BType, bool TransB, uint64_t LoadMode>
+// yScale (FP32[1], nullptr when absent) enables the AIV per-tensor requant; hasRelu is
+// set only by the fqmm entry. UbDequant selects the FP32-scale route (see the route
+// comparison in block_mmad_qbmm_pergroup.h).
+template <class BType, bool TransB, uint64_t LoadMode, bool UbDequant = false>
 __aicore__ inline void QbmmX2PerGroupCmctKernel(GM_ADDR x1, GM_ADDR x2, GM_ADDR scale, GM_ADDR bias, GM_ADDR y,
                                                 const DequantBmm::QuantBatchMatmulV3BasicAPITilingData& data,
-                                                AscendC::TPipe* pipe)
+                                                AscendC::TPipe* pipe, GM_ADDR yScale = nullptr, bool hasRelu = false)
 {
-    using BlockMmad = Cmct::Gemm::Block::BlockMmadX2PerGroup<X2PerGroupWeightTraits<BType>, TransB, LoadMode>;
-    using BlockEpilogue = Cmct::Gemm::Block::BlockEpilogueX2PerGroup<typename BlockMmad::GroupResultParams>;
+    using BlockMmad = Cmct::Gemm::Block::BlockMmadX2PerGroup<X2PerGroupWeightTraits<BType>, TransB, LoadMode,
+                                                             UbDequant>;
+    using BlockEpilogue = Cmct::Gemm::Block::BlockEpilogueX2PerGroup<typename BlockMmad::GroupResultParams, UbDequant>;
     using BlockScheduler = Cmct::Gemm::QuantBatchMatmulV3Scheduler<>;
     using Kernel = Cmct::Gemm::Kernel::QuantMmBatchX2PerGroup<Cmct::Gemm::MatmulShape, BlockMmad, BlockEpilogue,
                                                               BlockScheduler>;
-    const auto params = MakeX2PerGroupCmctTiling<Kernel>(x1, x2, scale, bias, y, data);
+    const auto params = MakeX2PerGroupCmctTiling<Kernel>(x1, x2, scale, bias, y, data, yScale, hasRelu);
     Kernel kernel;
     kernel(params, pipe);
 }

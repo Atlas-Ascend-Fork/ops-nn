@@ -49,6 +49,10 @@ static Status ParseParamsGemm(const Message* op_src, ge::Operator& op_dest)
     float alpha_value = 1.0;
     float beta_value = 1.0;
     int64_t fixed_shift_value = FIXED_SHIFT_VALUE_DEFAULT;
+    // amct per-group quantization annotates the Gemm node with an INT64 group_size; 0 (or
+    // absent) keeps the non-pergroup semantics. The attribute has no Gemm prototype slot,
+    // so it travels the same private-attr relay fixed_shift_value uses.
+    int64_t group_size = 0;
     for (const auto& attr : node->attribute()) {
         if (attr.name() == "alpha" && attr.type() == ge::onnx::AttributeProto::FLOAT) {
             alpha_value = attr.f();
@@ -64,6 +68,13 @@ static Status ParseParamsGemm(const Message* op_src, ge::Operator& op_dest)
                         attr.i(), FIXED_SHIFT_VALUE_MIN, FIXED_SHIFT_VALUE_MAX, FIXED_SHIFT_VALUE_DEFAULT);
             }
         }
+        if (attr.name() == "group_size" && attr.type() == ge::onnx::AttributeProto::INT) {
+            if (attr.i() >= 0) {
+                group_size = attr.i();
+            } else {
+                OP_LOGW(op_name.GetString(), "group_size %ld is negative, keep 0 (non-pergroup).", attr.i());
+            }
+        }
     }
 
     op_dest.SetAttr("alpha", alpha_value);
@@ -77,6 +88,7 @@ static Status ParseParamsGemm(const Message* op_src, ge::Operator& op_dest)
     int64_t enable_uncache = GetEnableUncacheFromNode(node);
     op_dest.SetAttr("enable_uncache", enable_uncache);
     op_dest.SetAttr("fixed_shift_value", fixed_shift_value);
+    op_dest.SetAttr("group_size", group_size);
 
     op_dest.DynamicInputRegister("x", input_size);
     op_dest.DynamicOutputRegister("y", 1);
@@ -98,12 +110,14 @@ static Status ParseOpToGraphGemm(const ge::Operator& op, Graph& graph)
     float alpha_value = 1.0;
     float beta_value = 1.0;
     int64_t fixed_shift_value = FIXED_SHIFT_VALUE_DEFAULT;
+    int64_t group_size = 0;
     op.GetAttr("transpose_x1", trans_a);
     op.GetAttr("transpose_x2", trans_b);
     op.GetAttr("alpha", alpha_value);
     op.GetAttr("beta", beta_value);
     int64_t enable_uncache = 0;
     op.GetAttr("fixed_shift_value", fixed_shift_value);
+    op.GetAttr("group_size", group_size);
     op.GetAttr("enable_uncache", enable_uncache);
 
     auto data_0 = op::Data(ori_name + "_data0").set_attr_index(0);
@@ -115,6 +129,7 @@ static Status ParseOpToGraphGemm(const ge::Operator& op, Graph& graph)
                          .set_attr_transpose_x1(trans_a)
                          .set_attr_transpose_x2(trans_b);
     matmul_op.SetAttr("fixed_shift_value", fixed_shift_value);
+    matmul_op.SetAttr("group_size", group_size);
     matmul_op.SetAttr("enable_uncache", enable_uncache);
 
     int input_size = 0;

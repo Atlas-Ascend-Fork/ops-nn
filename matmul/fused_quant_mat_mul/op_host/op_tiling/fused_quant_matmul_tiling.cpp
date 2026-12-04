@@ -24,6 +24,7 @@
 #include "op_host/tiling_templates_registry.h"
 
 #include "./arch35/fused_quant_matmul_asw_tiling.h"
+#include "./arch35/fused_quant_mat_mul_x2_pergroup_tiling.h"
 #include "./arch35/fused_quant_matmul_swiglu_tiling.h"
 #include "fused_quant_matmul_unary_tiling.h"
 #include "matmul/quant_batch_matmul_v3/op_host/op_tiling/platform_util.h"
@@ -45,7 +46,10 @@ ge::graphStatus FusedQuantMatMulTilingFunc(gert::TilingContext* context)
     OP_LOGE_IF(context == nullptr, ge::GRAPH_FAILED, "FusedQuantMatMul", "TilingContext is null!");
     auto compileInfoPtr = context->GetCompileInfo<QuantBatchMatmulV3CompileInfo>();
     if (compileInfoPtr->supportMmadS8S4) {
-        std::vector<int32_t> registerList = {1, 0};
+        // DAV_RESV: pergroup + relu (+ requant) first, then the existing FixPipe routes.
+        // Pergroup requests are rejected by the ASW/Swiglu IsCapable (multi-dim scale /
+        // groupSize) and vice versa, so the strategies never overlap.
+        std::vector<int32_t> registerList = {X2_PERGROUP_FQMM_PRIORITY, 1, 0};
         return TilingRegistry::GetInstance().DoTilingImpl(context, registerList);
     } else if (compileInfoPtr->supportL0c2Out) {
         std::vector<int32_t> registerList = {2};

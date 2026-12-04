@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <algorithm>
 #include <map>
 
 #include "es_nn_ops.h"
@@ -61,6 +62,50 @@ static bool IsArch31Platform()
         return false;
     }
     return ARCH31_SUPPORT_SOC.count(platformInfo.str_info.short_soc_version) > 0;
+}
+
+// DAV_RESV (supportMmadS8S4) X2 per-group / requant qbmmv4 must not be downgraded to v3:
+// V4_V3_INDEX_MAP has no y_scale mapping, so the downgrade would silently drop the
+// requant tensor, and v3 has no carrier for the per-group INT8 output either.
+static bool IsDavResvPergroupOrRequant(const GNode& node, DataType yDtype)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optionalInfo;
+    if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
+        ge::GRAPH_SUCCESS) {
+        OPS_LOG_W(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME, "Failed to get platform info.");
+        return false;
+    }
+    const auto mmadIt = platformInfo.ai_core_intrinsic_dtype_map.find("Intrinsic_mmad");
+    if (mmadIt == platformInfo.ai_core_intrinsic_dtype_map.end() ||
+        std::find(mmadIt->second.begin(), mmadIt->second.end(), "s8s4") == mmadIt->second.end()) {
+        return false;
+    }
+    if (yDtype == DT_INT8) {
+        // Review C5: INT8 alone is reachable on plain per-channel V4 graphs (the proto
+        // gained DT_INT8 in this PR) which only V3 can run on this platform - keep those
+        // downgrading. Block only when a V4-only carrier is actually present: a connected
+        // y_scale, a positive group_size, or a multi-dim x2_scale.
+        TensorDesc int8YScale;
+        int64_t groupSize = -1;
+        TensorDesc int8X2Scale;
+        if (node.GetInputDesc(V4_YSCALE_INDEX, int8YScale) == ge::GRAPH_SUCCESS ||
+            (node.GetAttr("group_size", groupSize) == ge::GRAPH_SUCCESS && groupSize > 0) ||
+            (node.GetInputDesc(V4_X2SCALE_INDEX, int8X2Scale) == ge::GRAPH_SUCCESS &&
+             int8X2Scale.GetShape().GetDims().size() >= 2)) {
+            return true;
+        }
+        return false; // plain per-channel INT8: downgrade to V3
+    }
+    TensorDesc yScaleDesc;
+    if (node.GetInputDesc(V4_YSCALE_INDEX, yScaleDesc) == ge::GRAPH_SUCCESS) {
+        return true;
+    }
+    int64_t groupSize = -1;
+    if (node.GetAttr("group_size", groupSize) == ge::GRAPH_SUCCESS && groupSize > 0) {
+        return true;
+    }
+    return false;
 }
 } // namespace
 
@@ -118,6 +163,12 @@ bool QuantBatchMatmulV4ToV3FusionPass::MeetRequirements(const std::unique_ptr<Ma
     DataType x1Dtype = x1Desc.GetDataType();
     DataType x2Dtype = x2Desc.GetDataType();
     DataType yDtype = yDesc.GetDataType();
+    // DAV_RESV X2 per-group (+ requant) exclusion: no downgrade, keep y_scale and INT8 output.
+    if (IsDavResvPergroupOrRequant(quantBatchMatmulV4GNode, yDtype)) {
+        OPS_LOG_D(QUANT_BATCH_MATMUL_V4_TO_V3_FUSION_PASS_NAME,
+                  "DAV_RESV per-group/requant QuantBatchMatmulV4 is not downgraded to V3.");
+        return false;
+    }
     bool isV4Supported = (x1Dtype == DT_FLOAT8_E4M3FN) && (x2Dtype == DT_FLOAT4_E2M1 || x2Dtype == DT_FLOAT) &&
                          (yDtype == DT_BF16 || yDtype == DT_FLOAT16);
     if (isV4Supported) {

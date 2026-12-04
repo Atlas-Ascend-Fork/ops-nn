@@ -46,5 +46,16 @@ protected:
                                             const gert::StorageShape* offsetShape) const;
     bool CheckDimValue(const gert::StorageShape* scaleShape, const gert::StorageShape* biasShape,
                        const gert::StorageShape* offsetShape, const std::vector<int64_t>& dimValueOfMKN) const;
+
+private:
+    // DAV_RESV X2 per-group + relu(+requant) mode detection for the dtype phase (same rationale
+    // as QuantBatchMatmulV4Checker4MmadS8S4: AnalyzeDtype runs before SetQuantMode computes
+    // isX2PerGroup). Full validation happens in the shared CheckX2PerGroup via CheckShape.
+    bool IsX2PerGroupCandidate() const;
+    // y_scale FP32[1] presence must match y == INT8; pergroup-only inputs (x3/offsets) null.
+    bool CheckX2PerGroupDtypes() const;
+    bool CheckDtypesInRange() const override;
+    // v3 keeps FP16-only pergroup output; fqmm also admits INT8 (requant via y_scale).
+    bool CheckX2PerGroupOutputDtype() const override;
 };
 } // namespace optiling

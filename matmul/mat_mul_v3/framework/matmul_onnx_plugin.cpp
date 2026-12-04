@@ -40,6 +40,11 @@ static Status ParseParamsMatMul(const ge::Operator& op_src, ge::Operator& op_des
     bool trans_b = false;
     int64_t fixed_shift_value = FIXED_SHIFT_VALUE_DEFAULT;
     int64_t enable_uncache = 0;
+    // amct per-group quantization annotates the MatMul node with an INT64 group_size; 0 (or
+    // absent) keeps the non-pergroup semantics. BatchMatMulV2 has no group_size prototype
+    // slot, so it travels the same private-attr relay fixed_shift_value uses, and the
+    // MatmulQuantToFixpipe pass carries it into QuantBatchMatmulV3/V4 on fusion.
+    int64_t group_size = 0;
     ge::AscendString attrs_string;
     if (op_src.GetAttr("attribute", attrs_string) == ge::GRAPH_SUCCESS) {
         try {
@@ -66,6 +71,15 @@ static Status ParseParamsMatMul(const ge::Operator& op_src, ge::Operator& op_des
                     if (attr_name == "enable_uncache" && attr.contains("i")) {
                         enable_uncache = attr["i"].get<int64_t>();
                     }
+                    if (attr_name == "group_size" && attr.contains("i")) {
+                        int64_t groupAttr = attr["i"].get<int64_t>();
+                        if (groupAttr >= 0) {
+                            group_size = groupAttr;
+                        } else {
+                            OP_LOGW(GetOpName(op_dest).c_str(), "group_size %ld is negative, keep 0 (non-pergroup).",
+                                    groupAttr);
+                        }
+                    }
                 }
             }
         } catch (const nlohmann::json::exception& e) {
@@ -81,6 +95,7 @@ static Status ParseParamsMatMul(const ge::Operator& op_src, ge::Operator& op_des
     op_dest.SetAttr("adj_x1", trans_a);
     op_dest.SetAttr("adj_x2", trans_b);
     op_dest.SetAttr("fixed_shift_value", fixed_shift_value);
+    op_dest.SetAttr("group_size", group_size);
     if (ChangeOutputFormatToNchw(op_dest) != SUCCESS) {
         OP_LOGE(GetOpName(op_dest).c_str(), "failed to change format.");
         return FAILED;

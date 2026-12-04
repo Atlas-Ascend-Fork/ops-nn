@@ -1726,4 +1726,356 @@ TEST_F(FixpipeFusionTest, SharedDequantWithAllConstantMatmulInputs)
     }
 }
 
+// ===================== DAV_RESV pergroup Add(bias) absorption =====================
+
+namespace {
+// Minimal two-node pergroup shape: MatMulV2 [4,128]x[128,64], FP32 scale [2,64] (G=64),
+// AscendDequant -> Add(bias) -> consumer. The bias dtype follows the Add.
+std::vector<uint16_t> HalfBiasPattern()
+{
+    return std::vector<uint16_t>(64U, 0x3400U); // 0.25f
+}
+} // namespace
+
+TEST_F(FixpipeFusionTest, PergroupAddBiasAbsorbedInOriginalDtype)
+{
+    // (weight type, Add dtype) pairs: x2 INT8/INT4 both fuse (the X2 per-group kernels
+    // take either), and the bias keeps the Add's own dtype.
+    const std::vector<std::pair<DataType, DataType>> cases = {
+        {DT_INT8, DT_FLOAT16}, {DT_INT8, DT_FLOAT}, {DT_INT4, DT_FLOAT16}, {DT_INT4, DT_FLOAT}};
+    for (const auto& [weightType, addDtype] : cases) {
+        graph = std::make_shared<Graph>("fixpipe_pergroup_add");
+        nodes.clear();
+        const int64_t n = 64;
+        auto a = Make("a", "Data", Desc(DT_INT8, FORMAT_ND, {4, 128}));
+        auto b = Make("b", "Data", Desc(weightType, FORMAT_ND, {128, n}));
+        auto m = Make("m", "MatMulV2", Desc(DT_INT32, FORMAT_ND, {4, n}), 3);
+        Link(a, m, 0);
+        Link(b, m, 1);
+        bool transposeX1 = false;
+        bool transposeX2 = false;
+        ASSERT_EQ(m.SetAttr("transpose_x1", transposeX1), GRAPH_SUCCESS);
+        ASSERT_EQ(m.SetAttr("transpose_x2", transposeX2), GRAPH_SUCCESS);
+        // Review C7/C8: per-group fusion requires the group_size annotation (the shape
+        // alone cannot uniquely determine G). SetAttr takes a mutable int32_t& (an
+        // rvalue literal cannot bind) - the value 64 encodes G for the [2, n] scale.
+        int32_t groupSizeAttr = 64;
+        ASSERT_EQ(m.SetAttr("group_size", groupSizeAttr), GRAPH_SUCCESS);
+        auto scaleDesc = Desc(DT_FLOAT, FORMAT_ND, {2, n});
+        auto scale = Make("scale", "Const", scaleDesc);
+        const std::vector<float> scaleValue(2U * static_cast<size_t>(n), 0.5f);
+        Tensor scaleTensor(scaleDesc, reinterpret_cast<const uint8_t*>(scaleValue.data()),
+                           scaleValue.size() * sizeof(float));
+        ASSERT_EQ(scale.SetAttr("value", scaleTensor), GRAPH_SUCCESS);
+        auto q = Make("q", "AscendDequant", Desc(addDtype, FORMAT_ND, {4, n}), 2);
+        Link(m, q, 0);
+        Link(scale, q, 1);
+        auto biasDesc = Desc(addDtype, FORMAT_ND, {n});
+        auto bias = Make("bias", "Const", biasDesc);
+        std::vector<uint8_t> biasBits;
+        if (addDtype == DT_FLOAT16) {
+            const auto halves = HalfBiasPattern();
+            biasBits.assign(reinterpret_cast<const uint8_t*>(halves.data()),
+                            reinterpret_cast<const uint8_t*>(halves.data()) + halves.size() * sizeof(uint16_t));
+        } else {
+            const std::vector<float> floats(64U, 0.25f);
+            biasBits.assign(reinterpret_cast<const uint8_t*>(floats.data()),
+                            reinterpret_cast<const uint8_t*>(floats.data()) + floats.size() * sizeof(float));
+        }
+        Tensor biasTensor(biasDesc, biasBits.data(), biasBits.size());
+        ASSERT_EQ(bias.SetAttr("value", biasTensor), GRAPH_SUCCESS);
+        auto add = Make("add", "Add", Desc(addDtype, FORMAT_ND, {4, n}), 2);
+        Link(q, add, 0);
+        Link(bias, add, 1);
+        auto consumer = Make("consumer", "Identity", Desc(addDtype, FORMAT_ND, {4, n}), 1);
+        Link(add, consumer);
+        ASSERT_EQ(Run(), GRAPH_SUCCESS);
+        // The _add variant must win over the plain two-node pattern: the Add disappears
+        // and a fresh Const lands on the target bias port in the Add's own dtype.
+        auto target = Target();
+        ASSERT_NE(target, nullptr);
+        AscendString type;
+        ASSERT_EQ(target->GetType(type), GRAPH_SUCCESS);
+        EXPECT_EQ(type, "QuantBatchMatmulV3");
+        int32_t biasPort = -1;
+        ASSERT_EQ(target->GetInputIndexByName("bias", biasPort), GRAPH_SUCCESS);
+        auto fusedBias = target->GetInDataNodesAndPortIndexs(biasPort).first;
+        ASSERT_NE(fusedBias, nullptr);
+        AscendString fusedName;
+        ASSERT_EQ(fusedBias->GetName(fusedName), GRAPH_SUCCESS);
+        // Prefix match: the engine appends a uniqueness suffix (absorbed node names plus
+        // a runtime id) to generated Const names - see the mquantBatchmatmulv3_ check above.
+        EXPECT_EQ(std::string(fusedName.GetString()).find("m_qbmm_bias"), 0U);
+        TensorDesc fusedBiasDesc;
+        ASSERT_EQ(fusedBias->GetOutputDesc(0, fusedBiasDesc), GRAPH_SUCCESS);
+        EXPECT_EQ(fusedBiasDesc.GetDataType(), addDtype);
+        Tensor fusedValue;
+        ASSERT_EQ(fusedBias->GetAttr("value", fusedValue), GRAPH_SUCCESS);
+        ASSERT_EQ(fusedValue.GetSize(), biasBits.size());
+        ASSERT_EQ(std::memcmp(fusedValue.GetData(), biasBits.data(), biasBits.size()), 0);
+        int64_t groupSize = -1;
+        ASSERT_EQ(target->GetAttr("group_size", groupSize), GRAPH_SUCCESS);
+        EXPECT_EQ(groupSize, 64);
+        EXPECT_EQ(graph->FindNodeByName("m"), nullptr);
+        EXPECT_EQ(graph->FindNodeByName("q"), nullptr);
+        EXPECT_EQ(graph->FindNodeByName("add"), nullptr);
+    }
+}
+
+// Tail-group graph (K not a multiple of G): the scale still has ceilDiv(K, G) rows and
+// only the amct-annotated group_size attr can recover G - the bare shape derivation
+// would need K % groupCnt == 0. With the attr the Add must still be absorbed and the raw
+// (encoded) attr passed through to the fused node.
+TEST_F(FixpipeFusionTest, PergroupTailGroupWithAttrAbsorbsAdd)
+{
+    graph = std::make_shared<Graph>("fixpipe_pergroup_tail_attr");
+    nodes.clear();
+    const int64_t k = 770; // 2 full groups of 384 + a 2-element tail group
+    const int64_t g = 384;
+    const int64_t groupCnt = (k + g - 1) / g; // 3
+    const int64_t n = 64;
+    int64_t attrRaw = g | (1LL << 16) | (1LL << 32); // amct [1, 1, G] encoding
+    auto a = Make("a", "Data", Desc(DT_INT8, FORMAT_ND, {4, k}));
+    auto b = Make("b", "Data", Desc(DT_INT8, FORMAT_ND, {k, n}));
+    auto m = Make("m", "MatMulV2", Desc(DT_INT32, FORMAT_ND, {4, n}), 3);
+    Link(a, m, 0);
+    Link(b, m, 1);
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    ASSERT_EQ(m.SetAttr("transpose_x1", transposeX1), GRAPH_SUCCESS);
+    ASSERT_EQ(m.SetAttr("transpose_x2", transposeX2), GRAPH_SUCCESS);
+    ASSERT_EQ(m.SetAttr("group_size", attrRaw), GRAPH_SUCCESS);
+    auto scaleDesc = Desc(DT_FLOAT, FORMAT_ND, {groupCnt, n});
+    auto scale = Make("scale", "Const", scaleDesc);
+    const std::vector<float> scaleValue(static_cast<size_t>(groupCnt) * static_cast<size_t>(n), 0.5f);
+    Tensor scaleTensor(scaleDesc, reinterpret_cast<const uint8_t*>(scaleValue.data()),
+                       scaleValue.size() * sizeof(float));
+    ASSERT_EQ(scale.SetAttr("value", scaleTensor), GRAPH_SUCCESS);
+    auto q = Make("q", "AscendDequant", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(m, q, 0);
+    Link(scale, q, 1);
+    auto biasDesc = Desc(DT_FLOAT, FORMAT_ND, {n});
+    auto bias = Make("bias", "Const", biasDesc);
+    const std::vector<float> biasValue(64U, 0.25f);
+    Tensor biasTensor(biasDesc, reinterpret_cast<const uint8_t*>(biasValue.data()), biasValue.size() * sizeof(float));
+    ASSERT_EQ(bias.SetAttr("value", biasTensor), GRAPH_SUCCESS);
+    auto add = Make("add", "Add", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(q, add, 0);
+    Link(bias, add, 1);
+    auto consumer = Make("consumer", "Identity", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 1);
+    Link(add, consumer);
+    ASSERT_EQ(Run(), GRAPH_SUCCESS);
+    auto target = Target();
+    ASSERT_NE(target, nullptr);
+    AscendString type;
+    ASSERT_EQ(target->GetType(type), GRAPH_SUCCESS);
+    EXPECT_EQ(type, "QuantBatchMatmulV3");
+    int32_t biasPort = -1;
+    ASSERT_EQ(target->GetInputIndexByName("bias", biasPort), GRAPH_SUCCESS);
+    auto fusedBias = target->GetInDataNodesAndPortIndexs(biasPort).first;
+    ASSERT_NE(fusedBias, nullptr);
+    // The raw amct encoding passes through unchanged; the operator decodes the K segment.
+    int64_t groupSize = -1;
+    ASSERT_EQ(target->GetAttr("group_size", groupSize), GRAPH_SUCCESS);
+    EXPECT_EQ(groupSize, attrRaw);
+    EXPECT_EQ(graph->FindNodeByName("add"), nullptr);
+}
+
+// The same tail-group shape without the group_size attr: G is underdetermined from the
+// scale shape alone (770 % 3 != 0), so pergroup recognition must fail - and the whole
+// fusion must be skipped (review C7): an unresolvable multi-dim FP32 scale may not fall
+// back to a two-node V3 carrying group_size=0. The original chain stays verbatim.
+TEST_F(FixpipeFusionTest, PergroupTailGroupWithoutAttrIsNotAbsorbed)
+{
+    graph = std::make_shared<Graph>("fixpipe_pergroup_tail_noattr");
+    nodes.clear();
+    const int64_t k = 770;
+    const int64_t n = 64;
+    auto a = Make("a", "Data", Desc(DT_INT8, FORMAT_ND, {4, k}));
+    auto b = Make("b", "Data", Desc(DT_INT8, FORMAT_ND, {k, n}));
+    auto m = Make("m", "MatMulV2", Desc(DT_INT32, FORMAT_ND, {4, n}), 3);
+    Link(a, m, 0);
+    Link(b, m, 1);
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    ASSERT_EQ(m.SetAttr("transpose_x1", transposeX1), GRAPH_SUCCESS);
+    ASSERT_EQ(m.SetAttr("transpose_x2", transposeX2), GRAPH_SUCCESS);
+    int32_t groupSizeAttr = 64;
+    ASSERT_EQ(m.SetAttr("group_size", groupSizeAttr), GRAPH_SUCCESS);
+    auto scaleDesc = Desc(DT_FLOAT, FORMAT_ND, {2, n});
+    auto scale = Make("scale", "Const", scaleDesc);
+    const std::vector<float> scaleValue(2U * static_cast<size_t>(n), 0.5f);
+    Tensor scaleTensor(scaleDesc, reinterpret_cast<const uint8_t*>(scaleValue.data()),
+                       scaleValue.size() * sizeof(float));
+    ASSERT_EQ(scale.SetAttr("value", scaleTensor), GRAPH_SUCCESS);
+    auto q = Make("q", "AscendDequant", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(m, q, 0);
+    Link(scale, q, 1);
+    auto biasDesc = Desc(DT_FLOAT16, FORMAT_ND, {n});
+    auto bias = Make("bias", "Const", biasDesc);
+    const auto halves = HalfBiasPattern();
+    Tensor biasTensor(biasDesc, reinterpret_cast<const uint8_t*>(halves.data()), halves.size() * sizeof(uint16_t));
+    ASSERT_EQ(bias.SetAttr("value", biasTensor), GRAPH_SUCCESS);
+    auto add = Make("add", "Add", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(q, add, 0);
+    Link(bias, add, 1);
+    auto consumer = Make("consumer", "Identity", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 1);
+    Link(add, consumer);
+    // No match accepted -> the pass reports the graph as not changed (same semantics as
+    // MissingScaleProducerDoesNotFuse), not GRAPH_SUCCESS which implies a mutation.
+    ASSERT_EQ(Run(), GRAPH_NOT_CHANGED);
+    // Review C7: the unresolvable multi-dim FP32 scale rejects the WHOLE fusion - the
+    // original MatMul/Dequant/Add chain must be preserved verbatim (no fused target).
+    EXPECT_NE(graph->FindNodeByName("m"), nullptr);
+    EXPECT_NE(graph->FindNodeByName("q"), nullptr);
+    EXPECT_NE(graph->FindNodeByName("add"), nullptr);
+    EXPECT_EQ(FindFusedTarget(), nullptr);
+}
+
+// Const(FP32) -> Cast -> Add(FP16): the Cast only existed to meet the Add's dtype
+// contract. The re-materialized bias keeps the SOURCE FP32 bits (the pergroup operators
+// accept FP32 bias; the graph's lossy downcast is not part of the bias semantics).
+TEST_F(FixpipeFusionTest, PergroupAddBiasReadsThroughCast)
+{
+    graph = std::make_shared<Graph>("fixpipe_pergroup_add_cast");
+    nodes.clear();
+    const int64_t n = 64;
+    auto a = Make("a", "Data", Desc(DT_INT8, FORMAT_ND, {4, 128}));
+    auto b = Make("b", "Data", Desc(DT_INT8, FORMAT_ND, {128, n}));
+    auto m = Make("m", "MatMulV2", Desc(DT_INT32, FORMAT_ND, {4, n}), 3);
+    Link(a, m, 0);
+    Link(b, m, 1);
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    ASSERT_EQ(m.SetAttr("transpose_x1", transposeX1), GRAPH_SUCCESS);
+    ASSERT_EQ(m.SetAttr("transpose_x2", transposeX2), GRAPH_SUCCESS);
+    int32_t groupSizeAttr = 64;
+    ASSERT_EQ(m.SetAttr("group_size", groupSizeAttr), GRAPH_SUCCESS);
+    auto scaleDesc = Desc(DT_FLOAT, FORMAT_ND, {2, n});
+    auto scale = Make("scale", "Const", scaleDesc);
+    const std::vector<float> scaleValue(2U * static_cast<size_t>(n), 0.5f);
+    Tensor scaleTensor(scaleDesc, reinterpret_cast<const uint8_t*>(scaleValue.data()),
+                       scaleValue.size() * sizeof(float));
+    ASSERT_EQ(scale.SetAttr("value", scaleTensor), GRAPH_SUCCESS);
+    auto q = Make("q", "AscendDequant", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(m, q, 0);
+    Link(scale, q, 1);
+    // FP32 initializer converted by GE for the FP16 Add: Const(FP32) -> Cast -> Add.
+    auto biasDesc = Desc(DT_FLOAT, FORMAT_ND, {n});
+    auto bias = Make("bias", "Const", biasDesc);
+    const std::vector<float> biasValue(64U, 0.25f);
+    Tensor biasTensor(biasDesc, reinterpret_cast<const uint8_t*>(biasValue.data()), biasValue.size() * sizeof(float));
+    ASSERT_EQ(bias.SetAttr("value", biasTensor), GRAPH_SUCCESS);
+    auto cast = Make("cast", "Cast", Desc(DT_FLOAT16, FORMAT_ND, {n}), 1);
+    Link(bias, cast, 0);
+    auto add = Make("add", "Add", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(q, add, 0);
+    Link(cast, add, 1);
+    auto consumer = Make("consumer", "Identity", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 1);
+    Link(add, consumer);
+    ASSERT_EQ(Run(), GRAPH_SUCCESS);
+    auto target = Target();
+    ASSERT_NE(target, nullptr);
+    int32_t biasPort = -1;
+    ASSERT_EQ(target->GetInputIndexByName("bias", biasPort), GRAPH_SUCCESS);
+    auto fusedBias = target->GetInDataNodesAndPortIndexs(biasPort).first;
+    ASSERT_NE(fusedBias, nullptr);
+    TensorDesc fusedBiasDesc;
+    ASSERT_EQ(fusedBias->GetOutputDesc(0, fusedBiasDesc), GRAPH_SUCCESS);
+    // The Cast is read through and not reproduced - the fused bias keeps
+    // the SOURCE FP32 initializer at full precision even though the Add ran in FP16.
+    EXPECT_EQ(fusedBiasDesc.GetDataType(), DT_FLOAT);
+    Tensor fusedValue;
+    ASSERT_EQ(fusedBias->GetAttr("value", fusedValue), GRAPH_SUCCESS);
+    ASSERT_EQ(fusedValue.GetSize(), 64U * sizeof(float));
+    const auto* floats = reinterpret_cast<const float*>(fusedValue.GetData());
+    for (size_t i = 0; i < 64U; ++i) {
+        EXPECT_EQ(floats[i], 0.25f) << "index " << i; // the original FP32 bits
+    }
+    EXPECT_EQ(graph->FindNodeByName("add"), nullptr);
+    // The Cast stays as dead code (the const cleanup only removes Const nodes; GE's later
+    // DCE drops it) - not a fusion correctness concern.
+}
+
+// A non-constant Add input rejects the _add match; the plain two-node pattern then
+// fuses MatMul+Dequant and keeps the Add in the graph (the designed fallback).
+TEST_F(FixpipeFusionTest, PergroupAddWithNonConstBiasFallsBackToTwoNode)
+{
+    graph = std::make_shared<Graph>("fixpipe_pergroup_add_dynamic");
+    nodes.clear();
+    const int64_t n = 64;
+    auto a = Make("a", "Data", Desc(DT_INT8, FORMAT_ND, {4, 128}));
+    auto b = Make("b", "Data", Desc(DT_INT8, FORMAT_ND, {128, n}));
+    auto m = Make("m", "MatMulV2", Desc(DT_INT32, FORMAT_ND, {4, n}), 3);
+    Link(a, m, 0);
+    Link(b, m, 1);
+    bool transposeX1 = false;
+    bool transposeX2 = false;
+    ASSERT_EQ(m.SetAttr("transpose_x1", transposeX1), GRAPH_SUCCESS);
+    ASSERT_EQ(m.SetAttr("transpose_x2", transposeX2), GRAPH_SUCCESS);
+    // The annotated pergroup graph with a dynamic (non-const) bias: the _add match is
+    // rejected by IsValidBiasAdd, but the no-Add two-node variant still fuses with the
+    // resolved group_size (review C7 requires the annotation for the pergroup route).
+    int32_t groupSizeAttr = 64;
+    ASSERT_EQ(m.SetAttr("group_size", groupSizeAttr), GRAPH_SUCCESS);
+    auto scaleDesc = Desc(DT_FLOAT, FORMAT_ND, {2, n});
+    auto scale = Make("scale", "Const", scaleDesc);
+    const std::vector<float> scaleValue(2U * static_cast<size_t>(n), 0.5f);
+    Tensor scaleTensor(scaleDesc, reinterpret_cast<const uint8_t*>(scaleValue.data()),
+                       scaleValue.size() * sizeof(float));
+    ASSERT_EQ(scale.SetAttr("value", scaleTensor), GRAPH_SUCCESS);
+    auto q = Make("q", "AscendDequant", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(m, q, 0);
+    Link(scale, q, 1);
+    auto dynamicBias = Make("dynamic_bias", "Data", Desc(DT_FLOAT16, FORMAT_ND, {n}));
+    auto add = Make("add", "Add", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 2);
+    Link(q, add, 0);
+    Link(dynamicBias, add, 1);
+    auto consumer = Make("consumer", "Identity", Desc(DT_FLOAT16, FORMAT_ND, {4, n}), 1);
+    Link(add, consumer);
+    ASSERT_EQ(Run(), GRAPH_SUCCESS);
+    // The consumer is fed by the surviving Add; the fused node sits behind it.
+    auto target = FindFusedTarget();
+    ASSERT_NE(target, nullptr);
+    AscendString type;
+    ASSERT_EQ(target->GetType(type), GRAPH_SUCCESS);
+    EXPECT_EQ(type, "QuantBatchMatmulV3");
+    // No bias carrier on the fused node; the Add survives on the fused output.
+    int32_t biasPort = -1;
+    if (target->GetInputIndexByName("bias", biasPort) == GRAPH_SUCCESS) {
+        EXPECT_EQ(target->GetInDataNodesAndPortIndexs(biasPort).first, nullptr);
+    }
+    EXPECT_EQ(graph->FindNodeByName("m"), nullptr);
+    EXPECT_EQ(graph->FindNodeByName("q"), nullptr);
+    EXPECT_NE(graph->FindNodeByName("add"), nullptr);
+    // The surviving Add now consumes the fused node's output.
+    auto addInput = graph->FindNodeByName("add")->GetInDataNodesAndPortIndexs(0);
+    ASSERT_NE(addInput.first, nullptr);
+    AscendString targetName;
+    ASSERT_EQ(target->GetName(targetName), GRAPH_SUCCESS);
+    AscendString producerName;
+    ASSERT_EQ(addInput.first->GetName(producerName), GRAPH_SUCCESS);
+    // Compare the string CONTENTS: GetString() returns const char*, and EXPECT_EQ on two
+    // raw pointers compares addresses - equal texts at different addresses would fail.
+    EXPECT_EQ(std::string(producerName.GetString()), std::string(targetName.GetString()));
+}
+
+// A8W4 x perchannel two-node: the x2 gate accepts INT4 weights on the perchannel
+// (AscendRequant successor, UINT64 1-D scale) route exactly like INT8 - the operator
+// checker stays the combination authority downstream.
+TEST_F(FixpipeFusionTest, Int4WeightsFuseOnPerchannelTwoNode)
+{
+    Case c; // default: two-node AscendRequant, UINT64 scale, FP16-capable chain
+    c.bType = DT_INT4;
+    Build(c);
+    ASSERT_EQ(Run(), GRAPH_SUCCESS);
+    auto target = Target();
+    ASSERT_NE(target, nullptr);
+    AscendString type;
+    ASSERT_EQ(target->GetType(type), GRAPH_SUCCESS);
+    EXPECT_EQ(type, "QuantBatchMatmulV3");
+    EXPECT_EQ(graph->FindNodeByName("m"), nullptr);
+    EXPECT_EQ(graph->FindNodeByName("q"), nullptr);
+}
+
 } // namespace

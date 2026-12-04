@@ -490,12 +490,24 @@ bool QuantBatchMatmulV3TilingBase::IsX2PerGroupScale(const gert::Shape& scaleSha
     }
     const auto scaleGroupCnt = static_cast<uint64_t>(scaleShape.GetDim(scaleShapeLen - LAST_SECOND_DIM_INDEX));
     const auto scaleN = static_cast<uint64_t>(scaleShape.GetDim(scaleShapeLen - LAST_FIRST_DIM_INDEX));
+    // UINT64 feeds the FixPipe VDEQF16 dequant; FLOAT selects the AIV-side UB dequant route.
+    // Output dtype is deliberately NOT part of this mode gate: qbmmv4/fqmm requant forms
+    // output INT8, and rejecting that here would silently fall the request through to the
+    // perchannel strategies, whose groupSize==0 gate then aborts with a misleading error.
+    // The per-operator output contract lives in the overridable IsX2PerGroupOutputDtype.
     return inputParams_.aDtype == ge::DT_INT8 &&
            (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_INT4) &&
-           inputParams_.scaleDtype == ge::DT_UINT64 && inputParams_.cDtype == ge::DT_FLOAT16 &&
-           context_->GetOptionalInputShape(GetOffsetIdx()) == nullptr && !inputParams_.isPertoken &&
-           inputParams_.groupSizeM == 1UL && inputParams_.groupSizeN == 1UL && inputParams_.groupSizeK > 0UL &&
+           (inputParams_.scaleDtype == ge::DT_UINT64 || inputParams_.scaleDtype == ge::DT_FLOAT) &&
+           IsX2PerGroupOutputDtype() && context_->GetOptionalInputShape(GetOffsetIdx()) == nullptr &&
+           !inputParams_.isPertoken && inputParams_.groupSizeK > 0UL &&
            scaleGroupCnt == ops::CeilDiv(inputParams_.kSize, inputParams_.groupSizeK) && scaleN == inputParams_.nSize;
+}
+
+bool QuantBatchMatmulV3TilingBase::IsX2PerGroupOutputDtype() const
+{
+    // qbmmv3 baseline: per-group output is FP16-only. The qbmmv4/fqmm requant forms (INT8)
+    // override this gate; their y/y_scale linkage is enforced by the per-operator checker.
+    return inputParams_.cDtype == ge::DT_FLOAT16;
 }
 
 bool QuantBatchMatmulV3TilingBase::SetX2QuantMode(BasicQuantMode& x2QuantMode, bool isFp8Hif8Input,

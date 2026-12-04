@@ -19,7 +19,7 @@ namespace optiling {
 
 class QuantBatchMatmulV4Checker4MmadS8S4 : public QuantBatchMatmulV3Checker4MmadS8S4 {
 public:
-    QuantBatchMatmulV4Checker4MmadS8S4(gert::TilingContext* context, const QuantBatchMatmulInfo& inputParams)
+    QuantBatchMatmulV4Checker4MmadS8S4(gert::TilingContext* context, const optiling::QuantBatchMatmulInfo& inputParams)
         : QuantBatchMatmulV3Checker4MmadS8S4(context, inputParams)
     {}
 
@@ -46,5 +46,17 @@ protected:
                        const gert::StorageShape* offsetShape, const std::vector<int64_t>& dimValueOfMKN) const;
     bool ExtraInputCheck() const override;
     bool CheckOffset(const gert::StorageShape* offsetShape) const override;
+
+private:
+    // DAV_RESV X2 per-group + requant mode. AnalyzeDtype runs CheckDtype before the tiling base
+    // computes isX2PerGroup (SetQuantMode), so the checker re-derives the mode from the
+    // [1, 1, G] group encoding plus a multi-dim scale and the absence of x2Table (LUT marker).
+    // The authoritative shape/batch validation stays in the shared CheckX2PerGroup, which
+    // runs from CheckShape after SetQuantMode.
+    bool IsX2PerGroupCandidate() const;
+    // y_scale FP32[1] presence must match y == INT8; non-pergroup keeps "yScale must be null".
+    bool CheckX2PerGroupDtypes() const;
+    // v3 keeps FP16-only pergroup output; v4 additionally allows INT8 (requant via y_scale).
+    bool CheckX2PerGroupOutputDtype() const override;
 };
 } // namespace optiling

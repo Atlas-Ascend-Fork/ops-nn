@@ -20,13 +20,15 @@
 #include "../quant_batch_matmul_v3_tiling_base.h"
 #include "quant_batch_matmul_v3_tiling_util.h"
 #include "matmul/quant_batch_matmul_v3/op_kernel/arch35/quant_batch_matmul_v3_tiling_data.h"
-// Provides the QuantBatchMatmulV3Arch35TilingKey namespace plus TPL_* / GET_TPL_TILING_KEY
-#include "matmul/quant_batch_matmul_v3/op_kernel/arch35/quant_batch_matmul_v3_apt_tiling_key.h"
+// The v3 apt tiling-key declaration lives in the .cpp: its static g_tilingDeclareParams is
+// single-instance per TU, and the qbmmv4/fqmm X2-per-group wrappers combine this class with
+// their own operators' tiling-key headers in one TU.
 
 namespace optiling {
 
-// Per-group quantization along K: one integer matmul per group, dequantized on the fly by FixPipe,
-// then accumulated in FP32 in the AIV UB. Only targets with supportMmadS8S4 use this strategy.
+// Per-group quantization along K: one integer matmul per group. A UINT64 scale dequantizes on the
+// fly in FixPipe; a FLOAT scale keeps L0C INT32 verbatim and dequantizes in the AIV UB with FP32
+// accumulation. Only targets with supportMmadS8S4 use this strategy.
 class X2PerGroupTiling : public QuantBatchMatmulV3TilingBase {
 public:
     explicit X2PerGroupTiling(gert::TilingContext* context);
@@ -93,7 +95,14 @@ private:
     uint64_t mCnt_ = 1UL; // number of base blocks along M
     uint64_t nCnt_ = 1UL; // number of base blocks along N
     bool resetFailed_ = false;
+    // Reuse-mode flags are read by the qbmmv4/fqmm wrappers to select their own tiling-key
+    // kernel type (12/13/14) with the same streaming / A-resident / B-resident semantics.
+protected:
     bool bFullLoad_ = false;
     bool aFullLoad_ = false;
+
+private:
+    // FP32 scale selects the AIV-dequant kernel variants (L0C int32 copied verbatim to UB).
+    bool isScaleFp32_ = false;
 };
 } // namespace optiling

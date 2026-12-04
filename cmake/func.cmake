@@ -745,6 +745,39 @@ function(add_tiling_sources source_dir tiling_dir disable_in_opp)
   endif()
 endfunction()
 
+###################################################################################################
+# usage: filter_soc_scoped_sources(<base_dir> <sources> <out_var>)
+# 按 soc 命名子目录过滤源文件：<base_dir> 之下（不含 base_dir 自身）的路径组件等于
+# ASCEND_ALL_COMPUTE_UNIT 中的 soc 名（如 mc62）时，该文件仅在对应 soc 属于当前构建芯片
+# （ASCEND_COMPUTE_UNIT，忽略大小写）时保留；路径不含 soc 目录的文件不受影响，全部保留。
+# 用于 op_graph 芯片独有源码（如 mc62 专属融合 pass）的编译隔离。
+###################################################################################################
+function(filter_soc_scoped_sources base_dir sources out_var)
+  set(_cur_units "")
+  foreach(_unit ${ASCEND_COMPUTE_UNIT})
+    string(TOLOWER "${_unit}" _unit_l)
+    list(APPEND _cur_units "${_unit_l}")
+  endforeach()
+  set(_result "")
+  foreach(_src ${sources})
+    string(REPLACE "${base_dir}/" "" _src_rel "${_src}")
+    string(REPLACE "/" ";" _src_parts "${_src_rel}")
+    set(_keep TRUE)
+    foreach(_part ${_src_parts})
+      string(TOLOWER "${_part}" _part_l)
+      list(FIND ASCEND_ALL_COMPUTE_UNIT "${_part_l}" _soc_idx)
+      if(NOT _soc_idx EQUAL -1 AND NOT "${_part_l}" IN_LIST _cur_units)
+        set(_keep FALSE)
+        break()
+      endif()
+    endforeach()
+    if(_keep)
+      list(APPEND _result "${_src}")
+    endif()
+  endforeach()
+  set(${out_var} "${_result}" PARENT_SCOPE)
+endfunction()
+
 # usage: add_modules_sources(DIR OPTYPE ACLNNTYPE DEPENDENCIES COMPUTE_UNIT TILING_DIR DISABLE_IN_OPP ALLOW_HF32) ACLNNTYPE 支持类型aclnn/aclnn_inner/aclnn_exclude OPTYPE 和 ACLNNTYPE
 # DEPENDENCIES 算子依赖
 # COMPUTE_UNIT 支持的芯片，支持soc版本（ascend950等）与npuArch版本（dav_3510等）混配，必须与TILING_DIR
@@ -814,8 +847,13 @@ function(add_modules_sources)
     add_onnx_plugin_sources()
   endif()
 
-  # op_graph: 从算子根目录下的 op_graph/ 递归收集所有 .cpp
+  # op_graph: 从算子根目录下的 op_graph/ 递归收集所有 .cpp；
+  # soc 专用子目录（目录名等于 ASCEND_ALL_COMPUTE_UNIT 中的 soc 名，如 mc62）仅在该 soc
+  # 属于当前构建芯片时编译，其余芯片忽略（芯片独有融合 pass 等的源级隔离）
   file(GLOB_RECURSE OP_GRAPH_SRCS ${_OP_ROOT}/op_graph/*.cpp)
+  if(OP_GRAPH_SRCS)
+    filter_soc_scoped_sources("${_OP_ROOT}/op_graph" "${OP_GRAPH_SRCS}" OP_GRAPH_SRCS)
+  endif()
   if(OP_GRAPH_SRCS)
     add_graph_plugin_modules()
     target_sources(${GRAPH_PLUGIN_NAME}_obj PRIVATE ${OP_GRAPH_SRCS})

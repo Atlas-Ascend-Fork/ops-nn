@@ -24,6 +24,7 @@
 #include "arch35/quant_batch_matmul_v4_pergroup_arch92_tiling.h"
 #include "arch35/quant_batch_matmul_v4_reg_base_tiling.h"
 #include "arch35/quant_batch_matmul_v4_weight_quant_mx_swat_tiling.h"
+#include "arch35/quant_batch_matmul_v4_x2_pergroup_tiling.h"
 #include "quant_batch_matmul_v4_compile_info.h"
 #include "quant_batch_matmul_v4_tiling_info.h"
 #include "error_util.h"
@@ -103,7 +104,10 @@ ge::graphStatus QuantBatchMatmulV4TilingFunc(gert::TilingContext* context)
                                                           PERGROUP_ARCH92_PRIORITY};
         return TilingRegistry::GetInstance().DoTilingImpl(context, registerList);
     } else if (supportMmadS8S4) {
-        vector<int32_t> regitserList = {LUT_PRIORITY};
+        // DAV_RESV: try X2 per-group (+ requant) first; per-group requests are rejected by the
+        // LUT IsCapable (x2Table missing / multi-dim scale), and vice versa the per-group
+        // IsCapable rejects LUT forms, so the two routes never overlap.
+        vector<int32_t> regitserList = {X2_PERGROUP_V4_PRIORITY, LUT_PRIORITY};
         return TilingRegistry::GetInstance().DoTilingImpl(context, regitserList);
     }
     std::vector<int32_t> registerList = {BASIC_PERBLOCK_PRIORITY, PERGROUP_ARCH35_PRIORITY,

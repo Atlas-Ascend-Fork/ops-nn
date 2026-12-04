@@ -50,8 +50,10 @@ TEST(QuantBatchMatmulV3OpSelectFormat, EmitsCompleteAlignedTensorColumns)
         ASSERT_TRUE(json.contains(keys[i]));
         const auto& tensor = json.at(keys[i]);
         EXPECT_EQ(tensor.at("name"), names[i]);
-        EXPECT_EQ(SplitFormats(tensor.at("dtype").get<std::string>()).size(), 16);
-        EXPECT_EQ(SplitFormats(tensor.at("format").get<std::string>()).size(), 16);
+        // 16 legacy rows + 4 DAV_RESV X2 per-group FP32-scale rows (INT8/INT4 NZ weights
+        // with FP16/FP32 bias) appended by the per-group requant/relu support.
+        EXPECT_EQ(SplitFormats(tensor.at("dtype").get<std::string>()).size(), 20);
+        EXPECT_EQ(SplitFormats(tensor.at("format").get<std::string>()).size(), 20);
         EXPECT_EQ(tensor.at("format"), tensor.at("unknownshape_format"));
         if (i != 1) {
             for (const auto& format : SplitFormats(tensor.at("format").get<std::string>())) {
@@ -74,26 +76,33 @@ TEST(QuantBatchMatmulV3OpSelectFormat, PreservesAllWeightScaleAndOutputCombinati
     const auto bias = SplitFormats(json.at("input4").at("dtype"));
     const auto pertoken = SplitFormats(json.at("input5").at("dtype"));
     const auto y = SplitFormats(json.at("output0").at("dtype"));
-    ASSERT_EQ(x2.size(), 16);
+    // 16 legacy rows + 4 DAV_RESV X2 per-group FP32-scale rows.
+    ASSERT_EQ(x2.size(), 20);
     for (const auto* column : {&x1, &weightFormat, &scale, &offset, &bias, &pertoken, &y}) {
         ASSERT_EQ(column->size(), x2.size());
     }
-    std::set<std::array<std::string, 4>> combinations;
+    // The combination key includes bias: legacy rows pair it with int32, the per-group
+    // rows with float16/float32 (the Add-derived bias dtype passes through).
+    std::set<std::array<std::string, 5>> combinations;
     for (size_t i = 0; i < x2.size(); ++i) {
         EXPECT_EQ(x1[i], "int8");
         EXPECT_EQ(offset[i], "float32");
-        EXPECT_EQ(bias[i], "int32");
         EXPECT_EQ(pertoken[i], "float32");
-        combinations.insert({x2[i], weightFormat[i], scale[i], y[i]});
+        combinations.insert({x2[i], weightFormat[i], scale[i], bias[i], y[i]});
     }
-    std::set<std::array<std::string, 4>> expected;
+    std::set<std::array<std::string, 5>> expected;
     for (const auto* weight : {"int4", "int8"}) {
         for (const auto* format : {"ND", "FRACTAL_NZ"}) {
             for (const auto* scaleType : {"int64", "uint64"}) {
                 for (const auto* output : {"float16", "int8"}) {
-                    expected.insert({weight, format, scaleType, output});
+                    expected.insert({weight, format, scaleType, "int32", output});
                 }
             }
+        }
+    }
+    for (const auto* weight : {"int4", "int8"}) {
+        for (const auto* biasType : {"float16", "float32"}) {
+            expected.insert({weight, "FRACTAL_NZ", "float32", biasType, "float16"});
         }
     }
     EXPECT_EQ(combinations, expected);
