@@ -146,7 +146,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>epsilon</td>
       <td>Optional attribute</td>
-      <td><ul><li>Used to prevent division-by-zero errors, corresponding to `epsilon` in the formula.</li><li>Default value: 1e-6.</li></ul></td>
+      <td>Used to prevent division by zero. Use a finite positive value (default: 1e-6).</td>
       <td>FLOAT</td>
       <td>-</td>
     <td>-</td>

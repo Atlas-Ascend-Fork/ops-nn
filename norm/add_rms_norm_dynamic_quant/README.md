@@ -144,7 +144,7 @@
     <tr>
       <td>epsilon</td>
       <td>可选属性</td>
-      <td><ul><li>用于防止除0错误，对应公式中的`epsilon`。</li><li>默认值为1e-6。</li></ul></td>
+      <td>用于防止除0。须为有限正数，默认值为1e-6。</td>
       <td>FLOAT</td>
       <td>-</td>
     <td>-</td>
