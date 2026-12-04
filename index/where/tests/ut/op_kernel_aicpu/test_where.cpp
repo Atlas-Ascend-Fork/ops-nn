@@ -7,7 +7,9 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <complex>
+#include <limits>
 #include "gtest/gtest.h"
 #ifndef private
 #define private public
@@ -300,4 +302,44 @@ TEST_F(TEST_WHERE_UT, Unsupport_DataType)
     vector<void*> datas = {(void*)input.data(), (void*)output};
     CREATE_NODEDEF(shape9, data_types, datas);
     RUN_KERNEL(node_def, HOST, KERNEL_STATUS_INNER_ERROR);
+}
+
+template <typename T>
+void CheckFloatingNonzeroCoordinates(DataType data_type)
+{
+    const T inf = std::numeric_limits<T>::infinity();
+    T input[] = {T(0), T(-0.0), inf, -inf, std::numeric_limits<T>::quiet_NaN(), std::numeric_limits<T>::denorm_min(),
+                 T(1), T(-1)};
+    int64_t output[16];
+    std::fill(output, output + 16, static_cast<int64_t>(-1));
+    vector<DataType> data_types = {data_type, DT_INT64};
+    vector<vector<int64_t>> shapes = {{2, 4}, {6, 2}};
+    vector<void*> datas = {(void*)input, (void*)output};
+    CREATE_NODEDEF(shapes, data_types, datas);
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+
+    int64_t expect_out[12] = {0, 2, 0, 3, 1, 0, 1, 1, 1, 2, 1, 3};
+    bool res = CompareResult<int64_t>(output, expect_out, 12);
+    EXPECT_EQ(res, true);
+    EXPECT_EQ(output[12], -1);
+}
+
+TEST_F(TEST_WHERE_UT, FloatingNonzeroIncludesInfinities)
+{
+    CheckFloatingNonzeroCoordinates<float>(DT_FLOAT);
+    CheckFloatingNonzeroCoordinates<double>(DT_DOUBLE);
+    CheckFloatingNonzeroCoordinates<Eigen::half>(DT_FLOAT16);
+}
+
+TEST_F(TEST_WHERE_UT, EmptyWithUnknownOutputShape)
+{
+    vector<DataType> data_types = {DT_INT32, DT_INT64};
+    vector<vector<int64_t>> shapes = {{0, 2}, {-1, 2}};
+    int64_t output[8] = {0};
+    vector<void*> datas = {nullptr, (void*)output};
+    CREATE_NODEDEF(shapes, data_types, datas);
+    RUN_KERNEL(node_def, HOST, KERNEL_STATUS_OK);
+
+    auto actual_shape = ctx.Output(0)->GetTensorShape()->GetDimSizes();
+    EXPECT_EQ(actual_shape, (vector<int64_t>{0, 2}));
 }

@@ -108,6 +108,7 @@ private:
         mode_ = tiling.mode;
         paddingIdx_ = tiling.paddingIdx;
         numIndices_ = tiling.numIndices;
+        includeLastOffset_ = tiling.inclueLastOfst != 0;
         hasPerSampleWeights_ = tiling.hasPerSampleWeights;
         offset_ = blockIdx_ * formerOffsetNum_;
         allocatedSpaceSize_ = CeilAlign(computeRepTime_, ELE_NUM_PER_REPEAT);
@@ -290,7 +291,7 @@ private:
     __aicore__ inline void CopyIn()
     {
         int64_t realOffsetNum = offsetNum_;
-        if (isLastBlock_) {
+        if (isLastBlock_ && !includeLastOffset_) {
             realOffsetNum -= 1;
         }
         LocalTensor<DTYPE> dataLocal = offsetQue_.AllocTensor<DTYPE>();
@@ -298,7 +299,7 @@ private:
         if (GetBlockIdx() == 0) {
             dataLocal.SetValue(0, 0);
         }
-        if (isLastBlock_) {
+        if (isLastBlock_ && !includeLastOffset_) {
             dataLocal.SetValue(realOffsetNum, numIndices_);
         }
         offsetQue_.EnQue(dataLocal);
@@ -511,6 +512,7 @@ private:
     int64_t weightOffset_ = 0;
     int64_t yOffset_ = 0;
     bool isLastBlock_ = false;
+    bool includeLastOffset_ = false;
     DTYPE bagSize_ = 0;
     uint32_t maskSize_ = 0;
     bool isFirstMaxIndices_ = false;

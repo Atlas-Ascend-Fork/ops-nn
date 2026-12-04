@@ -123,6 +123,7 @@ private:
         indicesMaxMoveLength_ = tiling.indicesMaxMoveLength;
         paddingIdx_ = tiling.paddingIdx;
         numIndices_ = tiling.numIndices;
+        includeLastOffset_ = tiling.inclueLastOfst != 0;
         mode_ = tiling.mode;
         hasPerSampleWeights_ = tiling.hasPerSampleWeights;
 
@@ -287,11 +288,11 @@ private:
     {
         LocalTensor<DTYPE> dataLocal = offsetQue_.AllocTensor<DTYPE>();
         int64_t realOffsetNum = offsetNum_;
-        if (isLastBlock_) {
+        if (isLastBlock_ && !includeLastOffset_) {
             realOffsetNum -= 1;
         }
         GMToUB(offsetGm_, dataLocal, offset_, offsetNumCou_, realOffsetNum);
-        if (isLastBlock_) {
+        if (isLastBlock_ && !includeLastOffset_) {
             dataLocal.SetValue(realOffsetNum, numIndices_);
         }
 
@@ -493,6 +494,7 @@ private:
     int64_t yOffset_ = 0;
     int32_t allocatedSpaceSize_ = 0;
     bool isLastBlock_ = false;
+    bool includeLastOffset_ = false;
     DTYPE bagSize_ = 0;
     uint32_t maskSize_ = 0;
     bool isFirstMaxIndices_ = false;

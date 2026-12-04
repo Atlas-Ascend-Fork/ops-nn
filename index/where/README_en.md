@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-Operator function: finds the positions of the non-zero or True elements in tensor `x`. Let the number of dimensions of tensor `x` be D and the number of non-zero elements be N; then the shape of the returned `y` is D * N, and each column represents the position coordinates of one non-zero element.
+Operator function: finds the positions of the non-zero or True elements in tensor `x`. Let the number of dimensions of tensor `x` be D and the number of non-zero elements be N; then the shape of the returned `y` is N * D, and each row represents the position coordinates of one non-zero element.
 
 ## Parameters
 
