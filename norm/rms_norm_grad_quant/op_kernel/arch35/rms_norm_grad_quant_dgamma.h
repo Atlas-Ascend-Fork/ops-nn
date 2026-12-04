@@ -434,9 +434,9 @@ public:
         }
         // Handle tail
         inputOffset = tiling_->usedCoreNumDG * colsPerCore_ + coreIdx_ * vlFp32_;
-        if (coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+        if (tiling_->tailCoreNumDG != 0 && coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
             CalcDgamma(inputOffset, curCols_, isWithPad);
-        } else if (coreIdx_ == tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+        } else if (tiling_->tailCoreNumDG != 0 && coreIdx_ == tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
             CalcDgamma(inputOffset, tiling_->colsLastCoreDG, isWithPad);
         }
     }
@@ -460,9 +460,10 @@ public:
                 HandlingLargeRows2KAlign(outputOffset, curCols_);
             }
             outputOffset = tiling_->usedCoreNumDG * colsPerCore_ + coreIdx_ * vlFp32_;
-            if (coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+            if (tiling_->tailCoreNumDG != 0 && coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
                 HandlingLargeRows2KAlign(outputOffset, curCols_);
-            } else if (coreIdx_ == tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+            } else if (tiling_->tailCoreNumDG != 0 && coreIdx_ == tiling_->tailCoreNumDG - 1 &&
+                       tiling_->isMultiColset) {
                 HandlingLargeRows2KAlign(outputOffset, tiling_->colsLastCoreDG);
             }
         } else {
@@ -472,9 +473,10 @@ public:
                 HandlingLargeRows2KUnAlign(startOffset, curCols_);
             }
             uint32_t startOffset = tiling_->usedCoreNumDG * colsPerCore_ + coreIdx_ * vlFp32_;
-            if (coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+            if (tiling_->tailCoreNumDG != 0 && coreIdx_ < tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
                 HandlingLargeRows2KUnAlign(startOffset, curCols_);
-            } else if (coreIdx_ == tiling_->tailCoreNumDG - 1 && tiling_->isMultiColset) {
+            } else if (tiling_->tailCoreNumDG != 0 && coreIdx_ == tiling_->tailCoreNumDG - 1 &&
+                       tiling_->isMultiColset) {
                 HandlingLargeRows2KUnAlign(startOffset, tiling_->colsLastCoreDG);
             }
         }

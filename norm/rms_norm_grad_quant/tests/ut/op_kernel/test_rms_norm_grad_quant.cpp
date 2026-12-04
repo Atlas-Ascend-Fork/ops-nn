@@ -683,3 +683,276 @@ TEST_F(rms_norm_grad_quant_test, test_split_d_dgamma_full_load)
     AscendC::GmFree(workspace);
     AscendC::GmFree(tiling);
 }
+
+TEST_F(rms_norm_grad_quant_test, test_dgamma_full_load_multi_colset_without_tail)
+{
+    uint64_t rows = 4;
+    uint64_t vlFp32 = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    uint64_t usedCoreNumDG = 2;
+    uint64_t colsPerCoreDG = 2 * vlFp32;
+    uint64_t cols = usedCoreNumDG * colsPerCoreDG;
+    uint64_t guardSize = 2 * vlFp32;
+    size_t dyByteSize = rows * cols * sizeof(DTYPE_DY);
+    size_t xByteSize = rows * cols * sizeof(DTYPE_X);
+    size_t rstdByteSize = rows * sizeof(DTYPE_RSTD);
+    size_t gammaByteSize = cols * sizeof(DTYPE_GAMMA);
+    size_t scalesXByteSize = 1 * sizeof(DTYPE_SCALES_X);
+    size_t offsetXByteSize = 1 * sizeof(DTYPE_OFFSET_X);
+    size_t dxByteSize = rows * cols * sizeof(DTYPE_DX);
+    size_t dgammaByteSize = (cols + guardSize) * sizeof(DTYPE_DGAMMA);
+
+    size_t tilingDataSize = sizeof(RmsNormGradQuantRegbaseTilingData);
+    uint32_t blockDim = usedCoreNumDG;
+
+    uint8_t* dy = (uint8_t*)AscendC::GmAlloc(dyByteSize);
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(xByteSize);
+    uint8_t* rstd = (uint8_t*)AscendC::GmAlloc(rstdByteSize);
+    uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaByteSize);
+    uint8_t* scales_x = (uint8_t*)AscendC::GmAlloc(scalesXByteSize);
+    uint8_t* offset_x = (uint8_t*)AscendC::GmAlloc(offsetXByteSize);
+    uint8_t* dx = (uint8_t*)AscendC::GmAlloc(dxByteSize);
+    uint8_t* dgamma = (uint8_t*)AscendC::GmAlloc(dgammaByteSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 2);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+
+    auto* dgammaData = reinterpret_cast<DTYPE_DGAMMA*>(dgamma);
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        dgammaData[i] = 1.0f;
+    }
+
+    RmsNormGradQuantRegbaseTilingData* tilingData = reinterpret_cast<RmsNormGradQuantRegbaseTilingData*>(tiling);
+
+    // dgamma params: 2 cores x 2 colsets cover all cols, tailCoreNumDG = 0 (no tail colset)
+    tilingData->tailCoreNumDG = 0;
+    tilingData->colsPerCoreDG = colsPerCoreDG;
+    tilingData->colsLastCoreDG = vlFp32;
+    tilingData->colsPerTailCoreDG = colsPerCoreDG + vlFp32;
+    tilingData->rowsPerUBDG = rows;
+    tilingData->powerofTwoValueDG = 4;
+    tilingData->rowsTailDG = 0;
+    tilingData->totalBlockCountDG = 2;
+    tilingData->mainBlockCountDG = 2;
+    tilingData->tailBlockCountwithPadDG = 0;
+    tilingData->powerOfTwoBlockCountDG = 2;
+    tilingData->tailBlockCountWithoutPadDG = 0;
+    tilingData->binaryAddKDG = 1;
+    tilingData->usedCoreNumDG = usedCoreNumDG;
+    tilingData->blockSize = 32;
+    tilingData->vlFp32 = vlFp32;
+    tilingData->isFullLoad = 1;
+    tilingData->isMultiColset = 1;
+
+    tilingData->dxTilingData.rows = rows;
+    tilingData->dxTilingData.cols = cols;
+    tilingData->dxTilingData.blockFactorDx = rows / usedCoreNumDG;
+    tilingData->dxTilingData.bodyPart = rows;
+    tilingData->dxTilingData.usedCoreNumDx = usedCoreNumDG;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_SET_TILING_KEY(2);
+
+    auto wrapper = [](GM_ADDR dy, GM_ADDR x, GM_ADDR rstd, GM_ADDR gamma, GM_ADDR scales_x, GM_ADDR offset_x,
+                      GM_ADDR dx, GM_ADDR dgamma, GM_ADDR workspace, GM_ADDR tiling) {
+        ::rms_norm_grad_quant<COMPUTE_MODE_DX_FULL_LOAD, COMPUTE_MODE_DGAMMA_FULL_LOAD, COMPUTE_MODE_WITHOUT_OFFSET_X,
+                              COMPUTE_MODE_DIV_MODE>(dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace,
+                                                     tiling);
+    };
+    ICPU_RUN_KF(wrapper, blockDim, dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace, (uint8_t*)tilingData);
+
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        EXPECT_EQ(dgammaData[i], 1.0f) << "dgamma guard index " << i;
+    }
+
+    AscendC::GmFree(dy);
+    AscendC::GmFree(x);
+    AscendC::GmFree(rstd);
+    AscendC::GmFree(gamma);
+    AscendC::GmFree(scales_x);
+    AscendC::GmFree(offset_x);
+    AscendC::GmFree(dx);
+    AscendC::GmFree(dgamma);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+
+TEST_F(rms_norm_grad_quant_test, test_dgamma_large_rows_multi_colset_without_tail)
+{
+    uint64_t rows = 8;
+    uint64_t vlFp32 = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    uint64_t usedCoreNumDG = 2;
+    uint64_t colsPerCoreDG = 2 * vlFp32;
+    uint64_t cols = usedCoreNumDG * colsPerCoreDG;
+    uint64_t guardSize = 2 * vlFp32;
+    size_t dyByteSize = rows * cols * sizeof(DTYPE_DY);
+    size_t xByteSize = rows * cols * sizeof(DTYPE_X);
+    size_t rstdByteSize = rows * sizeof(DTYPE_RSTD);
+    size_t gammaByteSize = cols * sizeof(DTYPE_GAMMA);
+    size_t scalesXByteSize = 1 * sizeof(DTYPE_SCALES_X);
+    size_t offsetXByteSize = 1 * sizeof(DTYPE_OFFSET_X);
+    size_t dxByteSize = rows * cols * sizeof(DTYPE_DX);
+    size_t dgammaByteSize = (cols + guardSize) * sizeof(DTYPE_DGAMMA);
+
+    size_t tilingDataSize = sizeof(RmsNormGradQuantRegbaseTilingData);
+    uint32_t blockDim = usedCoreNumDG;
+
+    uint8_t* dy = (uint8_t*)AscendC::GmAlloc(dyByteSize);
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(xByteSize);
+    uint8_t* rstd = (uint8_t*)AscendC::GmAlloc(rstdByteSize);
+    uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaByteSize);
+    uint8_t* scales_x = (uint8_t*)AscendC::GmAlloc(scalesXByteSize);
+    uint8_t* offset_x = (uint8_t*)AscendC::GmAlloc(offsetXByteSize);
+    uint8_t* dx = (uint8_t*)AscendC::GmAlloc(dxByteSize);
+    uint8_t* dgamma = (uint8_t*)AscendC::GmAlloc(dgammaByteSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 2);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+
+    auto* dgammaData = reinterpret_cast<DTYPE_DGAMMA*>(dgamma);
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        dgammaData[i] = 1.0f;
+    }
+
+    RmsNormGradQuantRegbaseTilingData* tilingData = reinterpret_cast<RmsNormGradQuantRegbaseTilingData*>(tiling);
+
+    // rows=8, rowsPerUB=4 => mainBlockCountDG = 2 (power of 2, align path); 2 cores x 2 colsets, tailCoreNumDG = 0
+    tilingData->tailCoreNumDG = 0;
+    tilingData->colsPerCoreDG = colsPerCoreDG;
+    tilingData->colsLastCoreDG = vlFp32;
+    tilingData->colsPerTailCoreDG = colsPerCoreDG + vlFp32;
+    tilingData->rowsPerUBDG = 4;
+    tilingData->powerofTwoValueDG = 4;
+    tilingData->rowsTailDG = 0;
+    tilingData->totalBlockCountDG = 2;
+    tilingData->mainBlockCountDG = 2;
+    tilingData->tailBlockCountwithPadDG = 0;
+    tilingData->powerOfTwoBlockCountDG = 2;
+    tilingData->tailBlockCountWithoutPadDG = 0;
+    tilingData->binaryAddKDG = 1;
+    tilingData->usedCoreNumDG = usedCoreNumDG;
+    tilingData->blockSize = 32;
+    tilingData->vlFp32 = vlFp32;
+    tilingData->isFullLoad = 0;
+    tilingData->isMultiColset = 1;
+
+    tilingData->dxTilingData.rows = rows;
+    tilingData->dxTilingData.cols = cols;
+    tilingData->dxTilingData.blockFactorDx = rows / usedCoreNumDG;
+    tilingData->dxTilingData.bodyPart = rows;
+    tilingData->dxTilingData.usedCoreNumDx = usedCoreNumDG;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_SET_TILING_KEY(2);
+
+    auto wrapper = [](GM_ADDR dy, GM_ADDR x, GM_ADDR rstd, GM_ADDR gamma, GM_ADDR scales_x, GM_ADDR offset_x,
+                      GM_ADDR dx, GM_ADDR dgamma, GM_ADDR workspace, GM_ADDR tiling) {
+        ::rms_norm_grad_quant<COMPUTE_MODE_DX_FULL_LOAD, COMPUTE_MODE_DGAMMA_WITH_LARGE_ROWS,
+                              COMPUTE_MODE_WITHOUT_OFFSET_X, COMPUTE_MODE_DIV_MODE>(
+            dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace, tiling);
+    };
+    ICPU_RUN_KF(wrapper, blockDim, dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace, (uint8_t*)tilingData);
+
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        EXPECT_EQ(dgammaData[i], 1.0f) << "dgamma guard index " << i;
+    }
+
+    AscendC::GmFree(dy);
+    AscendC::GmFree(x);
+    AscendC::GmFree(rstd);
+    AscendC::GmFree(gamma);
+    AscendC::GmFree(scales_x);
+    AscendC::GmFree(offset_x);
+    AscendC::GmFree(dx);
+    AscendC::GmFree(dgamma);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+
+TEST_F(rms_norm_grad_quant_test, test_dgamma_large_rows_unalign_multi_colset_without_tail)
+{
+    uint64_t rows = 12;
+    uint64_t vlFp32 = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    uint64_t usedCoreNumDG = 2;
+    uint64_t colsPerCoreDG = 2 * vlFp32;
+    uint64_t cols = usedCoreNumDG * colsPerCoreDG;
+    uint64_t guardSize = 2 * vlFp32;
+    size_t dyByteSize = rows * cols * sizeof(DTYPE_DY);
+    size_t xByteSize = rows * cols * sizeof(DTYPE_X);
+    size_t rstdByteSize = rows * sizeof(DTYPE_RSTD);
+    size_t gammaByteSize = cols * sizeof(DTYPE_GAMMA);
+    size_t scalesXByteSize = 1 * sizeof(DTYPE_SCALES_X);
+    size_t offsetXByteSize = 1 * sizeof(DTYPE_OFFSET_X);
+    size_t dxByteSize = rows * cols * sizeof(DTYPE_DX);
+    size_t dgammaByteSize = (cols + guardSize) * sizeof(DTYPE_DGAMMA);
+
+    size_t tilingDataSize = sizeof(RmsNormGradQuantRegbaseTilingData);
+    uint32_t blockDim = usedCoreNumDG;
+
+    uint8_t* dy = (uint8_t*)AscendC::GmAlloc(dyByteSize);
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(xByteSize);
+    uint8_t* rstd = (uint8_t*)AscendC::GmAlloc(rstdByteSize);
+    uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaByteSize);
+    uint8_t* scales_x = (uint8_t*)AscendC::GmAlloc(scalesXByteSize);
+    uint8_t* offset_x = (uint8_t*)AscendC::GmAlloc(offsetXByteSize);
+    uint8_t* dx = (uint8_t*)AscendC::GmAlloc(dxByteSize);
+    uint8_t* dgamma = (uint8_t*)AscendC::GmAlloc(dgammaByteSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(16 * 2);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+
+    auto* dgammaData = reinterpret_cast<DTYPE_DGAMMA*>(dgamma);
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        dgammaData[i] = 1.0f;
+    }
+
+    RmsNormGradQuantRegbaseTilingData* tilingData = reinterpret_cast<RmsNormGradQuantRegbaseTilingData*>(tiling);
+
+    // rows=12, rowsPerUB=4 => 3 blocks (unalign path); 2 cores x 2 colsets, tailCoreNumDG = 0
+    tilingData->tailCoreNumDG = 0;
+    tilingData->colsPerCoreDG = colsPerCoreDG;
+    tilingData->colsLastCoreDG = vlFp32;
+    tilingData->colsPerTailCoreDG = colsPerCoreDG + vlFp32;
+    tilingData->rowsPerUBDG = 4;
+    tilingData->powerofTwoValueDG = 4;
+    tilingData->rowsTailDG = 0;
+    tilingData->totalBlockCountDG = 3;
+    tilingData->mainBlockCountDG = 2;
+    tilingData->tailBlockCountwithPadDG = 0;
+    tilingData->powerOfTwoBlockCountDG = 2;
+    tilingData->tailBlockCountWithoutPadDG = 1;
+    tilingData->binaryAddKDG = 1;
+    tilingData->usedCoreNumDG = usedCoreNumDG;
+    tilingData->blockSize = 32;
+    tilingData->vlFp32 = vlFp32;
+    tilingData->isFullLoad = 0;
+    tilingData->isMultiColset = 1;
+
+    tilingData->dxTilingData.rows = rows;
+    tilingData->dxTilingData.cols = cols;
+    tilingData->dxTilingData.blockFactorDx = rows / usedCoreNumDG;
+    tilingData->dxTilingData.bodyPart = rows;
+    tilingData->dxTilingData.usedCoreNumDx = usedCoreNumDG;
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    ICPU_SET_TILING_KEY(2);
+
+    auto wrapper = [](GM_ADDR dy, GM_ADDR x, GM_ADDR rstd, GM_ADDR gamma, GM_ADDR scales_x, GM_ADDR offset_x,
+                      GM_ADDR dx, GM_ADDR dgamma, GM_ADDR workspace, GM_ADDR tiling) {
+        ::rms_norm_grad_quant<COMPUTE_MODE_DX_FULL_LOAD, COMPUTE_MODE_DGAMMA_WITH_LARGE_ROWS,
+                              COMPUTE_MODE_WITHOUT_OFFSET_X, COMPUTE_MODE_DIV_MODE>(
+            dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace, tiling);
+    };
+    ICPU_RUN_KF(wrapper, blockDim, dy, x, rstd, gamma, scales_x, offset_x, dx, dgamma, workspace, (uint8_t*)tilingData);
+
+    for (uint64_t i = cols; i < cols + guardSize; ++i) {
+        EXPECT_EQ(dgammaData[i], 1.0f) << "dgamma guard index " << i;
+    }
+
+    AscendC::GmFree(dy);
+    AscendC::GmFree(x);
+    AscendC::GmFree(rstd);
+    AscendC::GmFree(gamma);
+    AscendC::GmFree(scales_x);
+    AscendC::GmFree(offset_x);
+    AscendC::GmFree(dx);
+    AscendC::GmFree(dgamma);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
