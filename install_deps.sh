@@ -42,6 +42,23 @@ version_ge() {
     return 0
 }
 
+compiler_version() {
+    local version
+    version=$("$1" -dumpfullversion -dumpversion 2>/dev/null) || return 1
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || return 1
+    printf '%s\n' "$version"
+}
+
+compiler_pair_ready() {
+    local req_ver="$1" gcc_cmd="${2:-gcc}" gxx_cmd="${3:-g++}"
+    local gcc_ver gxx_ver
+    command -v "$gcc_cmd" &>/dev/null && command -v "$gxx_cmd" &>/dev/null || return 1
+    gcc_ver=$(compiler_version "$gcc_cmd") || return 1
+    gxx_ver=$(compiler_version "$gxx_cmd") || return 1
+    [[ -n "$gcc_ver" && -n "$gxx_ver" ]] || return 1
+    version_ge "$gcc_ver" "$req_ver" && version_ge "$gxx_ver" "$req_ver"
+}
+
 debian_gcc_pkg_available() {
     local ver="$1"
     apt-cache show "gcc-${ver}" &>/dev/null || return 1
@@ -88,29 +105,26 @@ install_gcc_debian() {
     run_command sudo $PKG_MANAGER update
     run_command sudo $PKG_MANAGER install -y gcc g++ build-essential
 
-    if command -v gcc &> /dev/null; then
-        local curr_ver
-        curr_ver=$(gcc --version | awk '/^gcc/ {print $NF}')
-        if version_ge "$curr_ver" "$req_ver"; then
-            echo "GCC installed via gcc/g++ packages ($curr_ver)"
-            return 0
-        fi
+    if compiler_pair_ready "$req_ver"; then
+        echo "GCC and G++ installed via gcc/g++ packages"
+        return 0
     fi
 
     echo "Trying versioned GCC packages (gcc >= ${req_ver})..."
-    local ver gcc_path installed_ver
+    local ver gcc_path gxx_path installed_ver
     for ver in 14 13 12 11 10 9 8 7; do
         if ! debian_gcc_pkg_available "$ver"; then
             continue
         fi
         run_command sudo $PKG_MANAGER install -y "gcc-${ver}" "g++-${ver}"
         gcc_path="/usr/bin/gcc-${ver}"
-        if [[ ! -x "$gcc_path" ]]; then
+        gxx_path="/usr/bin/g++-${ver}"
+        if [[ ! -x "$gcc_path" || ! -x "$gxx_path" ]]; then
             continue
         fi
         installed_ver=$("$gcc_path" --version | awk '/^gcc/ {print $NF}')
-        if ! version_ge "$installed_ver" "$req_ver"; then
-            echo "gcc-${ver} is ${installed_ver} (< ${req_ver}), trying next..."
+        if ! compiler_pair_ready "$req_ver" "$gcc_path" "$gxx_path"; then
+            echo "gcc-${ver} or g++-${ver} does not meet ${req_ver}, trying next..."
             continue
         fi
         debian_set_gcc_alternative "$ver"
@@ -213,18 +227,8 @@ install_gcc() {
     # GCC version >= 7.3.0
     echo -e "\n==== Checking GCC ===="
     local req_ver="7.3.0"
-    local curr_ver=""
-
-    if command -v gcc &> /dev/null; then
-        curr_ver=$(gcc --version | awk '/^gcc/ {print $NF}')
-    elif command -v g++ &> /dev/null; then
-        curr_ver=$(g++ --version | awk '/^g\+\+/ {print $NF}')
-    else
-        curr_ver="0.0.0"
-    fi
-    echo "Current GCC version: $curr_ver"
-    if version_ge "$curr_ver" "$req_ver"; then
-        echo "GCC version meets requirements ($curr_ver)"
+    if compiler_pair_ready "$req_ver"; then
+        echo "GCC and G++ meet requirements"
         return
     fi
 
@@ -257,16 +261,10 @@ install_gcc() {
             ;;
     esac
 
-    if command -v gcc &> /dev/null; then
-        curr_ver=$(gcc --version | awk '/^gcc/ {print $NF}')
-        if version_ge "$curr_ver" "$req_ver"; then
-            echo "GCC installed successfully ($curr_ver)"
-        else
-            echo "GCC version still doesn't meet requirements, please install manually."
-            exit 1
-        fi
+    if compiler_pair_ready "$req_ver"; then
+        echo "GCC and G++ installed successfully"
     else
-        echo "GCC installation failed"
+        echo "GCC or G++ is missing or does not meet requirements"
         exit 1
     fi
 }
@@ -443,6 +441,7 @@ check_dependencies_silent() {
     declare -A req_versions
     req_versions["Python"]="3.7.0"
     req_versions["GCC"]="7.3.0"
+    req_versions["G++"]="7.3.0"
     req_versions["CMake"]="3.16.0"
     req_versions["pigz"]="2.4"
     req_versions["dos2unix"]=""
@@ -464,7 +463,7 @@ check_dependencies_silent() {
                     curr_ver=$(python3 --version 2>&1 | awk '{print $2}')
                     ;;
                 gcc|g++)
-                    curr_ver=$(gcc --version | awk '/^gcc/ {print $NF}')
+                    curr_ver=$(compiler_version "$cmd") || true
                     ;;
                 cmake)
                     curr_ver=$(cmake --version | awk '/^cmake/ {print $3}')
@@ -482,6 +481,7 @@ check_dependencies_silent() {
 
     check_deps "Python" "python3" "${req_versions["Python"]}"
     check_deps "GCC" "gcc" "${req_versions["GCC"]}"
+    check_deps "G++" "g++" "${req_versions["G++"]}"
     check_deps "CMake" "cmake" "${req_versions["CMake"]}"
     if [[ "$check_dos2unix" == "true" ]]; then
         check_deps "dos2unix" "dos2unix" "${req_versions["dos2unix"]}"
