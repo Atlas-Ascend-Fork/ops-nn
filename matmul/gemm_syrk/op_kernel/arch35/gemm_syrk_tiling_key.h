@@ -13,8 +13,8 @@
  * \brief GemmSyrk kernel template argument table. GemmSyrk has a single kernel
  * path (Blaze FmmWithScaleAdd syrk, MIX 1 AIC : 2 AIV), so the table carries
  * the kernel type selector, the transpose_x layout bit (a stored (..., k, m)
- * computes C = alpha * (a^T @ a) + beta * C via the DNExt GM view) and the
- * tiling struct binding.
+ * computes C = alpha * (a^T @ a) + beta * C via the DNExt GM view), the
+ * fill_mode triangle-output selector and the tiling struct binding.
  */
 
 #pragma once
@@ -25,15 +25,22 @@
 #define SYRK_KERNEL_BASIC 0
 #define SYRK_TRANS_FALSE 0
 #define SYRK_TRANS_TRUE 1
+#define SYRK_TPL_FILL_MODE_FULL 0
+#define SYRK_TPL_FILL_MODE_UP 1
+#define SYRK_TPL_FILL_MODE_LOW 2
 
 // 模板参数
 ASCENDC_TPL_ARGS_DECL(GemmSyrk, // 算子OpType
                       ASCENDC_TPL_UINT_DECL(KERNEL_TYPE, ASCENDC_TPL_4_BW, ASCENDC_TPL_UI_LIST, SYRK_KERNEL_BASIC),
-                      ASCENDC_TPL_BOOL_DECL(TRANS, SYRK_TRANS_FALSE, SYRK_TRANS_TRUE));
+                      ASCENDC_TPL_BOOL_DECL(TRANS, SYRK_TRANS_FALSE, SYRK_TRANS_TRUE),
+                      ASCENDC_TPL_UINT_DECL(FILL_MODE, ASCENDC_TPL_2_BW, ASCENDC_TPL_UI_LIST, SYRK_TPL_FILL_MODE_FULL,
+                                            SYRK_TPL_FILL_MODE_UP, SYRK_TPL_FILL_MODE_LOW));
 
 // 模板参数组合
 // 用于调用GET_TPL_TILING_KEY获取TilingKey时，接口内部校验TilingKey是否合法
 ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_1_2),
                                      ASCENDC_TPL_UINT_SEL(KERNEL_TYPE, ASCENDC_TPL_UI_LIST, SYRK_KERNEL_BASIC),
                                      ASCENDC_TPL_BOOL_SEL(TRANS, SYRK_TRANS_FALSE, SYRK_TRANS_TRUE),
+                                     ASCENDC_TPL_UINT_SEL(FILL_MODE, ASCENDC_TPL_UI_LIST, SYRK_TPL_FILL_MODE_FULL,
+                                                          SYRK_TPL_FILL_MODE_UP, SYRK_TPL_FILL_MODE_LOW),
                                      ASCENDC_TPL_TILING_STRUCT_SEL(GemmSyrkTilingData)));

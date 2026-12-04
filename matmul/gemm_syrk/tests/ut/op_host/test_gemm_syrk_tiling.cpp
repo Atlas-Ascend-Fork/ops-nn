@@ -154,8 +154,11 @@ void TestOneParamCase(const GemmSyrkTilingTestParam& param)
     uint32_t block_dim = tiling_context->GetBlockDim();
     cout << "===== " << param.case_name << ": tiling_key " << tiling_key << ", block_dim " << block_dim << std::endl;
 
-    EXPECT_EQ(tiling_key,
-              GET_TPL_TILING_KEY(SYRK_KERNEL_BASIC, param.transpose_x ? SYRK_TRANS_TRUE : SYRK_TRANS_FALSE));
+    const uint32_t expectFill = param.fill_mode == "up" ?
+                                    SYRK_TPL_FILL_MODE_UP :
+                                    (param.fill_mode == "low" ? SYRK_TPL_FILL_MODE_LOW : SYRK_TPL_FILL_MODE_FULL);
+    EXPECT_EQ(tiling_key, GET_TPL_TILING_KEY(SYRK_KERNEL_BASIC, param.transpose_x ? SYRK_TRANS_TRUE : SYRK_TRANS_FALSE,
+                                             expectFill));
 
     auto raw_tiling_data = tiling_context->GetRawTilingData();
     ASSERT_GE(raw_tiling_data->GetDataSize(), sizeof(GemmSyrkTilingData));
@@ -530,8 +533,9 @@ static const GemmSyrkTilingTestParam general_cases_params[] = {
      1,
      0,
      ge::GRAPH_FAILED},
-    // Reject: fill_mode "up" is declared but not implemented.
-    {"GemmSyrk_950_reject_fill_mode_up",
+    // Accept: fill_mode "up" writes only the upper triangle (cublas syrk
+    // uplo semantics); the tiling data carries the mapped code (1 = up).
+    {"GemmSyrk_950_accept_fill_mode_up",
      kAscend950CompileInfo,
      ge::FORMAT_ND,
      ge::FORMAT_ND,
@@ -543,12 +547,32 @@ static const GemmSyrkTilingTestParam general_cases_params[] = {
      1.0F,
      false,
      "up",
-     0,
-     0,
-     0,
+     256,
+     256,
+     512,
      1,
      0,
-     ge::GRAPH_FAILED},
+     ge::GRAPH_SUCCESS},
+    // Accept: fill_mode "low" writes only the lower triangle; the tiling key
+    // carries the mapped code (2 = low).
+    {"GemmSyrk_950_accept_fill_mode_low",
+     kAscend950CompileInfo,
+     ge::FORMAT_ND,
+     ge::FORMAT_ND,
+     DT_FLOAT16,
+     DT_FLOAT16,
+     {256, 512},
+     {256, 256},
+     1.0F,
+     1.0F,
+     false,
+     "low",
+     256,
+     256,
+     512,
+     1,
+     0,
+     ge::GRAPH_SUCCESS},
     // Reject: aicNum:aivNum != 1:2 (cube=32, vector=48): the basic tiling's
     // IsCapable fails and the strategy has no further priority.
     {"GemmSyrk_950_reject_aiv_not_double_aic",

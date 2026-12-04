@@ -68,6 +68,7 @@ private:
     void BuildMatmulArgs();
     ge::graphStatus RunBasicTilingByStrategy();
     void SetTilingData(const BatchMatMulV3BasicTilingData& bmmTiling);
+    uint32_t GetFillModeCode() const;
     uint64_t GetTilingKey() const;
     ge::graphStatus PostTiling();
 

@@ -27,10 +27,11 @@
 
   实现对称秩k更新（syrk，参考 cublas `syrk`）计算。原地更新对称矩阵 C：底层封装
   `aclnnGemmSyrk`，将 c 同时绑定为算子的输入与输出（同一 device buffer），计算结果
-  完整写回整个对称矩阵（上三角和下三角均写出）。transpose_x 为 True 时 a 以转置的
+  默认fill_mode="full"时完整写回整个对称矩阵；fill_mode="up"/"low"时仅写目标三角（含对角），
+  另一侧保持原值不动。transpose_x 为 True 时 a 以转置的
   (k, m) 布局存储，对应 cublas syrk 的 OP_T 语义。
 
-- 计算公式（transpose_x = False，a 为（…, m, k），2-6 维，前面为 batch 轴）：
+- 计算公式（transpose_x = False，a为（…, m, k），2~6维，前面为batch轴）：
 
   <div>
   C = α × (A @ A<sup>T</sup>) + β × C
@@ -76,7 +77,7 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
         <td>必选</td>
         <td>输入矩阵A，对应公式中的A。transpose_x为True时为转置的(k, m)存储，m为a的最后一维。数据类型必须与c一致。支持非连续Tensor。</td>
         <td>float16、bfloat16、float32（HF32/FP16）</td>
-        <td>(…, m, k)，2~6 维，前面为 batch 轴；transpose_x=True时为(…, k, m)</td>
+        <td>(…, m, k)，2~6维，前面为batch轴；transpose_x=True时为(…, k, m)</td>
     </tr>
     <tr>
         <td>c</td>
@@ -84,7 +85,7 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
         <td>必选</td>
         <td>对称矩阵C，对应公式中的C。原地更新：计算结果直接写回该Tensor的内存。最后两维相等且等于a的m轴，batch轴与a一致（不支持广播）。支持非连续Tensor。</td>
         <td>float16、bfloat16、float32（HF32/FP16）</td>
-        <td>（…, m, m）（与 a 的 batch 轴一致）</td>
+        <td>（…, m, m）（与a的batch轴一致）</td>
     </tr>
     <tr>
         <td>alpha</td>
@@ -114,7 +115,7 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
         <td>fill_mode</td>
         <td>str</td>
         <td>可选</td>
-        <td>输出区域模式："full"（完整对称矩阵）/"up"（上三角）/"low"（下三角）。当前仅支持"full"。默认"full"。</td>
+        <td>输出区域模式："full"（完整对称矩阵）/"up"（上三角，含对角）/"low"（下三角，含对角）；"up"/"low"时未写出三角保持原值不动。默认"full"。</td>
         <td>-</td>
         <td>-</td>
     </tr>
@@ -146,9 +147,9 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
         <td>c</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>原地更新后的对称矩阵C（即输入的c本身，同一tensor对象）。计算结果完整写回整个对称矩阵。</td>
+        <td>原地更新后的对称矩阵C（即输入的c本身，同一tensor对象）。fill_mode="full"时完整写回整个对称矩阵；"up"/"low"时仅写目标三角（含对角）。</td>
         <td>float16、bfloat16、float32（HF32/FP16）</td>
-        <td>（…, m, m）（与 a 的 batch 轴一致）</td>
+        <td>（…, m, m）（与a的batch轴一致）</td>
     </tr>
 </tbody>
 </table>
@@ -159,8 +160,9 @@ cann_ops_nn.gemm_syrk(a, c, *, alpha=None, beta=None, transpose_x=False,
 - a与c的数据类型必须一致（float16、bfloat16或float32），数据格式仅支持ND，维度为2~6维。
 - float32输入的Cube计算精度跟随全局hf32配置：优先使用`torch_npu.npu.matmul.cube_math_type`；未设置时按`torch.npu.matmul.allow_hf32`选择USE_HF32（开启）或KEEP_DTYPE（关闭，此时float32输入不支持）。该接口不提供逐算子`cube_math_type`参数。
 - c必须为方阵且m轴与a一致（transpose_x为True时m为a的最后一维），batch轴与a一致（原地更新不支持广播）。
-- k轴为0或alpha为0时，接口自动路由为逐元素计算C = beta * C，不进入matmul计算路径。
-- fill_mode当前仅支持"full"、"up"/"low"为预留值尚未实现。
+- k轴为0或alpha为0时，接口自动路由为逐元素计算C = beta * C，不进入matmul计算路径；该退化路径仅支持fill_mode="full"。
+- fill_mode支持"full"/"up"/"low"；"up"/"low"仅写出目标三角（含对角），未写出三角保持原值不动。
+- float32输入且全局Cube计算精度为USE_FP16时，fill_mode不支持"up"/"low"（整张量FP16降精度回写会破坏未写三角的原值），请使用HF32。
 - 建议输入c为对称矩阵：beta不为0时输出矩阵的对称性依赖输入c对称。
 - 支持非连续Tensor，无需额外做contiguous。
 - m轴或batch轴乘积为0时，接口直接返回成功，不启动Kernel。

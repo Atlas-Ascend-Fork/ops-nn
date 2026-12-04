@@ -55,6 +55,10 @@
 #include "blaze/gemm/kernel/kernel_matmul_syrk.h"
 #include "blaze/gemm/policy/dispatch_policy.h"
 #include "gemm_syrk_tiling_data.h"
+// The TPL declaration header must be visible to the kernel class header, not
+// only to the entry .cpp; otherwise the binary builder keeps a single
+// template instance even though ARGS_DECL/SEL enumerate all fill-mode keys.
+#include "gemm_syrk_tiling_key.h"
 
 namespace GemmSyrkAdvanced {
 
@@ -62,7 +66,7 @@ namespace GemmSyrkAdvanced {
 // A+B images (2 * baseBlock * kL1 * dtype) each fit an L1 half.
 constexpr uint8_t SYRK_L1_STAGES = 2U;
 
-template <typename ElementType, bool TRANS>
+template <typename ElementType, bool TRANS, uint8_t FILL_MODE>
 __aicore__ inline void GemmSyrkBlazeKernel(GM_ADDR aGm, GM_ADDR cInGm, GM_ADDR cGm, GM_ADDR workspaceGm,
                                            const GemmSyrkTilingData& tilingData)
 {
@@ -72,7 +76,7 @@ __aicore__ inline void GemmSyrkBlazeKernel(GM_ADDR aGm, GM_ADDR cInGm, GM_ADDR c
     using LayoutA = AscendC::Std::conditional_t<TRANS, AscendC::Te::DNExtLayoutPtn, AscendC::Te::NDExtLayoutPtn>;
     using LayoutC = AscendC::Te::NDExtLayoutPtn;
     using ProblemShape = AscendC::Te::Shape<int64_t, int64_t, int64_t, int64_t>;
-    using DispatchPolicy = Blaze::Gemm::MatmulSyrk;
+    using DispatchPolicy = Blaze::Gemm::MatmulSyrkFill<FILL_MODE>;
     // Compact upper-triangle scheduler: stride polling over triangle-only
     // slots keeps every core busy instead of locking onto column densities.
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerSyrkTriangular<ProblemShape>;
@@ -82,26 +86,11 @@ __aicore__ inline void GemmSyrkBlazeKernel(GM_ADDR aGm, GM_ADDR cInGm, GM_ADDR c
     using MatmulKernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, BlockMmad, BlockEpilogue, BlockScheduler>;
     using KernelParams = typename MatmulKernel::Params;
 
-    // x3/output reuse the UB space after the FP32 accumulator, so accumulator
-    // UB ping-pong and L0C double buffering stay disabled: each slot's single
-    // L0C accumulator is fixpiped out twice (nz2nd + nz2dn) to the two AIVs.
-    // The syrk tiling contract collapses the block geometry into ONE size
-    // (baseM == baseN == mL1 == nL1 == baseBlock), consumed as a single
-    // `block` param by the block / scheduler layers.
     const uint32_t block = tilingData.baseBlock;
 
     KernelParams params = {{tilingData.m, tilingData.n, tilingData.k, tilingData.batch},
-                           // The block layer reads B from the single aGmAddr source (the ZN L1
-                           // view of the A fetch). The two AIV sub-blocks split work by
-                           // accumulator layout -- sub 0 runs the (i, j) epilogue on the ND
-                           // fixpipe image, sub 1 the (j, i) epilogue on the DN-transposed
-                           // (nz2dn) image, reading the genuine beta * C[j, i] rows.
                            {aGm, workspaceGm, tilingData.k, block, tilingData.kL1, tilingData.baseK, SYRK_L1_STAGES},
-                           // x3 == output == C: in-place read of beta * C and overwrite with the result.
                            {cInGm, cGm, tilingData.alpha, tilingData.beta},
-                           // Scheduler params: the single symmetric block; no tail splitting (a
-                           // single tail block per axis carries the remainder). FP32 runs with
-                           // the HF32 cube mode.
                            {block, static_cast<uint8_t>(tilingData.isHf32)}};
 
     params.epilogueParams.problemShape = params.problemShape;

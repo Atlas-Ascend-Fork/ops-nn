@@ -48,8 +48,21 @@ class E2eGemmSyrkTestSpec:
     @staticmethod
     def customize_inputs(a, c, **kwargs):
         # Positional args: (a, c); alpha/beta/transpose_x/fill_mode arrive as kwargs.
-        c_sym = ((c.float() + c.float().transpose(-1, -2)) / 2).to(c.dtype)
-        c.copy_(c_sym)
+        fill_mode = kwargs.get("fill_mode", "full")
+        if fill_mode == "full":
+            # The syrk contract requires a symmetric c when the complete
+            # matrix is written (the JI region is the transposed mirror).
+            c_sym = ((c.float() + c.float().transpose(-1, -2)) / 2).to(c.dtype)
+            c.copy_(c_sym)
+        else:
+            # fill_mode "up"/"low" only read and write the named triangle;
+            # poison the untouched mirror with a sentinel so that any
+            # accidental read surfaces in the comparison.
+            if fill_mode == "up":
+                mask = torch.tril(torch.ones_like(c, dtype=torch.bool), diagonal=-1)
+            else:
+                mask = torch.triu(torch.ones_like(c, dtype=torch.bool), diagonal=1)
+            c.copy_(c.float().masked_fill_(mask, 999.0).to(c.dtype))
 
     @staticmethod
     def golden(
@@ -69,4 +82,11 @@ class E2eGemmSyrkTestSpec:
                 # cuBLAS contract: beta == 0 -> C is not read, NaN/Inf in C must
                 # not propagate; out = alpha * (A @ A^T).
                 out = aat
+        if fill_mode == "up" or fill_mode == "low":
+            # Only the named triangle (incl. the diagonal) is written; the
+            # mirrored triangle keeps the original c contents untouched.
+            if fill_mode == "up":
+                out = torch.triu(out, diagonal=0) + torch.tril(c_t, diagonal=-1)
+            else:
+                out = torch.tril(out, diagonal=0) + torch.triu(c_t, diagonal=1)
         return [out.to(a.dtype)]

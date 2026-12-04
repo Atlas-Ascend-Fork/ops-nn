@@ -25,10 +25,17 @@ public:
         return *this;
     }
 
+    GemmSyrkTilingKey& SetFillMode(uint32_t fillMode)
+    {
+        fillMode_ = fillMode;
+        return *this;
+    }
+
     uint64_t GetTilingKey() const;
 
 private:
     uint64_t trans_{SYRK_TRANS_FALSE};
+    uint64_t fillMode_{SYRK_TPL_FILL_MODE_FULL};
 };
 
 } // namespace gemm_syrk

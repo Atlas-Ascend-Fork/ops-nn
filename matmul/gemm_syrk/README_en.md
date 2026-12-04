@@ -37,7 +37,12 @@ English | [简体中文](./README.md)
     C[i,j] with a single Mmad chain; AIV sub0 writes out (i,j) with the nz2nd fixpipe, and AIV sub1 writes out
     the mirrored (j,i) with the nz2dn fixpipe (hardware transpose); there is no GM readback and no software transpose,
     and the cube computation volume is about half of that of a general matrix multiplication;
-  - Special path: when k = 0 or α = 0, the aclnn layer routes the computation to element-wise C = β × C (`l0op::Muls`) and does not start the matmul kernel;
+  - fill_mode triangle output: "up" (upper triangle, including the diagonal) drops the mirrored fixpipe and epilogue of
+    sub1 (handshake retained); "low" (lower triangle, including the diagonal) drops sub0 and lets sub1 store the diagonal
+    tiles. Diagonal tiles use element-granular masking; the untouched triangle keeps its original values, halving the
+    write traffic;
+  - Special path: when k = 0 or α = 0, the aclnn layer routes the computation to element-wise C = β × C (`l0op::Muls`) and does not start the matmul kernel
+    (unavailable when fill_mode is "up"/"low");
     when m or batch is 0, the operator directly returns success (no-op for empty tensors).
   - cuBLAS semantics alignment: when β = 0, C is not read (C does not need to be a valid input, and NaN/Inf in it does not propagate to the output),
     and the output is α × (A @ A^T); when k = 0 or α = 0 and β = 0, the output is all 0 (`l0op::ZerosLike`).
@@ -51,7 +56,7 @@ English | [简体中文](./README.md)
 | alpha | Attribute | Scaling factor of the matrix multiplication result. Default value: 1.0. | FLOAT | - |
 | beta | Attribute | Scaling factor of C. Default value: 1.0. | FLOAT | - |
 | transpose_x | Attribute | When true, the operator interprets a in the transposed layout and computes C = alpha * (A^T @ A) + beta * C. | BOOL | - |
-| fill_mode | Attribute | Output region mode: "full" (complete symmetric matrix, default)/"up" (upper triangle)/"low" (lower triangle). The prototype supports the three values; currently the aclnn/tiling implementation supports only "full", and other values report a parameter error. | STRING | - |
+| fill_mode | Attribute | Output region mode: "full" (complete symmetric matrix, default)/"up" (upper triangle, including the diagonal)/"low" (lower triangle, including the diagonal). With "up"/"low" the untouched triangle keeps its original values. | STRING | - |
 
 ## Constraints
 
@@ -66,8 +71,7 @@ English | [简体中文](./README.md)
 - The value range of each of the m, k, and n dimensions and of the multi-dimensional batch product is [0, 2147483647].
 - Direct invocation in graph mode is temporarily not supported (the proto IR is defined but infer-shape is not registered, so the output shape cannot be deduced during graph building);
   use the aclnn or torch interface.
-- `fill_mode` currently supports only "full" (complete symmetric matrix output); "up"/"low" both return a parameter error at the aclnn/tiling layer,
-  pending later implementation.
+- `fill_mode` supports "full"/"up"/"low"; the k = 0 or alpha = 0 degenerate path is available only with "full".
 - Symmetric block tiling contract (already enforced on the host side): `baseM == baseN == mL1 == nL1`
   (symmetric block size, 16-aligned), a single tail block per axis (no inter-core tail block splitting), and
   `baseM × baseN × 4B ≤ L0C_SIZE / 2` (a single accumulator occupies one L0C slot, and the slot granularity is L0C/2;

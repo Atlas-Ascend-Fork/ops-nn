@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "gemm_syrk_tiling_key.h"
@@ -34,6 +35,9 @@ using namespace strategy;
 
 namespace {
 constexpr uint64_t ATTR_TRANSPOSE_X_IDX = 2;
+constexpr uint64_t ATTR_FILL_MODE_IDX = 3;
+constexpr const char* FILL_MODE_UP = "up";
+constexpr const char* FILL_MODE_LOW = "low";
 constexpr uint64_t SYRK_COST_SCALE = 32UL;       // cycle scale (k/32 per unit/row)
 constexpr uint64_t SYRK_FETCH_FIX_CYC = 512UL;   // per GM->L1 nd2nz descriptor, per k-chunk
 constexpr uint64_t SYRK_SLOT_FIX_CYC = 6000UL;   // per slot: dual fixpipe + transpose + handshake
@@ -159,7 +163,12 @@ ge::graphStatus GemmSyrkBaseTiling::DoOpTiling()
     // Symmetric square caps from the hardware budgets and the ASW basic runInfo.
     const uint64_t mAlign = ops::CeilAlign(args_.mValue, BASIC_BLOCK_SIZE_16);
     const uint64_t nAlign = ops::CeilAlign(args_.nValue, BASIC_BLOCK_SIZE_16);
-    const uint64_t l0cBlockMax = SyrkFloorSqrt16(compileInfo_.l0CSize / NUM_TWO / sizeof(float));
+    // Only FillMode=full use half L0C
+    const auto* attrs = context_->GetAttrs();
+    const char* fillMode = attrs == nullptr ? nullptr : attrs->GetAttrPointer<char>(3);
+    const bool isUplo = (fillMode != nullptr) && (std::string(fillMode) != "full");
+    const uint64_t l0cBlockMax = isUplo ? SyrkFloorSqrt16(compileInfo_.l0CSize / sizeof(float)) :
+                                          SyrkFloorSqrt16(compileInfo_.l0CSize / NUM_TWO / sizeof(float));
     const uint64_t kL1 = std::max<uint64_t>(runInfo_.baseK * runInfo_.stepKa, BASIC_BLOCK_SIZE_16);
     uint64_t l1BlockMax = compileInfo_.l1Size / DB_SIZE / (NUM_TWO * args_.aDtypeSize * kL1);
     l1BlockMax = (l1BlockMax / BASIC_BLOCK_SIZE_16) * BASIC_BLOCK_SIZE_16;
@@ -175,7 +184,8 @@ ge::graphStatus GemmSyrkBaseTiling::DoOpTiling()
 
     const uint64_t syrkBase = SearchBestBlock(args_.mValue, args_.kValue, batchCnt, hardCap, coreBudget, kIters);
     OP_LOGI("GemmSyrk",
-            "syrk clamp inputs: baseM=%lu baseN=%lu stepM=%lu stepN=%lu baseK=%lu kL1=%lu l0cBlockMax=%lu "
+            "syrk clamp inputs: baseM=%lu baseN=%lu stepM=%lu stepN=%lu baseK=%lu "
+            "kL1=%lu l0cBlockMax=%lu "
             "l1BlockMax=%lu l0BlockMax=%lu coreBudget=%lu kIters=%lu -> baseBlock=%lu",
             runInfo_.baseM, runInfo_.baseN, runInfo_.stepM, runInfo_.stepN, runInfo_.baseK, kL1, l0cBlockMax,
             l1BlockMax, l0BlockMax, coreBudget, kIters, syrkBase);
@@ -188,7 +198,17 @@ uint64_t GemmSyrkBaseTiling::GetTilingKey() const
 {
     const auto* attrs = context_->GetAttrs();
     const auto* transposeX = attrs == nullptr ? nullptr : attrs->GetAttrPointer<bool>(ATTR_TRANSPOSE_X_IDX);
-    return GemmSyrkTilingKey().SetTrans(transposeX != nullptr && *transposeX).GetTilingKey();
+    const char* fillMode = attrs == nullptr ? nullptr : attrs->GetAttrPointer<char>(ATTR_FILL_MODE_IDX);
+    uint32_t fillModeCode = SYRK_TPL_FILL_MODE_FULL;
+    if (fillMode != nullptr) {
+        const std::string mode(fillMode);
+        if (mode == FILL_MODE_UP) {
+            fillModeCode = SYRK_TPL_FILL_MODE_UP;
+        } else if (mode == FILL_MODE_LOW) {
+            fillModeCode = SYRK_TPL_FILL_MODE_LOW;
+        }
+    }
+    return GemmSyrkTilingKey().SetTrans(transposeX != nullptr && *transposeX).SetFillMode(fillModeCode).GetTilingKey();
 }
 
 } // namespace gemm_syrk

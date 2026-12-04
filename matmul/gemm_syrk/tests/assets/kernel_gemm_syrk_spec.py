@@ -82,17 +82,44 @@ def gemm_syrk_golden(
         # cuBLAS contract: beta == 0 -> C is not read, NaN/Inf in C must not
         # propagate; out = alpha * (A @ A^T).
         out = aat
+    if fill_mode == "up" or fill_mode == "low":
+        # Triangle-restricted output (cublas syrk uplo semantics): only the
+        # named triangle (incl. the diagonal) is written; the mirrored
+        # triangle keeps the original c contents untouched.
+        if fill_mode == "up":
+            written = torch.triu(out, diagonal=0)
+            keep = torch.tril(c_t, diagonal=-1)
+        else:
+            written = torch.tril(out, diagonal=0)
+            keep = torch.triu(c_t, diagonal=1)
+        out = written + keep
     out = out.to(_np_to_torch(a).dtype)
     return [_torch_to_np_like(out, a)]
 
 
 def gemm_syrk_customize_inputs(a, c, **kwargs):
-    # The GemmSyrk contract requires c to be a symmetric matrix (the JI region
-    # of the result is written as the transposed mirror of the IJ region).
-    # Symmetrize the randomly generated c to satisfy it: c = (c + c^T) / 2.
+    # The GemmSyrk contract requires c to be a symmetric matrix when
+    # fill_mode == "full" (the JI region of the result is written as the
+    # transposed mirror of the IJ region). fill_mode "up"/"low" only read and
+    # write the named triangle, so the mirror may hold arbitrary data.
     c_t = numpy.asarray(c)
-    c_sym = (c_t + numpy.swapaxes(c_t, -1, -2)) / 2
-    return (a, numpy.ascontiguousarray(c_sym))
+    fill_mode = kwargs.get("fill_mode", "full")
+    if fill_mode == "full":
+        c_sym = (c_t + numpy.swapaxes(c_t, -1, -2)) / 2
+        return (a, numpy.ascontiguousarray(c_sym))
+    # Poison the untouched mirror with a distinctive sentinel: any accidental
+    # read of the region that fill_mode promises to ignore must surface in
+    # the comparison.
+    n = c_t.shape[-1]
+    if fill_mode == "up":
+        mask = numpy.tril(numpy.ones((n, n), dtype=bool), -1)
+    else:
+        mask = numpy.triu(numpy.ones((n, n), dtype=bool), 1)
+    # Vectorized poison (a [..., tril_indices] fancy assignment is orders of
+    # magnitude slower for the large network shapes).
+    sentinel = numpy.array(999.0, dtype=c_t.dtype)
+    c_dirty = numpy.where(mask, sentinel, c_t)
+    return (a, numpy.ascontiguousarray(c_dirty))
 
 
 class GemmSyrkTestSpec:

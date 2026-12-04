@@ -15,6 +15,8 @@
  * TPL_TRANS selects the storage layout of a: false keeps the row-major
  * (..., m, k) ND view, true binds the transposed (..., k, m) storage through
  * a DNExt (m, k) GM view so the kernel computes C = alpha * (a^T @ a) + beta * C.
+ * TPL_FILL_MODE selects the output triangle at compile time (full/up/low);
+ * it is encoded in the tiling key and is not carried in the tiling data.
  */
 
 #if ASC_DEVKIT_MAJOR >= 9
@@ -34,13 +36,14 @@ using namespace AscendC;
 #define DTYPE_C half
 #endif
 
-template <int TPL_KERNEL_TYPE, bool TPL_TRANS>
+template <int TPL_KERNEL_TYPE, bool TPL_TRANS, int TPL_FILL_MODE = SYRK_TPL_FILL_MODE_FULL>
 __global__ __aicore__ void gemm_syrk(GM_ADDR aGM, GM_ADDR cInGM, GM_ADDR cGM, GM_ADDR workspaceGM, GM_ADDR tilingGM)
 {
     REGISTER_TILING_DEFAULT(GemmSyrkTilingData);
     AscendC::InitSocState();
     if constexpr (TPL_KERNEL_TYPE == SYRK_KERNEL_BASIC) {
         GET_TILING_DATA_WITH_STRUCT(GemmSyrkTilingData, tilingData, tilingGM);
-        GemmSyrkAdvanced::GemmSyrkBlazeKernel<DTYPE_A, TPL_TRANS>(aGM, cInGM, cGM, workspaceGM, tilingData);
+        GemmSyrkAdvanced::GemmSyrkBlazeKernel<DTYPE_A, TPL_TRANS, static_cast<uint8_t>(TPL_FILL_MODE)>(
+            aGM, cInGM, cGM, workspaceGM, tilingData);
     }
 }

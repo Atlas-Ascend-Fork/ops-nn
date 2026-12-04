@@ -48,9 +48,10 @@ namespace ge {
  * the row-major (..., m, k) ND view; true binds the transposed (..., k, m) storage.
  * Default to be false.
  * @li fill_mode: An optional string. Declares the output region of "c": "full" writes
- * the complete symmetric matrix (both the upper and lower triangles); "up"/"low" are
- * reserved and not implemented yet, an error is returned when they are passed.
- * Default to be "full".
+ * the complete symmetric matrix (both the upper and lower triangles); "up" writes only
+ * the upper triangle (incl. the diagonal) and leaves the lower triangle untouched;
+ * "low" writes only the lower triangle (incl. the diagonal) and leaves the upper
+ * triangle untouched. Default to be "full".
  * @li op_impl_mode: An optional integer for GemmSyrk. op_impl_mode_enum: 0x1: default
  * 0x2: high_performance 0x4: high_precision 0x8: super_performance
  * 0x10: support_of_bound_index 0x20: enable_float_32_execution 0x40: enable_hi_float_32_execution

@@ -56,11 +56,28 @@ class AclnnGemmSyrkTestSpec:
         # Positional args in C header order: (a, cRef, alpha, beta, transposeX, fillMode, cubeMathType).
         c = args[1]
         c_t = _to_torch(c)
-        c_sym = ((c_t.float() + c_t.float().transpose(-1, -2)) / 2).to(c_t.dtype)
-        if isinstance(c, torch.Tensor):
-            c.copy_(c_sym)
+        fill_mode = kwargs.get("fillMode", kwargs.get("fill_mode", "full"))
+        if fill_mode == "full":
+            # The syrk contract requires a symmetric c when the complete
+            # matrix is written (the JI region is the transposed mirror).
+            c_sym = ((c_t.float() + c_t.float().transpose(-1, -2)) / 2).to(c_t.dtype)
+            if isinstance(c, torch.Tensor):
+                c.copy_(c_sym)
+            else:
+                c[...] = c_sym.numpy()
         else:
-            c[...] = c_sym.numpy()
+            # fill_mode "up"/"low" only read and write the named triangle;
+            # poison the untouched mirror with a sentinel so that any
+            # accidental read surfaces in the comparison.
+            if fill_mode == "up":
+                mask = torch.tril(torch.ones_like(c_t, dtype=torch.bool), diagonal=-1)
+            else:
+                mask = torch.triu(torch.ones_like(c_t, dtype=torch.bool), diagonal=1)
+            c_dirty = c_t.float().masked_fill_(mask, 999.0).to(c_t.dtype)
+            if isinstance(c, torch.Tensor):
+                c.copy_(c_dirty)
+            else:
+                c[...] = c_dirty.numpy()
 
     @staticmethod
     def golden(*args, **kwargs):
@@ -80,6 +97,11 @@ class AclnnGemmSyrkTestSpec:
             if len(args) > 4 and args[4] is not None
             else bool(kwargs.get("transposeX", False))
         )
+        fill_mode = (
+            args[5]
+            if len(args) > 5 and args[5] is not None
+            else kwargs.get("fillMode", kwargs.get("fill_mode", "full"))
+        )
         a_t = a.float()
         c_t = c.float()
         if alpha == 0:
@@ -94,4 +116,11 @@ class AclnnGemmSyrkTestSpec:
                 # cuBLAS contract: beta == 0 -> C is not read, NaN/Inf in C must
                 # not propagate; out = alpha * (A @ A^T).
                 out = aat
+        if fill_mode == "up" or fill_mode == "low":
+            # Only the named triangle (incl. the diagonal) is written; the
+            # mirrored triangle keeps the original c contents untouched.
+            if fill_mode == "up":
+                out = torch.triu(out, diagonal=0) + torch.tril(c_t, diagonal=-1)
+            else:
+                out = torch.tril(out, diagonal=0) + torch.triu(c_t, diagonal=1)
         return [out.to(a.dtype)]

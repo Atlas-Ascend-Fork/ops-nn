@@ -34,6 +34,8 @@ static constexpr uint64_t INT32_MAX_LIMIT = static_cast<uint64_t>(INT32_MAX);
 static constexpr size_t MIN_SHAPE_DIM = 2;
 static constexpr size_t MAX_SHAPE_DIM = 6;
 static const char* FILL_MODE_FULL = "full";
+static const char* FILL_MODE_UP = "up";
+static const char* FILL_MODE_LOW = "low";
 static const char* SYRK_OP_NAME = "GemmSyrk";
 
 // needUpdate = true: the ASW basic template hands its TilingResult back
@@ -272,13 +274,25 @@ ge::graphStatus GemmSyrkTiling::ValidateShape() const
 
 ge::graphStatus GemmSyrkTiling::ValidateAttrs() const
 {
-    // fill_mode is declared as "full"/"up"/"low" in the prototype; only the
-    // complete-symmetric-matrix "full" mode is implemented by this kernel.
-    OP_TILING_CHECK(fillMode_ != FILL_MODE_FULL,
+    // fill_mode follows the cublas syrk uplo semantics: "full" writes the
+    // complete symmetric matrix, "up"/"low" write only the named triangle
+    // (incl. the diagonal) and leave the other triangle untouched.
+    OP_TILING_CHECK(fillMode_ != FILL_MODE_FULL && fillMode_ != FILL_MODE_UP && fillMode_ != FILL_MODE_LOW,
                     OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "fill_mode", fillMode_,
-                                              "\"full\" (the \"up\"/\"low\" modes are not implemented)"),
+                                              "fill_mode must be one of \"full\"/\"up\"/\"low\""),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
+}
+
+uint32_t GemmSyrkTiling::GetFillModeCode() const
+{
+    if (fillMode_ == FILL_MODE_UP) {
+        return SYRK_TPL_FILL_MODE_UP;
+    }
+    if (fillMode_ == FILL_MODE_LOW) {
+        return SYRK_TPL_FILL_MODE_LOW;
+    }
+    return SYRK_TPL_FILL_MODE_FULL;
 }
 
 // ====== GetShapeAttrsInfo: orchestrates extract + validate phases ======
@@ -448,7 +462,10 @@ ge::graphStatus GemmSyrkTiling::PostTiling()
     return ge::GRAPH_SUCCESS;
 }
 
-uint64_t GemmSyrkTiling::GetTilingKey() const { return GemmSyrkTilingKey().SetTrans(transX_).GetTilingKey(); }
+uint64_t GemmSyrkTiling::GetTilingKey() const
+{
+    return GemmSyrkTilingKey().SetTrans(transX_).SetFillMode(GetFillModeCode()).GetTilingKey();
+}
 
 } // namespace gemm_syrk
 } // namespace optiling

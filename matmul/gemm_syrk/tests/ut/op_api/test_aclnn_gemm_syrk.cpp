@@ -281,6 +281,42 @@ TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_fp32_keep_dtype)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// 拒绝: fillMode "up"/"low" 与 cubeMathType=2（USE_FP16）组合：
+// FP16 路径整张量降精度回写会破坏未写三角的原值（违反原地更新约定），
+// 如 1.0001 回写后变 1.0、70000 溢出为 Inf
+TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_up_low_use_fp16)
+{
+    auto a_desc = TensorDesc({64, 32}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto c_desc = TensorDesc({64, 64}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto utUp = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "up", USE_FP16);
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = utUp.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+
+    auto utLow = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "low", USE_FP16);
+    workspace_size = 0;
+    aclRet = utLow.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// 接受: FLOAT16 输入 + cubeMathType=2（USE_FP16）+ up/low——
+// 整张量 FP16 转换只发生在 FLOAT32 路径，16 位输入无降精度回写问题
+TEST_F(l2_gemm_syrk_test, gemm_syrk_accept_up_low_use_fp16_half)
+{
+    op::SocVersionManager socVersionManager(op::SocVersion::ASCEND950);
+    auto a_desc = TensorDesc({64, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto c_desc = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto utUp = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "up", USE_FP16);
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(utUp.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+
+    auto utLow = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "low", USE_FP16);
+    workspace_size = 0;
+    EXPECT_EQ(utLow.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
 // 拒绝: a 与 c 数据类型不一致
 TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_dtype_mismatch)
 {
@@ -294,13 +330,29 @@ TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_dtype_mismatch)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
-// 拒绝: fill_mode 仅实现 "full", "up"/"low" 返回参数错误
-TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_fill_mode_up)
+// fill_mode "up"/"low" 写出目标三角（含对角）
+TEST_F(l2_gemm_syrk_test, gemm_syrk_accept_fill_mode_up_low)
+{
+    op::SocVersionManager socVersionManager(op::SocVersion::ASCEND950);
+    auto a_desc = TensorDesc({64, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto c_desc = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
+
+    auto utUp = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "up", 0);
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(utUp.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+
+    auto utLow = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "low", 0);
+    workspace_size = 0;
+    EXPECT_EQ(utLow.TestGetWorkspaceSize(&workspace_size), ACLNN_SUCCESS);
+}
+
+// 拒绝: fill_mode 不是 "full"/"up"/"low"
+TEST_F(l2_gemm_syrk_test, gemm_syrk_reject_fill_mode_invalid)
 {
     auto a_desc = TensorDesc({64, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto c_desc = TensorDesc({64, 64}, ACL_FLOAT16, ACL_FORMAT_ND);
 
-    auto ut = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "up", 0);
+    auto ut = OP_API_UT(aclnnGemmSyrk, INPUT(a_desc, c_desc, nullptr, nullptr), OUTPUT(), false, "diag", 0);
 
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);

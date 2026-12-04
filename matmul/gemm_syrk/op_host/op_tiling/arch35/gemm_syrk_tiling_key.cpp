@@ -13,7 +13,7 @@
 namespace optiling {
 namespace gemm_syrk {
 
-uint64_t GemmSyrkTilingKey::GetTilingKey() const { return GET_TPL_TILING_KEY(SYRK_KERNEL_BASIC, trans_); }
+uint64_t GemmSyrkTilingKey::GetTilingKey() const { return GET_TPL_TILING_KEY(SYRK_KERNEL_BASIC, trans_, fillMode_); }
 
 } // namespace gemm_syrk
 } // namespace optiling

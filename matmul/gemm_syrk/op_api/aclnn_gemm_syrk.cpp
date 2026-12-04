@@ -184,9 +184,8 @@ static aclnnStatus CheckShape(const GemmSyrkParams& params)
 static aclnnStatus CheckFillMode(const GemmSyrkParams& params)
 {
     const char* fillMode = params.fillMode == nullptr ? "full" : params.fillMode;
-    if (strcmp(fillMode, "full") != 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "fillMode only supports \"full\" currently, \"up\"/\"low\" are not implemented, got %s.", fillMode);
+    if (strcmp(fillMode, "full") != 0 && strcmp(fillMode, "up") != 0 && strcmp(fillMode, "low") != 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fillMode must be one of \"full\"/\"up\"/\"low\", got %s.", fillMode);
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -205,6 +204,22 @@ static aclnnStatus CheckCubeMathType(const GemmSyrkParams& params)
         OP_LOGE(
             ACLNN_ERR_PARAM_INVALID,
             "For float32 input, cubeMathType 0 (KEEP_DTYPE) is not supported; use 1/3 for HF32 or 2 for FP16 compute.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
+    // fillMode "up"/"low" must keep the untouched triangle bit-exact in place.
+    // The USE_FP16 path casts the WHOLE float32 c to FP16, runs the kernel on
+    // the reduced copy and casts the whole result back, so the retained
+    // triangle values would be silently rounded (or overflow to Inf) -- the
+    // in-place update contract of "up"/"low" cannot survive the FP16 round
+    // trip. Native 16-bit inputs have no such whole-tensor conversion, so the
+    // combination stays legal for FLOAT16/BFLOAT16.
+    const char* fillMode = params.fillMode == nullptr ? "full" : params.fillMode;
+    if (params.a->GetDataType() == DataType::DT_FLOAT && params.cubeMathType == USE_FP16 &&
+        strcmp(fillMode, "full") != 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "For float32 input, fillMode \"up\"/\"low\" is not supported with cubeMathType 2 (USE_FP16): the "
+                "FP16 cast path rewrites the whole tensor and would corrupt the untouched triangle; use 1/3 (HF32) "
+                "instead.");
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -261,6 +276,15 @@ static aclnnStatus GemmSyrkGetWorkspaceSizeCommon(const GemmSyrkParams& params, 
     CHECK_RET(cContig != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     if (k == 0 || alphaValue == 0.0F) {
+        const char* fillMode = params.fillMode == nullptr ? "full" : params.fillMode;
+        if (strcmp(fillMode, "full") != 0) {
+            // The degenerate path (C = beta * C elementwise / all zeros) writes
+            // the complete tensor, which would clobber the triangle that
+            // fill_mode "up"/"low" promises to leave untouched.
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "k == 0 or alpha == 0 is only supported with fillMode \"full\", got fillMode %s.", fillMode);
+            return ACLNN_ERR_PARAM_INVALID;
+        }
         // A @ A^T is the m x m zero matrix: C = beta * C in place.
         if (betaValue != 0.0F) {
             auto scaled = l0op::Muls(cContig, betaValue, executor);

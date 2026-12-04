@@ -15,7 +15,9 @@
  * The syrk contract forces one symmetric square block: baseM == baseN ==
  * mL1 == nL1 == baseBlock. The kernel wrapper derives the Blaze scheduler /
  * block params from this single size, so the tiling data carries the problem
- * shape, the symmetric block, the K tiling and the two scalars only.
+ * shape, the symmetric block, the K tiling and the two scalars only. The
+ * fill_mode triangle selector is a tiling-key template parameter, so it is
+ * not part of this runtime struct.
  */
 
 #pragma once
