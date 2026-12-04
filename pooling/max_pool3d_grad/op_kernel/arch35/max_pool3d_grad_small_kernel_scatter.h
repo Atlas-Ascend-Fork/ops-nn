@@ -203,6 +203,31 @@ __aicore__ inline void FilterMask3D(Reg::MaskReg& preg, Reg::RegTensor<uint32_t>
     AscendC::Reg::MaskAnd(preg, preg, dMask, allMask);
 }
 
+template <typename T2, const uint32_t IS_CHECK_RANGE>
+__aicore__ inline void FilterMaskAndAccumulateGradient(
+    __local_mem__ computeType* yAddr, Reg::RegTensor<computeType>& gradReg, Reg::RegTensor<int32_t>& argmaxReg,
+    Reg::RegTensor<uint32_t>& dTmpReg, Reg::RegTensor<uint32_t>& hTmpReg, Reg::RegTensor<uint32_t>& wTmpReg,
+    uint32_t argmaxMaskCount, Reg::MaskReg& pregT2, Reg::RegTensor<int32_t>& dLowerReg,
+    Reg::RegTensor<int32_t>& hLowerReg, Reg::RegTensor<int32_t>& wLowerReg, Reg::RegTensor<int32_t>& dUpperReg,
+    Reg::RegTensor<int32_t>& hUpperReg, Reg::RegTensor<int32_t>& wUpperReg)
+{
+    if constexpr (std::is_same<T2, int32_t>::value) {
+        if constexpr (IS_CHECK_RANGE == 1) {
+            FilterMask3D(pregT2, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
+                         wUpperReg);
+        }
+        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregT2);
+    } else {
+        uint32_t argmaxMask = argmaxMaskCount;
+        AscendC::Reg::MaskReg pregArgmax = AscendC::Reg::UpdateMask<int32_t>(argmaxMask);
+        if constexpr (IS_CHECK_RANGE == 1) {
+            FilterMask3D(pregArgmax, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
+                         wUpperReg);
+        }
+        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregArgmax);
+    }
+}
+
 template <typename T1, typename T2, const uint32_t IS_CHECK_RANGE>
 __aicore__ inline void DoSingleNCNchwFastDiv(
     __local_mem__ computeType* yAddr, __local_mem__ T1* gradAddr, __local_mem__ T2* argmaxAddr,
@@ -231,21 +256,9 @@ __aicore__ inline void DoSingleNCNchwFastDiv(
     IndexConvNcdhwFastDiv<0>(argmaxReg, dTmpReg, hTmpReg, wTmpReg, magicHWReg, shiftHW, magicWReg, shiftW,
                              hwOutputAligned, wOutputAligned, wOutput, hwOutput, baseOffset, 0, 0, dummyMagicHighReg,
                              dummyShiftHigh);
-    if constexpr (std::is_same<T2, int32_t>::value) {
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregT2, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregT2);
-    } else {
-        uint32_t argmaxMask = argmaxMaskCount;
-        AscendC::Reg::MaskReg pregArgmax = AscendC::Reg::UpdateMask<int32_t>(argmaxMask);
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregArgmax, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregArgmax);
-    }
+    FilterMaskAndAccumulateGradient<T2, IS_CHECK_RANGE>(yAddr, gradReg, argmaxReg, dTmpReg, hTmpReg, wTmpReg,
+                                                        argmaxMaskCount, pregT2, dLowerReg, hLowerReg, wLowerReg,
+                                                        dUpperReg, hUpperReg, wUpperReg);
 }
 
 template <typename T1, typename T2, const uint32_t IS_CHECK_RANGE>
@@ -275,21 +288,9 @@ __aicore__ inline void DoMulNCNcdhwFastDiv(
                              hwOutputAligned, wOutputAligned, wOutput, hwOutput, baseOffset, highOutputPlaneActual,
                              highArgmaxPlaneActual, magicHighReg, shiftHigh);
 
-    if constexpr (std::is_same<T2, int32_t>::value) {
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregT2, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregT2);
-    } else {
-        uint32_t argmaxMask = argmaxMaskCount;
-        AscendC::Reg::MaskReg pregArgmax = AscendC::Reg::UpdateMask<int32_t>(argmaxMask);
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregArgmax, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregArgmax);
-    }
+    FilterMaskAndAccumulateGradient<T2, IS_CHECK_RANGE>(yAddr, gradReg, argmaxReg, dTmpReg, hTmpReg, wTmpReg,
+                                                        argmaxMaskCount, pregT2, dLowerReg, hLowerReg, wLowerReg,
+                                                        dUpperReg, hUpperReg, wUpperReg);
 }
 
 template <typename T>
@@ -708,21 +709,9 @@ __aicore__ inline void DoSingleNCNdhwcFastDiv(
     IndexConvNdhwcFastDiv<0>(argmaxReg, dTmpReg, hTmpReg, wTmpReg, magicHWReg, shiftHW, magicWReg, shiftW,
                              dhOutputActual, wOutputActual, wOutput, hwOutput, wInput, hwInput, baseOffset,
                              cOutputAligned, cIncReg);
-    if constexpr (std::is_same<T2, int32_t>::value) {
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregT2, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregT2);
-    } else {
-        uint32_t argmaxMask = argmaxMaskCount;
-        AscendC::Reg::MaskReg pregArgmax = AscendC::Reg::UpdateMask<int32_t>(argmaxMask);
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregArgmax, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregArgmax);
-    }
+    FilterMaskAndAccumulateGradient<T2, IS_CHECK_RANGE>(yAddr, gradReg, argmaxReg, dTmpReg, hTmpReg, wTmpReg,
+                                                        argmaxMaskCount, pregT2, dLowerReg, hLowerReg, wLowerReg,
+                                                        dUpperReg, hUpperReg, wUpperReg);
 }
 
 template <typename T1, typename T2, const uint32_t IS_CHECK_RANGE>
@@ -762,21 +751,9 @@ __aicore__ inline void DoMulNCNdhwcFastDiv(
                              dhOutputActual, wOutputActual, wOutput, hwOutput, wInput, hwInput, baseOffset,
                              cOutputAligned, cIncModReg);
 
-    if constexpr (std::is_same<T2, int32_t>::value) {
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregT2, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregT2);
-    } else {
-        uint32_t argmaxMask = argmaxMaskCount;
-        AscendC::Reg::MaskReg pregArgmax = AscendC::Reg::UpdateMask<int32_t>(argmaxMask);
-        if constexpr (IS_CHECK_RANGE == 1) {
-            FilterMask3D(pregArgmax, dTmpReg, hTmpReg, wTmpReg, dLowerReg, hLowerReg, wLowerReg, dUpperReg, hUpperReg,
-                         wUpperReg);
-        }
-        GradientAcc<int32_t>(yAddr, gradReg, argmaxReg, pregArgmax);
-    }
+    FilterMaskAndAccumulateGradient<T2, IS_CHECK_RANGE>(yAddr, gradReg, argmaxReg, dTmpReg, hTmpReg, wTmpReg,
+                                                        argmaxMaskCount, pregT2, dLowerReg, hLowerReg, wLowerReg,
+                                                        dUpperReg, hUpperReg, wUpperReg);
 }
 
 } // namespace MaxPool3DSmallKernelNameSpace
