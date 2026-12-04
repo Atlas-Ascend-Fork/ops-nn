@@ -240,7 +240,10 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- In operator IR graphs, `-1` denotes an unknown dimension and `[-2]` denotes unknown rank. Tiling checks the concrete dimensions.
+  - For known ranks, infer output shapes as described above. Unresolved dimensions remain `-1`.
+  - If `x1` or `gamma` has unknown rank, `y1Out` and `xOut` take the shape of `x1`, and `outScales1Out` has unknown rank.
+  - In that case, providing `scales2Optional` gives `y2Out` the shape of `x1` and leaves the rank of `outScales2Out` unknown. Omitting it gives both outputs shape `[1]`.
 
 ## Invocation Description
 
