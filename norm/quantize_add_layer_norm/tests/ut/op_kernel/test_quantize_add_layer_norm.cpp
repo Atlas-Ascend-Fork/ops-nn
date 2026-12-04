@@ -171,8 +171,8 @@ TEST_F(quantize_add_layer_norm_test, test_case_fp16_per_channel)
     uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
     uint8_t* beta = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
     uint8_t* bias = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
-    uint8_t* scales = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
-    uint8_t* zeroPoints = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
+    uint8_t* scales = (uint8_t*)AscendC::GmAlloc(D * sizeof(float));
+    uint8_t* zeroPoints = (uint8_t*)AscendC::GmAlloc(D * sizeof(float));
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(yOutByteSize);
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(xOutByteSize);
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(D * blockDim * sizeof(float) * 4);
@@ -402,8 +402,8 @@ TEST_F(quantize_add_layer_norm_test, test_case_bf16_fp16_per_channel_v2)
     uint8_t* gamma = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
     uint8_t* beta = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
     uint8_t* bias = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
-    uint8_t* scales = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
-    uint8_t* zeroPoints = (uint8_t*)AscendC::GmAlloc(gammaBetaByteSize);
+    uint8_t* scales = (uint8_t*)AscendC::GmAlloc(D * sizeof(float));
+    uint8_t* zeroPoints = (uint8_t*)AscendC::GmAlloc(D * sizeof(float));
     uint8_t* y = (uint8_t*)AscendC::GmAlloc(yOutByteSize);
     uint8_t* x = (uint8_t*)AscendC::GmAlloc(xOutByteSize);
     uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(D * blockDim * sizeof(float) * 4);

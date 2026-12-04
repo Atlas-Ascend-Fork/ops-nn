@@ -18,9 +18,22 @@
 
 #include "quantize_add_layer_norm_base.h"
 
+template <typename T, bool UseFp32QuantParams>
+struct QuantizeAddLayerNormQuantParamType {
+    using Type = T;
+};
+
+template <typename T>
+struct QuantizeAddLayerNormQuantParamType<T, true> {
+    using Type = float;
+};
+
 template <typename T, int TILING_KEY, int BUFFER_NUM = 1>
 class KernelQuantizeAddLayerNormSingleRow {
 #define IS_MUL_MODE ((TILING_KEY % 10) == 2)
+    static constexpr bool USE_FP32_QUANT_PARAMS = is_same<T, half>::value;
+    using QuantParamType = typename QuantizeAddLayerNormQuantParamType<T, USE_FP32_QUANT_PARAMS>::Type;
+
 public:
     __aicore__ inline KernelQuantizeAddLayerNormSingleRow(TPipe* pipe) { Ppipe = pipe; }
 
@@ -55,9 +68,9 @@ public:
         gammaGm.SetGlobalBuffer((__gm__ T*)gamma);
         betaGm.SetGlobalBuffer((__gm__ T*)beta);
         biasGm.SetGlobalBuffer((__gm__ T*)bias);
-        scalesGm.SetGlobalBuffer((__gm__ T*)scales);
+        scalesGm.SetGlobalBuffer((__gm__ QuantParamType*)scales);
         if (offsets != nullptr) {
-            offsetsGm.SetGlobalBuffer((__gm__ T*)offsets);
+            offsetsGm.SetGlobalBuffer((__gm__ QuantParamType*)offsets);
             hasOffset = true;
         }
         uint64_t workspaceOffset = static_cast<uint64_t>(block_idx) * 2 * numLastDim;
@@ -143,6 +156,17 @@ private:
         rowInQue.FreeTensor(biasTensor);
     }
 
+    __aicore__ inline void LoadFp32QuantParam(const LocalTensor<float>& dst, const GlobalTensor<float>& src)
+    {
+        event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+        SetFlag<HardEvent::V_MTE2>(eventVMTE2);
+        WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
+        DataCopyEx(dst, src, numLastDim);
+        event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+        SetFlag<HardEvent::MTE2_V>(eventMTE2V);
+        WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
+    }
+
     __aicore__ inline void precision_compute_single_row(int32_t row_idx)
     {
         LocalTensor<float> tmpTensors = tmpBuf.Get<float>();
@@ -171,11 +195,14 @@ private:
         SetFlag<HardEvent::S_V>(eventSV);
         WaitFlag<HardEvent::S_V>(eventSV);
 
-        LocalTensor<T> inTensor = rowOutQue.template AllocTensor<T>();
-        event_t eventMTE3MTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
-        SetFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
-        WaitFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
-        DataCopyEx(inTensor, scalesGm, numLastDim);
+        LocalTensor<T> inTensor;
+        if constexpr (!USE_FP32_QUANT_PARAMS) {
+            inTensor = rowOutQue.template AllocTensor<T>();
+            event_t eventMTE3MTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_MTE2));
+            SetFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
+            WaitFlag<HardEvent::MTE3_MTE2>(eventMTE3MTE2);
+            DataCopyEx(inTensor, scalesGm, numLastDim);
+        }
 
         Cast(tmpTensor, gammaTensor, RoundMode::CAST_NONE, numLastDim);
         Muls(xTensor, xTensor, rstdLocalTemp, numLastDim);
@@ -196,18 +223,22 @@ private:
         }
         PipeBarrier<PIPE_V>();
 
-        event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-        SetFlag<HardEvent::MTE2_V>(eventMTE2V);
-        WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
-        Cast(tmpTensor, inTensor, RoundMode::CAST_NONE, numLastDim);
-        PipeBarrier<PIPE_V>();
+        if constexpr (USE_FP32_QUANT_PARAMS) {
+            // Reuse the FP32 scratch after normalization to keep the original UB allocation.
+            LoadFp32QuantParam(tmpTensor, scalesGm);
+        } else {
+            event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+            SetFlag<HardEvent::MTE2_V>(eventMTE2V);
+            WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
+            Cast(tmpTensor, inTensor, RoundMode::CAST_NONE, numLastDim);
+            PipeBarrier<PIPE_V>();
 
-        event_t eventVMTE2;
-        if (hasOffset) {
-            event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
-            SetFlag<HardEvent::V_MTE2>(eventVMTE2);
-            WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
-            DataCopyEx(inTensor, offsetsGm, numLastDim);
+            if (hasOffset) {
+                event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+                SetFlag<HardEvent::V_MTE2>(eventVMTE2);
+                WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
+                DataCopyEx(inTensor, offsetsGm, numLastDim);
+            }
         }
 
         if constexpr (IS_MUL_MODE) {
@@ -218,17 +249,23 @@ private:
         PipeBarrier<PIPE_V>();
 
         if (hasOffset) {
-            eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
-            SetFlag<HardEvent::MTE2_V>(eventMTE2V);
-            WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
-            Cast(tmpTensor, inTensor, RoundMode::CAST_NONE, numLastDim);
-            PipeBarrier<PIPE_V>();
+            if constexpr (USE_FP32_QUANT_PARAMS) {
+                LoadFp32QuantParam(tmpTensor, offsetsGm);
+            } else {
+                event_t eventMTE2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
+                SetFlag<HardEvent::MTE2_V>(eventMTE2V);
+                WaitFlag<HardEvent::MTE2_V>(eventMTE2V);
+                Cast(tmpTensor, inTensor, RoundMode::CAST_NONE, numLastDim);
+                PipeBarrier<PIPE_V>();
+            }
             Add(xTensor, xTensor, tmpTensor, numLastDim);
             PipeBarrier<PIPE_V>();
         }
 
-        rowOutQue.FreeTensor(inTensor);
-        eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
+        if constexpr (!USE_FP32_QUANT_PARAMS) {
+            rowOutQue.FreeTensor(inTensor);
+        }
+        event_t eventVMTE2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE2));
         SetFlag<HardEvent::V_MTE2>(eventVMTE2);
         WaitFlag<HardEvent::V_MTE2>(eventVMTE2);
 
@@ -274,8 +311,8 @@ private:
     GlobalTensor<T> betaGm;
     GlobalTensor<T> xGm;
     GlobalTensor<T> biasGm;
-    GlobalTensor<T> scalesGm;
-    GlobalTensor<T> offsetsGm;
+    GlobalTensor<QuantParamType> scalesGm;
+    GlobalTensor<QuantParamType> offsetsGm;
     TQue<QuePosition::VECIN, BUFFER_NUM> rowInQue;
     TQue<QuePosition::VECOUT, BUFFER_NUM> rowOutQue;
     TQue<QuePosition::VECOUT, BUFFER_NUM> quantizeOutQue;
