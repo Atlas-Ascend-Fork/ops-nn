@@ -24,6 +24,7 @@
 #include "runtime/context.h"
 
 #include "aclnn_kernels/contiguous.h"
+#include "level0/fill.h"
 #include "level0/padv3.h"
 #include "avgpool3d_backward.h"
 #include "aclnn_kernels/transpose.h"
@@ -385,12 +386,6 @@ aclnnStatus aclnnAvgPool3dBackwardGetWorkspaceSize(const aclTensor* gradOutput, 
     auto ret = CheckParams(gradOutput, self, kernelSize, stride, padding, output);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    if (gradOutput->IsEmpty()) {
-        *workspaceSize = 0LU;
-        uniqueExecutor.ReleaseTo(executor);
-        return ACLNN_SUCCESS;
-    }
-
     // 先将tensor转为连续性
     auto gradOutputContiguous = l0op::Contiguous(gradOutput, uniqueExecutor.get());
     CHECK_RET(gradOutputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
@@ -408,8 +403,33 @@ aclnnStatus aclnnAvgPool3dBackwardGetWorkspaceSize(const aclTensor* gradOutput, 
     auto arrayRet = CheckArrayDataAvgPoolBackWard(ksizeFill, stridesFill, padsFill);
     CHECK_RET(arrayRet == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
 
-    // 校验输入输出shape
+    // 校验输入输出shape（空gradOutput的shape也必须与calcOutShape一致，非法shape不允许被空tensor早退静默放行）
     CHECK_RET(CheckOutputShape(self, kernelSize, stride, padding, ceilMode, gradOutput), ACLNN_ERR_PARAM_INVALID);
+
+    // 空gradOutput早退必须位于CheckOutputShape之后：shape校验通过且gradOutput为空时，
+    // 显式将非空output写0并返回成功，保证输出确定性
+    if (gradOutput->IsEmpty()) {
+        if (!output->IsEmpty()) {
+            auto outputContiguous = l0op::Contiguous(output, uniqueExecutor.get());
+            CHECK_RET(outputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto zeroScalar = uniqueExecutor->AllocScalar(0);
+            auto zeroTensor = uniqueExecutor->ConvertToTensor(zeroScalar, outputContiguous->GetDataType());
+            CHECK_RET(zeroTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto fillShape = op::ToShapeVector(outputContiguous->GetViewShape());
+            aclIntArray* shapeArray = uniqueExecutor->AllocIntArray(fillShape.data(), fillShape.size());
+            CHECK_RET(shapeArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            const aclTensor* dims = uniqueExecutor->ConvertToTensor(fillShape.data(), fillShape.size(),
+                                                                    op::DataType::DT_INT64);
+            CHECK_RET(dims != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto fillResult = l0op::Fill(dims, zeroTensor, shapeArray, uniqueExecutor.get());
+            CHECK_RET(fillResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto viewCopyResult = l0op::ViewCopy(fillResult, output, uniqueExecutor.get());
+            CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
+        *workspaceSize = uniqueExecutor->GetWorkspaceSize();
+        uniqueExecutor.ReleaseTo(executor);
+        return ACLNN_SUCCESS;
+    }
 
     // gradoutput转成5维
     auto gradCDHW = TransGrad2CDHW(gradOutputContiguous, uniqueExecutor.get());

@@ -215,6 +215,38 @@ TEST_F(l2_avgpool2dbackward_test, ascend910B2_test_avgpool2dbackward_kernel_size
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// 空gradOutput场景：gradOutput为空但gradInput非空时走早退写0分支返回成功
+// （UT框架仅校验组图，gradInput实际写0由examples端到端用例覆盖）
+TEST_F(l2_avgpool2dbackward_test, ascend950_test_avgpool2dbackward_empty_gradOutput)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    vector<int64_t> vector_grad_output = {1, 2, 2, 0};
+    vector<int64_t> vector_self = {1, 2, 4, 4};
+    vector<int64_t> vector_kernel_size = {2, 2};
+    vector<int64_t> vector_stride = {2, 2};
+    vector<int64_t> vector_padding = {0, 0};
+    vector<int64_t> vector_grad_input = {1, 2, 4, 4};
+    bool count_include_pad = true;
+    bool ceil_mode = false;
+    int64_t divisor_override = 0;
+
+    auto grad_output_desc = TensorDesc(vector_grad_output, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto self_desc = TensorDesc(vector_self, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto kernel_size_desc = IntArrayDesc(vector_kernel_size);
+    auto stride_desc = IntArrayDesc(vector_stride);
+    auto padding_desc = IntArrayDesc(vector_padding);
+    auto grad_input_desc = TensorDesc(vector_grad_input, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnAvgPool2dBackward, // host api第二段接口名称
+                        INPUT(grad_output_desc, self_desc, kernel_size_desc, stride_desc, padding_desc, ceil_mode,
+                              count_include_pad, divisor_override, cubeMathType), // host api输入
+                        OUTPUT(grad_input_desc));
+    // SAMPLE: only test GetWorkspaceSize
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size); // check op graph
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
 // BF16，输入是四维，不支持的芯片插Mul, cubeMathType = 0 支持的走3d
 TEST_F(l2_avgpool2dbackward_test, ascend310P_test_avgpool2dbackwardbackward_global_avg_pool_bf16)
 {

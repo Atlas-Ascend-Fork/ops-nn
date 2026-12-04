@@ -30,6 +30,7 @@
 #include "aclnn_kernels/cast.h"
 #include "aclnn_kernels/contiguous.h"
 #include "level0/div.h"
+#include "level0/fill.h"
 #include "level0/mul.h"
 #include "level0/squeeze.h"
 #include "aclnn_kernels/transdata.h"
@@ -1148,7 +1149,25 @@ aclnnStatus aclnnAvgPool2dBackwardGetWorkspaceSize(const aclTensor* gradOutput, 
 
     // 处理输入输出为空tensor
     if (gradOutput->IsEmpty() || self->IsEmpty() || gradInput->IsEmpty()) {
-        *workspaceSize = 0UL;
+        // 输入为空但gradInput非空时，需要显式将gradInput写0，保证输出确定性
+        if (!gradInput->IsEmpty()) {
+            auto gradInputContiguous = l0op::Contiguous(gradInput, uniqueExecutor.get());
+            CHECK_RET(gradInputContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto zeroScalar = uniqueExecutor->AllocScalar(0);
+            auto zeroTensor = uniqueExecutor->ConvertToTensor(zeroScalar, gradInputContiguous->GetDataType());
+            CHECK_RET(zeroTensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto fillShape = op::ToShapeVector(gradInputContiguous->GetViewShape());
+            aclIntArray* shapeArray = uniqueExecutor->AllocIntArray(fillShape.data(), fillShape.size());
+            CHECK_RET(shapeArray != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            const aclTensor* dims = uniqueExecutor->ConvertToTensor(fillShape.data(), fillShape.size(),
+                                                                    op::DataType::DT_INT64);
+            CHECK_RET(dims != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto fillResult = l0op::Fill(dims, zeroTensor, shapeArray, uniqueExecutor.get());
+            CHECK_RET(fillResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+            auto viewCopyResult = l0op::ViewCopy(fillResult, gradInput, uniqueExecutor.get());
+            CHECK_RET(viewCopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
+        *workspaceSize = uniqueExecutor->GetWorkspaceSize();
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;
     }
