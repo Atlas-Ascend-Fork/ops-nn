@@ -21,12 +21,16 @@ using namespace ge;
 
 static constexpr int64_t IDX_0 = 0;
 
-static ge::graphStatus InferDataTypeHardSigmoid(gert::InferDataTypeContext* context)
+ge::graphStatus InferDataTypeHardSigmoid(gert::InferDataTypeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeHardSigmoid");
-    context->SetOutputDataType(IDX_0, context->GetInputDataType(IDX_0));
+    const ge::DataType dtype = context->GetInputDataType(IDX_0);
+    OP_CHECK_IF(dtype != DT_FLOAT && dtype != DT_FLOAT16 && dtype != DT_BF16 && dtype != DT_INT32,
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "input_x", Ops::Base::ToString(dtype).c_str(),
+                                          "DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT32"),
+                return GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeHardSigmoid");
-    return GRAPH_SUCCESS;
+    return context->SetOutputDataType(IDX_0, dtype);
 }
 
 IMPL_OP(HardSigmoid).InferDataType(InferDataTypeHardSigmoid);
