@@ -115,10 +115,15 @@ float RefSituGroup(float gate, float up, float beta, float linearBeta, float row
 }
 
 // Numeric check of the VF activation against a CPU golden (fp16 inputs are quantized first).
-void RunKernelNumeric(int64_t bs, int64_t d, bool withWeight, bool hasLinearBeta, int64_t activateLeft)
+// blockDim / rowFactor default to one row per core. The packed narrow path copies rowFactor rows as
+// one burst and gathers them in one vector, so a multi-row tile is needed to exercise its row layout.
+void RunKernelNumeric(int64_t bs, int64_t d, bool withWeight, bool hasLinearBeta, int64_t activateLeft,
+                      uint32_t blockDim = 0, int64_t rowFactor = 1)
 {
     const int64_t splitD = d / 2;
-    const uint32_t blockDim = static_cast<uint32_t>(bs);
+    if (blockDim == 0) {
+        blockDim = static_cast<uint32_t>(bs);
+    }
     const float beta = 2.0f;
     const float linearBeta = hasLinearBeta ? 3.0f : 0.0f;
 
@@ -142,6 +147,7 @@ void RunKernelNumeric(int64_t bs, int64_t d, bool withWeight, bool hasLinearBeta
     AscendC::SetKernelMode(KernelMode::AIV_MODE);
     auto* tilingData = reinterpret_cast<SituGluGroupTilingData*>(tiling);
     FillSituGluGroupTiling(tilingData, bs, d, blockDim, beta, linearBeta, activateLeft);
+    tilingData->rowFactor = rowFactor;
     tilingData->hasWeight = withWeight ? 1 : 0;
 
     ICPU_SET_TILING_KEY(0); // schMode == SITU_GLU_GROUP_TPL_SCH_MODE_0
@@ -775,6 +781,23 @@ TEST_F(SituGluGroupKernelTest, split_d1_activate_left) { RunKernelSplitD1(true, 
 TEST_F(SituGluGroupKernelTest, split_d1_activate_right) { RunKernelSplitD1(false, false); }
 TEST_F(SituGluGroupKernelTest, split_d1_activate_left_weight) { RunKernelSplitD1(true, true); }
 TEST_F(SituGluGroupKernelTest, split_d1_activate_right_weight) { RunKernelSplitD1(false, true); }
+
+// Packed narrow_f32 path (16-bit splitD whose 32B-aligned row group fits one vector): the whole row
+// tile is copied as one burst, converted to float in UB and rebuilt with Reg::Gather. The first four
+// cases spread the weight x linear_beta combinations over the 4-way dispatcher of VFSituNarrowF32Vf.
+// d = 8 -> splitD = 4 (alignRows 4, rowsPerIter 16).
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d4) { RunKernelNumeric(2, 8, false, false, 1); }
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d4_weight) { RunKernelNumeric(2, 8, true, false, 1); }
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d4_linear_beta) { RunKernelNumeric(2, 8, false, true, 1); }
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d4_weight_linear_beta)
+{
+    RunKernelNumeric(2, 8, true, true, 1);
+}
+// 32 rows on 2 cores with rowFactor 8: four 8-row packed tiles, several rows gathered per vector.
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d4_multi_row) { RunKernelNumeric(32, 8, true, true, 1, 2, 8); }
+// d = 6 -> splitD = 3 (odd, alignRows 16); d = 16 -> splitD = 8 (alignRows 2), 2 rows per tile.
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d3_activate_right) { RunKernelNumeric(2, 6, true, true, 0); }
+TEST_F(SituGluGroupKernelTest, numeric_narrow_f32_split_d8) { RunKernelNumeric(4, 16, false, true, 0, 2, 2); }
 
 TEST_F(SituGluGroupKernelTest, weight_group_fp16) { RunKernel(4, 256, true, 8, 4.0f, 25.0f, 1); }
 

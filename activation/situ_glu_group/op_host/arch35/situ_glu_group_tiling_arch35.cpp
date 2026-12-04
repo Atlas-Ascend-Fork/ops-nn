@@ -40,10 +40,10 @@ constexpr int64_t ACTIVATE_LEFT_ATTR_INDEX = 3;
 constexpr int64_t GROUP_LIST_TYPE_ATTR_INDEX = 4;
 
 constexpr int64_t BLOCK_SIZE = 32;
-constexpr int64_t NUM_TWO = 2;
+constexpr int64_t GLU_SPLIT_FACTOR = 2;
 // FP32 vector length on arch35 (one full vector register).
 constexpr int64_t VECTOR_LANES_FP32 = 64;
-// Halving step of the row-factor binary search. Kept separate from NUM_TWO (the GLU split factor)
+// Halving step of the row-factor binary search. Kept separate from GLU_SPLIT_FACTOR (the GLU split factor)
 // so the two semantics can evolve independently.
 constexpr int64_t BISECT_HALF = 2;
 constexpr int64_t DOUBLE_BUFFER = 2;
@@ -79,64 +79,64 @@ constexpr int64_t MAX_GROUP_INDEX_BS = INT64_MAX_VALUE / (2 * GROUP_INDEX_VF_LAN
 // The Tiling layer is the only layer that observes these platform facts, so it owns the
 // single formal first report instead of only writing a PLOG. EZ1008 is Execution_Error
 // ("Failed to execute operator %s. Reason: %s."), which matches a failed tiling execution.
-void ReportTilingFailure(const char* opName, const char* reason)
+void ReportTilingFailure(const char* opNodeName, const char* failReason)
 {
     REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                              (std::vector<const char*>{opName, reason}));
+                              (std::vector<const char*>{opNodeName, failReason}));
 }
 
 // Overflow-checked arithmetic. Signed overflow is undefined behavior, and a post-multiply sign
 // check is not a valid overflow guard (a wrapped product can land on a positive value), so every
 // shape-product / UB-size multiplication is guarded *before* the multiply.
-bool MulOverflow(int64_t a, int64_t b, int64_t& out) { return __builtin_mul_overflow(a, b, &out); }
-bool AddOverflow(int64_t a, int64_t b, int64_t& out) { return __builtin_add_overflow(a, b, &out); }
+bool MulOverflow(int64_t lhs, int64_t rhs, int64_t& result) { return __builtin_mul_overflow(lhs, rhs, &result); }
+bool AddOverflow(int64_t lhs, int64_t rhs, int64_t& result) { return __builtin_add_overflow(lhs, rhs, &result); }
 
 // Saturating variants used by the UB-budget math: on overflow they return INT64_MAX, which makes
 // the following "<= ubSize_" comparison fail safe (treat the tile as too large) instead of wrapping.
-int64_t SaturatingMul(int64_t a, int64_t b)
+int64_t SaturatingMul(int64_t lhs, int64_t rhs)
 {
-    int64_t out = 0;
-    if (MulOverflow(a, b, out)) {
+    int64_t result = 0;
+    if (MulOverflow(lhs, rhs, result)) {
         return INT64_MAX_VALUE;
     }
-    return out;
+    return result;
 }
-int64_t SaturatingAdd(int64_t a, int64_t b)
+int64_t SaturatingAdd(int64_t lhs, int64_t rhs)
 {
-    int64_t out = 0;
-    if (AddOverflow(a, b, out)) {
+    int64_t result = 0;
+    if (AddOverflow(lhs, rhs, result)) {
         return INT64_MAX_VALUE;
     }
-    return out;
+    return result;
 }
 
-int64_t CeilDiv(int64_t x, int64_t y)
+int64_t CeilDiv(int64_t dividend, int64_t divisor)
 {
-    if (y <= 0) {
-        return x;
+    if (divisor <= 0) {
+        return dividend;
     }
-    int64_t numerator = 0;
-    if (AddOverflow(x, y - 1, numerator)) {
+    int64_t ceilSum = 0;
+    if (AddOverflow(dividend, divisor - 1, ceilSum)) {
         return INT64_MAX_VALUE;
     }
-    return numerator / y;
+    return ceilSum / divisor;
 }
-int64_t DownAlign(int64_t x, int64_t y)
+int64_t DownAlign(int64_t dividend, int64_t divisor)
 {
-    if (y <= 0) {
-        return x;
+    if (divisor <= 0) {
+        return dividend;
     }
-    return (x / y) * y;
+    return (dividend / divisor) * divisor;
 }
-int64_t RoundUp(int64_t x, int64_t y) { return SaturatingMul(CeilDiv(x, y), y); }
+int64_t RoundUp(int64_t dividend, int64_t divisor) { return SaturatingMul(CeilDiv(dividend, divisor), divisor); }
 
-// Returns false when a dim is negative or the element-count product overflows int64.
-bool ShapeElementNum(const gert::Shape& shape, int64_t& elementNum)
+// Returns false when lhs dimLen is negative or the element-count product overflows int64.
+bool ShapeElementNum(const gert::Shape& shapeIn, int64_t& elemCount)
 {
-    elementNum = 1;
-    for (size_t i = 0; i < shape.GetDimNum(); i++) {
-        int64_t dim = shape.GetDim(i);
-        if (dim < 0 || MulOverflow(elementNum, dim, elementNum)) {
+    elemCount = 1;
+    for (size_t axisIdx = 0; axisIdx < shapeIn.GetDimNum(); axisIdx++) {
+        int64_t dimLen = shapeIn.GetDim(axisIdx);
+        if (dimLen < 0 || MulOverflow(elemCount, dimLen, elemCount)) {
             return false;
         }
     }
@@ -167,14 +167,14 @@ private:
     void SetSplitDTiling();
     int64_t AddWeightSize(int64_t totalSize, int64_t rowFactor) const;
     int64_t CalcTotalSize(int64_t rowFactor, int64_t dFactor) const;
-    void CalcDAndRowFactorTiling(int64_t rowOnceLoop, int64_t dStep);
-    void SetEmptyTiling();
+    void CalcDAndRowFactorTiling(int64_t rowsPerTile, int64_t dStep);
+    void SetZeroWorkloadTiling();
     void FillTilingData();
     void PrintTilingInfo();
 
     uint64_t coreNum_ = 0;
     uint64_t ubSize_ = 0;
-    int64_t workspaceSize_ = 0;
+    int64_t libApiWorkSpaceSize_ = 0;
     uint64_t usedCoreNums_ = 0;
     int64_t xDims_ = 0;
     int64_t cutDim_ = 0;
@@ -182,7 +182,7 @@ private:
     int64_t bs_ = 1;
     int64_t d_ = 1;
     int64_t splitD_ = 0;
-    int64_t xElemBytes_ = B16_BYTES;
+    int64_t xElemSize_ = B16_BYTES;
     ge::DataType xDtype_ = ge::DT_FLOAT;
     float beta_ = BETA_DEFAULT;
     float linearBeta_ = LINEAR_BETA_DEFAULT;
@@ -207,16 +207,16 @@ ge::graphStatus SituGluGroupArch35Tiling::GetPlatformInfo()
 {
     // Platform parameters are queried directly in Tiling, never passed through
     // TilingParse -> CompileInfo (compile-time values can drift from the runtime environment).
-    auto platformInfo = context_->GetPlatformInfo();
-    if (platformInfo == nullptr) {
+    auto platInfo = context_->GetPlatformInfo();
+    if (platInfo == nullptr) {
         OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "platform info is null");
         ReportTilingFailure(context_->GetNodeName(), "platform info is null");
         return ge::GRAPH_FAILED;
     }
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
-    coreNum_ = ascendcPlatform.GetCoreNumAiv();
-    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
-    workspaceSize_ = ascendcPlatform.GetLibApiWorkSpaceSize();
+    auto ascendPlatform = platform_ascendc::PlatformAscendC(platInfo);
+    coreNum_ = ascendPlatform.GetCoreNumAiv();
+    ascendPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
+    libApiWorkSpaceSize_ = ascendPlatform.GetLibApiWorkSpaceSize();
     // Reject illegal platform values before they are used as divisors / buffer sizes.
     // The formal first report must carry the observed value and the requirement so it is actionable
     // without opening the debug log.
@@ -246,21 +246,21 @@ ge::graphStatus SituGluGroupArch35Tiling::GetPlatformInfo()
 
 ge::graphStatus SituGluGroupArch35Tiling::GetShapeAttrsInfo()
 {
-    auto* attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
-    auto* attrDim = attrs->GetAttrPointer<int64_t>(DIM_ATTR_INDEX);
-    cutDim_ = attrDim == nullptr ? -1 : *attrDim;
-    auto* attrBeta = attrs->GetAttrPointer<float>(BETA_ATTR_INDEX);
-    beta_ = attrBeta == nullptr ? BETA_DEFAULT : *attrBeta;
-    auto* attrLinearBeta = attrs->GetAttrPointer<float>(LINEAR_BETA_ATTR_INDEX);
-    linearBeta_ = attrLinearBeta == nullptr ? LINEAR_BETA_DEFAULT : *attrLinearBeta;
-    auto* attrActivateLeft = attrs->GetAttrPointer<bool>(ACTIVATE_LEFT_ATTR_INDEX);
-    activateLeft_ = (attrActivateLeft == nullptr || *attrActivateLeft) ? 1 : 0;
+    auto* opAttrs = context_->GetAttrs();
+    OP_CHECK_NULL_WITH_CONTEXT(context_, opAttrs);
+    auto* dimAttr = opAttrs->GetAttrPointer<int64_t>(DIM_ATTR_INDEX);
+    cutDim_ = dimAttr == nullptr ? -1 : *dimAttr;
+    auto* betaAttr = opAttrs->GetAttrPointer<float>(BETA_ATTR_INDEX);
+    beta_ = betaAttr == nullptr ? BETA_DEFAULT : *betaAttr;
+    auto* linearBetaAttr = opAttrs->GetAttrPointer<float>(LINEAR_BETA_ATTR_INDEX);
+    linearBeta_ = linearBetaAttr == nullptr ? LINEAR_BETA_DEFAULT : *linearBetaAttr;
+    auto* activateLeftAttr = opAttrs->GetAttrPointer<bool>(ACTIVATE_LEFT_ATTR_INDEX);
+    activateLeft_ = (activateLeftAttr == nullptr || *activateLeftAttr) ? 1 : 0;
     // group_list_type: 0=cumsum (each element is a cumulative row end offset), 1=count (each
     // element is a per-group row count). Both modes are supported; the semantics only change how
     // the kernel derives realBs from group_index, not the tiling itself.
-    auto* attrGroupListType = attrs->GetAttrPointer<int64_t>(GROUP_LIST_TYPE_ATTR_INDEX);
-    groupListType_ = (attrGroupListType != nullptr) ? static_cast<int64_t>(*attrGroupListType) : 0;
+    auto* groupListTypeAttr = opAttrs->GetAttrPointer<int64_t>(GROUP_LIST_TYPE_ATTR_INDEX);
+    groupListType_ = (groupListTypeAttr != nullptr) ? static_cast<int64_t>(*groupListTypeAttr) : 0;
     OP_CHECK_IF(
         (groupListType_ != 0 && groupListType_ != 1),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
@@ -271,16 +271,16 @@ ge::graphStatus SituGluGroupArch35Tiling::GetShapeAttrsInfo()
     // 超出 float32 的值与 0 直接进入计算（遵循公式自然结果），由调用方保证取值合理。
     auto shapeX = context_->GetInputShape(X_INDEX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, shapeX);
-    const gert::Shape& xStorageShape = shapeX->GetStorageShape();
-    xDims_ = static_cast<int64_t>(xStorageShape.GetDimNum());
+    const gert::Shape& xShape = shapeX->GetStorageShape();
+    xDims_ = static_cast<int64_t>(xShape.GetDimNum());
     OP_CHECK_IF((xDims_ < 1 || xDims_ > static_cast<int64_t>(MAX_DIM_NUM)),
                 OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "x", std::to_string(xDims_), "[1, 8]"),
                 return ge::GRAPH_FAILED);
     // A -1 dim means the framework has not materialized the shape yet. InferShape keeps -1 as a legal
     // placeholder, but tiling can only plan with concrete dims, so reject it here instead of letting
     // unknown values drive the merge loops below.
-    OP_CHECK_IF(Ops::Base::IsUnknownShape(xStorageShape),
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xStorageShape),
+    OP_CHECK_IF(Ops::Base::IsUnknownShape(xShape),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xShape),
                                                       "shape with unknown dim (-1) reached tiling, shape must be "
                                                       "resolved before tiling"),
                 return ge::GRAPH_FAILED);
@@ -289,65 +289,65 @@ ge::graphStatus SituGluGroupArch35Tiling::GetShapeAttrsInfo()
                                           "in [-" + std::to_string(xDims_) + ", " + std::to_string(xDims_ - 1) + "]"),
                 return ge::GRAPH_FAILED);
     cutDim_ = cutDim_ < 0 ? (cutDim_ + xDims_) : cutDim_;
-    cutDimSize_ = xStorageShape.GetDim(cutDim_);
+    cutDimSize_ = xShape.GetDim(cutDim_);
     // Merge x to 2D: bs = product of dims before cutDim, d = product of dims from cutDim on.
     // Guard every multiplication: a wrapped product must be rejected before it can drive tiling.
     bs_ = 1;
-    for (int64_t i = 0; i < cutDim_; i++) {
-        int64_t dim = xStorageShape.GetDim(i);
-        OP_CHECK_IF((dim < 0),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dim),
+    for (int64_t axisIdx = 0; axisIdx < cutDim_; axisIdx++) {
+        int64_t dimLen = xShape.GetDim(axisIdx);
+        OP_CHECK_IF((dimLen < 0),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dimLen),
                                                           "x dims must be non-negative"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(MulOverflow(bs_, dim, bs_),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dim),
+        OP_CHECK_IF(MulOverflow(bs_, dimLen, bs_),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dimLen),
                                                           "product of x dims before dim axis overflows int64"),
                     return ge::GRAPH_FAILED);
     }
     d_ = 1;
-    for (int64_t i = cutDim_; i < xDims_; i++) {
-        int64_t dim = xStorageShape.GetDim(i);
-        OP_CHECK_IF((dim < 0),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dim),
+    for (int64_t axisIdx = cutDim_; axisIdx < xDims_; axisIdx++) {
+        int64_t dimLen = xShape.GetDim(axisIdx);
+        OP_CHECK_IF((dimLen < 0),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dimLen),
                                                           "x dims must be non-negative"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(MulOverflow(d_, dim, d_),
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dim),
+        OP_CHECK_IF(MulOverflow(d_, dimLen, d_),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(dimLen),
                                                           "product of x dims from dim axis on overflows int64"),
                     return ge::GRAPH_FAILED);
     }
     // Empty tensors are supported (bs == 0 or d == 0). The total element count must still fit in
     // int64: the kernel derives GM offsets from bs * d, so a wrapped product would corrupt them.
-    int64_t totalElementNum = 0;
-    OP_CHECK_IF(MulOverflow(bs_, d_, totalElementNum),
+    int64_t totalElems = 0;
+    OP_CHECK_IF(MulOverflow(bs_, d_, totalElems),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x",
                                                       std::to_string(bs_) + "*" + std::to_string(d_),
                                                       "total element count of x overflows int64"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((cutDimSize_ % NUM_TWO != 0),
+    OP_CHECK_IF((cutDimSize_ % GLU_SPLIT_FACTOR != 0),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "x", std::to_string(cutDimSize_),
                                                           "size of x at dim should be divisible by 2"),
                 return ge::GRAPH_FAILED);
 
-    auto xDesc = context_->GetInputDesc(X_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
-    xDtype_ = xDesc->GetDataType();
+    auto inputXDesc = context_->GetInputDesc(X_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, inputXDesc);
+    xDtype_ = inputXDesc->GetDataType();
     OP_CHECK_IF(
         (xDtype_ != ge::DT_FLOAT16 && xDtype_ != ge::DT_BF16 && xDtype_ != ge::DT_FLOAT),
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(xDtype_).c_str(),
                                   "FLOAT16, BFLOAT16, FLOAT"),
         return ge::GRAPH_FAILED);
-    xElemBytes_ = (xDtype_ == ge::DT_FLOAT) ? B32_BYTES : B16_BYTES;
+    xElemSize_ = (xDtype_ == ge::DT_FLOAT) ? B32_BYTES : B16_BYTES;
 
     if (CheckWeightInfo() == ge::GRAPH_FAILED || CheckGroupIndexInfo() == ge::GRAPH_FAILED ||
         CheckOutputInfo() == ge::GRAPH_FAILED) {
         return ge::GRAPH_FAILED;
     }
-    splitD_ = d_ / NUM_TWO;
+    splitD_ = d_ / GLU_SPLIT_FACTOR;
     // DataCopyPad src/dstStride is uint32_t. The kernel passes (d - curDFactor) and
     // (splitD - curDFactor) element counts that are scaled by sizeof(T) inside the copy params;
     // reject shapes whose row span in bytes cannot be represented so the stride is never truncated.
-    OP_CHECK_IF((d_ > UINT32_MAX_VALUE / xElemBytes_) || (splitD_ > UINT32_MAX_VALUE / xElemBytes_),
+    OP_CHECK_IF((d_ > UINT32_MAX_VALUE / xElemSize_) || (splitD_ > UINT32_MAX_VALUE / xElemSize_),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "x",
                                                       std::to_string(d_) + ", split=" + std::to_string(splitD_),
                                                       "row span in bytes must fit in uint32 for DataCopyPad stride"),
@@ -357,30 +357,30 @@ ge::graphStatus SituGluGroupArch35Tiling::GetShapeAttrsInfo()
 
 ge::graphStatus SituGluGroupArch35Tiling::CheckWeightInfo()
 {
-    auto weightDesc = context_->GetOptionalInputDesc(WEIGHT_INDEX);
-    if (weightDesc != nullptr) {
-        auto weightDtype = weightDesc->GetDataType();
-        OP_CHECK_IF((weightDtype != ge::DT_FLOAT),
+    auto weightDescPtr = context_->GetOptionalInputDesc(WEIGHT_INDEX);
+    if (weightDescPtr != nullptr) {
+        auto weightDtypeVal = weightDescPtr->GetDataType();
+        OP_CHECK_IF((weightDtypeVal != ge::DT_FLOAT),
                     OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "weight",
-                                              ge::TypeUtils::DataTypeToSerialString(weightDtype).c_str(), "FLOAT"),
+                                              ge::TypeUtils::DataTypeToSerialString(weightDtypeVal).c_str(), "FLOAT"),
                     return ge::GRAPH_FAILED);
-        auto weightShape = context_->GetOptionalInputShape(WEIGHT_INDEX);
-        if (weightShape != nullptr) {
-            auto weightStorageShape = weightShape->GetStorageShape();
-            auto weightDimNum = weightStorageShape.GetDimNum();
+        auto weightShapePtr = context_->GetOptionalInputShape(WEIGHT_INDEX);
+        if (weightShapePtr != nullptr) {
+            auto weightShapeStorage = weightShapePtr->GetStorageShape();
+            auto weightRank = weightShapeStorage.GetDimNum();
             OP_CHECK_IF(
-                (weightDimNum < 1 || weightDimNum > MAX_DIM_NUM),
-                OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "weight", std::to_string(weightDimNum), "[1, 8]"),
+                (weightRank < 1 || weightRank > MAX_DIM_NUM),
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "weight", std::to_string(weightRank), "[1, 8]"),
                 return ge::GRAPH_FAILED);
-            int64_t weightElementNum = 0;
-            OP_CHECK_IF(!ShapeElementNum(weightStorageShape, weightElementNum),
+            int64_t weightElemCount = 0;
+            OP_CHECK_IF(!ShapeElementNum(weightShapeStorage, weightElemCount),
                         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                            context_->GetNodeName(), "weight", std::to_string(weightElementNum),
+                            context_->GetNodeName(), "weight", std::to_string(weightElemCount),
                             "weight element count overflows int64 or has a negative dim"),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF((weightElementNum != bs_),
+            OP_CHECK_IF((weightElemCount != bs_),
                         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                            context_->GetNodeName(), "weight", std::to_string(weightElementNum),
+                            context_->GetNodeName(), "weight", std::to_string(weightElemCount),
                             "weight element num should equal the product of x dims before the dim axis (" +
                                 std::to_string(bs_) + ")"),
                         return ge::GRAPH_FAILED);
@@ -392,21 +392,22 @@ ge::graphStatus SituGluGroupArch35Tiling::CheckWeightInfo()
 
 ge::graphStatus SituGluGroupArch35Tiling::CheckGroupIndexInfo()
 {
-    auto groupIndexDesc = context_->GetOptionalInputDesc(GROUP_INDEX_INDEX);
-    if (groupIndexDesc != nullptr) {
-        auto groupIndexDtype = groupIndexDesc->GetDataType();
-        OP_CHECK_IF((groupIndexDtype != ge::DT_INT64),
-                    OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "group_index",
-                                              ge::TypeUtils::DataTypeToSerialString(groupIndexDtype).c_str(), "INT64"),
-                    return ge::GRAPH_FAILED);
-        auto groupIndexShape = context_->GetOptionalInputShape(GROUP_INDEX_INDEX);
-        if (groupIndexShape != nullptr) {
-            auto groupIndexStorageShape = groupIndexShape->GetStorageShape();
-            OP_CHECK_IF((groupIndexStorageShape.GetDimNum() != 1),
+    auto groupIndexDescPtr = context_->GetOptionalInputDesc(GROUP_INDEX_INDEX);
+    if (groupIndexDescPtr != nullptr) {
+        auto groupIndexDtypeVal = groupIndexDescPtr->GetDataType();
+        OP_CHECK_IF(
+            (groupIndexDtypeVal != ge::DT_INT64),
+            OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "group_index",
+                                      ge::TypeUtils::DataTypeToSerialString(groupIndexDtypeVal).c_str(), "INT64"),
+            return ge::GRAPH_FAILED);
+        auto groupIndexShapePtr = context_->GetOptionalInputShape(GROUP_INDEX_INDEX);
+        if (groupIndexShapePtr != nullptr) {
+            auto groupIndexShapeStorage = groupIndexShapePtr->GetStorageShape();
+            OP_CHECK_IF((groupIndexShapeStorage.GetDimNum() != 1),
                         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "group_index",
-                                                     std::to_string(groupIndexStorageShape.GetDimNum()), "1"),
+                                                     std::to_string(groupIndexShapeStorage.GetDimNum()), "1"),
                         return ge::GRAPH_FAILED);
-            OP_CHECK_IF(!ShapeElementNum(groupIndexStorageShape, groupIndexElemNum_),
+            OP_CHECK_IF(!ShapeElementNum(groupIndexShapeStorage, groupIndexElemNum_),
                         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context_->GetNodeName(), "group_index",
                                                                   std::to_string(groupIndexElemNum_),
                                                                   "group_index element count overflows int64"),
@@ -460,7 +461,7 @@ ge::graphStatus SituGluGroupArch35Tiling::CheckOutputInfo()
         std::string shapeMsg = "x[" + std::to_string(i) + "]=" + std::to_string(xDim) + ", y[" + std::to_string(i) +
                                "]=" + std::to_string(yDim);
         if (i == cutDim_) {
-            const int64_t expectedDim = cutDimSize_ / NUM_TWO;
+            const int64_t expectedDim = cutDimSize_ / GLU_SPLIT_FACTOR;
             OP_CHECK_IF((yDim != expectedDim),
                         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                             context_->GetNodeName(), "x and y", shapeMsg.c_str(),
@@ -560,16 +561,16 @@ int64_t SituGluGroupArch35Tiling::CalcTotalSize(int64_t rowFactor, int64_t dFact
     // The activation is computed by the VF (RegBase) path, so no fp32 UB scratch is needed.
     // Saturating math: an overflowing byte count is reported as INT64_MAX so the UB-budget
     // comparison rejects the tile instead of accepting a wrapped (too small) size.
-    int64_t alignNum = BLOCK_SIZE / xElemBytes_;
+    int64_t alignNum = BLOCK_SIZE / xElemSize_;
     int64_t bufBytes = SaturatingMul(rowFactor, RoundUp(dFactor, alignNum));
-    bufBytes = SaturatingMul(bufBytes, xElemBytes_);
+    bufBytes = SaturatingMul(bufBytes, xElemSize_);
     bufBytes = SaturatingMul(bufBytes, DOUBLE_BUFFER);
     int64_t totalSize = SaturatingMul(bufBytes, UB_BUFFER_NUM); // gate + up + y
     // 16-bit narrow_f32 path (splitD >= 2): the whole row tile (rowFactor * d) is converted to a
     // float UB copy before the packed gather, so reserve that buffer in the budget. Only reserve it
     // when the kernel can actually pick that path (same alignment rule as the kernel): the y store
     // offsets stay 32B aligned only when rowsPerIter * splitD is a multiple of blockElems.
-    if (xElemBytes_ == B16_BYTES && splitD_ >= NUM_TWO && splitD_ * B16_BYTES < BLOCK_SIZE) {
+    if (xElemSize_ == B16_BYTES && splitD_ >= GLU_SPLIT_FACTOR && splitD_ * B16_BYTES < BLOCK_SIZE) {
         const int64_t blockElems = BLOCK_SIZE / B16_BYTES;
         const int64_t maxRows = VECTOR_LANES_FP32 / splitD_;
         const int64_t alignRows = blockElems / std::gcd(splitD_, blockElems);
@@ -581,55 +582,55 @@ int64_t SituGluGroupArch35Tiling::CalcTotalSize(int64_t rowFactor, int64_t dFact
     return AddWeightSize(totalSize, rowFactor);
 }
 
-void SituGluGroupArch35Tiling::CalcDAndRowFactorTiling(int64_t rowOnceLoop, int64_t dStep)
+void SituGluGroupArch35Tiling::CalcDAndRowFactorTiling(int64_t rowsPerTile, int64_t dStep)
 {
-    rowFactor_ = rowOnceLoop;
-    if (CalcTotalSize(rowOnceLoop, splitD_) <= static_cast<int64_t>(ubSize_)) {
+    rowFactor_ = rowsPerTile;
+    if (CalcTotalSize(rowsPerTile, splitD_) <= static_cast<int64_t>(ubSize_)) {
         SetFullDTiling();
     } else {
-        int64_t base = 1;
-        int64_t maxBase = CeilDiv(splitD_, dStep);
+        int64_t chunkBase = 1;
+        int64_t maxChunkBase = CeilDiv(splitD_, dStep);
         dFactor_ = dStep;
-        while (base <= maxBase) {
+        while (chunkBase <= maxChunkBase) {
             // Base * dStep stays small because the budget check below breaks the loop well before
-            // base can grow large; keep the multiply guarded so an absurd splitD_ cannot wrap.
-            int64_t tryDFactor = SaturatingMul(base, dStep);
-            if (tryDFactor > splitD_) {
-                tryDFactor = splitD_;
+            // chunkBase can grow large; keep the multiply guarded so an absurd splitD_ cannot wrap.
+            int64_t candDFactor = SaturatingMul(chunkBase, dStep);
+            if (candDFactor > splitD_) {
+                candDFactor = splitD_;
             }
-            if (CalcTotalSize(rowOnceLoop, tryDFactor) > static_cast<int64_t>(ubSize_)) {
+            if (CalcTotalSize(rowsPerTile, candDFactor) > static_cast<int64_t>(ubSize_)) {
                 break;
             }
-            dFactor_ = tryDFactor;
-            if (tryDFactor == splitD_) {
+            dFactor_ = candDFactor;
+            if (candDFactor == splitD_) {
                 break;
             }
-            if (base >= maxBase) {
+            if (chunkBase >= maxChunkBase) {
                 break;
             }
-            base++;
+            chunkBase++;
         }
         SetSplitDTiling();
     }
 
     if (dFactor_ == splitD_) {
-        int64_t lo = 1;
-        int64_t hi = rowOfFormerBlock_;
-        while (lo < hi) {
-            // Round up without (hi - lo + 1), which can overflow when hi is near INT64_MAX.
-            int64_t delta = hi - lo;
-            int64_t mid = lo + CeilDiv(delta, BISECT_HALF);
+        int64_t rowLo = 1;
+        int64_t rowHi = rowOfFormerBlock_;
+        while (rowLo < rowHi) {
+            // Round up without (rowHi - rowLo + 1), which can overflow when rowHi is near INT64_MAX.
+            int64_t delta = rowHi - rowLo;
+            int64_t mid = rowLo + CeilDiv(delta, BISECT_HALF);
             if (CalcTotalSize(mid, dFactor_) <= static_cast<int64_t>(ubSize_)) {
-                lo = mid;
+                rowLo = mid;
             } else {
-                hi = mid - 1;
+                rowHi = mid - 1;
             }
         }
-        rowFactor_ = lo;
+        rowFactor_ = rowLo;
     }
 }
 
-void SituGluGroupArch35Tiling::SetEmptyTiling()
+void SituGluGroupArch35Tiling::SetZeroWorkloadTiling()
 {
     // Zero workload: one core is launched whose row loop count is 0, so the kernel returns without
     // touching global memory. rowFactor/dFactor stay positive to keep kernel queue buffers valid.
@@ -640,17 +641,17 @@ void SituGluGroupArch35Tiling::SetEmptyTiling()
     dLoop_ = 1;
     // The kernel still allocates the gate/up/y queue buffers from rowFactor*dFactor during Init even
     // though Process returns immediately for the zero-workload case, and it also allocates the weight
-    // queue when weight is present. Cap dFactor by the UB budget left after the weight buffer so a
+    // queue when weight is present. Cap dFactor by the UB ubBudget left after the weight buffer so a
     // huge splitD can never overrun the buffer pool. AddWeightSize is used here too, keeping this
-    // path on the same budget accounting as the non-empty path.
-    int64_t budget = static_cast<int64_t>(ubSize_);
-    const int64_t weightBytes = AddWeightSize(0, rowFactor_);
-    budget = (weightBytes < budget) ? (budget - weightBytes) : 0;
-    const int64_t dPerRowBytes = DOUBLE_BUFFER * UB_BUFFER_NUM * xElemBytes_;
-    int64_t maxDFactor = budget / dPerRowBytes;
-    maxDFactor -= BLOCK_SIZE / xElemBytes_; // headroom for the per-row RoundUp alignment
-    maxDFactor = std::max(maxDFactor, static_cast<int64_t>(1));
-    dFactor_ = std::min(std::max(splitD_, static_cast<int64_t>(1)), maxDFactor);
+    // path on the same ubBudget accounting as the non-empty path.
+    int64_t ubBudget = static_cast<int64_t>(ubSize_);
+    const int64_t weightBufBytes = AddWeightSize(0, rowFactor_);
+    ubBudget = (weightBufBytes < ubBudget) ? (ubBudget - weightBufBytes) : 0;
+    const int64_t perRowBytes = DOUBLE_BUFFER * UB_BUFFER_NUM * xElemSize_;
+    int64_t maxDPerBuf = ubBudget / perRowBytes;
+    maxDPerBuf -= BLOCK_SIZE / xElemSize_; // headroom for the per-row RoundUp alignment
+    maxDPerBuf = std::max(maxDPerBuf, static_cast<int64_t>(1));
+    dFactor_ = std::min(std::max(splitD_, static_cast<int64_t>(1)), maxDPerBuf);
     tailDFactor_ = dFactor_;
     usedCoreNums_ = 1;
 }
@@ -661,14 +662,14 @@ ge::graphStatus SituGluGroupArch35Tiling::CalcOpTiling()
         return ge::GRAPH_FAILED;
     }
     if (bs_ == 0 || d_ == 0) {
-        SetEmptyTiling();
+        SetZeroWorkloadTiling();
         return ge::GRAPH_SUCCESS;
     }
     InitCoreTiling();
     // Start from one row per tile; CalcDAndRowFactorTiling grows rowFactor afterwards if it fits.
-    int64_t rowOnceLoop = 1;
-    int64_t dChunk = ASCEND950_CACHE_LINE_BYTES / xElemBytes_; // elements per cacheline
-    CalcDAndRowFactorTiling(rowOnceLoop, dChunk);
+    int64_t rowsPerTile = 1;
+    int64_t dChunk = ASCEND950_CACHE_LINE_BYTES / xElemSize_; // elements per cacheline
+    CalcDAndRowFactorTiling(rowsPerTile, dChunk);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -736,14 +737,14 @@ ge::graphStatus SituGluGroupArch35Tiling::DoTiling()
     context_->SetBlockDim((bs_ == 0 || d_ == 0) ? 1 : coreNum_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
-    workspaces[0] = workspaceSize_;
+    workspaces[0] = libApiWorkSpaceSize_;
     auto* rawTilingData = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
     tilingData_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(tilingData_.GetDataSize());
 
     OP_LOGD(context_->GetNodeName(), "SituGluGroupArch35Tiling done: blockDim:%lu, workspaceSize:%ldB.",
-            (bs_ == 0 || d_ == 0) ? 1UL : coreNum_, workspaceSize_);
+            (bs_ == 0 || d_ == 0) ? 1UL : coreNum_, libApiWorkSpaceSize_);
     return ge::GRAPH_SUCCESS;
 }
 } // namespace

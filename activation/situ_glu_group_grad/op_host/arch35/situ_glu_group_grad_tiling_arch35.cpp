@@ -146,7 +146,7 @@ public:
 
 private:
     gert::TilingContext* context_ = nullptr;
-    SituGluGroupGradTilingData tilingData_;
+    SituGluGroupGradTilingData tilingOut_;
 
 private:
     ge::graphStatus GetPlatformInfo();
@@ -163,7 +163,7 @@ private:
     void SetRowLoopTiling();
     int64_t AddWeightSize(int64_t totalSize, int64_t rowFactor) const;
     int64_t CalcTotalSize(int64_t rowFactor, int64_t dFactor) const;
-    void CalcDAndRowFactorTiling(int64_t rowOnceLoop, int64_t dStep);
+    void CalcDAndRowFactorTiling(int64_t rowTileInit, int64_t dStep);
     void SetEmptyTiling();
     void FillTilingData();
     void PrintTilingInfo();
@@ -197,9 +197,9 @@ private:
     int64_t rowFactor_ = 0;
     int64_t tailRowFactorOfFormerBlock_ = 0;
     int64_t tailRowFactorOfTailBlock_ = 0;
-    int64_t dLoop_ = 0;
+    int64_t dLoopCount_ = 0;
     int64_t dFactor_ = 0;
-    int64_t tailDFactor_ = 0;
+    int64_t lastDFactor_ = 0;
 };
 
 ge::graphStatus SituGluGroupGradArch35Tiling::Init() { return GetPlatformInfo(); }
@@ -558,15 +558,15 @@ void SituGluGroupGradArch35Tiling::InitCoreTiling()
 
 void SituGluGroupGradArch35Tiling::SetFullDTiling()
 {
-    dLoop_ = 1;
+    dLoopCount_ = 1;
     dFactor_ = splitD_;
-    tailDFactor_ = dFactor_;
+    lastDFactor_ = dFactor_;
 }
 
 void SituGluGroupGradArch35Tiling::SetSplitDTiling()
 {
-    dLoop_ = CeilDiv(splitD_, dFactor_);
-    tailDFactor_ = splitD_ % dFactor_ == 0 ? dFactor_ : splitD_ % dFactor_;
+    dLoopCount_ = CeilDiv(splitD_, dFactor_);
+    lastDFactor_ = splitD_ % dFactor_ == 0 ? dFactor_ : splitD_ % dFactor_;
 }
 
 void SituGluGroupGradArch35Tiling::SetRowLoopTiling()
@@ -606,51 +606,51 @@ int64_t SituGluGroupGradArch35Tiling::CalcTotalSize(int64_t rowFactor, int64_t d
     return AddWeightSize(totalSize, rowFactor);
 }
 
-void SituGluGroupGradArch35Tiling::CalcDAndRowFactorTiling(int64_t rowOnceLoop, int64_t dStep)
+void SituGluGroupGradArch35Tiling::CalcDAndRowFactorTiling(int64_t rowTileInit, int64_t dStep)
 {
-    rowFactor_ = rowOnceLoop;
-    if (CalcTotalSize(rowOnceLoop, splitD_) <= static_cast<int64_t>(ubSize_)) {
+    rowFactor_ = rowTileInit;
+    if (CalcTotalSize(rowTileInit, splitD_) <= static_cast<int64_t>(ubSize_)) {
         SetFullDTiling();
     } else {
-        int64_t base = 1;
-        int64_t maxBase = CeilDiv(splitD_, dStep);
+        int64_t loopBase = 1;
+        int64_t loopBaseMax = CeilDiv(splitD_, dStep);
         dFactor_ = dStep;
-        while (base <= maxBase) {
+        while (loopBase <= loopBaseMax) {
             // Base * dStep stays small because the budget check below breaks the loop well before
-            // base can grow large; keep the multiply guarded so an absurd splitD_ cannot wrap.
-            int64_t tryDFactor = SaturatingMul(base, dStep);
-            if (tryDFactor > splitD_) {
-                tryDFactor = splitD_;
+            // loopBase can grow large; keep the multiply guarded so an absurd splitD_ cannot wrap.
+            int64_t probeDFactor = SaturatingMul(loopBase, dStep);
+            if (probeDFactor > splitD_) {
+                probeDFactor = splitD_;
             }
-            if (CalcTotalSize(rowOnceLoop, tryDFactor) > static_cast<int64_t>(ubSize_)) {
+            if (CalcTotalSize(rowTileInit, probeDFactor) > static_cast<int64_t>(ubSize_)) {
                 break;
             }
-            dFactor_ = tryDFactor;
-            if (tryDFactor == splitD_) {
+            dFactor_ = probeDFactor;
+            if (probeDFactor == splitD_) {
                 break;
             }
-            if (base >= maxBase) {
+            if (loopBase >= loopBaseMax) {
                 break;
             }
-            base++;
+            loopBase++;
         }
         SetSplitDTiling();
     }
 
     if (dFactor_ == splitD_) {
-        int64_t lo = 1;
-        int64_t hi = rowOfFormerBlock_;
-        while (lo < hi) {
-            // Round up without (hi - lo + 1), which can overflow when hi is near INT64_MAX.
-            int64_t delta = hi - lo;
-            int64_t mid = lo + CeilDiv(delta, NUM_TWO);
+        int64_t lowRow = 1;
+        int64_t highRow = rowOfFormerBlock_;
+        while (lowRow < highRow) {
+            // Round up without (highRow - lowRow + 1), which can overflow when highRow is near INT64_MAX.
+            int64_t delta = highRow - lowRow;
+            int64_t mid = lowRow + CeilDiv(delta, NUM_TWO);
             if (CalcTotalSize(mid, dFactor_) <= static_cast<int64_t>(ubSize_)) {
-                lo = mid;
+                lowRow = mid;
             } else {
-                hi = mid - 1;
+                highRow = mid - 1;
             }
         }
-        rowFactor_ = lo;
+        rowFactor_ = lowRow;
     }
 
     SetRowLoopTiling();
@@ -672,7 +672,7 @@ void SituGluGroupGradArch35Tiling::SetEmptyTiling()
     tailRowFactorOfFormerBlock_ = 0;
     tailRowFactorOfTailBlock_ = 0;
     rowFactor_ = 1;
-    dLoop_ = 1;
+    dLoopCount_ = 1;
     // The kernel still allocates the grad_y/gate/up/grad_gate/grad_up queue buffers from
     // rowFactor*dFactor during Init even though Process returns immediately for the zero-workload
     // case, and it also allocates the weight queue / grad_weight accumulator when weight is present.
@@ -686,7 +686,7 @@ void SituGluGroupGradArch35Tiling::SetEmptyTiling()
     maxDFactor -= BLOCK_SIZE / xElemBytes_; // headroom for the per-row RoundUp alignment
     maxDFactor = std::max(maxDFactor, static_cast<int64_t>(1));
     dFactor_ = std::min(std::max(splitD_, static_cast<int64_t>(1)), maxDFactor);
-    tailDFactor_ = dFactor_;
+    lastDFactor_ = dFactor_;
     usedCoreNums_ = 1;
 }
 
@@ -701,40 +701,40 @@ ge::graphStatus SituGluGroupGradArch35Tiling::CalcOpTiling()
     }
     InitCoreTiling();
     // Start from one row per tile; CalcDAndRowFactorTiling grows rowFactor afterwards if it fits.
-    int64_t rowOnceLoop = 1;
+    int64_t rowTileInit = 1;
     int64_t dChunk = ASCEND950_CACHE_LINE_BYTES / xElemBytes_; // elements per cacheline
-    CalcDAndRowFactorTiling(rowOnceLoop, dChunk);
+    CalcDAndRowFactorTiling(rowTileInit, dChunk);
     return ge::GRAPH_SUCCESS;
 }
 
 void SituGluGroupGradArch35Tiling::FillTilingData()
 {
-    tilingData_.set_bs(bs_);
-    tilingData_.set_d(d_);
-    tilingData_.set_splitD(splitD_);
-    tilingData_.set_rowOfFormerBlock(rowOfFormerBlock_);
-    tilingData_.set_rowOfTailBlock(rowOfTailBlock_);
-    tilingData_.set_rowLoopOfFormerBlock(rowLoopOfFormerBlock_);
-    tilingData_.set_rowLoopOfTailBlock(rowLoopOfTailBlock_);
-    tilingData_.set_rowFactor(rowFactor_);
-    tilingData_.set_tailRowFactorOfFormerBlock(tailRowFactorOfFormerBlock_);
-    tilingData_.set_tailRowFactorOfTailBlock(tailRowFactorOfTailBlock_);
-    tilingData_.set_dLoop(dLoop_);
-    tilingData_.set_dFactor(dFactor_);
-    tilingData_.set_tailDFactor(tailDFactor_);
-    tilingData_.set_beta(beta_);
-    tilingData_.set_linearBeta(linearBeta_);
-    tilingData_.set_activateLeft(activateLeft_);
-    tilingData_.set_groupIndexElemNum(groupIndexElemNum_);
-    tilingData_.set_ubSize(ubSize_);
-    tilingData_.set_groupIndexLoop(groupIndexLoop_);
-    tilingData_.set_groupIndexFactor(groupIndexFactor_);
-    tilingData_.set_tailGroupIndexFactor(tailGroupIndexFactor_);
-    tilingData_.set_coreNum(coreNum_);
-    tilingData_.set_hasWeight(hasWeight_ ? 1 : 0);
-    tilingData_.set_hasGroupIndex(hasGroupIndex_ ? 1 : 0);
-    tilingData_.set_groupListType(groupListType_);
-    tilingData_.set_hasGradW(hasWeight_ ? 1 : 0);
+    tilingOut_.set_bs(bs_);
+    tilingOut_.set_d(d_);
+    tilingOut_.set_splitD(splitD_);
+    tilingOut_.set_rowOfFormerBlock(rowOfFormerBlock_);
+    tilingOut_.set_rowOfTailBlock(rowOfTailBlock_);
+    tilingOut_.set_rowLoopOfFormerBlock(rowLoopOfFormerBlock_);
+    tilingOut_.set_rowLoopOfTailBlock(rowLoopOfTailBlock_);
+    tilingOut_.set_rowFactor(rowFactor_);
+    tilingOut_.set_tailRowFactorOfFormerBlock(tailRowFactorOfFormerBlock_);
+    tilingOut_.set_tailRowFactorOfTailBlock(tailRowFactorOfTailBlock_);
+    tilingOut_.set_dLoop(dLoopCount_);
+    tilingOut_.set_dFactor(dFactor_);
+    tilingOut_.set_tailDFactor(lastDFactor_);
+    tilingOut_.set_beta(beta_);
+    tilingOut_.set_linearBeta(linearBeta_);
+    tilingOut_.set_activateLeft(activateLeft_);
+    tilingOut_.set_groupIndexElemNum(groupIndexElemNum_);
+    tilingOut_.set_ubSize(ubSize_);
+    tilingOut_.set_groupIndexLoop(groupIndexLoop_);
+    tilingOut_.set_groupIndexFactor(groupIndexFactor_);
+    tilingOut_.set_tailGroupIndexFactor(tailGroupIndexFactor_);
+    tilingOut_.set_coreNum(coreNum_);
+    tilingOut_.set_hasWeight(hasWeight_ ? 1 : 0);
+    tilingOut_.set_hasGroupIndex(hasGroupIndex_ ? 1 : 0);
+    tilingOut_.set_groupListType(groupListType_);
+    tilingOut_.set_hasGradW(hasWeight_ ? 1 : 0);
 }
 
 void SituGluGroupGradArch35Tiling::PrintTilingInfo()
@@ -751,7 +751,7 @@ void SituGluGroupGradArch35Tiling::PrintTilingInfo()
             rowOfFormerBlock_, rowOfTailBlock_, rowLoopOfFormerBlock_, rowLoopOfTailBlock_, rowFactor_,
             tailRowFactorOfFormerBlock_, tailRowFactorOfTailBlock_);
     OP_LOGD(context_->GetNodeName(), "SituGluGroupGradArch35Tiling dTiling: dLoop:%ld, dFactor:%ld, tailDFactor:%ld.",
-            dLoop_, dFactor_, tailDFactor_);
+            dLoopCount_, dFactor_, lastDFactor_);
     OP_LOGD(context_->GetNodeName(),
             "SituGluGroupGradArch35Tiling groupIndexTiling: groupIndexLoop:%ld, groupIndexFactor:%ld, "
             "tailGroupIndexFactor:%ld, coreNum:%lu, ubSize:%luB.",
@@ -785,8 +785,8 @@ ge::graphStatus SituGluGroupGradArch35Tiling::DoTiling()
     workspaces[0] = workspaceSize_;
     auto* rawTilingData = context_->GetRawTilingData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, rawTilingData);
-    tilingData_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
-    rawTilingData->SetDataSize(tilingData_.GetDataSize());
+    tilingOut_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tilingOut_.GetDataSize());
 
     OP_LOGD(context_->GetNodeName(), "SituGluGroupGradArch35Tiling done: blockDim:%lu, workspaceSize:%ldB.",
             hasGroupIndex_ ? coreNum_ : usedCoreNums_, workspaceSize_);

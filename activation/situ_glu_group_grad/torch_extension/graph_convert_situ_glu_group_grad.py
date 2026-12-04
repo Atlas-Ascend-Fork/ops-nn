@@ -19,11 +19,11 @@ try:
         register_fx_node_ge_converter,
     )
 
-    _TORCHAIR_AVAILABLE = True
+    _TORCHAIR_READY = True
 except ImportError:
-    _TORCHAIR_AVAILABLE = False
+    _TORCHAIR_READY = False
 
-if _TORCHAIR_AVAILABLE:
+if _TORCHAIR_READY:
 
     @register_fx_node_ge_converter(torch.ops.cann_ops_nn.situ_glu_group_grad.default)
     def convert_situ_glu_group_grad(

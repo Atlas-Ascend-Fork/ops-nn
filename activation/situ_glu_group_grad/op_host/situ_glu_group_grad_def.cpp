@@ -23,11 +23,11 @@ constexpr float DEFAULT_LINEAR_BETA = 0.0;
 // 1: group_index is a count list (the sum of its elements is the total row count).
 constexpr int64_t DEFAULT_GROUP_LIST_TYPE = 0;
 
-static const std::vector<ge::DataType> xDtype = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
+static const std::vector<ge::DataType> xDtypeList = {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16};
 static const std::vector<ge::DataType> weightDtype = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
 static const std::vector<ge::DataType> groupIndexDtype = {ge::DT_INT64, ge::DT_INT64, ge::DT_INT64};
-static const std::vector<ge::Format> xFormat = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
-static const std::vector<ge::Format> xUnknownFormat = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
+static const std::vector<ge::Format> xFormatList = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
+static const std::vector<ge::Format> xUnknownFormatList = {ge::FORMAT_ND, ge::FORMAT_ND, ge::FORMAT_ND};
 
 class SituGluGroupGrad : public OpDef {
 public:
@@ -37,34 +37,38 @@ public:
         // inputs and the (required) grad_weight output in the op prototype itself, so no A2 config is registered.
         this->Input("grad_y")
             .ParamType(REQUIRED)
-            .DataType(xDtype)
-            .Format(xFormat)
-            .UnknownShapeFormat(xUnknownFormat)
+            .DataType(xDtypeList)
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList)
             .AutoContiguous();
         this->Input("x")
             .ParamType(REQUIRED)
-            .DataType(xDtype)
-            .Format(xFormat)
-            .UnknownShapeFormat(xUnknownFormat)
+            .DataType(xDtypeList)
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList)
             .AutoContiguous();
         this->Input("weight")
             .ParamType(OPTIONAL)
             .DataType(weightDtype)
-            .Format(xFormat)
-            .UnknownShapeFormat(xUnknownFormat)
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList)
             .AutoContiguous();
         this->Input("group_index")
             .ParamType(OPTIONAL)
             .DataType(groupIndexDtype)
-            .Format(xFormat)
-            .UnknownShapeFormat(xUnknownFormat)
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList)
             .AutoContiguous();
-        this->Output("grad_x").ParamType(REQUIRED).DataType(xDtype).Format(xFormat).UnknownShapeFormat(xUnknownFormat);
+        this->Output("grad_x")
+            .ParamType(REQUIRED)
+            .DataType(xDtypeList)
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList);
         this->Output("grad_weight")
             .ParamType(REQUIRED)
             .DataType(weightDtype)
-            .Format(xFormat)
-            .UnknownShapeFormat(xUnknownFormat);
+            .Format(xFormatList)
+            .UnknownShapeFormat(xUnknownFormatList);
         this->Attr("dim").AttrType(OPTIONAL).Int(-1);
         this->Attr("beta").AttrType(OPTIONAL).Float(DEFAULT_BETA);
         this->Attr("linear_beta").AttrType(OPTIONAL).Float(DEFAULT_LINEAR_BETA);
