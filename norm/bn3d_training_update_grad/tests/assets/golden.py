@@ -91,6 +91,7 @@ available. Its __init__ parameter name (`epsilon`) and __call__ parameter names 
 
 import math
 
+from collections import OrderedDict
 import numpy as np
 import torch
 
@@ -199,8 +200,7 @@ def _per_channel_abssum(summand_f64, channel_axis):
 # testcase.input_arrays before comparison unless a dump flag is set). golden()+compare()
 # for one testcase run in the same process, golden first, so the cache is always warm.
 # ----------------------------------------------------------------------------
-_FLOOR_CACHE = {}
-_FLOOR_ORDER = []
+_FLOOR_CACHE = OrderedDict()
 _FLOOR_CACHE_MAX = 8192
 
 
@@ -213,10 +213,8 @@ def _floor_key(arr):
 
 def _stash_floor(gold_out, floor_vec):
     k = _floor_key(gold_out)
-    if k not in _FLOOR_CACHE:
-        _FLOOR_ORDER.append(k)
-        if len(_FLOOR_ORDER) > _FLOOR_CACHE_MAX:
-            _FLOOR_CACHE.pop(_FLOOR_ORDER.pop(0), None)
+    if k not in _FLOOR_CACHE and len(_FLOOR_CACHE) >= _FLOOR_CACHE_MAX:
+        _FLOOR_CACHE.popitem(last=False)
     _FLOOR_CACHE[k] = np.asarray(floor_vec, dtype=np.float64).reshape(-1)
 
 
