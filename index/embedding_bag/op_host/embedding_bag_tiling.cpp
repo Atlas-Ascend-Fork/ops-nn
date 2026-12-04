@@ -188,6 +188,7 @@ ge::graphStatus EmbeddingBagTiling::Init()
         return ge::GRAPH_FAILED;
     }
     bool includeLastOffset = *attrs->GetAttrPointer<bool>(INCLUDE_LAST_OFFSET_INDEX);
+    tilingData_.set_inclueLastOfst(static_cast<int64_t>(includeLastOffset));
     if (includeLastOffset) {
         numOffset_ -= 1;
     }
