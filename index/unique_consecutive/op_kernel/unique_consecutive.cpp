@@ -9,12 +9,11 @@
  */
 
 /*!
- * \file unique_consecutive_apt.cpp
- * \brief
+ * \file unique_consecutive.cpp
+ * \brief unique_consecutive
  */
-
-#include "./arch35/unique_consecutive_single_core_kernel.h"
-#include "./arch35/unique_consecutive_multi_core_kernel.h"
+#include "arch35/unique_consecutive_single_core_kernel.h"
+#include "arch35/unique_consecutive_multi_core_kernel.h"
 
 template <template <typename, typename, typename, bool, bool> class KERNEL_CLASS, typename ORIGIN_TYPE,
           typename INPUT_TYPE, typename DTYPE_COUNT, bool COUNT_OUT, bool ISINT64>
@@ -76,25 +75,30 @@ extern "C" __global__ __aicore__ void unique_consecutive(GM_ADDR x, GM_ADDR y, G
                                                          GM_ADDR shape_out, GM_ADDR workspace, GM_ADDR tiling)
 {
     AscendC::TPipe pipe;
-    GM_ADDR usrWorkspace = AscendC::GetUserWorkspace(workspace);
+    GM_ADDR usrWorkspace = workspace;
     GET_TILING_DATA_WITH_STRUCT(UniqueConsecutiveTilingData, tilingDataIn, tiling);
     const UniqueConsecutiveTilingData* __restrict tilingData = &tilingDataIn;
+
+    if (tilingData->useCoreNums > 1) {
+        AscendC::SetSysWorkspace(workspace);
+        usrWorkspace = AscendC::GetUserWorkspace(workspace);
+    }
 
     if (TILING_KEY_IS(11)) {
         createAndRunKernel<UniqueConsecutiveSingleCoreKerenl, DTYPE_X, DTYPE_X, DTYPE_COUNT, true, false>(
             x, y, idx, count, shape_out, workspace, tilingData, &pipe);
     } else if (TILING_KEY_IS(21)) {
         createAndRunKernel<UniqueConsecutiveMutilCoreKerenl, DTYPE_X, DTYPE_X, DTYPE_COUNT, true, false>(
-            x, y, idx, count, shape_out, workspace, tilingData, &pipe);
+            x, y, idx, count, shape_out, usrWorkspace, tilingData, &pipe);
     } else if (TILING_KEY_IS(22)) {
         createAndRunKernel<UniqueConsecutiveMutilCoreKerenl, DTYPE_X, DTYPE_X, DTYPE_COUNT, true, true>(
-            x, y, idx, count, shape_out, workspace, tilingData, &pipe);
+            x, y, idx, count, shape_out, usrWorkspace, tilingData, &pipe);
     } else if (TILING_KEY_IS(10)) {
         createAndRunKernel<UniqueConsecutiveSingleCoreKerenl, DTYPE_X, DTYPE_X, DTYPE_COUNT, false, false>(
             x, y, idx, count, shape_out, workspace, tilingData, &pipe);
     } else if (TILING_KEY_IS(20)) {
         createAndRunKernel<UniqueConsecutiveMutilCoreKerenl, DTYPE_X, DTYPE_X, DTYPE_COUNT, false, false>(
-            x, y, idx, count, shape_out, workspace, tilingData, &pipe);
+            x, y, idx, count, shape_out, usrWorkspace, tilingData, &pipe);
     } else if (TILING_KEY_IS(666)) {
         // Empty kernel
         CopyOutEmptyShape(shape_out, &pipe);

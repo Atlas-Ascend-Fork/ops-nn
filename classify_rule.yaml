@@ -1799,7 +1799,7 @@ HPTG3@ops-nn:
         - ops/ops-nn/index/unique_consecutive/op_host/arch35/
         - ops/ops-nn/index/unique_consecutive/op_host/unique_consecutive_def.cpp
         - ops/ops-nn/index/unique_consecutive/op_kernel/arch35/
-        - ops/ops-nn/index/unique_consecutive/op_kernel/unique_consecutive_apt.cpp
+        - ops/ops-nn/index/unique_consecutive/op_kernel/unique_consecutive.cpp
         - ops/ops-nn/loss/cross_entropy_loss/op_host/config/ascend950/
         - ops/ops-nn/loss/cross_entropy_loss/op_host/cross_entropy_loss_tiling_arch35.cpp
         - ops/ops-nn/loss/cross_entropy_loss/op_kernel/arch35/
