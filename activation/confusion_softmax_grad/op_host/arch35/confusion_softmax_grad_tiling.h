@@ -45,6 +45,9 @@ public:
 
 protected:
     ge::graphStatus GetShapeAttrsInfo() override;
+    // 本算子输入输出名为 grad/x/y，与父算子不同，override 以使报错指向真实参数名
+    ge::graphStatus GetAndCheckDtypes() override;
+    ge::graphStatus GetDimsAndCheckShapeValid() override;
 };
 
 } // namespace optiling

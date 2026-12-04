@@ -28,6 +28,9 @@ public:
 
 protected:
     ge::graphStatus GetAndCheckDtypes() override;
+    // 本算子输入输出名为 grad/x/y、属性名为 axis，与父算子不同，override 以使报错指向真实参数名
+    ge::graphStatus GetDimsAndCheckShapeValid() override;
+    ge::graphStatus GetAndCheckAxes() override;
 };
 
 } // namespace optiling

@@ -210,8 +210,8 @@ protected:
 
     ge::graphStatus CheckFormatValid();
     virtual ge::graphStatus GetAndCheckDtypes();
-    ge::graphStatus GetDimsAndCheckShapeValid();
-    ge::graphStatus GetAndCheckAxes();
+    virtual ge::graphStatus GetDimsAndCheckShapeValid();
+    virtual ge::graphStatus GetAndCheckAxes();
 
     std::string VectorToString(const std::vector<int64_t>& s);
     std::string VectorToString(const int64_t* s, int64_t size);
