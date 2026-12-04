@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -30,6 +30,16 @@ namespace ops {
 static const std::initializer_list<ge::DataType> OUT_TYPE_LIST = {DT_INT8, DT_HIFLOAT8, DT_FLOAT8_E5M2,
                                                                   DT_FLOAT8_E4M3FN};
 
+static bool HasZeroDim(const gert::Shape& shape)
+{
+    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
+        if (shape.GetDim(i) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool HasSecondQuantParam(const gert::InferShapeContext* context)
 {
     const gert::Shape* scale2Shape = context->GetOptionalInputShape(INPUT_SCALE2_IDX);
@@ -59,7 +69,7 @@ static ge::graphStatus InferShape4AddRmsNormQuant(gert::InferShapeContext* conte
     if (HasSecondQuantParam(context)) {
         *y2Shape = *x1Shape;
     } else {
-        *y2Shape = gert::Shape({1});
+        *y2Shape = gert::Shape({HasZeroDim(*x1Shape) ? 0 : 1});
     }
 
     OP_LOGD(context, "End to do InferShape4AddRmsNormQuant");
@@ -116,7 +126,7 @@ static ge::graphStatus InferShape4AddRmsNormQuantV2(gert::InferShapeContext* con
     if (HasSecondQuantParam(context)) {
         *y2Shape = *x1Shape;
     } else {
-        *y2Shape = gert::Shape({1});
+        *y2Shape = gert::Shape({HasZeroDim(*x1Shape) ? 0 : 1});
     }
 
     OP_LOGD(context, "End to do InferShape4AddRmsNormQuantV2");

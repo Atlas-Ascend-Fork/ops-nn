@@ -224,6 +224,7 @@ constexpr uint64_t BETA_INDEX = 7;
 constexpr uint64_t Y1_INDEX = 0;
 constexpr uint64_t Y2_INDEX = 1;
 constexpr uint64_t X_INDEX = 2;
+constexpr uint64_t RES_OUT_INDEX = 3;
 constexpr uint64_t EPS_ATTR_INDEX = 1;
 constexpr uint64_t DIV_MODE_ATTR_INDEX = 2;
 constexpr uint64_t OUTPUT_RES_ATTR_INDEX = 4;
