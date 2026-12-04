@@ -83,6 +83,7 @@ ge::graphStatus SmoothL1LossV2Tiling::SetTilingData()
             key.Reduction, key.Dtype);
     if (static_cast<int32_t>(this->reduction) < 1) {
         size_t* currentWorkspace = tilingContext->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_WITH_CONTEXT(tilingContext, currentWorkspace);
         currentWorkspace[0] = 0;
         tilingContext->SetBlockDim(tiling->baseTiling.blockNum);
     }

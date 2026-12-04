@@ -112,6 +112,7 @@ ge::graphStatus SoftMarginLossTiling::SetTilingData()
             key.Reduction, key.Dtype);
     if (this->reduction == REDUCTION_NONE) {
         size_t* currentWorkspace = tilingContext->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_WITH_CONTEXT(tilingContext, currentWorkspace);
         currentWorkspace[0] = static_cast<size_t>(ASCEND_WORKSPACE);
         tilingContext->SetBlockDim(tiling->baseTiling.blockNum);
     }

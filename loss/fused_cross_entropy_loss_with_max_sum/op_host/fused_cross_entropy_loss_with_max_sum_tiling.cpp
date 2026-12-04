@@ -168,6 +168,7 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumTiling::Init()
     tilingContext_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
 
     size_t* currentWorkSpace = tilingContext_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, currentWorkSpace);
     currentWorkSpace[0] = sysWorkspaceSize;
     return ge::GRAPH_SUCCESS;
 }
@@ -220,6 +221,7 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumTiling::TilingForMenory()
     tilingContext_->GetRawTilingData()->SetDataSize(tilingData_.GetDataSize());
 
     size_t* currentWorkSpace = tilingContext_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, currentWorkSpace);
     currentWorkSpace[0] = sysWorkspaceSize;
     return ge::GRAPH_SUCCESS;
 }
