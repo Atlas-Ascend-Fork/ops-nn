@@ -379,8 +379,8 @@ aclnnStatus aclnnConvolutionBackward(
    <tr>
    </tr>
    <tr>
-     <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-     <td rowspan="8">161002</td>
+     <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+     <td rowspan="9">161002</td>
    </tr>
    <tr>
      <td>gradOutput、input、weight的数据类型不在支持的范围之内。</td>
@@ -399,6 +399,9 @@ aclnnStatus aclnnConvolutionBackward(
    </tr>
    <tr>
      <td>不符合groups*weight的C维度=input的C维度。</td>
+   </tr>
+   <tr>
+     <td>transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度或dilation的H、W维度取值大于等于255。</td>
    </tr>
    <tr>
      <td>当前处理器不支持卷积反向传播。</td>
@@ -620,6 +623,8 @@ aclnnStatus aclnnConvolutionBackward(
     $$
         (input_{dim} + pad_{dim} \times 2) \ge ((weight_{dim}  - 1) \times dilation_{dim} + 1)
     $$
+
+- transposed=false的2D场景下，当outputMask[1]=true且gradOutput、input、weight提升后的数据类型为FLOAT32时，weight的H、W维度和dilation的H、W维度取值范围为[1,254]；取值大于等于255时，第一段接口返回ACLNN_ERR_PARAM_INVALID（161002）。
 
 由于硬件资源限制，算子在部分参数取值组合场景下会执行失败，请根据日志信息提示分析并排查问题。若无法解决，请单击[昇腾社区技术支持页面](https://www.hiascend.com/support)获取技术支持。
 
