@@ -33,7 +33,7 @@ public:
 
 protected:
     ge::graphStatus SetTilingData();
-    bool CheckIsScalar(int32_t inputIdx);
+    ge::graphStatus CheckIsScalar(int32_t inputIdx);
     ge::graphStatus CheckShape();
     ge::graphStatus CheckDtype();
     ge::graphStatus DoUpdateSlotsTiling();

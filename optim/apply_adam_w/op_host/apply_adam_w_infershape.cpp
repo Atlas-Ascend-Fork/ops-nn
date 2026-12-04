@@ -17,6 +17,7 @@
  *
  * 参考逻辑：canndev rt1.0 ApplyAdamWInferShape（var->var、m->m、v->v 逐对拷贝）。
  */
+#include "error_util.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 
@@ -24,13 +25,16 @@ using namespace ge;
 using namespace gert;
 
 namespace ops {
+constexpr const char* kInputNames[] = {"var", "m", "v"};
+constexpr const char* kOutputNames[] = {"var", "m", "v"};
+
 static ge::graphStatus CopyShapeInput2OutputInApplyAdamW(gert::InferShapeContext* context, size_t inputIdx,
                                                          size_t outputIdx)
 {
     auto inShape = context->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, inShape, kInputNames[inputIdx]);
     auto outShape = context->GetOutputShape(outputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, outShape, kOutputNames[outputIdx]);
     *outShape = *inShape;
     return ge::GRAPH_SUCCESS;
 }

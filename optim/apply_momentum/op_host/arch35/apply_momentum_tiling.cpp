@@ -26,11 +26,12 @@ using namespace ApplyMomentumOp;
 namespace optiling {
 const static std::map<int32_t, string> TENSOR_INDEX_LIST = {{1, "accum"}, {3, "grad"}};
 const static std::map<int32_t, string> SCALAR_INDEX_LIST = {{2, "lr"}, {4, "momentum"}};
+constexpr const char* K_OP_NAME = "ApplyMomentum";
 
 ge::graphStatus ApplyMomentumRegbaseTiling::CheckScalarShape(int32_t inputIdx)
 {
     auto inputShape = tilingContext_->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputShape, SCALAR_INDEX_LIST.at(inputIdx).c_str());
     auto storageShape = inputShape->GetStorageShape();
     std::string paramName = SCALAR_INDEX_LIST.at(inputIdx);
     OP_CHECK_IF((!storageShape.IsScalar() && storageShape.GetShapeSize() != 1),
@@ -44,7 +45,10 @@ ge::graphStatus ApplyMomentumRegbaseTiling::CheckScalarShape(int32_t inputIdx)
 ge::graphStatus ApplyMomentumRegbaseTiling::CheckSameShape(int32_t inputIdx, const gert::Shape& input0Shape)
 {
     auto inputShape = tilingContext_->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    // 调用方已完成必选输入判空并首报，此处仅做防御性日志，不重复上报。
+    OP_CHECK_IF(inputShape == nullptr,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing input shape of index %d", inputIdx),
+                return ge::GRAPH_FAILED);
     auto curStorageShape = inputShape->GetStorageShape();
     if (curStorageShape != input0Shape) {
         return ge::GRAPH_FAILED;
@@ -55,7 +59,10 @@ ge::graphStatus ApplyMomentumRegbaseTiling::CheckSameShape(int32_t inputIdx, con
 ge::graphStatus ApplyMomentumRegbaseTiling::CheckSameDtype(int32_t inputIdx, const ge::DataType& input0Dtype)
 {
     auto inputDesc = tilingContext_->GetInputDesc(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputDesc);
+    // 调用方已完成必选输入判空并首报，此处仅做防御性日志，不重复上报。
+    OP_CHECK_IF(inputDesc == nullptr,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing input desc of index %d", inputIdx),
+                return ge::GRAPH_FAILED);
     auto curDtype = inputDesc->GetDataType();
     if (curDtype != input0Dtype) {
         return ge::GRAPH_FAILED;
@@ -66,44 +73,52 @@ ge::graphStatus ApplyMomentumRegbaseTiling::CheckSameDtype(int32_t inputIdx, con
 ge::graphStatus ApplyMomentumRegbaseTiling::CheckShapeAndType()
 {
     auto inputShape = tilingContext_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputShape, "var");
     auto inputStorageShape = inputShape->GetStorageShape();
 
     auto inputVarDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputVarDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, inputVarDesc, "var");
     auto inputDtype = inputVarDesc->GetDataType();
     // check scalar input
     for (const auto& pair : SCALAR_INDEX_LIST) {
-        OP_CHECK_IF(
-            CheckScalarShape(pair.first) != ge::GRAPH_SUCCESS,
-            OP_LOGE_FOR_INVALID_SHAPEDIM(
-                tilingContext_->GetNodeName(), pair.second.c_str(),
-                std::to_string(tilingContext_->GetInputShape(pair.first)->GetStorageShape().GetDimNum()).c_str(), "0D"),
-            return ge::GRAPH_FAILED);
+        // 先判空再进入探针 helper：避免 helper 返回失败后消息参数解引用空指针，也保证一次故障只有一个首错。
+        const gert::StorageShape* curShape = tilingContext_->GetInputShape(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curShape, pair.second.c_str());
+        auto curDesc = tilingContext_->GetInputDesc(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curDesc, pair.second.c_str());
+        OP_CHECK_IF(CheckScalarShape(pair.first) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                           "CheckScalarShape of %s failed; propagate the lower-layer first error.",
+                                           pair.second.c_str()),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(CheckSameDtype(pair.first, inputDtype) != ge::GRAPH_SUCCESS,
                     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                         tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
                         (ge::TypeUtils::DataTypeToSerialString(inputDtype) + " and " +
-                         ge::TypeUtils::DataTypeToSerialString(tilingContext_->GetInputDesc(pair.first)->GetDataType()))
+                         ge::TypeUtils::DataTypeToSerialString(curDesc->GetDataType()))
                             .c_str(),
                         (string("The dtypes of input ") + pair.second + " and input var must be the same").c_str()),
                     return ge::GRAPH_FAILED);
     }
     // check tensor input
     for (const auto& pair : TENSOR_INDEX_LIST) {
-        OP_CHECK_IF(CheckSameShape(pair.first, inputStorageShape) != ge::GRAPH_SUCCESS,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                        tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
-                        (Ops::Base::ToString(inputStorageShape) + " and " +
-                         Ops::Base::ToString(tilingContext_->GetInputShape(pair.first)->GetStorageShape()))
-                            .c_str(),
-                        (string("The shapes of input ") + pair.second + " and input var must be the same").c_str()),
-                    return ge::GRAPH_FAILED);
+        const gert::StorageShape* curShape = tilingContext_->GetInputShape(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curShape, pair.second.c_str());
+        auto curDesc = tilingContext_->GetInputDesc(pair.first);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, curDesc, pair.second.c_str());
+        OP_CHECK_IF(
+            CheckSameShape(pair.first, inputStorageShape) != ge::GRAPH_SUCCESS,
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
+                (Ops::Base::ToString(inputStorageShape) + " and " + Ops::Base::ToString(curShape->GetStorageShape()))
+                    .c_str(),
+                (string("The shapes of input ") + pair.second + " and input var must be the same").c_str()),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF(CheckSameDtype(pair.first, inputDtype) != ge::GRAPH_SUCCESS,
                     OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                         tilingContext_->GetNodeName(), (string("var and ") + pair.second).c_str(),
                         (ge::TypeUtils::DataTypeToSerialString(inputDtype) + " and " +
-                         ge::TypeUtils::DataTypeToSerialString(tilingContext_->GetInputDesc(pair.first)->GetDataType()))
+                         ge::TypeUtils::DataTypeToSerialString(curDesc->GetDataType()))
                             .c_str(),
                         (string("The dtypes of input ") + pair.second + " and input var must be the same").c_str()),
                     return ge::GRAPH_FAILED);
@@ -114,7 +129,7 @@ ge::graphStatus ApplyMomentumRegbaseTiling::CheckShapeAndType()
 ge::graphStatus ApplyMomentumRegbaseTiling::GetAttr()
 {
     auto attrs = tilingContext_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, attrs);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, attrs, "attrs is null in GetAttr");
     const bool* useNesterovAttr = attrs->GetAttrPointer<bool>(0);
     useNesterov_ = useNesterovAttr != nullptr ? *useNesterovAttr : false;
     return ge::GRAPH_SUCCESS;
@@ -124,7 +139,7 @@ ge::graphStatus ApplyMomentumRegbaseTiling::DoElewiseTiling()
 {
     ElewiseBaseTiling eleBaseTiling(tilingContext_);
     auto varDesc = tilingContext_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, varDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext_, varDesc, "var");
     ge::DataType varDType = varDesc->GetDataType();
     ge::graphStatus ret = ge::GRAPH_FAILED;
     if (useNesterov_) {
@@ -167,14 +182,17 @@ ge::graphStatus ApplyMomentumRegbaseTiling::SetTilingData()
 {
     OP_LOGD(tilingContext_->GetNodeName(), "Enter SetTilingData");
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, currentWorkspace);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace sizes is null in SetTilingData");
     currentWorkspace[0] = 0;
     OP_LOGI(tilingContext_->GetNodeName(), "scheMode is %ld, useNesterov is %ld", tiling_->elewiseTiling.scheMode,
             useNesterovKey_);
     tilingKey_ = GET_TPL_TILING_KEY(tiling_->elewiseTiling.scheMode, useNesterovKey_);
     tilingContext_->SetTilingKey(tilingKey_);
     uint32_t blockDim = static_cast<uint32_t>(tiling_->elewiseTiling.blockNum);
-    OP_CHECK_IF(blockDim <= 0, OP_LOGE(tilingContext_, "Get blockDim failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(blockDim <= 0,
+                ReportTilingExecutionFailure(tilingContext_->GetNodeName(),
+                                             "the blockNum of elewiseTiling is not positive in SetTilingData"),
+                return ge::GRAPH_FAILED);
     tilingContext_->SetBlockDim(blockDim);
     return ge::GRAPH_SUCCESS;
 }
@@ -182,16 +200,21 @@ ge::graphStatus ApplyMomentumRegbaseTiling::SetTilingData()
 ge::graphStatus ApplyMomentumRegbaseTiling::RunTiling()
 {
     if (tilingContext_ == nullptr) {
-        OP_LOGE("ApplyMomentum", "Get nullptr while obtaining tilingContext_.");
+        return ReportTilingExecutionFailure(K_OP_NAME, "TilingContext is nullptr in RunTiling");
+    }
+    // GetAttr/CheckShapeAndType 在根因层已正式首报，本层只透传返回值，不再追加错误码。
+    if (GetAttr() != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    OP_CHECK_IF(GetAttr() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "Get attr failed."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckShapeAndType() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "Shape and dtype check failed."),
-                return ge::GRAPH_FAILED);
+    if (CheckShapeAndType() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     tiling_ = tilingContext_->GetTilingData<ApplyMomentumRegbaseTilingData>();
-    OP_CHECK_IF((tiling_ == nullptr), OP_LOGE(tilingContext_, "Get ApplyMomentumRegbaseTiling from GE context failed"),
-                return ge::GRAPH_FAILED);
-    OP_CHECK_IF(DoElewiseTiling() != ge::GRAPH_SUCCESS, OP_LOGE(tilingContext_, "elewiseBaseTiling failed"),
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, tiling_, "tiling data is null in RunTiling");
+    // ElewiseBaseTiling::DoTiling 内部已产生首错，本层仅补 PLOG 并透传，不重复上报。
+    OP_CHECK_IF(DoElewiseTiling() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(),
+                                       "DoElewiseTiling failed; propagate the lower-layer first error."),
                 return ge::GRAPH_FAILED);
     return SetTilingData();
 }

@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 #include "log/log.h"
 #include "infershape_broadcast_util.h"
 
@@ -26,23 +27,25 @@ constexpr size_t INPUT3_IDX = 3;
 constexpr size_t OUTPUT0_IDX = 0;
 constexpr size_t OUTPUT1_IDX = 1;
 constexpr size_t OUTPUT2_IDX = 2;
+constexpr const char* kInputNames[] = {"input0", "input1", "input2", "input3"};
+constexpr const char* kOutputNames[] = {"output0", "output1", "output2"};
 
 static ge::graphStatus InferShape4AdamApplyOneWithDecay(gert::InferShapeContext* context)
 {
     auto input0_shape = context->GetInputShape(INPUT0_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input0_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input0_shape, kInputNames[INPUT0_IDX]);
     auto input1_shape = context->GetInputShape(INPUT1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input1_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input1_shape, kInputNames[INPUT1_IDX]);
     auto input2_shape = context->GetInputShape(INPUT2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input2_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input2_shape, kInputNames[INPUT2_IDX]);
     auto input3_shape = context->GetInputShape(INPUT3_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input3_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input3_shape, kInputNames[INPUT3_IDX]);
     auto output0_shape = context->GetOutputShape(OUTPUT0_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output0_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output0_shape, kOutputNames[OUTPUT0_IDX]);
     auto output1_shape = context->GetOutputShape(OUTPUT1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output1_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output1_shape, kOutputNames[OUTPUT1_IDX]);
     auto output2_shape = context->GetOutputShape(OUTPUT2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, output2_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output2_shape, kOutputNames[OUTPUT2_IDX]);
 
     gert::Shape broadcast_shape;
     OP_CHECK_IF(

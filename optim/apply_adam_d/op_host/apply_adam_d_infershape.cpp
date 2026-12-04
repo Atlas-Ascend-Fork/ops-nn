@@ -13,36 +13,23 @@
  * \brief
  */
 #include "log/log.h"
+#include "error_util.h"
 #include "register/op_impl_registry.h"
 using namespace ge;
 using namespace gert;
 using namespace std;
 
 namespace ops {
-template <typename T>
-static std::string ConcatString(const T& arg)
-{
-    std::ostringstream oss;
-    oss << arg;
-    return oss.str();
-}
-
-template <typename T, typename... Ts>
-static std::string ConcatString(const T& arg, const Ts&... arg_left)
-{
-    std::ostringstream oss;
-    oss << arg;
-    oss << ConcatString(arg_left...);
-    return oss.str();
-}
+constexpr const char* kInputNames[] = {"var", "m", "v"};
+constexpr const char* kOutputNames[] = {"var", "m", "v"};
 
 ge::graphStatus CopyShapeInput2OutputWithIdxInApply(gert::InferShapeContext* context, int64_t input_idx,
                                                     int64_t output_idx)
 {
     auto in_shape = context->GetInputShape(input_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, in_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, in_shape, kInputNames[input_idx]);
     auto out_shape = context->GetOutputShape(output_idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_shape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, out_shape, kOutputNames[output_idx]);
     *out_shape = *in_shape;
     return ge::GRAPH_SUCCESS;
 }
@@ -55,13 +42,16 @@ static ge::graphStatus InferShape4ApplyAdamD(gert::InferShapeContext* context)
     constexpr size_t output_var_idx = 0;
     constexpr size_t output_m_idx = 1;
     constexpr size_t output_v_idx = 2;
-    OP_CHECK_IF(CopyShapeInput2OutputWithIdxInApply(context, input_var_idx, output_var_idx) != GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "%s", ConcatString("elewise one ", input_var_idx, " error!").c_str()),
-                return GRAPH_FAILED);
+    // 拷贝 helper 已在根因层首报，本层仅补 PLOG 并透传。
+    OP_CHECK_IF(
+        CopyShapeInput2OutputWithIdxInApply(context, input_var_idx, output_var_idx) != GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "copy var shape failed; propagate the lower-layer first error."),
+        return GRAPH_FAILED);
 
-    OP_CHECK_IF(CopyShapeInput2OutputWithIdxInApply(context, input_m_idx, output_m_idx) != GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "%s", ConcatString("elewise one ", input_m_idx, " error!").c_str()),
-                return GRAPH_FAILED);
+    OP_CHECK_IF(
+        CopyShapeInput2OutputWithIdxInApply(context, input_m_idx, output_m_idx) != GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "copy m shape failed; propagate the lower-layer first error."),
+        return GRAPH_FAILED);
 
     return CopyShapeInput2OutputWithIdxInApply(context, input_v_idx, output_v_idx);
 }
