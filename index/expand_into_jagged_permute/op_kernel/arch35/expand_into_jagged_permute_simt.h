@@ -23,6 +23,11 @@ namespace NsExpandIntoJaggedPermute {
 using namespace AscendC;
 
 constexpr uint32_t THREAD_NUM = 1024;
+// 段缓存 kernel 的线程数：段信息常驻寄存器，512 为寄存器压力与占用率的实测平衡点。
+constexpr uint32_t CACHED_SIMT_THREAD_NUM = 512;
+// 段缓存 kernel 的均段长上限：短段下散读消除收益大于连续chunk分配的warp非合并写损失；
+// 长段场景写带宽主导，交回交错分配（warp合并写）的原路径。
+constexpr int64_t CACHED_SIMT_MAX_AVG_SEGMENT_LENGTH = 512;
 constexpr int64_t INT32_LIMIT = 2147483647LL;
 constexpr uint64_t OUTPUT_FIXED_COST = 16;
 
@@ -216,6 +221,78 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void ExpandIntoJagge
 }
 
 template <typename T>
+__simt_vf__ __aicore__ __launch_bounds__(CACHED_SIMT_THREAD_NUM) inline void ExpandIntoJaggedPermuteCachedSimt(
+    int64_t segmentCount, int64_t outputSize, int64_t perCoreOutput, __gm__ T* permute, __gm__ T* inputOffsets,
+    __gm__ T* outputOffsets, __gm__ T* output)
+{
+    if (segmentCount <= 0 || outputSize <= 0 || perCoreOutput <= 0) {
+        return;
+    }
+    const uint64_t coreBegin = static_cast<uint64_t>(blockIdx.x) * static_cast<uint64_t>(perCoreOutput);
+    const uint64_t total = static_cast<uint64_t>(outputSize);
+    const uint64_t rawCoreEnd = coreBegin + static_cast<uint64_t>(perCoreOutput);
+    const uint64_t coreEnd = rawCoreEnd < total ? rawCoreEnd : total;
+    // 与同源内核一致：offsets 契约校验对每个线程生效，异常数据整体放弃处理。
+    if (coreBegin >= coreEnd || static_cast<int64_t>(inputOffsets[0]) != 0 ||
+        static_cast<int64_t>(outputOffsets[0]) != 0 ||
+        static_cast<int64_t>(outputOffsets[segmentCount]) != outputSize) {
+        return;
+    }
+    const uint64_t localTid = static_cast<uint64_t>(threadIdx.x);
+    const uint64_t threadNum = static_cast<uint64_t>(blockDim.x);
+    const uint64_t chunk = (coreEnd - coreBegin + threadNum - 1) / threadNum;
+    const uint64_t myStart = coreBegin + localTid * chunk;
+    const uint64_t rawMyEnd = myStart + chunk;
+    const uint64_t myEnd = rawMyEnd < coreEnd ? rawMyEnd : coreEnd;
+    if (myStart >= myEnd) {
+        return;
+    }
+    int64_t seg = 0;
+    {
+        int64_t low = 0;
+        int64_t high = segmentCount;
+        while (low < high) {
+            const int64_t mid = low + ((high - low) >> 1);
+            if (static_cast<int64_t>(outputOffsets[mid + 1]) <= static_cast<int64_t>(myStart)) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        seg = low;
+    }
+    // 优化核心：段信息每段加载一次并做段粒度校验，内层循环用 segEnd 做上界消除逐元素边界检查。
+    uint64_t pos = myStart;
+    while (pos < myEnd) {
+        if (seg >= segmentCount) {
+            return;
+        }
+        const int64_t segBegin = static_cast<int64_t>(outputOffsets[seg]);
+        const int64_t segEnd = static_cast<int64_t>(outputOffsets[seg + 1]);
+        // 段界契约：严格递增且覆盖当前位置；不满足即拒绝，避免 seg 越界推进后的 GM 越界读。
+        if (segBegin < 0 || segEnd <= segBegin || segEnd > outputSize || segBegin > static_cast<int64_t>(pos)) {
+            return;
+        }
+        const int64_t permuteId = static_cast<int64_t>(permute[seg]);
+        if (permuteId < 0 || permuteId >= segmentCount) {
+            return;
+        }
+        const int64_t sourceBegin = static_cast<int64_t>(inputOffsets[permuteId]);
+        const int64_t targetLength = segEnd - segBegin;
+        // 生成索引的 INT32 范围校验与同源内核同式，溢出整段拒绝而非静默截断。
+        if (sourceBegin < 0 || targetLength - 1 > INT32_LIMIT - sourceBegin) {
+            return;
+        }
+        const uint64_t limit = static_cast<uint64_t>(segEnd) < myEnd ? static_cast<uint64_t>(segEnd) : myEnd;
+        while (pos < limit) {
+            output[pos] = static_cast<T>(sourceBegin + static_cast<int64_t>(pos) - segBegin);
+            ++pos;
+        }
+        ++seg;
+    }
+}
+
+template <typename T>
 __aicore__ inline void Process(GM_ADDR permute, GM_ADDR inputOffsets, GM_ADDR outputOffsets, GM_ADDR output,
                                const ExpandIntoJaggedPermuteTilingData* tilingData)
 {
@@ -225,7 +302,12 @@ __aicore__ inline void Process(GM_ADDR permute, GM_ADDR inputOffsets, GM_ADDR ou
     auto* outputGm = reinterpret_cast<__gm__ T*>(output);
     const int64_t outputStride = tilingData->outputStride;
     if (outputStride == 1) {
-        if (ShouldUseOutputCentric(tilingData->segmentCount, tilingData->outputSize, tilingData->needCoreNum)) {
+        if (tilingData->segmentCount >= 64 &&
+            tilingData->outputSize / tilingData->segmentCount <= CACHED_SIMT_MAX_AVG_SEGMENT_LENGTH) {
+            asc_vf_call<ExpandIntoJaggedPermuteCachedSimt<T>>(dim3(CACHED_SIMT_THREAD_NUM), tilingData->segmentCount,
+                                                              tilingData->outputSize, tilingData->perCoreOutput,
+                                                              permuteGm, inputOffsetsGm, outputOffsetsGm, outputGm);
+        } else if (ShouldUseOutputCentric(tilingData->segmentCount, tilingData->outputSize, tilingData->needCoreNum)) {
             asc_vf_call<ExpandIntoJaggedPermuteOutputCentricSimt<T>>(
                 dim3(THREAD_NUM), tilingData->segmentCount, tilingData->outputSize, tilingData->perCoreOutput,
                 permuteGm, inputOffsetsGm, outputOffsetsGm, outputGm);
