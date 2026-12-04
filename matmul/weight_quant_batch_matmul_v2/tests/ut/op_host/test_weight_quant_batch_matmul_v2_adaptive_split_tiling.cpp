@@ -58,7 +58,7 @@ static void SplitStr2Vec(const string& input, const string& delimiter, vector<st
     }
 }
 
-static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& param)
+static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& param, uint32_t npuArch = 3510)
 {
     std::cout << "run case " << param.caseName << std::endl;
     std::vector<string> testParam;
@@ -189,11 +189,18 @@ static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& para
     if (soc == 1) {
         aicoreSpec["cube_freq"] = "1500";
     }
+    const bool isDav92 = npuArch == 9201 || npuArch == 9202;
+    if (isDav92) {
+        aicoreSpec["ub_size"] = to_string(376U * 1024U);
+        aicoreSpec["l1_size"] = to_string(512U * 1024U);
+        aicoreSpec["l0_c_size"] = to_string(256U * 1024U);
+        intrinsics["Intrinsic_mmad"] = "s8s4";
+    }
 
     // platform info
     fe::PlatFormInfos platformInfo;
     platformInfo.Init();
-    MatmulV3CompileInfo compileInfo;
+    WeightQuantBatchMatmulV2CompileInfo compileInfo{};
 
     auto kernelHold = gert::KernelRunContextFaker()
                           .KernelIONum(2, 1)
@@ -236,7 +243,7 @@ static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& para
                       .Build();
 
     map<string, string> soc_version_infos;
-    soc_version_infos.insert(make_pair("NpuArch", "3510"));
+    soc_version_infos.insert(make_pair("NpuArch", to_string(npuArch)));
     gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
     tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
@@ -254,12 +261,63 @@ static void TestOneParamCase(const WeightQuantBatchMatmulV2TilingTestParam& para
 
     ASSERT_EQ(tilingContext->GetTilingKey(), param.tilingKey);
     ASSERT_EQ(tilingContext->GetBlockDim(), param.numBlocks);
+    if (isDav92 && antiQuantScaleDtype == xDtype) {
+        wqbmmv2_tiling::WeightQuantBatchMatmulV2ASTilingDataParams data{};
+        auto* rawData = tilingContext->GetRawTilingData();
+        ASSERT_EQ(rawData->GetDataSize(), sizeof(data));
+        std::memcpy(&data, rawData->GetData(), sizeof(data));
+        EXPECT_EQ(data.aPreloadSize, 0U);
+        EXPECT_EQ(data.hasBias, static_cast<uint32_t>(biasFlag));
+        EXPECT_EQ(data.matmulTiling.depthB1, 2U * data.matmulTiling.stepKb);
+        if (transB) {
+            EXPECT_GT(data.matmulTiling.baseN, 0U);
+            EXPECT_LE(data.matmulTiling.baseN, 128U);
+        } else {
+            const uint64_t weightTileK = static_cast<uint64_t>(data.matmulTiling.baseK) * data.matmulTiling.stepKb;
+            EXPECT_GT(weightTileK, 0U);
+            EXPECT_LE(weightTileK * 256U, 174U * 1024U / 2U);
+        }
+    }
 }
 
 TEST_P(TestWeightQuantBatchMatmulV2AdaptiveSplitTiling, generalTest)
 {
     WeightQuantBatchMatmulV2TilingTestParam param = GetParam();
     TestOneParamCase(param);
+}
+
+TEST(WeightQuantBatchMatmulV2Dav9201Blaze, NnInt8WithOffsetAndFp32Bias)
+{
+    for (uint32_t arch : {9201U, 9202U}) {
+        SCOPED_TRACE(arch);
+        TestOneParamCase({"NnInt8WithOffsetAndFp32Bias_17_1025_257_1_0_0_1_0_0_-1_BF16_INT8_BF16_UINT64_BF16_64_64_0_0",
+                          2, 21508730886UL},
+                         arch);
+    }
+}
+
+TEST(WeightQuantBatchMatmulV2Dav9201Blaze, NtHifloat8WithBias)
+{
+    for (uint32_t arch : {9201U, 9202U}) {
+        SCOPED_TRACE(arch);
+        TestOneParamCase({"NtHifloat8WithBias_18_160_64_0_0_0_1_0_1_-1_FLOAT16_HIF8_FLOAT16_UINT64_FLOAT16_64_64_0_0",
+                          1, 42217478UL},
+                         arch);
+    }
+}
+
+TEST(WeightQuantBatchMatmulV2Dav9201Blaze, NtE4m3fnWithTail)
+{
+    TestOneParamCase(
+        {"NtE4m3fnWithTail_17_1025_257_0_0_0_0_0_1_-1_FLOAT16_FP8E4M3_FLOAT16_UINT64_FLOAT16_64_64_0_0", 5, 42217478UL},
+        9201);
+}
+
+TEST(WeightQuantBatchMatmulV2Dav9201Blaze, PackedE4m3fnKeepsAsw)
+{
+    TestOneParamCase(
+        {"PackedE4m3fnKeepsAsw_17_96_64_0_0_0_0_0_0_-1_FLOAT16_FP8E4M3_UINT64_UINT64_FLOAT16_64_64_0_0", 4, 33571334UL},
+        9201);
 }
 
 // format: m k n antiQuantOffsetExistFlag quantScaleExistFlag quantOffsetExistFlag biasFlag transA transB group Xdtype
@@ -321,90 +379,6 @@ static WeightQuantBatchMatmulV2TilingTestParam casesParams[] = {
 };
 
 INSTANTIATE_TEST_CASE_P(MM, TestWeightQuantBatchMatmulV2AdaptiveSplitTiling, testing::ValuesIn(casesParams));
-
-// Test with Ascend910_55 soc version to cover SetAttrs and ASCEND910_55-specific branches
-TEST_F(TestWeightQuantBatchMatmulV2AdaptiveSplitTiling, ascend910_55_SetAttrs)
-{
-    int64_t m = 128;
-    int64_t k = 1024;
-    int64_t n = 4096;
-    ge::DataType xDtype = ge::DT_FLOAT16;
-    ge::DataType weightDtype = ge::DT_INT4;
-    ge::DataType yDtype = ge::DT_FLOAT16;
-    ge::DataType biasDtype = ge::DT_FLOAT16;
-
-    gert::StorageShape xShape({m, k}, {m, k});
-    gert::StorageShape weigthShape({n, k}, {n, k});
-    gert::StorageShape antiQuantScaleShape({1}, {1});
-    gert::StorageShape outputShape({m, n}, {m, n});
-
-    string compileInfoStr = R"({
-         "hardware_info": {"BT_SIZE": 1024, "load3d_constraints": "0",
-                           "Intrinsic_fix_pipe_l0c2out": true, "Intrinsic_data_move_l12ub": true,
-                           "Intrinsic_data_move_l12bt": true,
-                           "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
-                           "UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032,
-                           "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 32,
-                           "cube_core_cnt": 32, "vector_core_cnt": 64, "core_type_list": "CubeCore,VectorCore"}
-                            })";
-
-    map<string, string> socInfos;
-    map<string, string> aicoreSpec;
-    map<string, string> intrinsics;
-    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
-    aicoreSpec["cube_freq"] = "1800";
-
-    fe::PlatFormInfos platformInfo;
-    platformInfo.Init();
-    MatmulV3CompileInfo compileInfo;
-
-    auto kernelHold = gert::KernelRunContextFaker()
-                          .KernelIONum(2, 1)
-                          .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platformInfo)})
-                          .Outputs({&compileInfo})
-                          .Build();
-
-    std::string opType("WeightQuantBatchMatmulV2");
-    auto rawTilingData = gert::TilingData::CreateCap(4096);
-    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
-    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
-
-    auto holder = gert::TilingContextFaker()
-                      .NodeIoNum(7, 1)
-                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
-                      .InputShapes({&xShape, &weigthShape, &antiQuantScaleShape, nullptr, nullptr, nullptr, nullptr})
-                      .OutputShapes({&outputShape})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, weightDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"transpose_x", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"transpose_weight", Ops::NN::AnyValue::CreateFrom<bool>(true)},
-                                  {"group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
-                      .TilingData(rawTilingData.get())
-                      .Workspace(workspace)
-                      .SetOpType(opType)
-                      .Build();
-
-    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
-    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
-    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
-    map<string, string> soc_version_infos;
-    soc_version_infos.insert(make_pair("Short_SoC_version", "Ascend910_55"));
-    soc_version_infos.insert(make_pair("NpuArch", "3510"));
-    tilingContext->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
-    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
-    ASSERT_EQ(tilingParseFunc(kernelHold.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
-
-    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
-    ASSERT_NE(tilingFunc, nullptr);
-    tilingFunc(tilingContext);
-}
 
 TEST_F(TestWeightQuantBatchMatmulV2AdaptiveSplitTiling, a16w4_nz_large_m_not_full_load_a)
 {

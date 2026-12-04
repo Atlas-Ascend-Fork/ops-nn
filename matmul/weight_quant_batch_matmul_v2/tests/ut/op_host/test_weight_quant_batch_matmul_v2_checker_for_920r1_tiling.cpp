@@ -532,6 +532,21 @@ vector<CheckerCase> BuildCheckerCases()
         add("antiq_scale_3d_w8_fail", false, c);
     }
     {
+        auto c = fp8NdPerChannel();
+        c.scaleDtype = ge::DT_FLOAT16;
+        c.scaleLayout = ScaleLayout::PER_TENSOR;
+        add("antiq_e4m3fn_nd_fp16_scalar_with_multiple_channels_fail", false, c);
+        c.n = 1;
+        add("antiq_e4m3fn_nd_fp16_scalar_with_single_channel_ok", true, c);
+    }
+    {
+        auto c = hif8NdPerChannel();
+        c.scaleLayout = ScaleLayout::PER_TENSOR;
+        add("antiq_hifloat8_nd_fp16_scalar_with_multiple_channels_fail", false, c);
+        c.n = 1;
+        add("antiq_hifloat8_nd_fp16_scalar_with_single_channel_ok", true, c);
+    }
+    {
         auto c = mxFp4();
         c.scaleShapeOverride = {1, 128};
         add("antiq_mxfp4_scale_2d_fail", false, c);
@@ -946,6 +961,13 @@ vector<CheckerCase> BuildCheckerCases()
         c.hasBias = true;
         c.biasDtype = ge::DT_FLOAT16;
         add("bias_dtype_x_bf16_fp8_bias_fp16_fail", false, c);
+    }
+    {
+        auto c = bf16(hif8NdPerChannel());
+        c.scaleDtype = ge::DT_BF16;
+        c.hasBias = true;
+        c.biasDtype = ge::DT_FLOAT;
+        add("bias_dtype_x_bf16_hifloat8_bias_fp32_fail", false, c);
     }
     {
         auto c = bf16(mxFp4());

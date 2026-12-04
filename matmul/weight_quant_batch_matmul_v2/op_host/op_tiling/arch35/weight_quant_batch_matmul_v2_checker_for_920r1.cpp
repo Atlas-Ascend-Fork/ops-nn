@@ -76,6 +76,7 @@ bool CheckBiasDtype(gert::TilingContext* context, WeightQuantBatchMatmulInfo inp
     bool isA16Fp4 = inputParams.bDtype == ge::DT_FLOAT4_E2M1 && !isA16MxFp4;
     bool isA16S8 = inputParams.bDtype == ge::DT_INT8;
     bool isA16Fp8 = inputParams.bDtype == ge::DT_FLOAT8_E4M3FN;
+    bool isA16HiF8 = inputParams.bDtype == ge::DT_HIFLOAT8;
 
     auto biasDesc = context->GetOptionalInputDesc(BIAS_INDEX);
     if (biasDesc == nullptr) {
@@ -96,12 +97,12 @@ bool CheckBiasDtype(gert::TilingContext* context, WeightQuantBatchMatmulInfo inp
                                                               "INT4 or INT8, the dtype of bias must be BF16 or FLOAT"),
                         return false);
     }
-    if (isA16Fp4 || isA16Fp8 || isA16MxFp4 || isA16HiF4) {
+    if (isA16Fp4 || isA16Fp8 || isA16MxFp4 || isA16HiF4 || isA16HiF8) {
         OP_TILING_CHECK(inputParams.aDtype == ge::DT_BF16 && biasDtype != ge::DT_BF16,
                         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                             inputParams.opName, "bias", ge::TypeUtils::DataTypeToSerialString(biasDtype).c_str(),
-                            "When the dtype of x is BF16 and the dtype of weight is FLOAT4_E2M1, FLOAT8_E4M3FN or "
-                            "HIFLOAT4, the dtype of bias must be BF16"),
+                            "When the dtype of x is BF16 and the dtype of weight is FLOAT4_E2M1, FLOAT8_E4M3FN, "
+                            "HIFLOAT4 or HIFLOAT8, the dtype of bias must be BF16"),
                         return false);
     }
 
@@ -142,18 +143,22 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckDtype()
             return false);
     } else if (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
                inputParams_.antiQuantType == QuantType::PER_TENSOR) {
+        // 这里FLOAT8_E4M3FN是支持antiquantScale是UINT64的，避免误伤
         bool w8Nd = inputParams_.bFormat == ge::Format::FORMAT_ND &&
-                    (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8);
+                    (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8 ||
+                     (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
+                      inputParams_.antiQuantScaleDtype != ge::DT_UINT64));
         bool w4Nz = inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && inputParams_.bDtype == ge::DT_INT4 &&
                     !inputParams_.transB;
         if (w4Nz || w8Nd) {
-            OP_TILING_CHECK(inputParams_.antiQuantScaleDtype != inputParams_.aDtype,
-                            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                                inputParams_.opName, "antiquantScale",
-                                ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(),
-                                "When the dtype of weight is INT8 or HIFLOAT8 with ND format, or INT4 with "
-                                "non-transposed NZ format, the dtype of antiquantScale must equal the dtype of x"),
-                            return false);
+            OP_TILING_CHECK(
+                inputParams_.antiQuantScaleDtype != inputParams_.aDtype,
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    inputParams_.opName, "antiquantScale",
+                    ge::TypeUtils::DataTypeToSerialString(inputParams_.antiQuantScaleDtype).c_str(),
+                    "When the dtype of weight is INT8, HIFLOAT8 or FLOAT8_E4M3FN with ND format, or INT4 with "
+                    "non-transposed NZ format, the dtype of antiquantScale must equal the dtype of x"),
+                return false);
         } else {
             OP_TILING_CHECK(
                 inputParams_.antiQuantScaleDtype != ge::DT_UINT64,
@@ -629,6 +634,14 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::St
         }
     } else {
         // PerTensor 量化
+        OP_TILING_CHECK(
+            (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN || inputParams_.bDtype == ge::DT_HIFLOAT8) &&
+                inputParams_.bFormat == ge::FORMAT_ND && inputParams_.groupSize == 0 &&
+                inputParams_.antiQuantScaleDtype == inputParams_.aDtype && inputParams_.nSize != 1,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "antiquantScale",
+                                                  Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).c_str(),
+                                                  "FLOAT8_E4M3FN and HIFLOAT8 weights only support perchannel"),
+            return false);
         inputParams_.antiQuantType = QuantType::PER_TENSOR;
     }
 
@@ -664,9 +677,11 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
             return false);
     }
 
-    // A16W8 仅支持 n 和 k 对 32 对齐，A16S8ND支持非对齐
+    // E4M3FN ND 使用与 x 同类型的按张量或按通道 scale 时，允许 K/N 非 32 对齐。
     if ((inputParams_.bDtype == ge::DT_INT8 && inputParams_.bFormat != ge::Format::FORMAT_ND) ||
-        inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN) {
+        (inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN &&
+         (inputParams_.bFormat != ge::FORMAT_ND || inputParams_.groupSize != 0 ||
+          inputParams_.antiQuantScaleDtype != inputParams_.aDtype))) {
         OP_TILING_CHECK(
             // 32 对齐
             inputParams_.nSize % 32 != 0 || inputParams_.kSize % 32 != 0,
@@ -682,7 +697,8 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
     bool w4NzNoTrans = inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && inputParams_.bDtype == ge::DT_INT4 &&
                        !inputParams_.transB;
     if ((inputParams_.bFormat == ge::Format::FORMAT_ND &&
-         (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN) &&
+         (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN ||
+          inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_HIFLOAT8) &&
          (inputParams_.antiQuantType == QuantType::PER_CHANNEL ||
           inputParams_.antiQuantType == QuantType::PER_TENSOR)) ||
         isA16W4C016PerG_ || (inputParams_.bDtype == ge::DT_INT8 && isNZC016_) || w4NzNoTrans) {

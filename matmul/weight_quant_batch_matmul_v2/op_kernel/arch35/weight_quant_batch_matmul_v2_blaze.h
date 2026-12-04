@@ -26,7 +26,11 @@ __aicore__ inline void InvokeBlazeB8Kernel(GM_ADDR x, GM_ADDR weight, GM_ADDR an
                                            GM_ADDR quantScale, GM_ADDR quantOffset, GM_ADDR bias, GM_ADDR y,
                                            GM_ADDR workspace, GM_ADDR tiling)
 {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
+#else
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
+#endif
     namespace Te = AscendC::Te;
 
     static constexpr bool X_SUPPORTED = AscendC::IsSameType<DTYPE_X, half>::value ||
@@ -51,7 +55,11 @@ __aicore__ inline void InvokeBlazeB8Kernel(GM_ADDR x, GM_ADDR weight, GM_ADDR an
     static_assert(!TransA, "Blaze B8 supports only TransA=false");
     static_assert(!IsWeightNz, "Blaze B8 supports only ND weight");
 
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    static constexpr uint64_t AIV_PER_AIC = 1;
+#else
     static constexpr uint64_t AIV_PER_AIC = 2;
+#endif
     static constexpr uint32_t DOUBLE_BUFFER_COUNT = 2;
     static constexpr uint32_t QUADRUPLE_BUFFER_COUNT = 4;
     // Physical UB row pitches in bytes for 8-bit weight inputs.

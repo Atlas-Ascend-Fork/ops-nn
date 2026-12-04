@@ -30,6 +30,7 @@ public:
         }
     };
     ~WeightQuantBatchMatmulV2TilingAS() override = default;
+    static bool Is920xA16W8Candidate(const gert::TilingContext* context);
 
 protected:
     std::unique_ptr<wqbmmv2_tiling::WeightQuantBatchMatmulV2ASTilingDataParams> tilingData_;
@@ -56,6 +57,7 @@ private:
     OptimizationAlgorithmSubCategory algorithmSubCategory_ = OptimizationAlgorithmSubCategory::N_FIRST_TAIL_RESPLIT;
     Mte2Configuration mte2Config_ = Mte2Configuration::MTE2_INNER_SIZE_512_BUF_NUM_2;
     uint64_t l1NMaxSize_ = 0;
+    bool isDav92_ = false;
     bool weightMxFp4Flag_ = false;
     bool weightInt4Flag_ = false;
     bool nzSceneFlag_ = false;
@@ -64,7 +66,6 @@ private:
     bool CheckWeightMicroscalingFp4Scene() const;
     void ComputeCubeTiling(bool highPerfFlag);
     void ComputeCubeSplit(bool highPerfFlag);
-    void SetAttrs();
     void ComputeHighPerfSceneCubeSplit();
     void ComputeBasicTiling();
     void ComputeTailResplitTiling();

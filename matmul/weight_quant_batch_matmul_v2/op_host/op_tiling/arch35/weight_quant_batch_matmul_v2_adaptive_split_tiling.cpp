@@ -84,8 +84,38 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingAS::PostTiling()
     return ge::GRAPH_SUCCESS;
 }
 
+bool WeightQuantBatchMatmulV2TilingAS::Is920xA16W8Candidate(const gert::TilingContext* context)
+{
+    const auto* weight = context->GetInputDesc(1);
+    const auto* antiquantScaleDesc = context->GetInputDesc(2);
+    if (weight == nullptr || antiquantScaleDesc == nullptr || GetInputStorageFormat(context, 1) != ge::FORMAT_ND) {
+        return false;
+    }
+
+    const auto* attrs = context->GetAttrs();
+    const auto* groupSize = attrs != nullptr && attrs->GetAttrNum() > 2 ? attrs->GetAttrPointer<int64_t>(2) : nullptr;
+    if (groupSize != nullptr && *groupSize != 0) {
+        return false;
+    }
+
+    const auto weightDtype = weight->GetDataType();
+    const bool isSupportedWeightDtype = weightDtype == ge::DT_INT8 || weightDtype == ge::DT_FLOAT8_E4M3FN ||
+                                        weightDtype == ge::DT_HIFLOAT8;
+    return isSupportedWeightDtype && antiquantScaleDesc->GetDataType() == context->GetInputDesc(0)->GetDataType() &&
+           context->GetOutputShape(0)->GetStorageShape().GetShapeSize() > 0;
+}
+
 bool WeightQuantBatchMatmulV2TilingAS::IsCapable()
 {
+    auto platformInfoPtr = context_->GetPlatformInfo();
+    isDav92_ = platformInfoPtr != nullptr && isNpuArch92(PlatformAscendC(platformInfoPtr).GetCurNpuArch());
+    if (isDav92_) {
+        const bool capable = Is920xA16W8Candidate(context_);
+        if (capable) {
+            OP_LOGI(opName_, "DAV_9201/DAV_9202 B8 ND uses Blaze adaptive split tiling");
+        }
+        return capable;
+    }
     OP_TILING_CHECK(matmulInfoPtr_->antiQuantScaleDtype == ge::DT_UINT64,
                     OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                         opName_, "antiQuantScaleDtype",
@@ -148,13 +178,8 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingAS::DoOpTiling()
 {
     OP_TILING_CHECK(InstantiateTilingData() == ge::GRAPH_FAILED,
                     OP_LOGE(opName_, "unable to get pointer of tiling data"), return ge::GRAPH_FAILED);
-    if (compileInfoPtr_->socVersion != SocVersion::ASCEND910_55) {
-        // dav3510上默认给L1的n轴大小为256
-        l1NMaxSize_ = 256UL;
-    } else {
-        // 910_55上默认给L1的n轴大小转置情况下为128，非转置情况下为256
-        l1NMaxSize_ = matmulInfoPtr_->transB ? 128UL : 256UL;
-    }
+    // dav9201/9202上默认给L1的n轴大小转置情况下为128，其余情况下为256
+    l1NMaxSize_ = isDav92_ && matmulInfoPtr_->transB ? 128UL : 256UL;
     tilingData_->mSize = matmulInfoPtr_->mSize;
     tilingData_->kSize = matmulInfoPtr_->kSize;
     tilingData_->nSize = matmulInfoPtr_->nSize;
@@ -165,14 +190,10 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingAS::DoOpTiling()
     nzSceneFlag_ = matmulInfoPtr_->bFormat == ge::FORMAT_FRACTAL_NZ && !matmulInfoPtr_->transB;
     bool highPerfFlag = CheckHighPerfScene();
     ComputeCubeTiling(highPerfFlag);
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
-        ComputeBasicTiling();
+    if (highPerfFlag) {
+        ComputeTailResplitTiling();
     } else {
-        if (highPerfFlag) {
-            ComputeTailResplitTiling();
-        } else {
-            ComputeBasicTiling();
-        }
+        ComputeBasicTiling();
     }
 
     if (highPerfFlag) {
@@ -192,23 +213,7 @@ void WeightQuantBatchMatmulV2TilingAS::ComputeCubeTiling(bool highPerfFlag)
 {
     SetDefaultMatmulTiling();
     ComputeCubeSplit(highPerfFlag);
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
-        SetAttrs();
-    }
     OptimizeMatmulTiling();
-}
-
-void WeightQuantBatchMatmulV2TilingAS::SetAttrs()
-{
-    // 910_55的tiling分核属性设置
-    uint64_t mainBlockL1SizeDefault = l1NMaxSize_;
-    uint64_t mainBlockCountDefault = ops::CeilDiv(matmulInfoPtr_->nSize, mainBlockL1SizeDefault);
-    uint64_t cubeNumBlocksMMax = ops::CeilDiv(static_cast<uint64_t>(matmulInfoPtr_->mSize),
-                                              static_cast<uint64_t>(M_MAX_SIZE));
-    tilingData_->cubeNumBlocksN = static_cast<uint32_t>(
-        std::min(static_cast<uint64_t>(compileInfoPtr_->aicNum), mainBlockCountDefault));
-    tilingData_->cubeNumBlocksM = static_cast<uint32_t>(
-        std::min(cubeNumBlocksMMax, static_cast<uint64_t>(compileInfoPtr_->aicNum / tilingData_->cubeNumBlocksN)));
 }
 
 void WeightQuantBatchMatmulV2TilingAS::SetDefaultMatmulTiling()
@@ -229,11 +234,9 @@ void WeightQuantBatchMatmulV2TilingAS::SetDefaultMatmulTiling()
     tilingData_->matmulTiling.baseN = tilingData_->matmulTiling.singleCoreN;
     tilingData_->matmulTiling.baseK = (compileInfoPtr_->l0aSize >> 1) / GetSizeByDataType(matmulInfoPtr_->aDtype) /
                                       tilingData_->matmulTiling.singleCoreN;
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55 && matmulInfoPtr_->transB) {
-        tilingData_->matmulTiling
-            .baseK = (compileInfoPtr_->l0aSize >> 1) / GetSizeByDataType(matmulInfoPtr_->aDtype) /
-                     // 910_55上转置情况下singleCoreN为128，会导致算出的baseK增大为128，超L0A，故此处baseK除以2缩小为64
-                     tilingData_->matmulTiling.singleCoreN / 2;
+    if (isDav92_ && matmulInfoPtr_->transB) {
+        // NT 的 N 上限减半，保持按原 N 上限计算的初始 baseK。
+        tilingData_->matmulTiling.baseK /= NUM_TWO;
     }
     tilingData_->matmulTiling.dbL0A = DOUBLE_BUFFER_NUM;
     tilingData_->matmulTiling.dbL0B = DOUBLE_BUFFER_NUM;
@@ -363,10 +366,11 @@ void WeightQuantBatchMatmulV2TilingAS::ComputeHighPerfSceneCubeSplit()
 
 void WeightQuantBatchMatmulV2TilingAS::EnlargeBaseK(uint64_t l0aMaxBaseK)
 {
-    // 910_55不走basek放大的优化方案
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
+    if (isDav92_) {
+        // 保留初始 baseK 和步长对应的 256 个 L1 K 元素。
         return;
     }
+
     // 根据理论需要处理的N推算L0B上K的最大值
     uint64_t l0bMaxBaseK = (compileInfoPtr_->l0bSize >> 1) / GetSizeByDataType(matmulInfoPtr_->aDtype) /
                            tilingData_->matmulTiling.singleCoreN / BLOCK_CUBE * BLOCK_CUBE;
@@ -533,15 +537,18 @@ void WeightQuantBatchMatmulV2TilingAS::OptimizeMatmulTilingInA16W4Nz()
  */
 bool WeightQuantBatchMatmulV2TilingAS::CheckHighPerfScene() const
 {
-    bool a16w8w4NdHighPerfScene = matmulInfoPtr_->transB && matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL;
+    if (isDav92_) {
+        return false;
+    }
 
-    bool a16MxFp4NdHighPerfScene = weightMxFp4Flag_ && matmulInfoPtr_->transB &&
-                                   matmulInfoPtr_->bFormat != ge::FORMAT_FRACTAL_NZ;
+    const bool a16w8w4NdHighPerfScene = matmulInfoPtr_->transB &&
+                                        matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL;
+    const bool a16MxFp4NdHighPerfScene = weightMxFp4Flag_ && matmulInfoPtr_->transB &&
+                                         matmulInfoPtr_->bFormat != ge::FORMAT_FRACTAL_NZ;
 
-    bool transACDtypeRestriction = !matmulInfoPtr_->transA && matmulInfoPtr_->cDtype != ge::DT_INT8;
+    const bool transACDtypeRestriction = !matmulInfoPtr_->transA && matmulInfoPtr_->cDtype != ge::DT_INT8;
 
-    if (compileInfoPtr_->socVersion != SocVersion::ASCEND910_55 && transACDtypeRestriction &&
-        (a16w8w4NdHighPerfScene || a16MxFp4NdHighPerfScene || IsWeight4Nz())) {
+    if (transACDtypeRestriction && (a16w8w4NdHighPerfScene || a16MxFp4NdHighPerfScene || IsWeight4Nz())) {
         OP_LOGD(opName_, "current shape match Adaptive tiling high perf scene.");
         return true;
     }
@@ -568,7 +575,6 @@ void WeightQuantBatchMatmulV2TilingAS::ComputeTailResplitTiling()
     // step 2. 判定内轴(k)的核内切分规则
     SetInnerSize();
 
-    // step 3. 重计算baseN baseK
     RecalculateBaseBlockSize();
 }
 
@@ -831,7 +837,7 @@ void WeightQuantBatchMatmulV2TilingAS::SetPreLoad()
 void WeightQuantBatchMatmulV2TilingAS::ComputeBasicTiling()
 {
     algorithmSubCategory_ = OptimizationAlgorithmSubCategory::N_FIRST_BASIC_BLOCK;
-    if (matmulInfoPtr_->transB && compileInfoPtr_->socVersion != SocVersion::ASCEND910_55) {
+    if (matmulInfoPtr_->transB) {
         // step 1. n方向做尾块重切分
         ResplitTail();
 
@@ -852,24 +858,15 @@ void WeightQuantBatchMatmulV2TilingAS::ComputeBasicTiling()
         tilingData_->secondTailBlockCount = 0;
 
         // step 2. 判定内轴(k)的核内切分规则
-        if (compileInfoPtr_->socVersion != SocVersion::ASCEND910_55) {
-            mte2Config_ = Mte2Configuration::MTE2_INNER_SIZE_256_BUF_NUM_4;
-        } else {
-            mte2Config_ = matmulInfoPtr_->transB ? Mte2Configuration::MTE2_INNER_SIZE_512_BUF_NUM_2 :
-                                                   Mte2Configuration::MTE2_INNER_SIZE_256_BUF_NUM_2;
-        }
+        mte2Config_ = isDav92_ ? Mte2Configuration::MTE2_INNER_SIZE_256_BUF_NUM_2 :
+                                 Mte2Configuration::MTE2_INNER_SIZE_256_BUF_NUM_4;
     }
 }
 
 // 5、计算TilingKey
 uint64_t WeightQuantBatchMatmulV2TilingAS::GetTilingKey() const
 {
-    uint64_t socVersionType = 1UL; // 1 means SUPPORT_L0C_TO_OUT
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
-        socVersionType = WQBMMV2_SOC_ASCEND910_55;
-    } else {
-        socVersionType = WQBMMV2_SOC_SUPPORT_L1_TO_BT_BF16;
-    }
+    const uint64_t socVersionType = isDav92_ ? WQBMMV2_SOC_DAV9201 : WQBMMV2_SOC_SUPPORT_L1_TO_BT_BF16;
     uint64_t subSocVersionType = WQBMMV2_DEFAULT;
     uint64_t antiquantScenario = WQBMMV2_DEFAULT;
     uint64_t algorithm = WQBMMV2_ALGO_VECTOR_ANTIQUANT;
@@ -879,7 +876,7 @@ uint64_t WeightQuantBatchMatmulV2TilingAS::GetTilingKey() const
     bool transA = matmulInfoPtr_->transA;
     bool transB = matmulInfoPtr_->transB;
     uint64_t antiquantType = static_cast<uint64_t>(matmulInfoPtr_->antiQuantType);
-    uint64_t quantType = static_cast<uint64_t>(matmulInfoPtr_->quantType);
+    uint64_t quantType = isDav92_ ? WQBMMV2_QUANT_TYPE_NONE : static_cast<uint64_t>(matmulInfoPtr_->quantType);
     bool hasAntiquantOffset = matmulInfoPtr_->hasAntiQuantOffset;
     bool hasBias = 0;
     bool isBiasFp32 = matmulInfoPtr_->biasDtype == ge::DT_FLOAT && matmulInfoPtr_->hasBias;
@@ -907,7 +904,12 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingAS::GetWorkspaceSize()
     return ge::GRAPH_SUCCESS;
 }
 
-REGISTER_TILING_TEMPLATE_WITH_ARCH(WeightQuantBatchMatmulV2, WeightQuantBatchMatmulV2TilingAS,
-                                   static_cast<int32_t>(Ops::Base::DAV_3510), ADAPTIVE_SPLIT_PRIORITY);
+const std::vector<int32_t> ADAPTIVE_SPLIT_ARCHS = {
+    static_cast<int32_t>(Ops::Base::DAV_3510),
+    static_cast<int32_t>(Ops::Base::DAV_9201),
+    static_cast<int32_t>(Ops::Base::DAV_9202),
+};
+REGISTER_TILING_TEMPLATE_WITH_ARCH(WeightQuantBatchMatmulV2, WeightQuantBatchMatmulV2TilingAS, ADAPTIVE_SPLIT_ARCHS,
+                                   ADAPTIVE_SPLIT_PRIORITY);
 } // namespace weight_quant_batch_matmul_v2
 } // namespace optiling

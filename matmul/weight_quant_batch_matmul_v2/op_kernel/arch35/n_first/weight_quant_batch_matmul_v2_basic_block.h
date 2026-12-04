@@ -125,9 +125,6 @@ WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleType, biasType, yType, w
     ubConsumeConfig.nWeightLowBitUbOffset = 0;
     l1ConsumeConfig.l1RealExternalLen = offsetParam.nL1Size;
 
-#if defined(__DAV_310R6__)
-    uint64_t curVecCoreMte2RealN = offsetParam.nL1Size;
-#else
     // 初值为一半的nl1
     uint64_t curVecCoreMte2RealN = offsetParam.nL1Size >> 1;
     if constexpr (wqmmConfig.weightFormat == CubeFormat::NZ) {
@@ -135,7 +132,6 @@ WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleType, biasType, yType, w
                                   CeilAlign(curVecCoreMte2RealN, static_cast<uint64_t>(BLOCK_CUBE)) :
                                   offsetParam.nL1Size;
     }
-#endif
     // 实际值需要根据vec核来确定
     ubConsumeConfig.l1RequireVfComputeRealN = GetSubBlockIdx() == 0 ? curVecCoreMte2RealN :
                                                                       offsetParam.nL1Size - curVecCoreMte2RealN;
@@ -178,14 +174,9 @@ __aicore__ inline void
 WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleType, biasType, yType, wqmmConfig,
                             vecConfig>::ComputeBasicBlockAivNdKn(const BasicBlockOffsetParam& offsetParam)
 {
-// nd-kn场景下，搬运消费比为1:1
-#if defined(__DAV_310R6__)
-    // 此时c:v为1：1, cube所需数据由一个v提供
-    uint64_t kMte2BaseSize = offsetParam.kbL1Size;
-#else
+    // nd-kn场景下，搬运消费比为1:1
     // 此时c:v为1：2, cube所需数据由两个v提供
     uint64_t kMte2BaseSize = offsetParam.kbL1Size >> 1;
-#endif
 
     UbConsumeConfig ubConsumeConfig;
     L1ConsumeConfig l1ConsumeConfig;
@@ -297,9 +288,7 @@ __aicore__ inline void
 WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleType, biasType, yType, wqmmConfig, vecConfig>::WaitAivToAic()
 {
 #ifndef __CCE_KT_TEST__
-#ifndef __DAV_310R6__
     CrossCoreWaitFlag<SYNC_MODE4, PIPE_MTE1>(SYNC_AIC_AIV_FLAG + FLAG_ID_MAX);
-#endif
     CrossCoreWaitFlag<SYNC_MODE4, PIPE_MTE1>(SYNC_AIC_AIV_FLAG);
 #endif
 }
@@ -310,9 +299,7 @@ __aicore__ inline void
 WeightQuantMatmulBasicBlock<xType, wType, antiQuantScaleType, biasType, yType, wqmmConfig, vecConfig>::SetAicToAiv()
 {
 #ifndef __CCE_KT_TEST__
-#if !defined(__DAV_310R6__)
     CrossCoreSetFlag<SYNC_MODE4, PIPE_MTE1>(SYNC_AIV_AIC_FLAG + FLAG_ID_MAX);
-#endif
     CrossCoreSetFlag<SYNC_MODE4, PIPE_MTE1>(SYNC_AIV_AIC_FLAG);
 #endif
 }

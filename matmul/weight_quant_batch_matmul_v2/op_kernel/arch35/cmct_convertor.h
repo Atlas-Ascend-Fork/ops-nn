@@ -390,11 +390,7 @@ struct ConfigBAntiquantScmc<HighBitType, ScaleType, true, bTrans, xType, wType, 
 template <uint32_t UbMte2InnerSize, uint32_t UbMte2BufNum, bool TransA, bool TransB,
           Cmct::Gemm::QuantType AntiquantType, bool HasAntiquantOffset, bool IsBiasFp32, bool IsWeightNz>
 struct ScmcKernel {
-#if defined(__DAV_310R6__)
-    static constexpr int SUB_BLOCK_NUM = 1;
-#else
     static constexpr int SUB_BLOCK_NUM = 2;
-#endif
 
     using ShapeA = typename XWeightShape<!TransA, false>::Type;
     using StrideA = typename StrideXWeight<false, !TransA>::Type;

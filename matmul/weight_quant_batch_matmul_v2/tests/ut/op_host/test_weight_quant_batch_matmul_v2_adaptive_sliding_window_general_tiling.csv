@@ -54,5 +54,5 @@ G_128_512_256_0_0_0_0_0_FLOAT16_INT8_UINT64_FLOAT16_16_16_0,0,0,0,0,-1,-1,-1,-1,
 G_1930_512_256_0_1_0_1_-1_FLOAT16_INT4_UINT64_FLOAT16_31_31_1,1,0,0,31,1,2,5,4,0,0,0
 # framework path on 9201: a16w4 per-group ND no-transB (ASWMix incapable) -> ASWGeneral selected
 FW_128_1024_256_1_1_0_0_128_FLOAT16_INT4_FLOAT16_FLOAT16_16_16_0,1,1,0,2,1,2,1,1,0,0,0
-# framework path on 9201: w8 per-channel with non-uint64 scale (ASWMix incapable) -> ASWGeneral selected
-FW_128_512_256_0_0_0_0_-1_FLOAT16_INT8_FLOAT16_FLOAT16_16_16_0,1,1,0,16,1,2,4,2,0,0,0
+# ASWGeneral white-box: the framework routes a valid B8 ND per-channel input with FP16 scale to Blaze.
+G_128_512_256_0_0_0_0_-1_FLOAT16_INT8_FLOAT16_FLOAT16_16_16_0,1,0,0,16,1,2,4,2,0,0,0

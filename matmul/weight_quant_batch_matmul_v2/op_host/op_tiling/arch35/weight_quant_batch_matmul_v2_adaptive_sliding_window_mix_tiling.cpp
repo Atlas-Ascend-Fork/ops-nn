@@ -16,6 +16,7 @@
 #include "weight_quant_batch_matmul_v2_adaptive_sliding_window_mix_tiling.h"
 #include "common/inc/op_host/op_const_def_nn.h"
 #include "matmul/common/op_host/math_util_nn.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "matmul/weight_quant_batch_matmul_v2/op_kernel/arch35/weight_quant_batch_matmul_v2_arch35_tiling_data.h"
 #include "../../../op_kernel/arch35/weight_quant_batch_matmul_v2_arch35_tiling_key.h"
@@ -979,5 +980,11 @@ uint64_t WeightQuantBatchMatmulV2TilingASWMix::GetTilingKey() const
 }
 
 REGISTER_TILING_TEMPLATE("WeightQuantBatchMatmulV2", WeightQuantBatchMatmulV2TilingASWMix, ASW_MIX_PRIORITY);
+const std::vector<int32_t> DAV_920X_ARCHS = {
+    static_cast<int32_t>(Ops::Base::DAV_9201),
+    static_cast<int32_t>(Ops::Base::DAV_9202),
+};
+REGISTER_TILING_TEMPLATE_WITH_ARCH(WeightQuantBatchMatmulV2, WeightQuantBatchMatmulV2TilingASWMix, DAV_920X_ARCHS,
+                                   ASW_MIX_PRIORITY);
 } // namespace weight_quant_batch_matmul_v2
 } // namespace optiling

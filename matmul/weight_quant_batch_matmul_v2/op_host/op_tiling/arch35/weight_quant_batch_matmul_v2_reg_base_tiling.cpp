@@ -50,10 +50,6 @@ namespace optiling {
 
 bool WeightQuantBatchMatmulV2RegBase::IsCapable()
 {
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
-        return false;
-    }
-
     if (matmulInfoPtr_->bFormat == ge::FORMAT_FRACTAL_NZ && matmulInfoPtr_->c0Size != SUPPORT_C0_SIZE) {
         OP_LOGI(opName_,
                 "the reg base template only supports c0 is 16 when weight's layout is FRACTAL_NZ, but c0 is [%lu]",
@@ -125,12 +121,7 @@ ge::graphStatus WeightQuantBatchMatmulV2RegBase::DoOpTiling()
 
 uint64_t WeightQuantBatchMatmulV2RegBase::GetTilingKey() const
 {
-    uint64_t socVersionType = 1UL; // 1 means SUPPORT_L0C_TO_OUT
-    if (compileInfoPtr_->socVersion == SocVersion::ASCEND910_55) {
-        socVersionType = WQBMMV2_SOC_ASCEND910_55;
-    } else {
-        socVersionType = WQBMMV2_SOC_SUPPORT_L1_TO_BT_BF16;
-    }
+    const uint64_t socVersionType = WQBMMV2_SOC_SUPPORT_L1_TO_BT_BF16;
     uint64_t subSocVersionType = WQBMMV2_DEFAULT;
     uint64_t antiquantScenario = WQBMMV2_DEFAULT;
     uint64_t algorithm = WQBMMV2_ALGO_VECTOR_ANTIQUANT;

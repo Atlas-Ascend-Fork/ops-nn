@@ -45,8 +45,6 @@ constexpr int32_t ITERBATCH_PRIORITY = 9;
 constexpr int32_t ASW_VC_PRIORITY = 10;
 constexpr int32_t ASW_PRIORITY = 11;
 constexpr int32_t CUSTOM_DEPRECATED_PRIORITY = 11; // 注册在 TilingRegistryArch，与 ASW_PRIORITY 不冲突
-constexpr int32_t ASW_MIX_PRIORITY = 12;
-constexpr int32_t ASW_GENERAL_PRIORITY = 13;
 
 REGISTER_TILING_TEMPLATE("WeightQuantBatchMatmulV2", WeightQuantBatchMatmulV2TilingSplitK, SPLIT_K_PRIORITY);
 REGISTER_TILING_TEMPLATE("WeightQuantBatchMatmulV2", WeightQuantBatchMatmulV2TilingMsdGroup, MSD_GROUP_PRIORITY);
@@ -85,8 +83,8 @@ static ge::graphStatus WeightQuantBatchMatmulV2TilingFunc(gert::TilingContext* c
     bool supportMmadS8S4 = false;
     OP_LOGE_IF(context == nullptr, ge::GRAPH_FAILED, "WeightQuantBatchMatmulV2", "tilingContext is null");
     auto compileInfoPtr = reinterpret_cast<const WeightQuantBatchMatmulV2CompileInfo*>(context->GetCompileInfo());
+    auto platformInfoPtr = context->GetPlatformInfo();
     if (compileInfoPtr == nullptr) {
-        auto platformInfoPtr = context->GetPlatformInfo();
         OP_LOGE_IF(platformInfoPtr == nullptr, ge::GRAPH_FAILED, context->GetNodeName(), "platformInfoPtr is null");
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
         socVersion = ascendcPlatform.GetSocVersion();
@@ -97,17 +95,13 @@ static ge::graphStatus WeightQuantBatchMatmulV2TilingFunc(gert::TilingContext* c
         socVersion = compileInfoPtr->socVersion;
         supportMmadS8S4 = compileInfoPtr->supportMmadS8S4;
     }
-    auto platformInfoPtr = context->GetPlatformInfo();
-    if (platformInfoPtr != nullptr &&
-        (platform_ascendc::PlatformAscendC(platformInfoPtr).GetCurNpuArch() == Ops::Base::DAV_9201 ||
-         platform_ascendc::PlatformAscendC(platformInfoPtr).GetCurNpuArch() == Ops::Base::DAV_9202)) {
+    if (platformInfoPtr != nullptr && isNpuArch92(platform_ascendc::PlatformAscendC(platformInfoPtr).GetCurNpuArch())) {
         WeightQuantBatchMatmulV2CheckerFor920R1 wqbmmv2Checker(context);
         OP_TILING_CHECK(
             wqbmmv2Checker.Check() != ge::GRAPH_SUCCESS,
             VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(), "WeightQuantBatchMatMul para is illegal"),
             return ge::GRAPH_FAILED);
-        std::vector<int32_t> registerList = {ASW_MIX_PRIORITY, ASW_GENERAL_PRIORITY};
-        return TilingRegistry::GetInstance().DoTilingImpl(context, registerList);
+        return TilingRegistryArch::GetInstance().DoTilingImpl(context);
     } else if (socVersion != platform_ascendc::SocVersion::ASCEND310P) {
         OP_LOGI(context->GetNodeName(), "Platform support Intrinsic_fix_pipe_l0c2out");
         if (supportMmadS8S4) {
