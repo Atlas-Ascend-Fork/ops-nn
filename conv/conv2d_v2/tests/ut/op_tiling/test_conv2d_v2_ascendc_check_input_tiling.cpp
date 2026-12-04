@@ -394,6 +394,57 @@ protected:
                                         tilingData_.get(), ws_);
     }
 
+    // Build a context with independent control over which optional inputs have a
+    // descriptor and which have a shape, so that null-desc / null-shape branches can be hit.
+    gert::KernelRunContextHolder BuildFlexCtx(const std::map<int32_t, InputSpec>& inputDescs,
+                                              const std::vector<int32_t>& shapeIdx, bool dualOutput)
+    {
+        int32_t inNum = 4;
+        for (const auto& item : inputDescs) {
+            inNum = std::max(inNum, item.first + 1);
+        }
+        for (int32_t idx : shapeIdx) {
+            inNum = std::max(inNum, idx + 1);
+        }
+        uint32_t outNum = dualOutput ? 2U : 1U;
+        std::vector<uint32_t> inInst(static_cast<size_t>(inNum), 0U);
+        std::vector<gert::StorageShape*> inShapes(static_cast<size_t>(inNum), nullptr);
+        std::vector<uint32_t> outInst(outNum, 1U);
+        std::vector<gert::StorageShape*> outShapes(outNum, &output_);
+        for (const auto& item : inputDescs) {
+            inInst[static_cast<size_t>(item.first)] = 1U;
+        }
+        for (int32_t idx : shapeIdx) {
+            inShapes[static_cast<size_t>(idx)] = &fmap_;
+        }
+        gert::TilingContextFaker faker;
+        faker.SetOpType("Conv2DV2")
+            .NodeIoNum(static_cast<size_t>(inNum), static_cast<size_t>(outNum))
+            .IrInstanceNum(inInst, outInst)
+            .InputShapes(inShapes)
+            .OutputShapes(outShapes)
+            .CompileInfo(&compile_info_)
+            .PlatformInfo(reinterpret_cast<char*>(&platform_info_));
+        for (const auto& item : inputDescs) {
+            faker.NodeInputTd(item.first, item.second.dtype, item.second.format, item.second.format);
+        }
+        for (uint32_t i = 0; i < outNum; ++i) {
+            faker.NodeOutputTd(static_cast<int32_t>(i), ge::DT_FLOAT16, ge::FORMAT_NCHW, ge::FORMAT_NCHW);
+        }
+        std::vector<int64_t> strides = {1, 1, 1, 1};
+        std::vector<int64_t> pads = {0, 0, 0, 0};
+        std::vector<int64_t> dilations = {1, 1, 1, 1};
+        faker.NodeAttrs({{"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(strides)},
+                         {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(pads)},
+                         {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(dilations)},
+                         {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+                         {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")},
+                         {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                         {"pad_mode", Ops::NN::AnyValue::CreateFrom<std::string>("SPECIFIC")},
+                         {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)}});
+        return faker.TilingData(tilingData_.get()).Workspace(ws_).Build();
+    }
+
     optiling::conv_ops_tiling::ConvTilingParseInfo compile_info_;
     fe::PlatFormInfos platform_info_;
     std::unique_ptr<uint8_t[]> tilingData_;
@@ -937,7 +988,9 @@ TEST_F(TestConv2dCheckInputDirect, params_dtype_int8_c04_fuse)
     sut.opInfo_->isCubeVectorFuse = true;
     sut.descInfo_.fMapDtype = ge::DT_INT8;
     sut.descInfo_.weightFormat = ge::FORMAT_FRACTAL_Z_C04;
+    ClearReportedErrors();
     EXPECT_EQ(sut.CheckParamsDtype(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0020", "x"));
 }
 
 TEST_F(TestConv2dCheckInputDirect, dual_output_parse_3d_rejected)
@@ -1011,4 +1064,62 @@ TEST_F(TestConv2dCheckInputDirect, arch5162_format_match_by_desc_info)
     sut.paramInfo_.paramsFormat = {ge::FORMAT_NCHW, ge::FORMAT_NCHW, ge::FORMAT_NCHW};
     sut.convBase_.ConvBaseInit(sut.shapeInfo_, sut.descInfo_, sut.flagInfo_, sut.paramInfo_, ctx);
     EXPECT_EQ(sut.CheckInputDesc(), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(TestConv2dCheckInputDirect, check_nullptr_missing_scale_desc)
+{
+    auto holder = BuildFlexCtx({{0, {ge::DT_FLOAT16, ge::FORMAT_NCHW}}, {1, {ge::DT_FLOAT16, ge::FORMAT_NCHW}}}, {0, 1},
+                               false);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
+    InitInputSut(sut, compile_info_, ctx);
+    sut.flagInfo_.quantFlag = true;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.CheckNullPtr(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0037", "scale"));
+}
+
+TEST_F(TestConv2dCheckInputDirect, check_nullptr_offset_w_present)
+{
+    auto holder = BuildFlexCtx({{0, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {1, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {3, {ge::DT_FLOAT, ge::FORMAT_ND}}},
+                               {0, 1, 3}, true);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
+    InitInputSut(sut, compile_info_, ctx);
+    sut.flagInfo_.extendConvFlag = true;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.CheckNullPtr(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0037", "offset_w"));
+}
+
+TEST_F(TestConv2dCheckInputDirect, check_nullptr_clip_value_0_present)
+{
+    auto holder = BuildFlexCtx({{0, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {1, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {6, {ge::DT_FLOAT, ge::FORMAT_ND}}},
+                               {0, 1, 6}, true);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
+    InitInputSut(sut, compile_info_, ctx);
+    sut.flagInfo_.extendConvFlag = true;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.CheckNullPtr(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0037", "clip_value0"));
+}
+
+TEST_F(TestConv2dCheckInputDirect, check_nullptr_clip_value_1_present)
+{
+    auto holder = BuildFlexCtx({{0, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {1, {ge::DT_FLOAT16, ge::FORMAT_NCHW}},
+                                {9, {ge::DT_FLOAT, ge::FORMAT_ND}}},
+                               {0, 1, 9}, true);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
+    InitInputSut(sut, compile_info_, ctx);
+    sut.flagInfo_.extendConvFlag = true;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.CheckNullPtr(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0037", "clip_value1"));
 }

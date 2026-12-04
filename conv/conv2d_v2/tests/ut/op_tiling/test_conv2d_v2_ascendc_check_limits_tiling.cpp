@@ -792,6 +792,35 @@ TEST_F(TestConv2dCheckLimitsDirect, discontinuous_instr_success)
     EXPECT_EQ(sut.CheckDisContinuousInstrLimits(), ge::GRAPH_SUCCESS);
 }
 
+TEST_F(TestConv2dCheckLimitsDirect, instr_datacopy_fmap_overflow)
+{
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx_);
+    InitLimitsSut(sut, compile_info_, ctx_);
+    sut.featureFlagInfo_ = optiling::conv_ops_tiling::ConvAscendcFeatureFlag::IS_LOAD3D_FLAG;
+    sut.descInfo_.fMapDtype = ge::DT_FLOAT;
+    sut.descInfo_.fMapFormat = ge::FORMAT_NCHW;
+    sut.shapeInfo_.hi = 1000000;
+    sut.shapeInfo_.wi = 275000;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.CheckInstructionLimits(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0009", "x"));
+}
+
+TEST_F(TestConv2dCheckLimitsDirect, getfeatureflag_discontinuous_dma_reject)
+{
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx_);
+    InitLimitsSut(sut, compile_info_, ctx_);
+    sut.flagInfo_.disContinuousFlag = true;
+    sut.shapeInfo_.kh = 511;
+    sut.shapeInfo_.kw = 1;
+    sut.attrInfo_.dilationH = 255;
+    sut.attrInfo_.dilationW = 1;
+    sut.attrInfo_.padLeft = 1;
+    ClearReportedErrors();
+    EXPECT_EQ(sut.GetFeatureFlag(), ge::GRAPH_FAILED);
+    EXPECT_TRUE(HasReportedError("EZ0037", "x"));
+}
+
 TEST_F(TestConv2dCheckLimitsDirect, l0c2gm_nz2nd_overflow)
 {
     optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx_);

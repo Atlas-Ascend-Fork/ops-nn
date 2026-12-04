@@ -524,7 +524,10 @@ ge::graphStatus Conv2dBaseTiling::CheckParamsDtype()
     // check int8 input not support  c04
     if (opInfo_->isCubeVectorFuse && descInfo_.weightFormat == ge::Format::FORMAT_FRACTAL_Z_C04 &&
         dtypeMap.at(descInfo_.fMapDtype) == ConvDtype::INT8) {
-        OP_LOGE(context_->GetNodeType(), "AscendC: int8 input not support C04.");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            context_->GetNodeType(), "x", "int8",
+            "the dtype of this parameter is not supported as int8 when the format of input filter is "
+            "FORMAT_FRACTAL_Z_C04");
         return ge::GRAPH_FAILED;
     }
 
@@ -560,7 +563,7 @@ ge::graphStatus Conv2dBaseTiling::CheckQuantScaleLegal()
         return ge::GRAPH_FAILED;
     }
     auto scaleShapePtr = context_->GetOptionalInputShape(INPUT_SCALE_INDEX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, scaleShapePtr);
+    OPS_CHECK_NULL_WITH_ERRCODE(context_, scaleShapePtr, "scale", "this parameter cannot be nullptr");
     if (scaleShapePtr->GetStorageShape().GetDimNum() != FORMAT_ND_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), "scale",
                                      std::to_string(scaleShapePtr->GetStorageShape().GetDimNum()).c_str(),
@@ -623,8 +626,8 @@ bool Conv2dBaseTiling::CheckScaleLegal(uint32_t scaleIndex, uint8_t& quantMode, 
         return false;
     }
     auto scaleShapePtr = context_->GetOptionalInputShape(scaleIndex);
-    OP_CHECK_IF(scaleShapePtr == nullptr, OP_LOGE(context_->GetNodeType(), "AscendC: optional scale shape is nullptr."),
-                return false);
+    OPS_CHECK_NULL_WITH_ERRCODE_RET(context_, scaleShapePtr, scaleType.c_str(), "this parameter cannot be nullptr",
+                                    false);
     if (scaleShapePtr->GetStorageShape().GetDimNum() != FORMAT_ND_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), scaleType.c_str(),
                                      std::to_string(scaleShapePtr->GetStorageShape().GetDimNum()).c_str(),
