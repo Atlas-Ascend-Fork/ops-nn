@@ -22,6 +22,52 @@
 #include "bn_infer_regbase_common.h"
 
 namespace BNInferOps {
+constexpr int32_t PARAM_BUFFER_NUM = 1;
+
+// A channel tile's parameters are shared by all of its B tiles on this core.
+template <typename T_GAMMA, typename T_RUNNING_MEAN>
+class ChannelParams {
+public:
+    __aicore__ inline void Init(TPipe* pipe, int64_t channels)
+    {
+        pipe->InitBuffer(betaQueue_, PARAM_BUFFER_NUM, channels * sizeof(T_GAMMA));
+        pipe->InitBuffer(gammaQueue_, PARAM_BUFFER_NUM, channels * sizeof(T_GAMMA));
+        pipe->InitBuffer(meanQueue_, PARAM_BUFFER_NUM, channels * sizeof(T_RUNNING_MEAN));
+        pipe->InitBuffer(varQueue_, PARAM_BUFFER_NUM, channels * sizeof(T_RUNNING_MEAN));
+    }
+
+    __aicore__ inline void Load(int64_t offset, int64_t channels, GlobalTensor<T_GAMMA>& betaGm,
+                                GlobalTensor<T_GAMMA>& gammaGm, GlobalTensor<T_RUNNING_MEAN>& meanGm,
+                                GlobalTensor<T_RUNNING_MEAN>& varGm)
+    {
+        CopyInBetaGammaMeanVar(offset, channels, betaQueue_, gammaQueue_, meanQueue_, varQueue_, betaGm, gammaGm,
+                               meanGm, varGm);
+        beta = betaQueue_.DeQue<T_GAMMA>();
+        gamma = gammaQueue_.DeQue<T_GAMMA>();
+        mean = meanQueue_.DeQue<T_RUNNING_MEAN>();
+        var = varQueue_.DeQue<T_RUNNING_MEAN>();
+    }
+
+    __aicore__ inline void Free()
+    {
+        betaQueue_.FreeTensor(beta);
+        gammaQueue_.FreeTensor(gamma);
+        meanQueue_.FreeTensor(mean);
+        varQueue_.FreeTensor(var);
+    }
+
+    LocalTensor<T_GAMMA> beta;
+    LocalTensor<T_GAMMA> gamma;
+    LocalTensor<T_RUNNING_MEAN> mean;
+    LocalTensor<T_RUNNING_MEAN> var;
+
+private:
+    TQue<QuePosition::VECIN, 1> betaQueue_;
+    TQue<QuePosition::VECIN, 1> gammaQueue_;
+    TQue<QuePosition::VECIN, 1> meanQueue_;
+    TQue<QuePosition::VECIN, 1> varQueue_;
+};
+
 __aicore__ inline constexpr uint32_t GetUbBlockSize() { return 32U; }
 
 __aicore__ inline constexpr uint32_t GetVRegSize()

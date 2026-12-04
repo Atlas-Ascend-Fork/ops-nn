@@ -61,10 +61,10 @@ public:
 
         yGm_.SetGlobalBuffer((__gm__ T*)y);
 
-        pipe_->InitBuffer(betaQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(gammaQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
-        pipe_->InitBuffer(meanQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
-        pipe_->InitBuffer(varQueue_, BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
+        pipe_->InitBuffer(betaQueue_, PARAM_BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
+        pipe_->InitBuffer(gammaQueue_, PARAM_BUFFER_NUM, tilingData_->tileBlockALen * sizeof(T_GAMMA));
+        pipe_->InitBuffer(meanQueue_, PARAM_BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
+        pipe_->InitBuffer(varQueue_, PARAM_BUFFER_NUM, tilingData_->tileBlockALen * sizeof(float));
 
         int64_t xShapeLen = tilingData_->tileBlockBLen * tilingData_->tileBlockALen;
         pipe_->InitBuffer(xQueue_, BUFFER_NUM, xShapeLen * sizeof(T));
@@ -84,8 +84,8 @@ public:
     {
         int64_t blockIdx = GetBlockIdx();
         int64_t beginIdx = blockIdx * tilingData_->tilesPerCore;
-        int64_t endIdx = beginIdx + tilingData_->tilesPerCore;
-        endIdx = endIdx > tilingData_->totalTiles ? tilingData_->totalTiles : endIdx;
+        int64_t remaining = tilingData_->totalTiles - beginIdx;
+        int64_t endIdx = beginIdx + (remaining < tilingData_->tilesPerCore ? remaining : tilingData_->tilesPerCore);
 
         InitGatherOffset();
         CopyInBetaGammaMeanVar<T_GAMMA, T_RUNNING_MEAN>(0, tilingData_->tileBlockALen, betaQueue_, gammaQueue_,
@@ -199,7 +199,7 @@ private:
                 MaskReg pregMaskFp32 = AscendC::MicroAPI::UpdateMask<float>(maskLen);
 
                 NormCommon::LoadTensorUnAlignForDtypeT(xLocalTmp, x, uX, pregMaskFp32, activeLen);
-                NormCommon::NormalizeWithScaleBiasReg(x, gamma, beta, mean, rstd, y, pregMaskFp32);
+                NormalizeWithScaleBias(x, gamma, beta, mean, rstd, y, pregMaskFp32);
                 NormCommon::StoreTensorUnAlignForDtypeT(yLocalTmp, y, uY, pregMaskFp32, activeLen);
             }
             AscendC::MicroAPI::StoreUnAlignPost(yLocalTmp, uY, 0);

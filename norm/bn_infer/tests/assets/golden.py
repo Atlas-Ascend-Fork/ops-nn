@@ -62,6 +62,13 @@ def bn_infer_input(x, scale, offset, mean, variance, **kwargs):
         if x.size > 0:
             x.reshape(-1)[0] = np.inf
 
+    if "dfx_extreme" in testcase_name:
+        channel_axis = -1 if kwargs["input_formats"][0] == "NHWC" else 1
+        variance[0] = np.inf
+        np.moveaxis(x, channel_axis, 0)[1] = 1e38
+        scale[1] = 1e-30
+        variance[1] = 1e-20
+
     return [x, scale, offset, mean, variance]
 
 
@@ -246,10 +253,25 @@ def _compute_numpy(x, scale, offset, mean, variance, epsilon=1e-5, **kwargs):
     elif data_format == "NDHWC":
         x_tensor = tf.transpose(x_tensor, [0, 4, 1, 2, 3])
     shape = [1, -1] + [1] * (len(x_tensor.shape) - 2)
-    y = (x_tensor - tf.reshape(mean_tensor, shape)) * tf.math.rsqrt(
-        tf.reshape(variance_tensor, shape) + epsilon
+    centered = x_tensor - tf.reshape(mean_tensor, shape)
+    rstd = tf.math.rsqrt(tf.reshape(variance_tensor, shape) + epsilon)
+    scale_tensor = tf.reshape(scale_tensor, shape)
+    normalized = centered * rstd
+    y = normalized * scale_tensor
+    # The normalized intermediate can overflow even when scaling yields a finite output.
+    overflow = (
+        tf.math.is_inf(normalized)
+        & tf.math.is_finite(centered)
+        & tf.math.is_finite(rstd)
     )
-    y = y * tf.reshape(scale_tensor, shape) + tf.reshape(offset_tensor, shape)
+    if compute_dtype != tf.float64 and tf.reduce_any(overflow):
+        wide = (
+            tf.cast(centered, tf.float64)
+            * tf.cast(rstd, tf.float64)
+            * tf.cast(scale_tensor, tf.float64)
+        )
+        y = tf.where(overflow, tf.cast(wide, compute_dtype), y)
+    y = y + tf.reshape(offset_tensor, shape)
     if data_format == "NHWC":
         y = tf.transpose(y, [0, 2, 3, 1])
     elif data_format == "NDHWC":
@@ -301,13 +323,18 @@ class _BNInferCompose:
         offset_tensor = strict_param(offset, "offset")
         shape = [1, -1] + [1] * (x_tensor.ndim - 2)
 
-        # Match the Ascend 950 kernel's explicit FP32 arithmetic order. Keep
-        # these as separate Torch operations so no fused batch-norm backend can
-        # fold scale and reciprocal standard deviation into a different order.
-        y = torch.sub(x_tensor, mean_tensor.reshape(shape))
-        y = torch.mul(y, scale_tensor.reshape(shape))
+        centered = torch.sub(x_tensor, mean_tensor.reshape(shape))
+        weight = scale_tensor.reshape(shape)
+        scaled = torch.mul(centered, weight)
         rstd = torch.rsqrt(variance_tensor.reshape(shape) + call_epsilon)
-        y = torch.mul(y, rstd)
+        y = torch.mul(scaled, rstd)
+        # Preserve the competitor's FP32 arithmetic on representable intermediate products.
+        overflow = (
+            torch.isinf(scaled) & torch.isfinite(centered) & torch.isfinite(weight)
+        )
+        if scaled.dtype != torch.float64 and torch.any(overflow):
+            wide = centered.double() * weight.double() * rstd.double()
+            y = torch.where(overflow, wide.to(y.dtype), y)
         y = torch.add(y, offset_tensor.reshape(shape))
         if inverse_perm is not None:
             y = y.permute(*inverse_perm).contiguous()
