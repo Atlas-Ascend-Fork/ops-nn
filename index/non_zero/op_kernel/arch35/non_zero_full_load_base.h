@@ -202,6 +202,9 @@ __aicore__ inline void NonZeroFullLoadBase<T1, T2, TILING_KEY>::ComputeNonZeroNu
         tensorNew.SetValue(DIM17, tilingData_->inputDims);
         tensorNew.SetValue(DIM18, allNum_);
     }
+    event_t eventIdSToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
+    SetFlag<HardEvent::S_MTE3>(eventIdSToMte3);
+    WaitFlag<HardEvent::S_MTE3>(eventIdSToMte3);
     DataCopyPad(shapeGm_, tensorNew[DIM16], {1, 24, 0, 0});
 }
 
