@@ -140,7 +140,7 @@ aclnnStatus aclnnScaledMaskedSoftmaxGetWorkspaceSize(const aclTensor* x, const a
     CHECK_RET(workspaceSize != nullptr, ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(executor != nullptr, ACLNN_ERR_PARAM_NULLPTR);
     if (fixedTriuMask) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the param fixedTriuMask only suppport false.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the param fixedTriuMask only support false.");
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto result = aclnnInnerScaledMaskedSoftmaxV2GetWorkspaceSize(x, mask, scale, false, y, workspaceSize, executor);
