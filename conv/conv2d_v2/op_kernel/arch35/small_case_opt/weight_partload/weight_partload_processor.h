@@ -46,6 +46,7 @@ template <typename BlockCtx>
 struct WpGroupCtx {
     GlobalTensor<typename BlockCtx::FmapT> fmapGm;
     GlobalTensor<typename BlockCtx::WeightT> filterGm;
+    GlobalTensor<typename BlockCtx::BiasT> biasGm;
     GlobalTensor<uint64_t> scale0Gm;
     GlobalTensor<uint64_t> scale1Gm;
     GlobalTensor<float> reluWeight0Gm;
@@ -72,6 +73,7 @@ struct WpNextUnit {
     uint32_t hiLoadOff;
     uint32_t curWi;
     uint32_t wiLoadOff;
+    uint32_t nextInnerBatch; // fold size of the next unit (1 for non-fold / single map)
 };
 
 template <typename BlockCtx, typename TilingData, typename Scheme, FmapLoadMode FmMode, bool OneBatch>

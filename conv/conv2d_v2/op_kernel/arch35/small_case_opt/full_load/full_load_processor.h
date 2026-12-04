@@ -34,7 +34,8 @@ struct FullLoadProcessor {
     // SINGLE): the folded mode's small per-instruction branches live here so
     // the innerbatch processor (a subclass) reuses these functions as-is.
     static constexpr bool isInnerBatchFlag = InnerBatchMode != 0;
-    static constexpr bool isKernel1x1Ib = InnerBatchMode == static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
 
     using FmapT = typename BlockCtx::FmapT;
     using WeightT = typename BlockCtx::WeightT;
@@ -241,16 +242,17 @@ protected:
                                               uint32_t kTotalCur, const Load3DCtx& ctx, const L1Layout& l1Layout,
                                               bool& needLoadBias, uint32_t nOff, uint32_t curN, uint32_t& l0pp) const
     {
-        const uint32_t kL0Chunk = (isKernel1x1Ib && tiling.kL0 > 64u) ? 64u : tiling.kL0;
+        const uint32_t kL0Chunk = tiling.kL0;
         uint32_t kL0MaxIter = static_cast<uint32_t>(CeilDiv(kTotalCur, kL0Chunk));
         MmadParams mmadParams;
-        const uint32_t innerBatch = isInnerBatchFlag ? blockCtx.curIb : 1;
-        initMmadParams_(tiling, mmadParams, isKernel1x1Ib ? curM : curMAlign, mmadN, innerBatch, isKernel1x1Ib);
+        const uint32_t innerBatch = isInnerBatchFlag ? blockCtx.curInnerBatch : 1;
+        initMmadParams_(tiling, mmadParams, isKernel1x1InnerBatch ? curM : curMAlign, mmadN, innerBatch,
+                        isKernel1x1InnerBatch);
         if (isInnerBatchFlag) {
             // Legacy parity: the folded flow disables the L0C unit-flag state
             // machine; the M<->FIX handshake in ProcessChunks serializes L0C.
             mmadParams.unitFlag = UNIT_FLAG_DISABLE;
-            if (!isKernel1x1Ib) {
+            if (!isKernel1x1InnerBatch) {
                 mmadParams.m = curMAlign; // MULTI: per-map m, Mmad loops per map
             }
         }
@@ -270,7 +272,7 @@ protected:
             LocalTensor<WeightT> bl0(TPosition::B2, buf * BL0_BUF_BYTES, BlockCtx::BL0_BUF_ELEMS);
 
             WaitFlag<HardEvent::M_MTE1>(ev);
-            if (isInnerBatchFlag && !isKernel1x1Ib) {
+            if (isInnerBatchFlag && !isKernel1x1InnerBatch) {
                 // MULTI: load each map's chunk into its own L0A slice (the
                 // host's L0A budget sized the buffer for innerBatch*mL0*kL0).
                 uint32_t srcBatchStride = curMAlign * tiling.kL0;
@@ -299,7 +301,7 @@ protected:
 
             mmadParams.k = curKAL0;
             if (isInnerBatchFlag) {
-                if constexpr (isKernel1x1Ib) {
+                if constexpr (isKernel1x1InnerBatch) {
                     Mmad(cl0, al0, bl0, mmadParams); // one Mmad on the merged matrix
                 } else {
                     uint32_t srcBatchStride = curMAlign * tiling.kL0;
@@ -334,8 +336,8 @@ protected:
             // The block window stays resident in L1; the chunk selects its
             // output range via the block-window-relative POSM. The 1x1 fold
             // mode spans all maps in M with one window.
-            if (isKernel1x1Ib) {
-                uint32_t mExtension = blockCtx.curIb * chunk.curM;
+            if (isKernel1x1InnerBatch) {
+                uint32_t mExtension = blockCtx.curInnerBatch * chunk.curM;
                 ctx.xmTmp = ((static_cast<uint64_t>(AlignB(mExtension, GM0)) & MASK_16) << MSTEP_OFFSET) |
                             ((static_cast<uint64_t>(chunk.blockWinPosM) & MASK_16) << POSM_OFFSET);
                 SetLoadDataRepeatWithStride(
@@ -354,7 +356,7 @@ protected:
             if (isInnerBatchFlag) {
                 uint64_t hwOut = static_cast<uint64_t>(tiling.hout) * tiling.wout;
                 uint64_t effectiveCout = (tiling.strideWriteDstStride != 0) ? tiling.total_shape_cout : tiling.cout;
-                fpDnNum = blockCtx.curIb;
+                fpDnNum = blockCtx.curInnerBatch;
                 fpDstDnStride = BlockCtx::isNHWCout ? static_cast<uint32_t>(hwOut) :
                                                       static_cast<uint32_t>(hwOut * effectiveCout);
             }

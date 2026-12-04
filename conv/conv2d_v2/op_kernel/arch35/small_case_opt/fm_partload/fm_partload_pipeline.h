@@ -17,11 +17,13 @@
 #define FM_PARTLOAD_PIPELINE_H
 
 #include "fm_partload_processor.h"
+#include "fm_partload_inner_batch_processor.h"
 
 namespace small_conv {
 
 template <typename FmapT, typename WeightT, typename BiasT, typename OutputT, typename Output1T, bool IsNHWCin,
-          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, bool OneBatch, typename TilingData>
+          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, bool OneBatch, typename TilingData,
+          int8_t InnerBatchMode = 0>
 struct FmPartloadPipeline {
     using Traits = SmallTraits<FmapT, WeightT, BiasT, OutputT, Output1T>;
     using BlockCtxT = BlockCtx<Traits, IsNHWCin, IsNHWCout, WeightFmt>;
@@ -35,8 +37,13 @@ struct FmPartloadPipeline {
         BlockCtxT blockCtx = scheduler(tiling);
         if (!blockCtx.active || blockCtx.actualCo == 0)
             return;
-        FmPartloadProcessor<BlockCtxT, TilingData, Scheme, OneBatch> processor;
-        processor(blockCtx, tiling, x, filter, bias, y, ep);
+        if constexpr (InnerBatchMode == 0) {
+            FmPartloadProcessor<BlockCtxT, TilingData, Scheme, OneBatch> processor;
+            processor(blockCtx, tiling, x, filter, bias, y, ep);
+        } else {
+            FmPartloadInnerBatchProcessor<BlockCtxT, TilingData, Scheme, OneBatch, InnerBatchMode> processor;
+            processor(blockCtx, tiling, x, filter, bias, y, ep);
+        }
     }
 };
 

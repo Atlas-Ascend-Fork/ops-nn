@@ -399,7 +399,7 @@ TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_innerbatch_1x1_singlechunk)
 
 TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_innerbatch_1x1_group_doublebuffer)
 {
-    // 2 groups x ib=2 (12.5KB per group): the two-group AL1 layout fits L1, so
+    // 2 groups x innerBatch=2 (12.5KB per group): the two-group AL1 layout fits L1, so
     // the next group's fmap is prefetched into the alternate buffer while the
     // current group computes.
     std::vector<uint64_t> inputShape = {4, 64, 7, 7};
@@ -528,3 +528,244 @@ void TestInnerBatchMultiKernel()
 } // namespace
 
 TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_innerbatch_multi) { TestInnerBatchMultiKernel(); }
+
+namespace {
+// Weight-partload (SmallKernel=3) x InnerBatch fold compile/instantiation cover:
+// the shared NCHW UT never selects the FRACTAL_Z weight-partload key, so
+// instantiate the folded pipeline directly for both fold modes and both fmap
+// load modes (1x1 merged + MULTI).
+void ForceWeightPartloadInnerBatchInstantiation()
+{
+    using namespace small_conv;
+    auto s0 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::SPLIT, false, Conv2DTilingData, 0>::operator();
+    auto f0 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::FULL, false, Conv2DTilingData, 0>::operator();
+    auto s1 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::SPLIT, false, Conv2DTilingData, 1>::operator();
+    auto f1 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::FULL, false, Conv2DTilingData, 1>::operator();
+    auto s2 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::SPLIT, false, Conv2DTilingData, 2>::operator();
+    auto f2 = &WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                      FmapLoadMode::FULL, false, Conv2DTilingData, 2>::operator();
+    (void)s0;
+    (void)f0;
+    (void)s1;
+    (void)f1;
+    (void)s2;
+    (void)f2;
+    auto fs0 = &FmPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false, false,
+                                   Conv2DTilingData, 0>::operator();
+    (void)fs0;
+    auto fs1 = &FmPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false, false,
+                                   Conv2DTilingData, 1>::operator();
+    auto fs2 = &FmPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false, false,
+                                   Conv2DTilingData, 2>::operator();
+    (void)fs1;
+    (void)fs2;
+}
+} // namespace
+
+TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_weight_partload_innerbatch_instantiation)
+{
+    ForceWeightPartloadInnerBatchInstantiation();
+}
+
+namespace {
+// ICPU runtime coverage for the weight-partload (weight not L1-full) x innerBatch
+// fold path: directly drives WeightPartloadPipeline with a crafted SPLIT tiling
+// (the shared NCHW kernel entry does not select the FRACTAL_Z weight-partload key),
+// with singleCoreBatch=8 / innerBatch=3 so the 3/3/2 fold groups exercise the
+// tail-group size and the cross-group prefetch.
+template <int8_t InnerBatchMode>
+void TestWeightPartloadInnerBatchKernel(bool is3x3)
+{
+    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    const uint64_t numBlocks = 1;
+    const uint64_t batch = 8;
+    const uint64_t ci = 64;
+    const uint64_t hi = 7;
+    const uint64_t wi = 7;
+    const uint64_t co = 64;
+    const uint64_t kh = is3x3 ? 3 : 1;
+    const uint64_t kw = kh;
+    const uint64_t pad = is3x3 ? 1 : 0;
+    const uint64_t ho = hi + 2 * pad - kh + 1;
+    const uint64_t wo = wi + 2 * pad - kw + 1;
+    const uint64_t innerBatch = 3;
+
+    std::vector<uint64_t> inputShape = {batch, ci, hi, wi};
+    std::vector<uint64_t> weightShape = {co, ci, kh, kw};
+    std::vector<uint64_t> outputShape = {batch, co, ho, wo};
+    std::vector<uint64_t> pads = {pad, pad, pad, pad};
+    std::vector<uint64_t> strides = {1, 1};
+    std::vector<uint64_t> dilations = {1, 1};
+
+    size_t inputBytes = VectorReduceMul(inputShape) * FP16_SIZE;
+    // FRACTAL_Z: [k1][n1][GN0][GK0]
+    size_t k1 = ((ci + 15) / 16 * 16) * kh * kw / 16;
+    size_t n1 = (co + 15) / 16;
+    size_t weightBytes = k1 * n1 * NUM_16 * NUM_16 * FP16_SIZE;
+    size_t outputBytes = VectorReduceMul(outputShape) * FP16_SIZE;
+    size_t workspaceSize = SIZE_1K * SIZE_1K * NUM_16;
+    uint8_t* input = (uint8_t*)AscendC::GmAlloc(inputBytes);
+    uint8_t* weight = (uint8_t*)AscendC::GmAlloc(weightBytes);
+    uint8_t* output = (uint8_t*)AscendC::GmAlloc(outputBytes);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(workspaceSize);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(Conv2DTilingData));
+    memset(workspace, 0, workspaceSize);
+    memset(tiling, 0, sizeof(Conv2DTilingData));
+    memset(output, 0xAA, outputBytes);
+
+    Conv2DTilingData* td = reinterpret_cast<Conv2DTilingData*>(tiling);
+    TilingInput tilingInput = {inputShape, weightShape, outputShape, pads, strides, dilations};
+    SetTilingData(td, tilingInput);
+    // Weight-partload SPLIT tiling (kAL1/kBL1 < fullK), one core owns all batches.
+    const uint64_t kBlk = is3x3 ? 288 : 32;
+    td->singleCoreBatch = batch;
+    td->singleCoreHo = ho * wo;
+    td->hoL1 = static_cast<uint32_t>(ho * wo);
+    td->hoL0 = static_cast<uint32_t>(ho * wo);
+    td->singleCoreCi = static_cast<uint32_t>(ci);
+    td->singleCoreCo = static_cast<uint32_t>(co);
+    td->kAL1 = static_cast<uint32_t>(kBlk);
+    td->kBL1 = static_cast<uint32_t>(kBlk);
+    td->nBL1 = static_cast<uint32_t>(co);
+    td->nL0 = NUM_16;
+    td->kL0 = NUM_16;
+    td->innerBatch = static_cast<uint32_t>(innerBatch);
+    td->pBufferFlag = 27; // AL1_DB(bit3) + BL1_DB(bit4) + L0A/L0B PP
+    td->batchDim = 1;
+    td->nDim = 1;
+    td->hoDim = 1;
+    td->groupDim = 1;
+    td->groups = 1;
+    td->groupOpt = 0;
+    td->enlarge = 0;
+    td->cinOpt = 0;
+    td->coutOpt = 0;
+    td->multiNBL1 = 1;
+
+    auto wp_func = [](GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_ADDR offset_w, GM_ADDR y, GM_ADDR ws,
+                      GM_ADDR tilingAddr) {
+        const Conv2DTilingData* t = reinterpret_cast<const Conv2DTilingData*>(tilingAddr);
+        small_conv::WeightPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false,
+                                           small_conv::FmapLoadMode::SPLIT, false, Conv2DTilingData, InnerBatchMode>
+            op;
+        op(*t, x, filter, bias, y, nullptr);
+    };
+    ICPU_RUN_KF(wp_func, numBlocks, input, weight, nullptr, nullptr, output, workspace, tiling);
+
+    AscendC::GmFree(input);
+    AscendC::GmFree(weight);
+    AscendC::GmFree(output);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+} // namespace
+
+TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_weight_partload_innerbatch_1x1_tail)
+{
+    // InnerBatch=1 (KERNEL_1X1_MULTI), singleCoreBatch=8 / innerBatch=3 -> tail 2.
+    TestWeightPartloadInnerBatchKernel<1>(false);
+}
+
+TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_weight_partload_innerbatch_3x3_tail)
+{
+    // InnerBatch=2 (MULTI), singleCoreBatch=8 / innerBatch=3 -> tail 2.
+    TestWeightPartloadInnerBatchKernel<2>(true);
+}
+
+namespace {
+// ICPU runtime coverage for FM-partload (weight fully resident, fmap chunked over
+// Cin) x innerBatch fold. The shared NCHW entry does not select the FM-partload key,
+// so drive FmPartloadPipeline directly. singleCoreBatch=5 / innerBatch=3 exercises
+// the 3/2 fold groups (tail) and the cross-group prefetch.
+void TestFmPartloadInnerBatchKernel1x1()
+{
+    AscendC::SetKernelMode(KernelMode::MIX_MODE);
+    const uint64_t numBlocks = 1;
+    const uint64_t batch = 5;
+    const uint64_t ci = 4096;
+    const uint64_t hi = 7;
+    const uint64_t wi = 7;
+    const uint64_t co = 32;
+    const uint64_t kh = 1;
+    const uint64_t kw = 1;
+    const uint64_t ho = hi;
+    const uint64_t wo = wi;
+    const uint64_t innerBatch = 3;
+
+    std::vector<uint64_t> inputShape = {batch, ci, hi, wi};
+    std::vector<uint64_t> weightShape = {co, ci, kh, kw};
+    std::vector<uint64_t> outputShape = {batch, co, ho, wo};
+    std::vector<uint64_t> pads = {0, 0, 0, 0};
+    std::vector<uint64_t> strides = {1, 1};
+    std::vector<uint64_t> dilations = {1, 1};
+
+    size_t inputBytes = VectorReduceMul(inputShape) * FP16_SIZE;
+    size_t k1 = ((ci + 15) / 16 * 16) * kh * kw / 16;
+    size_t n1 = (co + 15) / 16;
+    size_t weightBytes = k1 * n1 * NUM_16 * NUM_16 * FP16_SIZE;
+    size_t outputBytes = VectorReduceMul(outputShape) * FP16_SIZE;
+    size_t workspaceSize = SIZE_1K * SIZE_1K * NUM_16;
+    uint8_t* input = (uint8_t*)AscendC::GmAlloc(inputBytes);
+    uint8_t* weight = (uint8_t*)AscendC::GmAlloc(weightBytes);
+    uint8_t* output = (uint8_t*)AscendC::GmAlloc(outputBytes);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(workspaceSize);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(sizeof(Conv2DTilingData));
+    memset(workspace, 0, workspaceSize);
+    memset(tiling, 0, sizeof(Conv2DTilingData));
+    memset(output, 0xAA, outputBytes);
+
+    Conv2DTilingData* td = reinterpret_cast<Conv2DTilingData*>(tiling);
+    TilingInput tilingInput = {inputShape, weightShape, outputShape, pads, strides, dilations};
+    SetTilingData(td, tilingInput);
+    // FM-partload tiling: fmap K chunked (kAL1 < fullK), weight K/N fully resident.
+    td->singleCoreBatch = batch;
+    td->singleCoreHo = ho * wo;
+    td->hoL1 = static_cast<uint32_t>(ho * wo);
+    td->hoL0 = static_cast<uint32_t>(ho * wo);
+    td->singleCoreCi = static_cast<uint32_t>(ci);
+    td->singleCoreCo = static_cast<uint32_t>(co);
+    td->kAL1 = 80;
+    td->kBL1 = static_cast<uint32_t>((ci + 15) / 16 * 16);
+    td->nBL1 = static_cast<uint32_t>(co);
+    td->nL0 = NUM_16;
+    td->kL0 = NUM_16;
+    td->innerBatch = static_cast<uint32_t>(innerBatch);
+    td->pBufferFlag = 11; // AL1_DB(bit3) + L0A/L0B PP; BL1 single (weight full)
+    td->batchDim = 1;
+    td->nDim = 1;
+    td->hoDim = 1;
+    td->groupDim = 1;
+    td->groups = 1;
+    td->groupOpt = 0;
+    td->enlarge = 0;
+    td->cinOpt = 0;
+    td->coutOpt = 0;
+    td->multiNBL1 = 1;
+
+    auto fm_func = [](GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_ADDR offset_w, GM_ADDR y, GM_ADDR ws,
+                      GM_ADDR tilingAddr) {
+        const Conv2DTilingData* t = reinterpret_cast<const Conv2DTilingData*>(tilingAddr);
+        small_conv::FmPartloadPipeline<half, half, half, half, half, false, false, ConvFormat::FRACTAL_Z, false, false,
+                                       Conv2DTilingData, 1>
+            op;
+        op(*t, x, filter, bias, y, nullptr);
+    };
+    ICPU_RUN_KF(fm_func, numBlocks, input, weight, nullptr, nullptr, output, workspace, tiling);
+
+    AscendC::GmFree(input);
+    AscendC::GmFree(weight);
+    AscendC::GmFree(output);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+} // namespace
+
+TEST_F(Conv2DV2KernelTest, conv2dv2_kernel_test_fm_partload_innerbatch_1x1_tail)
+{
+    TestFmPartloadInnerBatchKernel1x1();
+}

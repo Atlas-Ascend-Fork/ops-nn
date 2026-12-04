@@ -25,20 +25,21 @@
 
 namespace small_conv {
 
-// GM->L1 load of one fold group in a single instruction: 1x1 merges the curIb
+// GM->L1 load of one fold group in a single instruction: 1x1 merges the curInnerBatch
 // maps into ONE big NZ matrix via the destination strides (the source stays
 // innerBatch separate matrices — NCHW rows are contiguous only inside one channel
 // plane, NHWC rows are cin apart); MULTI keeps per-map matrices.
 template <typename BlockCtx, typename TilingData, int8_t InnerBatchMode>
 struct LoadAL1InnerBatchTool {
-    static constexpr bool isKernel1x1Ib = InnerBatchMode == static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
 
     __aicore__ inline void operator()(const BlockCtx& blockCtx, const TilingData& tiling,
                                       const GlobalTensor<typename BlockCtx::FmapT>& fmapGm,
                                       LocalTensor<typename BlockCtx::FmapT>& al1, uint32_t curHi, uint32_t hiLoadOff,
                                       uint32_t curWi) const
     {
-        const uint32_t innerBatch = blockCtx.curIb;
+        const uint32_t innerBatch = blockCtx.curInnerBatch;
         const uint32_t rows = curHi * curWi;
         const uint32_t curCin = blockCtx.groupCinStep;
         if constexpr (BlockCtx::isNHWCin) {
@@ -49,7 +50,7 @@ struct LoadAL1InnerBatchTool {
             copyParams.srcDValue = static_cast<uint32_t>(tiling.cin);
             copyParams.srcNdMatrixStride = static_cast<uint32_t>(tiling.cin) * tiling.hin * tiling.win;
             copyParams.dstNzNStride = 1;
-            if constexpr (isKernel1x1Ib) {
+            if constexpr (isKernel1x1InnerBatch) {
                 copyParams.dstNzC0Stride = innerBatch * rows;
                 copyParams.dstNzMatrixStride = rows * BlockCtx::GK0Fmap;
             } else {
@@ -66,7 +67,7 @@ struct LoadAL1InnerBatchTool {
             copyParams.srcDValue = static_cast<uint32_t>(tiling.hin * tiling.win);
             copyParams.srcDnMatrixStride = static_cast<uint32_t>(tiling.cin) * tiling.hin * tiling.win;
             copyParams.dstNzNStride = 1;
-            if constexpr (isKernel1x1Ib) {
+            if constexpr (isKernel1x1InnerBatch) {
                 copyParams.dstNzC0Stride = innerBatch * rows;
                 copyParams.dstNzMatrixStride = rows * BlockCtx::GK0Fmap;
             } else {
@@ -86,7 +87,8 @@ struct LoadAL1InnerBatchTool {
 // GetQuantPreFp32) are reused as-is; only DoCopyOut is the folded variant.
 template <typename BlockCtx, typename TilingData, int8_t InnerBatchMode>
 struct CopyOutInnerBatchTool : CopyOutTool<BlockCtx, TilingData> {
-    static constexpr bool isKernel1x1Ib = InnerBatchMode == static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
 
     template <typename OutputT, uint64_t FixpipeIdx>
     __aicore__ inline void DoCopyOut(const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR yAddr,
@@ -134,7 +136,7 @@ struct CopyOutInnerBatchTool : CopyOutTool<BlockCtx, TilingData> {
             outputGm.SetGlobalBuffer(reinterpret_cast<__gm__ OutputT*>(yAddr) + batchOutOff + nOutOff);
             fixpipeParams.dstStride = static_cast<uint32_t>(effectiveCout);
             fixpipeParams.params.ndNum = fpDnNum;
-            if constexpr (isKernel1x1Ib) {
+            if constexpr (isKernel1x1InnerBatch) {
                 // Merged L0C matrix: srcNzMatrixStride deliberately NOT
                 // M0-aligned (legacy InnerBatchParamsHWC); srcStride carries
                 // the M0-aligned whole-matrix extent.
@@ -151,7 +153,7 @@ struct CopyOutInnerBatchTool : CopyOutTool<BlockCtx, TilingData> {
             outputGm.SetGlobalBuffer(reinterpret_cast<__gm__ OutputT*>(yAddr) + batchOutOff + nOutOff);
             fixpipeParams.dstStride = static_cast<uint32_t>(hwOut);
             fixpipeParams.params.dnNum = fpDnNum;
-            if constexpr (isKernel1x1Ib) {
+            if constexpr (isKernel1x1InnerBatch) {
                 // Merged L0C matrix: srcNzMatrixStride deliberately NOT
                 // M0-aligned (legacy InnerBatchParamsCHW); srcStride carries
                 // the M0-aligned whole-matrix extent.
@@ -213,6 +215,128 @@ struct CopyOutInnerBatchTool : CopyOutTool<BlockCtx, TilingData> {
             Fixpipe<OutputT, L0cT, CFG_COLUMN_MAJOR>(outputGm[outOff], cl0, fixpipeParams);
         }
 #endif
+    }
+};
+
+// ------------------------------------------------- partload shared fold ops
+// Folded chunk Load3D context shared by the innerBatch fold paths:
+// 1x1 merges the group into one FMatrix/matrix (mExt = innerBatch*curM); MULTI
+// keeps per-map FMatrix and per-map mExt.
+template <typename TilingData, int8_t InnerBatchMode>
+__aicore__ inline Load3DCtx MakeInnerBatchChunk3DCtx(const TilingData& tiling, const SpatialChunk& c, uint32_t curCin,
+                                                     uint32_t innerBatch)
+{
+    constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                           static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    uint8_t padList[PAD_LIST_NUM] = {static_cast<uint8_t>(c.l3dPadLeft), static_cast<uint8_t>(c.l3dPadRight),
+                                     static_cast<uint8_t>(c.padTop), static_cast<uint8_t>(PAD_BOTTOM_VALUE)};
+    Load3DCtx ctx;
+    UnionDataXt xt;
+    xt.n = static_cast<uint64_t>(tiling.unionDataXt);
+    xt.bf.channelSize = curCin;
+    ctx.xtBase = xt.n;
+    UnionDataXm xm;
+    xm.n = 0;
+    if constexpr (isKernel1x1InnerBatch) {
+        Load3DSetFMatrixCal(c.curHi * innerBatch, static_cast<uint32_t>(tiling.win), padList);
+        Load3DSetPaddingCal(tiling.offsetx);
+        uint32_t mExt = static_cast<uint32_t>(AlignB(innerBatch * c.curM, GM0));
+        xm.bf.mExtension_ = mExt;
+        xm.bf.mStartPt_ = c.chunkWinPosM;
+        SetLoadDataRepeatWithStride(LoadDataRepeatParamWithStride(0, 1, 0, static_cast<uint16_t>(mExt / GM0)));
+    } else {
+        Load3DSetFMatrixCal(c.curHi, static_cast<uint32_t>(tiling.win), padList);
+        Load3DSetPaddingCal(tiling.offsetx);
+        xm.bf.mExtension_ = c.curMAlign;
+        xm.bf.mStartPt_ = c.chunkWinPosM;
+        SetLoadDataRepeatWithStride(LoadDataRepeatParamWithStride(0, 1, 0, static_cast<uint16_t>(c.curMAlign / GM0)));
+    }
+    ctx.xmTmp = xm.n;
+    return ctx;
+}
+
+// Folded fmap chunk GM->L1 load: ONE instruction
+// copies the whole curInnerBatch group; 1x1 merges the maps into one destination
+// matrix (dst strides), MULTI keeps per-map matrices (stride = aligned chunk cin *
+// rows). Supports the per-chunk cin offset/extent used by the K walk.
+template <typename BlockCtx, typename TilingData, int8_t InnerBatchMode>
+struct LoadFmapChunkInnerBatchTool {
+    using FmapT = typename BlockCtx::FmapT;
+    static constexpr uint32_t GK0Fmap = BlockCtx::GK0Fmap;
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+
+    __aicore__ inline void operator()(const BlockCtx& blockCtx, const TilingData& tiling,
+                                      const GlobalTensor<FmapT>& fmapGm, uint32_t al1BufBytes, uint32_t al1ElemsPerBuf,
+                                      uint32_t buf, uint32_t curHi, uint32_t hiLoadOff, uint32_t curWi,
+                                      uint32_t wiLoadOff, uint32_t cinOff, uint32_t curCin) const
+    {
+        (void)curWi;
+        const uint32_t innerBatch = (blockCtx.curInnerBatch > 0) ? blockCtx.curInnerBatch : 1;
+        const uint32_t orgWin = static_cast<uint32_t>(tiling.win);
+        const uint32_t rows = curHi * orgWin;
+        const uint32_t cinAlign = static_cast<uint32_t>(AlignB(curCin, GK0Fmap));
+        LocalTensor<FmapT> al1(TPosition::A1, buf * al1BufBytes, al1ElemsPerBuf);
+        if constexpr (BlockCtx::isNHWCin) {
+            Nd2NzParams p;
+            p.ndNum = innerBatch;
+            p.nValue = rows;
+            p.dValue = curCin;
+            p.srcDValue = static_cast<uint32_t>(tiling.cin);
+            p.srcNdMatrixStride = static_cast<uint32_t>(tiling.cin) * tiling.hin * tiling.win;
+            p.dstNzNStride = 1;
+            if constexpr (isKernel1x1InnerBatch) {
+                p.dstNzC0Stride = innerBatch * rows;
+                p.dstNzMatrixStride = rows * GK0Fmap;
+            } else {
+                p.dstNzC0Stride = rows;
+                p.dstNzMatrixStride = cinAlign * rows;
+            }
+            uint64_t gmOff = (static_cast<uint64_t>(hiLoadOff) * orgWin + wiLoadOff) * tiling.cin + cinOff;
+            DataCopy(al1, fmapGm[gmOff], p);
+        } else {
+            Dn2NzParams p;
+            p.dnNum = innerBatch;
+            p.nValue = rows;
+            p.dValue = curCin;
+            p.srcDValue = static_cast<uint32_t>(tiling.hin * tiling.win);
+            p.srcDnMatrixStride = static_cast<uint32_t>(tiling.cin) * tiling.hin * tiling.win;
+            p.dstNzNStride = 1;
+            if constexpr (isKernel1x1InnerBatch) {
+                p.dstNzC0Stride = innerBatch * rows;
+                p.dstNzMatrixStride = rows * GK0Fmap;
+            } else {
+                p.dstNzC0Stride = rows;
+                p.dstNzMatrixStride = cinAlign * rows;
+            }
+            uint64_t gmOff = static_cast<uint64_t>(cinOff) * tiling.hin * tiling.win +
+                             static_cast<uint64_t>(hiLoadOff) * orgWin + wiLoadOff;
+            DataCopy(al1, fmapGm[gmOff], p);
+        }
+    }
+};
+
+// Folded L0A tile load shared by the partload strategies: per-map for MULTI,
+// single merged load for 1x1.
+template <typename BlockCtx, int8_t InnerBatchMode>
+struct LoadAL0InnerBatchTool {
+    using FmapT = typename BlockCtx::FmapT;
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    LoadAL0Tool<BlockCtx> loadAl0_;
+
+    __aicore__ inline void operator()(const LocalTensor<FmapT>& al1, const LocalTensor<FmapT>& al0, uint32_t relK,
+                                      uint32_t curKAL0, const Load3DCtx& ctx, uint32_t innerBatch, uint32_t curMAlign,
+                                      uint32_t mapAl1Elems, uint32_t kL0Step) const
+    {
+        if constexpr (!isKernel1x1InnerBatch) {
+            const uint32_t srcBatchStride = curMAlign * kL0Step;
+            for (uint32_t b = 0; b < innerBatch; b++) {
+                loadAl0_(al1[b * mapAl1Elems], al0[b * srcBatchStride], relK, curKAL0, ctx);
+            }
+        } else {
+            loadAl0_(al1, al0, relK, curKAL0, ctx);
+        }
     }
 };
 

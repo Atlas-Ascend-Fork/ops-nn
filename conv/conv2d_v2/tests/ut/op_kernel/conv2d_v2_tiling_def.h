@@ -21,9 +21,15 @@
 #include "kernel_tiling/kernel_tiling.h"
 
 #define __forceinline__
+#ifndef FORMAT_X
 #define FORMAT_X FORMAT_NCHW
+#endif
+#ifndef FORMAT_FILTER
 #define FORMAT_FILTER FORMAT_NCHW
+#endif
+#ifndef FORMAT_Y
 #define FORMAT_Y FORMAT_NCHW
+#endif
 
 #pragma pack(1)
 

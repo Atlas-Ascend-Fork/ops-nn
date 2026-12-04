@@ -19,18 +19,32 @@
 #define WEIGHT_PARTLOAD_PIPELINE_H
 
 #include "weight_partload_processor.h"
+#include "weight_partload_inner_batch_processor.h"
 #include "../spatial/m_scheme.h"
 #include "../spatial/hw_scheme.h"
 
 namespace small_conv {
 
+template <typename BlockCtx, typename TilingData, typename Scheme, FmapLoadMode FmMode, bool OneBatch,
+          int8_t InnerBatchMode, bool Folded = (InnerBatchMode != 0)>
+struct WpProcessorSelect {
+    using Type = WeightPartloadProcessor<BlockCtx, TilingData, Scheme, FmMode, OneBatch>;
+};
+template <typename BlockCtx, typename TilingData, typename Scheme, FmapLoadMode FmMode, bool OneBatch,
+          int8_t InnerBatchMode>
+struct WpProcessorSelect<BlockCtx, TilingData, Scheme, FmMode, OneBatch, InnerBatchMode, true> {
+    using Type = WeightPartloadInnerBatchProcessor<BlockCtx, TilingData, Scheme, FmMode, OneBatch, InnerBatchMode>;
+};
+
 template <typename FmapT, typename WeightT, typename BiasT, typename OutputT, typename Output1T, bool IsNHWCin,
-          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, FmapLoadMode FmMode, bool OneBatch, typename TilingData>
+          bool IsNHWCout, ConvFormat WeightFmt, bool IsHwMode, FmapLoadMode FmMode, bool OneBatch, typename TilingData,
+          int8_t InnerBatchMode = 0>
 struct WeightPartloadPipeline {
     using Traits = SmallTraits<FmapT, WeightT, BiasT, OutputT, Output1T>;
     using BlockCtxT = BlockCtx<Traits, IsNHWCin, IsNHWCout, WeightFmt>;
     using Scheme = typename SchemeSelect<IsHwMode, HwScheme<BlockCtxT, TilingData>,
                                          MScheme<BlockCtxT, TilingData>>::Type;
+    using Processor = typename WpProcessorSelect<BlockCtxT, TilingData, Scheme, FmMode, OneBatch, InnerBatchMode>::Type;
 
     __aicore__ inline void operator()(const TilingData& tiling, GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_ADDR y,
                                       const ExtendParams* ep) const
@@ -39,7 +53,7 @@ struct WeightPartloadPipeline {
         BlockCtxT blockCtx = scheduler(tiling);
         if (!blockCtx.active || blockCtx.actualCo == 0)
             return;
-        WeightPartloadProcessor<BlockCtxT, TilingData, Scheme, FmMode, OneBatch> processor;
+        Processor processor;
         processor(blockCtx, tiling, x, filter, bias, y, ep);
     }
 };

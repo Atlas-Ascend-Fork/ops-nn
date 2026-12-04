@@ -358,25 +358,26 @@ struct LoadBiasToBTTool {
 // HW-mode: woIdxStart), provided by the spatial scheme; the block window pads
 // already carry the mode-specific values. InnerBatchMode is the tiling-key
 // InnerBatch SEL value (defaults to SINGLE); the 1x1 fold mode merges the
-// curIb maps into ONE big FMatrix/image and uses the fmap-k0 aligned cin.
+// curInnerBatch maps into ONE big FMatrix/image and uses the fmap-k0 aligned cin.
 template <typename BlockCtx, typename TilingData, int8_t InnerBatchMode = 0>
 struct SetupLoad3DBaseTool {
-    static constexpr bool isKernel1x1Ib = InnerBatchMode == static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
+    static constexpr bool isKernel1x1InnerBatch = InnerBatchMode ==
+                                                  static_cast<int8_t>(ConvInnerBatch::KERNEL_1X1_MULTI_BATCH);
 
     __aicore__ inline Load3DCtx operator()(const BlockCtx& blockCtx, const TilingData& tiling, const FmapRange& r,
                                            uint32_t posM) const
     {
         uint8_t padList[PAD_LIST_NUM] = {static_cast<uint8_t>(r.padLeft), static_cast<uint8_t>(r.padRight),
                                          static_cast<uint8_t>(r.padTop), static_cast<uint8_t>(PAD_BOTTOM_VALUE)};
-        if constexpr (isKernel1x1Ib) {
-            Load3DSetFMatrixCal(r.curHi * blockCtx.curIb, r.orgWin, padList);
+        if constexpr (isKernel1x1InnerBatch) {
+            Load3DSetFMatrixCal(r.curHi * blockCtx.curInnerBatch, r.orgWin, padList);
         } else {
             Load3DSetFMatrixCal(r.curHi, r.orgWin, padList);
         }
         Load3DSetPaddingCal(tiling.offsetx);
 
         Load3DCtx c;
-        uint32_t cinForL3d = isKernel1x1Ib ? blockCtx.cinAlignedFmap : blockCtx.cinAligned;
+        uint32_t cinForL3d = isKernel1x1InnerBatch ? blockCtx.cinAlignedFmap : blockCtx.cinAligned;
         c.xtBase = ((static_cast<uint64_t>(tiling.strideW) & MASK_6) << 0) |
                    ((static_cast<uint64_t>(tiling.kw) & MASK_8) << KERNELW_OFFSET) |
                    ((static_cast<uint64_t>(tiling.kh) & MASK_8) << KERNELH_OFFSET) |
@@ -386,8 +387,8 @@ struct SetupLoad3DBaseTool {
                    ((static_cast<uint64_t>(tiling.dilationW) & MASK_8) << DILATIONW_OFFSET) |
                    ((static_cast<uint64_t>(tiling.dilationH) & MASK_8) << DILATIONH_OFFSET) |
                    ((static_cast<uint64_t>(cinForL3d) & MASK_16) << CIN_OFFSET);
-        if constexpr (isKernel1x1Ib) {
-            uint32_t mExt = blockCtx.curIb * blockCtx.actualM;
+        if constexpr (isKernel1x1InnerBatch) {
+            uint32_t mExt = blockCtx.curInnerBatch * blockCtx.actualM;
             c.xmTmp = ((static_cast<uint64_t>(AlignB(mExt, GM0)) & MASK_16) << MSTEP_OFFSET) |
                       ((static_cast<uint64_t>(posM) & MASK_16) << POSM_OFFSET);
         } else {
@@ -514,14 +515,14 @@ struct InitMmadParamsTool {
     // Fold params (defaults keep the single-map behaviour): the 1x1 fold sets
     // the merged Mmad m = AlignB(innerBatch * m) and disables gemv.
     __aicore__ inline void operator()(const TilingData& tiling, MmadParams& mmadParams, uint32_t m, uint32_t n,
-                                      uint32_t innerBatch = 1, bool isKernel1x1Ib = false) const
+                                      uint32_t innerBatch = 1, bool isKernel1x1InnerBatch = false) const
     {
 #if defined(__DAV_35_FAMILY__)
         if constexpr (AscendC::IsSameType<typename BlockCtx::FmapT, half>::value) {
             mmadParams.fixShiftVal = tiling.fixedShiftValue;
         }
 #endif
-        if (isKernel1x1Ib) {
+        if (isKernel1x1InnerBatch) {
             mmadParams.m = AlignB(innerBatch * m, GM0);
 #if defined(__DAV_35_FAMILY__)
             mmadParams.disableGemv = true;

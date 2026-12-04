@@ -8615,3 +8615,102 @@ INSTANTIATE_TEST_CASE_P(
                                    false,
                                    "NCHW",
                                    "9201"}));
+
+// weight_partload (weight not L1-resident) x innerBatch fold: small co keeps the
+// N tile small enough for innerBatch, while a large ci makes the K extent split
+// (kBL1 < fullK) -> weight cannot be fully loaded.
+TEST_F(Conv2dv2Tiling, run_conv2d_weight_partload_innerbatch_1x1)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    const int64_t ci = 4096;
+    Conv2DTestCase(Conv2DParams{{128, ci, 7, 7},
+                                {128, 1, 1},
+                                {0, 0, 0, 0},
+                                {1, 1},
+                                {1, 1},
+                                ge::DT_FLOAT16,
+                                0,
+                                0,
+                                false,
+                                1,
+                                "SPECIFIC",
+                                false,
+                                "NCHW",
+                                "3510",
+                                "FRACTAL_Z"},
+                   &tp, &key);
+    const uint64_t fullK = static_cast<uint64_t>((ci + 15) / 16 * 16); // 1x1, fp16 k0 = 16
+    EXPECT_GT(tp.innerBatch, 1U);
+    EXPECT_EQ(static_cast<uint64_t>(tp.innerBatch), tp.singleCoreBatch);
+    // Weight K is split (not fully L1-resident) while N stays resident.
+    EXPECT_LT(tp.kBL1, fullK);
+    EXPECT_EQ(tp.nBL1, tp.singleCoreCo);
+    // Dedicated weight-partload key + KERNEL_1X1_MULTI fold.
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 3UL << 21);
+    EXPECT_EQ(key & TILING_KEY_INNER_BATCH_MASK, 1UL << 15);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_weight_partload_innerbatch_3x3)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    const int64_t ci = 1024;
+    Conv2DTestCase(Conv2DParams{{128, ci, 9, 9},
+                                {128, 3, 3},
+                                {1, 1, 1, 1},
+                                {1, 1},
+                                {1, 1},
+                                ge::DT_FLOAT16,
+                                0,
+                                0,
+                                false,
+                                1,
+                                "SPECIFIC",
+                                false,
+                                "NCHW",
+                                "3510",
+                                "FRACTAL_Z"},
+                   &tp, &key);
+    const uint64_t fullK = static_cast<uint64_t>((ci + 15) / 16 * 16) * 3 * 3; // fp16 k0 = 16
+    EXPECT_GT(tp.innerBatch, 1U);
+    EXPECT_EQ(static_cast<uint64_t>(tp.innerBatch), tp.singleCoreBatch);
+    // Weight K is split (not fully L1-resident) while N stays resident.
+    EXPECT_LT(tp.kBL1, fullK);
+    EXPECT_EQ(tp.nBL1, tp.singleCoreCo);
+    // Dedicated weight-partload key + MULTI fold.
+    EXPECT_EQ(key & TILING_KEY_SMALL_KERNEL_MASK, 3UL << 21);
+    EXPECT_EQ(key & TILING_KEY_INNER_BATCH_MASK, 2UL << 15);
+}
+
+TEST_F(Conv2dv2Tiling, run_conv2d_fm_partload_innerbatch_1x1)
+{
+    TilingParam tp;
+    uint64_t key = 0;
+    const int64_t ci = 4096;
+    // Small spatial keeps innerBatch on; large cin makes the fmap K not L1-resident
+    // while the small co keeps the weight fully L1-resident -> FM-partload + fold.
+    Conv2DTestCase(Conv2DParams{{128, ci, 7, 7},
+                                {32, 1, 1},
+                                {0, 0, 0, 0},
+                                {1, 1},
+                                {1, 1},
+                                ge::DT_FLOAT16,
+                                0,
+                                0,
+                                false,
+                                1,
+                                "SPECIFIC",
+                                false,
+                                "NCHW",
+                                "3510",
+                                "FRACTAL_Z"},
+                   &tp, &key);
+    const uint64_t fullK = static_cast<uint64_t>((ci + 15) / 16 * 16);
+    EXPECT_GT(tp.innerBatch, 1U);
+    EXPECT_EQ((key >> 21) & 0x3, 2U) << "expected FM_PARTLOAD(2)";
+    EXPECT_LT(tp.kAL1, fullK) << "fmap K must not be L1 full";
+    EXPECT_EQ(tp.kBL1, fullK) << "weight K must be L1 full";
+    EXPECT_EQ(tp.nBL1, tp.singleCoreCo) << "weight N must be L1 full";
+    EXPECT_NE((key >> 15) & 0x3, 0U) << "innerBatch folded";
+}

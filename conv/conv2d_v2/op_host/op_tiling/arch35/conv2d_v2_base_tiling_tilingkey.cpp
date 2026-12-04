@@ -221,16 +221,17 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
     bool groupPartloadOk = flagInfo_.convGroupType == ConvGroupType::NORMAL_CONV ||
                            (flagInfo_.mSplitModeFlag && flagInfo_.convGroupType == ConvGroupType::OPT_GROUP_CONV);
     bool weightPartloadOk = !weightFull && groupPartloadOk && IsWeightNZFormat(descInfo_.weightFormat) && dtypePairOk &&
-                            kSplitOk && fixpParamOk && biasParamOk && fmapCopyOk && tilingData_.get_innerBatch() == 1;
+                            kSplitOk && fixpParamOk && biasParamOk && fmapCopyOk;
     if (weightPartloadOk) {
         return CONV_SMALL_KERNEL_WEIGHT_PARTLOAD;
     }
 
     // FmPartload: FM not fullload L1, Weight fullload L1, NZ format, FP16*FP16, INT8*INT8 or FP16*INT8.
-    // Multiple batches per core use four FM buffers when L1 permits, otherwise the kernel serializes them.
-    // InnerBatch>1 falls back to the legacy framework: FmPartload/Parallelism do
-    // not support innerbatch — the base class (FullLoadProcessor) is the only path.
-    bool fmPartloadCond = !al1Fullload && bl1Fullload && tilingData_.get_innerBatch() == 1;
+    // InnerBatch>1 folds the batch axis with the weight fully resident (the fold kernel runs
+    // the weight-partload SPLIT model with a single weight K block). Like the non-fold paths,
+    // the fmap A1 (GK0Fmap) and the weight/L0 K (GK0) are handled independently, so no dtype
+    // pairing is required here.
+    bool fmPartloadCond = !al1Fullload && bl1Fullload;
     bool dtypeFmPartloadOk = (descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 &&
                               descInfo_.weightDtype == ge::DataType::DT_FLOAT16) ||
                              (descInfo_.fMapDtype == ge::DataType::DT_INT8 &&
@@ -266,9 +267,11 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
 
 bool Conv2dBaseTiling::IsSmallKernelBlocked()
 {
-    // Defensive: innerBatch>1 is only produced by the M-mode tiling algorithms
-    // (EnableInnerBatchBasicBlock / CalFormulaicInnerBatch); HW-mode never sets it.
-    if (tilingData_.get_innerBatch() > 1 && !flagInfo_.mSplitModeFlag) {
+    // innerBatch>1 fold is only produced by the M-mode NORMAL-conv algorithms
+    // (EnableInnerBatchBasicBlock / CalFormulaicInnerBatch); any other innerBatch>1
+    // scenario is unsupported (HW-mode / OPT-group never emit it).
+    if (tilingData_.get_innerBatch() > 1 &&
+        !(flagInfo_.mSplitModeFlag && flagInfo_.convGroupType == ConvGroupType::NORMAL_CONV)) {
         return true;
     }
     if (flagInfo_.disContinuousFlag) {

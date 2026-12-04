@@ -88,11 +88,11 @@ struct BlockCtx {
     mutable uint32_t curBatchIdx; // current batch being processed (updated per inner-batch loop)
 
     // Inner-batch fold group: curBatchIdx is the current group's first map;
-    // curIb is the group's real map count — tiling.innerBatch, or the TAIL
-    // count when singleCoreBatch % innerBatch != 0 (so curIb != tiling.innerBatch
+    // curInnerBatch is the group's real map count — tiling.innerBatch, or the TAIL
+    // count when singleCoreBatch % innerBatch != 0 (so curInnerBatch != tiling.innerBatch
     // for an uneven last group). Other fold params derive from the tiling data
     // at the use sites.
-    mutable uint32_t curIb;
+    mutable uint32_t curInnerBatch;
 
     // A16W8: fmap-side k0 aligned cin. The L1 fmap NZ matrix k extent aligns to
     // the FMAP k0 (C0/sizeof(FmapT)), not the weight k0. Equal for fp16*fp16 /
@@ -127,11 +127,11 @@ struct BlockScheduler {
         blockCtx.cinAlignedFmap = static_cast<uint32_t>(AlignB(tiling.singleCoreCi, BlockCtx::GK0Fmap));
         blockCtx.n1PerCore = static_cast<uint32_t>(CeilDiv(blockCtx.actualCo, GN0));
         blockCtx.k1Total = static_cast<uint32_t>(CeilDiv(blockCtx.cinAligned * tiling.kh * tiling.kw, BlockCtx::GK0));
-        // curIb starts at the first group's size; the group loop updates it
+        // curInnerBatch starts at the first group's size; the group loop updates it
         // (tail-group aware).
-        blockCtx.curIb = (blockCtx.singleCoreBatch > 0 && tiling.innerBatch > 1) ?
-                             static_cast<uint32_t>(tiling.innerBatch) :
-                             1;
+        blockCtx.curInnerBatch = (blockCtx.singleCoreBatch > 0 && tiling.innerBatch > 1) ?
+                                     static_cast<uint32_t>(tiling.innerBatch) :
+                                     1;
         return blockCtx;
     }
 };

@@ -188,15 +188,15 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
                                                     (tilingData.singleCoreHo <= tilingData.hoL1);
             const bool fmChunked = static_cast<uint32_t>(tilingData.kAL1) < fullKFmap || !blockWindowResident;
             if (fmChunked) {
-                small_conv::WeightPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin,
-                                                   isNHWCout, ConvFormat::FRACTAL_Z, isHw,
-                                                   small_conv::FmapLoadMode::SPLIT, oneBatch, Conv2DTilingData>
+                small_conv::WeightPartloadPipeline<
+                    DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout, ConvFormat::FRACTAL_Z, isHw,
+                    small_conv::FmapLoadMode::SPLIT, oneBatch, Conv2DTilingData, InnerBatch>
                     op;
                 op(tilingData, x, filter, bias, y, nullptr);
             } else {
-                small_conv::WeightPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin,
-                                                   isNHWCout, ConvFormat::FRACTAL_Z, isHw,
-                                                   small_conv::FmapLoadMode::FULL, oneBatch, Conv2DTilingData>
+                small_conv::WeightPartloadPipeline<
+                    DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout, ConvFormat::FRACTAL_Z, isHw,
+                    small_conv::FmapLoadMode::FULL, oneBatch, Conv2DTilingData, InnerBatch>
                     op;
                 op(tilingData, x, filter, bias, y, nullptr);
             }
@@ -207,7 +207,7 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
         constexpr bool isHw = (OutputOrder == static_cast<int8_t>(ConvOutputOrder::HW_MODE));
         constexpr bool oneBatch = (BatchOne == CONV_ONE_BATCH);
         small_conv::FmPartloadPipeline<DTYPE_X, DTYPE_FILTER, biasType::T, DTYPE_Y, half, isNHWCin, isNHWCout,
-                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData>
+                                       ConvFormat::FRACTAL_Z, isHw, oneBatch, Conv2DTilingData, InnerBatch>
             op;
         op(tilingData, x, filter, bias, y, nullptr);
     } else if constexpr (SmallKernel == CONV_SMALL_KERNEL) {

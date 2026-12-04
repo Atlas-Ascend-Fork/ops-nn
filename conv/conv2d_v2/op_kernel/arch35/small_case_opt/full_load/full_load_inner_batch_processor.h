@@ -148,7 +148,7 @@ private:
         const uint32_t loopBatch = CeilDiv(blockCtx.singleCoreBatch, innerBatch);
         const uint32_t tail = blockCtx.singleCoreBatch - (loopBatch - 1) * innerBatch;
         for (uint32_t batchGroupIdx = 0; batchGroupIdx < loopBatch; batchGroupIdx++) {
-            blockCtx.curIb = (batchGroupIdx + 1 == loopBatch) ? tail : innerBatch;
+            blockCtx.curInnerBatch = (batchGroupIdx + 1 == loopBatch) ? tail : innerBatch;
             blockCtx.curBatchIdx = blockCtx.batchStart + batchGroupIdx * innerBatch;
             Load3DCtx ctxG = this->setupLoad3d_(blockCtx, tiling, blockWindow,
                                                 this->scheme_.BlockBasePosM(blockCtx, tiling));
@@ -178,7 +178,7 @@ private:
     }
 
     // Group double buffering: prefetch group g+1's fmap into the alternate
-    // buffer while group g computes; the prefetch's curIb/GM base ride on a
+    // buffer while group g computes; the prefetch's curInnerBatch/GM base ride on a
     // local BlockCtx copy so the live blockCtx keeps group g's values for the
     // fixpipe's GM addressing.
     __aicore__ inline void ProcessGroupsDoubleBuffer(
@@ -195,7 +195,7 @@ private:
         uint32_t lastGroup = loopBatch - 1;
         // Preload group 0 into buffer 0.
         BlockCtx bcPre = blockCtx;
-        bcPre.curIb = (lastGroup == 0) ? tail : innerBatch;
+        bcPre.curInnerBatch = (lastGroup == 0) ? tail : innerBatch;
         GlobalTensor<FmapT> fmapGm0;
         this->setupFmapGmBatch_(tiling, x, blockCtx.batchStart, groupChanOff, fmapGm0);
         LocalTensor<FmapT> al1Buf0(TPosition::A1, 0, al1ElemPerBuf);
@@ -209,14 +209,14 @@ private:
         WaitFlag<HardEvent::MTE2_FIX>(static_cast<event_t>(0));
         SetFlag<HardEvent::MTE2_MTE1>(EVT_BATCH_BUF0);
         for (uint32_t batchGroupIdx = 0; batchGroupIdx < loopBatch; batchGroupIdx++) {
-            blockCtx.curIb = (batchGroupIdx == lastGroup) ? tail : innerBatch;
+            blockCtx.curInnerBatch = (batchGroupIdx == lastGroup) ? tail : innerBatch;
             blockCtx.curBatchIdx = blockCtx.batchStart + batchGroupIdx * innerBatch;
             uint32_t curBuf = batchGroupIdx & 1;
             uint32_t nextBuf = 1 - curBuf;
             if (batchGroupIdx < lastGroup) {
                 // Prefetch the next group into the alternate buffer.
                 BlockCtx bcNext = blockCtx;
-                bcNext.curIb = (batchGroupIdx + 1 == lastGroup) ? tail : innerBatch;
+                bcNext.curInnerBatch = (batchGroupIdx + 1 == lastGroup) ? tail : innerBatch;
                 GlobalTensor<FmapT> fmapGmN;
                 this->setupFmapGmBatch_(tiling, x, blockCtx.batchStart + (batchGroupIdx + 1) * innerBatch, groupChanOff,
                                         fmapGmN);
@@ -234,7 +234,9 @@ private:
             LocalTensor<FmapT> al1Cur(TPosition::A1, curBuf * l1Layout.al1BufBytes, al1ElemPerBuf);
             this->ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kTotalCur,
                                 y, y1, groupCoutOff, needLoadBias, al1Cur, bl1, ctxG, l0pp);
-            if (batchGroupIdx + 2 < loopBatch) {
+            // curBuf is reused by the group DOUBLE_BUFFER_NUM ahead; re-arm it
+            // only when such a group exists.
+            if (batchGroupIdx + DOUBLE_BUFFER_NUM < loopBatch) {
                 SetFlag<HardEvent::MTE1_MTE2>(curBuf ? EVT_BATCH_BUF1 : EVT_BATCH_BUF0);
             }
         }
