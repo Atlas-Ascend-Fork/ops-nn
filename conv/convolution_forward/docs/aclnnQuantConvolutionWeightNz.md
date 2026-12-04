@@ -420,7 +420,19 @@ aclnnStatus aclnnQuantConvolutionWeightNz(
 
 不同产品型号请参考使用不同的main函数。
 
-示例中通过aclTensor的视图/存储格式设置接口构造FRACTAL_Z_3D格式的weight，依赖头文件"aclnn/opdev/common_types.h"，编译时C++标准需为C++14及以上（如add_compile_options(-std=c++17)）。
+示例中通过aclTensor的视图/存储格式设置接口构造FRACTAL_Z_3D格式的weight，依赖头文件"aclnn/opdev/common_types.h"，编译时C++标准需为C++14及以上。
+
+基于[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)中的CMakeLists.txt编译时，需将该样例中的`add_compile_options(-std=c++11)`改为`add_compile_options(-std=c++17)`。
+
+若自行编写编译命令，头文件目录除`${ASCEND_HOME_PATH}/include`外，还需同时包含`${ASCEND_HOME_PATH}/include/aclnn`，否则`aclnn/opdev/pool_allocator.h`中的`#include "opdev/op_log.h"`无法解析，会报错`op_log.h: No such file or directory`。示例编译命令如下：
+
+```bash
+g++ test_aclnn_quant_convolution_weight_nz.cpp -o opapi_test -std=c++17 \
+    -I${ASCEND_HOME_PATH}/include \
+    -I${ASCEND_HOME_PATH}/include/aclnn \
+    -L${ASCEND_HOME_PATH}/lib64 \
+    -lascendcl -lnnopbase -lopapi_nn -lopapi_math
+```
 
 ```cpp
 #include <iostream>
