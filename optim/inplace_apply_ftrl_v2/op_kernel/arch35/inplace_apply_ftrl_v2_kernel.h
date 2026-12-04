@@ -39,7 +39,6 @@ constexpr float FLOAT_ZERO = 0.0f;
 constexpr float FLOAT_ONE = 1.0f;
 constexpr float FLOAT_HALF = 0.5f;
 constexpr float FLOAT_NEG_ONE = -1.0f;
-constexpr float POW_FLOOR_EPS = 1e-30f;
 constexpr float RELATIVE_MIN_Q = 1e-4f;
 constexpr float RELATIVE_MIN_Q_P025_SQRT = 1e-4f;
 constexpr float RELATIVE_MAX_Q_P09 = 0.02f;
@@ -342,8 +341,16 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::Compute(int64_t nDma, int64_t nCom
     PrepareFp32Sources(nDma, nComp);
     ComputePow(n);
 
-    Muls(gs_, srcVar_, twoL2s_, n);
-    Add(gs_, gs_, srcGrad_, n);
+    if constexpr (IS_FLOAT) {
+        // TensorFlow's FP32 GPU path fuses the shrinkage product with grad.
+        // Rounding the product first amplifies error when linear cancels gs.
+        Adds(gs_, srcGrad_, FLOAT_ZERO, n);
+        Duplicate(quad_, twoL2s_, n);
+        MulAddDst(gs_, srcVar_, quad_, n);
+    } else {
+        Muls(gs_, srcVar_, twoL2s_, n);
+        Add(gs_, gs_, srcGrad_, n);
+    }
 
     ComputeLinearAndQuad(n);
     ComputeVarOut(n);
@@ -435,10 +442,10 @@ __aicore__ inline void InplaceApplyFtrlV2<T>::ComputePow(int32_t n)
         Sqrt<float, kSqrt0UlpConfig>(tmpA_, srcAccum_, n);
         Mul(tmpB_, srcAccum_, tmpA_, n);
     } else {
-        Adds(tmpA_, accumNew_, POW_FLOOR_EPS, n);
-        Adds(tmpB_, srcAccum_, POW_FLOOR_EPS, n);
-        Power<float, false, kDoubleFloatPowerConfig>(powNew_, tmpA_, negLrPower_, static_cast<uint32_t>(n));
-        Power<float, false, kDoubleFloatPowerConfig>(tmpB_, tmpB_, negLrPower_, static_cast<uint32_t>(n));
+        // Power handles zero bases. Adding an epsilon changes 0^p for p > 0,
+        // especially when lr_power is close to zero, and corrupts linear_new.
+        Power<float, false, kDoubleFloatPowerConfig>(powNew_, accumNew_, negLrPower_, static_cast<uint32_t>(n));
+        Power<float, false, kDoubleFloatPowerConfig>(tmpB_, srcAccum_, negLrPower_, static_cast<uint32_t>(n));
     }
 }
 
