@@ -33,7 +33,9 @@ protected:
     static void TearDownTestCase() { std::cout << "AdamApplyOneWithDecayTiling TearDown" << std::endl; }
 };
 
-TEST_F(AdamApplyOneWithDecayTilingTest, AdamApplyOneWithDecay_tiling_test_1)
+// 缺输入路径：faker 仅提供 10 个输入（算子注册 11 输入），tiling 对缺失输入的
+// GetInputDesc 判空失败应返回 GRAPH_FAILED（非 dtype/shape 校验分支）。
+TEST_F(AdamApplyOneWithDecayTilingTest, AdamApplyOneWithDecay_tiling_missing_input)
 {
     gert::StorageShape input0_shape = {{16, 8, 375}, {16, 8, 375}};
     gert::StorageShape input1_shape = {{16, 8, 375}, {16, 8, 375}};
