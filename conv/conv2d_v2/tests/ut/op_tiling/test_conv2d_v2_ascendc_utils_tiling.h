@@ -17,6 +17,7 @@
 #define TEST_CONV2D_V2_ASCENDC_UTILS_TILING_H
 
 #include "platform/platform_info.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "../../../op_host/op_tiling/conv2d_v2_tiling.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_api_tiling_algorithm_HWmode.h"
 #include "../../../../common/op_host/op_tiling/arch35/conv_api_tiling_algorithm_Mmode.h"
@@ -27,6 +28,25 @@ using namespace std;
 using namespace conv_tiling_algo_hw;
 using namespace conv_tiling;
 using namespace conv_tiling_algo_m;
+
+// Clear already-collected error reports so that a single call's report can be asserted.
+inline void ClearReportedErrors() { (void)ErrorManager::GetInstance().GetRawErrorMessages(); }
+
+// Whether an error report with the given code (and optional param_name) was collected.
+inline bool HasReportedError(const std::string& code, const std::string& paramName = "")
+{
+    const auto reports = ErrorManager::GetInstance().GetRawErrorMessages();
+    for (const auto& report : reports) {
+        if (report.error_id != code) {
+            continue;
+        }
+        auto iter = report.args_map.find("param_name");
+        if (paramName.empty() || (iter != report.args_map.end() && iter->second == paramName)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // 硬件相关常量
 constexpr uint32_t CUBE_M0 = 16;

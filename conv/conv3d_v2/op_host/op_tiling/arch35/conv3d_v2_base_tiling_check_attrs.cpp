@@ -326,7 +326,7 @@ ge::graphStatus Conv3dBaseTilingV2::ParseGroupLegal()
 
     if ((apiInputPlatformInfo_.npuArch == NpuArch::DAV_9201 || apiInputPlatformInfo_.npuArch == NpuArch::DAV_9202) &&
         descInfo_.weightFormat == ge::FORMAT_NDHWC && oriShapeAttrInfo_.oriGroups != 1) {
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: weight NDHWC format not support groups > 1.");
+        OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeType(), "filter", "NDHWC", "NCDHW when groups is greater than 1");
         return ge::GRAPH_FAILED;
     }
 

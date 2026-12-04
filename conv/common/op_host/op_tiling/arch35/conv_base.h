@@ -23,6 +23,19 @@
 #include "conv_api_tiling_util.h"
 #include "conv_base_numblocks_decision.h"
 #include "conv_template_utils.h"
+
+// Report a null optional argument with a formal error code (EZ0037), then return.
+#define OPS_CHECK_NULL_WITH_ERRCODE_RET(context, ptr, paramName, reason, ret)                          \
+    do {                                                                                               \
+        if ((ptr) == nullptr) {                                                                        \
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON((context)->GetNodeType(), (paramName), (reason)); \
+            return ret;                                                                                \
+        }                                                                                              \
+    } while (0)
+
+#define OPS_CHECK_NULL_WITH_ERRCODE(context, ptr, paramName, reason) \
+    OPS_CHECK_NULL_WITH_ERRCODE_RET(context, ptr, paramName, reason, ge::GRAPH_FAILED)
+
 namespace optiling {
 namespace conv_ops_tiling {
 

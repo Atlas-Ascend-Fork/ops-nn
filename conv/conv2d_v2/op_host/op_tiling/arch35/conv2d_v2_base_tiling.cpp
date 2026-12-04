@@ -446,7 +446,12 @@ ge::graphStatus Conv2dBaseTiling::CheckNullPtr()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, outputDesc);
     if (flagInfo_.quantFlag) {
         auto scaleDesc = context_->GetOptionalInputDesc(INPUT_SCALE_INDEX);
-        OPS_CHECK_NULL_WITH_CONTEXT(context_, scaleDesc);
+        if (scaleDesc == nullptr) {
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "scale",
+                                                     "when the dtype of input x is int8, this parameter cannot be "
+                                                     "nullptr");
+            return ge::GRAPH_FAILED;
+        }
     }
     if (flagInfo_.extendConvFlag) {
         auto output1Desc = context_->GetOutputDesc(EXTENDCONV_OUTPUT_1_INDEX);
@@ -454,10 +459,24 @@ ge::graphStatus Conv2dBaseTiling::CheckNullPtr()
         auto offsetWDesc = context_->GetOptionalInputDesc(INPUT_OFFSET_W_INDEX);
         auto clipValue0Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_0_INDEX);
         auto clipValue1Desc = context_->GetOptionalInputDesc(EXTENDCONV_INPUT_CLIP_VALUE_1_INDEX);
-        OPS_CHECK_NOT_NULL_WITH_CONTEXT(context_, offsetWDesc);
+        if (offsetWDesc != nullptr) {
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "offset_w",
+                                                     "this parameter is not supported currently, it must be nullptr");
+            return ge::GRAPH_FAILED;
+        }
         if (!IsArch5162(opInfo_->npuArch)) {
-            OPS_CHECK_NOT_NULL_WITH_CONTEXT(context_, clipValue0Desc);
-            OPS_CHECK_NOT_NULL_WITH_CONTEXT(context_, clipValue1Desc);
+            if (clipValue0Desc != nullptr) {
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value0",
+                                                         "this parameter is not supported when npu arch is not "
+                                                         "DAV_5162, it must be nullptr");
+                return ge::GRAPH_FAILED;
+            }
+            if (clipValue1Desc != nullptr) {
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "clip_value1",
+                                                         "this parameter is not supported when npu arch is not "
+                                                         "DAV_5162, it must be nullptr");
+                return ge::GRAPH_FAILED;
+            }
         }
     }
     return ge::GRAPH_SUCCESS;
@@ -468,7 +487,10 @@ ge::graphStatus Conv2dBaseTiling::GetFeatureFlag()
     if (CheckLoad3DLimits() != ge::GRAPH_SUCCESS ||
         CheckL1SizeLimitsKernelFullLoad(IsEnableC04()) != ge::GRAPH_SUCCESS) {
         if (flagInfo_.disContinuousFlag) {
-            OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: DMA not support disContinuous input.");
+            OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                context_->GetNodeType(), "x",
+                "the tensor of this parameter is discontinuous, which is not supported on current large shapes of "
+                "inputs (x, filter) or large attrs (strides/pads/dilations)");
             return ge::GRAPH_FAILED;
         }
         featureFlagInfo_ = ConvAscendcFeatureFlag::IS_DMA_FLAG;

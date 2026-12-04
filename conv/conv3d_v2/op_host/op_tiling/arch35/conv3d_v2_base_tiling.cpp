@@ -134,12 +134,16 @@ ge::graphStatus Conv3dBaseTilingV2::CheckNullPtr()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetAttrs()->GetListInt(ATTR_DILATION_INDEX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetAttrs()->GetInt(ATTR_GROUP_INDEX));
 
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputDesc(INPUT_FMAP_INDEX));
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputDesc(INPUT_WEIGHT_INDEX));
+    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputDesc(INPUT_FMAP_INDEX), "x",
+                                "this parameter cannot be nullptr");
+    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputDesc(INPUT_WEIGHT_INDEX), "filter",
+                                "this parameter cannot be nullptr");
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputDesc(OUTPUT_INDEX));
 
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputShape(INPUT_FMAP_INDEX));
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputShape(INPUT_WEIGHT_INDEX));
+    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputShape(INPUT_FMAP_INDEX), "x",
+                                "this parameter cannot be nullptr");
+    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputShape(INPUT_WEIGHT_INDEX), "filter",
+                                "this parameter cannot be nullptr");
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputShape(OUTPUT_INDEX));
 
     return ge::GRAPH_SUCCESS;
@@ -232,10 +236,9 @@ ge::graphStatus Conv3dBaseTilingV2::GetConv3DAxisPosInfo()
     auto fMapDesc = context_->GetInputDesc(INPUT_FMAP_INDEX);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, fMapDesc);
     string fmapOriFormat = ge::TypeUtils::FormatToSerialString(fMapDesc->GetOriginFormat());
-    OP_TILING_CHECK(
-        fmapOriFormat != "NCDHW" && fmapOriFormat != "NDHWC",
-        OP_LOGE(paramInfo_.nodeType.c_str(), "AscendC: unsupported fmapOriFormat %s.", fmapOriFormat.c_str()),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(fmapOriFormat != "NCDHW" && fmapOriFormat != "NDHWC",
+                    OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeType(), "x", fmapOriFormat.c_str(), "NCDHW or NDHWC"),
+                    return ge::GRAPH_FAILED);
 
     conv3dOriginFormatAixsPosInfo_.nIndex = fmapOriFormat.find('N');
     conv3dOriginFormatAixsPosInfo_.cIndex = fmapOriFormat.find('C');
