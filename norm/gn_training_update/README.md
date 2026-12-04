@@ -25,7 +25,7 @@
   y = \frac{x - mean}{\sqrt{variance + epsilon}} \times scale + offset
   $$
 
-  `scale` / `offset`同时缺省时退化为纯归一化；`mean` / `variance`为官方IR保留输入，不参与计算（统计量一律由`sum` / `square_sum`现算）。
+  `scale` / `offset`任一缺省时退化为纯归一化；`mean` / `variance`为官方IR保留输入，不参与计算（统计量一律由`sum` / `square_sum`现算）。
 
 ## 参数说明
 
@@ -48,7 +48,7 @@
     <tr><td>x</td><td>输入</td><td>待归一化特征图，4D [N,C,H,W]（NCHW）或 [N,H,W,C]（NHWC）。</td><td>FLOAT16、FLOAT</td><td>ND、NCHW、NHWC</td></tr>
     <tr><td>sum</td><td>输入</td><td>GNTrainingReduce输出的组内元素和，5D，NCHW时 [N,G,1,1,1]、NHWC时 [N,1,1,G,1]。</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>square_sum</td><td>输入</td><td>组内平方和，shape同sum。</td><td>FLOAT</td><td>ND</td></tr>
-    <tr><td>scale</td><td>可选输入</td><td>仿射 γ，5D，NCHW时 [1,G,1,1,1]、NHWC时 [1,1,1,G,1]；与offset同时缺失时退化为纯归一化。</td><td>FLOAT</td><td>ND</td></tr>
+    <tr><td>scale</td><td>可选输入</td><td>仿射 γ，5D，NCHW时 [1,G,1,1,1]、NHWC时 [1,1,1,G,1]；与offset中任一缺失时退化为纯归一化。</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>offset</td><td>可选输入</td><td>仿射 β，shape同scale。</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>mean</td><td>可选输入</td><td>官方IR保留位（shape同sum），不参与计算。</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>variance</td><td>可选输入</td><td>官方IR保留位（shape同sum），不参与计算。</td><td>FLOAT</td><td>ND</td></tr>

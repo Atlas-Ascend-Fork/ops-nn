@@ -27,7 +27,7 @@ English | [简体中文](./README.md)
   y = \frac{x - mean}{\sqrt{variance + epsilon}} \times scale + offset
   $$
 
-  When both `scale` / `offset` are missing, the operator degrades to pure normalization. `mean` / `variance` are reserved inputs of the official IR and do not participate in the calculation (the statistics are always computed on the fly by `sum` / `square_sum`).
+  When either `scale` or `offset` is missing, the operator degrades to pure normalization. `mean` / `variance` are reserved inputs of the official IR and do not participate in the calculation (the statistics are always computed on the fly by `sum` / `square_sum`).
 
 ## Parameters
 
@@ -50,7 +50,7 @@ English | [简体中文](./README.md)
     <tr><td>x</td><td>Input</td><td>Feature map to be normalized, 4D [N,C,H,W] (NCHW) or [N,H,W,C] (NHWC).</td><td>FLOAT16, FLOAT</td><td>ND, NCHW, NHWC</td></tr>
     <tr><td>sum</td><td>Input</td><td>Per-group element sum output by GNTrainingReduce, 5D. It is [N,G,1,1,1] for NCHW and [N,1,1,G,1] for NHWC.</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>square_sum</td><td>Input</td><td>Per-group sum of squares, with the same shape as sum.</td><td>FLOAT</td><td>ND</td></tr>
-    <tr><td>scale</td><td>Optional input</td><td>Affine γ, 5D. It is [1,G,1,1,1] for NCHW and [1,1,1,G,1] for NHWC. When both scale and offset are missing, the operator degrades to pure normalization.</td><td>FLOAT</td><td>ND</td></tr>
+    <tr><td>scale</td><td>Optional input</td><td>Affine γ, 5D. It is [1,G,1,1,1] for NCHW and [1,1,1,G,1] for NHWC. When either scale or offset is missing, the operator degrades to pure normalization.</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>offset</td><td>Optional input</td><td>Affine β, with the same shape as scale.</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>mean</td><td>Optional input</td><td>Reserved slot of the official IR (same shape as sum). It does not participate in the calculation.</td><td>FLOAT</td><td>ND</td></tr>
     <tr><td>variance</td><td>Optional input</td><td>Reserved slot of the official IR (same shape as sum). It does not participate in the calculation.</td><td>FLOAT</td><td>ND</td></tr>

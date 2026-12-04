@@ -121,13 +121,9 @@ def _golden_impl(x, sum_arr, square_sum, scale, offset, num_groups, epsilon, kwa
     multiplier = np.sqrt(batch_variance + float(epsilon))
     # stats [N,G,1,1,1] / [N,1,1,G,1] broadcast along their size-1 axes
     y5 = (x5 - batch_mean) / multiplier
-    if scale is not None:
+    if scale is not None and offset is not None:
         scale64 = np.asarray(scale, dtype=np.float64)
-        offset64 = (
-            np.asarray(offset, dtype=np.float64)
-            if offset is not None
-            else np.float64(0.0)
-        )
+        offset64 = np.asarray(offset, dtype=np.float64)
         y5 = y5 * scale64 + offset64
 
     y = y5.reshape(y_shape).astype(x.dtype)
@@ -204,13 +200,12 @@ class GnTrainingUpdateTestSpec:
             hw = x_t.shape[2] * x_t.shape[3]
             x32 = x_t.to(torch.float32)
             weight = bias = None
-            if scale is not None:
+            if scale is not None and offset is not None:
                 # affine params are per-group [.,G,1,1,.]; expand to per-channel
                 s = scale.to(torch.float32).reshape(g)
                 weight = s.repeat_interleave(c // g)
-                if offset is not None:
-                    b = offset.to(torch.float32).reshape(g)
-                    bias = b.repeat_interleave(c // g)
+                b = offset.to(torch.float32).reshape(g)
+                bias = b.repeat_interleave(c // g)
             y32, mean_t, rstd = torch.native_group_norm(
                 x32, weight, bias, n, c, hw, g, self.epsilon
             )
