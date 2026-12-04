@@ -539,22 +539,68 @@ int Init(int32_t deviceId, aclrtStream* stream)
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); aclFinalize(); return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); aclrtResetDevice(deviceId);
+              aclFinalize(); return ret);
 
     return 0;
 }
 
+class AclResources {
+public:
+    AclResources(int32_t deviceId, aclrtStream stream) : deviceId_(deviceId), stream_(stream) {}
+    AclResources(const AclResources&) = delete;
+    AclResources& operator=(const AclResources&) = delete;
+
+    ~AclResources()
+    {
+        // An error after enqueueing work must not free memory still in use.
+        auto ret = aclrtSynchronizeStream(stream_);
+        if (ret != ACL_SUCCESS) {
+            // Abort the remaining work; if that also fails, leave all resources to process exit.
+            auto abortRet = aclrtStreamAbort(stream_);
+            if (abortRet != ACL_SUCCESS) {
+                LOG_PRINT("aclrtSynchronizeStream and aclrtStreamAbort failed. ERROR: %d, %d\n", ret, abortRet);
+                return;
+            }
+        }
+        if (executor_ != nullptr) {
+            aclDestroyAclOpExecutor(executor_);
+        }
+        for (auto it = tensors_.rbegin(); it != tensors_.rend(); ++it) {
+            aclDestroyTensor(*it);
+        }
+        for (auto it = allocations_.rbegin(); it != allocations_.rend(); ++it) {
+            aclrtFree(*it);
+        }
+        aclrtDestroyStream(stream_);
+        aclrtResetDevice(deviceId_);
+        aclFinalize();
+    }
+
+    void OwnMemory(void* address) { allocations_.push_back(address); }
+    void OwnTensor(aclTensor* tensor) { tensors_.push_back(tensor); }
+    void OwnExecutor(aclOpExecutor* executor) { executor_ = executor; }
+    void ReleaseExecutor() { executor_ = nullptr; }
+
+private:
+    int32_t deviceId_;
+    aclrtStream stream_;
+    aclOpExecutor* executor_ = nullptr;
+    std::vector<void*> allocations_;
+    std::vector<aclTensor*> tensors_;
+};
+
 template <typename T>
-int CreateAclTensor(
-    const std::vector<T>& hostData, const std::vector<int64_t>& shape, void** deviceAddr, aclDataType dataType,
-    aclTensor** tensor)
+int CreateAclTensor(AclResources& resources, const std::vector<T>& hostData, const std::vector<int64_t>& shape,
+                    void** deviceAddr, aclDataType dataType, aclTensor** tensor)
 {
     auto size = GetShapeSize(shape) * sizeof(T);
     // Call aclrtMalloc to allocate device-side memory.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
+    resources.OwnMemory(*deviceAddr);
 
     // Call aclrtMemcpy to copy host-side data to device-side memory.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
@@ -570,6 +616,8 @@ int CreateAclTensor(
     *tensor = aclCreateTensor(
         shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND, shape.data(), shape.size(),
         *deviceAddr);
+    CHECK_RET(*tensor != nullptr, LOG_PRINT("aclCreateTensor failed.\n"); return ACL_ERROR_FAILURE);
+    resources.OwnTensor(*tensor);
     return 0;
 }
 
@@ -578,10 +626,11 @@ int main()
     // 1. (Boilerplate) Initialize device/stream. See the acl API manual.
     // Fill in deviceId according to your actual device.
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
     // Handle check according to your needs.
     CHECK_RET(ret == 0, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
+    AclResources resources(deviceId, stream);
     // 2. Construct inputs and outputs. Custom construction is needed based on the API.
     std::vector<int64_t> xShape = {64, 32};
     std::vector<int64_t> gammaShape = {32};
@@ -622,52 +671,56 @@ int main()
     int64_t axis = -1;
     bool divMode = true;
     // Create the x1 aclTensor.
-    ret = CreateAclTensor(x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
+    ret = CreateAclTensor(resources, x1HostData, xShape, &x1DeviceAddr, aclDataType::ACL_FLOAT16, &x1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the x2 aclTensor.
-    ret = CreateAclTensor(x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
+    ret = CreateAclTensor(resources, x2HostData, xShape, &x2DeviceAddr, aclDataType::ACL_FLOAT16, &x2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the gamma aclTensor.
-    ret = CreateAclTensor(gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
+    ret = CreateAclTensor(resources, gammaHostData, gammaShape, &gammaDeviceAddr, aclDataType::ACL_FLOAT16, &gamma);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the beta aclTensor.
-    ret = CreateAclTensor(betaHostData, gammaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT16, &beta);
+    ret = CreateAclTensor(resources, betaHostData, gammaShape, &betaDeviceAddr, aclDataType::ACL_FLOAT16, &beta);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the scales1 aclTensor.
-    ret = CreateAclTensor(scales1HostData, gammaShape, &scales1DeviceAddr, aclDataType::ACL_FLOAT, &scales1);
+    ret = CreateAclTensor(resources, scales1HostData, gammaShape, &scales1DeviceAddr, aclDataType::ACL_FLOAT, &scales1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the zeroPoints1 aclTensor.
-    ret =
-        CreateAclTensor(zeroPoints1HostData, gammaShape, &zeroPoints1DeviceAddr, aclDataType::ACL_INT32, &zeroPoints1);
+    ret = CreateAclTensor(resources, zeroPoints1HostData, gammaShape, &zeroPoints1DeviceAddr,
+                                     aclDataType::ACL_INT32, &zeroPoints1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the y1 aclTensor.
-    ret = CreateAclTensor(y1HostData, yShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
+    ret = CreateAclTensor(resources, y1HostData, yShape, &y1DeviceAddr, aclDataType::ACL_INT8, &y1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the y2 aclTensor.
-    ret = CreateAclTensor(y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
+    ret = CreateAclTensor(resources, y2HostData, yShape, &y2DeviceAddr, aclDataType::ACL_INT8, &y2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the x aclTensor.
-    ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
+    ret = CreateAclTensor(resources, xHostData, xShape, &xDeviceAddr, aclDataType::ACL_FLOAT16, &x);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // Create the rmsNormOut aclTensor.
-    ret = CreateAclTensor(rmsNormOutHostData, xShape, &rmsNormOutDeviceAddr, aclDataType::ACL_FLOAT16, &rmsNormOut);
+    ret = CreateAclTensor(resources, rmsNormOutHostData, xShape, &rmsNormOutDeviceAddr, aclDataType::ACL_FLOAT16,
+                          &rmsNormOut);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 3. Call the CANN operator library API. Modify it to the specific API.
     uint64_t workspaceSize = 0;
-    aclOpExecutor* executor;
+    aclOpExecutor* executor = nullptr;
     // Call the first-phase API of aclnnAddRmsNormQuantV2.
-    ret = aclnnAddRmsNormQuantV2GetWorkspaceSize(
-        x1, x2, gamma, scales1, nullptr, zeroPoints1, nullptr, beta, axis, epsilon, divMode, y1, y2, x, rmsNormOut,
-        &workspaceSize, &executor);
+    ret = aclnnAddRmsNormQuantV2GetWorkspaceSize(x1, x2, gamma, scales1, nullptr, zeroPoints1, nullptr, beta, axis,
+                                                 epsilon, divMode, y1, y2, x, rmsNormOut, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantV2GetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
+    resources.OwnExecutor(executor);
     // Allocate device memory according to the workspaceSize calculated by the first-phase API.
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+        resources.OwnMemory(workspaceAddr);
     }
     // Call the second-phase API of aclnnAddRmsNormQuantV2.
+    // The second stage consumes a non-repeatable executor, including on failure.
+    resources.ReleaseExecutor();
     ret = aclnnAddRmsNormQuantV2(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnAddRmsNormQuantV2 failed. ERROR: %d\n", ret); return ret);
     // 4. (Boilerplate) Synchronously wait for the task to finish.
@@ -676,44 +729,14 @@ int main()
     // 5. Obtain the output value and copy the result on device-side memory to the host side. Modify it based on the specific API definition.
     auto size = GetShapeSize(yShape);
     std::vector<int8_t> resultData(size, 0);
-    ret = aclrtMemcpy(
-        resultData.data(), resultData.size() * sizeof(resultData[0]), y1DeviceAddr, size * sizeof(int8_t),
-        ACL_MEMCPY_DEVICE_TO_HOST);
+    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), y1DeviceAddr, size * sizeof(int8_t),
+                      ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("result[%ld] is: %d\n", i, resultData[i]);
     }
 
-    // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
-    aclDestroyTensor(x1);
-    aclDestroyTensor(x2);
-    aclDestroyTensor(gamma);
-    aclDestroyTensor(beta);
-    aclDestroyTensor(scales1);
-    aclDestroyTensor(zeroPoints1);
-    aclDestroyTensor(y1);
-    aclDestroyTensor(y2);
-    aclDestroyTensor(x);
-    aclDestroyTensor(rmsNormOut);
-
-    // 7. Release device resources. Modify it based on the specific API definition.
-    aclrtFree(x1DeviceAddr);
-    aclrtFree(x2DeviceAddr);
-    aclrtFree(gammaDeviceAddr);
-    aclrtFree(betaDeviceAddr);
-    aclrtFree(scales1DeviceAddr);
-    aclrtFree(zeroPoints1DeviceAddr);
-    aclrtFree(y1DeviceAddr);
-    aclrtFree(y2DeviceAddr);
-    aclrtFree(xDeviceAddr);
-    aclrtFree(rmsNormOutDeviceAddr);
-
-    if (workspaceSize > 0) {
-        aclrtFree(workspaceAddr);
-    }
-    aclrtDestroyStream(stream);
-    aclrtResetDevice(deviceId);
-    aclFinalize();
+    // All success and failure paths release owned resources on scope exit.
     return 0;
 }
 ```
