@@ -29,8 +29,8 @@
 | x_backprop | 输出 | 输入 x 的梯度。 | FLOAT、FLOAT16、BF16 | NCDHW、NCHW、NHWC、NDHWC |
 | scale_backprop | 输出 | scale 的梯度。 | FLOAT | ND |
 | offset_backprop | 输出 | offset 的梯度。 | FLOAT | ND |
-| reserve_space_4 | 输出 | 反向保留的中间结果。 | FLOAT | ND |
-| reserve_space_5 | 输出 | 反向保留的中间结果。 | FLOAT | ND |
+| reserve_space_4 | 输出 | 未使用的占位输出（与 TensorFlow FusedBatchNormGradV3 对齐），形状固定为一维零长度 {0}，不含有效数据。 | FLOAT | ND |
+| reserve_space_5 | 输出 | 未使用的占位输出（与 TensorFlow FusedBatchNormGradV3 对齐），形状固定为一维零长度 {0}，不含有效数据。 | FLOAT | ND |
 | epsilon | 属性 | 数值稳定性参数，默认 1e-4。 | FLOAT | - |
 | data_format | 属性 | 数据排布，默认 NHWC。 | STRING | - |
 | is_training | 属性 | 是否为训练模式，默认 true。 | BOOL | - |

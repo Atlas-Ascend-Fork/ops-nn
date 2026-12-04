@@ -31,8 +31,8 @@ English | [简体中文](./README.md)
 | x_backprop | Output | Gradient of input x. | FLOAT, FLOAT16, BF16 | NCDHW, NCHW, NHWC, NDHWC |
 | scale_backprop | Output | Gradient of scale. | FLOAT | ND |
 | offset_backprop | Output | Gradient of offset. | FLOAT | ND |
-| reserve_space_4 | Output | Intermediate result reserved by the backward computation. | FLOAT | ND |
-| reserve_space_5 | Output | Intermediate result reserved by the backward computation. | FLOAT | ND |
+| reserve_space_4 | Output | Unused placeholder output (aligned with the TensorFlow operator FusedBatchNormGradV3), with a fixed 1-D zero-length shape {0}; contains no valid data. | FLOAT | ND |
+| reserve_space_5 | Output | Unused placeholder output (aligned with the TensorFlow operator FusedBatchNormGradV3), with a fixed 1-D zero-length shape {0}; contains no valid data. | FLOAT | ND |
 | epsilon | Attribute | Numerical stability parameter, default 1e-4. | FLOAT | - |
 | data_format | Attribute | Data layout, default NHWC. | STRING | - |
 | is_training | Attribute | Whether training mode is used, default true. | BOOL | - |

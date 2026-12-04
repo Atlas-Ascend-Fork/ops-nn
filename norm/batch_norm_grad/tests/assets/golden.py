@@ -33,8 +33,9 @@ kernel/GEIR 公式（N = 通道内元素数，归约除通道轴外的所有轴�
     inference : rstd = 1/sqrt(reserve_space_2 + eps); dx = dy * scale * rstd
 
 输出 5 路：x_backprop / scale_backprop / offset_backprop / reserve_space_4 /
-reserve_space_5。kernel/GEIR 下后两路恒为空 shape(0,)（infershape 固定 {0}）；
-e2e 原生 TF 下后两路为 0-D 标量 0.0。
+reserve_space_5。后两路为未使用的占位输出：kernel/GEIR 下恒为空 shape(0,)
+（infershape 固定 {0}）；e2e 原生 TF 下同为空 shape(0,)（FusedBatchNormGradV3
+的 shape fn 与 kernel 分配均固定一维零长度，实测训练/推理两态一致）。
 output_mask 仅在 inference 被 tiling 采纳：training 恒计算三路真值
 （tiling 不读 output_mask），故 training 下强制 [True, True, True]。
 """
@@ -276,7 +277,9 @@ def batch_norm_grad_e2e_golden(
 
     原生 TF 语义下 reserve_space_2 恒为 variance，与 api_name 自洽；入参可
     为 tf.Tensor 或 numpy，先转 numpy 再经 tf.convert_to_tensor 喂入。返回
-    5 路 numpy 输出，reserve_space_4/5 为原生 TF 产出的 0-D 标量 0.0。
+    5 路 numpy 输出，reserve_space_4/5 为原生 TF 产出的空 shape(0,) 张量
+    （FusedBatchNormGradShape 对这两路固定 Vector(0)，kernel 侧
+    allocate_output 为 TensorShape({0})）。
     """
     dx_t, dscale_t, doffset_t, rs4_t, rs5_t = tf.raw_ops.FusedBatchNormGradV3(
         y_backprop=tf.convert_to_tensor(_as_numpy(y_backprop)),

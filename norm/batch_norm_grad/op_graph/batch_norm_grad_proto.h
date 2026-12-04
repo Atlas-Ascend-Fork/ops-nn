@@ -57,8 +57,12 @@ offset of "x".
 scale.
 *@li offset_backprop: A Tensor of type float32, with format ND, for the offset of "offset", the same shape format with
 scale.
-*@li reserve_space_4: A Tensor of type float32, with shape ND. The same shape format with scale.
-*@li reserve_space_5: A Tensor of type float32, with shape ND. The same shape format with scale. \n
+*@li reserve_space_4: A Tensor of type float32, with format ND. Unused placeholder to match the output count of
+* the TensorFlow operator FusedBatchNormGradV3. Its shape is a fixed 1-D zero-length shape {0}, and it contains
+* no valid data.
+*@li reserve_space_5: A Tensor of type float32, with format ND. Unused placeholder to match the output count of
+* the TensorFlow operator FusedBatchNormGradV3. Its shape is a fixed 1-D zero-length shape {0}, and it contains
+* no valid data. \n
 
 *@attention Constraints:
 * The preceding layer of this operator must be operator BatchNorm . \n
