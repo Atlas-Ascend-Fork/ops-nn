@@ -79,8 +79,10 @@ inline ge::graphStatus CheckDeepNormShapeDim(const gert::TilingContext* context)
                                                          "dim num should equal x dim num"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF((yDimNum != xDimNum) || (meanDimNum != xDimNum) || (rstdDimNum != xDimNum),
-                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(context->GetNodeName(), "y/mean/rstd", "invalid",
-                                                          "dim num should equal x dim num"),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "y/mean/rstd",
+                    std::to_string(yDimNum) + ", " + std::to_string(meanDimNum) + ", " + std::to_string(rstdDimNum),
+                    "dim num should equal x dim num"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         betaDimNum != gammaDimNum,
@@ -110,18 +112,22 @@ inline ge::graphStatus CheckDeepNormShapeValue(const gert::TilingContext* contex
     // Check shape value
     for (uint32_t i = 0; i < xDimNum; i++) {
         OP_CHECK_IF(gxShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(i),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "gx", "invalid",
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "gx",
+                                                          Ops::Base::ToString(gxShape->GetStorageShape()),
                                                           "shape should equal x shape"),
                     return ge::GRAPH_FAILED);
-        OP_CHECK_IF(
-            (yShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(i)),
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "y", "invalid", "shape should equal x shape"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF((yShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(i)),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "y",
+                                                          Ops::Base::ToString(yShape->GetStorageShape()),
+                                                          "shape should equal x shape"),
+                    return ge::GRAPH_FAILED);
     }
     for (uint32_t i = 0; i < xDimNum - gammaDimNum; i++) {
         OP_CHECK_IF((rstdShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(i)) ||
                         (meanShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(i)),
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd/mean", "invalid",
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd/mean",
+                                                           Ops::Base::ToString(rstdShape->GetStorageShape()) + ", " +
+                                                               Ops::Base::ToString(meanShape->GetStorageShape()),
                                                            "shape should equal x leading dimensions"),
                     return ge::GRAPH_FAILED);
     }
@@ -129,7 +135,9 @@ inline ge::graphStatus CheckDeepNormShapeValue(const gert::TilingContext* contex
         OP_CHECK_IF(
             (gammaShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(xDimNum - gammaDimNum + i)) ||
                 (betaShape->GetStorageShape().GetDim(i) != xShape->GetStorageShape().GetDim(xDimNum - gammaDimNum + i)),
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "gamma/beta", "invalid",
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "gamma/beta",
+                                                   Ops::Base::ToString(gammaShape->GetStorageShape()) + ", " +
+                                                       Ops::Base::ToString(betaShape->GetStorageShape()),
                                                    "shape should equal x trailing dimensions"),
             return ge::GRAPH_FAILED);
     }
