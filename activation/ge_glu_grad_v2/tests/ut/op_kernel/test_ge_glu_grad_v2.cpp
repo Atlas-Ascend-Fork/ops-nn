@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <cstdint>
+#include <cstring>
 #include "gtest/gtest.h"
 #include "tikicpulib.h"
 #include "tiling_function_def.h"
@@ -63,8 +64,13 @@ protected:
 
     template <typename T>
     void SingleCallOperator(const std::vector<std::vector<int64_t>>& shapeInfos, const std::vector<int64_t>& attrInfos,
-                            const ge::DataType dyDtype, const bool needCompare = false)
+                            const ge::DataType dyDtype, const bool needCompare = false,
+                            const bool productOverflowCase = false)
     {
+        if (productOverflowCase) {
+            ASSERT_EQ(dyDtype, ge::DT_FLOAT16);
+            ASSERT_EQ(sizeof(T), sizeof(uint16_t));
+        }
         // get tiling data and tiling key
         optiling::GeGluGradV2Tiling tilingObject(shapeInfos, attrInfos, dyDtype);
         tilingObject.RunTiling4GeGluGradV2();
@@ -72,9 +78,12 @@ protected:
 
         kernel_ut::SetupTestEnvironment("activation/ge_glu_grad_v2/tests/ut/op_kernel/ge_glu_grad_v2_data",
                                         "ge_glu_grad_v2_data");
-        kernel_ut::RunGenData("./ge_glu_grad_v2_data",
-                              {"'" + GetShapesString(shapeInfos) + "'", "'" + GetShapesString(attrInfos) + "'",
-                               std::to_string(tilingKey)});
+        std::vector<std::string> dataArgs = {"'" + GetShapesString(shapeInfos) + "'",
+                                             "'" + GetShapesString(attrInfos) + "'", std::to_string(tilingKey)};
+        if (productOverflowCase) {
+            dataArgs.emplace_back("fp16_product_overflow");
+        }
+        ASSERT_TRUE(kernel_ut::RunGenData("./ge_glu_grad_v2_data", dataArgs));
         size_t usrWorkspaceSize = 4096;
         uint8_t* usrWorkSpace = (uint8_t*)AscendC::GmAlloc(usrWorkspaceSize);
         size_t tilingSize = sizeof(GeGluGradV2TilingData);
@@ -101,6 +110,13 @@ protected:
 
         WriteFile("./ge_glu_grad_v2_data/output_dx.bin", dx, dxByteSize);
 
+        if (productOverflowCase) {
+            for (size_t i = 0; i < dxByteSize / sizeof(uint16_t); ++i) {
+                uint16_t value;
+                std::memcpy(&value, dx + i * sizeof(uint16_t), sizeof(value));
+                EXPECT_NE(value & 0x7C00U, 0x7C00U) << "Non-finite FP16 gradient at index " << i;
+            }
+        }
         AscendC::GmFree((void*)dx);
         AscendC::GmFree((void*)gelu);
         AscendC::GmFree((void*)x);
@@ -108,7 +124,7 @@ protected:
         AscendC::GmFree((void*)tiling);
         AscendC::GmFree((void*)usrWorkSpace);
         if (needCompare) {
-            kernel_ut::RunCompareData("./ge_glu_grad_v2_data", {std::to_string(tilingKey)});
+            EXPECT_TRUE(kernel_ut::RunCompareData("./ge_glu_grad_v2_data", {std::to_string(tilingKey)}));
         }
     }
 };
@@ -167,6 +183,34 @@ TEST_F(ge_glu_grad_v2_test, test_case_float16_key_803)
     std::vector<std::vector<int64_t>> shapeInfos({{2, 7}, {2, 7 * 2}});
     std::vector<int64_t> attrInfos({-1, 0, 0});
     SingleCallOperator<half>(shapeInfos, attrInfos, ge::DT_FLOAT16, false);
+}
+
+TEST_F(ge_glu_grad_v2_test, test_case_float16_key_201_product_overflow)
+{
+    for (int64_t activateLeft : {0, 1}) {
+        SingleCallOperator<half>({{2, 25}, {2, 50}}, {-1, 1, activateLeft}, ge::DT_FLOAT16, true, true);
+    }
+}
+
+TEST_F(ge_glu_grad_v2_test, test_case_float16_key_203_product_overflow)
+{
+    for (int64_t activateLeft : {0, 1}) {
+        SingleCallOperator<half>({{2, 5}, {2, 10}}, {-1, 1, activateLeft}, ge::DT_FLOAT16, true, true);
+    }
+}
+
+TEST_F(ge_glu_grad_v2_test, test_case_float16_key_801_product_overflow)
+{
+    for (int64_t activateLeft : {0, 1}) {
+        SingleCallOperator<half>({{3, 27}, {3, 54}}, {-1, 0, activateLeft}, ge::DT_FLOAT16, true, true);
+    }
+}
+
+TEST_F(ge_glu_grad_v2_test, test_case_float16_key_803_product_overflow)
+{
+    for (int64_t activateLeft : {0, 1}) {
+        SingleCallOperator<half>({{2, 7}, {2, 14}}, {-1, 0, activateLeft}, ge::DT_FLOAT16, true, true);
+    }
 }
 
 TEST_F(ge_glu_grad_v2_test, test_case_float32_key_301)

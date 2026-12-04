@@ -76,10 +76,12 @@ __aicore__ inline void GeGluGradV2FP16<IS_ERF>::ComputeLeftHalf(const int64_t& r
     this->inQueueGelu.FreeTensor(ubGelu);
 
     LocalTensor<half> ubX1 = this->inQueueX1.template DeQue<half>();
-    Mul(ubX1, ubX1, ubDY, realProcCount); // x1 = x1 * dy
-    this->inQueueDY.FreeTensor(ubDY);
     LocalTensor<float> xBufLeft = this->template GetTempBuf<float>(0);
+    LocalTensor<float> dyFp32 = this->template GetTempBuf<float>(4);
     Cast(xBufLeft, ubX1, RoundMode::CAST_NONE, realProcCount);
+    Cast(dyFp32, ubDY, RoundMode::CAST_NONE, realProcCount);
+    Mul(xBufLeft, xBufLeft, dyFp32, realProcCount);
+    this->inQueueDY.FreeTensor(ubDY);
     this->inQueueX1.FreeTensor(ubX1);
 }
 

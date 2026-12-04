@@ -46,7 +46,7 @@ def self_gelu(x):
     return gelu_y
 
 
-def gen_data_and_golden(shape_str, attr_str, tiling_key="301"):
+def gen_data_and_golden(shape_str, attr_str, tiling_key="301", profile=""):
     if tiling_key in ["101", "102", "103", "701", "702", "703"]:
         d_type = bfloat16
     elif tiling_key in ["201", "202", "203", "801", "802", "803"]:
@@ -58,10 +58,17 @@ def gen_data_and_golden(shape_str, attr_str, tiling_key="301"):
     attr_list = parse_str_to_attr_list(attr_str)
 
     data_dy = np.random.uniform(10, 20, tuple(shape_list[0])).astype(d_type)
-    data_dy.tofile("input_dy.bin")
     data_x = np.random.uniform(100, 200, tuple(shape_list[1])).astype(d_type)
+    if profile:
+        if profile != "fp16_product_overflow" or d_type != np.float16:
+            raise ValueError("Unsupported input profile for the selected dtype")
+        data_dy.fill(300)
+        data_x.fill(300)
+        gate = np.split(data_x, 2, axis=attr_list[0])[0 if attr_list[2] else 1]
+        gate.fill(-1)
+    data_dy.tofile("input_dy.bin")
     data_x.tofile("input_x.bin")
-    if d_type == bfloat16:
+    if d_type in (np.float16, bfloat16):
         data_x = data_x.astype(np.float32)
         data_dy = data_dy.astype(np.float32)
     tensor_x = torch.from_numpy(data_x)
@@ -74,36 +81,35 @@ def gen_data_and_golden(shape_str, attr_str, tiling_key="301"):
 
     if d_type != np.float32:
         gate = gate.to(torch.float32)
-    if torch.__version__ >= "1.13.1":
+    if attr_list[1] == 0:
+        y_gelu = torch.nn.functional.gelu(gate)
+    elif torch.__version__ >= "1.13.1":
         y_gelu = torch.nn.functional.gelu(gate, approximate="tanh")
     else:
         y_gelu = self_gelu(gate)
-    y_gelu.clone().detach().numpy().astype(d_type).tofile("input_gelu.bin")
-    if d_type == np.float16:
-        y_gelu = y_gelu.to(torch.float16)
-    elif d_type == bfloat16:
-        y_gelu = y_gelu.to(torch.bfloat16)
-
-    if d_type == bfloat16:
-        y_gelu = y_gelu.to(torch.float32)
-
-    y = x * y_gelu
+    saved_gelu = y_gelu.detach().numpy().astype(d_type)
+    saved_gelu.tofile("input_gelu.bin")
+    saved_value = torch.from_numpy(saved_gelu.astype(np.float32))
+    # Retain the saved value for the linear side, with FP32 derivatives.
+    y = x * (y_gelu + (saved_value - y_gelu).detach())
     y.backward(tensor_dy)
-    x_grad = tensor_x.grad.numpy()
-    if d_type == bfloat16:
-        x_grad = x_grad.astype(bfloat16)
-
+    x_grad = tensor_x.grad.numpy().astype(d_type)
     x_grad.tofile("output_golden.bin")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        print("Param num must be 4.")
+    if len(sys.argv) not in (4, 5):
+        print("Param num must be 4 or 5.")
         exit(1)
     # 清理bin文件
     os.system("rm -rf *.bin")
     try:
-        gen_data_and_golden(sys.argv[1], sys.argv[2], sys.argv[3])
+        gen_data_and_golden(
+            sys.argv[1],
+            sys.argv[2],
+            sys.argv[3],
+            sys.argv[4] if len(sys.argv) == 5 else "",
+        )
     except Exception:
         traceback.print_exc()
         exit(2)
