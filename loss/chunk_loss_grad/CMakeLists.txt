@@ -20,7 +20,6 @@ add_kernel_sources(KERNEL_SRC arch35/chunk_loss_grad.cpp
 # This operator-local include order leaves the repository's shared CMake intact.
 if("ascend950" IN_LIST ASCEND_COMPUTE_UNIT)
     add_ops_compile_options(ChunkLossGrad
-        OPTIONS "-gline-tables-only"
-        "-iquote${OPTENSOR_SOURCE_PATH}/include/tensor_api/include"
+        OPTIONS "-iquote${OPTENSOR_SOURCE_PATH}/include/tensor_api/include"
         "-iquote${OPTENSOR_SOURCE_PATH}/include/tensor_api")
 endif()
