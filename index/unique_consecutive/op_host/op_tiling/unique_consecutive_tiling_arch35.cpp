@@ -53,19 +53,19 @@ static inline T GetOptionalAttr(const gert::RuntimeAttrs* attrs, const int idx, 
 
 bool UniqueConsecutiveTilingHelper::DoTiling()
 {
-    OP_CHECK_IF(!GetBaseInfo(), OP_LOGE("DoTiling", "GetBaseInfo failed."), return false);
-    OP_CHECK_IF(!GetShapeInfo(), OP_LOGE("DoTiling", "GetShapeInfo failed."), return false);
-    OP_CHECK_IF(!DoBlockTiling(), OP_LOGE("DoTiling", "DoBlockTiling failed."), return false);
-    OP_CHECK_IF(!DoUbTiling(), OP_LOGE("DoTiling", "DoUbTiling failed."), return false);
-    OP_CHECK_IF(!ComputeWorkspaces(), OP_LOGE("DoTiling", "ComputeWorkspaces failed."), return false);
+    OP_CHECK_IF(!GetBaseInfo(), OP_LOGE_WITHOUT_REPORT("DoTiling", "GetBaseInfo failed."), return false);
+    OP_CHECK_IF(!GetShapeInfo(), OP_LOGE_WITHOUT_REPORT("DoTiling", "GetShapeInfo failed."), return false);
+    OP_CHECK_IF(!DoBlockTiling(), OP_LOGE_WITHOUT_REPORT("DoTiling", "DoBlockTiling failed."), return false);
+    OP_CHECK_IF(!DoUbTiling(), OP_LOGE_WITHOUT_REPORT("DoTiling", "DoUbTiling failed."), return false);
+    OP_CHECK_IF(!ComputeWorkspaces(), OP_LOGE_WITHOUT_REPORT("DoTiling", "ComputeWorkspaces failed."), return false);
 
     return true;
 }
 
 bool UniqueConsecutiveTilingHelper::GetBaseInfo()
 {
-    OP_CHECK_IF(!GetPlatformInfo(), OP_LOGE("GetBaseInfo", "GetPlatformInfo failed."), return false);
-    OP_CHECK_IF(!GetAttrs(), OP_LOGE("GetBaseInfo", "GetAttrs failed."), return false);
+    OP_CHECK_IF(!GetPlatformInfo(), OP_LOGE_WITHOUT_REPORT("GetBaseInfo", "GetPlatformInfo failed."), return false);
+    OP_CHECK_IF(!GetAttrs(), OP_LOGE_WITHOUT_REPORT("GetBaseInfo", "GetAttrs failed."), return false);
     return true;
 }
 
@@ -123,7 +123,8 @@ bool UniqueConsecutiveTilingHelper::GetAttrs()
 
 bool UniqueConsecutiveTilingHelper::GetShapeInfo()
 {
-    OP_CHECK_IF(!CheckTensorAndAttr(), OP_LOGE("GetShapeInfo", "CheckTensorAndAttr failed."), return false);
+    OP_CHECK_IF(!CheckTensorAndAttr(), OP_LOGE_WITHOUT_REPORT("GetShapeInfo", "CheckTensorAndAttr failed."),
+                return false);
 
     this->dataTypeX_ = context_->GetInputDesc(0)->GetDataType();
     this->dtSizeX_ = GetSizeByDataType(this->dataTypeX_);
@@ -132,10 +133,11 @@ bool UniqueConsecutiveTilingHelper::GetShapeInfo()
 
     // 输入元素总数超过INT32可表示范围且idx/count输出为INT32时，计数/下标值无法用INT32完整表示，返回失败
     OP_CHECK_IF((this->totalSize_ > INT32_MAX) && (this->outIdxDtype_ == ge::DataType::DT_INT32),
-                OP_LOGE(context_->GetNodeName(),
-                        "Input total size %ld exceeds INT32_MAX and out_idx is INT32, count/idx values cannot be "
-                        "represented by INT32, please use INT64 idx/count output.",
-                        this->totalSize_),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "out_idx", ToString(outIdxDtype_).c_str(),
+                    "input total size " + std::to_string(this->totalSize_) +
+                        " exceeds INT32_MAX, count/idx values cannot be represented by INT32, "
+                        "please use INT64 idx/count output"),
                 return false);
 
     OP_LOGI("GetShapeInfo", "dataTypeX=%d, dtSizeX=%ld, totalSize=%ld", static_cast<int32_t>(this->dataTypeX_),
@@ -285,7 +287,8 @@ static ge::graphStatus Tiling4UniqueConsecutive(gert::TilingContext* context)
 
     UniqueConsecutiveTilingHelper uniqueConsecutiveTilingHelper(context);
     bool status = uniqueConsecutiveTilingHelper.DoTiling();
-    OP_CHECK_IF(!status, OP_LOGE(context->GetNodeName(), "DoTiling Failed, return Failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(!status, OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "DoTiling Failed, return Failed."),
+                return ge::GRAPH_FAILED);
     uniqueConsecutiveTilingHelper.SetTilingDataAndTilingKeyAndWorkSpace(&tiling);
 
     return ge::GRAPH_SUCCESS;
