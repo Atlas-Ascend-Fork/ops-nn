@@ -24,6 +24,22 @@ ge::graphStatus InferDataTypeForINInferV2(gert::InferDataTypeContext* context)
         return ge::GRAPH_FAILED;
     }
     OP_LOGI("Begin InferDataTypeForINInferV2");
+    // dtype 支持域校验（与 tiling CheckXDescAndShape 的 EZ0019、def 注册的 TensorType 一致）：
+    //   - x 必须为 FLOAT16/FLOAT；DT_UNDEFINED 一并拒绝（REQUIRED 输入 dtype 应为确定值；
+    //     实测 GEIR 通路 CSV 解析层已拒 DT_UNDEFINED，不会到达本回调）；
+    //   - gamma/beta/mean/variance 存在时必须为 FLOAT（缺席的 optional 输入返回 DT_UNDEFINED，放行）。
+    const ge::DataType xDtype = context->GetRequiredInputDataType(0);
+    OP_CHECK_IF(
+        xDtype != ge::DT_FLOAT16 && xDtype != ge::DT_FLOAT,
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDtype).c_str(), "FLOAT16 or FLOAT"),
+        return ge::GRAPH_FAILED);
+    for (size_t statIndex = 1; statIndex < 5; ++statIndex) {
+        const ge::DataType statDtype = context->GetOptionalInputDataType(statIndex);
+        OP_CHECK_IF(statDtype != ge::DT_UNDEFINED && statDtype != ge::DT_FLOAT,
+                    OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "statistics",
+                                              Ops::Base::ToString(statDtype).c_str(), "FLOAT"),
+                    return ge::GRAPH_FAILED);
+    }
     // optional 输入缺席时框架会压实输入存储，raw index 的 GetInputDataType(3)/(4) 会错位，
     // 必须用 IR 原型序访问器（与 infershape 的 GetOptionalInputShape 同理）；
     // mean/variance 缺席（语义必需）时返回 DT_UNDEFINED，由后续校验/tiling 拦截
