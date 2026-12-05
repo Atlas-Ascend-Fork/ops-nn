@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include <array>
+#include <limits>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -27,6 +28,63 @@ protected:
 
     static void TearDownTestCase() { cout << "add_rms_norm_quant_v2_test TearDown" << endl; }
 };
+
+struct EpsilonCase {
+    op::SocVersion socVersion;
+    double epsilon;
+    bool empty;
+    aclnnStatus expected;
+};
+
+class AddRmsNormQuantV2EpsilonTest : public testing::TestWithParam<EpsilonCase> {};
+
+TEST_P(AddRmsNormQuantV2EpsilonTest, ValidatesNonemptyRegbaseAtFloat32Precision)
+{
+    const auto& testCase = GetParam();
+    op::SocVersionManager versionManager(testCase.socVersion);
+    const vector<int64_t> xShape = testCase.empty ? vector<int64_t>{0, 64} : vector<int64_t>{8, 64};
+    const vector<int64_t> quantShape = testCase.socVersion == op::SocVersion::ASCEND950 ? vector<int64_t>{64} :
+                                                                                          vector<int64_t>{1};
+    auto x1 = TensorDesc(xShape, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto x2 = TensorDesc(xShape, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto gamma = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto beta = TensorDesc({64}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto scales1 = TensorDesc(quantShape, ACL_FLOAT, ACL_FORMAT_ND);
+    auto zeroPoints1 = TensorDesc(quantShape, ACL_INT32, ACL_FORMAT_ND);
+    auto y1 = TensorDesc(xShape, ACL_INT8, ACL_FORMAT_ND);
+    auto y2 = TensorDesc(xShape, ACL_INT8, ACL_FORMAT_ND);
+    auto xOut = TensorDesc(xShape, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnAddRmsNormQuantV2,
+                        INPUT(x1, x2, gamma, scales1, (aclTensor*)nullptr, zeroPoints1, (aclTensor*)nullptr, beta, -1L,
+                              testCase.epsilon, true),
+                        OUTPUT(y1, y2, xOut, (aclTensor*)nullptr));
+    uint64_t workspaceSize = 1;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), testCase.expected);
+    if (testCase.empty) {
+        EXPECT_EQ(workspaceSize, 0U);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    EpsilonContract, AddRmsNormQuantV2EpsilonTest,
+    testing::Values(
+        EpsilonCase{op::SocVersion::ASCEND950, -1.0, false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, -1.1754943508e-38, false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, 0.0, false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, std::numeric_limits<double>::quiet_NaN(), false,
+                    ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, std::numeric_limits<double>::infinity(), false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, -std::numeric_limits<double>::infinity(), false,
+                    ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, 1e300, false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, 1e-300, false, ACLNN_ERR_PARAM_INVALID},
+        EpsilonCase{op::SocVersion::ASCEND950, 1e-6, false, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND950, std::numeric_limits<float>::min(), false, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND950, std::numeric_limits<float>::max(), false, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND950, -1.0, true, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND950, std::numeric_limits<double>::quiet_NaN(), true, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND910B, -1.0, false, ACLNN_SUCCESS},
+        EpsilonCase{op::SocVersion::ASCEND910B, std::numeric_limits<double>::quiet_NaN(), false, ACLNN_SUCCESS}));
 
 static aclnnStatus RunGammaShapeCase(op::SocVersion socVersion, const vector<int64_t>& gammaShape,
                                      const vector<int64_t>& quantParamShape)
