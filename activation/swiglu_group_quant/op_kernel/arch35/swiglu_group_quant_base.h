@@ -1315,7 +1315,7 @@ __aicore__ inline void VFProcessSwigluMxFp8Quant(const LocalTensor<T>& yQuantLoc
 
 template <typename T>
 __aicore__ inline void CopyIn(const GlobalTensor<T>& inputGm, const LocalTensor<T>& inputTensor, const uint16_t nBurst,
-                              const uint32_t copyLen, uint32_t srcStride = 0)
+                              const uint32_t copyLen, int64_t srcStride = 0)
 {
     DataCopyPadExtParams<T> dataCopyPadExtParams;
     dataCopyPadExtParams.isPad = false;
@@ -1326,7 +1326,7 @@ __aicore__ inline void CopyIn(const GlobalTensor<T>& inputGm, const LocalTensor<
     DataCopyExtParams dataCoptExtParams;
     dataCoptExtParams.blockCount = nBurst;
     dataCoptExtParams.blockLen = copyLen * sizeof(T);
-    dataCoptExtParams.srcStride = srcStride * sizeof(T);
+    dataCoptExtParams.srcStride = srcStride * static_cast<int64_t>(sizeof(T));
     dataCoptExtParams.dstStride = 0;
     DataCopyPad(inputTensor, inputGm, dataCoptExtParams, dataCopyPadExtParams);
 }
@@ -1476,13 +1476,13 @@ __aicore__ inline void ProcessGroupIndexTiling(GM_ADDR groupIndex, const SwigluG
 
 template <typename T, AscendC::PaddingMode mode = AscendC::PaddingMode::Normal>
 __aicore__ inline void CopyOut(const LocalTensor<T>& outputTensor, const GlobalTensor<T>& outputGm,
-                               const uint16_t nBurst, const uint32_t copyLen, uint32_t dstStride = 0)
+                               const uint16_t nBurst, const uint32_t copyLen, int64_t dstStride = 0)
 {
     DataCopyExtParams dataCopyParams;
     dataCopyParams.blockCount = nBurst;
     dataCopyParams.blockLen = copyLen * sizeof(T);
     dataCopyParams.srcStride = 0;
-    dataCopyParams.dstStride = dstStride * sizeof(T);
+    dataCopyParams.dstStride = dstStride * static_cast<int64_t>(sizeof(T));
     DataCopyPad<T, mode>(outputGm, outputTensor, dataCopyParams);
 }
 } // namespace SwigluGroupQuant

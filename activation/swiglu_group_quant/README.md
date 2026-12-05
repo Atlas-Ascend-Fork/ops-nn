@@ -651,6 +651,7 @@ $$
 |aclnn调用|[test_aclnn_swiglu_group_quant](./examples/test_aclnn_swiglu_group_quant.cpp)|通过[aclnnSwigluGroupQuant](./docs/aclnnSwigluGroupQuant.md)接口调用SwigluGroupQuant算子。|
 |aclnn V2调用|[test_aclnn_swiglu_group_quant_v2](./examples/test_aclnn_swiglu_group_quant_v2.cpp)|通过[aclnnSwigluGroupQuantV2](./docs/aclnnSwigluGroupQuantV2.md)接口调用SwigluGroupQuant算子的quant_mode=5。|
 |图模式调用|-|通过[算子IR](./op_graph/swiglu_group_quant_proto.h)构图方式调用SwigluGroupQuant算子。|
+|PyTorch API|-|通过[swiglu_group_quant](./docs/torchapi_swiglu_group_quant.md)接口调用SwigluGroupQuant算子（支持单算子模式与图模式）。|
 
 ## 分组列表类型与 ACLNN V3
 

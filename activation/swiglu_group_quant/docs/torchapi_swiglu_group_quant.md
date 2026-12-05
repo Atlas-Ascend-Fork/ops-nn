@@ -39,10 +39,10 @@
 ```python
 cann_ops_nn.swiglu_group_quant(
     x,
-    *,
     weight=None,
     group_index=None,
     scale=None,
+    *,
     dst_type=291,
     quant_mode=0,
     block_size=0,
