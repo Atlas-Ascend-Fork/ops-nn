@@ -114,7 +114,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   aclrtStream    stream)
 ```
 
-## aclnnAddRmsNormDynamicQuantV2
+## aclnnAddRmsNormDynamicQuantV2GetWorkspaceSize
 
 - **Parameters**
 
