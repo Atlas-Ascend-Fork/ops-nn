@@ -45,8 +45,10 @@
 - DOUBLE类型要求gradients与features的shape相同，输出shape与输入一致。当features未落在开区间`(0, 6)`内时，若对应的gradients为NaN或正负Inf，输出为NaN。
 - 支持动态shape与动态rank。
 - <term>Ascend 950PR&950DT系列产品</term>：
-  - 输入shape约束：对于FLOAT16、FLOAT和BFLOAT16，gradients与features支持双向广播，各自rank不超过8；GE图模式支持满足广播关系的空Tensor。
+  - 输入shape约束：对于FLOAT16、FLOAT和BFLOAT16，gradients与features支持双向广播，各自rank不超过8，支持rank-0（标量）输入，标量按单元素处理；支持满足广播关系的空Tensor。
   - 输出shape约束：输出为两个输入广播后的shape；空Tensor的输出元素数为0。
+  - 通过TensorFlow调用时，features的shape须与gradients完全相同。
+  - 对于FLOAT16、FLOAT和BFLOAT16类型，当features不在开区间`(0, 6)`内且gradients为NaN或正负Inf时，本算子输出0；TensorFlow原生的Relu6Grad输出NaN或正负Inf。
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：
   - 输入shape约束：对于FLOAT16、FLOAT和BFLOAT16，features的shape须与gradients一致，或为[1]。
   - 输出shape约束：与gradients一致。
