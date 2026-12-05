@@ -36,9 +36,8 @@
  *     - trap case : contains the ASSERT_MSG text (strong: expr + the tiling assertMsg body) and
  *       no "[SUCCESS]".
  *   The trap cases also act as an environment sentinel: the CPU-debug pem backend (pv_mem_write)
- *   is resolved from LD_LIBRARY_PATH, and only the soc-matching Ascend950PR_9599 simulator lib
- *   simulates the arch35 DataCopyPad; with a mismatched (e.g. Ascend910B1) simulator first in
- *   LD_LIBRARY_PATH the GM->UB move is not performed and the trap cases fail loudly.
+ *   is resolved from LD_LIBRARY_PATH and must match the selected SoC (A2, A3 or 950).
+ *   With a mismatched simulator, the GM->UB move may not be performed and these cases fail loudly.
  *   Device-side failure behavior is additionally covered by tests/st/testcases/.
  */
 
@@ -60,7 +59,7 @@
 using namespace std;
 
 namespace {
-// Tiling field mapping mirrors op_host/arch35/assert_async_tiling_arch35.cpp GetDtypeMeta()
+// Tiling field mapping mirrors op_host/common/assert_async_tiling.cpp GetDtypeMeta()
 // (dtypeId / elemByteSize / kind per supported dtype).
 AssertAsyncTilingData MakeTiling(uint32_t dtypeId, uint32_t elemByteSize, uint32_t kind, const string& msg)
 {
@@ -265,4 +264,53 @@ TEST_F(AssertAsyncKernelTest, kernel_complex64_nonzero_imag_passes)
     // real = +0.0f (0x00000000), imag = 1.0f (0x3F800000): real part is zero but imag is not -> pass
     const vector<uint8_t> realZeroImagOne = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F};
     ExpectPassed(RunKernelCapture(td, realZeroImagOne));
+}
+
+TEST_F(AssertAsyncKernelTest, kernel_all_dtypes_zero_and_nonzero)
+{
+    struct Case {
+        uint32_t dtype;
+        uint32_t width;
+        uint32_t kind;
+    };
+    const std::vector<Case> cases = {
+        {ASSERT_ASYNC_DTYPE_BOOL, 1, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_INT8, 1, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_INT16, 2, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_INT32, 4, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_INT64, 8, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_UINT8, 1, ASSERT_ASYNC_KIND_INT},
+        {ASSERT_ASYNC_DTYPE_FP16, 2, ASSERT_ASYNC_KIND_FLOAT},
+        {ASSERT_ASYNC_DTYPE_FP32, 4, ASSERT_ASYNC_KIND_FLOAT},
+        {ASSERT_ASYNC_DTYPE_BF16, 2, ASSERT_ASYNC_KIND_FLOAT},
+        {ASSERT_ASYNC_DTYPE_DOUBLE, 8, ASSERT_ASYNC_KIND_FLOAT},
+        {ASSERT_ASYNC_DTYPE_COMPLEX64, 8, ASSERT_ASYNC_KIND_COMPLEX},
+        {ASSERT_ASYNC_DTYPE_COMPLEX128, 16, ASSERT_ASYNC_KIND_COMPLEX},
+    };
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.dtype);
+        const auto td = MakeTiling(c.dtype, c.width, c.kind, "all dtypes zero check");
+        std::vector<uint8_t> value(c.width, 0);
+        ExpectTrapped(RunKernelCapture(td, value), "all dtypes zero check");
+        // A low bit in the last component is nonzero, including floating-point subnormals.
+        value[c.kind == ASSERT_ASYNC_KIND_COMPLEX ? c.width / 2 : 0] = 1;
+        ExpectPassed(RunKernelCapture(td, value));
+        if (c.kind != ASSERT_ASYNC_KIND_INT) {
+            value.assign(c.width, 0);
+            value.back() = 0x80;
+            if (c.kind == ASSERT_ASYNC_KIND_COMPLEX) {
+                value[c.width / 2 - 1] = 0x80;
+            }
+            ExpectTrapped(RunKernelCapture(td, value), "all dtypes zero check");
+        }
+    }
+}
+
+TEST_F(AssertAsyncKernelTest, kernel_message_boundaries)
+{
+    for (const auto& msg : {std::string(""), std::string("literal %s %d %%"), std::string(254, 'm')}) {
+        const auto td = MakeTiling(ASSERT_ASYNC_DTYPE_BOOL, 1, ASSERT_ASYNC_KIND_INT, msg);
+        ExpectTrapped(RunKernelCapture(td, {0}), msg);
+        ExpectPassed(RunKernelCapture(td, {1}));
+    }
 }
