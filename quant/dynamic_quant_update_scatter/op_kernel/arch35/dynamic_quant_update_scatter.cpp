@@ -35,7 +35,19 @@ extern "C" __global__ __aicore__ void dynamic_quant_update_scatter(GM_ADDR var, 
     }
 
     GET_TILING_DATA_WITH_STRUCT(DynamicQuantUpdateScatterRegbaseTilingData, tilingData, tiling);
-    if (TILING_KEY_IS(TILING_KEY_REGBASE_NO_SMOOTH)) {
+    if (tilingData.innerLoopFullRpt == 1) {
+        // Segment-parallel pipelined variant, only for the few-group large-tail shapes
+        // selected by the tiling. The base kernel below is left unchanged for all others.
+        if (TILING_KEY_IS(TILING_KEY_REGBASE_NO_SMOOTH)) {
+            DynamicQuantUpdateScatterRegbasePipelined<DTYPE_INDICES, DTYPE_UPDATES, false> op;
+            op.Init(var, varScale, indices, updates, smoothScales, &tilingData);
+            op.Process();
+        } else if (TILING_KEY_IS(TILING_KEY_REGBASE_WITH_SMOOTH)) {
+            DynamicQuantUpdateScatterRegbasePipelined<DTYPE_INDICES, DTYPE_UPDATES, true> op;
+            op.Init(var, varScale, indices, updates, smoothScales, &tilingData);
+            op.Process();
+        }
+    } else if (TILING_KEY_IS(TILING_KEY_REGBASE_NO_SMOOTH)) {
         DynamicQuantUpdateScatterRegbase<DTYPE_INDICES, DTYPE_UPDATES, false> op;
         op.Init(var, varScale, indices, updates, smoothScales, &tilingData);
         op.Process();

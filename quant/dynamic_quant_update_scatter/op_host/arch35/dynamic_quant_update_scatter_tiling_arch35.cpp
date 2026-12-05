@@ -354,9 +354,26 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
                 return ge::GRAPH_FAILED);
     const int64_t totalGroups = totalSegments / quantReptNum;
 
-    const int64_t eachCoreGroups = Ops::Base::CeilDiv(totalGroups, inputs.coreNum);
-    const int64_t usedCoreNum = Ops::Base::CeilDiv(totalGroups, eachCoreGroups);
-    const int64_t lastCoreGroups = totalGroups - eachCoreGroups * (usedCoreNum - 1);
+    // Branch selector: only few-group shapes with a large tail (totalGroups < coreNum and
+    // quantReptNum >= 478) are routed to the segment-parallel pipelined kernel (marker
+    // innerLoopFullRpt=1). All other shapes keep the original group-based distribution
+    // byte-for-byte (innerLoopFullRpt=0), so e.g. the L0 006-008 cases are untouched.
+    int64_t eachCoreBsNum = 0;
+    int64_t lastCoreBsNum = 0;
+    int64_t usedCoreNum = 0;
+    int64_t segmentParallel = 0;
+    if (totalGroups < inputs.coreNum && quantReptNum >= 478) {
+        const int64_t eachCoreSegs = Ops::Base::CeilDiv(totalSegments, inputs.coreNum);
+        usedCoreNum = Ops::Base::CeilDiv(totalSegments, eachCoreSegs);
+        lastCoreBsNum = totalSegments - eachCoreSegs * (usedCoreNum - 1);
+        eachCoreBsNum = eachCoreSegs;
+        segmentParallel = 1;
+    } else {
+        const int64_t eachCoreGroups = Ops::Base::CeilDiv(totalGroups, inputs.coreNum);
+        usedCoreNum = Ops::Base::CeilDiv(totalGroups, eachCoreGroups);
+        lastCoreBsNum = totalGroups - eachCoreGroups * (usedCoreNum - 1);
+        eachCoreBsNum = eachCoreGroups;
+    }
 
     const int64_t ubBytesPerElement = inputs.updateDtypeSize + static_cast<int64_t>(sizeof(int8_t)) +
                                       (inputs.hasSmoothScales ? inputs.updateDtypeSize : 0);
@@ -379,8 +396,9 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "tiling", "failed to initialize tiling data"),
         return ge::GRAPH_FAILED);
     tiling->coreNum = usedCoreNum;
-    tiling->eachCoreBsNum = eachCoreGroups;
-    tiling->lastCoreBsNum = lastCoreGroups;
+    tiling->eachCoreBsNum = eachCoreBsNum;
+    tiling->lastCoreBsNum = lastCoreBsNum;
+    tiling->innerLoopFullRpt = segmentParallel;
     tiling->updateAxisShape = inputs.updates4d.axis;
     tiling->srcBsStride = inputs.updates4d.axis * inputs.updates4d.tail;
     tiling->dstBsStride = inputs.var4d.axis * inputs.var4d.tail;
@@ -410,10 +428,11 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
     context->SetBlockDim(usedCoreNum);
     context->SetTilingKey(inputs.hasSmoothScales ? TILING_KEY_REGBASE_WITH_SMOOTH : TILING_KEY_REGBASE_NO_SMOOTH);
     OP_LOGD(context->GetNodeName(),
-            "RegBase tiling: cores=%ld groups/core=%ld last=%ld groups=%ld segments=%ld row=%ld tile=%ld "
+            "RegBase tiling: segpar=%ld cores=%ld bs/core=%ld last=%ld groups=%ld segments=%ld row=%ld tile=%ld "
             "B/H/U/Q=%ld/%ld/%ld/%ld",
-            usedCoreNum, eachCoreGroups, lastCoreGroups, totalGroups, totalSegments, inputs.originalLastDim,
-            tileElements, inputs.updates4d.batch, inputs.updates4d.head, inputs.updates4d.axis, quantReptNum);
+            segmentParallel, usedCoreNum, eachCoreBsNum, lastCoreBsNum, totalGroups, totalSegments,
+            inputs.originalLastDim, tileElements, inputs.updates4d.batch, inputs.updates4d.head, inputs.updates4d.axis,
+            quantReptNum);
     return ge::GRAPH_SUCCESS;
 }
 

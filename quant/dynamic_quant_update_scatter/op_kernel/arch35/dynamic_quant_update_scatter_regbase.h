@@ -66,7 +66,7 @@ public:
         }
     }
 
-private:
+protected:
     __aicore__ inline void ProcessSegment(int64_t segmentIndex)
     {
         const int64_t rowLength = tiling_->varOrigLastDimSize;
@@ -400,7 +400,7 @@ private:
 
     __aicore__ inline int64_t Min(int64_t lhs, int64_t rhs) const { return lhs < rhs ? lhs : rhs; }
 
-private:
+protected:
     static constexpr Reg::DivSpecificMode DIV_MODE = {Reg::MaskMergeMode::ZEROING, true};
     static constexpr Reg::CastTrait CAST_B16_TO_FP32 = {Reg::RegLayout::ZERO, Reg::SatMode::UNKNOWN,
                                                         Reg::MaskMergeMode::ZEROING, RoundMode::UNKNOWN};
@@ -427,6 +427,106 @@ private:
     int64_t cachedUpdateBatchIndex_ = -1;
     int64_t cachedOutputBatchIndex_ = 0;
     int64_t cachedOutputAxisIndex_ = 0;
+};
+
+// Segment-parallel software-pipelined variant, used ONLY for the few-group large-tail
+// shapes selected by the tiling (innerLoopFullRpt==1). It derives from the base kernel
+// (whose logic is left unchanged) and overrides Init/Process to add the cross-segment
+// software pipeline. Normal shapes never instantiate this class.
+template <typename IndicesType, typename UpdatesType, bool HasSmoothScales>
+class DynamicQuantUpdateScatterRegbasePipelined
+    : public DynamicQuantUpdateScatterRegbase<IndicesType, UpdatesType, HasSmoothScales> {
+public:
+    using Base = DynamicQuantUpdateScatterRegbase<IndicesType, UpdatesType, HasSmoothScales>;
+
+    __aicore__ inline void Init(GM_ADDR var, GM_ADDR varScale, GM_ADDR indices, GM_ADDR updates, GM_ADDR smoothScales,
+                                const DynamicQuantUpdateScatterRegbaseTilingData* tiling)
+    {
+        Base::Init(var, varScale, indices, updates, smoothScales, tiling);
+        const uint32_t tileElements = static_cast<uint32_t>(tiling->innerLoopEle);
+        this->pipe_.InitBuffer(pipeUpdatesQ_, PIPE_QUEUE_DEPTH, tileElements * sizeof(UpdatesType));
+    }
+
+    __aicore__ inline void Process()
+    {
+        if (this->blockIdx_ >= this->tiling_->coreNum) {
+            return;
+        }
+        const int64_t segStart = this->blockIdx_ * this->tiling_->eachCoreBsNum;
+        const int64_t segCount = this->blockIdx_ == this->tiling_->coreNum - 1 ? this->tiling_->lastCoreBsNum :
+                                                                                 this->tiling_->eachCoreBsNum;
+        if (this->tiling_->varOrigLastDimSize <= this->tiling_->innerLoopEle) {
+            ProcessGroupSingleTilePipelined(segStart, segCount);
+        } else {
+            for (int64_t i = 0; i < segCount; ++i) {
+                this->ProcessSegment(segStart + i);
+            }
+        }
+    }
+
+private:
+    static constexpr uint32_t PIPE_QUEUE_DEPTH = 2;
+    TQue<QuePosition::VECIN, PIPE_QUEUE_DEPTH> pipeUpdatesQ_;
+
+    __aicore__ inline void ProcessGroupSingleTilePipelined(int64_t segmentStart, int64_t numSegs)
+    {
+        const int64_t rowLength = this->tiling_->varOrigLastDimSize;
+        const uint32_t count = static_cast<uint32_t>(rowLength);
+        LocalTensor<UpdatesType> smoothLocal;
+        if constexpr (HasSmoothScales) {
+            LoadSmooth();
+            smoothLocal = this->smoothScalesQueue_.template DeQue<UpdatesType>();
+        }
+        CopyInUpdates(segmentStart * rowLength, count);
+        for (int64_t i = 0; i < numSegs; ++i) {
+            if (i + 1 < numSegs) {
+                CopyInUpdates((segmentStart + i + 1) * rowLength, count);
+            }
+            int64_t outputOffset = 0;
+            if (!this->GetOutputOffset(segmentStart + i, outputOffset)) {
+                DropUpdates();
+                continue;
+            }
+            this->InitMaxValue();
+            LocalTensor<UpdatesType> updatesLocal = pipeUpdatesQ_.template DeQue<UpdatesType>();
+            this->AccumulateMaxFromLocal(updatesLocal, smoothLocal, count);
+            this->FinalizeScale();
+            this->CopyScaleOut(outputOffset / rowLength);
+            this->QuantizeFromLocal(updatesLocal, smoothLocal, count);
+            pipeUpdatesQ_.FreeTensor(updatesLocal);
+            this->CopyOut(outputOffset, count);
+        }
+        if constexpr (HasSmoothScales) {
+            this->smoothScalesQueue_.FreeTensor(smoothLocal);
+        }
+    }
+
+    __aicore__ inline void CopyInUpdates(int64_t updateOffset, int64_t count)
+    {
+        LocalTensor<UpdatesType> updatesLocal = pipeUpdatesQ_.template AllocTensor<UpdatesType>();
+        const uint32_t blockElements = BLOCK_BYTES / sizeof(UpdatesType);
+        const uint8_t rightPadding = static_cast<uint8_t>((blockElements - count % blockElements) % blockElements);
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(count * sizeof(UpdatesType)), 0, 0, 0};
+        DataCopyPadExtParams<UpdatesType> padParams{true, 0, rightPadding, static_cast<UpdatesType>(0)};
+        DataCopyPad(updatesLocal, this->updatesGm_[updateOffset], copyParams, padParams);
+        pipeUpdatesQ_.EnQue(updatesLocal);
+    }
+
+    __aicore__ inline void DropUpdates()
+    {
+        LocalTensor<UpdatesType> updatesLocal = pipeUpdatesQ_.template DeQue<UpdatesType>();
+        pipeUpdatesQ_.FreeTensor(updatesLocal);
+    }
+
+    __aicore__ inline void LoadSmooth()
+    {
+        LocalTensor<UpdatesType> s = this->smoothScalesQueue_.template AllocTensor<UpdatesType>();
+        const int64_t n = this->tiling_->varOrigLastDimSize;
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(n * sizeof(UpdatesType)), 0, 0, 0};
+        DataCopyPadExtParams<UpdatesType> padParams{true, 0, 0, static_cast<UpdatesType>(0)};
+        DataCopyPad(s, this->smoothScalesGm_[0], copyParams, padParams);
+        this->smoothScalesQueue_.EnQue(s);
+    }
 };
 } // namespace DynamicQuantUpdateScatterND
 

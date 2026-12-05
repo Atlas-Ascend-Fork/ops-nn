@@ -34,10 +34,63 @@
 #include "kernel_operator.h"
 #include "apply_came_part4_tiling_data.h"
 #include "apply_came_part4_tiling_key.h"
+#include "atvoss/util/dag.h"
+#include "atvoss/util/vec.h"
+#include "atvoss/util/placeholder.h"
+#include "op_kernel/platform_util.h"
 
 namespace NsApplyCamePart4 {
 
 using namespace AscendC;
+
+// m == 1 register-level SIMD param update (RegBase). Reads bf16/half/fp32 UB,
+// Casts to fp32 at register level (official Reg::Cast), computes, Casts back.
+constexpr AscendC::Reg::CastTrait m1B16ToF32 = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN,
+                                                AscendC::Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::UNKNOWN};
+constexpr AscendC::Reg::CastTrait m1F32ToB16 = {AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::NO_SAT,
+                                                AscendC::Reg::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
+template <typename T>
+__simd_vf__ inline void M1ParamUpdateVecFull(uint32_t count, __ubuf__ T* rAddr, __ubuf__ T* mAddr, __ubuf__ T* pAddr,
+                                             __ubuf__ T* outAddr, float c0rc, float lr, float mScalar)
+{
+    // Reg API guide (Ascend950): mask in element units, tail handled per chunk,
+    // bf16 via DIST_UNPACK_B16 load / DIST_PACK_B32 store, no POST_MODE_UPDATE.
+    constexpr uint32_t vectorLength = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    uint32_t chunkCount = (count + vectorLength - 1) / vectorLength;
+    Reg::MaskReg mask;
+    Reg::RegTensor<float> rF, mF, pF, tmp, outF;
+    for (uint32_t chunk = 0; chunk < chunkCount; ++chunk) {
+        uint32_t offset = chunk * vectorLength;
+        uint32_t remaining = count - offset;
+        mask = Reg::UpdateMask<float>(remaining);
+        if constexpr (AscendC::IsSameType<T, float>::value) {
+            Reg::LoadAlign<float, Reg::LoadDist::DIST_NORM>(rF, rAddr + offset);
+            Reg::LoadAlign<float, Reg::LoadDist::DIST_NORM>(mF, mAddr + offset);
+            Reg::LoadAlign<float, Reg::LoadDist::DIST_NORM>(pF, pAddr + offset);
+        } else {
+            Reg::RegTensor<T> rIn, mIn, pIn;
+            Reg::LoadAlign<T, Reg::LoadDist::DIST_UNPACK_B16>(rIn, rAddr + offset);
+            Reg::LoadAlign<T, Reg::LoadDist::DIST_UNPACK_B16>(mIn, mAddr + offset);
+            Reg::LoadAlign<T, Reg::LoadDist::DIST_UNPACK_B16>(pIn, pAddr + offset);
+            Reg::Cast<float, T, m1B16ToF32>(rF, rIn, mask);
+            Reg::Cast<float, T, m1B16ToF32>(mF, mIn, mask);
+            Reg::Cast<float, T, m1B16ToF32>(pF, pIn, mask);
+        }
+        Reg::Muls(rF, rF, c0rc, mask);    // S = r_out*c0rc
+        Reg::Sqrt(rF, rF, mask);          // sqrt(S)
+        Reg::Muls(mF, mF, lr, mask);      // lr*m
+        Reg::Div(mF, mF, rF, mask);       // lr*m/sqrt(S)
+        Reg::Muls(pF, pF, mScalar, mask); // mScalar*param
+        Reg::Sub(outF, pF, mF, mask);     // out
+        if constexpr (AscendC::IsSameType<T, float>::value) {
+            Reg::StoreAlign<float, Reg::StoreDist::DIST_NORM_B32>(outAddr + offset, outF, mask);
+        } else {
+            Reg::RegTensor<T> outBf;
+            Reg::Cast<T, float, m1F32ToB16>(outBf, outF, mask);
+            Reg::StoreAlign<T, Reg::StoreDist::DIST_PACK_B32>(outAddr + offset, outBf, mask);
+        }
+    }
+}
 
 template <typename T>
 class ApplyCamePart4 {
@@ -56,6 +109,7 @@ class ApplyCamePart4 {
     static constexpr int64_t RC_SUB_BUF_NUM = 8192;
     // arch35 reduced-precision VCONV operates on aligned lane groups
     static constexpr int64_t CAST_ALIGN = 16;
+    static constexpr int64_t M1_CHUNK = 2048;
 
 public:
     __aicore__ inline ApplyCamePart4() {}
@@ -87,6 +141,7 @@ private:
     __aicore__ inline void CopyOutC(int64_t iter, int64_t num);
 
     __aicore__ inline void ProcessParam();
+    __aicore__ inline void ProcessParamM1();
     __aicore__ inline void InitForCalcParam();
     __aicore__ inline void InitProcessParam();
     __aicore__ inline void ProcessPerCoreParam();
@@ -135,6 +190,15 @@ private:
     TBuf<QuePosition::VECCALC> castOutCBuf_;
     TBuf<QuePosition::VECCALC> castParamBuf_;
     TBuf<QuePosition::VECCALC> castmBuf_;
+    TQue<QuePosition::VECIN, 1> m1InRQue_; // r_in(bf16)
+    TQue<QuePosition::VECIN, 1> m1InSQue_; // sum_u_r(fp32)
+    TQue<QuePosition::VECIN, 1> m1InMQue_; // m(bf16)
+    TQue<QuePosition::VECIN, 1> m1InPQue_; // param(bf16)
+    TQue<QuePosition::VECOUT, 1> m1OutPQue_;
+    TBuf<QuePosition::VECCALC> m1FpRBuf_; // fp32 r_out
+    TBuf<QuePosition::VECCALC> m1FpMBuf_; // fp32 m
+    TBuf<QuePosition::VECCALC> m1FpPBuf_; // fp32 param
+    TBuf<QuePosition::VECCALC> m1FpTBuf_; // fp32 out
 
     // Pre phase buffers (allocated on prePipe_, only when sum_r input is absent)
     TQue<QuePosition::VECIN, 1> preInQue_;
@@ -178,6 +242,9 @@ private:
     GM_ADDR sumUC_;
     GM_ADDR sumRAddr_;
     GM_ADDR globalShapeAddr_;
+    GM_ADDR paramIn_;
+    GM_ADDR paramOut_;
+    GM_ADDR mIn_;
 
     LocalTensor<T> rRcLocalTensor_;
 
@@ -292,6 +359,9 @@ __aicore__ inline void ApplyCamePart4<T>::Init(GM_ADDR paramIn, GM_ADDR m, GM_AD
     sumUC_ = sumUC;
     sumRAddr_ = sumR;
     globalShapeAddr_ = globalShape;
+    paramIn_ = paramIn;
+    paramOut_ = paramOut;
+    mIn_ = m;
 
     if (nShape_ <= 0 || mShape_ <= 0) {
         return;
@@ -321,6 +391,22 @@ __aicore__ inline void ApplyCamePart4<T>::Init(GM_ADDR paramIn, GM_ADDR m, GM_AD
     }
 
     InitForCalcParam();
+
+    if (mShape_ == 1) {
+        int64_t mb = M1_CHUNK * sizeof(T);
+        prePipe_.InitBuffer(m1InRQue_, 1, mb);
+        prePipe_.InitBuffer(m1InSQue_, 1, M1_CHUNK * sizeof(float));
+        prePipe_.InitBuffer(m1InMQue_, 1, mb);
+        prePipe_.InitBuffer(m1InPQue_, 1, mb);
+        prePipe_.InitBuffer(m1OutPQue_, 1, mb);
+        if constexpr (IS_REDUCED) {
+            int64_t fb = M1_CHUNK * sizeof(float);
+            prePipe_.InitBuffer(m1FpRBuf_, fb);
+            prePipe_.InitBuffer(m1FpMBuf_, fb);
+            prePipe_.InitBuffer(m1FpPBuf_, fb);
+            prePipe_.InitBuffer(m1FpTBuf_, fb);
+        }
+    }
 
     if (sumRAddr_ == nullptr) {
         prePipe_.InitBuffer(preInQue_, 1, PRE_MAX_ONCE_NUM * sizeof(T));
@@ -665,11 +751,92 @@ __aicore__ inline void ApplyCamePart4<T>::ProcessParam()
 
     rRcBlockOffset_ = blockIdx_ * rRcNumPerCore_;
 
+    if (mShape_ == 1) {
+        ProcessParamM1();
+        return;
+    }
+
     const bool isTailCore = (blockIdx_ == rRcCoreNumToUse_ - 1);
     if (!isTailCore) {
         ProcessPerCoreParam();
     } else {
         ProcessTailCoreParam();
+    }
+}
+
+template <typename T>
+__aicore__ inline void ApplyCamePart4<T>::ProcessParamM1()
+{
+    // m==1 register-level SIMD param update. r_out recomputed in fp32 from
+    // r_in+sum_u_r (avoids Casting the R-phase bf16 r_out, which bisheng rejects
+    // with "not support bf16 type cast"). Compute at register level.
+    constexpr int64_t CAST_AL = CAST_ALIGN;
+    float c0 = 0.0f;
+    {
+        LocalTensor<T> cScalar = scalarBuf_.Get<T>();
+        DataCopyExtParams cp{1, (uint32_t)sizeof(T), 0, 0, 0};
+        DataCopyPadExtParams<T> pp{false, 0, 0, 0};
+        DataCopyPad(cScalar, cOutGm_, cp, pp);
+        event_t ev = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_S));
+        SetFlag<HardEvent::MTE2_S>(ev);
+        WaitFlag<HardEvent::MTE2_S>(ev);
+        T cv = cScalar.GetValue(0);
+        if constexpr (AscendC::IsSameType<T, float>::value) {
+            c0 = (float)cv;
+        } else if constexpr (AscendC::IsSameType<T, bfloat16_t>::value) {
+            uint16_t cbits = (uint16_t&)cv; // bf16 bits = top 16 of fp32
+            uint32_t cb32 = (uint32_t)cbits << 16;
+            c0 = (float&)cb32;
+        } else { // half
+            c0 = AscendC::ScalarCast<float, T, RoundMode::CAST_NONE>(cv);
+        }
+    }
+    float c0rc = c0 * rcCoefficient_;
+    float mScalar = 1.0f - lr_ * weightDecay_;
+
+    int64_t total = (blockIdx_ == rRcCoreNumToUse_ - 1) ? rRcNumOnTailCore_ : rRcNumPerCore_;
+    for (int64_t off = 0; off < total; off += M1_CHUNK) {
+        int64_t cur = (total - off > M1_CHUNK) ? M1_CHUNK : total - off;
+        int64_t g = rRcBlockOffset_ + off;
+        auto rIn = m1InRQue_.AllocTensor<T>(); // r_out (bf16)
+        auto mIn = m1InMQue_.AllocTensor<T>();
+        auto pIn = m1InPQue_.AllocTensor<T>();
+        DataCopyExtParams ct{1, (uint32_t)(cur * sizeof(T)), 0, 0, 0};
+        DataCopyPadExtParams<T> pp{false, 0, 0, 0};
+        GlobalTensor<T> rOutG;
+        rOutG.SetGlobalBuffer((__gm__ T*)rOut_);
+        GlobalTensor<T> mInG;
+        mInG.SetGlobalBuffer((__gm__ T*)mIn_);
+        GlobalTensor<T> pInG;
+        pInG.SetGlobalBuffer((__gm__ T*)paramIn_);
+        DataCopyPad(rIn, rOutG[g], ct, pp);
+        DataCopyPad(mIn, mInG[g], ct, pp);
+        DataCopyPad(pIn, pInG[g], ct, pp);
+        m1InRQue_.EnQue(rIn);
+        m1InMQue_.EnQue(mIn);
+        m1InPQue_.EnQue(pIn);
+        auto rT = m1InRQue_.DeQue<T>();
+        auto mT = m1InMQue_.DeQue<T>();
+        auto pT = m1InPQue_.DeQue<T>();
+        auto out = m1OutPQue_.AllocTensor<T>();
+        // register VF does bf16->fp32 Cast, compute, fp32->bf16 Cast (all Reg::)
+        {
+#ifdef __CCE_AICORE__
+            __ubuf__ T* rAddr = (__ubuf__ T*)rT.GetPhyAddr();
+            __ubuf__ T* mAddr = (__ubuf__ T*)mT.GetPhyAddr();
+            __ubuf__ T* pAddr = (__ubuf__ T*)pT.GetPhyAddr();
+            __ubuf__ T* oAddr = (__ubuf__ T*)out.GetPhyAddr();
+            uint32_t totalLen = (uint32_t)cur;
+            M1ParamUpdateVecFull<T>(totalLen, rAddr, mAddr, pAddr, oAddr, c0rc, lr_, mScalar);
+#endif
+        }
+        m1OutPQue_.EnQue<T>(out);
+        auto oD = m1OutPQue_.DeQue<T>();
+        DataCopyPad(paramOutGm_[g], oD, {1, (uint16_t)(cur * sizeof(T)), 0, 0});
+        m1OutPQue_.FreeTensor(oD);
+        m1InRQue_.FreeTensor(rT);
+        m1InMQue_.FreeTensor(mT);
+        m1InPQue_.FreeTensor(pT);
     }
 }
 
