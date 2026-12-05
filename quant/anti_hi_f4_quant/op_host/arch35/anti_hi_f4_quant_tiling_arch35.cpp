@@ -125,6 +125,13 @@ static ge::graphStatus CheckShape(AntiHiF4QuantTilingParam& tilingParams, const 
                                                          "The rank of x must be in range [2, 7]"),
                 return ge::GRAPH_FAILED);
 
+    for (size_t i = 0; i < xShape.GetDimNum(); ++i) {
+        OP_CHECK_IF(xShape.GetDim(i) <= 0,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Shape2String(xShape).c_str(),
+                                                          "each dim of x must be greater than 0"),
+                    return ge::GRAPH_FAILED);
+    }
+
     tilingParams.xDimNeg1 = xShape.GetDim(xShape.GetDimNum() - 1);
 
     // x -1 轴必须为 64 的倍数: HiF4 以 64 元素为最小 Block 粒度

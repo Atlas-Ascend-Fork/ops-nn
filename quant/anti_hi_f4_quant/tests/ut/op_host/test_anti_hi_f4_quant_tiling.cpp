@@ -171,3 +171,27 @@ TEST_F(AntiHiF4QuantTiling, AntiHiF4Quant_tiling_per_channel_large)
     ExecuteTestCase(ge::DT_HIFLOAT4, ge::DT_HIFLOAT4_SCALE, ge::DT_BF16, 27, xShape, scaleShape, yShape,
                     expectTilingData);
 }
+
+// PER_CHANNEL mode, x contains a zero dim
+TEST_F(AntiHiF4QuantTiling, AntiHiF4Quant_tiling_per_channel_zero_dim)
+{
+    gert::StorageShape xShape = {{0, 128}, {0, 128}};
+    gert::StorageShape scaleShape = {{0, 2, 1}, {0, 2, 1}};
+    gert::StorageShape yShape = {{0, 128}, {0, 128}};
+    string expectTilingData = "";
+
+    ExecuteTestCase(ge::DT_HIFLOAT4, ge::DT_HIFLOAT4_SCALE, ge::DT_BF16, 27, xShape, scaleShape, yShape,
+                    expectTilingData, ge::GRAPH_FAILED);
+}
+
+// PER_HEAD mode, x contains a zero dim
+TEST_F(AntiHiF4QuantTiling, AntiHiF4Quant_tiling_per_head_zero_dim)
+{
+    gert::StorageShape xShape = {{128, 0}, {128, 0}};
+    gert::StorageShape scaleShape = {{2, 0, 1}, {2, 0, 1}};
+    gert::StorageShape yShape = {{128, 0}, {128, 0}};
+    string expectTilingData = "";
+
+    ExecuteTestCase(ge::DT_HIFLOAT4, ge::DT_HIFLOAT4_SCALE, ge::DT_BF16, 27, xShape, scaleShape, yShape,
+                    expectTilingData, ge::GRAPH_FAILED);
+}
