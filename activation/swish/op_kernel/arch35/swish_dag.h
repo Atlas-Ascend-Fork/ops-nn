@@ -31,6 +31,7 @@ constexpr static AscendC::Reg::CastTrait castTrait1 = {AscendC::Reg::RegLayout::
                                                        AscendC::RoundMode::CAST_RINT};
 #endif
 const int PLACEHOLDER_INDEX_0 = 0;
+constexpr int8_t FLOAT_OVERFLOW_MODE_CTRL = 60;
 
 template <class T>
 struct SwishNegOneDagCalc : public Vec::ElemwiseBinaryOP<T, T, float> {
@@ -70,8 +71,8 @@ struct SwishNegOneDagCalc : public Vec::ElemwiseBinaryOP<T, T, float> {
             Reg::RegTensor<T, Reg::RegTraitNumOne> vregInputT;
             Reg::RegTensor<T, Reg::RegTraitNumOne> divResultT;
 #if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-            int64_t oriCtrl60 = AscendC::GetCtrlSpr<60, 60>();
-            AscendC::SetCtrlSpr<60, 60>(0);
+            int64_t oriOverflowMode = AscendC::GetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>();
+            AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(0);
 #endif
             __VEC_SCOPE__
             {
@@ -90,7 +91,7 @@ struct SwishNegOneDagCalc : public Vec::ElemwiseBinaryOP<T, T, float> {
                 }
             }
 #if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-            AscendC::SetCtrlSpr<60, 60>(oriCtrl60);
+            AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(oriOverflowMode);
 #endif
         }
 #endif
@@ -139,8 +140,8 @@ struct SwishCalc : public Vec::ElemwiseBinaryOP<T, T, float> {
             Reg::RegTensor<T, Reg::RegTraitNumOne> divResultT;
             // 切单指令饱和模式使输出Cast的NO_SAT生效，免疫全局CTRL[48]漂移
 #if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-            int64_t oriCtrl60 = AscendC::GetCtrlSpr<60, 60>();
-            AscendC::SetCtrlSpr<60, 60>(0);
+            int64_t oriOverflowMode = AscendC::GetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>();
+            AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(0);
 #endif
             __VEC_SCOPE__
             {
@@ -161,7 +162,7 @@ struct SwishCalc : public Vec::ElemwiseBinaryOP<T, T, float> {
                 }
             }
 #if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-            AscendC::SetCtrlSpr<60, 60>(oriCtrl60);
+            AscendC::SetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>(oriOverflowMode);
 #endif
         }
 #endif
