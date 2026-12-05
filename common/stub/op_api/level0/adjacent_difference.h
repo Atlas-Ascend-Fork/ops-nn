@@ -16,4 +16,4 @@ namespace l0op {
 aclTensor* AdjacentDifference(const aclTensor* x, op::DataType yDtype, aclOpExecutor* executor);
 }
 
-#endif // OP_API_INC_LEVEL0_ADD_RMS_NORM_QUANT_H_
+#endif // OP_API_INC_LEVEL0_ADJACENT_DIFFERENCE_H_

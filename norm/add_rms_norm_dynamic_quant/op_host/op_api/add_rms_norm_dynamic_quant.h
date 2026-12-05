@@ -22,4 +22,4 @@ const std::array<aclTensor*, ADD_RMS_NORM_DYNAMIC_QUANT_OUT_NUM> AddRmsNormDynam
     const aclTensor* scale2Out, aclOpExecutor* executor);
 } // namespace l0op
 
-#endif // OP_API_INC_LEVEL0_ADD_RMS_NORM_QUANT_H_
+#endif // OP_API_INC_LEVEL0_ADD_RMS_NORM_DYNAMIC_QUANT_H_
