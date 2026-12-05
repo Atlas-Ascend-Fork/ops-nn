@@ -92,6 +92,14 @@ static ge::graphStatus GroupNormSiluInferShape(gert::InferShapeContext* context)
 
     *y_shape = *x_shape;
     mean_shape->SetDimNum(0);
+    // 动态 rank（-2/UNKNOWN_RANK）：x 秩未知时 N 不可得，直接取 GetDim(0) 会把 -2 当维度值
+    if (Ops::Base::IsUnknownRank(*x_shape)) {
+        Ops::Base::SetUnknownRank(*y_shape);
+        Ops::Base::SetUnknownRank(*mean_shape);
+        Ops::Base::SetUnknownRank(*var_shape);
+        OP_LOGD(context, "x is unknown rank, set all outputs to unknown rank");
+        return ge::GRAPH_SUCCESS;
+    }
 
     // process attr
     auto attrs = context->GetAttrs();

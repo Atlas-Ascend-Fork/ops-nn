@@ -103,7 +103,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>self (aclTensor*)</td>
         <td>Input</td>
         <td>x in the formula.</td>
-        <td>-</td>
+        <td>Empty tensor is supported.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>2-8, where the first dimension is N and the second dimension is C.</td>
@@ -111,9 +111,9 @@ aclnnStatus aclnnGroupNormSilu(
     </tr>
     <tr>
         <td>gamma (aclTensor*)</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>γ in the formula.</td>
-        <td>The data type must be the same as that of self or FLOAT, and the number of elements must be the same as the size of the second dimension of input self.</td>
+        <td>The data type must be the same as that of self or FLOAT, and the number of elements must be the same as the size of the second dimension of input self. Empty tensor is supported; gamma and beta must have the same data type.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -121,9 +121,9 @@ aclnnStatus aclnnGroupNormSilu(
     </tr>
     <tr>
         <td>beta (aclTensor*)</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>β in the formula.</td>
-        <td>The data type must be the same as that of self or FLOAT, and the number of elements must be the same as the size of the second dimension of input self.</td>
+        <td>The data type must be the same as that of self or FLOAT, and the number of elements must be the same as the size of the second dimension of input self. Empty tensor is supported; gamma and beta must have the same data type.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>group (int64_t)</td>
         <td>Input</td>
         <td>Indicates that the second dimension of input self is divided into group groups.</td>
-        <td>The first dimension of self must be divisible by group.</td>
+        <td>The second dimension (C) of self must be divisible by group, and group must be greater than 0.</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -163,7 +163,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>meanOut (aclTensor*)</td>
         <td>Output</td>
         <td>meanOut in the formula.</td>
-        <td>Data type is consistent with self, and N in the shape is the size of the first dimension of self.</td>
+        <td>Data type is consistent with self (on Ascend 950PR&950DT, when gamma or beta is not empty, it is the same as gamma or beta), and N in the shape is the size of the first dimension of self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -173,7 +173,7 @@ aclnnStatus aclnnGroupNormSilu(
         <td>rstdOut (aclTensor*)</td>
         <td>Output</td>
         <td>rstdOut in the formula.</td>
-        <td>Data type is consistent with self, and N in the shape is the size of the first dimension of self.</td>
+        <td>Data type is consistent with self (on Ascend 950PR&950DT, when gamma or beta is not empty, it is the same as gamma or beta), and N in the shape is the size of the first dimension of self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -284,6 +284,7 @@ aclnnStatus aclnnGroupNormSilu(
 
 ## Constraints
 
+- This interface (V1) always performs Silu; use aclnnGroupNormSiluV2 to control Silu via activateSilu.
 - Deterministic computation: aclnnGroupNormSilu defaults to a deterministic implementation.
 
 - Input shape constraints:

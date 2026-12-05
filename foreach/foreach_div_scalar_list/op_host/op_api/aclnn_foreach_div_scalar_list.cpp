@@ -17,8 +17,12 @@
 #include "op_api/op_api_def_nn.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
+#include "base/err_msg.h"
+#include <string>
 
 using namespace op;
+
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
 
 static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scalars, const aclTensorList* out)
 {
@@ -27,6 +31,16 @@ static aclnnStatus CheckParams(const aclTensorList* x, const aclScalarList* scal
     OP_CHECK_NULL(out, return ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(CheckTensorListNotNull(x, "x"), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckTensorListNotNull(out, "out"), ACLNN_ERR_PARAM_INVALID);
+    if (x->Size() > MAX_TENSOR_COUNT || scalars->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const auto counts = std::to_string(x->Size()) + ", " + std::to_string(scalars->Size()) + ", " +
+                            std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x, scalars, out", "aclnnForeachDivScalarList", counts.c_str(), reason}));
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     CHECK_RET(x->Size() > 0 && out->Size() > 0 && scalars->Size() > 0, ACLNN_ERR_PARAM_INVALID);
     const std::initializer_list<DataType> scalarTypes = {DataType::DT_FLOAT, DataType::DT_DOUBLE};
     for (uint64_t i = 0; i < scalars->Size(); ++i) {

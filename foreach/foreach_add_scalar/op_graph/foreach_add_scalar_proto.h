@@ -21,7 +21,7 @@ namespace ge {
  * @brief Apply add operation for each tensor in tensor list with a scalar in manner of element-wise
  * @par Inputs:
  * Two inputs:
- * @li x: A tensor list containing multiple tensors, the length cannot exceed 50,
+ * @li x: A tensor list containing multiple tensors, the length cannot exceed 256,
  *        the dtype can be BFloat16, Float16, Int32, Float32, Int16, Int8 or Uint8, and the format support ND.
  * @li scalar: A scalar in form of tensor with only one element,
  *        the dtype can be Float16, Int32 or Float32, and the format supports ND.

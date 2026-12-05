@@ -52,21 +52,21 @@
       <td>输入</td>
       <td>表示进行除法运算的第一个输入张量列表，对应公式中的`x`。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
     <tr>
       <td>scalars</td>
       <td>输入</td>
       <td>表示进行除法运算的第二个输入标量列表，对应公式中的`scalars`。元素个数与`x`中Tensor的个数相等。</td>
       <td>FLOAT32</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示进行除法运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示进行除法运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size（元素个数）大于等于入参`x`的shape size（元素个数）；单成员多出的元素不会被写入计算结果。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
   </tbody></table>
 
@@ -74,11 +74,16 @@
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- 图模式（Kernel）输出不支持非连续Tensor；aclnn 接口支持非连续输出。
+- aclnn 接口的 x、out 为运行时张量，维度为 0-8；scalars 元素个数与 x 的 Tensor 个数相等；不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
+- x 支持非连续输入；零 stride、非零 storage offset 不属于公开支持范围。
+- 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
+- 图模式下，输出`y`的每个Tensor的shape与入参`x`对应位置的Tensor逐成员一致（维度与各维大小均相同）。
+- 浮点次正规数按设备默认浮点语义处理（FTZ，按 0 处理）；结果可能与高精度参考的有限值不同。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_foreach_div_scalar_list](examples/test_aclnn_foreach_div_scalar_list.cpp) | 通过[aclnnForeachDivScalarList](docs/aclnnForeachDivScalarList.md)接口方式调用ForeachDivScalarList算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/foreach_div_scalar_list_proto.h)构图方式调用ForeachDivScalarList算子。         |
+| aclnn API  | [test_aclnn_foreach_div_scalar_list](examples/test_aclnn_foreach_div_scalar_list.cpp) | 通过[aclnnForeachDivScalarList](docs/aclnnForeachDivScalarList.md)接口方式调用ForeachDivScalarList算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/foreach_div_scalar_list_proto.h)构图方式调用ForeachDivScalarList算子。         |

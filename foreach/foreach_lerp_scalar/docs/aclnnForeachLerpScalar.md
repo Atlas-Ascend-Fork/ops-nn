@@ -155,7 +155,7 @@ aclnnStatus aclnnForeachLerpScalar(
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
 
-    参数`x1`、`x2`、`out`的shape size保持一致。支持包含的最大Tensor个数为50。
+    参数`x1`、`x2`、`out`的shape保持一致。支持包含的最大Tensor个数为256。
   <!-- end id8 -->
 
 - **返回值**
@@ -180,11 +180,11 @@ aclnnStatus aclnnForeachLerpScalar(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的x1、x2、out是空指针。</td>
+      <td>传入的x1、x2、weight、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>x1、x2、weight、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -198,6 +198,20 @@ aclnnStatus aclnnForeachLerpScalar(
     </tr>
     <tr>
       <td>x1、x2或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td>x1、x2、out的TensorList长度不一致。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out中单个Tensor列表的Tensor数量超过256。</td>
+    </tr>
+    <tr>
+      <td>x1、x2或out使用了私有数据格式。</td>
+    </tr>
+    <tr>
+      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="1">561002</td>
+      <td>内部tiling阶段发生异常。</td>
     </tr>
   </tbody></table>
 
@@ -248,6 +262,12 @@ aclnnStatus aclnnForeachLerpScalar(
 
 - 确定性计算：
   - aclnnForeachLerpScalar默认确定性实现。
+- aclnn 接口的 x1、x2、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
+- 空 TensorList（长度为 0）按 no-op 处理：第一段接口返回成功，workspaceSize 为 0。
+- 输出不支持非连续 Tensor。
+- weight 支持 FLOAT32、DOUBLE；DOUBLE 会转换为 FLOAT32 参与计算；weight 与 x1/x2/out 的 dtype 不要求一致。
+- lerp 按 fp32 中间精度求值；张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 也可能产生 ±Inf/NaN，输出取决于 x1、x2 与 weight 的组合（如 x1=+Inf、x2 有限、weight=1 时结果为 NaN）。
+- 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
 
 ## 调用示例
 

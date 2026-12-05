@@ -54,21 +54,21 @@ English | [简体中文](./README.md)
       <td>Input</td>
       <td>Denotes the first input tensor list of the division operation, corresponding to `x` in the formula. The data types of all tensors in this parameter are consistent.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
     </tr>
     <tr>
       <td>scalars</td>
       <td>Input</td>
       <td>Denotes the second input scalar list of the division operation, corresponding to `scalars` in the formula. The number of elements equals the number of tensors in `x`.</td>
       <td>FLOAT32</td>
-      <td>ND</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>Denotes the output tensor list of the division operation, corresponding to `y` in the formula. The data type and data format are consistent with the data type and data format of input parameter `x`, and the shape size is greater than or equal to the shape size of input parameter `x`. The data types of all tensors in this parameter are consistent.</td>
+      <td>Denotes the output tensor list of the division operation, corresponding to `y` in the formula. The data type and data format are consistent with the data type and data format of input parameter `x`, and the shape size (number of elements) is greater than or equal to that of input parameter `x`; extra elements in a member are not written. The data types of all tensors in this parameter are consistent.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>ND, NCHW, NHWC, HWCN, NDHWC, NCDHW</td>
     </tr>
   </tbody></table>
 
@@ -76,7 +76,11 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Outputs do not support non-contiguous tensors.
+- In kernel (graph) mode, the output does not support non-contiguous tensors; the aclnn API supports non-contiguous output.
+- For the aclnn API, x and out are runtime tensors with dimensions 0-8; the number of scalars equals the number of tensors in x; negative dimensions (-1/-2) are not supported. Graph mode declares support for dynamic shape/rank.
+- x supports non-contiguous input; zero stride and non-zero storage offset are not part of the public support scope.
+- In graph mode, the shape of each output tensor is identical to the corresponding member of `x`.
+- Floating-point subnormal inputs follow the device default floating-point semantics (FTZ, treated as zero); results may differ from high-precision references.
 
 ## Invocation Description
 

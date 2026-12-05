@@ -238,3 +238,16 @@ TEST_F(l2_foreach_add_scalar_v2_test, ascend910B2_foreach_add_scalar_v2_test_lis
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
+
+TEST_F(l2_foreach_add_scalar_v2_test, ascend910B2_foreach_add_scalar_v2_test_tensor_count_over_limit)
+{
+    auto scalar_desc = ScalarDesc(1.0);
+    auto x = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-1, 1);
+    auto out = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto xList = TensorListDesc(257, x);
+    auto outList = TensorListDesc(257, out);
+
+    auto ut = OP_API_UT(aclnnForeachAddScalarV2, INPUT(xList, scalar_desc), OUTPUT(outList));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}

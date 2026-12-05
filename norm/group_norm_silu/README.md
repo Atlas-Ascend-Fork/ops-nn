@@ -1,4 +1,4 @@
-# GroupNormSiluV2
+# GroupNormSilu
 
 ## 产品支持情况
 
@@ -67,14 +67,14 @@
     </tr>
     <tr>
       <td>gamma</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>out计算公式中的gamma。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>beta</td>
-      <td>输入</td>
+      <td>可选输入</td>
       <td>out计算公式中的beta。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
@@ -89,14 +89,14 @@
     <tr>
       <td>eps</td>
       <td>属性</td>
-      <td>out和rstdOut计算公式中的eps值。</td>
+      <td>out和rstdOut计算公式中的eps值。默认值为 0.00001。</td>
       <td>DOUBLE</td>
       <td>-</td>
     </tr>
     <tr>
       <td>activateSilu</td>
       <td>属性</td>
-      <td>是否支持silu计算。</td>
+      <td>是否支持silu计算。默认值为 true。</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -110,14 +110,14 @@
     <tr>
       <td>meanOut</td>
       <td>输出</td>
-      <td>mean输出张量。</td>
+      <td>mean输出张量。Ascend 950PR&950DT 上当 gamma 或 beta 不为空时，数据类型与 gamma/beta 相同。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstdOut</td>
       <td>输出</td>
-      <td>rstd输出张量。</td>
+      <td>rstd输出张量。Ascend 950PR&950DT 上当 gamma 或 beta 不为空时，数据类型与 gamma/beta 相同。</td>
       <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -127,7 +127,10 @@
 
 ## 约束说明
 
-无
+- eps 需大于 0。
+- group 需大于 0，且 self 的第 2 维（C）需可被 group 整除。
+- meanOut/rstdOut 的数据类型：Ascend 950PR&950DT 上 gamma 或 beta 不为空时与 gamma/beta 相同，均为空时与 self 相同；其他产品与 self 相同。
+- aclnnGroupNormSilu（V1）固定执行 Silu，无 activateSilu 参数；aclnnGroupNormSiluV2 通过 activateSilu 控制是否执行 Silu。
 
 ## 调用说明
 

@@ -29,3 +29,27 @@ TEST(ForeachDivScalarList, ascend910B2_non_contiguous_input_output)
     }
     aclDestroyScalarList(scalars);
 }
+
+TEST(ForeachDivScalarList, ascend910B2_scalar_count_over_limit)
+{
+    auto x = TensorListDesc({TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND)}).ToAclType();
+    auto out = TensorListDesc({TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND)}).ToAclType();
+    std::vector<const aclScalar*> values;
+    values.reserve(257);
+    for (size_t i = 0; i < 257; ++i) {
+        auto scalar = ScalarDesc(2.0f).ToAclType();
+        ASSERT_NE(scalar.get(), nullptr);
+        values.push_back(scalar.release());
+    }
+    auto scalars = aclCreateScalarList(values.data(), values.size());
+    ASSERT_NE(scalars, nullptr);
+
+    uint64_t workspaceSize = 0;
+    aclOpExecutor* executor = nullptr;
+    EXPECT_EQ(aclnnForeachDivScalarListGetWorkspaceSize(x.get(), scalars, out.get(), &workspaceSize, &executor),
+              ACLNN_ERR_PARAM_INVALID);
+    if (executor != nullptr) {
+        aclDestroyAclOpExecutor(executor);
+    }
+    aclDestroyScalarList(scalars);
+}

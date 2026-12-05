@@ -23,13 +23,14 @@ namespace ge {
  * in scalar list.
  * @par Inputs:
  * Two inputs:
- * @li x: A tensor list containing multiple tensors, the length cannot exceed 50,
+ * @li x: A tensor list containing multiple tensors, the length cannot exceed 256,
  *        the dtype can be BFloat16, Float16 or Float32, and the format support ND.
  * @li scalars: A scalar list in form of tensor with only multiple elements,
  *        the dtype can be Float32, and the format supports ND.
  * @par Outputs:
  * A tensor list which store the tensors whose value are x divide by the scalars in scalar list,
  *       has the same length, dtype and format as input "x".
+ *       In graph mode, the shape of each output tensor is the same as the corresponding member of x.
  */
 REG_OP(ForeachDivScalarList)
     .DYNAMIC_INPUT(x, TensorType({DT_FLOAT, DT_FLOAT16, DT_BF16}))

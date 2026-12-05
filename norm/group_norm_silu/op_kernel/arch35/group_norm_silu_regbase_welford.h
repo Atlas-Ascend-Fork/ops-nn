@@ -193,7 +193,7 @@ private:
         auto eventIDVToMte2Pong = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::V_MTE2>());
         auto eventIDMte3ToVPing = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE3_V>());
         auto eventIDMte3ToVPong = static_cast<event_t>(GetTPipePtr()->AllocEventID<HardEvent::MTE3_V>());
-        for (int16_t i = 0; i < loopNum; i++) { // for D
+        for (int64_t i = 0; i < loopNum; i++) { // for D
             bool isPing = (i % BUFFER_NUM) == 0;
             int64_t inputGmOffset = inputBaseOffset + hwNum * rowsCount * i + elemNum * curNumPerCore;
             int64_t inputUbOffset = isPing ? 0 : processSize;
@@ -224,7 +224,7 @@ private:
             if (i < loopNum - BUFFER_NUM) {
                 SetFlag<HardEvent::V_MTE2>(isPing ? eventIDVToMte2Ping : eventIDVToMte2Pong);
             }
-            int32_t outputGmOffset = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i +
+            int64_t outputGmOffset = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i +
                                      elemNum * curNumPerCore;
             CopySilu2Gm<T1>(siluGm[outputGmOffset], yTensor[inputUbOffset], rowsCount, hwNum);
             if (i < loopNum - BUFFER_NUM) {

@@ -128,6 +128,13 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* gamma, const
         OP_CHECK_DTYPE_NOT_MATCH(meanOut, self->GetDataType(), return false);
         OP_CHECK_DTYPE_NOT_MATCH(rstdOut, self->GetDataType(), return false);
     } else {
+        // gamma/beta 均为空或与 self 同 dtype 时，meanOut/rstdOut 必须与 self 一致
+        bool gammaSame = (gamma == nullptr) || (gamma->GetDataType() == self->GetDataType());
+        bool betaSame = (beta == nullptr) || (beta->GetDataType() == self->GetDataType());
+        if (gammaSame && betaSame) {
+            OP_CHECK_DTYPE_NOT_MATCH(meanOut, self->GetDataType(), return false);
+            OP_CHECK_DTYPE_NOT_MATCH(rstdOut, self->GetDataType(), return false);
+        }
         // 混合精度时，输出为float32
         if ((gamma != nullptr) && (gamma->GetDataType() != self->GetDataType())) {
             OP_CHECK_DTYPE_NOT_MATCH(gamma, op::DataType::DT_FLOAT, return false);
@@ -394,8 +401,14 @@ aclnnStatus aclnnGroupNormSiluGetWorkspaceSize(const aclTensor* self, const aclT
                                     SOC_VERSION);
     auto betaContiguous = GetBeta(selfContiguous, beta, selfContiguous->GetViewShape()[1], uniqueExecutor.get(),
                                   SOC_VERSION);
-    if (!Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION)) {
+    // 非 regbase 下 gamma/beta 为空会补 OnesLike/ZerosLike，nullptr 代表补齐失败；
+    // regbase 下为空返回 nullptr 表示“不提供”，是合法的。因此仅当输入非空或非 regbase 时判空。
+    bool needCheckGamma = (gamma != nullptr) || !Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION);
+    bool needCheckBeta = (beta != nullptr) || !Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION);
+    if (needCheckGamma) {
         CHECK_RET(gammaContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (needCheckBeta) {
         CHECK_RET(betaContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
 
@@ -475,8 +488,14 @@ aclnnStatus aclnnGroupNormSiluV2GetWorkspaceSize(const aclTensor* self, const ac
                                     SOC_VERSION);
     auto betaContiguous = GetBeta(selfContiguous, beta, selfContiguous->GetViewShape()[1], uniqueExecutorV2.get(),
                                   SOC_VERSION);
-    if (!Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION)) {
+    // 非 regbase 下 gamma/beta 为空会补 OnesLike/ZerosLike，nullptr 代表补齐失败；
+    // regbase 下为空返回 nullptr 表示“不提供”，是合法的。因此仅当输入非空或非 regbase 时判空。
+    bool needCheckGamma = (gamma != nullptr) || !Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION);
+    bool needCheckBeta = (beta != nullptr) || !Ops::NN::AclnnUtil::IsRegbase(SOC_VERSION);
+    if (needCheckGamma) {
         CHECK_RET(gammaContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    }
+    if (needCheckBeta) {
         CHECK_RET(betaContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }
     // 调用GroupNormSilu计算

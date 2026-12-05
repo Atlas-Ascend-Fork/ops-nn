@@ -130,7 +130,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Output tensor list of the mixed operation. It is `y` in the corresponding formula.</td>
-      <td><ul><li>Does not support empty tensor.</li><li>All tensors in this parameter have consistent data types.</li><li>The data type and data format are consistent with those of input parameter `x1`, and the shape size is greater than or equal to the shape size of input parameter `x1`.</li></ul></td>
+      <td><ul><li>Does not support empty tensors.</li><li>All tensors in this parameter have consistent data types.</li><li>The data type and data format are consistent with those of input parameter `x1`, and the shape size is greater than or equal to the shape size of input parameter `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
       - When the data type of `x1` is BFLOAT16 or FLOAT32, the supported data types are FLOAT32 and DOUBLE.
       - When the data type of `x1` is FLOAT16, the supported data types are FLOAT16, FLOAT32, and DOUBLE.
       - When the data type of `x1` is INT32, the supported data types are INT32 and INT64.
-    - The maximum number of tensors supported by the input `x1`, `x2`, `x3`, and the output `y` is 50 each.
+    - The maximum number of tensors supported by the input `x1`, `x2`, `x3`, and the output `out` is 256 each.
   <!-- end id8 -->
 
 - **Return Value**
@@ -217,6 +217,11 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
     </tr>
     <tr>
       <td>The dimensions of the tensors in x1, x2, x3, or out exceed 8.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td>561002</td>
+      <td>The number of tensors in a single TensorList of x1, x2, x3, or out exceeds 256.</td>
     </tr>
   </tbody></table>
 
@@ -267,6 +272,8 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
 
 - Deterministic computation:
   - aclnnForeachAddcmulScalarV2 defaults to a deterministic implementation.
+- NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may produce ±Inf/NaN from intermediate overflow or 0×inf; the computation is evaluated as (x2×x3)×scalar + x1 and is not guaranteed to be bitwise identical to other association orders.
+- For the aclnn API, x1, x2, x3, and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported.
 
 ## Example
 

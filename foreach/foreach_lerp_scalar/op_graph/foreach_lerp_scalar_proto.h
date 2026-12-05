@@ -22,7 +22,7 @@ namespace ge {
  * a scalar in manner of element-wise
  * @par Inputs:
  * Three inputs:
- * @li x1: A tensor list containing multiple tensors, the length cannot exceed 50,
+ * @li x1: A tensor list containing multiple tensors, the length cannot exceed 256,
  *         the dtype can be BFloat16, Float16 or Float32, and the format support ND.
  * @li x2: Another tensor list containing multiple tensors, must has the same length, dtype and format as input "x1".
  * @li weight: A scalar in form of tensor with only one element,

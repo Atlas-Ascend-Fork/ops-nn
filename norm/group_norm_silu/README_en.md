@@ -1,4 +1,4 @@
-# GroupNormSiluV2
+# GroupNormSilu
 
 English | [简体中文](./README.md)
 
@@ -69,14 +69,14 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>gamma</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>gamma in the computation formula of out.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>beta</td>
-      <td>Input</td>
+      <td>Optional input</td>
       <td>beta in the computation formula of out.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
@@ -91,14 +91,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>eps</td>
       <td>Attribute</td>
-      <td>eps value in the computation formulas of out and rstdOut.</td>
+      <td>eps value in the computation formulas of out and rstdOut. Default value: 0.00001.</td>
       <td>DOUBLE</td>
       <td>-</td>
     </tr>
     <tr>
       <td>activateSilu</td>
       <td>Attribute</td>
-      <td>Specifies whether the silu computation is supported.</td>
+      <td>Specifies whether the silu computation is supported. Default value: true.</td>
       <td>BOOL</td>
       <td>-</td>
     </tr>
@@ -112,14 +112,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>meanOut</td>
       <td>Output</td>
-      <td>Output tensor mean.</td>
+      <td>Output tensor mean. On Ascend 950PR&950DT, when gamma or beta is not empty, the data type is the same as that of gamma or beta.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>rstdOut</td>
       <td>Output</td>
-      <td>Output tensor rstd.</td>
+      <td>Output tensor rstd. On Ascend 950PR&950DT, when gamma or beta is not empty, the data type is the same as that of gamma or beta.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -129,7 +129,10 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- eps must be greater than 0.
+- group must be greater than 0, and the second dimension (C) of self must be divisible by group.
+- Data types of meanOut/rstdOut: on Ascend 950PR&950DT, they are the same as those of gamma/beta when gamma or beta is not empty, and the same as self when both are empty; on other products, they are the same as self.
+- aclnnGroupNormSilu (V1) always performs Silu and has no activateSilu parameter; aclnnGroupNormSiluV2 controls Silu via activateSilu.
 
 ## Invocation Description
 

@@ -114,7 +114,7 @@ aclnnStatus aclnnGroupNormSiluV2(
     </tr>
     <tr>
         <td>gamma (aclTensor*)</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>γ in the Formula.</td>
         <td>The data type must be consistent with self or be FLOAT, and the number of elements must be the same as the second dimension size of the input self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
@@ -124,7 +124,7 @@ aclnnStatus aclnnGroupNormSiluV2(
     </tr>
     <tr>
         <td>beta (aclTensor*)</td>
-        <td>Input</td>
+        <td>Optional input</td>
         <td>β in the Formula.</td>
         <td>The data type must be consistent with self or be FLOAT, and the number of elements must be the same as the second dimension size of the input self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
@@ -136,7 +136,7 @@ aclnnStatus aclnnGroupNormSiluV2(
         <td>group (int64_t)</td>
         <td>Input</td>
         <td>Indicates that the second dimension of input self is divided into group groups.</td>
-        <td>group must divide the first dimension of self.</td>
+        <td>The second dimension (C) of self must be divisible by group, and group must be greater than 0.</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnGroupNormSiluV2(
         <td>meanOut (aclTensor*)</td>
         <td>Output</td>
         <td>meanOut in the formula.</td>
-        <td>The data type is kept consistent with self, and N in the shape is the size of the first dimension of self.</td>
+        <td>The data type is kept consistent with self (on Ascend 950PR&950DT, when gamma or beta is not empty, it is the same as gamma or beta), and N in the shape is the size of the first dimension of self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnGroupNormSiluV2(
         <td>rstdOut (aclTensor*)</td>
         <td>Output</td>
         <td>rstdOut in the Formula.</td>
-        <td>Data type is kept consistent with self. N in the shape is the size of the first dimension of self.</td>
+        <td>Data type is kept consistent with self (on Ascend 950PR&950DT, when gamma or beta is not empty, it is the same as gamma or beta). N in the shape is the size of the first dimension of self.</td>
         <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>(N, group)</td>

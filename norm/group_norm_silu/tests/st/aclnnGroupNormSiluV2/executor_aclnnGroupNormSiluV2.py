@@ -15,7 +15,6 @@ from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
-from atk.tasks.dataset.base_dataset import OpsDataset
 
 
 @register("ascend_function_group_norm_silu_v2")
@@ -39,12 +38,18 @@ class MethodTorchGroupNormSiluV2Api(BaseApi):
         HW = 1
         for size in remaining_dims:
             HW *= size
-        output = torch.ops.aten.native_group_norm(x.to(device).to(torch.float64),
-                                                gamma.to(device).to(torch.float64), 
-                                                beta.to(device).to(torch.float64),
-                                                N, C, HW, group, eps)
+        output = torch.ops.aten.native_group_norm(
+            x.to(device).to(torch.float64),
+            gamma.to(device).to(torch.float64),
+            beta.to(device).to(torch.float64),
+            N,
+            C,
+            HW,
+            group,
+            eps,
+        )
         out = output[0]
-        if activateSilu == True :
+        if activateSilu:
             sigmoid_out = 1 / (1 + torch.exp(-out))
             out = out * sigmoid_out
         return out.to(dtype), output[1].to(dtype), output[2].to(dtype)

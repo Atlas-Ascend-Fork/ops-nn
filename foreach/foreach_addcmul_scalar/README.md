@@ -76,7 +76,7 @@
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示混合运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape size大于等于入参`x1`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示混合运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致；V1 要求 shape 与入参`x1`一致，V2 要求 shape size 大于等于入参`x1`的 shape size。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、INT32、BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -88,18 +88,22 @@
 - <term>Ascend 950PR&950DT系列产品</term>：
   - 当`x1`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x1`的数据类型保持一致。
   - 当`x1`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
-  - 当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16, FLOAT32。
+  - 当`x1`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddcmulScalarV2。
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- 图模式（Kernel）输出不支持非连续Tensor；aclnn 接口支持非连续输出。
+- aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
+- x1、x2、x3、y 列表至少包含 1 个 Tensor。
+- Kernel（图模式）单成员 Tensor 的维度上限为 8。
+- 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_foreach_addcmul_scalar](examples/test_aclnn_foreach_addcmul_scalar.cpp) | 通过[aclnnForeachAddcmulScalar](docs/aclnnForeachAddcmulScalar.md)接口方式调用ForeachAddcmulScalar算子。 |
-| aclnn接口  | [test_aclnn_foreach_addcmul_scalar_v2](examples/test_aclnn_foreach_addcmul_scalar_v2.cpp) | 通过[aclnnForeachAddcmulScalarV2](docs/aclnnForeachAddcmulScalarV2.md)接口方式调用ForeachAddcmulScalar算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/foreach_addcmul_scalar_proto.h)构图方式调用ForeachAddcmulScalar算子。         |
+| aclnn API  | [test_aclnn_foreach_addcmul_scalar](examples/test_aclnn_foreach_addcmul_scalar.cpp) | 通过[aclnnForeachAddcmulScalar](docs/aclnnForeachAddcmulScalar.md)接口方式调用ForeachAddcmulScalar算子。 |
+| aclnn API  | [test_aclnn_foreach_addcmul_scalar_v2](examples/test_aclnn_foreach_addcmul_scalar_v2.cpp) | 通过[aclnnForeachAddcmulScalarV2](docs/aclnnForeachAddcmulScalarV2.md)接口方式调用ForeachAddcmulScalar算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/foreach_addcmul_scalar_proto.h)构图方式调用ForeachAddcmulScalar算子。         |

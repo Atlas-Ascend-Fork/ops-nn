@@ -63,7 +63,7 @@
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示加法运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示加法运算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape与入参`x`一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、INT32、BFLOAT16、INT16、INT8、UINT8</td>
       <td>ND</td>
     </tr>
@@ -77,13 +77,15 @@
   - 不支持INT16、INT8、UINT8。
   - 当`x`的数据类型为FLOAT32、INT32时，`scalar`数据类型与`x`的数据类型保持一致。
   - 当`x`的数据类型为BFLOAT16时，`scalar`数据类型支持FLOAT32。
-  - 当`x`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16, FLOAT32。
+  - 当`x`的数据类型为FLOAT16时，`scalar`数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddScalarV2。
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16、INT16、INT8、UINT8。
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+- 图模式（Kernel）输出不支持非连续Tensor；aclnn 接口支持非连续输出。
+- aclnn 接口的 x、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
+- 浮点 subnormal（次正规数）及 FP16 溢出输入未做特殊处理，遵循设备默认浮点语义；FP16 溢出可能产生 ±Inf 或饱和到 ±65504。
 
 ## 调用说明
 

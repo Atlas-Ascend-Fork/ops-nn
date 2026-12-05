@@ -48,3 +48,14 @@ TEST_F(l2_foreach_lerp_scalar_test, ascend910B2_foreach_lerp_scalar_test_non_con
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
+
+TEST_F(l2_foreach_lerp_scalar_test, ascend910B2_foreach_lerp_scalar_test_tensor_count_over_limit)
+{
+    auto tensor = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto list = TensorListDesc(257, tensor);
+    auto weight_desc = ScalarDesc(0.5);
+
+    auto ut = OP_API_UT(aclnnForeachLerpScalar, INPUT(list, list, weight_desc), OUTPUT(list));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
