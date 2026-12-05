@@ -24,10 +24,12 @@ namespace ge {
 
 * @par Inputs:
 * Seven inputs, including:
-* @li x: A 5D tensor of type float16 or float32 or bfloat16, with format NDHWC or NCDHW.
-* @li sum: A 1D tensor of type float32 for the output of operator BN3DTrainingUpdate. shape must be C channel.
-* @li square_sum: A 1D tensor of type float32 for the output of operator BN3DTrainingUpdate. shape must be C
+* @li x: A tensor of type float16, float32 or bfloat16, with format NDHWC or NCDHW (5D); NCHW and NHWC (4D) are
+supported only on Ascend950.
+* @li sum: A 1D tensor of type float32 for the output of the preceding operator BN3DTrainingReduce. shape must be C
 channel.
+* @li square_sum: A 1D tensor of type float32 for the output of the preceding operator BN3DTrainingReduce. shape
+must be C channel.
 * @li scale: A 1D tensor of type float32, for the scaling factor. shape must be C channel.
 * @li offset: A 1D tensor of type float32, for the scaling offset. shape must be C channel.
 * @li mean: A 1D tensor of type float32, for the updated mean. shape must be C channel.
@@ -41,7 +43,8 @@ channel.
 
 * @par Outputs:
 * Five outputs, including:
-* @li y: A 5D tensor of type float16 or float32 or bfloat16, for normalized "x", with format NDHWC or NCDHW.
+* @li y: A tensor of type float16, float32 or bfloat16, for normalized "x", with format NDHWC or NCDHW (5D); NCHW and
+NHWC (4D) are supported only on Ascend950.
 * @li mean: A 1D tensor of type float32, for the updated mean. shape must be C channel.
 * @li variance: A 1D tensor of type float32, for the updated variance. shape must be C channel.
 * @li batch_mean: A 1D tensor of type float32, for the mean of "x". shape must be C channel.
@@ -50,7 +53,7 @@ channel.
 * @attention Constraints:
 * @li This operator is a BatchNorm fusion operator for updating the moving
 * averages for training.
-* This operator is used in conjunction with BN3DTrainingUpdate.
+* This operator is used in conjunction with BN3DTrainingReduce.
 */
 #ifndef OPS_PROTO_DEF_BN3DTRAININGUPDATE
 #define OPS_PROTO_DEF_BN3DTRAININGUPDATE

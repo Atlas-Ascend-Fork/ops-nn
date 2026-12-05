@@ -184,7 +184,7 @@ static void RunBatchNormExt2InferTilingForTest(
 static void RunBatchNormExt2TrainingTilingForTest(gert::StorageShape& xShape, ge::Format format, int64_t channel,
                                                   uint64_t expectedTilingKey, std::string* tilingDataOut = nullptr,
                                                   int64_t ubSize = 245760, bool expectTilingFailure = false,
-                                                  const std::string& dataFormatStr = "NCHW")
+                                                  const std::string& dataFormatStr = "NCHW", bool withMeanVar = false)
 {
     gert::StorageShape scaleShape = {{channel}, {channel}};
 
@@ -236,20 +236,30 @@ static void RunBatchNormExt2TrainingTilingForTest(gert::StorageShape& xShape, ge
     auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
     auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
     ASSERT_NE(param, nullptr);
-    auto holder = gert::TilingContextFaker()
-                      .SetOpType(opType)
-                      .NodeIoNum(5, 5)
-                      .IrInstanceNum({1, 1, 1, 1, 1}, {1, 1, 1, 1, 1})
-                      .InputShapes({&xShape, &scaleShape, &scaleShape, &scaleShape, &scaleShape})
-                      .OutputShapes({&xShape, &scaleShape, &scaleShape, &scaleShape, &scaleShape})
-                      .CompileInfo(&compileInfo)
-                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
-                      .NodeInputTd(0, ge::DT_FLOAT, format, format)
-                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, format, format)
+    std::vector<uint32_t> inputInstNum = {1U, 1U, 1U, 0U, 0U};
+    std::vector<gert::StorageShape*> inputShapes = {&xShape, &scaleShape, &scaleShape};
+    size_t inputNum = 3U;
+    if (withMeanVar) {
+        inputInstNum = {1U, 1U, 1U, 1U, 1U};
+        inputShapes = {&xShape, &scaleShape, &scaleShape, &scaleShape, &scaleShape};
+        inputNum = 5U;
+    }
+    gert::TilingContextFaker faker;
+    faker.SetOpType(opType)
+        .NodeIoNum(inputNum, 5U)
+        .IrInstanceNum(inputInstNum, {1U, 1U, 1U, 1U, 1U})
+        .InputShapes(inputShapes)
+        .OutputShapes({&xShape, &scaleShape, &scaleShape, &scaleShape, &scaleShape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+        .NodeInputTd(0, ge::DT_FLOAT, format, format)
+        .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    if (withMeanVar) {
+        faker.NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+        faker.NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    auto holder = faker.NodeOutputTd(0, ge::DT_FLOAT, format, format)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -347,17 +357,15 @@ TEST_F(BatchNormExt2TilingTest, batch_norm_ext2_tiling_ra_full_reduce_arch35_tes
     ASSERT_NE(param, nullptr);
     auto holder = gert::TilingContextFaker()
                       .SetOpType(op_type)
-                      .NodeIoNum(5, 5)
-                      .IrInstanceNum({1, 1, 1, 1, 1}, {1, 1, 1, 1, 1})
-                      .InputShapes({&x_shape, &scale_shape, &scale_shape, &scale_shape, &scale_shape})
+                      .NodeIoNum(3, 5)
+                      .IrInstanceNum({1, 1, 1, 0, 0}, {1, 1, 1, 1, 1})
+                      .InputShapes({&x_shape, &scale_shape, &scale_shape})
                       .OutputShapes({&x_shape, &scale_shape, &scale_shape, &scale_shape, &scale_shape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_NHWC, ge::FORMAT_NHWC)
                       .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NHWC, ge::FORMAT_NHWC)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)

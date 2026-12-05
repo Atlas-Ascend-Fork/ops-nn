@@ -151,6 +151,7 @@
 - 输入input_x为具体格式（NCHW/NHWC）时必须与data_format属性一致；ND输入不受此限制。
 - 训练模式下，输入input_mean、input_variance必须为空；推理模式下，输入input_mean、input_variance必须提供。
 - 不支持空张量。
+- 算子支持动态Shape与动态Rank。
 
 ## 调用说明
 

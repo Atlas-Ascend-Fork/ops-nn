@@ -25,12 +25,14 @@ namespace ge {
 
 * @par Inputs:
 * Seven inputs, including:
-* @li grads: A 5Dtensor of type float16 or float32 or bfloat16, for the gradient, with format NDHWC or NCDHW.
+* @li grads: A 5D tensor of type float16 or float32 or bfloat16, for the gradient, with format NDHWC or NCDHW.
 * @li x: A 5D tensor of type float16 or float32 or bfloat16, with format NDHWC or NCDHW.
 * @li diff_scale: A 1D tensor of type float32,
-* for the mean of "x". shape must be C channel.
+* for the gradient of the loss with respect to the scaling parameter "scale".
+* Shape must be C channel.
 * @li diff_offset: A 1D tensor of type float32,
-* for the variance of "x". shape must be C channel.
+* for the gradient of the loss with respect to the offset parameter.
+* Shape must be C channel.
 * @li scale: A 1D tensor of type float32.
 * @li batch_mean: A 1D tensor of type float32,
 * for the mean of "x". shape must be C channel.
@@ -45,7 +47,7 @@ namespace ge {
 * y: A 5D Tensor of type float16 or float32 or bfloat16, with format NDHWC or NCDHW. \n
 
 * @attention Constraints:
-* The preceding layer of this operator must be BN3DTrainingReduceGrad . \n
+* The preceding layers of this operator must be BN3DTrainingUpdateGrad and BN3DTrainingUpdate . \n
 
 * @see BN3DTrainingReduceGrad
 */

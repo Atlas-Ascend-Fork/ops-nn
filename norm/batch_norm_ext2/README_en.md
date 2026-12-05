@@ -153,6 +153,7 @@ English | [简体中文](./README.md)
 - When the input input_x is in a specific format (NCHW/NHWC), it must be consistent with the data_format attribute. The ND input is not subject to this restriction.
 - In training mode, the inputs input_mean and input_variance must be empty. In inference mode, the inputs input_mean and input_variance must be provided.
 - Empty tensors are not supported.
+- The operator supports dynamic shape and dynamic rank.
 
 ## Invocation Description
 

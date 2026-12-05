@@ -101,18 +101,18 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>epsilon</td>
-      <td>Optional attribute</td>
-      <td><ul><li>Numerical stability constant added to batch_variance before the square root, corresponding to epsilon in the formula. It must be greater than 0.</li><li>The default value is 0.0001.</li></ul></td>
-      <td>FLOAT32</td>
-      <td>-</td>
-    </tr>
-    <tr>
       <td>y</td>
       <td>Output</td>
       <td>Gradient dx of the loss with respect to the forward input x, corresponding to y in the formula. Its shape, data format, and data type are the same as those of grads.</td>
       <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>NCDHW, NDHWC, NDC1HWC0</td>
+    </tr>
+    <tr>
+      <td>epsilon</td>
+      <td>Optional attribute</td>
+      <td><ul><li>Numerical stability constant added to batch_variance before the square root, corresponding to epsilon in the formula. It must be greater than 0.</li><li>The default value is 0.0001.</li></ul></td>
+      <td>FLOAT32</td>
+      <td>-</td>
     </tr>
   </tbody></table>
 
