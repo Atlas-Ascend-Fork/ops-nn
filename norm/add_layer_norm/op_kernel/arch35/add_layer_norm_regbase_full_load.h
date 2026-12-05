@@ -669,6 +669,7 @@ public:
         if constexpr (IS_BIAS_BROADCAST) {
             biasLocal = biasQueue_.template AllocTensor<BIAS_TYPE>();
             CopyBiasToUB(biasLocal, colsPerLoop_);
+            biasLocal = biasQueue_.template DeQue<BIAS_TYPE>();
         }
 
         for (int64_t i = 0; i < rowsLoopCount_; i++) {
@@ -688,8 +689,10 @@ public:
             __ubuf__ X2_TYPE* x2Addr = (__ubuf__ X2_TYPE*)x2Local[0].GetPhyAddr();
 
             __ubuf__ BIAS_TYPE* biasAddr;
-            if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
+            if constexpr (IS_BIAS_ELEWISE) {
                 biasLocal = biasQueue_.template DeQue<BIAS_TYPE>();
+            }
+            if constexpr (IS_BIAS_ELEWISE || IS_BIAS_BROADCAST) {
                 biasAddr = (__ubuf__ BIAS_TYPE*)biasLocal[0].GetPhyAddr();
             }
 

@@ -269,7 +269,7 @@ aclnnStatus aclnnAddLayerNorm(
       <td>tiling阶段（x1、x2、gamma、beta、yOut、meanOut、rstdOut、xOut）的shape获取失败。</td>
     </tr>
     <tr>
-      <td>（x1、gamma）的shape维数大于8或小于0。</td>
+      <td>（x1、gamma）的shape维数大于8。</td>
     </tr>
     <tr>
       <td>（x1、x2、yOut、meanOut、rstdOut、xOut）的维数不一致。</td>
@@ -347,8 +347,8 @@ aclnnStatus aclnnAddLayerNorm(
     <!-- npu="310p" id8 -->
     - <term>Atlas推理系列产品</term>：x1、x2、beta、gamma、biasOptional支持FLOAT32、FLOAT16。
     <!-- end id8 -->
-    <!-- npu="A3,910b" id9 -->
-    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：x1、x2、beta、gamma、biasOptional支持FLOAT32、FLOAT16、BFLOAT16。
+    <!-- npu="950,A3,910b" id9 -->
+    - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：x1、x2、beta、gamma、biasOptional支持FLOAT32、FLOAT16、BFLOAT16。
     <!-- end id9 -->
     - rstdOut、meanOut支持：FLOAT32。
   - 数据格式支持：ND。
@@ -357,15 +357,10 @@ aclnnStatus aclnnAddLayerNorm(
   - <term>Atlas推理系列产品</term>：x1、x2、beta、gamma、biasOptional五个输入的尾轴长度必须大于等于32 Bytes。
   <!-- end id10 -->
 
-- **未支持类型说明**
-  - DOUBLE：不支持DOUBLE。
-- **边界值场景说明**
-  - 当输入是Inf时，输出为Inf。
-  - 当输入是NaN时，输出为NaN。
 - **各产品支持数据类型说明**
 
-  <!-- npu="A3,910b" id11 -->
-  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
+  <!-- npu="950,A3,910b" id11 -->
+  - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Ascend 950PR&950DT系列产品</term>：
 
     | x1数据类型 | x2数据类型 | gamma数据类型 | beta数据类型 | biasOptional数据类型 | yOut数据类型 | meanOut数据类型 | rstdOut数据类型 | xOut数据类型 |
     | -------- | -------- | ------------- | ------------- | ----------- | --------- | --------- | --------- | :-------- |

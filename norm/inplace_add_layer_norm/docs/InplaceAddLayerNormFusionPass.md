@@ -3,7 +3,7 @@
 ## 融合模式
 
 <!-- npu="950,A3,910b" id1 -->
-融合模式一：将图中的AddLayerNorm算子替换为InplaceAddLayerNorm算子，使层归一化结果和加法结果分别原地写回x1和x2。如下图所示。
+融合模式一：将图中的AddLayerNorm算子替换为InplaceAddLayerNorm算子，归一化结果写回x1，启用附加输出时将加法结果写回x2。如下图所示。
 
 该融合模式支持的产品如下。
 
@@ -19,7 +19,7 @@ Atlas A3系列产品
 Ascend 950PR&950DT系列产品
 <!-- end id4 -->
 
-![](../../../docs/zh/figures/inplace_add_layer_norm_fusion_pass_1.png)
+![AddLayerNorm融合为InplaceAddLayerNorm，归一化结果写回x1，启用附加输出时将加法结果写回x2](../../../docs/zh/figures/inplace_add_layer_norm_fusion_pass_1.png)
 
 <!-- end id1 -->
 

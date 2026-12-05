@@ -121,7 +121,7 @@
     <tr>
       <td>x2</td>
       <td>输出</td>
-      <td>表示Add的结果输出，对应公式中的`x`。</td>
+      <td>仅当 `additional_output` 为 `true` 时，将加法结果 `x` 写回 `x2`。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
