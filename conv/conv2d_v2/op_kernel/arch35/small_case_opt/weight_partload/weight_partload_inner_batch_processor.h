@@ -38,6 +38,7 @@ struct WeightPartloadInnerBatchProcessor : WeightPartloadProcessor<BlockCtx, Til
     using Base::GK0;
     using Base::GK0Fmap;
     using Base::initMmadParams_;
+    using Base::K1BlkCap;
     using Base::KBlkCnt;
     using Base::KStepFm;
     using Base::l1Layout_;
@@ -81,8 +82,8 @@ struct WeightPartloadInnerBatchProcessor : WeightPartloadProcessor<BlockCtx, Til
 
     __aicore__ inline L1Layout MakeL1(const BlockCtx& blockCtx, const TilingData& tiling) const
     {
-        return l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling), Bl1ElemPerBuf(tiling),
-                         WtBufCnt(tiling));
+        return l1Layout_(tiling, FmBufCnt(tiling), Al1ElemPerBuf(blockCtx, tiling),
+                         Bl1ElemPerBuf(tiling, K1BlkCap(blockCtx, tiling)), WtBufCnt(tiling));
     }
 
     __aicore__ inline void operator()(const BlockCtx& blockCtx, const TilingData& tiling, GM_ADDR x, GM_ADDR filter,
@@ -271,6 +272,8 @@ protected:
         const uint32_t fpDnNum = blockCtx.curInnerBatch;
         const uint32_t fpDstDnStride = BlockCtx::isNHWCout ? static_cast<uint32_t>(fpDnStrideHwOut) :
                                                              static_cast<uint32_t>(fpDnStrideHwOut * fpEffectiveCout);
+        const uint32_t k1BlkCap = K1BlkCap(blockCtx, tiling);
+        const uint32_t kBL1Eff = k1BlkCap * GK0;
         const uint32_t maxMAlign = static_cast<uint32_t>(AlignB(static_cast<uint32_t>(blockCtx.hoL0), GM0));
         uint32_t nTileStep = NTileStep(tiling);
         if (blockCtx.curInnerBatch > 0 && maxMAlign > 0) {
@@ -321,16 +324,16 @@ protected:
                     weight0Ready = false;
                 }
 
-                for (uint32_t kBlk = 0; kBlk < KBlkCnt(blockCtx, tiling); kBlk++) {
-                    uint32_t kBlkOff = kBlk * static_cast<uint32_t>(tiling.kBL1);
+                for (uint32_t kBlk = 0; kBlk < KBlkCnt(blockCtx.kTotalFmap, kBL1Eff); kBlk++) {
+                    uint32_t kBlkOff = kBlk * kBL1Eff;
                     uint32_t curKBlk = blockCtx.kTotalFmap - kBlkOff;
-                    if (curKBlk > static_cast<uint32_t>(tiling.kBL1)) {
-                        curKBlk = static_cast<uint32_t>(tiling.kBL1);
+                    if (curKBlk > kBL1Eff) {
+                        curKBlk = kBL1Eff;
                     }
                     uint32_t wbuf = kBlk % WtBufCnt(tiling);
                     if (wLoaded[wbuf] != kBlk) {
                         WaitFlag<HardEvent::MTE1_MTE2>(WEv(wbuf));
-                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, kBlkOff, curKBlk, nOff, n1Tile, wbuf);
+                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, kBlkOff, curKBlk, nOff, n1Tile, wbuf, k1BlkCap);
                         SetFlag<HardEvent::MTE2_MTE1>(WEv(wbuf));
                         wLoaded[wbuf] = kBlk;
                         wPend[wbuf] = true;
@@ -343,15 +346,16 @@ protected:
                         needLoadBias = false;
                         fixParamPending = true;
                     }
-                    if (WtBufCnt(tiling) == DOUBLE_BUFFER_NUM && kBlk + 1 < KBlkCnt(blockCtx, tiling) &&
+                    if (WtBufCnt(tiling) == DOUBLE_BUFFER_NUM && kBlk + 1 < KBlkCnt(blockCtx.kTotalFmap, kBL1Eff) &&
                         wLoaded[(kBlk + 1) & 1] != kBlk + 1) {
-                        uint32_t nextOff = (kBlk + 1) * static_cast<uint32_t>(tiling.kBL1);
+                        uint32_t nextOff = (kBlk + 1) * kBL1Eff;
                         uint32_t nextK = blockCtx.kTotalFmap - nextOff;
-                        if (nextK > static_cast<uint32_t>(tiling.kBL1)) {
-                            nextK = static_cast<uint32_t>(tiling.kBL1);
+                        if (nextK > kBL1Eff) {
+                            nextK = kBL1Eff;
                         }
                         WaitFlag<HardEvent::MTE1_MTE2>(WEv((kBlk + 1) & 1));
-                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, nextOff, nextK, nOff, n1Tile, (kBlk + 1) & 1);
+                        LoadWeightBlockTo(blockCtx, tiling, gm, l1, nextOff, nextK, nOff, n1Tile, (kBlk + 1) & 1,
+                                          k1BlkCap);
                         SetFlag<HardEvent::MTE2_MTE1>(WEv((kBlk + 1) & 1));
                         wLoaded[(kBlk + 1) & 1] = kBlk + 1;
                         wPend[(kBlk + 1) & 1] = true;
@@ -433,9 +437,9 @@ protected:
 
                         LocalTensor<FmapT> al1(TPosition::A1, fbuf * l1.al1BufBytes,
                                                l1.al1ElemCount / FmBufCnt(tiling));
-                        LocalTensor<WeightT> bl1(TPosition::B1,
-                                                 l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling) * sizeof(WeightT),
-                                                 Bl1ElemPerBuf(tiling));
+                        LocalTensor<WeightT> bl1(
+                            TPosition::B1, l1.bl1OffBytes + wbuf * Bl1ElemPerBuf(tiling, k1BlkCap) * sizeof(WeightT),
+                            Bl1ElemPerBuf(tiling, k1BlkCap));
                         bool releaseFm = (FmMode != FmapLoadMode::FULL) && (runEnd == chunkEnd) &&
                                          (lastTile ||
                                           (static_cast<uint32_t>(CeilDiv(
@@ -468,13 +472,11 @@ protected:
                             wLoaded[wbuf] = WP_INVALID_IDX;
                         }
                         if (isWalkEnd && lastTile && nextUnit.isBatch && WtBufCnt(tiling) == DOUBLE_BUFFER_NUM) {
-                            uint32_t firstK = blockCtx.kTotalFmap < static_cast<uint32_t>(tiling.kBL1) ?
-                                                  blockCtx.kTotalFmap :
-                                                  static_cast<uint32_t>(tiling.kBL1);
+                            uint32_t firstK = blockCtx.kTotalFmap < kBL1Eff ? blockCtx.kTotalFmap : kBL1Eff;
                             uint32_t nextCurN = nTileStep < blockCtx.actualCo ? nTileStep : blockCtx.actualCo;
                             uint32_t nextN1Tile = static_cast<uint32_t>(AlignB(nextCurN, GN0)) / GN0;
                             WaitFlag<HardEvent::MTE1_MTE2>(WEv(0));
-                            LoadWeightBlockTo(blockCtx, tiling, gm, l1, 0, firstK, 0, nextN1Tile, 0);
+                            LoadWeightBlockTo(blockCtx, tiling, gm, l1, 0, firstK, 0, nextN1Tile, 0, k1BlkCap);
                             SetFlag<HardEvent::MTE2_MTE1>(WEv(0));
                             weight0Ready = true;
                         }

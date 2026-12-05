@@ -730,6 +730,10 @@ void TestFmPartloadInnerBatchKernel1x1()
     td->singleCoreCi = static_cast<uint32_t>(ci);
     td->singleCoreCo = static_cast<uint32_t>(co);
     td->kAL1 = 80;
+    // fm-partload sizes its A1 buffer from aL1SpaceSize (per AL1 buffer, innerBatch
+    // maps x the Cin chunk x the block-window rows); the handcrafted fixture must set it.
+    td->aL1SpaceSize = static_cast<uint32_t>(
+        ((static_cast<uint64_t>(innerBatch) * ho * wo * td->kAL1 * FP16_SIZE + 31) / 32) * 32);
     td->kBL1 = static_cast<uint32_t>((ci + 15) / 16 * 16);
     td->nBL1 = static_cast<uint32_t>(co);
     td->nL0 = NUM_16;
