@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnSelu的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnSeluBackward的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_train
  *
  * 算子功能： 对输入Tensor完成selubackward操作
@@ -38,11 +38,11 @@ ACLNN_API aclnnStatus aclnnSeluBackwardGetWorkspaceSize(const aclTensor* gradOut
                                                         aclOpExecutor** executor);
 
 /**
- * @brief: aclnnSelu的第二段接口，用于执行计算
+ * @brief: aclnnSeluBackward的第二段接口，用于执行计算
  *
- * 算子功能： 对输入Tensor完成selu操作
+ * 算子功能： 对输入Tensor完成selubackward操作
  * @param [in] workspace: 在npu device侧申请的workspace内存起址。
- * @param [in] workspaceSize: 在npu device侧申请的workspace大小，由第一段接口aclnnSeluGetWorkspaceSize获取。
+ * @param [in] workspaceSize: 在npu device侧申请的workspace大小，由第一段接口aclnnSeluBackwardGetWorkspaceSize获取。
  * @param [in] stream: acl stream流。
  * @param [in] executor: op执行器，包含了算子计算流程。
  * @return aclnnStatus: 返回状态码。
