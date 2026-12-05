@@ -36,7 +36,7 @@ extern "C" {
  * @param [in] x: 待进行gelu_v2计算的入参。npu device侧的aclTensor。
  * 数据类型支持FLOAT16、FLOAT32、BFLOAT16，且数据类型必须和y一样，数据格式支持ND，shape必须和y一样，支持非连续的Tensor。
  * @param [in] approximate: gelu_v2计算的入参，指定高斯近似算法，默认值为0（表示：0: "none", 1: "tanh" ）。
- * @param [in] y: gelu_v2计算的出参。
+ * @param [out] y: gelu_v2计算的出参。
  * npu
  * device侧的aclTensor，数据类型支持FLOAT16、FLOAT32、BFLOAT16，且数据类型必须和x一样，数据格式支持ND，shape必须和x一样，
  * 支持非连续的Tensor。
