@@ -98,7 +98,7 @@ if (TILING_KEY_IS(LNV4_REGBASE_WELFORD_FLOAT_FLOAT)) { ... }
 
 **TILING_KEY与Tiling模板优先级的关系：**
 
-Tiling模板注册时附带一个优先级数值（如Welford为4000，TwoPass为200，TwoPassPerf为150）。框架按优先级从高到低尝试匹配：先检查Welford（4000）是否满足`IsCapable()`，不满足则尝试TwoPass（200），再不满足则尝试TwoPassPerf（150）。这与TILING_KEY的范围值（400/300/500）是两套独立的编号体系 —— 前者控制模板匹配顺序，后者是算法标识符。
+Host按模板注册值从小到大尝试匹配。本文三个regbase模板的相对顺序为TwoPassPerf（150）→TwoPass（200）→Welford（4000）。模板匹配后生成对应的TILING_KEY。
 
 #### 0.3.4 regbase（寄存器基址寻址模式）
 
@@ -199,9 +199,9 @@ LayerNormV4在950（arch35）平台上有三个算法分支，通过**TILING_KEY
 
 | TILING_KEY | 算法 | 模板优先级 | 适用场景 |
 |-----------|------|--------|---------|
-| 400-422 | Parallel Welford | 最高（4000） | 通用场景，单遍扫描 |
-| 300-322 | Two-Pass + Binary累加 | 中（200） | 超长轴场景（R较大，Welford不满足UB约束时） |
-| 500-522 | Two-Pass Perf | 低（150） | 中等长度轴，极致性能（额外要求rowAlign不超硬限制、colSize/rowAlign不触发联立阈值） |
+| 500-522 | Two-Pass Perf | 150 | 中等长度轴，受rowAlign和colSize的约束 |
+| 300-322 | Two-Pass + Binary累加 | 200 | 满足UB约束的长轴场景 |
+| 400-422 | Parallel Welford | 4000 | 通用场景，单遍扫描 |
 
 **分派逻辑**（入口代码位于`op_kernel/layer_norm_v4_apt.h:80-143`）：
 
@@ -409,7 +409,7 @@ Level 2:          (s0..s3)         (s4..s7)        ← 仍相近
 Level 3:              最终总和(s0..s7)
 ```
 
-**TwoPass的空间与性能代价：**两遍扫描意味着数据从Global Memory搬入UB至少3次（第1遍算均值、第2遍算方差、归一化再1次），相比Welford的2次多了约50% 的带宽开销。这是TwoPass的优先级低于Welford的核心理由。但它的优势在于**中间状态极紧凑** —— 仅需存放二分累加树的临时缓冲区，不依赖每行的M2累加器。
+**TwoPass的空间与性能代价：**两遍扫描意味着数据从Global Memory搬入UB至少3次（第1遍算均值、第2遍算方差、归一化再1次），相比Welford的2次多了约50% 的带宽开销。但它的优势在于**中间状态极紧凑** —— 仅需存放二分累加树的临时缓冲区，不依赖每行的M2累加器。
 
 ---
 
@@ -518,21 +518,13 @@ dst = src * gamma + beta
 
 ### 5.1 Tiling模板注册优先级
 
-CANN框架在Host端按照注册的优先级顺序依次尝试匹配Tiling模板：
+下表按Host尝试匹配这三个regbase模板的顺序排列。
 
 | 优先级 | 模板 | 文件 |
 |-------|------|------|
-| 4000 | LayerNormV4WelfordTiling | `op_host/layer_norm_v4_welford_tiling.cpp` |
-| 200 | LayerNormV4RegBaseTwoPassTiling | `op_host/layer_norm_v4_regbase_two_pass_tiling.cpp` |
 | 150 | LayerNormV4RegBaseTwoPassPerfTiling | `op_host/layer_norm_v4_regbase_two_pass_perf_tiling.cpp` |
-
-优先级4000/200/150是模板**匹配优先级**（越高越先尝试），与TILING_KEY的范围值（400/300/500）是两套独立编号。框架先按优先级找模板，模板再打出对应的TILING_KEY。
-
-**选择逻辑：**
-
-1. **Welford优先（4000）**：当`isRegBase == true`且R不超过UB容量限制时被选中。Welford是首选的默认算法 —— 单遍扫描，精度最优，性价比最高
-2. **TwoPass备选（200）**：在Welford不可用时生效。Welford不可用的典型场景是R过大导致M2累加器数组超出UB容量。此时TwoPass的紧凑中间状态使其成为唯一可行的regbase选项
-3. **TwoPassPerf降级（150）**：优先级最低。在其适用范围内（中等轴长+满足附加约束），通过(x-mean) 复用和行配对优化，性能在适用shape下可达到更优
+| 200 | LayerNormV4RegBaseTwoPassTiling | `op_host/layer_norm_v4_regbase_two_pass_tiling.cpp` |
+| 4000 | LayerNormV4WelfordTiling | `op_host/layer_norm_v4_welford_tiling.cpp` |
 
 ---
 
@@ -554,16 +546,6 @@ CANN框架在Host端按照注册的优先级顺序依次尝试匹配Tiling模板
 
 - **满足UB容量约束**：通过`CanFitInBuffer(1)`校验tile大小 + (x-mean) 差值缓冲区 + 其他临时空间总和不超过UB容量。
 
-**条件之间的逻辑关系（由严格到宽松）：**
-
-```Cpp
-Welford的IsCapable条件:     isRegBase == true                                    ← 最宽松
-TwoPass的IsCapable条件:     isRegBase + UB约束                                    ← 中等
-TwoPassPerf的IsCapable条件: isRegBase + rowAlign硬限制 + 联立阈值 + UB约束          ← 最严格
-```
-
-框架从Welford（最宽松）开始检查，若满足则直接选中；不满足才逐级尝试更严格的分支。这与模板优先级（4000→200→150）的设计完全一致。
-
 ### 5.3 三维权衡分析：精度、性能与适用性
 
 任何一个算法都无法在三个维度上同时做到最优。理解每个算法"**牺牲了什么**"比理解它"**"获得了什么**"同样重要：
@@ -574,7 +556,7 @@ TwoPassPerf的IsCapable条件: isRegBase + rowAlign硬限制 + 联立阈值 + UB
 | **TwoPass** | 超长轴适应性 | 多一遍全局数据搬运（3次vs 2次） | R小时性能损失明显，无精度优势 |
 | **TwoPassPerf** | 极致性能 + 极好精度 | rowAlign和colSize/rowAlign受联立阈值限制 | shape越界时不可用，回退到较慢分支 |
 
-**设计哲学：**三套算法不是互相替代的关系，而是对"**shape空间**"的一个覆盖性划分。框架通过优先级（4000→200→150）对常见case做最优配置，通过IsCapable条件在极端case下做兜底保证。
+三个模板适用的shape范围可以重叠。多个模板均适用时，Host采用先匹配成功的模板。
 
 对于软件领域的读者来说，这种"多算法覆盖shape空间"的模式类似于：
 
@@ -612,7 +594,7 @@ LayerNormV4在Ascend 950平台上的精度优化体现了两个层面的设计�
 
 - **算法层面**：Parallel Welford通过在线递推更新方式将中心化操作融入每一步，从根源上避免了朴素方差公式中`E[X²] - (E[X])²`大数相减的灾难性抵消（catastrophic cancellation）；超长轴二分累加通过树状归约替代链式加法，使每一步相加的两个操作数量级相近，将累加舍入误差从O(n) 降至O(log n)
 
-- **工程层面**：三套算法通过TILING_KEY机制在编译期动态选择，以模板优先级（4000/200/150）和IsCapable条件构成两级筛选，不同算法分别追求精度（Welford）、极端适应性（TwoPass）、极致性能（TwoPassPerf），共同覆盖了从短轴到超长轴的完整shape空间；UB空间的精细化管理（double buffer、tile大小对齐、临时缓冲区容量校验）确保了数据搬运与计算在AI Core上的高效流水
+- **工程层面**：三套算法通过TILING_KEY机制在编译期动态选择，以模板优先级（150→200→4000）和IsCapable条件构成两级筛选，不同算法分别追求精度（Welford）、极端适应性（TwoPass）、极致性能（TwoPassPerf），共同覆盖了从短轴到超长轴的完整shape空间；UB空间的精细化管理（double buffer、tile大小对齐、临时缓冲区容量校验）确保了数据搬运与计算在AI Core上的高效流水
 
 这两种算法思想不仅适用于LayerNormV4，对于所有需要沿超长轴做归约的Norm类算子（如 **RMSNorm**、**GroupNorm**、**InstanceNorm**等），以及更广义的高精度浮点归约场景，都具有普适的参考价值。
 

@@ -14,6 +14,7 @@
  */
 
 #include "layer_norm_v4_tiling.h"
+#include "error_util.h"
 
 namespace optiling {
 constexpr int64_t BINARY_ADD_COEF = 2;
@@ -187,6 +188,7 @@ ge::graphStatus LayerNormV4RegBaseTwoPassTiling::PostTiling()
     td_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(td_.GetDataSize());
     size_t* currentWorkspace = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, currentWorkspace, "PostTiling: GetWorkspaceSizes(1) returned null");
     currentWorkspace[0] = MINIMAL_WORKSPACE;
 
     return ge::GRAPH_SUCCESS;
