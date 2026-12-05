@@ -12,6 +12,8 @@
 
 import numpy as np
 
+__spec__ = {"swi_glu": "SwiGluKernelSpec", "aclnnSwiGlu": "SwiGluAclnnSpec"}
+
 __golden__ = {
     "kernel": {"swi_glu": "swi_glu_golden"},
     "aclnn": {"aclnnSwiGlu": "aclnn_swi_glu_golden"},
@@ -61,6 +63,9 @@ def aclnn_swi_glu_golden(x, dim, out, **kwargs):
     Returns:
         Output tensors.
     """
+    if isinstance(x, np.ndarray):
+        return swi_glu_golden(x, dim=dim)
+
     import torch
     import torch.nn.functional as F
 
@@ -72,3 +77,32 @@ def aclnn_swi_glu_golden(x, dim, out, **kwargs):
     res = F.silu(x_chunks[0]) * x_chunks[1]
 
     return res.to(x_dtype)
+
+
+class SwiGluTorchReference:
+    """Third-party reference using an explicit sigmoid gate on the split halves."""
+
+    def __call__(self, x, dim=-1, out=None, **kwargs):
+        import torch
+
+        dtype = x.dtype
+        if dtype in (torch.float16, torch.bfloat16):
+            x = x.float()
+        left, right = x.chunk(2, dim=dim)
+        return [(left * torch.sigmoid(left) * right).to(dtype)]
+
+
+class SwiGluKernelSpec:
+    @staticmethod
+    def golden(x, *, dim=-1, **kwargs):
+        return [swi_glu_golden(x, dim=dim, **kwargs)]
+
+    third_party = {"torch": SwiGluTorchReference}
+
+
+class SwiGluAclnnSpec:
+    @staticmethod
+    def golden(x, dim, out, **kwargs):
+        return [aclnn_swi_glu_golden(x, dim, out, **kwargs)]
+
+    third_party = {"torch": SwiGluTorchReference}

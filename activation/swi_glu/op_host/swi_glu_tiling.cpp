@@ -534,7 +534,9 @@ template <GLU_FLAG Glu_Flag>
 ge::graphStatus Tiling4SwiGlu(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Tiling4SwiGlu enter.");
-    auto platformInfo = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    auto* platform = context->GetPlatformInfo();
+    OPS_CHECK_NULL_WITH_CONTEXT(context, platform);
+    auto platformInfo = platform_ascendc::PlatformAscendC(platform);
     uint32_t totalCore = platformInfo.GetCoreNumAiv();
     auto npuArch = platformInfo.GetCurNpuArch();
     if ((IsRegbaseSocVersion(context)) && GetSelfIdx<Glu_Flag>() == 1) {
