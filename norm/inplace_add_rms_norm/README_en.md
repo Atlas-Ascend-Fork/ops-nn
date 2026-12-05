@@ -12,8 +12,8 @@ English | [简体中文](./README.md)
 | <term>Atlas 200I/500 A2 inference products</term>                      |    ×     |
 | <term>Atlas inference products</term>                             |    √     |
 | <term>Atlas training products</term>                              |    ×     |
-| <term>Kirin X90 processor series products</term> | √ |
-| <term>Kirin 9030 processor series products</term> | √ |
+| <term>KirinX90 processor series products</term> | √ |
+| <term>Kirin9030 processor series products</term> | √ |
 
 ## Function
 
@@ -101,7 +101,7 @@ English | [简体中文](./README.md)
     - The data types of all input parameters and the output parameters `x1` and `x2` do not support BFLOAT16.
     - In the usage scenario on the current product, the output parameter `rstd` is an invalid parameter, and the output value does not take effect.
 
-  - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: the data types of all inputs and outputs do not support BFLOAT16.
+  - <term>KirinX90 processor series products</term> and <term>Kirin9030 processor series products</term>: the data types of all inputs and outputs do not support BFLOAT16.
 
 ## Constraints
 
