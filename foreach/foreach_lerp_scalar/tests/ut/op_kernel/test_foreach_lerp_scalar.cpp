@@ -67,7 +67,7 @@ TEST_F(foreach_lerp_scalar_test, test_case_float_1)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./lerp_scalar_data/ && python3 compare_data.py 'float32'");
+    EXPECT_EQ(system("cd ./lerp_scalar_data/ && python3 compare_data.py 'float32'"), 0);
 }
 
 TEST_F(foreach_lerp_scalar_test, test_case_float16_2)
@@ -105,7 +105,7 @@ TEST_F(foreach_lerp_scalar_test, test_case_float16_2)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./lerp_scalar_data/ && python3 compare_data.py 'float16'");
+    EXPECT_EQ(system("cd ./lerp_scalar_data/ && python3 compare_data.py 'float16'"), 0);
 }
 
 TEST_F(foreach_lerp_scalar_test, test_case_bfloat16_3)
@@ -143,5 +143,5 @@ TEST_F(foreach_lerp_scalar_test, test_case_bfloat16_3)
     AscendC::GmFree((void*)workspace);
     AscendC::GmFree((void*)tiling);
 
-    system("cd ./lerp_scalar_data/ && python3 compare_data.py 'bfloat16_t'");
+    EXPECT_EQ(system("cd ./lerp_scalar_data/ && python3 compare_data.py 'bfloat16_t'"), 0);
 }

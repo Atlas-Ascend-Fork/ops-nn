@@ -157,7 +157,7 @@ aclnnStatus aclnnForeachLerpScalar(
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
 
-    The shape sizes of parameters `x1`, `x2`, and `out` remain consistent. A maximum of 50 tensors is supported.
+    The shapes of parameters `x1`, `x2`, and `out` remain consistent. A maximum of 256 tensors is supported.
   <!-- end id8 -->
 
 - **Return Value**
@@ -185,12 +185,12 @@ aclnnStatus aclnnForeachLerpScalar(
       <td>x1, x2, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data types of x1, x2, weight, and out are not within the supported range.</td>
     </tr>
     <tr>
-      <td>The data types of x1, x2, weight, and out are inconsistent.</td>
+      <td>The data types of x1, x2, and out are inconsistent (weight supports FLOAT32 and DOUBLE, and may differ from x1).</td>
     </tr>
     <tr>
       <td>The shapes of x1, x2, and out do not satisfy the corresponding relationship.</td>
@@ -200,6 +200,20 @@ aclnnStatus aclnnForeachLerpScalar(
     </tr>
     <tr>
       <td>The dimensions of the tensors in x1, x2, or out exceed 8.</td>
+    </tr>
+    <tr>
+      <td>The TensorList lengths of x1, x2, and out are inconsistent.</td>
+    </tr>
+    <tr>
+      <td>The number of tensors in a single TensorList of x1, x2, or out exceeds 256.</td>
+    </tr>
+    <tr>
+      <td>x1, x2, or out uses a private data format.</td>
+    </tr>
+    <tr>
+      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="1">561002</td>
+      <td>An internal tiling error occurred.</td>
     </tr>
   </tbody></table>
 
@@ -250,6 +264,9 @@ aclnnStatus aclnnForeachLerpScalar(
 
 - Deterministic computation:
   - aclnnForeachLerpScalar defaults to a deterministic implementation.
+- The weight supports FLOAT32 and DOUBLE; DOUBLE is converted to FLOAT32 for computation. In graph/IR mode, the weight only supports FLOAT32.
+- For the aclnn API, x1, x2, and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported.
+- The computation uses FP32 intermediate precision; NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may also produce ±Inf/NaN from intermediate overflow or 0×inf; the output depends on the combination of x1, x2, and weight (for example, x1=+Inf, finite x2, and weight=1 yield NaN).
 
 ## Example
 

@@ -112,9 +112,9 @@ aclnnStatus aclnnGroupNormSiluV2(
     </tr>
     <tr>
         <td>gamma（aclTensor*）</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>公式中的γ。</td>
-        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。</td>
+        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma 与 beta 的数据类型须一致。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -122,9 +122,9 @@ aclnnStatus aclnnGroupNormSiluV2(
     </tr>
     <tr>
         <td>beta（aclTensor*）</td>
-        <td>输入</td>
+        <td>可选输入</td>
         <td>公式中的β。</td>
-        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。</td>
+        <td>数据类型与self保持一致或为FLOAT，元素数量需与输入self的第2维大小保持相同。gamma 与 beta 的数据类型须一致。</td>
         <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -134,7 +134,7 @@ aclnnStatus aclnnGroupNormSiluV2(
         <td>group（int64_t）</td>
         <td>输入</td>
         <td>表示将输入self的第2维分为group组。</td>
-        <td>group需可以整除self的第2维。</td>
+        <td>group需可以整除self的第2维（C），且 group 需大于 0。</td>
         <td>-</td>
         <td>-</td>
         <td>-</td>

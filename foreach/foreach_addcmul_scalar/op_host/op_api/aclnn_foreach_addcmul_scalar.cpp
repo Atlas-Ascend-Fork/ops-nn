@@ -20,8 +20,13 @@
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
 #include "opdev/platform.h"
+#include "base/err_msg.h"
+#include <string>
+#include <vector>
 
 using namespace op;
+
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
 
 #ifdef __cplusplus
 extern "C" {
@@ -126,6 +131,18 @@ static inline bool ForeachAddcMulScalarCheckDtypeValid(const aclTensorList* addc
 static inline bool ForeachAddcMulScalarCheckShape(const aclTensorList* addcmulScalarSelf, const aclTensorList* x2,
                                                   const aclTensorList* x3, const aclTensorList* out)
 {
+    if (addcmulScalarSelf->Size() > MAX_TENSOR_COUNT || x2->Size() > MAX_TENSOR_COUNT ||
+        x3->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const auto counts = std::to_string(addcmulScalarSelf->Size()) + ", " + std::to_string(x2->Size()) + ", " +
+                            std::to_string(x3->Size()) + ", " + std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x1, x2, x3, out", "aclnnForeachAddcmulScalar", counts.c_str(), reason}));
+        return false;
+    }
+
     // tensorlist size检查
     OP_CHECK_TENSORLIST_SIZE_EQUAL(addcmulScalarSelf, x2, return false);
     OP_CHECK_TENSORLIST_SIZE_EQUAL(addcmulScalarSelf, x3, return false);

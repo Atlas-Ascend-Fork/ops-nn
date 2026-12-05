@@ -65,7 +65,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>Represents the output tensor list of the addition operation, which corresponds to `y` in the formula. The data type and data format are the same as the data type and data format of the input parameter `x`, and the shape size is greater than or equal to the shape size of the input parameter `x`. All tensors in this parameter have the same data type.</td>
+      <td>Represents the output tensor list of the addition operation, which corresponds to `y` in the formula. The data type and data format are the same as the data type and data format of the input parameter `x`, and the shape is the same as that of the input parameter `x`. All tensors in this parameter have the same data type.</td>
       <td>FLOAT32, FLOAT16, INT32, BFLOAT16, INT16, INT8, UINT8</td>
       <td>ND</td>
     </tr>
@@ -85,7 +85,9 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The output does not support non-contiguous tensors.
+- In kernel (graph) mode, the output does not support non-contiguous tensors; the aclnn API supports non-contiguous output.
+- For the aclnn API, x and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported. Graph mode declares support for dynamic shape/rank.
+- Floating-point subnormal inputs and FP16 overflow are not specially handled and follow the device default floating-point semantics; FP16 overflow may produce ±Inf or saturate to ±65504.
 
 ## Invocation Description
 

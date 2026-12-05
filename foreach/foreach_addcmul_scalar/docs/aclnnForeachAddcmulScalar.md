@@ -129,7 +129,7 @@ aclnnStatus aclnnForeachAddcmulScalar(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示混合运算的输出张量列表。对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape size大于等于入参`x1`的shape size。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape与入参`x1`一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16、INT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -168,11 +168,11 @@ aclnnStatus aclnnForeachAddcmulScalar(
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 参数`x1`、`x2`、`x3`、`out`支持包含的最大Tensor个数均为50。
+    - 参数`x1`、`x2`、`x3`、`out`支持包含的最大Tensor个数均为256。
     - 参数`scalar`数据类型与入参`x1`的数据类型具有一定对应关系：
       - 当`x1`的数据类型为FLOAT32、INT32时，数据类型与`x1`的数据类型保持一致。
       - 当`x1`的数据类型为BFLOAT16时，数据类型支持FLOAT32。
-      - 当`x1`的数据类型为FLOAT16时，数据类型支持FLOAT16、FLOAT32。
+      - 当`x1`的数据类型为FLOAT16时，数据类型支持FLOAT16；若需使用FLOAT32标量，请使用aclnnForeachAddcmulScalarV2。
   <!-- end id8 -->
 
 - **返回值**
@@ -274,6 +274,10 @@ aclnnStatus aclnnForeachAddcmulScalar(
 - 确定性计算：
   - aclnnForeachAddcmulScalar默认确定性实现。
 - 参数x1、x2、x3、out的TensorList中Tensor的个数不超过256。
+- aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
+- 空 TensorList（长度为 0）按 no-op 处理。
+- 数据格式：公开参数表为 ND；私有格式在首段返回 161002。
+- 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用示例
 

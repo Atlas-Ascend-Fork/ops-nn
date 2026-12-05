@@ -20,8 +20,13 @@
 #include "opdev/platform.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/tensor_view_utils.h"
+#include "base/err_msg.h"
+#include <string>
+#include <vector>
 
 using namespace op;
+
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
 
 #ifdef __cplusplus
 extern "C" {
@@ -100,6 +105,17 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
 
 static inline bool CheckShape(const aclTensorList* x1, const aclTensorList* x2, const aclTensorList* out)
 {
+    if (x1->Size() > MAX_TENSOR_COUNT || x2->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const auto counts = std::to_string(x1->Size()) + ", " + std::to_string(x2->Size()) + ", " +
+                            std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x1, x2, out", "aclnnForeachLerpScalar", counts.c_str(), reason}));
+        return false;
+    }
+
     if (x1->Size() != x2->Size()) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Tensor lists must have the same number of tensors, got %lu and %lu",
                 x1->Size(), x2->Size());

@@ -78,7 +78,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>Output tensor list of the mixed operation, corresponding to `y` in the formula. The data type and data format are the same as those of input parameter `x1`, and the shape size is greater than or equal to the shape size of input parameter `x1`. All tensors in this parameter have the same data type.</td>
+      <td>Output tensor list of the mixed operation, corresponding to `y` in the formula. The data type and data format are the same as those of input parameter `x1`; V1 requires the shape to be the same as that of `x1`, and V2 requires the shape size to be greater than or equal to that of `x1`. All tensors in this parameter have the same data type.</td>
       <td>FLOAT32, FLOAT16, INT32, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -96,7 +96,11 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Non-contiguous tensors are not supported for the output.
+- In kernel (graph) mode, the output does not support non-contiguous tensors; the aclnn API supports non-contiguous output.
+- For the aclnn API, x1, x2, x3, and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported. Graph mode declares support for dynamic shape/rank.
+- The lists x1, x2, x3, and y must contain at least 1 tensor.
+- In kernel (graph) mode, each tensor has at most 8 dimensions.
+- NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may produce ±Inf/NaN from intermediate overflow or 0×inf; the computation is evaluated as (x2×x3)×scalar + x1 and is not guaranteed to be bitwise identical to other association orders.
 
 ## Invocation Description
 

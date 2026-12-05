@@ -27,7 +27,7 @@ extern "C" {
  * @param [in]   x3              输入Tensor，数据类型与格式与入参`x1`一致。数据格式支持ND。
  * @param [in]   scalar          输入Scalar Tensor，数据类型与入参`x1`的数据类型具有对应关系（BFLOAT16映射FLOAT32，
  *                               整型映射INT32），元素个数为1。数据格式支持ND。
- * @param [in]   out             输出Tensor，数据类型和格式与入参`x1`一致。数据格式支持ND。
+ * @param [out]  out             输出Tensor，数据类型和格式与入参`x1`一致。数据格式支持ND。
  * @param [out]  workspaceSize   返回用户需要在npu device侧申请的workspace大小。
  * @param [out]  executor        返回op执行器，包含了算子计算流程。
  * @return       aclnnStatus     返回状态码

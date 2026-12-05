@@ -39,10 +39,10 @@ namespace ge {
 * Three outputs
 * @li y: A ND Tensor of type bfloat16/float16/float32 for the normalized "x".
 * @li mean: A Tensor of type bfloat16/float16/float32.
-* Must be 1D. Specifies the mean of "x".
+* Must be 2D (N, num_groups). Specifies the mean of "x".
 * Ascend 950PR&950DT products: The data type must be consistent with that of gamma and beta.
 * @li rstd: A Tensor of type bfloat16/float16/float32.
-* Must be 1D. Specifies the rstd of "x".
+* Must be 2D (N, num_groups). Specifies the rstd of "x".
 * Ascend 950PR&950DT products: The data type must be consistent with that of gamma and beta.
 
 * @par Third-party framework compatibility

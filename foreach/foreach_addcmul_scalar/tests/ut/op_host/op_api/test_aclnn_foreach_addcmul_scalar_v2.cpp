@@ -258,6 +258,17 @@ TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend910B2_foreach_addcmul_scalar_v2_
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 }
 
+TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend910B2_foreach_addcmul_scalar_v2_test_tensor_count_over_limit)
+{
+    auto tensor = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto list = TensorListDesc(257, tensor);
+    auto scalar = ScalarDesc(1.0);
+
+    auto ut = OP_API_UT(aclnnForeachAddcmulScalarV2, INPUT(list, list, list, scalar), OUTPUT(list));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
 // out 元素数小于 x1：应拒绝
 TEST_F(l2_foreach_addcmul_scalar_v2_test, ascend910B2_foreach_addcmul_scalar_v2_test_out_shape_smaller_numel)
 {

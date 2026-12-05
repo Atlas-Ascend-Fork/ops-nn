@@ -90,7 +90,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>x (aclTensorList*)</td>
       <td>Input</td>
       <td>First input tensor list for the division operation, corresponding to `x` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>TensorList supports 1 to 50 tensors.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>TensorList supports 1 to 256 tensors.</li><li>All tensors in this parameter must have the same data type.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -110,7 +110,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Output tensor list for the division operation, corresponding to `y` in the formula.</td>
-      <td><ul><li>Empty tensors are supported.</li><li>The TensorList length of `out` must be the same as that of `x`.</li><li>All tensors in this parameter must have the same data type.</li><li>The data type and data format must be the same as those of input parameter `x`, and the shape size must be greater than or equal to the shape size of `x`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The TensorList length of `out` must be the same as that of `x`.</li><li>All tensors in this parameter must have the same data type.</li><li>The data type and data format must be the same as those of input parameter `x`, and the shape size (number of elements) must be greater than or equal to that of `x`; extra elements in a member are not written.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -164,16 +164,25 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>x, scalars, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type of x, scalars, or out is not within the supported range.</td>
     </tr>
     <tr>
       <td>The data types of x and out are inconsistent.</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="5">561002</td>
+      <td>The TensorList is empty (length 0).</td>
+    </tr>
+    <tr>
+      <td>The number of tensors in a single TensorList of x, scalars, or out exceeds 256.</td>
+    </tr>
+    <tr>
+      <td>x or out uses a private data format.</td>
+    </tr>
+    <tr>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
       <td>The shapes of x and out do not meet the constraints.</td>
     </tr>
     <tr>
@@ -181,9 +190,6 @@ aclnnStatus aclnnForeachDivScalarList(
     </tr>
     <tr>
       <td>The dimensions of tensors in x or out exceed 8.</td>
-    </tr>
-    <tr>
-      <td>The TensorList length of x is not within the supported range.</td>
     </tr>
     <tr>
       <td>The TensorList length of x is not equal to that of scalars or out.</td>
@@ -237,6 +243,8 @@ aclnnStatus aclnnForeachDivScalarList(
 
 - Deterministic computation:
   - aclnnForeachDivScalarList defaults to a deterministic implementation.
+- Floating-point subnormal inputs follow the device default floating-point semantics (FTZ, treated as zero); results may differ from high-precision references.
+- For the aclnn API, x and out are runtime tensors with dimensions 0-8; the number of scalars equals the number of tensors in x; negative dimensions (-1/-2) are not supported.
 
 ## Example
 

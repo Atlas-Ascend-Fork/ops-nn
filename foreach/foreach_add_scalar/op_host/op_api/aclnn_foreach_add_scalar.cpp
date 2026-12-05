@@ -26,6 +26,9 @@
 #include "opdev/op_dfx.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/platform.h"
+#include "base/err_msg.h"
+#include <string>
+#include <vector>
 
 using namespace op;
 
@@ -46,6 +49,8 @@ static const std::initializer_list<DataType> FOREACH_ADD_SCALAR_FLOAT_SCALAR_LIS
 static const std::initializer_list<DataType> FOREACH_ADD_SCALAR_INT_SCALAR_LIST = {DataType::DT_INT32};
 
 static const std::initializer_list<DataType> EMPTY_LIST = {};
+
+static constexpr uint64_t MAX_TENSOR_COUNT = 256;
 
 static inline bool ForeachAddScalarCheckNotNull(const aclTensorList* self, const aclTensor* scalar,
                                                 const aclTensorList* out)
@@ -120,6 +125,16 @@ static inline bool ForeachAddScalarCheckDtypeValid(const aclTensorList* self, co
 
 static inline bool ForeachAddScalarCheckShape(const aclTensorList* self, const aclTensorList* out)
 {
+    // 单个 TensorList 最多 256 个 Tensor（与 tiling MAX_TENSOR_CONT_950 一致）
+    if (self->Size() > MAX_TENSOR_COUNT || out->Size() > MAX_TENSOR_COUNT) {
+        const auto counts = std::to_string(self->Size()) + ", " + std::to_string(out->Size());
+        const char* reason = "Each tensor list must have at most 256 tensors";
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_PARAM_INVALID, "%s, but got %s.", reason, counts.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ0023", (std::vector<const char*>{"param_names", "op_name", "incorrect_nums", "reason"}),
+            (std::vector<const char*>{"x, out", "aclnnForeachAddScalar", counts.c_str(), reason}));
+        return false;
+    }
     // x 与 out 的 tensor 个数：要求 x->Size() <= out->Size()，多传放行、少传拒绝
     if (self->Size() > out->Size()) {
         const std::string reason = (std::string("The tensor nums in {x, out} must satisfy x <= out, but got x=") +

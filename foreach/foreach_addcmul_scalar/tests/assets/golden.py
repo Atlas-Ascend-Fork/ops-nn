@@ -12,28 +12,28 @@ import numpy as np
 
 
 __golden__ = {
-    "kernel": {
-        "foreach_addcmul_scalar": "foreach_addcmul_scalar_golden"
-    },
+    "kernel": {"foreach_addcmul_scalar": "foreach_addcmul_scalar_golden"},
     "aclnn": {
         "aclnnForeachAddcmulScalar": "aclnn_foreach_addcmul_scalar_golden",
-        "aclnnForeachAddcmulScalarV2": "aclnn_foreach_addcmul_scalar_golden"
-    }
+        "aclnnForeachAddcmulScalarV2": "aclnn_foreach_addcmul_scalar_golden",
+    },
 }
 
 
 def _convert_to_float32_if_needed(tensor, dtype_str):
-    if 'float16' in dtype_str:
+    if "float16" in dtype_str:
         if isinstance(tensor, np.ndarray):
             return tensor.astype(np.float32)
         else:
             import torch
+
             return tensor.to(torch.float32)
     return tensor
 
 
 def _convert_tensor_list_to_float32_if_needed(tensor_list, dtype_str):
     import torch
+
     result = []
     for tensor in tensor_list:
         tensor = _convert_to_float32_if_needed(tensor, dtype_str)
@@ -46,6 +46,7 @@ def _convert_tensor_list_to_float32_if_needed(tensor_list, dtype_str):
 
 def _foreach_addcmul_core(result_pts, dtype):
     import torch
+
     if isinstance(dtype, torch.dtype):
         return tuple(result_pt.to(dtype) for result_pt in result_pts)
     else:
@@ -56,36 +57,36 @@ def _process_scalar(scalar):
     import torch
 
     scalar_dtype = scalar.dtype
-    if getattr(scalar_dtype, '__module__', None) != 'torch':  # 'numpy'
+    if getattr(scalar_dtype, "__module__", None) != "torch":  # 'numpy'
         if isinstance(scalar, np.ndarray):
-            if scalar_dtype.name == 'bfloat16':
+            if scalar_dtype.name == "bfloat16":
                 scalar = torch.from_numpy(scalar.view(np.int16)).view(torch.bfloat16)
             else:
                 scalar = torch.from_numpy(scalar)
         else:
             scalar = torch.tensor(scalar)
-    
+
     scalar = _convert_to_float32_if_needed(scalar, str(scalar_dtype))
     return scalar.item()
 
 
 def _foreach_addcmul_impl(x1, x2, x3, scalar, dtype_str):
     import torch
-    
+
     input_pts = _convert_tensor_list_to_float32_if_needed(x1, dtype_str)
     input_pts1 = _convert_tensor_list_to_float32_if_needed(x2, dtype_str)
     input_pts2 = _convert_tensor_list_to_float32_if_needed(x3, dtype_str)
-    
+
     scalar_val = _process_scalar(scalar)
-    
+
     result_pts = torch._foreach_addcmul(input_pts, input_pts1, input_pts2, scalar_val)
-    
+
     dtype = x1[0].dtype
     return _foreach_addcmul_core(result_pts, dtype)
 
 
 def foreach_addcmul_scalar_golden(x1, x2, x3, scalar, **kwargs):
-    '''
+    """
     Golden function for foreach_addcmul_scalar.
     All the parameters (names and order) follow @foreach_addcmul_scalar_def.cpp without outputs.
     All the input Tensors are numpy.ndarray.
@@ -98,18 +99,18 @@ def foreach_addcmul_scalar_golden(x1, x2, x3, scalar, **kwargs):
 
     Returns:
         Tuple of output tensors (numpy.ndarray)
-    '''
+    """
     dtype_str = str(x1[0].dtype)
-    scalar_val = scalar[0] if isinstance(scalar, np.ndarray) else scalar
-    
-    if 'float16' in dtype_str:
+    scalar_val = scalar.reshape(-1)[0] if isinstance(scalar, np.ndarray) else scalar
+
+    if "float16" in dtype_str:
         scalar_val = scalar_val.astype(np.float32)
-    
+
     return _foreach_addcmul_impl(x1, x2, x3, scalar_val, dtype_str)
 
 
 def aclnn_foreach_addcmul_scalar_golden(x1, x2, x3, scalar, out, **kwargs):
-    '''
+    """
     Aclnn golden for aclnnForeachAddcmulScalar and aclnnForeachAddcmulScalarV2.
     All the parameters (name & order) follow \
         function `aclnnForeachAddcmulScalarV2GetWorkspaceSize` in @aclnn_foreach_addcmul_scalar_v2.h \
@@ -128,7 +129,7 @@ def aclnn_foreach_addcmul_scalar_golden(x1, x2, x3, scalar, out, **kwargs):
 
     Returns:
         Output tensors.
-    '''
+    """
     dtype_str = str(x1[0].dtype)
-    
+
     return _foreach_addcmul_impl(x1, x2, x3, scalar, dtype_str)

@@ -108,8 +108,8 @@ aclnnStatus aclnnForeachAddScalar(
     <tr>
       <td>out (aclTensorList*)</td>
       <td>Output</td>
-      <td>Output tensor list of the addition operation. Corresponds to `y` in the formula.</td>
-      <td><ul><li>Supports null tensors.</li><li>The data types of all tensors in this parameter are consistent.</li><li>The data type and data format are consistent with those of input `x`. The shape size is greater than or equal to that of input `x`. The tensorList length of out and x must satisfy a certain constraint relationship. See <a href="#constraints">Constraints</a>.</li></ul></td>
+      <td>Represents the output tensor list of the addition operation. Corresponds to `y` in the formula.</td>
+      <td><ul><li>Empty tensors are supported.</li><li>The data types of all tensors in this parameter are consistent.</li><li>The data type and data format are consistent with those of input `x`, the shape is the same as that of input `x`, and the tensorList lengths of out and x must satisfy a certain constraint relationship. See <a href="#constraints">Constraints</a>.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32, INT16, INT8, UINT8</td>
       <td>ND</td>
       <td>0-8</td>
@@ -149,7 +149,7 @@ aclnnStatus aclnnForeachAddScalar(
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
-    - The parameters `x` and `out` support a maximum of 50 tensors each. INT16, INT8, and UINT8 are not supported.
+    - The parameters `x` and `out` support a maximum of 256 tensors each. INT16, INT8, and UINT8 are not supported.
     - The data type of the parameter `scalar` has a certain correspondence with the data type of the input parameter `x`:
       - When the data type of `x` is FLOAT32 or INT32, the data type of `scalar` must be the same as that of `x`.
       - When the data type of `x` is BFLOAT16, the data type of `scalar` supports FLOAT32.
@@ -261,10 +261,15 @@ aclnnStatus aclnnForeachAddScalar(
 
 - Deterministic computation:
   - aclnnForeachAddScalar defaults to a deterministic implementation.
+- A single TensorList contains at most 256 tensors; exceeding 256 returns 161002.
+- For the aclnn API, x and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported.
+- An empty TensorList (length 0) is treated as a no-op: the first-stage API returns success and workspaceSize is 0.
+- Data format: the public parameter table is ND; private formats return 161002 in the first-stage API.
+- Floating-point subnormal inputs and FP16 overflow are not specially handled and follow the device default floating-point semantics; FP16 overflow may produce ±Inf or saturate to ±65504, and is not guaranteed to be bitwise identical to other intermediate-precision implementations.
 - The tensorList length constraint relationship between out and x in different products is as follows:
   <!-- npu="A3,910b" id10 -->
-  - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-    The tensorList length (number of contained tensors) of out must be greater than or equal to that of x.
+  - <term>Atlas A2 series products</term>, <term>Atlas A3 series products</term>:
+    The tensorList length (the number of contained tensors) of out must be greater than or equal to that of x.
   <!-- end id10 -->
 
   <!-- npu="950" id11 -->

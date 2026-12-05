@@ -88,7 +88,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>x（aclTensorList*）</td>
       <td>输入</td>
       <td>表示进行除法运算的第一个输入张量列表，对应公式中的`x`。</td>
-      <td><ul><li>支持空Tensor。</li><li>TensorList支持包含的Tensor个数为1-50。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>TensorList支持包含的Tensor个数为1-256。</li><li>该参数中所有Tensor的数据类型保持一致。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>out（aclTensorList*）</td>
       <td>输出</td>
       <td>表示进行除法运算的输出张量列表，对应公式中的`y`。</td>
-      <td><ul><li>支持空Tensor。</li><li>`out`的TensorList长度需要与`x`的TensorList长度相等。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size大于等于入参`x`的shape size。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>`out`的TensorList长度需要与`x`的TensorList长度相等。</li><li>该参数中所有Tensor的数据类型保持一致。</li><li>数据类型和数据格式与入参`x`的数据类型和数据格式一致，shape size（元素个数）大于等于入参`x`的shape size（元素个数）；单成员多出的元素不会被写入计算结果。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -162,16 +162,25 @@ aclnnStatus aclnnForeachDivScalarList(
       <td>传入的x、scalars、out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="2">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>x、scalars、out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>x和out的数据类型不一致。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="5">561002</td>
+      <td>空 TensorList（长度为 0）。</td>
+    </tr>
+    <tr>
+      <td>x、scalars或out中单个Tensor列表的Tensor数量超过256。</td>
+    </tr>
+    <tr>
+      <td>x或out使用了私有数据格式。</td>
+    </tr>
+    <tr>
+      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="4">561002</td>
       <td>x与out的shape不满足约束。</td>
     </tr>
     <tr>
@@ -179,9 +188,6 @@ aclnnStatus aclnnForeachDivScalarList(
     </tr>
     <tr>
       <td>x或out中的Tensor维度超过8维。</td>
-    </tr>
-    <tr>
-      <td>x的TensorList长度不在支持范围。</td>
     </tr>
     <tr>
       <td>x与scalars或out的TensorList长度不相等。</td>
@@ -235,6 +241,11 @@ aclnnStatus aclnnForeachDivScalarList(
 
 - 确定性计算：
   - aclnnForeachDivScalarList默认确定性实现。
+- aclnn 接口的 x、out 为运行时张量，维度为 0-8；scalars 元素个数与 x 的 Tensor 个数相等；不支持负维（-1/-2）。
+- 空 TensorList（长度为 0）按 no-op 处理。
+- scalars 为 FLOAT32，元素取值无额外限制，除 0 时遵循 IEEE 浮点语义。
+- 浮点次正规数按设备默认浮点语义处理（FTZ，按 0 处理）；结果可能与高精度参考的有限值不同。
+- 单成员元素数/字节数无公开上限，请确保不超过 Device 可分配范围。
 
 ## 调用示例
 

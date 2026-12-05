@@ -131,7 +131,7 @@ aclnnStatus aclnnForeachAddcmulScalar(
       <td>out (aclTensorList*)</td>
       <td>Output</td>
       <td>Indicates the output tensor list of the mixed operation. It corresponds to `y` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li><li>The data type of all tensors in this parameter remains consistent.</li><li>The data type and data format are consistent with input parameter `x1`, and the shape size is greater than or equal to that of input parameter `x1`.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The data type of all tensors in this parameter remains consistent.</li><li>The data type and data format are consistent with input parameter `x1`, and the shape is the same as that of input parameter `x1`.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
       <td>0-8</td>
@@ -170,7 +170,7 @@ aclnnStatus aclnnForeachAddcmulScalar(
 
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
-    - The maximum number of tensors supported by the <code>x1</code>, <code>x2</code>, <code>x3</code>, and <code>out</code> parameters is 50.
+    - The maximum number of tensors supported by the <code>x1</code>, <code>x2</code>, <code>x3</code>, and <code>out</code> parameters is 256.
     - The data type of the `scalar` parameter has a specific correspondence with the data type of the input `x1`:
       - When the data type of `x1` is FLOAT32 or INT32, the data type of `scalar` must be consistent with the data type of `x1`.
       - When the data type of `x1` is BFLOAT16, the data type of `scalar` supports FLOAT32.
@@ -210,8 +210,8 @@ aclnnStatus aclnnForeachAddcmulScalar(
       <td>The data types of x1, x2, x3, and out are not consistent.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="4">561002</td>
+      <td rowspan="5">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="5">561002</td>
       <td>The shapes of x1, x2, x3, and out do not meet the constraints.</td>
     </tr>
     <tr>
@@ -222,6 +222,9 @@ aclnnStatus aclnnForeachAddcmulScalar(
     </tr>
     <tr>
       <td>The number of elements in scalar is not 1.</td>
+    </tr>
+    <tr>
+      <td>The number of tensors in a single TensorList of x1, x2, x3, or out exceeds 256.</td>
     </tr>
   </tbody></table>
 
@@ -272,6 +275,11 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
 
 - Deterministic computation:
   - aclnnForeachAddcmulScalar defaults to a deterministic implementation.
+- NaN/±Inf/-0.0/subnormal inputs are not specially handled and follow IEEE 754 semantics; finite extreme inputs may produce ±Inf/NaN from intermediate overflow or 0×inf; the computation is evaluated as (x2×x3)×scalar + x1 and is not guaranteed to be bitwise identical to other association orders.
+- For the aclnn API, x1, x2, x3, and out are runtime tensors with dimensions 0-8; negative dimensions (-1/-2) are not supported.
+- An empty TensorList (length 0) is treated as a no-op.
+- A single TensorList contains at most 256 tensors.
+- Data format: the public parameter table is ND; private formats return 161002 in the first-stage API.
 
 ## Example
 

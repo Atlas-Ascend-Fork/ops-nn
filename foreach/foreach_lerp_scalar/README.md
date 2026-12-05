@@ -50,43 +50,48 @@
       <td>输入</td>
       <td>表示进行线性插值计算的第一个输入张量列表，对应公式中的`x1`。数据类型、数据格式和shape与入参`x2`一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
     <tr>
       <td>x2</td>
       <td>输入</td>
       <td>表示进行线性插值计算的第二个输入张量列表，对应公式中的`x2`。数据类型、数据格式和shape与入参`x1`的数据类型、数据格式和shape一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
     <tr>
       <td>weight</td>
       <td>输入</td>
       <td>表示进行线性插值计算的插值系数，对应公式中的`weight`。</td>
-      <td>FLOAT32</td>
-      <td>ND</td>
+      <td>FLOAT32、DOUBLE</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>表示进行线性插值计算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape size大于等于入参`x1`的shape size。该参数中所有Tensor的数据类型保持一致。</td>
+      <td>表示进行线性插值计算的输出张量列表，对应公式中的`y`。数据类型和数据格式与入参`x1`的数据类型和数据格式一致，shape与入参`x1`一致。该参数中所有Tensor的数据类型保持一致。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
-      <td>ND</td>
+      <td>ND、NCHW、NHWC、HWCN、NDHWC、NCDHW</td>
     </tr>
   </tbody></table>
 
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：`x1`的shape与入参`x2`、出参`y`的一致。
-- <term>Ascend 950PR&950DT系列产品</term>：`x1`的shape size与入参`x2`、出参`y`的shape size一致。支持包含的最大Tensor个数为50。
+- <term>Ascend 950PR&950DT系列产品</term>：`x1`的shape与入参`x2`、出参`y`的shape一致。支持包含的最大Tensor个数为256。
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：x1、x2和y的数据类型不支持BFLOAT16。
 
 ## 约束说明
 
 - 输出不支持非连续Tensor。
+- aclnn 接口的 x1、x2、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）；图模式声明支持动态 shape/rank。
+- 空 TensorList（长度为 0）按 no-op 返回成功。
+- 数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW；私有格式不支持。
+- weight 为插值系数，数据类型支持 FLOAT32、DOUBLE（DOUBLE 转 FLOAT32 计算）；图模式/IR 仅 FLOAT32；无额外取值范围限制。
+- lerp 按 fp32 中间精度求值；张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 也可能产生 ±Inf/NaN，输出取决于 x1、x2 与 weight 的组合（如 x1=+Inf、x2 有限、weight=1 时结果为 NaN）。
 
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_foreach_lerp_scalar](examples/test_aclnn_foreach_lerp_scalar.cpp) | 通过[aclnnForeachLerpScalar](docs/aclnnForeachLerpScalar.md)接口方式调用ForeachLerpScalar算子。 |
-| 图模式 | -  | 通过[算子IR](op_graph/foreach_lerp_scalar_proto.h)构图方式调用ForeachLerpScalar算子。         |
+| aclnn API  | [test_aclnn_foreach_lerp_scalar](examples/test_aclnn_foreach_lerp_scalar.cpp) | 通过[aclnnForeachLerpScalar](docs/aclnnForeachLerpScalar.md)接口方式调用ForeachLerpScalar算子。 |
+| GE图模式 | -  | 通过[算子IR](op_graph/foreach_lerp_scalar_proto.h)构图方式调用ForeachLerpScalar算子。         |

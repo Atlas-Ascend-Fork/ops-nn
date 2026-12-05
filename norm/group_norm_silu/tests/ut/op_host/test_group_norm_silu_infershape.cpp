@@ -50,6 +50,19 @@ TEST_F(GroupNormSiluProto, group_norm_silu_infershape_test)
     EXPECT_EQ(output_desc.GetShape().GetDims(), expected_output_shape);
 }
 
+TEST_F(GroupNormSiluProto, group_norm_silu_infershape_unknown_rank)
+{
+    ge::op::GroupNormSilu op;
+    op.UpdateInputDesc("x", create_desc({-2}, ge::DT_FLOAT16));
+    op.SetAttr("num_groups", 32);
+    Runtime2TestParam param{{"num_groups"}};
+
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDescByName("y").GetShape().GetDims(), std::vector<int64_t>({-2}));
+    EXPECT_EQ(op.GetOutputDescByName("mean").GetShape().GetDims(), std::vector<int64_t>({-2}));
+    EXPECT_EQ(op.GetOutputDescByName("rstd").GetShape().GetDims(), std::vector<int64_t>({-2}));
+}
+
 TEST_F(GroupNormSiluProto, group_norm_silu_inferdtype_test)
 {
     fe::PlatformInfo platformInfo;

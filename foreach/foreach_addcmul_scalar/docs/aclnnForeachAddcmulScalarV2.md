@@ -172,7 +172,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
       - 当`x1`的数据类型为BFLOAT16、FLOAT32时，数据类型支持FLOAT32、DOUBLE。
       - 当`x1`的数据类型为FLOAT16时，数据类型支持FLOAT16、FLOAT32、DOUBLE。
       - 当`x1`的数据类型为INT32时，数据类型支持INT32、INT64。
-    - 入参`x1`、`x2`、`x3`和出参`out`支持包含的最大Tensor个数均为50。
+    - 入参`x1`、`x2`、`x3`和出参`out`支持包含的最大Tensor个数均为256。
   <!-- end id8 -->
 
 - **返回值**
@@ -270,6 +270,8 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
 
 - 确定性计算：
   - aclnnForeachAddcmulScalarV2默认确定性实现。
+- aclnn 接口的 x1、x2、x3、out 为运行时张量，维度为 0-8，不支持负维（-1/-2）。
+- 张量位的 NaN/±Inf/-0.0/subnormal 输入未做特殊处理，遵循 IEEE 754 浮点语义；有限极值输入下中间量溢出或 0×inf 可能产生 ±Inf/NaN；计算按 (x2×x3)×scalar + x1 求值，不保证与其他结合顺序逐位一致。
 
 ## 调用示例
 

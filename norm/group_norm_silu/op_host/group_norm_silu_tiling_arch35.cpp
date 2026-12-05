@@ -211,10 +211,10 @@ static ge::graphStatus CheckInputParams(const gert::TilingContext* context)
                                                       "The datatype size of x must be greater than 0"),
                 return ge::GRAPH_FAILED);
     auto xShape = inputX->GetStorageShape();
-    uint64_t channel = xShape.GetDim(DIM_1);
     if (CheckInputXShape(context, xShape) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
+    uint64_t channel = xShape.GetDim(DIM_1);
 
     // check gamma and beta
     if (CheckGammaAndBetaParams(context, xDtype, channel) != ge::GRAPH_SUCCESS) {
@@ -243,6 +243,43 @@ static ge::graphStatus CheckAttrParams(const gert::TilingContext* context)
                                                std::to_string(channel) + ", num_groups = " + std::to_string(*numGroups))
                                                   .c_str()),
         return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckTilingScale(const gert::TilingContext* context, int64_t numGroups)
+{
+    auto xShapePtr = context->GetInputShape(INPUT_IDX_X);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xShapePtr);
+    const gert::Shape& xShape = xShapePtr->GetStorageShape();
+    uint64_t shapeN = static_cast<uint64_t>(xShape.GetDim(DIM_0));
+    uint64_t shapeC = static_cast<uint64_t>(xShape.GetDim(DIM_1));
+    uint64_t numGroupsU = static_cast<uint64_t>(numGroups);
+    uint64_t hwNum = 1;
+    for (uint64_t i = 2; i < xShape.GetDimNum(); i++) {
+        uint64_t dim = static_cast<uint64_t>(xShape.GetDim(i));
+        OP_CHECK_IF(
+            __builtin_mul_overflow(hwNum, dim, &hwNum),
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(),
+                                                      "The product of x dimensions from dim[2] overflows uint64"),
+            return ge::GRAPH_FAILED);
+    }
+    uint64_t shapeD = shapeC / numGroupsU;
+    uint64_t elemNum = 0;
+    uint64_t blockCount = 0;
+    OP_CHECK_IF(
+        __builtin_mul_overflow(shapeD, hwNum, &elemNum) || elemNum >= (1ULL << 63),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(),
+                                                  "shapeC/num_groups * hwNum must be less than 2^63"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        __builtin_mul_overflow(shapeN, numGroupsU, &blockCount) || blockCount >= (1ULL << 63),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(),
+                                                  "shapeN * num_groups must be less than 2^63"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(hwNum >= (1ULL << 63),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "x", Ops::Base::ToString(xShape).c_str(), "hwNum must be less than 2^63"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -769,7 +806,7 @@ inline static ge::graphStatus GroupNormSiluSetTilingData(gert::TilingContext* co
 
 static ge::graphStatus CheckEmptyTensorParams(const gert::TilingContext* context)
 {
-    auto yOutputShape = context->GetInputShape(OUTPUT_IDX_Y);
+    auto yOutputShape = context->GetOutputShape(OUTPUT_IDX_Y);
     OP_CHECK_NULL_WITH_CONTEXT(context, yOutputShape);
     auto yShapeSize = yOutputShape->GetStorageShape().GetShapeSize();
     OP_CHECK_IF(yShapeSize != 0,
@@ -796,6 +833,8 @@ ge::graphStatus Tiling4GroupNormSiluRegBase(gert::TilingContext* context)
 
     GroupNormSiluRegbaseTilingData tilingData;
     SetAttrParams(context, tilingData);
+    OP_CHECK_IF(CheckTilingScale(context, tilingData.get_numGroups()) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Tiling scale is invalid."), return ge::GRAPH_FAILED);
     SetTilingParams(context, tilingData);
     // block tiling
     SetBlockTiling(context, tilingData);
