@@ -158,7 +158,7 @@ aclnnStatus aclnnSituGluGroupQuant(
     <tr>
       <td>beta（double）</td>
       <td>输入</td>
-      <td>gate支路的SiTU激活参数。</td>
+      <td>gate支路的SiTU激活参数。形参声明为C语言double以兼容隐式类型转换，实际按float32存储和计算；超出float32可表示范围的取值会被截断，行为不做保证。</td>
       <td>必须大于0。建议取值在[2^-10, 2^10]范围内。tanh采用两路实现（与situ_glu/situ_mx_quant算子及标准tanh.h参考同口径）：|gate/beta| &lt; 0.6用9阶多项式（无exp、无相消），≥0.6用sigmoid分解（饱和区）——不存在“极大beta配合小幅度输入时结果退化为0”的病态区间。</td>
       <td>-</td>
       <td>-</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnSituGluGroupQuant(
     <tr>
       <td>linearBeta（double）</td>
       <td>输入</td>
-      <td>up支路的软限幅参数。</td>
+      <td>up支路的软限幅参数。形参声明为C语言double以兼容隐式类型转换，实际按float32存储和计算；超出float32可表示范围的取值会被截断，行为不做保证。</td>
       <td>≤0禁用软限幅（up直通），>0启用（up幅度钳位在 ±linearBeta）。建议取值在[2^-10, 2^10]范围内。tanh同beta采用两路实现，无相消精度边界。</td>
       <td>-</td>
       <td>-</td>
