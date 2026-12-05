@@ -222,12 +222,12 @@ aclnnStatus aclnnAddRmsNormCast(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>The data type of the input or output is not in the supported range.</td>
+      <td>The data type of the input or output is not in the supported range; a data format whose layout differs from ND (such as FRACTAL_NZ) is rejected, while contiguous-layout formats such as NHWC/NCHW are not affected; the data types of the two inputs are inconsistent (for example, x2 is bfloat16 while x1 is float16); or other parameter-level violations.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>The input and output do not meet the requirements in the preceding parameter description or Constraints, for example, a dimension in the shape is greater than the maximum INT32 value 2147483647, or the shape/data type relationships do not meet the Constraints.</td>
+      <td>The input and output do not meet the requirements in the preceding parameter description or Constraints, for example, a dimension in the shape is greater than the maximum INT32 value 2147483647, or the shape relationships do not meet the Constraints. Out-of-domain data types, format violations, and data-type consistency checks are rejected with 161002 at the aclnn entry; when not intercepted at the aclnn entry, the tiling check reports 561002 as a fallback.</td>
     </tr>
   </tbody></table>
 
@@ -289,6 +289,14 @@ aclnnStatus aclnnAddRmsNormCast(
 
 - Deterministic computation:
   - aclnnAddRmsNormCast defaults to a deterministic implementation.
+
+- Format check description:
+  <!-- npu="950" id7 -->
+  - <term>Ascend 950PR&950DT products</term>: When the data format layout differs from ND (such as FRACTAL_NZ), the aclnn entry rejects it with 161002; contiguous-layout formats such as NHWC/NCHW are not affected.
+  <!-- end id7 -->
+  <!-- npu="A3,910b" id8 -->
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: The operator config is marked FormatAgnostic, and the aclnn entry rejection behavior for non-ND formats may differ from that of the <term>Ascend 950PR&950DT products</term>.
+  <!-- end id8 -->
 
 ## Example
 

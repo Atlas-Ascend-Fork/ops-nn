@@ -220,12 +220,12 @@ aclnnStatus aclnnAddRmsNormCast(
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
-      <td>输入或输出的数据类型不在支持的范围之内。</td>
+      <td>输入或输出的数据类型不在支持的范围之内；数据格式与ND排布不同（如FRACTAL_NZ）时被拒绝，NHWC/NCHW等连续排布格式不受影响；两输入数据类型不一致（如x2为bfloat16而x1为float16）等参数级违例。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入和输出不符合上述参数说明及约束说明内的要求，如shape中某一维大小大于INT32最大值2147483647、shape或数据类型关系不满足约束说明等。</td>
+      <td>输入和输出不符合上述参数说明及约束说明内的要求，如shape中某一维大小大于INT32最大值2147483647、shape关系不满足约束说明等。数据类型域外、格式违例与数据类型一致性校验在aclnn入口以161002拒绝，未经aclnn入口先行拦截时由tiling校验兜底报561002。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>
@@ -298,6 +298,14 @@ aclnnStatus aclnnAddRmsNormCast(
 
 - 确定性计算：
   - aclnnAddRmsNormCast默认确定性实现。
+
+- 格式校验说明：
+  <!-- npu="950" id11 -->
+  - <term>Ascend 950PR&950DT系列产品</term>：数据格式与ND排布不同（如FRACTAL_NZ）时aclnn入口以161002拒绝，NHWC/NCHW等连续排布格式不受影响。
+  <!-- end id11 -->
+  <!-- npu="A3,910b" id12 -->
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：算子配置按FormatAgnostic标注，非ND格式在aclnn入口的拒绝行为与<term>Ascend 950PR&950DT系列产品</term>可能不同。
+  <!-- end id12 -->
 
 ## 调用示例
 
