@@ -285,8 +285,8 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>当biasG为true时，gradBias是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="12">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="12">161002</td>
+      <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="13">161002</td>
       <td>gradOut、input、mean、invstd、weight、sumDy、sumDyXmu、gradWeight、gradBias的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -303,6 +303,9 @@ aclnnStatus aclnnBatchNormReduceBackward(
     </tr>
     <tr>
       <td>gradOut和input数据格式不一致。</td>
+    </tr>
+    <tr>
+      <td>gradOut和input的shape不一致。</td>
     </tr>
     <tr>
       <td>gradOut或input的维度大于8维。</td>

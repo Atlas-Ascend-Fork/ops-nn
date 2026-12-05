@@ -960,3 +960,171 @@ TEST_F(l2BnBackwardReduceTest, case_bn_backward_recude_empty_mid_dim_fill_zero)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACL_SUCCESS);
 }
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_shape_ne_input_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto gradOutDesc = TensorDesc({2, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_shape_not_broadcastable_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto gradOutDesc = TensorDesc({2, 3, 2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 5, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_empty_input_not_empty_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto gradOutDesc = TensorDesc({0, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_shape_ne_input_non_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+    auto gradOutDesc = TensorDesc({2, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_shape_not_broadcastable_non_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+    auto gradOutDesc = TensorDesc({2, 3, 2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 5, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_INNER_NULLPTR);
+}
+
+TEST_F(l2BnBackwardReduceTest, case_bn_backward_reduce_gradout_empty_input_not_empty_non_regbase)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_2201);
+    auto gradOutDesc = TensorDesc({0, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+    auto inputDesc = TensorDesc({2, 3, 1, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-8.0, 8.0);
+
+    auto meanDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{-2, 2, 1});
+    auto invstdDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{0.125, 0.1, 0.3});
+    auto weightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND).Value(vector<float>{3, 3, 3});
+
+    bool inputG = true;
+    bool weightG = true;
+    bool biasG = true;
+
+    auto sumDyDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto sumDyXmuDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradWeightDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gradBiasDesc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnBatchNormReduceBackward,
+                        INPUT(gradOutDesc, inputDesc, meanDesc, invstdDesc, weightDesc, inputG, weightG, biasG),
+                        OUTPUT(sumDyDesc, sumDyXmuDesc, gradWeightDesc, gradBiasDesc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
