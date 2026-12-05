@@ -248,6 +248,16 @@ ge::graphStatus BatchNormGradInferTiling::DoOpTilingForStage1()
     // mean rstd gamma各占128字节，共512字节
     // 总共7KB
     constexpr uint64_t extraUbSize = 7 * 1024 + 512;
+    // ubSize不大于extraUbSize时无符号减法会回绕出巨大buffer尺寸；binaryAddBufSize=(ubSize-extraUbSize)除以
+    // TWO*DOUBLE_BUFFER，剩余UB需保证其不小于两个对齐块的最小二分累加工作缓冲
+    OP_CHECK_IF(aicoreParams_.ubSize <= extraUbSize + TWO * DOUBLE_BUFFER * TWO * static_cast<uint64_t>(blockSize_),
+                ReportTilingStageError(
+                    context_->GetNodeName(),
+                    "DoOpTiling: the UB size " + std::to_string(aicoreParams_.ubSize) +
+                        " bytes cannot hold the fixed recompute overhead " + std::to_string(extraUbSize) +
+                        " bytes plus the minimum binary-add buffer; check the SoC platform query and the OPP "
+                        "installation"),
+                return ge::GRAPH_FAILED);
     binaryAddBufSize = (aicoreParams_.ubSize - extraUbSize) / TWO / DOUBLE_BUFFER;
 
     // R0不可全载，核内切R0
@@ -303,8 +313,10 @@ ge::graphStatus BatchNormGradInferTiling::DoOpTilingForStage1()
 
 ge::graphStatus BatchNormGradInferTiling::DoOpTiling()
 {
-    DoOpTilingForStage0();
-    DoOpTilingForStage1();
+    OP_CHECK_IF(DoOpTilingForStage0() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_, "failed to do stage0 tiling."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(DoOpTilingForStage1() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_, "failed to do stage1 tiling."), return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

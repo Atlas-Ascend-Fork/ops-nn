@@ -94,6 +94,19 @@ ge::graphStatus BatchNormGradInferBase::GetPlatformInfo()
     blockSize_ = compileInfo->blockSize;
     vlFp32_ = compileInfo->vlFp32;
     vlFp16_ = vlFp32_ * VL_DOUBLE;
+    OP_CHECK_IF(
+        compileInfo->blockSize <= 0,
+        ReportTilingStageError(context_->GetNodeName(),
+                               "GetPlatformInfo: got an invalid block size " + std::to_string(compileInfo->blockSize) +
+                                   " from the compile info; check the SoC platform query and the OPP installation"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->vlFp32 <= 0,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "GetPlatformInfo: got an invalid fp32 vector register element count " +
+                                           std::to_string(compileInfo->vlFp32) +
+                                           " from the compile info; check the SoC platform query and the OPP "
+                                           "installation"),
+                return ge::GRAPH_FAILED);
 
     opName_ = context_->GetNodeName();
     auto platformInfo = context_->GetPlatformInfo();
@@ -103,7 +116,35 @@ ge::graphStatus BatchNormGradInferBase::GetPlatformInfo()
         uint64_t ubSizePlatForm;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
         aicoreParams_.ubSize = ubSizePlatForm;
+        OP_CHECK_IF(aicoreParams_.numBlocks == 0,
+                    ReportTilingStageError(context_->GetNodeName(),
+                                           "GetPlatformInfo: got an invalid core num " +
+                                               std::to_string(aicoreParams_.numBlocks) +
+                                               " from the platform info; check the SoC platform query and the OPP "
+                                               "installation"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            aicoreParams_.ubSize == 0,
+            ReportTilingStageError(context_->GetNodeName(),
+                                   "GetPlatformInfo: got an invalid UB size " + std::to_string(aicoreParams_.ubSize) +
+                                       " from the platform info; check the SoC platform query and the OPP "
+                                       "installation"),
+            return ge::GRAPH_FAILED);
     } else {
+        OP_CHECK_IF(
+            compileInfo->coreNum <= 0,
+            ReportTilingStageError(context_->GetNodeName(),
+                                   "GetPlatformInfo: got an invalid core num " + std::to_string(compileInfo->coreNum) +
+                                       " from the compile info; check the SoC platform query and the OPP "
+                                       "installation"),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            compileInfo->ubSize <= 0,
+            ReportTilingStageError(context_->GetNodeName(),
+                                   "GetPlatformInfo: got an invalid UB size " + std::to_string(compileInfo->ubSize) +
+                                       " from the compile info; check the SoC platform query and the OPP "
+                                       "installation"),
+            return ge::GRAPH_FAILED);
         aicoreParams_.numBlocks = compileInfo->coreNum;
         aicoreParams_.ubSize = compileInfo->ubSize;
     }

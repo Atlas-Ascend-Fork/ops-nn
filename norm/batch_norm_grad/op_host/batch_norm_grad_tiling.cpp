@@ -62,11 +62,38 @@ ge::graphStatus BatchNormGradTilingBase::GetPlatformInfo()
                 return ge::GRAPH_FAILED);
     blockSize = static_cast<uint64_t>(compileInfo->blockSize);
     vlFp32 = static_cast<uint64_t>(compileInfo->vlFp32);
+    OP_CHECK_IF(
+        compileInfo->blockSize <= 0,
+        ReportTilingStageError(context_->GetNodeName(),
+                               "GetPlatformInfo: got an invalid block size " + std::to_string(compileInfo->blockSize) +
+                                   " from the compile info; check the SoC platform query and the OPP installation"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(compileInfo->vlFp32 <= 0,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "GetPlatformInfo: got an invalid fp32 vector register element count " +
+                                           std::to_string(compileInfo->vlFp32) +
+                                           " from the compile info; check the SoC platform query and the OPP "
+                                           "installation"),
+                return ge::GRAPH_FAILED);
     auto platformInfoPtr = context_->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
         OP_LOGD(context_, "Entering into get core num from compile info.");
         coreNum = static_cast<int32_t>(compileInfo->coreNum);
         ubSize = static_cast<int64_t>(compileInfo->ubSize);
+        OP_CHECK_IF(
+            compileInfo->coreNum <= 0,
+            ReportTilingStageError(context_->GetNodeName(),
+                                   "GetPlatformInfo: got an invalid core num " + std::to_string(compileInfo->coreNum) +
+                                       " from the compile info; check the SoC platform query and the OPP "
+                                       "installation"),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            compileInfo->ubSize <= 0,
+            ReportTilingStageError(context_->GetNodeName(),
+                                   "GetPlatformInfo: got an invalid UB size " + std::to_string(compileInfo->ubSize) +
+                                       " from the compile info; check the SoC platform query and the OPP "
+                                       "installation"),
+            return ge::GRAPH_FAILED);
     } else {
         OP_LOGD(context_, "Entering into get core num from platform.");
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
@@ -74,6 +101,18 @@ ge::graphStatus BatchNormGradTilingBase::GetPlatformInfo()
         uint64_t ubSizeTemp = 0;
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizeTemp);
         ubSize = static_cast<int64_t>(ubSizeTemp);
+        OP_CHECK_IF(coreNum == 0,
+                    ReportTilingStageError(context_->GetNodeName(),
+                                           "GetPlatformInfo: got an invalid core num " + std::to_string(coreNum) +
+                                               " from the platform info; check the SoC platform query and the OPP "
+                                               "installation"),
+                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(ubSize == 0,
+                    ReportTilingStageError(context_->GetNodeName(),
+                                           "GetPlatformInfo: got an invalid UB size " + std::to_string(ubSize) +
+                                               " from the platform info; check the SoC platform query and the OPP "
+                                               "installation"),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -641,6 +680,14 @@ bool BatchNormGradRARRecomputeTilingBase::IsCapable()
     // mean rstd gamma各占128字节，共512字节
     // 总共7KB
     constexpr uint64_t extraUbSize = 7 * 1024 + 512;
+    // ubSize不大于extraUbSize时无符号减法会回绕出巨大buffer尺寸；binaryAddBufSize=(ubSize-extraUbSize)除以
+    // TWO*DOUBLE_BUFFER，剩余UB需保证其不小于两个对齐块的最小二分累加工作缓冲
+    if (ubSize <= extraUbSize + TWO * DOUBLE_BUFFER * TWO * blockSize) {
+        OP_LOGD(context_,
+                "shape: %ld_%ld_%ld ub: %lu smaller than the recompute template needs, not recompute template", r0Dim,
+                aDim, r1Dim, ubSize);
+        return false;
+    }
     binaryAddBufSize = (ubSize - extraUbSize) / TWO / DOUBLE_BUFFER;
 
     // R0不可全载，核内切R0
@@ -1067,6 +1114,19 @@ ge::graphStatus TilingPrepareForBatchNormGrad(gert::TilingParseContext* context)
 
     compileInfo->blockSize = Ops::Base::GetUbBlockSize(context);
     compileInfo->vlFp32 = Ops::Base::GetVRegSize(context) / sizeof(float);
+    OP_CHECK_IF(
+        compileInfo->blockSize <= 0,
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: got an invalid block size " + std::to_string(compileInfo->blockSize) +
+                                   " from the platform info; check the SoC platform query and the OPP installation"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        compileInfo->vlFp32 <= 0,
+        ReportTilingStageError(context->GetNodeName(),
+                               "TilingPrepare: got an invalid fp32 vector register element count " +
+                                   std::to_string(compileInfo->vlFp32) +
+                                   " from the platform info; check the SoC platform query and the OPP installation"),
+        return ge::GRAPH_FAILED);
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();

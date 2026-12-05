@@ -74,9 +74,9 @@ private:
 
 ge::graphStatus BatchNormGradInferChannelLastTiling::DoOpTiling()
 {
-    DoOpTilingForStage0();
-    DoOpTilingForStage1();
-    return ge::GRAPH_SUCCESS;
+    OP_CHECK_IF(DoOpTilingForStage0() != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context_, "failed to do channel last stage0 tiling."), return ge::GRAPH_FAILED);
+    return DoOpTilingForStage1();
 }
 
 ge::graphStatus BatchNormGradInferChannelLastTiling::DoOpTilingForStage0()

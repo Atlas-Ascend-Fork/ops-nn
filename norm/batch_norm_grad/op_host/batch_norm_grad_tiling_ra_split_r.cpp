@@ -62,11 +62,19 @@ bool BatchNormGradTilingRASplitR::IsCapable()
 ge::graphStatus BatchNormGradTilingRASplitR::DoOpTiling()
 {
     dyTypeSize_ = ge::GetSizeByDataType(dyDtype);
+    uint32_t vRegSize = Ops::Base::GetVRegSize(context_);
+    OP_CHECK_IF(
+        vRegSize == 0,
+        ReportTilingStageError(
+            context_->GetNodeName(),
+            "DoOpTiling: got a zero vector register size from the platform query; check the SoC platform query and "
+            "the OPP installation"),
+        return ge::GRAPH_FAILED);
     int64_t blockFactor = Ops::Base::CeilDiv(r1Dim, static_cast<int64_t>(coreNum));
     blockFactor_ = std::max(R_LOOP_FACTOR, blockFactor);
     usedCoreNum_ = Ops::Base::CeilDiv(r1Dim, blockFactor_);
     tailBlockFactor_ = (r1Dim % blockFactor_ == 0) ? blockFactor_ : r1Dim % blockFactor_;
-    aFactor_ = std::min(Ops::Base::GetVRegSize(context_) / dyTypeSize_, aDim);
+    aFactor_ = std::min(static_cast<int64_t>(vRegSize) / dyTypeSize_, aDim);
     aFactorAlign_ = Ops::Base::CeilAlign(aFactor_, static_cast<int64_t>(blockSize / dyTypeSize_));
     aLoopTimes_ = Ops::Base::CeilDiv(aDim, aFactorAlign_);
     aFactorTail_ = (aDim % aFactorAlign_ == 0) ? aFactorAlign_ : aDim % aFactorAlign_;
