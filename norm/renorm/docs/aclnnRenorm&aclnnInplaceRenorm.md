@@ -48,6 +48,10 @@
   \right.
   $$
 
+  <!-- npu="950" id9 -->
+  对于<term>Ascend 950PR&950DT系列产品</term>，当`maxNorm`为0时，输出元素均为0，包括输入含`NaN`的情况。
+  <!-- end id9 -->
+
 - 举例：
 
   ```text

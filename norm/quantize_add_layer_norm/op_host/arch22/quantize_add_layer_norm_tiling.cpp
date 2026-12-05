@@ -164,7 +164,10 @@ static ge::graphStatus Tiling4QuantizeAddLayerNorm(gert::TilingContext* context)
 
     QuantizeAddLayerNormTilingData tiling;
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    auto dataType = context->GetInputDesc(0)->GetDataType();
+    const auto* x1Desc = context->GetInputDesc(0);
+    OP_CHECK_IF(x1Desc == nullptr, ReportTilingStageError("QuantizeAddLayerNorm", "the x1 input description is null"),
+                return ge::GRAPH_FAILED);
+    auto dataType = x1Desc->GetDataType();
     auto dataTypeSize = GetSizeByDataType(dataType);
     OP_LOGD("QuantizeAddLayerNorm", "dataTypeSize: %d", dataTypeSize);
 
@@ -176,12 +179,15 @@ static ge::graphStatus Tiling4QuantizeAddLayerNorm(gert::TilingContext* context)
     OP_CHECK_IF(!res, OP_LOGE_WITHOUT_REPORT("QuantizeAddLayerNorm", "GetAndSetAttrs Failed"), return ge::GRAPH_FAILED);
 
     auto maxCoreNum = ascendcPlatform.GetCoreNumAiv();
+    const auto* x1Shape = context->GetInputShape(0);
+    OP_CHECK_IF(x1Shape == nullptr, ReportTilingStageError("QuantizeAddLayerNorm", "the x1 input shape is null"),
+                return ge::GRAPH_FAILED);
+    const auto& storageShape = x1Shape->GetStorageShape();
     int32_t numRow = 1;
-    for (size_t i = 0; i < context->GetInputShape(0)->GetStorageShape().GetDimNum() - 1; i++) {
-        numRow *= context->GetInputShape(0)->GetStorageShape().GetDim(i);
+    for (size_t i = 0; i < storageShape.GetDimNum() - 1; i++) {
+        numRow *= storageShape.GetDim(i);
     }
-    int32_t numCol = context->GetInputShape(0)->GetStorageShape().GetDim(
-        context->GetInputShape(0)->GetStorageShape().GetDimNum() - 1);
+    int32_t numCol = storageShape.GetDim(storageShape.GetDimNum() - 1);
 
     uint64_t ubSize = -1;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
