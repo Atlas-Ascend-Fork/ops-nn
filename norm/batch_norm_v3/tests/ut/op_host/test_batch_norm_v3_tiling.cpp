@@ -119,8 +119,14 @@ struct BatchNormV3InferLastChannelTilingDataForTest {
 static void RunBatchNormV3InferTilingForTest(
     gert::StorageShape& x_shape, ge::Format format, int64_t channel, uint64_t expectedTilingKey,
     BatchNormV3InferTilingDataForTest* inferTilingData = nullptr,
-    BatchNormV3InferLastChannelTilingDataForTest* lastChannelTilingData = nullptr)
+    BatchNormV3InferLastChannelTilingDataForTest* lastChannelTilingData = nullptr, ge::DataType xDtype = ge::DT_FLOAT,
+    bool expectTilingFailure = false, ge::DataType yDtype = ge::DT_UNDEFINED, ge::DataType saveDtype = ge::DT_FLOAT,
+    int64_t saveDim = -1, const char* expectedErrId = nullptr)
 {
+    // yDtype 未显式指定时跟随 xDtype（合法组合中 y 与 x 同 dtype）
+    if (yDtype == ge::DT_UNDEFINED) {
+        yDtype = xDtype;
+    }
     gert::StorageShape gamma_shape = {{channel}, {channel}};
     gert::StorageShape beta_shape = {{channel}, {channel}};
     gert::StorageShape mean_shape = {{channel}, {channel}};
@@ -128,8 +134,9 @@ static void RunBatchNormV3InferTilingForTest(
     gert::StorageShape y_shape = x_shape;
     gert::StorageShape outmean_shape = {{channel}, {channel}};
     gert::StorageShape outvariance_shape = {{channel}, {channel}};
-    gert::StorageShape batchmean_shape = {{channel}, {channel}};
-    gert::StorageShape batchrstd_shape = {{channel}, {channel}};
+    const int64_t saveLen = (saveDim < 0) ? channel : saveDim;
+    gert::StorageShape batchmean_shape = {{saveLen}, {saveLen}};
+    gert::StorageShape batchrstd_shape = {{saveLen}, {saveLen}};
 
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -186,16 +193,16 @@ static void RunBatchNormV3InferTilingForTest(
                       .OutputShapes({&y_shape, &outmean_shape, &outvariance_shape, &batchmean_shape, &batchrstd_shape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, ge::DT_FLOAT, format, format)
+                      .NodeInputTd(0, xDtype, format, format)
                       .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, format, format)
+                      .NodeOutputTd(0, yDtype, format, format)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, saveDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, saveDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
                                   {"momentum", Ops::NN::AnyValue::CreateFrom<float>(0.1)},
                                   {"is_training", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
@@ -210,6 +217,26 @@ static void RunBatchNormV3InferTilingForTest(
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
+    if (expectTilingFailure) {
+        auto& errManager = ErrorManager::GetInstance();
+        EXPECT_EQ(errManager.Init(), 0);
+        (void)errManager.GetRawErrorMessages();
+        EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+        if (expectedErrId != nullptr) {
+            // 上报恰好一次：内层已用具体参数错误码（如 EZ0019）正式上报，外层（CheckOutputValid/
+            // GetShapeAttrsInfo）只记日志，不应再重复上报内部错误码 EZ9999 掩盖真实参数错误
+            const auto errors = errManager.GetRawErrorMessages();
+            size_t hitCnt = 0;
+            for (const auto& error : errors) {
+                EXPECT_NE(error.error_id, "EZ9999");
+                if (error.error_id == expectedErrId) {
+                    hitCnt++;
+                }
+            }
+            EXPECT_EQ(hitCnt, 1U);
+        }
+        return;
+    }
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     ASSERT_EQ(tiling_context->GetTilingKey(), expectedTilingKey);
     if (inferTilingData != nullptr) {
@@ -231,7 +258,8 @@ static void RunBatchNormV3InferTilingForTest(
 // ubSize 可配，便于构造 UB 不足的降级场景；expectTilingFailure 为 true 时只断言 tiling 失败。
 static void RunBatchNormV3TrainingTilingForTest(gert::StorageShape& x_shape, ge::Format format, int64_t channel,
                                                 uint64_t expectedTilingKey, int64_t ubSize = 245760,
-                                                bool expectTilingFailure = false)
+                                                bool expectTilingFailure = false, ge::DataType xDtype = ge::DT_FLOAT,
+                                                ge::DataType saveDtype = ge::DT_FLOAT)
 {
     gert::StorageShape gamma_shape = {{channel}, {channel}};
     gert::StorageShape beta_shape = {{channel}, {channel}};
@@ -299,16 +327,16 @@ static void RunBatchNormV3TrainingTilingForTest(gert::StorageShape& x_shape, ge:
                       .OutputShapes({&y_shape, &outmean_shape, &outvariance_shape, &batchmean_shape, &batchrstd_shape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, ge::DT_FLOAT, format, format)
+                      .NodeInputTd(0, xDtype, format, format)
                       .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, format, format)
+                      .NodeOutputTd(0, xDtype, format, format)
                       .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, saveDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, saveDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-05)},
                                   {"momentum", Ops::NN::AnyValue::CreateFrom<float>(0.1)},
                                   {"is_training", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
@@ -4755,6 +4783,78 @@ TEST_F(BatchNormV3Tiling, batch_norm_v3_welford_parallel_n_below_vl)
 {
     gert::StorageShape xShape = {{256, 512, 8}, {256, 512, 8}};
     RunBatchNormV3TrainingTilingForTest(xShape, ge::FORMAT_ND, 512, 0, 2752, true);
+}
+
+// is_training=false 时基类在让出模板链前完成输入校验（历史版本跳过点位于函数开头，
+// 推理输入绕过校验静默产出 TilingKey，非法 dtype 输入由 infer 模板无校验放行）。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_invalid_dtype_rejected)
+{
+    gert::StorageShape ndShape = {{1, 8, 1, 128}, {1, 8, 1, 128}};
+    RunBatchNormV3InferTilingForTest(ndShape, ge::FORMAT_ND, 8, 0, nullptr, nullptr, ge::DT_INT32, true, ge::DT_INT32,
+                                     ge::DT_FLOAT, -1, "EZ0019");
+}
+
+// weight 长度（8）与 x 的 channel 维（7）失配必须拒绝：kernel 侧按 channel 个元素拷贝
+// 参数张量（DataCopyPad blockLen = channel * sizeof(T)），失配会越界读相邻内存。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_weight_mismatch_rejected)
+{
+    gert::StorageShape ndShape = {{1, 7, 1, 128}, {1, 7, 1, 128}};
+    RunBatchNormV3InferTilingForTest(ndShape, ge::FORMAT_ND, 8, 0, nullptr, nullptr, ge::DT_FLOAT, true);
+}
+
+// 推理 last_channel 模板（NHWC 路径）同样经由基类校验链拦截。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_last_channel_invalid_dtype_rejected)
+{
+    gert::StorageShape nhwcShape = {{4, 2, 2, 9}, {4, 2, 2, 9}};
+    RunBatchNormV3InferTilingForTest(nhwcShape, ge::FORMAT_NHWC, 9, 0, nullptr, nullptr, ge::DT_INT32, true);
+}
+
+// 输出 dtype 失配（y int32、x fp32）：CheckOutputDtypeValid 拒绝；此前覆写模板路径
+// 无任何输出校验，该失配同样静默通过。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_output_dtype_mismatch_rejected)
+{
+    gert::StorageShape ndShape = {{1, 8, 1, 128}, {1, 8, 1, 128}};
+    RunBatchNormV3InferTilingForTest(ndShape, ge::FORMAT_ND, 8, 0, nullptr, nullptr, ge::DT_FLOAT, true, ge::DT_INT32,
+                                     ge::DT_FLOAT, -1, "EZ0019");
+}
+
+// 合法混合 dtype（x fp16 + weight/bias/running_mean/running_var fp32，ops-info 注册组合，
+// y 与 x 同 dtype）必须放行，防止校验前移引入误拒。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_mixed_dtype_weight_fp32_pass)
+{
+    gert::StorageShape ndShape = {{1, 8, 1, 128}, {1, 8, 1, 128}};
+    RunBatchNormV3InferTilingForTest(ndShape, ge::FORMAT_ND, 8, 910000, nullptr, nullptr, ge::DT_FLOAT16, false);
+}
+
+// 训练域 dtype 拒绝为既有行为回归（链条前部训练模板的基类校验在 master 上即生效）。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_training_invalid_dtype_rejected)
+{
+    gert::StorageShape xShape = {{2, 64, 8, 8}, {2, 64, 8, 8}};
+    RunBatchNormV3TrainingTilingForTest(xShape, ge::FORMAT_ND, 64, 0, 245760, true, ge::DT_INT32);
+}
+
+// welford 覆写模板自身不校验输入，拦截依赖链条前部训练模板的基类校验；本用例为该
+// 链式依赖的回归保护（master 上同样通过）。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_welford_invalid_dtype_rejected)
+{
+    gert::StorageShape xShape = {{2048, 32, 16}, {2048, 32, 16}};
+    RunBatchNormV3TrainingTilingForTest(xShape, ge::FORMAT_ND, 32, 0, 245760, true, ge::DT_INT32);
+}
+
+// 推理时 save_mean/save_rstd 为无用输出（kernel 不写、aclnn 入口同口径仅 training 时
+// 校验）：dtype 与 shape 均不参与校验，任意声明应放行。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_infer_save_outputs_relaxed_pass)
+{
+    gert::StorageShape ndShape = {{1, 8, 1, 128}, {1, 8, 1, 128}};
+    RunBatchNormV3InferTilingForTest(ndShape, ge::FORMAT_ND, 8, 910000, nullptr, nullptr, ge::DT_FLOAT, false,
+                                     ge::DT_FLOAT, ge::DT_FLOAT16, 16);
+}
+
+// 训练时 save_mean/save_rstd 由 kernel 写出（tiling 数据依赖 fp32），dtype 失配仍须拒绝。
+TEST_F(BatchNormV3Tiling, batch_norm_v3_training_save_dtype_rejected)
+{
+    gert::StorageShape xShape = {{2, 64, 8, 8}, {2, 64, 8, 8}};
+    RunBatchNormV3TrainingTilingForTest(xShape, ge::FORMAT_ND, 64, 0, 245760, true, ge::DT_FLOAT, ge::DT_FLOAT16);
 }
 
 // Expose the real protected platform query without entering template selection.

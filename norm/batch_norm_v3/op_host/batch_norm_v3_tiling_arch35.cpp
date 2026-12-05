@@ -108,11 +108,7 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::GetShapeAttrsInfo()
     const float* momentumPtr = attrs->GetFloat(1);
     momentum = (momentumPtr == nullptr) ? DEFAULT_MOMENTUM : *momentumPtr;
     const bool* isTrainingPtr = attrs->GetBool(2);
-    bool isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
-    if (!isTraining) {
-        OP_LOGI(context_, "This node not support infer.");
-        return ge::GRAPH_PARAM_INVALID;
-    }
+    isTraining = (isTrainingPtr == nullptr) ? true : *isTrainingPtr;
 
     // 获取输入shape
     auto xShape = context_->GetInputShape(0);
@@ -195,8 +191,19 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::GetShapeAttrsInfo()
     }
 
     if (CheckOutputValid() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_->GetNodeName(), "Not supported output info.");
+        // CheckOutputValid 内层（CheckOutputDtypeValid/CheckOutputShapeValid）已正式上报，
+        // 外层仅日志透传，避免对同一错误重复上报内部错误码
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Not supported output info.");
         return ge::GRAPH_FAILED;
+    }
+
+    // is_training=false 的跳过点：训练模板让出模板链（GRAPH_PARAM_INVALID 仅为链式跳过语义）前
+    // 先完成输入与输出校验，覆写 GetShapeAttrsInfo 的推理模板即可复用基类完整校验链。
+    // 该跳过点必须位于 CheckInputValid/CheckOutputValid 之后：若挪回函数开头，推理输入将绕过
+    // 全部校验（历史盲区根源——非法 dtype/参数长度失配输入静默产出 TilingKey 并越界读）。
+    if (!isTraining) {
+        OP_LOGI(context_, "This node not support infer.");
+        return ge::GRAPH_PARAM_INVALID;
     }
 
     return ge::GRAPH_SUCCESS;
@@ -311,12 +318,14 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::CheckInputValid()
 ge::graphStatus BatchNormV3RegbaseTilingBase::CheckOutputValid()
 {
     if (CheckOutputDtypeValid() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_->GetNodeName(), "Not supported output datatype info.");
+        // 内层 CheckOutputDtypeValid 已用 OP_LOGE_FOR_INVALID_DTYPE 正式上报，外层仅日志透传
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Not supported output datatype info.");
         return ge::GRAPH_FAILED;
     }
 
     if (CheckOutputShapeValid() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context_->GetNodeName(), "Not supported output shape info.");
+        // 内层 CheckOutputShapeValid 已用 OP_LOGE_FOR_INVALID_SHAPEDIM 等正式上报，外层仅日志透传
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Not supported output shape info.");
         return ge::GRAPH_FAILED;
     }
 
@@ -354,7 +363,13 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::CheckOutputDtypeValid()
             return ge::GRAPH_FAILED);
     }
 
-    // Step3：校验输出saveMean/saveRstd参数类型是否是float32
+    // Step3：校验输出saveMean/saveRstd参数类型是否是float32。
+    // 推理（is_training=false）时 save_mean/save_rstd 为无用输出：推理 kernel 不写
+    // （batch_norm_v3_infer*.h 的 Init 仅有 y 一个输出），aclnn 入口同口径（saveMean/
+    // saveInvstd 的 dtype/shape 仅 training 时校验），此处跳过以免对无用输出误拒。
+    if (!isTraining) {
+        return ge::GRAPH_SUCCESS;
+    }
     static const std::vector<std::string> saveOutputNames = {"", "", "", "save_mean", "save_rstd"};
     for (int64_t i = DIM_3; i < (DIM_3 + SAVE_PARAM_NUM); i++) {
         auto outputDesc = context_->GetOutputDesc(i);
@@ -408,8 +423,10 @@ ge::graphStatus BatchNormV3RegbaseTilingBase::CheckOutputShapeValid()
     }
     OP_LOGI(context_->GetNodeName(), "CheckXYShapeValid success.");
 
-    // Step2：校验其他输出的shape
-    for (int64_t i = 1; i < OUTPUT_NUM; i++) {
+    // Step2：校验其他输出的shape（推理时 save_mean/save_rstd 为无用输出，跳过，
+    // 口径说明见 CheckOutputDtypeValid 的 Step3 注释）
+    const int64_t checkedOutputNum = isTraining ? OUTPUT_NUM : (OUTPUT_NUM - SAVE_PARAM_NUM);
+    for (int64_t i = 1; i < checkedOutputNum; i++) {
         if (CheckOneOutputShape(i) != ge::GRAPH_SUCCESS) {
             return ge::GRAPH_FAILED;
         }

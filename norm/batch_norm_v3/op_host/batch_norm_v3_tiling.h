@@ -447,6 +447,7 @@ protected:
     ge::DataType dataType;
     ge::DataType weightDataType;
     ge::Format format;
+    bool isTraining = true;
     NpuArch arch = Ops::Base::DAV_3510;
 };
 } // namespace optiling
