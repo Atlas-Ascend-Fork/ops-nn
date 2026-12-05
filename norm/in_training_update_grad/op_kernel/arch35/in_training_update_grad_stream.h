@@ -20,9 +20,9 @@
  *   2) 行块路径 (dBatch == 0): 单个 D 切片放不进 UB 时, 在切片内按 streamTileRows 行分块复制。
  *
  * 并行: 任务按 (group, D 分片) 展开。groupNum < AIV 核数时把 D 再切成 dSplits 份,
- * 每核算一份 partial (gamma/beta 的 Kahan 和与补偿) 写 workspace, SyncAll 后由该 group 的
- * head 核按同样的 Kahan 规则合并 dSplits 份 partial 再写输出(同 batch_norm_ext2 block_split_r
- * 的跨核归约写法)。dSplits == 1 时行为与旧实现逐位一致(不落 workspace, 直接写输出)。
+ * 每核算一份 partial (gamma/beta 的和与补偿) 写 workspace, SyncAll 后由该 group 的
+ * head 核合并 dSplits 份 partial 再写输出。FP32 gamma/beta 使用 TwoSum 并在最终写回前结算补偿；
+ * FP16 gamma/beta 保留 Kahan。dSplits == 1 时不落 workspace，直接写输出。
  */
 #ifndef IN_TRAINING_UPDATE_GRAD_STREAM_H_
 #define IN_TRAINING_UPDATE_GRAD_STREAM_H_
@@ -180,6 +180,12 @@ private:
         ZeroC0(cBetaAddr, numC0_);
 
         AccumulateRange(spatialBase, dStart, dEnd, meanAddr, rstdAddr, gammaAddr, betaAddr, cGammaAddr, cBetaAddr);
+        if constexpr (IsSameType<T_DY, float>::value) {
+            if (dSplits_ == 1) {
+                FinalizeCompensatedC0(gammaAddr, cGammaAddr, numC0_);
+                FinalizeCompensatedC0(betaAddr, cBetaAddr, numC0_);
+            }
+        }
 
         varQueue_.FreeTensor(varLocal);
         meanQueue_.FreeTensor(meanLocal);
@@ -350,11 +356,17 @@ private:
             wspQueue_.EnQue(wsp);
             wsp = wspQueue_.template DeQue<float>();
             __local_mem__ float* wspAddr = (__local_mem__ float*)wsp.GetPhyAddr();
-            KahanAddPartialC0(gSum, gComp, wspAddr, wspAddr + c0Aligned_, numC0_, s == 0);
-            KahanAddPartialC0(bSum, bComp, wspAddr + 2 * c0Aligned_, wspAddr + 3 * c0Aligned_, numC0_, s == 0);
+            KahanAddPartialC0<IsSameType<T_DY, float>::value>(gSum, gComp, wspAddr, wspAddr + c0Aligned_, numC0_,
+                                                              s == 0);
+            KahanAddPartialC0<IsSameType<T_DY, float>::value>(bSum, bComp, wspAddr + 2 * c0Aligned_,
+                                                              wspAddr + 3 * c0Aligned_, numC0_, s == 0);
             wspQueue_.FreeTensor(wsp);
         }
 
+        if constexpr (IsSameType<T_DY, float>::value) {
+            FinalizeCompensatedC0(gSum, gComp, numC0_);
+            FinalizeCompensatedC0(bSum, bComp, numC0_);
+        }
         gammaOutQueue_.EnQue(gammaOut);
         betaOutQueue_.EnQue(betaOut);
         gammaCompQueue_.EnQue(gammaComp);

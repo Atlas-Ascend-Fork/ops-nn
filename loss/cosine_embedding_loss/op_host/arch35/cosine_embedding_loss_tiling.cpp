@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "error_util.h"
+#include "graph/types.h"
 #include "graph/utils/type_utils.h"
 #include "log/log.h"
 #include "tiling/platform/platform_ascendc.h"
@@ -187,6 +188,16 @@ ge::graphStatus CheckSupportedDtype(gert::TilingContext* context, const char* na
     return ge::GRAPH_SUCCESS;
 }
 
+ge::graphStatus CheckStorageFormat(gert::TilingContext* context, const char* name, ge::Format storageFormat)
+{
+    const auto format = static_cast<ge::Format>(ge::GetPrimaryFormat(storageFormat));
+    OP_CHECK_IF(format != ge::FORMAT_ND,
+                OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), name,
+                                           ge::TypeUtils::FormatToSerialString(format).c_str(), "ND"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 bool ConfigureLongFeaturePath(CosineEmbeddingLossTilingData& tiling, ge::DataType dtype, int64_t availableCoreNum,
                               uint64_t ubSize)
 {
@@ -281,6 +292,11 @@ static ge::graphStatus TilingForCosineEmbeddingLoss(gert::TilingContext* context
     OP_CHECK_NULL_WITH_CONTEXT(context, x2Desc);
     auto targetDesc = context->GetInputDesc(INPUT_TARGET);
     OP_CHECK_NULL_WITH_CONTEXT(context, targetDesc);
+    if (CheckStorageFormat(context, "x1", x1Desc->GetStorageFormat()) != ge::GRAPH_SUCCESS ||
+        CheckStorageFormat(context, "x2", x2Desc->GetStorageFormat()) != ge::GRAPH_SUCCESS ||
+        CheckStorageFormat(context, "target", targetDesc->GetStorageFormat()) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     auto x1Shape = context->GetInputShape(INPUT_X1);
     OP_CHECK_NULL_WITH_CONTEXT(context, x1Shape);
     auto x2Shape = context->GetInputShape(INPUT_X2);

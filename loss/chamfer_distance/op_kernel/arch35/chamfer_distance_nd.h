@@ -890,6 +890,10 @@ __aicore__ inline void ChamferDistanceND<T>::RunDirectionLegacy(const GlobalTens
             outDist.SetValue(k, ScalarFromFloat<T>(bestBuf.GetValue(k)));
             outIdx.SetValue(k, bestIdxBuf.GetValue(k));
         }
+        // VECOUT handles vector dependencies. The output buffers above were written by the scalar pipe.
+        event_t eventSToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE3));
+        AscendC::SetFlag<HardEvent::S_MTE3>(eventSToMte3);
+        AscendC::WaitFlag<HardEvent::S_MTE3>(eventSToMte3);
         outDistQue_.template EnQue<T>(outDist);
         outIdxQue_.template EnQue<int32_t>(outIdx);
         FlushOut(distGm, idxGm, task, tileLen);

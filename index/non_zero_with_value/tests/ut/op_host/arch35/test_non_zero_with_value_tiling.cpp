@@ -9,6 +9,7 @@
  */
 
 #include <cstdint>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -105,7 +106,13 @@ static void InitPlatForm(fe::PlatFormInfos& platformInfo, map<string, string>& s
     platformInfo.Init();
 }
 
-static ge::graphStatus RunTiling(gert::StorageShape& xShape, bool transpose, int64_t& tilingKeyOut)
+struct QuickDivParams {
+    int64_t quickDivColK;
+    int64_t quickDivColM;
+};
+
+static ge::graphStatus RunTiling(gert::StorageShape& xShape, bool transpose, int64_t& tilingKeyOut,
+                                 QuickDivParams* quickDiv = nullptr)
 {
     fe::PlatFormInfos platformInfo;
     map<string, string> socInfos;
@@ -168,6 +175,15 @@ static ge::graphStatus RunTiling(gert::StorageShape& xShape, bool transpose, int
 
     auto ret = tilingFunc(tilingContext);
     tilingKeyOut = static_cast<int64_t>(tilingContext->GetTilingKey());
+    if (ret == ge::GRAPH_SUCCESS && quickDiv != nullptr) {
+        const auto* tilingData = tilingContext->GetRawTilingData();
+        if (tilingData->GetDataSize() < sizeof(*quickDiv)) {
+            return ge::GRAPH_FAILED;
+        }
+        // The quick-div parameters are the last two fields in NonZeroWithValueTilingData.
+        const auto* end = static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize();
+        std::memcpy(quickDiv, end - sizeof(*quickDiv), sizeof(*quickDiv));
+    }
     return ret;
 }
 
@@ -187,6 +203,38 @@ TEST_F(NonZeroWithValueTilingTest, general_large_2d)
     int64_t tilingKey = -1;
     EXPECT_EQ(RunTiling(xShape, true, tilingKey), ge::GRAPH_SUCCESS);
     EXPECT_EQ(tilingKey, 1020);
+}
+
+TEST_F(NonZeroWithValueTilingTest, exact_coordinate_quick_division)
+{
+    struct ShapeCase {
+        int64_t rows;
+        uint32_t cols;
+        int64_t shift;
+        int64_t multiplier;
+    };
+    const ShapeCase cases[] = {
+        {2, 1U, 0, 0}, {2, 134217727U, 27, 33}, {2, 1U << 29, 29, 0}, {2, 1073741823U, 30, 5}, {1, INT32_MAX, 31, 3},
+    };
+    for (const auto& testCase : cases) {
+        SCOPED_TRACE(testCase.cols);
+        gert::StorageShape xShape = {{testCase.rows, testCase.cols}, {testCase.rows, testCase.cols}};
+        int64_t tilingKey = -1;
+        QuickDivParams params{};
+        ASSERT_EQ(RunTiling(xShape, true, tilingKey, &params), ge::GRAPH_SUCCESS);
+        ASSERT_EQ(params.quickDivColK, testCase.shift);
+        EXPECT_EQ(params.quickDivColM, testCase.multiplier);
+
+        const uint32_t last = static_cast<uint32_t>(testCase.rows * testCase.cols - 1);
+        const uint32_t rowStart = testCase.rows > 1 ? testCase.cols : 0U;
+        for (uint32_t idx : {0U, testCase.cols - 1, rowStart, last}) {
+            SCOPED_TRACE(idx);
+            const auto high = static_cast<uint32_t>((static_cast<uint64_t>(idx) * params.quickDivColM) >> 32);
+            const uint32_t row = (idx + high) >> params.quickDivColK;
+            EXPECT_EQ(row, idx / testCase.cols);
+            EXPECT_EQ(idx - row * testCase.cols, idx % testCase.cols);
+        }
+    }
 }
 
 // 空张量 numel==0 → null 路径,tilingKey = 1000

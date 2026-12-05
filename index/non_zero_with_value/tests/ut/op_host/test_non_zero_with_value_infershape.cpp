@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdint>
 #include <gtest/gtest.h>
 #include <iostream>
 #include "log/log.h"
@@ -72,9 +73,18 @@ TEST_F(NonZeroWithValueProtoTest, infershape_dynamic_and_zero_dimensions)
         gert::Shape index;
     };
     const ShapeCase cases[] = {
-        {{6500, -1}, {-1}, {-1}}, {{1256, -1}, {-1}, {-1}}, {{-1, 3106}, {-1}, {-1}},
-        {{-1, -1}, {-1}, {-1}},   {{0, -1}, {-1}, {-1}},    {{-1, 0}, {-1}, {-1}},
-        {{0, 8}, {0}, {0}},       {{4, 0}, {0}, {0}},       {{0, 0}, {0}, {0}},
+        {{6500, -1}, {-1}, {-1}},
+        {{1256, -1}, {-1}, {-1}},
+        {{-1, 3106}, {-1}, {-1}},
+        {{-1, -1}, {-1}, {-1}},
+        {{0, -1}, {-1}, {-1}},
+        {{-1, 0}, {-1}, {-1}},
+        {{0, 8}, {0}, {0}},
+        {{4, 0}, {0}, {0}},
+        {{0, 0}, {0}, {0}},
+        {{65536, 65536}, {int64_t{1} << 32}, {int64_t{1} << 33}},
+        {{1, INT64_MAX / 2}, {INT64_MAX / 2}, {INT64_MAX - 1}},
+        {{INT64_MAX, 0}, {0}, {0}},
     };
     const gert::Shape expectedCount = {1};
     for (auto shapeCase : cases) {
@@ -99,6 +109,33 @@ TEST_F(NonZeroWithValueProtoTest, infershape_dynamic_and_zero_dimensions)
         EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), Ops::Base::ToString(shapeCase.value));
         EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(1)), Ops::Base::ToString(shapeCase.index));
         EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(2)), Ops::Base::ToString(expectedCount));
+    }
+}
+
+TEST_F(NonZeroWithValueProtoTest, infershape_rejects_invalid_size)
+{
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("NonZeroWithValue");
+    ASSERT_NE(opImpl, nullptr);
+    auto inferShapeFunc = opImpl->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape invalidShapes[] = {
+        {int64_t{1} << 31, int64_t{1} << 31},
+        {INT64_MAX, 2},
+        {-2, INT64_MAX},
+    };
+    for (auto& inputShape : invalidShapes) {
+        SCOPED_TRACE(Ops::Base::ToString(inputShape));
+        gert::Shape valueShape;
+        gert::Shape indexShape;
+        gert::Shape countShape;
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(1, 3)
+                          .IrInputNum({1})
+                          .InputShapes({&inputShape})
+                          .OutputShapes({&valueShape, &indexShape, &countShape})
+                          .Build();
+        EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
     }
 }
 
@@ -176,6 +213,35 @@ TEST_F(NonZeroWithValueProtoTest, inferdatatype_basic)
     auto context = holder.GetContext<gert::InferDataTypeContext>();
     ASSERT_NE(context, nullptr);
     ASSERT_EQ(inferDataTypeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+    EXPECT_EQ(context->GetOutputDataType(1), ge::DT_INT32);
+    EXPECT_EQ(context->GetOutputDataType(2), ge::DT_INT32);
+}
+
+TEST_F(NonZeroWithValueProtoTest, inferdatatype_invalid_dtype)
+{
+    auto inferDataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NonZeroWithValue")->infer_datatype;
+    ASSERT_NE(inferDataTypeFunc, nullptr);
+
+    const int64_t invalidDtypes[] = {ge::DT_FLOAT, (int64_t{1} << 32) + ge::DT_INT32};
+    for (const int64_t dtype : invalidDtypes) {
+        SCOPED_TRACE(dtype);
+        auto holder = gert::InferDataTypeContextFaker()
+                          .IrInputNum(1)
+                          .NodeIoNum(1, 3)
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_UNDEFINED, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"transpose", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                      {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(dtype)}})
+                          .Build();
+        auto context = holder.GetContext<gert::InferDataTypeContext>();
+        ASSERT_NE(context, nullptr);
+        const auto indexDtypeBefore = context->GetOutputDataType(1);
+        EXPECT_EQ(inferDataTypeFunc(context), ge::GRAPH_FAILED);
+        EXPECT_EQ(context->GetOutputDataType(1), indexDtypeBefore);
+    }
 }
 
 TEST_F(NonZeroWithValueProtoTest, inferdatatype_nullptr)

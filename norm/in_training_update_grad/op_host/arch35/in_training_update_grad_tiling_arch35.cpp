@@ -136,13 +136,23 @@ ge::graphStatus InTrainingUpdateGradTilingBase::GetShapeAttrsInfo()
     OP_CHECK_IF(context_ == nullptr, OP_LOGE("INTrainingUpdateGrad", "TilingContext is nullptr."),
                 return ge::GRAPH_FAILED);
 
-    auto dyDesc = context_->GetInputDesc(INPUT_DY_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, dyDesc);
-    // storage format 高位可能携带 C0 编码(GE 在部分图优化路径上标注),需取 primary 再比较
-    format_ = static_cast<ge::Format>(ge::GetPrimaryFormat(dyDesc->GetFormat().GetStorageFormat()));
-    OP_CHECK_IF(format_ != ge::FORMAT_NDC1HWC0,
-                OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), "dy", ToString(format_).c_str(), "NDC1HWC0"),
-                return ge::GRAPH_FAILED);
+    // The kernel uses the same dense storage layout for every input and output.
+    const std::pair<const gert::CompileTimeTensorDesc*, const char*> tensors[] = {
+        {context_->GetInputDesc(INPUT_DY_IDX), "dy"},
+        {context_->GetInputDesc(INPUT_X_IDX), "x"},
+        {context_->GetInputDesc(INPUT_VARIANCE_IDX), "variance"},
+        {context_->GetInputDesc(INPUT_MEAN_IDX), "mean"},
+        {context_->GetOutputDesc(OUTPUT_RES_GAMMA_IDX), "res_gamma"},
+        {context_->GetOutputDesc(OUTPUT_RES_BETA_IDX), "res_beta"},
+    };
+    for (const auto& [desc, name] : tensors) {
+        OP_CHECK_NULL_WITH_CONTEXT(context_, desc);
+        // GE may attach C0 metadata to the storage format.
+        const auto format = static_cast<ge::Format>(ge::GetPrimaryFormat(desc->GetFormat().GetStorageFormat()));
+        OP_CHECK_IF(format != ge::FORMAT_NDC1HWC0,
+                    OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), name, ToString(format).c_str(), "NDC1HWC0"),
+                    return ge::GRAPH_FAILED);
+    }
 
     auto dyShape = context_->GetInputShape(INPUT_DY_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, dyShape);

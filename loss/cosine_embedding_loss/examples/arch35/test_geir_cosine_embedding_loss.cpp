@@ -13,6 +13,7 @@
  * \brief CosineEmbeddingLoss arch35 GEIR example.
  */
 
+#include <cstdlib>
 #include <ctime>
 #include <iostream>
 #include <map>
@@ -69,12 +70,10 @@ int GenTensor(const std::vector<float>& hostData, const std::vector<int64_t>& sh
               TensorDesc& tensorDesc)
 {
     tensorDesc.SetRealDimCnt(shape.size());
-    auto* data = new (std::nothrow) float[hostData.size()];
-    CHECK_RET(data != nullptr, return FAILED);
-    for (size_t i = 0; i < hostData.size(); ++i) {
-        data[i] = hostData[i];
-    }
-    tensor = Tensor(tensorDesc, reinterpret_cast<uint8_t*>(data), hostData.size() * sizeof(float));
+    tensor = Tensor(tensorDesc);
+    const auto status = tensor.SetData(reinterpret_cast<const uint8_t*>(hostData.data()),
+                                       hostData.size() * sizeof(float));
+    CHECK_RET(status == GRAPH_SUCCESS, return FAILED);
     return SUCCESS;
 }
 
@@ -137,8 +136,11 @@ int main()
     std::vector<Operator> inputs;
     std::vector<Operator> outputs;
 
-    LOG_PRINT("%s - INFO - [XIR]: Start to initialize GE\n", GetTime().c_str());
-    std::map<AscendString, AscendString> globalOptions = {{"ge.exec.deviceId", "0"}, {"ge.graphRunMode", "1"}};
+    const char* deviceId = std::getenv("ASCEND_DEVICE_ID");
+    const std::string deviceIdValue = deviceId == nullptr ? "0" : deviceId;
+    LOG_PRINT("%s - INFO - [XIR]: Start to initialize GE on device %s\n", GetTime().c_str(), deviceIdValue.c_str());
+    std::map<AscendString, AscendString> globalOptions = {{"ge.exec.deviceId", deviceIdValue.c_str()},
+                                                          {"ge.graphRunMode", "1"}};
     Status ret = GEInitialize(globalOptions);
     CHECK_RET(ret == SUCCESS, LOG_PRINT("%s - ERROR - [XIR]: GEInitialize failed\n", GetTime().c_str()); return FAILED);
 

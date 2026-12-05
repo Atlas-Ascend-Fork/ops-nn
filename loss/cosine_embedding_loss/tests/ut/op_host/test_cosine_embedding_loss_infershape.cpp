@@ -152,3 +152,36 @@ TEST_F(CosineEmbeddingLossInferShape, output_dtype_is_float)
     EXPECT_EQ(opImpl->infer_datatype(context), ge::GRAPH_SUCCESS);
     EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
 }
+
+TEST_F(CosineEmbeddingLossInferShape, rejects_invalid_input_dtypes)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("CosineEmbeddingLoss");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_datatype, nullptr);
+
+    ge::DataType invalidDtypes[][3] = {
+        {ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32},
+        {ge::DT_FLOAT, ge::DT_BOOL, ge::DT_INT32},
+        {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT64},
+        {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_INT32},
+    };
+    for (auto& dtypes : invalidDtypes) {
+        SCOPED_TRACE(testing::PrintToString(dtypes));
+        ge::DataType outputDtype = ge::DT_UNDEFINED;
+        auto holder = gert::InferDataTypeContextFaker()
+                          .NodeIoNum(3, 1)
+                          .IrInstanceNum({1, 1, 1})
+                          .NodeInputTd(0, dtypes[0], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, dtypes[1], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, dtypes[2], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, outputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .InputDataTypes({&dtypes[0], &dtypes[1], &dtypes[2]})
+                          .OutputDataTypes({&outputDtype})
+                          .Build();
+        auto* context = holder.GetContext<gert::InferDataTypeContext>();
+        ASSERT_NE(context, nullptr);
+        const auto outputDtypeBefore = context->GetOutputDataType(0);
+        EXPECT_EQ(opImpl->infer_datatype(context), ge::GRAPH_FAILED);
+        EXPECT_EQ(context->GetOutputDataType(0), outputDtypeBefore);
+    }
+}
