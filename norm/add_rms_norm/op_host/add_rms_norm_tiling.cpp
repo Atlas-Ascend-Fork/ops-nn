@@ -116,30 +116,38 @@ static bool CheckNullptr(const gert::TilingContext* context)
     const gert::StorageShape* rstd_shape = context->GetOutputShape(RMS_OUTPUT_RSTD_INDEX);
     const gert::StorageShape* x_shape = context->GetOutputShape(RMS_OUTPUT_X_INDEX);
 
-    // regbase 路径严格判空；norm_key 计算需解引用 rstd/x，空指针在此拦截
+    // RegBase 路径输出 shape 必须齐全；非 RegBase 的 PRE/POST 组合允许 rstdOut/xOut 为空指针。
     if (Ops::NN::OpTiling::IsRegbaseSocVersion(context)) {
         OP_CHECK_IF(x1_shape == nullptr || x2_shape == nullptr || gamma_shape == nullptr || y_shape == nullptr ||
                         rstd_shape == nullptr || x_shape == nullptr,
                     OP_LOGE(context, "The input/output StorageShape ptr is null, please check."), return false);
     }
 
+    // rstd/x 的 shape 指针可能为空（aclnn 的 rstdOut/xOut 允许 nullptr）；
+    // 计算 norm_key 时按“空输出”处理，避免在判空前解引用。
+    const auto is_empty_shape = [](const gert::StorageShape* shape) {
+        return shape == nullptr || shape->GetOriginShape().GetShapeSize() <= 0;
+    };
+    const bool rstd_empty = is_empty_shape(rstd_shape);
+    const bool x_empty = is_empty_shape(x_shape);
+
     norm_key = RMS_NORM_KEY;
-    if (rstd_shape->GetOriginShape().GetShapeSize() <= 0 && x_shape->GetOriginShape().GetShapeSize() <= 0) {
+    if (rstd_empty && x_empty) {
         norm_key = POST_RMS_NORM;
-    } else if (rstd_shape->GetOriginShape().GetShapeSize() <= 0 && x_shape->GetOriginShape().GetShapeSize() > 0) {
+    } else if (rstd_empty) {
         norm_key = PRE_RMS_NORM;
     }
 
-    OP_CHECK_NULL_WITH_CONTEXT(context, x1_shape);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x2_shape);
-    OP_CHECK_NULL_WITH_CONTEXT(context, gamma_shape);
-    OP_CHECK_NULL_WITH_CONTEXT(context, y_shape);
+    OP_CHECK_IF(x1_shape == nullptr, OP_LOGE(context, "The x1 StorageShape ptr is null."), return false);
+    OP_CHECK_IF(x2_shape == nullptr, OP_LOGE(context, "The x2 StorageShape ptr is null."), return false);
+    OP_CHECK_IF(gamma_shape == nullptr, OP_LOGE(context, "The gamma StorageShape ptr is null."), return false);
+    OP_CHECK_IF(y_shape == nullptr, OP_LOGE(context, "The y StorageShape ptr is null."), return false);
 
     if (norm_key == RMS_NORM_KEY) {
-        OP_CHECK_NULL_WITH_CONTEXT(context, rstd_shape);
-        OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+        OP_CHECK_IF(rstd_shape == nullptr, OP_LOGE(context, "The rstd StorageShape ptr is null."), return false);
+        OP_CHECK_IF(x_shape == nullptr, OP_LOGE(context, "The x StorageShape ptr is null."), return false);
     } else if (norm_key == PRE_RMS_NORM) {
-        OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+        OP_CHECK_IF(x_shape == nullptr, OP_LOGE(context, "The x StorageShape ptr is null."), return false);
     }
     return true;
 }
