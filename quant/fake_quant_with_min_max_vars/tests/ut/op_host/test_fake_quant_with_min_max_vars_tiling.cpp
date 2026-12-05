@@ -41,12 +41,15 @@ struct TilingCase {
     int32_t blockFactor;
     int32_t blockTailFactor;
     int32_t baseLen;
+    // min/max shape: false → (1,), true → rank-0 scalar ()
+    bool rank0MinMax;
 };
 } // namespace
 
 // min/max are per-tensor scalar inputs: the kernel unconditionally copies a
-// fixed 4-byte float from each of them, so any shape other than (1,) would
-// read out of bounds or take an undefined value and must be rejected by tiling.
+// fixed 4-byte float from each of them, so the shape must carry exactly one
+// element — rank-0 () (TF scalar semantics) and (1,) are both accepted, while
+// empty tensors, multi-element tensors and rank > 1 must be rejected by tiling.
 struct InvalidScalarCase {
     gert::StorageShape xShape;
     gert::StorageShape minShape;
@@ -84,8 +87,8 @@ TEST_P(FakeQuantWithMinMaxVarsTilingTest, tiling_data)
                            .Build();
     ASSERT_EQ(impl->tiling_parse(parseHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
 
-    gert::StorageShape minShape = {{1}, {1}};
-    gert::StorageShape maxShape = {{1}, {1}};
+    gert::StorageShape minShape = testCase.rank0MinMax ? gert::StorageShape{{}, {}} : gert::StorageShape{{1}, {1}};
+    gert::StorageShape maxShape = minShape;
     gert::StorageShape yShape = testCase.shape;
     auto tilingData = gert::TilingData::CreateCap(4096);
     auto workspaceHolder = gert::ContinuousVector::Create<size_t>(1);
@@ -157,6 +160,9 @@ TEST_P(FakeQuantWithMinMaxVarsTilingTest, tiling_data)
 INSTANTIATE_TEST_SUITE_P(ShapesAndAttrs, FakeQuantWithMinMaxVarsTilingTest,
                          testing::Values(TilingCase{{{1}, {1}}, 8, false, false, 1, 1, 1, 32},
                                          TilingCase{{{8}, {8}}, 8, false, false, 1, 8, 8, 32},
+                                         // Rank-0 scalar min/max is accepted (TF scalar semantics)
+                                         // and must take the same tiling path as (1,).
+                                         TilingCase{{{8}, {8}}, 8, false, false, 1, 8, 8, 32, true},
                                          TilingCase{{{32}, {32}}, 8, false, false, 1, 32, 32, 32},
                                          TilingCase{{{33}, {33}}, 8, false, false, 2, 32, 1, 32},
                                          TilingCase{{{2, 3, 4096}, {2, 3, 4096}}, 8, false, false, 48, 512, 512, 512},
@@ -173,10 +179,11 @@ INSTANTIATE_TEST_SUITE_P(ShapesAndAttrs, FakeQuantWithMinMaxVarsTilingTest,
                                          // counterpart of the empty-x reject case below.
                                          TilingCase{{{0}, {0}}, 8, false, false, 1, 0, 0, 0}));
 
-// Tiling must reject min/max inputs whose shape is not (1,) before any kernel
-// launch: an empty or multi-element scalar tensor is read by a fixed 4-byte
-// DataCopyPad in the kernel, which is out of bounds for shape (0,) and takes
-// an undefined element for multi-element shapes.
+// Tiling must reject min/max inputs that do not carry exactly one element
+// (empty tensors, multi-element tensors, rank > 1) before any kernel launch:
+// such tensors are read by a fixed 4-byte DataCopyPad in the kernel, which is
+// out of bounds for shape (0,) and takes an undefined element for
+// multi-element shapes.
 // The check must also fire for an empty x: it runs before the empty-input
 // early exit, so an empty x combined with an invalid min/max is rejected
 // instead of silently taking the fast path.
@@ -246,7 +253,7 @@ TEST_P(FakeQuantWithMinMaxVarsTilingRejectTest, tiling_reject_invalid_min_max_sh
         EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
     }
     const auto& minShape = testCase.minShape.GetStorageShape();
-    const bool invalidMin = minShape.GetDimNum() != 1 || minShape.GetDim(0) != 1;
+    const bool invalidMin = minShape.GetDimNum() > 1 || (minShape.GetDimNum() == 1 && minShape.GetDim(0) != 1);
     const auto& badShape = invalidMin ? minShape : testCase.maxShape.GetStorageShape();
     std::string actualShape = "[";
     for (size_t i = 0; i < badShape.GetDimNum(); ++i) {
@@ -256,7 +263,7 @@ TEST_P(FakeQuantWithMinMaxVarsTilingRejectTest, tiling_reject_invalid_min_max_sh
     const std::map<std::string, std::string> expected = {{"param_name", invalidMin ? "min" : "max"},
                                                          {"op_name", context->GetNodeName()},
                                                          {"incorrect_shape", actualShape},
-                                                         {"correct_shape", "[1]"}};
+                                                         {"correct_shape", "[] or [1]"}};
     EXPECT_EQ(arguments, expected);
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
