@@ -22,10 +22,11 @@ namespace ge {
  * @par Inputs:
  * One inputs:
  * x: A tensor list containing multiple tensors. Format supports ND. The type support float16, float, bfloat16.
- * Maximum length of x is 50.
+ * Maximum length of x is 256 on Ascend 950PR/950DT or 50 on Atlas A2/A3.
  * @par Outputs:
  * y: A tensor list which store the tensors whose value are the sqrt value of the x. Format supports ND.
- * The type support float16, float, bfloat16 and is consistent with x. Maximum length of y is 50.
+ * The type support float16, float, bfloat16 and is consistent with x. Maximum length of y is 256 on Ascend 950PR/950DT
+ * or 50 on Atlas A2/A3.
  */
 REG_OP(ForeachSqrt)
     .DYNAMIC_INPUT(x, TensorType({DT_FLOAT, DT_FLOAT16, DT_BF16}))

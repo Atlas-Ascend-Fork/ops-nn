@@ -57,7 +57,7 @@ English | [简体中文](./README.md)
     </tr>
     <tr>
       <td>found_inf</td>
-      <td>Input</td>
+      <td>Input/Output</td>
       <td>Indicates the tensor used to mark whether Inf or NaN exists in input `scaled_grads`, corresponding to `foundInf` in the formula. It contains only one element. If a tensor with Inf or NaN exists in input `scaled_grads`, `found_inf` is set to 1.0; otherwise, no operation is performed on `found_inf`. Finally, all values in `scaled_grads` are multiplied by `inv_scale` and stored in `scaled_grads`.</td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -75,7 +75,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The input/output of the inplace operation does not support non-contiguous tensors.
+None
 
 ## Invocation Description
 

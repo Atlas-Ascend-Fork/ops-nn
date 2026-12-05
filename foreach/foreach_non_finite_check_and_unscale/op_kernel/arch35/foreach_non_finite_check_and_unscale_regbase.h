@@ -52,9 +52,9 @@ public:
 private:
     __aicore__ inline void ParseTilingData();
     __aicore__ inline void SingleTensorProcess(int64_t dataCount);
-    __aicore__ inline void CopyIn(uint16_t index, int64_t dataCount);
-    __aicore__ inline void Compute(uint16_t index, int64_t dataCount);
-    __aicore__ inline void CopyOut(uint16_t index, int64_t dataCount);
+    __aicore__ inline void CopyIn(int64_t tileOffset, int64_t dataCount);
+    __aicore__ inline void Compute(int64_t dataCount);
+    __aicore__ inline void CopyOut(int64_t tileOffset, int64_t dataCount);
     __aicore__ inline bool IsNonFinite(float value);
     __aicore__ inline __gm__ T* GetTensorAddr(uint16_t index);
 
@@ -62,7 +62,6 @@ private:
     TPipe pipe_;
     TQue<QuePosition::VECIN, BUFFER_NUM> copyInQueue_;
     TQue<QuePosition::VECOUT, BUFFER_NUM> copyOutQueue_;
-    TQue<QuePosition::VECOUT, BUFFER_NUM> tempValQueue_;
     TBuf<TPosition::VECCALC> maxBuf_;
     TBuf<TPosition::VECCALC> minBuf_;
     GlobalTensor<T> scaledGradsGM_;
@@ -78,7 +77,6 @@ private:
     // tiling params
     const ForeachNonFiniteCheckAndUnscaleRegbaseTilingData* __restrict tilingDataInClass_ = nullptr;
     uint32_t scaledGradsUbSize_ = 0;
-    uint32_t reduceTempValUbSize_ = 0;
     const int64_t* __restrict tensorDataCountList_ = nullptr;
     uint16_t tensorStart_ = 0;
     uint16_t tensorEnd_ = 0;
@@ -99,7 +97,6 @@ __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::Init(
     invScaleGM_.SetGlobalBuffer((__gm__ float*)inv_scale, 1);
     pipe_.InitBuffer(copyInQueue_, BUFFER_NUM, scaledGradsUbSize_);
     pipe_.InitBuffer(copyOutQueue_, BUFFER_NUM, scaledGradsUbSize_);
-    pipe_.InitBuffer(tempValQueue_, BUFFER_NUM, reduceTempValUbSize_);
     pipe_.InitBuffer(maxBuf_, TEM_BUFFER_REMAIN);
     pipe_.InitBuffer(minBuf_, TEM_BUFFER_REMAIN);
     AscendC::WaitPreTaskEnd();
@@ -143,17 +140,17 @@ __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::Process()
 template <typename T>
 __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::SingleTensorProcess(int64_t dataCount)
 {
-    // Batch handling and calculation.
-    uint32_t copyTimes = CeilDivision(dataCount, static_cast<int64_t>(maxDataCount_));
-    for (uint32_t i = 0; i < copyTimes; i++) {
-        int64_t tempCount = maxDataCount_;
-        if ((i + 1 == copyTimes) && (dataCount % maxDataCount_)) {
-            tempCount = dataCount % maxDataCount_;
-        }
-        CopyIn(i, tempCount);
+    // Flat tiling: carry a 64-bit element offset so the block loop count is not narrowed.
+    int64_t tileOffset = 0;
+    while (tileOffset < dataCount) {
+        int64_t remaining = dataCount - tileOffset;
+        int64_t tempCount = remaining < static_cast<int64_t>(maxDataCount_) ? remaining :
+                                                                              static_cast<int64_t>(maxDataCount_);
+        CopyIn(tileOffset, tempCount);
         int64_t alignCount = CeilDivision(tempCount, static_cast<int64_t>(perBlockCount_)) * perBlockCount_;
-        Compute(i, alignCount);
-        CopyOut(i, tempCount);
+        Compute(alignCount);
+        CopyOut(tileOffset, tempCount);
+        tileOffset += tempCount;
     }
 }
 
@@ -161,7 +158,6 @@ template <typename T>
 __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::ParseTilingData()
 {
     scaledGradsUbSize_ = tilingDataInClass_->scaledGradsUbSize;
-    reduceTempValUbSize_ = tilingDataInClass_->reduceTempValUbSize;
     tensorDataCountList_ = tilingDataInClass_->tensorDataCountList;
     tensorStart_ = tilingDataInClass_->tensorStartList[blockIdx_];
     tensorEnd_ = tilingDataInClass_->tensorEndList[blockIdx_];
@@ -170,22 +166,22 @@ __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::ParseTilingD
 }
 
 template <typename T>
-__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::CopyIn(uint16_t index, int64_t dataCount)
+__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::CopyIn(int64_t tileOffset, int64_t dataCount)
 {
     LocalTensor<T> copyInLT = copyInQueue_.AllocTensor<T>();
     if (dataCount % perBlockCount_) {
         DataCopyExtParams extParams{static_cast<uint16_t>(1), static_cast<uint32_t>(dataCount * sizeof(T)),
                                     static_cast<uint32_t>(0), static_cast<uint32_t>(0), 0};
         DataCopyPadExtParams<T> padParams{true, static_cast<uint8_t>(0), static_cast<uint8_t>(0), static_cast<T>(0.0)};
-        DataCopyPad(copyInLT, scaledGradsGM_[index * maxDataCount_], extParams, padParams);
+        DataCopyPad(copyInLT, scaledGradsGM_[tileOffset], extParams, padParams);
     } else {
-        DataCopy(copyInLT, scaledGradsGM_[index * maxDataCount_], dataCount);
+        DataCopy(copyInLT, scaledGradsGM_[tileOffset], dataCount);
     }
     copyInQueue_.EnQue(copyInLT);
 }
 
 template <typename T>
-__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::Compute(uint16_t index, int64_t dataCount)
+__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::Compute(int64_t dataCount)
 {
     LocalTensor<T> computeInLT = copyInQueue_.DeQue<T>();
     LocalTensor<T> computeOutLT = copyOutQueue_.AllocTensor<T>();
@@ -244,15 +240,15 @@ __aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::Compute(uint
 }
 
 template <typename T>
-__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::CopyOut(uint16_t index, int64_t dataCount)
+__aicore__ inline void ForeachNonFiniteCheckAndUnscaleNDRegbase<T>::CopyOut(int64_t tileOffset, int64_t dataCount)
 {
     LocalTensor<T> copyOutLT = copyOutQueue_.DeQue<T>();
     if (dataCount % perBlockCount_) {
         DataCopyExtParams extParams{static_cast<uint16_t>(1), static_cast<uint32_t>(dataCount * sizeof(T)),
                                     static_cast<uint32_t>(0), static_cast<uint32_t>(0), 0};
-        DataCopyPad(scaledGradsGM_[index * maxDataCount_], copyOutLT, extParams);
+        DataCopyPad(scaledGradsGM_[tileOffset], copyOutLT, extParams);
     } else {
-        DataCopy(scaledGradsGM_[index * maxDataCount_], copyOutLT, dataCount);
+        DataCopy(scaledGradsGM_[tileOffset], copyOutLT, dataCount);
     }
 
     copyOutQueue_.FreeTensor(copyOutLT);
