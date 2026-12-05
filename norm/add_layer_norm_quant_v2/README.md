@@ -314,7 +314,6 @@
       | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | FLOAT16  | INT8 | INT8 | FLOAT16  | FLOAT16  | FLOAT32 | FLOAT32 |
       | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | BFLOAT16 | INT8 | INT8 | BFLOAT16 | BFLOAT16 | FLOAT32 | FLOAT32 |
 
-
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |

@@ -318,6 +318,6 @@ English | [简体中文](./README.md)
 
 ## Invocation Description
 
-| Invocation method | Sample code           | Description                                         |
+| Invocation method | Sample code           | Description                                        |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_add_layer_norm_quant_v2](examples/test_aclnn_add_layer_norm_quant_v2.cpp) | Invoke the AddLayerNormQuantV2 operator through the [aclnnAddLayerNormQuantV2](docs/aclnnAddLayerNormQuantV2_en.md) API. |

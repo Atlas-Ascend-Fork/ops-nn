@@ -27,10 +27,12 @@
 - 算子公式：
 
   $$
-  dx_i= (dy_i * g_i - \frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * \operatorname{Mean}(\mathbf{y})) * \frac{1} {\operatorname{Rms}(\mathbf{x})}, \quad \text { where } \operatorname{Mean}(\mathbf{y}) = \frac{1}{n}\sum_{i=1}^n (dy_i * g_i * x_i * \frac{1}{\operatorname{Rms}(\mathbf{x})})
+  dx_i= (dy_i * g_i - \frac{1}{\operatorname{Rms}(\mathbf{x})} * x_i * \operatorname{Mean}(\mathbf{y})) * \frac{1} {\operatorname{Rms}(\mathbf{x})} \\
+
+  \quad \text { where } \operatorname{Mean}(\mathbf{y}) = \frac{1}{n}\sum_{i=1}^n (dy_i * g_i * x_i * \frac{1}{\operatorname{Rms}(\mathbf{x})})；i表示第i个元素
   $$
 
-  对每个归一化位置 $i$，将各行 $r$ 对 gamma 梯度的贡献求和：
+  对每个归一化位置$i$，将各行$r$对gamma梯度的贡献求和：
 
   $$
   dg_i = \sum_r dy_{r,i} \cdot x_{r,i} \cdot rstd_r
@@ -135,7 +137,7 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
-      <td>表示正向算子进行归一化计算的缩放因子（权重），对应公式中的gamma。</td>
+      <td>表示正向算子进行归一化计算的缩放因子（权重），对应公式中的g。</td>
       <td><ul><li>支持空Tensor。</li><li>shape需要满足gamma_shape = x_shape[n:]，n < x_shape.dims()。</li><li>dtype与dy相同或为FLOAT32。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -185,7 +187,7 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>dxOut（aclTensor*）</td>
       <td>输出</td>
-      <td>表示输入x的梯度，对应公式中的dx。</td>
+      <td>表示输入x的梯度，对应公式中的dx_quant。</td>
       <td><ul><li>支持空Tensor。</li><li>shape与入参dy的shape保持一致。</li></ul></td>
       <td>HIFLOAT8、INT8</td>
       <td>ND</td>

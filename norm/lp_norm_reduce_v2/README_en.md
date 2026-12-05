@@ -13,7 +13,6 @@ English | [简体中文](./README.md)
 |  <term>Atlas inference products</term>    |    ×    |
 |  <term>Atlas training products</term>    |    ×    |
 
-
 ## Function
 
 - Operator function: computes the reduction stage of the Lp norm. The absolute value of each element of the input `x` is taken first, then the reduction is performed along the axes specified by the attribute `axes`. The reduction rule is determined by the attribute `p`. This operator performs only the reduction, without taking the final $\frac{1}{p}$-th root; a complete Lp norm is obtained by chaining this operator with the matching LpNormUpdateV2 operator.

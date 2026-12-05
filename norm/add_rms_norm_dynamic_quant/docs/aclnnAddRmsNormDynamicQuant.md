@@ -313,6 +313,11 @@ aclnnStatus aclnnAddRmsNormDynamicQuant(
       <td>561002</td>
       <td>输入或输出的shape不满足约束条件，例如维数超出支持范围。</td>
     </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>epsilon的取值不满足约束。</td>
+    </tr>
   </tbody></table>
 
 <!-- npu="950" id10 -->

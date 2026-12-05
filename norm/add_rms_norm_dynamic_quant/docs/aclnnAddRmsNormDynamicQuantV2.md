@@ -342,12 +342,15 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>y1Out或y2Out的数据类型不为DT_INT32时，y1Out或y2Out的shape和x1的shape不一致。</td>
     </tr>
     <tr>
-      <td rowspan="2">ACLNN_ERR_INNER_NULLPTR</td>
-      <td rowspan="2">561103</td>
+      <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>
+      <td rowspan="3">561103</td>
       <td>y1Out或y2Out的数据类型为DT_INT32时，除尾轴满足与x1尾轴的1/8关系外，其他维度与x1不一致。</td>
     </tr>
     <tr>
       <td>y2Out为无效输出时，其占位shape不为[1]。</td>
+    </tr>
+    <tr>
+      <td>epsilon的取值不满足约束。</td>
     </tr>
   </tbody></table>
 
