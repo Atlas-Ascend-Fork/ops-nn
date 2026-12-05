@@ -21,8 +21,8 @@ namespace ge {
  * @brief Apply mul operation for each tensor in tensor list with a scalar in manner of element-wise
  * @par Inputs:
  * Two inputs:
- * @li x: A tensor list containing multiple tensors, the length cannot exceed 50,
- *        the dtype can be BFloat16, Float16, Int32 or Float32, and the format support ND.
+ * @li x: A tensor list containing multiple tensors, the length cannot exceed 256 on Ascend 950PR/950DT or 50 on Atlas
+ * A2/A3, the dtype can be BFloat16, Float16, Int32 or Float32, and the format support ND.
  * @li scalar: A scalar in form of tensor with only one element,
  *        the dtype can be Float16, Int32 or Float32, and the format supports ND.
  *        When the data type of x is FLOAT32 or INT32, the data type of scalar must match that of x.
