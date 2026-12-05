@@ -421,7 +421,7 @@ static ge::graphStatus CheckOutPutShapeForValid(gert::TilingContext* context_, P
         VECTOR_INNER_ERR_REPORT_TILIING(context_, "MaxPool3D: when padmode is VALID, the outputshape in \
 d-dim, h-dim and w-dim should be [%ld] [%ld] [%ld], but got [%ld] [%ld] [%ld]",
                                         expectedD, expectedH, expectedW, inputData.outShape[D_DIM],
-                                        inputData.inputShape[H_DIM], inputData.inputShape[W_DIM]);
+                                        inputData.outShape[H_DIM], inputData.outShape[W_DIM]);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;

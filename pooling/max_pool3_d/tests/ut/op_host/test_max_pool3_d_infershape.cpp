@@ -85,6 +85,99 @@ TEST_F(MaxPool3DUT, InferShapeValid)
     EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
 }
 
+// ======================== VALID Padding with Dilation ========================
+
+static void InferShapeValidWithDilation(const std::vector<int64_t>& input_shape, const std::vector<int64_t>& ksize,
+                                        const std::vector<int64_t>& strides, const std::vector<int64_t>& dilation,
+                                        const std::string& data_format, const std::vector<int64_t>& expect_shape)
+{
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3D")->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+
+    gert::StorageShape x_shape;
+    for (auto dim : input_shape) {
+        x_shape.MutableOriginShape().AppendDim(dim);
+        x_shape.MutableStorageShape().AppendDim(dim);
+    }
+    std::vector<gert::StorageShape> output_shapes(1);
+    std::vector<void*> output_shapes_ref(1);
+    output_shapes_ref[0] = &output_shapes[0];
+
+    ge::Format format = data_format == "NDHWC" ? ge::FORMAT_NDHWC : ge::FORMAT_NCDHW;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x_shape})
+                      .OutputShapes(output_shapes_ref)
+                      .NodeInputTd(0, ge::DT_FLOAT, format, format)
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(ksize)},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(strides)},
+                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>("VALID")},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0, 0})},
+                                  {"dilation", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>(dilation)},
+                                  {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>(data_format)}})
+                      .Build();
+
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(infer_shape_func(context), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(context->GetOutputShape(0)->GetDimNum(), expect_shape.size());
+    for (size_t i = 0; i < expect_shape.size(); i++) {
+        EXPECT_EQ(context->GetOutputShape(0)->GetDim(i), expect_shape[i]) << "Expect dim " << i << " mismatch.";
+    }
+}
+
+// issue #6227: effective kernel is dilation * (ksize - 1) + 1, not ksize alone
+TEST_F(MaxPool3DUT, InferShapeValidUsesDilation)
+{
+    InferShapeValidWithDilation({1, 1, 8, 8, 8}, {1, 1, 3, 3, 3}, {1, 1, 1, 1, 1}, {1, 1, 2, 2, 2}, "NCDHW",
+                                {1, 1, 4, 4, 4});
+}
+
+TEST_F(MaxPool3DUT, InferShapeValidUnitDilationControl)
+{
+    InferShapeValidWithDilation({1, 1, 8, 8, 8}, {1, 1, 3, 3, 3}, {1, 1, 1, 1, 1}, {1, 1, 1, 1, 1}, "NCDHW",
+                                {1, 1, 6, 6, 6});
+}
+
+TEST_F(MaxPool3DUT, InferShapeValidDilationWithStride)
+{
+    InferShapeValidWithDilation({1, 1, 10, 10, 10}, {1, 1, 3, 3, 3}, {1, 1, 2, 2, 2}, {1, 1, 2, 2, 2}, "NCDHW",
+                                {1, 1, 3, 3, 3});
+}
+
+TEST_F(MaxPool3DUT, InferShapeValidDilationNdhwc)
+{
+    InferShapeValidWithDilation({1, 8, 8, 8, 1}, {1, 3, 3, 3, 1}, {1, 1, 1, 1, 1}, {1, 2, 2, 2, 1}, "NDHWC",
+                                {1, 4, 4, 4, 1});
+}
+
+TEST_F(MaxPool3DUT, InferShapeFailValidDilationLength)
+{
+    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPool3D")->infer_shape;
+
+    gert::StorageShape x_shape = {{2, 2, 5, 2, 7}, {2, 2, 5, 2, 7}};
+    std::vector<gert::StorageShape> output_shapes(1);
+    std::vector<void*> output_shapes_ref(1);
+    output_shapes_ref[0] = &output_shapes[0];
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x_shape})
+                      .OutputShapes(output_shapes_ref)
+                      .NodeAttrs({{"ksize", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2, 2})},
+                                  {"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 2, 2, 2})},
+                                  {"padding", Ops::NN::AnyValue::CreateFrom<std::string>("VALID")},
+                                  {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0, 0})},
+                                  {"dilation", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1})},
+                                  {"ceil_mode", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCDHW")}})
+                      .Build();
+
+    EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
 // ======================== CALCULATED Padding ========================
 
 TEST_F(MaxPool3DUT, InferShapeCalculated)
