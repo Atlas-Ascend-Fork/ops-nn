@@ -116,6 +116,13 @@ static bool CheckNullptr(const gert::TilingContext* context)
     const gert::StorageShape* rstd_shape = context->GetOutputShape(RMS_OUTPUT_RSTD_INDEX);
     const gert::StorageShape* x_shape = context->GetOutputShape(RMS_OUTPUT_X_INDEX);
 
+    // regbase 路径严格判空；norm_key 计算需解引用 rstd/x，空指针在此拦截
+    if (Ops::NN::OpTiling::IsRegbaseSocVersion(context)) {
+        OP_CHECK_IF(x1_shape == nullptr || x2_shape == nullptr || gamma_shape == nullptr || y_shape == nullptr ||
+                        rstd_shape == nullptr || x_shape == nullptr,
+                    OP_LOGE(context, "The input/output StorageShape ptr is null, please check."), return false);
+    }
+
     norm_key = RMS_NORM_KEY;
     if (rstd_shape->GetOriginShape().GetShapeSize() <= 0 && x_shape->GetOriginShape().GetShapeSize() <= 0) {
         norm_key = POST_RMS_NORM;
