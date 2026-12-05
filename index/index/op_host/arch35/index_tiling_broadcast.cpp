@@ -42,6 +42,9 @@ constexpr uint32_t BC_LIMIT_THREAD = 256;
 
 static bool IsRowMajorContinuous(const gert::Shape& shape, const gert::Stride& stride)
 {
+    if (shape.GetDimNum() != stride.GetDimNum()) {
+        return false;
+    }
     int64_t validStride = 1;
     for (int64_t i = static_cast<int64_t>(shape.GetDimNum()) - 1; i >= 0; i--) {
         if (shape[i] == 1) {
@@ -73,10 +76,10 @@ static bool IsXContinuous(gert::TilingContext* context)
 
 static bool IsIndicesContinuous(gert::TilingContext* context, uint32_t indicesNum)
 {
-    if (!context->InputIsView(BC_INDICES_IDX)) {
-        return true;
-    }
     for (uint32_t j = 0; j < indicesNum; ++j) {
+        if (!context->InputIsView(BC_INDICES_IDX + j)) {
+            continue;
+        }
         auto* indexStride = context->GetDynamicInputStride(BC_INDICES_IDX, j);
         if (indexStride == nullptr || indexStride->GetDimNum() == 0) {
             continue;
@@ -138,7 +141,7 @@ ge::graphStatus IndexBroadcastTiling::ComputeBroadcastInfo()
     for (uint32_t j = 0; j < indicesNum_; ++j) {
         auto curShape = context_->GetDynamicInputShape(BC_INDICES_IDX, j);
         OP_CHECK_NULL_WITH_CONTEXT(context_, curShape);
-        indexShapes[j] = curShape->GetStorageShape();
+        indexShapes[j] = GetIndexShape(curShape, context_->InputIsView(BC_INDICES_IDX + j));
         broadcastDimNum_ = std::max(broadcastDimNum_, static_cast<uint32_t>(indexShapes[j].GetDimNum()));
     }
     OP_CHECK_IF(
@@ -197,7 +200,7 @@ ge::graphStatus IndexBroadcastTiling::GetShapeAttrsInfo()
 
     auto const inShape = context_->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, inShape);
-    auto const inShapeVal = inShape->GetStorageShape();
+    auto const inShapeVal = GetIndexShape(inShape, context_->InputIsView(0));
     inputLength_ = inShapeVal.GetShapeSize();
     inputDimNum_ = inShapeVal.GetDimNum();
     for (size_t i = 0; i < static_cast<size_t>(inputDimNum_); ++i) {
