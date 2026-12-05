@@ -212,3 +212,38 @@ TEST_F(AddRmsNormDynamicQuantV2, AddRmsNormDynamicQuantV2_InferDtype_case)
         EXPECT_EQ(context->GetOutputDataType(6), scale_ref);
     }
 }
+
+TEST_F(AddRmsNormDynamicQuantV2, AddRmsNormDynamicQuantV2_infershape_compatible_unknown_smooth)
+{
+    ge::op::AddRmsNormDynamicQuantV2 op;
+    op.UpdateInputDesc("x1", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("x2", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("gamma", create_desc({64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("smooth_scale1", create_desc({-1}, ge::DT_FLOAT16));
+
+    op.SetAttr("epsilon", static_cast<float>(1e-6));
+    op.SetAttr("output_mask", std::vector<bool>{});
+    op.SetAttr("dst_type", 2);
+    Runtime2TestParam param{{"epsilon", "output_mask", "dst_type"}, {}, {}};
+    ASSERT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDims(), (std::vector<int64_t>{8, 64}));
+    EXPECT_EQ(op.GetOutputDesc(1).GetShape().GetDims(), (std::vector<int64_t>{1}));
+    EXPECT_EQ(op.GetOutputDesc(5).GetShape().GetDims(), (std::vector<int64_t>{8}));
+}
+
+TEST_F(AddRmsNormDynamicQuantV2, AddRmsNormDynamicQuantV2_inferdtype_rejects_invalid_dst_type)
+{
+    ge::op::AddRmsNormDynamicQuantV2 op;
+    op.UpdateInputDesc("x1", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("x2", create_desc({8, 64}, ge::DT_FLOAT16));
+    op.UpdateInputDesc("gamma", create_desc({64}, ge::DT_FLOAT16));
+
+    op.SetAttr("epsilon", static_cast<float>(1e-6));
+    op.SetAttr("output_mask", std::vector<bool>{});
+    op.SetAttr("dst_type", static_cast<int64_t>(ge::DT_INT4));
+    Runtime2TestParam param{{"epsilon", "output_mask", "dst_type"}, {}, {}};
+    ASSERT_EQ(InferDataTypeTest(op, param), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(op.GetOutputDesc(0).GetDataType(), ge::DT_INT4);
+    op.SetAttr("dst_type", static_cast<int64_t>(ge::DT_FLOAT));
+    EXPECT_EQ(InferDataTypeTest(op, param), ge::GRAPH_FAILED);
+}
