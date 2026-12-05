@@ -118,14 +118,14 @@ English | [简体中文](./README.md)
     <tr>
       <td>pd_gamma</td>
       <td>Output</td>
-      <td>Denotes the gradient of the weight in the backward propagation. Whether it is output is controlled by element 1 of `output_mask`, corresponding to `gradWeightOut` in the computation formula. It is output when element 1 of `output_mask` is true. It has the same data type as input `gamma`, and its shape is equal to the shape of `pd_beta`. Empty tensors are supported.</td>
+      <td>Denotes the gradient of the weight in the backward propagation. Whether it is output is controlled by element 1 of `output_mask`, corresponding to `gradWeightOut` in the computation formula. It is output when element 1 of `output_mask` is true. Its data type must be FLOAT32 or match that of `gamma`, and must match that of `pd_beta` when both outputs are requested. Its shape is equal to the shape of `pd_beta`. Empty tensors are supported.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>pd_beta</td>
       <td>Output</td>
-      <td>Denotes the gradient of the bias in the backward propagation. Whether it is output is controlled by element 2 of `output_mask`, corresponding to `gradBiasOut` in the computation formula. It is output when element 2 of `output_mask` is true. It has the same data type as input `gamma`. Its shape is equal to the shape of `pd_gamma`. Empty tensors are supported.</td>
+      <td>Denotes the gradient of the bias in the backward propagation. Whether it is output is controlled by element 2 of `output_mask`, corresponding to `gradBiasOut` in the computation formula. It is output when element 2 of `output_mask` is true. Its data type must be FLOAT32 or match that of `gamma`, and must match that of `pd_gamma` when both outputs are requested. Its shape is equal to the shape of `pd_gamma`. Empty tensors are supported.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>

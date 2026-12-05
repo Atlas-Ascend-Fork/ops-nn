@@ -201,7 +201,7 @@ aclnnStatus aclnnLayerNormBackward(
       <td>gradWeightOut（aclTensor*）</td>
       <td>输出</td>
       <td>可选输出，表示反向传播权重的梯度，对应计算公式中的`gradWeightOut`。</td>
-      <td><ul><li>支持空Tensor。</li><li>由outputMask的第1个元素控制是否输出，outputMask第1个元素为True时会进行输出，与输入weightOptional的数据类型相同。</li><li>当outputMask[1]为True时，输出shape应为[R1,...,Rj]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>由outputMask的第1个元素控制是否输出，outputMask第1个元素为True时会进行输出。</li><li>当outputMask[1]为True时，输出shape应为[R1,...,Rj]。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>不超过8维</td>
@@ -211,7 +211,7 @@ aclnnStatus aclnnLayerNormBackward(
       <td>gradBiasOut（aclTensor*）</td>
       <td>输出</td>
       <td>可选输出，表示反向传播偏置的梯度，对应计算公式中的`gradBiasOut`。</td>
-      <td><ul><li>支持空Tensor。</li><li>由outputMask的第2个元素控制是否输出，outputMask第2个元素为True时会进行输出，与输入BiasOptional的数据类型相同。</li><li>当outputMask[2]为True时，输出shape应为[R1,...,Rj]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>由outputMask的第2个元素控制是否输出，outputMask第2个元素为True时会进行输出。</li><li>当outputMask[2]为True时，输出shape应为[R1,...,Rj]。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>不超过8维</td>
@@ -282,7 +282,7 @@ aclnnStatus aclnnLayerNormBackward(
     <tr>
       <td rowspan="13">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="13">161002</td>
-      <td>gradOut、input、mean、rstd、weightOptional（非空时）或biasOptional（非空时）的数据类型不在支持范围内。</td>
+      <td>输入或输出Tensor的数据类型不在支持范围内。</td>
     </tr>
     <tr>
       <td>gradOut的shape与input的shape不相等。</td>
@@ -373,7 +373,7 @@ aclnnStatus aclnnLayerNormBackward(
 
 - 空Tensor支持：
 
-  input支持空Tensor。
+  支持空Tensor。
 
 - 确定性计算：
 

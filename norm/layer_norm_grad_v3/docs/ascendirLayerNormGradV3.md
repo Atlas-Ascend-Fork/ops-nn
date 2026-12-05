@@ -92,8 +92,11 @@ REG_OP(LayerNormGradV3)
 
 ## 约束说明
 
+- 算子原型列出了各输入、输出端口的候选数据类型。具体类型组合的支持情况，需结合GE图编译时的类型适配和目标平台的算子实现确定。
 - `dy`、`x`和`pd_x`的数据类型及shape必须相同；`rstd`和`mean`的shape必须相同。
+- LayerNormGradV3节点直接输出的`pd_gamma`和`pd_beta`的数据类型均与输入`gamma`相同。
 - `gamma`至少为1维，需满足`rank(gamma) <= rank(dy)`，且`gamma`的各维度必须与`dy`的末尾对应维度相等；`rstd`和`mean`的非归一化维度与`x`一致，归一化维度大小均为1。
+- GE构图时，输入shape中的`-1`表示该维度大小未知，`[-2]`表示整个张量的秩未知。执行时，输入的实际shape须满足上述约束。
 
 ## 调用示例
 

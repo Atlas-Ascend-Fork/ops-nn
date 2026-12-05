@@ -116,14 +116,14 @@
     <tr>
       <td>pd_gamma</td>
       <td>输出</td>
-      <td>表示反向传播权重的梯度，由`output_mask`的第1个元素控制是否输出，对应计算公式中的`gradWeightOut`。`output_mask`第1个元素为true时会进行输出，与输入`gamma`的数据类型相同，shape与`pd_beta`的shape相等。支持空Tensor。</td>
+      <td>表示反向传播权重的梯度，由`output_mask`的第1个元素控制是否输出，对应计算公式中的`gradWeightOut`。`output_mask`第1个元素为true时会进行输出，数据类型须为FLOAT32或与输入`gamma`相同；与`pd_beta`同时输出时，二者的数据类型须相同。shape与`pd_beta`的shape相等。支持空Tensor。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>pd_beta</td>
       <td>输出</td>
-      <td>表示反向传播偏置的梯度，由`output_mask`的第2个元素控制是否输出，对应计算公式中的`gradBiasOut`。`output_mask`第2个元素为true时会进行输出，与输入`gamma`的数据类型相同。shape与`pd_gamma`的shape相等。支持空Tensor。</td>
+      <td>表示反向传播偏置的梯度，由`output_mask`的第2个元素控制是否输出，对应计算公式中的`gradBiasOut`。`output_mask`第2个元素为true时会进行输出，数据类型须为FLOAT32或与输入`gamma`相同；与`pd_gamma`同时输出时，二者的数据类型须相同。shape与`pd_gamma`的shape相等。支持空Tensor。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>
