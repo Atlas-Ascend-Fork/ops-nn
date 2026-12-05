@@ -40,3 +40,37 @@ TEST_F(MultiScaleDeformableAttnFunProto, multi_scale_deformable_attn_function_fp
     auto outputTensor = op.GetOutputDesc("output");
     EXPECT_EQ(outputTensor.GetShape().GetDims(), expectedOutShape);
 }
+
+TEST_F(MultiScaleDeformableAttnFunProto, multi_scale_deformable_attn_function_shape_boundaries)
+{
+    struct ShapeCase {
+        const char* name;
+        std::initializer_list<int64_t> value;
+        std::initializer_list<int64_t> locations;
+        ge::graphStatus status;
+        std::vector<int64_t> output;
+    };
+    const ShapeCase cases[] = {
+        {"packed_coordinates", {1, 4, 1, 16}, {1, 70, 1, 1, 4}, ge::GRAPH_SUCCESS, {1, 70, 16}},
+        {"unknown_location_rank", {1, 4, 4, 16}, {-2}, ge::GRAPH_SUCCESS, {-2}},
+        {"missing_location_axis", {1, 4, 4, 16}, {1, 70}, ge::GRAPH_FAILED, {}},
+        {"missing_transposed_query", {1, 4, 96, 16}, {1, 4, 1, 2, 2}, ge::GRAPH_FAILED, {}},
+        {"dynamic_query", {1, 4, 4, 16}, {1, -1, 4, 1, 2, 2}, ge::GRAPH_SUCCESS, {1, -1, 64}},
+        {"dynamic_heads", {1, -1, 96, 16}, {1, -1, 1, 2, 2, 70}, ge::GRAPH_SUCCESS, {1, 70, -1}},
+        {"unknown_layout", {1, 4, 4, 16}, {1, -1, 4, 1, 2, -1}, ge::GRAPH_SUCCESS, {1, -1, -1}},
+        {"unknown_channels", {1, 4, 4, -1}, {1, 70, 4, 1, 4, 2}, ge::GRAPH_SUCCESS, {1, 70, -1}},
+        {"empty_channels", {1, 4, 4, 0}, {1, 70, 4, 1, 4, 2}, ge::GRAPH_SUCCESS, {1, 70, 0}},
+    };
+
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.name);
+        ge::op::MultiScaleDeformableAttnFunction op;
+        op.UpdateInputDesc("value", create_desc(test.value, ge::DT_FLOAT));
+        op.UpdateInputDesc("sampling_locations", create_desc(test.locations, ge::DT_FLOAT));
+        Runtime2TestParam param{};
+        ASSERT_EQ(InferShapeTest(op, param), test.status);
+        if (test.status == ge::GRAPH_SUCCESS) {
+            EXPECT_EQ(op.GetOutputDesc("output").GetShape().GetDims(), test.output);
+        }
+    }
+}

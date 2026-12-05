@@ -33,6 +33,8 @@ constexpr size_t INPUT_LOCAT_DIM_1 = 1;
 constexpr size_t OUTPUT_DIM_0 = 0;
 constexpr size_t OUTPUT_DIM_1 = 1;
 constexpr size_t OUTPUT_DIM_2 = 2;
+constexpr int64_t COORDINATE_SIZE = 2;
+constexpr int64_t DYNAMIC_DIM_VALUE = -1;
 } // namespace
 
 namespace ops {
@@ -50,29 +52,45 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::Infer
     if (yShape == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    if (Ops::Base::IsUnknownRank(*valueShape)) {
+    if (Ops::Base::IsUnknownRank(*valueShape) || Ops::Base::IsUnknownRank(*samplingLocationsShape)) {
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }
-    bool isTranspose = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) < 32;
-    uint64_t numHeads = INPUT_LOCAT_DIM_2;
-    uint64_t numQueries = INPUT_LOCAT_DIM_1;
-    if (isTranspose) {
-        numHeads = INPUT_LOCAT_DIM_1;
-        numQueries = INPUT_LOCAT_DIM_5;
+    const size_t locationRank = samplingLocationsShape->GetDimNum();
+    if (valueShape->GetDimNum() <= INPUT_VALUE_DIM_3 || locationRank <= INPUT_LOCAT_DIM_2) {
+        OP_LOGE(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        return ge::GRAPH_FAILED;
+    }
+
+    const int64_t locationDim1 = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1);
+    const bool isTranspose = locationDim1 >= 0 && locationDim1 < 32;
+    if (isTranspose && locationRank <= INPUT_LOCAT_DIM_5) {
+        OP_LOGE(context->GetNodeName(), "Missing the query dimension in transposed sampling_locations.");
+        return ge::GRAPH_FAILED;
+    }
+    int64_t numHeads = isTranspose ? locationDim1 : samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_2);
+    int64_t numQueries = isTranspose ? samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_5) : locationDim1;
+    if (locationDim1 < 0 && locationRank > INPUT_LOCAT_DIM_5) {
+        // With numQueries >= 32, dimension 5 is 2 only in the regular layout.
+        const int64_t locationDim5 = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_5);
+        if (locationDim5 != COORDINATE_SIZE) {
+            numQueries = locationDim5 >= 0 ? locationDim5 : DYNAMIC_DIM_VALUE;
+            numHeads = DYNAMIC_DIM_VALUE;
+        }
+    }
+
+    const int64_t channels = valueShape->GetDim(INPUT_VALUE_DIM_3);
+    int64_t outputChannels = DYNAMIC_DIM_VALUE;
+    if (numHeads == 0 || channels == 0) {
+        outputChannels = 0;
+    } else if (numHeads >= 0 && channels >= 0) {
+        outputChannels = numHeads * channels;
     }
     const size_t outputRank = 3;
     yShape->SetDimNum(outputRank);
-
     yShape->SetDim(OUTPUT_DIM_0, valueShape->GetDim(INPUT_VALUE_DIM_0));
-    yShape->SetDim(OUTPUT_DIM_1, samplingLocationsShape->GetDim(numQueries));
-    if (samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1) == -1) {
-        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1));
-    } else {
-        yShape->SetDim(OUTPUT_DIM_2, samplingLocationsShape->GetDim(numHeads) *
-                                         valueShape->GetDim(INPUT_VALUE_DIM_3)); // 1: dim 2; 3: dim 3
-    }
-
+    yShape->SetDim(OUTPUT_DIM_1, numQueries);
+    yShape->SetDim(OUTPUT_DIM_2, outputChannels);
     return GRAPH_SUCCESS;
 }
 

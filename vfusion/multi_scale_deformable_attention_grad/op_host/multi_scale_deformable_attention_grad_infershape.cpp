@@ -18,6 +18,7 @@
 #include "register/op_impl_registry.h"
 #include "register/op_def_registry.h"
 #include "util/math_util.h"
+#include "util/shape_util.h"
 
 using namespace ge;
 namespace ops {
@@ -38,11 +39,27 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::Infe
     if ((gradValueShape == nullptr) || (gradSampleLocShape == nullptr) || (gradAttnWeightShape == nullptr)) {
         return ge::GRAPH_FAILED;
     }
-    gradValueShape->SetDimNum(0);
-    gradValueShape->AppendDim(valueShape->GetDim(0));
-    gradValueShape->AppendDim(valueShape->GetDim(1));
-    gradValueShape->AppendDim(valueShape->GetDim(2)); // dim 2
-    gradValueShape->AppendDim(valueShape->GetDim(3)); // dim 3
+    const bool valueUnknownRank = Ops::Base::IsUnknownRank(*valueShape);
+    const bool locationUnknownRank = Ops::Base::IsUnknownRank(*samplingLocationsShape);
+    if ((!valueUnknownRank && valueShape->GetDimNum() < 4) ||
+        (!locationUnknownRank && samplingLocationsShape->GetDimNum() < 6)) {
+        OP_LOGE(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        return ge::GRAPH_FAILED;
+    }
+    if (valueUnknownRank) {
+        Ops::Base::SetUnknownRank(*gradValueShape);
+    } else {
+        gradValueShape->SetDimNum(0);
+        gradValueShape->AppendDim(valueShape->GetDim(0));
+        gradValueShape->AppendDim(valueShape->GetDim(1));
+        gradValueShape->AppendDim(valueShape->GetDim(2)); // dim 2
+        gradValueShape->AppendDim(valueShape->GetDim(3)); // dim 3
+    }
+    if (locationUnknownRank) {
+        Ops::Base::SetUnknownRank(*gradSampleLocShape);
+        Ops::Base::SetUnknownRank(*gradAttnWeightShape);
+        return GRAPH_SUCCESS;
+    }
     gradSampleLocShape->SetDimNum(0);
     gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(0));
     gradSampleLocShape->AppendDim(samplingLocationsShape->GetDim(1));

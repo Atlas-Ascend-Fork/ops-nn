@@ -48,6 +48,44 @@ TEST_F(MultiScaleDeformableAttentionGradProto, multi_scale_deformable_attention_
     EXPECT_EQ(gradAttn.GetShape().GetDims(), expectedAttnShape);
 }
 
+TEST_F(MultiScaleDeformableAttentionGradProto, multi_scale_deformable_attention_grad_shape_boundaries)
+{
+    struct ShapeCase {
+        const char* name;
+        std::initializer_list<int64_t> value;
+        std::initializer_list<int64_t> locations;
+        ge::graphStatus status;
+        std::vector<int64_t> gradValue;
+        std::vector<int64_t> gradLocations;
+        std::vector<int64_t> gradAttn;
+    };
+    const ShapeCase cases[] = {
+        {"unknown_location_rank", {1, 4, 4, 16}, {-2}, ge::GRAPH_SUCCESS, {1, 4, 4, 16}, {-2}, {-2}},
+        {"unknown_value_rank",
+         {-2},
+         {1, 4, 1, 2, 2, 70},
+         ge::GRAPH_SUCCESS,
+         {-2},
+         {1, 4, 1, 2, 2, 70},
+         {1, 4, 1, 2, 70}},
+        {"missing_query_axis", {1, 4, 4, 16}, {1, 4, 1, 2, 2}, ge::GRAPH_FAILED, {}, {}, {}},
+    };
+
+    for (const auto& test : cases) {
+        SCOPED_TRACE(test.name);
+        ge::op::MultiScaleDeformableAttentionGrad op;
+        op.UpdateInputDesc("value", create_desc(test.value, ge::DT_FLOAT));
+        op.UpdateInputDesc("sampling_locations", create_desc(test.locations, ge::DT_FLOAT));
+        Runtime2TestParam param{};
+        ASSERT_EQ(InferShapeTest(op, param), test.status);
+        if (test.status == ge::GRAPH_SUCCESS) {
+            EXPECT_EQ(op.GetOutputDesc("grad_value").GetShape().GetDims(), test.gradValue);
+            EXPECT_EQ(op.GetOutputDesc("grad_sampling_locations").GetShape().GetDims(), test.gradLocations);
+            EXPECT_EQ(op.GetOutputDesc("grad_attention_weights").GetShape().GetDims(), test.gradAttn);
+        }
+    }
+}
+
 TEST_F(MultiScaleDeformableAttentionGradProto, multi_scale_deformable_attention_grad_dtype)
 {
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("MultiScaleDeformableAttentionGrad"), nullptr);
