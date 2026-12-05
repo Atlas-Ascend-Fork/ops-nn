@@ -130,10 +130,21 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None.
+- Input constraints:
+  - The shape consistency constraint does not support broadcast ("same shape as pred" in the parameter table means strictly identical, not broadcast-compatible).
+  - Empty tensors and scalars (rank 0) are not supported for all inputs.
+  - Dynamic shapes are supported (-1 in shape indicates a dimension determined at run time). Dynamic ranks are supported (shape=[-2] indicates a rank determined at run time).
+
+- Attribute constraints:
+  - alpha: valid domain (-∞, +∞); NaN not validated, NaN propagates per IEEE semantics, output is NaN.
+  - gamma: valid domain (-∞, +∞); NaN not validated, NaN propagates per IEEE semantics, output is NaN.
+
+- Numerical stability:
+  - $(1-p)^{\gamma}$ is computed as $\exp(\gamma \log(1-p))$ to avoid precision loss from direct power operations; overflow risk should be considered when gamma is large or negative.
+  - pred values should theoretically fall within the open interval (0, 1); the implementation does not validate value ranges.
 
 ## Invocation Description
 
 | Invocation method | Sample Code | Description |
 | -------- | -------- | ---- |
-| Graph-mode invocation | [test_geir_softmax_focal_loss_grad.cpp](examples/test_geir_softmax_focal_loss_grad.cpp) | Invokes the SoftmaxFocalLossGrad operator through graph construction using the [operator IR](./op_graph/softmax_focal_loss_grad_proto.h). |
+| GE graph-mode invocation | [test_geir_softmax_focal_loss_grad.cpp](examples/test_geir_softmax_focal_loss_grad.cpp) | Invokes the SoftmaxFocalLossGrad operator through graph construction using the [operator IR](./op_graph/softmax_focal_loss_grad_proto.h). |

@@ -415,11 +415,11 @@ __aicore__ inline void SoftmaxFocalLossGradND<T, TW, hasWeight, gammaMode>::Make
     }
     params.blockCount = static_cast<uint16_t>(rows);
     params.blockLen = static_cast<uint32_t>(len * sizeof(TE));
-    params.srcStride = static_cast<uint32_t>((r_ - len) * sizeof(TE));
+    params.srcStride = static_cast<int64_t>((r_ - len) * sizeof(TE));
     // rightPadding 只能把一行补到 32B 块边界(最多 blockElems-1 个元素); 行距超出该块的部分
     // 必须走 dstStride(以 32B 块计), 否则补齐长度非法。
     int64_t padded = AlignUp(len, blkElemsE);
-    params.dstStride = static_cast<uint32_t>((stride - padded) / blkElemsE);
+    params.dstStride = static_cast<int64_t>((stride - padded) / blkElemsE);
     pad.isPad = true;
     pad.leftPadding = 0;
     pad.rightPadding = static_cast<uint8_t>(padded - len);
@@ -483,8 +483,8 @@ __aicore__ inline void SoftmaxFocalLossGradND<T, TW, hasWeight, gammaMode>::Copy
     outParams.blockLen = static_cast<uint32_t>(len * sizeof(T));
     // UB 侧行距是统一行距, 不一定等于 blockLen 上对齐到 32B 的长度, 故显式给出块间隔。
     int64_t blkElemsT = static_cast<int64_t>(BLOCK_SIZE / sizeof(T));
-    outParams.srcStride = static_cast<uint32_t>((StrideOfT(len) - AlignUp(len, blkElemsT)) / blkElemsT);
-    outParams.dstStride = static_cast<uint32_t>((r_ - len) * sizeof(T));
+    outParams.srcStride = static_cast<int64_t>((StrideOfT(len) - AlignUp(len, blkElemsT)) / blkElemsT);
+    outParams.dstStride = static_cast<int64_t>((r_ - len) * sizeof(T));
     AscendC::DataCopyPad(gradGm_[rowGm * r_ + colOff], outBuf, outParams);
     gradQue_.FreeTensor(outBuf);
 }
