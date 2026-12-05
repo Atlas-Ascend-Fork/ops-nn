@@ -98,7 +98,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dy（aclTensor*）</td>
       <td>输入</td>
       <td>表示反向传回的梯度，对应公式中的`dy`。</td>
-      <td>空Tensor支持条件见约束说明。</td>
+      <td>空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -108,7 +108,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>表示正向算子的输入，表示被标准化的数据，对应公式中的`x`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
+      <td><ul><li>空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>rstd（aclTensor*）</td>
       <td>输入</td>
       <td>表示正向算子的中间计算结果，对应公式中的`1/Rms(x)`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape需要满足rstd_shape = x_shape[0:n]（n < x_shape.dims()，n与`gamma`的n一致），以`x`的非归一化维（前几维）为基准，可在末尾删除或补充大小为1的维度。</li></ul></td>
+      <td><ul><li>空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</li><li>shape 以`x` 的非归一化维（与`gamma` 匹配的维度之前的各维）为基准，在支持的维数范围内，可在末尾删除或补充大小为1 的维度。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -128,7 +128,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>gamma（aclTensor*）</td>
       <td>输入</td>
       <td>表示正向算子进行归一化计算的缩放因子（权重），对应公式中的`g`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape需要满足gamma_shape = x_shape[n:], n < x_shape.dims()。</li></ul></td>
+      <td><ul><li>shape 必须与`x` 末尾的归一化维完全相同，各维大小须大于等于0。空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -138,7 +138,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dxOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示输入`x`的梯度，对应公式中的`dx`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
+      <td><ul><li>空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</li><li>shape与入参`dy`的shape保持一致。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -148,7 +148,7 @@ aclnnStatus aclnnRmsNormGrad(
       <td>dgammaOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示`gamma`的梯度，对应公式中的`dgamma`。</td>
-      <td><ul><li>空Tensor支持条件见约束说明。</li><li>shape与入参`gamma`的shape保持一致。</li></ul></td>
+      <td><ul><li>shape 与`gamma` 相同。空Tensor 的处理规则见<a href="#约束说明">约束说明</a>。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -262,20 +262,21 @@ aclnnStatus aclnnRmsNormGrad(
 
 ## 约束说明
 
+- 空Tensor 指shape 中至少有一维大小为0 的张量。在参数满足上述shape 关系、数据类型和数据格式约束的前提下，若`gamma` 的某一维为0，则`dxOut` 和`dgammaOut` 均为空Tensor。ACLNN 跳过RmsNormGrad 的tiling 和kernel，两段接口均返回`ACLNN_SUCCESS`。该规则也适用于`x` 的非归一化维同时含0 的场景，例如`x=(0,0), gamma=(0,)`。
+
 <!-- npu="A3,910b,310p" id13 -->
-- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：非归一化维度含0时，第一段接口返回561002。
+- <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：非归一化维含0 且各归一化维均大于0 时，第一段接口返回561002。
 <!-- end id13 -->
 <!-- npu="950" id14 -->
-- <term>Ascend 950PR&950DT系列产品</term>：归一化维度均大于0、非归一化维度含0的场景下，`dy`、`x`、`rstd`和`dxOut`为空Tensor，`gamma`非空，`dgammaOut`按`gamma`的shape输出全0。
+- <term>Ascend 950PR&950DT系列产品</term>：非归一化维含0 且各归一化维均大于0 时，`dy`、`x`、`rstd` 和`dxOut` 均为空Tensor。例如，若`x` 的shape 为 (0, 16)，`gamma` 的shape 为 (16,)，则`dgammaOut` 有16 个元素。由于参与求和的行数为0，每个元素均为0。
 <!-- end id14 -->
 - `dy`、`x`、`dxOut`的shape必须相同；`dgammaOut`的shape与`gamma`相同。
 - `gamma`的维度数不能大于`x`的维度数；若`gamma`为`j`维，则`gamma`的shape必须与`x`的末尾`j`个维度完全相同，即`x`的shape为[A1,...,Ai,R1,...,Rj]时，`gamma`的shape必须为[R1,...,Rj]。
-- `rstd`以`x`的非归一化维[A1,...,Ai]为基准，可在末尾删除或补充大小为1的维度。
-- `gamma`的各维（即归一化维度）大小必须大于0，含0时第一段接口返回561002（各产品一致）；非归一化维度含0的支持情况见上方产品差异说明。
+- `rstd`以`x`的非归一化维[A1,...,Ai]为基准，可在末尾删除或补充大小为1的维度。例如，`x` 和`gamma` 的shape 均为 (16,) 时，`rstd` 的shape 可为 (1,)。
 - 输入shape不支持-1/-2动态维标记：图模式构图期传播的动态维度不构成运行时合法输入，`dy`、`x`、`rstd`、`gamma`的具体shape各维必须大于等于0（0维支持条件见上方产品差异说明，负值维度第一段接口返回561002）。
 
 <!-- npu="310p" id8 -->
-- <term>Atlas推理系列产品</term>：归一化维的总数据量（即`gamma`各维度大小之积×单个元素字节数）必须大于等于32字节。
+- <term>Atlas推理系列产品</term>：当`dgammaOut` 非空时，归一化维的总数据量（即`gamma` 各维度大小之积×单个元素字节数）必须大于等于32 字节。
 <!-- end id8 -->
 
 - 各产品支持数据类型说明：
