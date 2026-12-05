@@ -77,7 +77,7 @@ public:
         // count error dim's number
         int error_dim_count = std::count_if(input_dims.begin(), input_dims.end(), [](int i) { return i <= 0; });
         if (error_dim_count > 0) {
-            KERNEL_LOG_ERROR("Input dim can not less than or equal to 0");
+            KERNEL_LOG_ERROR("Input dimension sizes must be greater than 0.");
             return KERNEL_STATUS_INNER_ERROR;
         }
 
@@ -131,7 +131,7 @@ uint32_t WhereCpuKernel::WhereCompute(CpuKernelContext& ctx)
         WHERE_CALCULATE_CASE(7)
         WHERE_CALCULATE_CASE(8)
         default:
-            KERNEL_LOG_ERROR("Unsupport input dimensions: [%ld]-dim.", rank);
+            KERNEL_LOG_ERROR("Unsupported input rank [%ld].", rank);
             return KERNEL_STATUS_INNER_ERROR;
     }
     return KERNEL_STATUS_OK;
@@ -173,7 +173,7 @@ uint32_t WhereCpuKernel::Compute(CpuKernelContext& ctx)
         WHERE_COMPUTE_CASE(DT_COMPLEX64, std::complex<float>)
         WHERE_COMPUTE_CASE(DT_COMPLEX128, std::complex<double>)
         default:
-            KERNEL_LOG_ERROR("Where kernel data type [%u] not support.", data_type);
+            KERNEL_LOG_ERROR("Where kernel does not support input data type [%u].", data_type);
             return KERNEL_STATUS_INNER_ERROR;
     }
     return KERNEL_STATUS_OK;

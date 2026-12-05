@@ -100,7 +100,7 @@ static ge::graphStatus InferShape4Where(gert::InferShapeContext* context)
 
     outShape->SetDimNum(2U);
     if (Ops::Base::IsUnknownRank(*inShape)) {
-        OP_LOGW("InferShape4Where", "the input shape is [-2], set output shape is [-1, -1]!");
+        OP_LOGW("InferShape4Where", "The input shape is [-2]; set output shape to [-1, -1].");
         // input shape: unknown rank
         outShape->SetDim(0, ge::UNKNOWN_DIM);
         outShape->SetDim(1, ge::UNKNOWN_DIM);
