@@ -168,7 +168,7 @@ aclnnStatus aclnnRmsNormGradQuant(
       <td>quantMode (char*)</td>
       <td>Input</td>
       <td>Quantization mode.</td>
-      <td><ul><li>Only "static" is supported, indicating the static quantization mode.</li></ul></td>
+      <td><ul><li>Only "static" is supported, indicating the static quantization mode.</li><li>A null pointer is supported and is treated as "static".</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -249,12 +249,17 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>If a required input, output, or required attribute is passed in as a null pointer, 161001 is returned.</td>
+      <td>If a required input or output is passed in as a null pointer, 161001 is returned. A null quantMode pointer is treated as "static" and does not cause this error.</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>
       <td>161002</td>
       <td>The data type of the input or output is not within the supported range.</td>
+    </tr>
+    <tr>
+      <td>ACLNN_ERR_INNER_NULLPTR</td>
+      <td>561103</td>
+      <td>If an input shape, rank, or quantMode value does not meet the constraints, operator tiling validation fails and returns 561103. Examples include inconsistent x and dy shapes, rstd or gamma shapes that do not match x, scalesX or offsetXOptional shapes other than [1], and quantMode values other than "static".</td>
     </tr>
   </tbody></table>
 
@@ -330,6 +335,8 @@ aclnnStatus aclnnRmsNormGradQuant(
     | BFLOAT16     | BFLOAT16    | FLOAT32        | FLOAT32         | BFLOAT16                  | INT32                        | INT8            | FLOAT32             |
   <!-- end id7 -->
 
+- This API accepts only concrete tensor shapes: the ranks of `dy`, `x`, and `dxOut` are 2-8; the ranks of `rstd`, `gamma`, and `dgammaOut` are 1-7; and `scalesX` and `offsetXOptional` are one-dimensional. `-1` and `-2` cannot be passed as actual dimension lengths.
+- Inputs marked as supporting non-contiguous tensors in the parameter table are made contiguous by this API before computation. The outputs `dxOut` and `dgammaOut` support non-contiguous views, and results are copied back to the views provided by the caller.
 - Deterministic computation:
   - aclnnRmsNormGradQuant defaults to a deterministic implementation.
 

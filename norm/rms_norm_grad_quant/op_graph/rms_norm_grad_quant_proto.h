@@ -49,7 +49,7 @@ namespace ge {
 * @li dst_type: An optional attribute. Output y data type enum value. Support DT_HIFLOAT8, DT_INT8.
                 Defaults to DT_INT8.
 * @par Outputs
-* @li dx: The gradient of input "x" after quantization, Has the same type and shape as "x".
+* @li dx: The gradient of input "x" after quantization, Has the same shape as "x".
 *         A Tensor. Support dtype: hifloat8/int8, support format: ND.
 *         Support shape: 2-8 dimensions.
 * @li dgamma: The gradient of input "gamma". Has the same shape as "gamma" and type float32.

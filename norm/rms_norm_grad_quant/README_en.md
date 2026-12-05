@@ -139,7 +139,7 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - <term>Ascend 950PR&950DT products</term>:
-  - All input tensors support empty tensors.
+  - dy, x, rstd, gamma, and the outputs dx and dgamma support empty tensors whose shapes meet the constraints. scales\_x does not support empty tensors and must have shape [1]. offset\_x is an optional input and accepts a null pointer; when the pointer is non-null, the tensor must be nonempty and have shape [1].
   - dy, x, rstd, and gamma support non-contiguous tensors; scales\_x and offset\_x do not support non-contiguous tensors.
 
 ## Invocation Description
