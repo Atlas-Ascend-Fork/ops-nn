@@ -121,7 +121,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
         <td>输入</td>
         <td>标签值。</td>
         <td>-</td>
-        <td>与self保持一致</td>
+        <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>与self保持一致</td>
         <td>√</td>
@@ -131,7 +131,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
       <td>输入</td>
       <td>二分交叉熵权重。</td>
       <td>shape需要能够<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到target</td>
-      <td>与self保持一致</td>
+      <td>FLOAT16、FLOAT、BFLOAT16</td>
       <td>ND</td>
       <td>0-8</td>
       <td>√</td>
@@ -141,7 +141,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
         <td>输入</td>
         <td>各类的正类权重。</td>
         <td>shape需要能够<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到target</td>
-        <td>与self保持一致</td>
+        <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>0-8</td>
         <td>√</td>
