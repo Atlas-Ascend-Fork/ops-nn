@@ -34,6 +34,7 @@ constexpr uint32_t NUMPY_PAIRWISE_LEAF_SIZE = 128;
 constexpr uint32_t NUMPY_PAIRWISE_LEAF_COUNT = 16;
 constexpr int64_t SIMD_PAIRWISE_VECTOR_MIN_COUNT = 512;
 constexpr int64_t SIMD_ULTRAWIDE_SPLIT_MODE = 2;
+constexpr int64_t ULTRA_WIDE_MERGE_PARTIAL_BYTES = 8 * FP32_BLOCK_ELEMENTS * FP32_ELEMENT_BYTES;
 constexpr int64_t DATA_COPY_ALIGNMENT_BYTES = 32;
 constexpr int64_t MAX_PAIRWISE_DEPTH = 16;
 constexpr CastTrait CAST_TRAIT_B16_TO_B32 = {
@@ -81,7 +82,8 @@ private:
                                                 int64_t validRowCount);
     __aicore__ inline void ProcessUltraWidePrefix(int64_t validRowCount);
     __aicore__ inline void LocateUltraWideTask(int64_t taskIndex, int64_t& taskOffset, int64_t& taskElementCount) const;
-    __aicore__ inline float MergeUltraWidePartials(__ubuf__ float* partialAddress) const;
+    __aicore__ inline float MergeUltraWidePartials(__ubuf__ float* partialAddress, int64_t count) const;
+    __aicore__ inline float MergeUltraWideScratch(int64_t scratchFloatOffset);
     __aicore__ inline int64_t GetUltraWideReservedHidden() const;
     __aicore__ inline void ProcessBf16FastPath(int64_t rowCount);
     __aicore__ inline void CopyBf16FastPathInput(int64_t globalRowOffset, int64_t rowCount);
@@ -359,8 +361,11 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
             pipe_.InitBuffer(weightQueue_, 1, weightBytes);
         }
         if constexpr (HAS_WEIGHT) {
-            pipe_.InitBuffer(gradWeightPartialBuffer_,
-                             AlignUp(chunksPerRow_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES));
+            int64_t partialBytes = AlignUp(chunksPerRow_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
+            if (splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE) {
+                partialBytes = ULTRA_WIDE_MERGE_PARTIAL_BYTES;
+            }
+            pipe_.InitBuffer(gradWeightPartialBuffer_, partialBytes);
         }
     }
 }
@@ -1843,11 +1848,11 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline float
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::MergeUltraWidePartials(
-    __ubuf__ float* partialAddress) const
+__aicore__ inline float SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                            HAS_GROUP_INDEX>::MergeUltraWidePartials(__ubuf__ float* partialAddress,
+                                                                                     int64_t count) const
 {
-    int64_t activeCount = chunksPerRow_;
+    int64_t activeCount = count;
     while (activeCount > 1) {
         int64_t nextCount = activeCount >> 1;
         for (int64_t index = 0; index < nextCount; ++index) {
@@ -1859,6 +1864,53 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
         activeCount = nextCount;
     }
     return partialAddress[0];
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+__aicore__ inline float SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                            HAS_GROUP_INDEX>::MergeUltraWideScratch(int64_t scratchFloatOffset)
+{
+    DataCopyPadExtParams<float> noPadParams = {false, 0, 0, 0.0f};
+    int64_t segmentCapacity = (2 * hiddenChunkSize_ * static_cast<int64_t>(sizeof(DataType))) / FP32_ELEMENT_BYTES;
+    int64_t activeCount = chunksPerRow_;
+    while (activeCount > segmentCapacity) {
+        int64_t nextCount = activeCount >> 1;
+        int64_t pairCapacity = segmentCapacity >> 1;
+        for (int64_t pairBase = 0; pairBase < nextCount; pairBase += pairCapacity) {
+            int64_t pairCount = nextCount - pairBase;
+            if (pairCount > pairCapacity) {
+                pairCount = pairCapacity;
+            }
+            LocalTensor<float> segmentLocal = inputQueue_.AllocTensor<float>();
+            DataCopyExtParams readParams = {1, static_cast<uint32_t>(pairCount * 2 * FP32_ELEMENT_BYTES), 0, 0, 0};
+            DataCopyPad(segmentLocal, gradWeightScratchGlobal_[scratchFloatOffset + pairBase * 2], readParams,
+                        noPadParams);
+            inputQueue_.EnQue(segmentLocal);
+            segmentLocal = inputQueue_.DeQue<float>();
+            __ubuf__ float* segmentAddress = (__ubuf__ float*)segmentLocal.GetPhyAddr();
+            SynchronizeMte2ToScalar();
+            for (int64_t pair = 0; pair < pairCount; ++pair) {
+                volatile float pairSum = segmentAddress[pair * 2] + segmentAddress[pair * 2 + 1];
+                segmentAddress[pair] = pairSum;
+            }
+            SynchronizeScalarToMte3();
+            DataCopyExtParams writeParams = {1, static_cast<uint32_t>(pairCount * FP32_ELEMENT_BYTES), 0, 0, 0};
+            DataCopyPad(gradWeightScratchGlobal_[scratchFloatOffset + pairBase], segmentLocal, writeParams);
+            SynchronizeMte3ToMte2();
+            inputQueue_.FreeTensor(segmentLocal);
+        }
+        activeCount = nextCount;
+    }
+    LocalTensor<float> tailLocal = inputQueue_.AllocTensor<float>();
+    DataCopyExtParams tailParams = {1, static_cast<uint32_t>(activeCount * FP32_ELEMENT_BYTES), 0, 0, 0};
+    DataCopyPad(tailLocal, gradWeightScratchGlobal_[scratchFloatOffset], tailParams, noPadParams);
+    inputQueue_.EnQue(tailLocal);
+    tailLocal = inputQueue_.DeQue<float>();
+    __ubuf__ float* tailAddress = (__ubuf__ float*)tailLocal.GetPhyAddr();
+    SynchronizeMte2ToScalar();
+    float result = MergeUltraWidePartials(tailAddress, activeCount);
+    inputQueue_.FreeTensor(tailLocal);
+    return result;
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -1887,20 +1939,14 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
     AscendC::SyncAll();
 
     // One core owns the short output row vector. This avoids different cores
-    // updating adjacent float values in the same 64-byte DCache line. The
-    // partial array is loaded to UB by DMA, merged there in the exact fixed
-    // tree order, and the final value is written back by DMA as well.
+    // updating adjacent float values in the same 64-byte DCache line.
     if (GetBlockIdx() == 0) {
         LocalTensor<float> partialLocal = gradWeightPartialBuffer_.Get<float>();
         __ubuf__ float* partialAddress = (__ubuf__ float*)partialLocal.GetPhyAddr();
-        DataCopyPadExtParams<float> noPadParams = {false, 0, 0, 0.0f};
-        DataCopyExtParams partialCopyParams = {1, static_cast<uint32_t>(chunksPerRow_ * FP32_ELEMENT_BYTES), 0, 0, 0};
         DataCopyExtParams gradWeightCopyParams = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
         for (int64_t rowIndex = 0; rowIndex < tilingData_->totalRows; ++rowIndex) {
             int64_t scratchFloatOffset = GetScratchFloatOffset(rowIndex);
-            DataCopyPad(partialLocal, gradWeightScratchGlobal_[scratchFloatOffset], partialCopyParams, noPadParams);
-            SynchronizeMte2ToScalar();
-            partialAddress[0] = MaskGradWeightValue(rowIndex, validRowCount, MergeUltraWidePartials(partialAddress));
+            partialAddress[0] = MaskGradWeightValue(rowIndex, validRowCount, MergeUltraWideScratch(scratchFloatOffset));
             SynchronizeScalarToMte3();
             DataCopyPad(gradWeightGlobal_[rowIndex], partialLocal, gradWeightCopyParams);
             SynchronizeMte3ToMte2();
@@ -1998,7 +2044,12 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
         return;
     }
 
+    constexpr int64_t mte3CoverElements = DATA_COPY_ALIGNMENT_BYTES / static_cast<int64_t>(sizeof(DataType));
     int64_t reservedHidden = GetUltraWideReservedHidden();
+    if (reservedHidden > hiddenSize_) {
+        reservedHidden = hiddenSize_;
+    }
+    reservedHidden += mte3CoverElements;
     if (reservedHidden > hiddenSize_) {
         reservedHidden = hiddenSize_;
     }
@@ -2332,11 +2383,17 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
 
     // The gate prefix is reserved for FP32 subtree partials until the second
     // SyncAll. No MTE3 write is issued to that region in phase one.
+    constexpr int64_t mte3AlignElements = DATA_COPY_ALIGNMENT_BYTES / static_cast<int64_t>(sizeof(DataType));
     int64_t skippedGateElements = 0;
     if (chunkOffset < reservedHidden) {
         skippedGateElements = reservedHidden - chunkOffset;
         if (skippedGateElements > chunkElementCount) {
             skippedGateElements = chunkElementCount;
+        } else if (skippedGateElements < chunkElementCount) {
+            skippedGateElements = (skippedGateElements + mte3AlignElements - 1) / mte3AlignElements * mte3AlignElements;
+            if (skippedGateElements > chunkElementCount) {
+                skippedGateElements = chunkElementCount;
+            }
         }
     }
     int64_t copiedGateElements = chunkElementCount - skippedGateElements;
