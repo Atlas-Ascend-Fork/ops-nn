@@ -111,6 +111,7 @@ bool AddRmsNormCastRegbaseTiling::CheckInputShapeValue()
     const gert::StorageShape* gammaShape = context_->GetInputShape(GAMMA_INDEX);
     const gert::StorageShape* y1Shape = context_->GetOutputShape(Y1_INDEX);
     const gert::StorageShape* y2Shape = context_->GetOutputShape(Y2_INDEX);
+    const gert::StorageShape* rstdShape = context_->GetOutputShape(RSTD_INDEX);
     const gert::StorageShape* xShape = context_->GetOutputShape(X_INDEX);
 
     // Check x1&x2&y1&y2&x's shape should be equal
@@ -131,6 +132,39 @@ bool AddRmsNormCastRegbaseTiling::CheckInputShapeValue()
     if (!NormCheck::CheckShapeBC(x1Shape, gammaShape, nodeName, "x1", "gamma")) {
         return false;
     };
+
+    // Check rstd's shape against the documented contract: rank equals x1's, non-norm dims equal
+    // x1's and norm dims (covered by gamma) are all 1. Missing this check lets illegal rstd
+    // shapes (e.g. (2,3,4,0)/(2,3,4,4) for x1=(2,3,4,8), gamma=(8)) pass tiling, and kernels
+    // then write numM fp32 values into an undersized output buffer (out-of-bounds write).
+    const gert::Shape x1SShape = x1Shape->GetStorageShape();
+    const gert::Shape rstdSShape = rstdShape->GetStorageShape();
+    const size_t x1DimNum = x1SShape.GetDimNum();
+    const size_t gammaDimNum = gammaShape->GetStorageShape().GetDimNum();
+    const size_t rstdDimNum = rstdSShape.GetDimNum();
+    // Guard the size_t subtraction below against underflow; normally unreachable since
+    // CheckShapeBC already rejects gamma ranks greater than x1's.
+    OP_CHECK_IF((gammaDimNum > x1DimNum),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context_->GetNodeName(), "gamma, x1",
+                    (std::to_string(gammaDimNum) + ", " + std::to_string(x1DimNum)).c_str(),
+                    "The rank of gamma must not be greater than the rank of x1"),
+                return false);
+    OP_CHECK_IF((rstdDimNum != x1DimNum),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context_->GetNodeName(), "rstd",
+                    (std::to_string(rstdDimNum) + ", expected " + std::to_string(x1DimNum)).c_str(),
+                    "The rank of rstd must be equal to the rank of x1"),
+                return false);
+    for (size_t i = 0; i < x1DimNum; i++) {
+        const int64_t rstdDim = rstdSShape.GetDim(i);
+        const int64_t expectDim = (i < x1DimNum - gammaDimNum) ? x1SShape.GetDim(i) : 1;
+        OP_CHECK_IF((rstdDim != expectDim),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context_->GetNodeName(), "rstd", Ops::Base::ToString(rstdSShape).c_str(),
+                        "The non-norm dims of rstd must equal x1's and the norm dims must all be 1"),
+                    return false);
+    }
 
     return true;
 }

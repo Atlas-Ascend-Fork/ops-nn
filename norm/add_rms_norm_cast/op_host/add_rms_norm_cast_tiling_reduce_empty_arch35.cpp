@@ -19,44 +19,9 @@
 
 namespace optiling {
 
-bool AddRmsNormCastReduceEmptyTiling::CheckInputShapeValue()
-{
-    if (!AddRmsNormCastRegbaseTiling::CheckInputShapeValue()) {
-        return false;
-    }
-
-    // Called before SetInputParams: inspect shapes directly; params like numM/numN are not filled yet.
-    constexpr uint64_t X1_INDEX = 0;
-    constexpr uint64_t GAMMA_INDEX = 2;
-    constexpr uint64_t RSTD_INDEX = 2;
-    const gert::StorageShape* x1Shape = context_->GetInputShape(X1_INDEX);
-    const gert::StorageShape* gammaShape = context_->GetInputShape(GAMMA_INDEX);
-    // When the norm dims (covered by gamma) of x1 contain 0, rstd is the only valid output:
-    // one NaN is written per row, so its shape size must equal the row num of x1.
-    const gert::StorageShape* rstdShape = context_->GetOutputShape(RSTD_INDEX);
-    size_t x1DimNum = x1Shape->GetStorageShape().GetDimNum();
-    size_t gammaDimNum = gammaShape->GetStorageShape().GetDimNum();
-    bool normDimZero = false;
-    for (size_t i = x1DimNum - gammaDimNum; i < x1DimNum; i++) {
-        if (x1Shape->GetStorageShape().GetDim(i) == 0) {
-            normDimZero = true;
-            break;
-        }
-    }
-    if (normDimZero) {
-        uint64_t numM = 1;
-        for (size_t i = 0; i < x1DimNum - gammaDimNum; i++) {
-            numM *= static_cast<uint64_t>(x1Shape->GetStorageShape().GetDim(i));
-        }
-        OP_CHECK_IF(static_cast<uint64_t>(rstdShape->GetStorageShape().GetShapeSize()) != numM,
-                    OP_LOGE_FOR_INVALID_SHAPESIZE(nodeName.c_str(), "rstd",
-                                                  std::to_string(rstdShape->GetStorageShape().GetShapeSize()).c_str(),
-                                                  std::to_string(numM).c_str()),
-                    return false);
-    }
-
-    return true;
-}
+// CheckInputShapeValue 无需重写：基类的 rstd 契约校验（rank 与 x1 一致、
+// 非归一化维等于 x1、归一化维全为 1）已蕴含 rstd 元素数恒等于行数 numM，
+// 子类曾有的 numel 重复校验在该校验存在后不可达，已删除。
 
 bool AddRmsNormCastReduceEmptyTiling::IsCapable()
 {

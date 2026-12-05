@@ -167,6 +167,8 @@ class AddRmsNormCastEmptyReductionInvalidRstd : public testing::TestWithParam<in
 TEST_P(AddRmsNormCastEmptyReductionInvalidRstd, rejects_invalid_rstd)
 {
     // Also validate M=0,N=0 before IsCapable lets the main template handle empty outputs.
+    // rstd=(4,2) fails the base-class rstd contract check (norm dim must be 1, got 2 at dim 1);
+    // the subclass numel check was removed as unreachable after the base check was added.
     const int64_t rows = GetParam();
     gert::StorageShape inputShape = {{rows, 0}, {rows, 0}};
     gert::StorageShape gammaShape = {{0}, {0}};
@@ -216,6 +218,110 @@ TEST_P(AddRmsNormCastEmptyReductionInvalidRstd, rejects_invalid_rstd)
 }
 
 INSTANTIATE_TEST_SUITE_P(Ascend950, AddRmsNormCastEmptyReductionInvalidRstd, testing::Values(int64_t{4}, int64_t{0}));
+
+// 文档契约：rstd 的 rank 与 x1 相同，非归一化维等于 x1 对应维，归一化维（gamma 覆盖的后几维）全为 1。
+// 缺失该校验时非法 rstd（如 x1=(2,3,4,8)、gamma=(8) 下传 (2,3,4,0)）会通过 tiling，
+// kernel 按行写 numM 个 fp32 造成输出越界写。
+TEST_F(AddRmsNormCastTiling, add_rms_norm_cast_regbase_rejects_invalid_rstd_shape)
+{
+    gert::StorageShape inputShape = {{2, 3, 4, 8}, {2, 3, 4, 8}};
+    gert::StorageShape gammaShape = {{8}, {8}};
+    gert::StorageShape validRstdShape = {{2, 3, 4, 1}, {2, 3, 4, 1}};
+    gert::StorageShape zeroNormRstdShape = {{2, 3, 4, 0}, {2, 3, 4, 0}};
+    gert::StorageShape wrongNormRstdShape = {{2, 3, 4, 4}, {2, 3, 4, 4}};
+    gert::StorageShape wrongRankRstdShape = {{2, 3, 4}, {2, 3, 4}};
+    gert::StorageShape higherRankRstdShape = {{2, 3, 4, 8, 1}, {2, 3, 4, 8, 1}};
+
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    std::map<std::string, std::string> versionInfo = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    platformInfo.SetPlatformRes("version", versionInfo);
+    optiling::AddRmsNormCastCompileInfo compileInfo{64, 245760, platform_ascendc::SocVersion::ASCEND950};
+
+    gert::StorageShape* rstdShapes[] = {&validRstdShape, &zeroNormRstdShape, &wrongNormRstdShape, &wrongRankRstdShape,
+                                        &higherRankRstdShape};
+    const bool expectPass[] = {true, false, false, false, false};
+    for (size_t c = 0; c < sizeof(rstdShapes) / sizeof(rstdShapes[0]); c++) {
+        auto tilingData = gert::TilingData::CreateCap(4096);
+        auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+        ASSERT_NE(tilingData, nullptr);
+        ASSERT_NE(workspaceHolder, nullptr);
+        auto* workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+        auto holder = gert::TilingContextFaker()
+                          .SetOpType("AddRmsNormCast")
+                          .NodeIoNum(3, 4)
+                          .IrInstanceNum({1, 1, 1})
+                          .InputShapes({&inputShape, &inputShape, &gammaShape})
+                          .OutputShapes({&inputShape, &inputShape, rstdShapes[c], &inputShape})
+                          .CompileInfo(&compileInfo)
+                          .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                          .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(0.01)}})
+                          .TilingData(tilingData.get())
+                          .Workspace(workspace)
+                          .Build();
+        auto* context = holder.GetContext<gert::TilingContext>();
+        ASSERT_NE(context, nullptr);
+        optiling::AddRmsNormCastRegbaseTiling tiling(context);
+        SCOPED_TRACE(::testing::Message() << "rstd case " << c);
+        EXPECT_EQ(tiling.CheckInputShapeValue(), expectPass[c]);
+    }
+}
+
+// 走完整 tiling 入口（opImpl->tiling）拒绝非法 rstd：锁定 GetShapeAttrsInfo 中
+// CheckInputShapeValue 先于 SetInputParams 执行的调用顺序——基类的 rstd 契约校验
+// （含 gamma rank 守卫）正是在该顺序下保护 SetInputParams 的 size_t 维数相减，
+// 若校验被移到参数派生之后，本用例会先触发维度比较失败以外的异常路径。
+TEST_F(AddRmsNormCastTiling, add_rms_norm_cast_tiling_entry_rejects_invalid_rstd)
+{
+    gert::StorageShape inputShape = {{2, 3, 4, 8}, {2, 3, 4, 8}};
+    gert::StorageShape gammaShape = {{8}, {8}};
+    gert::StorageShape rstdShape = {{2, 3, 4, 4}, {2, 3, 4, 4}};
+
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    std::map<std::string, std::string> versionInfo = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    platformInfo.SetPlatformRes("version", versionInfo);
+
+    optiling::AddRmsNormCastCompileInfo compileInfo{64, 245760, platform_ascendc::SocVersion::ASCEND950};
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(tilingData, nullptr);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto* workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AddRmsNormCast")
+                      .NodeIoNum(3, 4)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&inputShape, &inputShape, &gammaShape})
+                      .OutputShapes({&inputShape, &inputShape, &rstdShape, &inputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(0.01)}})
+                      .TilingData(tilingData.get())
+                      .Workspace(workspace)
+                      .Build();
+
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("AddRmsNormCast");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->tiling, nullptr);
+    EXPECT_EQ(opImpl->tiling(context), ge::GRAPH_FAILED);
+}
 
 TEST_F(AddRmsNormCastTiling, add_rms_norm_cast_tiling_001)
 {
