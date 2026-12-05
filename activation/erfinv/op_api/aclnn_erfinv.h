@@ -44,7 +44,7 @@ extern "C" {
  *
  * @param [in] self: 待进行erfinv计算的入参。npu device侧的aclTensor，
  * 数据类型支持FLOAT32、FLOAT16、BFLOAT16、INT8、INT16、INT32、INT64、UINT8、BOOL，数据格式支持ND， 支持非连续的Tensor。
- * @param [in] out: erfinv计算的出参。npu device侧的aclTensor，
+ * @param [out] out: erfinv计算的出参。npu device侧的aclTensor，
  * 数据类型支持FLOAT32、FLOAT16、BFLOAT16，数据格式支持ND，shape同self一致，支持非连续的Tensor。
  * @param [out] workspace_size: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
