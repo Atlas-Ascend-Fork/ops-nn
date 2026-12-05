@@ -137,7 +137,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>Input</td>
         <td>Label value of the sample.</td>
         <td>Value range: 0-1.</td>
-        <td>Must remain consistent with self.</td>
+        <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>Remain consistent with self</td>
         <td>√</td>
@@ -147,7 +147,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>Input</td>
         <td>Binary cross-entropy weight.</td>
         <td><ul><li>The shape can <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self.</li><li>When weightOptional is empty, an all-1 tensor is created with the shape of self.</li></ul></td>
-        <td>Remain consistent with self</td>
+        <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -157,7 +157,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>Input</td>
         <td>Weight of the positive class.</td>
         <td><ul><li>The shape can be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to the shape of self.</li><li>If posWeightOptional is empty, an all-1 Tensor is created based on the shape of self.</li></ul></td>
-        <td>Remain consistent with self</td>
+        <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>Output</td>
         <td>Stores the gradient computation result.</td>
         <td><a href="../../../docs/en/context/data_format.md">Data Format</a> needs to remain consistent with self.</td>
-        <td>Remain consistent with self.</td>
+        <td>Must remain consistent with target.</td>
         <td>-</td>
         <td>Remain consistent with self.</td>
         <td>-</td>
@@ -294,6 +294,8 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
   aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../docs/en/context/aclnn_return_code.md).
 
 ## Constraints
+
+- Input data types: The data types of gradOutput, self, target, weightOptional, and posWeightOptional do not need to be consistent with each other. They are promoted to a common type (promote) before computation, and the promoted type must be convertible to the data type of out. The data type of out must be consistent with that of target.
 
 - Deterministic computation:
 

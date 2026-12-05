@@ -184,16 +184,30 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* self, const
     const op::Shape& selfShape = self->GetViewShape();
     op::Shape broadcastShape;
     OP_CHECK_BROADCAST_AND_INFER_SHAPE(gradOutput, self, broadcastShape, return false);
-    CHECK_RET(selfShape == broadcastShape, false);
+    if (selfShape != broadcastShape) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The broadcast result shape of gradOutput %s must match the shape of self %s.",
+                op::ToString(broadcastShape).GetString(), op::ToString(selfShape).GetString());
+        return false;
+    }
 
     if (weightOptional) {
         OP_CHECK_BROADCAST_AND_INFER_SHAPE(weightOptional, self, broadcastShape, return false);
-        CHECK_RET(selfShape == broadcastShape, false);
+        if (selfShape != broadcastShape) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "The broadcast result shape of weightOptional %s must match the shape of self %s.",
+                    op::ToString(broadcastShape).GetString(), op::ToString(selfShape).GetString());
+            return false;
+        }
     }
 
     if (posWeightOptional) {
         OP_CHECK_BROADCAST_AND_INFER_SHAPE(posWeightOptional, self, broadcastShape, return false);
-        CHECK_RET(selfShape == broadcastShape, false);
+        if (selfShape != broadcastShape) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "The broadcast result shape of posWeightOptional %s must match the shape of self %s.",
+                    op::ToString(broadcastShape).GetString(), op::ToString(selfShape).GetString());
+            return false;
+        }
     }
 
     return true;

@@ -135,7 +135,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>输入</td>
         <td>样本的标签值。</td>
         <td>取值范围为0~1。</td>
-        <td>与self保持一致</td>
+        <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>与self保持一致</td>
         <td>√</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>输入</td>
         <td>二元交叉熵权重。</td>
         <td><ul><li>shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</li><li>当weightOptional为空时，会以self的shape创建一个全1的Tensor。</li></ul></td>
-        <td>与self保持一致</td>
+        <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -155,7 +155,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>输入</td>
         <td>正类的权重。</td>
         <td><ul><li>shape可以<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast</a>到self的shape。</li><li>当posWeightOptional为空时，会以self的shape创建一个全1的Tensor。</li></ul></td>
-        <td>与self保持一致</td>
+        <td>FLOAT16、FLOAT、BFLOAT16</td>
         <td>ND</td>
         <td>-</td>
         <td>√</td>
@@ -175,7 +175,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
         <td>输出</td>
         <td>存储梯度计算结果。</td>
         <td><a href="../../../docs/zh/context/data_format.md">数据格式</a>需要与self保持一致。</td>
-        <td>与self保持一致</td>
+        <td>与target保持一致</td>
         <td>-</td>
         <td>与self保持一致</td>
         <td>-</td>
@@ -292,6 +292,8 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogitsBackward(
   aclnnStatus: 返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
 ## 约束说明
+
+- 输入数据类型：gradOutput、self、target、weightOptional、posWeightOptional的数据类型无需保持一致，内部会统一做类型提升（promote）后再计算，要求提升后的数据类型可转换为out的数据类型；out的数据类型必须与target保持一致。
 
 - 确定性计算：
 

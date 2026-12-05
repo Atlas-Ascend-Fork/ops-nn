@@ -51,21 +51,21 @@
     <td class="tg-0lax">target</td>
     <td class="tg-0lax">输入</td>
     <td class="tg-0lax">样本的标签值，取值范围为0~1。</td>
-    <td class="tg-0lax">与self保持一致</td>
+    <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">weightOptional</td>
     <td class="tg-0lax">输入</td>
     <td class="tg-0lax">二分交叉熵权重，shape可以broadcast到self的shape</td>
-    <td class="tg-0lax">与self保持一致</td>
+    <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">posWeightOptional</td>
     <td class="tg-0lax">输入</td>
     <td class="tg-0lax">正类的权重。</td>
-    <td class="tg-0lax">与self保持一致</td>
+    <td class="tg-0lax">FLOAT16、FLOAT、BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
@@ -79,7 +79,7 @@
     <td class="tg-0lax">out</td>
     <td class="tg-0lax">输出</td>
     <td class="tg-0lax">存储梯度计算结果。</td>
-    <td class="tg-0lax">与self保持一致</td>
+    <td class="tg-0lax">与target保持一致</td>
     <td class="tg-0lax">与self保持一致</td>
   </tr>
 </tbody></table>

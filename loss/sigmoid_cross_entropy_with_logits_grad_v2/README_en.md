@@ -53,21 +53,21 @@ Performs the `logits` computation on input `self`, and performs the backward pro
     <td class="tg-0lax">target</td>
     <td class="tg-0lax">Input</td>
     <td class="tg-0lax">Label value of the sample, with the value range 0~1.</td>
-    <td class="tg-0lax">Same as self</td>
+    <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">weightOptional</td>
     <td class="tg-0lax">Input</td>
     <td class="tg-0lax">Weight of the binary cross entropy, whose shape can be broadcast to the shape of self</td>
-    <td class="tg-0lax">Same as self</td>
+    <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
     <td class="tg-0lax">posWeightOptional</td>
     <td class="tg-0lax">Input</td>
     <td class="tg-0lax">Weight of the positive class.</td>
-    <td class="tg-0lax">Same as self</td>
+    <td class="tg-0lax">FLOAT16, FLOAT, BFLOAT16</td>
     <td class="tg-0lax">ND</td>
   </tr>
   <tr>
@@ -81,7 +81,7 @@ Performs the `logits` computation on input `self`, and performs the backward pro
     <td class="tg-0lax">out</td>
     <td class="tg-0lax">Output</td>
     <td class="tg-0lax">Stores the gradient computation result.</td>
-    <td class="tg-0lax">Same as self</td>
+    <td class="tg-0lax">Same as target</td>
     <td class="tg-0lax">Same as self</td>
   </tr>
 </tbody></table>

@@ -279,6 +279,47 @@ TEST_F(l2_binary_cross_entropy_with_logits_backward_test, case_empty_shape_inval
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// gradOutput/weight/posWeight虽可broadcast到self，但广播结果shape与self不一致（大于self）
+TEST_F(l2_binary_cross_entropy_with_logits_backward_test, case_broadcast_result_shape_invalid)
+{
+    int64_t reduction = None;
+    uint64_t workspace_size = 0;
+    vector<float> targetValue;
+    targetValue.resize(4, 1.0);
+    vector<float> weightValue;
+    weightValue.resize(8, 2.0);
+
+    // gradOutput广播结果shape大于self：gradOutput {2,4} broadcast self {4} 得到 {2,4} != {4}
+    auto gradOutput = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto input = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto target = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND).Value(targetValue);
+    auto output = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto utGrad = OP_API_UT(aclnnBinaryCrossEntropyWithLogitsBackward,
+                            INPUT(gradOutput, input, target, (aclTensor*)nullptr, (aclTensor*)nullptr, reduction),
+                            OUTPUT(output));
+    aclnnStatus aclRet = utGrad.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+
+    // weightOptional广播结果shape大于self：weight {2,4} broadcast self {4} 得到 {2,4} != {4}
+    auto gradOutputSame = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto weight = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(weightValue);
+    auto utWeight = OP_API_UT(aclnnBinaryCrossEntropyWithLogitsBackward,
+                              INPUT(gradOutputSame, input, target, weight, (aclTensor*)nullptr, reduction),
+                              OUTPUT(output));
+    workspace_size = 0;
+    aclRet = utWeight.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+
+    // posWeightOptional广播结果shape大于self：posWeight {2,4} broadcast self {4} 得到 {2,4} != {4}
+    auto posWeight = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND).Value(weightValue);
+    auto utPosWeight = OP_API_UT(aclnnBinaryCrossEntropyWithLogitsBackward,
+                                 INPUT(gradOutputSame, input, target, (aclTensor*)nullptr, posWeight, reduction),
+                                 OUTPUT(output));
+    workspace_size = 0;
+    aclRet = utPosWeight.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_binary_cross_entropy_with_logits_backward_test, case_dtype_promotion)
 {
     vector<float> target_value;
