@@ -25,7 +25,7 @@ extern "C" {
  * 算子功能： 对输入Tensor完成squared_relu操作，y_i = (max(0, x_i))^2
  * @param [in] input: npu device侧的aclTensor，数据类型支持BFLOAT16、FLOAT16、FLOAT，shape为1-8维，
  * 支持非连续的Tensor，数据格式支持ND。
- * @param [in] out: npu device侧的aclTensor，数据类型与input一致，shape与input保持相同，数据格式支持ND，
+ * @param [out] out: npu device侧的aclTensor，数据类型与input一致，shape与input保持相同，数据格式支持ND，
  * 支持非连续的Tensor，计算结果按out的逻辑视图写入。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
