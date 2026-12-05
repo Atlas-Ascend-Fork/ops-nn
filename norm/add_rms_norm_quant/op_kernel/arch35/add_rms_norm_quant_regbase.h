@@ -47,6 +47,7 @@ public:
         epsilon_ = tilingData->epsilon;
         avgFactor_ = tilingData->avgFactor;
         divMode_ = tilingData->divMode;
+        perTensorQuant_ = tilingData->perTensorQuant != 0;
 
         blockNum_ = GetBlockNum();
         blockIdx_ = GetBlockIdx();
@@ -74,7 +75,7 @@ public:
         SetQuantGlobalBuffers<T_X, T_Y, T_SCALES, T_ZEROPOINTS, TILING_KEY>(
             x1Gm_, x2Gm_, gammaGm_, betaGm_, scales1Gm_, scales2Gm_, zeroPoints1Gm_, zeroPoints2Gm_, y1Gm_, y2Gm_, xGm_,
             resOutGm_, x1, x2, gamma, scales1, scales2, zeroPoints1, zeroPoints2, beta, y1, y2, x, res_out, blockIdx_,
-            mPerCore_, mCore_, numN_);
+            mPerCore_, mCore_, numN_, perTensorQuant_);
 
         InitQuantPipeBuffers<T_X, T_Y, T_SCALES, T_ZEROPOINTS, TILING_KEY, HAS_RESOUT>(
             pipe_, inQueueX1_, inQueueX2_, outQueueX_, inQueueGamma_, inQueueBeta_, inQueueScales1_, inQueueScales2_,
@@ -156,22 +157,23 @@ private:
 
     __aicore__ inline void CopyInQuant()
     {
+        const uint64_t quantNumel = perTensorQuant_ ? 1 : numN_;
         LocalTensor<T_SCALES> scales1Local = inQueueScales1_.AllocTensor<T_SCALES>();
-        RmsNorm::DataCopyImpl<T_SCALES>(scales1Local, scales1Gm_, 1, numN_);
+        RmsNorm::DataCopyImpl<T_SCALES>(scales1Local, scales1Gm_, 1, quantNumel);
         inQueueScales1_.EnQue(scales1Local);
         if constexpr (HAS_SCALE2) {
             LocalTensor<T_SCALES> scales2Local = inQueueScales2_.AllocTensor<T_SCALES>();
-            RmsNorm::DataCopyImpl<T_SCALES>(scales2Local, scales2Gm_, 1, numN_);
+            RmsNorm::DataCopyImpl<T_SCALES>(scales2Local, scales2Gm_, 1, quantNumel);
             inQueueScales2_.EnQue(scales2Local);
         }
         if constexpr (HAS_ZEROPOINTS1) {
             LocalTensor<T_ZEROPOINTS> zeroPoints1Local = inQueueZeroPoints1_.AllocTensor<T_ZEROPOINTS>();
-            RmsNorm::DataCopyImpl<T_ZEROPOINTS>(zeroPoints1Local, zeroPoints1Gm_, 1, numN_);
+            RmsNorm::DataCopyImpl<T_ZEROPOINTS>(zeroPoints1Local, zeroPoints1Gm_, 1, quantNumel);
             inQueueZeroPoints1_.EnQue(zeroPoints1Local);
         }
         if constexpr (HAS_ZEROPOINTS2) {
             LocalTensor<T_ZEROPOINTS> zeroPoints2Local = inQueueZeroPoints2_.AllocTensor<T_ZEROPOINTS>();
-            RmsNorm::DataCopyImpl<T_ZEROPOINTS>(zeroPoints2Local, zeroPoints2Gm_, 1, numN_);
+            RmsNorm::DataCopyImpl<T_ZEROPOINTS>(zeroPoints2Local, zeroPoints2Gm_, 1, quantNumel);
             inQueueZeroPoints2_.EnQue(zeroPoints2Local);
         }
     }
@@ -228,22 +230,22 @@ private:
         if (divMode_) {
             ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, true, HAS_ZEROPOINTS1, HAS_BETA, true, HAS_RESOUT, !HAS_RESOUT>(
                 y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, RSTD_BUFFER_OFFSET,
-                baseNDtypeAlign_, resOutAddr, xOutFp32Addr, x2Addr);
+                baseNDtypeAlign_, resOutAddr, xOutFp32Addr, x2Addr, perTensorQuant_);
             if constexpr (HAS_Y2) {
                 ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALE2, HAS_ZEROPOINTS2, HAS_BETA, true, false,
                          !HAS_RESOUT>(y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local,
                                       zeroPoints2Local, RSTD_BUFFER_OFFSET, baseNDtypeAlign_, nullptr, xOutFp32Addr,
-                                      x2Addr);
+                                      x2Addr, perTensorQuant_);
             }
         } else {
             ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, true, HAS_ZEROPOINTS1, HAS_BETA, false, HAS_RESOUT, !HAS_RESOUT>(
                 y1Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales1Local, zeroPoints1Local, RSTD_BUFFER_OFFSET,
-                baseNDtypeAlign_, resOutAddr, xOutFp32Addr, x2Addr);
+                baseNDtypeAlign_, resOutAddr, xOutFp32Addr, x2Addr, perTensorQuant_);
             if constexpr (HAS_Y2) {
                 ComputeY<T_X, T_Y, T_SCALES, T_ZEROPOINTS, HAS_SCALE2, HAS_ZEROPOINTS2, HAS_BETA, false, false,
                          !HAS_RESOUT>(y2Local, x1Local, rstdLocal, gammaLocal, betaLocal, scales2Local,
                                       zeroPoints2Local, RSTD_BUFFER_OFFSET, baseNDtypeAlign_, nullptr, xOutFp32Addr,
-                                      x2Addr);
+                                      x2Addr, perTensorQuant_);
             }
         }
         SetOverflowMode<T_Y>(oriOverflowMode_);
@@ -288,6 +290,7 @@ private:
     uint64_t baseM_{0};
     uint64_t baseN_{0};
     uint32_t divMode_{0};
+    bool perTensorQuant_{false};
     uint64_t baseNDtypeAlign_{0};
     uint64_t baseNReduceAlign_{0};
     uint64_t reduceBufAlign_{0};

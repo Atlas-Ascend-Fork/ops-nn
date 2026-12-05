@@ -109,7 +109,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>zero_points1</td>
       <td>Optional input</td>
-      <td>offset tensor of the first quantization path, corresponding to `zero_points1` in the formula. This parameter is optional. If it is not passed, the offset is not added. The shape must be the same as that of `gamma`.</td>
+      <td>offset tensor of the first quantization path, corresponding to `zero_points1` in the formula. This parameter is optional. If it is not passed, the offset is not added. The shape must be the same as that of `scales1`.</td>
       <td>INT32, FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -217,7 +217,8 @@ For <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, and <term>At
 ## Constraints
 
 - The ACLNN API of <term>Ascend 950PR&950DT products</term> requires the rank of a non-null pointer tensor to be 1–8, and the actual dimension length must not exceed INT32_MAX; in graph mode, the rank must not exceed 8. `gamma` corresponds to the complete normalization tail axis. The compatibility handling of the historical `[1,N]` gamma/beta alias belongs to the ACLNN API and does not change the tail-axis reduction rule in graph mode.
-- The ACLNN API of <term>Ascend 950PR&950DT products</term> requires `xOut` to be a non-null pointer; `rmsNormOut` is an optional output and is independent of `betaOptional`. In graph mode, `output_res` determines whether to output `resOut`; `resOut` is the normalization result before bias addition and quantization. The second quantization path is enabled when either `scales2` or `zero_points2` exists; when both are absent, `y2` in graph mode is an invalid placeholder output with shape `[1]`, and `y2Out` of the ACLNN API does not write a valid quantization result and should not participate in numerical comparison.
+- The ACLNN API of <term>Ascend 950PR&950DT products</term> requires at least one of `xOut` and `rmsNormOut` to be non-null; both outputs may be requested. `rmsNormOut` is independent of `betaOptional`. In graph mode, `output_res` determines whether to output `resOut`; `resOut` is the normalization result before bias addition and quantization. The second quantization path is enabled when either `scales2` or `zero_points2` exists; when both are absent, `y2` in graph mode is an invalid placeholder output with shape `[1]`, and `y2Out` of the ACLNN API does not write a valid quantization result and should not participate in numerical comparison.
+- <term>Ascend 950PR&950DT products</term> support first-path per-tensor quantization when `scales1` and the non-null `zero_points1` both have shape `[1]`, `scales2` and `zero_points2` are absent, and `div_mode=True`. The same scale and zero point apply to every element of the complete normalized suffix. The product dtype combination constraints still apply.
 - In the GE graph definition, an unknown dimension is represented by `-1` and an unknown rank is represented by `[-2]`; they must be specialized before execution and meet the shape constraints of the corresponding product. The ACLNN API accepts only concrete tensor descriptions. In graph mode of <term>Ascend 950PR&950DT products</term>, tensors are processed as contiguous ND storage; the ACLNN API supports non-contiguous input and output views in the parameter table, makes the input contiguous, and writes back the enabled outputs.
 - <term>Ascend 950PR&950DT products</term> support empty tensors with valid shapes. No element computation is performed, and the output retains the shape inference result.
 
