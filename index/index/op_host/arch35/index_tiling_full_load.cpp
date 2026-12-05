@@ -54,7 +54,7 @@ ge::graphStatus IndexFullLoadTiling::GetShapeAttrsInfo()
 
     auto xInputShape = context_->GetInputShape(X_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, xInputShape);
-    inputShape_ = Ops::NN::OpTiling::EnsureNotScalar(xInputShape->GetStorageShape());
+    inputShape_ = Ops::NN::OpTiling::EnsureNotScalar(GetIndexShape(xInputShape, context_->InputIsView(X_INPUT_IDX)));
 
     auto maskInputShape = context_->GetInputShape(MASK_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, maskInputShape);
@@ -182,7 +182,7 @@ ge::graphStatus IndexFullLoadTiling::DoOpTiling()
 {
     auto indicesTensorShapePtr = context_->GetDynamicInputShape(INDICES_IDX, 0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, indicesTensorShapePtr);
-    gert::Shape inputTensorShape = indicesTensorShapePtr->GetStorageShape();
+    gert::Shape inputTensorShape = GetIndexShape(indicesTensorShapePtr, context_->InputIsView(INDICES_IDX));
     int64_t indicesSize = inputTensorShape.GetShapeSize();
 
     int64_t eachCoreSize = Ops::Base::CeilDiv(indicesSize, static_cast<int64_t>(coreNum_));
