@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnSigmoidgBackward的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnSigmoidBackwardGetWorkspaceSize的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_train
  *
  * 算子功能： 对输入Tensor完成sigmoid backward操作
