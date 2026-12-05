@@ -39,7 +39,7 @@ struct SmoothL1LossV2TilingKey {
 };
 class SmoothL1LossV2Tiling {
 public:
-    explicit SmoothL1LossV2Tiling(gert::TilingContext* context) : tilingContext(context){};
+    explicit SmoothL1LossV2Tiling(gert::TilingContext* context) : tilingContext(context) {};
     ge::graphStatus RunTiling(const SmoothL1LossV2CompileInfo* compileInfo);
     SmoothL1LossV2::SmoothL1LossV2TilingData* tiling = nullptr;
 

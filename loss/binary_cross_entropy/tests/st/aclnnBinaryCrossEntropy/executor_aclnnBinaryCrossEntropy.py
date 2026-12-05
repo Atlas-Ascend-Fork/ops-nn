@@ -11,7 +11,6 @@
 # ----------------------------------------------------------------------------
 
 import torch
-import torch.nn.functional as F
 import numpy as np
 from atk.configs.dataset_config import InputDataset
 from atk.configs.results_config import TaskResult
@@ -27,15 +26,17 @@ class MethodBinaryCrossEntropyApi(BaseApi):
         OpsDataset.seed_everything()
         self.change_flag = None
 
-
     def __call__(self, input_data: InputDataset, with_output: bool = False):
+        ori_dtype = input_data.kwargs["self"].dtype
 
-        ori_dtype = input_data.kwargs['self'].dtype
-
-        x = np.array(input_data.kwargs['self'].to(torch.float32)).astype(np.float32)
-        target = np.array(input_data.kwargs['target'].to(torch.float32)).astype(np.float32)
-        weight = np.array(input_data.kwargs['weight'].to(torch.float32)).astype(np.float32)
-        reduction = np.array(input_data.kwargs['reduction'])
+        x = np.array(input_data.kwargs["self"].to(torch.float32)).astype(np.float32)
+        target = np.array(input_data.kwargs["target"].to(torch.float32)).astype(
+            np.float32
+        )
+        weight = np.array(input_data.kwargs["weight"].to(torch.float32)).astype(
+            np.float32
+        )
+        reduction = np.array(input_data.kwargs["reduction"])
 
         x_log_tmp = np.log(x)
         x_log_tmp = np.maximum(x_log_tmp, -100)
@@ -48,12 +49,12 @@ class MethodBinaryCrossEntropyApi(BaseApi):
         x1_log_tmp = np.maximum(x1_log_tmp, -100)
         data_mul2 = np.multiply(x1_log_tmp, y1_tmp)
         data_sum = np.add(data_mul1, data_mul2)
-        result = np.multiply(data_sum, -1)        
+        result = np.multiply(data_sum, -1)
         result = np.multiply(result, weight)
 
         reduce_elts = 1.0
         for i in x.shape:
-            reduce_elts *= i 
+            reduce_elts *= i
         cof = reduce_elts ** (-1)
 
         axis_d = []
@@ -63,10 +64,10 @@ class MethodBinaryCrossEntropyApi(BaseApi):
 
         if reduction == 1:
             result = np.multiply(result, cof)
-            result = np.sum(result, axis = axis_d, keepdims = False)
+            result = np.sum(result, axis=axis_d, keepdims=False)
             result = np.array([result])
         elif reduction == 2:
-            result = np.sum(result, axis = axis_d, keepdims = False)
+            result = np.sum(result, axis=axis_d, keepdims=False)
             result = np.array([result])
 
         return torch.from_numpy(result).to(ori_dtype)

@@ -112,7 +112,7 @@
   | reduction（STRING） | reduction（int64_t） | aclnn API使用整型枚举0（'none'）\| 1（'mean'）\| 2（'sum'）\| 3（'batchmean'） |
   | log_target（BOOL） | logTarget（bool） | 同一属性的不同命名 |
 
-  - <term>Ascend 950PR&950DT系列产品</term>：数据类型支持FLOAT、FLOAT16、BFLOAT16。
+  - <term>Ascend 950PR&950DT系列产品</term>：数据类型支持BFLOAT16、FLOAT16、FLOAT。
 
 ## 约束说明
 
@@ -134,4 +134,4 @@
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_kl_div_loss_grad.cpp](examples/test_aclnn_kl_div_loss_grad.cpp) | 通过[aclnnKlDivBackward](docs/aclnnKlDivBackward.md)接口方式调用KlDivLossGrad算子。 |
-| 图模式  | - | 通过[算子IR](op_graph/kl_div_loss_grad_proto.h)构图方式调用KlDivLossGrad算子。 |
+| GE图模式  | - | 通过[算子IR](op_graph/kl_div_loss_grad_proto.h)构图方式调用KlDivLossGrad算子。 |

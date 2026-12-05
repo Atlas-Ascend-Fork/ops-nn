@@ -29,19 +29,52 @@
 
 ## 参数说明
 
-| 参数名 | 输入/输出/属性 | 描述 | 数据类型 | 数据格式 |
-| ----- | ----- |----- |----- |----- |
-| predict | 输入 | 预测值logits。 | FLOAT16、FLOAT、BFLOAT16 | ND |
-| target | 输入 | 标签值。 | FLOAT16、FLOAT、BFLOAT16 | ND |
-| loss | 输出 | 损失值。shape和输入predict一致。 | FLOAT16、FLOAT、BFLOAT16 | ND |
+<table style="undefined;table-layout: fixed; width: 980px"><colgroup>
+  <col style="width: 100px">
+  <col style="width: 150px">
+  <col style="width: 280px">
+  <col style="width: 330px">
+  <col style="width: 120px">
+  </colgroup>
+  <thead>
+    <tr>
+      <th>参数名</th>
+      <th>输入/输出/属性</th>
+      <th>描述</th>
+      <th>数据类型</th>
+      <th>数据格式</th>
+    </tr></thead>
+  <tbody>
+    <tr>
+      <td>predict</td>
+      <td>输入</td>
+      <td>预测值logits。</td>
+      <td>FLOAT16、FLOAT、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>target</td>
+      <td>输入</td>
+      <td>标签值。</td>
+      <td>FLOAT16、FLOAT、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>loss</td>
+      <td>输出</td>
+      <td>损失值。shape和输入predict一致。</td>
+      <td>FLOAT16、FLOAT、BFLOAT16</td>
+      <td>ND</td>
+    </tr>
+  </tbody></table>
 
 ## 约束说明
 
-- predict和target必须具有相同的数据类型和形状。
-- 支持FLOAT16、FLOAT、BFLOAT16数据类型。
+- 数据类型与格式：predict、target、loss的数据类型必须一致，仅支持FLOAT16、FLOAT、BFLOAT16；数据格式仅支持ND。
+- 形状与维数：predict、target、loss三者的形状必须一致。
 
 ## 调用说明
 
 | 调用方式 | 样例代码 | 说明 |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| 图模式 | - | 通过[算子IR](op_graph/sigmoid_cross_entropy_with_logits_proto.h)构图方式调用SigmoidCrossEntropyWithLogits算子。 |
+| GE图模式 | - | 通过[算子IR](op_graph/sigmoid_cross_entropy_with_logits_proto.h)构图方式调用SigmoidCrossEntropyWithLogits算子。 |

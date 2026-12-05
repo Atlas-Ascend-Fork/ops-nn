@@ -41,7 +41,7 @@ struct BinaryCrossEntropyTilingKey {
 
 class BinaryCrossEntropyTiling {
 public:
-    explicit BinaryCrossEntropyTiling(gert::TilingContext* context) : tilingContext(context){};
+    explicit BinaryCrossEntropyTiling(gert::TilingContext* context) : tilingContext(context) {};
     ge::graphStatus RunTiling(const BinaryCrossEntropyCompileInfo* compileInfo);
     BinaryCrossEntropyTilingData* tiling = nullptr;
 

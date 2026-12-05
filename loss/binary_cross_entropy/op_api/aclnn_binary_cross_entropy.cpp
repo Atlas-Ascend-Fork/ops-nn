@@ -127,7 +127,7 @@ aclnnStatus aclnnBinaryCrossEntropyGetWorkspaceSize(const aclTensor* self, const
         return ACLNN_ERR_PARAM_INVALID;
     }
     if ((reduction != 0) && (out->GetViewShape().GetDimNum() != 0)) {
-        OP_LOGW("Reduction is %ld, out shape must [1].", reduction);
+        OP_LOGW("Reduction is %ld, out must be a scalar tensor (rank-0) when reduction is mean or sum.", reduction);
     }
 
     // 创建OpExecutor

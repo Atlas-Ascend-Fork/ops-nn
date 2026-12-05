@@ -20,8 +20,11 @@
 #include "op_host/tiling_templates_registry.h"
 
 #include "log/log.h"
+#include "op_common/op_host/infershape_broadcast_util.h"
 #include "register/op_impl_registry.h"
 #include "register/tilingdata_base.h"
+
+#include <cstdint>
 
 namespace {
 const size_t INDEX_PREDICT = 0;
@@ -115,22 +118,49 @@ ge::graphStatus L1LossGradTiling::CaluateReduceElts()
                 return ge::GRAPH_FAILED);
 
     if (strcmp(reduction, "mean") == 0) {
+        auto gradsStorageShape = context_->GetInputShape(INPUT_GRADS_INDEX);
+        OP_CHECK_IF(gradsStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "grads"),
+                    return ge::GRAPH_FAILED);
+        auto predictStorageShape = context_->GetInputShape(INPUT_PREDICT_INDEX);
+        OP_CHECK_IF(predictStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "predict"),
+                    return ge::GRAPH_FAILED);
         auto labelStorageShape = context_->GetInputShape(INPUT_LABEL_INDEX);
         OP_CHECK_IF(labelStorageShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(context_->GetNodeName(), "label"),
                     return ge::GRAPH_FAILED);
+        const gert::Shape& inputGradsShape = EnsureNotScalar(gradsStorageShape->GetStorageShape());
+        const gert::Shape& inputPredictShape = EnsureNotScalar(predictStorageShape->GetStorageShape());
         const gert::Shape& inputLabelShape = EnsureNotScalar(labelStorageShape->GetStorageShape());
-        const size_t dimLen = inputLabelShape.GetDimNum();
-        for (uint32_t i = 0; i < dimLen; i++) {
-            if (inputLabelShape.GetDim(i) != 0) {
-                reduceEltsTemp = reduceEltsTemp / inputLabelShape.GetDim(i);
-                this->reduceElts_ = reduceEltsTemp;
-            } else {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "label",
-                                                      ToString(inputLabelShape).c_str(),
-                                                      "Input label cannot be an empty tensor");
+
+        const std::vector<const gert::Shape*> broadcastShapes = {&inputGradsShape, &inputPredictShape,
+                                                                 &inputLabelShape};
+        gert::Shape broadcastOutShape;
+        OP_CHECK_IF(!BroadcastShape(broadcastShapes, &broadcastOutShape),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "grads, predict and label",
+                                                           ToString(broadcastShapes).c_str(),
+                                                           "shapes of grads, predict and label must be broadcastable"),
+                    return ge::GRAPH_FAILED);
+
+        int64_t broadcastElts = 1;
+        const size_t dimLen = broadcastOutShape.GetDimNum();
+        for (size_t i = 0; i < dimLen; i++) {
+            const int64_t dim = broadcastOutShape.GetDim(i);
+            if (dim == 0) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "grads, predict and label",
+                                                      ToString(broadcastOutShape).c_str(),
+                                                      "Inputs cannot be empty tensors");
                 return ge::GRAPH_FAILED;
             }
+            // 广播元素数 int64 连乘上溢守卫：溢出会使 mean 除数回绕为错误值
+            if (broadcastElts > INT64_MAX / dim) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "grads, predict and label",
+                                                      ToString(broadcastOutShape).c_str(),
+                                                      "broadcast element count exceeds int64 range");
+                return ge::GRAPH_FAILED;
+            }
+            broadcastElts = broadcastElts * dim;
         }
+        reduceEltsTemp = static_cast<float>(1.0 / broadcastElts);
+        this->reduceElts_ = reduceEltsTemp;
     }
     OP_LOGD(context_->GetNodeName(), "[TilingData] : reduceElts=%f", reduceEltsTemp);
     return ge::GRAPH_SUCCESS;
