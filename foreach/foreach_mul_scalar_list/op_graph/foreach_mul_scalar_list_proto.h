@@ -24,7 +24,7 @@ namespace ge {
  * @par Inputs:
  * Two inputs:
  * @li x: A tensor list containing multiple tensors,
- * maximum length of x is 50
+ * maximum length of x is 256 on Ascend 950PR/950DT or 50 on Atlas A2/A3
  * @li scalars: A scalar list in form of tensor with only multiple elements
  * @par Outputs:
  * @li y: A tensor list which store the tensors whose value are mul by the scalars in scalar list

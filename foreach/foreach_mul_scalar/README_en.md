@@ -78,13 +78,13 @@ English | [简体中文](./README.md)
   - When the data type of `x` is FLOAT32 or INT32, the data type of `scalar` is consistent with the data type of `x`.
   - When the data type of `x` is BFLOAT16, the data type of `scalar` supports FLOAT32.
   - When the data type of `x` is FLOAT16, the data type of `scalar` supports FLOAT16 and FLOAT32.
-  - The maximum number of tensors contained in `x` is 50.
+  - The maximum number of tensors contained in `x` is 256.
 
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
-- The output does not support non-contiguous tensors.
+For API constraints, see [aclnnForeachMulScalar](docs/aclnnForeachMulScalar_en.md) and [aclnnForeachMulScalarV2](docs/aclnnForeachMulScalarV2_en.md).
 
 ## Invocation Description
 

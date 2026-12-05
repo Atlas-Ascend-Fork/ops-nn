@@ -35,6 +35,8 @@ static const std::initializer_list<DataType> MUL_SCALAR_TENSOR_DTYPE_SUPPORT_LIS
 static const std::initializer_list<DataType> FOREACH_SCALAR_FLOAT_SUPPORT_LIST = {DataType::DT_FLOAT};
 
 static const std::initializer_list<DataType> FOREACH_SCALAR_FLOAT16_SUPPORT_LIST = {DataType::DT_FLOAT16};
+static const std::initializer_list<DataType> FOREACH_SCALAR_FLOAT16_REGBASE_SUPPORT_LIST = {DataType::DT_FLOAT16,
+                                                                                            DataType::DT_FLOAT};
 
 static const std::initializer_list<DataType> FOREACH_SCALAR_INT_SUPPORT_LIST = {DataType::DT_INT32};
 
@@ -99,7 +101,11 @@ static inline bool CheckDtype(const aclTensorList* mulScalarSelf, const aclTenso
 
     // check the releation of self and scalar
     if (mulScalarDtype == DataType::DT_FLOAT16) {
-        OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_SCALAR_FLOAT16_SUPPORT_LIST, return false);
+        if (Ops::NN::AclnnUtil::IsRegbase()) {
+            OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_SCALAR_FLOAT16_REGBASE_SUPPORT_LIST, return false);
+        } else {
+            OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_SCALAR_FLOAT16_SUPPORT_LIST, return false);
+        }
     } else if (mulScalarDtype == DataType::DT_FLOAT || mulScalarDtype == DataType::DT_BF16) {
         OP_CHECK_DTYPE_NOT_SUPPORT(scalar, FOREACH_SCALAR_FLOAT_SUPPORT_LIST, return false);
     } else {

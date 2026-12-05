@@ -76,13 +76,13 @@
 - <term>Ascend 950PR&950DT系列产品</term>：`scalars`的ScalarList长度需要与`x`的TensorList长度相等，且与入参`x`的数据类型具有一定对应关系：
   - 当`x`的数据类型为BFLOAT16、FLOAT32、FLOAT16时，数据类型支持FLOAT32。
   - 当`x`的数据类型为INT32时，数据类型支持INT64。
-  - `x`支持包含的最大Tensor个数为50。
+  - `x`支持包含的最大Tensor个数为256。
 
 - <term>Kirin X90处理器系列产品</term>、<term>Kirin 9030处理器系列产品</term>：不支持BFLOAT16。
 
 ## 约束说明
 
-- 输出不支持非连续Tensor。
+接口相关约束请参见[aclnnForeachMulScalarList](docs/aclnnForeachMulScalarList.md)。
 
 ## 调用说明
 

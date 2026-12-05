@@ -78,13 +78,13 @@ English | [简体中文](./README.md)
 - <term>Ascend 950PR&950DT products</term>: the length of the ScalarList of `scalars` must equal the length of the TensorList of `x`, and the data type has a certain correspondence with the data type of the input parameter `x`:
   - When the data type of `x` is BFLOAT16, FLOAT32, or FLOAT16, the data type supports FLOAT32.
   - When the data type of `x` is INT32, the data type supports INT64.
-  - The maximum number of tensors that `x` can contain is 50.
+  - The maximum number of tensors that `x` can contain is 256.
 
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
 
 ## Constraints
 
-- The output does not support non-contiguous tensors.
+For API constraints, see [aclnnForeachMulScalarList](docs/aclnnForeachMulScalarList_en.md).
 
 ## Invocation Description
 
