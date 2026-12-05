@@ -144,6 +144,7 @@ TILING_DATA_FIELD_DEF(int32_t, powerOfTwoForR);
 TILING_DATA_FIELD_DEF(float, epsilon);
 TILING_DATA_FIELD_DEF(int8_t, nullptrGamma);
 TILING_DATA_FIELD_DEF(int8_t, nullptrBeta);
+TILING_DATA_FIELD_DEF(int64_t, binaryTmpSize);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(LayerNormV4_500, LayerNormV4TilingDataRegBaseTwoPassPerf)
@@ -456,7 +457,7 @@ public:
     LayerNormV4TilingDataRegBaseTwoPassPerf td_;
 
 protected:
-    int64_t GetUBCanUseSize();
+    int64_t GetBinaryTmpSize(int64_t rows);
     int64_t GetRowWeight();
     bool CanFitInBuffer(int64_t curA);
     bool IsCapable() override;

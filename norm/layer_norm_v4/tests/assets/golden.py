@@ -18,6 +18,7 @@ __golden__ = {
     "kernel": {"layer_norm_v4": "layer_norm_v4_golden"},
     "aclnn": {
         "aclnnLayerNorm": "aclnn_layer_norm_golden",
+        "aclnnLayerNormWithImplMode": "aclnn_layer_norm_golden",
         "aclnnFastLayerNorm": "aclnn_layer_norm_golden",
     },
     "e2e": {"torch.ops.aten.native_layer_norm": "torch_native_layer_norm_golden"},
@@ -26,6 +27,7 @@ __golden__ = {
 __spec__ = {
     "layer_norm_v4": "LayerNormV4TestSpec",
     "aclnnLayerNorm": "AclnnLayerNormTestSpec",
+    "aclnnLayerNormWithImplMode": "AclnnLayerNormTestSpec",
     "aclnnFastLayerNorm": "AclnnLayerNormTestSpec",
     "torch.ops.aten.native_layer_norm": "TorchNativeLayerNormTestSpec",
 }
@@ -82,6 +84,7 @@ def aclnn_layer_norm_golden(
     out=None,
     meanOutOptional=None,
     rstdOutOptional=None,
+    implMode=0,
     **kwargs,
 ):
     outputs = _layer_norm_golden_impl(
@@ -142,6 +145,7 @@ class AclnnLayerNormTorchThirdParty:
         out=None,
         meanOutOptional=None,
         rstdOutOptional=None,
+        implMode=0,
         **kwargs,
     ):
         y, mean, rstd = torch.ops.aten.native_layer_norm(

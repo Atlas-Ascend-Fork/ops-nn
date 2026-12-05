@@ -248,8 +248,8 @@ aclnnStatus aclnnLayerNormWithImplMode(
       <td>传入的input、normalizedShape或out为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>input、normalizedShape、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）、rstdOutOptional（非空时），shape的维度超过8维。</td>
     </tr>
     <tr>
@@ -272,6 +272,9 @@ aclnnStatus aclnnLayerNormWithImplMode(
     </tr>
     <tr>
       <td>input和out的shape不一致。</td>
+    </tr>
+    <tr>
+      <td>meanOutOptional（非空时）或rstdOutOptional（非空时）的shape不是[A1,...,Ai,1,...,1]。</td>
     </tr>
   </tbody></table>
 
@@ -486,8 +489,8 @@ aclnnStatus aclnnLayerNormWithImplMode(
       <td>传入的input、normalizedShape或out为空指针。</td>
     </tr>
     <tr>
-      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="10">161002</td>
+      <td rowspan="11">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="11">161002</td>
       <td>input、normalizedShape、weightOptional（非空时）、biasOptional（非空时）、out、meanOutOptional（非空时）或rstdOutOptional（非空时）的shape超过8维。</td>
     </tr>
     <tr>
@@ -516,6 +519,9 @@ aclnnStatus aclnnLayerNormWithImplMode(
     </tr>
     <tr>
       <td>input和out的shape不一致。</td>
+    </tr>
+    <tr>
+      <td>meanOutOptional（非空时）或rstdOutOptional（非空时）的shape不是[A1,...,Ai,1,...,1]。</td>
     </tr>
   </tbody></table>
 

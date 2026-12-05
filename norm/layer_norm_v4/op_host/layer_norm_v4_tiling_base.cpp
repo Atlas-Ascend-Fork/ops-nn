@@ -14,6 +14,7 @@
  */
 
 #include "layer_norm_v4_tiling.h"
+#include "error_util.h"
 #include "exe_graph/runtime/shape.h"
 
 using namespace Ops::Base;
@@ -202,6 +203,7 @@ ge::graphStatus LayerNormV4TilingBase::GetShapeAttrsInfo()
 ge::graphStatus LayerNormV4TilingBase::GetWorkspaceSize()
 {
     size_t* workspaces = context_->GetWorkspaceSizes(1);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, workspaces, "GetWorkspaceSize: GetWorkspaceSizes(1) returned null");
     workspaces[0] = BASE_WSP_SIZE;
 
     return ge::GRAPH_SUCCESS;

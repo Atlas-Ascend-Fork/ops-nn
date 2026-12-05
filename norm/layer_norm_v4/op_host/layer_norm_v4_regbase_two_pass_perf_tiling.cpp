@@ -30,10 +30,17 @@ static constexpr int64_t LN_NUM_TWO = 2;
 static constexpr int64_t LN_ROW_THRESHOLD = 4096;
 static constexpr int64_t LN_COL_THRESHOLD = 8192;
 
-int64_t LayerNormV4RegBaseTwoPassPerfTiling::GetUBCanUseSize()
+int64_t LayerNormV4RegBaseTwoPassPerfTiling::GetBinaryTmpSize(int64_t rows)
 {
-    int64_t binaryAddTmpSize = commonParams.vlFp32 * sizeof(float) * LN_NUM_TWO * LN_NUM_TWO;
-    return commonParams.ubSizePlatForm - binaryAddTmpSize;
+    const int64_t vl = commonParams.vlFp32;
+    if (commonParams.rowAlign <= LN_NUM_TWO * vl) {
+        return 0;
+    }
+    const int64_t partials = td_.get_powerOfTwoForR() / LN_NUM_TWO / vl;
+    const int64_t blockElems = commonParams.blockSize / sizeof(float);
+    const int64_t stride = Ops::Base::CeilAlign(partials, blockElems);
+    // The final row is read with a full-vector LoadAlign.
+    return ((rows - 1) * stride + Ops::Base::CeilAlign(partials, vl)) * sizeof(float);
 }
 
 int64_t LayerNormV4RegBaseTwoPassPerfTiling::GetRowWeight()
@@ -54,11 +61,11 @@ bool LayerNormV4RegBaseTwoPassPerfTiling::CanFitInBuffer(int64_t curA)
 {
     int64_t b32AlignNum = commonParams.blockSize / sizeof(float);
     int64_t curAAlign = (curA + b32AlignNum - 1) / b32AlignNum * b32AlignNum;
-    int64_t ubCanUseSize = GetUBCanUseSize();
+    int64_t ubCanUseSize = static_cast<int64_t>(commonParams.ubSizePlatForm) - GetBinaryTmpSize(curA);
     int64_t rowWeight = GetRowWeight();
 
     return curA * static_cast<int64_t>(commonParams.rowAlign) * rowWeight <=
-           ubCanUseSize - LN_NUM_TWO * LN_DOUBLE_BUFFER * curAAlign;
+           ubCanUseSize - LN_NUM_TWO * LN_DOUBLE_BUFFER * curAAlign * static_cast<int64_t>(sizeof(float));
 }
 
 bool LayerNormV4RegBaseTwoPassPerfTiling::IsCapable()
@@ -77,6 +84,11 @@ bool LayerNormV4RegBaseTwoPassPerfTiling::IsCapable()
         return false;
     }
 
+    int64_t powerOfTwoForR = 1;
+    while (powerOfTwoForR < static_cast<int64_t>(commonParams.rowSize)) {
+        powerOfTwoForR *= LN_NUM_TWO;
+    }
+    td_.set_powerOfTwoForR(powerOfTwoForR);
     if (!CanFitInBuffer(1)) {
         return false;
     }
@@ -125,7 +137,7 @@ ge::graphStatus LayerNormV4RegBaseTwoPassPerfTiling::DoOpTiling()
     blockNum_ = (a + aBlockFactor - 1) / aBlockFactor;
     td_.set_aBlockFactor(aBlockFactor);
 
-    int64_t aUbFactor = GetUBCanUseSize() / (commonParams.rowAlign * GetRowWeight());
+    int64_t aUbFactor = commonParams.ubSizePlatForm / (commonParams.rowAlign * GetRowWeight());
     while (!CanFitInBuffer(aUbFactor)) {
         aUbFactor--;
     }
@@ -139,11 +151,7 @@ ge::graphStatus LayerNormV4RegBaseTwoPassPerfTiling::DoOpTiling()
     td_.set_formerBlockUbLoops(formerBlockUbLoops);
     td_.set_tailBlockUbLoops(tailBlockUbLoops);
 
-    int64_t powerOfTwoForR = 1;
-    while (powerOfTwoForR < r) {
-        powerOfTwoForR *= LN_NUM_TWO;
-    }
-    td_.set_powerOfTwoForR(powerOfTwoForR);
+    td_.set_binaryTmpSize(GetBinaryTmpSize(aUbFactor));
 
     return ge::GRAPH_SUCCESS;
 }
