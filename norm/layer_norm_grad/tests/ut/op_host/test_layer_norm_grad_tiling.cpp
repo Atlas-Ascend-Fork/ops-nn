@@ -21,6 +21,7 @@
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
 #include "base/err_mgr.h"
+#include "../../../op_host/layer_norm_grad_tiling.h"
 
 using namespace ut_util;
 using namespace std;
@@ -107,7 +108,8 @@ static int GetEZCodeCount()
 }
 
 static void CheckGradShapeTiling(gert::StorageShape dy, gert::StorageShape x, gert::StorageShape stats,
-                                 gert::StorageShape gamma, ge::graphStatus status)
+                                 gert::StorageShape gamma, ge::graphStatus status, uint64_t ubBytes = 0,
+                                 int32_t expectedRows = 0)
 {
     std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
     string compile_info_string = R"({
@@ -184,6 +186,13 @@ static void CheckGradShapeTiling(gert::StorageShape dy, gert::StorageShape x, ge
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
+    if (ubBytes != 0) {
+        compile_info.ubSizePlatForm = ubBytes;
+        optiling::LayerNormGradRecomputeTiling recompute(tiling_context);
+        ASSERT_EQ(recompute.DoTiling(), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(recompute.td_.get_backwardMfactor(), expectedRows);
+        return;
+    }
     ASSERT_EQ(tiling_func(tiling_context), status);
     if (status == ge::GRAPH_SUCCESS) {
         EXPECT_EQ(tiling_context->GetTilingKey(), 500);
@@ -195,6 +204,17 @@ TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_000)
 {
     gert::StorageShape dy = {{48, 4096}, {48, 4096}};
     CheckGradShapeTiling(dy, dy, {{48, 1}, {48, 1}}, {{4096}, {4096}}, ge::GRAPH_SUCCESS);
+}
+
+TEST_F(LayerNormGradTiling, recompute_ub_budget_for_unaligned_rows)
+{
+    gert::StorageShape dy = {{48, 512}, {48, 512}};
+    gert::StorageShape stats = {{48, 1}, {48, 1}};
+    gert::StorageShape gamma = {{512}, {512}};
+    // Fifteen rows need sixteen entries in each row-aligned buffer.
+    const uint64_t bytes = (2 * 512 + 7 * 15 * 512 + 16 * (4 + 1 + 2 + 8)) * sizeof(float);
+    CheckGradShapeTiling(dy, dy, stats, gamma, ge::GRAPH_SUCCESS, bytes, 15);
+    CheckGradShapeTiling(dy, dy, stats, gamma, ge::GRAPH_SUCCESS, bytes - 32, 14);
 }
 
 TEST_F(LayerNormGradTiling, reject_inconsistent_storage_shapes)
@@ -300,6 +320,7 @@ TEST_F(LayerNormGradTiling, layer_norm_grad_tiling_001)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 500);
+    EXPECT_EQ(tiling_context->GetScheduleMode(), 1U);
     auto block_dim = tiling_context->GetBlockDim();
     ASSERT_EQ(block_dim, 48);
     //(static_cast<int>(OP), 0, 1);

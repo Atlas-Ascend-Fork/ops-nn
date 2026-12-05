@@ -20,6 +20,8 @@
   rstd = \frac{1}{\sqrt{variance + epsilon}}
   $$
 
+  在Ascend 950PR&950DT系列产品上，`epsilon`的取值由输入`x`的类型决定：FLOAT32取`1e-12`，FLOAT16和BFLOAT16均取`1e-5`。
+
   $$
   res\_for\_gamma = (input - mean) \times rstd
   $$
@@ -99,7 +101,7 @@
     <tr>
       <td>gamma</td>
       <td>输入</td>
-      <td><ul><li>支持空Tensor。</li><li>表示权重张量，对应公式中的`weight`。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>表示权重张量，对应公式中的`weight`。数据类型须为FLOAT32或与输入`x`相同。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
     </tr>

@@ -176,6 +176,32 @@ struct LayerNormGradTilingDataTransposeRegBase {
     int64_t gammaBetaTailCoreBasicBlock = 0;
 };
 
+struct LayerNormGradTilingDataEmptyRegBase {
+    int64_t col = 0;
+    int64_t usedCoreNum = 0;
+    int64_t nPerCore = 0;
+    int64_t nTailCore = 0;
+    int64_t nAlign = 0;
+    int32_t pdxIsRequire = 0;
+    int32_t pdgammaIsRequire = 0;
+    int32_t pdbetaIsRequire = 0;
+};
+
+#ifdef __NPU_TILING__
+inline[aicore] void InitTilingData(const __gm__ uint8_t* tiling, LayerNormGradTilingDataEmptyRegBase* const_data)
+{
+    const __gm__ uint32_t* src = (const __gm__ uint32_t*)tiling;
+    uint32_t* dst = (uint32_t*)const_data;
+    for (auto i = 0; i < sizeof(LayerNormGradTilingDataEmptyRegBase) / 4; i++)
+        *(dst + i) = *(src + i);
+}
+#else
+inline void InitTilingData(uint8_t* tiling, LayerNormGradTilingDataEmptyRegBase* const_data)
+{
+    memcpy(const_data, tiling, sizeof(LayerNormGradTilingDataEmptyRegBase));
+}
+#endif
+
 #ifdef __NPU_TILING__
 inline[aicore] void InitTilingData(const __gm__ uint8_t* tiling, LayerNormGradTilingDataRecompute* const_data)
 {

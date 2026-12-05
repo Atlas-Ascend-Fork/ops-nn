@@ -141,20 +141,21 @@ ge::graphStatus LayerNormGradRecomputeTiling::BackwardKernelTiling()
     int64_t backwardFoldSize = ops::CeilAlign(static_cast<int64_t>(backwardFoldPoint),
                                               static_cast<int64_t>(commonParams.blockSize / sizeof(float)));
 
-    int64_t backwardMFactorMax = (commonParams.ubSizePlatForm / sizeof(float) - CONST_TWO * backwardNfactor) /
-                                 ((CONST_TWO * CONST_THREE + CONST_ONE) * backwardNfactor + CONST_FOUR + CONST_ONE +
-                                  CONST_TWO * backwardCacheBufferCountMain + backwardFoldSize);
-
-    OP_TILING_CHECK(
-        backwardMFactorMax <= 0,
-        OP_LOGI(context_->GetNodeName(),
-                "Recompute template is not capable. merged shape is (%lu, %lu), ub size: %luB, "
-                "backwardMfactorMax: %ld.",
-                commonParams.rowSize, commonParams.colSize, commonParams.ubSizePlatForm, backwardMFactorMax),
-        return ge::GRAPH_PARAM_INVALID);
-    backwardMfactor = static_cast<int64_t>(commonParams.rowSize) < backwardMFactorMax ?
-                          static_cast<int64_t>(commonParams.rowSize) :
-                          backwardMFactorMax;
+    const int64_t ubElements = static_cast<int64_t>(commonParams.ubSizePlatForm / sizeof(float));
+    const int64_t available = ubElements - CONST_TWO * backwardNfactorBlockAligned;
+    const int64_t tileRow = (CONST_TWO * CONST_THREE + CONST_ONE) * backwardNfactorBlockAligned;
+    const int64_t auxRow = CONST_FOUR + CONST_ONE + CONST_TWO * backwardCacheBufferCountMain + backwardFoldSize;
+    const int64_t blockElems = commonParams.blockSize / sizeof(float);
+    backwardMfactor = std::min(static_cast<int64_t>(commonParams.rowSize), available / (tileRow + auxRow));
+    while (backwardMfactor > 0 &&
+           backwardMfactor * tileRow + ops::CeilAlign(backwardMfactor, blockElems) * auxRow > available) {
+        --backwardMfactor;
+    }
+    OP_TILING_CHECK(backwardMfactor <= 0,
+                    OP_LOGI(context_->GetNodeName(),
+                            "Recompute template cannot fit one backward row in UB (rowSize=%lu, colSize=%lu).",
+                            commonParams.rowSize, commonParams.colSize),
+                    return ge::GRAPH_PARAM_INVALID);
 
     int64_t backwardMLoopMain = ops::FloorDiv(static_cast<int64_t>(backwardMainBlockFactor),
                                               static_cast<int64_t>(backwardMfactor));
@@ -165,9 +166,7 @@ ge::graphStatus LayerNormGradRecomputeTiling::BackwardKernelTiling()
                                                   static_cast<int64_t>(backwardMfactor));
     int64_t backwardMTailTail = backwardTailBlockFactor - backwardMLoopTailTail * backwardMfactor;
 
-    int64_t backwardMfactorBlockAligned = ops::CeilAlign(
-        static_cast<int64_t>(backwardMfactor),
-        static_cast<int64_t>(static_cast<int64_t>(commonParams.blockSize) / static_cast<int64_t>(sizeof(float))));
+    int64_t backwardMfactorBlockAligned = ops::CeilAlign(backwardMfactor, blockElems);
 
     td_.set_backwardMfactor(static_cast<int32_t>(backwardMfactor));
     td_.set_backwardNfactor(static_cast<int32_t>(backwardNfactor));
@@ -237,7 +236,8 @@ ge::graphStatus LayerNormGradRecomputeTiling::PostTiling()
     td_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(td_.GetDataSize());
 
-    return ge::GRAPH_SUCCESS;
+    // SyncAll() requires batch mode.
+    return context_->SetScheduleMode(1);
 }
 
 uint64_t LayerNormGradRecomputeTiling::GetTilingKey() const
