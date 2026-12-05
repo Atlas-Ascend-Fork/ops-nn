@@ -3600,6 +3600,16 @@
   </tr>
   <tr>
     <td>norm</td>
+    <td><a href="../../norm/batch_norm_grad/README.md">batch_norm_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>计算BatchNorm的反向传播梯度，输出输入梯度、scale梯度、offset梯度及辅助输出，图模式调用。</td>
+  </tr>
+  <tr>
+    <td>norm</td>
     <td><a href="../../norm/batch_norm_grad_v3/README.md">batch_norm_grad_v3</a></td>
     <td>✓</td>
     <td>✓</td>

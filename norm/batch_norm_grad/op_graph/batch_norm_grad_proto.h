@@ -69,7 +69,9 @@ scale.
 
 *@see BatchNorm
 *@par Third-party framework compatibility
-* Compatible with the TensorFlow operators FusedBatchNormGrad, FusedBatchNormGradV2 and FusedBatchNormGradV3.
+* Compatible with the TensorFlow operator FusedBatchNormGradV3. The TensorFlow conversion plugin delivered in
+* this repository registers the origin operator mapping for FusedBatchNormGradV3 only; mappings for
+* FusedBatchNormGrad and FusedBatchNormGradV2 are not provided by the delivered plugin.
 */
 REG_OP(BatchNormGrad)
     .INPUT(y_backprop, TensorType({DT_FLOAT, DT_FLOAT16, DT_BF16}))

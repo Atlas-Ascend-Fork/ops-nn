@@ -39,8 +39,10 @@ bfloat16/float32], [x: float32, running_mean: float32].
 * @par Attributes:
 * @li epsilon: An optional float32, small value added to variance to avoid dividing by zero. Defaults to "1e-5".
 * @li momentum: An optional float32, the value used for the running_mean and running_var computation. Defaults to "0.1".
-* @li is_training: An optional bool, specifying if the operation is used for training or inference. Defaults to "True",
-now only support "True". \n
+* @li is_training: An optional bool, specifying if the operation is used for training or inference. Defaults to "True".
+* Inference (is_training is set to "False") is supported only on part of the products (for example, Ascend 950PR&950DT
+* series products); on the other products (for example, Atlas A2 and Atlas A3 series products) only the training
+* scenario is supported. \n
 
 * @par Outputs:
 * @li y: A 4D/5D tensor of the same dtype, shape and format as input x, describing the result.

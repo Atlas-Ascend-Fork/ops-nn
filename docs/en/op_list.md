@@ -3522,6 +3522,16 @@ All operator categories and operators provided by the project are as follows:
   </tr>
   <tr>
     <td>norm</td>
+    <td><a href="../../norm/batch_norm_grad/README_en.md">batch_norm_grad</a></td>
+    <td>✓</td>
+    <td>✓</td>
+    <td>✗</td>
+    <td>✓</td>
+    <td>AI Core</td>
+    <td>Computes the backward propagation gradient of BatchNorm. Outputs the input gradient, scale gradient, offset gradient, and auxiliary outputs; called in graph mode.</td>
+  </tr>
+  <tr>
+    <td>norm</td>
     <td><a href="../../norm/batch_norm_grad_v3/README_en.md">batch_norm_grad_v3</a></td>
     <td>✓</td>
     <td>✓</td>

@@ -131,7 +131,7 @@ aclnnStatus aclnnBatchNorm(
       <td>runningVar（aclTensor*）</td>
       <td>输入/输出</td>
       <td>训练场景：训练期间动量更新前后的方差；推理场景：推理期间使用的方差，对应公式中的`Var(x)`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>可选参数，数值为非负数。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
+      <td><ul><li>不支持空Tensor。</li><li>可选参数。数值应为非负数（方差语义）；接口不做负值校验，传入负数时计算结果未定义。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnBatchNorm(
       <td>momentum（double）</td>
       <td>输入</td>
       <td>表示用于更新运行均值和方差的动量系数。</td>
-      <td>-</td>
+      <td>必填。常用取值范围为[0, 1]，接口不做取值校验。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -161,7 +161,7 @@ aclnnStatus aclnnBatchNorm(
       <td>eps（double）</td>
       <td>输入</td>
       <td>表示添加到方差中的值，以避免出现除以零的情况。对应公式中的`eps`。</td>
-      <td>-</td>
+      <td>必填。建议使用有限非负小值（例如示例中的1e-5），接口不做取值校验。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -181,7 +181,7 @@ aclnnStatus aclnnBatchNorm(
       <td>saveMean（aclTensor*）</td>
       <td>输出</td>
       <td>只在训练场景输出，表示保存的均值，对应公式中的`E(x)`。推理场景下不计算、不写入有效内容。</td>
-      <td><ul><li>支持空Tensor。</li><li>训练场景下为必选输出，shape长度与入参`input`中channel轴的长度相等。</li><li>推理场景下该参数被忽略，可传入空指针，数据类型和shape不作校验，输出内容为未定义值，不应参与数值比对。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>训练场景下为必选输出，shape长度与入参`input`中channel轴的长度相等。</li><li>推理场景下该参数被忽略，可传入空指针，数据类型和shape不作校验，输出内容为未定义值，不应参与数值比对。</li><li>接口内部会将计算结果转换为该参数的数据类型后写回。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -191,7 +191,7 @@ aclnnStatus aclnnBatchNorm(
       <td>saveInvstd（aclTensor*）</td>
       <td>输出</td>
       <td>只在训练场景输出，表示保存的input方差或者input标准差倒数，分别对应公式中的`Var(x)`、(Var(x) + eps)开平方的倒数。推理场景下不计算、不写入有效内容。</td>
-      <td><ul><li>支持空Tensor。</li><li>训练场景下为必选输出，shape长度与入参`input`中channel轴的长度相等。</li><li>推理场景下该参数被忽略，可传入空指针，数据类型和shape不作校验，输出内容为未定义值，不应参与数值比对。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>训练场景下为必选输出，shape长度与入参`input`中channel轴的长度相等。</li><li>推理场景下该参数被忽略，可传入空指针，数据类型和shape不作校验，输出内容为未定义值，不应参与数值比对。</li><li>接口内部会将计算结果转换为该参数的数据类型后写回。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -323,6 +323,7 @@ aclnnStatus aclnnBatchNorm(
 
 ## 约束说明
 
+- 本接口接收具体的Tensor shape，输入`input`/输出`output`的维度为2-8维；不支持将`-1`（未知维）、`[-2]`（未知rank）等动态shape/rank标记作为实际维长传入，调用前必须将其具体化。
 - 确定性计算：
 
   <!-- npu="A3,910b,910,310p" id10 -->
