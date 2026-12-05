@@ -118,7 +118,15 @@ class _TorchSmoothL1LossGrad:
 
     def __call__(self, predict, label, dout, **kwargs):
         del kwargs
-        return [_compute(predict, label, dout, self.sigma)]
+        import torch
+
+        # Promote low-precision inputs to FP32, then round the output back to the original dtype with RNE.
+        output_dtype = predict.dtype
+        if output_dtype in (torch.float16, torch.bfloat16):
+            predict = predict.to(torch.float32)
+            label = label.to(torch.float32)
+            dout = dout.to(torch.float32)
+        return [_compute(predict, label, dout, self.sigma).to(output_dtype)]
 
 
 class SmoothL1LossGradKernelSpec:
