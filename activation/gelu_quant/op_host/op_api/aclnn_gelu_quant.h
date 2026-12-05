@@ -30,9 +30,9 @@ extern "C" {
  * @param [in] roundMode:  host侧的aclScalar，数据类型string，支持 "rint","round","hybrid","floor","ceil","trunc"
  * @param [in] dstType:  host侧的aclScalar, 数据类型int, 输入范围为{2, 34, 35, 36}，分别对应输出y的数据类型为{2: INT8,
  * 34: HIFLOAT8, 35: FLOAT8_E5M2, 36: FLOAT8_E4M3FN}
- * @param [in] y: GeluQuant计算的出参。npu device侧的aclTensor，
+ * @param [out] y: GeluQuant计算的出参。npu device侧的aclTensor，
  * 数据类型支持int8, hifloat8, float8_e4m3fn, float8_e5m2, 数据格式支持ND，不支持非连续的Tensor。
- * @param [in] outScaleOptional: GeluQuant计算的出参。npu device侧的aclTensor，
+ * @param [out] outScaleOptional: GeluQuant计算的出参。npu device侧的aclTensor，
  * 数据类型支持float32, 数据格式支持ND，支持非连续的Tensor。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
