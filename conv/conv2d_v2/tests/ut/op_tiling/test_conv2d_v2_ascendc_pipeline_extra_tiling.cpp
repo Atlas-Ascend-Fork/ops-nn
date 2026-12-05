@@ -832,6 +832,25 @@ TEST_F(Conv2dTilingKeyExtra, post_tiling_fullmn_success)
     EXPECT_EQ(mnTilingData->bUbKStep, 64U);
 }
 
+TEST_F(Conv2dTilingKeyExtra, post_tiling_fullmn_disabled_for_hif8)
+{
+    optiling::conv_ops_tiling::ConvTilingParseInfo opInfo;
+    fe::PlatFormInfos platformInfo;
+    auto tilingData = gert::TilingData::CreateCap(MEM_SIZE_4K);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(MEM_SIZE_4K);
+    auto ws = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    auto holder = BuildPostTilingContext(opInfo, platformInfo, tilingData.get(), ws);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    optiling::conv_ops_tiling::Conv2dBaseTiling sut(ctx);
+    InitPostTilingSut(sut, opInfo, ctx);
+    sut.opInfo_->npuArch = Ops::Base::DAV_9201;
+    sut.descInfo_.fMapDtype = ge::DataType::DT_HIFLOAT8;
+    SetMNFullLoadKeyParams(sut);
+    EXPECT_FALSE(sut.IsMNFullLoadKPartia());
+    EXPECT_EQ(sut.PostTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(ctx->GetRawTilingData()->GetDataSize(), sut.tilingData_.GetDataSize());
+}
+
 TEST_F(Conv2dTilingKeyExtra, post_tiling_aswt_5102_block_dim)
 {
     optiling::conv_ops_tiling::ConvTilingParseInfo opInfo;

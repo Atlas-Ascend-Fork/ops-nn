@@ -669,7 +669,9 @@ ge::graphStatus Conv2dBaseTiling::SetStrideWriteParams()
 
 bool Conv2dBaseTiling::IsMNFullLoadKPartia()
 {
-    return (opInfo_->npuArch == NpuArch::DAV_9201 || opInfo_->npuArch == NpuArch::DAV_9202) &&
+    bool dtypeSupported = descInfo_.fMapDtype == ge::DataType::DT_FLOAT16 ||
+                          descInfo_.fMapDtype == ge::DataType::DT_BF16 || descInfo_.fMapDtype == ge::DataType::DT_FLOAT;
+    return dtypeSupported && (opInfo_->npuArch == NpuArch::DAV_9201 || opInfo_->npuArch == NpuArch::DAV_9202) &&
            descInfo_.fMapFormat == ge::Format::FORMAT_NCHW && descInfo_.weightFormat == ge::Format::FORMAT_NCHW &&
            descInfo_.outFormat == ge::Format::FORMAT_NCHW && tilingKeyPara_.fmpTiling == ONLY_M_FULLLOAD_AL1_AL0 &&
            tilingKeyPara_.weightTiling == ONLY_N_FULLLOAD_BL1_BL0 && tilingKeyPara_.l1PingPong == L1_PB_ALL_OPEN &&

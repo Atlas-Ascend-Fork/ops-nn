@@ -97,7 +97,26 @@ constexpr ConvFormat biasFormat = ConvFormat::ND;
 constexpr ConvFormat scaleFormat = ConvFormat::ND;
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-#define CONV2D_V2_ASWT_FULL_MN_DISPATCH()                                                                              \
+#define CONV2D_V2_FULL_MN_DISPATCH()                                                                              \
+    do {                                                                                                          \
+        if constexpr (IsASWT == CONV_ASWT_DISABLE && SmallKernel == CONV_NOT_SMALL_KERNEL &&                      \
+                      FmapTiling == CONV_FMAP_TILING_ONLY_M_FULLLOAD_AL1_AL0 &&                                   \
+                      WeightTiling == CONV_WEIGHT_TILING_ONLY_N_FULLLOAD_BL1_BL0 &&                               \
+                      L1PingPong == CONV_L1_PINGPONG_ALL_OPEN && L0PingPong == CONV_L0_PINGPONG_ALL_OPEN &&       \
+                      OutputOrder == CONV_OUTPUT_ORDER_M_MODE && GroupType == CONV_GROUP_TYPE_NORMAL_CONV &&      \
+                      EnableSmallChannel == CONV_ENABLE_SMALL_CHANNEL_CLOSE &&                                    \
+                      WeightUbTrans == CONV_WEIGHT_UB_TRANS_OPEN && FmapCopyMode == CONV_FMAP_LOAD3D_MODE &&      \
+                      InnerBatch == CONV_INNER_BATCH_SINGLE && fmapFormat == ConvFormat::NCHW &&                  \
+                      outputFormat == ConvFormat::NCHW && weightFormat == ConvFormat::NCHW) {                     \
+            GET_TILING_DATA_WITH_STRUCT(Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling, mnTilingData, tiling); \
+            full_mn::Conv2dFullMNKernelPipeline<DTYPE_X, DTYPE_FILTER, DTYPE_Y, biasType::T,                      \
+                                                Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling>                \
+                pipeline;                                                                                         \
+            pipeline(mnTilingData, x, filter, bias, y, user);                                                     \
+            return;                                                                                               \
+        }                                                                                                         \
+    } while (0)
+#define CONV2D_V2_ASWT_DISPATCH()                                                                                      \
     do {                                                                                                               \
         if constexpr (IsASWT == CONV_ASWT_ENABLE) {                                                                    \
             using aswtConvCfg = Conv2DV1Param<FmapTiling, WeightTiling, L1PingPong, L0PingPong, OutputOrder,           \
@@ -106,36 +125,11 @@ constexpr ConvFormat scaleFormat = ConvFormat::ND;
             ConvAWST::ASWTRunConv2dKernelByRegion<fmapType, weightType, outputType, biasType, scaleType, aswtConvCfg>( \
                 x, filter, bias, y, tilingData);                                                                       \
             return;                                                                                                    \
-        } else if constexpr (SmallKernel == CONV_NOT_SMALL_KERNEL &&                                                   \
-                             FmapTiling == CONV_FMAP_TILING_ONLY_M_FULLLOAD_AL1_AL0 &&                                 \
-                             WeightTiling == CONV_WEIGHT_TILING_ONLY_N_FULLLOAD_BL1_BL0 &&                             \
-                             L1PingPong == CONV_L1_PINGPONG_ALL_OPEN && L0PingPong == CONV_L0_PINGPONG_ALL_OPEN &&     \
-                             OutputOrder == CONV_OUTPUT_ORDER_M_MODE && GroupType == CONV_GROUP_TYPE_NORMAL_CONV &&    \
-                             EnableSmallChannel == CONV_ENABLE_SMALL_CHANNEL_CLOSE &&                                  \
-                             WeightUbTrans == CONV_WEIGHT_UB_TRANS_OPEN && FmapCopyMode == CONV_FMAP_LOAD3D_MODE &&    \
-                             InnerBatch == CONV_INNER_BATCH_SINGLE && fmapFormat == ConvFormat::NCHW &&                \
-                             outputFormat == ConvFormat::NCHW && weightFormat == ConvFormat::NCHW) {                   \
-            REGISTER_TILING_FOR_TILINGKEY("FmapTiling == CONV_FMAP_TILING_ONLY_M_FULLLOAD_AL1_AL0 && "                 \
-                                          "WeightTiling == CONV_WEIGHT_TILING_ONLY_N_FULLLOAD_BL1_BL0 && "             \
-                                          "L1PingPong == CONV_L1_PINGPONG_ALL_OPEN &&"                                 \
-                                          "L0PingPong == CONV_L0_PINGPONG_ALL_OPEN &&"                                 \
-                                          "OutputOrder == CONV_OUTPUT_ORDER_M_MODE &&"                                 \
-                                          "GroupType == CONV_GROUP_TYPE_NORMAL_CONV &&"                                \
-                                          "EnableSmallChannel == CONV_ENABLE_SMALL_CHANNEL_CLOSE &&"                   \
-                                          "WeightUbTrans == CONV_WEIGHT_UB_TRANS_OPEN &&"                              \
-                                          "FmapCopyMode == CONV_FMAP_LOAD3D_MODE &&"                                   \
-                                          "InnerBatch == CONV_INNER_BATCH_SINGLE",                                     \
-                                          Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling);                          \
-            GET_TILING_DATA_WITH_STRUCT(Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling, tilingData, tiling);        \
-            full_mn::Conv2dFullMNKernelPipeline<DTYPE_X, DTYPE_FILTER, DTYPE_Y, biasType::T,                           \
-                                                Ops::NN::Conv2dV2::Conv2DMNFullLoadKPartialTiling>                     \
-                pipeline;                                                                                              \
-            pipeline(tilingData, x, filter, bias, y, user);                                                            \
-            return;                                                                                                    \
         }                                                                                                              \
     } while (0)
 #else
-#define CONV2D_V2_ASWT_FULL_MN_DISPATCH() ((void)0)
+#define CONV2D_V2_FULL_MN_DISPATCH() ((void)0)
+#define CONV2D_V2_ASWT_DISPATCH() ((void)0)
 #endif
 
 template <int8_t FmapTiling, int8_t WeightTiling, int8_t L1PingPong, int8_t L0PingPong, int8_t OutputOrder,
@@ -153,7 +147,6 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && !defined(KERNELUT)
     REGISTER_TILING_DEFAULT(Ops::NN::Conv2dV2::Conv2DTilingData);
 #endif
-    GET_TILING_DATA(tilingData, tiling);
 
 #if defined(DTYPE_X) && defined(DTYPE_FILTER) && defined(DTYPE_Y)
     using fmapType = ConvType<TPosition::GM, fmapFormat, DTYPE_X>;
@@ -166,7 +159,11 @@ __global__ __aicore__ void conv2dv2(GM_ADDR x, GM_ADDR filter, GM_ADDR bias, GM_
 #endif
     using scaleType = ConvType<TPosition::GM, scaleFormat, uint64_t>;
 
-    CONV2D_V2_ASWT_FULL_MN_DISPATCH();
+    CONV2D_V2_FULL_MN_DISPATCH();
+
+    GET_TILING_DATA(tilingData, tiling);
+
+    CONV2D_V2_ASWT_DISPATCH();
 
     // Weight partload (dedicated key, NZ weight only; not arch-gated — every build that
     // can instantiate the key must also compile its dispatch branch).
