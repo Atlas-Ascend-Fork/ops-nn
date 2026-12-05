@@ -128,10 +128,21 @@
 
 ## 约束说明
 
-无。
+- 输入约束：
+  - shape一致性约束不支持broadcast（参数说明中“shape与pred一致”指严格同形，非broadcast后一致）。
+  - 全体输入不支持空Tensor和标量（rank为0）。
+  - 支持动态shape（shape中-1表示运行时确定的维度）和动态rank（shape=[-2]表示运行时确定的秩）。
+
+- 属性约束：
+  - alpha：取值域(-∞, +∞)；不校验NaN，NaN按IEEE语义传播，输出为NaN。
+  - gamma：取值域(-∞, +∞)；不校验NaN，NaN按IEEE语义传播，输出为NaN。
+
+- 数值稳定性：
+  - $(1-p)^{\gamma}$通过$\exp(\gamma \log(1-p))$计算以避免直接幂运算的精度损失；当gamma取值较大或为负时仍需关注溢出风险。
+  - pred的取值理论上应落在(0, 1)开区间内，实现不校验其取值范围。
 
 ## 调用说明
 
 | 调用方式 | 样例代码 | 说明 |
 | -------- | -------- | ---- |
-| 图模式调用 | [test_geir_softmax_focal_loss_grad.cpp](examples/test_geir_softmax_focal_loss_grad.cpp) | 通过[算子IR](./op_graph/softmax_focal_loss_grad_proto.h)构图方式调用SoftmaxFocalLossGrad算子。 |
+| GE图模式调用 | [test_geir_softmax_focal_loss_grad.cpp](examples/test_geir_softmax_focal_loss_grad.cpp) | 通过[算子IR](./op_graph/softmax_focal_loss_grad_proto.h)构图方式调用SoftmaxFocalLossGrad算子。 |
