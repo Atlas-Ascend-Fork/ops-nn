@@ -105,9 +105,10 @@ uint32_t IndexToAddrCpuKernel::Compute(CpuKernelContext& ctx)
 {
     std::vector<std::string> attr_names = {"ori_shape",          "ori_storage_mode", "block_size",
                                            "block_storage_mode", "rank_id",          "dtype"};
-    KERNEL_HANDLE_ERROR(NormalCheck(ctx, kInputNum, kOutputNum, attr_names), "Check IndexToAddr params failed.");
+    KERNEL_HANDLE_ERROR(NormalCheck(ctx, kInputNum, kOutputNum, attr_names),
+                        "IndexToAddr input, output, or required attribute check failed.");
 
-    KERNEL_HANDLE_ERROR(Check(ctx), "Check IndexToAddr params failed.");
+    KERNEL_HANDLE_ERROR(Check(ctx), "IndexToAddr tensor data type, shape, or attribute value validation failed.");
 
     DataType base_addr_dt = ctx.Input(0)->GetDataType();
     uint32_t ret = KERNEL_STATUS_OK;
