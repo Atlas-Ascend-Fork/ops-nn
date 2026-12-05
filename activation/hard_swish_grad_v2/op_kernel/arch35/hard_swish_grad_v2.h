@@ -30,9 +30,11 @@
 #define HARD_SWISH_GRAD_V2_H
 
 #include "kernel_operator.h"
+// HardSwishGradV2Arch35TilingData is the parameter type of Init and is also required by the DTYPE_X (UT) branch.
+// Keep it outside the #ifndef DTYPE_X guard so the UT entry can compile.
+#include "hard_swish_grad_v2_tiling_data.h"
 #ifndef DTYPE_X
 #include "kernel_tiling/kernel_tiling.h"
-#include "hard_swish_grad_v2_tiling_data.h"
 #include "hard_swish_grad_v2_tiling_key.h"
 #endif
 

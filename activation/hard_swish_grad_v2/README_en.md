@@ -83,6 +83,8 @@ English | [简体中文](./README.md)
 ## Constraints
 
 - The shape dimensions of `gradOutput`, `self`, and `out` do not exceed 8.
+- The data formats of gradOutput, self, and out must be consistent, and ND is supported.
+- Dynamic Shape (unknown dimension value as -1) and dynamic rank (unknown rank as -2) are supported.
 
 ## Invocation Description
 
