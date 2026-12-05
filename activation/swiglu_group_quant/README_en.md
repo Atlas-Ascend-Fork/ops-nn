@@ -653,6 +653,7 @@ where `cast_fp8_rint` is the type conversion from FP32 to FP8, using the **RINT 
 |aclnn invocation|[test_aclnn_swiglu_group_quant](./examples/test_aclnn_swiglu_group_quant.cpp)|Calls the SwigluGroupQuant operator through the [aclnnSwigluGroupQuant](./docs/aclnnSwigluGroupQuant_en.md) interface.|
 |aclnn V2 invocation|[test_aclnn_swiglu_group_quant_v2](./examples/test_aclnn_swiglu_group_quant_v2.cpp)|Calls quant_mode=5 of the SwigluGroupQuant operator through the [aclnnSwigluGroupQuantV2](./docs/aclnnSwigluGroupQuantV2.md) interface.|
 |Graph-mode invocation|-|Calls the SwigluGroupQuant operator by constructing a graph through the [operator IR](./op_graph/swiglu_group_quant_proto.h).|
+|PyTorch API|-|Invoke the SwigluGroupQuant operator through the Torch Extension API [swiglu_group_quant](./docs/torchapi_swiglu_group_quant_en.md) (both the single-operator mode and the graph mode are supported).|
 
 ## Group list types and ACLNN V3
 
