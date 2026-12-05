@@ -17,6 +17,7 @@
 #include "op_common/op_host/util/platform_util.h"
 #include "util/math_util.h"
 #include "rms_norm_grad_tiling.h"
+#include <cstdint>
 
 namespace optiling {
 // Tiling阶段框架契约类失败(框架对象为空/平台信息异常/策略失败)统一上报EZ1008, 不再生成EZ9999内部码
@@ -380,7 +381,7 @@ int64_t RmsNormGradRegbaseTiling::GetSizeOfBlockAlign(int64_t nonAlignSize)
     return (nonAlignSize + blockSize_ - 1) / blockSize_ * blockSize_;
 }
 
-int32_t RmsNormGradRegbaseTiling::NearestLowerPowerOfTwo(int32_t temp)
+int32_t RmsNormGradRegbaseTiling::NearestLowerPowerOfTwo(int64_t temp)
 {
     int64_t power = 0;
     int32_t powerofTwoValueDG = 0;
@@ -427,11 +428,11 @@ ge::graphStatus RmsNormGradRegbaseTiling::CalcTilingDataDgamma()
             tailBlockCountwithPadDG_ = 1;
         }
         binaryAddKDG_ = NearestLowerPowerOfTwo(mainBlockCountDG_);
-        powerOfTwoBlockCountDG_ = std::pow(TWO, binaryAddKDG_);
+        powerOfTwoBlockCountDG_ = static_cast<int64_t>(std::pow(TWO, binaryAddKDG_));
         tailBlockCountWithoutPadDG_ = mainBlockCountDG_ - powerOfTwoBlockCountDG_;
     }
     int32_t n = NearestLowerPowerOfTwo(rows_);
-    rowsTailDG_ = rows_ - std::pow(TWO, n);
+    rowsTailDG_ = rows_ - static_cast<int64_t>(std::pow(TWO, n));
     return ge::GRAPH_SUCCESS;
 }
 
