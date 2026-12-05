@@ -117,9 +117,10 @@ gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
     return s;
 }
 
-// 四输入(dy/x/variance/mean) 两输出(res_gamma/res_beta)，format 固定 NDC1HWC0。
+// Keep the origin format valid so a failure can only come from the storage format.
 // 平台参数与现有 tiling UT 一致：coreNum=64 / ubSize=245760 / vectorLength=256 / ubBlockSize=32。
-ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<int64_t>& paramDims)
+ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<int64_t>& paramDims,
+                          int invalidFormatSlot = -1)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -163,6 +164,9 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<
     gert::StorageShape mean = MakeShape(paramDims);
     gert::StorageShape resGamma = MakeShape(paramDims);
     gert::StorageShape resBeta = MakeShape(paramDims);
+    const auto storageFormat = [invalidFormatSlot](int slot) {
+        return slot == invalidFormatSlot ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_NDC1HWC0;
+    };
 
     auto holder = gert::TilingContextFaker()
                       .SetOpType(kOpType) // 走 TilingRegistry 模板注册表，必须设置 op type 才能命中模板
@@ -172,12 +176,12 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& dyDims, const std::vector<
                       .OutputShapes({&resGamma, &resBeta})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
-                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
-                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
-                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
-                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
-                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, ge::FORMAT_NDC1HWC0)
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(0))
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(1))
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(2))
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(3))
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(4))
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_NDC1HWC0, storageFormat(5))
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -200,6 +204,20 @@ protected:
     static void SetUpTestCase() { std::cout << "INTrainingUpdateGrad ErrorCode Tiling SetUp" << std::endl; }
     static void TearDownTestCase() { std::cout << "INTrainingUpdateGrad ErrorCode Tiling TearDown" << std::endl; }
 };
+
+TEST_F(INTrainingUpdateGradErrorCodeTiling, tiling_reject_wrong_storage_format_ez0017)
+{
+    const char* names[] = {"dy", "x", "variance", "mean", "res_gamma", "res_beta"};
+    for (int slot = 0; slot < 6; ++slot) {
+        SCOPED_TRACE(names[slot]);
+        ScopedErrorContext errorContext;
+        EXPECT_EQ(RunTiling({1, 1, 1, 2, 2, 16}, {1, 1, 1, 1, 1, 16}, slot), ge::GRAPH_FAILED);
+        const auto error = CaptureError();
+        EXPECT_EQ(error.count, 1U);
+        EXPECT_EQ(error.code, "EZ0017");
+        EXPECT_EQ(ErrorValue(error, "param_name"), names[slot]);
+    }
+}
 
 // 1. C0=128 > 64 lane 上界：tiling 在包络门拒绝，EZ0009 / param_name=dy
 TEST_F(INTrainingUpdateGradErrorCodeTiling, tiling_reject_c0_over_64_ez0009)

@@ -186,6 +186,28 @@ __aicore__ inline void ZeroC0(__local_mem__ float* accUb, uint32_t c0)
     }
 }
 
+// Keep a (sum, comp) pair representing sum - comp. TwoSum recovers the rounding error
+// even when a new term is larger than the running sum, as occurs under cancellation.
+__aicore__ inline void TwoSumAdd(RegTensor<float>& sum, RegTensor<float>& comp, RegTensor<float>& term,
+                                 RegTensor<float>& zero, MaskReg& preg)
+{
+    RegTensor<float> roundedSum;
+    RegTensor<float> recoveredTerm;
+    RegTensor<float> error;
+    MaskReg finiteMask;
+    Add(roundedSum, sum, term, preg);
+    Sub(recoveredTerm, roundedSum, sum, preg);
+    Sub(error, roundedSum, recoveredTerm, preg);
+    Sub(error, sum, error, preg);
+    Sub(recoveredTerm, term, recoveredTerm, preg);
+    Add(error, error, recoveredTerm, preg);
+    Sub(comp, comp, error, preg);
+    Sub(error, comp, comp, preg);
+    CompareScalar(finiteMask, error, RSTD_ZERO, preg);
+    Select(comp, comp, zero, finiteMask);
+    Move(sum, roundedSum, preg);
+}
+
 // C0-kept vertical accumulation over `rowCount` spatial rows of a (rows, C0) UB block:
 //   x_norm = (x - mean) * rstd   (mean/rstd broadcast per C0 column)
 //   accGamma[c0] += x_norm[r,c0] * dy[r,c0]
@@ -193,7 +215,7 @@ __aicore__ inline void ZeroC0(__local_mem__ float* accUb, uint32_t c0)
 // C0 is the KEPT axis (16 lanes), rows are reduced vertically (register-to-register add), so there is
 // NO horizontal ReduceSum here. When initAcc is false the accumulators are reloaded from UB first
 // (Stream reuses them across chunks). fp16 inputs are promoted to fp32; all math is fp32.
-template <typename T>
+template <typename T, bool FINALIZE_OUTPUTS = false>
 __aicore__ inline void AccumulateGroupC0(__local_mem__ T* dyUb, __local_mem__ T* xUb, __local_mem__ float* meanUb,
                                          __local_mem__ float* rstdUb, __local_mem__ float* accGammaUb,
                                          __local_mem__ float* accBetaUb, __local_mem__ float* cGammaUb,
@@ -208,10 +230,8 @@ __aicore__ inline void AccumulateGroupC0(__local_mem__ T* dyUb, __local_mem__ T*
         RegTensor<float> dyReg;
         RegTensor<float> xReg;
         RegTensor<float> xNorm;
-        // Kahan compensated-summation state. The spatial reduction sums many large
-        // dy*x_norm (and dy) terms that cancel (Sum|terms|/|result| ~ 1e4-1e5), so a
-        // naive fp32 accumulation has error ~eps*N and is ~5x worse than a pairwise
-        // competitor. Kahan keeps the error ~eps regardless of N.
+        // Compensation is needed when large positive and negative spatial terms cancel.
+        // FP32 gamma and beta use TwoSum to retain residuals under strong cancellation.
         // ★ The compensation is carried across calls (cGammaUb/cBetaUb) the same way the
         // running sum is (accGammaUb/accBetaUb): for the Stream path a large reduction is
         // split into many chunks, and resetting the compensation per chunk would drop it
@@ -257,25 +277,35 @@ __aicore__ inline void AccumulateGroupC0(__local_mem__ T* dyUb, __local_mem__ T*
             LoadTensorT<T>(xUb, xReg, preg, off);
             Sub(xReg, xReg, meanReg, preg);  // x - mean
             Mul(xNorm, xReg, rstdReg, preg); // (x - mean) * rstd
-            // Kahan accGamma += x_norm*dy :  y = term - c;  t = sum + y;  c = (t - sum) - y;  sum = t
             Mul(termReg, xNorm, dyReg, preg);
-            Sub(yReg, termReg, cGamma, preg);
-            Add(tReg, accGamma, yReg, preg);
-            Sub(dReg, tReg, accGamma, preg);
-            Sub(cGamma, dReg, yReg, preg);
-            Sub(dReg, cGamma, cGamma, preg);                  // finite -> 0; nan/±inf -> nan
-            CompareScalar(finiteMask, dReg, RSTD_ZERO, preg); // true only where cGamma is finite
-            Select(cGamma, cGamma, zeroReg, finiteMask);      // non-finite -> 0, keep sum at ±inf
-            Move(accGamma, tReg, preg);
-            // Kahan accBeta += dy
-            Sub(yReg, dyReg, cBeta, preg);
-            Add(tReg, accBeta, yReg, preg);
-            Sub(dReg, tReg, accBeta, preg);
-            Sub(cBeta, dReg, yReg, preg);
-            Sub(dReg, cBeta, cBeta, preg);
-            CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
-            Select(cBeta, cBeta, zeroReg, finiteMask);
-            Move(accBeta, tReg, preg);
+            if constexpr (IsSameType<T, float>::value) {
+                TwoSumAdd(accGamma, cGamma, termReg, zeroReg, preg);
+                TwoSumAdd(accBeta, cBeta, dyReg, zeroReg, preg);
+            } else {
+                // Kahan gamma and beta accumulation for promoted fp16 input.
+                Sub(yReg, termReg, cGamma, preg);
+                Add(tReg, accGamma, yReg, preg);
+                Sub(dReg, tReg, accGamma, preg);
+                Sub(cGamma, dReg, yReg, preg);
+                Sub(dReg, cGamma, cGamma, preg);
+                CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
+                Select(cGamma, cGamma, zeroReg, finiteMask);
+                Move(accGamma, tReg, preg);
+                Sub(yReg, dyReg, cBeta, preg);
+                Add(tReg, accBeta, yReg, preg);
+                Sub(dReg, tReg, accBeta, preg);
+                Sub(cBeta, dReg, yReg, preg);
+                Sub(dReg, cBeta, cBeta, preg);
+                CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
+                Select(cBeta, cBeta, zeroReg, finiteMask);
+                Move(accBeta, tReg, preg);
+            }
+        }
+        // FullLoad finalizes in registers: its output allocation need not hold a full register load.
+        // Stream retains both components across chunks and D-splits until final writeback.
+        if constexpr (FINALIZE_OUTPUTS && IsSameType<T, float>::value) {
+            Sub(accGamma, accGamma, cGamma, preg);
+            Sub(accBeta, accBeta, cBeta, preg);
         }
         DataCopy(accGammaUb, accGamma, preg);
         DataCopy(accBetaUb, accBeta, preg);
@@ -284,13 +314,13 @@ __aicore__ inline void AccumulateGroupC0(__local_mem__ T* dyUb, __local_mem__ T*
     }
 }
 
-// Kahan-combine one (sum, comp) partial pair into another resident (sum, comp) pair:
-//   acc += xComp; acc += xSum     (小量先加, 减少大数吃小数)
+// Combine partial pairs representing sum - comp, adding -xComp before xSum.
 // Used by the Stream D-split path: each core writes its (sum, comp) to workspace, and after
 // SyncAll the head core folds `dSplits` partials with the same compensated-summation rule as the
 // in-core loop, so splitting D does not degrade accuracy to a naive fp32 reduction.
 // initAcc == true starts from 0 (first partial); otherwise the resident acc/comp are re-read.
 // Both partial arrays must start at 32B-aligned UB addresses (register loads fetch 256B).
+template <bool USE_TWO_SUM = false>
 __aicore__ inline void KahanAddPartialC0(__local_mem__ float* accSumUb, __local_mem__ float* accCompUb,
                                          __local_mem__ float* xSumUb, __local_mem__ float* xCompUb, uint32_t c0,
                                          bool initAcc)
@@ -322,26 +352,47 @@ __aicore__ inline void KahanAddPartialC0(__local_mem__ float* accSumUb, __local_
         // sum - comp, 因此折叠分片时要把 -xComp 作为小量加入, 而不是 +xComp。
         // 补偿先入: 其量级通常小于部分和, 先加可避免被大数截断。
         Muls(yReg, xComp, float(-1.0), preg); // y = -xComp
-        Sub(yReg, yReg, accComp, preg);       // y = -xComp - accComp
-        Add(tReg, accSum, yReg, preg);
-        Sub(dReg, tReg, accSum, preg);
-        Sub(accComp, dReg, yReg, preg);
-        Move(accSum, tReg, preg);
-        // 非有限补偿守卫(同 AccumulateGroupC0): inf/nan 输入时 (t-sum)-y 会产生 nan/±inf,
-        // ±inf 补偿会让下一轮变成 ∓inf、sum 变 nan; 用 (c-c)==0 判有限并清 0, 保持 sum 为 ±inf。
-        Sub(dReg, accComp, accComp, preg);
-        CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
-        Select(accComp, accComp, zeroReg, finiteMask);
-        Sub(yReg, xSum, accComp, preg); // y = xSum - accComp
-        Add(tReg, accSum, yReg, preg);
-        Sub(dReg, tReg, accSum, preg);
-        Sub(accComp, dReg, yReg, preg);
-        Move(accSum, tReg, preg);
-        Sub(dReg, accComp, accComp, preg);
-        CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
-        Select(accComp, accComp, zeroReg, finiteMask);
+        if constexpr (USE_TWO_SUM) {
+            TwoSumAdd(accSum, accComp, yReg, zeroReg, preg);
+            TwoSumAdd(accSum, accComp, xSum, zeroReg, preg);
+        } else {
+            Sub(yReg, yReg, accComp, preg); // y = -xComp - accComp
+            Add(tReg, accSum, yReg, preg);
+            Sub(dReg, tReg, accSum, preg);
+            Sub(accComp, dReg, yReg, preg);
+            Move(accSum, tReg, preg);
+            // Clear non-finite compensation while preserving IEEE sums.
+            Sub(dReg, accComp, accComp, preg);
+            CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
+            Select(accComp, accComp, zeroReg, finiteMask);
+            Sub(yReg, xSum, accComp, preg); // y = xSum - accComp
+            Add(tReg, accSum, yReg, preg);
+            Sub(dReg, tReg, accSum, preg);
+            Sub(accComp, dReg, yReg, preg);
+            Move(accSum, tReg, preg);
+            Sub(dReg, accComp, accComp, preg);
+            CompareScalar(finiteMask, dReg, RSTD_ZERO, preg);
+            Select(accComp, accComp, zeroReg, finiteMask);
+        }
         DataCopy(accSumUb, accSum, preg);
         DataCopy(accCompUb, accComp, preg);
+    }
+}
+
+// Stream output buffers include register padding. Finalize only after all chunks/splits.
+__aicore__ inline void FinalizeCompensatedC0(__local_mem__ float* sumUb, __local_mem__ float* compUb, uint32_t c0)
+{
+    __VEC_SCOPE__
+    {
+        RegTensor<float> sum;
+        RegTensor<float> comp;
+        uint32_t remaining = c0;
+        MaskReg preg = UpdateMask<float>(remaining);
+        AscendC::Reg::LocalMemBar<AscendC::Reg::MemType::VEC_STORE, AscendC::Reg::MemType::VEC_LOAD>();
+        DataCopy(sum, sumUb);
+        DataCopy(comp, compUb);
+        Sub(sum, sum, comp, preg);
+        DataCopy(sumUb, sum, preg);
     }
 }
 } // namespace InTrainingUpdateGrad

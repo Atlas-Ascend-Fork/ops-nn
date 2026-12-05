@@ -14,7 +14,6 @@
  *        参照 index/non_zero 的 regbase tiling,简化为 2D 单路径 + value 通道。
  */
 #include "non_zero_with_value_tiling_arch35.h"
-#include <cmath>
 #include <cstdint>
 #include <string>
 #include "register/op_impl_registry.h"
@@ -158,12 +157,17 @@ public:
 private:
     void CalcColQuickDiv()
     {
-        // row = idx / col, col_idx = idx % col;quick-div 常量(对齐 non_zero CalcQuickDivParams)
-        uint64_t c = static_cast<uint64_t>(col_);
-        quickDivColK_ = static_cast<int64_t>(std::ceil(std::log2(static_cast<double>(c))));
-        quickDivColM_ = static_cast<int64_t>(
-            std::ceil(std::exp2(quickDivColK_ + QUICK_DIV_NUM_32) / static_cast<double>(c)) -
-            std::exp2(QUICK_DIV_NUM_32));
+        const uint64_t divisor = static_cast<uint64_t>(col_);
+        // ceil(log2(divisor)) is the bit length of divisor - 1.
+        int64_t shift = 0;
+        for (uint64_t bits = divisor - 1; bits != 0; bits >>= 1) {
+            ++shift;
+        }
+        // divisor <= INT32_MAX, so the unsigned numerator requires at most a 63-bit shift.
+        constexpr uint64_t base = uint64_t{1} << QUICK_DIV_NUM_32;
+        const uint64_t numerator = base << shift;
+        quickDivColK_ = shift;
+        quickDivColM_ = static_cast<int64_t>(CeilDiv(numerator, divisor) - base);
     }
 
     void CalcUbSplit()

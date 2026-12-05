@@ -9,6 +9,7 @@
  */
 
 #include "runtime/infer_shape_context.h"
+#include "graph/utils/type_utils.h"
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
@@ -108,7 +109,28 @@ static ge::graphStatus InferShapeCosineEmbeddingLoss(gert::InferShapeContext* co
 // y is always fp32 (IR: .OUTPUT(y, DT_FLOAT)), regardless of input dtype.
 static ge::graphStatus InferDataTypeCosineEmbeddingLoss(gert::InferDataTypeContext* context)
 {
-    context->SetOutputDataType(0, ge::DT_FLOAT);
+    const ge::DataType x1Dtype = context->GetInputDataType(INPUT_X1);
+    const ge::DataType x2Dtype = context->GetInputDataType(INPUT_X2);
+    const ge::DataType targetDtype = context->GetInputDataType(INPUT_TARGET);
+    const struct {
+        const char* name;
+        ge::DataType dtype;
+    } inputs[] = {{"x1", x1Dtype}, {"x2", x2Dtype}, {"target", targetDtype}};
+    for (const auto& input : inputs) {
+        OP_CHECK_IF(input.dtype != ge::DT_INT32 && input.dtype != ge::DT_FLOAT16 && input.dtype != ge::DT_FLOAT,
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), input.name,
+                                                          ge::TypeUtils::DataTypeToSerialString(input.dtype).c_str(),
+                                                          "dtype should be int32, float16 or float32"),
+                    return GRAPH_FAILED);
+    }
+    if (x1Dtype != x2Dtype) {
+        const std::string dtypeMsg = ge::TypeUtils::DataTypeToSerialString(x1Dtype) + " and " +
+                                     ge::TypeUtils::DataTypeToSerialString(x2Dtype);
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x1 and x2", dtypeMsg.c_str(),
+                                               "x1 and x2 should have the same dtype");
+        return GRAPH_FAILED;
+    }
+    context->SetOutputDataType(OUTPUT_Y, ge::DT_FLOAT);
     return GRAPH_SUCCESS;
 }
 

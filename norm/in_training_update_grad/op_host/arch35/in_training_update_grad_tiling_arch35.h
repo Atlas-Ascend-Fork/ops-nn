@@ -74,7 +74,6 @@ protected:
     int64_t vectorLength_{0};
     int64_t ubBlockSize_{0};
     ge::DataType dyDataType_{ge::DT_FLOAT};
-    ge::Format format_{ge::FORMAT_ND};
 };
 
 class InTrainingUpdateGradReduceEmptyTiling : public InTrainingUpdateGradTilingBase {
