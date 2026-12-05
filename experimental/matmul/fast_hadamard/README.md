@@ -70,5 +70,6 @@ torch.ops.ascend_ops_nn.fast_hadamard(x, out)
 ## 正确性测试
 
 ```bash
-ASCEND_RT_VISIBLE_DEVICES=<free-id> python3 tests/test_fast_hadamard.py
+# 将 0 改为当前环境的空闲 NPU 编号，在仓库根目录执行
+ASCEND_RT_VISIBLE_DEVICES=0 python3 experimental/matmul/fast_hadamard/tests/test_fast_hadamard.py
 ```
