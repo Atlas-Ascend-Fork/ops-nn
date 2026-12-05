@@ -356,8 +356,7 @@ ge::graphStatus GroupedQuantMaxRegbase::CalcUbFactor()
     int64_t groupMaxSize = ((coreNum_ * num_groups * BYTES_OF_TMP_AMAX_TYPE + ALIGN_BYTES - 1) / ALIGN_BYTES) *
                            ALIGN_BYTES;
     int64_t amaxSize = ((num_groups * BYTES_OF_TMP_AMAX_TYPE + ALIGN_BYTES - 1) / ALIGN_BYTES) * ALIGN_BYTES;
-    int64_t zero = ((num_groups * BYTES_OF_TMP_AMAX_TYPE + ALIGN_BYTES - 1) / ALIGN_BYTES) * ALIGN_BYTES;
-    int64_t tmpBuffer = scaleSize + groupListSize + maxSize + groupMaxSize + amaxSize + zero;
+    int64_t tmpBuffer = scaleSize + groupListSize + maxSize + groupMaxSize + amaxSize;
 
     OP_CHECK_IF((tmpBuffer >= availableUb),
                 ReportTilingFailure(
