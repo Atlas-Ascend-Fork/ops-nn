@@ -57,7 +57,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>Represents the output tensor list for the square root operation, corresponding to `y` in the formula. The data types of all Tensors in this parameter are consistent. The data type and data format are consistent with the data type and data format of the input parameter `x`, and the shape size is greater than or equal to the shape size of the input parameter `x`.</td>
+      <td>Represents the output tensor list for the square root operation, corresponding to `y` in the formula. The data types of all Tensors in this parameter are consistent. The data type and data format are consistent with the data type and data format of the input parameter `x`, and the shape size is greater than or equal to that of the tensor at the corresponding position in `x`.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
@@ -65,9 +65,11 @@ English | [简体中文](./README.md)
 
 - <term>Kirin X90 processor series products</term> and <term>Kirin 9030 processor series products</term>: BFLOAT16 is not supported.
 
+- <term>Ascend 950PR&950DT products</term>: Each tensor in `y` must have the same shape as the tensor at the corresponding position in `x`. `x` and `y` each support at most 256 tensors.
+
 ## Constraints
 
-- Non-contiguous tensors are not supported for the output.
+None
 
 ## Invocation Description
 

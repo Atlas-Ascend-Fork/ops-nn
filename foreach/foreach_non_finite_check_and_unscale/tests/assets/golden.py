@@ -39,7 +39,9 @@ def foreach_non_finite_check_and_unscale_golden(
     """
     from ml_dtypes import bfloat16
 
-    inv_scale_val = inv_scale[0] if isinstance(inv_scale, np.ndarray) else inv_scale
+    inv_scale_val = (
+        inv_scale.reshape(-1)[0] if isinstance(inv_scale, np.ndarray) else inv_scale
+    )
 
     input_dtype = scaled_grads[0].dtype
     input_dtype_str = str(input_dtype)
@@ -81,7 +83,7 @@ def foreach_non_finite_check_and_unscale_golden(
 
     # Set found_inf flag if any gradient contains inf or nan
     if has_inf_or_nan:
-        found_inf_copy[0] = 1.0
+        found_inf_copy.reshape(-1)[0] = 1.0
 
     input_pts.append(found_inf_copy)
 
