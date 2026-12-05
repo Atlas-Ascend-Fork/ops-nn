@@ -25,7 +25,7 @@ extern "C" {
  * @domain aclnnop_math
  * @param [in]   x               输入Tensor，数据类型支持FLOAT，FLOAT16，BFLOAT16，INT8，UINT8，INT16，
  *                               UINT16，INT32，UINT32，INT64，DOUBLE，BOOL。数据格式支持ND。
- * @param [in]   out             输出Tensor，数据类型支持FLOAT，FLOAT16，BFLOAT16，INT8，UINT8，INT16，
+ * @param [out]  out             输出Tensor，数据类型支持FLOAT，FLOAT16，BFLOAT16，INT8，UINT8，INT16，
  *                               UINT16，INT32，UINT32，INT64，DOUBLE，BOOL。数据格式支持ND。
  * @param [out]  workspaceSize   返回用户需要在npu device侧申请的workspace大小。
  * @param [out]  executor        返回op执行器，包含了算子计算流程。
