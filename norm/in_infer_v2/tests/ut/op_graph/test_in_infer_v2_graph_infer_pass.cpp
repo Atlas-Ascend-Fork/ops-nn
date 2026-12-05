@@ -98,10 +98,34 @@ TEST(INInferV2GraphInfer, HandlesEveryOptionalOutputCombination)
 
 TEST(INInferV2GraphInfer, MapsVarianceWhenMeanOutputIsAbsent)
 {
-    // Distinct synthetic dtypes expose wrong IR-to-instance mapping. This does
-    // not expand the public FP32-only statistic-input contract.
-    CheckDataTypes({1, 0, 0, 1, 1}, {1, 0, 1}, {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT},
-                   {ge::DT_FLOAT, ge::DT_FLOAT});
+    // 输出 batch_mean 缺席时，batch_variance 必须仍映射到 variance 输入的 dtype（FLOAT），
+    // 而非 x 的（FLOAT16）——以合法 dtype 组合验证 IR-to-instance 映射。
+    CheckDataTypes({1, 0, 0, 1, 1}, {1, 0, 1}, {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_FLOAT},
+                   {ge::DT_FLOAT16, ge::DT_FLOAT});
+}
+
+TEST(INInferV2GraphInfer, RejectsUnsupportedXDtype)
+{
+    // x 的 dtype 支持域为 {FLOAT16, FLOAT}（EZ0019 校验与 tiling 一致）。
+    CheckDataTypes({1, 1, 1, 1, 1}, {1, 1, 1}, {ge::DT_INT32, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT},
+                   {ge::DT_UNDEFINED, ge::DT_UNDEFINED, ge::DT_UNDEFINED}, ge::GRAPH_FAILED);
+}
+
+TEST(INInferV2GraphInfer, RejectsUndefinedXDtype)
+{
+    // x 是 REQUIRED 输入，dtype 应为确定值。实测 GEIR 通路 CSV 解析层已拒
+    // DT_UNDEFINED（ttk/utilities/dtypes.py DTYPE_MAP KeyError），不会到达本回调；
+    // 此处一并拒绝，与 tiling 的 EZ0019 口径一致。
+    CheckDataTypes({1, 1, 1, 1, 1}, {1, 1, 1},
+                   {ge::DT_UNDEFINED, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT},
+                   {ge::DT_UNDEFINED, ge::DT_UNDEFINED, ge::DT_UNDEFINED}, ge::GRAPH_FAILED);
+}
+
+TEST(INInferV2GraphInfer, RejectsUnsupportedStatisticDtype)
+{
+    // 统计量（gamma/beta/mean/variance）存在时 dtype 必须为 FLOAT。
+    CheckDataTypes({1, 0, 0, 1, 1}, {1, 1, 1}, {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT},
+                   {ge::DT_UNDEFINED, ge::DT_UNDEFINED, ge::DT_UNDEFINED}, ge::GRAPH_FAILED);
 }
 
 TEST(INInferV2GraphInfer, RejectsMissingRequiredOutput)
