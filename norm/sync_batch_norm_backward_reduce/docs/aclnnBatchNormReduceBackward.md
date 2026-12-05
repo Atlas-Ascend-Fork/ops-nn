@@ -188,7 +188,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>sumDy（aclTensor*）</td>
       <td>输出</td>
       <td>表示正向输出梯度`gradOut`的累加和，对应公式中的`sumDy`。</td>
-      <td><ul><li>可选输出，如果`inputG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li><li>数据格式与`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>可选输出，如果`inputG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -198,7 +198,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>sumDyXmu（aclTensor*）</td>
       <td>输出</td>
       <td>表示正向输出梯度`gradOut`与输入中心化后数据`(x-μ<sub>B</sub>)`乘积之和，对应公式中的`sumDyXmu`。</td>
-      <td><ul><li>可选输出，如果`inputG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li><li>数据格式与`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>可选输出，如果`inputG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -208,7 +208,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>gradWeight（aclTensor*）</td>
       <td>输出</td>
       <td>表示缩放参数的梯度，对应公式中的`gradWeight`。</td>
-      <td><ul><li>可选输出，如果`weightG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li><li>数据格式与`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>可选输出，如果`weightG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -218,7 +218,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>gradBias（aclTensor*）</td>
       <td>输出</td>
       <td>表示偏置参数的梯度，对应公式中的`gradBias`。</td>
-      <td><ul><li>可选输出，如果`biasG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li><li>数据格式与`gradOut`保持一致。</li></ul></td>
+      <td><ul><li>可选输出，如果`biasG`为true则输出，shape的size需要与`input`的channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>1</td>
@@ -369,7 +369,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
 
 ## 约束说明
 
-- 当任一输入为空Tensor时，输出为空Tensor。
+- 当任一输入为空Tensor时，输出按`input`的channel轴长度填0（空集求和为0）；`input`的channel轴不可为0。
 - 确定性计算：
   - aclnnBatchNormReduceBackward默认确定性实现。
 
