@@ -35,7 +35,9 @@ namespace ge {
 * The format must be ND. Has the same type as input grad. \n
 
 *@par Attributes:
-*@li axes: A int attr. The axis for reduce, Defaults to 1.
+*@li axes: A int attr. The axis for reduce. The default value is entry-specific:
+* the graph (GE) entry registers 1, while the Host OpDef entry registers -1 (the last axis).
+* In graph mode, pass the last axis explicitly to align with the Host entry.
 *@li keep_dims: A bool attr. Whether to keep the dimension number. Defaults to true.
 * Currently, this parameter can only be set to true. If true, retains reduced dimensions with length 1. \n
 
