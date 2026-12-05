@@ -130,15 +130,20 @@ ge::graphStatus ClippedSwigluArch35Tiling::GetPlatformInfo()
     OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     coreNumAll_ = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((coreNumAll_ <= 0), ReportTilingExecutionFailure(context_->GetNodeName(), "core num must > 0"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (coreNumAll_ <= 0),
+        ReportTilingExecutionFailure(context_->GetNodeName(), "AIV core count is 0, expected a positive count."),
+        return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     ubSize_ = ubSize;
-    OP_CHECK_IF((ubSize_ == 0), ReportTilingExecutionFailure(context_->GetNodeName(), "ubSize must > 0"),
+    OP_CHECK_IF((ubSize_ == 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB size is 0 bytes, expected a positive size."),
                 return ge::GRAPH_FAILED);
     blockSize_ = Ops::Base::GetUbBlockSize(context_);
-    OP_CHECK_IF((blockSize_ <= 0), ReportTilingExecutionFailure(context_->GetNodeName(), "block size is invalid."),
+    OP_CHECK_IF((blockSize_ <= 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB block size must be positive. Got " +
+                                                                          std::to_string(blockSize_) + " bytes."),
                 return ge::GRAPH_FAILED);
     workspaceSize_ = 0;
     return ge::GRAPH_SUCCESS;
@@ -163,7 +168,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::DoTiling()
     context_->SetBlockDim(realCoreNum_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
-        return ReportTilingExecutionFailure(context_->GetNodeName(), "workspace sizes is null");
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "GetWorkspaceSizes(1) returned a null pointer.");
     }
     workspaces[0] = workspaceSize_;
     return ge::GRAPH_SUCCESS;
