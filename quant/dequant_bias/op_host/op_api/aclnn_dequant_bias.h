@@ -55,7 +55,7 @@ extern "C" {
  * 数据类型支持FLOAT、BFLOAT16、FLOAT16、INT32，支持非连续的Tensor。可选输入，传入nullptr时视为不参与计算。
  * @param [in] outputDtype: 表示输出out的数据类型，值为1表示FLOAT16，值为27表示BFLOAT16。
  * 当weightScale数据类型为FLOAT时该参数配置为1，为BFLOAT16时配置为27。
- * @param [in] out: device侧的aclTensor，shape为[M, N]，数据类型支持FLOAT16、BFLOAT16，支持非连续的Tensor。
+ * @param [out] out: device侧的aclTensor，shape为[M, N]，数据类型支持FLOAT16、BFLOAT16，支持非连续的Tensor。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码。
