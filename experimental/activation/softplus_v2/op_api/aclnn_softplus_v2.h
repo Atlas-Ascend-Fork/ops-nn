@@ -34,7 +34,7 @@ extern "C" {
  * device侧的aclTensor，数据类型支持浮点类型，支持非连续的Tensor，数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW。
  * @param [in] beta: host侧的aclScalar，数据类型需要可转换成self的数据类型。
  * @param [in] threshold：host侧的aclScalar，数据类型需要可转换成self的数据类型。
- * @param [in] out: npu
+ * @param [out] out: npu
  * device侧的aclTensor，数据类型支持浮点类型，支持非连续的Tensor，数据格式支持ND、NCHW、NHWC、HWCN、NDHWC、NCDHW。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
