@@ -294,7 +294,7 @@ __aicore__ inline void DynamicMxQuantTailAxisFP8<T, U, SCALE_ALG>::CopyIn(int64_
                                 0 :
                                 (blockSizeDouble - colNumUbBlockAligned % blockSizeDouble) / FLOAT_PER_UB_BLOCK;
         copyInParam = {static_cast<uint16_t>(ubFactorRowNum), static_cast<uint32_t>(ubFactorColNum * sizeof(T)),
-                       static_cast<uint32_t>((colNum_ - ubFactorColNum) * sizeof(T)), static_cast<uint32_t>(dstStride),
+                       static_cast<int64_t>((colNum_ - ubFactorColNum) * sizeof(T)), static_cast<uint32_t>(dstStride),
                        static_cast<uint32_t>(0)};
         padParams = {true, static_cast<uint8_t>(0), static_cast<uint8_t>(padRightNum), static_cast<T>(0)};
     } else {
@@ -317,7 +317,7 @@ __aicore__ inline void DynamicMxQuantTailAxisFP8<T, U, SCALE_ALG>::CopyIn(int64_
         int64_t padRightNumTmp = (ubFactorColNum % 32 > 16) ? (32 - ubFactorColNum % 32) : 16;
         int64_t padRightNum = (ubFactorColNum % 32 == 0) ? 0 : padRightNumTmp;
         copyInParam = {static_cast<uint16_t>(ubFactorRowNum), static_cast<uint32_t>(ubFactorColNum * sizeof(T)),
-                       static_cast<uint32_t>((colNum_ - ubFactorColNum) * sizeof(T)),
+                       static_cast<int64_t>((colNum_ - ubFactorColNum) * sizeof(T)),
                        static_cast<uint32_t>(scaleIsNotOdd * sizeof(T)), static_cast<uint32_t>(0)};
         padParams = {true, static_cast<uint8_t>(0), static_cast<uint8_t>(padRightNum), static_cast<T>(0)};
     }
@@ -340,7 +340,7 @@ __aicore__ inline void DynamicMxQuantTailAxisFP8<T, U, SCALE_ALG>::CopyOut(int64
     DataCopyExtParams copyOutParamY = {
         static_cast<uint16_t>(ubFactorRowNum), static_cast<uint32_t>(ubFactorColNum * sizeof(uint8_t)),
         static_cast<uint32_t>(scaleIsNotOdd), // 一个BlockSize=32，输出y为1 Bytes，搬入UB需要跳32Bytes，srcStride = 1
-        static_cast<uint32_t>((colNum_ - ubFactorColNum) * sizeof(uint8_t)), static_cast<uint32_t>(0)};
+        static_cast<int64_t>((colNum_ - ubFactorColNum) * sizeof(uint8_t)), static_cast<uint32_t>(0)};
 
     int64_t offset = dim0LoopIdx * ubFactorRowNormalBlockNum_ * colNum_ + dim1LoopIdx * ubFactorColNormalBlockLen_;
     DataCopyPad(yGm_[offset], yLocal, copyOutParamY);

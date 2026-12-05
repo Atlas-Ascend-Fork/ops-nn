@@ -274,7 +274,7 @@ __aicore__ inline void DynamicMxQuantTailAxisNvfp4<T, U>::CopyIn(int64_t dim0Loo
         padRightNum = 0;
     }
     copyInParam = {static_cast<uint16_t>(ubFactorRowNum), static_cast<uint32_t>(ubFactorColNum * sizeof(T)),
-                   static_cast<uint32_t>((colNum_ - ubFactorColNum) * sizeof(T)), static_cast<uint32_t>(dstStride),
+                   static_cast<int64_t>((colNum_ - ubFactorColNum) * sizeof(T)), static_cast<uint32_t>(dstStride),
                    static_cast<uint32_t>(0)};
     // Padding must not turn an all-NaN partial block into a zero block.
     union {
@@ -304,7 +304,7 @@ __aicore__ inline void DynamicMxQuantTailAxisNvfp4<T, U>::CopyOut(int64_t dim0Lo
 
     DataCopyExtParams copyOutParamY = {static_cast<uint16_t>(ubFactorRowNum),
                                        static_cast<uint32_t>(ubFactorColNum / DIGIT_TWO), static_cast<uint32_t>(0),
-                                       static_cast<uint32_t>((colNum_ - ubFactorColNum) / DIGIT_TWO),
+                                       static_cast<int64_t>((colNum_ - ubFactorColNum) / DIGIT_TWO),
                                        static_cast<uint32_t>(0)};
     if (ubFactorColNum % blockSize_ == DIGIT_ZERO) {
         // 精确块数路径：y 行流紧凑连续（行距 colNum/2），需按 Compact 搬出
@@ -316,7 +316,7 @@ __aicore__ inline void DynamicMxQuantTailAxisNvfp4<T, U>::CopyOut(int64_t dim0Lo
 
     DataCopyExtParams copyOutParamScale = {
         static_cast<uint16_t>(ubFactorRowNum), static_cast<uint32_t>(ubFactorColBlockNum + scaleIsNotOdd),
-        static_cast<uint32_t>(0), static_cast<uint32_t>(scaleColNum_ - (ubFactorColBlockNum + scaleIsNotOdd)),
+        static_cast<uint32_t>(0), static_cast<int64_t>(scaleColNum_ - (ubFactorColBlockNum + scaleIsNotOdd)),
         static_cast<uint32_t>(0)};
 
     int64_t scaleOffset = dim0LoopIdx * ubFactorRowNormalBlockNum_ * scaleColNum_ +

@@ -400,7 +400,7 @@ __aicore__ inline void DynamicBlockQuantLargeBlockSize<T, U, RMode>::CopyIn(int6
 {
     LocalTensor<T> inLocal = inQueue_.AllocTensor<T>();
     DataCopyExtParams copyParams = {static_cast<uint16_t>(rowNum), static_cast<uint32_t>(blockColNum * sizeof(T)),
-                                    static_cast<uint32_t>((colNum_ - blockColNum) * sizeof(T)), 0, 0};
+                                    static_cast<int64_t>((colNum_ - blockColNum) * sizeof(T)), 0, 0};
 
     DataCopyPadExtParams<T> padParams{false, 0, 0, 0};
     DataCopyPad<T, PaddingMode::Compact>(inLocal, xGm_[baseXGmOffset], copyParams, padParams);
@@ -590,7 +590,7 @@ __aicore__ inline void DynamicBlockQuantLargeBlockSize<T, U, RMode>::CopyOutY(in
 {
     LocalTensor<U> outLocal = outQueue_.DeQue<U>();
     DataCopyExtParams outCopyParams = {static_cast<uint16_t>(rowNum), static_cast<uint32_t>(colNum * sizeof(U)), 0,
-                                       static_cast<uint32_t>((colNum_ - colNum) * sizeof(U)), 0};
+                                       static_cast<int64_t>((colNum_ - colNum) * sizeof(U)), 0};
     DataCopyPad<U, PaddingMode::Compact>(yGm_[baseXGmOffset], outLocal, outCopyParams);
     outQueue_.FreeTensor(outLocal);
 }

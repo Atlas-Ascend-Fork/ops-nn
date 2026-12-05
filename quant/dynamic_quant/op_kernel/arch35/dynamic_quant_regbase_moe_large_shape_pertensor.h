@@ -58,12 +58,12 @@ private:
     __aicore__ inline void SetMaxValue();
     __aicore__ inline void ProcessScale();
     __aicore__ inline void ProcessY();
-    __aicore__ inline void ProcessScaleRowLoop(uint32_t i, uint32_t j);
+    __aicore__ inline void ProcessScaleRowLoop(int64_t i, int64_t j);
     __aicore__ inline void ProcessScaleRow();
     __aicore__ inline void ProcessScaleCol();
-    __aicore__ inline void ProcessYRow(uint32_t i, uint32_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr);
-    __aicore__ inline void CopyInByEle(int64_t offset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPad);
-    __aicore__ inline void CopyInSmoothByEle(uint32_t smoothBaseOffset, uint32_t loopIndex, uint32_t elementNum,
+    __aicore__ inline void ProcessYRow(int64_t i, int64_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr);
+    __aicore__ inline void CopyInByEle(int64_t offset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPad);
+    __aicore__ inline void CopyInSmoothByEle(int64_t smoothBaseOffset, int64_t loopIndex, uint32_t elementNum,
                                              uint8_t rightPad);
     __aicore__ inline void CopyInScaleByEle(int64_t offset, uint32_t elementNum);
     __aicore__ inline void ComputeMaxRowScale(uint32_t elementNum);
@@ -85,9 +85,9 @@ private:
                                       __ubuf__ yCopyDtype* outAddr, __ubuf__ float* scaleLocalAddr,
                                       __ubuf__ float* offsetLocalAddr, uint32_t elementNum);
     __aicore__ inline void ParseTilingData(const DynamicQuantTilingDataArch35& tilingData);
-    __aicore__ inline void CopyOutY(int64_t offset, uint32_t element);
+    __aicore__ inline void CopyOutY(int64_t offset, int64_t element);
     __aicore__ inline void CopyUB2Workspace(int64_t size);
-    __aicore__ inline uint32_t GetSmoothIndex(int32_t realRowNum, int32_t& groupNum, uint32_t startIndex);
+    __aicore__ inline int64_t GetSmoothIndex(int64_t realRowNum, int32_t& groupNum, int64_t startIndex);
 
 private:
     TPipe* pPipe = nullptr;
@@ -116,23 +116,23 @@ private:
     GlobalTensor<float> workspaceTmp1;
     GlobalTensor<float> workspaceTmp2;
 
-    uint32_t blockIdx;
+    int64_t blockIdx;
     uint32_t sizeFloatLen;
     uint32_t outAlignLen;
-    uint32_t rowPerHeadCore;
-    uint32_t rowPerTailCore;
-    uint32_t lenHead;
-    uint32_t lenTail;
+    int64_t rowPerHeadCore;
+    int64_t rowPerTailCore;
+    int64_t lenHead;
+    int64_t lenTail;
     uint32_t outLen;
-    uint32_t outLenHead;
-    uint32_t outLenTail;
-    uint32_t loopCnt = 0;
-    uint32_t loopCntHead;
-    uint32_t loopCntTail;
+    int64_t outLenHead;
+    int64_t outLenTail;
+    int64_t loopCnt = 0;
+    int64_t loopCntHead;
+    int64_t loopCntTail;
     uint8_t rightPadding = 0;
 
-    int32_t baseRow = 0;
-    uint32_t smoothIndex_ = 0;
+    int64_t baseRow = 0;
+    int64_t smoothIndex_ = 0;
     int32_t groupValue_ = 0;
     int64_t offsetBase = 0;
     int64_t srcOffset = 0;
@@ -287,8 +287,8 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 }
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
-__aicore__ inline uint32_t DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::GetSmoothIndex(
-    int32_t realRowNum, int32_t& groupNum, uint32_t startIndex)
+__aicore__ inline int64_t DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::GetSmoothIndex(
+    int64_t realRowNum, int32_t& groupNum, int64_t startIndex)
 {
     for (size_t index = startIndex; index < tilingData_.groupNum; index++) {
         groupNum = groupIndexGm.GetValue(index);
@@ -340,12 +340,12 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
     smoothIndex_ = 0;
     groupValue_ = groupIndexGm.GetValue(0);
 
-    for (uint32_t i = 0; i < loopCntHead; i++) {
-        for (uint32_t j = 0; j < THIRTY_TWO; j++) {
+    for (int64_t i = 0; i < loopCntHead; i++) {
+        for (int64_t j = 0; j < THIRTY_TWO; j++) {
             ProcessScaleRowLoop(i, j);
         }
     }
-    for (uint32_t i = 0; i < loopCntTail; i++) {
+    for (int64_t i = 0; i < loopCntTail; i++) {
         ProcessScaleRowLoop(loopCntHead, i);
     }
     CopyUB2Workspace(1);
@@ -353,18 +353,18 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::ProcessScaleRowLoop(
-    uint32_t i, uint32_t j)
+    int64_t i, int64_t j)
 {
     offsetBase = i * THIRTY_TWO + j;
     srcOffset = offsetBase * tilingData_.rowLen;
 
-    int32_t realRowNum = baseRow + offsetBase + 1;
+    int64_t realRowNum = baseRow + offsetBase + 1;
     if (groupValue_ < realRowNum) {
         smoothIndex_ = GetSmoothIndex(realRowNum, groupValue_, smoothIndex_ + 1);
     }
-    uint32_t smoothBaseOffset = smoothIndex_ * tilingData_.rowLen;
+    int64_t smoothBaseOffset = smoothIndex_ * tilingData_.rowLen;
 
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         CopyInSmoothByEle(smoothBaseOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         ComputeMaxRowScale(tilingData_.innerLoopEle);
@@ -435,16 +435,16 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
     smoothIndex_ = 0;
     groupValue_ = groupIndexGm.GetValue(0);
 
-    for (uint32_t i = 0; i < loopCntHead; i++) {
-        for (uint32_t j = 0; j < THIRTY_TWO; j++) {
+    for (int64_t i = 0; i < loopCntHead; i++) {
+        for (int64_t j = 0; j < THIRTY_TWO; j++) {
             ProcessYRow(i, j, scaleOutLocalAddr, offsetLocalAddr);
         }
     }
-    for (uint32_t i = 0; i < loopCntTail; i++) {
+    for (int64_t i = 0; i < loopCntTail; i++) {
         ProcessYRow(loopCntHead, i, scaleOutLocalAddr, offsetLocalAddr);
     }
     if (blockIdx == 0) {
-        DataCopyParams copyParams{1, (uint16_t)(sizeof(float)), 0, 0};
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(sizeof(float)), 0, 0, 0};
         DataCopyPad(scaleGm[0], scaleOutLocal, copyParams);
         if constexpr (isSymmetrical == false) {
             DataCopyPad(offsetGm[0], offsetLocal, copyParams);
@@ -458,18 +458,18 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::ProcessYRow(
-    uint32_t i, uint32_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr)
+    int64_t i, int64_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr)
 {
     offsetBase = i * THIRTY_TWO + j;
     srcOffset = offsetBase * tilingData_.rowLen;
 
-    int32_t realRowNum = baseRow + offsetBase + 1;
+    int64_t realRowNum = baseRow + offsetBase + 1;
     if (groupValue_ < realRowNum) {
         smoothIndex_ = GetSmoothIndex(realRowNum, groupValue_, smoothIndex_ + 1);
     }
-    uint32_t smoothBaseOffset = smoothIndex_ * tilingData_.rowLen;
+    int64_t smoothBaseOffset = smoothIndex_ * tilingData_.rowLen;
 
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         CopyInSmoothByEle(smoothBaseOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         ComputeY(tilingData_.innerLoopEle, scaleAddr, offsetAddr);
@@ -486,7 +486,7 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::CopyInByEle(
-    int64_t offset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPad)
+    int64_t offset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPad)
 {
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(T)), 0, 0, 0};
     DataCopyPadExtParams<T> padParams{true, 0, rightPad, 0};
@@ -497,7 +497,7 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::CopyInSmoothByEle(
-    uint32_t smoothBaseOffset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPad)
+    int64_t smoothBaseOffset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPad)
 {
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(T)), 0, 0, 0};
     DataCopyPadExtParams<T> padParams{true, 0, rightPad, 0};
@@ -512,17 +512,20 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 {
     if constexpr (isSymmetrical == false) {
         LocalTensor<float> MaxFromWorkSpaceLocal = MaxFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         MaxFromWorkSpaceQueue.EnQue(MaxFromWorkSpaceLocal);
         LocalTensor<float> MinFromWorkSpaceLocal = MinFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         MinFromWorkSpaceQueue.EnQue(MinFromWorkSpaceLocal);
     } else {
         LocalTensor<float> scaleFromWorkSpaceLocal = scaleFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         scaleFromWorkSpaceQueue.EnQue(scaleFromWorkSpaceLocal);
     }
 }
@@ -599,7 +602,7 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
     __ubuf__ T* inLocalAddr, __ubuf__ T* smoothLocalAddr, __ubuf__ float* scaleLocalAddr, __ubuf__ float* maxLocalAddr,
     __ubuf__ float* minLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t maskNum;
@@ -686,7 +689,7 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
     __ubuf__ float* scaleLocalAddr, __ubuf__ float* scaleOutLocalAddr, __ubuf__ float* maxLocalAddr,
     __ubuf__ float* maxOutLocalAddr, __ubuf__ float* minLocalAddr, __ubuf__ float* minOutLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t maskNum;
@@ -883,10 +886,10 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 
 template <typename T, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, isSymmetrical>::CopyOutY(
-    int64_t offset, uint32_t element)
+    int64_t offset, int64_t element)
 {
     LocalTensor<yCopyDtype> outLocal = outQueue.DeQue<yCopyDtype>();
-    DataCopyExtParams copyExtParams{(uint16_t)1, (uint16_t)(element * sizeof(yCopyDtype)), 0, 0, 0};
+    DataCopyExtParams copyExtParams{1, static_cast<uint32_t>(element * sizeof(yCopyDtype)), 0, 0, 0};
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         copyExtParams.blockLen = copyExtParams.blockLen >> 1;
         DataCopyPad(outGm[offset / 2], outLocal, copyExtParams);
@@ -902,14 +905,17 @@ __aicore__ inline void DynamicQuantMoeLargeShapePertensor<T, yDtype, hasSmooth, 
 {
     if constexpr (isSymmetrical == false) {
         LocalTensor<float> maxToWorkSpaceLocal = MaxToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp1[blockIdx], maxToWorkSpaceLocal, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp1[blockIdx], maxToWorkSpaceLocal,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         MaxToWorkSpaceQueue.FreeTensor(maxToWorkSpaceLocal);
         LocalTensor<float> minToWorkSpaceLocal = MinToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp2[blockIdx], minToWorkSpaceLocal, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp2[blockIdx], minToWorkSpaceLocal,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         MinToWorkSpaceQueue.FreeTensor(minToWorkSpaceLocal);
     } else {
         LocalTensor<float> scaleToWorkSpaceLocal = scaleToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp1[blockIdx], scaleToWorkSpaceLocal, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp1[blockIdx], scaleToWorkSpaceLocal,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         scaleToWorkSpaceQueue.FreeTensor(scaleToWorkSpaceLocal);
     }
 }

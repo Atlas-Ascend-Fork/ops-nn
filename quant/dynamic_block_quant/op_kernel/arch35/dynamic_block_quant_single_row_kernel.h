@@ -206,7 +206,7 @@ inline __aicore__ void DynamicBlockQuantSingleRow<IN_TYPE, OUT_TYPE, ROUND_MODE>
     LocalTensor<IN_TYPE> xLocal = inQueue_.AllocTensor<IN_TYPE>();
     DataCopyExtParams dataCopyExtParams = {
         static_cast<uint16_t>(rowSize), static_cast<uint32_t>(colSize * sizeof(IN_TYPE)),
-        static_cast<uint32_t>((tilingData_->colNum - colSize) * sizeof(IN_TYPE)), static_cast<uint32_t>(0), 0};
+        static_cast<int64_t>((tilingData_->colNum - colSize) * sizeof(IN_TYPE)), static_cast<uint32_t>(0), 0};
     DataCopyPadExtParams<IN_TYPE> dataCopyPadExtParams = {false, 0, 0, 0};
     DataCopyPad(xLocal, xGm_[offset], dataCopyExtParams, dataCopyPadExtParams);
     inQueue_.EnQue(xLocal);
@@ -239,9 +239,9 @@ inline __aicore__ void DynamicBlockQuantSingleRow<IN_TYPE, OUT_TYPE, ROUND_MODE>
 {
     LocalTensor<OUT_TYPE> yLocal = outQueue_.DeQue<OUT_TYPE>();
     uint32_t srcStride = 0;
-    DataCopyExtParams dataCopyExtParams = {
-        static_cast<uint16_t>(rowSize), static_cast<uint32_t>(colSize * sizeof(OUT_TYPE)), 0,
-        static_cast<uint32_t>((tilingData_->colNum - colSize) * sizeof(OUT_TYPE)), 0};
+    DataCopyExtParams dataCopyExtParams = {static_cast<uint16_t>(rowSize),
+                                           static_cast<uint32_t>(colSize * sizeof(OUT_TYPE)), 0,
+                                           static_cast<int64_t>((tilingData_->colNum - colSize) * sizeof(OUT_TYPE)), 0};
     DataCopyPad(yGm_[offset], yLocal, dataCopyExtParams);
     outQueue_.FreeTensor(yLocal);
 }
@@ -255,7 +255,7 @@ inline __aicore__ void DynamicBlockQuantSingleRow<IN_TYPE, OUT_TYPE, ROUND_MODE>
     int64_t scaleLocalOffset = 0;
     DataCopyExtParams dataCopyExtParams = {
         static_cast<uint16_t>(rowSize), static_cast<uint32_t>(1 * sizeof(float) * colSize), 0,
-        static_cast<uint32_t>((tilingData_->colBlockLoopNum - colSize) * sizeof(float)), 0};
+        static_cast<int64_t>((tilingData_->colBlockLoopNum - colSize) * sizeof(float)), 0};
     DataCopyPad<float, PaddingMode::Compact>(scaleGm_[offset], scaleLocal[scaleLocalOffset], dataCopyExtParams);
     scaleQueue_.FreeTensor(scaleLocal);
 }

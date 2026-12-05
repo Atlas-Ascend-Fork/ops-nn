@@ -66,8 +66,9 @@ __global__ __aicore__ void dynamic_quant(GM_ADDR x, GM_ADDR smooth_scales, GM_AD
         op.Init(x, smooth_scales, group_index, y, scale, nullptr, workSpace, tilingData);
         op.Process();
     } else if constexpr (quantMode == TPL_PERTEN_LARGE_MULTICORE) {
+        GM_ADDR usrWorkspace = GetUserWorkspace(workSpace);
         DynamicQuantPertenLargeMulticore<DTYPE_X, DTYPE_Y, static_cast<int64_t>(hasSmooth), true> op(&pipe);
-        op.Init(x, smooth_scales, y, scale, nullptr, workSpace, tilingData);
+        op.Init(x, smooth_scales, y, scale, nullptr, usrWorkspace, tilingData);
         op.Process();
     } else if constexpr (quantMode == TPL_EMPTY_TENSOR) {
         return;

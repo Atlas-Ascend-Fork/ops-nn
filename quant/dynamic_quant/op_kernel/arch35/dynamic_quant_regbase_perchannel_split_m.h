@@ -37,19 +37,19 @@ public:
 private:
     __aicore__ inline void ReInit();
     template <bool copyInMax>
-    __aicore__ inline void CopyIn(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
+    __aicore__ inline void CopyIn(int64_t bIdx, int64_t mIdx, int64_t nIdx);
     __aicore__ inline void ParseTilingData(const DynamicQuantTilingDataArch35* tilingData);
 
-    // __aicore__ inline void ComputeMinMax(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
+    // __aicore__ inline void ComputeMinMax(int64_t bIdx, int64_t mIdx, int64_t nIdx);
     __aicore__ inline void ComputeMinMax(__ubuf__ xDtype* inAddr, __ubuf__ xDtype* smoothAddr,
                                          __ubuf__ float* colMaxLocalAddr, __ubuf__ float* colMinLocalAddr,
                                          uint32_t nSize, uint16_t nLoopNum, uint16_t mLoopNum);
 
-    __aicore__ inline void CopyOutMinMax(uint32_t bIdx, uint32_t nIdx, uint32_t count);
-    __aicore__ inline void Compute(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
-    __aicore__ inline void PreProcessSingleBlock(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
-    __aicore__ inline void PostProcessSingleBlock(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
-    __aicore__ inline void CopyOut(uint32_t bIdx, uint32_t mIdx, uint32_t nIdx);
+    __aicore__ inline void CopyOutMinMax(int64_t bIdx, int64_t nIdx, uint32_t count);
+    __aicore__ inline void Compute(int64_t bIdx, int64_t mIdx, int64_t nIdx);
+    __aicore__ inline void PreProcessSingleBlock(int64_t bIdx, int64_t mIdx, int64_t nIdx);
+    __aicore__ inline void PostProcessSingleBlock(int64_t bIdx, int64_t mIdx, int64_t nIdx);
+    __aicore__ inline void CopyOut(int64_t bIdx, int64_t mIdx, int64_t nIdx);
 
 private:
     /* ascendc variable */
@@ -72,32 +72,32 @@ private:
     GlobalTensor<float> offsetGm;
     GlobalTensor<yCopyDtype> outGm;
 
-    uint32_t coreNum_ = 0;
-    uint32_t headCoreNum_ = 0;
-    uint32_t totalBatchLen_ = 0;
-    uint32_t mLen_ = 0;
+    int64_t coreNum_ = 0;
+    int64_t headCoreNum_ = 0;
+    int64_t totalBatchLen_ = 0;
+    int64_t mLen_ = 0;
     uint32_t mBlockSize_ = 0;
     uint32_t mTailBlockSize_ = 0;
-    uint32_t mBlockNum_ = 0;
-    uint32_t nLen_ = 0;
+    int64_t mBlockNum_ = 0;
+    int64_t nLen_ = 0;
     uint32_t nBlockSize_ = 0;
     uint32_t nTailBlockSize_ = 0;
     uint32_t nTailBlockSizeAligned_ = 0;
     uint32_t nTailBlockSizeAlignedB8_ = 0;
     uint32_t nTailBlockSizePadding_ = 0;
     uint32_t colMaxPadding_ = 0;
-    uint32_t nBlockNum_ = 0;
-    uint32_t nBaseLoopNum_ = 0;
-    uint32_t blockPerHead_ = 0;
-    uint32_t blockPerTail_ = 0;
-    uint32_t totalBlockNum_ = 0;
+    int64_t nBlockNum_ = 0;
+    int64_t nBaseLoopNum_ = 0;
+    int64_t blockPerHead_ = 0;
+    int64_t blockPerTail_ = 0;
+    int64_t totalBlockNum_ = 0;
     float dstTypeMax = 0.0;
 
-    uint32_t curCoreProcessNum_ = 0;
-    uint32_t blockStart_ = 0;
-    uint32_t blockEnd_ = 0;
-    uint32_t batchStart_ = 0;
-    uint32_t batchEnd_ = 0;
+    int64_t curCoreProcessNum_ = 0;
+    int64_t blockStart_ = 0;
+    int64_t blockEnd_ = 0;
+    int64_t batchStart_ = 0;
+    int64_t batchEnd_ = 0;
     uint32_t outBufferSize_ = 0;
     float maxValue_ = 0.0f;
     float offsetValue_ = 0.0f;
@@ -129,14 +129,13 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
 
     // init buffers
     inGm.SetGlobalBuffer((__gm__ xDtype*)x);
-    colMaxGm.SetGlobalBuffer((__gm__ float*)workSpace + (static_cast<uint64_t>(batchStart_) * nLen_));
+    colMaxGm.SetGlobalBuffer((__gm__ float*)workSpace + (batchStart_ * nLen_));
     outGm.SetGlobalBuffer((__gm__ yCopyDtype*)y);
     scaleGm.SetGlobalBuffer((__gm__ float*)scale);
     InitGlobalMemory<float>(colMaxGm, (batchEnd_ - batchStart_) * nLen_, NEG_INFINITY);
 
     if constexpr (isSymmetrical == false) {
-        colMinGm.SetGlobalBuffer((__gm__ float*)workSpace + (static_cast<uint64_t>(totalBatchLen_) * nLen_) +
-                                 (static_cast<uint64_t>(batchStart_) * nLen_));
+        colMinGm.SetGlobalBuffer((__gm__ float*)workSpace + (totalBatchLen_ * nLen_) + (batchStart_ * nLen_));
         PipeBarrier<PIPE_ALL>();
         InitGlobalMemory<float>(colMinGm, (batchEnd_ - batchStart_) * nLen_, POS_INFINITY);
     }
@@ -195,16 +194,16 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
     nLen_ = tilingData->nLen;
     nBlockSize_ = tilingData->nBlockSize;
     nTailBlockSize_ = tilingData->nTailBlockSize;
-    nTailBlockSizeAligned_ = ops::CeilAlign(nTailBlockSize_, DynamicQuantNDOpt::SIXTEEN);
+    nTailBlockSizeAligned_ = ops::CeilAlign<int64_t>(nTailBlockSize_, DynamicQuantNDOpt::SIXTEEN);
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-        nTailBlockSizeAlignedB8_ = ops::CeilAlign(nTailBlockSize_, DynamicQuantNDOpt::SIXTY_FOUR);
+        nTailBlockSizeAlignedB8_ = ops::CeilAlign<int64_t>(nTailBlockSize_, DynamicQuantNDOpt::SIXTY_FOUR);
     } else {
-        nTailBlockSizeAlignedB8_ = ops::CeilAlign(nTailBlockSize_, DynamicQuantNDOpt::THIRTY_TWO);
+        nTailBlockSizeAlignedB8_ = ops::CeilAlign<int64_t>(nTailBlockSize_, DynamicQuantNDOpt::THIRTY_TWO);
     }
 
     nTailBlockSizePadding_ = nTailBlockSizeAligned_ - nTailBlockSize_;
 
-    colMaxPadding_ = ops::CeilAlign(nTailBlockSize_, DynamicQuantNDOpt::EIGHT) - nTailBlockSize_;
+    colMaxPadding_ = ops::CeilAlign<int64_t>(nTailBlockSize_, DynamicQuantNDOpt::EIGHT) - nTailBlockSize_;
     nBlockNum_ = tilingData->nBlockNum;
     nBaseLoopNum_ = tilingData->nBaseLoopNum;
     blockPerHead_ = tilingData->blockPerHead;
@@ -224,10 +223,10 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
     if (blockIdx >= coreNum_) {
         return;
     }
-    for (uint32_t idx = blockStart_; idx < blockEnd_; idx++) {
-        uint32_t bIdx = idx / nBlockNum_ / mBlockNum_;
-        uint32_t nIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_)) / mBlockNum_;
-        uint32_t mIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_) - nIdx * mBlockNum_);
+    for (int64_t idx = blockStart_; idx < blockEnd_; idx++) {
+        int64_t bIdx = idx / nBlockNum_ / mBlockNum_;
+        int64_t nIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_)) / mBlockNum_;
+        int64_t mIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_) - nIdx * mBlockNum_);
         PreProcessSingleBlock(bIdx, mIdx, nIdx);
     }
 
@@ -235,23 +234,23 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
     SyncAll<true>();
     ReInit();
 
-    for (uint32_t idx = blockStart_; idx < blockEnd_; idx++) {
-        uint32_t bIdx = idx / nBlockNum_ / mBlockNum_;
-        uint32_t nIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_)) / mBlockNum_;
-        uint32_t mIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_) - nIdx * mBlockNum_);
+    for (int64_t idx = blockStart_; idx < blockEnd_; idx++) {
+        int64_t bIdx = idx / nBlockNum_ / mBlockNum_;
+        int64_t nIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_)) / mBlockNum_;
+        int64_t mIdx = (idx - (bIdx * nBlockNum_ * mBlockNum_) - nIdx * mBlockNum_);
         PostProcessSingleBlock(bIdx, mIdx, nIdx);
     }
 }
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void
-DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::PreProcessSingleBlock(uint32_t bIdx,
-                                                                                                      uint32_t mIdx,
-                                                                                                      uint32_t nIdx)
+DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::PreProcessSingleBlock(int64_t bIdx,
+                                                                                                      int64_t mIdx,
+                                                                                                      int64_t nIdx)
 {
     uint32_t count = nIdx + 1 == nBlockNum_ ? nTailBlockSize_ : nBlockSize_;
     uint32_t nSize = nIdx + 1 == nBlockNum_ ? nTailBlockSizeAligned_ : nBlockSize_;
-    uint16_t nLoopNum = ops::CeilDiv(nSize, DynamicQuantNDOpt::SIXTY_FOUR);
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(nSize, DynamicQuantNDOpt::SIXTY_FOUR);
     uint16_t mLoopNum = mIdx + 1 == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
 
     CopyIn<false>(bIdx, mIdx, nIdx);
@@ -291,9 +290,9 @@ DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void
-DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::PostProcessSingleBlock(uint32_t bIdx,
-                                                                                                       uint32_t mIdx,
-                                                                                                       uint32_t nIdx)
+DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::PostProcessSingleBlock(int64_t bIdx,
+                                                                                                       int64_t mIdx,
+                                                                                                       int64_t nIdx)
 {
     CopyIn<true>(bIdx, mIdx, nIdx);
     Compute(bIdx, mIdx, nIdx);
@@ -303,11 +302,10 @@ DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 template <bool copyInMax>
 __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyIn(
-    uint32_t bIdx, uint32_t mIdx, uint32_t nIdx)
+    int64_t bIdx, int64_t mIdx, int64_t nIdx)
 {
-    uint64_t xOffset = static_cast<uint64_t>(bIdx) * nLen_ * mLen_ + static_cast<uint64_t>(mIdx) * mBlockSize_ * nLen_ +
-                       nIdx * nBlockSize_;
-    uint64_t smoothOffset = static_cast<uint64_t>(mIdx) * mBlockSize_;
+    int64_t xOffset = bIdx * nLen_ * mLen_ + mIdx * mBlockSize_ * nLen_ + nIdx * nBlockSize_;
+    int64_t smoothOffset = mIdx * mBlockSize_;
     uint32_t nCopyInElePerRow = (nIdx + 1) == nBlockNum_ ? nTailBlockSize_ : nBlockSize_;
     uint8_t nCopyInPadNum = (nIdx + 1) == nBlockNum_ ? nTailBlockSizePadding_ : 0;
     uint32_t mCopyEle = (mIdx + 1) == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
@@ -315,7 +313,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
     LocalTensor<xDtype> inLocal = inQueue_.template AllocTensor<xDtype>();
     DataCopyExtParams copyParams = {static_cast<uint16_t>(mCopyEle),
                                     static_cast<uint32_t>(nCopyInElePerRow * sizeof(xDtype)),
-                                    static_cast<uint32_t>((nLen_ - nCopyInElePerRow) * sizeof(xDtype)), 0, 0};
+                                    static_cast<int64_t>((nLen_ - nCopyInElePerRow) * sizeof(xDtype)), 0, 0};
     DataCopyPadExtParams<xDtype> padParams{true, 0, nCopyInPadNum, 0};
     DataCopyPad(inLocal, inGm[xOffset], copyParams, padParams);
     inQueue_.template EnQue(inLocal);
@@ -327,7 +325,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
         smoothQueue_.template EnQue(smoothLocal);
     }
     if constexpr (copyInMax) {
-        uint64_t colMaxOffset = static_cast<uint64_t>(bIdx - batchStart_) * nLen_ + nIdx * nBlockSize_;
+        int64_t colMaxOffset = (bIdx - batchStart_) * nLen_ + nIdx * nBlockSize_;
         LocalTensor<float> colMaxLocal = colMaxQueueIn_.template AllocTensor<float>();
         DataCopyExtParams colMaxCopyParams = {1, static_cast<uint32_t>(nCopyInElePerRow * sizeof(float)), 0, 0, 0};
         DataCopyPadExtParams<float> colMaxPadParams{false, 0, 0, 0};
@@ -346,7 +344,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
     __ubuf__ xDtype* inAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ float* colMaxLocalAddr,
     __ubuf__ float* colMinLocalAddr, uint32_t nSize, uint16_t nLoopNum, uint16_t mLoopNum)
 {
-    uint32_t vl = DynamicQuantNDOpt::SIXTY_FOUR;
+    uint16_t vl = DynamicQuantNDOpt::SIXTY_FOUR;
     __VEC_SCOPE__
     {
         Reg::RegTensor<xDtype> vregIn;
@@ -406,14 +404,14 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyOutMinMax(
-    uint32_t bIdx, uint32_t nIdx, uint32_t count)
+    int64_t bIdx, int64_t nIdx, uint32_t count)
 {
     LocalTensor<float> colMaxLocal = colMaxQueue_.template DeQue<float>();
     LocalTensor<float> colMinLocal;
     if constexpr (!isSymmetrical) {
         colMinLocal = colMinQueue_.template DeQue<float>();
     }
-    uint64_t colMaxOffset = static_cast<uint64_t>(bIdx - batchStart_) * nLen_ + nIdx * nBlockSize_;
+    int64_t colMaxOffset = (bIdx - batchStart_) * nLen_ + nIdx * nBlockSize_;
     SetAtomicMax<float>();
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(count * sizeof(float)), 0, 0, 0};
     DataCopyPad(colMaxGm[colMaxOffset], colMaxLocal, copyParams);
@@ -428,7 +426,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::Compute(
-    uint32_t bIdx, uint32_t mIdx, uint32_t nIdx)
+    int64_t bIdx, int64_t mIdx, int64_t nIdx)
 {
     LocalTensor<xDtype> inLocal = inQueue_.template DeQue<xDtype>();
     LocalTensor<yCopyDtype> yLocal = outQueue_.template AllocTensor<yCopyDtype>();
@@ -460,12 +458,12 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
         offsetLocalAddr = (__ubuf__ float*)offsetLocal.GetPhyAddr();
     }
 
-    uint32_t vl = DynamicQuantNDOpt::SIXTY_FOUR;
+    uint16_t vl = DynamicQuantNDOpt::SIXTY_FOUR;
     // nLoopNum is calculated by float aligned num, there's 64 float elements in one register at most
     uint32_t nSize = nIdx + 1 == nBlockNum_ ? nTailBlockSizeAligned_ : nBlockSize_;
     uint32_t nSizeOut = nIdx + 1 == nBlockNum_ ? nTailBlockSizeAlignedB8_ : nBlockSize_;
 
-    uint16_t nLoopNum = ops::CeilDiv(nSize, vl);
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(nSize, vl);
     uint16_t mLoopNum = mIdx + 1 == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
 
     __VEC_SCOPE__
@@ -593,11 +591,10 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyOut(
-    uint32_t bIdx, uint32_t mIdx, uint32_t nIdx)
+    int64_t bIdx, int64_t mIdx, int64_t nIdx)
 {
-    uint64_t yOffset = static_cast<uint64_t>(bIdx) * nLen_ * mLen_ + static_cast<uint64_t>(mIdx) * mBlockSize_ * nLen_ +
-                       nIdx * nBlockSize_;
-    uint64_t scaleOffset = static_cast<uint64_t>(bIdx) * nLen_ + nIdx * nBlockSize_;
+    int64_t yOffset = bIdx * nLen_ * mLen_ + mIdx * mBlockSize_ * nLen_ + nIdx * nBlockSize_;
+    int64_t scaleOffset = bIdx * nLen_ + nIdx * nBlockSize_;
     uint32_t nCopyInElePerRow = (nIdx + 1) == nBlockNum_ ? nTailBlockSize_ : nBlockSize_;
     uint32_t mCopyEle = (mIdx + 1) == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
 
@@ -616,7 +613,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelSplitM<xDtype, yDtype, hasS
 
     DataCopyExtParams copyParams{static_cast<uint16_t>(mCopyEle),
                                  static_cast<uint32_t>(nCopyInElePerRow * sizeof(yCopyDtype)), 0,
-                                 static_cast<uint32_t>((nLen_ - nCopyInElePerRow) * sizeof(yCopyDtype)), 0};
+                                 static_cast<int64_t>((nLen_ - nCopyInElePerRow) * sizeof(yCopyDtype)), 0};
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         copyParams.blockLen = copyParams.blockLen >> 1;
         copyParams.dstStride = copyParams.dstStride >> 1;

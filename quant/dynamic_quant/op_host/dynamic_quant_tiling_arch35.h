@@ -34,8 +34,8 @@ private:
     ge::graphStatus CheckOpOutputShape(const gert::TilingContext* context) const;
     ge::graphStatus CheckAttrs(const gert::TilingContext* context);
     ge::graphStatus CheckOpShape(const gert::TilingContext* context);
-    ge::graphStatus CheckOpDim(const gert::StorageShape* shape1, const gert::StorageShape* shape2, uint32_t shape1Dim,
-                               uint32_t shape2Dim) const;
+    ge::graphStatus CheckOpDim(const gert::StorageShape* shape1, const gert::StorageShape* shape2, int64_t shape1Dim,
+                               int64_t shape2Dim) const;
     ge::graphStatus CheckOpParams(const gert::TilingContext* context);
     void ResetLargeTilingParams();
     void SetTilingData(gert::TilingContext* context) const;
@@ -47,39 +47,39 @@ private:
     void SetTilingDataForPerChannel(gert::TilingContext* context) const;
     void PrintTilingDataForPerChannel(gert::TilingContext* context) const;
     void CalculateTilingData();
-    void CalculateTilingForPertenLargeMulticore(uint64_t maxUseUbSize, uint32_t smoothBuffer);
+    void CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize, int64_t smoothBuffer);
     ge::graphStatus CalculateTilingDataForPerChannel(gert::TilingContext* context);
     void CalculateCoreNum(const gert::TilingContext* context);
     ge::graphStatus GetCompileInfo(const gert::TilingContext* context);
     ge::graphStatus DoEmptyTensorTiling(gert::TilingContext* context) const;
 
 private:
-    uint32_t vectorCoreNum{0};
-    uint64_t ubSize{0};
+    int64_t vectorCoreNum{0};
+    int64_t ubSize{0};
 
-    uint32_t coreNum;
-    uint32_t rowLen;
-    uint32_t headCoreNum;
-    uint32_t rowPerHeadCore;
-    uint32_t rowPerTailCore;
-    uint32_t multiRowNumHeadCore;
-    uint32_t multiRowNumTailCore;
+    int64_t coreNum;
+    int64_t rowLen;
+    int64_t headCoreNum;
+    int64_t rowPerHeadCore;
+    int64_t rowPerTailCore;
+    int64_t multiRowNumHeadCore;
+    int64_t multiRowNumTailCore;
 
-    uint32_t rowNum;
-    uint32_t rowNumPerMinTask;
-    uint32_t scaleNumPerMinTask;
-    uint32_t rowNumPerTask;
-    uint32_t taskNum;
-    uint32_t wholeTaskNum;
-    uint32_t ubPerRow;
-    uint32_t ubPerRowNew;
+    int64_t rowNum;
+    int64_t rowNumPerMinTask;
+    int64_t scaleNumPerMinTask;
+    int64_t rowNumPerTask;
+    int64_t taskNum;
+    int64_t wholeTaskNum;
+    int64_t ubPerRow;
+    int64_t ubPerRowNew;
 
-    uint32_t innerLoopEle = 0;
-    uint32_t innerLoopTimes = 0;
-    uint32_t innerLoopTail = 0;
+    int64_t innerLoopEle = 0;
+    int64_t innerLoopTimes = 0;
+    int64_t innerLoopTail = 0;
 
-    uint32_t groupNum = 0;
-    uint32_t groupDtypeSize = 0;
+    int64_t groupNum = 0;
+    int64_t groupDtypeSize = 0;
     bool hasSmooth = false;
     bool useDb = false;
     bool isEmptyTensor = false;

@@ -41,7 +41,7 @@ constexpr uint32_t REG_LEN = 64;
 constexpr float POS_INFINITY = INFINITY;
 constexpr float NEG_INFINITY = -INFINITY;
 
-template <typename xDtype, typename yDtype, bool hasSmooth, uint32_t useBufferNum, bool isSymmetrical = true>
+template <typename xDtype, typename yDtype, bool hasSmooth, int64_t useBufferNum, bool isSymmetrical = true>
 class DynamicQuantRegbaseFullLoadMOE : public DynamicQuantNDOpt::DynamicQuantBase {
 private:
     // 如果输出的数据类型是INT4，用INT8处理，其余的输出类型不变
@@ -65,9 +65,9 @@ public:
     __aicore__ inline void Process()
     {
         // 设置起始的smoothIndex，也就是group_index元素的index，之后判断当前处理row是否需要找新的smoothscale
-        uint32_t smoothIndex = 0;
+        int64_t smoothIndex = 0;
         // row的偏移，主要用于判断row的位置是否需要切换下一个group_index对应的smoothscale
-        int32_t offsetRow = 0;
+        int64_t offsetRow = 0;
         int32_t groupNum = groupIndexGm.GetValue(0);
 
         if (blockIdx >= tilingData_.coreNum) {
@@ -75,7 +75,7 @@ public:
         }
 
         // loopCnt是UB搬运次数,multiRowNum是一次搬运（一次用满UB）的row数量
-        for (int32_t i = 0; i < loopCnt; i++) {
+        for (int64_t i = 0; i < loopCnt; i++) {
             // 更新处理row的偏移，baseRow初始是0，每个loop增加multiRowNum
             offsetRow = baseRow + i * multiRowNum;
             LoopProcess(multiRowNum, i, offsetRow, smoothIndex);
@@ -138,7 +138,7 @@ private:
         }
     }
 
-    __aicore__ inline uint32_t GetSmoothIndex(int32_t realRowNum, int32_t& groupNum, uint32_t smoothIndex)
+    __aicore__ inline int64_t GetSmoothIndex(int64_t realRowNum, int32_t& groupNum, int64_t smoothIndex)
     {
         // 获取符合条件的smooth_scales的index
         for (size_t index = smoothIndex; index < tilingData_.groupNum; index++) {
@@ -150,20 +150,20 @@ private:
         return smoothIndex;
     }
 
-    __aicore__ inline void LoopProcess(int32_t multiRow, int32_t loopNum, int32_t offsetRow, uint32_t& smoothIndex)
+    __aicore__ inline void LoopProcess(int32_t multiRow, int64_t loopNum, int64_t offsetRow, int64_t& smoothIndex)
     {
-        uint32_t smoothOffset = smoothIndex * tilingData_.rowLen;
+        int64_t smoothOffset = smoothIndex * tilingData_.rowLen;
         CopyIn(multiRow, loopNum, smoothOffset);
         Compute(multiRow, offsetRow, smoothIndex);
         CopyOut(multiRow, loopNum);
     }
 
-    __aicore__ inline void SmoothCopyIn(uint32_t offset)
+    __aicore__ inline void SmoothCopyIn(int64_t offset)
     {
         LocalTensor<xDtype> smoothLocal = smoothQueue.template AllocTensor<xDtype>();
         if (isPad) {
-            DataCopyParams copyParams{1, (uint16_t)(tilingData_.rowLen * sizeof(xDtype)), 0, 0};
-            DataCopyPadParams padParams{true, 0, rightPadding, 0};
+            DataCopyExtParams copyParams{1, static_cast<uint32_t>(tilingData_.rowLen * sizeof(xDtype)), 0, 0, 0};
+            DataCopyPadExtParams<xDtype> padParams{true, 0, rightPadding, 0};
             DataCopyPad(smoothLocal, smoothGm[offset], copyParams, padParams);
         } else {
             DataCopy(smoothLocal, smoothGm[offset], tilingData_.rowLen);
@@ -171,27 +171,27 @@ private:
         smoothQueue.template EnQue(smoothLocal);
     }
 
-    __aicore__ inline void CopyIn(int32_t multiRow, int32_t loopNum, uint32_t smoothOffset)
+    __aicore__ inline void CopyIn(int32_t multiRow, int64_t loopNum, int64_t smoothOffset)
     {
         LocalTensor<xDtype> inLocal = inQueue.template AllocTensor<xDtype>();
         if (isPad) {
             DataCopyExtParams copyParams = {static_cast<uint16_t>(multiRow),
                                             static_cast<uint32_t>(tilingData_.rowLen * sizeof(xDtype)), 0, 0, 0};
             DataCopyPadExtParams<xDtype> padParams{true, 0, rightPadding, 0};
-            DataCopyPad(inLocal, inGm[loopNum * lenGMMultiRow], copyParams, padParams);
+            DataCopyPad(inLocal, inGm[static_cast<int64_t>(loopNum) * lenGMMultiRow], copyParams, padParams);
         } else {
-            DataCopy(inLocal, inGm[loopNum * lenGMMultiRow], multiRow * tilingData_.rowLen);
+            DataCopy(inLocal, inGm[static_cast<int64_t>(loopNum) * lenGMMultiRow], multiRow * tilingData_.rowLen);
         }
         inQueue.template EnQue(inLocal);
 
         SmoothCopyIn(smoothOffset);
     }
 
-    __aicore__ inline void Compute(int32_t multiRow, int32_t offsetRow, uint32_t& smoothIndex)
+    __aicore__ inline void Compute(int32_t multiRow, int64_t offsetRow, int64_t& smoothIndex)
     {
-        uint32_t index = 0;
-        uint32_t smoothOffset = 0;
-        int32_t realRowNum = 0;
+        int64_t index = 0;
+        int64_t smoothOffset = 0;
+        int64_t realRowNum = 0;
         int32_t groupValue = groupIndexGm.GetValue(smoothIndex);
 
         LocalTensor<xDtype> smoothLocal = smoothQueue.template DeQue<xDtype>();
@@ -238,7 +238,7 @@ private:
         smoothQueue.FreeTensor(smoothLocal);
     }
 
-    __aicore__ inline void CopyOut(int32_t multiRow, int32_t loopCount)
+    __aicore__ inline void CopyOut(int32_t multiRow, int64_t loopCount)
     {
         LocalTensor<yCopyDtype> yLocal = outQueue.template DeQue<yCopyDtype>();
         LocalTensor<float> scaleLocal = scaleQueue.template DeQue<float>();
@@ -246,7 +246,7 @@ private:
         if constexpr (isSymmetrical == false) {
             LocalTensor<float> offsetLocal = offsetQueue.template DeQue<float>();
             DataCopyExtParams offsetCopyParams{1, static_cast<uint32_t>(multiRow * sizeof(float)), 0, 0, 0};
-            DataCopyPad(offsetGm[loopCount * multiRowNum], offsetLocal, offsetCopyParams);
+            DataCopyPad(offsetGm[static_cast<int64_t>(loopCount) * multiRowNum], offsetLocal, offsetCopyParams);
             offsetQueue.FreeTensor(offsetLocal);
         }
 
@@ -254,14 +254,14 @@ private:
                                      static_cast<uint32_t>(tilingData_.rowLen * sizeof(yCopyDtype)), 0, 0, 0};
         if constexpr (IsSameType<yDtype, int4b_t>::value) {
             copyParams.blockLen = copyParams.blockLen >> 1;
-            uint32_t index = (loopCount * lenGMMultiRow) / 2;
+            int64_t index = (static_cast<int64_t>(loopCount) * lenGMMultiRow) / 2;
             DataCopyPad(outGm[index], yLocal, copyParams);
         } else {
-            DataCopyPad(outGm[loopCount * lenGMMultiRow], yLocal, copyParams);
+            DataCopyPad(outGm[static_cast<int64_t>(loopCount) * lenGMMultiRow], yLocal, copyParams);
         }
 
         DataCopyExtParams scaleCopyParams{1, static_cast<uint32_t>(multiRow * sizeof(float)), 0, 0, 0};
-        DataCopyPad(scaleGm[loopCount * multiRowNum], scaleLocal, scaleCopyParams);
+        DataCopyPad(scaleGm[static_cast<int64_t>(loopCount) * multiRowNum], scaleLocal, scaleCopyParams);
 
         outQueue.FreeTensor(yLocal);
         scaleQueue.FreeTensor(scaleLocal);
@@ -270,10 +270,10 @@ private:
     __aicore__ inline void ComputeVF(__ubuf__ xDtype* xAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ yCopyDtype* yAddr,
                                      __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr, int32_t multiRow)
     {
-        uint32_t dtypeSize = sizeof(float);
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
+        uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint32_t rowCount = sizeHalfLen;
-        uint16_t vfLoop = (rowCount + VL - 1) / VL;
+        uint16_t vfLoop = static_cast<uint16_t>((rowCount + VL - 1) / VL);
 
         __VEC_SCOPE__
         {
@@ -475,7 +475,7 @@ private:
     GlobalTensor<yCopyDtype> outGm;
 
     /* variable */
-    int32_t baseRow = 0; // 记录开始处理的行数
+    int64_t baseRow = 0; // 记录开始处理的行数
 
     float maxValue = 0.0;
     float offsetValue = 0.0;
