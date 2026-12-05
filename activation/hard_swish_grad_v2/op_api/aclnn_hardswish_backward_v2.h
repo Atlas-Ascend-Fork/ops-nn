@@ -47,7 +47,7 @@ graph LR
  *
  * @param [in] gradOutput: npu
  * device侧的aclTensor，数据类型支持浮点类型，且数据类型需要与self一致，shape需要与self一致。
- * 支持非连续的Tensor，数据格式支持ND、NCHW、NHWC，且数据格式需要与other一致。
+ * 支持非连续的Tensor，数据格式支持ND、NCHW、NHWC，且数据格式需要与self一致。
  * @param [in] self: npu
  * device侧的aclTensor，数据类型支持浮点类型，且数据类型需要与gradOutput一致，shape需要与gradOutput一致。
  * 支持非连续的Tensor，数据格式支持ND、NCHW、NHWC，且数据格式需要与gradOutput一致。

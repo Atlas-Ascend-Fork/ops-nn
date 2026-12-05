@@ -28,9 +28,10 @@ using namespace AscendC;
 extern "C" __global__ __aicore__ void hard_swish_grad_v2(GM_ADDR gradOutput, GM_ADDR self, GM_ADDR out,
                                                          GM_ADDR workspace, GM_ADDR tiling)
 {
-    GET_TILING_DATA(tilingData, tiling);
+    const HardSwishGradV2Arch35TilingData* tilingData = reinterpret_cast<const HardSwishGradV2Arch35TilingData*>(
+        tiling);
     NsHardSwishGradV2::HardSwishGradV2<DTYPE_X, 0> op;
-    op.Init(gradOutput, self, out, &tilingData);
+    op.Init(gradOutput, self, out, tilingData);
     op.Process();
 }
 #else

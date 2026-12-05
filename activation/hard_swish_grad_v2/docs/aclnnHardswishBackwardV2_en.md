@@ -169,11 +169,11 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>The passed-in gradOutput or self is a null pointer.</td>
+      <td>The passed-in gradOutput, self, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data types of gradOutput and self are not in the supported range.</td>
     </tr>
     <tr>
@@ -184,6 +184,9 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     </tr>
     <tr>
       <td>The shapes of out and self are different.</td>
+    </tr>
+    <tr>
+      <td>The shape dimension of gradOutput, self, or out exceeds 8.</td>
     </tr>
   </tbody></table>
 
@@ -286,7 +289,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
   // Call aclrtMemcpy to copy data from the host to the device memory.
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+  if (ret != ACL_SUCCESS) {
+    LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+    (void)aclrtFree(*deviceAddr);
+    *deviceAddr = nullptr;
+    return ret;
+  }
 
   // Calculate the strides of the contiguous tensor.
   std::vector<int64_t> strides(shape.size(), 1);
@@ -297,6 +305,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   // Call aclCreateTensor to create an aclTensor.
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
+  if (*tensor == nullptr) {
+    LOG_PRINT("aclCreateTensor failed.\n");
+    (void)aclrtFree(*deviceAddr);
+    *deviceAddr = nullptr;
+    return -1;
+  }
   return 0;
 }
 
@@ -322,60 +336,76 @@ int main() {
   std::vector<float> selfHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<float> gradOutHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0};
+  uint64_t workspaceSize = 0;
+  void* workspaceAddr = nullptr;
+  aclOpExecutor* executor = nullptr;
+  int64_t size = 0;
+  std::vector<float> resultData;
 
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create self tensor failed. ERROR: %d\n", ret); goto cleanup);
   // Create the gradOut aclTensor.
   ret = CreateAclTensor(gradOutHostData, gradOutShape, &gradOutDeviceAddr, aclDataType::ACL_FLOAT, &gradOut);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create gradOut tensor failed. ERROR: %d\n", ret); goto cleanup);
   // Create the out aclTensor
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create out tensor failed. ERROR: %d\n", ret); goto cleanup);
   // 3. Call the CANN operator library API. Replace it with the specific API.
-  uint64_t workspaceSize = 0;
-  aclOpExecutor* executor;
   // Call the first-phase API of aclnnHardswishBackwardV2
   ret = aclnnHardswishBackwardV2GetWorkspaceSize(gradOut, self, out, &workspaceSize, &executor);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2GetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2GetWorkspaceSize failed. ERROR: %d\n", ret);
+            goto cleanup);
   // Allocate device memory based on the workspaceSize calculated by the first-phase API
-  void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); goto cleanup);
   }
   // Call the second-phase API of aclnnHardswishBackwardV2
   ret = aclnnHardswishBackwardV2(workspaceAddr, workspaceSize, executor, stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2 failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2 failed. ERROR: %d\n", ret); goto cleanup);
   // 4. (Boilerplate) Synchronously wait for the task execution to complete
   ret = aclrtSynchronizeStream(stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); goto cleanup);
   // 5. Obtain the output value and copy the result from the device to the host. Modify the code based on the specific API definition.
-  auto size = GetShapeSize(outShape);
-  std::vector<float> resultData(size, 0);
+  size = GetShapeSize(outShape);
+  resultData.resize(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr, size * sizeof(float),
                     ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); goto cleanup);
   for (int64_t i = 0; i < size; i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Release the aclTensor. Modify the code based on the specific API definition.
-  aclDestroyTensor(self);
-  aclDestroyTensor(gradOut);
-  aclDestroyTensor(out);
+cleanup:
+  // 6. Release the aclTensor. Modify the code based on the specific API definition. (If creation fails, the pointer is nullptr, so release is skipped.)
+  if (self != nullptr) {
+    aclDestroyTensor(self);
+  }
+  if (gradOut != nullptr) {
+    aclDestroyTensor(gradOut);
+  }
+  if (out != nullptr) {
+    aclDestroyTensor(out);
+  }
 
   // 7. Release device resources
-  aclrtFree(selfDeviceAddr);
-  aclrtFree(gradOutDeviceAddr);
-  aclrtFree(outDeviceAddr);
-  if (workspaceSize > 0) {
+  if (selfDeviceAddr != nullptr) {
+    aclrtFree(selfDeviceAddr);
+  }
+  if (gradOutDeviceAddr != nullptr) {
+    aclrtFree(gradOutDeviceAddr);
+  }
+  if (outDeviceAddr != nullptr) {
+    aclrtFree(outDeviceAddr);
+  }
+  if (workspaceSize > 0 && workspaceAddr != nullptr) {
     aclrtFree(workspaceAddr);
   }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();
 
-  return 0;
+  return ret;
 }
 ```

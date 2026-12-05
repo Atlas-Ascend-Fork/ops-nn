@@ -170,11 +170,11 @@ aclnnStatus aclnnHardswishBackwardV2(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>传入的gradOutput、self是空指针。</td>
+      <td>传入的gradOutput、self或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="4">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="4">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>gradOutput和self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -185,6 +185,9 @@ aclnnStatus aclnnHardswishBackwardV2(
     </tr>
     <tr>
       <td>out和self的shape不同。</td>
+    </tr>
+    <tr>
+      <td>gradOutput、self或out的shape维度超过8维。</td>
     </tr>
   </tbody></table>
 
@@ -289,7 +292,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
 
   // 调用aclrtMemcpy将host侧数据拷贝到device侧内存上
   ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+  if (ret != ACL_SUCCESS) {
+    LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+    (void)aclrtFree(*deviceAddr);
+    *deviceAddr = nullptr;
+    return ret;
+  }
 
   // 计算连续tensor的strides
   std::vector<int64_t> strides(shape.size(), 1);
@@ -300,6 +308,12 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
   // 调用aclCreateTensor接口创建aclTensor
   *tensor = aclCreateTensor(shape.data(), shape.size(), dataType, strides.data(), 0, aclFormat::ACL_FORMAT_ND,
                             shape.data(), shape.size(), *deviceAddr);
+  if (*tensor == nullptr) {
+    LOG_PRINT("aclCreateTensor failed.\n");
+    (void)aclrtFree(*deviceAddr);
+    *deviceAddr = nullptr;
+    return -1;
+  }
   return 0;
 }
 
@@ -325,60 +339,76 @@ int main() {
   std::vector<float> selfHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<float> gradOutHostData = {0, 1, 2, 3, 4, 5, 6, 7};
   std::vector<float> outHostData = {0, 0, 0, 0, 0, 0, 0, 0};
+  uint64_t workspaceSize = 0;
+  void* workspaceAddr = nullptr;
+  aclOpExecutor* executor = nullptr;
+  int64_t size = 0;
+  std::vector<float> resultData;
 
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create self tensor failed. ERROR: %d\n", ret); goto cleanup);
   // 创建gradOut aclTensor
   ret = CreateAclTensor(gradOutHostData, gradOutShape, &gradOutDeviceAddr, aclDataType::ACL_FLOAT, &gradOut);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create gradOut tensor failed. ERROR: %d\n", ret); goto cleanup);
   // 创建out aclTensor
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("create out tensor failed. ERROR: %d\n", ret); goto cleanup);
   // 3. 调用CANN算子库API，需要修改为具体的API
-  uint64_t workspaceSize = 0;
-  aclOpExecutor* executor;
   // 调用aclnnHardswishBackwardV2第一段接口
   ret = aclnnHardswishBackwardV2GetWorkspaceSize(gradOut, self, out, &workspaceSize, &executor);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2GetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2GetWorkspaceSize failed. ERROR: %d\n", ret);
+            goto cleanup);
   // 根据第一段接口计算出的workspaceSize申请device内存
-  void* workspaceAddr = nullptr;
   if (workspaceSize > 0) {
     ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); goto cleanup);
   }
   // 调用aclnnHardswishBackwardV2第二段接口
   ret = aclnnHardswishBackwardV2(workspaceAddr, workspaceSize, executor, stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2 failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnHardswishBackwardV2 failed. ERROR: %d\n", ret); goto cleanup);
   // 4. （固定写法）同步等待任务执行结束
   ret = aclrtSynchronizeStream(stream);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); goto cleanup);
   // 5. 获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
-  auto size = GetShapeSize(outShape);
-  std::vector<float> resultData(size, 0);
+  size = GetShapeSize(outShape);
+  resultData.resize(size, 0);
   ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr, size * sizeof(float),
                     ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); goto cleanup);
   for (int64_t i = 0; i < size; i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. 释放aclTensor，需要根据具体API的接口定义修改
-  aclDestroyTensor(self);
-  aclDestroyTensor(gradOut);
-  aclDestroyTensor(out);
+cleanup:
+  // 6. 释放aclTensor，需要根据具体API的接口定义修改（创建失败时指针为nullptr，跳过释放）
+  if (self != nullptr) {
+    aclDestroyTensor(self);
+  }
+  if (gradOut != nullptr) {
+    aclDestroyTensor(gradOut);
+  }
+  if (out != nullptr) {
+    aclDestroyTensor(out);
+  }
 
   // 7. 释放device 资源
-  aclrtFree(selfDeviceAddr);
-  aclrtFree(gradOutDeviceAddr);
-  aclrtFree(outDeviceAddr);
-  if (workspaceSize > 0) {
+  if (selfDeviceAddr != nullptr) {
+    aclrtFree(selfDeviceAddr);
+  }
+  if (gradOutDeviceAddr != nullptr) {
+    aclrtFree(gradOutDeviceAddr);
+  }
+  if (outDeviceAddr != nullptr) {
+    aclrtFree(outDeviceAddr);
+  }
+  if (workspaceSize > 0 && workspaceAddr != nullptr) {
     aclrtFree(workspaceAddr);
   }
   aclrtDestroyStream(stream);
   aclrtResetDevice(deviceId);
   aclFinalize();
 
-  return 0;
+  return ret;
 }
 ```
