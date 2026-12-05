@@ -83,6 +83,7 @@ REG_OP(LayerNormV3)
 - `gamma`与`beta`的数据类型必须相同，并且为`x`的数据类型或float32；`y`的数据类型与`x`相同，`mean`和`rstd`的数据类型与`gamma`相同。
 - `gamma`与`beta`的shape必须相同，且至少为1维。将`begin_params_axis`换算为非负索引后，`gamma`的shape必须等于`x`从该轴到最后一维的shape，即满足`begin_params_axis + rank(gamma) = rank(x)`。
 - `mean`和`rstd`的shape由`begin_norm_axis`决定：该轴之前的维度与`x`一致，该轴及之后的维度均为1。
+- GE构图时，输入`x`的shape中`-1`表示该维度大小未知，`[-2]`表示整个张量的秩未知。执行时，输入的实际shape须满足上述约束。
 
 ## 调用示例
 
