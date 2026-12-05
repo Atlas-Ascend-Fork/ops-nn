@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 /**
- * @brief aclnnAdd的第一段接口，根据具体的计算流程，计算workspace大小。
+ * @brief aclnnLogSoftmax的第一段接口，根据具体的计算流程，计算workspace大小。
  * @domain aclnn_ops_infer
  * @param [in] self: npu
  * npu device侧的aclTensor，数据类型支持DOUBLE, FLOAT16, FLOAT32, BFLOAT16
