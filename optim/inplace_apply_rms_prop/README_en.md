@@ -15,12 +15,9 @@ English | [简体中文](./README.md)
 
 ## Function
 
-`InplaceApplyRMSProp` is the parameter update operator of the RMSProp adaptive learning rate optimizer. The
-operator maintains a sliding root mean square and a momentum buffer of the gradient, and updates the three
-state tensors `var`, `ms`, and
-`mom` in each iteration. The three explicit outputs return the updated results of the inputs with the same names respectively.
+At each iteration, `InplaceApplyRMSProp` updates three state tensors in place. These are the weights (`var`), the moving average of squared gradients (`ms`), and the momentum (`mom`). The three outputs contain the updated values of the corresponding inputs.
 
-This operator currently only provides the AscendC GE graph-mode path and does not provide an independent `aclnn` interface.
+This operator supports GE graph mode. No standalone `aclnn` interface is available.
 
 The calculation formula is as follows:
 
@@ -66,7 +63,7 @@ is the numerical stability constant.
 <tr>
 <td>ms</td>
 <td>Input</td>
-<td>Sliding average state of the squared gradient, corresponding to ms in the formula, updated in place. You must ensure that it is non-negative, and the implementation performs no numerical validation.</td>
+<td>Sliding average state of the squared gradient, corresponding to ms in the formula, updated in place. Callers must supply non-negative values for every element.</td>
 <td>FLOAT, FLOAT16, BFLOAT16</td>
 <td>ND</td>
 </tr>
@@ -87,7 +84,7 @@ is the numerical stability constant.
 <tr>
 <td>rho</td>
 <td>Input</td>
-<td>Decay coefficient, corresponding to rho in the formula. It is a 1D ND scalar tensor with shape {1}. The recommended value is [0, 1), and the implementation performs no numerical validation.</td>
+<td>Decay coefficient, corresponding to rho in the formula. It is a 1D ND scalar tensor with shape {1}. The recommended range is [0, 1).</td>
 <td>FLOAT, FLOAT16, BFLOAT16</td>
 <td>ND</td>
 </tr>
@@ -136,7 +133,7 @@ is the numerical stability constant.
 <tr>
 <td>use_locking</td>
 <td>Optional attribute</td>
-<td>Whether to lock during the update. The default value is false. The current implementation serves only as a compatibility placeholder and introduces no additional mutex.</td>
+<td>Compatibility attribute. Defaults to false. See the concurrency requirement under Constraints.</td>
 <td>BOOL</td>
 <td>-</td>
 </tr>
@@ -145,21 +142,19 @@ is the numerical stability constant.
 
 ## Constraints
 
-- The shapes and dtypes of `var`, `ms`, `mom`, and `grad` must be exactly the same, and rank1-8 is supported. You must ensure that `ms` is non-negative, and the implementation performs no numerical validation. A negative value may cause the square root computation to produce NaN.
-- Input shape markers `-1` (unknown dimension) and `-2` (unknown rank) are registered as dynamic shape/rank and support shape inference propagation. However, the execution path requires the final shape to resolve to a concrete ND shape with rank∈[1,8] and non-negative dimensions. Unresolved `-1`/`-2` are rejected at the Tiling stage.
-- Empty tensors apply only to the state tensors: when `var` (and `ms`, `mom`, and `grad` whose shapes match it) has `numel == 0`, the empty path is taken and no update is executed. `lr`, `rho`, `momentum`, and `epsilon` must still have shape {1}, and scalar inputs with `numel == 0` are rejected.
-- `lr`, `rho`, `momentum`, and `epsilon` must be ND scalar tensors with shape{1}, and their dtype must be the same as that of `var`. The recommended value of `rho` is [0, 1), and the implementation performs no range validation.
-- Non-contiguous tensors (view strides/offset) are not declared as supported: you must ensure that `var`, `ms`, `mom`, and `grad` and the four scalar inputs use contiguous memory (ND format). Otherwise, the behavior is undefined.
-- Invalid inputs are rejected according to the following rules: a rank outside [1,8] reports `EZ0012`; inconsistent state tensor shapes report `EZ0010`; a scalar shape that is not {1}, a negative dimension, or an invalid element count reports `EZ0009`; an invalid `var` dtype reports `EZ0020`, and inconsistent dtypes across inputs report `EZ0021`.
-- `epsilon` is processed as FP32 in the computation domain. When its value is less than or equal to `FLT_MIN` or is NaN, the kernel uses `FLT_MIN` as the lower bound.
-- For the `FLOAT` and `BFLOAT16` paths, `grad²` is computed in the FP32 domain. The two have the same exponent range. When `|grad| > sqrt(FLT_MAX)≈1.84e19`, this intermediate quantity overflows to `inf` in FP32, and `ms`, `mom`, and `var` may deviate from the mathematically defined values. For `FLOAT16`, `|grad| ≤ 65504`, so this overflow does not exist.
-- `FLOAT`, `FLOAT16`, and `BFLOAT16` are supported. The FP16/BF16 paths perform the computation in the FP32 domain and then convert the result back to the target dtype.
-- `use_locking` does not change the calculation result, and the current implementation introduces no additional mutex.
+- `var`, `ms`, `mom`, and `grad` must have the same shape and data type, with a rank from 1 to 8. Callers must supply non-negative values for every element of `ms`. Negative values can produce NaN results.
+- Dynamic shapes may use `-1` for an unknown dimension and `-2` for an unknown rank. At execution time, shapes must be concrete and all dimensions must be non-negative integers.
+- The state tensors and `grad` may be empty. In that case all three outputs are empty, and each of the four scalar inputs must still contain one element.
+- `lr`, `rho`, `momentum`, and `epsilon` must have shape `{1}` and the same data type as `var`. The recommended range for `rho` is [0, 1).
+- All inputs must be contiguous ND tensors. Supported data types are FLOAT, FLOAT16, and BFLOAT16.
+- If `epsilon` is NaN or less than or equal to $2^{-126}$, its effective value in the formula is $2^{-126}$.
+- For FLOAT and BFLOAT16 inputs, gradient magnitudes above approximately $1.84 \times 10^{19}$ can cause results to overflow or differ from the mathematical values.
+- The value of `use_locking` has no effect on the calculation. Callers must synchronize concurrent writes to the same state tensors regardless of this setting.
 
 ## Invocation Description
 
 | Invocation method | Sample code | Description |
 | :--- | :--- | :--- |
-| GE graph mode | [test_geir_inplace_apply_rms_prop](./examples/test_geir_inplace_apply_rms_prop.cpp) | Invokes the operator in GE graph mode. For the operator IR definition, see [operator IR](./op_graph/inplace_apply_rms_prop_proto.h). |
+| GE graph mode | [test_geir_inplace_apply_rms_prop](./examples/test_geir_inplace_apply_rms_prop.cpp) | Builds a GE graph and reads all three updated state tensors. The [operator IR definition](./op_graph/inplace_apply_rms_prop_proto.h) lists its inputs, outputs, and attributes. |
 
-TensorFlow invocation is supported: on Ascend 950PR&950DT products, the TF plugin maps `ApplyRMSProp`/`ResourceApplyRMSProp` to this operator, and the three states `var`, `ms`, and `mom` are updated through its explicit outputs. No ACLNN, PyTorch, ONNX, or fusion rule interface is currently provided.
+On Ascend 950PR&950DT products, TensorFlow callers can use `ApplyRMSProp` or `ResourceApplyRMSProp` to update `var`, `ms`, and `mom`. No ACLNN, PyTorch, ONNX, or fusion rule interface is available.
