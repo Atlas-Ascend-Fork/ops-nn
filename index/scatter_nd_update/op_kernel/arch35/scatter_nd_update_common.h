@@ -91,7 +91,7 @@ __simd_vf__ inline void ComputeUniqueIdNumVf(__ubuf__ OFFSET_T* indicesAddr, __u
     AscendC::Reg::StoreUnAlignPost(uniqueIdCountsAddr, uOut);
 }
 
-template <typename T, typename U, typename OFFSET_T = U>
+template <typename T, typename U, typename OFFSET_T = U, typename STRIDE_T = U>
 class ScatterNdUpdateBase {
 public:
     int64_t indicesFactor_ = 0;
@@ -135,7 +135,7 @@ public:
         updatesGm_.SetGlobalBuffer((__gm__ T*)(updates));
         yGm_.SetGlobalBuffer((__gm__ T*)(y));
 
-        pipe.InitBuffer(strideBuf_, MAX_SHAPE_RANK * sizeof(U));
+        pipe.InitBuffer(strideBuf_, MAX_SHAPE_RANK * sizeof(STRIDE_T));
         pipe.InitBuffer(dataQueue_, DOUBLE_BUFFER, indicesFactor_ * afterAxisFactor_ * sizeof(T));
         pipe.InitBuffer(outOfstBuf_, indicesFactor_ * sizeof(OFFSET_T));
         pipe.InitBuffer(indicesBuf_, indicesFactor_ * indexRankSize_ * sizeof(U));
@@ -172,7 +172,7 @@ public:
     __aicore__ inline void ComputeOutOfset(const LocalTensor<U> indicesLocal, const LocalTensor<OFFSET_T> outOfstLocal,
                                            int32_t indicesLen, int32_t rankSize)
     {
-        LocalTensor<U> strideLocal = strideBuf_.Get<U>();
+        LocalTensor<STRIDE_T> strideLocal = strideBuf_.Get<STRIDE_T>();
 
         __ubuf__ U* indicesLocalPtr = ((__ubuf__ U*)indicesLocal.GetPhyAddr());
         __ubuf__ OFFSET_T* outOfstLocalPtr = (__ubuf__ OFFSET_T*)outOfstLocal.GetPhyAddr();

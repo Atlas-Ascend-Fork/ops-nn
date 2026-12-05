@@ -25,7 +25,7 @@ namespace ScatterNdUpdate {
 using namespace AscendC;
 
 template <typename T, typename U, typename OFFSET_T = U>
-class ScatterNdUpdateSimd : public ScatterNdUpdateBase<T, U, OFFSET_T> {
+class ScatterNdUpdateSimd : public ScatterNdUpdateBase<T, U, OFFSET_T, OFFSET_T> {
 public:
     __aicore__ inline ScatterNdUpdateSimd(const ScatterNdUpdateRegBaseTilingData& tilingData, TPipe& pipe)
         : tilingData_(tilingData), pipe_(pipe){};
