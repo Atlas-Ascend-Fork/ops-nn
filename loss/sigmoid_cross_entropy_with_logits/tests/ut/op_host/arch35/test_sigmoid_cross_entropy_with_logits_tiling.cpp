@@ -128,13 +128,13 @@ static void DoSigmoidCrossEntropyWithLogitsTilingCase(std::initializer_list<int6
     ASSERT_EQ(tiling_key, expectKey);
 }
 
-// FP32: TPL_FP32=3, tilingKey=3
+// FP32: TPL_FP32=3, UINT_DECL 编码为 DECL 值列表序号 2, tilingKey=2
 TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logits_testcase_float32)
 {
     std::initializer_list<int64_t> inputShape = {16, 26, 16, 19};
     auto inputDtype = ge::DT_FLOAT;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 3; // TPL_FP32
+    auto expectKey = 2; // TPL_FP32
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -144,7 +144,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {1024};
     auto inputDtype = ge::DT_FLOAT;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 3; // TPL_FP32
+    auto expectKey = 2; // TPL_FP32
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -154,18 +154,18 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {128, 256};
     auto inputDtype = ge::DT_FLOAT;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 3; // TPL_FP32
+    auto expectKey = 2; // TPL_FP32
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
 
-// FP16: TPL_FP16=1, tilingKey=1
+// FP16: TPL_FP16=1, UINT_DECL 编码为 DECL 值列表序号 0, tilingKey=0
 TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logits_testcase_float16)
 {
     std::initializer_list<int64_t> inputShape = {3761, 4, 44, 4};
     auto inputDtype = ge::DT_FLOAT16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 1; // TPL_FP16
+    auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -175,7 +175,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {2048};
     auto inputDtype = ge::DT_FLOAT16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 1; // TPL_FP16
+    auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -185,18 +185,18 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {32, 64, 128};
     auto inputDtype = ge::DT_FLOAT16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 1; // TPL_FP16
+    auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
 
-// BF16: TPL_BF16=2, tilingKey=2
+// BF16: TPL_BF16=2, UINT_DECL 编码为 DECL 值列表序号 1, tilingKey=1
 TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logits_testcase_bfloat16)
 {
     std::initializer_list<int64_t> inputShape = {7, 2, 7, 8, 10};
     auto inputDtype = ge::DT_BF16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 2; // TPL_BF16
+    auto expectKey = 1; // TPL_BF16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -206,7 +206,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {512};
     auto inputDtype = ge::DT_BF16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 2; // TPL_BF16
+    auto expectKey = 1; // TPL_BF16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -216,7 +216,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {16, 32, 64, 128};
     auto inputDtype = ge::DT_BF16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 2; // TPL_BF16
+    auto expectKey = 1; // TPL_BF16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -227,7 +227,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {1024, 1024};
     auto inputDtype = ge::DT_FLOAT;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 3; // TPL_FP32
+    auto expectKey = 2; // TPL_FP32
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -237,7 +237,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {2048, 2048};
     auto inputDtype = ge::DT_FLOAT16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 1; // TPL_FP16
+    auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -247,7 +247,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {512, 512, 512};
     auto inputDtype = ge::DT_BF16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 2; // TPL_BF16
+    auto expectKey = 1; // TPL_BF16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -258,7 +258,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {8, 8};
     auto inputDtype = ge::DT_FLOAT;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 3; // TPL_FP32
+    auto expectKey = 2; // TPL_FP32
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }
@@ -268,7 +268,7 @@ TEST_F(TestSigmoidCrossEntropyWithLogitsTiling, sigmoid_cross_entropy_with_logit
     std::initializer_list<int64_t> inputShape = {4, 4};
     auto inputDtype = ge::DT_FLOAT16;
     auto inputFormat = ge::FORMAT_ND;
-    auto expectKey = 1; // TPL_FP16
+    auto expectKey = 0; // TPL_FP16
     std::string expectStr = "";
     DoSigmoidCrossEntropyWithLogitsTilingCase(inputShape, inputDtype, inputFormat, expectKey, expectStr);
 }

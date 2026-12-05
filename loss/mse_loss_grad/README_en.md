@@ -99,4 +99,4 @@ English | [简体中文](./README.md)
 
 | Invocation method | Sample code | Description |
 | --- | --- | --- |
-| GE graph mode | - | Invokes the mse_loss_grad operator by constructing a graph through the [operator IR](./op_graph/mse_loss_grad_proto.h) (REG_OP(MseLossGrad)). |
+| GE graph mode | [test_geir_mse_loss_grad.cpp](examples/test_geir_mse_loss_grad.cpp) | Invokes the mse_loss_grad operator by constructing a graph through the [operator IR](./op_graph/mse_loss_grad_proto.h) (REG_OP(MseLossGrad)). |

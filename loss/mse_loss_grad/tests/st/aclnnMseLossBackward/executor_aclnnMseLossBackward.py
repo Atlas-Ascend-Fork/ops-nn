@@ -9,16 +9,13 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
-import torch
-import torch.nn
-import functools
 from atk.configs.dataset_config import InputDataset
-from atk.configs.results_config import TaskResult
 from atk.tasks.api_execute import register
 from atk.tasks.api_execute.base_api import BaseApi
-from atk.tasks.dataset.base_dataset import OpsDataset
 from atk.common.log import Logger
+
 logging = Logger().get_logger()
+
 
 @register("ascend_aclnn_mse_loss_backward")
 class AclnnMseLossBackwardApi(BaseApi):
@@ -28,14 +25,12 @@ class AclnnMseLossBackwardApi(BaseApi):
         target_tensor = input_data.kwargs["target"]
         reduction = input_data.kwargs["reduction"]  # 输入类型为 int
 
-        reductions = ['none', 'mean', 'sum']
+        reductions = ["none", "mean", "sum"]
         reduction = reductions[reduction]
-
 
         output = gradOutput_tensor * (self_tensor - target_tensor) * 2
 
-        if reduction == 'mean':
+        if reduction == "mean":
             output = output / self_tensor.numel()
 
         return output
-

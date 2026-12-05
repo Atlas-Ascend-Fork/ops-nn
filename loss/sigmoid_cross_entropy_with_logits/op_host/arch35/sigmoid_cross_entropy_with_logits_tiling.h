@@ -30,7 +30,7 @@ struct SigmoidCrossEntropyWithLogitsCompileInfo {
 
 class SigmoidCrossEntropyWithLogitsTiling {
 public:
-    explicit SigmoidCrossEntropyWithLogitsTiling(gert::TilingContext* context) : tilingContext_(context){};
+    explicit SigmoidCrossEntropyWithLogitsTiling(gert::TilingContext* context) : tilingContext_(context) {};
 
     ge::graphStatus RunTiling();
 

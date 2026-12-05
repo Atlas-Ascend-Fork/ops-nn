@@ -158,9 +158,11 @@ static const aclTensor* BroadcastTensor(const aclTensor* self, const op::Shape b
     // 如果self的shape与broadcast的不一致，进行BroadcastTo
     if (self->GetViewShape() != broadcastShape) {
         auto broadcastShapeIntArray = GetBroadcastShapeLossBackward(broadcastShape, executor);
-        if (broadcastShapeIntArray != nullptr) {
-            return l0op::BroadcastTo(self, broadcastShapeIntArray, executor);
+        if (broadcastShapeIntArray == nullptr) {
+            OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "Alloc broadcast shape int array failed.");
+            return nullptr;
         }
+        return l0op::BroadcastTo(self, broadcastShapeIntArray, executor);
     }
     return self;
 }

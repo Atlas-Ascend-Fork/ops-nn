@@ -301,6 +301,10 @@ ge::graphStatus BinaryCrossEntropyTiling::RunTiling(const BinaryCrossEntropyComp
 
 ge::graphStatus Tiling4BinaryCrossEntropy(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        OP_LOGE("TilingForBinaryCrossEntropy", "Tiling context is nullptr");
+        return ge::GRAPH_FAILED;
+    }
     auto compileInfo = static_cast<const BinaryCrossEntropyCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     BinaryCrossEntropyTiling baseOpTiling(context);
