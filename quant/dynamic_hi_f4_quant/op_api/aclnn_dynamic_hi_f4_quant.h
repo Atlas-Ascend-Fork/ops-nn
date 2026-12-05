@@ -26,7 +26,7 @@ extern "C" {
  *
  * @param [in] x: npu device侧的aclTensor，数据类型支持FLOAT16、BFLOAT16，数据格式支持ND。
  * @param [in] axis: Host侧整型，指定量化轴。
- * @param [in] scale_alg: Host侧整型，指定scale的计算算法。
+ * @param [in] scaleAlg: Host侧整型，指定scale的计算算法。
  * @param [out] y: npu device侧的aclTensor，数据类型为HIFLOAT4，shape与x一致，数据格式支持ND。
  * @param [out] scale: npu device侧的aclTensor，数据类型为HIFLOAT4_SCALE，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
