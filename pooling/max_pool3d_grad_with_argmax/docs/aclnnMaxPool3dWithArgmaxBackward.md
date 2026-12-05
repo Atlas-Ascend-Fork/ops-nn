@@ -390,29 +390,29 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
-  std::vector<int64_t> gradOutShape = {1, 1, 1, 1, 1};
+  std::vector<int64_t> gradOutputShape = {1, 1, 1, 1, 1};
   std::vector<int64_t> selfShape = {1, 1, 2, 2, 2};
   std::vector<int64_t> indicesShape = {1, 1, 1, 1, 1};
-  std::vector<int64_t> gradInShape = {1, 1, 2, 2, 2};
+  std::vector<int64_t> gradInputShape = {1, 1, 2, 2, 2};
   std::vector<int64_t> kernelSizeData = {2, 2, 2};
   std::vector<int64_t> strideData = {2, 2, 2};
   std::vector<int64_t> paddingData = {0, 0, 0};
   std::vector<int64_t> dilationData = {1, 1, 1};
-  void* gradOutDeviceAddr = nullptr;
+  void* gradOutputDeviceAddr = nullptr;
   void* selfDeviceAddr = nullptr;
   void* indicesDeviceAddr = nullptr;
-  void* gradInDeviceAddr = nullptr;
-  aclTensor* gradOut = nullptr;
+  void* gradInputDeviceAddr = nullptr;
+  aclTensor* gradOutput = nullptr;
   aclTensor* self = nullptr;
   aclTensor* indices = nullptr;
-  aclTensor* gradIn = nullptr;
-  std::vector<float> gradOutHostData = {0.4757};
+  aclTensor* gradInput = nullptr;
+  std::vector<float> gradOutputHostData = {0.4757};
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847, 1.7510, 0.9954};
   std::vector<int32_t> indicesHostData = {6};
-  std::vector<float> gradInHostData = {0, 0, 0, 0, 0, 0, 0, 0};
+  std::vector<float> gradInputHostData = {0, 0, 0, 0, 0, 0, 0, 0};
 
-  // 创建gradOut aclTensor
-  ret = CreateAclTensor(gradOutHostData, gradOutShape, &gradOutDeviceAddr, aclDataType::ACL_FLOAT, &gradOut);
+  // 创建gradOutput aclTensor
+  ret = CreateAclTensor(gradOutputHostData, gradOutputShape, &gradOutputDeviceAddr, aclDataType::ACL_FLOAT, &gradOutput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
@@ -420,15 +420,15 @@ int main() {
   // 创建indices aclTensor
   ret = CreateAclTensor(indicesHostData, indicesShape, &indicesDeviceAddr, aclDataType::ACL_INT32, &indices);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
-  // 创建gradIn aclTensor
-  ret = CreateAclTensor(gradInHostData, gradInShape, &gradInDeviceAddr, aclDataType::ACL_FLOAT, &gradIn);
+  // 创建gradInput aclTensor
+  ret = CreateAclTensor(gradInputHostData, gradInputShape, &gradInputDeviceAddr, aclDataType::ACL_FLOAT, &gradInput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // 创建输入数组
-  aclIntArray* kernelSize = aclCreateIntArray(kernelSizeData.data(), 3);
-  aclIntArray* stride = aclCreateIntArray(strideData.data(), 3);
-  aclIntArray* padding = aclCreateIntArray(paddingData.data(), 3);
-  aclIntArray* dilation = aclCreateIntArray(dilationData.data(), 3);
+  aclIntArray* kernelSize = aclCreateIntArray(kernelSizeData.data(), kernelSizeData.size());
+  aclIntArray* stride = aclCreateIntArray(strideData.data(), strideData.size());
+  aclIntArray* padding = aclCreateIntArray(paddingData.data(), paddingData.size());
+  aclIntArray* dilation = aclCreateIntArray(dilationData.data(), dilationData.size());
   const bool ceilMode = false;
 
   uint64_t workspaceSize = 0;
@@ -437,7 +437,7 @@ int main() {
   // aclnnMaxPool3dWithArgmaxBackward接口调用示例
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   // 调用aclnnMaxPool3dWithArgmaxBackwardGetWorkspaceSize第一段接口
-  ret = aclnnMaxPool3dWithArgmaxBackwardGetWorkspaceSize(gradOut, self, indices, kernelSize, stride, padding, dilation, ceilMode, gradIn, &workspaceSize, &executor);
+  ret = aclnnMaxPool3dWithArgmaxBackwardGetWorkspaceSize(gradOutput, self, indices, kernelSize, stride, padding, dilation, ceilMode, gradInput, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnMaxPool3dWithArgmaxBackwardGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);
   // 根据第一段接口计算出的workspaceSize申请device内存
   void* workspaceAddr = nullptr;
@@ -454,26 +454,30 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
   // 5. 获取输出的值，将Device侧内存上的结果拷贝至Host侧，需要根据具体API的接口定义修改
-  auto size = GetShapeSize(gradInShape);
+  auto size = GetShapeSize(gradInputShape);
   std::vector<float> resultData(size, 0);
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), gradInDeviceAddr,
+  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), gradInputDeviceAddr,
                     size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
-  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy gradIn result from device to host failed. ERROR: %d\n", ret); return ret);
+  CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy gradInput result from device to host failed. ERROR: %d\n", ret); return ret);
   for (int64_t i = 0; i < size; i++) {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
-  aclDestroyTensor(gradOut);
+  // 6. 释放aclTensor和aclIntArray，需要根据具体API的接口定义修改
+  aclDestroyTensor(gradOutput);
   aclDestroyTensor(self);
   aclDestroyTensor(indices);
-  aclDestroyTensor(gradIn);
+  aclDestroyTensor(gradInput);
+  aclDestroyIntArray(kernelSize);
+  aclDestroyIntArray(stride);
+  aclDestroyIntArray(padding);
+  aclDestroyIntArray(dilation);
 
   // 7. 释放device资源，需要根据具体API的接口定义修改
-  aclrtFree(gradOutDeviceAddr);
+  aclrtFree(gradOutputDeviceAddr);
   aclrtFree(selfDeviceAddr);
   aclrtFree(indicesDeviceAddr);
-  aclrtFree(gradInDeviceAddr);
+  aclrtFree(gradInputDeviceAddr);
   if (workspaceSize > 0) {
     aclrtFree(workspaceAddr);
   }

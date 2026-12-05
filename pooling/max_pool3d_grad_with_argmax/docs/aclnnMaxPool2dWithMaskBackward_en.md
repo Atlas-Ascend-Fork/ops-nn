@@ -222,7 +222,7 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
       <td>The data format of gradOutput, self, indices, or gradInput is not supported.</td>
     </tr>
     <tr>
-      <td>The shape of gradOutput is inconsistent with that of indices, and the shape of self is inconsistent with that of gradInput.</td>
+      <td>The shape of gradOutput is inconsistent with that of the forward output out, the shape of indices is inconsistent with that of the forward output indices, or the shape of self is inconsistent with that of gradInput.</td>
     </tr>
     <tr>
       <td>The length of kernelSize is not 1 or 2.</td>
@@ -430,7 +430,7 @@ int main() {
   aclOpExecutor* executor;
 
   // Example of calling the aclnnMaxPool2dWithMaskBackward API.
-  // 3. Call the CANN operator library API. Replace it with the actual API name.
+  // 3. Call the CANN operator library API.
   // Call the first-phase API of aclnnMaxPool2dWithMaskBackward.
   ret = aclnnMaxPool2dWithMaskBackwardGetWorkspaceSize(gradOut, self, indices, kernelSize, stride, padding, dilation, ceilMode, gradIn, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnMaxPool2dWithMaskBackwardGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);

@@ -176,7 +176,7 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGrad(
       <td>location</td>
       <td>输入</td>
       <td>采样点位置tensor，存储每个采样点的坐标位置。对应公式中的`location`。</td>
-      <td>shape为(bs, num_queries, num_heads, num_levels, num_points, 2)，其中：<ul><li>num_queries为查询的数量。</li><li>num_points为采样点的数量。</li><li>2分别代表y、x。</li></ul></td>
+      <td>shape为(bs, num_queries, num_heads, num_levels, num_points, 2)，其中：<ul><li>num_queries为查询的数量。</li><li>num_points为采样点的数量。</li><li>2分别代表x、y。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>6</td>
@@ -440,7 +440,7 @@ int main() {
     aclTensor* gradAttnWeight = nullptr;
     std::vector<float> valueHostData = {1, 1, 1, 1, 1, 1, 1, 1};
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> gradValueHostData = {0, 0, 0, 0, 0, 0, 0, 0};
     std::vector<float> gradLocationHostData(GetShapeSize(gradLocationShape), 0);
     std::vector<float> gradAttnWeightHostData(GetShapeSize(gradAttnWeightShape), 0);
@@ -486,7 +486,7 @@ int main() {
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // 调用aclnnMultiScaleDeformableAttentionGrad第二段接口
     ret = aclnnMultiScaleDeformableAttentionGrad(workspaceAddr, workspaceSize, executor, stream);

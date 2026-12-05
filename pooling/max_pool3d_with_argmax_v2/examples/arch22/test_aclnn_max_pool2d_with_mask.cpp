@@ -99,7 +99,7 @@ int main()
     std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847,
                                        1.7510, 0.9954,  0.1842,  0.8392,  0.4835,  0.9213};
     std::vector<float> outHostData = {0, 0};
-    std::vector<int8_t> indicesHostData(256, 0);
+    std::vector<int8_t> indicesHostData(GetShapeSize(indicesShape), 0);
 
     // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

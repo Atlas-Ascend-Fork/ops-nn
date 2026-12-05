@@ -12,7 +12,7 @@
 ## 功能说明
 
 - 接口功能：将输入x先乘以scale，再把mask为true的位置置为-inf，最后沿最后一维做softmax。mask为false的位置保留缩放后的值。
-- 实现说明：公式中mask为true时置为$-\infty$，实际实现填充的是对应计算精度下的数据类型最小值（dtype min），而非IEEE $-inf$。具体取值与计算路径一致：FLOAT16路径使用`float16`最小值（对应位型`0xFBFF`），FLOAT与BFLOAT16路径在float32上计算时使用`float32`最小值（对应位型`0xFF7FFFFF`）。该取值经softmax的`exp`后同样趋近于0，与置为$-\infty$在数值效果上等价。
+- 实现说明：公式中mask为true时置为$-\infty$，实际实现填充的是对应计算精度下的数据类型最小值（dtype min），而非IEEE $-inf$。具体取值与计算路径一致：FLOAT16路径使用`float16`最小值（对应位型`0xFBFF`），FLOAT与BFLOAT16路径在float32上计算时使用`float32`最小值（对应位型`0xFF7FFFFF`）。该取值经softmax的`exp`后趋近于0；当某一行存在未被mask的位置时，与置为$-\infty$在数值效果上等价。
 - 计算公式：
 
   $$
@@ -248,7 +248,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```c++
+```Cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -281,7 +281,7 @@ void PrintOutResult(std::vector<int64_t> &shape, void** deviceAddr) {
                          *deviceAddr, size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
   for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("mean result[%ld] is: %f\n", i, resultData[i]);
+    LOG_PRINT("softmax result[%ld] is: %f\n", i, resultData[i]);
   }
 }
 
@@ -352,7 +352,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // attr
-  float scale = 1.0f;
+  double scale = 1.0;
   bool fixedTriuMask = false;
 
   uint64_t workspaceSize = 0;
@@ -389,11 +389,6 @@ int main() {
 
   // 5.获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
   PrintOutResult(yShape, &yDeviceAddr);
-
-  auto size = GetShapeSize(yShape);
-  std::vector<float> resultData(size, 0);
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
-                    size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
 
   // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
   aclDestroyTensor(x);

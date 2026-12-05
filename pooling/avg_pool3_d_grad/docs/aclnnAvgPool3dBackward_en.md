@@ -125,7 +125,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>kernelSize</td>
       <td>Input</td>
-      <td>Pooling window size, corresponding to k in the formula.</td>
+      <td>Pooling window size, corresponding to kernel_size in the formula.</td>
       <td>The length is 1 (KD = KH = KW) or 3 (KD, KH, KW), and values must be greater than 0.</td>
       <td>INT64</td>
       <td>-</td>
@@ -135,7 +135,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>stride</td>
       <td>Input</td>
-      <td>Stride of the pooling operation, that is, strides in the formula.</td>
+      <td>Stride of the pooling operation, that is, stride in the formula.</td>
       <td>Length of 0 (the value is the same as kernelSize), 1 (SD = SH = SW), or 3 (SD, SH, SW). The value must be greater than 0.</td>
       <td>INT64</td>
       <td>-</td>
@@ -145,7 +145,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>padding</td>
       <td>Input</td>
-      <td>Number of zero-padding layers in the D, H, and W directions of the input, that is, paddings in the formula.</td>
+      <td>Number of zero-padding layers in the D, H, and W directions of the input, that is, padding in the formula.</td>
       <td>Length 1 (PD = PH = PW) or 3 (PD, PH, PW), with values in the range [0, kernelSize/2].</td>
       <td>INT64</td>
       <td>-</td>
@@ -411,7 +411,7 @@ int main() {
   ret = CreateAclTensor(gradOutputHostData, gradOutputShape, &gradOutputDeviceAddr, aclDataType::ACL_FLOAT, &gradOutput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // Create the selfshape aclTensor.
+  // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfAddr, aclDataType::ACL_FLOAT,
   &selfInput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
@@ -429,7 +429,7 @@ int main() {
   // Create the paddings aclIntArray.
   aclIntArray *padding = aclCreateIntArray(paddingDims.data(), 3);
 
-  // 3. Call the CANN operator library API, which needs to be replaced with the specific API name.
+  // 3. Call the CANN operator library API.
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // Call the first-phase API of aclnnAvgPool3dBackward.
@@ -469,7 +469,7 @@ int main() {
     LOG_PRINT("out result[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. Release aclTensor and aclScalar. Modify this part based on the specific API definition.
+  // 6. Release aclTensor and aclIntArray. Modify this part based on the specific API definition.
   aclDestroyTensor(gradOutput);
   aclDestroyTensor(selfInput);
   aclDestroyTensor(output);

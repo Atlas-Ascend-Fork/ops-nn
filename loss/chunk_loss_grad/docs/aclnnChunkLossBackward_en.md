@@ -363,7 +363,7 @@ aclnnStatus aclnnChunkLossBackward(
 - N, H, and V are positive integers and do not exceed 2147483647. N×H and V×H do not exceed ⌊(2^63−1)/4⌋.
 - Non-ignored labels must satisfy 0 ≤ labels[i] < V.
 - `alpha` is the reciprocal of the forward loss normalization denominator. It must be a finite positive number and must not exceed the maximum finite value of FLOAT32. It must still be greater than 0 after conversion to FLOAT32. When calling across chunks, the same global `alpha` is shared, and the caller accumulates the outputs of each call.
-- `softmaxMax` and `softmaxSum` must be finite positive values.
+- `softmaxMax` must be a finite value, and `softmaxSum` must be a finite positive value.
 - The shape of `gradOutput` is [1]. Positive, negative, or zero values are supported.
 - Deterministic computation:
 

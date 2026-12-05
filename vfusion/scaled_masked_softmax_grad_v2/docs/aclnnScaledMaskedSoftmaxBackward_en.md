@@ -17,7 +17,7 @@
 - Formula:
 
   $$
-  out = gradOutput \cdot output - sum(gradOutput \cdot output)\cdot output \\
+  out = gradOutput \cdot y - sum(gradOutput \cdot y)\cdot y \\
   out = \begin{cases}
   out * scale, &\text { mask is 0 } \\
   0, &\text { mask is 1 }
@@ -243,7 +243,7 @@ aclnnStatus aclnnScaledMaskedSoftmaxBackward(
 
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-```c++
+```Cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -353,7 +353,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // attr
-  double scale = 1.0f;
+  double scale = 1.0;
   bool fixTriuMask = false;
 
   uint64_t workspaceSize = 0;
@@ -390,11 +390,6 @@ int main() {
 
   // 5. Obtain the output value and copy the result on device memory to host memory. Modify it based on the specific API definition.
   PrintOutResult(outShape, &outDeviceAddr);
-
-  auto size = GetShapeSize(outShape);
-  std::vector<float> resultData(size, 0);
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
-                    size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
 
   // 6. Release aclTensor and aclScalar. Modify it based on the specific API definition.
   aclDestroyTensor(gradOutput);

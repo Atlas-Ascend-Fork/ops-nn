@@ -50,8 +50,10 @@
   then the shape of D_{out} needs to be reduced by 1. The same applies to H_{out} and W_{out}.
 
   $$
-  out(N_i,C_i,d,h,w)=\frac{1}{kD*kH*kW}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d+k,stride[1]*h+m,stride[2]*w+n)
+  out(N_i,C_i,d,h,w)=\frac{1}{D}\sum_{k=0}^{kD-1}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,stride[0]*d-padding[0]+k,stride[1]*h-padding[1]+m,stride[2]*w-padding[2]+n)
   $$
+
+  where $D$ is the number of elements involved in the average calculation: when countIncludePad is true, $D$ is the number of elements in the pooling window that overlap the padded input (that is, $kD*kH*kW$ when ceilMode is false); when countIncludePad is false, $D$ is the number of valid elements in the pooling window that are not padded; when divisorOverride is not 0, $D$ is divisorOverride.
 
 ## Function Prototype
 
@@ -310,6 +312,7 @@ aclnnStatus aclnnAvgPool3d(
 The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
+// This example demonstrates calling aclnnAvgPool3dGetWorkspaceSize and aclnnAvgPool3d to perform 3D average pooling.
 #include <cstdio>
 #include <iostream>
 #include <memory>
@@ -408,8 +411,8 @@ int aclnnAvgPool3dTest(int32_t deviceId, aclrtStream& stream) {
   aclTensor* self = nullptr;
   aclTensor* out = nullptr;
 
-  std::vector<float> selfHostData(1024, 2);
-  std::vector<float> outHostData(16, 0);
+  std::vector<float> selfHostData(GetShapeSize(selfShape), 2);
+  std::vector<float> outHostData(GetShapeSize(outShape), 0);
 
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
@@ -419,14 +422,17 @@ int aclnnAvgPool3dTest(int32_t deviceId, aclrtStream& stream) {
 
   // Create the kernel aclIntArray.
   aclIntArray *kernelSize = aclCreateIntArray(kernelDims.data(), 3);
+  std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray *)> kernelSizePtr(kernelSize, aclDestroyIntArray);
   CHECK_FREE_RET(kernelSize != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // Create the stride aclIntArray.
   aclIntArray *stride = aclCreateIntArray(strideDims.data(), 3);
+  std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray *)> stridePtr(stride, aclDestroyIntArray);
   CHECK_FREE_RET(stride != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // Create the padding aclIntArray.
   aclIntArray *padding = aclCreateIntArray(paddingDims.data(), 3);
+  std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray *)> paddingPtr(padding, aclDestroyIntArray);
   CHECK_FREE_RET(padding != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
   // Create the out aclTensor.

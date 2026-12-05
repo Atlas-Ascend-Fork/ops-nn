@@ -130,7 +130,7 @@ int main()
     aclOpExecutor* executor;
 
     // aclnnMaxPool2dWithMaskBackward接口调用示例
-    // 3. 调用CANN算子库API，需要修改为具体的API名称
+    // 3. 调用CANN算子库API
     // 调用aclnnMaxPool2dWithMaskBackward第一段接口
     ret = aclnnMaxPool2dWithMaskBackwardGetWorkspaceSize(gradOut, self, indices, kernelSize, stride, padding, dilation,
                                                          ceilMode, gradIn, &workspaceSize, &executor);

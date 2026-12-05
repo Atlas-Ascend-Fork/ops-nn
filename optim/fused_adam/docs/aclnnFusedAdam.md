@@ -166,7 +166,7 @@ aclnnStatus aclnnFusedAdam(
         <td>maxExpAvgSqsRef（aclTensorList*）</td>
         <td>输入/输出</td>
         <td><ul><li>不支持空Tensor。</li><li>保存最大二阶矩列表，与更新后的expAvgSqsRef比较后取最大值输出。</li></ul></td>
-        <td>此参数在amsgrad参数为true时必选，在amsgrad参数为false时可选。</td>
+        <td>maxExpAvgSqsRef为aclTensorList类型，不支持传入空指针（nullptr）。amsgrad参数为false时该参数不参与计算，但仍须传入有效列表。</td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -383,7 +383,7 @@ aclnnStatus aclnnFusedAdam(
 
 - stateSteps类型为tensorList，支持INT64、FLOAT32，其tensor个数必须和paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致；amsgrad为true时，maxExpAvgSqsRef也必须与这些tensorList的tensor个数一致。每个stateSteps tensor元素个数至少为1，如果元素个数大于1则取第0个元素的值作为stateSteps的值。
 
-- amsgrad为false时，maxExpAvgSqsRef可为空；amsgrad为true时，maxExpAvgSqsRef必选，其tensor数量，每个tensor的shape和dtype必须与paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致。
+- maxExpAvgSqsRef为aclTensorList类型，不支持传入空指针（nullptr）或空列表。amsgrad为false时，该参数不参与计算，但仍须传入有效列表；amsgrad为true时，该参数必选。两种情况下，其tensor数量、每个tensor的shape和dtype均必须与paramsRef、gradsRef、expAvgsRef、expAvgSqsRef一致。
 
 - 确定性计算：
   - aclnnFusedAdam默认确定性实现。

@@ -15,7 +15,7 @@
 - 计算公式：
 
   $$
-  out = gradOutput \cdot output - sum(gradOutput \cdot output)\cdot output \\
+  out = gradOutput \cdot y - sum(gradOutput \cdot y)\cdot y \\
   out = \begin{cases}
   out * scale, &\text { mask is 0 } \\
   0, &\text { mask is 1 }
@@ -241,7 +241,7 @@ aclnnStatus aclnnScaledMaskedSoftmaxBackward(
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
-```c++
+```Cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -351,7 +351,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // attr
-  double scale = 1.0f;
+  double scale = 1.0;
   bool fixTriuMask = false;
 
   uint64_t workspaceSize = 0;
@@ -388,11 +388,6 @@ int main() {
 
   // 5.获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
   PrintOutResult(outShape, &outDeviceAddr);
-
-  auto size = GetShapeSize(outShape);
-  std::vector<float> resultData(size, 0);
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), outDeviceAddr,
-                    size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
 
   // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
   aclDestroyTensor(gradOutput);

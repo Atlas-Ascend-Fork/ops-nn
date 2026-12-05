@@ -193,7 +193,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">step (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">t in the formula, the number of iterations, greater than 0.</td>
+      <td class="tg-0pky">The number of iterations. t in the formula equals step + 1. The value must be greater than 0.</td>
       <td class="tg-0pky">shape must be [1].</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">ND</td>
@@ -508,12 +508,12 @@ std::vector<float> inputmapMHostData(256);
 std::vector<float> inputmapVHostData(256);
 std::vector<float> inputabsmaxMHostData = {5};
 std::vector<float> inputabsmaxVHostData = {3};
-std::vector<int64_t> inputstepHostData(1);
+std::vector<int64_t> inputstepHostData = {1};
 
-const double lr = 0.1;
+const double lr = 1e-3;
 const double beta1 = 0.9;
 const double beta2 = 0.999;
-const double weightDecay = 0.1;
+const double weightDecay = 0.999;
 const double eps = 1e-8;
 const double gnormScale = 0.999;
 const int64_t blockSize = 256;

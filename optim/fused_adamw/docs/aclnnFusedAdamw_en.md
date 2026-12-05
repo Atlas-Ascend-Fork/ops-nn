@@ -156,7 +156,7 @@ aclnnStatus aclnnFusedAdamw(
         <td>maxExpAvgSqsRef (aclTensorList*)</td>
         <td>Input/Output</td>
         <td><ul><li>Does not support null Tensor.</li><li>Stores the list of maximum second moments and outputs the maximum value after comparing it with the updated expAvgSqsRef.</li></ul></td>
-        <td>This parameter is required when amsgrad is true and optional when amsgrad is false.</td>
+        <td>maxExpAvgSqsRef is of the aclTensorList type and cannot be a null pointer. When the amsgrad parameter is false, this parameter is not involved in the computation, but a valid list must still be passed.</td>
         <td>Consistent with the "paramsRef" parameter.</td>
         <td>ND</td>
         <td>Consistent with the "paramsRef" parameter.</td>
@@ -367,7 +367,7 @@ aclnnStatus aclnnFusedAdamw(
 - The data types of paramsRef, grads, expAvgsRef, expAvgSqsRef, and maxExpAvgSqsRef in the input tensors must be the same. The supported data types are FLOAT16, BFLOAT16, and FLOAT32.
 - The shapes at corresponding positions of paramsRef, grads, expAvgsRef, expAvgSqsRef, and maxExpAvgSqsRef in the input tensors must be the same.
 - stateSteps supports INT64 and FLOAT32, and each Tensor contains 1 element.
-- When amsgrad is false, maxExpAvgSqsRef can be null; when amsgrad is true, maxExpAvgSqsRef is required and its shape must be the same as that of paramsRef.
+- maxExpAvgSqsRef is of the aclTensorList type and cannot be a null pointer or an empty list. When amsgrad is false, this parameter is not involved in the computation, but a valid list must still be passed. When amsgrad is true, this parameter is required. Regardless of the value of amsgrad, the number of tensors and the shape and dtype of each tensor must be consistent with those of paramsRef.
 - Deterministic computation:
   - aclnnFusedAdamw defaults to a deterministic implementation.
 

@@ -299,7 +299,7 @@ aclnnStatus aclnnSmoothL1LossGetWorkspaceSize(const aclTensor* self, const aclTe
     auto smoothL1LossResult = l0op::SmoothL1Loss(selfpost, targetpost, GetReductionStr(reduction), beta,
                                                  uniqueExecutor.get());
     OP_CHECK(smoothL1LossResult != nullptr,
-             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The reslut with SmoothL1Loss return nullptr."),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The result with SmoothL1Loss return nullptr."),
              return ACLNN_ERR_INNER_NULLPTR);
     const aclTensor* smoothL1LossResultWithTrans = nullptr;
     if ((smoothL1LossResult->GetStorageShape().GetDimNum() == NC1HWC0_DIM &&
@@ -323,7 +323,7 @@ aclnnStatus aclnnSmoothL1LossGetWorkspaceSize(const aclTensor* self, const aclTe
     // 固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
     auto viewCopyResult = l0op::ViewCopy(smoothL1LossResultCast, result, uniqueExecutor.get());
     OP_CHECK(viewCopyResult != nullptr,
-             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The reslut with ViewCopy return nullptr."),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "The result with ViewCopy return nullptr."),
              return ACLNN_ERR_INNER_NULLPTR);
 
     // 固定写法，获取计算过程中需要使用的workspace大小

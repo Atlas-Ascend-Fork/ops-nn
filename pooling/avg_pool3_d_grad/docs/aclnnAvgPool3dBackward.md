@@ -123,7 +123,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>kernelSize</td>
       <td>输入</td>
-      <td>池化窗口大小，公式中的k。</td>
+      <td>池化窗口大小，公式中的kernel_size。</td>
       <td>长度为1(KD = KH = KW)或3(KD, KH, KW)，数值必须大于0。</td>
       <td>INT64</td>
       <td>-</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>stride</td>
       <td>输入</td>
-      <td>池化操作的步长，公式中的strides。</td>
+      <td>池化操作的步长，公式中的stride。</td>
       <td>长度为0（数值与kernelSize数值保持一致）或者1(SD = SH = SW)或者3(SD, SH, SW)，数值必须大于0。</td>
       <td>INT64</td>
       <td>-</td>
@@ -143,7 +143,7 @@ aclnnStatus aclnnAvgPool3dBackward(
     <tr>
       <td>padding</td>
       <td>输入</td>
-      <td>在输入的D、H、W方向上padding补0的层数，公式中的paddings。</td>
+      <td>在输入的D、H、W方向上padding补0的层数，公式中的padding。</td>
       <td>长度为1(PD = PH = PW)或3(PD, PH, PW)，数值在[0, kernelSize/2]的范围内。</td>
       <td>INT64</td>
       <td>-</td>
@@ -409,7 +409,7 @@ int main() {
   ret = CreateAclTensor(gradOutputHostData, gradOutputShape, &gradOutputDeviceAddr, aclDataType::ACL_FLOAT, &gradOutput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-  // 创建selfshape aclTensor
+  // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfAddr, aclDataType::ACL_FLOAT,
   &selfInput);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
@@ -427,7 +427,7 @@ int main() {
   // 创建paddings aclIntArray
   aclIntArray *padding = aclCreateIntArray(paddingDims.data(), 3);
 
-  // 3. 调用CANN算子库API，需要修改为具体的API名称
+  // 3. 调用CANN算子库API
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor;
   // 调用aclnnAvgPool3dBackward第一段接口
@@ -467,7 +467,7 @@ int main() {
     LOG_PRINT("out result[%ld] is: %f\n", i, outData[i]);
   }
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+  // 6. 释放aclTensor和aclIntArray，需要根据具体API的接口定义修改
   aclDestroyTensor(gradOutput);
   aclDestroyTensor(selfInput);
   aclDestroyTensor(output);

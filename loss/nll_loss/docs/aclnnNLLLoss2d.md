@@ -152,7 +152,7 @@ aclnnStatus aclnnNLLLoss2d(
         <td>out（aclTensor*）</td>
         <td>输出</td>
       <td>公式中的out。</td>
-      <td><ul><li>当reduction为0（none）时，shape与target的shape相同，否则为(1,)。</li><li>数据类型与self保持一致。</li><li>支持非连续Tensor，计算结果经ViewCopy回写。</li></ul></td>
+      <td><ul><li>当reduction为0（none）时，shape与target的shape相同，否则为(1,)。</li><li>数据类型需为可由self的数据类型转换得到的类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）；与self不一致时，计算结果会转换为该输出的数据类型。</li><li>支持非连续Tensor，计算结果经ViewCopy回写。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -162,7 +162,7 @@ aclnnStatus aclnnNLLLoss2d(
       <td>totalWeightOut（aclTensor*）</td>
       <td>输出</td>
       <td>公式中的totalWeight。</td>
-      <td><ul><li>在reduction为非0（非none）下输出值有效，shape为(1,)；reduction为none时取值无效。</li><li>数据类型与self保持一致。</li><li>支持非连续Tensor，计算结果经ViewCopy回写。</li></ul></td>
+      <td><ul><li>在reduction为非0（非none）下输出值有效，shape为(1,)；reduction为none时取值无效。</li><li>数据类型需为可由self的数据类型转换得到的类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）；与self不一致时，计算结果会转换为该输出的数据类型。</li><li>支持非连续Tensor，计算结果经ViewCopy回写。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>-</td>
@@ -220,7 +220,7 @@ aclnnStatus aclnnNLLLoss2d(
       <td>self、target、weight的数据类型或数据格式不在支持的范围之内。</td>
       </tr>
       <tr>
-      <td>self、weight的数据类型不一致；或out、totalWeightOut的数据类型与self不一致。</td>
+      <td>self、weight的数据类型不一致；或out、totalWeightOut的数据类型无法由self的数据类型转换得到。</td>
       </tr>
        <tr>
       <td>self、target、weight、out、totalWeightOut的shape和format不正确。</td>

@@ -134,18 +134,18 @@ int main()
     std::vector<float> inputmapVHostData(256);
     std::vector<float> inputabsmaxMHostData = {5};
     std::vector<float> inputabsmaxVHostData = {3};
-    std::vector<int64_t> inputstepHostData(1);
+    std::vector<int64_t> inputstepHostData = {1};
 
-    const float lr = 0.1;
-    const float beta1 = 0.1;
-    const float beta2 = 0.1;
-    const float weightDecay = 0.1;
-    const float eps = 0.01;
-    const float gnormScale = 0.1;
+    const double lr = 1e-3;
+    const double beta1 = 0.9;
+    const double beta2 = 0.999;
+    const double weightDecay = 0.999;
+    const double eps = 1e-8;
+    const double gnormScale = 0.999;
     const int64_t blockSize = 256;
-    char* quantModeOptional = "BLOCKWISE";
+    char quantModeOptional[] = "BLOCKWISE";
 
-    // 创建gradOutput aclTensor
+    // 创建varRef aclTensor
     ret = CreateAclTensor(inputVarHostData, VarRefShape, &VarRefDeviceAddr, aclDataType::ACL_FLOAT, &varRef);
     CHECK_RET(ret == ACL_SUCCESS, return FAILED);
 
@@ -175,7 +175,7 @@ int main()
     ret = CreateAclTensor(inputstepHostData, stepShape, &stepDeviceAddr, aclDataType::ACL_INT64, &step);
     CHECK_RET(ret == ACL_SUCCESS, return FAILED);
 
-    // 3. 调用CANN算子库API，需要修改为具体的API
+    // 3. 调用CANN算子库API执行计算
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // 调用aclnnApplyAdamWQuantGetWorkspaceSize第一段接口
@@ -206,7 +206,7 @@ int main()
     for (int64_t i = 0; i < size; i++) {
         LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
-    // 6. 释放aclTensor，需要根据具体API的接口定义修改
+    // 6. 释放aclTensor
     aclDestroyTensor(varRef);
     aclDestroyTensor(grad);
     aclDestroyTensor(mRef);
@@ -217,7 +217,7 @@ int main()
     aclDestroyTensor(absmaxVRef);
     aclDestroyTensor(step);
 
-    // 7. 释放device资源，需要根据具体API的接口定义修改
+    // 7. 释放device资源
     aclrtFree(VarRefDeviceAddr);
     aclrtFree(GradDeviceAddr);
     aclrtFree(mRefDeviceAddr);

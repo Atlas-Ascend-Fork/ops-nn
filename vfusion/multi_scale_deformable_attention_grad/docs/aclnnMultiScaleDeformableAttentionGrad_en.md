@@ -178,7 +178,7 @@ aclnnStatus aclnnMultiScaleDeformableAttentionGrad(
       <td>location</td>
       <td>Input</td>
       <td>Sampling point location tensor, which stores the coordinate position of each sampling point. Corresponds to `location` in the formula.</td>
-      <td>Shape (bs, num_queries, num_heads, num_levels, num_points, 2), where:<ul><li>num_queries is the quantity of queries.</li><li>num_points is the quantity of sampling points.</li><li>2 represents y and x respectively.</li></ul></td>
+      <td>Shape (bs, num_queries, num_heads, num_levels, num_points, 2), where:<ul><li>num_queries is the quantity of queries.</li><li>num_points is the quantity of sampling points.</li><li>2 represents x and y respectively.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>6</td>
@@ -442,7 +442,7 @@ int main() {
     aclTensor* gradAttnWeight = nullptr;
     std::vector<float> valueHostData = {1, 1, 1, 1, 1, 1, 1, 1};
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> gradValueHostData = {0, 0, 0, 0, 0, 0, 0, 0};
     std::vector<float> gradLocationHostData(GetShapeSize(gradLocationShape), 0);
     std::vector<float> gradAttnWeightHostData(GetShapeSize(gradAttnWeightShape), 0);
@@ -488,7 +488,7 @@ int main() {
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // Call the second-phase API of aclnnMultiScaleDeformableAttentionGrad.
     ret = aclnnMultiScaleDeformableAttentionGrad(workspaceAddr, workspaceSize, executor, stream);

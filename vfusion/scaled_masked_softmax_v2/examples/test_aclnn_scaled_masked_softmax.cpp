@@ -41,7 +41,7 @@ void PrintOutResult(std::vector<int64_t>& shape, void** deviceAddr)
                            size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
     for (int64_t i = 0; i < size; i++) {
-        LOG_PRINT("mean result[%ld] is: %f\n", i, resultData[i]);
+        LOG_PRINT("softmax result[%ld] is: %f\n", i, resultData[i]);
     }
 }
 
@@ -114,7 +114,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     // attr
-    float scale = 1.0f;
+    double scale = 1.0;
     bool fixedTriuMask = false;
 
     uint64_t workspaceSize = 0;
@@ -143,11 +143,6 @@ int main()
 
     // 5.获取输出的值，将device侧内存上的结果拷贝至host侧，需要根据具体API的接口定义修改
     PrintOutResult(yShape, &yDeviceAddr);
-
-    auto size = GetShapeSize(yShape);
-    std::vector<float> resultData(size, 0);
-    ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
-                      size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
 
     // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
     aclDestroyTensor(x);

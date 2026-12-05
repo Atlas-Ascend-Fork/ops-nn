@@ -121,17 +121,17 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>不支持空Tensor。取值不支持±inf和nan。</td>
       <td>FLOAT、BFLOAT16</td>
       <td>ND</td>
-      <td><ul><li>仅支持2维 [N, V_local] 或3维 [S, B, V_local]。</li><li>shape[:-1] 需与target.shape完全一致。</li><li>最后一维V_local范围：[16, 200K]；BFLOAT16时需为16的倍数，FLOAT时需为8的倍数。</li></ul></td>
+      <td><ul><li>仅支持2维 [N, V_local] 或3维 [S, B, V_local]。</li><li>shape[:-1] 需与target.shape完全一致。</li><li>最后一维V_local范围：[16, 200k]；BFLOAT16时需为16的倍数，FLOAT时需为8的倍数。</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
       <td>target (aclTensor*)</td>
       <td>输入</td>
       <td>全局vocab索引，公式中的target。</td>
-      <td>不支持空Tensor。取值需为非负整数（算子不校验target取值，负值按越界处理，对应targetMask为1）。</td>
+      <td>不支持空Tensor。取值需为非负整数（算子不校验target取值，负值按越界处理，对应targetMaskOut为1）。</td>
       <td>INT32</td>
       <td>ND</td>
-      <td><ul><li>shape与vocabParallelLogits.shape[:-1] 完全一致。</li><li>展平后N = prod(shape) 范围：[1, 32K]。</li></ul></td>
+      <td><ul><li>shape与vocabParallelLogits.shape[:-1] 完全一致。</li><li>展平后N = prod(shape) 范围：[1, 32k]。</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -165,7 +165,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>predictedLogits (aclTensor*)</td>
+      <td>predictedLogitsOut (aclTensor*)</td>
       <td>输出</td>
       <td>target对应的logit减去global_max的结果，公式中的predictedLogits。</td>
       <td>shape同target；target不在当前rank分片内时对应位置为0。</td>
@@ -175,7 +175,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>sumExpLogits (aclTensor*)</td>
+      <td>sumExpLogitsOut (aclTensor*)</td>
       <td>输出</td>
       <td>本地exp(logits - global_max) 沿最后一维的求和，公式中的sumExpLogits。</td>
       <td>shape同target。</td>
@@ -185,7 +185,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetOffset (aclTensor*)</td>
+      <td>targetOffsetOut (aclTensor*)</td>
       <td>输出</td>
       <td>target - vocabStartIndex，公式中的targetOffset。</td>
       <td>shape同target；target不在当前rank分片内时置0。</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetMask (aclTensor*)</td>
+      <td>targetMaskOut (aclTensor*)</td>
       <td>输出</td>
       <td>vocab越界掩码，1表示target不在当前rank分片内、0表示在内，公式中的targetMask。</td>
       <td>shape同target。</td>
@@ -247,7 +247,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
   <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>vocabParallelLogits、target、globalLogitsMax、predictedLogits、sumExpLogits、targetOffset、targetMask是空指针。</td>
+      <td>vocabParallelLogits、target、globalLogitsMax、predictedLogitsOut、sumExpLogitsOut、targetOffsetOut、targetMaskOut是空指针。</td>
   </tr>
   <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -255,7 +255,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>vocabParallelLogits或globalLogitsMax的数据类型不在支持范围内（FLOAT / BFLOAT16），或两者数据类型不一致；target的数据类型不是INT32。</td>
   </tr>
   <tr>
-      <td>predictedLogits、sumExpLogits、targetOffset、targetMask为非连续Tensor。</td>
+      <td>predictedLogitsOut、sumExpLogitsOut、targetOffsetOut、targetMaskOut为非连续Tensor。</td>
   </tr>
   <tr>
       <td rowspan="11">ACLNN_ERR_INNER_TILING_ERROR</td>
@@ -278,7 +278,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>V_local不满足对齐约束（BFLOAT16时非16的倍数，FLOAT时非8的倍数）。</td>
   </tr>
   <tr>
-      <td>N不在 [1, 32K] 范围或V_local不在 [16, 200K] 范围。</td>
+      <td>N不在 [1, 32k] 范围或V_local不在 [16, 200k] 范围。</td>
   </tr>
   <tr>
       <td>vocabParallelLogits、target或globalLogitsMax为空Tensor（任一维为0）。</td>
@@ -290,7 +290,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>非连续vocabParallelLogits的行stride不满足dtype对齐约束（BFLOAT16需16的倍数，FLOAT需8的倍数），或行stride小于V_local。</td>
   </tr>
   <tr>
-      <td>输出shape不一致：predictedLogits、sumExpLogits、targetOffset、targetMask的shape与target.shape不一致。</td>
+      <td>输出shape不一致：predictedLogitsOut、sumExpLogitsOut、targetOffsetOut、targetMaskOut的shape与target.shape不一致。</td>
   </tr>
   </tbody>
   </table>
@@ -348,7 +348,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
 
 - **原地语义**：
   - `vocabParallelLogits`既是输入也是输出，调用后被exp(vocabParallelLogits - globalLogitsMax)原地覆盖。
-  - 算子返回4个输出（predictedLogits、sumExpLogits、targetOffset、targetMask），不含exp_logits。
+  - 算子返回4个输出（predictedLogitsOut、sumExpLogitsOut、targetOffsetOut、targetMaskOut），不含exp_logits。
   - exp_logits通过调用后的`vocabParallelLogits`获取，dtype跟随输入。
 
 - **输入shape限制**：
@@ -356,12 +356,12 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
     - vocabParallelLogits.shape[:-1] 与target.shape完全一致。
     - globalLogitsMax.shape与target.shape完全一致。
     - V_local对齐约束：BFLOAT16输入时V_local需为16的倍数，FLOAT输入时V_local需为8的倍数（保证UB 32字节对齐）。
-    - N（prod(target.shape)）范围：[1, 32K]。
-    - V_local范围：[16, 200K]。
+    - N（prod(target.shape)）范围：[1, 32k]。
+    - V_local范围：[16, 200k]。
 
 - **非连续输入输出**：
     - vocabParallelLogits支持非连续输入，exp_logits支持非连续输出。
-    - predictedLogits、sumExpLogits、targetOffset、targetMask必须为连续Tensor，否则返回ACLNN_ERR_PARAM_INVALID（161002）。
+    - predictedLogitsOut、sumExpLogitsOut、targetOffsetOut、targetMaskOut必须为连续Tensor，否则返回ACLNN_ERR_PARAM_INVALID（161002）。
     - 非连续vocabParallelLogits的末维stride必须为1。
     - 3维输入时S/B维必须连续，即stride[0] == B * stride[1]。
     - 非连续vocabParallelLogits的行stride（stride[0] for 2D, stride[1] for 3D）必须 >= V_local，禁止行间重叠的as_strided视图。
@@ -369,6 +369,8 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+
+示例中N=4、V_local=16，`vocabStartIndex`为0，`vocabEndIndex`取`V_local`（即16），即vocab分片范围为[0, 16)。`target`的取值均落在该范围内，因此输出的`targetMaskOut`全为0。`globalLogitsMax`取各token在本地logits中的最大值{1.5, 2.5, 3.5, 4.5}，满足globalLogitsMax[i] >= max_j(vocabParallelLogits[i, j])的约束。
 
 ```cpp
 #include <iostream>
@@ -470,7 +472,7 @@ int main()
     int64_t N = 4;
     int64_t vLocal = 16;
     int64_t vocabStart = 0;
-    int64_t vocabEnd = vLocal;   // target 均落在 [0, 16) 内，targetMask 全 0
+    int64_t vocabEnd = vLocal;
 
     std::vector<int64_t> logitsShape = {N, vLocal};
     std::vector<int64_t> targetShape = {N};
@@ -499,7 +501,7 @@ int main()
         }
     }
     std::vector<int32_t> targetHostData = {2, 5, 10, 15};
-    std::vector<float> maxHostData = {1.0f, 2.0f, 3.0f, 4.0f};
+    std::vector<float> maxHostData = {1.5f, 2.5f, 3.5f, 4.5f};
     std::vector<float> predictedHostData(N, 0);
     std::vector<float> sumExpHostData(N, 0);
     std::vector<int32_t> offsetHostData(N, 0);

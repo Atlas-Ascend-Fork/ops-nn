@@ -107,7 +107,7 @@ int main()
                           &gradOutput);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    // 创建inputshape aclTensor
+    // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfAddr, aclDataType::ACL_FLOAT, &selfInput);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
@@ -124,7 +124,7 @@ int main()
     // 创建paddings aclIntArray
     aclIntArray* padding = aclCreateIntArray(paddingDims.data(), 3);
 
-    // 3. 调用CANN算子库API，需要修改为具体的API名称
+    // 3. 调用CANN算子库API
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // 调用aclnnAvgPool3dBackward第一段接口
@@ -156,7 +156,7 @@ int main()
         LOG_PRINT("out result[%ld] is: %f\n", i, outData[i]);
     }
 
-    // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+    // 6. 释放aclTensor和aclIntArray，需要根据具体API的接口定义修改
     aclDestroyTensor(gradOutput);
     aclDestroyTensor(selfInput);
     aclDestroyTensor(output);

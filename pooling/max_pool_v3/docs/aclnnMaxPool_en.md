@@ -171,7 +171,7 @@ aclnnStatus aclnnMaxPool(
       <td>-</td>
     </tr>
     <tr>
-      <td>out (const aclTensor*)</td>
+      <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>The output tensor.</td>
       <td>The data type is the same as that of self. The shape is derived from the preceding formula. The data format and dimensions are the same as those of the input self.</td>

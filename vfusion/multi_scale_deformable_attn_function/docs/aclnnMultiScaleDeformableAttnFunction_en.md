@@ -177,7 +177,7 @@ aclnnStatus aclnnMultiScaleDeformableAttnFunction(
       <td>location (aclTensor*)</td>
       <td>Input</td>
       <td>Sampling point position tensor, storing the coordinate position of each sampling point. Corresponds to `location` in the formula.</td>
-      <td><ul><il>Data type: same as value.</il><il>Shape: (bs, num_queries, num_heads, num_levels, num_points, 2). num_queries is the quantity of queries, num_points is the quantity of sampling points, and 2 represents y and x respectively.</il></ul></td>
+      <td><ul><li>Data type: same as value.</li><li>Shape: (bs, num_queries, num_heads, num_levels, num_points, 2). num_queries is the quantity of queries, num_points is the quantity of sampling points, and 2 represents x and y respectively.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>6</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnMultiScaleDeformableAttnFunction(
       <td>attnWeight (aclTensor*)</td>
       <td>Input</td>
       <td>Sampling point weight tensor. Corresponds to `attnWeight` in the corresponding formula.</td>
-      <td><ul><il>Data type must be the same as value.</il><il>Shape: (bs, num_queries, num_heads, num_levels, num_points).</il></ul></td>
+      <td><ul><li>Data type must be the same as value.</li><li>Shape: (bs, num_queries, num_heads, num_levels, num_points).</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>5</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnMultiScaleDeformableAttnFunction(
       <td>output (aclTensor*)</td>
       <td>Output</td>
       <td>Operator computation output. Corresponds to `output` in the corresponding formula.</td>
-      <td><ul><il>Data type is the same as value.</il><il>Shape is (bs, num_queries, num_heads * channels).</il></ul></td>
+      <td><ul><li>Data type is the same as value.</li><li>Shape is (bs, num_queries, num_heads * channels).</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -449,7 +449,7 @@ int main() {
     aclTensor* output = nullptr;
     std::vector<float> valueHostData(GetShapeSize(valueShape), 0.0f);
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> locationHostData(static_cast<float>(GetShapeSize(locationShape)), 0);
     std::vector<float> attnWeightHostData(GetShapeSize(attnWeightShape), 0.0f);
     std::vector<float> outputHostData(GetShapeSize(outputShape), 0.0f);
@@ -483,7 +483,7 @@ int main() {
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // Call the second-phase API of aclnnMultiScaleDeformableAttnFunction.
     ret = aclnnMultiScaleDeformableAttnFunction(workspaceAddr, workspaceSize, executor, stream);

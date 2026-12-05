@@ -154,8 +154,8 @@ aclnnStatus aclnnNLLLoss2d(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>out in the formula.</td>
-        <td><ul><li>When reduction is 0 (none), the shape is the same as the shape of target; otherwise, the shape is (1,).</li><li>The data type remains consistent with that of self.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
-        <td>The data type remains consistent with that of self.</td>
+        <td><ul><li>When reduction is 0 (none), the shape is the same as the shape of target; otherwise, the shape is (1,).</li><li>The data type must be one that the data type of self can be converted to (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>); if it differs from self, the result is converted to the data type of the output.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
+        <td>The data type must be one that the data type of self can be converted to.</td>
         <td>ND</td>
         <td>-</td>
         <td>-</td>
@@ -164,8 +164,8 @@ aclnnStatus aclnnNLLLoss2d(
         <td>totalWeightOut (aclTensor*)</td>
         <td>Output</td>
         <td>totalWeightOut in the formula.</td>
-        <td><ul><li>The output value is valid when reduction is non-zero (non-none), and the shape is (1,).</li><li>The data type remains consistent with self.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
-        <td>The data type remains consistent with self.</td>
+        <td><ul><li>The output value is valid when reduction is non-zero (non-none), and the shape is (1,).</li><li>The data type must be one that the data type of self can be converted to (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>); if it differs from self, the result is converted to the data type of the output.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
+        <td>The data type must be one that the data type of self can be converted to.</td>
         <td>ND</td>
         <td>-</td>
         <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnNLLLoss2d(
       <td>The data type or data format of self, target, weight, out, or totalWeightOut is not within the supported range.</td>
       </tr>
       <tr>
-      <td>The data types of self, weight, out, and totalWeightOut are inconsistent.</td>
+      <td>The data types of self and weight are inconsistent; or the data type of out or totalWeightOut cannot be converted from the data type of self.</td>
       </tr>
        <tr>
       <td>The shape and format of self, target, weight, out, and totalWeightOut are incorrect.</td>

@@ -357,6 +357,7 @@ int main() {
   // 6. Release aclTensor. Modify it based on the specific API definition.
   aclDestroyTensor(input);
   aclDestroyTensor(out);
+  aclDestroyIntArray(outputSize);
 
   // 7. Release Device resources. Modify it based on the specific API definition.
   aclrtFree(inputDeviceAddr);

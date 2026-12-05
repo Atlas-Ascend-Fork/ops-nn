@@ -175,7 +175,7 @@ aclnnStatus aclnnMultiScaleDeformableAttnFunction(
       <td>location（aclTensor*）</td>
       <td>输入</td>
       <td>采样点位置Tensor，存储每个采样点的坐标位置。对应公式中的`location`。</td>
-      <td><ul><li>数据类型与value保持一致。</li><li>shape为(bs, num_queries, num_heads, num_levels, num_points, 2)。其中num_queries为查询的数量，num_points为采样点的数量，2分别代表y、x。</li></ul></td>
+      <td><ul><li>数据类型与value保持一致。</li><li>shape为(bs, num_queries, num_heads, num_levels, num_points, 2)。其中num_queries为查询的数量，num_points为采样点的数量，2分别代表x、y。</li></ul></td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>6</td>
@@ -447,7 +447,7 @@ int main() {
     aclTensor* output = nullptr;
     std::vector<float> valueHostData(GetShapeSize(valueShape), 0.0f);
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> locationHostData(static_cast<float>(GetShapeSize(locationShape)), 0);
     std::vector<float> attnWeightHostData(GetShapeSize(attnWeightShape), 0.0f);
     std::vector<float> outputHostData(GetShapeSize(outputShape), 0.0f);
@@ -481,7 +481,7 @@ int main() {
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // 调用aclnnMultiScaleDeformableAttnFunction第二段接口
     ret = aclnnMultiScaleDeformableAttnFunction(workspaceAddr, workspaceSize, executor, stream);

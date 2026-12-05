@@ -12,6 +12,7 @@
  * \file aclnn_ctc_loss.cpp
  * \brief
  */
+#include <limits>
 #include "opdev/op_dfx.h"
 #include "opdev/op_executor.h"
 #include "opdev/op_log.h"
@@ -117,33 +118,47 @@ static bool CheckDtypeValid(const aclTensor* logProbs, const aclTensor* targets,
     return true;
 }
 
-static std::tuple<int64_t, int64_t> GetIntArrayMaxValueAndSum(const aclIntArray* intArrayValue)
+static bool GetTargetLengthMaxAndSum(const aclIntArray* targetLengths, bool calculateSum, int64_t& maxLength,
+                                     int64_t& sum)
 {
-    // 获取intArrayValue中的最大值
-    int64_t maxLength = 0;
-
-    // 获取intArrayValue的和
-    int64_t sum = 0;
-    for (size_t i = 0; i < intArrayValue->Size(); i++) {
-        sum += static_cast<int64_t>((*intArrayValue)[i]);
-        if (static_cast<int64_t>((*intArrayValue)[i]) > maxLength) {
-            maxLength = static_cast<int64_t>((*intArrayValue)[i]);
+    maxLength = 0;
+    sum = 0;
+    // 输出 shape 含 2 * maxLength + 1，8 元素对齐还需加 7。
+    constexpr int64_t maxSafeLength = (std::numeric_limits<int64_t>::max() - 8) / 2;
+    for (size_t i = 0; i < targetLengths->Size(); i++) {
+        const int64_t length = (*targetLengths)[i];
+        if (length < 0 || length > maxSafeLength) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "targetLengths[%zu] is negative or overflows output shape.", i);
+            return false;
+        }
+        if (calculateSum) {
+            if (length > std::numeric_limits<int64_t>::max() - sum) {
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Sum of targetLengths overflows int64.");
+                return false;
+            }
+            sum += length;
+        }
+        if (length > maxLength) {
+            maxLength = length;
         }
     }
-    return std::tie(maxLength, sum);
+    return true;
 }
 
 static bool CheckTargetAndOutShapeParameterValue(const aclTensor* logProbs, const aclTensor* targets,
                                                  const aclIntArray* targetLengths, const aclTensor* negLogLikelihoodOut,
                                                  const aclTensor* logAlphaOut, int64_t& maxTargetLengths)
 {
-    auto targetLengthMaxAndSum = GetIntArrayMaxValueAndSum(targetLengths);
-    maxTargetLengths = std::get<0>(targetLengthMaxAndSum);
-
     // 检查targets的shape，只能是1维或者2维
     if (targets->GetViewShape().GetDimNum() != 1 && targets->GetViewShape().GetDimNum() != TARGET_MAX_DIM_NUM) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of targets [%zu] must equal 1 or 2.",
                 targets->GetViewShape().GetDimNum());
+        return false;
+    }
+
+    int64_t targetLengthsSum = 0;
+    if (!GetTargetLengthMaxAndSum(targetLengths, targets->GetViewShape().GetDimNum() == 1, maxTargetLengths,
+                                  targetLengthsSum)) {
         return false;
     }
 
@@ -160,7 +175,6 @@ static bool CheckTargetAndOutShapeParameterValue(const aclTensor* logProbs, cons
         }
     } else {
         // 当target的shape为1维,则必须满足shape(sum(targetLengths))
-        int64_t targetLengthsSum = std::get<1>(targetLengthMaxAndSum);
         if (targets->GetViewShape().GetDim(0) != targetLengthsSum) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Target's shape expect [%ld], but get current shape %s.", targetLengthsSum,
                     op::ToString(targets->GetViewShape()).GetString());
@@ -220,13 +234,18 @@ static bool CheckShapeAndParameterValue(const aclTensor* logProbs, const aclTens
     }
 
     // 检查inputLengths数组的长度和数值的合法性
-    const int64_t maxInputLengthValue = std::get<0>(GetIntArrayMaxValueAndSum(inputLengths));
-    if (static_cast<int64_t>(inputLengths->Size()) != inputN || maxInputLengthValue > inputT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Inputlengths's size [%ld] must equal to [%ld], and max value [%ld] must be less than or "
-                "equal to [%ld].",
-                static_cast<int64_t>(inputLengths->Size()), inputN, maxInputLengthValue, inputT);
+    if (static_cast<int64_t>(inputLengths->Size()) != inputN) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "inputLengths's size [%ld] must equal to [%ld].",
+                static_cast<int64_t>(inputLengths->Size()), inputN);
         return false;
+    }
+    // inputLengths 只需逐项范围检查，不计算未使用且可能溢出的总和。
+    for (size_t i = 0; i < inputLengths->Size(); i++) {
+        const int64_t length = (*inputLengths)[i];
+        if (length < 0 || length > inputT) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "inputLengths[%zu] must be in [0, %ld].", i, inputT);
+            return false;
+        }
     }
 
     // 检查targetLengths数组的长度合法性

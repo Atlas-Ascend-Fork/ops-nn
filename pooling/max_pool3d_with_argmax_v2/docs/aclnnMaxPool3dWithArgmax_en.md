@@ -27,7 +27,7 @@
 
 * Description:
   * For the input channel of the input signal, performs 3D max pooling and outputs the pooled values out and indices.
-  * Description of input dims: N - batch, C - channel, D - depth, W - width, H - height.
+  * Description of input dims: N - batch, C - channel, D - depth, H - height, W - width.
   * When D *H* W exceeds the int32 range, split the D axis on the model dimension.
 
 * Formula:

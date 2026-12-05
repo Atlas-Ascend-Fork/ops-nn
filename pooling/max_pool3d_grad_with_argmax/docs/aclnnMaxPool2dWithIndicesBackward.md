@@ -31,7 +31,7 @@
     [H_{out}, W_{out}]=[\lfloor{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rfloor + 1,\lfloor{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rfloor + 1]
     $$
 
-  - 当ceilMode=True时，out tensor的shape中H和W维度推导公式：
+  - 当ceilMode=True时，indices tensor的shape中H和W维度推导公式：
     $$
     [H_{out}, W_{out}]=[\lceil{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rceil + 1,\lceil{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rceil + 1]
     $$
@@ -482,11 +482,15 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+  // 6. 释放aclTensor和aclIntArray，需要根据具体API的接口定义修改
   aclDestroyTensor(gradOut);
   aclDestroyTensor(self);
   aclDestroyTensor(indices);
   aclDestroyTensor(gradIn);
+  aclDestroyIntArray(kernelSize);
+  aclDestroyIntArray(stride);
+  aclDestroyIntArray(padding);
+  aclDestroyIntArray(dilation);
 
   // 7. 释放device资源，需要根据具体API的接口定义修改
   aclrtFree(gradOutDeviceAddr);

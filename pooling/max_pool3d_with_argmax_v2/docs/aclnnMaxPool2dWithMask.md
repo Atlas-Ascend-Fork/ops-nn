@@ -131,7 +131,7 @@ aclnnStatus aclnnMaxPool2dWithMask(
       <td>padding</td>
       <td>输入</td>
       <td>每一条边补充的层数，补充的位置填写“负无穷”。</td>
-      <td>数组长度必须为1或2，且数组元素必须都大于等于0或者小于等于kernelSize/2。</td>
+      <td>数组长度必须为1或2，且数组元素必须都大于等于0且小于等于kernelSize/2。</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -347,7 +347,7 @@ $$s_w >= (W_{in} + padding\_size) / (W_{out} - 1)$$
 
 ## 调用示例
 
-示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+示例代码如下，运行后会打印out的池化结果与indices的mask值，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```Cpp
 #include <cstdio>
@@ -436,7 +436,7 @@ int main() {
   aclTensor* indices = nullptr;
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847, 1.7510, 0.9954, 0.1842, 0.8392, 0.4835, 0.9213};
   std::vector<float> outHostData = {0, 0};
-  std::vector<int8_t> indicesHostData(256, 0);
+  std::vector<int8_t> indicesHostData(GetShapeSize(indicesShape), 0);
 
   // 创建self aclTensor
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

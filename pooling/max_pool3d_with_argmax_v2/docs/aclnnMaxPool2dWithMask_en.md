@@ -133,7 +133,7 @@ aclnnStatus aclnnMaxPool2dWithMask(
       <td>padding</td>
       <td>Input</td>
       <td>Number of padding layers on each edge. Padded positions are filled with "negative infinity".</td>
-      <td>The array length must be 1 or 2, and array elements must all be greater than or equal to 0 or less than or equal to kernelSize/2.</td>
+      <td>The array length must be 1 or 2, and array elements must all be greater than or equal to 0 and less than or equal to kernelSize/2.</td>
       <td>INT64</td>
       <td>-</td>
       <td>-</td>
@@ -349,7 +349,7 @@ $$s_w >= (W_{in} + padding\_size) / (W_{out} - 1)$$
 
 ## Example
 
-The following sample code is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+The following sample code prints the pooled values of out and the mask values of indices after running. It is for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
 #include <cstdio>
@@ -438,7 +438,7 @@ int main() {
   aclTensor* indices = nullptr;
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654, -0.3222, 0.5847, 1.7510, 0.9954, 0.1842, 0.8392, 0.4835, 0.9213};
   std::vector<float> outHostData = {0, 0};
-  std::vector<int8_t> indicesHostData(256, 0);
+  std::vector<int8_t> indicesHostData(GetShapeSize(indicesShape), 0);
 
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

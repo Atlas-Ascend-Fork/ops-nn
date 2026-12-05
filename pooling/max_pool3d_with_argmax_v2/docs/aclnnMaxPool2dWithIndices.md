@@ -25,14 +25,14 @@
 
 - 接口功能：
   * 对于输入信号的输入通道，提供2维（H、W维度）最大池化（max pooling）操作，输出池化后的值out和索引indices。
-  * 输入dims的描述：N - 批次、C - 通道、D - 深度、W - 宽度、H - 高度。
+  * 输入dims的描述：N - 批次、C - 通道、W - 宽度、H - 高度。
 
 - 计算公式：
 
   - out tensor中每个元素的计算公式：
 
     $$
-    out(N_j, C_j, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_j,stride[0]\times h + m, stride[1]\times w + n)
+    out(N_i, C_i, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_i,stride[0]\times h + m, stride[1]\times w + n)
     $$
 
   - out tensor的shape推导公式，indices tensor的shape和out tensor相同。

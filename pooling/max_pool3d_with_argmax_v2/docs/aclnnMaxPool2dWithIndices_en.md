@@ -27,14 +27,14 @@
 
 - Description:
   * Performs 2D (H and W dimensions) max pooling on the input channels of the input signal, and outputs the pooled values out and indices.
-  * Description of input dims: N - batch, C - channel, D - depth, W - width, H - height.
+  * Description of input dims: N - batch, C - channel, W - width, H - height.
 
 - Formula:
 
   - Formula for each element in the output tensor:
 
     $$
-    out(N_j, C_j, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_j,stride[0]\times h + m, stride[1]\times w + n)
+    out(N_i, C_i, h, w) = \max\limits_{{m\in[0,k_{H}-1],n\in[0,k_{W}-1]}}input(N_i,C_i,stride[0]\times h + m, stride[1]\times w + n)
     $$
 
   - Formula for deriving the shape of the out tensor. The shape of the indices tensor is the same as that of the out tensor.

@@ -111,7 +111,7 @@ int main()
     aclTensor* gradAttnWeight = nullptr;
     std::vector<float> valueHostData = {1, 1, 1, 1, 1, 1, 1, 1};
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> gradValueHostData = {0, 0, 0, 0, 0, 0, 0, 0};
     std::vector<float> gradLocationHostData(GetShapeSize(gradLocationShape), 0);
     std::vector<float> gradAttnWeightHostData(GetShapeSize(gradAttnWeightShape), 0);
@@ -167,7 +167,7 @@ int main()
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // 调用aclnnMultiScaleDeformableAttentionGrad第二段接口
     ret = aclnnMultiScaleDeformableAttentionGrad(workspaceAddr, workspaceSize, executor, stream);

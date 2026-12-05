@@ -1,8 +1,8 @@
 # Copyright (c) 2025 Huawei Technologies Co., Ltd.
-# This program is free software, you can redistribute it and/or modify it under the terms and conditions of 
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
 # CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, 
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
@@ -25,6 +25,9 @@ def compare_data(y_dtype):
     print(">>>>>>>>>>>>>>>>> golden_y = ", golden_y)
     print(">>>>>>>>>>>>>>>>> y.dtype = ", y.dtype)
     print(">>>>>>>>>>>>>>>>> golden_y.dtype = ", golden_y.dtype)
+
+    if y.size != golden_y.size:
+        raise RuntimeError("y and golden_y size mismatch")
 
     check_y = np.allclose(y, golden_y, 0.005, 0.005)
     if not check_y:

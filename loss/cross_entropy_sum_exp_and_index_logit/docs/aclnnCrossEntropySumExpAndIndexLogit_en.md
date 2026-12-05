@@ -124,7 +124,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>Empty tensor not supported. Values of ±inf and nan are not supported.</td>
       <td>FLOAT, BFLOAT16</td>
       <td>ND</td>
-      <td><ul><li>Only 2D [N, V_local] or 3D [S, B, V_local] is supported.</li><li>shape[:-1] must be exactly consistent with target.shape.</li><li>The last dimension V_local range: [16, 200K]. For BFLOAT16, it must be a multiple of 16. For FLOAT, it must be a multiple of 8.</li></ul></td>
+      <td><ul><li>Only 2D [N, V_local] or 3D [S, B, V_local] is supported.</li><li>shape[:-1] must be exactly consistent with target.shape.</li><li>The last dimension V_local range: [16, 200k]. For BFLOAT16, it must be a multiple of 16. For FLOAT, it must be a multiple of 8.</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -134,7 +134,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>Does not support empty Tensor. The value must be a non-negative integer (the operator does not check target values; a negative value is treated as out of range, and targetMaskOut is set to 1).</td>
       <td>INT32</td>
       <td>ND</td>
-      <td><ul><li>The shape is exactly consistent with vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape) range: [1, 32K].</li></ul></td>
+      <td><ul><li>The shape is exactly consistent with vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape) range: [1, 32k].</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -168,7 +168,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>predictedLogits (aclTensor*)</td>
+      <td>predictedLogitsOut (aclTensor*)</td>
       <td>Output</td>
       <td>The result of subtracting global_max from the logit corresponding to the target, that is, predictedLogits in the formula.</td>
       <td>The shape is the same as target. The corresponding position is 0 when the target is not in the current rank shard.</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>sumExpLogits (aclTensor*)</td>
+      <td>sumExpLogitsOut (aclTensor*)</td>
       <td>Output</td>
       <td>The local summation of exp(logits - global_max) along the last dimension, that is, sumExpLogits in the formula.</td>
       <td>The shape is the same as target.</td>
@@ -188,7 +188,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>expLogits (aclTensor*)</td>
+      <td>expLogitsOut (aclTensor*)</td>
       <td>Output</td>
       <td>exp(vocabParallelLogits - globalLogitsMax), that is, expLogits in the formula.</td>
       <td>The shape is the same as vocabParallelLogits.</td>
@@ -198,7 +198,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetOffset (aclTensor*)</td>
+      <td>targetOffsetOut (aclTensor*)</td>
       <td>Output</td>
       <td>target - vocabStartIndex, that is, targetOffset in the formula.</td>
       <td>The shape is the same as target. It is set to 0 when the target is not in the current rank shard.</td>
@@ -208,7 +208,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetMask (aclTensor*)</td>
+      <td>targetMaskOut (aclTensor*)</td>
       <td>Output</td>
       <td>The vocab out-of-bounds mask. 1 indicates that the target is not in the current rank shard, and 0 indicates that it is in the shard. This is targetMask in the formula.</td>
       <td>The shape is the same as target.</td>
@@ -288,7 +288,7 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
       <td>V_local does not meet the alignment constraint (not a multiple of 16 for BFLOAT16 or a multiple of 8 for FLOAT).</td>
   </tr>
   <tr>
-      <td>N is not in the range [1, 32K] or V_local is not in the range [16, 200K].</td>
+      <td>N is not in the range [1, 32k] or V_local is not in the range [16, 200k].</td>
   </tr>
   <tr>
       <td>vocabParallelLogits, target, or globalLogitsMax is an empty Tensor (any dimension is 0).</td>
@@ -355,12 +355,14 @@ aclnnStatus aclnnCrossEntropySumExpAndIndexLogit(
     - vocabParallelLogits.shape[:-1] must be exactly the same as target.shape.
     - globalLogitsMax.shape must be exactly the same as target.shape.
     - V_local alignment constraint: V_local must be a multiple of 16 for BFLOAT16 input and a multiple of 8 for FLOAT input (to ensure 32-byte UB alignment).
-    - N (prod(target.shape)) range: [1, 32K].
-    - V_local range: [16, 200K].
+    - N (prod(target.shape)) range: [1, 32k].
+    - V_local range: [16, 200k].
 
 ## Examples
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+
+In the example, N=4 and V_local=16. `vocabStartIndex` is 0, and `vocabEndIndex` is set to `V_local` (that is, 16), so the vocab shard range is [0, 16). All `target` values fall within this range; therefore, the output `targetMaskOut` is all 0s. `globalLogitsMax` is set to the maximum of the local logits of each token, that is, {1.5, 2.5, 3.5, 4.5}, which satisfies the constraint globalLogitsMax[i] >= max_j(vocabParallelLogits[i, j]).
 
 ```cpp
 #include <iostream>
@@ -462,7 +464,7 @@ int main()
     int64_t N = 4;
     int64_t vLocal = 16;
     int64_t vocabStart = 0;
-    int64_t vocabEnd = vLocal;   // All targets fall within [0, 16), so targetMask is all 0.
+    int64_t vocabEnd = vLocal;
 
     std::vector<int64_t> logitsShape = {N, vLocal};
     std::vector<int64_t> targetShape = {N};
@@ -493,7 +495,7 @@ int main()
         }
     }
     std::vector<int32_t> targetHostData = {2, 5, 10, 15};
-    std::vector<float> maxHostData = {1.0f, 2.0f, 3.0f, 4.0f};
+    std::vector<float> maxHostData = {1.5f, 2.5f, 3.5f, 4.5f};
     std::vector<float> predictedHostData(N, 0);
     std::vector<float> sumExpHostData(N, 0);
     std::vector<float> expLogitsHostData(N * vLocal, 0);

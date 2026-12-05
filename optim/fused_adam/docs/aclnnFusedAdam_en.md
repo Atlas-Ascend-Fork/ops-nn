@@ -168,7 +168,7 @@ aclnnStatus aclnnFusedAdam(
         <td>maxExpAvgSqsRef (aclTensorList*)</td>
         <td>Input/Output</td>
         <td><ul><li>Does not support empty tensors.</li><li>List that stores the maximum second-order moment. It is compared with the updated expAvgSqsRef and the maximum value is output.</li></ul></td>
-        <td>This parameter is mandatory when the amsgrad parameter is true, and optional when the amsgrad parameter is false.</td>
+        <td>maxExpAvgSqsRef is of the aclTensorList type and cannot be a null pointer. When the amsgrad parameter is false, this parameter is not involved in the computation, but a valid list must still be passed.</td>
         <td>FLOAT16, BFLOAT16, FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
@@ -385,7 +385,7 @@ aclnnStatus aclnnFusedAdam(
 
 - stateSteps is of the tensorList type and supports INT64 and FLOAT32. Its number of tensors must be consistent with that of paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef. When amsgrad is true, the number of tensors in maxExpAvgSqsRef must also be consistent with these tensorLists. Each stateSteps tensor has at least one element. If the number of elements is greater than 1, the value of the 0th element is used as the value of stateSteps.
 
-- When amsgrad is false, maxExpAvgSqsRef can be empty; when amsgrad is true, maxExpAvgSqsRef is required, and the number of tensors, and the shape and dtype of each tensor, must be consistent with paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef.
+- maxExpAvgSqsRef is of the aclTensorList type and cannot be a null pointer or an empty list. When amsgrad is false, this parameter is not involved in the computation, but a valid list must still be passed. When amsgrad is true, this parameter is required. In both cases, the number of tensors and the shape and dtype of each tensor must be consistent with those of paramsRef, gradsRef, expAvgsRef, and expAvgSqsRef.
 
 - Deterministic computation:
   - aclnnFusedAdam defaults to a deterministic implementation.
@@ -539,7 +539,7 @@ int main()
     ret = CreateAclTensor(maxexpavgsqsHostData1, inputShape1, &maxexpavgsqs1DeviceAddr, aclDataType::ACL_FLOAT,
                           &maxexpavgsqs1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(stepsHostData1, inputShape1, &steps1DeviceAddr, aclDataType::ACL_FLOAT, &steps1);
+    ret = CreateAclTensor(stepsHostData1, scalarShape, &steps1DeviceAddr, aclDataType::ACL_FLOAT, &steps1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     ret = CreateAclTensor(paramsRefHostData2, inputShape2, &paramsRef2DeviceAddr, aclDataType::ACL_FLOAT, &paramsRef2);
@@ -553,7 +553,7 @@ int main()
     ret = CreateAclTensor(maxexpavgsqsHostData2, inputShape2, &maxexpavgsqs2DeviceAddr, aclDataType::ACL_FLOAT,
                           &maxexpavgsqs2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    ret = CreateAclTensor(stepsHostData2, inputShape2, &steps2DeviceAddr, aclDataType::ACL_FLOAT, &steps2);
+    ret = CreateAclTensor(stepsHostData2, scalarShape, &steps2DeviceAddr, aclDataType::ACL_FLOAT, &steps2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
     ret = CreateAclTensor(gradScaleOptionalHostData, scalarShape, &gradScaleOptionalDeviceAddr, aclDataType::ACL_FLOAT,
@@ -573,10 +573,10 @@ int main()
     aclTensorList* maxexpavgsqsList = aclCreateTensorList(maxexpavgsqsData.data(), maxexpavgsqsData.size());
     aclTensorList* stepsList = aclCreateTensorList(stepsListData.data(), stepsListData.size());
 
-    double lr = 0.001f;
-    double beta1 = 0.9f;
-    double beta2 = 0.999f;
-    double weightDecay = 0.0f;
+    double lr = 0.001;
+    double beta1 = 0.9;
+    double beta2 = 0.999;
+    double weightDecay = 0.0;
     double eps = 1e-8;
     bool amsgrad = true;
     bool maximize = false;
@@ -594,7 +594,7 @@ int main()
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
         CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
-    // Call the second-phase API aclnnXxx.
+    // Call the second-phase API aclnnFusedAdam.
     ret = aclnnFusedAdam(workspaceAddr, workspaceSize, executor, stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnFusedAdam failed. ERROR: %d\n", ret); return ret);
 

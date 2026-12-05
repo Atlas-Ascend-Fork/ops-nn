@@ -220,7 +220,7 @@ aclnnStatus aclnnMaxPool2dWithMaskBackward(
       <td>gradOutput、self、indices、gradInput的数据格式不在支持的范围内。</td>
     </tr>
     <tr>
-      <td>gradOutput与indices的shape不一致，self和gradInput的shape不一致。</td>
+      <td>gradOutput的shape与正向输出out的shape不一致，indices的shape与正向输出indices的shape不一致，self和gradInput的shape不一致。</td>
     </tr>
     <tr>
       <td>kernelSize的长度不等于1或者2。</td>
@@ -428,7 +428,7 @@ int main() {
   aclOpExecutor* executor;
 
   // aclnnMaxPool2dWithMaskBackward接口调用示例
-  // 3. 调用CANN算子库API，需要修改为具体的API名称
+  // 3. 调用CANN算子库API
   // 调用aclnnMaxPool2dWithMaskBackward第一段接口
   ret = aclnnMaxPool2dWithMaskBackwardGetWorkspaceSize(gradOut, self, indices, kernelSize, stride, padding, dilation, ceilMode, gradIn, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnMaxPool2dWithMaskBackwardGetWorkspaceSize failed. ERROR: %d\n", ret); return ret);

@@ -14,7 +14,7 @@
 ## Function
 
 - Description: Multiply the input x by scale first, then set the positions where mask is true to -inf, and finally perform softmax along the last dimension. The positions where mask is false retain the scaled values.
-- Implementation Description: In the formula, when mask is true, the value is set to $-\infty$. The actual implementation fills the minimum value of the data type (dtype min) under the corresponding calculation precision, rather than IEEE $-inf$. The specific value is consistent with the calculation path: the FLOAT16 path uses the `float16` minimum value (corresponding to the bit pattern `0xFBFF`), and the FLOAT and BFLOAT16 paths use the `float32` minimum value (corresponding to the bit pattern `0xFF7FFFFF`) when calculated on float32. After the `exp` of softmax, this value also approaches 0, which is numerically equivalent to setting it to $-\infty$.
+- Implementation Description: In the formula, when mask is true, the value is set to $-\infty$. The actual implementation fills the minimum value of the data type (dtype min) under the corresponding calculation precision, rather than IEEE $-inf$. The specific value is consistent with the calculation path: the FLOAT16 path uses the `float16` minimum value (corresponding to the bit pattern `0xFBFF`), and the FLOAT and BFLOAT16 paths use the `float32` minimum value (corresponding to the bit pattern `0xFF7FFFFF`) when calculated on float32. After the `exp` of softmax, this value approaches 0; when a row contains at least one position that is not masked, this is numerically equivalent to setting it to $-\infty$.
 - Formula:
 
   $$
@@ -250,7 +250,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
 
 The sample code is as follows, for reference only. For the specific compilation and execution process, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
-```c++
+```Cpp
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"
@@ -283,7 +283,7 @@ void PrintOutResult(std::vector<int64_t> &shape, void** deviceAddr) {
                          *deviceAddr, size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret); return);
   for (int64_t i = 0; i < size; i++) {
-    LOG_PRINT("mean result[%ld] is: %f\n", i, resultData[i]);
+    LOG_PRINT("softmax result[%ld] is: %f\n", i, resultData[i]);
   }
 }
 
@@ -354,7 +354,7 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
 
   // attr
-  float scale = 1.0f;
+  double scale = 1.0;
   bool fixedTriuMask = false;
 
   uint64_t workspaceSize = 0;
@@ -391,11 +391,6 @@ int main() {
 
   // 5. Obtain the output value and copy the result on the device-side memory to the host side. Modify it according to the specific API definition.
   PrintOutResult(yShape, &yDeviceAddr);
-
-  auto size = GetShapeSize(yShape);
-  std::vector<float> resultData(size, 0);
-  ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
-                    size * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
 
   // 6. Release aclTensor and aclScalar. Modify it according to the specific API definition.
   aclDestroyTensor(x);

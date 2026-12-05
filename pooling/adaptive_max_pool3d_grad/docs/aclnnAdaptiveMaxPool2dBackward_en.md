@@ -31,11 +31,11 @@
   For an input self with dimensions $[N,C,H,W]$, where N (Batch) denotes the batch size, C (Channels) denotes the feature map channels, H (Height) denotes the feature map height, and W (Width) denotes the feature map width, and outputSize is $[H_o,W_o]$, the output has dimensions $[N,C,H_o,W_o]$ and the indices have dimensions $[N,C,H_o,W_o]$, where $m$ denotes the index in the output height dimension (value range $[0, H_o)$) and $n$ denotes the index in the output width dimension (value range $[0, W_o)$). The formula for each element $(m,n)$ in the corresponding tensor is as follows:
   $
   H_{left}^m = \lfloor(m*H)/H_o\rfloor \\
-  H_{right}^m = \lceil(m*H)/H_o\rceil  \\
+  H_{right}^m = \lceil((m+1)*H)/H_o\rceil  \\
   W_{left}^n = \lfloor(n*W)/W_o\rfloor \\
-  W_{right}^n = \lceil(n*W)/W_o\rceil  \\
-  output(N,C,m,n) = \mathop{\max}\limits_{j\in[H_{left}^m,H_{right}^m],k\in[W_{left}^n,W_{right}^n]} input(N,C,j,k) \\
-  indices(N,C,m,n) = \mathop{\arg\max}\limits_{j\in[H_{left}^m,H_{right}^m],k\in[W_{left}^n,W_{right}^n]} input(N,C,j,k)
+  W_{right}^n = \lceil((n+1)*W)/W_o\rceil  \\
+  output(N,C,m,n) = \mathop{\max}\limits_{j\in[H_{left}^m,H_{right}^m),k\in[W_{left}^n,W_{right}^n)} input(N,C,j,k) \\
+  indices(N,C,m,n) = \mathop{\arg\max}\limits_{j\in[H_{left}^m,H_{right}^m),k\in[W_{left}^n,W_{right}^n)} input(N,C,j,k)
   $
 
 ## Function Prototype
@@ -334,7 +334,7 @@ int main() {
   aclTensor* gradIn = nullptr;
   std::vector<float> gradOutHostData = {0.4757};
   std::vector<float> selfHostData = {0.0850, -0.5147, -0.0212, -0.5654};
-  std::vector<int32_t> indicesHostData = {6};
+  std::vector<int32_t> indicesHostData = {0};
   std::vector<float> gradInHostData = {0, 0, 0, 0};
 
   // Create gradOut aclTensor

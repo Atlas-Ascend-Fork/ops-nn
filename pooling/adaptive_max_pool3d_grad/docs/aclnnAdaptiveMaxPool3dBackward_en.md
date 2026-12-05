@@ -56,11 +56,11 @@
   $$
 
   $$
-  output(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}],j\in [H^m_{left},H^m_{right}], k \in [W^n_{left},W^n_{right}] }{max} input(N,C,i,j,k)
+  output(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}),j\in [H^m_{left},H^m_{right}), k \in [W^n_{left},W^n_{right}) }{max} input(N,C,i,j,k)
   $$
 
   $$
-  indices(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}],j\in [H^m_{left},H^m_{right}], k \in [W^n_{left},W^n_{right}] }{argmax} input(N,C,i,j,k)
+  indices(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}),j\in [H^m_{left},H^m_{right}), k \in [W^n_{left},W^n_{right}) }{argmax} input(N,C,i,j,k)
   $$
 
 ## Function Prototype
@@ -278,6 +278,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
 Example code is as follows for reference only. For details about compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
 
 ```Cpp
+#include <cstdio>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

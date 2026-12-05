@@ -100,9 +100,9 @@ int main()
     aclTensor* self = nullptr;
     aclTensor* gradInput = nullptr;
 
-    std::vector<float> gradOutputHostData(GetShapeSize(gradOutputShape) * 2, 1);
-    std::vector<float> selfHostData(GetShapeSize(selfShape) * 2, 1);
-    std::vector<float> gradInputHostData(GetShapeSize(gradInputShape) * 2, 1);
+    std::vector<float> gradOutputHostData(GetShapeSize(gradOutputShape), 1);
+    std::vector<float> selfHostData(GetShapeSize(selfShape), 1);
+    std::vector<float> gradInputHostData(GetShapeSize(gradInputShape), 1);
 
     // 创建gradOutput aclTensor
     ret = CreateAclTensor(gradOutputHostData, gradOutputShape, &gradOutputDeviceAddr, aclDataType::ACL_FLOAT,

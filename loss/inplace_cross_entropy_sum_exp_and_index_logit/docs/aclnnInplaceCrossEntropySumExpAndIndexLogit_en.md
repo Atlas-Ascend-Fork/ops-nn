@@ -123,17 +123,17 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>Does not support empty tensors. Values do not support ±inf and nan.</td>
       <td>FLOAT, BFLOAT16</td>
       <td>ND</td>
-      <td><ul><li>Only supports 2D [N, V_local] or 3D [S, B, V_local].</li><li>shape[:-1] must be exactly consistent with target.shape.</li><li>The last dimension V_local range: [16, 200K]; for BFLOAT16 it must be a multiple of 16, and for FLOAT it must be a multiple of 8.</li></ul></td>
+      <td><ul><li>Only supports 2D [N, V_local] or 3D [S, B, V_local].</li><li>shape[:-1] must be exactly consistent with target.shape.</li><li>The last dimension V_local range: [16, 200k]; for BFLOAT16 it must be a multiple of 16, and for FLOAT it must be a multiple of 8.</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
       <td>target (aclTensor*)</td>
       <td>Input</td>
       <td>Global vocab index, corresponding to target in the formula.</td>
-      <td>Empty tensors are not supported. The values must be non-negative integers (the operator does not validate target values; negative values are treated as out of range, with targetMask set to 1).</td>
+      <td>Empty tensors are not supported. The values must be non-negative integers (the operator does not validate target values; negative values are treated as out of range, with targetMaskOut set to 1).</td>
       <td>INT32</td>
       <td>ND</td>
-      <td><ul><li>shape is exactly consistent with vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape) range: [1, 32K].</li></ul></td>
+      <td><ul><li>shape is exactly consistent with vocabParallelLogits.shape[:-1].</li><li>After flattening, N = prod(shape) range: [1, 32k].</li></ul></td>
       <td>√</td>
     </tr>
     <tr>
@@ -167,7 +167,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>predictedLogits (aclTensor*)</td>
+      <td>predictedLogitsOut (aclTensor*)</td>
       <td>Output</td>
       <td>The result of the logit corresponding to the target minus global_max, that is, predictedLogits in the formula.</td>
       <td>shape is the same as target; the corresponding position is 0 when the target is not in the current rank shard.</td>
@@ -177,7 +177,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>sumExpLogits (aclTensor*)</td>
+      <td>sumExpLogitsOut (aclTensor*)</td>
       <td>Output</td>
       <td>The local sum of exp(logits - global_max) along the last dimension, that is, sumExpLogits in the formula.</td>
       <td>shape is the same as target.</td>
@@ -187,7 +187,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetOffset (aclTensor*)</td>
+      <td>targetOffsetOut (aclTensor*)</td>
       <td>Output</td>
       <td>target - vocabStartIndex, that is, targetOffset in the formula.</td>
       <td>shape is the same as target; set to 0 when the target is not in the current rank shard.</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>-</td>
     </tr>
     <tr>
-      <td>targetMask (aclTensor*)</td>
+      <td>targetMaskOut (aclTensor*)</td>
       <td>Output</td>
       <td>The vocab out-of-bounds mask, where 1 indicates that the target is not in the current rank shard and 0 indicates that it is in the shard, that is, targetMask in the formula.</td>
       <td>shape is the same as target.</td>
@@ -249,7 +249,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
   <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>vocabParallelLogits, target, globalLogitsMax, predictedLogits, sumExpLogits, targetOffset, and targetMask are null pointers.</td>
+      <td>vocabParallelLogits, target, globalLogitsMax, predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, and targetMaskOut are null pointers.</td>
   </tr>
   <tr>
       <td rowspan="2">ACLNN_ERR_PARAM_INVALID</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>The data type of vocabParallelLogits or globalLogitsMax is not in the supported range (FLOAT / BFLOAT16), or the two data types are inconsistent; the data type of target is not INT32.</td>
   </tr>
   <tr>
-      <td>predictedLogits, sumExpLogits, targetOffset, or targetMask is a non-contiguous tensor.</td>
+      <td>predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, or targetMaskOut is a non-contiguous tensor.</td>
   </tr>
   <tr>
       <td rowspan="11">ACLNN_ERR_INNER_TILING_ERROR</td>
@@ -280,7 +280,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>V_local does not meet the alignment constraint (not a multiple of 16 for BFLOAT16 or not a multiple of 8 for FLOAT).</td>
   </tr>
   <tr>
-      <td>N is not in the range [1, 32K] or V_local is not in the range [16, 200K].</td>
+      <td>N is not in the range [1, 32k] or V_local is not in the range [16, 200k].</td>
   </tr>
   <tr>
       <td>vocabParallelLogits, target, or globalLogitsMax is an empty Tensor (any dimension is 0).</td>
@@ -292,7 +292,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
       <td>The row stride of a non-contiguous vocabParallelLogits does not meet the dtype alignment constraint (a multiple of 16 for BFLOAT16 or a multiple of 8 for FLOAT), or the row stride is less than V_local.</td>
   </tr>
   <tr>
-      <td>Inconsistent output shape: the shape of predictedLogits, sumExpLogits, targetOffset, or targetMask is inconsistent with target.shape.</td>
+      <td>Inconsistent output shape: the shape of predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, or targetMaskOut is inconsistent with target.shape.</td>
   </tr>
   </tbody>
   </table>
@@ -350,7 +350,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
 
 - **In-place semantics**:
   - `vocabParallelLogits` is both input and output, and is overwritten in place by exp(vocabParallelLogits - globalLogitsMax) after the call.
-  - The operator returns 4 outputs (predictedLogits, sumExpLogits, targetOffset, targetMask), excluding exp_logits.
+  - The operator returns 4 outputs (predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, targetMaskOut), excluding exp_logits.
   - exp_logits is obtained through `vocabParallelLogits` after the call, and the dtype follows the input.
 
 - **Input shape restrictions**:
@@ -358,12 +358,12 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
     - vocabParallelLogits.shape[:-1] must be exactly the same as target.shape.
     - globalLogitsMax.shape must be exactly the same as target.shape.
     - V_local alignment constraint: V_local must be a multiple of 16 for BFLOAT16 input and a multiple of 8 for FLOAT input (to ensure 32-byte UB alignment).
-    - N (prod(target.shape)) range: [1, 32K].
-    - V_local range: [16, 200K].
+    - N (prod(target.shape)) range: [1, 32k].
+    - V_local range: [16, 200k].
 
 - **Non-contiguous input and output**:
     - vocabParallelLogits supports non-contiguous input, and exp_logits supports non-contiguous output.
-    - predictedLogits, sumExpLogits, targetOffset, and targetMask must be contiguous tensors; otherwise ACLNN_ERR_PARAM_INVALID (161002) is returned.
+    - predictedLogitsOut, sumExpLogitsOut, targetOffsetOut, and targetMaskOut must be contiguous tensors; otherwise ACLNN_ERR_PARAM_INVALID (161002) is returned.
     - The stride of the last dimension of a non-contiguous vocabParallelLogits must be 1.
     - For 3D input, the S/B dimensions must be contiguous, that is, stride[0] == B * stride[1].
     - The row stride of a non-contiguous vocabParallelLogits (stride[0] for 2D, stride[1] for 3D) must be >= V_local. Overlapping as_strided views between rows are prohibited.
@@ -371,6 +371,8 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
 ## Examples
 
 The sample code is as follows, for reference only. For specific compilation and execution, see [Compile and Run Samples](../../../docs/en/context/compile_and_run_sample.md).
+
+In the example, N=4 and V_local=16. `vocabStartIndex` is 0, and `vocabEndIndex` is set to `V_local` (that is, 16), so the vocab shard range is [0, 16). All `target` values fall within this range; therefore, the output `targetMaskOut` is all 0s. `globalLogitsMax` is set to the maximum of the local logits of each token, that is, {1.5, 2.5, 3.5, 4.5}, which satisfies the constraint globalLogitsMax[i] >= max_j(vocabParallelLogits[i, j]).
 
 ```cpp
 #include <iostream>
@@ -472,7 +474,7 @@ int main()
     int64_t N = 4;
     int64_t vLocal = 16;
     int64_t vocabStart = 0;
-    int64_t vocabEnd = vLocal;   // target all falls within [0, 16), targetMask all 0
+    int64_t vocabEnd = vLocal;
 
     std::vector<int64_t> logitsShape = {N, vLocal};
     std::vector<int64_t> targetShape = {N};
@@ -501,7 +503,7 @@ int main()
         }
     }
     std::vector<int32_t> targetHostData = {2, 5, 10, 15};
-    std::vector<float> maxHostData = {1.0f, 2.0f, 3.0f, 4.0f};
+    std::vector<float> maxHostData = {1.5f, 2.5f, 3.5f, 4.5f};
     std::vector<float> predictedHostData(N, 0);
     std::vector<float> sumExpHostData(N, 0);
     std::vector<int32_t> offsetHostData(N, 0);

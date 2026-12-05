@@ -337,7 +337,7 @@ int main() {
   aclTensor* indices = nullptr;
   std::vector<float> selfHostData = {0, 1, 2, 3, 4, 5, 6, 7,
                                      8, 9, 10, 11, 12, 13, 14, 15};
-  std::vector<float> outHostData = {0, 0, 0, 0.0};
+  std::vector<float> outHostData = {0, 0, 0, 0};
   std::vector<int64_t> indicesHostData = {0, 0, 0, 0};
   // Create the self aclTensor.
   ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);

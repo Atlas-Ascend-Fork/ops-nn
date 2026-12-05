@@ -169,7 +169,7 @@ aclnnStatus aclnnMaxPool(
       <td>-</td>
     </tr>
     <tr>
-      <td>out（const aclTensor*）</td>
+      <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>输出的tensor。</td>
       <td>数据类型和self一致。shape由上述公式推导出。数据格式和维度与输入self一致。</td>

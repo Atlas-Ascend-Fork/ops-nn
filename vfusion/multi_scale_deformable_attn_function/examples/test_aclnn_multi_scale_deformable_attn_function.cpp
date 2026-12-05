@@ -101,7 +101,7 @@ int main()
     aclTensor* output = nullptr;
     std::vector<float> valueHostData(static_cast<float>(GetShapeSize(valueShape)), 0);
     std::vector<int32_t> spatialShapeHostData = {1, 1};
-    std::vector<float> levelStartIndexHostData = {0};
+    std::vector<int32_t> levelStartIndexHostData = {0};
     std::vector<float> locationHostData(static_cast<float>(GetShapeSize(locationShape)), 0);
     std::vector<float> attnWeightHostData(static_cast<float>(GetShapeSize(attnWeightShape)), 0);
     std::vector<float> outputHostData(static_cast<float>(GetShapeSize(outputShape)), 0);
@@ -140,7 +140,7 @@ int main()
     void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret;);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
     }
     // 调用aclnnMultiScaleDeformableAttnFunction第二段接口
     ret = aclnnMultiScaleDeformableAttnFunction(workspaceAddr, workspaceSize, executor, stream);

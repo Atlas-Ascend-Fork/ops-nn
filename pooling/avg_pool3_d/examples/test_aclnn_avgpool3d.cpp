@@ -115,8 +115,8 @@ int aclnnAvgPool3dTest(int32_t deviceId, aclrtStream& stream)
     aclTensor* self = nullptr;
     aclTensor* out = nullptr;
 
-    std::vector<float> selfHostData(1024, 2);
-    std::vector<float> outHostData(16, 0);
+    std::vector<float> selfHostData(GetShapeSize(selfShape), 2);
+    std::vector<float> outHostData(GetShapeSize(outShape), 0);
 
     // 创建self aclTensor
     ret = CreateAclTensor(selfHostData, selfShape, &selfDeviceAddr, aclDataType::ACL_FLOAT, &self);
@@ -126,14 +126,17 @@ int aclnnAvgPool3dTest(int32_t deviceId, aclrtStream& stream)
 
     // 创建kernel aclIntArray
     aclIntArray* kernelSize = aclCreateIntArray(kernelDims.data(), 3);
+    std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray*)> kernelSizePtr(kernelSize, aclDestroyIntArray);
     CHECK_FREE_RET(kernelSize != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
     // 创建stride aclIntArray
     aclIntArray* stride = aclCreateIntArray(strideDims.data(), 3);
+    std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray*)> stridePtr(stride, aclDestroyIntArray);
     CHECK_FREE_RET(stride != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
     // 创建padding aclIntArray
     aclIntArray* padding = aclCreateIntArray(paddingDims.data(), 3);
+    std::unique_ptr<aclIntArray, aclnnStatus (*)(const aclIntArray*)> paddingPtr(padding, aclDestroyIntArray);
     CHECK_FREE_RET(padding != nullptr, return ACL_ERROR_INTERNAL_ERROR);
 
     // 创建out aclTensor

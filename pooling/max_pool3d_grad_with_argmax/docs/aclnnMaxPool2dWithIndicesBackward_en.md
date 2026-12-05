@@ -33,7 +33,7 @@ Backward propagation of forward max pooling [aclnnMaxPool2dWithIndices](../../ma
     [H_{out}, W_{out}]=[\lfloor{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rfloor + 1,\lfloor{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rfloor + 1]
     $$
 
-  - When ceilMode is set to True, the derivation formula for the H and W dimensions in the shape of the out tensor is as follows:
+  - When ceilMode is set to True, the derivation formula for the H and W dimensions in the shape of the indices tensor is as follows:
     $$
     [H_{out}, W_{out}]=[\lceil{\frac{H_{in}+  padding\_size_{Htop} + padding\_size_{Hbottom} - dilation\_size \times(k_h - 1) - 1}{s_h}}\rceil + 1,\lceil{\frac{W_{in}+ padding\_size_{Wleft} + padding\_size_{Wright} - dilation\_size \times(k_w - 1) - 1}{s_w}}\rceil + 1]
     $$
@@ -484,11 +484,15 @@ int main() {
     LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
   }
 
-  // 6. Destroy aclTensor and aclScalar, and modify it based on the API definition.
+  // 6. Destroy aclTensor and aclIntArray, and modify it based on the API definition.
   aclDestroyTensor(gradOut);
   aclDestroyTensor(self);
   aclDestroyTensor(indices);
   aclDestroyTensor(gradIn);
+  aclDestroyIntArray(kernelSize);
+  aclDestroyIntArray(stride);
+  aclDestroyIntArray(padding);
+  aclDestroyIntArray(dilation);
 
   // 7. Release device resources, and modify it based on the API definition.
   aclrtFree(gradOutDeviceAddr);

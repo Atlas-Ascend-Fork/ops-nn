@@ -54,11 +54,11 @@
   $$
 
   $$
-  output(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}],j\in [H^m_{left},H^m_{right}], k \in [W^n_{left},W^n_{right}] }{max} input(N,C,i,j,k)
+  output(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}),j\in [H^m_{left},H^m_{right}), k \in [W^n_{left},W^n_{right}) }{max} input(N,C,i,j,k)
   $$
 
   $$
-  indices(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}],j\in [H^m_{left},H^m_{right}], k \in [W^n_{left},W^n_{right}] }{argmax} input(N,C,i,j,k)
+  indices(N,C,l,m,n)=\underset {i \in [D^{l}_{left}, D^{l}_{right}),j\in [H^m_{left},H^m_{right}), k \in [W^n_{left},W^n_{right}) }{argmax} input(N,C,i,j,k)
   $$
 
 ## 函数原型
@@ -276,6 +276,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
 ```Cpp
+#include <cstdio>
 #include <iostream>
 #include <vector>
 #include "acl/acl.h"

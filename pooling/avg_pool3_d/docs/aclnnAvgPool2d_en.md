@@ -37,17 +37,19 @@
   W_{out}=\lfloor \frac{W_{in}+2*paddings[1]-kW}{strides[1]}+1 \rfloor
   $$
 
-  If ceilMode is true and the following condition is met:
+  If ceilMode is true, the floor rounding $\lfloor\cdot\rfloor$ in the above formulas is replaced by ceil rounding $\lceil\cdot\rceil$. On that basis, if the following condition is met:
 
   $$
-  (H_{out} - 1) * stride[0] >= H_{in} + padding[0]
+  (H_{out} - 1) * strides[0] >= H_{in} + paddings[0]
   $$
 
   then the shape of H_{out} needs to be reduced by 1. The same applies to W_{out}.
 
   $$
-  out(N_i,C_i,h,w)=\frac{1}{kH*kW}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,strides[0]*h+m,strides[1]*w+n)
+  out(N_i,C_i,h,w)=\frac{1}{D}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,strides[0]*h-paddings[0]+m,strides[1]*w-paddings[1]+n)
   $$
+
+  where $D$ is the number of elements involved in the average calculation: when countIncludePad is true, $D$ is the number of elements in the pooling window that overlap the padded input (that is, $kH*kW$ when ceilMode is false); when countIncludePad is false, $D$ is the number of valid elements in the pooling window that are not padded; when divisorOverride is not 0, $D$ is divisorOverride.
 
 ## Function Prototype
 

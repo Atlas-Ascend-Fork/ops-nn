@@ -35,17 +35,19 @@
   W_{out}=\lfloor \frac{W_{in}+2*paddings[1]-kW}{strides[1]}+1 \rfloor
   $$
 
-  若ceilMode为true，且满足
+  若ceilMode为true，则上述公式中的向下取整$\lfloor\cdot\rfloor$替换为向上取整$\lceil\cdot\rceil$；在此基础上，若满足
 
   $$
-  (H_{out} - 1) * stride[0] >= H_{in} + padding[0]
+  (H_{out} - 1) * strides[0] >= H_{in} + paddings[0]
   $$
 
   则H_{out}的shape需减1。W_{out}同理。
 
   $$
-  out(N_i,C_i,h,w)=\frac{1}{kH*kW}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,strides[0]*h+m,strides[1]*w+n)
+  out(N_i,C_i,h,w)=\frac{1}{D}\sum_{m=0}^{kH-1}\sum_{n=0}^{kW-1}input(N_i,C_i,strides[0]*h-paddings[0]+m,strides[1]*w-paddings[1]+n)
   $$
+
+  其中$D$为参与平均计算的元素个数：当countIncludePad为true时，$D$为池化窗口与补边后输入的重叠元素个数（ceilMode为false时即$kH*kW$）；当countIncludePad为false时，$D$为池化窗口内未填充padding的有效元素个数；当divisorOverride不为0时，$D$取divisorOverride。
 
 ## 函数原型
 

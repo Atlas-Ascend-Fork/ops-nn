@@ -30,18 +30,18 @@
 - Formula: Assume that the input tensor of the 2D average pooling forward pass is $X$, the output tensor is $Y$, the kernel size is $k*k$, and the stride is $s$. Then the gradient of $X$, $\frac{\partial L}{\partial X}$, is calculated as follows:
 
   $$
-  \frac{\partial L}{\partial X_{i,j}}=\frac{1}{k^2}\sum_{n=0}^{k-1}\frac{\partial L}{\partial Y_{\lfloor\frac{i*s+m}{k}\rfloor,\lfloor\frac{j*s+n}{k}\rfloor}}
+  \frac{\partial L}{\partial X_{i,j}}=\frac{1}{k^2}\sum_{h=\lceil\frac{i-k+1}{s}\rceil}^{\lfloor\frac{i}{s}\rfloor}\sum_{w=\lceil\frac{j-k+1}{s}\rceil}^{\lfloor\frac{j}{s}\rfloor}\frac{\partial L}{\partial Y_{h,w}}
   $$
 
   The parameters are described as follows:
 
-  * $L$ is the loss function, and $\lfloor\cdot\rfloor$ indicates rounding up.
+  * $L$ is the loss function, $\lfloor\cdot\rfloor$ indicates rounding down, and $\lceil\cdot\rceil$ indicates rounding up.
   * $X_{i,j}$ represents the $i$-th row and $j$-th column of the input feature map.
-  * $Y_{\lfloor\frac{i*s+m}{k}\rfloor,\lfloor\frac{j*s+n}{k}\rfloor}$ represents the pixel value at the $\lfloor\frac{i*s+m}{k}\rfloor$-th row and $\lfloor\frac{j*s+n}{k}\rfloor$-th column of the output feature map.
+  * $Y_{h,w}$ represents the pixel value at the $h$-th row and $w$-th column of the output feature map, where $h$ and $w$ range over all output points whose forward pooling window covers $X_{i,j}$, that is, $h*s\le i\le h*s+k-1$ and $w*s\le j\le w*s+k-1$.
   * $k$ represents the kernel size of the pooling window.
   * $s$ represents the stride size.
   * $\frac{\partial L}{\partial X_{i,j}}$ represents the partial derivative of the loss function $L$ with respect to the pixel value at row $i$, column $j$ in the input feature map.
-  * $\frac{\partial L}{\partial Y_{\lfloor\frac{i*s+m}{k}\rfloor,\lfloor\frac{j*s+n}{k}\rfloor}}$ represents the partial derivative of the loss function $L$ with respect to the pixel value at row $\lfloor\frac{i*s+m}{k}\rfloor$, column $\lfloor\frac{j*s+n}{k}\rfloor$ in the output feature map.
+  * $\frac{\partial L}{\partial Y_{h,w}}$ represents the partial derivative of the loss function $L$ with respect to the pixel value at row $h$, column $w$ in the output feature map.
 
 ## Function Prototype
 
@@ -129,7 +129,7 @@ aclnnStatus aclnnAvgPool2dBackward(
     <tr>
       <td>stride</td>
       <td>Input</td>
-      <td>Stride of the pooling operation, i.e., strides in the formula.</td>
+      <td>Stride of the pooling operation, i.e., s in the formula.</td>
       <td>The length is 0 (stride=kernelSize), 1 (sH=sW), or 2 (sH, sW). The value must be greater than 0.</td>
       <td>INT64</td>
       <td>-</td>
@@ -139,7 +139,7 @@ aclnnStatus aclnnAvgPool2dBackward(
     <tr>
       <td>padding</td>
       <td>Input</td>
-      <td>Number of zero-padding layers on the H and W dimensions of the input, corresponding to paddings in the formula.</td>
+      <td>Number of zero-padding layers on the H and W dimensions of the input.</td>
       <td>Length is 1 (padH=padW) or 2 (padH, padW), with values in the range [0, kernelSize/2].</td>
       <td>INT64</td>
       <td>-</td>
@@ -454,9 +454,9 @@ int main() {
   aclTensor* self = nullptr;
   aclTensor* gradInput = nullptr;
 
-  std::vector<float> gradOutputHostData(GetShapeSize(gradOutputShape) * 2, 1);
-  std::vector<float> selfHostData(GetShapeSize(selfShape) * 2, 1);
-  std::vector<float> gradInputHostData(GetShapeSize(gradInputShape) * 2, 1);
+  std::vector<float> gradOutputHostData(GetShapeSize(gradOutputShape), 1);
+  std::vector<float> selfHostData(GetShapeSize(selfShape), 1);
+  std::vector<float> gradInputHostData(GetShapeSize(gradInputShape), 1);
 
   // Create the gradOutput aclTensor.
   ret = CreateAclTensor(gradOutputHostData, gradOutputShape, &gradOutputDeviceAddr, aclDataType::ACL_FLOAT, &gradOutput, aclFormat::ACL_FORMAT_NCHW);

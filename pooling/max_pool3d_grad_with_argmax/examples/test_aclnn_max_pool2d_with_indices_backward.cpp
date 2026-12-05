@@ -161,11 +161,15 @@ int main()
         LOG_PRINT("result[%ld] is: %f\n", i, resultData[i]);
     }
 
-    // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
+    // 6. 释放aclTensor和aclIntArray，需要根据具体API的接口定义修改
     aclDestroyTensor(gradOut);
     aclDestroyTensor(self);
     aclDestroyTensor(indices);
     aclDestroyTensor(gradIn);
+    aclDestroyIntArray(kernelSize);
+    aclDestroyIntArray(stride);
+    aclDestroyIntArray(padding);
+    aclDestroyIntArray(dilation);
 
     // 7. 释放device资源，需要根据具体API的接口定义修改
     aclrtFree(gradOutDeviceAddr);

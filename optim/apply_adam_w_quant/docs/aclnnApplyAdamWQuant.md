@@ -191,7 +191,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">step（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">公式中的t，迭代次数，大于0。</td>
+      <td class="tg-0pky">迭代次数，公式中的t为step + 1，大于0。</td>
       <td class="tg-0pky">shape要求为[1]。</td>
       <td class="tg-0pky">INT64</td>
       <td class="tg-0pky">ND</td>
@@ -506,12 +506,12 @@ std::vector<float> inputmapMHostData(256);
 std::vector<float> inputmapVHostData(256);
 std::vector<float> inputabsmaxMHostData = {5};
 std::vector<float> inputabsmaxVHostData = {3};
-std::vector<int64_t> inputstepHostData(1);
+std::vector<int64_t> inputstepHostData = {1};
 
-const double lr = 0.1;
+const double lr = 1e-3;
 const double beta1 = 0.9;
 const double beta2 = 0.999;
-const double weightDecay = 0.1;
+const double weightDecay = 0.999;
 const double eps = 1e-8;
 const double gnormScale = 0.999;
 const int64_t blockSize = 256;
