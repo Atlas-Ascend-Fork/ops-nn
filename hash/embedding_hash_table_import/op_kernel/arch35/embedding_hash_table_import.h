@@ -48,8 +48,12 @@ constexpr int64_t KEY_OFFSET = 0;
 constexpr int64_t COUNTER_OFFSET = 1;
 constexpr int64_t FLAG_OFFSET = 2;
 constexpr int64_t VALUE_OFFSET = 3;
-constexpr uint8_t FILTER_FLAG_MASK = 0b00000101;
+constexpr uint8_t VALID_EXPORT_FLAG_MASK = 0b00000101; // 有效位 | 已导出位
 constexpr uint8_t EXPORT_FLAG_MASK = 0b00000100;
+// 桶第 23 字节 bit1：准入标志（与 export 的 FILTER_FLAG_MASK 同一字段），由输入 filter_flags 决定
+constexpr uint8_t ADMISSION_FLAG_MASK = 0b00000010;
+// 输入 filter_flags 的 bit0 为 1 表示该 key 已准入
+constexpr uint8_t ADMISSION_INPUT_MASK = 0b00000001;
 
 // SIMT 访存合并（b64/b128 短向量，见 simt_api/vector_functions.h）：读侧按 MERGE 个连续
 // float 为一组读，MERGE 由调用方按对齐给出（dim%4==0 且行基址 16B 对齐→4 / dim%2==0→2 /
@@ -221,16 +225,16 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SingleT
             blockOffset = hashTabIdx * blockSize;
         }
         if (true == isInsertSucc) {
+            // 桶第 23 字节的标志位地址：下面更新导出位、写准入位都用它
+            __gm__ uint8_t* flagBytePtr = reinterpret_cast<__gm__ uint8_t*>(tableGm + blockOffset +
+                                                                            ((FLAG_OFFSET + 1) * INT64_TYPE_BYTES - 1));
             // 更新tableHandle struct
             if (isNewKey) {
                 // 刷新total_hash_addr地址 --> (key不存在， tablesize++, noexportsize不变)
                 asc_atomic_add(tableHandle + HANDLE_SIZE_ALL_OFFSET, INT64_ONE);
             } else {
                 // 刷新no_export_hash_addr地址 --> (key存在， tablesize不变, noexportsize--)
-                int64_t flagOffset = blockOffset + ((FLAG_OFFSET + 1) * INT64_TYPE_BYTES - 1);
-                __gm__ uint8_t* filterFlagValue = reinterpret_cast<__gm__ uint8_t*>(tableGm + flagOffset);
-                if (!(*filterFlagValue &
-                      EXPORT_FLAG_MASK)) { // means change flag from 0 to 1(1 means cannot be exported)
+                if (!(*flagBytePtr & EXPORT_FLAG_MASK)) { // means change flag from 0 to 1(1 means cannot be exported)
                     asc_atomic_sub(tableHandle + HANDLE_SIZE_ALL_NOEXPORT_OFFSET, INT64_ONE);
                 }
             }
@@ -239,14 +243,11 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void SingleT
             __gm__ uint64_t* counterValue = reinterpret_cast<__gm__ uint64_t*>(tableGm + counterOffset);
             *counterValue = counterGm[i];
 
-            // 插入flag值(valid_flag, filter_flag, export_flag)
-            int64_t flagOffset = blockOffset + ((FLAG_OFFSET + 1) * INT64_TYPE_BYTES - 1);
-            __gm__ uint8_t* filterFlagValue = reinterpret_cast<__gm__ uint8_t*>(tableGm + flagOffset);
-            if (isInsertSucc) {
-                *filterFlagValue |= FILTER_FLAG_MASK;
-            } else {
-                *filterFlagValue = filterFlagGm[i]; // actually not exist
-            }
+            // 插入flag值：valid|export 位保持原逻辑；准入位(bit1)取自输入 filter_flags，供 export 按准入过滤
+            const uint8_t admitted = (filterFlagGm[i] & ADMISSION_INPUT_MASK) != 0 ? ADMISSION_FLAG_MASK : 0;
+            const uint8_t kept = static_cast<uint8_t>((*flagBytePtr | VALID_EXPORT_FLAG_MASK) &
+                                                      static_cast<uint8_t>(~ADMISSION_FLAG_MASK));
+            *flagBytePtr = static_cast<uint8_t>(kept | admitted);
 
             // 插入value值（访存合并；merge 档位逐 key 相同、warp 内无分化。
             // binary 仅 fp32 单 bin，T 恒为 float，按 4B 元素处理。

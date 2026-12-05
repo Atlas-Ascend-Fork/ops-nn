@@ -15,6 +15,8 @@
 #include <string>
 #include <sstream>
 #include <unordered_set>
+#include <cstdint>
+#include <algorithm>
 #include "embedding_hash_table_lookup_or_insert_tiling_arch35.h"
 #include "log/log.h"
 #include "util/math_util.h"
@@ -63,6 +65,8 @@ constexpr uint32_t DEFAULT_WORKSPACE_SIZE = 0;
 // TilingKey
 constexpr uint32_t EMBEDDING_HASH_TABLE_LOOKUP_OR_INSERT_TILING_KEY_GENERAL = 1001;
 constexpr uint32_t EMBEDDING_HASH_TABLE_LOOKUP_OR_INSERT_TILING_KEY_OPT_DIM = 1002;
+// 32 位无符号数的取值个数 2^32：内核循环变量为 uint32，keys 数加循环步长不能达到该值
+constexpr int64_t UINT32_RANGE = static_cast<int64_t>(UINT32_MAX) + 1;
 }; // namespace
 
 namespace optiling {
@@ -150,8 +154,17 @@ inline ge::graphStatus GetSetLookupOrInsertAttrs(const gert::TilingContext* cont
     if (strcmp(filterMode, "counter") == 0) {
         OP_LOGI(context, "Filter mode takes effect");
         pTiling->set_filterMode(1);
-    } else {
+        // 负值无意义，显式拒绝（内核按 uint64 比较，负值会导致永不准入）；no_filter 不读取 filter_freq，不校验
+        OP_CHECK_IF(*filterFreq < 0,
+                    OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "filter_freq",
+                                              std::to_string(*filterFreq).c_str(), "greater than or equal to 0"),
+                    return ge::GRAPH_FAILED);
+    } else if (strcmp(filterMode, "no_filter") == 0) {
         pTiling->set_filterMode(0);
+    } else {
+        // 取值域校验：误拼等非法值不能静默按不过滤处理
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "filter_mode", filterMode, "no_filter or counter");
+        return ge::GRAPH_FAILED;
     }
     pTiling->set_size(static_cast<int64_t>(*size));
     pTiling->set_embeddingDim(static_cast<int64_t>(*embeddingDim));
@@ -203,6 +216,20 @@ ge::graphStatus Tiling4LookupOrInsert(gert::TilingContext* context)
     tiling.set_threadXNum(threadXNum);
     tiling.set_threadYNum(threadYNum);
     // 设置tilingKey
+    // 桶数非正且 keys 非空时无法查表，拒绝（内核对桶数取模）
+    OP_CHECK_IF(tiling.get_size() <= 0 && tiling.get_keyNum() != 0,
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "bucket_size",
+                                          std::to_string(tiling.get_size()).c_str(), "greater than 0 for lookup"),
+                return ge::GRAPH_FAILED);
+    // 内核循环变量为 uint32、步长为 blockNum×threadYNum（不超过 coreNumAiv×threadYNum），
+    // keys 数加步长超过 2^32 时索引回绕、循环无法退出
+    const int64_t maxKeyNum = UINT32_RANGE -
+                              static_cast<int64_t>(compileInfo->coreNumAiv) * static_cast<int64_t>(threadYNum);
+    OP_CHECK_IF(
+        tiling.get_keyNum() > maxKeyNum,
+        OP_LOGE_FOR_INVALID_SHAPESIZE(context->GetNodeName(), "keys", std::to_string(tiling.get_keyNum()).c_str(),
+                                      ("no greater than " + std::to_string(maxKeyNum)).c_str()),
+        return ge::GRAPH_FAILED);
     if (IsLookupOrInsertOptDim(tiling.get_embeddingDim())) {
         context->SetTilingKey(EMBEDDING_HASH_TABLE_LOOKUP_OR_INSERT_TILING_KEY_OPT_DIM);
     } else {

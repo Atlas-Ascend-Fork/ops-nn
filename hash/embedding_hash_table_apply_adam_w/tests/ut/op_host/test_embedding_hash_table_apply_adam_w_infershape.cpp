@@ -214,4 +214,61 @@ TEST_F(EmbeddingHashTableApplyAdamWProtoTest, embedding_hash_table_apply_adam_w_
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
+// 1220/11330：零长张量拒绝、空 keys 接受
+static void RunAdamInferShapeCase(gert::StorageShape gradShape, gert::StorageShape keysShape, ge::graphStatus expected)
+{
+    fe::PlatformInfo platformInfo;
+    fe::OptionalInfo optiCompilationInfo;
+    platformInfo.soc_info.ai_core_cnt = 64;
+    platformInfo.str_info.short_soc_version = "Ascend950";
+    optiCompilationInfo.soc_version = "Ascend950";
+    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
+    fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingHashTableApplyAdamW")->infer_shape;
+    gert::StorageShape table_handle_shape = {{1}, {1}};
+    gert::StorageShape state_shape = {{2, 32}, {2, 32}};
+    gert::StorageShape scalar_shape = {{1}, {1}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(13, 5)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&table_handle_shape, &keysShape, &state_shape, &state_shape, &scalar_shape,
+                                    &scalar_shape, &scalar_shape, &scalar_shape, &scalar_shape, &scalar_shape,
+                                    &scalar_shape, &gradShape, &state_shape})
+                      .OutputShapes({&state_shape, &state_shape, &scalar_shape, &scalar_shape, &state_shape})
+                      .NodeInputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(6, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(7, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(8, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(9, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(10, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(11, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(12, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"embedding_dim", Ops::NN::AnyValue::CreateFrom<int64_t>(32)},
+                                  {"bucket_size", Ops::NN::AnyValue::CreateFrom<int64_t>(2)},
+                                  {"amsgrad", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"maximize", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .Build();
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), expected);
+}
+
+TEST_F(EmbeddingHashTableApplyAdamWProtoTest, infer_shape_empty_grad_with_keys_rejected)
+{
+    RunAdamInferShapeCase({{0}, {0}}, {{2}, {2}}, ge::GRAPH_FAILED);
+}
+
+TEST_F(EmbeddingHashTableApplyAdamWProtoTest, infer_shape_empty_keys_accepted)
+{
+    RunAdamInferShapeCase({{0}, {0}}, {{0}, {0}}, ge::GRAPH_SUCCESS);
+}
 } // namespace

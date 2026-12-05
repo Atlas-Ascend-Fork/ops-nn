@@ -52,6 +52,15 @@ ge::graphStatus Infershape4EmbeddingHashTableImport(gert::InferShapeContext* con
     OP_CHECK_NULL_WITH_CONTEXT(context, bucketSizeShape);
     auto bucketSizeCount = bucketSizeShape->GetShapeSize();
 
+    // table_handles 每表一个句柄，元素数必须等于表数，否则 kernel 按表数读取时越界
+    const int64_t tableHandleCount = tableHandleShape->GetShapeSize();
+    OP_CHECK_IF(tableHandleCount >= 0 && embeddingDimCount >= 0 && tableHandleCount != embeddingDimCount,
+                OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                    context->GetNodeName(), "table_handles, embedding_dims",
+                    (std::to_string(tableHandleCount) + " and " + std::to_string(embeddingDimCount)).c_str(),
+                    "The shape size of table_handles must be equal to the shape size of embedding_dims"),
+                return ge::GRAPH_FAILED);
+
     OP_CHECK_IF(embeddingDimCount != bucketSizeCount,
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
                     context->GetNodeName(), "embedding_dims and bucket_sizes",
@@ -107,6 +116,13 @@ ge::graphStatus Infershape4EmbeddingHashTableImport(gert::InferShapeContext* con
                     return ge::GRAPH_FAILED);
 
         int64_t keysNum = keysShape->GetShapeSize();
+        // kernel 按 keys 首维取条数而 Host 按元素数校验；元素数为 0 但首维已知大于 0（如 [1,0]）时 kernel 会读越界。
+        // 首维未知的动态 shape（如 [-1,0]）在此放行，由 tiling 按运行时实际形状判定
+        OP_CHECK_IF(
+            keysNum == 0 && keysShape->GetDim(0) > 0,
+            OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "keys", std::to_string(keysShape->GetDim(0)).c_str(),
+                                         "0 for an empty keys tensor"),
+            return ge::GRAPH_FAILED);
         if (keysNum > 0) {
             int64_t countersNum = countersShape->GetShapeSize();
             OP_CHECK_IF(countersNum >= 0 && countersNum < keysNum,

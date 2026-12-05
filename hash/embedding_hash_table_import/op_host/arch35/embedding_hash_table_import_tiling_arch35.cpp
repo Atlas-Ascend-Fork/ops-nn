@@ -147,8 +147,10 @@ ge::graphStatus EmbeddingHashTableImportTiling::GetInputInfoOfTensorList()
     auto valuesTensor = context_->GetRequiredInputTensor(IN_VALUES_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, valuesTensor);
     valuesNum_ = static_cast<int64_t>(valuesTensor->GetShapeSize());
-    OP_CHECK_IF(valuesNum_ <= 0,
-                OP_LOGE_FOR_INVALID_SHAPESIZE(opName, "values", std::to_string(valuesNum_).c_str(), "greater than 0"),
+    // 零 key 导入（values 为空）是合法空操作，仅拒绝负的 shape size
+    OP_CHECK_IF(valuesNum_ < 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE(opName, "values", std::to_string(valuesNum_).c_str(),
+                                              "greater than or equal to 0"),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -159,27 +161,40 @@ ge::graphStatus EmbeddingHashTableImportTiling::CheckInputData()
     // embedding_dims 数据可见时校验 values == keys × dim；数据不可得时跳过
     const gert::Tensor* embeddingDimsTensor = context_->GetRequiredInputTensor(IN_EMBEDDING_DIMS_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context_, embeddingDimsTensor);
+    // kernel 按 keys 首维取条数：元素数为 0 但首维大于 0（如 [1,0]）时会读越界。InferShape 阶段首维未知的
+    // 动态 shape（如 [-1,0]）在此按运行时实际形状判定；该检查不依赖 embedding_dims 的数据，数据不可得时也要执行
     const int64_t* dimsValue = embeddingDimsTensor->GetData<int64_t>();
-    if (dimsValue == nullptr) {
-        return ge::GRAPH_SUCCESS;
+    if (dimsValue != nullptr) {
+        const int64_t dimsCount = embeddingDimsTensor->GetShapeSize();
+        OP_CHECK_IF(dimsCount < tablesCount_,
+                    OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                        context_->GetNodeName(), "embedding_dims", std::to_string(dimsCount).c_str(),
+                        "The shape size of embedding_dims must be no less than the shape size of bucket_sizes"),
+                    return ge::GRAPH_FAILED);
     }
-    const int64_t dimsCount = embeddingDimsTensor->GetShapeSize();
-    OP_CHECK_IF(dimsCount < tablesCount_,
-                OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
-                    context_->GetNodeName(), "embedding_dims", std::to_string(dimsCount).c_str(),
-                    "The shape size of embedding_dims must be no less than the shape size of bucket_sizes"),
-                return ge::GRAPH_FAILED);
 
     for (int64_t i = 0; i < tablesCount_; i++) {
-        const int64_t dim = dimsValue[i];
+        const gert::StorageShape* keysShape = context_->GetDynamicInputShape(IN_KEYS_IDX, i);
+        if (keysShape == nullptr) {
+            // 运行时形状不可得时无法做空 keys 检查；embedding_dims 数据可用时与基线一致按错误处理
+            OP_CHECK_IF(dimsValue != nullptr,
+                        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "keys",
+                                                                 "The shape of dynamic input keys is unavailable"),
+                        return ge::GRAPH_FAILED);
+            continue;
+        }
+        const gert::Shape& keysStorageShape = keysShape->GetStorageShape();
+        const int64_t keysNum = keysStorageShape.GetShapeSize();
+        OP_CHECK_IF(keysNum == 0 && keysStorageShape.GetDim(0) > 0,
+                    OP_LOGE_FOR_INVALID_SHAPEDIM(opName, "keys", std::to_string(keysStorageShape.GetDim(0)).c_str(),
+                                                 "0 for an empty keys tensor"),
+                    return ge::GRAPH_FAILED);
+        const int64_t dim = dimsValue == nullptr ? 0 : dimsValue[i];
         if (dim <= 0) {
             continue;
         }
-        const gert::StorageShape* keysShape = context_->GetDynamicInputShape(IN_KEYS_IDX, i);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, keysShape);
         const gert::StorageShape* valuesShape = context_->GetDynamicInputShape(IN_VALUES_IDX, i);
         OP_CHECK_NULL_WITH_CONTEXT(context_, valuesShape);
-        const int64_t keysNum = keysShape->GetStorageShape().GetShapeSize();
         const int64_t valuesNum = valuesShape->GetStorageShape().GetShapeSize();
         // 拒绝不可表示的乘积，防有符号溢出回绕骗过校验
         OP_CHECK_IF(keysNum > 0 && dim > INT64_MAX / keysNum,

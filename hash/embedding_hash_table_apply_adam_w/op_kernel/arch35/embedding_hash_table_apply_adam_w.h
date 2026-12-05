@@ -295,6 +295,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(EMBEDDING_THREAD_NUM) inline void ComputeAda
         }
         // 如果查到了
         if (found) {
+            // 梯度行基址按 64 位计算（idx 为 uint32，32 位相乘在 keys 数 × embedding_dim 超过 2^32 时会回绕）
+            const int64_t gradRowBase = static_cast<int64_t>(idx) * embeddingDim;
             for (uint32_t xLoopIdx = 0; xLoopIdx < xLoopSize; xLoopIdx += 1) {
                 size_t xOffset = static_cast<size_t>(threadXNum) * xLoopIdx + threadXIdx;
                 if (xOffset >= embeddingDim) {
@@ -304,7 +306,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(EMBEDDING_THREAD_NUM) inline void ComputeAda
                 __gm__ float* currItemVal = reinterpret_cast<__gm__ float*>(
                     currItem + TABLE_FLAG_NUM * sizeof(int64_t)); // 这是currItem+24，第24字节开始是values
 
-                float gtLocal = static_cast<float>(gmGrad[idx * embeddingDim + xOffset]);
+                float gtLocal = static_cast<float>(gmGrad[gradRowBase + xOffset]);
                 if (maximize != 0) {
                     gtLocal = -gtLocal;
                 }

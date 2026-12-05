@@ -71,7 +71,7 @@
     <tr>
       <td>filter_flags</td>
       <td>输入</td>
-      <td>准入标志。</td>
+      <td>准入标志，1表示准入。</td>
       <td>UINT8</td>
       <td>ND</td>
     </tr>

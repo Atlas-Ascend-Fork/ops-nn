@@ -280,15 +280,18 @@ TEST_F(EmbeddingHashTableApplyAdamWTiling, EmbeddingHashTableApplyAdamW_FP32_Til
 // keys={{2}} → keyNum=2，bucket_size=16 → tableSize=16，faker CORE_NUM=64。
 // ---------------------------------------------------------------------------
 struct AdamWTilingOut {
+    ge::graphStatus status;
+    uint64_t tilingKey;
     uint32_t tableSize, bitWidth, dim, keyNum, amsgrad, maximize;
     uint64_t blockX, blockY, blockNum;
 };
 
-static AdamWTilingOut RunAdamWTiling(int64_t dim, ge::DataType valuesDtype, uint64_t& tilingKeyOut)
+static AdamWTilingOut RunAdamWTilingCore(int64_t keyNum, int64_t dim, ge::DataType valuesDtype)
 {
     gert::StorageShape table_handle_shape = {{1}, {1}};
-    gert::StorageShape keys_shape = {{2}, {2}};
-    gert::StorageShape state_shape = {{2, dim}, {2, dim}};
+    gert::StorageShape keys_shape = {{keyNum}, {keyNum}};
+    gert::StorageShape state_shape = {{16, dim}, {16, dim}}; // bucket_size=16：m、v、max_grad_norm
+    gert::StorageShape grad_shape = {{keyNum, dim}, {keyNum, dim}};
     gert::StorageShape scalar_shape = {{1}, {1}};
 
     string compile_info_string = R"({
@@ -336,7 +339,7 @@ static AdamWTilingOut RunAdamWTiling(int64_t dim, ge::DataType valuesDtype, uint
                       .IrInstanceNum({1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1})
                       .InputShapes({&table_handle_shape, &keys_shape, &state_shape, &state_shape, &scalar_shape,
                                     &scalar_shape, &scalar_shape, &scalar_shape, &scalar_shape, &scalar_shape,
-                                    &scalar_shape, &state_shape, &state_shape})
+                                    &scalar_shape, &grad_shape, &state_shape})
                       .OutputShapes({&state_shape, &state_shape, &scalar_shape, &scalar_shape, &state_shape})
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
@@ -372,52 +375,61 @@ static AdamWTilingOut RunAdamWTiling(int64_t dim, ge::DataType valuesDtype, uint
     tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
-    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
-    tilingKeyOut = tiling_context->GetTilingKey();
+    AdamWTilingOut out{};
+    out.status = tiling_func(tiling_context);
+    out.tilingKey = tiling_context->GetTilingKey();
+    if (out.status != ge::GRAPH_SUCCESS) {
+        return out;
+    }
     auto tilingData = tiling_context->GetRawTilingData();
     EXPECT_NE(tilingData, nullptr);
 
-    AdamWTilingOut out{};
     const uint8_t* p = static_cast<const uint8_t*>(tilingData->GetData());
     memcpy(&out.tableSize, p, 6 * sizeof(uint32_t));
     memcpy(&out.blockX, p + 6 * sizeof(uint32_t), 3 * sizeof(uint64_t));
     return out;
 }
 
+static AdamWTilingOut RunAdamWTiling(int64_t dim, ge::DataType valuesDtype)
+{
+    auto out = RunAdamWTilingCore(2, dim, valuesDtype);
+    EXPECT_EQ(out.status, ge::GRAPH_SUCCESS);
+    return out;
+}
+
 TEST_F(EmbeddingHashTableApplyAdamWTiling, EmbeddingHashTableApplyAdamW_Dispatch_Window_Test)
 {
-    uint64_t tilingKey = 0;
     // 主窗口合并 VF（dim=32 偶数 fp32）：merge=4，nextPow2(8) 封顶 4 → bx=4 by=128
-    auto t32 = RunAdamWTiling(32, ge::DT_FLOAT, tilingKey);
+    auto t32 = RunAdamWTiling(32, ge::DT_FLOAT);
     EXPECT_EQ(t32.blockX, 4);
     EXPECT_EQ(t32.blockY, 128);
     EXPECT_EQ(t32.blockNum, 1);
-    EXPECT_EQ(tilingKey, 104);
+    EXPECT_EQ(t32.tilingKey, 104);
     // 130~256 legacy：bx=ceil(130/32)*32=160，by=512/160=3
-    auto t130 = RunAdamWTiling(130, ge::DT_FLOAT, tilingKey);
+    auto t130 = RunAdamWTiling(130, ge::DT_FLOAT);
     EXPECT_EQ(t130.blockX, 160);
     EXPECT_EQ(t130.blockY, 3);
     EXPECT_EQ(t130.blockNum, 1);
     // 257~736 probe 摊销布局 fp32：bx=32 by=16（奇偶同）
     for (int64_t dim : {512, 736, 1023}) {
-        auto t = RunAdamWTiling(dim, ge::DT_FLOAT, tilingKey);
+        auto t = RunAdamWTiling(dim, ge::DT_FLOAT);
         EXPECT_EQ(t.blockX, 32) << "dim=" << dim;
         EXPECT_EQ(t.blockY, 16) << "dim=" << dim;
         EXPECT_EQ(t.blockNum, 1) << "dim=" << dim;
     }
     // 布局段 fp16：bx=64 by=8（v7 标定，bx=32 在 fp16 部分档实测回退）
-    auto t258h = RunAdamWTiling(258, ge::DT_FLOAT16, tilingKey);
+    auto t258h = RunAdamWTiling(258, ge::DT_FLOAT16);
     EXPECT_EQ(t258h.blockX, 64);
     EXPECT_EQ(t258h.blockY, 8);
     EXPECT_EQ(t258h.bitWidth, 2);
-    EXPECT_EQ(tilingKey, 102);
-    auto t768h = RunAdamWTiling(768, ge::DT_FLOAT16, tilingKey);
+    EXPECT_EQ(t258h.tilingKey, 102);
+    auto t768h = RunAdamWTiling(768, ge::DT_FLOAT16);
     EXPECT_EQ(t768h.blockX, 64);
     EXPECT_EQ(t768h.blockY, 8);
     EXPECT_EQ(t768h.blockNum, 1);
     // >736 fp32 偶数合并 VF：merge=4，nextPow2(185/256) 封顶 32 → bx=32 by=16
     for (int64_t dim : {740, 1024}) {
-        auto t = RunAdamWTiling(dim, ge::DT_FLOAT, tilingKey);
+        auto t = RunAdamWTiling(dim, ge::DT_FLOAT);
         EXPECT_EQ(t.blockX, 32) << "dim=" << dim;
         EXPECT_EQ(t.blockY, 16) << "dim=" << dim;
         EXPECT_EQ(t.blockNum, 1) << "dim=" << dim;
@@ -510,4 +522,24 @@ TEST_F(EmbeddingHashTableApplyAdamWTiling, EmbeddingHashTableApplyAdamW_Tiling_B
     tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+// 输入域：embedding_dim 按 64 位校验（上限 2^30-8）
+TEST_F(EmbeddingHashTableApplyAdamWTiling, EmbeddingHashTableApplyAdamW_InputDomain_Bounds)
+{
+    constexpr int64_t maxDim = (int64_t{1} << 30) - 8;
+    // 梯度行偏移按 64 位计算：keys × embedding_dim 超过 2^32 的大输入在两条内核路径上均可通过
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 20) + 1, 4096, ge::DT_FLOAT).status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 20) + 1, 4096, ge::DT_FLOAT16).status, ge::GRAPH_SUCCESS);
+    // 循环变量为 uint32：keys 数加步长（启动核数×blockY，dim=1 时 blockY=16）超过 2^32 时拒绝，防索引回绕挂死；
+    // 步长以内的大张量不受影响
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 32) - 65536, 1, ge::DT_FLOAT).status, ge::GRAPH_SUCCESS);
+    // faker 64 核：步长 64×16=1024，keys = 2^32-1024 为最后一个可接受的取值
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 32) - 1024, 1, ge::DT_FLOAT).status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 32) - 1023, 1, ge::DT_FLOAT).status, ge::GRAPH_FAILED);
+    EXPECT_EQ(RunAdamWTilingCore((int64_t{1} << 32) - 1, 1, ge::DT_FLOAT).status, ge::GRAPH_FAILED);
+    // embedding_dim 上限：2^30-8 可通过，2^30-7 拒绝；超过 uint32 的值不能被截断后放行
+    EXPECT_EQ(RunAdamWTilingCore(2, maxDim, ge::DT_FLOAT).status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(RunAdamWTilingCore(2, maxDim + 1, ge::DT_FLOAT).status, ge::GRAPH_FAILED);
+    EXPECT_EQ(RunAdamWTilingCore(2, (int64_t{1} << 32) + 1, ge::DT_FLOAT).status, ge::GRAPH_FAILED);
 }

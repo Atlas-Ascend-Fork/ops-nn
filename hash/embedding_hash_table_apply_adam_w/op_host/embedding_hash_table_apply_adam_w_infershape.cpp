@@ -94,30 +94,30 @@ graphStatus CheckForEmbeddingHashTableApplyAdamW(const gert::InferShapeContext* 
     auto mShape = context->GetInputShape(inputMIndex);
     OP_CHECK_NULL_WITH_CONTEXT(context, mShape);
     int64_t mShapeSize = mShape->GetShapeSize();
-    OP_CHECK_IF(mShapeSize != shouldShapeSize && mShapeSize > 0 && !Ops::Base::IsUnknownRank(*mShape) &&
-                    !Ops::Base::IsUnknownShape(*mShape),
-                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    context->GetNodeName(), "m", std::to_string(mShapeSize),
-                    "The total number of elements of input m must be equal to bucket_size * embedding_dim (" +
-                        std::to_string(shouldShapeSize) + ")"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        mShapeSize != shouldShapeSize && !Ops::Base::IsUnknownRank(*mShape) && !Ops::Base::IsUnknownShape(*mShape),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "m", std::to_string(mShapeSize),
+            "The total number of elements of input m must be equal to bucket_size * embedding_dim (" +
+                std::to_string(shouldShapeSize) + ")"),
+        return ge::GRAPH_FAILED);
 
     auto vShape = context->GetInputShape(inputVIndex);
     OP_CHECK_NULL_WITH_CONTEXT(context, vShape);
     int64_t vShapeSize = vShape->GetShapeSize();
-    OP_CHECK_IF(vShapeSize != shouldShapeSize && vShapeSize > 0 && !Ops::Base::IsUnknownRank(*vShape) &&
-                    !Ops::Base::IsUnknownShape(*vShape),
-                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                    context->GetNodeName(), "v", std::to_string(vShapeSize),
-                    "The total number of elements of input v must be equal to bucket_size * embedding_dim (" +
-                        std::to_string(shouldShapeSize) + ")"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        vShapeSize != shouldShapeSize && !Ops::Base::IsUnknownRank(*vShape) && !Ops::Base::IsUnknownShape(*vShape),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "v", std::to_string(vShapeSize),
+            "The total number of elements of input v must be equal to bucket_size * embedding_dim (" +
+                std::to_string(shouldShapeSize) + ")"),
+        return ge::GRAPH_FAILED);
 
     int64_t gradShouldShapeSize = keyNum * embeddingDim;
     auto gradShape = context->GetInputShape(inputGradIndex);
     OP_CHECK_NULL_WITH_CONTEXT(context, gradShape);
     int64_t gradShapeSize = gradShape->GetShapeSize();
-    OP_CHECK_IF(gradShapeSize != gradShouldShapeSize && gradShapeSize > 0 && !Ops::Base::IsUnknownRank(*gradShape) &&
+    OP_CHECK_IF(gradShapeSize != gradShouldShapeSize && !Ops::Base::IsUnknownRank(*gradShape) &&
                     !Ops::Base::IsUnknownShape(*gradShape),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context->GetNodeName(), "grad", std::to_string(gradShapeSize),
@@ -128,8 +128,8 @@ graphStatus CheckForEmbeddingHashTableApplyAdamW(const gert::InferShapeContext* 
     auto maxGradNormShape = context->GetInputShape(inputMaxGradNormIndex);
     OP_CHECK_NULL_WITH_CONTEXT(context, maxGradNormShape);
     int64_t maxGradNormShapeSize = maxGradNormShape->GetShapeSize();
-    OP_CHECK_IF(maxGradNormShapeSize != shouldShapeSize && maxGradNormShapeSize > 0 &&
-                    !Ops::Base::IsUnknownRank(*maxGradNormShape) && !Ops::Base::IsUnknownShape(*maxGradNormShape),
+    OP_CHECK_IF(maxGradNormShapeSize != shouldShapeSize && !Ops::Base::IsUnknownRank(*maxGradNormShape) &&
+                    !Ops::Base::IsUnknownShape(*maxGradNormShape),
                 OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                     context->GetNodeName(), "max_grad_norm", std::to_string(maxGradNormShapeSize),
                     "The total number of elements of input max_grad_norm must be equal to bucket_size * "

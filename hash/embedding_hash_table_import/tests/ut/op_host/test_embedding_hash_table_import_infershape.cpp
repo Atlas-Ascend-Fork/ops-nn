@@ -218,6 +218,35 @@ TEST_F(EmbeddingHashTableImportProtoTest, embedding_hash_table_import_infer_shap
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
+TEST_F(EmbeddingHashTableImportProtoTest, embedding_hash_table_import_infer_shape_empty_keys_accepted)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingHashTableImport")->infer_shape;
+
+    auto holder = BuildImportInferShapeHolder({1, 1, 1, 1, 1, 1, 1}, {1}, {{0}, {0}, {0}, {0}});
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}
+
+// kernel 按 keys 首维取条数：元素数为 0 但首维非 0（如 [1,0]）时 kernel 会按 1 条读取，须拒绝
+TEST_F(EmbeddingHashTableImportProtoTest, embedding_hash_table_import_infer_shape_empty_keys_with_nonzero_dim_rejected)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingHashTableImport")->infer_shape;
+
+    auto holder = BuildImportInferShapeHolder({1, 1, 1, 1, 1, 1, 1}, {1}, {{1, 0}, {1, 0}, {1, 0}, {1, 0}});
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 首维未知的动态 shape（如 [-1,0]）在运行时可能是合法的 [0,0]，InferShape 阶段放行，由 tiling 按实际形状判定
+TEST_F(EmbeddingHashTableImportProtoTest, embedding_hash_table_import_infer_shape_empty_keys_with_unknown_dim_accepted)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingHashTableImport")->infer_shape;
+
+    auto holder = BuildImportInferShapeHolder({1, 1, 1, 1, 1, 1, 1}, {1}, {{-1, 0}, {-1, 0}, {-1, 0}, {-1, 0}});
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
+}
+
 TEST_F(EmbeddingHashTableImportProtoTest, embedding_hash_table_import_infer_shape_counters_longer_than_keys)
 {
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("EmbeddingHashTableImport")->infer_shape;

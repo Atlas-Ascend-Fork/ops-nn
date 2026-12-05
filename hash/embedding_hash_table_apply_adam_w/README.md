@@ -191,7 +191,7 @@
 
 ## 约束说明
 
-- bucket_size、embedding_dim 属性必须大于 0。
+- bucket_size、embedding_dim属性必须大于0；embedding_dim不超过2^30-8。
 
 ## 调用说明
 

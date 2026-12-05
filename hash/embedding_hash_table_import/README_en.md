@@ -73,7 +73,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>filter_flags</td>
       <td>Input</td>
-      <td>Admission flags.</td>
+      <td>Admission flags; 1 means admitted.</td>
       <td>UINT8</td>
       <td>ND</td>
     </tr>

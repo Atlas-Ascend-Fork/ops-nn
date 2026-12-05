@@ -39,6 +39,8 @@ constexpr uint8_t EVICTED_FLAG_MASK = 0b00001000;
 constexpr uint8_t EXPORT_FLAG_MASK = 0b00000100;
 constexpr uint8_t FILTER_FLAG_MASK = 0b00000010;
 constexpr uint8_t VALID_FLAG_MASK = 0b00000001;
+// 表中空桶的 key 哨兵值（与 init、import 一致），过滤导出用它填充未使用的输出行
+constexpr int64_t EMPTY_BUCKET_KEY = -1;
 
 // SIMT 访存合并（b64/b128 短向量，见 simt_api/vector_functions.h）：写侧按 MERGE 个连续
 // float 为一组写，MERGE 由调用方按对齐给出（dim%4==0 且行基址 16B 对齐→4 / dim%2==0→2 /
@@ -233,11 +235,52 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(1) inline void AtomicSubToGm(int64_t maxCore
     }
 }
 
+// 过滤导出只填充尾部 [实际导出条数, table_size)：keys=-1 为表空桶哨兵，其余为 0，避免未填充位置残留旧数据。
+// 须在 SyncAll 之后调用（各核计数已写入 workspace）；与 ExportPerThread 的写入区间不相交，无需再同步
+template <typename T>
+__simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_LAUNCH_BOUND) inline void FillFilteredTail(
+    int64_t maxCoreNum, int64_t tableIndx, int64_t usedCoreNum, int64_t blockIdx, int64_t blockNum, int64_t tableSize,
+    int64_t embeddingDims, __gm__ int64_t* coreSyncWorkspaceGm, __gm__ int64_t* outKeyGm, __gm__ uint64_t* outCounterGm,
+    __gm__ uint8_t* outFilterFlagGm, __gm__ T* outValueGm)
+{
+    int64_t exported = 0;
+    for (int64_t i = 0; i < usedCoreNum; i++) {
+        exported += coreSyncWorkspaceGm[tableIndx * maxCoreNum + i];
+    }
+    for (int64_t p = exported + blockIdx; p < tableSize; p += blockNum) {
+        if (threadIdx.x == 0) {
+            outKeyGm[p] = EMPTY_BUCKET_KEY;
+            outCounterGm[p] = 0;
+            outFilterFlagGm[p] = 0;
+        }
+        for (int64_t j = threadIdx.x; j < embeddingDims; j += blockDim.x) {
+            outValueGm[p * embeddingDims + j] = static_cast<T>(0);
+        }
+    }
+}
+
+// 导出判定：有效且未淘汰；new 模式只导未导出过的；filtered_export_flag 开启时只导准入位(bit1)为 1 的键。
+// 计数与导出两遍必须使用同一判定，否则输出错位
+__simt_callee__ __aicore__ inline bool NeedExport(uint8_t flag, int64_t exportMode, int64_t filteredExportFlag)
+{
+    if ((flag & VALID_FLAG_MASK) == 0 || (flag & EVICTED_FLAG_MASK) != 0) {
+        return false;
+    }
+    if (exportMode == 1 && (flag & EXPORT_FLAG_MASK) != 0) {
+        return false;
+    }
+    if (filteredExportFlag != 0 && (flag & FILTER_FLAG_MASK) == 0) {
+        return false;
+    }
+    return true;
+}
+
 template <typename T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_LAUNCH_BOUND) inline void CountPerThread(
     int64_t maxCoreNum, int64_t maxThreadNum, int64_t blockIdx, int64_t usedCoreNum, int64_t usedThreadNum,
     int64_t normalThreadProcessKeys, int64_t tailThreadProcessKeys, int64_t tableAddr, int64_t keyWidthByte,
-    int64_t normalCoreProcessKeys, int64_t exportMode, __ubuf__ int64_t* threadCountKeysToExportUB)
+    int64_t normalCoreProcessKeys, int64_t exportMode, int64_t filteredExportFlag,
+    __ubuf__ int64_t* threadCountKeysToExportUB)
 {
     if (blockIdx >= usedCoreNum) {
         return;
@@ -257,8 +300,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_LAUNCH_BOUND) inline void CountP
                                                        threadIdx.x * normalThreadProcessKeys + i) +
                                        KEY_FLAG_OFFSET_OF_BYTE];
 
-            if ((flag & VALID_FLAG_MASK) && !(flag & EVICTED_FLAG_MASK) &&
-                (exportMode != 1 || !(flag & EXPORT_FLAG_MASK))) {
+            if (NeedExport(flag, exportMode, filteredExportFlag)) {
                 keysNumToExport++;
             }
         }
@@ -285,7 +327,7 @@ template <typename T>
 __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_LAUNCH_BOUND) inline void ExportPerThread(
     int64_t blockIdx, int64_t usedCoreNum, int64_t usedThreadNum, int64_t normalThreadProcessKeys,
     int64_t tailThreadProcessKeys, int64_t tableAddr, int64_t keyWidthByte, int64_t normalCoreProcessKeys,
-    int64_t exportMode, int64_t keyWidthByteD8, int64_t embeddingDims, int64_t tableSize,
+    int64_t exportMode, int64_t filteredExportFlag, int64_t keyWidthByteD8, int64_t embeddingDims, int64_t tableSize,
     __ubuf__ int64_t* threadCountKeysToExportUB, __gm__ int64_t* outKeyGm, __gm__ uint64_t* outCounterGm,
     __gm__ uint8_t* outFilterFlagGm, __gm__ T* outValueGm, __ubuf__ int64_t* threadCountReFreshExportFlagUB,
     __ubuf__ int64_t* threadCountKeysToExportSumUB)
@@ -312,8 +354,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SIMT_THREAD_LAUNCH_BOUND) inline void Export
         uint8_t flag = tableAddrU8[keyWidthByte *
                                        (blockIdx * normalCoreProcessKeys + threadIdx.x * normalThreadProcessKeys + i) +
                                    KEY_FLAG_OFFSET_OF_BYTE];
-        if ((flag & VALID_FLAG_MASK) && !(flag & EVICTED_FLAG_MASK) &&
-            (exportMode != 1 || !(flag & EXPORT_FLAG_MASK))) {
+        if (NeedExport(flag, exportMode, filteredExportFlag)) {
             // 越界即整条丢弃：不刷导出 flag，防 new 模式漏导出
             if (offset + positionIndex >= tableSize) {
                 break;
@@ -377,13 +418,20 @@ __aicore__ inline void EmbeddingHashTableExport<T>::Process()
         asc_vf_call<CountPerThread<T>>(dim3{static_cast<uint32_t>(maxThreadNum_)}, maxCoreNum_, maxThreadNum_,
                                        blockIdx_, usedCoreNum_, usedThreadNum_, normalThreadProcessKeys_,
                                        tailThreadProcessKeys_, tableAddr_, keyWidthByte_, normalCoreProcessKeys_,
-                                       exportMode_, (__ubuf__ int64_t*)threadCountKeysToExportUB_.GetPhyAddr());
+                                       exportMode_, filteredExportFlag_,
+                                       (__ubuf__ int64_t*)threadCountKeysToExportUB_.GetPhyAddr());
         ReduceSum<int64_t>(threadCountKeysToExportUB_[maxThreadNum_], threadCountKeysToExportUB_,
                            threadCountReFreshExportFlagUB_, usedThreadNum_);
         asc_vf_call<SaveToCoreSyncWorkspace<T>>(dim3{static_cast<uint32_t>(1)}, maxCoreNum_, maxThreadNum_, tableIndx,
                                                 blockIdx_, usedCoreNum_, coreSyncWorkspaceGm_.GetPhyAddr(0),
                                                 (__ubuf__ int64_t*)threadCountKeysToExportUB_.GetPhyAddr());
         SyncAll();
+        if (filteredExportFlag_ != 0) {
+            asc_vf_call<FillFilteredTail<T>>(
+                dim3{static_cast<uint32_t>(maxThreadNum_)}, maxCoreNum_, tableIndx, usedCoreNum_, blockIdx_,
+                GetBlockNum(), tableSize_, embeddingDims_, coreSyncWorkspaceGm_.GetPhyAddr(0), outKeyGm_.GetPhyAddr(0),
+                outCounterGm_.GetPhyAddr(0), outFilterFlagGm_.GetPhyAddr(0), outValueGm_.GetPhyAddr(0));
+        }
         asc_vf_call<CalcOffset<T>>(dim3{static_cast<uint32_t>(maxThreadNum_)}, maxCoreNum_, maxThreadNum_, tableIndx,
                                    blockIdx_, coreSyncWorkspaceGm_.GetPhyAddr(0),
                                    (__ubuf__ int64_t*)threadCountKeysToExportUB_.GetPhyAddr(),
@@ -391,7 +439,7 @@ __aicore__ inline void EmbeddingHashTableExport<T>::Process()
         asc_vf_call<ExportPerThread<T>>(
             dim3{static_cast<uint32_t>(maxThreadNum_)}, blockIdx_, usedCoreNum_, usedThreadNum_,
             normalThreadProcessKeys_, tailThreadProcessKeys_, tableAddr_, keyWidthByte_, normalCoreProcessKeys_,
-            exportMode_, keyWidthByteD8_, embeddingDims_, tableSize_,
+            exportMode_, filteredExportFlag_, keyWidthByteD8_, embeddingDims_, tableSize_,
             (__ubuf__ int64_t*)threadCountKeysToExportUB_.GetPhyAddr(), outKeyGm_.GetPhyAddr(0),
             outCounterGm_.GetPhyAddr(0), outFilterFlagGm_.GetPhyAddr(0), outValueGm_.GetPhyAddr(0),
             (__ubuf__ int64_t*)threadCountReFreshExportFlagUB_.GetPhyAddr(),
