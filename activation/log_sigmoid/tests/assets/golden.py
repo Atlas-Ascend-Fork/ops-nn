@@ -16,7 +16,7 @@ __golden__ = {"kernel": {"log_sigmoid": "log_sigmoid_golden"}}
 
 
 def log_sigmoid_golden(input0, **kwargs):
-    '''
+    """
     Golden function for log_sigmoid.
     All the parameters (names and order) follow @log_sigmoid_def.cpp without outputs.
     All the input Tensors are numpy.ndarray.
@@ -27,19 +27,16 @@ def log_sigmoid_golden(input0, **kwargs):
 
     Returns:
         Output tensor
-    '''
+    """
     import torch
-    import functools
 
+    input0_shape = input0.shape
     input0_dtype = input0.dtype
     if input0_dtype.name in ["bfloat16", "float16"]:
         input0 = input0.astype(np.float32)
-    fuseshape = [1]
-    fuseshape[0] = functools.reduce(lambda x, y: x * y, input0.shape)
-    input0 = np.reshape(input0, fuseshape)
 
-    input0_tensor = torch.from_numpy(input0)
+    input0_tensor = torch.from_numpy(np.ascontiguousarray(input0).reshape(-1))
     result = torch.nn.LogSigmoid()(input0_tensor)
 
     result_np = result.detach().numpy().astype(input0_dtype, copy=False)
-    return result_np
+    return result_np.reshape(input0_shape)
