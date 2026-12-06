@@ -21,6 +21,9 @@ constexpr uint32_t QUEUE_DEPTH = 1;
 constexpr uint32_t BLOCK_BYTES = 32;
 constexpr uint32_t VECTOR_LENGTH_FP32 = AscendC::VECTOR_REG_WIDTH / sizeof(float);
 constexpr float QUANT_MAX = 127.0f;
+// Thin-row (originalLastDim small) optimization: batch var_scale writes instead of
+// issuing one 4B GM store + two barriers per quantized row.
+constexpr int64_t SCALE_OUT_BATCH = 128;
 
 template <typename IndicesType, typename UpdatesType, bool HasSmoothScales>
 class DynamicQuantUpdateScatterRegbase {
@@ -49,6 +52,7 @@ public:
         pipe_.InitBuffer(outputQueue_, QUEUE_DEPTH, tileElements * sizeof(int8_t));
         pipe_.InitBuffer(indicesQueue_, QUEUE_DEPTH, BLOCK_BYTES);
         pipe_.InitBuffer(scaleBuffer_, BLOCK_BYTES);
+        pipe_.InitBuffer(scaleOutBuffer_, static_cast<uint32_t>(SCALE_OUT_BATCH * sizeof(float)));
     }
 
     __aicore__ inline void Process()
@@ -60,10 +64,20 @@ public:
         const int64_t groupCount = blockIdx_ == tiling_->coreNum - 1 ? tiling_->lastCoreBsNum : tiling_->eachCoreBsNum;
         for (int64_t localGroup = 0; localGroup < groupCount; ++localGroup) {
             const int64_t segmentStart = (groupStart + localGroup) * tiling_->quantReptNum;
-            for (int64_t quantIndex = 0; quantIndex < tiling_->quantReptNum; ++quantIndex) {
-                ProcessSegment(segmentStart + quantIndex);
+            const bool packTwo = tiling_->varOrigLastDimSize == 32 && tiling_->quantReptNum >= 2;
+            int64_t quantIndex = 0;
+            while (quantIndex < tiling_->quantReptNum) {
+                if (packTwo && quantIndex + 1 < tiling_->quantReptNum) {
+                    ProcessTwoRows(segmentStart + quantIndex);
+                    quantIndex += 2;
+                } else {
+                    ProcessSegment(segmentStart + quantIndex);
+                    ++quantIndex;
+                }
             }
+            FlushPendingScales();
         }
+        FlushPendingScales();
     }
 
 protected:
@@ -78,7 +92,11 @@ protected:
         }
 
         if (rowLength <= tileElements) {
-            ProcessSingleTile(updateOffset, outputOffset, static_cast<uint32_t>(rowLength));
+            if (rowLength <= static_cast<int64_t>(VECTOR_LENGTH_FP32)) {
+                ProcessSingleTileFused(updateOffset, outputOffset, static_cast<uint32_t>(rowLength));
+            } else {
+                ProcessSingleTile(updateOffset, outputOffset, static_cast<uint32_t>(rowLength));
+            }
             return;
         }
 
@@ -100,9 +118,274 @@ protected:
         }
     }
 
+    // Load smooth_scales once per core and keep it resident in UB. It is identical for
+    // every quantized row (one value per original last dim), so re-issuing the same 32/64
+    // element GM copy for every row is pure redundant MTE2 traffic.
+    __aicore__ inline void EnsureSmoothLoaded()
+    {
+        if constexpr (HasSmoothScales) {
+            if (smoothLoaded_) {
+                return;
+            }
+            const uint32_t n = static_cast<uint32_t>(tiling_->varOrigLastDimSize);
+            const uint32_t blockElements = BLOCK_BYTES / sizeof(UpdatesType);
+            const uint8_t rightPadding = static_cast<uint8_t>((blockElements - n % blockElements) % blockElements);
+            LocalTensor<UpdatesType> s = smoothScalesQueue_.AllocTensor<UpdatesType>();
+            DataCopyExtParams copyParams{1, static_cast<uint32_t>(n * sizeof(UpdatesType)), 0, 0, 0};
+            DataCopyPadExtParams<UpdatesType> padParams{true, 0, rightPadding, static_cast<UpdatesType>(0)};
+            DataCopyPad(s, smoothScalesGm_[0], copyParams, padParams);
+            // Two-row packing (n == 32) consumes 64 lanes; keep a second copy of the same
+            // 32 values in [n, 2n) so a single UNPACK load covers both rows.
+            if (n == 32 && static_cast<uint32_t>(tiling_->innerLoopEle) >= 2 * n) {
+                DataCopyPad(s[n], smoothScalesGm_[0], copyParams, padParams);
+            }
+            smoothScalesQueue_.EnQue(s);
+            smoothPersistLocal_ = smoothScalesQueue_.DeQue<UpdatesType>();
+            smoothLoaded_ = true;
+        }
+    }
+
+    __aicore__ inline void CopyInUpdatesOnly(int64_t updateOffset, uint32_t count)
+    {
+        LocalTensor<UpdatesType> updatesLocal = updatesQueue_.AllocTensor<UpdatesType>();
+        const uint32_t blockElements = BLOCK_BYTES / sizeof(UpdatesType);
+        const uint8_t rightPadding = static_cast<uint8_t>((blockElements - count % blockElements) % blockElements);
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(count * sizeof(UpdatesType)), 0, 0, 0};
+        DataCopyPadExtParams<UpdatesType> padParams{true, 0, rightPadding, static_cast<UpdatesType>(0)};
+        DataCopyPad(updatesLocal, updatesGm_[updateOffset], copyParams, padParams);
+        updatesQueue_.EnQue(updatesLocal);
+    }
+
+    // Two-row packing for rowLength==32: two consecutive quantized rows within the same
+    // group occupy exactly one 64-lane fp32 vector (and their var/scale outputs are
+    // contiguous). Reduces vector ops to full-lane utilization and halves the per-row
+    // input/output DMA and queue sync count relative to the single-row path.
+    __aicore__ inline void ProcessTwoRows(int64_t seg0)
+    {
+        const int64_t rowLength = tiling_->varOrigLastDimSize;
+        int64_t outputOffset = 0;
+        if (!GetOutputOffset(seg0, outputOffset)) {
+            // Fall back to per-row handling if the first index is out of range.
+            ProcessSegment(seg0);
+            ProcessSegment(seg0 + 1);
+            return;
+        }
+        const int64_t updateOffset = seg0 * rowLength;
+        uint32_t count = static_cast<uint32_t>(2 * rowLength);
+
+        CopyInUpdatesOnly(updateOffset, count);
+        LocalTensor<UpdatesType> updatesLocal = updatesQueue_.DeQue<UpdatesType>();
+        if constexpr (HasSmoothScales) {
+            EnsureSmoothLoaded();
+        }
+        LocalTensor<int8_t> outputLocal = outputQueue_.AllocTensor<int8_t>();
+
+        const int64_t scaleOffset = outputOffset / rowLength;
+        if (pendingScaleCount_ + 2 > SCALE_OUT_BATCH) {
+            FlushPendingScales();
+        }
+        if (pendingScaleCount_ > 0 && scaleOffset != pendingScaleGmOffset_ + pendingScaleCount_) {
+            FlushPendingScales();
+        }
+        if (pendingScaleCount_ == 0) {
+            pendingScaleGmOffset_ = scaleOffset;
+        }
+        const int64_t slot = pendingScaleCount_;
+
+        LocalTensor<float> scaleOutLocal = scaleOutBuffer_.Get<float>();
+        __local_mem__ UpdatesType* updatesAddr = reinterpret_cast<__local_mem__ UpdatesType*>(
+            updatesLocal.GetPhyAddr());
+        __local_mem__ UpdatesType* smoothAddr = nullptr;
+        if constexpr (HasSmoothScales) {
+            smoothAddr = reinterpret_cast<__local_mem__ UpdatesType*>(smoothPersistLocal_.GetPhyAddr());
+        }
+        __local_mem__ int8_t* outputAddr = reinterpret_cast<__local_mem__ int8_t*>(outputLocal.GetPhyAddr());
+        __local_mem__ float* outScaleAddr = reinterpret_cast<__local_mem__ float*>(scaleOutLocal.GetPhyAddr()) + slot;
+        __local_mem__ float* outScaleAddr1 = outScaleAddr + 1;
+
+        __VEC_SCOPE__
+        {
+            Reg::RegTensor<UpdatesType> inputB16;
+            Reg::RegTensor<UpdatesType> smoothB16;
+            Reg::RegTensor<float> inputFp32;
+            Reg::RegTensor<float> smoothFp32;
+            Reg::RegTensor<float> absValue;
+            Reg::RegTensor<float> max0;
+            Reg::RegTensor<float> max1;
+            Reg::RegTensor<float> max0All;
+            Reg::RegTensor<float> max1All;
+            Reg::RegTensor<float> maxAll;
+            Reg::RegTensor<float> zero;
+            Reg::RegTensor<float> one;
+            Reg::RegTensor<float> safeMax;
+            Reg::RegTensor<float> outputScale;
+            Reg::RegTensor<float> scaleTmp0;
+            Reg::RegTensor<float> scaleTmp1;
+            Reg::RegTensor<float> quantMax;
+            Reg::RegTensor<float> multiplier;
+            Reg::RegTensor<float> quantizedFp32;
+            Reg::RegTensor<int16_t> quantizedInt16;
+            Reg::RegTensor<half> quantizedFp16;
+            Reg::RegTensor<int8_t> quantizedInt8;
+            Reg::MaskReg all = Reg::CreateMask<float, Reg::MaskPattern::ALL>();
+            Reg::MaskReg mask = Reg::UpdateMask<float>(count);
+            Reg::MaskReg maskLow = Reg::CreateMask<float, Reg::MaskPattern::VL32>();
+            Reg::MaskReg maskHigh;
+            Reg::MaskReg zeroMask;
+            Reg::UnalignReg u0;
+            Reg::UnalignReg u1;
+            Reg::Not(maskHigh, maskLow, all);
+
+            Reg::DataCopy<UpdatesType, Reg::LoadDist::DIST_UNPACK_B16>(inputB16, updatesAddr);
+            Reg::Cast<float, UpdatesType, CAST_B16_TO_FP32>(inputFp32, inputB16, mask);
+            if constexpr (HasSmoothScales) {
+                Reg::DataCopy<UpdatesType, Reg::LoadDist::DIST_UNPACK_B16>(smoothB16, smoothAddr);
+                Reg::Cast<float, UpdatesType, CAST_B16_TO_FP32>(smoothFp32, smoothB16, mask);
+                Reg::Mul(inputFp32, inputFp32, smoothFp32, mask);
+            }
+            Reg::Abs(absValue, inputFp32, all);
+            Reg::ReduceMax(max0, absValue, maskLow);
+            Reg::ReduceMax(max1, absValue, maskHigh);
+            Reg::Duplicate<float, Reg::HighLowPart::LOWEST>(max0All, max0, all);
+            Reg::Duplicate<float, Reg::HighLowPart::LOWEST>(max1All, max1, all);
+            Reg::Select(maxAll, max0All, max1All, maskLow);
+
+            Reg::Duplicate(zero, 0.0f, all);
+            Reg::Duplicate(one, 1.0f, all);
+            Reg::Duplicate(quantMax, QUANT_MAX, all);
+            Reg::Compares<float, CMPMODE::EQ>(zeroMask, maxAll, 0.0f, all);
+            Reg::Select(safeMax, one, maxAll, zeroMask);
+            Reg::Div<float, &DIV_MODE>(multiplier, quantMax, safeMax, all);
+            Reg::Div<float, &DIV_MODE>(outputScale, one, multiplier, all);
+            Reg::Select(multiplier, zero, multiplier, zeroMask);
+            Reg::Select(outputScale, zero, outputScale, zeroMask);
+
+            Reg::Duplicate<float, Reg::HighLowPart::LOWEST>(scaleTmp0, outputScale, all);
+            Reg::Duplicate<float, Reg::HighLowPart::HIGHEST>(scaleTmp1, outputScale, all);
+            Reg::DataCopyUnAlign<float, Reg::PostLiteral::POST_MODE_UPDATE>(outScaleAddr, scaleTmp0, u0, 1);
+            Reg::DataCopyUnAlignPost(outScaleAddr, u0, 0);
+            Reg::DataCopyUnAlign<float, Reg::PostLiteral::POST_MODE_UPDATE>(outScaleAddr1, scaleTmp1, u1, 1);
+            Reg::DataCopyUnAlignPost(outScaleAddr1, u1, 0);
+
+            Reg::Mul(quantizedFp32, inputFp32, multiplier, all);
+            Reg::Cast<int16_t, float, CAST_FP32_TO_INT16>(quantizedInt16, quantizedFp32, all);
+            Reg::Cast<half, int16_t, CAST_INT16_TO_FP16>(quantizedFp16, quantizedInt16, all);
+            Reg::Cast<int8_t, half, CAST_FP16_TO_INT8>(quantizedInt8, quantizedFp16, all);
+            Reg::DataCopy<int8_t, Reg::StoreDist::DIST_PACK4_B32>(outputAddr, quantizedInt8, all);
+            Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+        }
+        outputQueue_.EnQue(outputLocal);
+
+        updatesQueue_.FreeTensor(updatesLocal);
+        pendingScaleCount_ += 2;
+        if (pendingScaleCount_ >= SCALE_OUT_BATCH) {
+            FlushPendingScales();
+        }
+        CopyOut(outputOffset, count);
+    }
+
+    // Fused single-row fast path for thin rows (rowLength <= 64 fp32 lanes, i.e. one
+    // vector iteration). Runs max-reduce, scale/multiplier derivation and quantization in
+    // a single __VEC_SCOPE__ using register-only broadcast (Reg::Duplicate from lane0),
+    // removing the per-row UB round-trips (max -> UB -> multiplier -> UB) and extra
+    // LocalMemBar that the split AccumulateMax/FinalizeScale/Quantize path performed.
+    __aicore__ inline void ProcessSingleTileFused(int64_t updateOffset, int64_t outputOffset, uint32_t count)
+    {
+        CopyInUpdatesOnly(updateOffset, count);
+        LocalTensor<UpdatesType> updatesLocal = updatesQueue_.DeQue<UpdatesType>();
+        if constexpr (HasSmoothScales) {
+            EnsureSmoothLoaded();
+        }
+        LocalTensor<int8_t> outputLocal = outputQueue_.AllocTensor<int8_t>();
+
+        const int64_t scaleOffset = outputOffset / tiling_->varOrigLastDimSize;
+        if (pendingScaleCount_ > 0 && scaleOffset != pendingScaleGmOffset_ + pendingScaleCount_) {
+            FlushPendingScales();
+        }
+        if (pendingScaleCount_ == 0) {
+            pendingScaleGmOffset_ = scaleOffset;
+        }
+        const int64_t slot = pendingScaleCount_;
+
+        LocalTensor<float> scaleOutLocal = scaleOutBuffer_.Get<float>();
+        __local_mem__ UpdatesType* updatesAddr = reinterpret_cast<__local_mem__ UpdatesType*>(
+            updatesLocal.GetPhyAddr());
+        __local_mem__ UpdatesType* smoothAddr = nullptr;
+        if constexpr (HasSmoothScales) {
+            smoothAddr = reinterpret_cast<__local_mem__ UpdatesType*>(smoothPersistLocal_.GetPhyAddr());
+        }
+        __local_mem__ int8_t* outputAddr = reinterpret_cast<__local_mem__ int8_t*>(outputLocal.GetPhyAddr());
+        __local_mem__ float* outScaleAddr = reinterpret_cast<__local_mem__ float*>(scaleOutLocal.GetPhyAddr()) + slot;
+
+        __VEC_SCOPE__
+        {
+            Reg::RegTensor<UpdatesType> inputB16;
+            Reg::RegTensor<UpdatesType> smoothB16;
+            Reg::RegTensor<float> inputFp32;
+            Reg::RegTensor<float> smoothFp32;
+            Reg::RegTensor<float> absValue;
+            Reg::RegTensor<float> maxValue;
+            Reg::RegTensor<float> reducedMax;
+            Reg::RegTensor<float> maxAll;
+            Reg::RegTensor<float> zero;
+            Reg::RegTensor<float> one;
+            Reg::RegTensor<float> safeMax;
+            Reg::RegTensor<float> outputScale;
+            Reg::RegTensor<float> quantMax;
+            Reg::RegTensor<float> multiplier;
+            Reg::RegTensor<float> quantizedFp32;
+            Reg::RegTensor<int16_t> quantizedInt16;
+            Reg::RegTensor<half> quantizedFp16;
+            Reg::RegTensor<int8_t> quantizedInt8;
+            Reg::MaskReg all = Reg::CreateMask<float, Reg::MaskPattern::ALL>();
+            Reg::MaskReg mask = Reg::UpdateMask<float>(count);
+            Reg::MaskReg zeroMask;
+            Reg::UnalignReg unalign;
+
+            Reg::DataCopy<UpdatesType, Reg::LoadDist::DIST_UNPACK_B16>(inputB16, updatesAddr);
+            Reg::Cast<float, UpdatesType, CAST_B16_TO_FP32>(inputFp32, inputB16, mask);
+            if constexpr (HasSmoothScales) {
+                Reg::DataCopy<UpdatesType, Reg::LoadDist::DIST_UNPACK_B16>(smoothB16, smoothAddr);
+                Reg::Cast<float, UpdatesType, CAST_B16_TO_FP32>(smoothFp32, smoothB16, mask);
+                Reg::Mul(inputFp32, inputFp32, smoothFp32, mask);
+            }
+            Reg::Abs(absValue, inputFp32, mask);
+            Reg::Duplicate(maxValue, 0.0f, all);
+            Reg::Max(maxValue, absValue, maxValue, all);
+            Reg::ReduceMax(reducedMax, maxValue, all);
+            Reg::Duplicate<float, Reg::HighLowPart::LOWEST>(maxAll, reducedMax, all);
+
+            Reg::Duplicate(zero, 0.0f, all);
+            Reg::Duplicate(one, 1.0f, all);
+            Reg::Duplicate(quantMax, QUANT_MAX, all);
+            Reg::Compares<float, CMPMODE::EQ>(zeroMask, maxAll, 0.0f, all);
+            Reg::Select(safeMax, one, maxAll, zeroMask);
+            Reg::Div<float, &DIV_MODE>(multiplier, quantMax, safeMax, all);
+            Reg::Div<float, &DIV_MODE>(outputScale, one, multiplier, all);
+            Reg::Select(multiplier, zero, multiplier, zeroMask);
+            Reg::Select(outputScale, zero, outputScale, zeroMask);
+            Reg::DataCopyUnAlign<float, Reg::PostLiteral::POST_MODE_UPDATE>(outScaleAddr, outputScale, unalign, 1);
+            Reg::DataCopyUnAlignPost(outScaleAddr, unalign, 0);
+
+            Reg::Mul(quantizedFp32, inputFp32, multiplier, mask);
+            Reg::Cast<int16_t, float, CAST_FP32_TO_INT16>(quantizedInt16, quantizedFp32, mask);
+            Reg::Cast<half, int16_t, CAST_INT16_TO_FP16>(quantizedFp16, quantizedInt16, mask);
+            Reg::Cast<int8_t, half, CAST_FP16_TO_INT8>(quantizedInt8, quantizedFp16, mask);
+            Reg::DataCopy<int8_t, Reg::StoreDist::DIST_PACK4_B32>(outputAddr, quantizedInt8, mask);
+            Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+        }
+        outputQueue_.EnQue(outputLocal);
+
+        updatesQueue_.FreeTensor(updatesLocal);
+        ++pendingScaleCount_;
+        if (pendingScaleCount_ == SCALE_OUT_BATCH) {
+            FlushPendingScales();
+        }
+        CopyOut(outputOffset, count);
+    }
+
     __aicore__ inline void ProcessSingleTile(int64_t updateOffset, int64_t outputOffset, uint32_t count)
     {
-        InitMaxValue();
         CopyIn(updateOffset, 0, count);
         LocalTensor<UpdatesType> updatesLocal = updatesQueue_.DeQue<UpdatesType>();
         LocalTensor<UpdatesType> smoothLocal;
@@ -110,9 +393,23 @@ protected:
             smoothLocal = smoothScalesQueue_.DeQue<UpdatesType>();
         }
 
-        AccumulateMaxFromLocal(updatesLocal, smoothLocal, count);
-        FinalizeScale();
-        CopyScaleOut(outputOffset / tiling_->varOrigLastDimSize);
+        AccumulateMaxFromLocal<true>(updatesLocal, smoothLocal, count);
+
+        // Batch var_scale: keep up to SCALE_OUT_BATCH per-row scales in UB and flush
+        // with a single GM write instead of one 4-byte write (+2 barriers) per row.
+        const int64_t scaleOffset = outputOffset / tiling_->varOrigLastDimSize;
+        if (pendingScaleCount_ > 0 && scaleOffset != pendingScaleGmOffset_ + pendingScaleCount_) {
+            FlushPendingScales();
+        }
+        if (pendingScaleCount_ == 0) {
+            pendingScaleGmOffset_ = scaleOffset;
+        }
+        FinalizeScaleAndStash(pendingScaleCount_);
+        ++pendingScaleCount_;
+        if (pendingScaleCount_ == SCALE_OUT_BATCH) {
+            FlushPendingScales();
+        }
+
         QuantizeFromLocal(updatesLocal, smoothLocal, count);
 
         updatesQueue_.FreeTensor(updatesLocal);
@@ -218,13 +515,14 @@ protected:
             smoothLocal = smoothScalesQueue_.DeQue<UpdatesType>();
         }
 
-        AccumulateMaxFromLocal(updatesLocal, smoothLocal, count);
+        AccumulateMaxFromLocal<false>(updatesLocal, smoothLocal, count);
         updatesQueue_.FreeTensor(updatesLocal);
         if constexpr (HasSmoothScales) {
             smoothScalesQueue_.FreeTensor(smoothLocal);
         }
     }
 
+    template <bool ResetMax>
     __aicore__ inline void AccumulateMaxFromLocal(LocalTensor<UpdatesType>& updatesLocal,
                                                   LocalTensor<UpdatesType>& smoothLocal, uint32_t count)
     {
@@ -249,7 +547,13 @@ protected:
             Reg::MaskReg all = Reg::CreateMask<float, Reg::MaskPattern::ALL>();
             Reg::MaskReg mask;
             Reg::UnalignReg unalign;
-            Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(maxValue, scaleAddr);
+            if constexpr (ResetMax) {
+                // Single-tile rows never accumulated a previous tile: initialize the running
+                // max in-register instead of round-tripping a 0 through UB (InitMaxValue).
+                Reg::Duplicate(maxValue, 0.0f, all);
+            } else {
+                Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(maxValue, scaleAddr);
+            }
             uint32_t remaining = count;
             const uint16_t loops = static_cast<uint16_t>((count + VECTOR_LENGTH_FP32 - 1) / VECTOR_LENGTH_FP32);
             for (uint16_t loop = 0; loop < loops; ++loop) {
@@ -308,6 +612,63 @@ protected:
             Reg::DataCopyUnAlignPost(multiplierAddr, multiplierUnalign, 0);
             Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
         }
+    }
+
+    __aicore__ inline void FinalizeScaleAndStash(int64_t slot)
+    {
+        LocalTensor<float> scaleLocal = scaleBuffer_.Get<float>();
+        LocalTensor<float> scaleOutLocal = scaleOutBuffer_.Get<float>();
+        __local_mem__ float* scaleAddr = reinterpret_cast<__local_mem__ float*>(scaleLocal.GetPhyAddr());
+        __local_mem__ float* multiplierAddr = scaleAddr + 1;
+        __local_mem__ float* outAddr = reinterpret_cast<__local_mem__ float*>(scaleOutLocal.GetPhyAddr()) + slot;
+        __VEC_SCOPE__
+        {
+            Reg::RegTensor<float> maxValue;
+            Reg::RegTensor<float> zero;
+            Reg::RegTensor<float> one;
+            Reg::RegTensor<float> safeMax;
+            Reg::RegTensor<float> outputScale;
+            Reg::RegTensor<float> quantMax;
+            Reg::RegTensor<float> multiplier;
+            Reg::MaskReg all = Reg::CreateMask<float, Reg::MaskPattern::ALL>();
+            Reg::MaskReg zeroMask;
+            Reg::UnalignReg scaleUnalign;
+            Reg::UnalignReg multiplierUnalign;
+            Reg::DataCopy<float, Reg::LoadDist::DIST_BRC_B32>(maxValue, scaleAddr);
+            Reg::Duplicate(zero, 0.0f, all);
+            Reg::Duplicate(one, 1.0f, all);
+            Reg::Duplicate(quantMax, QUANT_MAX, all);
+            Reg::Compares<float, CMPMODE::EQ>(zeroMask, maxValue, 0.0f, all);
+            Reg::Select(safeMax, one, maxValue, zeroMask);
+            Reg::Div<float, &DIV_MODE>(multiplier, quantMax, safeMax, all);
+            Reg::Div<float, &DIV_MODE>(outputScale, one, multiplier, all);
+            Reg::Select(multiplier, zero, multiplier, zeroMask);
+            Reg::Select(outputScale, zero, outputScale, zeroMask);
+            Reg::DataCopyUnAlign<float, Reg::PostLiteral::POST_MODE_UPDATE>(outAddr, outputScale, scaleUnalign, 1);
+            Reg::DataCopyUnAlignPost(outAddr, scaleUnalign, 0);
+            Reg::DataCopyUnAlign<float, Reg::PostLiteral::POST_MODE_UPDATE>(multiplierAddr, multiplier,
+                                                                            multiplierUnalign, 1);
+            Reg::DataCopyUnAlignPost(multiplierAddr, multiplierUnalign, 0);
+            Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+        }
+    }
+
+    __aicore__ inline void FlushPendingScales()
+    {
+        if (pendingScaleCount_ <= 0) {
+            return;
+        }
+        LocalTensor<float> scaleOutLocal = scaleOutBuffer_.Get<float>();
+        event_t vectorToMte3 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_MTE3));
+        SetFlag<HardEvent::V_MTE3>(vectorToMte3);
+        WaitFlag<HardEvent::V_MTE3>(vectorToMte3);
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(pendingScaleCount_ * sizeof(float)), 0, 0, 0};
+        DataCopyPad(varScaleGm_[pendingScaleGmOffset_], scaleOutLocal, copyParams);
+        event_t mte3ToVector = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_V));
+        SetFlag<HardEvent::MTE3_V>(mte3ToVector);
+        WaitFlag<HardEvent::MTE3_V>(mte3ToVector);
+        pendingScaleCount_ = 0;
+        pendingScaleGmOffset_ = -1;
     }
 
     __aicore__ inline void CopyScaleOut(int64_t scaleOffset)
@@ -417,6 +778,11 @@ protected:
     TQue<QuePosition::VECIN, QUEUE_DEPTH> indicesQueue_;
     TQue<QuePosition::VECOUT, QUEUE_DEPTH> outputQueue_;
     TBuf<TPosition::VECCALC> scaleBuffer_;
+    TBuf<TPosition::VECCALC> scaleOutBuffer_;
+    int64_t pendingScaleGmOffset_ = -1;
+    int64_t pendingScaleCount_ = 0;
+    bool smoothLoaded_ = false;
+    LocalTensor<UpdatesType> smoothPersistLocal_;
     GlobalTensor<int8_t> varGm_;
     GlobalTensor<float> varScaleGm_;
     GlobalTensor<IndicesType> indicesGm_;
@@ -489,7 +855,7 @@ private:
             }
             this->InitMaxValue();
             LocalTensor<UpdatesType> updatesLocal = pipeUpdatesQ_.template DeQue<UpdatesType>();
-            this->AccumulateMaxFromLocal(updatesLocal, smoothLocal, count);
+            this->template AccumulateMaxFromLocal<false>(updatesLocal, smoothLocal, count);
             this->FinalizeScale();
             this->CopyScaleOut(outputOffset / rowLength);
             this->QuantizeFromLocal(updatesLocal, smoothLocal, count);
