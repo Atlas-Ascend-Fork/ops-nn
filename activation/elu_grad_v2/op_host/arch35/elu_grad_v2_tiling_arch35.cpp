@@ -150,7 +150,8 @@ ge::graphStatus EluGradV2Tiling::SetAttr()
     const float* alphaValueAttr = attrs->GetAttrPointer<float>(ALPHA_ATTR_IDX);
     const float* scaleValueAttr = attrs->GetAttrPointer<float>(SCALE_ATTR_IDX);
     const float* inputScaleValueAttr = attrs->GetAttrPointer<float>(INPUT_SCALE_ATTR_IDX);
-    this->isResult = *tilingContext->GetAttrs()->GetAttrPointer<bool>(IS_RESULT_ATTR_IDX);
+    const bool* isResultAttr = attrs->GetAttrPointer<bool>(IS_RESULT_ATTR_IDX);
+    this->isResult = (isResultAttr == nullptr) ? false : *isResultAttr;
     float alphaValue = alphaValueAttr == nullptr ? 1.0f : *alphaValueAttr;
     OP_CHECK_IF(this->isResult && alphaValue < 0,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
