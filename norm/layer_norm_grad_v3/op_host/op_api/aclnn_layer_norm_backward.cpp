@@ -113,6 +113,9 @@ static bool CheckDtype(const aclTensor* gradOut, const aclTensor* input, const a
     }
     if (biasOptional) {
         OP_CHECK_DTYPE_NOT_SUPPORT(biasOptional, DTYPE_SUPPORT_LIST, return false);
+        if (weightOptional != nullptr) {
+            OP_CHECK_DTYPE_NOT_SAME(biasOptional, weightOptional, return false);
+        }
     }
     if (gradInputOut) {
         OP_CHECK_DTYPE_NOT_SUPPORT(gradInputOut, DTYPE_SUPPORT_LIST, return false);
