@@ -25,8 +25,11 @@ namespace optiling {
 namespace {
 constexpr uint32_t INPUT_VOCAB_INDEX = 5;
 constexpr uint32_t INPUT_LOGITS_MAX_INDEX = 0;
+constexpr uint32_t INPUT_SUM_EXP_INDEX = 1;
+constexpr uint32_t INPUT_PREDICTED_INDEX = 2;
 constexpr uint32_t DIM_INDEX0 = 0;
 constexpr uint32_t DIM_INDEX1 = 1;
+constexpr uint32_t DIM_NUM_2 = 2;
 constexpr int64_t RESERVED_UB = 2 * 1024;
 constexpr int64_t SCALAR_QUEUE_NUM = 5;   // logitsMax/sumExp/predicted/loss队列 + invSum的TBuf
 constexpr int64_t SCALAR_BUF_BYTES = 256; // 标量buffer按一个向量寄存器宽度（64个fp32）预留
@@ -46,6 +49,7 @@ public:
 private:
     ge::graphStatus DoTilingFull();
     ge::graphStatus DoTilingForMemory();
+    ge::graphStatus CheckRequiredInputs();
     ge::graphStatus CheckVocabInput(const gert::Tensor* tensor, int64_t& bt, int64_t& v);
     void SplitRows(int64_t bt, int64_t rowCores, int64_t totalCores);
     void SplitV(int64_t bt, int64_t v, int64_t vPerLoop);
@@ -110,9 +114,47 @@ void FusedCrossEntropyLossWithMaxSumRegbaseTiling::SplitV(int64_t bt, int64_t v,
     tilingData_->vChunk = CeilAlign((v + vCores - 1) / vCores, FUSED_CE_MAX_SUM_V_ALIGN);
 }
 
+ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::CheckRequiredInputs()
+{
+    // logits_max：行数必须大于 0（空 batch 无法计算，kernel 无法对空行做 loss）
+    auto logitsMaxTensor = context_->GetInputTensor(INPUT_LOGITS_MAX_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, logitsMaxTensor);
+    auto logitsMaxShape = logitsMaxTensor->GetStorageShape();
+    OP_CHECK_IF(logitsMaxShape.GetDim(DIM_INDEX0) <= 0,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "logits_max",
+                                                      Ops::Base::ToString(logitsMaxShape).c_str(),
+                                                      "logits_max dim 0 (bt) must be greater than 0"),
+                return ge::GRAPH_FAILED);
+
+    // sum_exp_logits / predicted_logits：dim[0] 与 logits_max 一致，
+    // 否则 kernel 按 bt 索引读会越界
+    auto sumExpTensor = context_->GetInputTensor(INPUT_SUM_EXP_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, sumExpTensor);
+    OP_CHECK_IF(sumExpTensor->GetStorageShape().GetDim(DIM_INDEX0) != logitsMaxShape.GetDim(DIM_INDEX0),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "sum_exp_logits",
+                                                      Ops::Base::ToString(sumExpTensor->GetStorageShape()).c_str(),
+                                                      "sum_exp_logits dim 0 must be equal to logits_max dim 0"),
+                return ge::GRAPH_FAILED);
+    auto predictedTensor = context_->GetInputTensor(INPUT_PREDICTED_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, predictedTensor);
+    OP_CHECK_IF(predictedTensor->GetStorageShape().GetDim(DIM_INDEX0) != logitsMaxShape.GetDim(DIM_INDEX0),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "predicted_logits",
+                                                      Ops::Base::ToString(predictedTensor->GetStorageShape()).c_str(),
+                                                      "predicted_logits dim 0 must be equal to logits_max dim 0"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::CheckVocabInput(const gert::Tensor* tensor, int64_t& bt,
                                                                               int64_t& v)
 {
+    // 先校验 vocab 必须为 2D，rank-1 的 vocab 直接 GetDim(DIM_INDEX1) 会越界取维度
+    if (tensor->GetStorageShape().GetDimNum() != DIM_NUM_2) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "vocab_parallel_logits",
+                                     std::to_string(tensor->GetStorageShape().GetDimNum()).c_str(),
+                                     std::to_string(DIM_NUM_2).c_str());
+        return ge::GRAPH_FAILED;
+    }
     bt = tensor->GetStorageShape().GetDim(DIM_INDEX0);
     v = tensor->GetStorageShape().GetDim(DIM_INDEX1);
     std::string vocabShape = Ops::Base::ToString(tensor->GetStorageShape());
@@ -248,6 +290,10 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::DoTiling()
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
     workspaces[0] = WORKSPACE_SIZE;
+    // 必选输入 rank/shape 与 label_smoothing 属性拦截（aclnn/GEIR 双路由之外的 kernel 边界防线）
+    if (CheckRequiredInputs() != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
     auto tensor = context_->GetOptionalInputTensor(INPUT_VOCAB_INDEX);
     if (tensor == nullptr) {
         return DoTilingForMemory();
