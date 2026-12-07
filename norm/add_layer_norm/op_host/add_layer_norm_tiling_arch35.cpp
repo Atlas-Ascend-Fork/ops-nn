@@ -402,7 +402,7 @@ ge::graphStatus AddLayerNormRegbaseTiling::CheckInputsDtype()
         auto dtype = inputDesc->GetDataType();
         if (dtype != ge::DataType::DT_FLOAT16 && dtype != ge::DataType::DT_BF16 && dtype != ge::DataType::DT_FLOAT) {
             OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), kInputNames[i], Ops::Base::ToString(dtype).c_str(),
-                                      "float16, bfloat16 or float32.");
+                                      "float16, bfloat16 or float32");
             return ge::GRAPH_FAILED;
         }
     }
@@ -537,7 +537,7 @@ ge::graphStatus AddLayerNormRegbaseTiling::CheckInplaceInputsDtype()
     const auto betaDtype = betaDesc->GetDataType();
     if (baseDtype != ge::DT_FLOAT16 && baseDtype != ge::DT_BF16 && baseDtype != ge::DT_FLOAT) {
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x1", Ops::Base::ToString(baseDtype).c_str(),
-                                  "float16, bfloat16 or float32.");
+                                  "float16, bfloat16 or float32");
         return ge::GRAPH_FAILED;
     }
     if (x2Dtype != baseDtype) {
