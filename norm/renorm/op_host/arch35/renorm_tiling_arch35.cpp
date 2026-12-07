@@ -360,9 +360,9 @@ static ge::graphStatus GetScalarParams(const gert::TilingContext* context, float
                 return ge::GRAPH_FAILED);
 
     // 确定 normMode
-    if (maxNorm == 0.0f) {
+    if (IsFloatEqual(maxNorm, 0.0f)) {
         normMode = NORM_MODE_MAXNORM_ZERO;
-    } else if (p == 0.0f) {
+    } else if (IsFloatEqual(p, 0.0f)) {
         normMode = NORM_MODE_P_ZERO;
     } else if (std::isinf(p)) {
         normMode = NORM_MODE_P_INF;
