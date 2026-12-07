@@ -498,6 +498,12 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::Compu
         Reg::RegTensor<uint16_t> mxScaleB16;
         Reg::RegTensor<uint8_t> mxScale1B8;
         Reg::RegTensor<uint16_t> reversedShareExp;
+        Reg::RegTensor<uint16_t> absMask;
+        Reg::RegTensor<uint16_t> x0AbsBits;
+        Reg::RegTensor<uint16_t> x1AbsBits;
+        Reg::RegTensor<uint16_t> absMax1Dim2;
+        Reg::RegTensor<uint16_t> absMax2Dim2;
+        Reg::RegTensor<uint16_t> absMaxDim;
 
         Reg::RegTensor<uint8_t> mxScale2B8;
         Reg::RegTensor<uint8_t> gatherIndex;
@@ -522,12 +528,21 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::Compu
         Reg::Duplicate(zero, 0);
         Reg::Duplicate(nanBF16, NAN_CUSTOMIZATION);
         Reg::Duplicate(specialExp, SPECIAL_EXP_THRESHOLD);
+        Reg::Duplicate(absMask, ABS_FOR_UINT16);
+        Reg::Duplicate(absMax1Dim2, 0);
+        Reg::Duplicate(absMax2Dim2, 0);
 
         // comput Max(x)
         for (uint16_t i = 0; i < rowNum; i++) {
             // 交织搬运，一次搬256个B16
             Reg::LoadAlign<T, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_DINTLV_B16>(
                 x0, x1, xAddr, vlForHalfNumber_ * DIGIT_TWO);
+
+            // Check the original magnitude bits: nonzero subnormals also have a zero exponent.
+            Reg::And(x0AbsBits, (Reg::RegTensor<uint16_t>&)x0, absMask, maskAll);
+            Reg::And(x1AbsBits, (Reg::RegTensor<uint16_t>&)x1, absMask, maskAll);
+            Reg::Max(absMax1Dim2, absMax1Dim2, x0AbsBits, maskAll);
+            Reg::Max(absMax2Dim2, absMax2Dim2, x1AbsBits, maskAll);
 
             if constexpr (IsSameType<T, half>::value) {
                 // 提取指数位
@@ -561,8 +576,10 @@ __aicore__ inline void DynamicBlockMxQuantBase<T, U, roundMode, scaleAlg>::Compu
 
         // inf/nan值单独处理，结果为E8M0的nan
         Reg::Compare<uint16_t, CMPMODE::NE>(infMask, expMaxDim, expMaskBF16, maskAll);
-        // 0值单独处理，结果为0
-        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMaxDim, zero, maskAll);
+        // Only a block containing exclusively +0/-0 may use a zero reciprocal.
+        Reg::Max(absMaxDim, absMax1Dim2, absMax2Dim2, maskAll);
+        Reg::ReduceDataBlock<Reg::ReduceType::MAX>(absMaxDim, absMaxDim, maskAll);
+        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, absMaxDim, zero, maskAll);
         // 指数位不足被量化类型的ele_max时，为subnormal场景，结果为0
         Reg::Compare<uint16_t, CMPMODE::LE>(invalidDataMask, expMaxDim, yMaxExp, maskAll);
         Reg::Select<uint16_t>(expMaxDim, yMaxExp, expMaxDim, invalidDataMask);

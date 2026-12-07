@@ -528,11 +528,15 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimize<T, U, ISTAIL>::ComputeO
         Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
 
         // 求1/scale
-        Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMaxReg, zeroReg, mask);
+        if constexpr (IsSame<T, half>::value) {
+            Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMaxReg, zeroReg, mask);
+        }
         Reg::Compare<calcTypeInt, CMPMODE::EQ>(specialDataMask, expMaxReg, bias, mask);
         Reg::Sub(scaleReprocal, bias, expMaxReg, mask);
         Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, nan, infMask);
-        Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zeroReg, zeroMask);
+        if constexpr (IsSame<T, half>::value) {
+            Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zeroReg, zeroMask);
+        }
         Reg::Select<calcTypeInt>(scaleReprocal, specialExp, scaleReprocal, specialDataMask);
 
         auto scaleAddr = maxExpAddr;

@@ -101,6 +101,12 @@ def dynamic_block_quant_golden(
     All the parameters (names and order) follow @dynamic_block_quant_def.cpp without outputs.
     All the input Tensors are numpy.ndarray.
 
+    Mirrors the device formula (aclnnDynamicBlockQuantV2 docs):
+        input_max = block_reduce_max(abs(x))   -- inf/NaN are kept, no pre-filtering
+        scale = min(input_max / DST_TYPE_MAX, 1/min_scale)  -- clamp skipped when scale is inf/NaN
+        y = SAT-cast(x / scale)                -- NaN maps to 0
+    A 3-D input [B, M, N] is processed per batch; blocks never cross the batch dim.
+
     Args:
         **kwargs: {input,output}_{dtypes,ori_shapes,formats,ori_formats},
                   full_soc_version, short_soc_version, testcase_name
@@ -108,20 +114,6 @@ def dynamic_block_quant_golden(
     Returns:
         Output tensor
     """
-
-    def replace_inf_nan_with_zero(x):
-        x_cleaned = x.copy()
-        # 创建一个掩码，标记 inf 和 nan 的位置
-        mask = np.isinf(x) | np.isnan(x)
-
-        # 将 inf 和 nan 替换为 0
-        x_cleaned[mask] = 0
-
-        # 创建一个与 x 形状相同的张量，inf 和 nan 位置为 1，其余为 0
-        mask_tensor = np.zeros_like(x, dtype=int)
-        mask_tensor[mask] = 1
-
-        return x_cleaned, mask_tensor
 
     def block_max_with_padding(x, row_block_size, col_block_size):
         # 获取数组的形状
@@ -154,70 +146,94 @@ def dynamic_block_quant_golden(
                     i * row_block_size : (i + 1) * row_block_size,
                     j * col_block_size : (j + 1) * col_block_size,
                 ]
-                # 取最大值
+                # 取最大值；np.max 会传播 NaN、保留 inf，与设备侧位运算 absmax 一致
                 result[i, j] = np.max(block)
 
         return result
 
-    dst_type_str = DATA_TYPE_INT_TO_STR[dst_type]
-    max_value = 0
+    def quant_plane(x_plane):
+        dst_type_str = DATA_TYPE_INT_TO_STR[dst_type]
 
-    # 计算 max_value 根据 dst_type_str
-    if dst_type_str == "hifloat8":
-        max_value = pow(2, 15)
-    elif dst_type_str == "float8_e5m2":
-        max_value = (2 - pow(2, -2)) * pow(2, 15)
-    elif dst_type_str == "float8_e4m3fn":
-        max_value = (2 - pow(2, -2)) * pow(2, 8)
+        # 计算 max_value 根据 dst_type_str（与 kernel GetDstTypeMaxValue 一致）
+        if dst_type_str == "hifloat8":
+            max_value = float(dst_type_max) if dst_type_max != 0 else pow(2, 15)
+        elif dst_type_str == "float8_e5m2":
+            max_value = (2 - pow(2, -2)) * pow(2, 15)
+        elif dst_type_str == "float8_e4m3fn":
+            max_value = (2 - pow(2, -2)) * pow(2, 8)
+        elif dst_type_str == "int8":
+            max_value = 127.0
+        else:
+            raise ValueError(
+                "dynamic_block_quant golden does not support dst_type %s (%s)"
+                % (dst_type, dst_type_str)
+            )
 
-    # 替换 inf 和 nan 为 0，并获取掩码张量
-    x_cleaned, mask_tensor = replace_inf_nan_with_zero(x)
+        # input_max = block_reduce_max(abs(x))：不剔除 inf/NaN（np.abs 保留二者，np.max 传播 NaN）
+        block_max = block_max_with_padding(
+            np.abs(x_plane), row_block_size, col_block_size
+        )
+        block_max_f32 = block_max.astype(np.float32)
 
-    x_abs = np.abs(x_cleaned)
+        # 计算 scale
+        scale = block_max_f32 / np.float32(max_value)
+        if min_scale != 0:
+            # 设备侧仅在 scale 有限时做 min(scale, 1/min_scale) 钳位，inf/NaN 原样透传
+            finite = scale < np.float32(np.inf)
+            scale = np.where(
+                finite, np.minimum(scale, np.float32(1.0 / min_scale)), scale
+            )
+        scale = scale.astype(np.float32)
 
-    # 对数组进行分块并取最大值（包含填充操作）
-    block_max = block_max_with_padding(x_abs, row_block_size, col_block_size)
+        # 扩展 scale，使每个块的缩放因子应用到对应的区域
+        scale_expanded = np.zeros_like(x_plane).astype(np.float32)
+        for i in range(scale.shape[0]):
+            for j in range(scale.shape[1]):
+                scale_expanded[
+                    i * row_block_size : (i + 1) * row_block_size,
+                    j * col_block_size : (j + 1) * col_block_size,
+                ] = scale[i, j]
 
-    block_max_f32 = block_max.astype(np.float32)
+        # y = SAT-cast(x / scale)：inf/scale -> inf -> clip 到 ±max_norm；
+        # NaN/scale、0/0、inf/inf -> NaN -> 0
+        x_f32 = x_plane.astype(np.float32)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out_f32 = x_f32 / scale_expanded
+        max_norm = _get_dtype_range(dst_type_str)[1]
+        np.clip(out_f32, a_min=-max_norm, a_max=max_norm, out=out_f32)
+        round_data = np.round(out_f32, 8)
+        # NPU will cast NaN (with or without sign) to positive ZERO (sign is dropped)
+        round_data = np.nan_to_num(round_data, nan=0.0, copy=False)
 
-    # 计算 scale
-    if min_scale != 0:
-        scale = np.minimum(block_max_f32 / max_value, 1 / min_scale)
-    else:
-        scale = block_max_f32 / max_value
+        if dst_type == 2:
+            round_data = np.rint(round_data).astype(np.int8)
+            np.clip(round_data, -128, 127, out=round_data)
+        elif dst_type == 35:
+            from ml_dtypes import float8_e5m2
 
-    # 扩展 scale，使每个块的缩放因子应用到对应的区域
-    scale_expanded = np.zeros_like(x_cleaned).astype(np.float32)
-    for i in range(scale.shape[0]):
-        for j in range(scale.shape[1]):
-            scale_expanded[
-                i * row_block_size : (i + 1) * row_block_size,
-                j * col_block_size : (j + 1) * col_block_size,
-            ] = scale[i, j]
+            round_data = round_data.astype(float8_e5m2, copy=False)
+        elif dst_type == 36:
+            from ml_dtypes import float8_e4m3fn
 
-    x_f32 = x_cleaned.astype(np.float32)
-    out_f32 = x_f32 / scale_expanded
-    # 如果x是inf nan 输出还是inf nan
-    out_f32[mask_tensor == 1] = x[mask_tensor == 1]
-    max_norm = _get_dtype_range(dst_type_str)[1]
-    np.clip(out_f32, a_min=-max_norm, a_max=max_norm, out=out_f32)
+            round_data = round_data.astype(float8_e4m3fn, copy=False)
+        elif dst_type == 34:
+            from en_dtypes import hifloat8
 
-    output_scale = scale.astype("float32")
-    round_data = np.round(out_f32, 8)
-    # NPU will cast NaN (with or without sign) to positive ZERO (sign is dropped)
-    round_data = np.nan_to_num(round_data, nan=0.0, copy=False)
+            round_data = round_data.astype(hifloat8, copy=False)
 
-    if dst_type == 35:
-        from ml_dtypes import float8_e5m2
+        return round_data, scale
 
-        round_data = round_data.astype(float8_e5m2, copy=False)
-    elif dst_type == 36:
-        from ml_dtypes import float8_e4m3fn
-
-        round_data = round_data.astype(float8_e4m3fn, copy=False)
-    elif dst_type == 34:
-        from en_dtypes import hifloat8
-
-        round_data = round_data.astype(hifloat8, copy=False)
-
-    return round_data, output_scale
+    x = np.asarray(x)
+    if x.ndim == 2:
+        return quant_plane(x)
+    if x.ndim == 3:
+        y_list = []
+        scale_list = []
+        for b in range(x.shape[0]):
+            y_b, scale_b = quant_plane(x[b])
+            y_list.append(y_b)
+            scale_list.append(scale_b)
+        return np.stack(y_list, axis=0), np.stack(scale_list, axis=0)
+    raise ValueError(
+        "dynamic_block_quant golden expects a 2-D/3-D x, got shape %s" % (x.shape,)
+    )

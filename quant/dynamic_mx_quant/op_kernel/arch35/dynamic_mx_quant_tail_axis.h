@@ -847,11 +847,16 @@ __aicore__ inline void DynamicMxQuantTailAxis<T, U, SCALE_ALG>::ComputeScaleOcp(
                 mxScaleLocalAddr, scaleValue, VF_LEN_32,
                 preMaskScale); // 128 个scale，占用 128 * 1 Btyes = VF_LEN_32 * sizeof(uint16_t)
 
-            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroU16, preMaskScale);
+            // For BF16/FP32, E8M0 code 0 still represents 2^-127; keep its reciprocal.
+            if constexpr (ops::IsSame<T, half>::value) {
+                Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroU16, preMaskScale);
+            }
             Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, sharedExp, scaleBias, preMaskScale);
             Reg::Sub(halfScale, scaleBias, sharedExp, preMaskScale);
             Reg::Select<uint16_t>(halfScale, halfScale, nanU16, cmpResult);
-            Reg::Select<uint16_t>(halfScale, halfScale, zeroU16, zeroMask);
+            if constexpr (ops::IsSame<T, half>::value) {
+                Reg::Select<uint16_t>(halfScale, halfScale, zeroU16, zeroMask);
+            }
             Reg::Select<uint16_t>(halfScale, specialExpU16, halfScale, specialDataMask);
 
             Reg::StoreAlign<uint16_t, Reg::PostLiteral::POST_MODE_UPDATE>(recipScaleLocalAddr, halfScale, VF_LEN_16,
@@ -916,11 +921,16 @@ __aicore__ inline void DynamicMxQuantTailAxis<T, U, SCALE_ALG>::ComputeScaleDyna
             Reg::StoreAlign<uint16_t, Reg::PostLiteral::POST_MODE_UPDATE, Reg::StoreDist::DIST_PACK_B16>(
                 mxScaleLocalAddr, scaleValue, VF_LEN_32, preMaskScale);
 
-            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroU16, preMaskScale);
+            // For BF16/FP32, E8M0 code 0 still represents 2^-127; keep its reciprocal.
+            if constexpr (ops::IsSame<T, half>::value) {
+                Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroU16, preMaskScale);
+            }
             Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, sharedExp, scaleBias, preMaskScale);
             Reg::Sub(halfScale, scaleBias, sharedExp, preMaskScale);
             Reg::Select<uint16_t>(halfScale, halfScale, nanU16, cmpResult);
-            Reg::Select<uint16_t>(halfScale, halfScale, zeroU16, zeroMask);
+            if constexpr (ops::IsSame<T, half>::value) {
+                Reg::Select<uint16_t>(halfScale, halfScale, zeroU16, zeroMask);
+            }
             Reg::Select<uint16_t>(halfScale, specialExpU16, halfScale, specialDataMask);
 
             Reg::StoreAlign<uint16_t, Reg::PostLiteral::POST_MODE_UPDATE, Reg::StoreDist::DIST_NORM>(

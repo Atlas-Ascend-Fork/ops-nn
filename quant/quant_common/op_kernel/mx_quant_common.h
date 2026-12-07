@@ -134,6 +134,8 @@ __aicore__ inline void ComputeMxScaleOCP(const int64_t dataLen, const uint16_t l
     if constexpr (IsSameType<U, fp8_e4m3fn_t>::value || IsSameType<U, fp8_e5m2_t>::value) {
         Reg::Compare<uint16_t, CMPMODE::NE>(infMask, expMaxReg, infReg, maskAll);
         Reg::Compare<uint16_t, CMPMODE::LE>(invalidDataMask, expMaxReg, dstTypeExpMaxReg, maskAll);
+        // Clamp before forming the reciprocal: E8M0 code 0 represents 2^-127, not a zero scale.
+        Reg::Select<uint16_t>(expMaxReg, dstTypeExpMaxReg, expMaxReg, invalidDataMask);
 #if __NPU_ARCH__ == 9201
         // ===== fp8 output: bf16 multiply then cast bf16 -> e8m0 (9201) =====
         uint16_t dstTypeExpMaxRecip = 0;
@@ -148,12 +150,12 @@ __aicore__ inline void ComputeMxScaleOCP(const int64_t dataLen, const uint16_t l
                              (Reg::RegTensor<bfloat16_t>&)dstTypeExpMaxRecipReg, maskAll);
         Reg::Cast<fp8_e8m0_t, bfloat16_t, castTraitBf16ToE8m0>((Reg::RegTensor<fp8_e8m0_t>&)mxScaleReg,
                                                                (Reg::RegTensor<bfloat16_t>&)expMaxReg, maskAll);
+        Reg::Select<uint16_t>(mxScaleReg, zeroReg, mxScaleReg, invalidDataMask);
         Reg::Pack<uint8_t, uint16_t, Reg::HighLowPart::LOWEST>(scaleReg, mxScaleReg);
         // reversed scale (1/scale), using Mul-modified expMaxReg
         Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMaxReg, biasReg, maskAll);
         Reg::Sub(reversedScaleReg, biasReg, expMaxReg, maskAll);
         Reg::Select<uint16_t>(reversedScaleReg, reversedScaleReg, nanReg, infMask);
-        Reg::Select<uint16_t>(reversedScaleReg, zeroReg, reversedScaleReg, invalidDataMask);
         Reg::Select<uint16_t>(reversedScaleReg, specialExpReg, reversedScaleReg, specialDataMask);
 #else
         // ===== fp8 output: bit manipulation (default, e.g. 3510) =====
@@ -170,13 +172,13 @@ __aicore__ inline void ComputeMxScaleOCP(const int64_t dataLen, const uint16_t l
         Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMaxReg, biasReg, maskAll);
         Reg::Sub(reversedScaleReg, biasReg, expMaxReg, maskAll);
         Reg::Select<uint16_t>(reversedScaleReg, reversedScaleReg, nanReg, infMask);
-        Reg::Select<uint16_t>(reversedScaleReg, zeroReg, reversedScaleReg, invalidDataMask);
         Reg::Select<uint16_t>(reversedScaleReg, specialExpReg, reversedScaleReg, specialDataMask);
 #endif
     } else {
-        // ===== fp4 output: bit manipulation, unchanged =====
+        // ===== fp4 output: bit manipulation =====
         Reg::Compare<uint16_t, CMPMODE::NE>(infMask, expMaxReg, infReg, maskAll);
         Reg::Compare<uint16_t, CMPMODE::LE>(invalidDataMask, expMaxReg, dstTypeExpMaxReg, maskAll);
+        Reg::Select<uint16_t>(expMaxReg, dstTypeExpMaxReg, expMaxReg, invalidDataMask);
         Reg::RegTensor<uint16_t> fp8NanReg;
         Reg::Duplicate(fp8NanReg, MAX_EXP_FOR_FP8);
         Reg::Sub(expMaxReg, expMaxReg, dstTypeExpMaxReg, maskAll);
@@ -187,7 +189,6 @@ __aicore__ inline void ComputeMxScaleOCP(const int64_t dataLen, const uint16_t l
         Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMaxReg, biasReg, maskAll);
         Reg::Sub(reversedScaleReg, biasReg, expMaxReg, maskAll);
         Reg::Select<uint16_t>(reversedScaleReg, reversedScaleReg, nanReg, infMask);
-        Reg::Select<uint16_t>(reversedScaleReg, zeroReg, reversedScaleReg, invalidDataMask);
         Reg::Select<uint16_t>(reversedScaleReg, specialExpReg, reversedScaleReg, specialDataMask);
     }
 }

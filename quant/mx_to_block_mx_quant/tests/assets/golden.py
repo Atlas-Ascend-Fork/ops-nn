@@ -201,7 +201,10 @@ def _mx_to_block_mx_quant(x, mxscale, *, y_dtype_str="float8_e5m2"):
     mxscale_exp_blocks = mxscale_exp_padded.reshape(
         batch, row_blocks, BLOCK_SIZE, col_blocks
     )
-    pre_broadcast_scale_exp = numpy.max(mxscale_exp_blocks, axis=2) - max_offset
+    # The stored E8M0 scale saturates at 2**-127; use that value when computing Y.
+    pre_broadcast_scale_exp = numpy.maximum(
+        numpy.max(mxscale_exp_blocks, axis=2) - max_offset, E8M0_EXP_MIN
+    )
 
     scale1_exp = numpy.repeat(pre_broadcast_scale_exp, BLOCK_SIZE, axis=1)[:, :rows, :]
     scale2_exp = numpy.repeat(pre_broadcast_scale_exp, BLOCK_SIZE, axis=2)[:, :, :cols]
@@ -243,6 +246,10 @@ def mx_to_block_mx_quant_golden(x, mxscale, *, dst_type=36, **kwargs):
         Output tensors: y, scale1, scale2
     """
     y_dtype_str = DATA_TYPE_INT_TO_STR[dst_type]
+    # TTK may pass E8M0 as decoded FP32 values to golden; restore its
+    # encoded dtype before reading exponent bits. Real E8M0 input is unchanged.
+    if mxscale.dtype == numpy.float32 or mxscale.dtype == numpy.float64:
+        mxscale = mxscale.astype(_numpy_mx_dtype("float8_e8m0"))
 
     ret = _mx_to_block_mx_quant(
         x,

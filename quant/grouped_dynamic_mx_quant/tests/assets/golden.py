@@ -23,6 +23,7 @@ __golden__ = {
 }
 
 __input__ = {
+    "kernel": {"grouped_dynamic_mx_quant": "grouped_dynamic_mx_quant_input"},
     "aclnn": {"aclnnGroupedDynamicMxQuantV2": "grouped_dynamic_mx_quant_v2_input"},
     "e2e": {
         "torch_npu.npu_grouped_dynamic_mx_quant": "npu_grouped_dynamic_mx_quant_input"
@@ -260,11 +261,15 @@ def _mx_quantize_to_element_format(
     else:
         raise ValueError(f"mx element dtype [{mx_ele_dtype}] is not recognized.")
 
-    ret = np.where(
-        share_exp == -127,
-        np.where(np.signbit(fp_array), -0.0, 0.0),
-        fp_array / (2**share_exp),
-    )
+    if scale_alg == 0:
+        # E8M0 code 0 denotes 2**-127; preserve nonzero tiny inputs during quantization.
+        ret = fp_array.astype(np.float32) / (2**share_exp)
+    else:
+        ret = np.where(
+            share_exp == -127,
+            np.where(np.signbit(fp_array), -0.0, 0.0),
+            fp_array / (2**share_exp),
+        )
     private_exp = np.floor(np.log2(np.abs(ret.astype(np.float32)) + (ret == 0))).astype(
         fp_array.dtype, copy=False
     )
@@ -527,6 +532,23 @@ def _grouped_mx_quantize(
     return scale_array, ele_array
 
 
+class _OriginalDtypeArray(np.ndarray):
+    """Keep the DUT input dtype when TTK promotes the golden input to FP32."""
+
+    def __array_finalize__(self, source):
+        self.original_dtype = getattr(source, "original_dtype", None)
+
+
+def grouped_dynamic_mx_quant_input(x, group_index, **kwargs):
+    """Normalize group boundaries and keep the pre-promotion input dtype."""
+    tagged = np.asarray(x).view(_OriginalDtypeArray)
+    tagged.original_dtype = tagged.dtype
+    dim_s = tagged.shape[0]
+    group_index[...] = np.clip(np.sort(group_index), 0, dim_s)
+    group_index[-1] = dim_s
+    return tagged, group_index
+
+
 def grouped_dynamic_mx_quant_golden(
     x,
     group_index,
@@ -550,6 +572,11 @@ def grouped_dynamic_mx_quant_golden(
     Returns:
         Output tensor
     """
+    # TTK's mixed comparison promotes both x and its input_dtypes metadata.
+    # Use the dtype attached by the input hook before promotion for kernel math.
+    original_dtype = getattr(x, "original_dtype", None)
+    if original_dtype is not None:
+        x = np.asarray(x).astype(original_dtype, copy=False)
     group_idx = group_index
     block_size = blocksize
     _remember_valid_mxscale_rows(group_idx, block_size, kwargs.get("testcase_name"))

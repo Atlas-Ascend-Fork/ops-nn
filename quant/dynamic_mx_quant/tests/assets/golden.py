@@ -229,11 +229,12 @@ def _mx_quantize_to_element_format(fp_array, share_exp, mx_ele_dtype, round_mode
     else:
         raise ValueError(f"mx element dtype [{mx_ele_dtype}] is not recognized.")
 
-    # FP4 floor multiplies by the reciprocal scale at input precision.
-    # This also flushes a tiny FP32 intermediate before FP4 floor rounding.
+    # The FP16 kernel promotes the input before scaling for FP4 floor. Keep
+    # tiny negative products in FP32 until the FP4 conversion rounds them.
     if mx_dtype in ("float4_e2m1", "float4_e1m2") and round_mode == "floor":
-        reciprocal = np.asarray(2 ** (-share_exp), dtype=fp_array.dtype)
-        ret = np.multiply(fp_array, reciprocal)
+        compute_dtype = np.float32 if fp_array.dtype == np.float16 else fp_array.dtype
+        reciprocal = np.asarray(2 ** (-share_exp), dtype=compute_dtype)
+        ret = np.multiply(fp_array.astype(compute_dtype), reciprocal)
     else:
         ret = fp_array / (2**share_exp)
     ret_abs = np.abs(ret.astype(np.float32))

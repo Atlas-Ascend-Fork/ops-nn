@@ -108,6 +108,15 @@ void DynamicMxQuantOptimzieTiling::SplitCore()
             tilingParam_.blockNumPerTask = Ops::Base::CeilAlign(
                 Ops::Base::CeilDiv(tilingParam_.totalBlockNum, tilingParam_.usedCoreNum), BLOCK_PER_GROUP);
         }
+        // small-tail 模板 CopyIn/CopyOut 的 nBurst/totalRows 是 uint16 的行数（单任务一次搬运，
+        // 行数 = blockNumPerTask * blockSize），不能超过 65535，否则 uint16 回绕导致搬运错位；
+        // postAxisSize 很小时 UB 能容纳的单任务行数可达上限之上，这里收缩任务粒度并重算任务数。
+        constexpr int64_t MAX_ROWS_PER_TASK = 65535;
+        if (tilingParam_.blockNumPerTask * tilingParam_.blockSize > MAX_ROWS_PER_TASK) {
+            int64_t maxBlocksPerTask = MAX_ROWS_PER_TASK / tilingParam_.blockSize;
+            tilingParam_.blockNumPerTask = std::max((maxBlocksPerTask / BLOCK_PER_GROUP) * BLOCK_PER_GROUP,
+                                                    static_cast<int64_t>(BLOCK_PER_GROUP));
+        }
         tilingParam_.totalTaskNum = Ops::Base::CeilDiv(tilingParam_.totalBlockNum, tilingParam_.blockNumPerTask);
         // 尾轴是否需要补
         tilingParam_.needPadPostAxis = tilingParam_.postAxisSize % tilingParam_.nAlignNum != 0;

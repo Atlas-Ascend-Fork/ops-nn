@@ -345,6 +345,12 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context, const Dyna
                 return ge::GRAPH_FAILED);
     auto xShape = xShapePtr->GetStorageShape();
 
+    OP_CHECK_IF(
+        xShape.GetShapeSize() == 0ULL,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(xShape.GetShapeSize()),
+                                                  "dynamic_block_quant does not support empty tensor"),
+        return ge::GRAPH_FAILED);
+
     auto outputYPtr = context->GetOutputShape(0);
     OP_CHECK_IF(outputYPtr == nullptr,
                 ReportTilingStageError(context->GetNodeName(),
@@ -513,7 +519,7 @@ std::set<int64_t> FindUniqueCut(int64_t usedCoreNum)
     return result;
 }
 
-static void AutoTiling(DynamicBlockQuantTilingParam& tilingParam)
+static ge::graphStatus AutoTiling(DynamicBlockQuantTilingParam& tilingParam)
 {
     // 计算可用核数
     tilingParam.usedCoreNum = std::min(tilingParam.totalCoreNum,
@@ -547,7 +553,7 @@ static void AutoTiling(DynamicBlockQuantTilingParam& tilingParam)
             if (tilingParam.rowBlockLoopNum % m == 0 && tilingParam.colBlockLoopNum % n == 0) {
                 tilingParam.rowTileNum = m;
                 tilingParam.colTileNum = n;
-                return;
+                return ge::GRAPH_SUCCESS;
             } else if (tilingParam.rowBlockLoopNum % m == 0) {
                 delta = delta - rowNormalBlock * (tilingParam.colBlockLoopNum % colNormalBlock);
             } else if (tilingParam.colBlockLoopNum % n == 0) {
@@ -568,8 +574,15 @@ static void AutoTiling(DynamicBlockQuantTilingParam& tilingParam)
         return std::make_pair(a[DeltaIndex], a[NIndex]) < std::make_pair(b[DeltaIndex], b[NIndex]);
     });
 
+    if (allTiling.empty()) {
+        ReportTilingStageError(nullptr,
+                               "AutoTiling: no valid core split for the given shape; check that x has positive dims");
+        return ge::GRAPH_FAILED;
+    }
+
     tilingParam.rowTileNum = static_cast<uint16_t>(allTiling[0][0]);
     tilingParam.colTileNum = static_cast<uint16_t>(allTiling[0][1]);
+    return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus DoTiling(const gert::TilingContext* context, DynamicBlockQuantTilingParam& tilingParam)
@@ -600,7 +613,8 @@ static ge::graphStatus DoTiling(const gert::TilingContext* context, DynamicBlock
     auto outDtype = outputYPtr->GetDataType();
 
     // 先切多核
-    AutoTiling(tilingParam);
+    OP_CHECK_IF(AutoTiling(tilingParam) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "The auto tiling failed."), return ge::GRAPH_FAILED);
 
     tilingParam.usedCoreNum = tilingParam.rowTileNum * tilingParam.colTileNum;
 
