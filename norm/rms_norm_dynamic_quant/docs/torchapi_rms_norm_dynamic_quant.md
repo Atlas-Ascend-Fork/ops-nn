@@ -107,7 +107,7 @@ cann_ops_nn.rms_norm_dynamic_quant(x, gamma, smooth_scales=None, beta=None, *, e
         <td>smooth_scales</td>
         <td>Tensor</td>
         <td>可选</td>
-        <td>量化过程中使用的smoothScale张量，公式中的smooth_scales，shape和dtype需与gamma一致。</td>
+        <td>量化过程中使用的smooth_scales张量，公式中的smooth_scales，shape和dtype需与gamma一致。</td>
         <td>float16、bfloat16</td>
         <td>(D,)</td>
     </tr>

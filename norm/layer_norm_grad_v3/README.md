@@ -139,5 +139,5 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn接口  | [test_aclnn_layer_norm_grad_v3](examples/test_aclnn_layer_norm_grad_v3.cpp) | 通过[aclnnLayerNormBackward](docs/aclnnLayerNormBackward.md)接口方式调用LayerNormGradV3算子。 |
+| aclnn接口 | [test_aclnn_layer_norm_grad_v3](examples/test_aclnn_layer_norm_grad_v3.cpp) | 通过[aclnnLayerNormBackward](docs/aclnnLayerNormBackward.md)接口方式调用LayerNormGradV3算子。 |
 | 图模式 | [test_geir_layer_norm_grad_v3](examples/test_geir_layer_norm_grad_v3.cpp) | 通过[Ascend IR](docs/ascendirLayerNormGradV3.md)构图方式调用LayerNormGradV3算子。 |

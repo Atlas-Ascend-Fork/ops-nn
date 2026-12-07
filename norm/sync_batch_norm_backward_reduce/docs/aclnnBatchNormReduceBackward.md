@@ -27,7 +27,7 @@
 
   主要用于反向传播过程中计算BatchNorm操作的梯度，并进行一些中间结果的规约操作以优化计算效率。计算结果如下：
   - 计算损失函数l对缩放权重γ的梯度($\frac{\partial l}{\partial γ}$)。
-  - 计算损失函数l对偏移量β的梯度($\frac{\partial l}{\partial β}$)。
+  - 计算损失函数l对偏置参数β的梯度($\frac{\partial l}{\partial β}$)。
   - 以损失函数l相对于输出(y<sub>i</sub>)的偏差d<sub>yi</sub>推导计算$\frac{\partial l}{\partial x_i}$所需的中间量sumDy和sumDyXmu。其中($\frac{\partial l}{\partial x_i}$)为损失函数l相对于对应层各输入(x<sub>i</sub>)的梯度。
 
 - 计算公式：
@@ -158,7 +158,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>inputG（bool）</td>
       <td>输入</td>
       <td>表示输出掩码，标记是否需要输出`sumDy`和`sumDyXmu`。</td>
-      <td>-</td>
+      <td>取值为true时，则输出`sumDy`和`sumDyXmu`的值；取值为false时，则不输出。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -168,7 +168,7 @@ aclnnStatus aclnnBatchNormReduceBackward(
       <td>weightG（bool）</td>
       <td>输入</td>
       <td>表示输出掩码，标记是否需要输出`gradWeight`。</td>
-      <td>-</td>
+      <td>取值为true时，则输出`gradWeight`的值；取值为false时，则不输出。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

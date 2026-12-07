@@ -278,7 +278,7 @@ aclnnStatus aclnnDynamicQuantV2(
     </tr>
     <tr>
       <td>ACLNN_ERR_INNER_CREATE_EXECUTOR</td>
-      <td>561001</td>
+      <td>561101</td>
       <td>内部创建aclOpExecutor失败。</td>
     </tr>
   </tbody></table>

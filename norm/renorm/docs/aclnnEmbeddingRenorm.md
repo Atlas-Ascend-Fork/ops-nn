@@ -23,12 +23,12 @@
 
 ## 功能说明
 
-- 接口功能：根据给定的maxNorm和normType返回输入tensor在指定indices下的修正结果。
+- 接口功能：根据给定的maxNorm和normType对输入tensor在指定indices下的元素进行原地修正。
 
 - 计算公式：向量的范数计算公式如下，其中p为normType指定的范数值：
 
   $$
-  ||X||_{p}=\sqrt[p]{\sum_{i=1}^nx_{i}^p}
+  ||X||_{p}=\sqrt[p]{\sum_{i=1}^n |x_{i}|^p}
   $$
 
   $$
@@ -38,7 +38,7 @@
   针对计算出的范数大于maxNorm的场景，需要做归一化处理，对indices指定的0维元素乘以系数：
 
   $$
-  scalar = \frac{maxNorm}{currentNorm+1e^{-7}}
+  scalar = \frac{maxNorm}{currentNorm+10^{-7}}
   $$
 
 ## 函数原型
@@ -91,9 +91,9 @@ aclnnStatus aclnnEmbeddingRenorm(
     <tbody>
       <tr>
         <td>selfRef（aclTensor*）</td>
-        <td>输入</td>
-        <td>待进行renorm计算的入参，公式中的x。</td>
-        <td>-</td>
+        <td>输入/输出</td>
+        <td>待进行renorm计算的入参（原地修改），公式中的x，计算结果写回selfRef。</td>
+        <td>支持空Tensor。</td>
         <td>FLOAT32、FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>
@@ -103,7 +103,7 @@ aclnnStatus aclnnEmbeddingRenorm(
         <td>indices（aclTensor*）</td>
         <td>输入</td>
         <td>selfRef中第0维上待进行renorm计算的索引。</td>
-        <td>indices中的索引数据不支持越界。</td>
+        <td><ul><li>支持空Tensor。</li><li>indices中的索引数据不支持越界。</li></ul></td>
         <td>INT32、INT64</td>
         <td>ND</td>
         <td>0-8</td>

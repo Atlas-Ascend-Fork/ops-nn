@@ -128,7 +128,7 @@ aclnnStatus aclnnInplaceAddRmsNorm(
     <tr>
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
-      <td>Indicates the standard deviation after normalization. It corresponds to `Rms(x)` in the formula.</td>
+      <td>Reciprocal of the standard deviation after normalization. It is the reciprocal of `Rms(x)` in the corresponding formula.</td>
       <td><ul><li>Does not support null Tensor.</li><li>The number of dimensions remains consistent with `x1Ref`. The dimensions that do not need normalization (the first few dimensions after subtracting the dimension of `gamma` from the dimension of `x1Ref`) remain consistent with the corresponding dimensions of `x1Ref`. The dimensions that need normalization (the last few dimensions with the same number of dimensions as `gamma`) are all 1. Example of the relationship among the `rstdOut` shape, the `x1Ref` shape, and the `gamma` shape: if the `x1Ref` shape is (2,3,4,8) and the `gamma` shape is (8), the `rstdOut` shape is (2,3,4,1); if the `x1Ref` shape is (2,3,4,8) and the `gamma` shape is (4,8), the `rstdOut` shape is (2,3,1,1).</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>

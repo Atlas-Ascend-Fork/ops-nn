@@ -202,7 +202,7 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
     <tr>
       <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
       <td rowspan="5">161002</td>
-      <td>x1、x2、x3、scalar和out的数据类型不在支持的范围之内。</td>
+      <td>x1、x2、x3、scalar或out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
       <td>x1、x2、x3、out的数据类型不一致。</td>
@@ -215,6 +215,11 @@ aclnnStatus aclnnForeachAddcmulScalarV2(
     </tr>
     <tr>
       <td>x1、x2、x3或out中的Tensor维度超过8维。</td>
+    </tr>
+    <tr>
+      <td rowspan="1">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="1">561002</td>
+      <td>x1、x2、x3或out的TensorList中Tensor个数超过256。</td>
     </tr>
   </tbody></table>
 

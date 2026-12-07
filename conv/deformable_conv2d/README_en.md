@@ -19,7 +19,7 @@ English | [简体中文](./README.md)
 
 - Formula:
 
-  Assume the shape of the input (input) is [N, inH, inW, inC] and the shape of the output (out) is [N, outH, outC, outW]. Compute outH and outW from the existing parameters:
+  Assume the shape of the input (input) is [N, inC, inH, inW] and the shape of the output (out) is [N, outC, outH, outW]. Compute outH and outW from the existing parameters:
 
   $$
   outH = (inH + padding[0] + padding[1] - ((K_H - 1) * dilation[2] + 1)) // stride[2] + 1

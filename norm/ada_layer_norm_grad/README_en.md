@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: the backward propagation of [AdaLayerNormV2](../ada_layer_norm_v2/README.md). It computes the gradients of the input tensors so that model parameters can be updated during backward propagation.
+- Operator function: the backward propagation of [AdaLayerNormV2](../ada_layer_norm_v2/README_en.md). It computes the gradients of the input tensors so that model parameters can be updated during backward propagation.
 - Computation formula:
 
   Forward:
@@ -188,5 +188,5 @@ English | [简体中文](./README.md)
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_ada_layer_norm_grad](examples/test_aclnn_ada_layer_norm_grad.cpp) | Calls the AdaLayerNormGrad operator through the [aclnnAdaLayerNormBackward](docs/aclnnAdaLayerNormBackward_en.md) interface. |
+| aclnn API  | [test_aclnn_ada_layer_norm_grad](examples/test_aclnn_ada_layer_norm_grad.cpp) | Calls the AdaLayerNormGrad operator through the [aclnnAdaLayerNormBackward](docs/aclnnAdaLayerNormBackward_en.md) interface. |
 | Graph mode | -  | Calls the AdaLayerNormGrad operator by constructing a graph through the [operator IR](op_graph/ada_layer_norm_grad_proto.h).         |

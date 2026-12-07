@@ -102,7 +102,7 @@
 
 ## 调用说明
 
-| 调用方式   | 样例代码           | 说明                                         |
+| 调用方式   | 样例代码           | 说明                                        |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn接口  | [test_aclnn_rms_norm_grad](examples/test_aclnn_rms_norm_grad.cpp) | 通过[aclnnRmsNormGrad](docs/aclnnRmsNormGrad.md)接口方式调用RmsNormGrad算子。 |
 | 图模式 | [test_geir_rms_norm_grad](examples/test_geir_rms_norm_grad.cpp) | 通过[Ascend IR](docs/ascendirRmsNormGrad.md)构图方式调用RmsNormGrad算子。 |

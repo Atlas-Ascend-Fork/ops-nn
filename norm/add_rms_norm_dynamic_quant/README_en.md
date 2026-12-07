@@ -17,7 +17,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: The RmsNorm operator is a normalization operation commonly used in large models. Compared with the LayerNorm operator, it removes the mean-subtraction part. The DynamicQuant operator performs symmetric dynamic quantization on the input tensor. The AddRmsNormDynamicQuant operator fuses Add, RmsNorm, and one or two DynamicQuant paths, and supports the optional bias beta and the output mask output_mask. AddRmsNormDynamicQuantV2 adds the normalization results y3 (FLOAT32) and y4 (same type as the input) on this basis, and both are output before adding beta and multiplying smooth_scale. For the difference between V1/V2 of the ACLNN interfaces, see the respective interface documents.
+- Operator function: The RmsNorm operator is a normalization operation commonly used in large models. Compared with the LayerNorm operator, it removes the mean-subtraction part. The DynamicQuant operator performs symmetric dynamic quantization on the input tensor. The AddRmsNormDynamicQuant operator fuses Add, RmsNorm, and one or two DynamicQuant paths, and supports the optional bias beta and the output mask output_mask.
 
 - Formula:
 

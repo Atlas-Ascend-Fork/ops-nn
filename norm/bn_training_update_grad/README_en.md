@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Description: The update-grad stage of batch normalization training backward (Batch Normalization Training Update Grad). Given the upstream gradient grads, the forward input x, and the per-channel statistics batch_mean/batch_variance saved in the forward pass, it performs per-channel reduction over the batch and spatial dimensions (N and the trailing dimensions R), and outputs the gradients diff_scale/diff_offset of the affine parameters scale/offset for use in updating the scale/offset parameters (the gradient of x is computed separately by BNTrainingReduceGrad). It is used together with the update stage of batch normalization training forward ([BNTrainingUpdateV3](../bn_training_update_v3/README.md)).
+- Description: The update-grad stage of batch normalization training backward (Batch Normalization Training Update Grad). Given the upstream gradient grads, the forward input x, and the per-channel statistics batch_mean/batch_variance saved in the forward pass, it performs per-channel reduction over the batch and spatial dimensions (N and the trailing dimensions R), and outputs the gradients diff_scale/diff_offset of the affine parameters scale/offset for use in updating the scale/offset parameters (the gradient of x is computed separately by BNTrainingReduceGrad). It is used together with the update stage of batch normalization training forward ([BNTrainingUpdateV3](../bn_training_update_v3/README_en.md)).
 
 - Formula:
 

@@ -15,7 +15,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: the backward propagation of [LayerNormV4](../layer_norm_v4/README.md). It computes the gradients of the input tensors so that model parameters can be updated during backward propagation.
+- Operator function: the backward propagation of [LayerNormV4](../layer_norm_v4/README_en.md). It computes the gradients of the input tensors so that model parameters can be updated during backward propagation.
 - Computation formula:
 
   $$
@@ -141,5 +141,5 @@ None
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| aclnn interface  | [test_aclnn_layer_norm_grad_v3](examples/test_aclnn_layer_norm_grad_v3.cpp) | Calls the LayerNormGradV3 operator through the [aclnnLayerNormBackward](docs/aclnnLayerNormBackward_en.md) interface. |
+| aclnn interface | [test_aclnn_layer_norm_grad_v3](examples/test_aclnn_layer_norm_grad_v3.cpp) | Calls the LayerNormGradV3 operator through the [aclnnLayerNormBackward](docs/aclnnLayerNormBackward_en.md) interface. |
 | Graph mode | [test_geir_layer_norm_grad_v3](examples/test_geir_layer_norm_grad_v3.cpp) | Calls the LayerNormGradV3 operator by constructing a graph through the [Ascend IR](docs/ascendirLayerNormGradV3.md). |

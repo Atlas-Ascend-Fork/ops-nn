@@ -235,7 +235,7 @@ aclnnStatus aclnnDeepNorm(
     <tr>
       <td>ACLNN_ERR_INNER_TILING_ERROR</td>
       <td>561002</td>
-      <td>输入和输出的shape不匹配或者不在支持的维度范围内（如x/gx/y的维度数不在[2, 8]、gamma/beta的维度数不在[1, 7]、x的维度数不大于gamma的维度数、meanOut/rstdOut的shape关系不满足参数说明中的约束等）。</td>
+      <td>输入和输出的shape不匹配或者不在支持的维度范围内（如x/gx/y的维度数不在[2, 8]、gamma/beta的维度数不在[1, 7]、x的维度数小于gamma的维度数、meanOut/rstdOut的shape关系不满足参数说明中的约束等）。</td>
     </tr>
   </tbody></table>
 

@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：用于执行Instance Normalization（实例归一化）操作。与[aclnnBatchNorm](../../batch_norm_v3/docs/aclnnBatchNorm.md)相比，aclnnInstanceNorm在每个样本的实例上进行归一化，而不是在整个批次上进行归一化，这使得该函数更适合处理图像等数据。
+- 接口功能：用于执行Instance Normalization（实例归一化）操作。与[aclnnBatchNorm](../../batch_norm_v3/docs/aclnnBatchNorm.md)相比，aclnnInstanceNorm在每个样本的实例上进行归一化，而不是在整个批次上进行归一化，这使得该算子更适合处理图像等数据。
 - 计算公式：
 
   $$
@@ -113,7 +113,7 @@ aclnnStatus aclnnInstanceNorm(
       <td>√</td>
     </tr>
     <tr>
-      <td>dataFormat（char）</td>
+      <td>dataFormat（char*）</td>
       <td>输入</td>
       <td>表示算子输入Tensor的实际数据格式。</td>
       <td>支持NHWC或NCHW。</td>

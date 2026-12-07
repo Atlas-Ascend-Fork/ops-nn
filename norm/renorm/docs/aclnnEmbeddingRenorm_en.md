@@ -30,7 +30,7 @@
 - Formula: The norm of a vector is calculated as follows, where p is the norm value specified by normType:
 
   $$
-  ||X||_{p}=\sqrt[p]{\sum_{i=1}^nx_{i}^p}
+  ||X||_{p}=\sqrt[p]{\sum_{i=1}^n |x_{i}|^p}
   $$
 
   $
@@ -40,7 +40,7 @@
   For scenarios where the computed norm exceeds maxNorm, normalization is required: the 0-dimension elements specified by indices are multiplied by a coefficient:
 
   $$
-  scalar = \frac{maxNorm}{currentNorm+1e^{-7}}
+  scalar = \frac{maxNorm}{currentNorm+10^{-7}}
   $$
 
 ## Function Prototype

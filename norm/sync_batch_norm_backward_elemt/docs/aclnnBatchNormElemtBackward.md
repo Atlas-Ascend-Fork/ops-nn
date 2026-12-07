@@ -136,7 +136,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>sumDy（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输出梯度的样本均值，对应公式中的`sumDy`。</td>
+      <td>表示输出梯度的总和，对应公式中的`sumDy`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -146,7 +146,7 @@ aclnnStatus aclnnBatchNormElemtBackward(
     <tr>
       <td>sumDyXmu（aclTensor*）</td>
       <td>输入</td>
-      <td>表示样本均值与输入梯度乘积的平均值，对应公式中的`sumDyXmu`。</td>
+      <td>表示输入减去均值后与输出梯度乘积的平均值，对应公式中的`sumDyXmu`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape长度与入参`input`中channel轴的长度相等。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>

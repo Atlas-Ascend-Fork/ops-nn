@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Performs Instance Normalization operations. Compared with [aclnnBatchNorm](../../batch_norm_v3/docs/aclnnBatchNorm.md), aclnnInstanceNorm normalizes instances of each sample instead of the entire batch, making this function more suitable for processing data such as images.
+- Description: Performs Instance Normalization operations. Compared with [aclnnBatchNorm](../../batch_norm_v3/docs/aclnnBatchNorm_en.md), aclnnInstanceNorm normalizes instances of each sample instead of the entire batch, making this function more suitable for processing data such as images.
 - Formula:
 
   $$

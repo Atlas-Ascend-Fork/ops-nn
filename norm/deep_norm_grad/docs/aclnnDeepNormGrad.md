@@ -163,7 +163,7 @@ aclnnStatus aclnnDeepNormGrad(
     <tr>
       <td>mean（aclTensor*）</td>
       <td>输入</td>
-      <td>表示正向输入x、gx之和的均值，对应公式中的`mean`。</td>
+      <td>表示正向输入`alpha * x`、`gx`之和的均值，对应公式中的`mean`。</td>
       <td><ul><li>不支持空Tensor。</li><li>shape维度和输入`x`前几维的维度相同，其余维度为1，前几维表示不需要norm的维度。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -173,7 +173,7 @@ aclnnStatus aclnnDeepNormGrad(
     <tr>
       <td>rstd（aclTensor*）</td>
       <td>输入</td>
-      <td>表示正向输入x、gx之和的rstd，对应公式中的`rstd`。</td>
+      <td>表示正向输入`alpha * x`、`gx`之和的rstd，对应公式中的`rstd`。</td>
       <td><ul><li>不支持空Tensor。</li><li>shape与`mean`保持一致。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>

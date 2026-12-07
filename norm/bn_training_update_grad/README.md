@@ -112,5 +112,5 @@
 ## 调用说明
 
 | 调用方式   | 样例代码           | 说明                                         |
-| ---------------- | --------------------------- | --------------------------------------------------- |
+| ---------------- | --------------------------- | -------------------------------------------------- |
 | GE图模式 | [test_geir_bn_training_update_grad](./examples/arch35/test_geir_bn_training_update_grad.cpp) | 通过[算子IR](op_graph/bn_training_update_grad_proto.h)构图方式调用BNTrainingUpdateGrad算子（含两组shape/epsilon用例）。 |

@@ -15,8 +15,7 @@
 
 ## 功能说明
 
-- 算子功能：RmsNorm算子是大模型常用的归一化操作，相比LayerNorm算子，其去掉了减去均值的部分。DynamicQuant算子则是为输入张量进行对称动态量化的算子。AddRmsNormDynamicQuant算子融合Add、RmsNorm和1路或2路DynamicQuant，支持可选偏置beta和输出掩码output_mask。AddRmsNormDynamicQuantV2在此基础上增加归一化结果y3（FLOAT32）和y4（与输入相同类型），两者均在加beta和乘smooth_scale之前输出。ACLNN接口的V1/V2区别见各自接口文档。
-
+- 算子功能：RmsNorm算子是大模型常用的归一化操作，相比LayerNorm算子，其去掉了减去均值的部分。DynamicQuant算子则是为输入张量进行对称动态量化的算子。AddRmsNormDynamicQuant算子融合Add、RmsNorm和1路或2路DynamicQuant，支持可选偏置beta和输出掩码output_mask。
 - 计算公式：
 
   $$

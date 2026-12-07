@@ -32,14 +32,16 @@
   $$
 
   $$
-  scaleOut = min(input\_max / (FP8\_MAX/HiF8\_MAX / INT8\_MAX), 1/minScale)
+  scaleOut = min(input\_max / max\_of\_output\_type, 1/minScale)
   $$
 
   $$
-  yOut = cast\_to\_[FP8/HiF8/INT8](x / scaleOut)
+  yOut = cast\_to\_[FP8/HIFLOAT8/INT8](x / scaleOut)
   $$
 
-  其中block\_reduce\_max代表求每个block中的最大值。
+  其中：
+  - max\_of\_output\_type根据dstType选择对应的FP8\_MAX/HIFLOAT8\_MAX / INT8\_MAX。
+  - block\_reduce\_max代表求每个block中的最大值。
 
 ## 函数原型
 
@@ -472,6 +474,7 @@ aclnnStatus aclnnDynamicBlockQuant(
   ```
 
 <!-- end id9 -->
+
 <!-- npu="950" id10 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
 
@@ -632,4 +635,5 @@ aclnnStatus aclnnDynamicBlockQuant(
     return 0;
   }
   ```
+
 <!-- end id10 -->

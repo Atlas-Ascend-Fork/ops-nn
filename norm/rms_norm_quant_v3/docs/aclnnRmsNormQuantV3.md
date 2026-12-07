@@ -149,7 +149,7 @@ aclnnStatus aclnnRmsNormQuantV3(
       <td>epsilon（double）</td>
       <td>输入</td>
       <td>公式中的输入`epsilon`，用于防止除0错误，数据类型为DOUBLE。</td>
-      <td>建议传较小的正数。</td>
+      <td>建议传较小的正数，建议值1e-6。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

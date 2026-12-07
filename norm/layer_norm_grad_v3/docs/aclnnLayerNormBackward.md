@@ -27,10 +27,6 @@
 - 计算公式：
 
   $$
-  res\_for\_gamma = (input - mean) \times rstd
-  $$
-
-  $$
   dy\_g = gradOut \times weightOptional
   $$
 
@@ -215,7 +211,7 @@ aclnnStatus aclnnLayerNormBackward(
       <td>gradBiasOut（aclTensor*）</td>
       <td>输出</td>
       <td>可选输出，表示反向传播偏置的梯度，对应计算公式中的`gradBiasOut`。</td>
-      <td><ul><li>支持空Tensor。</li><li>由outputMask的第2个元素控制是否输出，outputMask第2个元素为True时会进行输出，与输入BiasOptional的数据类型相同。</li><li>当outputMask[2]为True时，输出shape应为[R1,...,Rj]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>由outputMask的第2个元素控制是否输出，outputMask第2个元素为True时会进行输出，与输入BiasOptional的数据类型相同。</li><li>shape与gradWeightOut的shape相等，为[R1,...,Rj]。</li></ul></td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>不超过8维</td>
