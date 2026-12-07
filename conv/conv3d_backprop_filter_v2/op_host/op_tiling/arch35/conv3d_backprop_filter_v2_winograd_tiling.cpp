@@ -113,7 +113,7 @@ bool CheckWinoShape(const Conv3dBpFilterV2RunInfo& runInfo, const char* opName, 
         return false;
     }
     // pad判据按平台分流: A6(960)上2D/3D统一pad<kernel判据(3D有效tile占比无法用单一比例建模);
-    // A5(950)仅2D场景可达此处, 沿用有效tile比例门禁, 避免拦截2D pad=3..8且比例达标的用例
+    // A5(950)仅2D场景可达此处, 沿用有效tile比例门禁, 避免阻止2D pad=3..8且比例达标的用例
     if (isSocVersion960) {
         // pad小于kernel时输入侧任意滑窗内至少含1个有效元素, 不会产生全pad tile;
         // pad不小于kernel时边缘窗口整体落在pad区, 无法跳过的无效计算占比过高, 退回基本块kernel

@@ -1342,7 +1342,7 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      264192,
      "16 320 256 320 256 1 229 186 1 227 178 1 3 3 1 1 1 1 1 0 0 2 2 5 5 1 1 1 8 2 2 1 1 1 128 128 128 16 8 16 1 1 0 "
      "48 65536 0 1 1 128 0 512 1 32 128 128 128 1 0 16 0 1 0 0 0 "},
-    // A5(3510) 2D pad=6时有效tile比例196/400=0.49低于阈值0.5, winograd拦截退回stream_k
+    // A5(3510) 2D pad=6时有效tile比例196/400=0.49低于阈值0.5, winograd阻止退回stream_k
     {"conv3d_bp_filter_wino_fp32_2d_ratio_reject",
      "3510",
      "3510",
@@ -1373,7 +1373,7 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      0,
      "1 64 64 64 64 1 40 40 1 30 30 1 3 3 1 1 1 1 1 0 0 6 6 6 6 1 1 1 8 2 2 2 2 2 64 48 144 16 8 16 5 5 0 3840 15360 0 "
      "1 1 64 5 40 2 32 64 144 200 1 0 16 0 1 0 0 0 "},
-    // A5(3510) 2D fmap H=2时有效高ho_valid=hi-kh+1=0, winograd拦截退回stream_k
+    // A5(3510) 2D fmap H=2时有效高ho_valid=hi-kh+1=0, winograd阻止退回stream_k
     {"conv3d_bp_filter_wino_fp32_2d_valid_area_small_reject",
      "3510",
      "3510",
@@ -1404,7 +1404,7 @@ Conv3DBpFilterV2TilingTestParam cases_params_950[] = {
      0,
      "1 64 64 64 64 1 2 40 1 2 40 1 3 3 1 1 1 1 1 0 0 1 1 1 1 1 1 1 8 2 2 2 2 2 64 48 144 16 8 16 1 1 0 3200 3072 0 1 "
      "1 64 1 40 2 32 64 144 40 1 0 16 0 1 0 0 0 "},
-    // A6(9201) 2D pad_w=5不小于kernel(3), pad<kernel判据拦截winograd退回stream_k
+    // A6(9201) 2D pad_w=5不小于kernel(3), pad<kernel判据阻止winograd退回stream_k
     {"conv3d_bp_filter_wino_960_pad_w5_below_kernel_reject",
      "9201",
      "9201",
