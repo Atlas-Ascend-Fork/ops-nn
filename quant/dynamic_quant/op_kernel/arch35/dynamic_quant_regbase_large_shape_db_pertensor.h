@@ -221,18 +221,19 @@ __aicore__ inline void DynamicQuantLargeShapeDbPertensor<T, yDtype, hasSmooth, i
         smoothGm.SetGlobalBuffer((__gm__ T*)smooth_scales);
         pPipe->InitBuffer(smoothQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     }
+    const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(tilingData_.coreNum);
     if constexpr (isSymmertrical == false) {
         offsetGm.SetGlobalBuffer((__gm__ float*)offset);
         pPipe->InitBuffer(offsetQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MinOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
         pPipe->InitBuffer(MinToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     } else {
         pPipe->InitBuffer(scaleToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     }
     pPipe->InitBuffer(inQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     pPipe->InitBuffer(outQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(yCopyDtype));

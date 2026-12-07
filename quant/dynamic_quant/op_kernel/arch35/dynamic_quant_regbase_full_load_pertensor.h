@@ -221,18 +221,19 @@ private:
         } else {
             workspaceTmp1.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workSpace), tilingData_.coreNum);
         }
+        const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(tilingData_.coreNum);
         if constexpr (isSymmertrical == false) {
             offsetGm.SetGlobalBuffer((__gm__ float*)offset);
             pPipe->InitBuffer(offsetQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MinOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
             pPipe->InitBuffer(MinToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         } else {
             pPipe->InitBuffer(scaleToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         }
         pPipe->InitBuffer(inQueue, useBufferNum, lenMultiRow * sizeof(xDtype));
         pPipe->InitBuffer(outQueue, useBufferNum, outLen * sizeof(yCopyDtype));

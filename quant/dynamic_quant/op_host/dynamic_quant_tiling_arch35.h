@@ -46,8 +46,9 @@ private:
     void IsCapableForSplitM(gert::TilingContext* context);
     void SetTilingDataForPerChannel(gert::TilingContext* context) const;
     void PrintTilingDataForPerChannel(gert::TilingContext* context) const;
-    void CalculateTilingData();
-    void CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize, int64_t smoothBuffer);
+    ge::graphStatus CalculateTilingData(gert::TilingContext* context);
+    ge::graphStatus CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize, int64_t smoothBuffer,
+                                                           int64_t vectorBytes);
     ge::graphStatus CalculateTilingDataForPerChannel(gert::TilingContext* context);
     void CalculateCoreNum(const gert::TilingContext* context);
     ge::graphStatus GetCompileInfo(const gert::TilingContext* context);

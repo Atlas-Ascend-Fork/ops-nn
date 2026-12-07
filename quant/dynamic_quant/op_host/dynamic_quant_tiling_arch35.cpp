@@ -17,6 +17,7 @@
 #include "log/log.h"
 #include "util/math_util.h"
 #include "platform/platform_infos_def.h"
+#include "op_common/op_host/util/platform_util.h"
 #include "error_util.h"
 #include "quant/dynamic_quant/op_kernel/arch35/dynamic_quant_struct.h"
 #include "quant/dynamic_quant/op_kernel/arch35/dynamic_quant_arch35_tilingdata.h"
@@ -96,6 +97,16 @@ constexpr uint32_t MAIN_QUEUE_FACTOR = 4;
 constexpr uint32_t EVEN_ALIGN_MASK = 1;
 // batch mode 调度模式
 constexpr uint32_t BATCH_SCHEDULE_MODE = 1;
+constexpr int64_t REDUCE_SCALAR_QUEUE_BYTES = 256;
+
+static int64_t GetReduceUbBytes(int64_t elements, int64_t vectorBytes, bool isSymmetrical)
+{
+    const int64_t inputBytes = elements * static_cast<int64_t>(sizeof(float));
+    const int64_t alignedBytes = (inputBytes + vectorBytes - 1) / vectorBytes * vectorBytes;
+    // Per buffer: scale output and partial write, or six scalar queues for max/min and offset.
+    return isSymmetrical ? 2 * REDUCE_SCALAR_QUEUE_BYTES + alignedBytes :
+                           6 * REDUCE_SCALAR_QUEUE_BYTES + 2 * alignedBytes;
+}
 
 constexpr float HIFLOAT8_MAX_VALUE = 32768.0;
 constexpr float FLT_EPSILON = 1e-6f;
@@ -575,7 +586,7 @@ void DynamicQuantRegbaseTiling::CalculateCoreNum(const gert::TilingContext* cont
 // 设置quantMode_
 // 对于大shape设置innerLoopEle、innerLoopTimes、innerLoopTail、multiRowNumHeadCore、multiRowNumTailCore
 // 对于全载场景，设置multiRowNumHeadCore、multiRowNumTailCore，每次UB搬运处理的row数量
-void DynamicQuantRegbaseTiling::CalculateTilingData()
+ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingData(gert::TilingContext* context)
 {
     // 每个row的元素数量对齐16
     int64_t alignedRowLen = AlignUp<ROW_ALIGN_SIZE>(rowLen);
@@ -585,28 +596,49 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
     // pertoken：非 pertensor、非 MOE，perchannel 在上层已分流到 CalculateTilingDataForPerChannel
     // 必须在 quantMode_ 被改写前取值
     const bool isPerToken = (quantMode_ == TPL_COMMON_FULL_LOAD && groupNum == 0);
+    const bool isPerTensor = (quantMode_ == TPL_PER_TENSOR_FULL_LOAD);
 
     int64_t calcSize = alignedRowLen *
                        (smoothBuffer * SMOOTH_BYTES_SIZE + REQUIRED_BYTES_SIZE + offsetBuffer * OFFSET_BYTES_SIZE);
     // 如果开double buffer的话，buffer一次处理的数量会有变化
     int64_t calcDbSize = alignedRowLen * (smoothBuffer * DB_SMOOTH_BYTES_SIZE + DB_REQUIRED_BYTES_SIZE +
                                           offsetBuffer * DB_OFFSET_BYTES_SIZE);
+    const bool usePertenMulticore = isPerToken && rowNum <= vectorCoreNum / DOUBLE &&
+                                    calcSize >= FOURBLE * maxUseUbSize;
+    int64_t vectorBytes = 0;
+    if (isPerTensor || usePertenMulticore) {
+        vectorBytes = Ops::Base::GetVRegSize(context);
+        OP_CHECK_IF(vectorBytes < static_cast<int64_t>(sizeof(float)),
+                    OP_LOGE(context, "Invalid vector register size: %ld.", vectorBytes), return ge::GRAPH_FAILED);
+    }
+    const int64_t reduceUbBytes = isPerTensor ? GetReduceUbBytes(coreNum, vectorBytes, isSymmetrical_) : 0;
+    // The MoE full-load template also holds the group indices in UB.
+    const int64_t groupUbBytes = isPerTensor ?
+                                     AlignUp<OUTPUT_ROW_ALIGN_SIZE>(groupNum * static_cast<int64_t>(sizeof(int32_t))) :
+                                     0;
 
     // 一个UB装不下一个row的情况
     // 一个UB可以装下一个row，但是无法开启double buffer
     // 一个UB可以装下一个row，但是可以开启double buffer
-    if (calcSize > maxUseUbSize) {
+    if (calcSize > maxUseUbSize - reduceUbBytes - groupUbBytes) {
         // pertoken 场景下，若 token 数 <= 核数的一半，尾轴多核切分以利用更多核
-        if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD && groupNum == 0 && rowNum <= vectorCoreNum / DOUBLE &&
-            calcSize >= FOURBLE * maxUseUbSize) {
-            CalculateTilingForPertenLargeMulticore(maxUseUbSize, smoothBuffer);
-            return;
+        if (usePertenMulticore) {
+            return CalculateTilingForPertenLargeMulticore(maxUseUbSize, smoothBuffer, vectorBytes);
         }
         int64_t calcLargeBuf = DOUBLE * (smoothBuffer * SMOOTH_QUEUE_FACTOR +
                                          MAIN_QUEUE_FACTOR); // for inQueue,outQueue&smoothQueue DB
         maxUseUbSize -= RESERVED_LENGTH;                     // for scaleQueue DB
         useDb = true;
         innerLoopEle = maxUseUbSize / calcLargeBuf / FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+        if (isPerTensor) {
+            // X/smooth are B16 and the output queue uses at most one byte per element.
+            const int64_t queueBytesPerElement = DOUBLE * (DOUBLE * (ONE + smoothBuffer) + ONE);
+            const int64_t reduceCapacity = (ubSize - RESERVED_LENGTH - DOUBLE * reduceUbBytes) / queueBytesPerElement /
+                                           FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+            innerLoopEle = std::min(innerLoopEle, reduceCapacity);
+        }
+        OP_CHECK_IF(innerLoopEle <= 0, OP_LOGE(context, "Insufficient UB for DynamicQuant large-shape tiling."),
+                    return ge::GRAPH_FAILED);
         innerLoopTimes = rowLen / innerLoopEle;
         innerLoopTail = rowLen % innerLoopEle;
         multiRowNumHeadCore = std::min<int64_t>(COMPARE_INT, std::min<int64_t>(ONE, rowPerHeadCore));
@@ -617,7 +649,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
         } else {
             quantMode_ = groupNum > 0 ? TPL_MOE_PER_TENSOR_LARGE_SHAPE : TPL_PER_TENSOR_LARGE_SHAPE;
         }
-    } else if (calcDbSize > maxUseUbSize) {
+    } else if (calcDbSize > maxUseUbSize - DOUBLE * reduceUbBytes - groupUbBytes) {
         // 一个UB可以装下一个row，但按 calcDbSize 估算无法开启double buffer。
         // pertoken 场景下 calcDbSize 把 scale/offset 按每元素 4 字节计入，远大于 kernel 实际占用
         // （arch35 full-load 只申请 in/out/smooth/scale/offset 五个队列，scale/offset 为常数项），
@@ -636,7 +668,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
         } else {
             useDb = false;
             // 取UB可以处理的row数量
-            ubAvail = maxUseUbSize / calcSize;
+            ubAvail = (maxUseUbSize - reduceUbBytes - groupUbBytes) / calcSize;
         }
         multiRowNumHeadCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerHeadCore));
         multiRowNumTailCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerTailCore));
@@ -647,7 +679,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
         }
     } else {
         useDb = true;
-        int64_t ubAvail = maxUseUbSize / calcDbSize;
+        int64_t ubAvail = (maxUseUbSize - DOUBLE * reduceUbBytes - groupUbBytes) / calcDbSize;
         multiRowNumHeadCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerHeadCore));
         multiRowNumTailCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerTailCore));
         if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD) {
@@ -656,6 +688,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
             quantMode_ = groupNum > 0 ? TPL_MOE_PER_TENSOR_FULL_LOAD : TPL_PER_TENSOR_FULL_LOAD;
         }
     }
+    return ge::GRAPH_SUCCESS;
 }
 
 void DynamicQuantRegbaseTiling::IsCapableForFullLoad(const gert::TilingContext* context)
@@ -796,7 +829,9 @@ void DynamicQuantRegbaseTiling::IsCapableForSplitM(gert::TilingContext* context)
     }
 }
 
-void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize, int64_t smoothBuffer)
+ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize,
+                                                                                  int64_t smoothBuffer,
+                                                                                  int64_t vectorBytes)
 {
     quantMode_ = TPL_PERTEN_LARGE_MULTICORE;
 
@@ -840,6 +875,14 @@ void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(int64_t m
 
     useDb = true;
     innerLoopEle = calcMaxUb / calcBuf / FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+    const int64_t reduceUbBytes = GetReduceUbBytes(coreNumPerToken, vectorBytes, isSymmetrical_);
+    const int64_t queueBytesPerElement = DOUBLE * (DOUBLE * (ONE + smoothBuffer) + ONE);
+    const int64_t reduceCapacity = (maxUseUbSize - DOUBLE * reduceUbBytes) / queueBytesPerElement / FLOAT_NUM_ONE_RPT *
+                                   FLOAT_NUM_ONE_RPT;
+    innerLoopEle = std::min(innerLoopEle, reduceCapacity);
+    if (innerLoopEle <= 0) {
+        return ge::GRAPH_FAILED;
+    }
 
     // 尾核处理的元素数与 inner-loop 的关系
     innerLoopTimes = elePerHeadCore / innerLoopEle;
@@ -855,6 +898,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(int64_t m
     rowPerTailCore = elePerTailCore;
     // headCoreNum 复用为 coreNumPerToken，kernel 侧据此判断当前核属于哪个 token
     headCoreNum = coreNumPerToken;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingDataForPerChannel(gert::TilingContext* context)
@@ -969,7 +1013,9 @@ ge::graphStatus DynamicQuantRegbaseTiling::RunFusionKernelTiling(gert::TilingCon
     }
     if (!isPerChannel_) {
         CalculateCoreNum(context);
-        CalculateTilingData();
+        OP_CHECK_IF(CalculateTilingData(context) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context, "DynamicQuant tiling does not fit in UB."),
+                    return ge::GRAPH_FAILED);
     } else {
         CalculateTilingDataForPerChannel(context);
     }

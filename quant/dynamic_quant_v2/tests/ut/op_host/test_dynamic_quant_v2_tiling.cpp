@@ -338,6 +338,19 @@ TEST_F(DynamicQuantV2Tiling, dynamic_quant_v2_tiling_regbase_pertensor_fullload_
 
     EXPECT_EQ(tiling_data_result,
               "64 128 0 2 2 2 2 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1191182336 ");
+
+    // Cross-core reduction must preserve the platform core count across a VF boundary.
+    for (int32_t aivCores : {65, 72}) {
+        SCOPED_TRACE(aivCores);
+        compile_info.vectorCoreNum = aivCores;
+        ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(tiling_context->GetTilingKey(), tiling_key);
+        EXPECT_EQ(tiling_context->GetBlockDim(), static_cast<uint32_t>(aivCores));
+        const auto* data = reinterpret_cast<const DynamicQuantTilingDataArch35*>(
+            tiling_context->GetRawTilingData()->GetData());
+        EXPECT_EQ(data->coreNum, aivCores);
+        EXPECT_EQ(tiling_context->GetWorkspaceSizes(1)[0], 16U * 1024U * 1024U + aivCores * sizeof(float));
+    }
 }
 
 TEST_F(DynamicQuantV2Tiling, dynamic_quant_v2_tiling_regbase_pertensor_fullload_nosym)

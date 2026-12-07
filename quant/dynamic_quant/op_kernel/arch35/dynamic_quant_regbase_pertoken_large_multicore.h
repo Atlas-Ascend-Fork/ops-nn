@@ -229,18 +229,19 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
         smoothGm.SetGlobalBuffer((__gm__ T*)smooth_scales);
         pPipe->InitBuffer(smoothQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     }
+    const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(coreNumPerToken);
     if constexpr (isSymmetrical == false) {
         offsetGm.SetGlobalBuffer((__gm__ float*)offset);
         pPipe->InitBuffer(offsetQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MinOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
         pPipe->InitBuffer(MinToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     } else {
         pPipe->InitBuffer(scaleToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     }
     pPipe->InitBuffer(inQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     pPipe->InitBuffer(outQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(yCopyDtype));
@@ -622,12 +623,15 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
                 AscendC::Reg::Mul(vreg3, vreg3, vreg4, preg0);
             }
             if constexpr (isSymmetrical == false) {
-                AscendC::Reg::Max(vreg9_1, vreg3, vreg9_1, preg0);
-                AscendC::Reg::Min(vreg9_2, vreg3, vreg9_2, preg0);
+                // Tail lanes outside preg0 must keep their previous accumulations; ZEROING would
+                // inject 0 into the final full-lane Reduce and corrupt max/min for all-negative
+                // or all-positive rows.
+                AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_1, vreg3, vreg9_1, preg0);
+                AscendC::Reg::Min<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_2, vreg3, vreg9_2, preg0);
             } else {
                 AscendC::Reg::Abs(vreg6_1, vreg3, preg0);
                 AscendC::Reg::Muls(vreg6_1, vreg6_1, float(1.0) / maxValue, preg0);
-                AscendC::Reg::Max(vreg9_1, vreg6_1, vreg9_1, preg0);
+                AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_1, vreg6_1, vreg9_1, preg0);
             }
         }
 

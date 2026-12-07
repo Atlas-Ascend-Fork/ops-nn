@@ -23,6 +23,14 @@
 namespace DynamicQuantNDOpt {
 using namespace AscendC;
 
+__aicore__ inline uint32_t GetReduceWorkspaceUbBytes(int64_t elementCount)
+{
+    // The last VF load reads a full vector, including masked lanes.
+    constexpr int64_t vectorBytes = AscendC::VECTOR_REG_WIDTH;
+    const int64_t bytes = elementCount * static_cast<int64_t>(sizeof(float));
+    return static_cast<uint32_t>((bytes + vectorBytes - 1) / vectorBytes * vectorBytes);
+}
+
 constexpr uint32_t BUFFER_NUM = 1;
 constexpr uint32_t DOUBLE_BUFFER_NUM = 2;
 constexpr uint32_t FIFTEEN = 15;
