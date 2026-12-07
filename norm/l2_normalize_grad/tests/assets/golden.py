@@ -170,9 +170,8 @@ def _inject_nonfinite(x, y, dy, testcase_name=""):
     inf/nan **钳到 dtype 极值**(ttk/utilities/data.py `_digitize_inf_nan`), 写了也造不出
     非有限数据 —— 那一档会变成"名字叫 nonfinite、数据却全是普通数"的空跑。
 
-    只注入**数据面**输入(x, dy), 不注入权重/统计量(y):
-    后者是逐通道广播量, 注入会让整通道输出非有限, 掩盖"非有限值沿计算链如何传播"这一档
-    真正要看的东西。位置固定不随机(随机会让复现依赖 seed, 小 shape 时还可能一个都注不进去):
+    本算子的三个输入 x、y、dy 都是数据面输入(y 是前向算子的输出, 不是权重或统计量),
+    三者均注入。位置固定不随机(随机会让复现依赖 seed, 小 shape 时还可能一个都注不进去):
     首元素 +inf、第 2 个 -inf、第 3 个 nan。元素数 < 3 不注入。
 
     预期行为: 按 IEEE 语义自然传播, 仍走正常精度判据, 不是拒收档。
@@ -184,6 +183,9 @@ def _inject_nonfinite(x, y, dy, testcase_name=""):
     _t2 = np.ascontiguousarray(dy).copy() if dy is not None else None
     if _t0 is not None and _t0.size >= 3:
         _f = _t0.reshape(-1)
+        _f[0], _f[1], _f[2] = np.inf, -np.inf, np.nan
+    if _t1 is not None and _t1.size >= 3:
+        _f = _t1.reshape(-1)
         _f[0], _f[1], _f[2] = np.inf, -np.inf, np.nan
     if _t2 is not None and _t2.size >= 3:
         _f = _t2.reshape(-1)

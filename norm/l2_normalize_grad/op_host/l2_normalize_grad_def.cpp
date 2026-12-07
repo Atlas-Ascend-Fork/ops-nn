@@ -27,10 +27,11 @@ class L2NormalizeGrad : public OpDef {
 public:
     explicit L2NormalizeGrad(const char* name) : OpDef(name)
     {
-        this->Input("x").ParamType(REQUIRED).DataType(dataType).Format(dataFormat);
-        this->Input("y").ParamType(REQUIRED).DataType(dataType).Format(dataFormat);
-        this->Input("dy").ParamType(REQUIRED).DataType(dataType).Format(dataFormat);
-        this->Output("dx").ParamType(REQUIRED).DataType(dataType).Format(dataFormat);
+        // AutoContiguous：kernel 按连续 ND 布局读写，非连续 view 由框架物化为连续缓冲（与 l2_normalize 一致）。
+        this->Input("x").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).AutoContiguous();
+        this->Input("y").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).AutoContiguous();
+        this->Input("dy").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).AutoContiguous();
+        this->Output("dx").ParamType(REQUIRED).DataType(dataType).Format(dataFormat).AutoContiguous();
         this->Attr("dim").AttrType(OPTIONAL).ListInt({});
         this->Attr("eps").AttrType(OPTIONAL).Float(1e-4f);
 

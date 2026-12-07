@@ -20,6 +20,8 @@
 
 #include <string>
 #include <algorithm>
+// Include op-api utilities before host headers to preserve host logging macros.
+#include "opdev/format_utils.h"
 #include <limits>
 #include <numeric>
 #include <graph/utils/type_utils.h>
@@ -45,9 +47,7 @@ constexpr int32_t INPUT_DY_IDX = 2;
 constexpr int32_t OUTPUT_DX_IDX = 0;
 constexpr int64_t ATTR_DIM_IDX = 0;
 constexpr int64_t ATTR_EPS_IDX = 1;
-constexpr float DEFAULT_EPS = 1e-4f;    // proto default, used when the attr is absent
-constexpr size_t MAX_DIM_ATTR_LEN = 20; // dim 数组长度上限(去重后有效轴至多 rank 个, 超长必为冗余)
-constexpr int64_t MAX_MASK_RANK = 63;   // axisMask 为 uint64, 轴号须小于位宽
+constexpr float DEFAULT_EPS = 1e-4f;       // proto default, used when the attr is absent
 constexpr int64_t MAX_BLOCK_COUNT = 65535; // DataCopyExtParams::blockCount 为 uint16
 // 行宽对齐倍数(1VL);VL 的实际字节数由平台 GetVecRegLen 决定,不写死
 constexpr int64_t BUFFER_NUM = 2;      // double buffer
@@ -125,6 +125,28 @@ static ge::graphStatus CheckDtype(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
+// README 仅声明 ND 存储；FRACTAL_NZ 等私有格式若放行，kernel 会按连续 ND 布局读错数据。
+// 与 ND 布局相同的公开格式（如 NCHW 同布局）保持接受，与既有 UT accept_nchw_same_layout_as_nd 一致。
+static ge::graphStatus CheckFormat(gert::TilingContext* context)
+{
+    const std::pair<const char*, const gert::CompileTimeTensorDesc*> descs[] = {
+        {"x", context->GetInputDesc(INPUT_X_IDX)},
+        {"y", context->GetInputDesc(INPUT_Y_IDX)},
+        {"dy", context->GetInputDesc(INPUT_DY_IDX)},
+        {"dx", context->GetOutputDesc(OUTPUT_DX_IDX)},
+    };
+    for (const auto& item : descs) {
+        OP_CHECK_NULL_WITH_CONTEXT(context, item.second);
+        const ge::Format storageFormat = item.second->GetStorageFormat();
+        OP_CHECK_IF(op::IsPrivateFormat(op::GetPrimaryFormat(storageFormat)),
+                    OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), item.first,
+                                               ge::TypeUtils::FormatToSerialString(storageFormat).c_str(),
+                                               "a non-private storage format"),
+                    return ge::GRAPH_FAILED);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus CheckShape(gert::TilingContext* context)
 {
     auto xShapePtr = context->GetInputShape(INPUT_X_IDX);
@@ -136,6 +158,16 @@ static ge::graphStatus CheckShape(gert::TilingContext* context)
     const gert::Shape& xShape = xShapePtr->GetStorageShape();
     const gert::Shape& yShape = yShapePtr->GetStorageShape();
     const gert::Shape& dyShape = dyShapePtr->GetStorageShape();
+
+    // README 声明 x 支持 1~8 维；秩 0 会在代码生成的 reduce() 处崩溃，须受控拒收。
+    const int64_t rank = static_cast<int64_t>(xShape.GetDimNum());
+    OP_CHECK_IF(rank < L2_NORMALIZE_GRAD_MIN_RANK || rank > L2_NORMALIZE_GRAD_MAX_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "x", std::to_string(rank).c_str(),
+                    ("the rank of x must be in the range [" + std::to_string(L2_NORMALIZE_GRAD_MIN_RANK) + ", " +
+                     std::to_string(L2_NORMALIZE_GRAD_MAX_RANK) + "]")
+                        .c_str()),
+                return ge::GRAPH_FAILED);
 
     if (xShape.GetDimNum() != yShape.GetDimNum() || xShape.GetDimNum() != dyShape.GetDimNum()) {
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
@@ -164,54 +196,14 @@ static ge::graphStatus CheckShape(gert::TilingContext* context)
 // 空集表示**不归约**(退化为逐元素式 dx=(dy-y*(y*dy))/max(|x|,eps),等价于在长度 1 的轴上归约);
 // 归约轴集合须构成连续区间,轴号不相邻(如 5HD 的 [1,4])当前不支持。
 // 注:ascend910b 的规范化由平台 DSL 归约 API 完成,arch35 走 AscendC 无此兜底,故在此显式实现。
-// dim 属性 -> 轴位掩码:折负 + 逐元素范围校验(报原始值) + 去重(位掩码天然有序,无需排序)。
-// 不传 / 传空数组时返回 0 掩码,由调用方按"不归约"处理。
-static ge::graphStatus BuildAxisMask(gert::TilingContext* context, const gert::ContinuousVector* dimAttr, int64_t rank,
-                                     uint64_t& axisMask)
-{
-    axisMask = 0UL;
-    if (dimAttr == nullptr || dimAttr->GetSize() == 0) {
-        return ge::GRAPH_SUCCESS;
-    }
-    const size_t attrLen = dimAttr->GetSize();
-    OP_CHECK_IF(attrLen > MAX_DIM_ATTR_LEN,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                    context->GetNodeName(), "dim", std::to_string(attrLen).c_str(),
-                    ("the length of dim must not exceed " + std::to_string(MAX_DIM_ATTR_LEN)).c_str()),
-                return ge::GRAPH_FAILED);
-    const int64_t* dimData = reinterpret_cast<const int64_t*>(dimAttr->GetData());
-    for (size_t i = 0; i < attrLen; i++) {
-        const int64_t raw = dimData[i]; // 报错一律用原始值,折算值只用于计算
-        OP_CHECK_IF(
-            raw < -rank || raw >= rank,
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                context->GetNodeName(), "dim", std::to_string(raw).c_str(),
-                ("each element of dim must be within [" + std::to_string(-rank) + ", " + std::to_string(rank - 1) + "]")
-                    .c_str()),
-            return ge::GRAPH_FAILED);
-        axisMask |= (1UL << static_cast<uint64_t>((raw < 0) ? (raw + rank) : raw));
-    }
-    return ge::GRAPH_SUCCESS;
-}
-
 // 连续轴集 -> [outer, dimLen, inner] 三段折叠。非连续(轴号不相邻)在此显式拒收。
 static ge::graphStatus FoldAxisRange(gert::TilingContext* context, const gert::Shape& xShape, int64_t rank,
                                      uint64_t axisMask, bool empty, int64_t& outer, int64_t& dimLen, int64_t& inner)
 {
+    // 连续区间判据:去重后的轴集必须填满 [lo, hi]
     int64_t lo = -1;
     int64_t hi = -1;
-    int64_t cnt = 0;
-    for (int64_t i = 0; i < rank; i++) {
-        if (((axisMask >> static_cast<uint64_t>(i)) & 1UL) != 0UL) {
-            if (lo < 0) {
-                lo = i;
-            }
-            hi = i;
-            cnt++;
-        }
-    }
-    // 连续区间判据:去重后的轴集必须填满 [lo, hi]
-    OP_CHECK_IF(hi - lo + 1 != cnt,
+    OP_CHECK_IF(!l2_normalize_grad::IsContiguousAxes(axisMask, rank, &lo, &hi),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context->GetNodeName(), "dim", (std::to_string(lo) + ".." + std::to_string(hi)).c_str(),
                     "the reduction axes must form a contiguous range (non-adjacent axis indices are not supported)"),
@@ -251,17 +243,13 @@ static ge::graphStatus ResolveDimAndShape(gert::TilingContext* context, int64_t&
     OP_CHECK_NULL_WITH_CONTEXT(context, xShapePtr);
     const gert::Shape& xShape = xShapePtr->GetStorageShape();
     const int64_t rank = static_cast<int64_t>(xShape.GetDimNum());
-    // 【结构不可达,保留为不变量】gert::Shape::kMaxDimNum == 25 < MAX_MASK_RANK(63),
-    // 平台侧不可能构造出 rank>63 的 shape;此处只防将来平台放宽 kMaxDimNum 后 axisMask 溢位。
-    OP_CHECK_IF(rank > MAX_MASK_RANK,
-                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                    context->GetNodeName(), "x", std::to_string(rank).c_str(),
-                    ("the rank of x must not exceed " + std::to_string(MAX_MASK_RANK)).c_str()),
-                return ge::GRAPH_FAILED);
 
     bool empty = false;
     for (int64_t i = 0; i < rank; ++i) {
-        OP_CHECK_IF(xShape.GetDim(i) < 0, OP_LOGE(context, "Runtime shape has a negative dimension."),
+        OP_CHECK_IF(xShape.GetDim(i) < 0,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "x", ToString(xShape).c_str(),
+                        ("each dimension of x must be non-negative (dim " + std::to_string(i) + ")").c_str()),
                     return ge::GRAPH_FAILED);
         empty = empty || xShape.GetDim(i) == 0;
     }
@@ -271,7 +259,9 @@ static ge::graphStatus ResolveDimAndShape(gert::TilingContext* context, int64_t&
         const int64_t maxElements = std::numeric_limits<int64_t>::max() / elementBytes;
         for (int64_t i = 0; i < rank; ++i) {
             const int64_t size = xShape.GetDim(i);
-            OP_CHECK_IF(totalNum > maxElements / size, OP_LOGE(context, "Tensor byte offsets exceed int64 range."),
+            OP_CHECK_IF(totalNum > maxElements / size,
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "x", ToString(xShape).c_str(),
+                                                               "the element number of x exceeds the int64 range"),
                         return ge::GRAPH_FAILED);
             totalNum *= size;
         }
@@ -280,8 +270,10 @@ static ge::graphStatus ResolveDimAndShape(gert::TilingContext* context, int64_t&
     uint64_t axisMask = 0UL;
     // 【传播分支】自身不产生新的拒收条件,其全部触发条件由 BuildAxisMask 内的
     // dim 超长 / 元素越界两条拒收的 UT 用例覆盖。
-    OP_CHECK_IF(BuildAxisMask(context, dimAttr, rank, axisMask) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "Failed to parse dim."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        l2_normalize_grad::BuildAxisMask(context, dimAttr, rank, axisMask) != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s", "Failed to parse dim, see the previously reported error"),
+        return ge::GRAPH_FAILED);
 
     if (axisMask == 0UL) { // 不传/传空:不归约,每个元素自成一组(等价于在长度 1 的轴上归约)
         outer = totalNum;
@@ -593,7 +585,10 @@ static void ComputeBufBytes(uint32_t tilingKey, int64_t dimLen, int64_t colFacto
         const int64_t colAlignF32 = CeilDiv(colFactor, FP32_BLOCK) * FP32_BLOCK;
         qBufBytes = (rows * colAlign + vlElems) * FLOAT_BYTE;
         midBufBytes = (rows * colAlignF32 + vlElems) * FLOAT_BYTE;
-        sumBufBytes = (colAlignF32 + vlElems) * FLOAT_BYTE;
+        // 7030 的每列和缓冲由 kernel 按 accElems(= colFactorAlign + VL, 按数据类型块对齐)清零，
+        // host 分配必须与之一致；fp16 的块(16)大于 fp32 的块(8)，按 fp32 对齐会少分配 32 字节。
+        const int64_t sumAlign = (tilingKey == STRIDED_SPLIT_KEY) ? colAlign : colAlignF32;
+        sumBufBytes = (sumAlign + vlElems) * FLOAT_BYTE;
         // 7030 另需两块"每分块规约结果",与每列和同尺寸,记进 accumBufBytes(校验按 2*accum + 2*sum 计)
         accumBufBytes = (tilingKey == STRIDED_SPLIT_KEY) ? sumBufBytes : 0;
         // 7030 槽位数组:chunkSlots 行 x colAlignF32(= ReduceSum<RA> 的 srcShape),两份(sq/s)
@@ -777,6 +772,10 @@ static ge::graphStatus L2NormalizeGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(
         CheckShape(context) != ge::GRAPH_SUCCESS,
         OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s", "shape check failed, see the previously reported error"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CheckFormat(context) != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "%s", "format check failed, see the previously reported error"),
         return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;

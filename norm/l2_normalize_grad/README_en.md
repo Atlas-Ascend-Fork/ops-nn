@@ -73,25 +73,25 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>dx</td>
+      <td>Output</td>
+      <td>Denotes the gradient with respect to <code>x</code>, corresponding to <code>dx</code> in the formula. Its shape and data type are consistent with the input parameter <code>x</code>.</td>
+      <td>FLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>dim</td>
       <td>Attribute</td>
-      <td>Denotes the set of normalization axes. The default value is an empty array <code>[]</code>. The value range of each element is [-<code>x</code>.dim(), <code>x</code>.dim()-1]. A negative axis number is automatically converted to a positive index (<code>dim + rank(x)</code>). Elements can be duplicated, out of order, or mixed positive and negative, elements can be duplicated, out of order, or mixed positive and negative. After deduplication and sorting, the reduction axes must form a contiguous interval and be continuously distributed dimension by dimension (such as <code>[1]</code>, <code>[1,2]</code>). Axis sets with non-adjacent axis numbers (such as <code>[0,2]</code>) are not supported. The array length does not exceed 20.</td>
+      <td>Denotes the set of normalization axes. The default value is an empty array <code>[]</code>. The value range of each element is [-<code>x</code>.dim(), <code>x</code>.dim()-1]. A negative axis number is automatically converted to a positive index (<code>dim + rank(x)</code>). Elements can be duplicated, out of order, or mixed positive and negative. After deduplication and sorting, the reduction axes must form a contiguous interval and be continuously distributed dimension by dimension (such as <code>[1]</code>, <code>[1,2]</code>). Axis sets with non-adjacent axis numbers (such as <code>[0,2]</code>) are not supported. The array length does not exceed 20.</td>
       <td>LIST_INT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>eps</td>
       <td>Attribute</td>
-      <td>Denotes the lower bound of the denominator. The default value is 1e-4.</td>
+      <td>Denotes the lower bound of the denominator (<code>eps</code> in the formula). The default value is 1e-4. The value can be any FLOAT value and is not validated by the operator. A value greater than 0 serves as the lower bound of the denominator; a value less than or equal to 0 provides no lower-bound protection and the denominator may be 0.</td>
       <td>FLOAT</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>dx</td>
-      <td>Output</td>
-      <td>Denotes the gradient with respect to <code>x</code>, corresponding to <code>dx</code> in the formula. Its shape and data type are consistent with the input parameter <code>x</code>.</td>
-      <td>FLOAT16, FLOAT32</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -115,4 +115,4 @@ This operator is a backward operator inside the GE gradient graph and **does not
 
 | Invocation method   | Sample code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| Graph mode | [test_geir_l2_normalize_grad](examples/test_geir_l2_normalize_grad.cpp) | Calls the L2NormalizeGrad operator by building a graph through [operator IR](op_graph/l2_normalize_grad_proto.h). |
+| Graph-mode invocation | [test_geir_l2_normalize_grad](examples/test_geir_l2_normalize_grad.cpp) | Calls the L2NormalizeGrad operator by building a graph through [operator IR](op_graph/l2_normalize_grad_proto.h). |

@@ -71,25 +71,25 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>dx</td>
+      <td>输出</td>
+      <td>表示对<code>x</code>的梯度，对应公式中的<code>dx</code>。shape与数据类型与入参<code>x</code>一致。</td>
+      <td>FLOAT16、FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>dim</td>
       <td>属性</td>
-      <td>表示归一化轴集合，默认值为空数组<code>[]</code>。每个元素取值范围为[-<code>x</code>.dim(), <code>x</code>.dim()-1]。负值轴号自动转换为正索引（<code>dim + rank(x)</code>）。元素允许重复、乱序、正负混写，元素允许重复、乱序、正负混写，归约轴去重排序后须构成连续区间且逐维呈连续分布（如<code>[1]</code>、<code>[1,2]</code>），不支持轴号不相邻的轴集（如<code>[0,2]</code>）。数组长度不超过20。</td>
+      <td>表示归一化轴集合，默认值为空数组<code>[]</code>。每个元素取值范围为[-<code>x</code>.dim(), <code>x</code>.dim()-1]。负值轴号自动转换为正索引（<code>dim + rank(x)</code>）。元素允许重复、乱序、正负混写，归约轴去重排序后须构成连续区间且逐维呈连续分布（如<code>[1]</code>、<code>[1,2]</code>），不支持轴号不相邻的轴集（如<code>[0,2]</code>）。数组长度不超过20。</td>
       <td>LIST_INT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>eps</td>
       <td>属性</td>
-      <td>表示分母的下限，默认值为1e-4。</td>
+      <td>表示分母的下限，对应公式中的<code>eps</code>，默认值为1e-4。取值为FLOAT类型的任意值，算子不做校验。取值大于0时作为分母的下限；取值小于或等于0时不起下限保护作用，分母可能为0。</td>
       <td>FLOAT</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>dx</td>
-      <td>输出</td>
-      <td>表示对<code>x</code>的梯度，对应公式中的<code>dx</code>。shape与数据类型与入参<code>x</code>一致。</td>
-      <td>FLOAT16、FLOAT32</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 
@@ -113,4 +113,4 @@
 
 | 调用方式   | 样例代码           | 说明                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
-| 图模式 | [test_geir_l2_normalize_grad](examples/test_geir_l2_normalize_grad.cpp) | 通过[算子IR](op_graph/l2_normalize_grad_proto.h)构图方式调用L2NormalizeGrad算子。 |
+| 图模式调用 | [test_geir_l2_normalize_grad](examples/test_geir_l2_normalize_grad.cpp) | 通过[算子IR](op_graph/l2_normalize_grad_proto.h)构图方式调用L2NormalizeGrad算子。 |
