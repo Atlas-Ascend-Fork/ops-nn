@@ -39,7 +39,10 @@ __aicore__ inline void ProcessGroupVector(uint32_t core, uint32_t cores)
             PipeBarrier<PIPE_V>();
             inQueue_.FreeTensor(input);
         }
-        FinalizeMeanHiLoAt(sum, 0, corrOffset, validGroups);
+        if (FinalizeColumnMeans(sum, 0, corrOffset, validGroups)) {
+            CenterRecoveredColumns(sum, 0, corrOffset, validGroups, base, 0);
+            continue;
+        }
         PipeBarrier<PIPE_V>();
 
         for (int64_t r = 0; r < tiling_->reduceCount; ++r) {
@@ -47,7 +50,11 @@ __aicore__ inline void ProcessGroupVector(uint32_t core, uint32_t cores)
             CopyInContiguous(offset, validGroups);
             LocalTensor<T> input = inQueue_.DeQue<T>();
             LocalTensor<T> output = outQueue_.AllocTensor<T>();
-            CentralizeContiguousHiLoAt(input, output, sum, 0, corrOffset, validGroups);
+            if (UseColumnRemainder()) {
+                CentralizeContiguousRows(input, output, sum, 0, corrOffset, 1, validGroups, validGroups, true);
+            } else {
+                CentralizeContiguousHiLoAt(input, output, sum, 0, corrOffset, validGroups);
+            }
             PipeBarrier<PIPE_V>();
             outQueue_.EnQue(output);
             inQueue_.FreeTensor(input);

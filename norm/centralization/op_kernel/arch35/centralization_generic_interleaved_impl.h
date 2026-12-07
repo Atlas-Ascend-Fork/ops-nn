@@ -58,7 +58,7 @@ __aicore__ inline InterleavedTile GetInterleavedTile(int64_t base, int64_t posit
     return {{offset, 1, width, pitch, width}, rows, rows, period};
 }
 
-template <bool Write>
+template <bool Write, bool KeepRemainder = false>
 __aicore__ inline void CopyInterleavedColumn(LocalTensor<float>& values, LocalTensor<float>& result, uint32_t count,
                                              uint32_t pitch, uint32_t group, uint32_t suffix, MeanHiLo mean)
 {
@@ -67,6 +67,7 @@ __aicore__ inline void CopyInterleavedColumn(LocalTensor<float>& values, LocalTe
     auto* dst = (__local_mem__ float*)result.GetPhyAddr();
     const uint16_t loops = static_cast<uint16_t>((count + V_LENGTH - 1) / V_LENGTH);
     const uint32_t step = V_LENGTH / suffix * pitch;
+    const float divisor = static_cast<float>(tiling_->reduceCount);
     const int16_t shift = suffix == 4 ? 2 : 1;
     __VEC_SCOPE__
     {
@@ -84,17 +85,28 @@ __aicore__ inline void CopyInterleavedColumn(LocalTensor<float>& values, LocalTe
             Add(offsets, offsets, col, full);
         }
         Adds(offsets, offsets, group * suffix, full);
-        RegTensor<float> negativeHi, low, value;
+        RegTensor<float> negativeHi, low, value, n, tail;
         if constexpr (Write) {
             Duplicate(negativeHi, -mean.hi, full);
             Duplicate(low, mean.lo, full);
+            if constexpr (KeepRemainder) {
+                RegTensor<float> quotient, inverse;
+                Duplicate(n, divisor, full);
+                Duplicate(inverse, 1.0f / divisor, full);
+                DivideColumnRemainder(quotient, tail, low, n, inverse, full);
+                Muls(low, quotient, -1.0f, full);
+            }
         }
         uint32_t remaining = count;
         for (uint16_t i = 0; i < loops; ++i) {
             MaskReg active = UpdateMask<float>(remaining);
             AscendC::Reg::Gather(value, src + i * step, offsets, active);
             if constexpr (Write) {
-                SubtractMeanWithResidual(value, negativeHi, low, active);
+                if constexpr (KeepRemainder) {
+                    SubtractMeanWithRemainder(value, negativeHi, low, tail, n, active);
+                } else {
+                    SubtractMeanWithResidual(value, negativeHi, low, active);
+                }
                 AscendC::Reg::Scatter(dst + i * step, value, offsets, active);
             } else {
                 StoreAlign(dst + i * V_LENGTH, value, active);
@@ -133,17 +145,28 @@ __aicore__ inline void InterleavedPass(int64_t base, int64_t pos, int64_t end, i
         const uint32_t count = static_cast<uint32_t>(tile.localRows * suffix);
         for (int64_t g = 0; g < groups; ++g) {
             if constexpr (Write) {
-                CopyInterleavedColumn<true>(values, centered, count, tile.pitch, g, suffix, means[g]);
+                if (UseColumnRemainder()) {
+                    CopyInterleavedColumn<true, true>(values, centered, count, tile.pitch, g, suffix, means[g]);
+                } else {
+                    CopyInterleavedColumn<true>(values, centered, count, tile.pitch, g, suffix, means[g]);
+                }
             } else {
                 CopyInterleavedColumn<false>(values, gathered, count, tile.pitch, g, suffix, {});
                 PipeBarrier<PIPE_V>();
-                ReduceTileWithResidual(gathered, scratch, count);
+                constexpr bool check = IsSameType<T, float>::value;
+                ReduceTileWithResidual<check>(gathered, scratch, count, (__local_mem__ float*)gathered.GetPhyAddr());
                 SetFlag<HardEvent::V_S>(eventVToS_);
                 WaitFlag<HardEvent::V_S>(eventVToS_);
+                if constexpr (check) {
+                    if (scratch.GetValue(2 * kResidualOffset) != 0.0f) {
+                        sums[g].sum = __builtin_inff();
+                        continue;
+                    }
+                }
                 const float high = scratch.GetValue(0);
-                AddLargeCompensated(sums[g], high);
+                AddLargeCompensated<check>(sums[g], high);
                 if (high <= 0x1.fffffep127f && high >= -0x1.fffffep127f) {
-                    AddLargeCompensated(sums[g], scratch.GetValue(kResidualOffset));
+                    AddLargeCompensated<check>(sums[g], scratch.GetValue(kResidualOffset));
                 }
             }
         }
@@ -197,11 +220,16 @@ __aicore__ inline void MergeInterleavedPartials(int64_t task, int64_t groups, La
         RegTensor<float> hi, lo, value;
         Duplicate(hi, 0.0f, active);
         Duplicate(lo, 0.0f, active);
-        for (uint16_t c = 0; c < chunks; ++c) {
-            LoadAlign(value, src + c * stride * 2);
-            AddWithResidual(hi, lo, value, active);
-            LoadAlign(value, src + c * stride * 2 + stride);
-            AddWithResidual(hi, lo, value, active);
+        for (uint16_t i = 0; i < 2 * chunks; ++i) {
+            LoadAlign(value, src + i * stride);
+            if constexpr (IsSameType<T, float>::value) {
+                RegTensor<float> residual;
+                Duplicate(residual, 0.0f, active);
+                AddWithResidual(hi, residual, value, active);
+                AddColumnCorrection<true>(hi, lo, residual, active);
+            } else {
+                AddWithResidual(hi, lo, value, active);
+            }
         }
         StoreAlign(dst, hi, active);
         StoreAlign(dst + V_LENGTH, lo, active);
@@ -212,6 +240,36 @@ __aicore__ inline void MergeInterleavedPartials(int64_t task, int64_t groups, La
         sums[g] = {merged.GetValue(g), merged.GetValue(V_LENGTH + g)};
     }
     inQueue_.FreeTensor(partials);
+}
+
+// All parts have the same merged sums. Give recovery one owner for each prefix so adjacent
+// groups can share a physical row without competing writes.
+__aicore__ inline bool FinalizeInterleavedColumns(const LargeCompensatedSum* sums, MeanHiLo* means, int64_t first,
+                                                  int64_t groups, int64_t part)
+{
+    LocalTensor<float> merged = sumBuf_.Get<float>();
+    for (int64_t g = 0; g < groups; ++g) {
+        merged.SetValue(g, sums[g].sum);
+        merged.SetValue(V_LENGTH + g, sums[g].correction);
+    }
+    SetFlag<HardEvent::S_V>(eventSToV_);
+    WaitFlag<HardEvent::S_V>(eventSToV_);
+    if (FinalizeColumnMeans(merged, 0, V_LENGTH, groups)) {
+        if (part == 0) {
+            if (tiling_->irregularReduceSuffixElements == 1) {
+                CenterRecoveredColumns(merged, 0, V_LENGTH, groups, GroupBase(first), 0);
+            } else {
+                for (int64_t g = 0; g < groups; ++g) {
+                    CenterRecoveredColumns(merged, g, V_LENGTH + g, 1, GroupBase(first + g), 0);
+                }
+            }
+        }
+        return true;
+    }
+    for (int64_t g = 0; g < groups; ++g) {
+        means[g] = {merged.GetValue(g), merged.GetValue(V_LENGTH + g)};
+    }
+    return false;
 }
 
 __aicore__ inline void ProcessInterleavedColumns(uint32_t core, uint32_t cores)
@@ -232,18 +290,18 @@ __aicore__ inline void ProcessInterleavedColumns(uint32_t core, uint32_t cores)
         if (parts > 1) {
             MergeInterleavedPartials(task, groups, sums);
         }
-        for (int64_t g = 0; g < groups; ++g) {
-            float restore = 1.0f;
-            if (!IsFinitePair(sums[g].sum, sums[g].correction)) {
-                if constexpr (IsSameType<T, float>::value) {
-                    restore = ReductionRestoreFactor(tiling_->reduceCount);
-                }
-                sums[g] = WalkStridedSuffix<false>(GroupBase(first + g), 0, tiling_->reduceCount, {},
-                                                   tiling_->stridedReduceAxis, 1.0f / restore);
+        if constexpr (IsSameType<T, float>::value) {
+            if (FinalizeInterleavedColumns(sums, means, first, groups, part)) {
+                continue;
             }
-            means[g] = FinalizeMeanHiLo(sums[g], tiling_->reduceCount);
-            means[g].hi *= restore;
-            means[g].lo *= restore;
+        } else {
+            for (int64_t g = 0; g < groups; ++g) {
+                if (!IsFinitePair(sums[g].sum, sums[g].correction)) {
+                    sums[g] = WalkStridedSuffix<false>(GroupBase(first + g), 0, tiling_->reduceCount, {},
+                                                       tiling_->stridedReduceAxis);
+                }
+                means[g] = FinalizeMeanHiLo(sums[g], tiling_->reduceCount);
+            }
         }
         InterleavedPass<true>(base, begin, end, groups, sums, means);
     }

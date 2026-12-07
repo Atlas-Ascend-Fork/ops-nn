@@ -130,8 +130,8 @@ private:
     {
         int64_t offset = 0;
         for (int64_t i = end - 1; i >= begin; --i) {
-            const int64_t dim = tiling_->extendedLayout.dims[i];
-            offset += (index % dim) * tiling_->extendedLayout.strides[i];
+            const int64_t dim = tiling_->segmentData[i];
+            offset += (index % dim) * tiling_->segmentData[kLayoutCapacity + i];
             index /= dim;
         }
         return offset;
@@ -404,7 +404,7 @@ private:
                 Abs(absSum, tReg, pregLoop);
                 Compares<float, CMPMODE::LE>(fin, absSum, 3.4028235e38f, pregLoop);
                 Select(addReg, addReg, zeroReg, fin);
-                Add(corrReg, corrReg, addReg, pregLoop);
+                AddColumnCorrection<IsSameType<T, float>::value>(tReg, corrReg, addReg, pregLoop);
                 StoreRegForDtype<float>(sumAddr, tReg, pregLoop, static_cast<uint32_t>(sumOffset) + offset);
                 StoreRegForDtype<float>(sumAddr, corrReg, pregLoop, static_cast<uint32_t>(corrOffset) + offset);
             }
@@ -460,8 +460,8 @@ private:
                         Sub(c2Reg, rhsS, tReg, pregLoop);
                         Add(c2Reg, c2Reg, lhsS, pregLoop);
                         Select(addReg, c1Reg, c2Reg, dom);
-                        Add(lhsC, lhsC, addReg, pregLoop);
-                        Add(lhsC, lhsC, rhsC, pregLoop);
+                        AddColumnCorrection<IsSameType<T, float>::value>(tReg, lhsC, addReg, pregLoop);
+                        AddColumnCorrection<IsSameType<T, float>::value>(tReg, lhsC, rhsC, pregLoop);
                         StoreRegForDtype<float>(sumAddr, tReg, pregLoop, lo);
                         StoreRegForDtype<float>(sumAddr, lhsC, pregLoop, clo);
                     }
@@ -481,25 +481,201 @@ private:
         return static_cast<float>(count - static_cast<int64_t>(roundedCount));
     }
 
+    __aicore__ inline bool UseColumnRemainder() const
+    {
+        return IsSameType<T, float>::value && tiling_->reduceCount <= kMaxExactFp32Count;
+    }
+
+    // The overflow midpoint is FLT_MAX + 2^103. A smaller mean magnitude cannot reach it
+    // even when the input is FLT_MAX. A nonzero residual can move a boundary result to either side.
+    __aicore__ inline bool CanCrossOverflowMidpoint(float high, bool hasResidual) const
+    {
+        return hasResidual && (high >= 0x1p103f || high <= -0x1p103f);
+    }
+
+    __aicore__ inline bool AtOverflowEdge(float difference) const
+    {
+        return difference >= 0x1.fffffep127f || difference <= -0x1.fffffep127f;
+    }
+
+    __aicore__ inline bool NeedsColumnRecovery(LocalTensor<float>& sums, int64_t hi, int64_t lo, int64_t columns)
+    {
+        LocalTensor<uint32_t> flag = outQueue_.AllocTensor<uint32_t>();
+        __local_mem__ float* data = (__local_mem__ float*)sums.GetPhyAddr();
+        __local_mem__ uint32_t* result = (__local_mem__ uint32_t*)flag.GetPhyAddr();
+        const uint16_t blocks = static_cast<uint16_t>((columns + V_LENGTH - 1) / V_LENGTH);
+        __VEC_SCOPE__
+        {
+            using namespace AscendC::Reg;
+            RegTensor<float> high;
+            RegTensor<float> low;
+            RegTensor<uint32_t> highBits;
+            RegTensor<uint32_t> lowBits;
+            RegTensor<uint32_t> mask;
+            RegTensor<uint32_t> maximum;
+            MaskReg full = CreateMask<uint32_t, MaskPattern::ALL>();
+            MaskReg one = CreateMask<uint32_t, MaskPattern::VL1>();
+            Duplicate(mask, 0x7fffffffU, full);
+            Duplicate(maximum, 0U, one);
+            uint32_t remaining = static_cast<uint32_t>(columns);
+            for (uint16_t block = 0; block < blocks; ++block) {
+                MaskReg active = UpdateMask<uint32_t>(remaining);
+                const uint32_t offset = block * V_LENGTH;
+                LoadRegForDtype<float>(data, high, active, static_cast<uint32_t>(hi) + offset);
+                LoadRegForDtype<float>(data, low, active, static_cast<uint32_t>(lo) + offset);
+                And(highBits, reinterpret_cast<RegTensor<uint32_t>&>(high), mask, active);
+                And(lowBits, reinterpret_cast<RegTensor<uint32_t>&>(low), mask, active);
+                Max(highBits, highBits, lowBits, active);
+                Reduce<ReduceType::MAX>(highBits, highBits, active);
+                Max(maximum, maximum, highBits, one);
+            }
+            StoreAlign(result, maximum, one);
+        }
+        SetFlag<HardEvent::V_S>(eventVToS_);
+        WaitFlag<HardEvent::V_S>(eventVToS_);
+        const uint32_t maxBits = flag.GetValue(0);
+        outQueue_.FreeTensor(flag);
+        if (maxBits >= 0x7f800000U) {
+            return true;
+        }
+        // 0x73000000 encodes 2^103. Ordinary tiles only need the vector maximum above.
+        if (maxBits >= 0x73000000U) {
+            for (int64_t col = 0; col < columns; ++col) {
+                if (CanCrossOverflowMidpoint(sums.GetValue(hi + col), sums.GetValue(lo + col) != 0.0f)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A non-finite pair marks input NaN/Inf, accumulator overflow or a discarded compensation bit.
+    __aicore__ inline bool FinalizeColumnMeans(LocalTensor<float>& sums, int64_t hi, int64_t lo, int64_t columns)
+    {
+        FinalizeMeanHiLoAt(sums, hi, lo, columns, UseColumnRemainder());
+        if constexpr (IsSameType<T, float>::value) {
+            PipeBarrier<PIPE_V>();
+            return NeedsColumnRecovery(sums, hi, lo, columns);
+        }
+        return false;
+    }
+
+    // Each block owns both passes over its output columns. An inexact residual needs an integer
+    // division for every value. With an exact residual, only outputs at the overflow edge need it.
+    __aicore__ inline void CenterRecoveredColumns(LocalTensor<float>& sums, int64_t hi, int64_t lo, int64_t columns,
+                                                  int64_t base, int64_t rowStride)
+    {
+        if constexpr (IsSameType<T, float>::value) {
+            constexpr int64_t block = 32 / sizeof(float);
+            const bool keepRemainder = UseColumnRemainder();
+            const int64_t last = tiling_->reduceRank - 1;
+            const int64_t gmStride = rowStride > 0 ? rowStride : tiling_->reduceStrides[last];
+            const int64_t segment = rowStride > 0 ? tiling_->reduceCount : tiling_->reduceDims[last];
+            const int64_t bytes = Min(tiling_->genericInputBufferBytes, tiling_->genericOutputBufferBytes);
+            const int64_t capacity = Min(65535, bytes / (block * sizeof(float)));
+            for (int64_t col = 0; col < columns; col += block) {
+                const int64_t width = Min(block, columns - col);
+                const bool stridedCopy = gmStride >= width && gmStride - width <= UINT32_MAX / sizeof(T);
+                const int64_t rowsPerBatch = stridedCopy ? capacity : 1;
+                bool recover[block] = {};
+                bool inexact[block] = {};
+                bool any = false;
+                for (int64_t i = 0; i < width; ++i) {
+                    const float high = sums.GetValue(hi + col + i);
+                    const float low = sums.GetValue(lo + col + i);
+                    recover[i] = !IsFinitePair(high, low) || CanCrossOverflowMidpoint(high, low != 0.0f);
+                    any = any || recover[i];
+                }
+                CentralizationExactSum exact[block]{};
+                if (any) {
+                    for (int64_t row = 0; row < tiling_->reduceCount;) {
+                        const int64_t rows = Min(rowsPerBatch, segment - row % segment);
+                        const int64_t offset = base + col + (rowStride > 0 ? row * rowStride : ReduceOffset(row));
+                        CopyInRowsPadded(offset, rows, width, block, rows > 1 ? gmStride : 0);
+                        LocalTensor<T> input = inQueue_.DeQue<T>();
+                        SetFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                        WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                        for (int64_t r = 0; r < rows; ++r) {
+                            for (int64_t i = 0; i < width; ++i) {
+                                if (recover[i]) {
+                                    exact[i].Add(input.GetValue(r * block + i));
+                                }
+                            }
+                        }
+                        inQueue_.FreeTensor(input);
+                        row += rows;
+                    }
+                    any = false;
+                    for (int64_t i = 0; i < width; ++i) {
+                        if (recover[i]) {
+                            float high, low;
+                            inexact[i] = !exact[i].Mean(tiling_->reduceCount, high, low, keepRemainder);
+                            recover[i] = inexact[i] || CanCrossOverflowMidpoint(high, low != 0.0f);
+                            sums.SetValue(hi + col + i, high);
+                            sums.SetValue(lo + col + i, low);
+                            any = any || recover[i];
+                        }
+                    }
+                    SetFlag<HardEvent::S_V>(eventSToV_);
+                    WaitFlag<HardEvent::S_V>(eventSToV_);
+                }
+                for (int64_t row = 0; row < tiling_->reduceCount;) {
+                    const int64_t rows = Min(rowsPerBatch, segment - row % segment);
+                    const int64_t offset = base + col + (rowStride > 0 ? row * rowStride : ReduceOffset(row));
+                    CopyInRowsPadded(offset, rows, width, block, rows > 1 ? gmStride : 0);
+                    LocalTensor<T> input = inQueue_.DeQue<T>();
+                    LocalTensor<T> output = outQueue_.AllocTensor<T>();
+                    CentralizeRowsSmallInnerHiLo<true>(input, output, sums, hi + col, lo + col, rows, width, block, 0,
+                                                       keepRemainder);
+                    if (any) {
+                        SetFlag<HardEvent::V_S>(eventVToS_);
+                        WaitFlag<HardEvent::V_S>(eventVToS_);
+                        for (int64_t r = 0; r < rows; ++r) {
+                            for (int64_t i = 0; i < width; ++i) {
+                                if (recover[i]) {
+                                    const int64_t index = r * block + i;
+                                    const float value = input.GetValue(index);
+                                    if (inexact[i] || AtOverflowEdge(value - sums.GetValue(hi + col + i))) {
+                                        output.SetValue(index, exact[i].Center(value, tiling_->reduceCount));
+                                    }
+                                }
+                            }
+                        }
+                        SetFlag<HardEvent::S_MTE3>(eventSToMte3_);
+                        WaitFlag<HardEvent::S_MTE3>(eventSToMte3_);
+                    }
+                    outQueue_.EnQue(output);
+                    inQueue_.FreeTensor(input);
+                    CopyOutRowsPadded(offset, rows, width, block, rows > 1 ? gmStride : 0);
+                    row += rows;
+                }
+            }
+        }
+    }
+
+    // A column output pass can use the undivided remainder to recover the final quotient rounding direction.
     __aicore__ inline void FinalizeMeanHiLoAt(LocalTensor<float>& sum, int64_t sumOffset, int64_t corrOffset,
-                                              int64_t validElements)
+                                              int64_t validElements, bool keepRemainder = false)
     {
         const int64_t count = tiling_->reduceCount;
         const float nValue = static_cast<float>(count);
         if (count > kMaxExactFp32Count) {
-            FinalizeVectorMean<true>(sum, sumOffset, corrOffset, validElements, nValue,
-                                     ReductionCountLow(count, nValue));
+            FinalizeVectorMean<true, false>(sum, sumOffset, corrOffset, validElements, nValue,
+                                            ReductionCountLow(count, nValue));
+        } else if (keepRemainder) {
+            FinalizeVectorMean<false, true>(sum, sumOffset, corrOffset, validElements, nValue, 0.0f);
         } else {
-            FinalizeVectorMean<false>(sum, sumOffset, corrOffset, validElements, nValue, 0.0f);
+            FinalizeVectorMean<false, false>(sum, sumOffset, corrOffset, validElements, nValue, 0.0f);
         }
     }
 
-    template <bool CorrectCount>
+    template <bool CorrectCount, bool KeepRemainder>
     __aicore__ inline void FinalizeVectorMean(LocalTensor<float>& sum, int64_t sumOffset, int64_t corrOffset,
                                               int64_t validElements, float nValue, float countLo)
     {
         __local_mem__ float* sumAddr = (__local_mem__ float*)sum.GetPhyAddr();
         const uint16_t loops = static_cast<uint16_t>((validElements + V_LENGTH - 1) / V_LENGTH);
+        const float inverse = 1.0f / nValue;
         __VEC_SCOPE__
         {
             RegTensor<float> sumReg;
@@ -507,6 +683,7 @@ private:
             RegTensor<float> meanReg;
             RegTensor<float> meanLowReg;
             RegTensor<float> nReg;
+            RegTensor<float> invReg;
             RegTensor<float> tmpReg;
             RegTensor<float> negMeanReg;
             RegTensor<float> absMeanReg;
@@ -514,6 +691,9 @@ private:
             MaskReg fin;
             MaskReg pregFull = CreateMask<float, MaskPattern::ALL>();
             Duplicate(zeroReg, 0.0f, pregFull);
+            if constexpr (!CorrectCount && IsSameType<T, float>::value) {
+                Duplicate(invReg, inverse, pregFull);
+            }
             for (uint16_t loop = 0; loop < loops; ++loop) {
                 const uint32_t offset = static_cast<uint32_t>(loop) * V_LENGTH;
                 const uint32_t remaining = static_cast<uint32_t>(validElements) - offset;
@@ -521,8 +701,8 @@ private:
                 MaskReg pregLoop = activeCount == V_LENGTH ? pregFull : UpdateMask<float>(activeCount);
                 LoadRegForDtype<float>(sumAddr, sumReg, pregLoop, static_cast<uint32_t>(sumOffset) + offset);
                 LoadRegForDtype<float>(sumAddr, corrReg, pregLoop, static_cast<uint32_t>(corrOffset) + offset);
-                if constexpr (CorrectCount) {
-                    // A long accumulation can leave the correction comparable to the sum.
+                if constexpr (CorrectCount || IsSameType<T, float>::value) {
+                    // Fold the correction into the sum before choosing the high part of the mean.
                     RenormalizeFiniteSum(sumReg, corrReg, pregLoop);
                 }
                 Duplicate(nReg, nValue, pregLoop);
@@ -535,8 +715,27 @@ private:
                     Muls(negMeanReg, meanReg, countLo, pregLoop);
                     Sub(tmpReg, tmpReg, negMeanReg, pregLoop);
                 }
-                Div(meanLowReg, tmpReg, nReg, pregLoop);
-                // mean 非有限（组内含 inf/NaN）时，除法残差无意义且会引入 NaN；置 0 以保持 y = x - mean
+                if constexpr (!CorrectCount && IsSameType<T, float>::value) {
+                    // Restore the quotient remainder about the rounded, compensated mean.
+                    // This preserves the offset of an input close to the mean.
+                    MulDstAdd<float, AscendC::Reg::MaskMergeMode::ZEROING>(tmpReg, invReg, meanReg, pregLoop);
+                    Abs(absMeanReg, tmpReg, pregLoop);
+                    Compares<float, CMPMODE::LE>(fin, absMeanReg, 0x1.fffffep127f, pregLoop);
+                    Select(meanReg, tmpReg, meanReg, fin);
+                    Muls(negMeanReg, meanReg, -1.0f, pregLoop);
+                    MulDstAdd<float, AscendC::Reg::MaskMergeMode::ZEROING>(negMeanReg, nReg, sumReg, pregLoop);
+                    // Rounding this last addition can change which side of an output midpoint the mean lies on.
+                    tmpReg = negMeanReg;
+                    AddColumnCorrection<KeepRemainder>(meanReg, tmpReg, corrReg, pregLoop);
+                }
+                if constexpr (KeepRemainder) {
+                    meanLowReg = tmpReg;
+                } else if constexpr (!CorrectCount && IsSameType<T, float>::value) {
+                    DivideColumnRemainder(meanLowReg, negMeanReg, tmpReg, nReg, invReg, pregLoop);
+                } else {
+                    Div(meanLowReg, tmpReg, nReg, pregLoop);
+                }
+                // A non-finite mean has no usable division residual. Clear the low part before centering.
                 Abs(absMeanReg, meanReg, pregLoop);
                 Compares<float, CMPMODE::LE>(fin, absMeanReg, 3.4028235e38f, pregLoop);
                 Select(meanLowReg, meanLowReg, zeroReg, fin);

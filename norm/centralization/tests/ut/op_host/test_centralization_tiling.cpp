@@ -750,8 +750,8 @@ TEST(CentralizationTiling, AlternatingSegmentsKeepOriginalStrides)
             int64_t reduce = r.td.keepRank;
             for (int64_t i = 0; i < rank; ++i) {
                 const int64_t segment = i % 2 == firstAxis ? reduce++ : keep++;
-                EXPECT_EQ(r.td.extendedLayout.dims[segment], 2);
-                EXPECT_EQ(r.td.extendedLayout.strides[segment], int64_t{1} << (rank - 1 - i));
+                EXPECT_EQ(r.td.segmentData[segment], 2);
+                EXPECT_EQ(r.td.segmentData[Centralization::kLayoutCapacity + segment], int64_t{1} << (rank - 1 - i));
             }
         }
     }
