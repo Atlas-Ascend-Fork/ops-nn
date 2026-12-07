@@ -55,11 +55,11 @@ bool TilingCostEvaluator::IsValidCaseInfo(const CaseInfo& caseInfo) const
            caseInfo.mSize != 0UL && caseInfo.nSize != 0UL && caseInfo.kSize != 0UL;
 }
 
-// SocSpecifyParams 关键除数非零校验，避免评估时除零。
+// SocSpecifyParams 关键除数须为正，避免评估时除零或得到非物理的负耗时。
 bool TilingCostEvaluator::IsValidSocParams() const
 {
-    return socParams_.freq != 0.0 && socParams_.l2Bw != 0.0 && socParams_.hbmBw != 0.0 && socParams_.l0Bw != 0.0 &&
-           socParams_.l0mxBw != 0.0 && socParams_.l0BwB4KoutterAxis != 0.0;
+    return socParams_.freq > 0.0 && socParams_.l2Bw > 0.0 && socParams_.hbmBw > 0.0 && socParams_.l0Bw > 0.0 &&
+           socParams_.l0mxBw > 0.0 && socParams_.l0BwB4KoutterAxis > 0.0;
 }
 
 double TilingCostEvaluator::GetRealL2Bw(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
@@ -205,7 +205,7 @@ double TilingCostEvaluator::CalcTileMte1Time(const QuantBatchMatmulInfo& inputIn
 }
 
 void TilingCostEvaluator::EstimateMte1Time(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo,
-                                           AicTimeCost& res)
+                                           AicTimeCost& res) const
 {
     uint64_t mCnt = MathUtil::CeilDivision(caseInfo.mSize, caseInfo.baseM);
     uint64_t nCnt = MathUtil::CeilDivision(caseInfo.nSize, caseInfo.baseN);

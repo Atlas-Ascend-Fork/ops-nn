@@ -88,7 +88,7 @@ private:
     void EsitmateMmadTime(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo, AicTimeCost& res);
 
     // 单轮MTE1耗时，主要B4时如果有MTE1指令拆分，需要看是增加了mte1的好时，还是由于issueque问题反压了mte2
-    void EstimateMte1Time(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo, AicTimeCost& res);
+    void EstimateMte1Time(const CaseInfo& caseInfo, const QuantBatchMatmulInfo& inputInfo, AicTimeCost& res) const;
     double CalcTileMte1Time(const QuantBatchMatmulInfo& inputInfo, uint64_t mDim, uint64_t nDim, uint64_t kDim) const;
 
     // 实际的l2带宽，hbm带宽由启动的总核数，busrtlen是否128B对齐，等因素的影响

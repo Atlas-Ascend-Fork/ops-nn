@@ -18,7 +18,6 @@
 #include "../op_host/mx_scale_nz_shape.h"
 #include "log/log.h"
 #include "matmul/common/op_host/log_format_util.h"
-#include "version/metadef_version.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
