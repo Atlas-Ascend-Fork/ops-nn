@@ -422,6 +422,89 @@ static inline bool CheckMxAntiquantScaleShapeSoc96(const aclTensor* weight, cons
     }
     return true;
 }
+static bool IsA16MxFp4(const aclTensor* weight, const aclTensor* antiquantScale)
+{
+    return weight->GetDataType() == DataType::DT_FLOAT4_E2M1 &&
+           antiquantScale->GetDataType() == DataType::DT_FLOAT8_E8M0;
+}
+
+static bool IsA16W8PerChannel(const aclTensor* weight, int antiquantGroupSize)
+{
+    return (weight->GetDataType() == DataType::DT_INT8 || weight->GetDataType() == DataType::DT_FLOAT8_E4M3FN ||
+            weight->GetDataType() == DataType::DT_HIFLOAT8) &&
+           antiquantGroupSize == 0;
+}
+
+static bool IsA16W4PerChannel(const aclTensor* weight, int antiquantGroupSize)
+{
+    return (weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
+           antiquantGroupSize == 0;
+}
+
+// 在DAV_9201 A16MxFP4、A16W8 per_channel、A16W4 per_channel、A16HiF4的NZ场景
+// 以及A16W8 per_channel、A16W4 per_channel的ND场景，aclnn接口的scale是转置的
+static bool IsWeightNk9201(const aclTensor* weight, NpuArch npuArch, bool a16MxFp4, bool a16w8PerChannel,
+                           bool a16w4PerChannel, bool a16Hif4)
+{
+    if (npuArch != Ops::Base::DAV_9201) {
+        return false;
+    }
+    bool isNz = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ;
+    bool isNd = weight->GetStorageFormat() == Format::FORMAT_ND;
+    bool transposeWeight = IsTransposeLastTwoDims(weight);
+    return (isNz && (a16MxFp4 || a16w8PerChannel || (a16w4PerChannel && transposeWeight) || a16Hif4)) ||
+           (isNd && (a16w8PerChannel || a16w4PerChannel) && transposeWeight);
+}
+
+// 非per_group场景antiquantScale支持(1),(n),(1,n), 且group size应该为0
+static bool CheckAntiquantScale1DimShape(const aclTensor* antiquantScale, int64_t nWeight, int antiquantGroupSize)
+{
+    if (antiquantScale->GetViewShape().GetDimNum() != 1) {
+        return true;
+    }
+    int64_t nAntiquantScale = antiquantScale->GetViewShape().GetDim(0);
+    if (antiquantGroupSize > 0 || (nAntiquantScale != 1 && nAntiquantScale != nWeight)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "antiquantScale shape must be [1] or [%ld] and group size is 0 "
+                "when the size is 1, but it is %s and group size is [%d]",
+                nWeight, op::ToString(antiquantScale->GetViewShape()).GetString(), antiquantGroupSize);
+        return false;
+    }
+    return true;
+}
+
+static bool CheckAntiquantScale2DimPerTensor(const aclTensor* antiquantScale, int64_t nWeight, bool isWeightNk,
+                                             NpuArch npuArch, int64_t kAntiquantScale, int64_t nAntiquantScale)
+{
+    if (kAntiquantScale == 1 && (nAntiquantScale == nWeight || nAntiquantScale == 1)) {
+        return true;
+    }
+    const std::string expectedShape = "[" + std::to_string(isWeightNk ? nWeight : static_cast<long int>(1)) + ", " +
+                                      std::to_string(isWeightNk ? static_cast<long int>(1) : nWeight) + "]" +
+                                      (npuArch == Ops::Base::DAV_9201 ? "" : " or [1, 1]");
+    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+        kOpName, "antiquantScale", op::ToString(antiquantScale->GetViewShape()).GetString(),
+        ("When antiquantGroupSize is 0, the shape of antiquantScale must be " + expectedShape).c_str());
+    return false;
+}
+
+static bool CheckAntiquantScale2DimPerGroup(const aclTensor* antiquantScale, int64_t kWeight, int64_t nWeight,
+                                            bool isWeightNk, int antiquantGroupSize, int64_t kAntiquantScale,
+                                            int64_t nAntiquantScale)
+{
+    int64_t kAntiquantScaleValue = (kWeight + static_cast<int64_t>(antiquantGroupSize - 1)) /
+                                   static_cast<int64_t>(antiquantGroupSize);
+    if (kAntiquantScale == kAntiquantScaleValue && nAntiquantScale == nWeight) {
+        return true;
+    }
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+            "antiquantScale shape must be [%ld, %ld] "
+            "when the size is 2 and with group size, but it is %s",
+            (isWeightNk ? nWeight : kAntiquantScaleValue), (isWeightNk ? kAntiquantScaleValue : nWeight),
+            op::ToString(antiquantScale->GetViewShape()).GetString());
+    return false;
+}
+
 static bool CheckAntiquantParamShape(const aclTensor* weight, const aclTensor* antiquantScale,
                                      const aclTensor* antiquantOffsetOptional, int antiquantGroupSize)
 {
@@ -430,73 +513,30 @@ static bool CheckAntiquantParamShape(const aclTensor* weight, const aclTensor* a
     int64_t nWeight = GetWeightN(weight);
     size_t nDimAntiquantScale = antiquantScale->GetViewShape().GetDimNum() - 1;
     int64_t nAntiquantScale = antiquantScale->GetViewShape().GetDim(nDimAntiquantScale);
-    int64_t kAntiquantScale = 0;
     // 仅在310P weightNz场景，aclnn接口的weight为（n, k）输入
     bool isWeightNk310P = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
                           GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P;
-    // 在DAV_9201 A16MxFP4、A16W8 per_channel、A16W4 per_channel、A16HiF4的NZ场景
-    // 以及A16W8 per_channel、A16W4 per_channel的ND场景，aclnn接口的scale是转置的
-    bool a16MxFp4 = weight->GetDataType() == DataType::DT_FLOAT4_E2M1 &&
-                    antiquantScale->GetDataType() == DataType::DT_FLOAT8_E8M0;
-    bool a16w8PerChannel = (weight->GetDataType() == DataType::DT_INT8 ||
-                            weight->GetDataType() == DataType::DT_FLOAT8_E4M3FN ||
-                            weight->GetDataType() == DataType::DT_HIFLOAT8) &&
-                           antiquantGroupSize == 0;
-    bool a16w4PerChannel = (weight->GetDataType() == DataType::DT_INT4 ||
-                            weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
-                           antiquantGroupSize == 0;
+    bool a16MxFp4 = IsA16MxFp4(weight, antiquantScale);
+    bool a16w8PerChannel = IsA16W8PerChannel(weight, antiquantGroupSize);
+    bool a16w4PerChannel = IsA16W4PerChannel(weight, antiquantGroupSize);
     bool a16Hif4 = weight->GetDataType() == Ops::NN::DT_HIFLOAT4;
-    bool isWeightNk9201 = ((weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
-                            (a16MxFp4 || a16w8PerChannel || (a16w4PerChannel && IsTransposeLastTwoDims(weight)) ||
-                             a16Hif4)) ||
-                           (weight->GetStorageFormat() == Format::FORMAT_ND && (a16w8PerChannel || a16w4PerChannel) &&
-                            IsTransposeLastTwoDims(weight))) &&
-                          npuArch == Ops::Base::DAV_9201;
+    bool isWeightNk9201 = IsWeightNk9201(weight, npuArch, a16MxFp4, a16w8PerChannel, a16w4PerChannel, a16Hif4);
     bool isWeightNk = isWeightNk310P || isWeightNk9201;
-    // 非per_group场景antiquantScale支持(1),(n),(1,n), 且group size应该为0
-    if (antiquantScale->GetViewShape().GetDimNum() == 1) {
-        if (antiquantGroupSize > 0 || (nAntiquantScale != 1 && nAntiquantScale != nWeight)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "antiquantScale shape must be [1] or [%ld] and group size is 0 "
-                    "when the size is 1, but it is %s and group size is [%d]",
-                    nWeight, op::ToString(antiquantScale->GetViewShape()).GetString(), antiquantGroupSize);
-            return false;
-        }
-    }
+
+    CHECK_RET(CheckAntiquantScale1DimShape(antiquantScale, nWeight, antiquantGroupSize), false);
+
     if (antiquantScale->GetViewShape().GetDimNum() == ANTIQUANT_DIM_MAX_VALUE) {
-        kAntiquantScale = isWeightNk ? antiquantScale->GetViewShape().GetDim(nDimAntiquantScale) :
-                                       antiquantScale->GetViewShape().GetDim(nDimAntiquantScale - 1);
-        nAntiquantScale = isWeightNk ? antiquantScale->GetViewShape().GetDim(nDimAntiquantScale - 1) : nAntiquantScale;
-        if (antiquantGroupSize == 0 && (kAntiquantScale != 1 || (nAntiquantScale != nWeight && nAntiquantScale != 1))) {
-            if (npuArch == Ops::Base::DAV_9201) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    kOpName, "antiquantScale", op::ToString(antiquantScale->GetViewShape()).GetString(),
-                    ("When antiquantGroupSize is 0, the shape of antiquantScale must be [" +
-                     std::to_string(isWeightNk ? nWeight : static_cast<long int>(1)) + ", " +
-                     std::to_string(isWeightNk ? static_cast<long int>(1) : nWeight) + "]")
-                        .c_str());
-                return false;
-            } else {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    kOpName, "antiquantScale", op::ToString(antiquantScale->GetViewShape()).GetString(),
-                    ("When antiquantGroupSize is 0, the shape of antiquantScale must be [" +
-                     std::to_string(isWeightNk ? nWeight : static_cast<long int>(1)) + ", " +
-                     std::to_string(isWeightNk ? static_cast<long int>(1) : nWeight) + "] or [1, 1]")
-                        .c_str());
-                return false;
-            }
-        }
-        if (antiquantGroupSize > 0) {
-            int64_t kAntiquantScaleValue = (kWeight + static_cast<int64_t>(antiquantGroupSize - 1)) /
-                                           static_cast<int64_t>(antiquantGroupSize);
-            if (kAntiquantScale != kAntiquantScaleValue || nAntiquantScale != nWeight) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "antiquantScale shape must be [%ld, %ld] "
-                        "when the size is 2 and with group size, but it is %s",
-                        (isWeightNk ? nWeight : kAntiquantScaleValue), (isWeightNk ? kAntiquantScaleValue : nWeight),
-                        op::ToString(antiquantScale->GetViewShape()).GetString());
-                return false;
-            }
+        int64_t kAntiquantScale = isWeightNk ? antiquantScale->GetViewShape().GetDim(nDimAntiquantScale) :
+                                               antiquantScale->GetViewShape().GetDim(nDimAntiquantScale - 1);
+        int64_t nScale = isWeightNk ? antiquantScale->GetViewShape().GetDim(nDimAntiquantScale - 1) : nAntiquantScale;
+        if (antiquantGroupSize == 0) {
+            CHECK_RET(
+                CheckAntiquantScale2DimPerTensor(antiquantScale, nWeight, isWeightNk, npuArch, kAntiquantScale, nScale),
+                false);
+        } else if (antiquantGroupSize > 0) {
+            CHECK_RET(CheckAntiquantScale2DimPerGroup(antiquantScale, kWeight, nWeight, isWeightNk, antiquantGroupSize,
+                                                      kAntiquantScale, nScale),
+                      false);
         }
     }
 
@@ -574,70 +614,93 @@ static bool CheckBiasShape(const aclTensor* biasOptional, int64_t nWeight)
     return true;
 }
 
+// 当前 DAV9201 weightNZ存在 C+V（C064+Fp8/S4 ND）以及 V+C模板(C016+S8/B4 ND) NZ后者支持超限65535 ND全支持65535
+// 故使用C016判断
+static bool IsNoNeedCheckDimValueDAV9201(const aclTensor* weight)
+{
+    auto storageShape = weight->GetStorageShape();
+    bool dav9201VCTemplate = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
+                             storageShape[storageShape.GetDimNum() - 1] == ALIGN_VALUE_VC_SOC96;
+    return weight->GetStorageFormat() == Format::FORMAT_ND ||
+           ((weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1 ||
+             weight->GetDataType() == DataType::DT_INT8) &&
+            dav9201VCTemplate);
+}
+
+static bool CheckDimValueLimit(const aclTensor* weight, int64_t kX, int64_t mX, int64_t nWeight, bool transposeX)
+{
+    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P ||
+        op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
+        return true;
+    }
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 && IsNoNeedCheckDimValueDAV9201(weight)) {
+        return true;
+    }
+    if (kX <= M_K_N_MAX_VALUE && nWeight <= M_K_N_MAX_VALUE && (!transposeX || mX <= M_K_N_MAX_VALUE)) {
+        return true;
+    }
+    OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+            "k,n shouldn't be larger than %ld, actual k is %ld, n is %ld. When x is transposed, "
+            "m shouldn't be larger than %ld, actual m is %ld.",
+            M_K_N_MAX_VALUE, kX, nWeight, M_K_N_MAX_VALUE, mX);
+    return false;
+}
+
+static bool CheckInt8DimValue(const aclTensor* weight, int64_t kX, int64_t nWeight)
+{
+    if (weight->GetDataType() != DataType::DT_INT8) {
+        return true;
+    }
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
+        weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
+        (kX > M_K_N_MAX_VALUE || nWeight > M_K_N_MAX_VALUE)) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "k, n",
+                                               (std::to_string(kX) + ", " + std::to_string(nWeight)).c_str(),
+                                               "The values of k and n can not be larger than the max value");
+        return false;
+    }
+    return true;
+}
+
+static bool CheckInt4DimValue(const aclTensor* weight, int64_t kWeight, int64_t nWeight, bool transposeWeight)
+{
+    if (weight->GetDataType() != DataType::DT_INT4) {
+        return true;
+    }
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 &&
+        ((static_cast<uint64_t>(kWeight) & 1) != 0 || (static_cast<uint64_t>(nWeight) & 1) != 0)) {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "weight K, weight N",
+                                               (std::to_string(kWeight) + ", " + std::to_string(nWeight)).c_str(),
+                                               "When the dtype of weight is INT4, K and N must both be even");
+        return false;
+    }
+    if (transposeWeight && ((static_cast<uint64_t>(kWeight) & 1) != 0)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "In the int4 scenario, if weight is transposed, k[%ld] should be an even number.", kWeight);
+        return false;
+    }
+    if (!transposeWeight && ((static_cast<uint64_t>(nWeight) & 1) != 0)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "In the int4 scenario, if weight is not transposed, n[%ld] should be an even number ", nWeight);
+        return false;
+    }
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
+        weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ && transposeWeight) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "weight", "FORMAT_FRACTAL_NZ with transposeWeight",
+            "When the format of weight is FRACTAL_NZ, the value of transposeWeight can not be true on DAV3510");
+        return false;
+    }
+    return true;
+}
+
 static bool CheckXWeightDimValue(const aclTensor* weight, int64_t kX, int64_t mX, bool transposeX, bool transposeWeight)
 {
     int64_t kWeight = GetWeightK(weight);
     int64_t nWeight = GetWeightN(weight);
-    // 当前 DAV9201 weightNZ存在 C+V（C064+Fp8/S4 ND）以及 V+C模板(C016+S8/B4 ND) NZ后者支持超限65535 ND全支持65535
-    // 故使用C016判断
-    auto storageShape = weight->GetStorageShape();
-    bool DAV9201VCTemplate = weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
-                             storageShape[storageShape.GetDimNum() - 1] == ALIGN_VALUE_VC_SOC96;
-    bool noNeedCheckDAV9201 = weight->GetStorageFormat() == Format::FORMAT_ND ||
-                              ((weight->GetDataType() == DataType::DT_INT4 ||
-                                weight->GetDataType() == DataType::DT_FLOAT4_E2M1 ||
-                                weight->GetDataType() == DataType::DT_INT8) &&
-                               DAV9201VCTemplate);
-    if (GetCurrentPlatformInfo().GetSocVersion() != SocVersion::ASCEND310P &&
-        op::GetCurrentPlatformInfo().GetCurNpuArch() != Ops::Base::DAV_3510 &&
-        !(op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 && noNeedCheckDAV9201) &&
-        (kX > M_K_N_MAX_VALUE || nWeight > M_K_N_MAX_VALUE || (transposeX && (mX > M_K_N_MAX_VALUE)))) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "k,n shouldn't be larger than %ld, actual k is %ld, n is %ld. When x is transposed, "
-                "m shouldn't be larger than %ld, actual m is %ld.",
-                M_K_N_MAX_VALUE, kX, nWeight, M_K_N_MAX_VALUE, mX);
-        return false;
-    }
-
-    if (weight->GetDataType() == DataType::DT_INT8) {
-        if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
-            weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
-            (kX > M_K_N_MAX_VALUE || nWeight > M_K_N_MAX_VALUE)) {
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "k, n",
-                                                   (std::to_string(kX) + ", " + std::to_string(nWeight)).c_str(),
-                                                   "The values of k and n can not be larger than the max value");
-            return false;
-        }
-    }
-
-    if (weight->GetDataType() == DataType::DT_INT4) {
-        if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 &&
-            ((static_cast<uint64_t>(kWeight) & 1) != 0 || (static_cast<uint64_t>(nWeight) & 1) != 0)) {
-            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "weight K, weight N",
-                                                   (std::to_string(kWeight) + ", " + std::to_string(nWeight)).c_str(),
-                                                   "When the dtype of weight is INT4, K and N must both be even");
-            return false;
-        }
-        if (transposeWeight && ((static_cast<uint64_t>(kWeight) & 1) != 0)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "In the int4 scenario, if weight is transposed, k[%ld] should be an even number.", kWeight);
-            return false;
-        }
-        if (!transposeWeight && ((static_cast<uint64_t>(nWeight) & 1) != 0)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "In the int4 scenario, if weight is not transposed, n[%ld] should be an even number ", nWeight);
-            return false;
-        }
-
-        if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
-            weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ && transposeWeight) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                kOpName, "weight", "FORMAT_FRACTAL_NZ with transposeWeight",
-                "When the format of weight is FRACTAL_NZ, the value of transposeWeight can not be true on DAV3510");
-            return false;
-        }
-    }
-
+    CHECK_RET(CheckDimValueLimit(weight, kX, mX, nWeight, transposeX), false);
+    CHECK_RET(CheckInt8DimValue(weight, kX, nWeight), false);
+    CHECK_RET(CheckInt4DimValue(weight, kWeight, nWeight, transposeWeight), false);
     return true;
 }
 
@@ -877,85 +940,106 @@ static bool CheckValForWeightInt8Nz(const aclTensor* x, const aclTensor* weight,
     return true;
 }
 
+// 不需要校验A16MxFP4的伪量化场景
+static bool NeedCheckB4Nz9201(const aclTensor* weight, const aclTensor* antiquantScale, NpuArch npuArch)
+{
+    if (npuArch != Ops::Base::DAV_9201) {
+        return false;
+    }
+    auto weightDtype = weight->GetDataType();
+    if (weightDtype != DataType::DT_INT4 && weightDtype != DataType::DT_FLOAT4_E2M1) {
+        return false;
+    }
+    if (weightDtype == DataType::DT_FLOAT4_E2M1 && antiquantScale->GetDataType() == DataType::DT_FLOAT8_E8M0) {
+        return false;
+    }
+    return weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ;
+}
+
+static bool CheckB4NzPerGroup9201(const aclTensor* weight, const aclTensor* antiquantOffsetOptional,
+                                  int antiquantGroupSize)
+{
+    bool transposeWeight = IsTransposeLastTwoDims(weight);
+    auto storageShape = weight->GetStorageShape();
+    auto storageShapeDim = storageShape.GetDimNum();
+    bool is4Bit = weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1;
+    // dav9201 上的 C + V 性能场景，NZC0为64，不支持 offset
+    // C+V模板(C064模板)PerGroup仅支持groupSize为64/128 , V+C模板(C016模板)PerGroup支持32/64/128/256
+    bool soc96CVTemplate = antiquantOffsetOptional == nullptr &&
+                           storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 && is4Bit;
+    if (storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 && antiquantOffsetOptional != nullptr) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "antiquantOffsetOptional", "not null",
+                                              "When the dtype of weight is INT4 or FLOAT4_E2M1 with C0 equal to 64, "
+                                              "antiquantOffsetOptional must be null");
+        return false;
+    }
+    if ((antiquantGroupSize != ANTIQUANT_GRP_SIZE128) && (antiquantGroupSize != ANTIQUANT_GRP_SIZE64) &&
+        soc96CVTemplate) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
+                                              "When the dtype of weight is INT4 or FLOAT4_E2M1 with C0 equal to 64, "
+                                              "antiquantGroupSize must be 64 or 128");
+        return false;
+    }
+    if (is4Bit &&
+        (DAV9201_VC_GROUPSIZE_SUPPORT_LIST.find(antiquantGroupSize) == DAV9201_VC_GROUPSIZE_SUPPORT_LIST.end()) &&
+        !soc96CVTemplate) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
+            "When the C+V template is not used, antiquantGroupSize must be 32, 64, 128 or 256");
+        return false;
+    }
+    if (soc96CVTemplate && !transposeWeight) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "transposeWeight", "false",
+                                              "When the C+V template is used, transposeWeight must be true");
+        return false;
+    }
+    if (!soc96CVTemplate && transposeWeight) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "transposeWeight", "true",
+                                              "When the C+V template is not used, transposeWeight must be false");
+        return false;
+    }
+    return CheckShapeForWeightB4NzPerGrp9201(weight, antiquantGroupSize, soc96CVTemplate);
+}
+
+static bool CheckB4NzPerChannel9201(const aclTensor* weight, const aclTensor* antiquantScale, bool transposeWeight)
+{
+    if (weight->GetDataType() == DataType::DT_INT4 && !transposeWeight) {
+        return true;
+    }
+    // per-channel场景
+    if (!transposeWeight) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "transposeWeight", "false",
+            "When antiquantGroupSize is 0 for FRACTAL_NZ weight, transposeWeight must be true");
+        return false;
+    }
+    if (antiquantScale->GetDataType() != DataType::DT_UINT64) {
+        OP_LOGE_FOR_INVALID_DTYPE(kOpName, "antiquantScale", op::ToString(antiquantScale->GetDataType()).GetString(),
+                                  "UINT64");
+        return false;
+    }
+    int64_t kWeight = GetWeightK(weight);
+    int64_t nWeight = GetWeightN(weight);
+    OP_CHECK(kWeight % ALIGN_VALUE_B4_SOC96 == 0 && nWeight % ALIGN_VALUE_B4_SOC96 == 0,
+             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                 kOpName, "weight N, weight K", (std::to_string(nWeight) + ", " + std::to_string(kWeight)).c_str(),
+                 "When the dtype of weight is INT4 or FLOAT4_E2M1, N and K must each be divisible by 64"),
+             return false);
+    return true;
+}
+
 static bool CheckValForWeightB4Nz9201(const aclTensor* weight, const aclTensor* antiquantScale,
                                       const aclTensor* antiquantOffsetOptional, int antiquantGroupSize)
 {
     NpuArch npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
-    // 不需要校验A16MxFP4的伪量化场景
-    if (npuArch != Ops::Base::DAV_9201 ||
-        (weight->GetDataType() != DataType::DT_INT4 && weight->GetDataType() != DataType::DT_FLOAT4_E2M1) ||
-        (weight->GetDataType() == DataType::DT_FLOAT4_E2M1 &&
-         antiquantScale->GetDataType() == DataType::DT_FLOAT8_E8M0) ||
-        (weight->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ)) {
+    if (!NeedCheckB4Nz9201(weight, antiquantScale, npuArch)) {
         return true;
     }
-    bool transposeWeight = IsTransposeLastTwoDims(weight);
-    auto storageShape = weight->GetStorageShape();
-    auto storageShapeDim = storageShape.GetDimNum();
     if (antiquantGroupSize > 0) {
-        // dav9201 上的 C + V 性能场景，NZC0为64，不支持 offset
-        // C+V模板(C064模板)PerGroup仅支持groupSize为64/128 , V+C模板(C016模板)PerGroup支持32/64/128/256
-        bool soc96CVTemplate = antiquantOffsetOptional == nullptr &&
-                               storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 &&
-                               (weight->GetDataType() == DataType::DT_INT4 ||
-                                weight->GetDataType() == DataType::DT_FLOAT4_E2M1);
-        if (storageShape[storageShapeDim - 1] == ALIGN_VALUE_B4_SOC96 && antiquantOffsetOptional != nullptr) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                kOpName, "antiquantOffsetOptional", "not null",
-                "When the dtype of weight is INT4 or FLOAT4_E2M1 with C0 equal to 64, "
-                "antiquantOffsetOptional must be null");
-            return false;
-        }
-        if ((antiquantGroupSize != ANTIQUANT_GRP_SIZE128) && (antiquantGroupSize != ANTIQUANT_GRP_SIZE64) &&
-            soc96CVTemplate) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
-                "When the dtype of weight is INT4 or FLOAT4_E2M1 with C0 equal to 64, "
-                "antiquantGroupSize must be 64 or 128");
-            return false;
-        }
-        if ((weight->GetDataType() == DataType::DT_INT4 || weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
-            (DAV9201_VC_GROUPSIZE_SUPPORT_LIST.find(antiquantGroupSize) == DAV9201_VC_GROUPSIZE_SUPPORT_LIST.end()) &&
-            !soc96CVTemplate) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
-                "When the C+V template is not used, antiquantGroupSize must be 32, 64, 128 or 256");
-            return false;
-        }
-        if (soc96CVTemplate && !transposeWeight) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "transposeWeight", "false",
-                                                  "When the C+V template is used, transposeWeight must be true");
-            return false;
-        }
-        if (!soc96CVTemplate && transposeWeight) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "transposeWeight", "true",
-                                                  "When the C+V template is not used, transposeWeight must be false");
-            return false;
-        }
-        CHECK_RET(CheckShapeForWeightB4NzPerGrp9201(weight, antiquantGroupSize, soc96CVTemplate), false);
-    } else if (antiquantGroupSize == 0) {
-        if (weight->GetDataType() == DataType::DT_INT4 && !transposeWeight) {
-            return true;
-        }
-        // per-channel场景
-        if (!transposeWeight) {
-            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                kOpName, "transposeWeight", "false",
-                "When antiquantGroupSize is 0 for FRACTAL_NZ weight, transposeWeight must be true");
-            return false;
-        }
-        if (antiquantScale->GetDataType() != DataType::DT_UINT64) {
-            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "antiquantScale",
-                                      op::ToString(antiquantScale->GetDataType()).GetString(), "UINT64");
-            return false;
-        }
-        int64_t kWeight = GetWeightK(weight);
-        int64_t nWeight = GetWeightN(weight);
-        OP_CHECK(kWeight % ALIGN_VALUE_B4_SOC96 == 0 && nWeight % ALIGN_VALUE_B4_SOC96 == 0,
-                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                     kOpName, "weight N, weight K", (std::to_string(nWeight) + ", " + std::to_string(kWeight)).c_str(),
-                     "When the dtype of weight is INT4 or FLOAT4_E2M1, N and K must each be divisible by 64"),
-                 return false);
+        return CheckB4NzPerGroup9201(weight, antiquantOffsetOptional, antiquantGroupSize);
+    }
+    if (antiquantGroupSize == 0) {
+        return CheckB4NzPerChannel9201(weight, antiquantScale, IsTransposeLastTwoDims(weight));
     }
     return true;
 }
@@ -1452,53 +1536,69 @@ static bool CheckXDtypeValidForNormal(const aclTensor* x, const aclTensor* weigh
     return true;
 }
 
-static bool CheckBiasWithXBf16(const aclTensor* weight, const aclTensor* biasOptional)
+static bool CheckBiasDtypeForDav3510(const aclTensor* weight, const aclTensor* biasOptional)
 {
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
-        if (weight->GetDataType() == DataType::DT_FLOAT4_E2M1 || weight->GetDataType() == DataType::DT_FLOAT8_E4M3FN ||
-            weight->GetDataType() == DataType::DT_HIFLOAT8) {
-            if (biasOptional->GetDataType() != DataType::DT_BF16) {
-                OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional",
-                                          op::ToString(biasOptional->GetDataType()).GetString(), "BF16");
-                return false;
-            }
-        } else if (weight->GetDataType() == DataType::DT_INT8 &&
-                   weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ) {
-            if (biasOptional->GetDataType() != DataType::DT_FLOAT) {
-                OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional",
-                                          op::ToString(biasOptional->GetDataType()).GetString(), "FLOAT");
-                return false;
-            }
-        } else {
-            if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
-                                                      op::ToString(biasOptional->GetDataType()).GetString(),
-                                                      "The dtype of biasOptional must be FLOAT or BF16");
-                return false;
-            }
-        }
-    } else if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201) {
-        if (weight->GetDataType() == DataType::DT_FLOAT8_E4M3FN || weight->GetDataType() == DataType::DT_FLOAT4_E2M1 ||
-            weight->GetDataType() == Ops::NN::DT_HIFLOAT4 || weight->GetDataType() == DataType::DT_HIFLOAT8) {
-            if (biasOptional->GetDataType() != DataType::DT_BF16) {
-                OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional",
-                                          op::ToString(biasOptional->GetDataType()).GetString(), "BF16");
-                return false;
-            }
-        } else {
-            if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
-                                                      op::ToString(biasOptional->GetDataType()).GetString(),
-                                                      "The dtype of biasOptional must be FLOAT or BF16");
-                return false;
-            }
-        }
-    } else {
-        if (biasOptional->GetDataType() != DataType::DT_FLOAT) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "biasOptional's dtype should be [DT_FLOAT], actual is [%s].",
-                    op::ToString(biasOptional->GetDataType()).GetString());
+    auto weightDtype = weight->GetDataType();
+    if (weightDtype == DataType::DT_FLOAT4_E2M1 || weightDtype == DataType::DT_FLOAT8_E4M3FN ||
+        weightDtype == DataType::DT_HIFLOAT8) {
+        if (biasOptional->GetDataType() != DataType::DT_BF16) {
+            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+                                      "BF16");
             return false;
         }
+        return true;
+    }
+    if (weightDtype == DataType::DT_INT8 && weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ) {
+        if (biasOptional->GetDataType() != DataType::DT_FLOAT) {
+            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+                                      "FLOAT");
+            return false;
+        }
+        return true;
+    }
+    if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
+                                              op::ToString(biasOptional->GetDataType()).GetString(),
+                                              "The dtype of biasOptional must be FLOAT or BF16");
+        return false;
+    }
+    return true;
+}
+
+static bool CheckBiasDtypeForDav9201(const aclTensor* weight, const aclTensor* biasOptional)
+{
+    auto weightDtype = weight->GetDataType();
+    if (weightDtype == DataType::DT_FLOAT8_E4M3FN || weightDtype == DataType::DT_FLOAT4_E2M1 ||
+        weightDtype == Ops::NN::DT_HIFLOAT4 || weightDtype == DataType::DT_HIFLOAT8) {
+        if (biasOptional->GetDataType() != DataType::DT_BF16) {
+            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+                                      "BF16");
+            return false;
+        }
+        return true;
+    }
+    if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
+                                              op::ToString(biasOptional->GetDataType()).GetString(),
+                                              "The dtype of biasOptional must be FLOAT or BF16");
+        return false;
+    }
+    return true;
+}
+
+static bool CheckBiasWithXBf16(const aclTensor* weight, const aclTensor* biasOptional)
+{
+    NpuArch npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
+    if (npuArch == Ops::Base::DAV_3510) {
+        return CheckBiasDtypeForDav3510(weight, biasOptional);
+    }
+    if (npuArch == Ops::Base::DAV_9201) {
+        return CheckBiasDtypeForDav9201(weight, biasOptional);
+    }
+    if (biasOptional->GetDataType() != DataType::DT_FLOAT) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "biasOptional's dtype should be [DT_FLOAT], actual is [%s].",
+                op::ToString(biasOptional->GetDataType()).GetString());
+        return false;
     }
     return true;
 }
@@ -2040,6 +2140,117 @@ static aclnnStatus PackedWeightPreProcess(const aclTensor* weight, const aclTens
     return ACLNN_SUCCESS;
 }
 
+static bool IsPackedWeightToInt4(const aclTensor* weight)
+{
+    return weight->GetDataType() == DataType::DT_INT32 ||
+           (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
+            weight->GetDataType() == DataType::DT_FLOAT);
+}
+
+static bool IsCompactWeightNzC016(const aclTensor* weight)
+{
+    return Is4BitCompactWeightDtype(weight) && weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ_C0_16 &&
+           op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510;
+}
+
+static aclnnStatus PreProcessCompactWeightNzC016(const aclTensor* weight, const aclTensor*& tensorWeight,
+                                                 aclOpExecutor* executor)
+{
+    auto weightTemp = executor->CreateView(weight, weight->GetViewShape(), weight->GetViewOffset());
+    CHECK_RET(weightTemp != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    // NZ_C0_16 由非转置 preprocess 路径产生，无需像存量 NZ 分支一样按转置交换 OriginalShape；
+    // kernel 按 storage shape 访问内存，view strides 保持原样透传
+    weightTemp->SetViewStrides(weight->GetViewStrides());
+    weightTemp->SetStorageShape(weight->GetStorageShape());
+    weightTemp->SetOriginalShape(weight->GetViewShape());
+    weightTemp->SetStorageFormat(Format::FORMAT_FRACTAL_NZ);
+    tensorWeight = weightTemp;
+    return ACLNN_SUCCESS;
+}
+
+static bool NeedAdjustNzWeightOriginalShape(const aclTensor* weight)
+{
+    if (weight->GetStorageFormat() != Format::FORMAT_FRACTAL_NZ) {
+        return false;
+    }
+    SocVersion socVersion = GetCurrentPlatformInfo().GetSocVersion();
+    NpuArch npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
+    return socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93 ||
+           npuArch == Ops::Base::DAV_3510 || npuArch == Ops::Base::DAV_9201;
+}
+
+static aclnnStatus AdjustNzWeightOriginalShape(const aclTensor* weight, const aclTensor*& tensorWeight,
+                                               aclOpExecutor* executor)
+{
+    // aclnn转Nz接口调用：
+    //     昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且带transpose时，weight originshape应该为(n, k)实际为(k,
+    //     n) 昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且不带transpose时，weight originshape应该为(k,
+    //     n)实际为(k, n)
+    // torch转Nz接口+aclCreateTensor调用：
+    //     昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且带transpose时，weight originshape应该为(n,
+    //     k)实际为storageshape(k//32, n//16，16, 32) 昇腾910B AI处理器/昇腾910_93 AI处理器
+    //     weight为nz且不带transpose时，weight originshape应该为(k, n)实际为storageshape(n//32, k//16，16, 32)
+    auto weightTemp = executor->CreateView(weight, weight->GetViewShape(), weight->GetViewOffset());
+    CHECK_RET(weightTemp != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    weightTemp->SetViewStrides(weight->GetViewStrides());
+    weightTemp->SetStorageShape(weight->GetStorageShape());
+    auto newOriginalShape = IsTransposeLastTwoDims(weight) ? SwapLastTwoDimValue(weight->GetViewShape()) :
+                                                             weight->GetViewShape();
+    weightTemp->SetOriginalShape(newOriginalShape);
+    tensorWeight = weightTemp;
+    OP_LOGD("The correction of weight's Originalshape is completed.");
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus PreProcessWeight(const aclTensor* weight, const aclTensor*& tensorWeight, aclOpExecutor* executor)
+{
+    // 将int32的输入weight dtype修改为int4。同时ViewShape,ViewStrides也从int32修改为int4所对应的。
+    // 采用float32承载float4_e2m1数据，对于float32采用相同处理流程
+    if (IsPackedWeightToInt4(weight)) {
+        return PackedWeightPreProcess(weight, tensorWeight, executor) == ACLNN_SUCCESS ? ACLNN_SUCCESS :
+                                                                                         ACLNN_ERR_PARAM_INVALID;
+    }
+    if (IsCompactWeightNzC016(weight)) {
+        return PreProcessCompactWeightNzC016(weight, tensorWeight, executor);
+    }
+    if (NeedAdjustNzWeightOriginalShape(weight)) {
+        return AdjustNzWeightOriginalShape(weight, tensorWeight, executor);
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus PreProcessQuantScale(const aclTensor* quantScaleOptional, const aclTensor*& tensorQuantScaleOptional,
+                                        aclOpExecutor* executor)
+{
+    if (quantScaleOptional != nullptr && quantScaleOptional->GetDataType() == DataType::DT_INT64) {
+        bool ret = CastQuantScaleOptionalToUint64(quantScaleOptional, tensorQuantScaleOptional, executor);
+        CHECK_RET(ret, ACLNN_ERR_INNER_NULLPTR);
+    }
+    return ACLNN_SUCCESS;
+}
+
+static aclnnStatus PreProcessAntiquantScale(const aclTensor* weight, const aclTensor*& antiquantScaleRef,
+                                            aclOpExecutor* executor)
+{
+    NpuArch npuArch = op::GetCurrentPlatformInfo().GetCurNpuArch();
+    // microscaling场景，采用uint8承载float8_e8m0数据，此处需修正antiquantScale dtype
+    // weight为float32承载float4_e2m1或直接为float4_e2m1时均支持
+    if (npuArch == Ops::Base::DAV_3510 &&
+        (weight->GetDataType() == DataType::DT_FLOAT || weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
+        antiquantScaleRef->GetDataType() == DataType::DT_UINT8) {
+        CHECK_RET(ModifyTensorDtype(antiquantScaleRef, nullptr, DataType::DT_FLOAT8_E8M0, executor) == ACLNN_SUCCESS,
+                  ACLNN_ERR_PARAM_INVALID);
+        OP_LOGD("The conversion of antiquantScale from uint8 to fp8 is completed.");
+    }
+    if (npuArch == Ops::Base::DAV_9201 && weight->GetDataType() == DataType::DT_INT8 &&
+        antiquantScaleRef->GetDataType() == DataType::DT_INT64) {
+        CHECK_RET(ModifyTensorDtype(antiquantScaleRef, nullptr, DataType::DT_UINT64, executor) == ACLNN_SUCCESS,
+                  ACLNN_ERR_PARAM_INVALID);
+        OP_LOGD("The conversion of antiquantScale from int64 to uint64 is completed.");
+    }
+    return ACLNN_SUCCESS;
+}
+
 static aclnnStatus TensorPreProcess(TupleTensor mandatoryTensors, TupleTensor optionalTensors, aclOpExecutor* executor)
 {
     auto& weight = std::get<INDEX_WEIGHT_IN_MANDTORY_TUPLE>(mandatoryTensors);
@@ -2047,69 +2258,13 @@ static aclnnStatus TensorPreProcess(TupleTensor mandatoryTensors, TupleTensor op
     auto& antiquantScaleRef = std::get<INDEX_ANTIQUANT_SCALE_REF_IN_MANDTORY_TUPLE>(mandatoryTensors);
     auto& quantScaleOptional = std::get<INDEX_QUANT_SCALE_IN_OPTIONAL_TUPLE>(optionalTensors);
     auto& tensorQuantScaleOptional = std::get<INDEX_QUANT_SCALE_BAK_IN_OPTIONAL_TUPLE>(optionalTensors);
-    // 将int32的输入weight dtype修改为int4。同时ViewShape,ViewStrides也从int32修改为int4所对应的。
-    // 采用float32承载float4_e2m1数据，对于float32采用相同处理流程
-    if (weight->GetDataType() == DataType::DT_INT32 ||
-        (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
-         weight->GetDataType() == DataType::DT_FLOAT)) {
-        CHECK_RET(PackedWeightPreProcess(weight, tensorWeight, executor) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
-    } else if (Is4BitCompactWeightDtype(weight) && weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ_C0_16 &&
-               op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510) {
-        auto weightTemp = executor->CreateView(weight, weight->GetViewShape(), weight->GetViewOffset());
-        CHECK_RET(weightTemp != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        // NZ_C0_16 由非转置 preprocess 路径产生，无需像存量 NZ 分支一样按转置交换 OriginalShape；
-        // kernel 按 storage shape 访问内存，view strides 保持原样透传
-        weightTemp->SetViewStrides(weight->GetViewStrides());
-        weightTemp->SetStorageShape(weight->GetStorageShape());
-        weightTemp->SetOriginalShape(weight->GetViewShape());
-        weightTemp->SetStorageFormat(Format::FORMAT_FRACTAL_NZ);
-        tensorWeight = weightTemp;
-    } else if (weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
-               (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910B ||
-                GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910_93 ||
-                op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 ||
-                op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201)) {
-        // aclnn转Nz接口调用：
-        //     昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且带transpose时，weight originshape应该为(n, k)实际为(k,
-        //     n) 昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且不带transpose时，weight originshape应该为(k,
-        //     n)实际为(k, n)
-        // torch转Nz接口+aclCreateTensor调用：
-        //     昇腾910B AI处理器/昇腾910_93 AI处理器 weight为nz且带transpose时，weight originshape应该为(n,
-        //     k)实际为storageshape(k//32, n//16，16, 32) 昇腾910B AI处理器/昇腾910_93 AI处理器
-        //     weight为nz且不带transpose时，weight originshape应该为(k, n)实际为storageshape(n//32, k//16，16, 32)
-        auto weightTemp = executor->CreateView(weight, weight->GetViewShape(), weight->GetViewOffset());
-        CHECK_RET(weightTemp != nullptr, ACLNN_ERR_INNER_NULLPTR);
-        weightTemp->SetViewStrides(weight->GetViewStrides());
-        weightTemp->SetStorageShape(weight->GetStorageShape());
-        auto newOriginalShape = IsTransposeLastTwoDims(weight) ? SwapLastTwoDimValue(weight->GetViewShape()) :
-                                                                 weight->GetViewShape();
-        weightTemp->SetOriginalShape(newOriginalShape);
-        tensorWeight = weightTemp;
-        OP_LOGD("The correction of weight's Originalshape is completed.");
-    }
 
-    if (quantScaleOptional != nullptr && quantScaleOptional->GetDataType() == DataType::DT_INT64) {
-        bool ret = CastQuantScaleOptionalToUint64(quantScaleOptional, tensorQuantScaleOptional, executor);
-        CHECK_RET(ret, ACLNN_ERR_INNER_NULLPTR);
-    }
-
-    // microscaling场景，采用uint8承载float8_e8m0数据，此处需修正antiquantScale dtype
-    // weight为float32承载float4_e2m1或直接为float4_e2m1时均支持
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
-        (weight->GetDataType() == DataType::DT_FLOAT || weight->GetDataType() == DataType::DT_FLOAT4_E2M1) &&
-        antiquantScaleRef->GetDataType() == DataType::DT_UINT8) {
-        CHECK_RET(ModifyTensorDtype(antiquantScaleRef, nullptr, DataType::DT_FLOAT8_E8M0, executor) == ACLNN_SUCCESS,
-                  ACLNN_ERR_PARAM_INVALID);
-        OP_LOGD("The conversion of antiquantScale from uint8 to fp8 is completed.");
-    }
-
-    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_9201 &&
-        weight->GetDataType() == DataType::DT_INT8 && antiquantScaleRef->GetDataType() == DataType::DT_INT64) {
-        CHECK_RET(ModifyTensorDtype(antiquantScaleRef, nullptr, DataType::DT_UINT64, executor) == ACLNN_SUCCESS,
-                  ACLNN_ERR_PARAM_INVALID);
-        OP_LOGD("The conversion of antiquantScale from int64 to uint64 is completed.");
-    }
-
+    aclnnStatus res = PreProcessWeight(weight, tensorWeight, executor);
+    CHECK_RET(res == ACLNN_SUCCESS, res);
+    res = PreProcessQuantScale(quantScaleOptional, tensorQuantScaleOptional, executor);
+    CHECK_RET(res == ACLNN_SUCCESS, res);
+    res = PreProcessAntiquantScale(weight, antiquantScaleRef, executor);
+    CHECK_RET(res == ACLNN_SUCCESS, res);
     return ACLNN_SUCCESS;
 }
 

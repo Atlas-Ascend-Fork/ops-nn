@@ -152,6 +152,9 @@ protected:
     uint64_t GetSizeWithDataType(uint64_t shapeSize, ge::DataType dtype) const;
     void CalcTailBasicBlock();
     bool IsInValidWeighNzTailSplit(uint64_t splitCnt, bool isPreSplit) const;
+    bool IsTailSplitInM(bool isPreSplit) const;
+    bool IsA16S4PerChannelNd() const;
+    bool IsBiasFixpipeNTailInvalid(uint64_t splitCnt) const;
     uint32_t CalUsedCoreNum();
     uint32_t CalUsedCoreNum(uint32_t mTile, uint32_t nTile);
     void CalL1Tiling();

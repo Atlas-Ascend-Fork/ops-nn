@@ -712,38 +712,22 @@ void WeightQuantBatchMatmulV2TilingASWMix::CalcTailBasicBlock()
     }
 }
 
-bool WeightQuantBatchMatmulV2TilingASWMix::IsInValidWeighNzTailSplit(uint64_t splitCnt, bool isPreSplit) const
+bool WeightQuantBatchMatmulV2TilingASWMix::IsTailSplitInM(bool isPreSplit) const
 {
-    if (splitCnt == 0) {
-        return false;
-    }
-    if ((isPreSplit && adaptiveWin_.mTail >= adaptiveWin_.nTail) ||
-        (!isPreSplit && adaptiveWin_.mTail < adaptiveWin_.nTail)) {
-        // 当前正在切 M 方向，baseM 最小切到 16
-        if (ops::CeilDiv(adaptiveWin_.baseM, splitCnt) < CUBE_BLOCK) {
-            return true;
-        }
-        return false;
-    }
-    uint64_t tailNSplit = ops::CeilDiv(adaptiveWin_.nTail, splitCnt);
-    uint64_t baseNSplit = ops::CeilDiv(adaptiveWin_.baseN, splitCnt);
+    return (isPreSplit && adaptiveWin_.mTail >= adaptiveWin_.nTail) ||
+           (!isPreSplit && adaptiveWin_.mTail < adaptiveWin_.nTail);
+}
 
-    if (matmulInfoPtr_->bDtype == ge::DT_INT4 && matmulInfoPtr_->bFormat == ge::FORMAT_ND &&
-        (matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL ||
-         matmulInfoPtr_->antiQuantType == QuantType::PER_TENSOR)) {
-        // A16S4 weight-ND PerChannel/PerTensor 场景支持 N/K 非 C0 对齐，切分结果仅要求 2 对齐，baseN 最小切到 16
-        if (tailNSplit % 2 == 0 && baseNSplit % 2 == 0 && baseNSplit >= CUBE_BLOCK) {
-            return false;
-        } else {
-            return true;
-        }
-    }
-    // 对齐场景，要求 N 方向切分后仍保持对齐
-    uint64_t baseNAlignSize = matmulInfoPtr_->transB ? CUBE_BLOCK :
-                                                       GetShapeWithDataType(L1_ALIGN_SIZE, matmulInfoPtr_->bDtype);
-    if (tailNSplit % baseNAlignSize != 0 || baseNSplit % baseNAlignSize != 0) {
-        return true;
-    }
+bool WeightQuantBatchMatmulV2TilingASWMix::IsA16S4PerChannelNd() const
+{
+    // A16S4 weight-ND PerChannel/PerTensor 场景支持 N/K 非 C0 对齐，切分结果仅要求 2 对齐，baseN 最小切到 16
+    return matmulInfoPtr_->bDtype == ge::DT_INT4 && matmulInfoPtr_->bFormat == ge::FORMAT_ND &&
+           (matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL ||
+            matmulInfoPtr_->antiQuantType == QuantType::PER_TENSOR);
+}
+
+bool WeightQuantBatchMatmulV2TilingASWMix::IsBiasFixpipeNTailInvalid(uint64_t splitCnt) const
+{
     // 如果是perchannel并且含有bias，需要通过fixpipe搬运到ub，重切分之后的内轴需要32B对齐
     if ((matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL ||
          matmulInfoPtr_->antiQuantType == QuantType::PER_TENSOR) &&
@@ -756,8 +740,31 @@ bool WeightQuantBatchMatmulV2TilingASWMix::IsInValidWeighNzTailSplit(uint64_t sp
             return true;
         }
     }
-
     return false;
+}
+
+bool WeightQuantBatchMatmulV2TilingASWMix::IsInValidWeighNzTailSplit(uint64_t splitCnt, bool isPreSplit) const
+{
+    if (splitCnt == 0) {
+        return false;
+    }
+    if (IsTailSplitInM(isPreSplit)) {
+        // 当前正在切 M 方向，baseM 最小切到 16
+        return ops::CeilDiv(adaptiveWin_.baseM, splitCnt) < CUBE_BLOCK;
+    }
+    uint64_t tailNSplit = ops::CeilDiv(adaptiveWin_.nTail, splitCnt);
+    uint64_t baseNSplit = ops::CeilDiv(adaptiveWin_.baseN, splitCnt);
+
+    if (IsA16S4PerChannelNd()) {
+        return !(tailNSplit % 2 == 0 && baseNSplit % 2 == 0 && baseNSplit >= CUBE_BLOCK);
+    }
+    // 对齐场景，要求 N 方向切分后仍保持对齐
+    uint64_t baseNAlignSize = matmulInfoPtr_->transB ? CUBE_BLOCK :
+                                                       GetShapeWithDataType(L1_ALIGN_SIZE, matmulInfoPtr_->bDtype);
+    if (tailNSplit % baseNAlignSize != 0 || baseNSplit % baseNAlignSize != 0) {
+        return true;
+    }
+    return IsBiasFixpipeNTailInvalid(splitCnt);
 }
 
 uint32_t WeightQuantBatchMatmulV2TilingASWMix::CalUsedCoreNum()

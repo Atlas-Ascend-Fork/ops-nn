@@ -470,13 +470,9 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckInputShape(const gert::Storag
     return true;
 }
 
-bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::StorageShape* antiQuantScaleShape,
-                                                                  const gert::StorageShape* antiQuantOffsetShape)
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantScaleDim(size_t antiQuantScaleDimNum,
+                                                                     size_t maxAntiQuantScaleShapeLen)
 {
-    size_t antiQuantScaleDimNum = antiQuantScaleShape->GetStorageShape().GetDimNum();
-    isA16HiF4_ = inputParams_.bDtype == Ops::NN::DT_HIFLOAT4;
-    size_t antiQuantScaleShapeSize = static_cast<size_t>(antiQuantScaleShape->GetStorageShape().GetShapeSize());
-    const size_t maxAntiQuantScaleShapeLen = (isA16MxFp4_ || isA16HiF4_) ? MX_SCALE_SHAPE_LEN : MM_SHAPE_LEN_ND;
     if (antiQuantScaleDimNum > maxAntiQuantScaleShapeLen) {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
             inputParams_.opName, "antiquantScale", Ops::NN::FormatString("%zuD", antiQuantScaleDimNum).c_str(),
@@ -490,10 +486,12 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::St
                                      Ops::NN::FormatString("%zuD", antiQuantScaleDimNum).c_str(), "3D");
         return false;
     }
+    return true;
+}
 
-    isA16W4C016PerG_ = (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT4_E2M1) && isNZC016_ &&
-                       inputParams_.groupSize > 0;
-    bool isA16W8C016PerG = inputParams_.bDtype == ge::DT_INT8 && isNZC016_ && inputParams_.groupSize > 0;
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantOffsetNotProvided(
+    const gert::StorageShape* antiQuantOffsetShape)
+{
     if ((inputParams_.bDtype == ge::DT_FLOAT4_E2M1 && isNZC016_) ||
         (inputParams_.bFormat == ge::Format::FORMAT_FRACTAL_NZ && !isNZC016_) ||
         ((inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN || inputParams_.bDtype == ge::DT_HIFLOAT8) &&
@@ -503,136 +501,181 @@ bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::St
                                                               "antiquantOffset can not be provided"),
                         return false);
     }
+    return true;
+}
 
-    if (antiQuantScaleShapeSize != 1) {
-        if (antiQuantScaleDimNum == maxAntiQuantScaleShapeLen) {
-            uint64_t kNum = 1;
-            gert::Shape expectShape;
-            if (inputParams_.groupSize == 0) {
-                // PerChannel 量化
-                if (inputParams_.transB) {
-                    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
-                    expectShape.AppendDim(static_cast<int64_t>(kNum));
-                } else {
-                    expectShape.AppendDim(static_cast<int64_t>(kNum));
-                    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
-                }
-                inputParams_.antiQuantType = QuantType::PER_CHANNEL;
-            } else if (inputParams_.groupSize > 0) {
-                if (isA16MxFp4_) {
-                    // Mx 量化 MxFp4
-                    OP_TILING_CHECK(inputParams_.groupSize != MX_GROUP_SIZE,
-                                    OP_LOGE_FOR_INVALID_VALUE(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(), "32"),
-                                    return false);
-                    // mx scale是3维的：(n, ceildiv(k, 32 *2), 2)
-                    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
-                    expectShape.AppendDim(static_cast<int64_t>(
-                        ops::CeilDiv(inputParams_.kSize, MX_GROUP_SIZE * MX_SCALE_SHAPE_INNER_DIM_LEN)));
-                    expectShape.AppendDim(static_cast<int64_t>(MX_SCALE_SHAPE_INNER_DIM_LEN));
-                    inputParams_.antiQuantType = QuantType::MX;
-                } else if (isA16HiF4_) {
-                    // Mx 量化 HiF4
-                    OP_TILING_CHECK(inputParams_.groupSize != HIFLOAT4_GROUP_SIZE,
-                                    OP_LOGE_FOR_INVALID_VALUE(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(), "64"),
-                                    return false);
-                    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
-                    expectShape.AppendDim(static_cast<int64_t>(ops::CeilDiv(inputParams_.kSize, HIFLOAT4_GROUP_SIZE)));
-                    expectShape.AppendDim(static_cast<int64_t>(1));
-                    inputParams_.antiQuantType = QuantType::MX;
-                } else {
-                    // PerGroup 量化
-                    bool isA16W4PerG = (inputParams_.bDtype == ge::DT_INT4 ||
-                                        inputParams_.bDtype == ge::DT_FLOAT4_E2M1) &&
-                                       !isNZC016_;
-                    bool isA16W8PerG = (inputParams_.bDtype == ge::DT_INT8 ||
-                                        inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN) &&
-                                       !isNZC016_;
-                    OP_TILING_CHECK(
-                        isA16W4PerG && A16W4_GROUP_SIZE.find(inputParams_.groupSize) == A16W4_GROUP_SIZE.end(),
-                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(),
-                                                              "groupSize must be 64, 128 or 256"),
-                        return false);
-                    OP_TILING_CHECK(
-                        isA16W4C016PerG_ &&
-                            A16W4_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W4_GROUP_SIZE_GENERAL.end(),
-                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(),
-                                                              "groupSize must be 32, 64, 128 or 256"),
-                        return false);
-
-                    OP_TILING_CHECK(
-                        isA16W8PerG && A16W8_GROUP_SIZE.find(inputParams_.groupSize) == A16W8_GROUP_SIZE.end(),
-                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(),
-                                                              "groupSize must be 64 or 128"),
-                        return false);
-                    OP_TILING_CHECK(
-                        isA16W8C016PerG &&
-                            A16W8_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W8_GROUP_SIZE_GENERAL.end(),
-                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
-                                                              std::to_string(inputParams_.groupSize).c_str(),
-                                                              "groupSize must be 32, 64, 128 or 256"),
-                        return false);
-                    kNum = ops::CeilDiv(inputParams_.kSize, inputParams_.groupSize);
-                    expectShape.AppendDim(static_cast<int64_t>(kNum));
-                    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
-                    inputParams_.antiQuantType = QuantType::PER_GROUP;
-                }
-                OP_TILING_CHECK(
-                    !isA16MxFp4_ && !isA16W4C016PerG_ && !isA16W8C016PerG &&
-                        inputParams_.kSize % inputParams_.groupSize != 0,
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                        inputParams_.opName, "weight, groupSize",
-                        Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
-                                              static_cast<unsigned long long>(inputParams_.groupSize))
-                            .c_str(),
-                        "When the quantization mode is per-group, K must be divisible by groupSize"),
-                    return false);
-            }
-            OP_TILING_CHECK(expectShape != antiQuantScaleShape->GetStorageShape(),
-                            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                                inputParams_.opName, "antiquantScale",
-                                Ops::Base::ToString(antiQuantScaleShape->GetStorageShape())
-                                    .substr(1, Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).size() - 2)
-                                    .c_str(),
-                                Ops::NN::FormatString("the shape of antiquantScale must be %s",
-                                                      Ops::Base::ToString(expectShape).c_str())
-                                    .c_str()),
-                            return false);
-            if (antiQuantOffsetShape != nullptr) {
-                OP_TILING_CHECK(
-                    expectShape != antiQuantOffsetShape->GetStorageShape(),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                        inputParams_.opName, "antiquantOffset",
-                        Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape())
-                            .substr(1, Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape()).size() - 2)
-                            .c_str(),
-                        Ops::NN::FormatString("the shape of antiquantOffset must be %s",
-                                              Ops::Base::ToString(expectShape).c_str())
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantPerChannelSize(size_t antiQuantScaleShapeSize)
+{
+    // PerChannel 量化
+    OP_TILING_CHECK(antiQuantScaleShapeSize != inputParams_.nSize,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        inputParams_.opName, "antiquantScale", std::to_string(antiQuantScaleShapeSize).c_str(),
+                        Ops::NN::FormatString("When the quantization mode is per-channel, the element count of "
+                                              "antiquantScale must equal N (%llu)",
+                                              static_cast<unsigned long long>(inputParams_.nSize))
                             .c_str()),
                     return false);
-            }
+    inputParams_.antiQuantType = QuantType::PER_CHANNEL;
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildAntiQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum,
+                                                                        bool isA16W8C016PerG)
+{
+    if (inputParams_.groupSize == 0) {
+        // PerChannel 量化
+        if (inputParams_.transB) {
+            expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+            expectShape.AppendDim(static_cast<int64_t>(kNum));
         } else {
-            // PerChannel 量化
-            OP_TILING_CHECK(antiQuantScaleShapeSize != inputParams_.nSize,
-                            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
-                                inputParams_.opName, "antiquantScale", std::to_string(antiQuantScaleShapeSize).c_str(),
-                                Ops::NN::FormatString("When the quantization mode is per-channel, the element count of "
-                                                      "antiquantScale must equal N (%llu)",
-                                                      static_cast<unsigned long long>(inputParams_.nSize))
-                                    .c_str()),
-                            return false);
-            inputParams_.antiQuantType = QuantType::PER_CHANNEL;
+            expectShape.AppendDim(static_cast<int64_t>(kNum));
+            expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
         }
-    } else {
-        // PerTensor 量化
-        inputParams_.antiQuantType = QuantType::PER_TENSOR;
+        inputParams_.antiQuantType = QuantType::PER_CHANNEL;
+        return true;
+    }
+    return BuildPerGroupExpectShape(expectShape, kNum, isA16W8C016PerG);
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupExpectShape(gert::Shape& expectShape, uint64_t& kNum,
+                                                                       bool isA16W8C016PerG)
+{
+    if (isA16MxFp4_) {
+        // Mx 量化 MxFp4
+        OP_TILING_CHECK(inputParams_.groupSize != MX_GROUP_SIZE,
+                        OP_LOGE_FOR_INVALID_VALUE(inputParams_.opName, "groupSize",
+                                                  std::to_string(inputParams_.groupSize).c_str(), "32"),
+                        return false);
+        // mx scale是3维的：(n, ceildiv(k, 32 *2), 2)
+        expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+        expectShape.AppendDim(
+            static_cast<int64_t>(ops::CeilDiv(inputParams_.kSize, MX_GROUP_SIZE * MX_SCALE_SHAPE_INNER_DIM_LEN)));
+        expectShape.AppendDim(static_cast<int64_t>(MX_SCALE_SHAPE_INNER_DIM_LEN));
+        inputParams_.antiQuantType = QuantType::MX;
+    } else if (isA16HiF4_) {
+        // Mx 量化 HiF4
+        OP_TILING_CHECK(inputParams_.groupSize != HIFLOAT4_GROUP_SIZE,
+                        OP_LOGE_FOR_INVALID_VALUE(inputParams_.opName, "groupSize",
+                                                  std::to_string(inputParams_.groupSize).c_str(), "64"),
+                        return false);
+        expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+        expectShape.AppendDim(static_cast<int64_t>(ops::CeilDiv(inputParams_.kSize, HIFLOAT4_GROUP_SIZE)));
+        expectShape.AppendDim(static_cast<int64_t>(1));
+        inputParams_.antiQuantType = QuantType::MX;
+    } else if (!BuildPerGroupQuantExpectShape(expectShape, kNum, isA16W8C016PerG)) {
+        return false;
+    }
+    OP_TILING_CHECK(
+        !isA16MxFp4_ && !isA16W4C016PerG_ && !isA16W8C016PerG && inputParams_.kSize % inputParams_.groupSize != 0,
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            inputParams_.opName, "weight, groupSize",
+            Ops::NN::FormatString("%llu, %llu", static_cast<unsigned long long>(inputParams_.kSize),
+                                  static_cast<unsigned long long>(inputParams_.groupSize))
+                .c_str(),
+            "When the quantization mode is per-group, K must be divisible by groupSize"),
+        return false);
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum,
+                                                                            bool isA16W8C016PerG)
+{
+    // PerGroup 量化
+    bool isA16W4PerG = (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT4_E2M1) && !isNZC016_;
+    bool isA16W8PerG = (inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_FLOAT8_E4M3FN) &&
+                       !isNZC016_;
+    OP_TILING_CHECK(isA16W4PerG && A16W4_GROUP_SIZE.find(inputParams_.groupSize) == A16W4_GROUP_SIZE.end(),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                                          std::to_string(inputParams_.groupSize).c_str(),
+                                                          "groupSize must be 64, 128 or 256"),
+                    return false);
+    OP_TILING_CHECK(
+        isA16W4C016PerG_ && A16W4_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W4_GROUP_SIZE_GENERAL.end(),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                              std::to_string(inputParams_.groupSize).c_str(),
+                                              "groupSize must be 32, 64, 128 or 256"),
+        return false);
+
+    OP_TILING_CHECK(isA16W8PerG && A16W8_GROUP_SIZE.find(inputParams_.groupSize) == A16W8_GROUP_SIZE.end(),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                                          std::to_string(inputParams_.groupSize).c_str(),
+                                                          "groupSize must be 64 or 128"),
+                    return false);
+    OP_TILING_CHECK(
+        isA16W8C016PerG && A16W8_GROUP_SIZE_GENERAL.find(inputParams_.groupSize) == A16W8_GROUP_SIZE_GENERAL.end(),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "groupSize",
+                                              std::to_string(inputParams_.groupSize).c_str(),
+                                              "groupSize must be 32, 64, 128 or 256"),
+        return false);
+    kNum = ops::CeilDiv(inputParams_.kSize, inputParams_.groupSize);
+    expectShape.AppendDim(static_cast<int64_t>(kNum));
+    expectShape.AppendDim(static_cast<int64_t>(inputParams_.nSize));
+    inputParams_.antiQuantType = QuantType::PER_GROUP;
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantScaleAndOffsetShape(
+    const gert::Shape& expectShape, const gert::StorageShape* antiQuantScaleShape,
+    const gert::StorageShape* antiQuantOffsetShape)
+{
+    OP_TILING_CHECK(
+        expectShape != antiQuantScaleShape->GetStorageShape(),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            inputParams_.opName, "antiquantScale",
+            Ops::Base::ToString(antiQuantScaleShape->GetStorageShape())
+                .substr(1, Ops::Base::ToString(antiQuantScaleShape->GetStorageShape()).size() - 2)
+                .c_str(),
+            Ops::NN::FormatString("the shape of antiquantScale must be %s", Ops::Base::ToString(expectShape).c_str())
+                .c_str()),
+        return false);
+    if (antiQuantOffsetShape != nullptr) {
+        OP_TILING_CHECK(expectShape != antiQuantOffsetShape->GetStorageShape(),
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                            inputParams_.opName, "antiquantOffset",
+                            Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape())
+                                .substr(1, Ops::Base::ToString(antiQuantOffsetShape->GetStorageShape()).size() - 2)
+                                .c_str(),
+                            Ops::NN::FormatString("the shape of antiquantOffset must be %s",
+                                                  Ops::Base::ToString(expectShape).c_str())
+                                .c_str()),
+                        return false);
+    }
+    return true;
+}
+
+bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckAntiQuantShape(const gert::StorageShape* antiQuantScaleShape,
+                                                                  const gert::StorageShape* antiQuantOffsetShape)
+{
+    size_t antiQuantScaleDimNum = antiQuantScaleShape->GetStorageShape().GetDimNum();
+    isA16HiF4_ = inputParams_.bDtype == Ops::NN::DT_HIFLOAT4;
+    size_t antiQuantScaleShapeSize = static_cast<size_t>(antiQuantScaleShape->GetStorageShape().GetShapeSize());
+    const size_t maxAntiQuantScaleShapeLen = (isA16MxFp4_ || isA16HiF4_) ? MX_SCALE_SHAPE_LEN : MM_SHAPE_LEN_ND;
+    if (!CheckAntiQuantScaleDim(antiQuantScaleDimNum, maxAntiQuantScaleShapeLen)) {
+        return false;
     }
 
-    return true;
+    isA16W4C016PerG_ = (inputParams_.bDtype == ge::DT_INT4 || inputParams_.bDtype == ge::DT_FLOAT4_E2M1) && isNZC016_ &&
+                       inputParams_.groupSize > 0;
+    bool isA16W8C016PerG = inputParams_.bDtype == ge::DT_INT8 && isNZC016_ && inputParams_.groupSize > 0;
+    if (!CheckAntiQuantOffsetNotProvided(antiQuantOffsetShape)) {
+        return false;
+    }
+
+    if (antiQuantScaleShapeSize == 1) {
+        // PerTensor 量化
+        inputParams_.antiQuantType = QuantType::PER_TENSOR;
+        return true;
+    }
+    if (antiQuantScaleDimNum != maxAntiQuantScaleShapeLen) {
+        return CheckAntiQuantPerChannelSize(antiQuantScaleShapeSize);
+    }
+
+    uint64_t kNum = 1;
+    gert::Shape expectShape;
+    if (!BuildAntiQuantExpectShape(expectShape, kNum, isA16W8C016PerG)) {
+        return false;
+    }
+    return CheckAntiQuantScaleAndOffsetShape(expectShape, antiQuantScaleShape, antiQuantOffsetShape);
 }
 
 bool WeightQuantBatchMatmulV2CheckerFor920R1::CheckShapeAdvanced()
