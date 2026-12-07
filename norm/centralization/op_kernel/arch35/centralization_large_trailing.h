@@ -12,6 +12,7 @@
 #include "kernel_operator.h"
 #include "../../norm_common/reduce_common_regbase.h"
 #include "centralization_compensated_sum.h"
+#include "centralization_exact_sum.h"
 #include "centralization_tiling_data.h"
 
 namespace Centralization {
@@ -63,17 +64,21 @@ private:
     int64_t tileElements_ = kBaseTileElements;
     static constexpr int64_t kWorkspaceElements = 32 / sizeof(float);
     static constexpr uint16_t kMaxAccSlots = 16;
+    // In a partial record this flag marks an exact sum pair. In a mean record it marks original input units.
+    static constexpr uint32_t kExactFlagOffset = 2;
     static constexpr bool kUseCompensatedReduce = IsSameType<T, float>::value || IsSameType<T, half>::value;
 
     struct CompensatedSum {
         float sum;
         float correction;
+        bool exact = true;
     };
 
-    // 用 2 的幂缩小输入，在缩放后的单位下求均值并中心化，最后恢复输出尺度。
-    // 向上取整到 2 的幂后再增加一位，给有限输入的部分和留出余量。
+    // Power-of-two scaling leaves headroom for partial sums. The regular path centers in scaled units.
+    // Exact recovery produces a mean in original input units and centers the original input directly.
     float inputScale_ = 1.0f;
     float outputScale_ = 1.0f;
+    uint32_t scaleShift_ = 1;
 
     __aicore__ inline void InitScale()
     {
@@ -81,6 +86,7 @@ private:
         const uint64_t reduceCount = static_cast<uint64_t>(tiling_->reduceCount);
         while (power < reduceCount) {
             power <<= 1;
+            ++scaleShift_;
         }
         power <<= 1; // 1 bit headroom
         inputScale_ = 1.0f / static_cast<float>(power);
@@ -107,29 +113,88 @@ private:
 
     __aicore__ inline float Abs(float value) const { return value < 0.0f ? -value : value; }
 
-    __aicore__ inline void AddCompensated(CompensatedSum& acc, float value) const
+    template <bool CheckExact = false>
+    __aicore__ inline bool AddCompensated(CompensatedSum& acc, float value) const
     {
         const float next = acc.sum + value;
         if (!(Abs(next) <= 3.4028235e38f)) {
             acc.sum = next;
             acc.correction = 0.0f;
-            return;
+            return false;
         }
-        if (Abs(acc.sum) >= Abs(value)) {
-            acc.correction += (acc.sum - next) + value;
-        } else {
-            acc.correction += (value - next) + acc.sum;
-        }
+        const float residual = Abs(acc.sum) >= Abs(value) ? (acc.sum - next) + value : (value - next) + acc.sum;
+        const float oldCorrection = acc.correction;
+        acc.correction += residual;
         acc.sum = next;
+        if constexpr (CheckExact) {
+            // If rounding lost any bits, subtracting the larger operand cannot recover the smaller one.
+            volatile float rounded = acc.correction;
+            return rounded - oldCorrection == residual && rounded - residual == oldCorrection;
+        }
+        return true;
     }
 
     struct MeanHiLo {
         float hi;
         float lo;
+        bool raw = false;
     };
 
-    __aicore__ inline MeanHiLo FinalizeMeanHiLo(const CompensatedSum& acc, int64_t count) const
+    __aicore__ inline void MergeTile(CompensatedSum& destination, const CompensatedSum& source)
     {
+        constexpr bool check = IsSameType<T, float>::value;
+        const bool highExact = AddCompensated<check>(destination, source.sum);
+        const bool lowExact = AddCompensated<check>(destination, source.correction);
+        if constexpr (check) {
+            destination.exact = destination.exact && source.exact && highExact && lowExact;
+        }
+    }
+
+    __aicore__ inline void CollectExactRow(int64_t row, CentralizationExactSum& exact)
+    {
+        const int64_t count = tiling_->reduceCount;
+        const int64_t base = RowBase(row);
+        const int64_t cores = tiling_->rowParallel == 0 ? tiling_->coresPerRow : 1;
+        const int64_t chunks = (count - 1) / tileElements_ + 1;
+        for (int64_t core = 0; core < cores; ++core) {
+            if (tiling_->rowParallel == 0) {
+                LocalTensor<float> record = LoadWorkspaceTensor(row, core);
+                const bool complete = record.GetValue(kExactFlagOffset) != 0.0f;
+                if (complete) {
+                    exact.Add(record.GetValue(0), scaleShift_);
+                    exact.Add(record.GetValue(1), scaleShift_);
+                }
+                inQueue_.FreeTensor(record);
+                if (complete) {
+                    continue;
+                }
+            }
+            // Recover only the tiles of a core whose partial sum could not retain the full residual.
+            for (int64_t chunk = core; chunk < chunks; chunk += cores) {
+                const int64_t col = chunk * tileElements_;
+                const int64_t valid = Min(tileElements_, count - col);
+                const CompensatedSum tile = ReduceTileCompensated(base + col, valid);
+                if (tile.exact) {
+                    exact.Add(tile.sum, scaleShift_);
+                    exact.Add(tile.correction, scaleShift_);
+                    continue;
+                }
+                // A rounded tile pair cannot recover the lost bits even in an exact accumulator.
+                CopyInReduceTile(base + col, valid);
+                LocalTensor<T> raw = inQueue_.DeQue<T>();
+                SetFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                for (int64_t i = 0; i < valid; ++i) {
+                    exact.Add(static_cast<float>(raw.GetValue(i)));
+                }
+                inQueue_.FreeTensor(raw);
+            }
+        }
+    }
+
+    __aicore__ inline MeanHiLo FinalizeMeanHiLo(const CompensatedSum& acc, int64_t row)
+    {
+        const int64_t count = tiling_->reduceCount;
         const float n = static_cast<float>(count);
         MeanHiLo out;
         out.hi = (acc.sum + acc.correction) / n;
@@ -138,15 +203,29 @@ private:
             out.lo = 0.0f;
             return out;
         }
-        constexpr float kLowMeanLimit = 1.0e20f;
-        if (!(out.hi <= kLowMeanLimit && out.hi >= -kLowMeanLimit)) {
-            out.lo = 0.0f;
-            return out;
-        }
         const float r = MeanProductResidual(out.hi, n, acc.sum);
         // Recover the low part of the integer divisor after FP32 rounding.
         const float countLo = static_cast<float>(count - static_cast<int64_t>(n));
-        out.lo = ((r + acc.correction) - out.hi * countLo) / n;
+        const float remainder = (r + acc.correction) - out.hi * countLo;
+        out.lo = remainder / n;
+        if constexpr (IsSameType<T, float>::value) {
+            constexpr float kLargeMeanLimit = 1.0e20f;
+            // A nonzero remainder can lose significant bits during division in scaled coordinates.
+            // Recover the mean in input units before centering the row.
+            const bool subnormalLow = remainder != 0.0f && Abs(out.lo) < 0x1p-126f;
+            if (!acc.exact || Abs(out.hi) > kLargeMeanLimit || subnormalLow) {
+                CentralizationExactSum exact{};
+                if (acc.exact) {
+                    exact.Add(acc.sum, scaleShift_);
+                    exact.Add(acc.correction, scaleShift_);
+                } else {
+                    CollectExactRow(row, exact);
+                }
+                exact.Mean(count, out.hi, out.lo);
+                out.raw = true;
+                return out;
+            }
+        }
         return out;
     }
 
@@ -216,12 +295,20 @@ private:
         Muls(calc, calc, inputScale_, static_cast<uint32_t>(alignedElements));
         PipeBarrier<PIPE_V>();
         LocalTensor<float> sum = sumBuf_.Get<float>();
-        ReduceTileWithResidual(calc, sum, static_cast<uint32_t>(validElements));
+        if constexpr (IsSameType<T, float>::value) {
+            auto* source = (__local_mem__ float*)input.GetPhyAddr();
+            ReduceTileWithResidual<true>(calc, sum, static_cast<uint32_t>(validElements), source, outputScale_);
+        } else {
+            ReduceTileWithResidual(calc, sum, static_cast<uint32_t>(validElements));
+        }
         SetFlag<HardEvent::V_S>(eventVToS_);
         WaitFlag<HardEvent::V_S>(eventVToS_);
         const float high = sum.GetValue(0);
         const float low = Abs(high) <= 3.4028235e38f ? sum.GetValue(kWorkspaceElements) : 0.0f;
-        const CompensatedSum partial{high, low};
+        CompensatedSum partial{high, low};
+        if constexpr (IsSameType<T, float>::value) {
+            partial.exact = sum.GetValue(2 * kResidualOffset) == 0.0f;
+        }
         inQueue_.FreeTensor(input);
         return partial;
     }
@@ -270,18 +357,16 @@ private:
             const int64_t col = chunk * tileElements_;
             const int64_t validElements = Min(tileElements_, tiling_->reduceCount - col);
             const CompensatedSum tilePartial = ReduceTileCompensated(rowBase + col, validElements);
-            AddCompensated(slots[slot], tilePartial.sum);
-            AddCompensated(slots[slot], tilePartial.correction);
+            MergeTile(slots[slot], tilePartial);
             slot = static_cast<uint16_t>((slot + 1 == numSlots) ? 0 : (slot + 1));
         }
         for (uint16_t active = numSlots; active > 1; active = static_cast<uint16_t>(active / 2)) {
             const uint16_t half = static_cast<uint16_t>(active / 2);
             for (uint16_t g = 0; g < half; ++g) {
-                AddCompensated(slots[g], slots[g + half].sum);
-                AddCompensated(slots[g], slots[g + half].correction);
+                MergeTile(slots[g], slots[g + half]);
             }
         }
-        return FinalizeMeanHiLo(slots[0], tiling_->reduceCount);
+        return FinalizeMeanHiLo(slots[0], row);
     }
 
     __aicore__ inline void CopyInTile(int64_t offset, int64_t validElements)
@@ -291,7 +376,7 @@ private:
         inQueue_.EnQue(input);
     }
 
-    __aicore__ inline void ComputeTile(int64_t validElements, float meanHi, float meanLo)
+    __aicore__ inline void ComputeTile(int64_t validElements, float meanHi, float meanLo, bool raw = false)
     {
         const int64_t alignedElements = AlignToBlock(validElements);
         LocalTensor<T> input = inQueue_.DeQue<T>();
@@ -306,21 +391,22 @@ private:
             PipeBarrier<PIPE_V>();
         }
 
-        Muls(calc, calc, inputScale_, static_cast<uint32_t>(alignedElements));
-        PipeBarrier<PIPE_V>();
-
-        CenterScaledTile(calc, alignedElements, meanHi, meanLo);
+        if (!raw) {
+            Muls(calc, calc, inputScale_, static_cast<uint32_t>(alignedElements));
+            PipeBarrier<PIPE_V>();
+        }
+        CenterScaledTile(calc, alignedElements, meanHi, meanLo, raw);
         inQueue_.FreeTensor(input);
     }
 
     __aicore__ inline void CenterScaledTile(LocalTensor<float>& calc, int64_t alignedElements, float meanHi,
-                                            float meanLo)
+                                            float meanLo, bool raw = false)
     {
         if constexpr (IsSameType<T, float>::value) {
             using namespace AscendC::Reg;
             constexpr uint32_t lanes = NormCommon::V_LENGTH;
             const uint16_t blocks = static_cast<uint16_t>((alignedElements + lanes - 1) / lanes);
-            const float scale = outputScale_;
+            const float scale = raw ? 1.0f : outputScale_;
             const uint32_t count = static_cast<uint32_t>(alignedElements);
             __local_mem__ float* addr = (__local_mem__ float*)calc.GetPhyAddr();
             __VEC_SCOPE__
@@ -373,7 +459,7 @@ private:
         outQueue_.FreeTensor(output);
     }
 
-    __aicore__ inline void SubtractRowSingleCore(int64_t row, float meanHi, float meanLo)
+    __aicore__ inline void SubtractRowSingleCore(int64_t row, float meanHi, float meanLo, bool raw = false)
     {
         const int64_t chunkCount = (tiling_->reduceCount + tileElements_ - 1) / tileElements_;
         const int64_t rowBase = RowBase(row);
@@ -388,7 +474,7 @@ private:
                 const int64_t chunk = stage - 1;
                 const int64_t col = chunk * tileElements_;
                 const int64_t validElements = Min(tileElements_, tiling_->reduceCount - col);
-                ComputeTile(validElements, meanHi, meanLo);
+                ComputeTile(validElements, meanHi, meanLo, raw);
             }
             if (stage >= 2 && (stage - 2) < chunkCount) {
                 const int64_t chunk = stage - 2;
@@ -413,7 +499,7 @@ private:
         return partial;
     }
 
-    __aicore__ inline CompensatedSum PartialReduceRowCompensated(int64_t row, uint32_t localCore, uint32_t coresPerRow)
+    __aicore__ inline void StorePartialRowCompensated(int64_t row, uint32_t localCore, uint32_t coresPerRow)
     {
         const int64_t chunkCount = (tiling_->reduceCount + tileElements_ - 1) / tileElements_;
         const int64_t rowBase = RowBase(row);
@@ -423,10 +509,9 @@ private:
             const int64_t col = chunk * tileElements_;
             const int64_t validElements = Min(tileElements_, tiling_->reduceCount - col);
             const CompensatedSum tilePartial = ReduceTileCompensated(rowBase + col, validElements);
-            AddCompensated(partial, tilePartial.sum);
-            AddCompensated(partial, tilePartial.correction);
+            MergeTile(partial, tilePartial);
         }
-        return partial;
+        StoreWorkspaceCompensated(row, localCore, partial, partial.exact);
     }
 
     __aicore__ inline void StoreWorkspaceValue(int64_t row, int64_t slot, float value)
@@ -446,7 +531,8 @@ private:
         outQueue_.FreeTensor(output);
     }
 
-    __aicore__ inline void StoreWorkspaceCompensated(int64_t row, int64_t slot, CompensatedSum value)
+    __aicore__ inline void StoreWorkspaceCompensated(int64_t row, int64_t slot, CompensatedSum value,
+                                                     bool complete = false)
     {
         LocalTensor<float> output = outQueue_.AllocTensor<float>();
         Duplicate(output, static_cast<float>(0.0f), static_cast<int32_t>(kWorkspaceElements));
@@ -454,6 +540,9 @@ private:
         WaitFlag<HardEvent::V_S>(eventVToS_);
         output.SetValue(0, value.sum);
         output.SetValue(1, value.correction);
+        if constexpr (IsSameType<T, float>::value) {
+            output.SetValue(kExactFlagOffset, complete ? 1.0f : 0.0f);
+        }
         outQueue_.EnQue(output);
         output = outQueue_.DeQue<float>();
         SetFlag<HardEvent::S_MTE3>(eventSToMte3_);
@@ -475,23 +564,17 @@ private:
         return input;
     }
 
-    __aicore__ inline CompensatedSum LoadWorkspaceCompensated(int64_t row, int64_t slot)
-    {
-        LocalTensor<float> input = LoadWorkspaceTensor(row, slot);
-        const CompensatedSum value{input.GetValue(0), input.GetValue(1)};
-        inQueue_.FreeTensor(input);
-        return value;
-    }
-
     __aicore__ inline void StoreWorkspaceMean(int64_t row, MeanHiLo mean)
     {
-        StoreWorkspaceCompensated(row, 0, CompensatedSum{mean.hi, mean.lo});
+        StoreWorkspaceCompensated(row, 0, CompensatedSum{mean.hi, mean.lo}, mean.raw);
     }
 
     __aicore__ inline MeanHiLo LoadWorkspaceMean(int64_t row)
     {
-        const CompensatedSum value = LoadWorkspaceCompensated(row, 0);
-        return MeanHiLo{value.sum, value.correction};
+        LocalTensor<float> record = LoadWorkspaceTensor(row, 0);
+        const MeanHiLo mean{record.GetValue(0), record.GetValue(1), record.GetValue(kExactFlagOffset) != 0.0f};
+        inQueue_.FreeTensor(record);
+        return mean;
     }
 
     __aicore__ inline void FinalizeMeanRow(int64_t row)
@@ -524,11 +607,13 @@ private:
             SetFlag<HardEvent::MTE2_S>(eventMte2ToS_);
             WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
             for (int64_t i = 0; i < count; ++i) {
-                AddCompensated(partial, values.GetValue(i * kWorkspaceElements));
-                AddCompensated(partial, values.GetValue(i * kWorkspaceElements + 1));
+                const int64_t offset = i * kWorkspaceElements;
+                const CompensatedSum core{values.GetValue(offset), values.GetValue(offset + 1),
+                                          values.GetValue(offset + kExactFlagOffset) != 0.0f};
+                MergeTile(partial, core);
             }
         }
-        StoreWorkspaceMean(row, FinalizeMeanHiLo(partial, tiling_->reduceCount));
+        StoreWorkspaceMean(row, FinalizeMeanHiLo(partial, row));
     }
 
     __aicore__ inline void ProcessRowParallel(uint32_t core, uint32_t cores)
@@ -539,15 +624,20 @@ private:
                     const int64_t count = tiling_->reduceCount;
                     const int64_t offset = RowBase(row);
                     const CompensatedSum partial = ReduceTileCompensated(offset, count);
-                    const MeanHiLo mean = FinalizeMeanHiLo(partial, count);
-                    // The residual reduction leaves the scaled input in calcBuf_ for the output pass.
-                    LocalTensor<float> calc = calcBuf_.Get<float>();
-                    CenterScaledTile(calc, AlignToBlock(count), mean.hi, mean.lo);
+                    const MeanHiLo mean = FinalizeMeanHiLo(partial, row);
+                    if (mean.raw) {
+                        CopyInTile(offset, count);
+                        ComputeTile(count, mean.hi, mean.lo, true);
+                    } else {
+                        // The residual reduction leaves the scaled input ready for the output pass.
+                        LocalTensor<float> calc = calcBuf_.Get<float>();
+                        CenterScaledTile(calc, AlignToBlock(count), mean.hi, mean.lo);
+                    }
                     CopyOutTile(offset, count);
                     continue;
                 }
                 const MeanHiLo mean = ReduceRowSingleCoreCompensated(row);
-                SubtractRowSingleCore(row, mean.hi, mean.lo);
+                SubtractRowSingleCore(row, mean.hi, mean.lo, mean.raw);
             } else {
                 const float mean = ReduceRowSingleCore(row);
                 SubtractRowSingleCore(row, mean, 0.0f);
@@ -564,10 +654,7 @@ private:
         if constexpr (kUseCompensatedReduce) {
             for (int64_t task = static_cast<int64_t>(core); task < taskCount; task += nCores) {
                 const uint32_t localCore = static_cast<uint32_t>(task % static_cast<int64_t>(coresPerRow));
-                const CompensatedSum partial = PartialReduceRowCompensated(task / static_cast<int64_t>(coresPerRow),
-                                                                           localCore, coresPerRow);
-                StoreWorkspaceCompensated(task / static_cast<int64_t>(coresPerRow), static_cast<int64_t>(localCore),
-                                          partial);
+                StorePartialRowCompensated(task / static_cast<int64_t>(coresPerRow), localCore, coresPerRow);
             }
             SyncAll();
             for (int64_t task = static_cast<int64_t>(core); task < taskCount; task += nCores) {
@@ -625,7 +712,7 @@ private:
                 const int64_t chunk = static_cast<int64_t>(localCore) + localTile * static_cast<int64_t>(coresPerRow);
                 const int64_t col = chunk * tileElements_;
                 const int64_t validElements = Min(tileElements_, tiling_->reduceCount - col);
-                ComputeTile(validElements, mean.hi, mean.lo);
+                ComputeTile(validElements, mean.hi, mean.lo, mean.raw);
             }
             if (stage >= 2 && (stage - 2) < tileCount) {
                 const int64_t localTile = stage - 2;

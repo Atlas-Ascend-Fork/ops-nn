@@ -18,7 +18,8 @@ namespace Centralization {
 // 277 bits. Eleven 32-bit words also cover an INT64_MAX reduction count and the sign.
 class CentralizationExactSum {
 public:
-    __aicore__ inline void Add(float value)
+    // A partial accumulated after power-of-two scaling can be restored without overflowing FP32.
+    __aicore__ inline void Add(float value, uint32_t extraShift = 0)
     {
         uint32_t bits;
         __builtin_memcpy(&bits, &value, sizeof(bits));
@@ -27,31 +28,41 @@ public:
             nonFinite_ += value;
             return;
         }
-        AddFinite(bits, 0);
+        AddFinite(bits, extraShift);
     }
 
-    __aicore__ inline void Mean(int64_t count, float& high, float& low)
+    // For finite inputs, low holds the rounded residual (sum - count * high) divided by count.
+    // In sum units, report whether FP32 retains the entire residual used by the output pass.
+    __aicore__ inline bool Mean(int64_t count, float& high, float& low, bool keepRemainder = false)
     {
         if (nonFinite_ != 0.0f) {
             high = nonFinite_;
             low = 0.0f;
-            return;
+            return true;
         }
         const uint64_t divisor = static_cast<uint64_t>(count);
         const uint32_t highBits = RoundedQuotient(divisor);
         high = FromBits(highBits);
-        low = 0.0f;
-        if ((highBits & ~kSign) == 0) {
-            return;
+        CentralizationExactSum residual = *this;
+        residual.AddMultiple(highBits ^ kSign, divisor);
+        bool exact = true;
+        low = FromBits(residual.RoundedQuotient(keepRemainder ? 1 : divisor, keepRemainder ? &exact : nullptr));
+        return exact;
+    }
+
+    // Round (count * value - sum) / count once when storing the residual lost significant bits.
+    __aicore__ inline float Center(float value, int64_t count) const
+    {
+        if (nonFinite_ != 0.0f) {
+            return value - nonFinite_;
         }
-        // Subtract high * count in the same integer units before rounding the residual.
-        uint64_t multiplier = divisor;
-        for (uint32_t shift = 0; multiplier != 0; ++shift, multiplier >>= 1) {
-            if (multiplier & 1U) {
-                AddFinite(highBits ^ kSign, shift);
-            }
-        }
-        low = FromBits(RoundedQuotient(divisor));
+        uint32_t bits;
+        __builtin_memcpy(&bits, &value, sizeof(bits));
+        const uint64_t divisor = static_cast<uint64_t>(count);
+        CentralizationExactSum numerator = *this;
+        numerator.Negate();
+        numerator.AddMultiple(bits, divisor);
+        return FromBits(numerator.RoundedQuotient(divisor));
     }
 
 private:
@@ -83,6 +94,15 @@ private:
         }
     }
 
+    __aicore__ inline void AddMultiple(uint32_t bits, uint64_t count)
+    {
+        for (uint32_t shift = 0; count != 0; ++shift, count >>= 1) {
+            if ((count & 1U) != 0) {
+                AddFinite(bits, shift);
+            }
+        }
+    }
+
     __aicore__ inline void Negate()
     {
         uint64_t carry = 1;
@@ -93,7 +113,7 @@ private:
         }
     }
 
-    __aicore__ inline uint32_t RoundedQuotient(uint64_t divisor)
+    __aicore__ inline uint32_t RoundedQuotient(uint64_t divisor, bool* exact = nullptr)
     {
         const bool negative = (words_[kWords - 1] & kSign) != 0;
         if (negative) {
@@ -129,7 +149,12 @@ private:
                                               guard && (sticky || remainder != 0 || odd);
         // In subnormal units the last retained bit is 2^discarded. Adding the hidden bit
         // already present in mantissa produces the biased exponent for normal results.
-        return (negative ? kSign : 0U) | ((discarded << kFractionBits) + mantissa + static_cast<uint32_t>(roundUp));
+        constexpr uint32_t infinity = 0x7f800000U;
+        const uint32_t magnitude = (discarded << kFractionBits) + mantissa + static_cast<uint32_t>(roundUp);
+        if (exact != nullptr) {
+            *exact = !guard && !sticky && remainder == 0 && magnitude < infinity;
+        }
+        return (negative ? kSign : 0U) | (magnitude < infinity ? magnitude : infinity);
     }
 
     uint32_t words_[kWords]{};

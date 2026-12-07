@@ -100,14 +100,46 @@ __aicore__ inline void ProcessSmallWholeBlockBatchTask(int64_t outerStart, int64
     for (int64_t outer = 0; outer < outerCount; ++outer) {
         const int64_t outerBase = outer * blockElements;
         for (int64_t inner = 0; inner < innerCount; ++inner) {
+            constexpr bool fp32 = IsSameType<T, float>::value;
             LargeCompensatedSum sum{0.0f, 0.0f};
             for (int64_t r = 0; r < reduceCount; ++r) {
-                AddLargeCompensated(sum, static_cast<float>(input.GetValue(outerBase + r * innerCount + inner)));
+                AddLargeCompensated<fp32>(sum, static_cast<float>(input.GetValue(outerBase + r * innerCount + inner)));
             }
-            const MeanHiLo mean = FinalizeMeanHiLo(sum, reduceCount);
+            float divisionTail = 0.0f;
+            MeanHiLo mean = FinalizeMeanHiLo(sum, reduceCount, fp32 ? &divisionTail : nullptr);
+            if constexpr (IsSameType<T, float>::value) {
+                if (!IsFinitePair(mean.hi, mean.lo) ||
+                    CanCrossOverflowMidpoint(mean.hi, mean.lo != 0.0f || divisionTail != 0.0f)) {
+                    CentralizationExactSum exact{};
+                    for (int64_t r = 0; r < reduceCount; ++r) {
+                        exact.Add(input.GetValue(outerBase + r * innerCount + inner));
+                    }
+                    float remainder;
+                    const bool inexact = !exact.Mean(reduceCount, mean.hi, remainder, true);
+                    const float n = static_cast<float>(reduceCount);
+                    mean.lo = remainder / n;
+                    divisionTail = MeanProductResidual(mean.lo, n, remainder);
+                    if (inexact || CanCrossOverflowMidpoint(mean.hi, remainder != 0.0f)) {
+                        for (int64_t r = 0; r < reduceCount; ++r) {
+                            const int64_t index = outerBase + r * innerCount + inner;
+                            const float value = input.GetValue(index);
+                            const float centered = inexact || AtOverflowEdge(value - mean.hi) ?
+                                                       exact.Center(value, reduceCount) :
+                                                       CenterScalarColumn(value, mean, divisionTail, n);
+                            output.SetValue(index, centered);
+                        }
+                        continue;
+                    }
+                }
+            }
             for (int64_t r = 0; r < reduceCount; ++r) {
                 const float value = static_cast<float>(input.GetValue(outerBase + r * innerCount + inner));
-                output.SetValue(outerBase + r * innerCount + inner, static_cast<T>((value - mean.hi) - mean.lo));
+                if constexpr (fp32) {
+                    output.SetValue(outerBase + r * innerCount + inner,
+                                    CenterScalarColumn(value, mean, divisionTail, static_cast<float>(reduceCount)));
+                } else {
+                    output.SetValue(outerBase + r * innerCount + inner, static_cast<T>((value - mean.hi) - mean.lo));
+                }
             }
         }
     }
@@ -268,7 +300,7 @@ __aicore__ inline void AccumulateRowsTile(LocalTensor<T>& input, LocalTensor<flo
             Abs(absSum, tReg, preg);
             Compares<float, CMPMODE::LE>(fin, absSum, 3.4028235e38f, preg);
             Select(addReg, addReg, zeroReg, fin);
-            Add(corrReg, corrReg, addReg, preg);
+            AddColumnCorrection<IsSameType<T, float>::value>(tReg, corrReg, addReg, preg);
             sumReg = tReg;
         }
         if constexpr (Renormalize) {
@@ -281,14 +313,16 @@ __aicore__ inline void AccumulateRowsTile(LocalTensor<T>& input, LocalTensor<flo
 }
 
 // colOffset 同上：宽 tile 中心化按 64-lane 列块轮转
-__aicore__ inline void CentralizeRowsSmallInnerHiLo(LocalTensor<T>& input, LocalTensor<T>& output,
-                                                    LocalTensor<float>& mean, int64_t meanOffset, int64_t meanLowOffset,
-                                                    int64_t validRows, int64_t innerCount, int64_t rowStride,
-                                                    int64_t colOffset = 0)
+template <bool KeepRemainder, bool MaskedLoad = false>
+__aicore__ inline void CenterColumnBlock(LocalTensor<T>& input, LocalTensor<T>& output, LocalTensor<float>& mean,
+                                         int64_t meanOffset, int64_t meanLowOffset, int64_t validRows,
+                                         int64_t innerCount, int64_t rowStride, int64_t colOffset)
 {
     __local_mem__ T* inputAddr = (__local_mem__ T*)input.GetPhyAddr();
     __local_mem__ T* outputAddr = (__local_mem__ T*)output.GetPhyAddr();
     __local_mem__ float* meanAddr = (__local_mem__ float*)mean.GetPhyAddr();
+    const float count = static_cast<float>(tiling_->reduceCount);
+    const float inverseCount = 1.0f / count;
     __VEC_SCOPE__
     {
         RegTensor<float> xReg;
@@ -298,15 +332,56 @@ __aicore__ inline void CentralizeRowsSmallInnerHiLo(LocalTensor<T>& input, Local
         uint32_t activeCount = static_cast<uint32_t>(innerCount);
         const uint16_t rowLoops = static_cast<uint16_t>(validRows);
         MaskReg preg = activeCount == V_LENGTH ? pregFull : UpdateMask<float>(activeCount);
-        LoadRegForDtype<float>(meanAddr, hiReg, preg, static_cast<uint32_t>(meanOffset));
-        LoadRegForDtype<float>(meanAddr, loReg, preg, static_cast<uint32_t>(meanLowOffset));
+        RegTensor<uint32_t> lanes;
+        if constexpr (MaskedLoad) {
+            // Recovery packs a row into one 32-byte block, including the last row of a full UB.
+            AscendC::Reg::Arange(reinterpret_cast<RegTensor<int32_t>&>(lanes), 0);
+            AscendC::Reg::Gather(hiReg, meanAddr + meanOffset, lanes, preg);
+            AscendC::Reg::Gather(loReg, meanAddr + meanLowOffset, lanes, preg);
+        } else {
+            LoadRegForDtype<float>(meanAddr, hiReg, preg, static_cast<uint32_t>(meanOffset));
+            LoadRegForDtype<float>(meanAddr, loReg, preg, static_cast<uint32_t>(meanLowOffset));
+        }
+        RegTensor<float> nReg;
+        RegTensor<float> remainder;
+        if constexpr (KeepRemainder) {
+            RegTensor<float> inverse;
+            RegTensor<float> quotient;
+            Duplicate(nReg, count, preg);
+            Duplicate(inverse, inverseCount, preg);
+            DivideColumnRemainder(quotient, remainder, loReg, nReg, inverse, preg);
+            Muls(loReg, quotient, -1.0f, preg);
+        }
         Muls(hiReg, hiReg, -1.0f, preg);
         for (uint16_t r = 0; r < rowLoops; ++r) {
             const uint32_t rowOffset = static_cast<uint32_t>(colOffset + r * rowStride);
-            LoadRegForDtype<T>(inputAddr, xReg, preg, rowOffset);
-            SubtractMeanWithResidual(xReg, hiReg, loReg, preg);
+            if constexpr (MaskedLoad) {
+                AscendC::Reg::Gather(xReg, inputAddr + rowOffset, lanes, preg);
+            } else {
+                LoadRegForDtype<T>(inputAddr, xReg, preg, rowOffset);
+            }
+            if constexpr (KeepRemainder) {
+                SubtractMeanWithRemainder(xReg, hiReg, loReg, remainder, nReg, preg);
+            } else {
+                SubtractMeanWithResidual(xReg, hiReg, loReg, preg);
+            }
             StoreRegForDtype<T>(outputAddr, xReg, preg, rowOffset);
         }
+    }
+}
+
+template <bool MaskedLoad = false>
+__aicore__ inline void CentralizeRowsSmallInnerHiLo(LocalTensor<T>& input, LocalTensor<T>& output,
+                                                    LocalTensor<float>& mean, int64_t meanOffset, int64_t meanLowOffset,
+                                                    int64_t validRows, int64_t innerCount, int64_t rowStride,
+                                                    int64_t colOffset = 0, bool keepRemainder = false)
+{
+    if (keepRemainder) {
+        CenterColumnBlock<true, MaskedLoad>(input, output, mean, meanOffset, meanLowOffset, validRows, innerCount,
+                                            rowStride, colOffset);
+    } else {
+        CenterColumnBlock<false, MaskedLoad>(input, output, mean, meanOffset, meanLowOffset, validRows, innerCount,
+                                             rowStride, colOffset);
     }
 }
 
@@ -331,7 +406,10 @@ __aicore__ inline void ProcessLargeContiguousSmallInnerTask(int64_t outer)
         inQueue_.FreeTensor(input);
     }
 
-    FinalizeMeanHiLoAt(sum, 0, corrOffset, innerCount);
+    if (FinalizeColumnMeans(sum, 0, corrOffset, innerCount)) {
+        CenterRecoveredColumns(sum, 0, corrOffset, innerCount, planeBase, innerCount);
+        return;
+    }
     PipeBarrier<PIPE_V>();
 
     for (int64_t reduceOffset = 0; reduceOffset < tiling_->reduceCount; reduceOffset += reduceTile) {
@@ -340,7 +418,8 @@ __aicore__ inline void ProcessLargeContiguousSmallInnerTask(int64_t outer)
         CopyInRowsPadded(gmOffset, validRows, innerCount, rowStride);
         LocalTensor<T> input = inQueue_.DeQue<T>();
         LocalTensor<T> output = outQueue_.AllocTensor<T>();
-        CentralizeRowsSmallInnerHiLo(input, output, sum, 0, corrOffset, validRows, innerCount, rowStride);
+        CentralizeRowsSmallInnerHiLo(input, output, sum, 0, corrOffset, validRows, innerCount, rowStride, 0,
+                                     UseColumnRemainder());
         PipeBarrier<PIPE_V>();
         outQueue_.EnQue(output);
         inQueue_.FreeTensor(input);
@@ -382,17 +461,18 @@ __aicore__ inline void AccumulateContiguousRows(LocalTensor<T>& input, LocalTens
 // 行批中心化：窄列寄存器驻留（复用 lcsi 实现），宽列按 64-lane 列块轮转。
 __aicore__ inline void CentralizeContiguousRows(LocalTensor<T>& input, LocalTensor<T>& output, LocalTensor<float>& mean,
                                                 int64_t meanOffset, int64_t meanLowOffset, int64_t rows,
-                                                int64_t validElements, int64_t rowStride)
+                                                int64_t validElements, int64_t rowStride, bool keepRemainder = false)
 {
     if (validElements <= V_LENGTH) {
-        CentralizeRowsSmallInnerHiLo(input, output, mean, meanOffset, meanLowOffset, rows, validElements, rowStride);
+        CentralizeRowsSmallInnerHiLo(input, output, mean, meanOffset, meanLowOffset, rows, validElements, rowStride, 0,
+                                     keepRemainder);
         return;
     }
     const int64_t colChunks = (validElements + V_LENGTH - 1) / V_LENGTH;
     for (int64_t cc = 0; cc < colChunks; ++cc) {
         const int64_t chunkValid = Min(V_LENGTH, validElements - cc * V_LENGTH);
         CentralizeRowsSmallInnerHiLo(input, output, mean, meanOffset + cc * V_LENGTH, meanLowOffset + cc * V_LENGTH,
-                                     rows, chunkValid, rowStride, cc * V_LENGTH);
+                                     rows, chunkValid, rowStride, cc * V_LENGTH, keepRemainder);
     }
 }
 
@@ -436,10 +516,15 @@ __aicore__ inline void ProcessContiguousTask(int64_t outer, int64_t innerOffset,
             AccumulateContiguousRows(input, sum, numSlots, sumStride, corrBase, rows, validElements, rowStride, slot);
             PipeBarrier<PIPE_V>();
             if (batches == 1) {
-                FinalizeMeanHiLoAt(sum, 0, corrBase, validElements);
+                if (FinalizeColumnMeans(sum, 0, corrBase, validElements)) {
+                    inQueue_.FreeTensor(input);
+                    CenterRecoveredColumns(sum, 0, corrBase, validElements, base, innerCount);
+                    return;
+                }
                 PipeBarrier<PIPE_V>();
                 LocalTensor<T> output = outQueue_.AllocTensor<T>();
-                CentralizeContiguousRows(input, output, sum, 0, corrBase, rows, validElements, rowStride);
+                CentralizeContiguousRows(input, output, sum, 0, corrBase, rows, validElements, rowStride,
+                                         UseColumnRemainder());
                 PipeBarrier<PIPE_V>();
                 outQueue_.EnQue(output);
                 inQueue_.FreeTensor(input);
@@ -458,7 +543,10 @@ __aicore__ inline void ProcessContiguousTask(int64_t outer, int64_t innerOffset,
 
     FoldAccumulatorSlotsNeumaier(sum, numSlots, sumStride, corrBase, validElements);
     PipeBarrier<PIPE_V>();
-    FinalizeMeanHiLoAt(sum, 0, corrBase, validElements);
+    if (FinalizeColumnMeans(sum, 0, corrBase, validElements)) {
+        CenterRecoveredColumns(sum, 0, corrBase, validElements, base, innerCount);
+        return;
+    }
     PipeBarrier<PIPE_V>();
 
     for (int64_t reduceOffset = 0; reduceOffset < tiling_->reduceCount; reduceOffset += rowsPerBatch) {
@@ -472,7 +560,10 @@ __aicore__ inline void ProcessContiguousTask(int64_t outer, int64_t innerOffset,
         LocalTensor<T> input = inQueue_.DeQue<T>();
         LocalTensor<T> output = outQueue_.AllocTensor<T>();
         if (batchRows) {
-            CentralizeContiguousRows(input, output, sum, 0, corrBase, rows, validElements, rowStride);
+            CentralizeContiguousRows(input, output, sum, 0, corrBase, rows, validElements, rowStride,
+                                     UseColumnRemainder());
+        } else if (UseColumnRemainder()) {
+            CentralizeContiguousRows(input, output, sum, 0, corrBase, 1, validElements, rowStride, true);
         } else {
             CentralizeContiguousHiLoAt(input, output, sum, 0, corrBase, validElements);
         }

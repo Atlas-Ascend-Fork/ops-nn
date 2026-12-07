@@ -41,8 +41,7 @@ __aicore__ inline void AccumulateIrregularVectorTile(int64_t keepBase, int64_t k
     // Vector tiles keep the last reduction dimension in the coordinate decoder. Each segment starts at row zero.
     int64_t currentReduceOffset = IrregularReduceOuterOffset(segBegin * lastDim, reduceCoords);
     for (int64_t r = segBegin; r < segmentEnd; ++r) {
-        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->reduceSegmentOffsets[r] :
-                                                                          currentReduceOffset;
+        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->segmentData[r] : currentReduceOffset;
         for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
             const int64_t sumOffset = keepLocal * sumStride;
             const int64_t corrOffset = corrBase + keepLocal * sumStride;
@@ -72,15 +71,6 @@ __aicore__ inline void AccumulateIrregularVectorTile(int64_t keepBase, int64_t k
     }
 }
 
-__aicore__ inline void FinalizeIrregularVectorSums(LocalTensor<float>& sum, int64_t validKeepElements,
-                                                   int64_t sumStride, int64_t corrBase, int64_t validElements)
-{
-    for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
-        const int64_t sumOffset = keepLocal * sumStride;
-        FinalizeMeanHiLoAt(sum, sumOffset, corrBase + sumOffset, validElements);
-    }
-}
-
 __aicore__ inline void WriteIrregularVectorTile(int64_t keepBase, int64_t keepStride, int64_t innerOffset,
                                                 int64_t validKeepElements, int64_t sumStride, int64_t corrBase,
                                                 int64_t validElements, LocalTensor<float>& sum, int64_t segBegin = 0,
@@ -97,8 +87,7 @@ __aicore__ inline void WriteIrregularVectorTile(int64_t keepBase, int64_t keepSt
     int64_t reduceCoordsSecond[8] = {};
     int64_t currentReduceOffset = IrregularReduceOuterOffset(segBegin * lastDim, reduceCoordsSecond);
     for (int64_t r = segBegin; r < segmentEnd; ++r) {
-        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->reduceSegmentOffsets[r] :
-                                                                          currentReduceOffset;
+        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->segmentData[r] : currentReduceOffset;
         for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
             const int64_t meanOffset = keepLocal * sumStride;
             const int64_t meanLowOffset = corrBase + keepLocal * sumStride;
@@ -108,19 +97,8 @@ __aicore__ inline void WriteIrregularVectorTile(int64_t keepBase, int64_t keepSt
                 CopyInRowsPadded(offset + rowOff * innerCount, rows, validElements, rowStride, innerCount);
                 LocalTensor<T> input = inQueue_.DeQue<T>();
                 LocalTensor<T> output = outQueue_.AllocTensor<T>();
-                if (validElements <= V_LENGTH) {
-                    CentralizeRowsSmallInnerHiLo(input, output, sum, meanOffset, meanLowOffset, rows, validElements,
-                                                 rowStride);
-                } else {
-                    // 宽 tile：64-lane 列块轮转寄存器驻留
-                    const int64_t colChunks = (validElements + V_LENGTH - 1) / V_LENGTH;
-                    for (int64_t cc = 0; cc < colChunks; ++cc) {
-                        const int64_t chunkValid = Min(V_LENGTH, validElements - cc * V_LENGTH);
-                        CentralizeRowsSmallInnerHiLo(input, output, sum, meanOffset + cc * V_LENGTH,
-                                                     meanLowOffset + cc * V_LENGTH, rows, chunkValid, rowStride,
-                                                     cc * V_LENGTH);
-                    }
-                }
+                CentralizeContiguousRows(input, output, sum, meanOffset, meanLowOffset, rows, validElements, rowStride,
+                                         UseColumnRemainder());
                 PipeBarrier<PIPE_V>();
                 outQueue_.EnQue(output);
                 inQueue_.FreeTensor(input);
@@ -131,6 +109,26 @@ __aicore__ inline void WriteIrregularVectorTile(int64_t keepBase, int64_t keepSt
             AdvanceReduceOffset(currentReduceOffset, reduceCoordsSecond, tiling_->reduceRank - 1);
         }
     }
+}
+
+// The merge owner writes every row of an exceptional tile while the exact sums are available.
+__aicore__ inline bool FinalizeIrregularColumns(LocalTensor<float>& sum, int64_t keepBase, int64_t keepStride,
+                                                int64_t innerOffset, int64_t validKeepElements, int64_t sumStride,
+                                                int64_t corrBase, int64_t validElements)
+{
+    bool recover = false;
+    for (int64_t keep = 0; keep < validKeepElements; ++keep) {
+        const int64_t offset = keep * sumStride;
+        recover = FinalizeColumnMeans(sum, offset, corrBase + offset, validElements) || recover;
+    }
+    if (recover) {
+        for (int64_t keep = 0; keep < validKeepElements; ++keep) {
+            const int64_t offset = keep * sumStride;
+            CenterRecoveredColumns(sum, offset, corrBase + offset, validElements,
+                                   keepBase + keep * keepStride + innerOffset, 0);
+        }
+    }
+    return recover;
 }
 
 __aicore__ inline void ProcessIrregularVectorTileTask(int64_t keepTileStart, int64_t validKeepElements,
@@ -148,7 +146,10 @@ __aicore__ inline void ProcessIrregularVectorTileTask(int64_t keepTileStart, int
                                    0;
     AccumulateIrregularVectorTile(keepBase, keepStride, innerOffset, validKeepElements, sumStride, corrBase,
                                   validElements, sum);
-    FinalizeIrregularVectorSums(sum, validKeepElements, sumStride, corrBase, validElements);
+    if (FinalizeIrregularColumns(sum, keepBase, keepStride, innerOffset, validKeepElements, sumStride, corrBase,
+                                 validElements)) {
+        return;
+    }
     PipeBarrier<PIPE_V>();
     WriteIrregularVectorTile(keepBase, keepStride, innerOffset, validKeepElements, sumStride, corrBase, validElements,
                              sum);
@@ -229,38 +230,11 @@ __aicore__ inline void AccumulateFloatNeumaierAt(LocalTensor<float>& input, Loca
             Abs(absSum, tReg, pregLoop);
             Compares<float, CMPMODE::LE>(fin, absSum, 3.4028235e38f, pregLoop);
             Select(addReg, addReg, zeroReg, fin);
-            Add(corrReg, corrReg, addReg, pregLoop);
+            AddColumnCorrection<IsSameType<T, float>::value>(tReg, corrReg, addReg, pregLoop);
             StoreRegForDtype<float>(sumAddr, tReg, pregLoop, static_cast<uint32_t>(sumOffset) + offset);
             StoreRegForDtype<float>(sumAddr, corrReg, pregLoop, static_cast<uint32_t>(corrOffset) + offset);
         }
     }
-}
-
-// A chunk can overflow before cancellation with a different chunk. Recompute only affected
-// FP32 columns with a bounded power-of-two scale, leaving other columns at their original precision.
-__aicore__ inline void RecoverIrregularMeans(LocalTensor<float>& sums, int64_t keepStart, int64_t innerOffset,
-                                             int64_t keeps, int64_t stride, int64_t columns)
-{
-    const int64_t corr = keeps * stride;
-    SetFlag<HardEvent::V_S>(eventVToS_);
-    WaitFlag<HardEvent::V_S>(eventVToS_);
-    for (int64_t k = 0; k < keeps; ++k) {
-        for (int64_t col = 0; col < columns; ++col) {
-            const int64_t pos = k * stride + col;
-            if (IsFinitePair(sums.GetValue(pos), sums.GetValue(corr + pos))) {
-                continue;
-            }
-            const int64_t base = IrregularKeepOuterBase(keepStart + k) + innerOffset + col;
-            const float restore = ReductionRestoreFactor(tiling_->reduceCount);
-            const auto total = WalkStridedSuffix<false>(base, 0, tiling_->reduceCount, {}, tiling_->reduceRank - 1,
-                                                        1.0f / restore, 2 * corr);
-            const MeanHiLo mean = FinalizeMeanHiLo(total, tiling_->reduceCount);
-            sums.SetValue(pos, mean.hi * restore);
-            sums.SetValue(corr + pos, mean.lo * restore);
-        }
-    }
-    SetFlag<HardEvent::S_MTE3>(eventSToMte3_);
-    WaitFlag<HardEvent::S_MTE3>(eventSToMte3_);
 }
 
 // 合并 chunks 份 partial → hi/lo 均值（向量 Neumaier 折叠 + 向量 Finalize），落 workspace
@@ -289,12 +263,18 @@ __aicore__ inline void MergeIrregularMeans(int64_t task, int64_t taskCount, int6
         PipeBarrier<PIPE_V>();
         inQueue_.FreeTensor(input);
     }
-    for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
-        FinalizeMeanHiLoAt(sum, keepLocal * sumStride, corrBase + keepLocal * sumStride, validElements);
-    }
-    PipeBarrier<PIPE_V>();
-    if constexpr (IsSameType<T, float>::value) {
-        RecoverIrregularMeans(sum, keepStart, innerOffset, validKeepElements, sumStride, validElements);
+    const int64_t keepBase = IrregularKeepOuterBase(keepStart);
+    const int64_t keepStride = tiling_->irregularKeepOuterRank > 0 ?
+                                   tiling_->keepStrides[tiling_->irregularKeepOuterRank - 1] :
+                                   0;
+    if (FinalizeIrregularColumns(sum, keepBase, keepStride, innerOffset, validKeepElements, sumStride, corrBase,
+                                 validElements)) {
+        // Every unhandled FP32 tile has finite mean pairs. Mark the completed tile for the output phase.
+        SetFlag<HardEvent::V_S>(eventVToS_);
+        WaitFlag<HardEvent::V_S>(eventVToS_);
+        sum.SetValue(0, __builtin_inff());
+        SetFlag<HardEvent::S_MTE3>(eventSToMte3_);
+        WaitFlag<HardEvent::S_MTE3>(eventSToMte3_);
     }
     // Finalize 后 [0, blockFloats) 即连续 [hi|lo] 均值块，V_MTE3 直写 GM
     SetFlag<HardEvent::V_MTE3>(eventVToMte3_);
@@ -376,6 +356,7 @@ __aicore__ inline void ProcessIrregularVectorParallel(uint32_t core, uint32_t co
     // ---- 阶段 3：输出（task = (irregularTask, chunk)，均值块按 task 缓存）----
     LocalTensor<float> meanTensor;
     int64_t cachedTask = -1;
+    bool outputReady = false;
     for (int64_t t = static_cast<int64_t>(core); t < totalTasks; t += nCores) {
         const int64_t task = t / chunks;
         const int64_t chunk = t - task * chunks;
@@ -408,7 +389,15 @@ __aicore__ inline void ProcessIrregularVectorParallel(uint32_t core, uint32_t co
                 static_cast<uint32_t>(2 * validKeepElements * sumStride));
             inQueue_.EnQue(meanTensor);
             meanTensor = inQueue_.DeQue<float>();
+            if constexpr (IsSameType<T, float>::value) {
+                SetFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
+                outputReady = meanTensor.GetValue(0) == __builtin_inff();
+            }
             cachedTask = task;
+        }
+        if (outputReady) {
+            continue;
         }
         const int64_t keepBase = IrregularKeepOuterBase(keepTileStart);
         const int64_t keepStride = tiling_->irregularKeepOuterRank > 0 ?
@@ -497,7 +486,7 @@ __aicore__ inline void AccumulateIrregularReduceSuffixTile(int64_t keepBase, int
     int64_t reduceCoords[8] = {};
     int64_t currentReduceOffset = IrregularReduceOuterOffset(begin, reduceCoords);
     for (int64_t reduceOuter = begin; reduceOuter < end; ++reduceOuter) {
-        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->reduceSegmentOffsets[reduceOuter] :
+        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->segmentData[reduceOuter] :
                                                                           currentReduceOffset;
         for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
             const int64_t segmentBase = keepBase + keepLocal * keepStride + reduceOffset;
@@ -569,7 +558,7 @@ __aicore__ inline void WriteIrregularReduceSuffixTile(int64_t keepBase, int64_t 
     int64_t reduceCoordsSecond[8] = {};
     int64_t currentReduceOffset = 0;
     for (int64_t reduceOuter = 0; reduceOuter < tiling_->reduceSegmentCount; ++reduceOuter) {
-        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->reduceSegmentOffsets[reduceOuter] :
+        const int64_t reduceOffset = tiling_->useReduceOffsetTable != 0 ? tiling_->segmentData[reduceOuter] :
                                                                           currentReduceOffset;
         for (int64_t keepLocal = 0; keepLocal < validKeepElements; ++keepLocal) {
             const int64_t segmentBase = keepBase + keepLocal * keepStride + reduceOffset;
@@ -750,7 +739,7 @@ __aicore__ inline void RunPackedSuffixPass(const PackedSuffixLayout& layout, int
     for (int64_t plane = 0; plane < planes;) {
         const int64_t rows = Min(batch, layout.planeRun - plane % layout.planeRun);
         const int64_t segment = plane * layout.segmentsPerUnit;
-        const int64_t offset = keepBase + (tiling_->useReduceOffsetTable ? tiling_->reduceSegmentOffsets[segment] :
+        const int64_t offset = keepBase + (tiling_->useReduceOffsetTable ? tiling_->segmentData[segment] :
                                                                            IrregularReduceOuterOffset(segment));
         CopyInRowsPadded(offset, rows, elements, stride, layout.planeStride);
         auto input = inQueue_.DeQue<T>();

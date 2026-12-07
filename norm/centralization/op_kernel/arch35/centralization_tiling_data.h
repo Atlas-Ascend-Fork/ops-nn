@@ -15,10 +15,7 @@ namespace Centralization {
 constexpr int64_t kCompactLayoutSegments = 8;
 // Every non-unit segment contributes at least a factor of two to the int64 element count.
 constexpr int64_t kLayoutCapacity = 64;
-struct ExtendedLayout {
-    int64_t dims[kLayoutCapacity];
-    int64_t strides[kLayoutCapacity];
-};
+constexpr int64_t kSegmentDataSlots = 2 * kLayoutCapacity;
 constexpr int64_t kMaxPackedFp32Columns = 320;
 constexpr int64_t kMaxBatchedSuffixElements = 2048;
 constexpr int64_t kStridedSuffixPath = 2;
@@ -87,11 +84,9 @@ struct CentralizationTilingData {
     uint32_t stridedReduceAxis = 0;
     int64_t irregularKeepOuterIndexStrides[8] = {};
     int64_t irregularReduceOuterIndexStrides[8] = {};
-    // These paths are mutually exclusive. The extended layout stores keep segments before reduce segments.
-    union {
-        int64_t reduceSegmentOffsets[128] = {};
-        Centralization::ExtendedLayout extendedLayout;
-    };
+    // The offset-table path uses all slots for reduction offsets. The extended path stores dimensions
+    // in the first half and strides in the second, with kept segments preceding reduced segments in both.
+    int64_t segmentData[Centralization::kSegmentDataSlots] = {};
     int64_t dims[8] = {};
     int64_t keepDims[8] = {};
     int64_t keepIndexStrides[8] = {};

@@ -216,6 +216,7 @@ struct MeanHiLo {
 
 // Kahan/Neumaier 补偿求和：超大 reduce 时抑制 fp32 累加的线性误差增长
 // （对齐 bn3d_training_reduce / large_trailing 的补偿归约）。
+template <bool CheckExact = false>
 __aicore__ inline void AddLargeCompensated(LargeCompensatedSum& acc, float value) const
 {
     const float next = acc.sum + value;
@@ -227,34 +228,88 @@ __aicore__ inline void AddLargeCompensated(LargeCompensatedSum& acc, float value
         acc.sum = next;
         return;
     }
-    if (absSum >= absValue) {
-        acc.correction += (acc.sum - next) + value;
-    } else {
-        acc.correction += (value - next) + acc.sum;
+    const float residual = absSum >= absValue ? (acc.sum - next) + value : (value - next) + acc.sum;
+    const float correction = acc.correction + residual;
+    if constexpr (CheckExact) {
+        if (correction - acc.correction != residual || correction - residual != acc.correction) {
+            acc.sum = __builtin_inff();
+            return;
+        }
     }
+    acc.correction = correction;
     acc.sum = next;
 }
 
-// Divide by the rounded FP32 count to obtain the high part. The low part accounts for the product
-// residual, the compensated sum, and any rounding of the count.
-__aicore__ inline MeanHiLo FinalizeMeanHiLo(const LargeCompensatedSum& acc, int64_t count) const
+// Fold in the compensation before choosing the mean used for centering. Recompute the remainder
+// if the first quotient was one representable value away from the rounded, compensated mean.
+__aicore__ inline MeanHiLo FinalizeMeanHiLo(const LargeCompensatedSum& acc, int64_t count,
+                                            float* divisionTail = nullptr) const
 {
     const float n = static_cast<float>(count);
-    MeanHiLo out;
-    out.hi = acc.sum / n;
-    // mean 非有限（组内含 inf/NaN）时除法残差会产生 NaN；置 0 保持 y = x - mean
-    constexpr float kMaxFinite = 3.4028235e38f;
+    constexpr float kMaxFinite = 0x1.fffffep127f;
+    float sum = acc.sum;
+    float correction = acc.correction;
+    if constexpr (IsSameType<T, float>::value) {
+        if (count <= kMaxExactFp32Count) {
+            const float combined = sum + correction;
+            if (combined <= kMaxFinite && combined >= -kMaxFinite) {
+                const float delta = combined - sum;
+                correction = (sum - (combined - delta)) + (correction - delta);
+                sum = combined;
+            }
+        }
+    }
+    MeanHiLo out{sum / n, 0.0f};
     if (!(out.hi <= kMaxFinite && out.hi >= -kMaxFinite)) {
-        out.lo = 0.0f;
         return out;
     }
-    const float r = MeanProductResidual(out.hi, n, acc.sum);
-    float remainder = r + acc.correction;
+    float productResidual = MeanProductResidual(out.hi, n, sum);
+    float remainder = productResidual + correction;
     if (count > kMaxExactFp32Count) {
         remainder -= out.hi * ReductionCountLow(count, n);
+    } else if constexpr (IsSameType<T, float>::value) {
+        const float rounded = out.hi + remainder / n;
+        if (rounded != out.hi && rounded <= kMaxFinite && rounded >= -kMaxFinite) {
+            out.hi = rounded;
+            productResidual = MeanProductResidual(out.hi, n, sum);
+            remainder = productResidual + correction;
+        }
+        if (divisionTail != nullptr &&
+            (remainder - productResidual != correction || remainder - correction != productResidual)) {
+            return MeanHiLo{__builtin_inff(), 0.0f};
+        }
     }
     out.lo = remainder / n;
+    if (divisionTail != nullptr) {
+        *divisionTail = MeanProductResidual(out.lo, n, remainder);
+    }
     return out;
+}
+
+// Compensate x - high before subtracting low. On a rounding midpoint, restore the direction of
+// both the low subtraction and the division instead of rounding the intermediate result twice.
+__aicore__ inline float CenterScalarColumn(float value, const MeanHiLo& mean, float divisionTail, float count) const
+{
+    const float difference = value - mean.hi;
+    if (!(difference <= 0x1.fffffep127f && difference >= -0x1.fffffep127f)) {
+        return difference;
+    }
+    const float delta = difference - value;
+    const float error = (value - (difference - delta)) + (-mean.hi - delta);
+    const float low = error - mean.lo;
+    const float rounded = difference + low;
+    const float half = low - (rounded - difference);
+    if (half == 0.0f) {
+        return rounded;
+    }
+    const float step = half + half;
+    const float neighbor = rounded + step;
+    if (neighbor - rounded != step) {
+        return rounded;
+    }
+    const float lowDelta = low - error;
+    const float lowTail = ((error - (low - lowDelta)) + (-mean.lo - lowDelta)) * count;
+    return ((half > 0.0f && lowTail > divisionTail) || (half < 0.0f && lowTail < divisionTail)) ? neighbor : rounded;
 }
 
 __aicore__ inline MeanHiLo CalculateMeanFromBase(int64_t base)
@@ -267,17 +322,17 @@ __aicore__ inline MeanHiLo CalculateMeanFromBase(int64_t base)
     }
     uint16_t slot = 0;
     for (int64_t r = 0; r < tiling_->reduceCount; ++r) {
-        AddLargeCompensated(slots[slot], LoadInput(base + ReduceOffset(r)));
+        AddLargeCompensated<IsSameType<T, float>::value>(slots[slot], LoadInput(base + ReduceOffset(r)));
         slot = static_cast<uint16_t>((slot + 1 == numSlots) ? 0 : (slot + 1));
     }
     for (uint16_t active = numSlots; active > 1; active = static_cast<uint16_t>(active / 2)) {
         const uint16_t half = static_cast<uint16_t>(active / 2);
         for (uint16_t g = 0; g < half; ++g) {
-            AddLargeCompensated(slots[g], slots[g + half].sum);
-            AddLargeCompensated(slots[g], slots[g + half].correction);
+            AddLargeCompensated<IsSameType<T, float>::value>(slots[g], slots[g + half].sum);
+            AddLargeCompensated<IsSameType<T, float>::value>(slots[g], slots[g + half].correction);
         }
     }
-    if constexpr (Extended && IsSameType<T, float>::value) {
+    if constexpr (IsSameType<T, float>::value) {
         if (!IsFinitePair(slots[0].sum, slots[0].correction)) {
             CentralizationExactSum exact{};
             for (int64_t r = 0; r < tiling_->reduceCount; ++r) {
@@ -298,8 +353,8 @@ __aicore__ inline int64_t GroupFromOffset(int64_t offset) const
     if constexpr (Extended) {
         int64_t group = 0;
         for (int64_t i = 0; i < tiling_->keepRank; ++i) {
-            const int64_t dim = tiling_->extendedLayout.dims[i];
-            const int64_t coord = (offset / tiling_->extendedLayout.strides[i]) % dim;
+            const int64_t dim = tiling_->segmentData[i];
+            const int64_t coord = (offset / tiling_->segmentData[kLayoutCapacity + i]) % dim;
             group = group * dim + coord;
         }
         return group;
@@ -761,11 +816,9 @@ __aicore__ inline void StorePlanePartials(int64_t o, int64_t localCore, LocalTen
     outQueue_.FreeTensor(output);
 }
 
-// If a partial or its merge overflows, reread this logical group with binary scaling.
-// Batch the innermost reduction axis into DMA rows without disturbing the other groups in UB.
-__aicore__ inline MeanHiLo RecomputePlaneMean(int64_t group)
+// Reread one marked column in DMA batches after all cross-core partials have been merged.
+__aicore__ inline MeanHiLo ComputeExactColumnMean(int64_t base)
 {
-    const int64_t base = GroupBase(group);
     const int64_t count = tiling_->reduceCount;
     const int64_t axis = tiling_->reduceRank - 1;
     const int64_t width = tiling_->reduceDims[axis];
@@ -773,9 +826,7 @@ __aicore__ inline MeanHiLo RecomputePlaneMean(int64_t group)
     const int64_t pitch = AlignToBlock(1);
     const int64_t capacity = tiling_->genericInputBufferBytes / (pitch * sizeof(T));
     const int64_t maxRows = stride <= UINT32_MAX / sizeof(T) ? Min(capacity, 4095) : 1;
-    const float restore = ReductionRestoreFactor(count);
-    const float scale = 1.0f / restore;
-    LargeCompensatedSum acc{};
+    CentralizationExactSum exact{};
     for (int64_t r = 0; r < count;) {
         const int64_t rows = Min(maxRows, width - r % width);
         CopyInRowsPadded(base + ReduceOffset(r), rows, 1, pitch, rows > 1 ? stride : 1);
@@ -783,14 +834,13 @@ __aicore__ inline MeanHiLo RecomputePlaneMean(int64_t group)
         SetFlag<HardEvent::MTE2_S>(eventMte2ToS_);
         WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
         for (int64_t i = 0; i < rows; ++i) {
-            AddLargeCompensated(acc, static_cast<float>(input.GetValue(i * pitch)) * scale);
+            exact.Add(static_cast<float>(input.GetValue(i * pitch)));
         }
         inQueue_.FreeTensor(input);
         r += rows;
     }
-    MeanHiLo mean = FinalizeMeanHiLo(acc, count);
-    mean.hi *= restore;
-    mean.lo *= restore;
+    MeanHiLo mean;
+    exact.Mean(count, mean.hi, mean.lo);
     return mean;
 }
 
@@ -817,8 +867,8 @@ __aicore__ inline void MergePlaneMeans(int64_t o, int64_t inner, int64_t coresPe
         WaitFlag<HardEvent::MTE2_S>(eventMte2ToS_);
         for (int64_t i = 0; i < inner; ++i) {
             LargeCompensatedSum acc{sum.GetValue(i), sum.GetValue(corrOffset + i)};
-            AddLargeCompensated(acc, input.GetValue(i));
-            AddLargeCompensated(acc, input.GetValue(inner + i));
+            AddLargeCompensated<IsSameType<T, float>::value>(acc, input.GetValue(i));
+            AddLargeCompensated<IsSameType<T, float>::value>(acc, input.GetValue(inner + i));
             sum.SetValue(i, acc.sum);
             sum.SetValue(corrOffset + i, acc.correction);
         }
@@ -833,8 +883,8 @@ __aicore__ inline void MergePlaneMeans(int64_t o, int64_t inner, int64_t coresPe
         for (int64_t i = 0; i < inner; ++i) {
             const int64_t group = GroupFromOffset(i);
             LargeCompensatedSum acc{output.GetValue(group), output.GetValue(rowStride + group)};
-            AddLargeCompensated(acc, sum.GetValue(i));
-            AddLargeCompensated(acc, sum.GetValue(corrOffset + i));
+            AddLargeCompensated<IsSameType<T, float>::value>(acc, sum.GetValue(i));
+            AddLargeCompensated<IsSameType<T, float>::value>(acc, sum.GetValue(corrOffset + i));
             output.SetValue(group, acc.sum);
             output.SetValue(rowStride + group, acc.correction);
         }
@@ -848,8 +898,8 @@ __aicore__ inline void MergePlaneMeans(int64_t o, int64_t inner, int64_t coresPe
         const LargeCompensatedSum acc{sum.GetValue(i), sum.GetValue(corrOffset + i)};
         const MeanHiLo m = IsFinitePair(acc.sum, acc.correction) ?
                                FinalizeMeanHiLo(acc, tiling_->reduceCount) :
-                               RecomputePlaneMean(
-                                   GroupFromOffset(o * (tiling_->totalCount / tiling_->contiguousOuterCount) + i));
+                               ComputeExactColumnMean(GroupBase(
+                                   GroupFromOffset(o * (tiling_->totalCount / tiling_->contiguousOuterCount) + i)));
         output.SetValue(i, m.hi);
         output.SetValue(rowStride + i, m.lo);
     }

@@ -31,7 +31,6 @@ constexpr int64_t kKernelTileElements = 1024;
 constexpr int64_t kGenericContiguousTileElements = 256;
 constexpr int64_t kRegbaseVectorElements = 256 / sizeof(float);
 constexpr int64_t kWorkspaceAlignElements = 32 / sizeof(float);
-constexpr int64_t kMaxReduceSegmentOffsets = 128;
 constexpr int64_t kMaxIrregularScalarKeepTile = 16;
 constexpr int64_t kSmallIrregularVectorTileElements = 64;
 constexpr int64_t kIrregularKeepTileTaskPressure = 4;
@@ -535,14 +534,14 @@ static void ConfigureIrregularOffsetTable(CentralizationTilingData* tiling)
     const int64_t lastDim = tiling->reduceDims[tiling->reduceRank - 1];
     const int64_t segmentCount = reduceSuffixMode ? tiling->irregularReduceOuterCount : tiling->reduceCount / lastDim;
     tiling->reduceSegmentCount = segmentCount;
-    tiling->useReduceOffsetTable = segmentCount <= kMaxReduceSegmentOffsets ? 1 : 0;
+    tiling->useReduceOffsetTable = segmentCount <= Centralization::kSegmentDataSlots ? 1 : 0;
     if (tiling->useReduceOffsetTable == 0) {
         return;
     }
     for (int64_t i = 0; i < segmentCount; ++i) {
         // 外层坐标 i（c_last=0 的 reduce 扁平索引 = i*lastDim）的元素偏移
-        tiling->reduceSegmentOffsets[i] = reduceSuffixMode ? CalcReduceOuterOffset(tiling, i) :
-                                                             CalcReduceOffset(tiling, i * lastDim, tiling->reduceRank);
+        tiling->segmentData[i] = reduceSuffixMode ? CalcReduceOuterOffset(tiling, i) :
+                                                    CalcReduceOffset(tiling, i * lastDim, tiling->reduceRank);
     }
 }
 
@@ -715,8 +714,8 @@ static void BuildExtendedLayout(const std::vector<LayoutEntry>& entries, Central
     int64_t reduce = tiling->keepRank;
     for (const auto& entry : entries) {
         const auto index = entry.reduce ? reduce++ : keep++;
-        tiling->extendedLayout.dims[index] = entry.dim;
-        tiling->extendedLayout.strides[index] = entry.stride;
+        tiling->segmentData[index] = entry.dim;
+        tiling->segmentData[Centralization::kLayoutCapacity + index] = entry.stride;
         auto& count = entry.reduce ? tiling->reduceCount : tiling->groupCount;
         count *= entry.dim;
     }

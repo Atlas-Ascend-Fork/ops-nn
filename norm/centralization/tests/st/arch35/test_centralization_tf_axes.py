@@ -10,7 +10,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-"""Check that the TensorFlow parser preserves explicit Centralization axes."""
+"""Check TensorFlow handling of explicit Centralization axes and empty output metadata."""
 
 import unittest
 
@@ -44,6 +44,20 @@ class TestCentralizationTfAxes(unittest.TestCase):
         x = np.array([[1, np.inf, -np.inf], [np.nan, -10, 0]], dtype=np.float32)
         expected = np.array([[0, np.nan, np.nan], [np.nan, 0, 0]], dtype=np.float32)
         np.testing.assert_array_equal(self.centralize(x, ()).numpy(), expected)
+
+    def test_empty_outputs_preserve_shape_and_dtype(self):
+        for shape, axes in (
+            ((0,), ()),
+            ((0, 1), (-1,)),
+            ((1, 0), (-2, -1)),
+            ((1, 0, 1), (0, 1, 2)),
+        ):
+            for dtype in (np.float16, np.float32):
+                with self.subTest(shape=shape, axes=axes, dtype=dtype):
+                    x = np.empty(shape, dtype=dtype)
+                    y = self.centralize(x, axes).numpy()
+                    self.assertEqual(y.shape, x.shape)
+                    self.assertEqual(y.dtype, x.dtype)
 
 
 if __name__ == "__main__":

@@ -98,6 +98,72 @@ __simd_callee__ inline void SubtractMeanWithResidual(AscendC::Reg::RegTensor<flo
     Select(value, residual, value, finite);
 }
 
+// Refine the vector quotient before using its rounding direction. A rounded reciprocal times the numerator
+// can be one ULP away from division, including when x equals the high part of the mean.
+__simd_callee__ inline void DivideColumnRemainder(AscendC::Reg::RegTensor<float>& quotient,
+                                                  AscendC::Reg::RegTensor<float>& tail,
+                                                  AscendC::Reg::RegTensor<float>& numerator,
+                                                  AscendC::Reg::RegTensor<float>& count,
+                                                  AscendC::Reg::RegTensor<float>& inverse,
+                                                  AscendC::Reg::MaskReg& active)
+{
+    using namespace AscendC::Reg;
+    Div(quotient, numerator, count, active);
+    Muls(tail, quotient, -1.0f, active);
+    MulDstAdd<float, MaskMergeMode::ZEROING>(tail, count, numerator, active);
+    MulDstAdd<float, MaskMergeMode::ZEROING>(tail, inverse, quotient, active);
+    quotient = tail;
+    Muls(tail, quotient, -1.0f, active);
+    MulDstAdd<float, MaskMergeMode::ZEROING>(tail, count, numerator, active);
+}
+
+// Subtract the split mean and use its division remainder to resolve FP32 halfway results.
+__simd_callee__ inline void SubtractMeanWithRemainder(AscendC::Reg::RegTensor<float>& value,
+                                                      AscendC::Reg::RegTensor<float>& negativeHi,
+                                                      AscendC::Reg::RegTensor<float>& negativeLow,
+                                                      AscendC::Reg::RegTensor<float>& remainder,
+                                                      AscendC::Reg::RegTensor<float>& count,
+                                                      AscendC::Reg::MaskReg& active)
+{
+    using namespace AscendC::Reg;
+    RegTensor<float> low;
+    RegTensor<float> tail;
+    Duplicate(low, 0.0f, active);
+    AddWithResidual(value, low, negativeHi, active);
+    Duplicate(tail, 0.0f, active);
+    AddWithResidual(low, tail, negativeLow, active);
+    RegTensor<float> rounded;
+    RegTensor<float> error;
+    Add(rounded, value, low, active);
+    // FastTwoSum: x - meanHi dominates the correction when x differs from the rounded mean.
+    Sub(error, rounded, value, active);
+    Sub(error, low, error, active);
+    Mul(tail, tail, count, active);
+    RegTensor<float> twiceError;
+    RegTensor<float> neighbor;
+    Add(twiceError, error, error, active);
+    Add(neighbor, rounded, twiceError, active);
+    Sub(low, neighbor, rounded, active);
+    // Only an exact midpoint can change sides after the final division tail is restored.
+    MaskReg halfway;
+    MaskReg positive;
+    MaskReg negative;
+    MaskReg toward;
+    Compare<float, CMPMODE::EQ>(halfway, low, twiceError, active);
+    Compares<float, CMPMODE::GT>(positive, error, 0.0f, active);
+    Compare<float, CMPMODE::GT>(toward, tail, remainder, active);
+    And(positive, positive, toward, active);
+    Compares<float, CMPMODE::LT>(negative, error, 0.0f, active);
+    Compare<float, CMPMODE::LT>(toward, tail, remainder, active);
+    And(negative, negative, toward, active);
+    Or(toward, positive, negative, active);
+    And(toward, toward, halfway, active);
+    Select(rounded, neighbor, rounded, toward);
+    Abs(low, value, active);
+    Compares<float, CMPMODE::LE>(halfway, low, 0x1.fffffep127f, active);
+    Select(value, rounded, value, halfway);
+}
+
 // Leave one additional bit of headroom for the compensated sum.
 __aicore__ inline float ShortRowRestoreFactor(int64_t count)
 {
@@ -191,8 +257,47 @@ __aicore__ inline void CenterPackedRows(AscendC::LocalTensor<float>& input, Asce
 
 constexpr uint32_t kResidualOffset = 32 / sizeof(float);
 
+// Mark every lane in which the correction itself lost bits. Both differences must recover their operand
+// when two finite FP32 values have an exactly representable sum.
+__simd_callee__ inline void AddCheckedCorrection(AscendC::Reg::RegTensor<float>& sum,
+                                                 AscendC::Reg::RegTensor<float>& addend,
+                                                 AscendC::Reg::RegTensor<float>& marked,
+                                                 AscendC::Reg::RegTensor<float>& marker, AscendC::Reg::MaskReg& active)
+{
+    using namespace AscendC::Reg;
+    RegTensor<float> next;
+    RegTensor<float> recovered;
+    MaskReg changed;
+    Add(next, sum, addend, active);
+    Sub(recovered, next, sum, active);
+    Compare<float, CMPMODE::NE>(changed, recovered, addend, active);
+    Select(marked, marker, marked, changed);
+    Sub(recovered, next, addend, active);
+    Compare<float, CMPMODE::NE>(changed, recovered, sum, active);
+    Select(marked, marker, marked, changed);
+    sum = next;
+}
+
+// A non-finite high part survives partial merges and requests an exact reread of this column.
+template <bool CheckExact>
+__simd_callee__ inline void AddColumnCorrection(AscendC::Reg::RegTensor<float>& high,
+                                                AscendC::Reg::RegTensor<float>& correction,
+                                                AscendC::Reg::RegTensor<float>& residual, AscendC::Reg::MaskReg& active)
+{
+    using namespace AscendC::Reg;
+    if constexpr (CheckExact) {
+        RegTensor<float> retry;
+        Duplicate(retry, __builtin_inff(), active);
+        AddCheckedCorrection(correction, residual, high, retry, active);
+    } else {
+        Add(correction, correction, residual, active);
+    }
+}
+
+template <bool CheckExact = false>
 __aicore__ inline void ReduceTileWithResidual(AscendC::LocalTensor<float>& calc, AscendC::LocalTensor<float>& result,
-                                              uint32_t validElements)
+                                              uint32_t validElements, __local_mem__ float* source = nullptr,
+                                              float restore = 1.0f)
 {
     using namespace AscendC::Reg;
     constexpr uint32_t lanes = NormCommon::V_LENGTH;
@@ -211,12 +316,32 @@ __aicore__ inline void ReduceTileWithResidual(AscendC::LocalTensor<float>& calc,
         Duplicate(zero, 0.0f, full);
         Duplicate(sum, 0.0f, full);
         Duplicate(correction, 0.0f, full);
+        RegTensor<float> lost;
+        RegTensor<float> one;
+        if constexpr (CheckExact) {
+            Duplicate(lost, 0.0f, full);
+            Duplicate(one, 1.0f, full);
+        }
         for (uint16_t block = 0; block < loops; ++block) {
             uint32_t remaining = validElements - block * lanes;
             MaskReg active = UpdateMask<float>(remaining);
             LoadAlign(value, inputAddr + block * lanes);
             Select(value, value, zero, active);
-            AddWithResidual(sum, correction, value, full);
+            if constexpr (CheckExact) {
+                RegTensor<float> original;
+                RegTensor<float> restored;
+                MaskReg changed;
+                LoadAlign(original, source + block * lanes);
+                Muls(restored, value, restore, active);
+                Compare<uint32_t, CMPMODE::NE>(changed, reinterpret_cast<RegTensor<uint32_t>&>(original),
+                                               reinterpret_cast<RegTensor<uint32_t>&>(restored), active);
+                Select(lost, one, lost, changed);
+                RegTensor<float> residual = zero;
+                AddWithResidual(sum, residual, value, full);
+                AddCheckedCorrection(correction, residual, lost, one, full);
+            } else {
+                AddWithResidual(sum, correction, value, full);
+            }
         }
         // Deinterleave each vector to put the even and odd members of each pair
         // in the low lanes. Carry both sums and their accumulated residuals.
@@ -229,13 +354,25 @@ __aicore__ inline void ReduceTileWithResidual(AscendC::LocalTensor<float>& calc,
             RegTensor<float> oddCorrection;
             DeInterleave(even, odd, sum, sum);
             DeInterleave(evenCorrection, oddCorrection, correction, correction);
-            Add(correction, evenCorrection, oddCorrection, active);
-            AddWithResidual(even, correction, odd, active);
+            if constexpr (CheckExact) {
+                correction = evenCorrection;
+                AddCheckedCorrection(correction, oddCorrection, lost, one, active);
+                RegTensor<float> residual = zero;
+                AddWithResidual(even, residual, odd, active);
+                AddCheckedCorrection(correction, residual, lost, one, active);
+            } else {
+                Add(correction, evenCorrection, oddCorrection, active);
+                AddWithResidual(even, correction, odd, active);
+            }
             sum = even;
         }
-        MaskReg one = CreateMask<float, MaskPattern::VL1>();
-        StoreAlign(resultAddr, sum, one);
-        StoreAlign(resultAddr + kResidualOffset, correction, one);
+        MaskReg first = CreateMask<float, MaskPattern::VL1>();
+        StoreAlign(resultAddr, sum, first);
+        StoreAlign(resultAddr + kResidualOffset, correction, first);
+        if constexpr (CheckExact) {
+            ReduceMax(lost, lost, full);
+            StoreAlign(resultAddr + 2 * kResidualOffset, lost, first);
+        }
     }
 }
 
