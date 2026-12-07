@@ -86,7 +86,7 @@ aclnnStatus aclnnGroupQuant(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input to be quantized, corresponding to `x` in the formula.</td>
-      <td><ul><li>Supports empty tensors.</li>If `dstType` is 3 (INT32), the last dimension of the shape must be divisible by 8.<li>If `dstType` is 29 (INT4), the last dimension of the shape must be divisible by 2.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>If `dstType` is 3 (INT32), the last dimension of the shape must be divisible by 8.</li><li>If `dstType` is 29 (INT4), the last dimension of the shape must be divisible by 2.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>2</td>
@@ -126,7 +126,7 @@ aclnnStatus aclnnGroupQuant(
       <td>dstType (int32_t)</td>
       <td>Input</td>
       <td>Indicates the specified output data type.</td>
-      <td><ul><li>Supported values are 2, 3, and 29, indicating INT8, INT32, and INT4 respectively.</li></ul></td>
+      <td><ul><li>Supported values are 2, 3, and 29, indicating INT8, INT32, and INT4 respectively.</li><li>When the value is 3, each INT32 element packs 8 signed 4-bit quantized values, with the low nibble first. Each quantized value is in the range of [-8, 7], and a rounded result out of this range is saturated to the boundary value.</li><li>When the value is 29, the output is unpacked INT4: each element holds one 4-bit quantized value, and the shape of `y` is the same as that of `x`. The quantization calculation is the same as that when the value is 3; only the storage format differs.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -136,7 +136,7 @@ aclnnStatus aclnnGroupQuant(
       <td>y (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the output of group quantization, corresponding to `y` in the formula.</td>
-      <td><ul><li>Supports empty tensor.</li><li>When the type is INT32, the last dimension of shape is 1/8 of the last dimension of `x`, and other dimensions are consistent with x.</li><li>For other types, the shape is consistent with `x`.</li></ul></td>
+      <td><ul><li>Supports empty tensor.</li><li>When the type is INT32, the last dimension of shape is 1/8 of the last dimension of `x`, and other dimensions are consistent with x. In this case, each INT32 element packs 8 signed 4-bit quantized values, with the low nibble first. Each quantized value is in the range of [-8, 7], and values beyond this range are saturated to the boundary value.</li><li>For other types, the shape is consistent with `x`.</li></ul></td>
       <td>INT8, INT32, INT4</td>
       <td>ND</td>
       <td>2</td>
