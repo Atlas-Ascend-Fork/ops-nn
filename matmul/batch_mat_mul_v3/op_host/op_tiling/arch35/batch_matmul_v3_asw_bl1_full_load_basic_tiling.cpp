@@ -63,7 +63,7 @@ bool BatchMatMulV3AswBL1FullLoadBasicTiling::IsCapable()
     uint64_t alignMatBSize = batchInfo_->batchB * alignKbValue * alignNValue * args_.bDtypeSize;
     if (alignMatASize < (compileInfo_.l1Size) * compileInfo_.aicNum &&
         batchInfo_->batchA * ops::CeilDiv(args_.mValue, BASIC_BLOCK_SIZE_256) <
-            4UL * compileInfo_.aicNum) { // each core needs to loop at least 4 batch
+            2UL * compileInfo_.aicNum) { // each core needs to loop at least 2 batch
         return false;
     }
     if (alignMatBSize * NUM_TWO > compileInfo_.l1Size) {

@@ -143,6 +143,10 @@ bool BatchMatMulV3IterBatchBasicApiTiling::IsCapable()
             OP_LOGI(args_.opName, "FormulateBalanceRate lower than 0.8, unable to enter in bmm iterbatch module");
             return false;
         }
+        if (iterBatchL0C_ < 1UL) {
+            OP_LOGI(args_.opName, "baseM/baseN should load multi times, skip iterbatch");
+            return false;
+        }
     }
     OP_LOGI(args_.opName, "Enter BatchMatmul basicapi iterbatch module.");
     return true;
@@ -191,8 +195,17 @@ ge::graphStatus BatchMatMulV3IterBatchBasicApiTiling::DoOpTiling()
         runInfo_.baseN = alignNValue_;
         runInfo_.baseK = alignKValue_;
     } else { // l0 cannot load multi batch, adjust baseM, baseN, baseK for l0
-        // adjust basic block by l0a/l0b shape, choice small side of small matrix
-        if ((alignMValue_ < alignNValue_) && (alignMValue_ > alignKValue_)) { // fix K from mat A, adjust m,n
+        // 与aswt一致：一个 batch 输出能整块放下 L0C 时，优先整维覆盖 baseM/baseN （不切 M/N）, baseK 最后按 L0 适配
+        if (alignMValue_ * alignNValue_ * DATA_SIZE_FP32 * DB_SIZE <= compileInfo_.l0CSize &&
+            std::max(alignMValue_, alignNValue_) * BASIC_BLOCK_SIZE_16 <=
+                compileInfo_.l0ASize / DB_SIZE / args_.aDtypeSize) {
+            runInfo_.baseM = alignMValue_;
+            runInfo_.baseN = alignNValue_;
+            runInfo_.baseK = std::min(
+                std::min(ops::FloorDiv(compileInfo_.l0ASize / DB_SIZE / args_.aDtypeSize, runInfo_.baseM),
+                         ops::FloorDiv(compileInfo_.l0BSize / DB_SIZE / args_.bDtypeSize, runInfo_.baseN)),
+                alignKValue_);
+        } else if ((alignMValue_ < alignNValue_) && (alignMValue_ > alignKValue_)) { // fix K from mat A, adjust m,n
             runInfo_.baseK = alignKValue_;
             runInfo_.baseM = std::min(ops::FloorDiv(compileInfo_.l0ASize / DB_SIZE / args_.aDtypeSize, runInfo_.baseK),
                                       alignMValue_);

@@ -273,25 +273,38 @@ static double GetBalanceRateWithTail(const MatMulV3Args& args, NpuArch npuArch, 
 {
     // 考虑尾轮优化负载均衡率，仅针对cubebound场景生效
     uint64_t batch = IsMatMulTiling(args, npuArch) ? 1UL : args.batchInfo->batchA;
-    uint64_t totalRound = batch * MathUtil::CeilDivision(args.mValue, baseM) *
-                          MathUtil::CeilDivision(args.nValue, baseN);
+    uint64_t mCnt = MathUtil::CeilDivision(args.mValue, baseM);
+    uint64_t nCnt = MathUtil::CeilDivision(args.nValue, baseN);
+    uint64_t totalRound = batch * mCnt * nCnt;
     uint64_t mainRound = MathUtil::CeilDivision(totalRound, usedCoreNum) - 1;
-    uint64_t totalTailSplit = ops::FloorDiv(usedCoreNum, (totalRound - usedCoreNum * mainRound));
+    uint64_t tailCnt = totalRound - usedCoreNum * mainRound;
+    uint64_t totalTailSplit = ops::FloorDiv(usedCoreNum, tailCnt);
     if (args.mValue <= BASIC_BLOCK_SIZE_16) {
         baseM = args.mValue;
     }
     if (args.nValue <= BASIC_BLOCK_SIZE_16) {
         baseN = args.nValue;
     }
+    double totalWork = static_cast<double>(batch) * args.mValue * args.nValue / usedCoreNum;
+    double naiveRate = totalWork / ((mainRound + 1) * baseM * baseN);
     if (mainRound == 0 || ops::FloorDiv(baseM * baseN, totalTailSplit) < MIN_TATL_BLOCK_SIZE ||
         !IsMatMulTiling(args, npuArch)) {
-        return (static_cast<double>(batch) * args.mValue * args.nValue / usedCoreNum) /
-               ((mainRound + 1) * baseM * baseN);
+        return naiveRate;
     }
-    uint64_t tailSplitSqrt = static_cast<uint64_t>(std::sqrt(totalTailSplit));
-    uint64_t offset = ops::FloorDiv(totalTailSplit - tailSplitSqrt * tailSplitSqrt, tailSplitSqrt) + 1;
-    double tailRound = 1.0 / (tailSplitSqrt * (tailSplitSqrt + offset - 1));
-    return (static_cast<double>(args.mValue) * args.nValue / usedCoreNum) / ((mainRound + tailRound) * baseM * baseN);
+    // 真实尾块切分（128B 约束，与CalTailBasicBlock 一致
+    uint64_t mTail = 1UL;
+    uint64_t nTail = 1UL;
+    while ((mTail + 1UL) * nTail * tailCnt <= usedCoreNum &&
+           (!args.isATrans || MathUtil::CeilDivision(baseM, mTail) * args.aDtypeSize > BASIC_BLOCK_K_128_BYTE)) {
+        mTail += 1UL;
+        if (mTail * (nTail + 1UL) * tailCnt <= usedCoreNum &&
+            (args.isBTrans || MathUtil::CeilDivision(baseN, nTail) * args.bDtypeSize > BASIC_BLOCK_K_128_BYTE)) {
+            nTail += 1UL;
+        }
+    }
+    totalTailSplit = mTail * nTail;
+    double tailRound = static_cast<double>(tailCnt * totalTailSplit) / usedCoreNum;
+    return totalWork / ((mainRound + tailRound) * baseM * baseN);
 }
 
 static void GetBaseK(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args, MatMulV3RunInfo& runInfo)

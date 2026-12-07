@@ -225,8 +225,6 @@ bool BatchMatMulV3IterBatchBroadcastBasicApiTiling::CheckL0IterBatch()
     iterBatchL0A_ = ops::FloorDiv(compileInfo_.l0ASize / DB_SIZE, sizeAOneBatch_);
     iterBatchL0B_ = ops::FloorDiv(compileInfo_.l0BSize / DB_SIZE, sizeBOneBatch_);
     iterBatchL0C_ = ops::FloorDiv(compileInfo_.l0CSize / DB_SIZE, sizeCOneBatch_);
-    uint64_t iterBatchL0AWithoutDB = ops::FloorDiv(compileInfo_.l0ASize, sizeAOneBatch_);
-    uint64_t iterBatchL0BWithoutDB = ops::FloorDiv(compileInfo_.l0BSize, sizeBOneBatch_);
     l0CanLoadBatch_ = std::min({iterBatchL0A_, iterBatchL0B_, iterBatchL0C_}) >= 1UL; // try to reduce fixpipe instr
     constexpr static double defaultBalanceOfBatch = 0.8;
     if (!l0CanLoadBatch_) {
