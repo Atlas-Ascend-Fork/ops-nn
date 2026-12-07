@@ -240,7 +240,7 @@ __aicore__ inline void EmbeddingDenseGradV2Kernel<GRAD_T, CAST_T, IDX_T, isScale
     WaitFlag<HardEvent::V_MTE2>(eventV_MTE2);
 
     uint8_t rightPadNum = static_cast<uint8_t>(indicesNumAligned - indicesNumber);
-    DataCopyPadExtParams<IDX_T> padParams{true, static_cast<uint8_t>(0), rightPadNum, static_cast<uint8_t>(-1)};
+    DataCopyPadExtParams<IDX_T> padParams{true, static_cast<uint8_t>(0), rightPadNum, static_cast<IDX_T>(-1)};
     DataCopyExtParams copyParam{static_cast<uint16_t>(1), static_cast<uint32_t>(indicesNumber * sizeof(IDX_T)),
                                 static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
 
@@ -249,7 +249,7 @@ __aicore__ inline void EmbeddingDenseGradV2Kernel<GRAD_T, CAST_T, IDX_T, isScale
     int32_t posIdxNumAligned = static_cast<int32_t>(indicesNumAligned);
     uint8_t rightPadPosIdxNum = static_cast<uint8_t>(posIdxNumAligned - indicesNumber);
     DataCopyPadExtParams<int32_t> padPosIdxParams{true, static_cast<uint8_t>(0), rightPadPosIdxNum,
-                                                  static_cast<uint8_t>(-1)};
+                                                  static_cast<int32_t>(-1)};
     DataCopyExtParams copyPosIdxParam{static_cast<uint16_t>(1), static_cast<uint32_t>(indicesNumber * sizeof(int32_t)),
                                       static_cast<uint32_t>(0), static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
 
@@ -929,7 +929,7 @@ __aicore__ inline void EmbeddingDenseGradV2Kernel<GRAD_T, CAST_T, IDX_T, isScale
 
     uint8_t rightPadNum = indexCountInBlock_ - 1;
     DataCopyPadExtParams<IDX_T> padParams{true, static_cast<uint8_t>(0), static_cast<uint8_t>(rightPadNum),
-                                          static_cast<uint8_t>(-1)};
+                                          static_cast<IDX_T>(-1)};
 
     uint32_t stride = (CACHE_LINE * DOUBLE + gradLenInWs_) * DOUBLE - sizeof(IDX_T);
 
