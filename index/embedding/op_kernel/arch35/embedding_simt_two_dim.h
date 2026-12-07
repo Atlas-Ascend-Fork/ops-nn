@@ -21,6 +21,7 @@
 
 #include "kernel_operator.h"
 #include "simt_api/asc_simt.h"
+#include "utils/debug/asc_assert.h"
 
 #ifdef __DAV_FPGA__
 constexpr uint32_t THREAD_NUM_LAUNCH_BOUND_TWO_DIM = 512;
@@ -60,6 +61,8 @@ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND_TWO_DIM) inline void EmbeddingSimtTwoDim<X_
     INDEX_SIZE_T innerSize, INDEX_SIZE_T gatherDimSize, __gm__ X_T* x, __gm__ INDICES_T* indices,
     __gm__ volatile X_T* y)
 {
+    bool hasIndexError = false;
+    const int64_t indexUpperBound = static_cast<int64_t>(gatherDimSize);
     for (INDEX_SIZE_T index = static_cast<INDEX_SIZE_T>(threadIdx.x); index < currentCoreElements;
          index += static_cast<INDEX_SIZE_T>(blockDim.x)) {
         INDEX_SIZE_T yIndex = yIndexBase + index;
@@ -67,10 +70,16 @@ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND_TWO_DIM) inline void EmbeddingSimtTwoDim<X_
         INDEX_SIZE_T innerI = yIndex - gatherI * innerSize;
 
         INDICES_T indicesValue = indices[gatherI];
+        int64_t indicesValueI64 = static_cast<int64_t>(indicesValue);
+        if (indicesValueI64 < 0 || indicesValueI64 >= indexUpperBound) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
         INDEX_SIZE_T indicesValueI = static_cast<INDEX_SIZE_T>(indicesValue);
         INDEX_SIZE_T xIndex = indicesValueI * innerSize + innerI;
         y[yIndex] = x[xIndex];
     }
+    ascendc_assert(!hasIndexError, "Index out of range\n");
 }
 
 template <typename X_T, typename INDICES_T, typename INDEX_SIZE_T>

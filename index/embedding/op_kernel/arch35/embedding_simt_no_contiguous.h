@@ -19,6 +19,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "../inc/platform.h"
 #include "simt_api/asc_simt.h"
+#include "utils/debug/asc_assert.h"
 
 namespace Embedding {
 using namespace AscendC;
@@ -67,6 +68,8 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void Compute
 
     asc_syncthreads();
 
+    bool hasIndexError = false;
+    const int64_t indexUpperBound = static_cast<int64_t>(gatherSize);
     for (COM_T index = static_cast<COM_T>(threadIdx.x); index < currentCoreElements;
          index += static_cast<COM_T>(blockDim.x)) {
         COM_T yIndex = yIndexBase + index;
@@ -74,10 +77,17 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_NUM_LAUNCH_BOUND) inline void Compute
         COM_T gatherIdx = Simt::UintDiv(yIndex, m0, shift0);
         COM_T innerIdx = yIndex - gatherIdx * innerSize;
 
-        COM_T indicesVal = static_cast<COM_T>(indicesUb[gatherIdx - indicesBase]);
+        INDICES_T indicesValue = indicesUb[gatherIdx - indicesBase];
+        int64_t indicesValueI64 = static_cast<int64_t>(indicesValue);
+        if (indicesValueI64 < 0 || indicesValueI64 >= indexUpperBound) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
+        COM_T indicesVal = static_cast<COM_T>(indicesValue);
         COM_T xIndex = indicesVal * xDim0Stride + innerIdx * xDim1Stride;
         y[yIndex] = x[xIndex];
     }
+    ascendc_assert(!hasIndexError, "Index out of range\n");
 }
 
 template <typename X_T, typename INDICES_T, typename COM_T>
