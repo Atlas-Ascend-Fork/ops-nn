@@ -245,8 +245,8 @@ ge::graphStatus ScatterNdAddSimtTiling::UbTiling()
     if (indiceShapeSize == static_cast<uint64_t>(0) || updateShapeSize == static_cast<uint64_t>(0)) {
         return ge::GRAPH_SUCCESS;
     }
-    // halfUbSize for double buffer
-    auto halfUbSize = ubSize_ / DB_BUFFER;
+    // halfUbSize for double buffer, reserve space for fixed buffers (strideList/outputShape)
+    auto halfUbSize = (ubSize_ - RESERVE_SIZE) / DB_BUFFER;
     auto indiceNum = indiceShapeSize / rankSize_;
     sliceSize = updateShapeSize / indiceNum;
     OP_CHECK_IF(sliceSize == static_cast<uint64_t>(0),
@@ -256,7 +256,8 @@ ge::graphStatus ScatterNdAddSimtTiling::UbTiling()
     auto indiceTypeSize = ge::GetSizeByDataType(indiceDtype_);
     // sliceUb : the required size of UB for one scatter operation;
     auto sliceUb = sliceSize * updateTypeSize + rankSize_ * indiceTypeSize;
-    sliceUb = Ops::Base::CeilDiv(static_cast<uint64_t>(sliceUb), alignFactor) * alignFactor;
+    auto ubBlockSize = static_cast<uint64_t>(Ops::Base::GetUbBlockSize(context_));
+    sliceUb = Ops::Base::CeilDiv(static_cast<uint64_t>(sliceUb), ubBlockSize) * ubBlockSize;
     if (sliceUb > halfUbSize) {
         // for scatter operator. At least  rank size index need to be move in UB.
         ubTilingSize = (halfUbSize - rankSize_ * indiceTypeSize) / updateTypeSize;
