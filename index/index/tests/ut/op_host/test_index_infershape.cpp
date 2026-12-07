@@ -365,3 +365,51 @@ TEST_F(IndexTest, index_infershape_indexed_sizes_exceeds_x_rank_reports_ez0015)
     EXPECT_FALSE(actual.at("op_name").empty());
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }
+
+TEST_F(IndexTest, index_infershape_empty_index)
+{
+    vector<int64_t> indexedSizesData{1};
+    gert::InfershapeContextPara::TensorDescription xShape({{8}, {8}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indexedSizesShape({{1}, {1}}, ge::DT_INT64, ge::FORMAT_ND, true,
+                                                                     indexedSizesData.data());
+    gert::InfershapeContextPara::TensorDescription indexedStridesShape({{1}, {1}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indicesShape({{0}, {0}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription y({{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara infershapeContextPara(
+        "Index", {xShape, indexedSizesShape, indexedStridesShape, indicesShape}, {y}, {1, 1, 1, 1}, {1});
+    std::vector<std::vector<int64_t>> expectOutputShape = {{0}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(IndexTest, index_infershape_empty_index_broadcast_one)
+{
+    vector<int64_t> indexedSizesData{1, 1};
+    gert::InfershapeContextPara::TensorDescription xShape({{2, 3}, {2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indexedSizesShape({{2}, {2}}, ge::DT_INT64, ge::FORMAT_ND, true,
+                                                                     indexedSizesData.data());
+    gert::InfershapeContextPara::TensorDescription indexedStridesShape({{2}, {2}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indicesShape01({{0}, {0}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indicesShape02({{1}, {1}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription y({{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara infershapeContextPara(
+        "Index", {xShape, indexedSizesShape, indexedStridesShape, indicesShape01, indicesShape02}, {y}, {1, 1, 1, 2},
+        {1});
+    std::vector<std::vector<int64_t>> expectOutputShape = {{0}};
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_SUCCESS, expectOutputShape);
+}
+
+TEST_F(IndexTest, index_infershape_empty_index_incompatible)
+{
+    vector<int64_t> indexedSizesData{1, 1};
+    gert::InfershapeContextPara::TensorDescription xShape({{2, 3}, {2, 3}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indexedSizesShape({{2}, {2}}, ge::DT_INT64, ge::FORMAT_ND, true,
+                                                                     indexedSizesData.data());
+    gert::InfershapeContextPara::TensorDescription indexedStridesShape({{2}, {2}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indicesShape01({{0}, {0}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription indicesShape02({{2}, {2}}, ge::DT_INT64, ge::FORMAT_ND);
+    gert::InfershapeContextPara::TensorDescription y({{}, {}}, ge::DT_FLOAT, ge::FORMAT_ND);
+    gert::InfershapeContextPara infershapeContextPara(
+        "Index", {xShape, indexedSizesShape, indexedStridesShape, indicesShape01, indicesShape02}, {y}, {1, 1, 1, 2},
+        {1});
+    ExecuteTestCase(infershapeContextPara, ge::GRAPH_FAILED);
+}

@@ -45,8 +45,8 @@ constexpr uint32_t BC_SUB_GROUPS = 4;
 
 template <typename T, typename F, typename P, int Dim, typename T2, uint16_t LAUNCH_BOUND_LIMIT>
 __simt_vf__ __aicore__ LAUNCH_BOUND(LAUNCH_BOUND_LIMIT) inline void SimtComputeBroadcastContinue(
-    uint32_t blockId_, T2 outputLength_, uint32_t blockNums_, uint32_t secondThirdLoopLength_, T2 formerNonIndexStride_,
-    uint32_t thirdLoopLength_, __gm__ T* outputGm_, __gm__ T* inputXGm_,
+    uint32_t blockId_, T2 outputLength_, uint32_t blockNums_, T2 secondThirdLoopLength_, bool hasFormerNonIndex,
+    T2 formerNonIndexStride_, T2 thirdLoopLength_, __gm__ T* outputGm_, __gm__ T* inputXGm_,
     __ubuf__ BroadcastCalcParams<T2>* calcParamsPtr_)
 {
     const __gm__ P* localIndexList[Dim];
@@ -64,7 +64,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(LAUNCH_BOUND_LIMIT) inline void SimtComputeB
     for (T2 i = blockId_ * blockDim.x + threadIdx.x; i < outputLength_; i = i + blockNums_ * blockDim.x) {
         T2 inputIndex = 0;
         T2 remLength = i;
-        if (formerNonIndexStride_ != 1) {
+        if (hasFormerNonIndex) {
             T2 firstLoopIdx = AscendC::Simt::UintDiv(remLength, calcParamsPtr_->m_[0], calcParamsPtr_->shift_[0]);
 
             inputIndex += firstLoopIdx * formerNonIndexStride_;
@@ -102,8 +102,9 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(LAUNCH_BOUND_LIMIT) inline void SimtComputeB
 
 template <typename T, typename F, typename P, int Dim, typename T2, uint16_t LAUNCH_BOUND_LIMIT>
 __simt_vf__ __aicore__ LAUNCH_BOUND(LAUNCH_BOUND_LIMIT) inline void SimtComputeBroadcastContinueLargeTail(
-    uint32_t blockId_, T2 outputLength_, uint32_t blockNums_, T2 bSize_, T2 formerNonIndexStride_, T2 thirdLoopLength_,
-    __gm__ T* outputGm_, __gm__ T* inputXGm_, __ubuf__ BroadcastCalcParams<T2>* calcParamsPtr_)
+    uint32_t blockId_, T2 outputLength_, uint32_t blockNums_, T2 bSize_, bool hasFormerNonIndex,
+    T2 formerNonIndexStride_, T2 thirdLoopLength_, __gm__ T* outputGm_, __gm__ T* inputXGm_,
+    __ubuf__ BroadcastCalcParams<T2>* calcParamsPtr_)
 {
     const __gm__ P* localIndexList[Dim];
     T2 localIndexedShape[Dim];
@@ -124,7 +125,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(LAUNCH_BOUND_LIMIT) inline void SimtComputeB
     for (T2 g = blockId_ * BC_SUB_GROUPS + subId; g < groupCount; g = g + blockNums_ * BC_SUB_GROUPS) {
         T2 inputBase = 0;
         T2 secondLoopIdx = g;
-        if (formerNonIndexStride_ != 1) {
+        if (hasFormerNonIndex) {
             T2 firstLoopIdx = AscendC::Simt::UintDiv(g, calcParamsPtr_->m_[INDEX_THREE],
                                                      calcParamsPtr_->shift_[INDEX_THREE]);
 
@@ -261,6 +262,7 @@ private:
     uint32_t indexedSizesNum_{0};
     uint32_t indexContinue_{1};
     uint64_t formerNonIndexStride_{1};
+    bool hasFormerNonIndex_{false};
     uint32_t threadDim_{1};
     uint32_t smallThreadDim_{1};
     uint32_t blockId_;
@@ -322,11 +324,12 @@ __aicore__ inline void KernelIndexBroadcast<T, F, P, T2>::ComputeStrides(IndexBr
         indexContinue_ = 0;
     }
 
-    if (indexContinue_ && (indexedSizesNum_ == 0 || !indexedDim_(0))) {
+    hasFormerNonIndex_ = indexContinue_ && (indexedSizesNum_ == 0 || !indexedDim_(0));
+    if (hasFormerNonIndex_) {
         formerNonIndexStride_ = calcParamsPtr_->indexedDimStride_[0] * tilingData.inputShape[firstIndexedDim];
     }
     thirdLoopLength_ = outputLength_ / indexSize_;
-    if (formerNonIndexStride_ != 1) {
+    if (hasFormerNonIndex_) {
         firstLoopLength_ = inputLength_ / formerNonIndexStride_;
     }
 }
@@ -421,86 +424,94 @@ __aicore__ inline void KernelIndexBroadcast<T, F, P, T2>::ProcessBroadcastContin
     if (indexedDimNum_ == DIM_NUMS_ONE) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_ONE, T2, THREAD_DIM_SMALL>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_ONE, T2, THREAD_DIM>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_TWO) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_TWO, T2, THREAD_DIM_SMALL>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_TWO, T2, THREAD_DIM>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_THREE) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_THREE, T2, THREAD_DIM_SMALL>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_THREE, T2, THREAD_DIM>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_FOUR) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_FOUR, T2, THREAD_DIM_SMALL>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_FOUR, T2, THREAD_DIM>>(
-                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_, thirdLoopLength_,
-                (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{threadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_, formerNonIndexStride_,
+                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_FIVE) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_FIVE, T2, SMALL_THREAD_DIM>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<
                 SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_FIVE, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_SIX) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_SIX, T2, SMALL_THREAD_DIM>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<
                 SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_SIX, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_SEVEN) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_SEVEN, T2, SMALL_THREAD_DIM>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<
                 SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_SEVEN, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     } else if (indexedDimNum_ == DIM_NUMS_EIGHT) {
         if (isSmallIndexSize) {
             asc_vf_call<SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_EIGHT, T2, SMALL_THREAD_DIM>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         } else {
             asc_vf_call<
                 SimtComputeBroadcastContinueLargeTail<T, F, P, DIM_NUMS_EIGHT, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
-                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, formerNonIndexStride_,
-                thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(), (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
+                dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, bSize, hasFormerNonIndex_,
+                formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
         }
     }
 }
@@ -516,48 +527,48 @@ __aicore__ inline void KernelIndexBroadcast<T, F, P, T2>::Process()
         } else if (indexedDimNum_ == DIM_NUMS_ONE) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_ONE, T2, THREAD_DIM_SMALL>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_ONE, T2, THREAD_DIM>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_TWO) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_TWO, T2, THREAD_DIM_SMALL>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_TWO, T2, THREAD_DIM>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_THREE) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_THREE, T2, THREAD_DIM_SMALL>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_THREE, T2, THREAD_DIM>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_FOUR) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_FOUR, T2, THREAD_DIM_SMALL>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_FOUR, T2, THREAD_DIM>>(
-                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
+                    dim3{threadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_, hasFormerNonIndex_,
                     formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
@@ -565,48 +576,48 @@ __aicore__ inline void KernelIndexBroadcast<T, F, P, T2>::Process()
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_FIVE, T2, SMALL_THREAD_DIM>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_FIVE, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_SIX) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_SIX, T2, SMALL_THREAD_DIM>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_SIX, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_SEVEN) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_SEVEN, T2, SMALL_THREAD_DIM>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_SEVEN, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         } else if (indexedDimNum_ == DIM_NUMS_EIGHT) {
             if (isSmallIndexSize) {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_EIGHT, T2, SMALL_THREAD_DIM>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             } else {
                 asc_vf_call<SimtComputeBroadcastContinue<T, F, P, DIM_NUMS_EIGHT, T2, SMALL_THREAD_DIM_LAUNCH_BOUND>>(
                     dim3{smallThreadDim_}, blockId_, outputLength_, blockNums_, secondThirdLoopLength_,
-                    formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
+                    hasFormerNonIndex_, formerNonIndexStride_, thirdLoopLength_, (__gm__ T*)outputGm_.GetPhyAddr(),
                     (__gm__ T*)inputXGm_.GetPhyAddr(), calcParamsPtr_);
             }
         }

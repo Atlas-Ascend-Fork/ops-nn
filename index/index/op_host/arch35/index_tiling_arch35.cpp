@@ -80,6 +80,10 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     auto const inShapeVal = GetIndexShape(inShape, context_->InputIsView(0));
     inputLength_ = inShapeVal.GetShapeSize();
     const size_t inputRank = inShapeVal.GetDimNum();
+    if (inputRank > MAX_DIM) {
+        OP_LOGE_FOR_INVALID_VALUE(context_->GetNodeName(), "inputRank", std::to_string(inputRank).c_str(), "<= 8");
+        return ge::GRAPH_FAILED;
+    }
     inputDimNum_ = inputRank;
     for (size_t i = 0; i < inputRank; ++i) {
         inputShapes_[i] = inShapeVal.GetDim(i);
@@ -105,7 +109,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     if (context_->GetDynamicInputTensor(paramIndicesIdx, 0) != nullptr && indicesNum == 0) {
         indicesNum = MAX_DIM;
     }
-    if (!isIndexPut_ && inputDimNum_ == static_cast<uint32_t>(DIM_2) && indicesNum == DIM_2) {
+    if (!isIndexPut_ && outputLength_ > 0 && inputDimNum_ == static_cast<uint32_t>(DIM_2) && indicesNum == DIM_2) {
         isPerfTemplate_ = true;
     }
     indicesNum_ = static_cast<uint32_t>(indicesNum);
@@ -182,7 +186,9 @@ ge::graphStatus IndexSimtTiling::PostTiling()
         tilingData_->inputLength = inputLength_;
         tilingData_->outputLength = outputLength_;
     }
-    context_->SetBlockDim(std::min(Ops::Base::CeilDiv(outputLength_, usedThread), coreNum_));
+    const uint64_t blockDim = outputLength_ == 0 ? 1 :
+                                                   std::min(Ops::Base::CeilDiv(outputLength_, usedThread), coreNum_);
+    context_->SetBlockDim(blockDim);
     context_->SetLocalMemorySize(ubSize_ - DCACHE_SIZE);
     return ge::GRAPH_SUCCESS;
 }
