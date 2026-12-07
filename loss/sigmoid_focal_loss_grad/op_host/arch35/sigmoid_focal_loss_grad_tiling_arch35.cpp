@@ -332,7 +332,8 @@ ge::graphStatus FillAndCommitTiling(gert::TilingContext* context, const ShapeInf
     td.weightDtype = info.hasWeight && info.weightDtype == ge::DT_FLOAT ? 1 : 0;
     td.alpha = info.alpha;
     td.gamma = info.gamma;
-    td.reduceMeanCoef = info.reduction == Reduction::MEAN ? 1.0F / static_cast<float>(info.dim0) : 1.0F;
+    td.reduceMeanCoef = info.reduction == Reduction::MEAN ? static_cast<float>(1.0 / static_cast<double>(info.dim0)) :
+                                                            1.0F;
 
     auto* raw = context->GetRawTilingData();
     size_t* workspaceSizes = context->GetWorkspaceSizes(1);
