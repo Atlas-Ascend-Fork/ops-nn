@@ -18,6 +18,9 @@
 
 namespace Index {
 
+// int64 RegBase operations use two vector registers per lane group.
+constexpr uint32_t INDEX_I64_REG_NUM = 2;
+
 struct IndexSimtTilingData {
     uint64_t inputLength = 0;
     uint64_t outputLength = 0;

@@ -12,6 +12,7 @@
 #include "../../../op_api/aclnn_index.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 class l2_index_test : public testing::Test {
 protected:
@@ -413,7 +414,52 @@ TEST_F(l2_index_test, l2_test_failed_unsupport_format)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
 
-TEST_F(l2_index_test, ascend950_l2_test_success_fp32)
+TEST_F(l2_index_test, DAV_3510_l2_test_reject_scalar_mixed_indices)
+{
+    vector<int64_t> selfShape = {30, 10};
+    vector<int64_t> scalarShape = {};
+    vector<int64_t> indicesShape = {5};
+    vector<int64_t> outShape = {5, 10};
+
+    auto selfDesc = TensorDesc(selfShape, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 4);
+    auto scalarDesc = TensorDesc(scalarShape, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto indicesDesc = TensorDesc(indicesShape, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto tensorListDesc = TensorListDesc({scalarDesc, indicesDesc});
+    auto outDesc = TensorDesc(outShape, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_success_complex64_bool)
+{
+    constexpr int64_t selfRowNum = 4;
+    constexpr int64_t selfColNum = 3;
+    constexpr int64_t selectedRowNum = 2;
+    constexpr int64_t inputValueUpperBound = 4;
+    constexpr int64_t boolValueUpperBound = 2;
+    vector<int64_t> selfShape = {selfRowNum, selfColNum};
+    vector<int64_t> indicesShape = {selfRowNum};
+    vector<int64_t> outShape = {selectedRowNum, selfColNum};
+
+    auto selfDesc = TensorDesc(selfShape, ACL_COMPLEX64, ACL_FORMAT_ND).ValueRange(int64_t{1}, inputValueUpperBound);
+    auto indicesDesc = TensorDesc(indicesShape, ACL_BOOL, ACL_FORMAT_ND).ValueRange(int64_t{0}, boolValueUpperBound);
+    auto tensorListDesc = TensorListDesc({indicesDesc});
+    auto outDesc = TensorDesc(outShape, ACL_COMPLEX64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_success_fp32)
 {
     vector<int64_t> self_shape = {30, 10};
     vector<int64_t> indices_shape = {5};
@@ -432,4 +478,85 @@ TEST_F(l2_index_test, ascend950_l2_test_success_fp32)
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_contiguous_view_offset)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND, {}, 1, {5});
+    vector<int32_t> indices = {0, 1};
+    auto indicesDesc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND, {}, 1, {3}).Value(indices);
+    auto tensorListDesc = TensorListDesc({indicesDesc, indicesDesc});
+    auto outDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_non_contiguous_indices_create_view_failed)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto selfDesc = TensorDesc({2, 2}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 4);
+    auto invalidIndicesDesc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND, {2}, 5, {4});
+    auto indicesDesc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{0, 1});
+    auto tensorListDesc = TensorListDesc({invalidIndicesDesc, indicesDesc});
+    auto outDesc = TensorDesc({2}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_INNER_NULLPTR);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_large_tail_view_offset_valid)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    constexpr int64_t viewSize = 12374016;
+    constexpr int64_t viewOffset = 24748032;
+    constexpr int64_t storageSize = viewSize + viewOffset;
+    auto selfDesc = TensorDesc({viewSize}, ACL_FLOAT, ACL_FORMAT_ND, {}, viewOffset, {storageSize});
+    auto indicesDesc = TensorDesc({10}, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 9);
+    auto tensorListDesc = TensorListDesc({indicesDesc});
+    auto outDesc = TensorDesc({10}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_large_offset_exceeds_storage_rejected)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    constexpr int64_t storageSize = 12374016;
+    auto selfDesc = TensorDesc({storageSize}, ACL_FLOAT, ACL_FORMAT_ND, {}, 24748032, {storageSize});
+    auto indicesDesc = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0});
+    auto tensorListDesc = TensorListDesc({indicesDesc});
+    auto outDesc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_INNER_NULLPTR);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_zero_dim_self_rejected)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto selfDesc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(7, 7);
+    auto indicesDesc = TensorDesc({1}, ACL_INT64, ACL_FORMAT_ND).Value(vector<int64_t>{0});
+    auto tensorListDesc = TensorListDesc({indicesDesc});
+    auto outDesc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }

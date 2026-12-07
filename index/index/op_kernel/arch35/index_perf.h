@@ -20,6 +20,7 @@
 #include "simt_api/asc_simt.h"
 #include "op_kernel/platform_util.h"
 #include "index_tiling_data.h"
+#include "utils/debug/asc_assert.h"
 namespace Index {
 using namespace AscendC;
 
@@ -41,14 +42,25 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_LAUNCH) inline void SimtCompute(
     int64_t inputShape0 = static_cast<int64_t>(tilingData->inputShape0);
     T2 inputShape1 = static_cast<T2>(tilingData->inputShape1);
 
+    bool hasIndexError = false;
     for (T2 i = blockIdx.x * blockDim.x + threadIdx.x; i < outputLength; i = i + gridDim.x * blockDim.x) {
         int64_t curIdx0 = indexTensor0[i];
+        if (!(curIdx0 < inputShape0 && curIdx0 >= -inputShape0)) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
         curIdx0 = curIdx0 < 0 ? (curIdx0 + inputShape0) : curIdx0;
         int64_t curIdx1 = indexTensor1[i];
+        if (!(curIdx1 < static_cast<int64_t>(inputShape1) && curIdx1 >= -static_cast<int64_t>(inputShape1)))
+            [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
         curIdx1 = curIdx1 < 0 ? (curIdx1 + static_cast<int64_t>(inputShape1)) : curIdx1;
         T2 inputIndex = curIdx0 * inputShape1 + curIdx1;
         outputGm_[i] = inputXGm_[inputIndex];
     }
+    ascendc_assert(!hasIndexError, "index out of bounds\n");
 }
 
 template <typename P>

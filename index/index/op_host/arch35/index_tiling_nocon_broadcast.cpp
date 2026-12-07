@@ -249,6 +249,10 @@ uint64_t IndexNoConBroadcastTiling::GetTilingKey() const
     } else {
         isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX;
     }
+    isOverlength = isOverlength || IsOffsetOverlength(xShape_, xStride_);
+    for (uint32_t j = 0; j < static_cast<uint32_t>(tensorNum_) && !isOverlength; ++j) {
+        isOverlength = IsOffsetOverlength(indexShapesVec_[j], indexStridesVec_[j]);
+    }
     uint32_t xDtype = GenXDtype();
     return GET_TPL_TILING_KEY(xDtype, 0, 0, 0, 1, 0, isOverlength, 1);
 }

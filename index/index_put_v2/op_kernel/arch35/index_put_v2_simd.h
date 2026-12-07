@@ -18,6 +18,7 @@
 
 #include "kernel_operator.h"
 #include "op_kernel/platform_util.h"
+#include "utils/debug/asc_assert.h"
 #include "op_kernel/math_util.h"
 #include "kernel_operator_list_tensor_intf.h"
 #include "index_put_v2_tiling_data.h"
@@ -74,6 +75,7 @@ protected:
     int64_t actualRowsNum_ = 0;
     int64_t actualColsNum_ = 0;
     int64_t invalidIndex = -1;
+    bool isIndicesValid_ = true;
     ListTensorDesc indicesList_;
 };
 
@@ -237,6 +239,7 @@ __aicore__ inline void IndexPutV2Simd<TX, TIDX, IsAtomicAdd>::Process()
             for (int64_t i = 0; i < curRows; i++) {
                 int64_t linearIdx = static_cast<int64_t>(tmpLocal.GetValue(i));
                 if (linearIdx == invalidIndex) {
+                    isIndicesValid_ = false;
                     continue;
                 }
                 // inputGM 目标偏移 = 线性索引（索引合一结果） + 列偏移
@@ -254,6 +257,7 @@ __aicore__ inline void IndexPutV2Simd<TX, TIDX, IsAtomicAdd>::Process()
             valueQue_.FreeTensor(valueLocal);
         }
     }
+    ascendc_assert(isIndicesValid_, "index out of bounds\n");
 }
 
 // 负索引转正、越界标记（-1）、多维合一（linear = sum(idx[k] * stride[k]))

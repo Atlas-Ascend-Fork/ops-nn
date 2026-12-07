@@ -51,8 +51,8 @@ static graphStatus CanBroadcast(const string& name, const vector<vector<int64_t>
                 if (dim == UNKNOWN_DIM) {
                     continue;
                 }
-                if (dim <= 0) {
-                    OP_LOGE_FOR_INVALID_VALUE(name, "dim", std::to_string(dim).c_str(), "> 0");
+                if (dim < 0) {
+                    OP_LOGE_FOR_INVALID_VALUE(name, "dim", std::to_string(dim).c_str(), ">= 0");
                     return GRAPH_FAILED;
                 }
                 // 检查维度兼容性：要么相等，要么其中一个为1
@@ -63,7 +63,10 @@ static graphStatus CanBroadcast(const string& name, const vector<vector<int64_t>
                                                               .c_str());
                     return GRAPH_FAILED;
                 }
-                current_dim = max(current_dim, dim);
+                // 0与1广播后仍为0，不能用max把它恢复成1
+                if (current_dim == 1) {
+                    current_dim = dim;
+                }
             }
         }
     }
@@ -90,7 +93,9 @@ static vector<int64_t> ComputeBroadcastShape(const vector<vector<int64_t>>& shap
                     has_unknown_dim = true;
                     continue;
                 }
-                current_dim = max(current_dim, dim);
+                if (current_dim == 1) {
+                    current_dim = dim;
+                }
             }
         }
 

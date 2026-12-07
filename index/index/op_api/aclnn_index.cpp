@@ -65,6 +65,7 @@ struct IndicesInfo {
     int64_t masksNum = 0;
     int64_t dim = 0;
     size_t indicesDim = 0;
+    bool isValid = true;
 };
 struct ChooseInfo {
     size_t outputDim = 0;
@@ -179,11 +180,29 @@ static void CheckShape(const aclTensor* self, const aclTensorList* indices)
 
 static inline bool CheckShapeDim(const aclTensor* self, const aclTensorList* indices)
 {
+    if (Ops::NN::AclnnUtil::IsRegbase() && self->GetViewShape().GetDimNum() == 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self supports 1-8 dimensions, but got 0 dimension.");
+        return false;
+    }
     OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
     int64_t indicesSize = static_cast<int64_t>(indices->Size());
+    size_t scalarNum = 0;
+    size_t nonScalarNum = 0;
 
     for (int64_t i = 0; i < indicesSize; i++) {
         OP_CHECK_MAX_DIM((*indices)[i], MAX_DIM_LEN, return false);
+        if ((*indices)[i]->GetViewShape().GetShapeSize() == 0) {
+            continue;
+        }
+        if ((*indices)[i]->GetViewShape().GetDimNum() == 0) {
+            ++scalarNum;
+        } else {
+            ++nonScalarNum;
+        }
+    }
+    if (scalarNum != 0 && nonScalarNum != 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnIndex does not support scalar and non-scalar indices mixed use.");
+        return false;
     }
     return true;
 }
@@ -407,9 +426,21 @@ IndicesInfo ProcessIndicesAndMasks(const aclTensorList* indices, aclOpExecutor* 
                 auto indexNonContiguous = executor->CreateView(curIndice, curIndice->GetViewShape(),
                                                                curIndice->GetStorageShape(),
                                                                curIndice->GetViewStrides(), curIndice->GetViewOffset());
+                if (indexNonContiguous == nullptr) {
+                    OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "CreateView for indices[%lld] failed.",
+                                           static_cast<long long>(i));
+                    indicesInfo.isValid = false;
+                    return indicesInfo;
+                }
                 indicesInfo.allDefinedIndices.emplace_back(indexNonContiguous);
             } else {
                 auto indexContiguous = l0op::Contiguous(curIndice, executor);
+                if (indexContiguous == nullptr) {
+                    OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Contiguous for indices[%lld] failed.",
+                                           static_cast<long long>(i));
+                    indicesInfo.isValid = false;
+                    return indicesInfo;
+                }
                 indicesInfo.allDefinedIndices.emplace_back(indexContiguous);
             }
             curMask = 1;
@@ -470,6 +501,16 @@ ChooseInfo CalculateOutputShapeAndTransposeFlag(const aclTensor* self, IndicesIn
     return chooseInfo;
 }
 
+static aclTensor* CreateEqualWidthView(const aclTensor* tensor, op::DataType dtype, aclOpExecutor* executor)
+{
+    // 仅改变临时张量的元数据解释，保留地址、shape、stride、offset和调用方位模式。
+    auto view = executor->CreateView(tensor, tensor->GetViewShape(), tensor->GetStorageShape(),
+                                     tensor->GetViewStrides(), tensor->GetViewOffset());
+    CHECK_RET(view != nullptr, nullptr);
+    view->SetDataType(dtype);
+    return view;
+}
+
 const aclTensor* CallKernel(const aclTensor* self, const aclTensor* out, const IndicesInfo& indicesInfo,
                             const ChooseInfo& chooseInfo, aclOpExecutor* executor)
 {
@@ -477,6 +518,16 @@ const aclTensor* CallKernel(const aclTensor* self, const aclTensor* out, const I
     if (!chooseInfo.isNonContiguous) {
         selfContiguous = l0op::Contiguous(self, executor);
         CHECK_RET(selfContiguous != nullptr, nullptr);
+        if (Ops::NN::AclnnUtil::IsRegbase()) {
+            // Contiguous 无拷贝路径与原输入共享 storage，其 storageShape 可能已减去 offset；
+            // 二次 CreateView 必须使用原始完整 storage，真实拷贝路径则保留输出自身的 storage。
+            const auto& storageShape = selfContiguous->GetStorage() == self->GetStorage() ?
+                                           self->GetStorageShape() :
+                                           selfContiguous->GetStorageShape();
+            selfContiguous = executor->CreateView(selfContiguous, selfContiguous->GetViewShape(), storageShape,
+                                                  selfContiguous->GetViewStrides(), selfContiguous->GetViewOffset());
+            CHECK_RET(selfContiguous != nullptr, nullptr);
+        }
     }
     auto IndicesTensorList = executor->AllocTensorList(indicesInfo.allDefinedIndices.data(), indicesInfo.indicesNum);
     auto MaskArray = executor->AllocIntArray(indicesInfo.masks.data(), chooseInfo.permMasksNum);
@@ -515,12 +566,16 @@ const aclTensor* CallKernel(const aclTensor* self, const aclTensor* out, const I
                                       IndicesTensorList, executor);
         }
     } else {
-        if (self->GetDataType() == op::DataType::DT_COMPLEX64) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "AICPU does not support DT_COMPLEX64 for Index.");
-            return nullptr;
-        }
         if (selfContiguous->GetViewShape().GetDimNum() == 0) {
             opOut = selfContiguous;
+        } else if (self->GetDataType() == op::DataType::DT_COMPLEX64) {
+            // COMPLEX64与INT64均为8字节，Index仅搬运数据，复用AICPU INT64路径可完整保留位模式。
+            auto selfInt64 = CreateEqualWidthView(selfContiguous, op::DataType::DT_INT64, executor);
+            CHECK_RET(selfInt64 != nullptr, nullptr);
+            auto int64Out = l0op::IndexAiCpu(selfInt64, indexedSizes, indexedStrides, chooseInfo.outputShape,
+                                             IndicesTensorList, executor);
+            CHECK_RET(int64Out != nullptr, nullptr);
+            opOut = CreateEqualWidthView(int64Out, op::DataType::DT_COMPLEX64, executor);
         } else {
             opOut = l0op::IndexAiCpu(selfContiguous, indexedSizes, indexedStrides, chooseInfo.outputShape,
                                      IndicesTensorList, executor);
@@ -589,6 +644,7 @@ aclnnStatus aclnnIndexGetWorkspaceSize(const aclTensor* self, const aclTensorLis
     OP_LOGI("isNonContiguous is %s", isNonContiguous ? "true" : "false");
 
     IndicesInfo indicesInfo = ProcessIndicesAndMasks(indices, uniqueExecutor.get(), isNonContiguous);
+    CHECK_RET(indicesInfo.isValid, ACLNN_ERR_INNER_NULLPTR);
 
     ChooseInfo chooseInfo = CalculateOutputShapeAndTransposeFlag(self, indicesInfo);
     chooseInfo.isNonContiguous = isNonContiguous;

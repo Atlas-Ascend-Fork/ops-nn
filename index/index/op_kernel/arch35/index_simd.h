@@ -21,6 +21,7 @@
 
 #include "kernel_operator.h"
 #include "op_kernel/platform_util.h"
+#include "utils/debug/asc_assert.h"
 #include "kernel_operator_list_tensor_intf.h"
 #include "index_tiling_data.h"
 
@@ -172,9 +173,10 @@ __aicore__ inline int64_t IndexSimd<INDICES_T>::GetSelfIndex(uint64_t (&shapeI)[
             GetIndices(shapeI[i], endIdx);
             for (int32_t j = 0; j < tilingData_->indexedDimNum; j++) {
                 INDICES_T index = GetIndexForI(j, shapeI[i]);
-                index = index < 0 ? index + tilingData_->mergeInputShape[tilingData_->indicesToInput[j]] : index;
+                const int64_t bound = tilingData_->mergeInputShape[tilingData_->indicesToInput[j]];
+                index = index < 0 ? index + bound : index;
                 indexToInputDim[tilingData_->indicesToInput[j]] = index;
-                if (index < 0 || index > tilingData_->mergeInputShape[tilingData_->indicesToInput[j]]) {
+                if (index < 0 || index >= bound) {
                     isIndicesValid_ = false;
                 }
             }
@@ -343,6 +345,7 @@ __aicore__ inline void IndexSimd<INDICES_T>::Process()
     } else {
         SplitColProcess(colsAlign);
     }
+    ascendc_assert(isIndicesValid_, "index out of bounds\n");
 }
 } // namespace Index
 #endif // INDEX_SIMD_H
