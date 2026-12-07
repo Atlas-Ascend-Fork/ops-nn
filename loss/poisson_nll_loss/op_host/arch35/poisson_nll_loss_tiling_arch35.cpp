@@ -49,7 +49,8 @@ constexpr size_t ATTR_REDUCTION_IDX = 3;
 constexpr uint32_t REDUCTION_NONE = 0;
 constexpr uint32_t REDUCTION_SUM = 1;
 constexpr uint32_t REDUCTION_MEAN = 2;
-
+// Keep in sync with MAX_SUPPORTED_RANK in op_host/poisson_nll_loss_infershape.cpp.
+constexpr int64_t PNLL_MAX_SUPPORTED_RANK = 8;
 const gert::Shape g_pnll_vec1_shape = {1};
 
 inline const gert::Shape PnllEnsureNotScalar(const gert::Shape& inShape)
@@ -167,7 +168,46 @@ ge::graphStatus PoissonNllLossTiling::RunTiling(const PoissonNllLossCompileInfo*
 
     auto inputX = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputX);
-    int64_t totalIdx = PnllEnsureNotScalar(inputX->GetStorageShape()).GetShapeSize();
+    auto inputTarget = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputTarget);
+    const gert::Shape& xShape = inputX->GetStorageShape();
+    const gert::Shape& targetShape = inputTarget->GetStorageShape();
+    OP_CHECK_IF(static_cast<int64_t>(xShape.GetDimNum()) > PNLL_MAX_SUPPORTED_RANK,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "input_x",
+                    (std::to_string(xShape.GetDimNum()) + ", " + std::to_string(PNLL_MAX_SUPPORTED_RANK)).c_str(),
+                    "the rank of input_x and target must not exceed 8"),
+                return ge::GRAPH_FAILED);
+    // The kernel reads target with the split and offsets of input_x, so they must be equal-shaped;
+    // negative dims (including unknown-dim markers) make the element count negative and corrupt the split arithmetic.
+    OP_CHECK_IF(xShape.GetDimNum() != targetShape.GetDimNum(),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "input_x, target",
+                    (std::to_string(xShape.GetDimNum()) + ", " + std::to_string(targetShape.GetDimNum())).c_str(),
+                    "the rank of input_x must be equal to target"),
+                return ge::GRAPH_FAILED);
+    for (size_t i = 0; i < xShape.GetDimNum(); i++) {
+        OP_CHECK_IF(
+            xShape.GetDim(i) < 0 || targetShape.GetDim(i) < 0,
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "input_x, target",
+                (Ops::Base::ToString(xShape) + ", " + Ops::Base::ToString(targetShape)).c_str(),
+                ("each dimension of input_x and target must be non-negative (dim " + std::to_string(i) + ")").c_str()),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            xShape.GetDim(i) != targetShape.GetDim(i),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "input_x, target",
+                (Ops::Base::ToString(xShape) + ", " + Ops::Base::ToString(targetShape)).c_str(),
+                ("the shape of input_x must be equal to target (dim " + std::to_string(i) + " mismatches)").c_str()),
+            return ge::GRAPH_FAILED);
+    }
+    int64_t totalIdx = PnllEnsureNotScalar(xShape).GetShapeSize();
+    OP_CHECK_IF(
+        totalIdx < 0,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input_x", std::to_string(totalIdx).c_str(),
+                                               "the element number of input_x must not be negative"),
+        return ge::GRAPH_FAILED);
     // 空 tensor 为合法输入: reduction=none 输出空 tensor, sum 输出 0, mean 输出 nan(0/0)。
     // mean 的 nan 由内核 total/totalNum 直接得出, host 不下发归约系数。
 

@@ -67,6 +67,13 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>loss</td>
+      <td>Output</td>
+      <td>Loss computation result, loss in the formula. The data type is consistent with the inputs; when reduction is none, the shape is the same as input_x, and when reduction is mean/sum, the output is a scalar.</td>
+      <td>FLOAT16, FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>log_input</td>
       <td>Attribute</td>
       <td>Controls whether to exponentiate the input. The value is true/false, and the default value is true. For the computation details, see Formula.</td>
@@ -94,18 +101,11 @@ English | [简体中文](./README.md)
       <td>STRING</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>loss</td>
-      <td>Output</td>
-      <td>Loss computation result, loss in the formula. The data type is consistent with the inputs; when reduction is none, the shape is the same as input_x, and when reduction is mean/sum, the output is a scalar.</td>
-      <td>FLOAT16, FLOAT32</td>
-      <td>ND</td>
-    </tr>
   </tbody></table>
 
 ## Constraints
 
-None.
+- The number of dimensions of input_x and target must not exceed 8.
 
 ## Invocation Description
 
