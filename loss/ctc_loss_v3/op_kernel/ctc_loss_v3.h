@@ -1,5 +1,5 @@
 /**
- * Copyright (c) 2025 Huawei Technologies Co., Ltd.
+ * Copyright (c) 2025-2026 Huawei Technologies Co., Ltd.
  * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
@@ -261,6 +261,9 @@ public:
                                                              targetLengthsTensor.GetValue(batchId);
             int64_t inputLength = inputLengthsTensor.GetValue(0);
             if (inputLength < 0 || targetLength < 0) {
+                // Invalid lengths: still define full logAlpha as 0 for deterministic output.
+                ClearLogAlphaTail(batchId, 0);
+                PipeBarrier<PIPE_ALL>();
                 continue;
             }
             int64_t batchOffsetProb = batchId * symbleSet;
@@ -287,6 +290,9 @@ public:
             for (int32_t t = 0; t < inputLength; t++) {
                 Compute(batchOffsetProb, targetLength, inputLength, batchId, t);
             }
+            // Zero logAlpha for t >= inputLength so padded timesteps are deterministic
+            // (aligned with PyTorch / golden: tail filled with 0).
+            ClearLogAlphaTail(batchId, inputLength);
             PipeBarrier<PIPE_ALL>();
         }
     }
@@ -641,6 +647,32 @@ private:
         } else if constexpr (std::is_same<TProb, float>::value) {
             DataCopyPad(logAlphaGm[batchId * alphaTailSizeAlign * maxInputLength + t * alphaTailSizeAlign],
                         logAlphaTensor, copyParamsDouble);
+        }
+        MTE3ToSSync();
+    }
+
+    __aicore__ inline void ClearLogAlphaTail(int64_t batchId, int64_t inputLength)
+    {
+        if (inputLength >= maxInputLength) {
+            return;
+        }
+        DataCopyParams copyParamsTProb = {1, static_cast<uint16_t>(sizeof(TProb) * alphaTailSizeAlign), 0, 0};
+        if constexpr (std::is_same<TProb, float>::value) {
+            Duplicate<float>(logAlphaTensor, 0.0f, alphaTailSizeAlign);
+            PipeBarrier<PIPE_V>();
+            SToMTE3Sync();
+            for (int64_t t = inputLength; t < maxInputLength; t++) {
+                DataCopyPad(logAlphaGm[batchId * alphaTailSizeAlign * maxInputLength + t * alphaTailSizeAlign],
+                            logAlphaTensor, copyParamsTProb);
+            }
+        } else {
+            Duplicate<TProb>(outLogAlphaTensor, static_cast<TProb>(0), alphaTailSizeAlign);
+            PipeBarrier<PIPE_V>();
+            SToMTE3Sync();
+            for (int64_t t = inputLength; t < maxInputLength; t++) {
+                DataCopyPad(logAlphaGm[batchId * alphaTailSizeAlign * maxInputLength + t * alphaTailSizeAlign],
+                            outLogAlphaTensor, copyParamsTProb);
+            }
         }
         MTE3ToSSync();
     }
