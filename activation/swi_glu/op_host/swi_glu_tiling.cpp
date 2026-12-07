@@ -458,6 +458,7 @@ bool GluSingleTilingCalculator::CalcTiling(uint32_t totalCore, uint64_t ubSize, 
     // 先计算开启double buffer的tiling参数
     tilingData->set_isDoubleBuffer(1);
     GluSingleTilingOptParam optTilingDb;
+    GluSingleTilingOptParam optTilingNoDb;
     // 判断buffer = 2时是否计算成功
     if (!CalcOptTiling<Glu_Flag, 2>(ubSize, dtype, optTilingDb)) {
         return false;
@@ -467,7 +468,6 @@ bool GluSingleTilingCalculator::CalcTiling(uint32_t totalCore, uint64_t ubSize, 
     // 若关闭double buffer后只需要搬运1次数据，且使用的核没有减少, 则使用关闭double buffer的tiling
     // 判断tileNumPerCoer是否为2
     if (optTilingDb.tileNumPerCore == static_cast<uint64_t>(2)) {
-        GluSingleTilingOptParam optTilingNoDb;
         if (CalcOptTiling<Glu_Flag, 1>(ubSize, dtype, optTilingNoDb) &&
             (optTilingNoDb.tileNumPerCore == static_cast<uint64_t>(1)) &&
             (optTilingNoDb.totalUsedCoreNum >= optTilingDb.totalUsedCoreNum)) {
