@@ -859,12 +859,24 @@ static ge::graphStatus InferShapeForConv3D(gert::InferShapeContext* context)
     const gert::CompileTimeTensorDesc* xDesc = context->GetInputDesc(CONV3D_X_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const ge::Format xFormat = xDesc->GetOriginFormat();
-    OP_LOGE_IF(xFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, opName, "Get x format failed: %d.", xFormat);
+    if (xFormat == ge::Format::FORMAT_RESERVED) {
+        std::string correctFormat = Ops::Base::ToString(ge::Format::FORMAT_NCDHW) + ", " +
+                                    Ops::Base::ToString(ge::Format::FORMAT_NDHWC);
+        OP_LOGE_FOR_INVALID_FORMAT(opName, "x", ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
+                                   correctFormat.c_str());
+        return ge::GRAPH_FAILED;
+    }
 
     const gert::CompileTimeTensorDesc* yDesc = context->GetOutputDesc(CONV3D_Y_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context, yDesc);
     const ge::Format yFormat = yDesc->GetOriginFormat();
-    OP_LOGE_IF(yFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, opName, "Get y format failed: %d.", yFormat);
+    if (yFormat == ge::Format::FORMAT_RESERVED) {
+        std::string correctFormat = Ops::Base::ToString(ge::Format::FORMAT_NCDHW) + ", " +
+                                    Ops::Base::ToString(ge::Format::FORMAT_NDHWC);
+        OP_LOGE_FOR_INVALID_FORMAT(opName, "y", ge::TypeUtils::FormatToSerialString(yFormat).c_str(),
+                                   correctFormat.c_str());
+        return ge::GRAPH_FAILED;
+    }
 
     Conv3DInputShapes shapes;
     Conv3DAttrs attrs;
@@ -1091,8 +1103,13 @@ static ge::graphStatus CheckConv3DRangeEntry(const gert::InferShapeRangeContext*
     const gert::CompileTimeTensorDesc* xDesc = context->GetInputDesc(CONV3D_X_IDX);
     OPS_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     xFormat = xDesc->GetOriginFormat();
-    OP_LOGE_IF(xFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get x format failed: %d.", xFormat);
+    if (xFormat == ge::Format::FORMAT_RESERVED) {
+        std::string correctFormat = Ops::Base::ToString(ge::Format::FORMAT_NCDHW) + ", " +
+                                    Ops::Base::ToString(ge::Format::FORMAT_NDHWC);
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x", ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
+                                   correctFormat.c_str());
+        return ge::GRAPH_FAILED;
+    }
     if (xFormat != ge::Format::FORMAT_NCDHW && xFormat != ge::Format::FORMAT_NDHWC) {
         std::string correctFormat = Ops::Base::ToString(ge::Format::FORMAT_NCDHW) + ", " +
                                     Ops::Base::ToString(ge::Format::FORMAT_NDHWC);

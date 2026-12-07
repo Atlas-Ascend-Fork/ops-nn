@@ -233,13 +233,15 @@ static ge::graphStatus CheckFilterFormat(const char* nodeName, ge::Format filter
     return ReportInvalidFormat(nodeName, "filter", "NCHW, NHWC or HWCN", filterFormat);
 }
 
-static ge::graphStatus GetInputFmtShape(InferShapeContext* context, size_t idx, TensorFmtShape& tensor)
+static ge::graphStatus GetInputFmtShape(InferShapeContext* context, size_t idx, const char* param, const char* expected,
+                                        TensorFmtShape& tensor)
 {
     const gert::CompileTimeTensorDesc* desc = context->GetInputDesc(idx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, desc);
     tensor.format = desc->GetOriginFormat();
-    OP_LOGE_IF(tensor.format == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get format failed: %d.", tensor.format);
+    if (tensor.format == ge::Format::FORMAT_RESERVED) {
+        return ReportInvalidFormat(context->GetNodeName(), param, expected, tensor.format);
+    }
     const gert::Shape* shape = context->GetInputShape(idx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, shape);
     tensor.cachedShape = GetCachedShape(*shape, context->GetNodeName(), idx);
@@ -288,7 +290,7 @@ static DimIdx GetXDimIdxByFormatAttr(InferShapeContext* context)
 static ge::graphStatus GetDepthwiseXShapeDim(InferShapeContext* context, DepthwiseInputShapes& shapes)
 {
     TensorFmtShape xTensor;
-    if (GetInputFmtShape(context, X_IDX_DEPTHWISE, xTensor) != ge::GRAPH_SUCCESS) {
+    if (GetInputFmtShape(context, X_IDX_DEPTHWISE, "x", "NCHW or NHWC", xTensor) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     shapes.unknownRankX = xTensor.shape != nullptr && Ops::Base::IsUnknownRank(*xTensor.shape);
@@ -313,7 +315,7 @@ static ge::graphStatus GetDepthwiseXShapeDim(InferShapeContext* context, Depthwi
 static ge::graphStatus GetDepthwiseWShapeDim(InferShapeContext* context, DepthwiseInputShapes& shapes)
 {
     TensorFmtShape filterTensor;
-    if (GetInputFmtShape(context, W_IDX_DEPTHWISE, filterTensor) != ge::GRAPH_SUCCESS) {
+    if (GetInputFmtShape(context, W_IDX_DEPTHWISE, "filter", "NCHW, NHWC or HWCN", filterTensor) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     if (CheckFilterFormat(context->GetNodeName(), filterTensor.format) != ge::GRAPH_SUCCESS) {
@@ -608,7 +610,9 @@ static ge::graphStatus SetDepthwiseYShape(InferShapeContext* context, const Dept
     const gert::CompileTimeTensorDesc* yDesc = context->GetOutputDesc(Y_IDX_DEPTHWISE);
     OPS_CHECK_NULL_WITH_CONTEXT(context, yDesc);
     const ge::Format yFormat = yDesc->GetOriginFormat();
-    OP_LOGE_IF(ge::Format::FORMAT_RESERVED == yFormat, ge::GRAPH_FAILED, nodeName, "get format failed: %d", yFormat);
+    if (yFormat == ge::Format::FORMAT_RESERVED) {
+        return ReportInvalidFormat(nodeName, "y", "NCHW or NHWC", yFormat);
+    }
     yShapePtr->SetDimNum(SUPPORTED_DIM_NUM);
     if (yFormat == ge::Format::FORMAT_NCHW || yFormat == ge::Format::FORMAT_NHWC) {
         const DimIdx idx = GetDimIdx(yFormat);

@@ -297,14 +297,11 @@ static bool GetConvXShape(const InferShapeContext* context, ConvOpInfo& opInfo)
         return GetConvUnknownRankXShape(context, opInfo);
     }
 
-    if (opInfo.isConv3DLike) {
-        OP_LOGE_IF(xShape->GetDimNum() != CONV3DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of xTensor should be %zu, actual dim num: %zu", CONV3DV2_SUPPORTED_DIM_NUM,
-                   xShape->GetDimNum());
-    } else {
-        OP_LOGE_IF(xShape->GetDimNum() != CONV2DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of xTensor should be %zu, actual dim num: %zu", CONV2DV2_SUPPORTED_DIM_NUM,
-                   xShape->GetDimNum());
+    const size_t xSupportedDimNum = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
+    if (xShape->GetDimNum() != xSupportedDimNum) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(xShape->GetDimNum()).c_str(),
+                                     std::to_string(xSupportedDimNum).c_str());
+        return false;
     }
 
     opInfo.in = xShape->GetDim(opInfo.xFormatIdx[IDX_LIST_N_IDX]);
@@ -330,15 +327,12 @@ static bool GetConvFilterShape(const InferShapeContext* context, ConvOpInfo& opI
         return GetConvUnknownRankWShape(context, opInfo);
     }
 
-    // already checked in shape range infer logic, no need to use error manager here
-    if (opInfo.isConv3DLike) {
-        OP_LOGE_IF(filterShape->GetDimNum() != CONV3DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the filter should be %zu, actual dim num: %zu", CONV3DV2_SUPPORTED_DIM_NUM,
-                   filterShape->GetDimNum());
-    } else {
-        OP_LOGE_IF(filterShape->GetDimNum() != CONV2DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the filter should be %zu, actual dim num: %zu", CONV2DV2_SUPPORTED_DIM_NUM,
-                   filterShape->GetDimNum());
+    // also verified in shape range infer logic, report the user error code here as well
+    const size_t filterSupportedDimNum = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
+    if (filterShape->GetDimNum() != filterSupportedDimNum) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "filter", std::to_string(filterShape->GetDimNum()).c_str(),
+                                     std::to_string(filterSupportedDimNum).c_str());
+        return false;
     }
 
     opInfo.kn = filterShape->GetDim(opInfo.wFormatIdx[IDX_LIST_N_IDX]);
@@ -454,14 +448,11 @@ static bool GetConvStrides(const T* context, ConvOpInfo& opInfo)
         opInfo.paramIdx.strideIdx);
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, stridesList);
     // already checked in first infer shape logic, double check just for security
-    if (opInfo.isConv3DLike) {
-        OP_LOGE_IF(stridesList->GetSize() != CONV3DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the strides should be %zu, actual dim num: %zu", CONV3DV2_SUPPORTED_DIM_NUM,
-                   stridesList->GetSize());
-    } else {
-        OP_LOGE_IF(stridesList->GetSize() != CONV2DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the strides should be %zu, actual dim num: %zu", CONV2DV2_SUPPORTED_DIM_NUM,
-                   stridesList->GetSize());
+    const size_t stridesSupportedSize = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
+    if (stridesList->GetSize() != stridesSupportedSize) {
+        OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "strides", std::to_string(stridesList->GetSize()).c_str(),
+                                     std::to_string(stridesSupportedSize).c_str());
+        return false;
     }
 
     const int64_t* strides = static_cast<const int64_t*>(stridesList->GetData());
@@ -495,14 +486,12 @@ static bool GetConvDilations(const T* context, ConvOpInfo& opInfo)
     const gert::ContinuousVector* dilationsList = attrs->GetAttrPointer<gert::ContinuousVector>(
         opInfo.paramIdx.dilationIdx);
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, dilationsList);
-    if (opInfo.isConv3DLike) {
-        OP_LOGE_IF(dilationsList->GetSize() != CONV3DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the dilations should be %zu, actual dim num: %zu", CONV3DV2_SUPPORTED_DIM_NUM,
-                   dilationsList->GetSize());
-    } else {
-        OP_LOGE_IF(dilationsList->GetSize() != CONV2DV2_SUPPORTED_DIM_NUM, false, context->GetNodeName(),
-                   "The shape of the dilations should be %zu, actual dim num: %zu", CONV2DV2_SUPPORTED_DIM_NUM,
-                   dilationsList->GetSize());
+    const size_t dilationsSupportedSize = opInfo.isConv3DLike ? CONV3DV2_SUPPORTED_DIM_NUM : CONV2DV2_SUPPORTED_DIM_NUM;
+    if (dilationsList->GetSize() != dilationsSupportedSize) {
+        OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "dilations",
+                                     std::to_string(dilationsList->GetSize()).c_str(),
+                                     std::to_string(dilationsSupportedSize).c_str());
+        return false;
     }
 
     const int64_t* dilations = static_cast<const int64_t*>(dilationsList->GetData());
@@ -659,14 +648,11 @@ static bool GetConvPads(const T* context, ConvOpInfo& opInfo)
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, attrs);
     const gert::ContinuousVector* padsList = attrs->GetAttrPointer<gert::ContinuousVector>(opInfo.paramIdx.padIdx);
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, padsList);
-    if (opInfo.isConv3DLike) {
-        OP_LOGE_IF(padsList->GetSize() != CONV3DV2_PAD_SIZE_LIMIT, false, context->GetNodeName(),
-                   "The shape of the pads should be %zu, actual dim num: %zu", CONV3DV2_PAD_SIZE_LIMIT,
-                   padsList->GetSize());
-    } else {
-        OP_LOGE_IF(padsList->GetSize() != CONV2DV2_PAD_SIZE_LIMIT, false, context->GetNodeName(),
-                   "The shape of the pads should be %zu, actual dim num: %zu", CONV2DV2_PAD_SIZE_LIMIT,
-                   padsList->GetSize());
+    const size_t padsSupportedSize = opInfo.isConv3DLike ? CONV3DV2_PAD_SIZE_LIMIT : CONV2DV2_PAD_SIZE_LIMIT;
+    if (padsList->GetSize() != padsSupportedSize) {
+        OP_LOGE_FOR_INVALID_LISTSIZE(context->GetNodeName(), "pads", std::to_string(padsList->GetSize()).c_str(),
+                                     std::to_string(padsSupportedSize).c_str());
+        return false;
     }
     const int64_t* padsListData = static_cast<const int64_t*>(padsList->GetData());
 
@@ -753,8 +739,11 @@ static bool CheckConvGroups(const InferShapeContext* context, ConvOpInfo& opInfo
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, groupPtr);
     int64_t groups = *groupPtr;
     bool unknownShape = opInfo.unknownShapeX || opInfo.unknownShapeW;
-    OP_CHECK((groups == 0 || (!unknownShape && groups <= 0)),
-             CUBE_INNER_ERR_REPORT(context->GetNodeName(), "groups %ld is illegal", groups), return false);
+    if (groups == 0 || (!unknownShape && groups <= 0)) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "groups", std::to_string(groups).c_str(),
+                                              "The value of groups must be greater than 0");
+        return false;
+    }
 
     bool icUpdateFlag = opInfo.ic < 0 && opInfo.kc > 0 && groups > 0;
     if (icUpdateFlag) {
@@ -964,7 +953,12 @@ static bool SetConvYShape(InferShapeContext* context, ConvOpInfo& opInfo)
     const gert::CompileTimeTensorDesc* yDesc = context->GetOutputDesc(opInfo.paramIdx.outputIdx);
     OPS_CHECK_NULL_WITH_CONTEXT_BOOL(context, yDesc);
     const ge::Format yFormat = yDesc->GetOriginFormat();
-    OP_LOGE_IF(yFormat == ge::Format::FORMAT_RESERVED, false, context->GetNodeName(), "get format failed: %d", yFormat);
+    if (yFormat == ge::Format::FORMAT_RESERVED) {
+        const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC" : "NCHW, NHWC";
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "y", ge::TypeUtils::FormatToSerialString(yFormat).c_str(),
+                                   correctFormat);
+        return false;
+    }
 
     bool unknownRank = opInfo.unknownRankX || opInfo.unknownRankW;
     if (unknownRank) {
@@ -1401,13 +1395,21 @@ static ge::graphStatus InferShapeForConvInner(InferShapeContext* context, OpPara
     const gert::CompileTimeTensorDesc* xDesc = context->GetInputDesc(opInfo.paramIdx.fMapIdx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const ge::Format xFormat = xDesc->GetOriginFormat();
-    OP_LOGE_IF(xFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get x format failed: %d.", xFormat);
+    if (xFormat == ge::Format::FORMAT_RESERVED) {
+        const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC" : "NCHW, NHWC";
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x", ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
+                                   correctFormat);
+        return ge::GRAPH_FAILED;
+    }
     const gert::CompileTimeTensorDesc* wDesc = context->GetInputDesc(opInfo.paramIdx.weightIdx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, wDesc);
     const ge::Format wFormat = wDesc->GetOriginFormat();
-    OP_LOGE_IF(wFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get w format failed: %d.", wFormat);
+    if (wFormat == ge::Format::FORMAT_RESERVED) {
+        const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC, DHWCN" : "NCHW, NHWC, HWCN";
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "filter",
+                                   ge::TypeUtils::FormatToSerialString(wFormat).c_str(), correctFormat);
+        return ge::GRAPH_FAILED;
+    }
     GetConvShapeIdx(xFormat, opInfo.xFormatIdx);
     GetConvShapeIdx(wFormat, opInfo.wFormatIdx);
 
@@ -1550,13 +1552,21 @@ ge::graphStatus InferShapeRangeForConvInner(gert::InferShapeRangeContext* contex
     const auto xDesc = context->GetInputDesc(opInfo.paramIdx.fMapIdx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     const auto xFormat = xDesc->GetOriginFormat();
-    OP_LOGE_IF(xFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get x format failed: %d.", xFormat);
+    if (xFormat == ge::Format::FORMAT_RESERVED) {
+        const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC" : "NCHW, NHWC";
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x", ge::TypeUtils::FormatToSerialString(xFormat).c_str(),
+                                   correctFormat);
+        return ge::GRAPH_FAILED;
+    }
     const auto wDesc = context->GetInputDesc(opInfo.paramIdx.weightIdx);
     OPS_CHECK_NULL_WITH_CONTEXT(context, wDesc);
     const auto wFormat = wDesc->GetOriginFormat();
-    OP_LOGE_IF(wFormat == ge::Format::FORMAT_RESERVED, ge::GRAPH_FAILED, context->GetNodeName(),
-               "Get w format failed: %d.", wFormat);
+    if (wFormat == ge::Format::FORMAT_RESERVED) {
+        const char* correctFormat = opInfo.isConv3DLike ? "NCDHW, NDHWC, DHWCN" : "NCHW, NHWC, HWCN";
+        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "filter",
+                                   ge::TypeUtils::FormatToSerialString(wFormat).c_str(), correctFormat);
+        return ge::GRAPH_FAILED;
+    }
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context, attrs);
     const char* padMode = attrs->GetAttrPointer<char>(opInfo.paramIdx.padModeIdx);
