@@ -181,7 +181,7 @@ bool IndexPutV2FusionPass::CheckDeterministic(ge::CustomPassContext& passContext
         OP_LOGD(kPassName.c_str(), "Deterministic mode: %s", isEnabled ? "ENABLED" : "DISABLED");
         return isEnabled;
     }
-    OP_LOGE(kPassName.c_str(), "Failed to get deterministic option (status=%d), skip fusion", static_cast<int>(status));
+    OP_LOGW(kPassName.c_str(), "Failed to get deterministic option (status=%d), skip fusion", static_cast<int>(status));
 
     return false;
 }
