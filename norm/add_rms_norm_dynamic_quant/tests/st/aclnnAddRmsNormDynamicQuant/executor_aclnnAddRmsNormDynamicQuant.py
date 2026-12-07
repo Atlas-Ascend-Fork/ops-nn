@@ -32,7 +32,10 @@ def _normalize_kwargs(input_data: InputDataset):
     opt = int(opt_raw)
     kwargs["smoothScale1"] = kwargs.get("smoothScale1") if (opt & 2) else None
     kwargs["smoothScale2"] = kwargs.get("smoothScale2") if (opt & 4) else None
-    return {"s2_on": kwargs["smoothScale2"] is not None}
+    return {
+        "s2_on": kwargs["smoothScale2"] is not None,
+        "y2_zero": kwargs["smoothScale2"] is None,
+    }
 
 
 def _add_inputs(x1, x2, kt):
@@ -66,14 +69,19 @@ def _quant_dynamic(y, sv, row, scale_shape):
 
 
 def add_rms_norm_dynamic_quant_golden(x1, x2, gamma, smooth1, smooth2, epsilon, kt):
-    """Return (y1, y2, x, scale1, scale2). Both quant paths are computed by the
-    public API; a missing smooth scale simply quantizes the plain y."""
+    """Return (y1, y2, x, scale1, scale2). Path2 (y2/scale2) is only computed
+    when smoothScale2 is present; otherwise y2/scale2 stay [1] placeholders
+    (zeros on both paths), matching the aclnn infershape contract."""
     x = _add_inputs(x1, x2, kt)
     y = _rmsnorm_y(x, gamma, kt, epsilon)
     row = gamma.numel()
     scale_shape = tuple(x.shape[:-1]) if x.dim() > 1 else (1,)
     y1, scale1 = _quant_dynamic(y, smooth1, row, scale_shape)
-    y2, scale2 = _quant_dynamic(y, smooth2, row, scale_shape)
+    if smooth2 is not None:
+        y2, scale2 = _quant_dynamic(y, smooth2, row, scale_shape)
+    else:
+        y2 = torch.zeros((1,), dtype=torch.int8)
+        scale2 = torch.zeros((1,), dtype=torch.float32)
     return y1, y2, x, scale1, scale2
 
 
@@ -109,4 +117,10 @@ class SampleAddRmsNormDynamicQuantApi(AclnnBaseApi):
 
     def after_call(self, output_packages):
         outputs = super().after_call(output_packages)
+        flags = getattr(self, "_flags", {})
+        if outputs is None:
+            return outputs
+        if flags.get("y2_zero"):
+            outputs[1].zero_()
+            outputs[4].zero_()
         return outputs

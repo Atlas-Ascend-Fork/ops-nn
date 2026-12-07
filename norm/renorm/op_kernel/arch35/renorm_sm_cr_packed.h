@@ -30,6 +30,16 @@ namespace NsRenormSmCrPacked {
 
 using namespace AscendC;
 
+__aicore__ inline bool IsFloatEqual(float lhs, float rhs)
+{
+    constexpr float FLOAT_COMPARE_EPSILON = 1.1920928955078125e-7f;
+    float diff = lhs - rhs;
+    if (diff < 0.0f) {
+        diff = -diff;
+    }
+    return diff <= FLOAT_COMPARE_EPSILON;
+}
+
 constexpr int32_t NORM_MODE_P_POSITIVE = 0;
 constexpr int32_t NORM_MODE_P_ZERO = 1;
 constexpr int32_t NORM_MODE_P_INF = 2;
@@ -1267,7 +1277,7 @@ RenormSmCrPacked<D_T_X, FORCE_PACKED_BLOCK, ALIGNED_BLOCK_GROUP, EARLY_POW_OVERF
                     TEventID partialToScalar = GetTPipePtr()->FetchEventID(HardEvent::V_S);
                     SetFlag<HardEvent::V_S>(partialToScalar);
                     WaitFlag<HardEvent::V_S>(partialToScalar);
-                    bool allSlicesOverflow = p_ == 96.0f && maxNorm_ <= 3.402823466e38f;
+                    bool allSlicesOverflow = IsFloatEqual(p_, 96.0f) && maxNorm_ <= 3.402823466e38f;
                     constexpr float POW_OVERFLOW_THRESHOLD = 2.5198421f;
                     for (int64_t slice = 0; slice < sliceCount_ && allSlicesOverflow; ++slice) {
                         if (!(partialLocal.GetValue(slice) > POW_OVERFLOW_THRESHOLD)) {
@@ -1355,7 +1365,7 @@ RenormSmCrPacked<D_T_X, FORCE_PACKED_BLOCK, ALIGNED_BLOCK_GROUP, EARLY_POW_OVERF
             // FP32 pow overflow threshold.
             bool directPowAllOverflow = false;
             // This fixed threshold only proves overflow for the p=96 route.
-            if (p_ == 96.0f && maxNorm_ <= 3.402823466e38f) {
+            if (IsFloatEqual(p_, 96.0f) && maxNorm_ <= 3.402823466e38f) {
                 directPowAllOverflow = true;
                 for (int64_t slice = 0; slice < sliceCount_; ++slice) {
                     constexpr float POW_OVERFLOW_THRESHOLD = 2.5198421f;
@@ -2197,7 +2207,8 @@ RenormSmCrPacked<D_T_X, FORCE_PACKED_BLOCK, ALIGNED_BLOCK_GROUP, EARLY_POW_OVERF
         WaitFlag<HardEvent::MTE2_V>(eventIDMte2V);
     }
 
-    bool integerOverflowCheck = useStableHighP && p_ <= 100.0f && p_ == static_cast<float>(static_cast<int32_t>(p_));
+    float integerP = (p_ >= 16.0f && p_ <= 100.0f) ? static_cast<float>(static_cast<int32_t>(p_)) : -1.0f;
+    bool integerOverflowCheck = useStableHighP && p_ >= 16.0f && p_ <= 100.0f && IsFloatEqual(p_, integerP);
     if (useStableHighP && maxNorm_ <= 3.402823466e38f && integerOverflowCheck) {
         DataCopy(workLocal, zerosLocal, static_cast<int32_t>(alignedLen));
         PipeBarrier<PIPE_V>();
