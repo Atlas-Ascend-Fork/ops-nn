@@ -69,7 +69,7 @@ jobs:
           agency_urn: ${{ secrets.agency_urn }}
           provider_urn: ${{ secrets.provider_urn }}
           region: cn-north-4
-          duration: 25200
+          duration: 3600
       -
         name: download_pr_filelist
         uses: obs-download

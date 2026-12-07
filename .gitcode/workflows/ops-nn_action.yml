@@ -409,7 +409,7 @@ stages:
               agency_urn: ${{ secrets.agency_urn }}
               provider_urn: ${{ secrets.provider_urn }}
               region: cn-north-4
-              duration: 25200
+              duration: 3600
           -
             name: download
             uses: obs-download
@@ -477,7 +477,7 @@ stages:
               agency_urn: ${{ secrets.agency_urn }}
               provider_urn: ${{ secrets.provider_urn }}
               region: cn-north-4
-              duration: 25200
+              duration: 3600
           -
             name: download
             uses: obs-download
