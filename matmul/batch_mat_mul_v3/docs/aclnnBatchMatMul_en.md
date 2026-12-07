@@ -275,6 +275,7 @@ aclnnStatus aclnnBatchMatMul(
 <!-- npu="950" id11 -->
 - <term>Ascend 950PR&950DT products</term>:
   - When the data types of self and mat2 are both FLOAT16 or both BFLOAT16, and the data type of out is FLOAT32, the multiply-add result is accumulated in FLOAT32, and the final result is written to out in FLOAT32.
+  - Matrix multiplication can use non-contiguous transposed inputs directly only when self, mat2, and out have the same data type. For supported combinations with different data types, the API makes the inputs contiguous as needed before multiplication.
 
 <!-- end id11 -->
 

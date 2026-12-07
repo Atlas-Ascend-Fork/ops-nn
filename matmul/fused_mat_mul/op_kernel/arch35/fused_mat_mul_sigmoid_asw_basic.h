@@ -10,7 +10,7 @@
 
 /*!
  * \file fused_mat_mul_sigmoid_asw_basic.h
- * \brief Blaze assembly for the BF16/FP16 FusedMatMul sigmoid template on DAV_3510.
+ * \brief Blaze assembly for the BF16/FP16 FusedMatMul sigmoid template.
  */
 
 #pragma once
@@ -23,20 +23,21 @@
 
 namespace FusedMatMulAdvanced {
 
-template <typename ElementType, typename BiasType, bool TransA, bool TransB>
+template <typename ElementType, typename BiasType, bool TransA, bool TransB,
+          uint64_t L0C2OUT_MODEL = Blaze::Gemm::ND_ALIG_1V2_FIXPIPE>
 __aicore__ inline void FusedMatMulSigmoidAswBasicKernel(GM_ADDR x1Gm, GM_ADDR x2Gm, GM_ADDR biasGm, GM_ADDR yGm,
                                                         GM_ADDR workspaceGm,
                                                         const MatMulV3BasicTilingData& matmulTiling)
 {
     using AccType = float;
-    static constexpr bool splitM = AscendC::IsSameType<AccType, float>::value;
+    static constexpr bool splitM = L0C2OUT_MODEL == Blaze::Gemm::ND_ALIG_1V2_FIXPIPE;
     // The BF16/FP16 sigmoid output reuses UB space after the FP32 accumulator.
     static constexpr uint8_t singleUbBuffer = 1U;
     using LayoutA = AscendC::Std::conditional_t<TransA, asc::te::dn_ext_layout_ptn, asc::te::nd_ext_layout_ptn>;
     using LayoutB = AscendC::Std::conditional_t<TransB, asc::te::dn_ext_layout_ptn, asc::te::nd_ext_layout_ptn>;
     using LayoutC = asc::te::nd_ext_layout_ptn;
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
-    using DispatchPolicy = Blaze::Gemm::MatmulMultiBlockFixpipeOpti<Blaze::Gemm::ND_ALIG_1V2_FIXPIPE, F_OPTYPE_SIGMOID,
+    using DispatchPolicy = Blaze::Gemm::MatmulMultiBlockFixpipeOpti<L0C2OUT_MODEL, F_OPTYPE_SIGMOID,
                                                                     Blaze::Gemm::KernelMmadWithEpilogue>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerMatmulBasic<ProblemShape, Blaze::Gemm::NONE_FULL_LOAD_MODE,
                                                                          false, true>;

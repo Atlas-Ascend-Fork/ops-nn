@@ -15,11 +15,11 @@
 #include "aclnn_kernels/common/op_error_check.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/transdata.h"
+#include "matmul/common/op_host/op_api/cube_util.h"
 #include "opdev/data_type_utils.h"
 #include "opdev/make_op_executor.h"
 #include "opdev/op_dfx.h"
 #include "opdev/op_log.h"
-#include "opdev/platform.h"
 
 using namespace op;
 
@@ -35,16 +35,6 @@ static inline bool CheckNotNull(const aclTensor* hidden, const aclTensor* weight
     OP_CHECK_NULL(hidden, return false);
     OP_CHECK_NULL(weight, return false);
     OP_CHECK_NULL(out, return false);
-    return true;
-}
-
-static bool CheckSocVersion()
-{
-    auto soc = GetCurrentPlatformInfo().GetSocVersion();
-    if (soc != SocVersion::ASCEND950 && soc != SocVersion::ASCEND350) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ConfidenceHeadFused only supports Ascend950 and Ascend350.");
-        return false;
-    }
     return true;
 }
 
@@ -168,7 +158,10 @@ aclnnStatus CheckParams(const aclTensor* hidden, const aclTensor* weight, const 
                         const aclScalar* clampLowOptional, const aclScalar* clampHighOptional, const aclTensor* out)
 {
     CHECK_RET(CheckNotNull(hidden, weight, out), ACLNN_ERR_PARAM_NULLPTR);
-    CHECK_RET(CheckSocVersion(), ACLNN_ERR_PARAM_INVALID);
+    if (!Ops::NN::IsNpuArch3510Series()) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ConfidenceHeadFused only supports DAV_3510, DAV_9201 and DAV_9202.");
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     CHECK_RET(CheckDtypeValid(hidden, weight, markovEmbOptional, temperatureOptional, biasOptional, out),
               ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckShapeValid(hidden, weight, markovEmbOptional, temperatureOptional, biasOptional, out),

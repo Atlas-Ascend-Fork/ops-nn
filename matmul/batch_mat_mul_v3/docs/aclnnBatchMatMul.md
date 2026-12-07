@@ -273,6 +273,7 @@ aclnnStatus aclnnBatchMatMul(
 <!-- npu="950" id11 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
   - 当self和mat2的数据类型同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，乘加结果使用FLOAT32累加，并将最终结果以FLOAT32写入out。
+  - 非连续转置输入直接参与矩阵乘时，self、mat2和out的数据类型须一致。对于支持的不同数据类型组合，接口按需将输入转为连续张量后再计算。
 
 <!-- end id11 -->
 

@@ -23,6 +23,7 @@
 #include "matmul/batch_mat_mul_v3/op_host/op_tiling/arch35/batch_matmul_v3_common_advanced.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_compile_info_advanced.h"
+#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/matmul_v3_platform_common.h"
 #include "register/op_def_registry.h"
 #include "op_host/tiling_templates_registry.h"
@@ -80,7 +81,7 @@ static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_16CAST32_DAV_3510
     {ge::DT_BF16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_UNDEFINED, ge::DT_UNDEFINED},
 };
 
-// opType group: gelu_erf / gelu_tanh (no x3, only DAV_3510)
+// opType group: gelu_erf / gelu_tanh (no x3)
 static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_GELU_DAV_3510 = {
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_UNDEFINED},
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_UNDEFINED},
@@ -90,7 +91,7 @@ static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_GELU_DAV_3510 = {
     {ge::DT_BF16, ge::DT_BF16, ge::DT_BF16, ge::DT_UNDEFINED, ge::DT_UNDEFINED},
 };
 
-// opType: sigmoid (optional bias, no x3, only DAV_3510)
+// opType: sigmoid (optional bias, no x3)
 static const std::vector<std::vector<ge::DataType>> DTYPE_LIST_SIGMOID_DAV_3510 = {
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_UNDEFINED},
     {ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_UNDEFINED},
@@ -268,11 +269,14 @@ ge::graphStatus FusedMatMulTiling::ValidateOpSpecific()
     if (IsAddMulOpType(opType_) || opType_ == "scale_add") {
         auto compileInfo = reinterpret_cast<const MatmulV3CompileInfo*>(context_->GetCompileInfo());
         OPS_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
-        if (compileInfo->aivNum != (compileInfo->aicNum * NUM_TWO)) {
+        const uint64_t ratio = opType_ == "scale_add" ?
+                                   matmul_v3_advanced::MatMulV3TilingHelper::GetAivToAicRatio(*compileInfo) :
+                                   NUM_TWO;
+        if (compileInfo->aivNum != compileInfo->aicNum * ratio) {
             OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                 args_.opName, "aivNum, aicNum",
                 Ops::NN::FormatString("%lu, %lu", compileInfo->aivNum, compileInfo->aicNum).c_str(),
-                "FusedMatMul add/mul/scale_add basic API requires aivNum == aicNum * 2");
+                "FusedMatMul requires the AIV/AIC ratio supported by its selected fusion path");
             return ge::GRAPH_FAILED;
         }
         auto x3Desc = context_->GetOptionalInputDesc(INPUT_X3_IDX);

@@ -18,9 +18,33 @@
 
 class ConfidenceHeadFusedApiTest : public testing::Test {};
 
-TEST_F(ConfidenceHeadFusedApiTest, FP16WithoutOptionalInputs)
+TEST_F(ConfidenceHeadFusedApiTest, FP16WithoutOptionalInputsDav3510)
 {
-    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    auto hidden = TensorDesc({17, 33}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({33}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto out = TensorDesc({17}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnConfidenceHeadFused, INPUT(hidden, weight, nullptr, nullptr, nullptr, nullptr, nullptr),
+                        OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(ConfidenceHeadFusedApiTest, FP16WithoutOptionalInputsDav9201)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9201);
+    auto hidden = TensorDesc({17, 33}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto weight = TensorDesc({33}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto out = TensorDesc({17}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnConfidenceHeadFused, INPUT(hidden, weight, nullptr, nullptr, nullptr, nullptr, nullptr),
+                        OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+}
+
+TEST_F(ConfidenceHeadFusedApiTest, FP16WithoutOptionalInputsDav9202)
+{
+    op::NpuArchManager archManager(NpuArch::DAV_9202);
     auto hidden = TensorDesc({17, 33}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto weight = TensorDesc({33}, ACL_FLOAT16, ACL_FORMAT_ND);
     auto out = TensorDesc({17}, ACL_FLOAT, ACL_FORMAT_ND);
@@ -32,6 +56,7 @@ TEST_F(ConfidenceHeadFusedApiTest, FP16WithoutOptionalInputs)
 
 TEST_F(ConfidenceHeadFusedApiTest, BF16AllOptionalInputsAscend350)
 {
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
     op::SocVersionManager versionManager(op::SocVersion::ASCEND350);
     auto hidden = TensorDesc({2, 17, 33}, ACL_BF16, ACL_FORMAT_ND);
     auto weight = TensorDesc({40}, ACL_BF16, ACL_FORMAT_ND);

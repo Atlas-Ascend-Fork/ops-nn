@@ -61,7 +61,7 @@ static inline ge::graphStatus TBMMCheckNotNull(const gert::TilingContext* contex
 }
 
 static inline ge::graphStatus TBMMCheckPermAndShapeDim(const gert::TilingContext& context, const char* opName,
-                                                       bool isDav3510, bool hasScaleOrBatchSplit)
+                                                       bool is3510Series, bool hasScaleOrBatchSplit)
 {
     const gert::Shape& aShape = context.GetInputShape(0)->GetOriginShape();
     const gert::Shape& bShape = context.GetInputShape(1)->GetOriginShape();
@@ -113,8 +113,8 @@ static inline ge::graphStatus TBMMCheckPermAndShapeDim(const gert::TilingContext
     const bool isBatchCenteredX2 = permX2[BATCH_IDX] == 1L && ((permX2[KB_IDX] == 0L && permX2[N_IDX] == 2L) ||
                                                                (permX2[KB_IDX] == 2L && permX2[N_IDX] == 0L));
     const bool isTransposedA = permX1[M_IDX] == KA_IDX && permX1[KA_IDX] == M_IDX;
-    if ((isBatchCenteredX2 || isTransposedA) && (!isDav3510 || !isBatchFirstY)) {
-        OP_LOGE(opName, "Batch-centered B and transposed A require DAV_3510 and bmn output.");
+    if ((isBatchCenteredX2 || isTransposedA) && (!is3510Series || !isBatchFirstY)) {
+        OP_LOGE(opName, "Batch-centered B and transposed A require 3510 series and BMN output.");
         return ge::GRAPH_FAILED;
     }
     if (isBatchCenteredX2 &&
@@ -400,18 +400,18 @@ ge::graphStatus TransposeBatchMatMulTiling::CheckArgs()
         return ge::GRAPH_FAILED;
     }
     const auto* compileInfo = static_cast<const MatmulV3CompileInfo*>(context_->GetCompileInfo());
-    const bool isDav3510 = compileInfo != nullptr && compileInfo->npuArch == NpuArch::DAV_3510;
+    const bool is3510Series = compileInfo != nullptr && IsNpuArch3510Series(compileInfo->npuArch);
     const auto* attrs = context_->GetAttrs();
     const bool hasScaleOrBatchSplit = context_->GetOptionalInputShape(SCALE_IDX) != nullptr ||
                                       (attrs->GetAttrNum() >= ATTR_NUM &&
                                        *attrs->GetAttrPointer<int32_t>(ATTR_NUM - 1) != 1);
-    if (TBMMCheckPermAndShapeDim(*context_, args_.opName, isDav3510, hasScaleOrBatchSplit) != ge::GRAPH_SUCCESS) {
+    if (TBMMCheckPermAndShapeDim(*context_, args_.opName, is3510Series, hasScaleOrBatchSplit) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     const auto* biasShape = context_->GetOptionalInputShape(BIAS_IDX);
     if (biasShape != nullptr) {
-        if (!isDav3510 || hasScaleOrBatchSplit) {
-            OP_LOGE(args_.opName, "bias requires DAV_3510 without scale or batch split.");
+        if (!is3510Series || hasScaleOrBatchSplit) {
+            OP_LOGE(args_.opName, "bias requires 3510 series without scale or batch split.");
             return ge::GRAPH_FAILED;
         }
         const auto* biasDesc = context_->GetOptionalInputDesc(BIAS_IDX);

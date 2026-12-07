@@ -1987,8 +1987,7 @@ TEST_F(BatchMatmulL0OpDirectTest, L0_NzFp162Fp32_InferShapeFail)
 // 故对 util 链路引用的 l0op 外部函数提供本 TU 内解析的 hidden 桩：
 //   - hidden 可见性（首声明处标注，后续头文件声明继承）保证不进入可执行文件动态符号表，
 //     so 侧对真实实现（LD_PRELOAD 的 libopapi_math.so）的绑定不受影响，避免污染既有用例；
-//   - 本轮用例实际执行路径仅触达 ReFormat（ND 直通）与 Reshape（连续视图重排），
-//     其余桩仅满足链接，不参与任何执行路径；
+//   - ReFormat 和 TransData 在输入已是目标格式时直通，Reshape 模拟连续视图重排；
 //   - BmmCheckHitV3Shape/MmCheckHitV3Shape 在本轮直调用例分支中不会执行到（见各用例注释），桩返回 false。
 namespace l0op {
 __attribute__((visibility("hidden"))) const aclTensor* Cast(const aclTensor* self, op::DataType dstDtype,
@@ -2069,7 +2068,10 @@ const aclTensor* Reshape(const aclTensor* x, const aclIntArray* shape, aclOpExec
     }
     return realReshape(x, shape, executor);
 }
-const aclTensor* TransData(const aclTensor*, op::Format, int64_t, aclOpExecutor*) { return nullptr; }
+const aclTensor* TransData(const aclTensor* x, op::Format dstPrimaryFormat, int64_t, aclOpExecutor*)
+{
+    return (x != nullptr && x->GetStorageFormat() == dstPrimaryFormat) ? x : nullptr;
+}
 const aclTensor* Transpose(const aclTensor*, const aclIntArray*, aclOpExecutor*) { return nullptr; }
 const aclTensor* ViewCopy(const aclTensor*, const aclTensor*, aclOpExecutor*) { return nullptr; }
 bool BmmCheckHitV3Shape(const aclTensor*, const aclTensor*, const aclTensor*, bool, bool, op::Format, op::Format, bool)
@@ -2506,12 +2508,15 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_MergeHit_Continuo
     auto* self = MakeTensor(executor, {128, 16, 64}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 128, 64}, {128, 64, 16},
                                 op::Strides({64, 1, 8192}));
+    auto* out = MakeTensor(executor, {128, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
     // adj 语义与真实调用点一致：IsTransposeLastTwoDims(连续张量)=false
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, false, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
 }
 
@@ -2526,11 +2531,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_AContig_IterBatch
     // self 连续 {4,16,64}; mat2 视图 bkn {4,64,16} [1,0,2]: strides={n, b*n, 1}={16,64,1}
     auto* self = MakeTensor(executor, {4, 16, 64}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {64, 4, 16}, {4, 64, 16}, op::Strides({16, 64, 1}));
+    auto* out = MakeTensor(executor, {4, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, true, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, true, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
 }
 
@@ -2548,11 +2556,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_ATranspose_IterBa
     // mat2 视图 bkn {128,16,16} [2,0,1]: strides={k, 1, b*k}={16,1,2048}, storage {n,b,k}
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 128, 16}, {128, 16, 16},
                                 op::Strides({16, 1, 2048}));
+    auto* out = MakeTensor(executor, {128, 64, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, false, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
 }
 
@@ -2566,11 +2577,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_ATranspose_ABNonC
     auto* executor = uniqueExecutor.get();
     auto* self = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {64, 4, 16}, {4, 64, 16}, op::Strides({16, 64, 1}));
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 4, 16}, {4, 16, 16}, op::Strides({16, 1, 64}));
+    auto* out = MakeTensor(executor, {4, 64, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, false, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::AB_NON_CONTINUOUS);
     EXPECT_FALSE(swapA);
     EXPECT_TRUE(swapB);
@@ -2588,11 +2602,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_BNonContinuous)
     auto* self = MakeTensor(executor, {128, 64, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 128, 16}, {128, 16, 16},
                                 op::Strides({16, 2048, 1}));
+    auto* out = MakeTensor(executor, {128, 64, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, true, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, true, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::B_NON_CONTINUOUS);
     EXPECT_FALSE(swapB);
 }
@@ -2608,11 +2625,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_BothTransposedNoS
     auto* self = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {16, 4, 64}, {4, 16, 64},
                                 op::Strides({64, 256, 1}));
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT16, {64, 4, 16}, {4, 64, 16}, op::Strides({16, 64, 1}));
+    auto* out = MakeTensor(executor, {4, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, false, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
 }
 
@@ -2627,12 +2647,47 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_DtypeMismatch_Con
     auto* self = MakeTensor(executor, {128, 16, 64}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeViewTensor(executor, op::DataType::DT_FLOAT, {16, 128, 64}, {128, 64, 16},
                                 op::Strides({64, 1, 8192}));
+    auto* out = MakeTensor(executor, {128, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, true, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, true, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
+}
+
+TEST_F(BatchMatmulL0OpDirectTest, Util_ExecBmmV2_NonContiguous_OutputDtype)
+{
+    CoreNumGuard coreGuard(8);
+    for (const auto npuArch : {Ops::Base::DAV_3510, Ops::Base::DAV_9201, Ops::Base::DAV_9202}) {
+        NpuArchManager archManager(npuArch);
+        for (const auto dtype : {op::DataType::DT_FLOAT16, op::DataType::DT_BF16}) {
+            for (const auto outputDtype : {dtype, op::DataType::DT_FLOAT}) {
+                auto uniqueExecutor = CREATE_EXECUTOR();
+                ASSERT_NE(uniqueExecutor.get(), nullptr);
+                auto* executor = uniqueExecutor.get();
+                auto* self = MakeViewTensor(executor, dtype, {64, 4, 16}, {4, 64, 16}, op::Strides({16, 64, 1}));
+                auto* mat2 = MakeViewTensor(executor, dtype, {16, 4, 16}, {4, 16, 16}, op::Strides({16, 1, 64}));
+                ASSERT_NE(self, nullptr);
+                ASSERT_NE(mat2, nullptr);
+                auto* out = MakeTensor(executor, {4, 64, 16}, outputDtype, op::Format::FORMAT_ND);
+                ASSERT_NE(out, nullptr);
+                bool swapA = false;
+                bool swapB = false;
+                const auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false,
+                                                                    false, kCubeMathKeepDtype);
+                EXPECT_EQ(mode, outputDtype == dtype ? bmmunn::NonContiguousMode::AB_NON_CONTINUOUS :
+                                                       bmmunn::NonContiguousMode::CONTINUOUS);
+                const auto* result = bmmunn::ExecBmmOpWithBiasV2(self, mat2, nullptr, out, kCubeMathKeepDtype,
+                                                                 executor);
+                ASSERT_NE(result, nullptr);
+                EXPECT_EQ(result->GetDataType(), outputDtype);
+                EXPECT_EQ(result->GetViewShape(), out->GetViewShape());
+            }
+        }
+    }
 }
 
 // ===================== L666~673 CheckSocIfBatchMatMulToMulDefault / L675~682 路由 =====================
@@ -2977,11 +3032,14 @@ TEST_F(BatchMatmulL0OpDirectTest, Util_CheckNonContigTranspose_BNotTransposed_Co
     auto* executor = uniqueExecutor.get();
     auto* self = MakeTensor(executor, {4, 16, 64}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     auto* mat2 = MakeTensor(executor, {4, 64, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* out = MakeTensor(executor, {4, 16, 16}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
     ASSERT_NE(self, nullptr);
     ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
     bool swapA = false;
     bool swapB = false;
-    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, false, false, kCubeMathKeepDtype);
+    auto mode = bmmu::CheckNonContiguousTranspose(self, mat2, swapA, swapB, nullptr, out, false, false,
+                                                  kCubeMathKeepDtype);
     EXPECT_EQ(mode, bmmunn::NonContiguousMode::CONTINUOUS);
 }
 

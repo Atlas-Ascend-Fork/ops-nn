@@ -623,7 +623,8 @@ bool CheckStreamKNonContiguousShapeSupport(const aclTensor* self, const aclTenso
 
 NonContiguousMode CheckNonContiguousTranspose(const aclTensor* self, const aclTensor* mat2,
                                               bool& isANeedSwapInnerTwoDim, bool& isBNeedSwapInnerTwoDim,
-                                              const aclTensor* bias, bool adjX1, bool adjX2, int8_t cubeMathType)
+                                              const aclTensor* bias, const aclTensor* out, bool adjX1, bool adjX2,
+                                              int8_t cubeMathType)
 {
     // NZ does not support the non-contiguous transpose passthrough.
     if (mat2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ ||
@@ -646,9 +647,9 @@ NonContiguousMode CheckNonContiguousTranspose(const aclTensor* self, const aclTe
         OP_LOGI("Shape is not supported for transpose. It match the streamk.");
         return NonContiguousMode::CONTINUOUS;
     }
-    // transpose场景下，增加dtype判断，仅支持左右矩阵dtype相同
-    if (self->GetDataType() != mat2->GetDataType()) {
-        OP_LOGI("The data type of the self does not match the type of mat2 for transpose.");
+    // transpose场景下，仅支持输入和输出dtype相同
+    if (self->GetDataType() != mat2->GetDataType() || self->GetDataType() != out->GetDataType()) {
+        OP_LOGI("The input and output data types must match for transpose.");
         return NonContiguousMode::CONTINUOUS;
     }
     // 对shape校验，当前没有非连续场景支持merge
@@ -1033,19 +1034,31 @@ static const aclTensor* CreateTBMMInputView(const aclTensor* tensor, const int64
     return SetTensorToNDFormat(view);
 }
 
+static bool CanRouteNonContiguousToTBMM(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
+                                        const aclTensor* out)
+{
+    const auto& aShape = self->GetViewShape();
+    const auto& bShape = mat2->GetViewShape();
+    const auto dtype = self->GetDataType();
+    if (aShape.GetDimNum() != NUM_THREE || bShape.GetDimNum() != NUM_THREE || aShape.GetDim(0) != bShape.GetDim(0) ||
+        dtype != mat2->GetDataType() || dtype != out->GetDataType() ||
+        (dtype != DataType::DT_FLOAT16 && dtype != DataType::DT_BF16 && dtype != DataType::DT_FLOAT)) {
+        return false;
+    }
+    if (bias == nullptr) {
+        return true;
+    }
+    const auto& biasShape = bias->GetViewShape();
+    const int64_t n = bShape.GetDim(2);
+    return (biasShape.GetDimNum() == 1 && biasShape.GetDim(0) == n) ||
+           (biasShape.GetDimNum() == 2 && biasShape.GetDim(0) == 1 && biasShape.GetDim(1) == n);
+}
+
 static const aclTensor* TryRouteNonContiguousToTBMM(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
                                                     const aclTensor* out, int8_t cubeMathType, aclOpExecutor* executor,
                                                     NonContiguousMode nonContiguousMode, bool transposeSelf,
                                                     bool isBNeedSwapInnerTwoDim, bool isBaddbmm)
 {
-    // 3510Series还包含DAV_9201/9202，本路由仅支持DAV_3510。
-    // 原分类已保证右矩阵三维；左矩阵仍可能来自带前导batch维的MatMul调用。
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510 ||
-        self->GetViewShape().GetDimNum() != NUM_THREE ||
-        self->GetViewShape().GetDim(0) != mat2->GetViewShape().GetDim(0) || self->GetDataType() != out->GetDataType()) {
-        return nullptr;
-    }
-
     const bool isABNonContiguous = nonContiguousMode == NonContiguousMode::AB_NON_CONTINUOUS;
     // perm长度3对应三维张量；值0/1/2是视图轴下标，不是维度大小。
     // x1/x2/y分别按计算轴(B,M,K)/(B,K,N)/(B,M,N)记录各轴在视图中的位置。
@@ -1053,23 +1066,34 @@ static const aclTensor* TryRouteNonContiguousToTBMM(const aclTensor* self, const
     if (isABNonContiguous) {
         std::swap(permX1List[0], permX1List[1]); // [1,0,2]：MBK视图，B/M/K对应轴1/0/2。
     } else if (transposeSelf) {
-        std::swap(permX1List[1], permX1List[2]); // [0,2,1]：预处理后的BKM视图，B/M/K对应轴0/2/1。
+        std::swap(permX1List[1], permX1List[2]); // [0,2,1]：BKM视图，B/M/K对应轴0/2/1。
     }
     const int64_t permX2NbkList[3] = {1, 2, 0}; // 连续(N,B,K)视图，B/K/N对应轴1/2/0。
     const int64_t permX2KbnList[3] = {1, 0, 2}; // KBN视图为(K,B,N)，B/K/N对应轴1/0/2。
     const auto* permX2List = isBNeedSwapInnerTwoDim ? permX2NbkList : permX2KbnList;
-    const int64_t identityPerm[3] = {0, 1, 2}; // 不交换视图轴；作为permY时表示(B,M,N)输出。
-
-    auto x1View = isABNonContiguous ? CreateTBMMInputView(self, permX1List, executor) : SetTensorToNDFormat(self);
-    CHECK_RET(x1View != nullptr, nullptr);
-    // NBK已由原预处理归一化为(B,N,K)，KBN为(B,K,N)；交换前两轴恢复各自连续存储视图。
-    auto x2View = CreateTBMMInputView(mat2, permX2KbnList, executor);
-    CHECK_RET(x2View != nullptr, nullptr);
+    const int64_t nbkViewOrder[3] = {2, 0, 1}; // 从逻辑BKN视图恢复物理NBK。
+    const int64_t identityPerm[3] = {0, 1, 2}; // (B,M,N)输出。
 
     MmOpInfo matmulOpInfo;
-    CHECK_RET(
-        CreateBatchMatmulOpInfo(x1View, x2View, bias, out, matmulOpInfo, cubeMathType, isBaddbmm) == ACLNN_SUCCESS,
-        nullptr);
+    CHECK_RET(CreateBatchMatmulOpInfo(self, mat2, bias, out, matmulOpInfo, cubeMathType, isBaddbmm) == ACLNN_SUCCESS,
+              nullptr);
+    if (matmulOpInfo.support_info.self_dtype != self->GetDataType() ||
+        matmulOpInfo.support_info.mat2_dtype != mat2->GetDataType() ||
+        matmulOpInfo.support_info.output_dtype != out->GetDataType()) {
+        return nullptr;
+    }
+
+    const auto* x1View = self;
+    if (isABNonContiguous || transposeSelf) {
+        x1View = CreateTBMMInputView(self, permX1List, executor);
+    } else {
+        const auto* x1Nd = l0op::ReFormat(self, op::Format::FORMAT_ND);
+        CHECK_RET(x1Nd != nullptr, nullptr);
+        x1View = l0op::Contiguous(x1Nd, executor);
+    }
+    CHECK_RET(x1View != nullptr, nullptr);
+    const auto* x2View = CreateTBMMInputView(mat2, isBNeedSwapInnerTwoDim ? nbkViewOrder : permX2KbnList, executor);
+    CHECK_RET(x2View != nullptr, nullptr);
 
     auto contiguousBias = bias;
     if (bias != nullptr) {
@@ -1101,28 +1125,33 @@ const aclTensor* ExecBmmOpWithBiasV2(const aclTensor* self, const aclTensor* mat
     auto transposeMat2 = Ops::NN::IsTransposeLastTwoDims(mat2);
     bool isANeedSwapInnerTwoDim = false; // 非连续场景下左矩阵转置属性
     bool isBNeedSwapInnerTwoDim = false; // 非连续场景下右矩阵转置属性
-    NonContiguousMode nonContiguousMode = CheckNonContiguousTranspose(
-        self, mat2, isANeedSwapInnerTwoDim, isBNeedSwapInnerTwoDim, bias, transposeSelf, transposeMat2, cubeMathType);
-    transposeMat2 = false;
+    const bool canRouteTbmm = IsNpuArch3510Series() && CanRouteNonContiguousToTBMM(self, mat2, bias, out);
+    const auto nonContiguousMode = CheckNonContiguousTranspose(self, mat2, isANeedSwapInnerTwoDim,
+                                                               isBNeedSwapInnerTwoDim, bias, out, transposeSelf,
+                                                               transposeMat2, cubeMathType);
+    if (canRouteTbmm && nonContiguousMode != NonContiguousMode::CONTINUOUS) {
+        const auto* tbmmOut = TryRouteNonContiguousToTBMM(self, mat2, bias, out, cubeMathType, executor,
+                                                          nonContiguousMode, transposeSelf, isBNeedSwapInnerTwoDim,
+                                                          isBaddbmm);
+        if (tbmmOut != nullptr) {
+            return tbmmOut;
+        }
+    }
 
     const aclTensor* reformatSelf = nullptr;
-    if (self->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ &&
-        static_cast<int32_t>(nonContiguousMode) < static_cast<int32_t>(NonContiguousMode::AB_NON_CONTINUOUS)) {
+    if (self->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ) {
         OP_LOGI("Self StorageFormat not FORMAT_FRACTAL_NZ.");
         reformatSelf = l0op::ReFormat(self, op::Format::FORMAT_ND);
     } else {
-        // 非连续场景
         reformatSelf = self;
     }
     CHECK_RET(reformatSelf != nullptr, nullptr);
 
     const aclTensor* reformatMat2 = nullptr;
-    if (mat2->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ &&
-        static_cast<int32_t>(nonContiguousMode) < static_cast<int32_t>(NonContiguousMode::B_NON_CONTINUOUS)) {
+    if (mat2->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ) {
         OP_LOGI("Mat2 StorageFormat not FORMAT_FRACTAL_NZ.");
         reformatMat2 = l0op::ReFormat(mat2, op::Format::FORMAT_ND);
     } else {
-        // 非连续场景
         reformatMat2 = mat2;
     }
     auto reformatOut = l0op::ReFormat(out, op::Format::FORMAT_ND);
@@ -1131,69 +1160,29 @@ const aclTensor* ExecBmmOpWithBiasV2(const aclTensor* self, const aclTensor* mat
     auto contiguousSelf = reformatSelf;
     auto contiguousMat2 = reformatMat2;
 
-    if (nonContiguousMode == NonContiguousMode::AB_NON_CONTINUOUS) {
-        if (isANeedSwapInnerTwoDim) {
-            // Swap inner two axis (dim 1 & dim2) b1 b2 k m b1 b2 m k
-            contiguousSelf = executor->CreateView(
-                self, SwapLastTwoDimValue(self->GetViewShape(), LAST_DIM, PENULTIMATE_DIM), self->GetViewOffset());
-            op::Strides strides = self->GetViewStrides();
-            const size_t size = strides.size();
-            std::swap(strides[size - LAST_DIM], strides[size - NUM_TWO]);
-            const_cast<aclTensor*>(contiguousSelf)->SetViewStrides(strides);
-            transposeSelf = true;
-        }
+    // 原内轴转置
+    if (transposeSelf) {
+        contiguousSelf = executor->CreateView(self, SwapLastTwoDimValue(self->GetViewShape()), self->GetViewOffset());
     } else {
-        // 原内轴转置
-        transposeSelf = Ops::NN::IsTransposeLastTwoDims(self);
-        if (transposeSelf) {
-            contiguousSelf = executor->CreateView(self, SwapLastTwoDimValue(self->GetViewShape()),
-                                                  self->GetViewOffset());
-        } else {
-            contiguousSelf = l0op::Contiguous(self, executor);
-        }
-        CHECK_RET(contiguousSelf != nullptr, nullptr);
+        contiguousSelf = l0op::Contiguous(self, executor);
     }
+    CHECK_RET(contiguousSelf != nullptr, nullptr);
 
-    if (static_cast<int32_t>(nonContiguousMode) >= static_cast<int32_t>(NonContiguousMode::B_NON_CONTINUOUS)) {
-        if (isBNeedSwapInnerTwoDim) {
-            // Swap inner two axis (dim 1 & dim2) b1 b2 n k b1 b2 k n
-            contiguousMat2 = executor->CreateView(
-                mat2, SwapLastTwoDimValue(mat2->GetViewShape(), LAST_DIM, PENULTIMATE_DIM), mat2->GetViewOffset());
-            op::Strides strides = mat2->GetViewStrides();
-            const size_t size = strides.size();
-            std::swap(strides[size - LAST_DIM], strides[size - NUM_TWO]);
-            const_cast<aclTensor*>(contiguousMat2)->SetViewStrides(strides);
-            transposeMat2 = true;
-        }
+    if (transposeMat2) {
+        contiguousMat2 = executor->CreateView(mat2, SwapLastTwoDimValue(mat2->GetViewShape()), mat2->GetViewOffset());
     } else {
-        // 原内轴转置
-        transposeMat2 = Ops::NN::IsTransposeLastTwoDims(mat2);
-        if (transposeMat2) {
-            contiguousMat2 = executor->CreateView(mat2, SwapLastTwoDimValue(mat2->GetViewShape()),
-                                                  mat2->GetViewOffset());
-        } else {
-            contiguousMat2 = l0op::Contiguous(mat2, executor);
-        }
-        CHECK_RET(contiguousMat2 != nullptr, nullptr);
+        contiguousMat2 = l0op::Contiguous(mat2, executor);
     }
+    CHECK_RET(contiguousMat2 != nullptr, nullptr);
 
     // weightnz storageshape刷新, 适配SwapLastTwoDimValue
     if (mat2->GetStorageFormat() == op::Format::FORMAT_FRACTAL_NZ) {
         contiguousMat2->SetStorageShape(mat2->GetStorageShape());
     }
 
-    // 复用原分类和预处理；TBMM未接收的调用继续执行旧BMM路径。
-    if (nonContiguousMode != NonContiguousMode::CONTINUOUS) {
-        auto tbmmOut = TryRouteNonContiguousToTBMM(contiguousSelf, contiguousMat2, bias, out, cubeMathType, executor,
-                                                   nonContiguousMode, transposeSelf, isBNeedSwapInnerTwoDim, isBaddbmm);
-        if (tbmmOut != nullptr) {
-            return tbmmOut;
-        }
-    }
-
     auto batchMatmulOut = ExecBatchMatmulOpWithBiasAndAttrsV2(contiguousSelf, contiguousMat2, bias, reformatOut,
                                                               transposeSelf, transposeMat2, cubeMathType, executor,
-                                                              nonContiguousMode, isBaddbmm);
+                                                              isBaddbmm);
 
     CHECK_RET(batchMatmulOut != nullptr, nullptr);
 
@@ -1207,33 +1196,15 @@ const aclTensor* ExecBmmOpWithBiasV2(const aclTensor* self, const aclTensor* mat
 const aclTensor* ExecBatchMatmulOpWithBiasAndAttrsV2(const aclTensor* self, const aclTensor* mat2,
                                                      const aclTensor* bias, const aclTensor* out, bool adjX1,
                                                      bool adjX2, int8_t cubeMathType, aclOpExecutor* executor,
-                                                     NonContiguousMode nonContiguousMode, bool isBaddbmm)
+                                                     bool isBaddbmm)
 {
     MmOpInfo matmulOpInfo;
     CreateBatchMatmulOpInfo(self, mat2, bias, out, matmulOpInfo, cubeMathType, isBaddbmm);
 
-    auto selfCast = self;
-    if (nonContiguousMode == NonContiguousMode::AB_NON_CONTINUOUS) {
-        // 刷新oriShape
-        selfCast = executor->CreateView(self, self->GetViewShape(), self->GetStorageShape(), self->GetViewStrides(),
-                                        self->GetViewOffset());
-        selfCast = SetTensorToNDFormat(selfCast);
-        CHECK_RET(selfCast != nullptr, nullptr);
-    } else {
-        selfCast = l0op::Cast(self, matmulOpInfo.support_info.self_dtype, executor);
-        CHECK_RET(selfCast != nullptr, nullptr);
-    }
-    auto mat2Cast = mat2;
-    if (static_cast<int32_t>(nonContiguousMode) >= static_cast<int32_t>(NonContiguousMode::B_NON_CONTINUOUS)) {
-        // 刷新oriShape
-        mat2Cast = executor->CreateView(mat2, mat2->GetViewShape(), mat2->GetStorageShape(), mat2->GetViewStrides(),
-                                        mat2->GetViewOffset());
-        CHECK_RET(mat2Cast != nullptr, nullptr);
-        mat2Cast = SetTensorToNDFormat(mat2Cast);
-    } else {
-        mat2Cast = l0op::Cast(mat2, matmulOpInfo.support_info.mat2_dtype, executor);
-        CHECK_RET(mat2Cast != nullptr, nullptr);
-    }
+    auto selfCast = l0op::Cast(self, matmulOpInfo.support_info.self_dtype, executor);
+    CHECK_RET(selfCast != nullptr, nullptr);
+    auto mat2Cast = l0op::Cast(mat2, matmulOpInfo.support_info.mat2_dtype, executor);
+    CHECK_RET(mat2Cast != nullptr, nullptr);
 
     // bias Contiguous cast
     auto contiguousBias = bias;
@@ -1247,21 +1218,13 @@ const aclTensor* ExecBatchMatmulOpWithBiasAndAttrsV2(const aclTensor* self, cons
     auto mat2Reshape = mat2Cast;
 
     bool ifKEqual1 = false;
-    if (nonContiguousMode == NonContiguousMode::CONTINUOUS) {
-        CHECK_RET(ProcessEqual1Cases(selfCast, mat2Cast, matmulOpInfo, contiguousBias, adjX1, adjX2, selfReshape,
-                                     mat2Reshape, executor, ifKEqual1) != -1,
-                  nullptr);
-    }
-    auto selfTransdata = selfReshape;
-    if (static_cast<int32_t>(nonContiguousMode) < static_cast<int32_t>(NonContiguousMode::AB_NON_CONTINUOUS)) {
-        selfTransdata = l0op::TransData(selfReshape, matmulOpInfo.support_info.self_format, 0, executor);
-        CHECK_RET(selfTransdata != nullptr, nullptr);
-    }
-    auto mat2Transdata = mat2Reshape;
-    if (nonContiguousMode == NonContiguousMode::CONTINUOUS) {
-        mat2Transdata = l0op::TransData(mat2Reshape, matmulOpInfo.support_info.mat2_format, 0, executor);
-        CHECK_RET(mat2Transdata != nullptr, nullptr);
-    }
+    CHECK_RET(ProcessEqual1Cases(selfCast, mat2Cast, matmulOpInfo, contiguousBias, adjX1, adjX2, selfReshape,
+                                 mat2Reshape, executor, ifKEqual1) != -1,
+              nullptr);
+    auto selfTransdata = l0op::TransData(selfReshape, matmulOpInfo.support_info.self_format, 0, executor);
+    CHECK_RET(selfTransdata != nullptr, nullptr);
+    auto mat2Transdata = l0op::TransData(mat2Reshape, matmulOpInfo.support_info.mat2_format, 0, executor);
+    CHECK_RET(mat2Transdata != nullptr, nullptr);
 
     const aclTensor* bmmOpOut = nullptr;
     bool enable16In32Out = NeedEnableFp32Output(self->GetDataType(), mat2->GetDataType(), out->GetDataType(),

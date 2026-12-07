@@ -77,6 +77,8 @@ public:
             .ExtendCfgInfo("opFile.value", "confidence_head_fused")
             .ExtendCfgInfo("jitCompile.flag", "static_false,dynamic_false");
         opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicore_config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicore_config);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicore_config);
     }
 };
 OP_ADD(ConfidenceHeadFused);

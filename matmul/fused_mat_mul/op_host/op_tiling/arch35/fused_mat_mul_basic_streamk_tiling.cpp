@@ -17,11 +17,13 @@
 #include "fused_mat_mul_tiling_strategy.h"
 #include "fused_mat_mul_common.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
+#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 #include "matmul/common/op_host/math_util_nn.h"
 
 namespace optiling {
 namespace fused_matmul {
 using namespace strategy;
+using namespace matmul_v3_advanced;
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulStreamKTiling, DAV_3510, BASIC_STREAM_K_INHERITED_FROM_MMV3);
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulBatchStreamKTiling, DAV_3510, BATCH_STREAM_K_INHERITED_FROM_BMMV3);
 MM_REGISTER_TILING_TEMPLATE(FusedMatMul, FusedMatMulStreamKTiling, DAV_9201, BASIC_STREAM_K_INHERITED_FROM_MMV3);
@@ -38,8 +40,9 @@ bool FusedMatMulStreamKTiling::IsCapable()
         return false;
     }
     const std::string opType(opTypePtr);
-    if ((compileInfo_.npuArch == Ops::Base::DAV_9201 || compileInfo_.npuArch == Ops::Base::DAV_9202) &&
-        opType != "relu" && opType != "16cast32") {
+    const bool isGelu = IsGeluOpType(opType);
+    const bool isSingleAiv = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_) == NUM_ONE;
+    if (isSingleAiv && !isGelu && opType != "relu" && opType != "16cast32") {
         return false;
     }
     // Only the op types in FusedOpTypeSupportStreamK support Stream-K.
@@ -48,15 +51,10 @@ bool FusedMatMulStreamKTiling::IsCapable()
     }
 
     // AIV epilogues only support pure SK here (no mixed DP and SK tiles).
-    if (opType == "add" || opType == "mul" || IsGeluOpType(opType)) {
-        constexpr uint64_t BASIC_BLOCK_SIZE_256 = 256UL;
-        constexpr uint64_t NUM_TWO = 2UL;
-        uint64_t mCnt = (args_.mValue + BASIC_BLOCK_SIZE_256 - 1) / BASIC_BLOCK_SIZE_256;
-        uint64_t nCnt = (args_.nValue + BASIC_BLOCK_SIZE_256 - 1) / BASIC_BLOCK_SIZE_256;
-        uint64_t totalMNCnt = mCnt * nCnt;
-        // Pure SK requires totalMNCnt <= aicNum / 2
-        // If totalMNCnt > aicNum / 2, will generate DP tiles that cannot do mul and add fusion
-        if (totalMNCnt > compileInfo_.aicNum / NUM_TWO) {
+    if (IsAddMulOpType(opType) || isGelu) {
+        const uint64_t mCnt = ops::CeilDiv(args_.mValue, BASIC_BLOCK_SIZE_256);
+        const uint64_t nCnt = ops::CeilDiv(args_.nValue, BASIC_BLOCK_SIZE_256);
+        if (mCnt * nCnt > compileInfo_.aicNum / NUM_TWO) {
             return false;
         }
     }

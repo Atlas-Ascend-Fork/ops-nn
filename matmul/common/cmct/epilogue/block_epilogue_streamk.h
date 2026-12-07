@@ -183,12 +183,13 @@ public:
         auto inputAddr = reinterpret_cast<__ubuf__ float*>(inputTensor.GetPhyAddr());
         if constexpr (DispatchPolicy::fusedOpType == OP_TYPE_GELU_ERF) {
             constexpr float REQ_SQRT_TWO = 0.70710678F;
-            // Pure Stream-K always has at least two K partial buffers. All partials have already been reduced into the
-            // first buffer, so the second one can be reused as GELU scratch space.
+            // Reuse the second buffer after reduction.
             AscendC::LocalTensor<float> tmpTensor = inputTensor[dataSize];
             auto tmpAddr = reinterpret_cast<__ubuf__ float*>(tmpTensor.GetPhyAddr());
             AscendC::Muls(tmpTensor, inputTensor, REQ_SQRT_TWO, dataSize);
+            AscendC::PipeBarrier<PIPE_V>();
             AscendC::Erf(tmpTensor, tmpTensor, dataSize);
+            AscendC::PipeBarrier<PIPE_V>();
             AscendC::VF_CALL<GeluErfPostVf>(inputAddr, tmpAddr, static_cast<uint32_t>(dataSize));
         } else if constexpr (DispatchPolicy::fusedOpType == OP_TYPE_GELU_TANH) {
             AscendC::VF_CALL<GeluTanhVf>(inputAddr, static_cast<uint32_t>(dataSize));
@@ -201,7 +202,7 @@ public:
         UpdateAivBasicBlock();
         for (uint64_t index = 0; index < aivMte2Num_; ++index) {
             UpdateAivParams(index);
-            LocalTensor<float> ubAddTensor{AscendC::TPosition::VECIN, 0, AscendC::TOTAL_UB_SIZE};
+            LocalTensor<float> ubAddTensor{AscendC::TPosition::VECIN, 0, AscendC::TOTAL_UB_SIZE / sizeof(float)};
             DataCopyExtParams dataCopyExtParams{static_cast<uint16_t>(copyGm2UbParams_.kCnt),
                                                 static_cast<uint32_t>(copyGm2UbParams_.burstLen * sizeof(float)),
                                                 static_cast<uint32_t>(copyGm2UbParams_.srcGap * sizeof(float)), 0, 0};
@@ -215,6 +216,9 @@ public:
 
             for (uint64_t i = 1; i < copyGm2UbParams_.kCnt; ++i) {
                 Add(ubAddTensor, ubAddTensor, ubAddTensor[i * copyGm2UbParams_.burstLen], copyGm2UbParams_.burstLen);
+                if constexpr (DispatchPolicy::enableGelu) {
+                    AscendC::PipeBarrier<PIPE_V>();
+                }
             }
 
             if constexpr (DispatchPolicy::enableGelu) {
@@ -232,7 +236,7 @@ public:
                 AscendC::Relu(ubAddTensor, ubAddTensor, copyGm2UbParams_.burstLen);
             }
             if constexpr (sizeof(OutType) == sizeof(half)) {
-                LocalTensor<OutType> ubCastDst{AscendC::TPosition::VECIN, 0, AscendC::TOTAL_UB_SIZE};
+                LocalTensor<OutType> ubCastDst{AscendC::TPosition::VECIN, 0, AscendC::TOTAL_UB_SIZE / sizeof(OutType)};
                 Cast(ubCastDst, ubAddTensor, RoundMode::CAST_RINT, copyGm2UbParams_.burstLen);
                 if constexpr (DispatchPolicy::enableRelu && !AscendC::IsSameType<OutType, bfloat16_t>::value) {
                     // Relu not support bfloat16_t

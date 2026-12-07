@@ -1590,6 +1590,39 @@ TEST(TransposeBatchMatMulIterBatchTilingTest, FixpipeRequiresTwoAivPerAic)
                                          .GetTilingKey());
 }
 
+TEST(TransposeBatchMatMulAdvancedTilingTest, A6NonContiguousSelectsBasicOrAicIterBatch)
+{
+    constexpr int64_t m = 16;
+    constexpr int64_t k = 32;
+    constexpr int64_t n = 129;
+    for (auto arch : {NpuArch::DAV_9201, NpuArch::DAV_9202}) {
+        for (int64_t batch : {8, 128}) {
+            // BKM A + KBN B with shared FP32 bias covers the layout and bias admission on both A6 platforms.
+            AdvancedContext c({batch, k, m}, {k, batch, n}, {batch, m, n}, DT_FLOAT16, {0, 2, 1}, {1, 0, 2}, {0, 1, 2},
+                              1, true, false, {0}, {n}, DT_FLOAT);
+            SetIterBatchCompileInfo(c.compileInfo);
+            c.compileInfo.npuArch = arch;
+            c.compileInfo.aicNum = 64UL;
+            c.compileInfo.aivNum = 64UL;
+            c.compileInfo.l0CSize = 262144UL;
+            c.compileInfo.ubSize = 393216UL;
+            c.compileInfo.btSize = 4096UL;
+
+            TransposeBatchMatMulTiling tiling(c.ctx);
+            ASSERT_EQ(tiling.DoTiling(), ge::GRAPH_SUCCESS);
+            const auto model = static_cast<uint64_t>(batch) > c.compileInfo.aicNum ? TBMMModel::TBMM_ITER_BATCH :
+                                                                                     TBMMModel::TBMM_BASIC;
+            EXPECT_EQ(c.ctx->GetTilingKey(), TBMMKeyBuilder()
+                                                 .SetPermX1(TBMMPermX1::PERM_X1_0_2_1)
+                                                 .SetPermX2(TBMMPermX2::PERM_X2_1_0_2)
+                                                 .SetNonContiguousType(TBMMNonContiguousType::B_NON_CONTIGUOUS)
+                                                 .SetModel(model)
+                                                 .SetL0C2Out(TBMML0C2Out::ON_THE_FLY)
+                                                 .GetTilingKey());
+        }
+    }
+}
+
 TEST(TransposeBatchMatMulAdvancedTilingTest, BiasWithScaleRejected)
 {
     AdvancedContext c({32, 6, 64}, {6, 64, 16}, {32, 1, 96}, DT_FLOAT16, {1, 0, 2}, {0, 1, 2}, {1, 0, 2}, 1, true, true,

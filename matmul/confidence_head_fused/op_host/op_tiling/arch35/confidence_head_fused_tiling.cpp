@@ -38,7 +38,9 @@ constexpr uint64_t INPUT_ELEMENT_SIZE = 2;
 constexpr uint64_t FLOAT_SIZE = 4;
 constexpr uint64_t DOUBLE_BUFFER = 2;
 constexpr uint64_t UB_ROWS_PER_SLOT = 3; // Two accumulator rows and one output row.
-constexpr uint64_t AIC_AIV_RATIO = 2;
+// DAV_3510 uses two AIV cores per AIC. DAV_9201 and DAV_9202 use one.
+constexpr uint64_t DUAL_AIV_PER_AIC = 2;
+constexpr uint64_t SINGLE_AIV_PER_AIC = 1;
 constexpr uint64_t MAX_DIM = std::numeric_limits<uint32_t>::max();
 constexpr float CLAMP_LIMIT = static_cast<float>(std::numeric_limits<int32_t>::max());
 
@@ -58,13 +60,16 @@ ge::graphStatus ConfidenceHeadFusedTiling::GetPlatformInfo()
         OPS_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
         platformInfo_ = *compileInfo;
     }
-    OP_TILING_CHECK(platformInfo_.socVersion != platform_ascendc::SocVersion::ASCEND950 &&
-                        platformInfo_.socVersion != platform_ascendc::SocVersion::ASCEND350,
-                    OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused only supports Ascend950 and Ascend350."),
-                    return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(platformInfo_.aicNum == 0 || platformInfo_.aivNum != AIC_AIV_RATIO * platformInfo_.aicNum,
-                    OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused requires an AIC:AIV ratio of 1:2."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        platformInfo_.npuArch != NpuArch::DAV_3510 && platformInfo_.npuArch != NpuArch::DAV_9201 &&
+            platformInfo_.npuArch != NpuArch::DAV_9202,
+        OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused only supports DAV_3510, DAV_9201 and DAV_9202."),
+        return ge::GRAPH_FAILED);
+    const uint64_t aivToAicRatio = platformInfo_.npuArch == NpuArch::DAV_3510 ? DUAL_AIV_PER_AIC : SINGLE_AIV_PER_AIC;
+    OP_TILING_CHECK(
+        platformInfo_.aicNum == 0 || platformInfo_.aivNum != aivToAicRatio * platformInfo_.aicNum,
+        OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused requires aivNum == aicNum * %lu.", aivToAicRatio),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

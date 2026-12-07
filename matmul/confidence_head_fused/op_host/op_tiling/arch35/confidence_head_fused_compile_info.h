@@ -16,7 +16,7 @@
 namespace optiling::confidence_head_fused {
 
 struct ConfidenceHeadFusedCompileInfo {
-    platform_ascendc::SocVersion socVersion = platform_ascendc::SocVersion::RESERVED_VERSION;
+    NpuArch npuArch = NpuArch::DAV_RESV;
     uint64_t aicNum = 0;
     uint64_t aivNum = 0;
     uint64_t l1Size = 0;
@@ -29,7 +29,7 @@ struct ConfidenceHeadFusedCompileInfo {
 inline void GetConfidenceHeadFusedPlatformInfo(platform_ascendc::PlatformAscendC& platform,
                                                ConfidenceHeadFusedCompileInfo& info)
 {
-    info.socVersion = platform.GetSocVersion();
+    info.npuArch = platform.GetCurNpuArch();
     info.aicNum = platform.GetCoreNumAic();
     info.aivNum = platform.GetCoreNumAiv();
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::L1, info.l1Size);

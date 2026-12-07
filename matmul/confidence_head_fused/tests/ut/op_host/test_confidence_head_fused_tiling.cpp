@@ -28,14 +28,14 @@ class ConfidenceHeadFusedTiling : public testing::Test {
 protected:
     void SetUp() override
     {
-        compileInfo.socVersion = platform_ascendc::SocVersion::ASCEND950;
+        compileInfo.npuArch = NpuArch::DAV_3510;
         compileInfo.aicNum = 32;
         compileInfo.aivNum = 64;
         compileInfo.l1Size = 524288;
         compileInfo.l0aSize = 65536;
         compileInfo.l0bSize = 65536;
         compileInfo.l0cSize = 262144;
-        compileInfo.ubSize = 262144;
+        compileInfo.ubSize = 248 * 1024;
     }
 
     void CheckTiling(ge::graphStatus expectedStatus, uint32_t expectedCores = 0)
@@ -66,9 +66,8 @@ protected:
         // Keep platform resources consistent with each case's compile info.
         fe::PlatFormInfos platformInfo;
         ASSERT_TRUE(platformInfo.Init());
-        const std::string socVersion = compileInfo.socVersion == platform_ascendc::SocVersion::ASCEND350 ? "Ascend350" :
-                                                                                                           "Ascend950";
-        std::map<std::string, std::string> versionInfo = {{"Short_SoC_version", socVersion}, {"NpuArch", "3510"}};
+        std::map<std::string, std::string> versionInfo = {
+            {"Short_SoC_version", socVersion}, {"NpuArch", std::to_string(static_cast<int32_t>(compileInfo.npuArch))}};
         std::map<std::string, std::string> socInfos = {{"ai_core_cnt", std::to_string(compileInfo.aicNum)},
                                                        {"cube_core_cnt", std::to_string(compileInfo.aicNum)},
                                                        {"vector_core_cnt", std::to_string(compileInfo.aivNum)},
@@ -137,6 +136,7 @@ protected:
     }
 
     optiling::confidence_head_fused::ConfidenceHeadFusedCompileInfo compileInfo;
+    const char* socVersion = "Ascend950";
     gert::StorageShape hidden = {{257, 64}, {257, 64}};
     gert::StorageShape weight = {{64}, {64}};
     gert::StorageShape markov = {{257, 16}, {257, 16}};
@@ -158,9 +158,33 @@ protected:
 
 TEST_F(ConfidenceHeadFusedTiling, fp16_2d_without_optional_inputs) { CheckTiling(ge::GRAPH_SUCCESS, 3); }
 
+TEST_F(ConfidenceHeadFusedTiling, dav9201_requires_one_aiv_per_aic)
+{
+    compileInfo.aicNum = 64;
+    compileInfo.ubSize = 384 * 1024;
+    compileInfo.npuArch = NpuArch::DAV_9201;
+    socVersion = "Ascend960DT";
+    compileInfo.aivNum = 64;
+    CheckTiling(ge::GRAPH_SUCCESS, 3);
+    compileInfo.aivNum = 128;
+    CheckTiling(ge::GRAPH_FAILED);
+}
+
+TEST_F(ConfidenceHeadFusedTiling, dav9202_requires_one_aiv_per_aic)
+{
+    compileInfo.aicNum = 64;
+    compileInfo.ubSize = 384 * 1024;
+    compileInfo.npuArch = NpuArch::DAV_9202;
+    socVersion = "Ascend960PR";
+    compileInfo.aivNum = 64;
+    CheckTiling(ge::GRAPH_SUCCESS, 3);
+    compileInfo.aivNum = 128;
+    CheckTiling(ge::GRAPH_FAILED);
+}
+
 TEST_F(ConfidenceHeadFusedTiling, bf16_3d_with_optional_inputs_ascend350)
 {
-    compileInfo.socVersion = platform_ascendc::SocVersion::ASCEND350;
+    socVersion = "Ascend350";
     inputDtypes = {ge::DT_BF16, ge::DT_BF16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_FLOAT};
     hidden = {{2, 129, 31}, {2, 129, 31}};
     weight = {{48}, {48}};

@@ -23,6 +23,8 @@ namespace optiling {
 namespace transpose_batch_mat_mul_advanced {
 using namespace strategy;
 MM_REGISTER_TILING_TEMPLATE(TransposeBatchMatMul, TransposeBatchMatMulIterBatchTiling, DAV_3510, ITER_BATCH);
+MM_REGISTER_TILING_TEMPLATE(TransposeBatchMatMul, TransposeBatchMatMulIterBatchTiling, DAV_9201, ITER_BATCH);
+MM_REGISTER_TILING_TEMPLATE(TransposeBatchMatMul, TransposeBatchMatMulIterBatchTiling, DAV_9202, ITER_BATCH);
 
 bool TransposeBatchMatMulIterBatchTiling::IsCapable()
 {
