@@ -339,7 +339,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>输入或输出的shape不满足约束条件。</td>
     </tr>
     <tr>
-      <td>y1Out或y2Out的数据类型不为DT_INT32时，y1Out或y2Out的shape和x1的shape不一致。</td>
+      <td>对有效的非DT_INT32输出y1Out或y2Out进行shape校验时，其shape与x1的shape不一致。</td>
     </tr>
     <tr>
       <td rowspan="3">ACLNN_ERR_INNER_NULLPTR</td>

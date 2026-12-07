@@ -318,8 +318,8 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>If a passed-in parameter is a required input, output, or required attribute and is a null pointer, 161001 is returned.</td>
     </tr>
     <tr>
-      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="6">161002</td>
+      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="5">161002</td>
       <td>The data type of the input or output is not within the supported range.</td>
     </tr>
     <tr>
@@ -335,15 +335,15 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
       <td>When the data type of y1Out or y2Out is DT_INT32, the last dimension of y1Out or y2Out is not 1/8 of the last dimension of x1.</td>
     </tr>
     <tr>
-      <td>When the data type of y1Out or y2Out is not DT_INT32, the shape of y1Out or y2Out is inconsistent with the shape of x1.</td>
-    </tr>
-    <tr>
-      <td rowspan="2">ACLNN_ERR_INNER_TILING_ERROR</td>
-      <td rowspan="2">561002</td>
+      <td rowspan="3">ACLNN_ERR_INNER_TILING_ERROR</td>
+      <td rowspan="3">561002</td>
       <td>The data type of the input or output is not within the supported range.</td>
     </tr>
     <tr>
       <td>The shape of the input or output does not meet the constraints.</td>
+    </tr>
+    <tr>
+      <td>When the shape of a valid non-DT_INT32 output y1Out or y2Out is checked, its shape is inconsistent with the shape of x1.</td>
     </tr>
   </tbody></table>
 
