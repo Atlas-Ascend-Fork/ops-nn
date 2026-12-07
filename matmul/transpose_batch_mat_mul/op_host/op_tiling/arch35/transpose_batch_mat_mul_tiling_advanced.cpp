@@ -238,12 +238,13 @@ ge::graphStatus TBMMGetShapeMKN(const gert::Shape& aShape, const gert::Shape& bS
         return ge::GRAPH_FAILED;
     }
 
-    if ((m <= 0) || (kA <= 0) || (n <= 0)) {
+    auto isValidDimValue = [](int64_t dim) -> bool { return (dim > 0) && (dim <= INT32_MAX); };
+    if (!isValidDimValue(m) || !isValidDimValue(kA) || !isValidDimValue(n)) {
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
             args.opName, "x1, x2",
             Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
                 .c_str(),
-            Ops::NN::FormatString("%s of %s must be positive numbers", "m, k, n", "x1, x2").c_str());
+            Ops::NN::FormatString("m, k and n of %s must be within the range (0, INT32_MAX]", "x1, x2").c_str());
         return ge::GRAPH_FAILED;
     }
     args.mValue = static_cast<uint64_t>(m);
@@ -527,6 +528,14 @@ ge::graphStatus TransposeBatchMatMulTiling::GetBatchInfo(const gert::TilingConte
             Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
                 .c_str(),
             Ops::NN::FormatString("%s of %s must be equal", "Batch-axis", "x1, x2").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    if (batchA > static_cast<uint64_t>(INT32_MAX)) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            args.opName, "x1, x2",
+            Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
+                .c_str(),
+            Ops::NN::FormatString("The batch-axis of %s must not exceed %d", "x1, x2", INT32_MAX).c_str());
         return ge::GRAPH_FAILED;
     }
     batchInfo.batchA3 = batchA;

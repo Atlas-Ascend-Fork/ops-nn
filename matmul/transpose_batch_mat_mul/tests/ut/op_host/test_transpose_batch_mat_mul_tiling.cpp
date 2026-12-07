@@ -954,6 +954,71 @@ TEST(TransposeBatchMatMulAdvancedTilingTest, BatchMismatch)
     EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_FAILED);
 }
 
+// 覆盖 advanced tiling TBMMGetShapeMKN: m/k/n 超过 INT32_MAX 时在 GetArgs 阶段拦截，不得写入 args
+// 默认 perm: x1=(m,b,k), x2=(b,k,n), y=(m,b,n)
+TEST(TransposeBatchMatMulAdvancedTilingTest, MExceedInt32Failed)
+{
+    constexpr int64_t int32MaxPlus1 = static_cast<int64_t>(INT32_MAX) + 1;
+    AdvancedContext c({int32MaxPlus1, 2, 128}, {2, 128, 256}, {int32MaxPlus1, 2, 256}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetArgs(), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling.args_.mValue, 0UL);
+}
+
+TEST(TransposeBatchMatMulAdvancedTilingTest, KExceedInt32Failed)
+{
+    constexpr int64_t int32MaxPlus1 = static_cast<int64_t>(INT32_MAX) + 1;
+    AdvancedContext c({64, 2, int32MaxPlus1}, {2, int32MaxPlus1, 256}, {64, 2, 256}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetArgs(), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling.args_.kValue, 0UL);
+}
+
+TEST(TransposeBatchMatMulAdvancedTilingTest, NExceedInt32Failed)
+{
+    constexpr int64_t int32MaxPlus1 = static_cast<int64_t>(INT32_MAX) + 1;
+    AdvancedContext c({64, 2, 128}, {2, 128, int32MaxPlus1}, {64, 2, int32MaxPlus1}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetArgs(), ge::GRAPH_FAILED);
+    EXPECT_EQ(tiling.args_.nValue, 0UL);
+}
+
+// 覆盖 advanced tiling TBMMGetShapeMKN: m/k/n 等于 INT32_MAX 为合法边界
+TEST(TransposeBatchMatMulAdvancedTilingTest, MknEqualInt32MaxPassed)
+{
+    AdvancedContext c({INT32_MAX, 2, INT32_MAX}, {2, INT32_MAX, INT32_MAX}, {INT32_MAX, 2, INT32_MAX}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetArgs(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.args_.mValue, static_cast<uint64_t>(INT32_MAX));
+    EXPECT_EQ(tiling.args_.kValue, static_cast<uint64_t>(INT32_MAX));
+    EXPECT_EQ(tiling.args_.nValue, static_cast<uint64_t>(INT32_MAX));
+}
+
+// 覆盖 advanced tiling GetBatchInfo: batch 超过 INT32_MAX 时拦截
+TEST(TransposeBatchMatMulAdvancedTilingTest, BatchExceedInt32Failed)
+{
+    constexpr int64_t int32MaxPlus1 = static_cast<int64_t>(INT32_MAX) + 1;
+    AdvancedContext c({64, int32MaxPlus1, 128}, {int32MaxPlus1, 128, 256}, {64, int32MaxPlus1, 256}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetBatchInfo(*c.ctx, tiling.args_, tiling.batchInfo_), ge::GRAPH_FAILED);
+    EXPECT_NE(tiling.batchInfo_.batchA, static_cast<uint64_t>(int32MaxPlus1));
+}
+
+// 覆盖 advanced tiling GetBatchInfo: batch 等于 INT32_MAX 为合法边界
+TEST(TransposeBatchMatMulAdvancedTilingTest, BatchEqualInt32MaxPassed)
+{
+    AdvancedContext c({64, INT32_MAX, 128}, {INT32_MAX, 128, 256}, {64, INT32_MAX, 256}, DT_FLOAT16);
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    tiling.args_.opName = "TransposeBatchMatMul";
+    EXPECT_EQ(tiling.GetBatchInfo(*c.ctx, tiling.args_, tiling.batchInfo_), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling.batchInfo_.batchA, static_cast<uint64_t>(INT32_MAX));
+}
+
 // ================== Base tiling failure path tests ==================
 // These test error paths in transpose_batch_mat_mul_base_tiling.cpp
 // by directly instantiating TransposeBatchMatMulBaseTiling and calling
