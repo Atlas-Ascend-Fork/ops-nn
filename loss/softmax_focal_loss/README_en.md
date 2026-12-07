@@ -79,6 +79,13 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>y</td>
+      <td>Output</td>
+      <td>Loss value, with the shape the same as pred, and the elements in the same row have the same value. The data type is the same as pred.</td>
+      <td>FLOAT16, FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>gamma</td>
       <td>Attribute</td>
       <td>Exponent of the modulation factor, corresponding to gamma in the formula, with the default value 2.0.</td>
@@ -98,13 +105,6 @@ English | [简体中文](./README.md)
       <td>Reduction method. Supports 'none', 'mean', and 'sum', with the default value 'mean'. The shape of the output y depends on this attribute: it has the same shape as pred when set to 'none', and it is a scalar when set to 'mean' or 'sum'. Currently only 'none' is supported, and it must be passed in explicitly.</td>
       <td>STRING</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y</td>
-      <td>Output</td>
-      <td>Loss value, with the shape the same as pred, and the elements in the same row have the same value. The data type is the same as pred.</td>
-      <td>FLOAT16, FLOAT</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 

@@ -21,11 +21,17 @@ import torch
 
 
 # kernel and GEIR share the operator's snake_case registration key and Spec.
-__spec__ = {"normalize_bbox": "NormalizeBBoxKernelSpec"}
+__spec__ = {
+    "normalize_bbox": "NormalizeBBoxKernelSpec",
+    "NormalizeBBox": "NormalizeBBoxKernelSpec",
+}
 
 # Compatibility entry for the legacy plugin loader.
 __golden__ = {
-    "kernel": {"normalize_bbox": "normalize_bbox_golden"},
+    "kernel": {
+        "normalize_bbox": "normalize_bbox_golden",
+        "NormalizeBBox": "normalize_bbox_golden",
+    },
 }
 
 
