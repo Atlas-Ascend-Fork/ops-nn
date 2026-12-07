@@ -1688,6 +1688,13 @@ build_single_example() {
                 -L ${GRAPH_LIBRARY_STUB_PATH} -L ${GRAPH_LIBRARY_PATH} \
                 -lgraph -lge_runner -lgraph_base -lge_compiler -lc_sec -o test_geir_${example}
   fi
+  # 编译失败必须立即返回：本函数经 build_example 的 "||" 左侧调用，set -e 无法兜底；
+  # 若不检查退出码，将继续执行 BUILD_PATH 中上次构建遗留的旧二进制并误报成功（issue #6346）。
+  local compile_status=$?
+  if [[ ${compile_status} -ne 0 ]]; then
+    echo "[ERROR] Failed to compile ${pattern}${example} (mode: ${EXAMPLE_MODE})."
+    return "${compile_status}"
+  fi
   ${BUILD_PATH}/"${pattern}${example}" | tail -n 10
   status=${PIPESTATUS[0]}
   if [[ $status -eq 0 ]]; then
