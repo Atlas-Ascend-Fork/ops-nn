@@ -262,7 +262,7 @@ TEST_F(ApplyAdamWTilingErrorCodeTest, null_workspace_reports_ez1008_once)
     const auto error = CaptureError();
 
     ExpectSingleFormalError(error, "EZ1008");
-    EXPECT_NE(ErrorValue(error, "reason").find("workspace sizes is null"), std::string::npos);
+    EXPECT_NE(ErrorValue(error, "reason").find("workspace size is null"), std::string::npos);
 }
 
 // 必选标量输入 lr 缺失（节点仅挂接 5 个输入）：SCALAR_INDEX_LIST 循环判空首报 EZ0004

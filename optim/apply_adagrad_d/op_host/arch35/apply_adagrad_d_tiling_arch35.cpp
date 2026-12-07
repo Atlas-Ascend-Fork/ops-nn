@@ -70,7 +70,7 @@ ge::graphStatus ApplyAdagradDTiling::SetTilingData()
     OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, rawTilingData, "raw tiling data is null in SetTilingData");
 
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace sizes is null in SetTilingData");
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace size is null in SetTilingData");
     fe::PlatFormInfos* platformInfoPtr = tilingContext_->GetPlatformInfo();
     OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, platformInfoPtr, "platform info is null in SetTilingData");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
