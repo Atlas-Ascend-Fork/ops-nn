@@ -548,9 +548,9 @@ ge::graphStatus CrossEntropyLossRegbaseTiling::DoTiling()
 {
     OP_LOGD(context_, "Enter CrossEntropyLossRegbaseTiling DoTiling");
 
-    OP_CHECK_IF(CheckInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "CheckInputParams is failed"),
+    OP_CHECK_IF(CheckInputDtype() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "CheckInputDtype failed"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CheckInputShape() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "CheckInputShapes is failed"),
+    OP_CHECK_IF(CheckInputShape() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "CheckInputShape failed"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(CalTilingData() != ge::GRAPH_SUCCESS, OP_LOGE(context_, "CalTilingData failed"),
                 return ge::GRAPH_FAILED);
