@@ -10,8 +10,8 @@
 | <term>Atlas 200I/500 A2推理产品</term> | × |
 | <term>Atlas推理系列产品</term> | × |
 | <term>Atlas训练系列产品</term> | × |
-| <term>kirin X90处理器系列产品</term> | × |
-| <term>kirin 9030处理器系列产品</term> | × |
+| <term>Kirin X90处理器系列产品</term> | × |
+| <term>Kirin 9030处理器系列产品</term> | × |
 
 ## 功能说明
 
@@ -115,6 +115,34 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>y1</td>
+      <td>输出</td>
+      <td>-1轴量化后的输出张量，形状为[M, N]（SwiGLU输出的一半）。</td>
+      <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mx_scale1</td>
+      <td>输出</td>
+      <td>-1轴每个量化块对应的缩放因子。shape为[M, (ceil(N/32)+2-1)/2, 2]，需进行偶数pad，pad填充值为0。</td>
+      <td>FLOAT8_E8M0</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>y2</td>
+      <td>输出</td>
+      <td>-2轴量化后的输出张量，形状为[M, N]。</td>
+      <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mx_scale2</td>
+      <td>输出</td>
+      <td>-2轴每个量化块对应的缩放因子。当group_index存在时shape为[floor(M/64) + G, N, 2]，当group_index不存在时shape为[ceil(M/64), N, 2]。算子已将每两个量化块的缩放因子交织存放在最后一维（大小为2），未成对的槽位由算子补零。调用者按上述shape分配输出张量，无需额外进行填充或交织。</td>
+      <td>FLOAT8_E8M0</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>activate_left</td>
       <td>属性</td>
       <td>SwiGLU激活侧选择。True表示Swish作用于左半部分（左半部分为hidden，右半部分为gate）；False表示Swish作用于右半部分（右半部分为hidden，左半部分为gate）。默认值为True。</td>
@@ -149,34 +177,6 @@
       <td>FLOAT</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>y1</td>
-      <td>输出</td>
-      <td>-1轴量化后的输出张量，形状为[M, N]（SwiGLU输出的一半）。</td>
-      <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>mx_scale1</td>
-      <td>输出</td>
-      <td>-1轴每个量化块对应的缩放因子。shape为[M, (ceil(N/32)+2-1)/2, 2]，需进行偶数pad，pad填充值为0。</td>
-      <td>FLOAT8_E8M0</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>y2</td>
-      <td>输出</td>
-      <td>-2轴量化后的输出张量，形状为[M, N]。</td>
-      <td>FLOAT8_E5M2、FLOAT8_E4M3FN、FLOAT4_E2M1、FLOAT4_E1M2</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>mx_scale2</td>
-      <td>输出</td>
-      <td>-2轴每个量化块对应的缩放因子。当groupIndex存在时shape为[floor(M/64) + G, N, 2]，当groupIndex不存在时shape为[ceil(M/64), N, 2]，需进行偶数pad，pad填充值为0。输出需要对每两行数据进行交织处理。</td>
-      <td>FLOAT8_E8M0</td>
-      <td>ND</td>
-    </tr>
   </tbody></table>
 
 ## 约束说明
@@ -193,4 +193,3 @@
 | 调用方式 | 样例代码 | 说明 |
 | :------- | :------- | :--- |
 | aclnn API | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | 通过[aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis.md)接口方式调用SwigluMxQuantWithDualAxis算子。 |
-| 图模式 | - | 通过算子IR构图方式调用SwigluMxQuantWithDualAxis算子。 |

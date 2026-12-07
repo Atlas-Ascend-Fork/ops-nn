@@ -81,7 +81,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The data types that can actually be executed are FLOAT, FLOAT16, and BFLOAT16 (for product differences, see "Parameters"), and the input dim that can actually be executed is 2D ([N, C], where N is the batch size and C is the number of classes).
+- The data types that can actually be executed are FLOAT, FLOAT16, and BFLOAT16 (for product differences, see [Parameters](#parameters)), and the input dim that can actually be executed is 2D ([N, C], where N is the batch size and C is the number of classes).
 
 ## Invocation Description
 

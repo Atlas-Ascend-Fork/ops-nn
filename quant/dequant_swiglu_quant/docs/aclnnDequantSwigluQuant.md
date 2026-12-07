@@ -31,7 +31,7 @@
   $$
 
   $$
-  swigluOut = Swiglu(dequantOut)=Swish(A)*B
+  swigluOut = SwiGLU(dequantOut)=Swish(A)*B
   $$
 
   $$
@@ -122,7 +122,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td><ul><li>可选参数，支持传空指针。</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
-      <td>1</td>
+      <td>1-7</td>
       <td>x</td>
     </tr>
       <tr>
@@ -192,7 +192,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td>-</td>
       <td>INT8</td>
       <td>ND</td>
-      <td>-</td>
+      <td>2-8</td>
       <td>x</td>
     </tr>
     <tr>
@@ -202,7 +202,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td>-</td>
       <td>FLOAT</td>
       <td>ND</td>
-      <td>-</td>
+      <td>1-7</td>
       <td>x</td>
     </tr>
        <tr>
@@ -254,7 +254,8 @@ aclnnStatus aclnnDequantSwigluQuant(
     - quantScaleOptional参数中，仅支持FLOAT，仅支持quantModeOptional为dynamic的场景。当quantModeOptional为dynamic时，shape表示为[H/2]或[groupNum, H/2]。当groupIndexOptional为空指针时，shape为[H/2]；当groupIndexOptional不为空指针时，shape为[groupNum, H/2]。
     - quantOffsetOptional参数中，暂时不支持该参数。
     - groupIndexOptional参数中，仅支持INT64。shape为[groupNum]，groupNum大于等于1。可选参数，支持传空指针。
-    - quantModeOptional参数中，仅支持“dynamic”，支持传入空指针，传入空指针时，则默认使用“static”。
+    - quantModeOptional参数中，仅支持“dynamic”；不支持传入空指针，需显式传入“dynamic”。
+    - 输入x及输出yOut、scaleOut不支持空Tensor，shape中任一维度为0或元素总数为0时，接口校验失败。
     - yOut参数中，shape为[N...,H/2]，yOut的尾轴需要不超过5120。
     - scaleOut参数中，shape不超过7维，不小于1维，shape为[N,...]，shape与yOut去除尾轴后的shape一致。
   <!-- end id8 -->

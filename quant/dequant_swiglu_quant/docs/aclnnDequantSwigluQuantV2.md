@@ -40,7 +40,7 @@
   $$
 
   $$
-  swigluOut_i = Swiglu(dequantOut_i)=Swish(A_i)*B_i
+  swigluOut_i = SwiGLU(dequantOut_i)=Swish(A_i)*B_i
   $$
 
   $$
@@ -429,6 +429,7 @@ aclnnStatus aclnnDequantSwigluQuantV2(
   <!-- end id7 -->
   <!-- npu="950" id11 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
+    - 输入x及输出yOut、scaleOut不支持空Tensor，shape中任一维度为0或元素总数为0时，接口校验失败。
     - quantScaleOptional参数中，数据类型需为FLOAT，shape支持1维或2维；quantModeOptional为static时必须输入，为dynamic时可传空指针（H为y的最后一维）：
       - groupIndexOptional为空指针时：static下shape为[1]或[H]；dynamic下shape为[H]或[1, H]。
       - groupIndexOptional不为空指针时（groupNum为groupIndexOptional的第0维）：static下第0维必须为groupNum，shape为[groupNum]或[groupNum, H]（2维时最后一维为H或1）；dynamic下shape必须为[groupNum, H]。

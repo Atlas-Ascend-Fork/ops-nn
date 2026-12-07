@@ -247,7 +247,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
       <td>mxscale2Out (aclTensor*)</td>
       <td>输出</td>
       <td>表示-2轴每个分组对应的量化尺度，对应公式中的mxscale2。</td>
-      <td><ul><li>当groupIndexOptional存在时，shape为[floor(M/64)+G, N, 2]。</li><li>当groupIndexOptional不存在时，shape为[ceil(M/64), N, 2]。</li><li>需进行偶数pad，pad填充值为0。</li><li>mxscale2Out输出需要对每两行数据进行交织处理。</li></ul></td>
+      <td><ul><li>当groupIndexOptional存在时，shape为[floor(M/64)+G, N, 2]。</li><li>当groupIndexOptional不存在时，shape为[ceil(M/64), N, 2]。</li><li>算子已将每两个量化块的量化尺度交织存放在最后一维（大小为2），未成对的槽位由算子补零。</li><li>调用者按上述shape分配mxscale2Out，无需额外进行填充或交织。</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>

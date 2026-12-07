@@ -83,7 +83,7 @@
 
   - emax: The exponent of the maximum normal number of the corresponding data type.
 
-    | DataType | Emax |
+    | DataType | emax |
     | :-----------: | :--: |
     |  FLOAT4_E2M1  |  2   |
     |  FLOAT4_E1M2  |  0   |
@@ -119,7 +119,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
   aclrtStream    stream)
 ```
 
-## aclnnSwigluMxQuantWithDualAxis
+## aclnnSwigluMxQuantWithDualAxisGetWorkspaceSize
 
 - **Parameters:**
 
@@ -249,7 +249,7 @@ aclnnStatus aclnnSwigluMxQuantWithDualAxis(
       <td>mxscale2Out (aclTensor*)</td>
       <td>Output</td>
       <td>Represents the quantization scale corresponding to each group along the -2 axis, corresponding to mxscale2 in the formula.</td>
-      <td><ul><li>If groupIndexOptional exists, the shape is [floor(M/64)+G, N, 2].</li><li>If groupIndexOptional does not exist, the shape is [ceil(M/64), N, 2].</li><li>Even padding is required, with the padding value set to 0.</li><li>The mxscale2Out output needs to be interleaved for every two rows of data.</li></ul></td>
+      <td><ul><li>If groupIndexOptional exists, the shape is [floor(M/64)+G, N, 2].</li><li>If groupIndexOptional does not exist, the shape is [ceil(M/64), N, 2].</li><li>The operator interleaves the quantization scales of every two quantization blocks along the last dimension (size 2) and zero-fills any unpaired slot.</li><li>Allocate mxscale2Out with the shape listed above. No additional padding or interleaving is required.</li></ul></td>
       <td>FLOAT8_E8M0</td>
       <td>ND</td>
       <td>3</td>

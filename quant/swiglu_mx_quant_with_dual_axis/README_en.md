@@ -117,6 +117,34 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
+      <td>y1</td>
+      <td>Output</td>
+      <td>Output tensor after quantization along the -1 axis, with shape [M, N] (half of the SwiGLU output).</td>
+      <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mx_scale1</td>
+      <td>Output</td>
+      <td>Scale factor corresponding to each quantization block along the -1 axis. Shape [M, (ceil(N/32)+2-1)/2, 2]; even padding is required, and the padding value is 0.</td>
+      <td>FLOAT8_E8M0</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>y2</td>
+      <td>Output</td>
+      <td>Output tensor after quantization along the -2 axis, with shape [M, N].</td>
+      <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
+      <td>ND</td>
+    </tr>
+    <tr>
+      <td>mx_scale2</td>
+      <td>Output</td>
+      <td>Scale factor corresponding to each quantization block along the -2 axis. When group_index exists, the shape is [floor(M/64) + G, N, 2]; when group_index does not exist, the shape is [ceil(M/64), N, 2]. The operator interleaves the scale factors of every two quantization blocks along the last dimension (size 2) and zero-fills any unpaired slot. Allocate the output tensor with the listed shape; no additional padding or interleaving is required.</td>
+      <td>FLOAT8_E8M0</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>activate_left</td>
       <td>Attribute</td>
       <td>Selection of the SwiGLU activation side. True indicates that Swish is applied to the left half (the left half is hidden and the right half is gate); False indicates that Swish is applied to the right half (the right half is hidden and the left half is gate). Default value: True.</td>
@@ -151,34 +179,6 @@ English | [简体中文](./README.md)
       <td>FLOAT</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>y1</td>
-      <td>Output</td>
-      <td>Output tensor after quantization along the -1 axis, with shape [M, N] (half of the SwiGLU output).</td>
-      <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>mx_scale1</td>
-      <td>Output</td>
-      <td>Scale factor corresponding to each quantization block along the -1 axis. Shape [M, (ceil(N/32)+2-1)/2, 2]; even padding is required, and the padding value is 0.</td>
-      <td>FLOAT8_E8M0</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>y2</td>
-      <td>Output</td>
-      <td>Output tensor after quantization along the -2 axis, with shape [M, N].</td>
-      <td>FLOAT8_E5M2, FLOAT8_E4M3FN, FLOAT4_E2M1, FLOAT4_E1M2</td>
-      <td>ND</td>
-    </tr>
-    <tr>
-      <td>mx_scale2</td>
-      <td>Output</td>
-      <td>Scale factor corresponding to each quantization block along the -2 axis. When groupIndex exists, the shape is [floor(M/64) + G, N, 2]; when groupIndex does not exist, the shape is [ceil(M/64), N, 2]. Even padding is required, and the padding value is 0. The output needs to be interleaved for every two rows of data.</td>
-      <td>FLOAT8_E8M0</td>
-      <td>ND</td>
-    </tr>
   </tbody></table>
 
 ## Constraints
@@ -195,4 +195,3 @@ English | [简体中文](./README.md)
 | Invocation method | Sample code | Description |
 | :------- | :------- | :--- |
 | aclnn API | [test_aclnn_swiglu_mx_quant_with_dual_axis](./examples/arch35/test_aclnn_swiglu_mx_quant_with_dual_axis.cpp) | Calls the SwigluMxQuantWithDualAxis operator through the [aclnnSwigluMxQuantWithDualAxis](./docs/aclnnSwigluMxQuantWithDualAxis_en.md) interface. |
-| Graph-mode invocation | - | Calls the SwigluMxQuantWithDualAxis operator by building a graph with the operator IR. |

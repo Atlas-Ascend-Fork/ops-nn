@@ -47,7 +47,7 @@
 
      Here, `sum` denotes the sum of all elements in `group_index`. If `group_index` is not provided, skip this step.
 
-  3. Split `x` based on the input parameter `interleaved`:
+  1. Split `x` based on the input parameter `interleaved`:
 
      If `interleaved=True` (odd-even split):
 
@@ -65,7 +65,7 @@
      A = x[ : , : h], \quad B = x[ : , h : ]
      $$
 
-  4. Perform Variant SwiGlu computation based on `alpha`, `limit`, `bias`, and `clamp_mode`:
+  1. Perform Variant SwiGLU computation based on `alpha`, `limit`, `bias`, and `clamp_mode`:
 
      When `clamp_mode=0` (the clamp operation is performed before silu):
 
@@ -103,7 +103,7 @@
      y = y\_glu \cdot B
      $$
 
-  5. The number of dimensions of the reshaped output tensor `y` is the same as that of `x` before axis merging. The size along the `dim` axis is half of that of `x`, and the other dimensions are the same as those of `x`.
+  1. The number of dimensions of the reshaped output tensor `y` is the same as that of `x` before axis merging. The size along the `dim` axis is half of that of `x`, and the other dimensions are the same as those of `x`.
 
 ## Function Prototype
 
@@ -128,9 +128,9 @@ cann_ops_nn.clipped_swiglu(
 | `x` | Tensor | Required | Input `x` in the formula. The size along the `dim` dimension must be even. | `torch.float16`, `torch.bfloat16`, `torch.float32` | 1-8 dimensions |
 | `group_index` | Tensor | Optional | `group_index` in the formula. The `i`-th element indicates the number of batches of `x` to be processed by the `i`-th group. Passing `None` indicates no grouping. | `torch.int64` | 1 dimension. Elements must be greater than or equal to 0. The number of supported groups is determined by the UB space size. |
 | `dim` | int | Optional | Dimension index for merging and splitting `x`. Value range: `[-x.dim(), x.dim()-1]`. Default Value: `-1`. | - | - |
-| `alpha` | float | Optional | Scaling parameter of the SwiGlu Variant. Recommended Value: `1.702`. Default Value: `1.702`. | - | - |
-| `limit` | float | Optional | Threshold of the SwiGlu Variant. The value must be greater than 0. Recommended Value: `7.0`. Default Value: `7.0`. | - | - |
-| `bias` | float | Optional | Bias parameter of the SwiGlu Variant. Recommended Value: `1.0`. Default Value: `1.0`. | - | - |
+| `alpha` | float | Optional | Scaling parameter of the SwiGLU Variant. Recommended Value: `1.702`. Default Value: `1.702`. | - | - |
+| `limit` | float | Optional | Threshold of the SwiGLU Variant. The value must be greater than 0. Recommended Value: `7.0`. Default Value: `7.0`. | - | - |
+| `bias` | float | Optional | Bias parameter of the SwiGLU Variant. Recommended Value: `1.0`. Default Value: `1.0`. | - | - |
 | `interleaved` | bool | Optional | Method of splitting `x`. `True` indicates odd-even splitting, and `False` indicates front-back splitting. Default Value: `True`. | - | - |
 | `clamp_mode` | int | Optional | Order of the clamp operation and the silu operation. `0` indicates clamp before silu, and `1` indicates clamp after silu. Default Value: `0`. | - | - |
 

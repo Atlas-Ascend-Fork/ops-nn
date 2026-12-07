@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: A Swish gated linear unit activation function with clipping, which implements the SwiGlu computation on x. Compared with aclnnSwiGlu, this API adds the following input parameters: groupIndex, alpha, limit, bias, and interleaved, to support the SwiGlu variant used by the GPT-OSS model and the grouping scenario used by the MoE model.
+- Description: A Swish gated linear unit activation function with clipping, which implements the SwiGLU computation on x. Compared with aclnnSwiGlu, this API adds the following input parameters: groupIndexOptional, alpha, limit, bias, and interleaved, to support the SwiGLU variant used by the GPT-OSS model and the grouping scenario used by the MoE model.
 
 - Formula:
 
@@ -70,7 +70,7 @@
      $$
      B = x[ : , h : ]
      $$
-  4. Perform variant SwiGlu calculation based on the input parameters alpha, limit, and bias. The formula is as follows:
+  4. Perform variant SwiGLU calculation based on the input parameters alpha, limit, and bias. The formula is as follows:
 
      $$
      A = A.clamp(min=None, max=limit)
@@ -173,7 +173,7 @@ aclnnStatus aclnnClippedSwiglu(
     <tr>
       <td>alpha (double)</td>
       <td>Input</td>
-      <td>The input alpha in the formula indicates the parameter used by the SwiGlu variant.</td>
+      <td>The input alpha in the formula indicates the parameter used by the SwiGLU variant.</td>
       <td>Recommended to be 1.702.</td>
       <td>-</td>
       <td>-</td>
@@ -183,7 +183,7 @@ aclnnStatus aclnnClippedSwiglu(
     <tr>
       <td>limit (double)</td>
       <td>Input</td>
-      <td>The input limit in the formula indicates a variant threshold value used by SwiGlu.</td>
+      <td>The input limit in the formula indicates a variant threshold value used by SwiGLU.</td>
       <td>Must be greater than 0, recommended to be 7.0.</td>
       <td>-</td>
       <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnClippedSwiglu(
     <tr>
       <td>bias (double)</td>
       <td>Input</td>
-      <td>The input bias in the formula indicates a variant of the bias parameter used by SwiGlu.</td>
+      <td>The input bias in the formula indicates a variant of the bias parameter used by SwiGLU.</td>
       <td>Recommended to be 1.0.</td>
       <td>-</td>
       <td>-</td>

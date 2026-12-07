@@ -33,7 +33,7 @@
   $$
 
   $$
-  swigluOut = Swiglu(dequantOut)=Swish(A)*B
+  swigluOut = SwiGLU(dequantOut)=Swish(A)*B
   $$
 
   $$
@@ -124,7 +124,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td><ul><li>Optional parameter. Passing a null pointer is supported.</li></ul></td>
       <td>FLOAT</td>
       <td>ND</td>
-      <td>1</td>
+      <td>1-7</td>
       <td>x</td>
     </tr>
       <tr>
@@ -134,7 +134,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td><ul><li>The shape supports 1D or 2D, expressed as [H] or [groupNum, H], where H must be consistent with the last dimension of x. When groupIndexOptional is a null pointer, the shape is [H]. When groupIndexOptional is not a null pointer, the shape is [groupNum, H].</li><li>Optional parameter. Passing a null pointer is supported.</li></ul></td>
       <td>FLOAT, FLOAT16, BFLOAT16, INT32</td>
       <td>ND</td>
-      <td>1</td>
+      <td>1 or 2</td>
       <td>x</td>
     </tr>
        <tr>
@@ -170,7 +170,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <tr>
       <td>activateLeft (bool)</td>
       <td>Input</td>
-      <td>Indicates whether to apply swiglu activation to the left half of the input.</td>
+      <td>Indicates whether to apply SwiGLU activation to the left half of the input.</td>
       <td>When the value is false, activation is applied to the right half of the input.</td>
       <td>-</td>
       <td>-</td>
@@ -194,7 +194,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td>-</td>
       <td>INT8</td>
       <td>ND</td>
-      <td>-</td>
+      <td>2-8</td>
       <td>x</td>
     </tr>
     <tr>
@@ -204,7 +204,7 @@ aclnnStatus aclnnDequantSwigluQuant(
       <td>-</td>
       <td>FLOAT</td>
       <td>ND</td>
-      <td>-</td>
+      <td>1-7</td>
       <td>x</td>
     </tr>
        <tr>
@@ -256,7 +256,8 @@ aclnnStatus aclnnDequantSwigluQuant(
     - In the quantScaleOptional parameter, only FLOAT is supported, and it is only supported in the use case where quantModeOptional is dynamic. When quantModeOptional is dynamic, the shape is represented as [H/2] or [groupNum, H/2]. When groupIndexOptional is a null pointer, the shape is [H/2]; when groupIndexOptional is not a null pointer, the shape is [groupNum, H/2].
     - In the quantOffsetOptional parameter, this parameter is temporarily not supported.
     - In the groupIndexOptional parameter, only INT64 is supported. The shape is [groupNum], and groupNum must be greater than or equal to 1. Optional parameter, supports passing a null pointer.
-    - In the quantModeOptional parameter, only "dynamic" is supported. Passing a null pointer is supported, in which case "static" is used by default.
+    - In the quantModeOptional parameter, only "dynamic" is supported. Passing a null pointer is not supported; pass "dynamic" explicitly.
+    - Empty tensors are not supported for input x or outputs yOut and scaleOut. If any dimension of the shape is 0 or the total number of elements is 0, parameter validation fails.
     - In the yOut parameter, the shape is [N...,H/2], and the last dimension of yOut must not exceed 5120.
     - In the scaleOut parameter, the shape is [N,...]. The number of dimensions is no more than 7 and no less than 1, and the shape is the same as that of yOut excluding the last dimension.
   <!-- end id8 -->
