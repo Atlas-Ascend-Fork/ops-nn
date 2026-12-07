@@ -1022,7 +1022,9 @@ TEST_F(TfMergeWeightQuantFusionPassTest, WeightQuantInputNotConstFailed)
     EXPECT_EQ(RunTfMergeWeightQuantPass(graph), GRAPH_FAILED);
 }
 
-// pattern6 MatMulV2 whose weight input is not connected
+// pattern6 MatMulV2 whose weight input is not connected. The cube output goes through the
+// BiasAdd intermediary (the p6 direct-Dequant form matched no legacy pattern and is anchor
+// rejected), the residual graph passes the anchor and fails inside the MergeWeight null branch
 TEST_F(TfMergeWeightQuantFusionPassTest, MatMulV2WithoutWeightInputFailed)
 {
     TfMergeQuantTestGraph tg("mm_noweight");
@@ -1030,6 +1032,7 @@ TEST_F(TfMergeWeightQuantFusionPassTest, MatMulV2WithoutWeightInputFailed)
     opt.cubeType = "MatMulV2";
     opt.withWeightQuant = false;
     opt.withCubeWeightInput = false;
+    opt.withBiasAdd = true;
     auto graph = BuildQuantChain(tg, opt);
     ASSERT_NE(graph, nullptr);
     EXPECT_EQ(RunTfMergeWeightQuantPass(graph), GRAPH_FAILED);
