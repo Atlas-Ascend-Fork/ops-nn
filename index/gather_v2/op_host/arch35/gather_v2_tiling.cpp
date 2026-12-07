@@ -228,8 +228,8 @@ inline ge::graphStatus Gatherv2TilingBase::GetAttrsInfoAndCheck()
     auto attrs = context_->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     const int64_t* batchDimsPtr = attrs->GetAttrPointer<int64_t>(ATTR_BATCH_DIMS_INDEX);
-    inputBatchDims_ = *batchDimsPtr;
-    batchDims_ = *batchDimsPtr;
+    inputBatchDims_ = batchDimsPtr != nullptr ? *batchDimsPtr : 0;
+    batchDims_ = inputBatchDims_;
     if (batchDims_ != 0) {
         if (batchDims_ < static_cast<int64_t>(-indicesShape_.GetDimNum()) ||
             batchDims_ > static_cast<int64_t>(indicesShape_.GetDimNum())) {
@@ -268,7 +268,8 @@ inline ge::graphStatus Gatherv2TilingBase::GetAttrsInfoAndCheck()
         }
     }
 
-    negativeIndexSupport_ = *(attrs->GetAttrPointer<bool>(ATTR_NEG_INDEX_SUPPORT));
+    const bool* negativeIndexSupportPtr = attrs->GetAttrPointer<bool>(ATTR_NEG_INDEX_SUPPORT);
+    negativeIndexSupport_ = negativeIndexSupportPtr != nullptr ? *negativeIndexSupportPtr : false;
     if (negativeIndexSupport_) {
         gatherV2TilingData_.set_negativeIndexSupport(NUM_ONE);
     } else {
