@@ -55,6 +55,8 @@ constexpr int64_t GROUP_CORE_HALF_DIVISOR = 2; // group 判定：aLoopCntTotal �
 constexpr int64_t GROUP_MIN_R_LOOP_CNT = 2;    // group 判定：rLoopCntTotal 下限
 constexpr int64_t DB_SWEEP_MIN_B = 131072;     // db sweep 引擎：B 下限（> bit 对拍覆盖上限 100000）
 constexpr int64_t DB_SWEEP_MAX_N = 448;        // db sweep 引擎：N(=3H) 上限（sweep UB 预算约束）
+constexpr int64_t DB_CTAS_MIN_VPT = 256;       // ctas 路径生效的每线程最小向量长度（元素）
+constexpr int64_t DB_UINT64_BIT_WIDTH = 64;    // uint64 位宽（__builtin_clzll 求最高有效位用）
 
 // ─── 输出校验常量（ValidateOutputs）───
 constexpr size_t OUTPUT_NUM = 5;                              // 输出总数：门梯度×2 + grad_hx + bias×2
@@ -481,7 +483,7 @@ DbCudaSched ComputeDbCudaSched(int64_t B, int64_t N)
         if (v <= 1) {
             return int64_t(1);
         }
-        return int64_t(1) << (63 - __builtin_clzll(v));
+        return int64_t(1) << (DB_UINT64_BIT_WIDTH - 1 - __builtin_clzll(v));
     };
     const int64_t dim0Pow2 = (dim0 < m) ? lastPow2b(dim0) : m;
     const int64_t dim1Pow2 = (B < m) ? lastPow2b(B) : m;
@@ -503,7 +505,7 @@ DbCudaSched ComputeDbCudaSched(int64_t B, int64_t N)
     const int64_t tgs = 108 * (2048 / numThreads);
     const int64_t grid = (N / ovs + bw - 1) / bw;
     int64_t ctas = 1;
-    if ((im1 != 0) && (vpt >= 256) && (grid <= tgs)) {
+    if ((im1 != 0) && (vpt >= DB_CTAS_MIN_VPT) && (grid <= tgs)) {
         const int64_t c1 = (tgs + grid - 1) / grid;
         const int64_t c2 = (vpt + 15) / 16;
         const int64_t c3 = (vpt + 255) / 256;
@@ -519,7 +521,7 @@ DbCudaSched ComputeDbCudaSched(int64_t B, int64_t N)
     // bh 2 幂兜底（评审加固）：DbYTree 折半树假定 bh 为 2 的幂；构造路径恒为 2 幂
     // （dim1Pow2/m/bw 均为 2 的幂），此处钳制防御异常 tiling 数据，正常路径零变化。
     if (s.bh > 1) {
-        s.bh = int64_t(1) << (63 - __builtin_clzll(s.bh));
+        s.bh = int64_t(1) << (DB_UINT64_BIT_WIDTH - 1 - __builtin_clzll(s.bh));
     }
     s.ctas = ctas;
     s.step = stepInput;
