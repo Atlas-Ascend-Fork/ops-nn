@@ -61,6 +61,7 @@ constexpr int32_t OFFSET_NUM_32 = 32;
 constexpr int32_t OFFSET_NUM_64 = 64;
 constexpr int32_t OFFSET_NUM_128 = 128;
 constexpr int32_t OFFSET_NUM_192 = 192;
+constexpr int64_t INT32_MAX_NUM = 2147483647;
 
 template <typename T1, typename T2>
 class NonZeroBigMask {
@@ -117,6 +118,9 @@ private:
     __aicore__ inline void ComputeOutput(LocalTensor<int32_t>& yUb);
     __aicore__ inline void CopyOut();
     __aicore__ inline void CopyOutDim1(LocalTensor<int32_t>& yUb);
+    __aicore__ inline void AddTileBaseToInt64(__ubuf__ int64_t* dstPtr);
+    template <bool Interleaved>
+    __aicore__ inline void AddTileBaseToCoord(__ubuf__ int64_t* dstPtr, __ubuf__ uint32_t* carryPtr);
 
     template <typename CLS_NAME, void (CLS_NAME::*ComputeOutputPtr)(LocalTensor<int32_t>& yUb)>
     __aicore__ inline void ProcessPerFactor(CLS_NAME* objPtr);
@@ -152,6 +156,10 @@ protected:
     uint16_t shapeDim_ = 3;
     int32_t elementPerBlock_ = 32 / sizeof(T2);
     int64_t nonZeroNum_ = 0;
+    bool relativeIdx_ = false;
+    int64_t tileStart_ = 0;
+    int64_t dimSize_[IDX_NUM_8] = {0};
+    int64_t baseCoord_[IDX_NUM_8] = {0};
 };
 
 template <typename T1, typename T2>
@@ -172,6 +180,15 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::InitBase(GM_ADDR x, GM_ADDR y, GM
     tiling_ = tilingData;
     processSize_ = tiling_->ubFactorNum;
     shapeDim_ = tiling_->inputDims;
+    int64_t totalNum = tiling_->numPerCore * tiling_->realCoreNum + tiling_->numTailCore;
+    relativeIdx_ = IsSameType<T2, int64_t>::value && totalNum > INT32_MAX_NUM;
+    if constexpr (IsSameType<T2, int64_t>::value) {
+        dimSize_[IDX_NUM_0] = totalNum / tiling_->mulInDimRList[IDX_NUM_0];
+        for (int32_t j = 1; j < shapeDim_; j++) {
+            int64_t stride = j + 1 < shapeDim_ ? tiling_->mulInDimRList[j] : 1;
+            dimSize_[j] = tiling_->mulInDimRList[j - 1] / stride;
+        }
+    }
 
     int32_t xInputSize = processSize_ * sizeof(T1);                                  // inputx 需要的ub大小
     int32_t yOutputSize = processSize_ * (sizeof(int32_t) + shapeDim_ * sizeof(T2)); // 输出所需的ub大小
@@ -295,9 +312,17 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::SetMultipDim()
     // set multipDimUb
     LocalTensor<uint32_t> multipDim = multipDimUb.Get<uint32_t>();
     for (uint32_t i = 0; i < shapeDim_; i++) {
-        multipDim.SetValue(i, tiling_->mulInDimRList[i]);
-        multipDim.SetValue(i + IDX_NUM_8, tiling_->quickDivRKList[i]);
-        multipDim.SetValue(i + IDX_NUM_16, tiling_->quickDivRMList[i]);
+        // Tile-relative indices are smaller than INT32_MAX. A larger stride always
+        // has quotient zero; use 2^31 to keep the 32-bit quick division valid.
+        if (relativeIdx_ && tiling_->mulInDimRList[i] > INT32_MAX_NUM) {
+            multipDim.SetValue(i, static_cast<uint32_t>(INT32_MAX_NUM) + 1U);
+            multipDim.SetValue(i + IDX_NUM_8, 31);
+            multipDim.SetValue(i + IDX_NUM_16, 0);
+        } else {
+            multipDim.SetValue(i, tiling_->mulInDimRList[i]);
+            multipDim.SetValue(i + IDX_NUM_8, tiling_->quickDivRKList[i]);
+            multipDim.SetValue(i + IDX_NUM_16, tiling_->quickDivRMList[i]);
+        }
     }
 }
 
@@ -565,7 +590,7 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CopyIn(int32_t num, int32_t idx)
     copyParams_.blockLen = num * sizeof(T1);
     copyParams_.srcStride = 0;
     copyParams_.dstStride = 0;
-    DataCopyPad(xUb, xGm_[blockOffset_ + idx * processSize_], copyParams_, padParams_);
+    DataCopyPad(xUb, xGm_[blockOffset_ + static_cast<int64_t>(idx) * processSize_], copyParams_, padParams_);
     inQueX_.EnQue(xUb);
 }
 
@@ -573,6 +598,7 @@ template <typename T1, typename T2>
 template <typename CLS_NAME, void (CLS_NAME::*ComputeOutputPtr)(LocalTensor<int32_t>& yUb)>
 __aicore__ inline void NonZeroBigMask<T1, T2>::ComputeAndCopyOut(int32_t num, int32_t idx, CLS_NAME* objPtr)
 {
+    tileStart_ = blockOffset_ + static_cast<int64_t>(idx) * processSize_;
     LocalTensor<int32_t> yUb = outQueY_.AllocTensor<int32_t>();
     LocalTensor<T1> xUbCalc = inQueX_.DeQue<T1>();
     if constexpr (sizeof(T1) == sizeof(int8_t)) {
@@ -976,6 +1002,109 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::CastOutput(LocalTensor<int32_t>& 
                 }
             }
         }
+        if (relativeIdx_) {
+            if (shapeDim_ == 1) {
+                AddTileBaseToInt64(reinterpret_cast<__ubuf__ int64_t*>(dstPtr));
+            } else if (dims == 1) {
+                AddTileBaseToCoord<true>(reinterpret_cast<__ubuf__ int64_t*>(dstPtr),
+                                         reinterpret_cast<__ubuf__ uint32_t*>(yUb.GetPhyAddr()));
+            } else {
+                AddTileBaseToCoord<false>(reinterpret_cast<__ubuf__ int64_t*>(dstPtr),
+                                          reinterpret_cast<__ubuf__ uint32_t*>(yUb.GetPhyAddr()));
+            }
+        }
+    }
+}
+
+__simd_vf__ inline void AddNonZeroTileBaseVf(__ubuf__ int64_t* dstPtr, int64_t base, uint32_t count,
+                                             uint32_t repeatSize, uint16_t repeats)
+{
+    AscendC::Reg::RegTensor<int64_t> dstReg;
+    AscendC::Reg::RegTensor<int64_t> baseReg;
+    AscendC::Reg::Duplicate(baseReg, base);
+    for (uint16_t i = 0; i < repeats; i++) {
+        auto mask = AscendC::Reg::UpdateMask<int64_t>(count);
+        AscendC::Reg::LoadAlign(dstReg, dstPtr + i * repeatSize);
+        AscendC::Reg::Add(dstReg, dstReg, baseReg, mask);
+        AscendC::Reg::StoreAlign(dstPtr + i * repeatSize, dstReg, mask);
+    }
+}
+
+template <bool HasCarryIn>
+__simd_vf__ inline void AddNonZeroCoordBaseVf(__ubuf__ int64_t* coordPtr, __ubuf__ uint32_t* carryPtr, uint32_t step,
+                                              int64_t base, int64_t dimSize, uint32_t count, uint32_t repeatSize,
+                                              uint16_t repeats)
+{
+    AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo> coordReg;
+    AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo> baseReg;
+    AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo> dimReg;
+    AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo> carryReg;
+    AscendC::Reg::RegTensor<int64_t, AscendC::Reg::RegTraitNumTwo> zeroReg;
+    AscendC::Reg::RegTensor<uint32_t> indexReg;
+    AscendC::Reg::RegTensor<int32_t> sequenceReg;
+    AscendC::Reg::RegTensor<uint32_t> carryOutReg;
+    AscendC::Reg::RegTensor<uint32_t> oneReg;
+    AscendC::Reg::RegTensor<uint32_t> zero32Reg;
+    AscendC::Reg::MaskReg cmpMask;
+    AscendC::Reg::Duplicate(baseReg, base);
+    AscendC::Reg::Duplicate(dimReg, dimSize);
+    AscendC::Reg::Duplicate(zeroReg, static_cast<int64_t>(0));
+    AscendC::Reg::Duplicate(oneReg, 1U);
+    AscendC::Reg::Duplicate(zero32Reg, 0U);
+    AscendC::Reg::Arange(sequenceReg, 0);
+    auto allMask = AscendC::Reg::CreateMask<uint32_t, AscendC::Reg::MaskPattern::ALL>();
+    AscendC::Reg::Muls(indexReg, reinterpret_cast<AscendC::Reg::RegTensor<uint32_t>&>(sequenceReg), step, allMask);
+    for (uint16_t i = 0; i < repeats; i++) {
+        // Two-register int64 tensors have repeatSize (32-bit register width) lanes.
+        auto mask = AscendC::Reg::UpdateMask<uint32_t>(count);
+        AscendC::Reg::Gather(coordReg, coordPtr + i * repeatSize * step, indexReg, mask);
+        AscendC::Reg::Add(coordReg, coordReg, baseReg, mask);
+        if constexpr (HasCarryIn) {
+            AscendC::Reg::Duplicate(carryReg, static_cast<int64_t>(0));
+            AscendC::Reg::LoadAlign(reinterpret_cast<AscendC::Reg::RegTensor<uint32_t>&>(carryReg.reg[0]),
+                                    carryPtr + i * repeatSize);
+            AscendC::Reg::Add(coordReg, coordReg, carryReg, mask);
+        }
+        AscendC::Reg::Compare<int64_t, CMPMODE::GE>(cmpMask, coordReg, dimReg, mask);
+        AscendC::Reg::Select(carryReg, dimReg, zeroReg, cmpMask);
+        AscendC::Reg::Sub(coordReg, coordReg, carryReg, mask);
+        AscendC::Reg::Select(carryOutReg, oneReg, zero32Reg, cmpMask);
+        AscendC::Reg::StoreAlign(carryPtr + i * repeatSize, carryOutReg, mask);
+        AscendC::Reg::Scatter(coordPtr + i * repeatSize * step, coordReg, indexReg, mask);
+    }
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void NonZeroBigMask<T1, T2>::AddTileBaseToInt64(__ubuf__ int64_t* dstPtr)
+{
+    asc_vf_call<AddNonZeroTileBaseVf>(dstPtr, tileStart_, static_cast<uint32_t>(arNum_),
+                                      static_cast<uint32_t>(repeatElmB64_),
+                                      static_cast<uint16_t>(CeilDivision(arNum_, repeatElmB64_)));
+}
+
+template <typename T1, typename T2>
+template <bool Interleaved>
+__aicore__ inline void NonZeroBigMask<T1, T2>::AddTileBaseToCoord(__ubuf__ int64_t* dstPtr, __ubuf__ uint32_t* carryPtr)
+{
+    int64_t rem = tileStart_;
+    for (int32_t j = 0; j < shapeDim_; j++) {
+        int64_t stride = j + 1 < shapeDim_ ? tiling_->mulInDimRList[j] : 1;
+        baseCoord_[j] = rem / stride;
+        rem %= stride;
+    }
+    uint32_t step = Interleaved ? shapeDim_ : 1;
+    uint16_t repeats = CeilDivision(arNum_, repeatElmB32_);
+    for (int32_t j = shapeDim_ - 1; j >= 0; j--) {
+        __ubuf__ int64_t* coordPtr = Interleaved ? dstPtr + j : dstPtr + j * processSize_;
+        if (j == shapeDim_ - 1) {
+            asc_vf_call<AddNonZeroCoordBaseVf<false>>(coordPtr, carryPtr, step, baseCoord_[j], dimSize_[j],
+                                                      static_cast<uint32_t>(arNum_),
+                                                      static_cast<uint32_t>(repeatElmB32_), repeats);
+        } else {
+            asc_vf_call<AddNonZeroCoordBaseVf<true>>(coordPtr, carryPtr, step, baseCoord_[j], dimSize_[j],
+                                                     static_cast<uint32_t>(arNum_),
+                                                     static_cast<uint32_t>(repeatElmB32_), repeats);
+        }
     }
 }
 
@@ -984,7 +1113,7 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::SqzNonZeroNumB8(int32_t processNu
                                                                __ubuf__ int32_t* yUbPtr, int32_t idx)
 {
     uint16_t repeatTimes = CeilDivision(processNum, repeatElmB8_);
-    int32_t startIdx = blockOffset_ + idx * processSize_;
+    int32_t startIdx = relativeIdx_ ? 0 : static_cast<int32_t>(blockOffset_ + static_cast<int64_t>(idx) * processSize_);
     int32_t offsetNum64 = OFFSET_NUM_64;
     int32_t offsetNumSub192 = -OFFSET_NUM_192;
     int32_t repeatElmB8 = repeatElmB8_;
@@ -1040,7 +1169,7 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::SqzNonZeroNumB16(int32_t processN
                                                                 __ubuf__ int32_t* yUbPtr, int32_t idx)
 {
     uint16_t repeatTimes = CeilDivision(processNum, repeatElmB16_);
-    int32_t startIdx = blockOffset_ + idx * processSize_;
+    int32_t startIdx = relativeIdx_ ? 0 : static_cast<int32_t>(blockOffset_ + static_cast<int64_t>(idx) * processSize_);
     int32_t repeatElmB16 = repeatElmB16_;
     int32_t offsetNum64 = OFFSET_NUM_64;
     int32_t offsetNum = repeatElmB16_ - OFFSET_NUM_64;
@@ -1082,7 +1211,7 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::SqzNonZeroNumB32(int32_t processN
                                                                 __ubuf__ int32_t* yUbPtr, int32_t idx)
 {
     uint16_t repeatTimes = CeilDivision(processNum, repeatElmB32_);
-    int32_t startIdx = blockOffset_ + idx * processSize_;
+    int32_t startIdx = relativeIdx_ ? 0 : static_cast<int32_t>(blockOffset_ + static_cast<int64_t>(idx) * processSize_);
     int32_t repeatElmB32 = repeatElmB32_;
     __VEC_SCOPE__
     {
@@ -1113,7 +1242,8 @@ __aicore__ inline void NonZeroBigMask<T1, T2>::SqzNonZeroNumB64(int32_t processN
                                                                 __ubuf__ int32_t* yUbPtr, int32_t idx)
 {
     uint16_t repeatTimes = CeilDivision(processNum, repeatElmB64_);
-    uint64_t startIdx = blockOffset_ + idx * processSize_;
+    uint64_t startIdx = relativeIdx_ ? 0 :
+                                       static_cast<uint64_t>(blockOffset_ + static_cast<int64_t>(idx) * processSize_);
     int32_t repeatElmB64 = repeatElmB64_;
     __VEC_SCOPE__
     {
