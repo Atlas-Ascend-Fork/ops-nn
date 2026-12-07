@@ -435,7 +435,11 @@ static const aclTensor* CalGatherV2(const aclTensor* selfContiguous, const int64
         sizeVector.emplace_back(indexShape[0]);
         aclIntArray* sizeArray = executor->AllocIntArray(sizeVector.data(), sizeVector.size());
         CHECK_RET(sizeArray != nullptr, nullptr);
-        auto indexSlice = l0op::Slice(index, offsetArray, sizeArray, executor);
+        // Slice needs a one-dimensional input matching offsets/sizes; retain the original storage offset.
+        op::Shape rowShape{indexShape[FIRST_DIM]};
+        auto indexView = executor->CreateView(index, rowShape, index->GetViewOffset());
+        CHECK_RET(indexView != nullptr, nullptr);
+        auto indexSlice = l0op::Slice(indexView, offsetArray, sizeArray, executor);
         CHECK_RET(indexSlice != nullptr, nullptr);
         // 调用l0算子GatherV2进行计算
         gatherElementsResult = l0op::GatherV2(selfContiguous, dimFinal, indexSlice, executor, 0, true);
