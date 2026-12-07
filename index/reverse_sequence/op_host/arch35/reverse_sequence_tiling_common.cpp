@@ -237,8 +237,7 @@ static ge::graphStatus ValidateAxisParams(gert::TilingContext* context, int64_t 
 {
     inputData.seqAxis = inputData.seqAxis < 0 ? inputData.seqAxis + rank : inputData.seqAxis;
     inputData.batchAxis = inputData.batchAxis < 0 ? inputData.batchAxis + rank : inputData.batchAxis;
-    OP_LOGD(context, "CheckShapeParams inputData.batchAxis=%ld, inputData.seqAxis=%ld", inputData.batchAxis,
-            inputData.seqAxis);
+    OP_LOGD(context, "Normalized batch axis=%ld, sequence axis=%ld", inputData.batchAxis, inputData.seqAxis);
 
     OP_CHECK_IF(inputData.seqAxis == inputData.batchAxis,
                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(

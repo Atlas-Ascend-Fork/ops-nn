@@ -98,7 +98,8 @@ ge::graphStatus LambNextRightTiling::DoOpTiling()
         OP_CHECK_NULL_WITH_CONTEXT(context_, emptyPtr);
         OP_CHECK_IF(
             emptyRawTiling->GetCapacity() < sizeof(EmptyTilingData),
-            OP_LOGE(context_->GetNodeName(), "Tiling data capacity is smaller than the empty tiling structure."),
+            OP_LOGE(context_->GetNodeName(), "Tiling data capacity is %zu bytes; empty tiling requires %zu bytes.",
+                    emptyRawTiling->GetCapacity(), sizeof(EmptyTilingData)),
             return ge::GRAPH_FAILED);
         for (size_t emptyIdx = 0; emptyIdx < sizeof(EmptyTilingData); ++emptyIdx) {
             emptyPtr[emptyIdx] = 0;

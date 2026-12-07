@@ -73,9 +73,13 @@ ge::graphStatus FusedSgdTiling::GetPlatformInfo()
                 return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     coreNum_ = static_cast<uint32_t>(ascendcPlatform.GetCoreNumAiv());
-    OP_CHECK_IF(coreNum_ == 0, ReportTilingFailure(context_->GetNodeName(), "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ == 0,
+                ReportTilingFailure(context_->GetNodeName(), "The AIV core count is 0 and must be positive"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize_);
-    OP_CHECK_IF(ubSize_ == 0, ReportTilingFailure(context_->GetNodeName(), "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize_ == 0,
+                ReportTilingFailure(context_->GetNodeName(), "UB capacity is 0 bytes and must be positive"),
+                return ge::GRAPH_FAILED);
     sysWorkspaceSize_ = ascendcPlatform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;
 }

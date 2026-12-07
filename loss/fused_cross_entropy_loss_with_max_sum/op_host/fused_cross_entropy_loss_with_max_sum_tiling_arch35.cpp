@@ -67,11 +67,11 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::Init()
 {
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     coreNum_ = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(context_, "coreNum must greater than zero, but is %ld", coreNum_),
+    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(context_, "coreNum must be greater than zero, but is %ld", coreNum_),
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize must greater than zero"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize must be greater than zero"), return ge::GRAPH_FAILED);
     ubSize_ = static_cast<int64_t>(ubSize);
     OP_LOGI(context_, "FusedCrossEntropyLossWithMaxSum regbase tiling, coreNum is %ld, ubSize is %ld", coreNum_,
             ubSize_);
@@ -231,7 +231,8 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::DoTilingFull()
                          DOUBLE_BUFFER_NUM * FUSED_CE_MAX_SUM_V_ALIGN * (dtypeSize + FLOAT_BYTES);
         int64_t aPerLoop = FloorAlign(budget / bytesPerRow, SMALL_V_A_ALIGN);
         OP_CHECK_IF(aPerLoop < SMALL_V_A_ALIGN,
-                    OP_LOGE(context_, "ub is not enough for smallV, aPerLoop is %ld", aPerLoop),
+                    OP_LOGE(context_, "UB fits %ld rows per iteration in smallV mode; at least %ld are required.",
+                            aPerLoop, SMALL_V_A_ALIGN),
                     return ge::GRAPH_FAILED);
         tilingData_->aPerLoop = aPerLoop > SMALL_V_A_MAX ? SMALL_V_A_MAX : aPerLoop;
     }
@@ -265,7 +266,9 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::DoTilingForMemory(
     int64_t elementsNumber = FloorAlign(ubAvail / (MEM_QUEUE_NUM * DOUBLE_BUFFER_NUM * FLOAT_BYTES),
                                         FUSED_CE_MAX_SUM_V_ALIGN);
     OP_CHECK_IF(elementsNumber < FUSED_CE_MAX_SUM_V_ALIGN,
-                OP_LOGE(context_, "ub is not enough, elementsNumber is %ld", elementsNumber), return ge::GRAPH_FAILED);
+                OP_LOGE(context_, "UB fits %ld elements per iteration; at least %ld are required.", elementsNumber,
+                        FUSED_CE_MAX_SUM_V_ALIGN),
+                return ge::GRAPH_FAILED);
 
     tilingData_->vPerLoop = 0;
     tilingData_->vLen = 0;

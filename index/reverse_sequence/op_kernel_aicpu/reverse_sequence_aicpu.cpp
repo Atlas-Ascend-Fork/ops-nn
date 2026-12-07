@@ -159,8 +159,8 @@ KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx)
     }
 
     if (seqLengthsShape[0] != x_shape->GetDimSize(static_cast<int32_t>(batchDim))) {
-        KERNEL_LOG_ERROR("seqLengthsShape[0] != x_shape.dim(%zu) size: [%ld]", batchDim,
-                         x_shape->GetDimSize(static_cast<int32_t>(batchDim)));
+        KERNEL_LOG_ERROR("seq_lengths dimension 0 (%ld) must match x dimension %zu (%ld).", seqLengthsShape[0],
+                         batchDim, x_shape->GetDimSize(static_cast<int32_t>(batchDim)));
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

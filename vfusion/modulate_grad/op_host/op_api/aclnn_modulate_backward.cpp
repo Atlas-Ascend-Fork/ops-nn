@@ -188,7 +188,11 @@ static bool CheckShape(const aclTensor* grad_output, const aclTensor* input, con
         if (gradOutputShape.GetDim(FIRST_DIM) != shiftShape.GetDim(FIRST_DIM) ||
             gradOutputShape.GetDim(LAST_DIM) != shiftShape.GetDim(MIDDLE_DIM) ||
             (grad_shift != nullptr && shiftShape != grad_shift->GetViewShape())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shift or grad_shift shape does not match grad_output");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "shift %s must match dimensions 0 and 2 of grad_output %s, and grad_shift %s must match shift when "
+                    "provided.",
+                    op::ToString(shiftShape).GetString(), op::ToString(gradOutputShape).GetString(),
+                    grad_shift == nullptr ? "(absent)" : op::ToString(grad_shift->GetViewShape()).GetString());
             return false;
         }
     }

@@ -29,7 +29,6 @@ static ge::graphStatus TilingPrepare4ForeachScalarTiling(gert::TilingParseContex
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "platformInfoPtr is null");
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), "platformInfoPtr is null"}));
         return ge::GRAPH_FAILED;
@@ -38,7 +37,6 @@ static ge::graphStatus TilingPrepare4ForeachScalarTiling(gert::TilingParseContex
     auto compileInfoPtr = context->GetCompiledInfo<ForeachCompileInfo>();
     if (compileInfoPtr == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "compileInfoPtr is null");
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), "compileInfoPtr is null"}));
         return ge::GRAPH_FAILED;
