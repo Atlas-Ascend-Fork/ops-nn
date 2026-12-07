@@ -498,6 +498,102 @@ TEST_F(EmbeddingTiling, embedding_simt_tiling_5)
     EXPECT_EQ(tiling_data_result, "2048 10496000 2163 164 400 1640 1 500 1 64 165888 45056 ");
 }
 
+struct EmbeddingOffsetCase {
+    ge::DataType dtype;
+    int64_t offset;
+    int64_t expectedWidth;
+};
+
+class EmbeddingOffsetTiling : public EmbeddingTiling, public testing::WithParamInterface<EmbeddingOffsetCase> {};
+
+TEST_P(EmbeddingOffsetTiling, simt_view_offset)
+{
+    const auto& testCase = GetParam();
+    // The view is contiguous, but its shape differs from the backing storage.
+    gert::StorageShape xShape = {{7, 8}, {8, 16}};
+    gert::StorageShape indicesShape = {{3}, {3}};
+    gert::StorageShape yShape = {{3, 8}, {3, 8}};
+    gert::TensorV2 xTensor(xShape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                           gert::TensorPlacement::kOnHost, testCase.dtype, nullptr, nullptr, gert::Stride({8, 1}),
+                           testCase.offset);
+    gert::TensorV2 indicesTensor(indicesShape, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                 gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
+
+    const string compileInfoString = R"({"hardware_info": {
+        "BT_SIZE": 0, "load3d_constraints": "1", "CORE_NUM": 64,
+        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+        "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072
+    }})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    ASSERT_TRUE(platformInfo.Init());
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo.SetCoreNumByCoreType("AICore");
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    optiling::EmbeddingCompileInfo compileInfo = {64, 196608};
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspace = gert::ContinuousVector::Create<size_t>(1);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("Embedding")
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputTensors(std::vector<gert::TensorV2*>{&xTensor, &indicesTensor})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, testCase.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, testCase.dtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspace.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    auto* nodeInfo = context->GetComputeNodeInfo();
+    ASSERT_NE(nodeInfo, nullptr);
+    // InputTensors supplies the TensorV2 objects; set their descriptor types explicitly.
+    nodeInfo->MutableInputTdInfo(0)->SetDataType(testCase.dtype);
+    nodeInfo->MutableInputTdInfo(1)->SetDataType(ge::DT_INT32);
+    ASSERT_TRUE(context->InputIsView(0));
+    ASSERT_EQ(context->GetInputOffset(0), testCase.offset);
+    const auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("Embedding");
+    ASSERT_NE(impl, nullptr);
+    if (testCase.offset < 0) {
+        EXPECT_EQ(impl->tiling(context), ge::GRAPH_FAILED);
+        return;
+    }
+    ASSERT_EQ(impl->tiling(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(context->GetTilingKey(), 2000000000UL + testCase.expectedWidth);
+    struct {
+        int16_t needCoreNum;
+        int16_t threadNum;
+        int32_t gatherDimSize;
+        int32_t innerSize;
+        int32_t perCoreElements;
+        int32_t lastCoreElements;
+    } result{};
+    ASSERT_GE(context->GetRawTilingData()->GetDataSize(), sizeof(result));
+    ASSERT_EQ(memcpy_s(&result, sizeof(result), context->GetRawTilingData()->GetData(), sizeof(result)), EOK);
+    EXPECT_EQ(result.gatherDimSize, 7);
+    const auto expectedInnerSize = 8 * ge::GetSizeByDataType(testCase.dtype) / testCase.expectedWidth;
+    EXPECT_EQ(result.innerSize, expectedInnerSize);
+    EXPECT_EQ((result.needCoreNum - 1) * result.perCoreElements + result.lastCoreElements, 3 * expectedInnerSize);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ViewOffsets, EmbeddingOffsetTiling,
+    testing::Values(EmbeddingOffsetCase{ge::DT_INT8, 0, 8}, EmbeddingOffsetCase{ge::DT_INT8, 8, 8},
+                    EmbeddingOffsetCase{ge::DT_INT8, 4, 4}, EmbeddingOffsetCase{ge::DT_INT8, 2, 2},
+                    EmbeddingOffsetCase{ge::DT_INT8, 1, 1}, EmbeddingOffsetCase{ge::DT_FLOAT16, 4, 8},
+                    EmbeddingOffsetCase{ge::DT_FLOAT16, 2, 4}, EmbeddingOffsetCase{ge::DT_FLOAT16, 1, 2},
+                    EmbeddingOffsetCase{ge::DT_FLOAT, 1, 4}, EmbeddingOffsetCase{ge::DT_FLOAT, 2, 8},
+                    EmbeddingOffsetCase{ge::DT_FLOAT16, -1, 2}));
+
 // ==================== embedding_tiling_simt.cpp OP_LOGE_FOR Error Branches ====================
 // 以下用例使用 InputShapes（连续tensor），触发 EmbeddingTilingBase（priority=1）的 OP_LOGE_FOR 分支
 
