@@ -1374,6 +1374,33 @@ TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, BatchAxisMismatch)
     EXPECT_EQ(ret, ge::GRAPH_FAILED);
 }
 
+TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, BatchUint32MaxAccepted)
+{
+    constexpr int64_t batch = 0xFFFFFFFFLL;
+    auto ret = RunTqbmmTiling({32, batch, 512}, {batch, 512, 128}, {32}, {128}, {32, batch, 128},
+                              MakeTqbmmAttrs(0, 1, {1, 0, 2}, {0, 1, 2}, {1, 0, 2}), DT_FLOAT8_E5M2, DT_FLOAT8_E5M2,
+                              DT_FLOAT, DT_FLOAT, DT_FLOAT16);
+    EXPECT_EQ(ret, ge::GRAPH_SUCCESS);
+}
+
+TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, BatchUint32MaxPlusOneRejected)
+{
+    constexpr int64_t batch = 0x100000000LL;
+    auto ret = RunTqbmmTiling({32, batch, 512}, {batch, 512, 128}, {32}, {128}, {32, batch, 128},
+                              MakeTqbmmAttrs(0, 1, {1, 0, 2}, {0, 1, 2}, {1, 0, 2}), DT_FLOAT8_E5M2, DT_FLOAT8_E5M2,
+                              DT_FLOAT, DT_FLOAT, DT_FLOAT16);
+    EXPECT_EQ(ret, ge::GRAPH_FAILED);
+}
+
+TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, BatchUint32MaxPlusTwoRejected)
+{
+    constexpr int64_t batch = 0x100000001LL;
+    auto ret = RunTqbmmTiling({32, batch, 512}, {batch, 512, 128}, {32}, {128}, {32, batch, 128},
+                              MakeTqbmmAttrs(0, 1, {1, 0, 2}, {0, 1, 2}, {1, 0, 2}), DT_FLOAT8_E5M2, DT_FLOAT8_E5M2,
+                              DT_FLOAT, DT_FLOAT, DT_FLOAT16);
+    EXPECT_EQ(ret, ge::GRAPH_FAILED);
+}
+
 TEST(TransposeQuantBatchMatMulTilingRuntimeExtra, Fp8AivNumNotDouble)
 {
     // non-micro-scaling and aivNum != aicNum*2 -> AswTiling IsCapable line 59/62
