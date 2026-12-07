@@ -19,6 +19,7 @@
 
 using namespace ge;
 namespace ops {
+static constexpr size_t MAX_RANK = 8;
 static constexpr size_t INPUT_X = 0;
 static constexpr size_t OUTPUT_Y = 0;
 static constexpr size_t OUTPUT_MEAN = 1;
@@ -37,9 +38,9 @@ static ge::graphStatus GroupNormInferShape(gert::InferShapeContext* context)
     const gert::Shape* xShape = context->GetInputShape(INPUT_X);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
     OP_CHECK_IF(
-        xShape->GetDimNum() < 2 && !IsUnknownRank(xShape),
+        !IsUnknownRank(xShape) && (xShape->GetDimNum() < 2 || xShape->GetDimNum() > MAX_RANK),
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(xShape->GetDimNum()),
-                                                 "The shape dim of input x must be at least 2"),
+                                                 "The rank of x must be in [2, 8]"),
         return ge::GRAPH_FAILED);
 
     gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y);

@@ -19,7 +19,7 @@ English | [简体中文](./README.md)
 
 ## Function
 
-- Operator function: GroupNorm divides the channel axis of input `x` into `num_groups` groups and independently computes the overall mean and overall variance for each sample and each group.
+- Operator function: GroupNorm divides the channel axis of input `x` into `num_groups` groups and independently computes the mean and population variance for each sample and each group.
 
 - Formula:
 
@@ -35,16 +35,16 @@ The following parameter descriptions apply to GE graph mode. For the aclnn API p
 
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 | :--- | :--- | :--- | :--- | :--- |
-| x | Input | Input `x` in the formula. Its shape has at least 2 dimensions and is interpreted as `(N, C, *)`. | FLOAT16, FLOAT | ND |
+| x | Input | Input `x` in the formula. Its shape has 2 to 8 dimensions and is interpreted as `(N, C, *)`. | FLOAT16, FLOAT | ND |
 | gamma | Input | `gamma` in the formula, a one-dimensional tensor of length `C`, with the same type as `x`. | FLOAT16, FLOAT | ND |
 | beta | Input | `beta` in the formula, a one-dimensional tensor of length `C`, with the same type as `x`. | FLOAT16, FLOAT | ND |
 | num_groups | Required attribute | Number of channel groups. It is a positive integer, and `C` must be divisible by it. | INT | - |
 | data_format | Optional attribute | Input data format. The default value is `NCHW`. Currently it is used only for interface compatibility. | STRING | - |
-| eps | Optional attribute | Numerical stability term added to the variance. The default value is `0.0001`. | FLOAT | - |
+| eps | Optional attribute | Numerical stability term added to the variance. It must be greater than zero. The default value is `0.0001`. | FLOAT | - |
 | is_training | Optional attribute | Whether it is training mode. The default value is `true`. Currently it is used only for interface compatibility. | BOOL | - |
 | y | Output | Output `y` in the formula. Its shape and data type are the same as those of `x`. | FLOAT16, FLOAT | ND |
 | mean | Output | Mean of each group, with shape `(N, num_groups)`. | FLOAT16, FLOAT | ND |
-| variance | Output | Overall variance of each group, with shape `(N, num_groups)`. | FLOAT16, FLOAT | ND |
+| variance | Output | Population variance of each group, with shape `(N, num_groups)`. | FLOAT16, FLOAT | ND |
 
 ## Constraints
 
