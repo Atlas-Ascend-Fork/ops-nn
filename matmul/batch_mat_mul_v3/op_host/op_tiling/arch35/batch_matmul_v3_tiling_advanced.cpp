@@ -101,6 +101,18 @@ ge::graphStatus BatchMatMulV3Tiling::ValidateMatrixBatchInfo()
         return ge::GRAPH_FAILED;
     }
 
+    if (batchInfo_.batchA > static_cast<uint64_t>(INT32_MAX) || batchInfo_.batchB > static_cast<uint64_t>(INT32_MAX) ||
+        batchInfo_.batchC > static_cast<uint64_t>(INT32_MAX)) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            args_.opName, "self, mat2",
+            Ops::NN::FormatString("%s, %s", Ops::Base::ToString(context_->GetInputShape(0)->GetOriginShape()).c_str(),
+                                  Ops::Base::ToString(context_->GetInputShape(1)->GetOriginShape()).c_str())
+                .c_str(),
+            Ops::NN::FormatString("%s of %s must not exceed %d", "The product of batch-axis", "self, mat2", INT32_MAX)
+                .c_str());
+        return ge::GRAPH_FAILED;
+    }
+
     MergeBatchAndMAxis(batchInfo_);
 
     bool batch3Invalid = batchInfo_.batchA3 != batchInfo_.batchB3 && batchInfo_.batchA3 != 1UL &&

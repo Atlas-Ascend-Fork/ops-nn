@@ -39,6 +39,10 @@ bool BatchMatMulV3KEqZeroTiling::IsCapable()
     if (args_.kValue != 0UL) {
         return false;
     }
+    if (args_.mValue * args_.nValue * batchInfo_->batchC > static_cast<uint64_t>(INT32_MAX)) {
+        OP_LOGD(args_.opName, "[k_equal_zero] The total data amount exceeds INT32_MAX, skip this strategy.");
+        return false;
+    }
     return true;
 }
 
