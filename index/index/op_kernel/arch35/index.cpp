@@ -91,6 +91,9 @@ __global__ __aicore__ void index(GM_ADDR inputX, GM_ADDR indexedSizes, GM_ADDR i
             "FULL_LOAD_TYPE == INDEX_NOT_FULL_LOAD && IS_NOCON == false && IS_PERF == false && IS_SIMD == false",
             IndexSimtTilingData);
         GET_TILING_DATA_WITH_STRUCT(IndexSimtTilingData, tilingData, tiling);
+        if (tilingData.outputLength == 0) {
+            return;
+        }
         KernelIndex<inputComputeType, IndexAssign<inputComputeType, indexOffsetType>, DTYPE_INDICES, indexOffsetType>
             op;
         op.Init(output, inputX, indexedSizes, indexedStrides, indices, tilingData);

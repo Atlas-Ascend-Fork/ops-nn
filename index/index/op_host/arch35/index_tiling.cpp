@@ -19,6 +19,7 @@
 #include "register/op_def_registry.h"
 #include "tiling/tiling_api.h"
 #include "index_tiling.h"
+#include "index_tiling_arch35.h"
 
 using namespace ge;
 using Ops::NN::Optiling::TilingRegistry;
@@ -82,6 +83,15 @@ static ge::graphStatus Tiling4Index(gert::TilingContext* context)
     auto compile_info = static_cast<const IndexCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context, compile_info);
     OP_LOGD(context->GetNodeName(), "Tiling4Index dsl compile_info is Null, running Simt tiling.");
+    auto outputShape = context->GetOutputShape(0);
+    OP_CHECK_IF(outputShape == nullptr,
+                OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "outputShape", "nullptr", "not nullptr"),
+                return ge::GRAPH_FAILED);
+    if (outputShape->GetStorageShape().GetShapeSize() == 0) {
+        // 零输出统一走通用SIMT no-op，避免专用模板生成block_dim=0或在初始化阶段零除。
+        IndexSimtTiling emptyTiling(context);
+        return emptyTiling.DoTiling();
+    }
     return TilingRegistry::GetInstance().DoTilingImpl(context);
 }
 

@@ -511,7 +511,11 @@ uint64_t IndexNonContinuousTiling::GetTilingKey() const
         }
     } else { // Index
         auto idxDtype = context_->GetInputDesc(paramIndicesIdx_)->GetDataType();
-        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX || idxDtype == ge::DT_INT64;
+        isOverlength = inputLength_ > UINT32_MAX || outputLength_ > UINT32_MAX || idxDtype == ge::DT_INT64 ||
+                       IsOffsetOverlength(xShape_, xStride_);
+        for (int64_t i = 0; i < tensorNum_ && i < MAX_SUPPORT_DIM_NUM && !isOverlength; ++i) {
+            isOverlength = IsOffsetOverlength(indexShape_, isCoalesced_ ? indexStride1_ : indexstrideList[i]);
+        }
         isPerf = inputDimNum_ == tensorNum_ && inputDimNum_ != 1;
         xDtype = GenXDtype();
     }

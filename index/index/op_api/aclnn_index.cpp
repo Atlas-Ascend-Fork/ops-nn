@@ -187,9 +187,23 @@ static inline bool CheckShapeDim(const aclTensor* self, const aclTensorList* ind
     }
     OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
     int64_t indicesSize = static_cast<int64_t>(indices->Size());
+    size_t scalarNum = 0;
+    size_t nonScalarNum = 0;
 
     for (int64_t i = 0; i < indicesSize; i++) {
         OP_CHECK_MAX_DIM((*indices)[i], MAX_DIM_LEN, return false);
+        if ((*indices)[i]->GetViewShape().GetShapeSize() == 0) {
+            continue;
+        }
+        if ((*indices)[i]->GetViewShape().GetDimNum() == 0) {
+            ++scalarNum;
+        } else {
+            ++nonScalarNum;
+        }
+    }
+    if (scalarNum != 0 && nonScalarNum != 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "aclnnIndex does not support scalar and non-scalar indices mixed use.");
+        return false;
     }
     return true;
 }
@@ -488,6 +502,16 @@ ChooseInfo CalculateOutputShapeAndTransposeFlag(const aclTensor* self, IndicesIn
     return chooseInfo;
 }
 
+static aclTensor* CreateEqualWidthView(const aclTensor* tensor, op::DataType dtype, aclOpExecutor* executor)
+{
+    // 仅改变临时张量的元数据解释，保留地址、shape、stride、offset和调用方位模式。
+    auto view = executor->CreateView(tensor, tensor->GetViewShape(), tensor->GetStorageShape(),
+                                     tensor->GetViewStrides(), tensor->GetViewOffset());
+    CHECK_RET(view != nullptr, nullptr);
+    view->SetDataType(dtype);
+    return view;
+}
+
 const aclTensor* CallKernel(const aclTensor* self, const aclTensor* out, const IndicesInfo& indicesInfo,
                             const ChooseInfo& chooseInfo, aclOpExecutor* executor)
 {
@@ -543,12 +567,16 @@ const aclTensor* CallKernel(const aclTensor* self, const aclTensor* out, const I
                                       IndicesTensorList, executor);
         }
     } else {
-        if (self->GetDataType() == op::DataType::DT_COMPLEX64) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "AICPU does not support DT_COMPLEX64 for Index.");
-            return nullptr;
-        }
         if (selfContiguous->GetViewShape().GetDimNum() == 0) {
             opOut = selfContiguous;
+        } else if (self->GetDataType() == op::DataType::DT_COMPLEX64) {
+            // COMPLEX64与INT64均为8字节，Index仅搬运数据，复用AICPU INT64路径可完整保留位模式。
+            auto selfInt64 = CreateEqualWidthView(selfContiguous, op::DataType::DT_INT64, executor);
+            CHECK_RET(selfInt64 != nullptr, nullptr);
+            auto int64Out = l0op::IndexAiCpu(selfInt64, indexedSizes, indexedStrides, chooseInfo.outputShape,
+                                             IndicesTensorList, executor);
+            CHECK_RET(int64Out != nullptr, nullptr);
+            opOut = CreateEqualWidthView(int64Out, op::DataType::DT_COMPLEX64, executor);
         } else {
             opOut = l0op::IndexAiCpu(selfContiguous, indexedSizes, indexedStrides, chooseInfo.outputShape,
                                      IndicesTensorList, executor);

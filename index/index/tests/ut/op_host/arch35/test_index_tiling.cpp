@@ -102,6 +102,105 @@ void SetConstInput(size_t const_index, ge::DataType dtype, T* const_data, int64_
     const_tensors.push_back(std::move(pair));
 }
 
+struct OffsetCaseConfig {
+    gert::StorageShape x;
+    gert::StorageShape y;
+    gert::StorageShape indexedSizes;
+    gert::StorageShape indexedStrides;
+    gert::StorageShape index0;
+    gert::StorageShape index1;
+    gert::Stride xStride;
+    gert::Stride indexStride0;
+    gert::Stride indexStride1;
+    bool expectOverlength;
+};
+
+static void RunOffsetCase(const OffsetCaseConfig& config)
+{
+    string compileInfoString = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 64
+                                        }
+                                    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexCompileInfo compileInfo;
+    std::string opType("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(workspaceSizeHolder, nullptr);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    int64_t mask[2] = {1, 1};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(1, DT_INT64, mask, config.indexedSizes.GetStorageShape().GetDim(0), constTensors);
+
+    gert::TensorV2 xTensor(config.x, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                           gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
+    xTensor.MutableStride() = config.xStride;
+    gert::TensorV2 indexedSizesTensor(config.indexedSizes, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                      gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+    gert::TensorV2 indexedStridesTensor(config.indexedStrides, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                        gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr);
+    gert::TensorV2 indicesTensor0(config.index0, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                  gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
+    indicesTensor0.MutableStride() = config.indexStride0;
+    gert::TensorV2 indicesTensor1(config.index1, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                  gert::TensorPlacement::kOnHost, ge::DT_INT32, nullptr, nullptr);
+    indicesTensor1.MutableStride() = config.indexStride1;
+    std::vector<gert::TensorV2*> inputTensors = {&xTensor, &indexedSizesTensor, &indexedStridesTensor, &indicesTensor0,
+                                                 &indicesTensor1};
+
+    gert::StorageShape y = config.y;
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&y})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(constTensors)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetTilingKey() & (1ULL << 20), config.expectOverlength ? (1ULL << 20) : 0ULL);
+}
+
 TEST_F(IndexTiling, Index_AC_tiling_int32_continue_index64)
 {
     string compile_info_string = R"({
@@ -2351,6 +2450,243 @@ TEST_F(IndexTiling, Index_AC_tiling_full_load_960_small_input_no_dma)
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
     // X_DTYPE=INDEX_TPL_B32(4), FULL_LOAD_TYPE=INDEX_FULL_LOAD_2D_MASK_0(2) -> 4 | (2 << 8)
     EXPECT_EQ(tiling_context->GetTilingKey(), 516UL);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_no_continuous_overlength_x_stride)
+{
+    constexpr int64_t overUint32Max = 4294967296LL;
+    OffsetCaseConfig config;
+    config.x = {{2}, {2}};
+    config.y = {{1}, {1}};
+    config.indexedSizes = {{1}, {1}};
+    config.indexedStrides = {{1}, {1}};
+    config.index0 = {{1}, {1}};
+    config.index1 = {{1}, {1}};
+    config.xStride = {overUint32Max};
+    config.indexStride0 = {1};
+    config.indexStride1 = {1};
+    config.expectOverlength = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_no_continuous_perf_overlength_x_stride)
+{
+    constexpr int64_t overUint32Max = 4294967296LL;
+    OffsetCaseConfig config;
+    config.x = {{2, 2}, {2, 2}};
+    config.y = {{2, 2}, {2, 2}};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{1}, {1}};
+    config.index1 = {{1}, {1}};
+    config.xStride = {overUint32Max, 1};
+    config.indexStride0 = {1};
+    config.indexStride1 = {1};
+    config.expectOverlength = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_no_continuous_overlength_indices_stride)
+{
+    constexpr int64_t overUint32Max = 4294967296LL;
+    OffsetCaseConfig config;
+    config.x = {{4, 5}, {4, 5}};
+    config.y = {{4, 5}, {4, 5}};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{4}, {4}};
+    config.index1 = {{4}, {4}};
+    config.xStride = {1};
+    config.indexStride0 = {1};
+    config.indexStride1 = {overUint32Max};
+    config.expectOverlength = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_nocon_broadcast_overlength_second_indices_stride)
+{
+    constexpr int64_t overUint32Max = 4294967296LL;
+    OffsetCaseConfig config;
+    config.x = {{2, 2}, {2, 2}};
+    config.y = {{2, 2}, {2, 2}};
+    config.indexedSizes = {{2}, {2}};
+    config.indexedStrides = {{2}, {2}};
+    config.index0 = {{2, 1}, {2, 1}};
+    config.index1 = {{1, 2}, {1, 2}};
+    config.xStride = {2, 1};
+    config.indexStride0 = {2, 1};
+    config.indexStride1 = {1, overUint32Max};
+    config.expectOverlength = true;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_no_continuous_span_equals_uint32_max)
+{
+    OffsetCaseConfig config;
+    config.x = {{2}, {2}};
+    config.y = {{1}, {1}};
+    config.indexedSizes = {{1}, {1}};
+    config.indexedStrides = {{1}, {1}};
+    config.index0 = {{1}, {1}};
+    config.index1 = {{1}, {1}};
+    config.xStride = {static_cast<int64_t>(UINT32_MAX)};
+    config.indexStride0 = {1};
+    config.indexStride1 = {1};
+    config.expectOverlength = false;
+    RunOffsetCase(config);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_empty_index_noop)
+{
+    string compileInfoString = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 64
+                                        }
+                                    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexCompileInfo compileInfo;
+    std::string opType("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(workspaceSizeHolder, nullptr);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    gert::StorageShape x = {{8}, {8}};
+    gert::StorageShape indexedSizes = {{1}, {1}};
+    gert::StorageShape indexedStrides = {{1}, {1}};
+    gert::StorageShape indices = {{0}, {0}};
+    gert::StorageShape y = {{0}, {0}};
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    int64_t mask[1] = {1};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(1, DT_INT64, mask, 1, constTensors);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 1, 1}, {1})
+                      .InputShapes({&x, &indexedSizes, &indexedStrides, &indices})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(constTensors)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingContext->GetBlockDim(), 1);
+}
+
+TEST_F(IndexTiling, Index_AC_tiling_empty_index_rank9_reject)
+{
+    string compileInfoString = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 64
+                                        }
+                                    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoString.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    optiling::IndexCompileInfo compileInfo;
+    std::string opType("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(workspaceSizeHolder, nullptr);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHolder.get());
+    gert::StorageShape x = {{1, 1, 1, 1, 1, 1, 1, 1, 1}, {1, 1, 1, 1, 1, 1, 1, 1, 1}};
+    gert::StorageShape indexedSizes = {{9}, {9}};
+    gert::StorageShape indexedStrides = {{9}, {9}};
+    gert::StorageShape indices = {{0}, {0}};
+    gert::StorageShape y = {{0, 1, 1, 1, 1, 1, 1, 1, 1}, {0, 1, 1, 1, 1, 1, 1, 1, 1}};
+    std::map<std::string, std::string> socVersionInfos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    int64_t mask[9] = {1, 0, 0, 0, 0, 0, 0, 0, 0};
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> constTensors;
+    SetConstInput(1, DT_INT64, mask, 9, constTensors);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(opType)
+                      .NodeIoNum(4, 1)
+                      .IrInstanceNum({1, 1, 1, 1}, {1})
+                      .InputShapes({&x, &indexedSizes, &indexedStrides, &indices})
+                      .OutputShapes({&y})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(constTensors)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
 }
 
 TEST_F(IndexTiling, Index_AC_tiling_simd_eight_indices)

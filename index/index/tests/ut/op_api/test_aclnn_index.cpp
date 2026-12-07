@@ -414,6 +414,51 @@ TEST_F(l2_index_test, l2_test_failed_unsupport_format)
     EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_index_test, DAV_3510_l2_test_reject_scalar_mixed_indices)
+{
+    vector<int64_t> selfShape = {30, 10};
+    vector<int64_t> scalarShape = {};
+    vector<int64_t> indicesShape = {5};
+    vector<int64_t> outShape = {5, 10};
+
+    auto selfDesc = TensorDesc(selfShape, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(1, 4);
+    auto scalarDesc = TensorDesc(scalarShape, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto indicesDesc = TensorDesc(indicesShape, ACL_INT64, ACL_FORMAT_ND).ValueRange(0, 2);
+    auto tensorListDesc = TensorListDesc({scalarDesc, indicesDesc});
+    auto outDesc = TensorDesc(outShape, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_test, DAV_3510_l2_test_success_complex64_bool)
+{
+    constexpr int64_t selfRowNum = 4;
+    constexpr int64_t selfColNum = 3;
+    constexpr int64_t selectedRowNum = 2;
+    constexpr int64_t inputValueUpperBound = 4;
+    constexpr int64_t boolValueUpperBound = 2;
+    vector<int64_t> selfShape = {selfRowNum, selfColNum};
+    vector<int64_t> indicesShape = {selfRowNum};
+    vector<int64_t> outShape = {selectedRowNum, selfColNum};
+
+    auto selfDesc = TensorDesc(selfShape, ACL_COMPLEX64, ACL_FORMAT_ND).ValueRange(int64_t{1}, inputValueUpperBound);
+    auto indicesDesc = TensorDesc(indicesShape, ACL_BOOL, ACL_FORMAT_ND).ValueRange(int64_t{0}, boolValueUpperBound);
+    auto tensorListDesc = TensorListDesc({indicesDesc});
+    auto outDesc = TensorDesc(outShape, ACL_COMPLEX64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnIndex, INPUT(selfDesc, tensorListDesc), OUTPUT(outDesc));
+
+    op::NpuArchManager archManager(NpuArch::DAV_3510);
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
 TEST_F(l2_index_test, DAV_3510_l2_test_success_fp32)
 {
     vector<int64_t> self_shape = {30, 10};
