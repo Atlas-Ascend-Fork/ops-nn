@@ -376,10 +376,15 @@ __aicore__ inline void DynamicMxQuantNotTailAxis<T, U, ISTAIL>::ComputeOcp(int64
                 Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
                 // 求1/scale
                 Reg::Compare<calcTypeInt, CMPMODE::EQ>(specialDataMask, expMax, bias, p0);
-                Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p0);
+                // For BF16/FP32, E8M0 code 0 still represents 2^-127; keep its reciprocal.
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p0);
+                }
                 Reg::Sub(scaleReprocal, bias, expMax, p0);
                 Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, nan, infMask);
-                Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                }
                 Reg::Select<calcTypeInt>(scaleReprocal, specialExp, scaleReprocal, specialDataMask);
 
                 // 求data value
@@ -421,12 +426,17 @@ __aicore__ inline void DynamicMxQuantNotTailAxis<T, U, ISTAIL>::ComputeOcp(int64
                 Reg::StoreUnAlign(mxScaleAddr, mxScale, u1, tailVfLen);
                 Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
                 // 求1/scale
-                Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p1);
+                // For BF16/FP32, E8M0 code 0 still represents 2^-127; keep its reciprocal.
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p1);
+                }
                 Reg::Compare<calcTypeInt, CMPMODE::EQ>(specialDataMask, expMax, bias, p1);
                 Reg::Sub(scaleReprocal, bias, expMax, p1);
                 Reg::Select<calcTypeInt>(scaleReprocal, specialExp, scaleReprocal, specialDataMask);
                 Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, nan, infMask);
-                Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                }
                 if constexpr (ISTAIL) {
                     Reg::Duplicate(scaleReprocal, scaleReprocal, p1);
                 }
@@ -468,11 +478,15 @@ __aicore__ inline void DynamicMxQuantNotTailAxis<T, U, ISTAIL>::ComputeOcp(int64
                 Reg::StoreUnAlign(mxScaleAddr, mxScale, u1, vfLen);
                 Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
                 // 求1/scale
-                Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p0);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p0);
+                }
                 Reg::Compare<calcTypeInt, CMPMODE::EQ>(specialDataMask, expMax, bias, p0);
                 Reg::Sub(scaleReprocal, bias, expMax, p0);
                 Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, nan, infMask);
-                Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                }
                 Reg::Select<calcTypeInt>(scaleReprocal, specialExp, scaleReprocal, specialDataMask);
 
                 // 求data value
@@ -511,12 +525,16 @@ __aicore__ inline void DynamicMxQuantNotTailAxis<T, U, ISTAIL>::ComputeOcp(int64
                 Reg::StoreUnAlign(mxScaleAddr, mxScale, u1, tailVfLen);
                 Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
                 // 求1/scale
-                Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p1);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Compare<calcTypeInt, CMPMODE::NE>(zeroMask, expMax, zero, p1);
+                }
                 Reg::Compare<calcTypeInt, CMPMODE::EQ>(specialDataMask, expMax, bias, p1);
                 Reg::Sub(scaleReprocal, bias, expMax, p1);
                 Reg::Select<calcTypeInt>(scaleReprocal, specialExp, scaleReprocal, specialDataMask);
                 Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, nan, infMask);
-                Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                if constexpr (IsSame<T, half>::value) {
+                    Reg::Select<calcTypeInt>(scaleReprocal, scaleReprocal, zero, zeroMask);
+                }
                 if constexpr (ISTAIL) {
                     Reg::Duplicate(scaleReprocal, scaleReprocal, p1);
                 }

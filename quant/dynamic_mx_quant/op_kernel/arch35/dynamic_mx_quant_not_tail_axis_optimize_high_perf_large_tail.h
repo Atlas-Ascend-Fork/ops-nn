@@ -649,11 +649,17 @@ DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype, roundMode, calcMode>:
         Reg::StoreAlign(mxScaleAddr, mxScale, pregAll8);
         // 求1/scale
         Reg::And(expMaxU16, expMaxU16, maxEleU16, pregAll16);
-        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMaxU16, zeroU16, pregAll16);
+        // E8M0 code 0 is 2^-127, so a zero shared exponent still needs its 2^127 reciprocal
+        // (BF16/FP32 inputs; FP16 keeps the legacy zeroing to preserve verified behavior).
+        if constexpr (IsSame<xDtype, half>::value) {
+            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMaxU16, zeroU16, pregAll16);
+        }
         Reg::Compare<uint16_t, CMPMODE::EQ>(invalidDataMask, expMaxU16, biasU16, pregAll16);
         Reg::Sub(reversedShareExpBF16, biasU16, expMaxU16, pregAll16);
         Reg::Select<uint16_t>(reversedShareExpBF16, reversedShareExpBF16, nanU16, infMask);
-        Reg::Select<uint16_t>(reversedShareExpBF16, reversedShareExpBF16, zeroU16, zeroMask);
+        if constexpr (IsSame<xDtype, half>::value) {
+            Reg::Select<uint16_t>(reversedShareExpBF16, reversedShareExpBF16, zeroU16, zeroMask);
+        }
         Reg::Select<uint16_t>(reversedShareExpBF16, specialExpU16, reversedShareExpBF16, invalidDataMask);
         Reg::StoreAlign(tmpAddr, reversedShareExpBF16, pregAll16);
     }
@@ -696,7 +702,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype
         Reg::RegTensor<uint16_t> absForXU16;
 
         Reg::MaskReg infMask;
-        Reg::MaskReg zeroMask;
         Reg::MaskReg invalidDataMask;
         Reg::MaskReg pregAll8 = Reg::CreateMask<uint8_t, Reg::MaskPattern::ALL>();
         Reg::MaskReg pregAll16 = Reg::CreateMask<uint16_t, Reg::MaskPattern::ALL>();
@@ -769,11 +774,10 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype
                                                                 pregAll8);
 
         // 求1/scale
-        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMaxU16, zeroU16, pregAll16);
         Reg::Compare<uint16_t, CMPMODE::EQ>(invalidDataMask, expMaxU16, biasU16, pregAll16);
+        // E8M0 code 0 is 2^-127, so a zero shared exponent still needs its 2^127 reciprocal.
         Reg::Sub(reversedShareExpBF16, biasU16, expMaxU16, pregAll16);
         Reg::Select<uint16_t>(reversedShareExpBF16, reversedShareExpBF16, nanU16, infMask);
-        Reg::Select<uint16_t>(reversedShareExpBF16, reversedShareExpBF16, zeroU16, zeroMask);
         Reg::Select<uint16_t>(reversedShareExpBF16, specialExpU16, reversedShareExpBF16, invalidDataMask);
         Reg::StoreAlign(tmpAddr, reversedShareExpBF16, pregAll16);
     }

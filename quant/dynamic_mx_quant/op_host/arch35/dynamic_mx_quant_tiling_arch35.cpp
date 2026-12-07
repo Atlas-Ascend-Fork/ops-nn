@@ -24,6 +24,7 @@ using namespace DynamicMxQuant;
 namespace optiling {
 constexpr int64_t INDEX_ATTR_AXIS = 0;
 constexpr int64_t INDEX_ATTR_ROUND_MODE = 1;
+constexpr int64_t SCALE_ALG_DST_TYPE_MAX = 2;
 constexpr int64_t INDEX_ATTR_DST_DTYPE = 2;
 constexpr int64_t INDEX_ATTR_BLOCK_SIZE = 3;
 constexpr int64_t INDEX_ATTR_SCALE_ALG = 4;
@@ -269,6 +270,14 @@ static ge::graphStatus GetAttr(const gert::TilingContext* context, DynamicMxQuan
     OP_CHECK_NULL_WITH_CONTEXT(context, attrDstTypeMax);
     tilingParam.dstTypeMax = static_cast<float>(*attrDstTypeMax);
 
+    // NaN 的 dst_type_max 能越过下方所有数值比较进入 kernel（invDstTypeMax=NaN 污染 tiling 下发），
+    // ±Inf 虽会被上界比较拦截，这里一并用 isfinite 显式拒绝
+    OP_CHECK_IF(!std::isfinite(tilingParam.dstTypeMax),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "dst_type_max", std::to_string(tilingParam.dstTypeMax),
+                    "The value of dst_type_max must be a finite number within the range [6, 12] or equal to 0"),
+                return ge::GRAPH_FAILED);
+
     if (!Ops::Base::IsFloatEqual(tilingParam.dstTypeMax, 0.0f)) {
         tilingParam.invDstTypeMax = 1.0 / tilingParam.dstTypeMax;
     } else {
@@ -283,6 +292,15 @@ static ge::graphStatus GetAttr(const gert::TilingContext* context, DynamicMxQuan
                     "The value of dst_type_max must be within the range [6, 12] or equal to 0"),
                 return ge::GRAPH_FAILED);
 
+    // 非 0 的 dst_type_max 仅在 scale_alg=2（E2M1 钳制模式）下有语义；
+    // 其余算法静默接受非零值会在下发数据里留下无意义的 invDstTypeMax
+    OP_CHECK_IF(
+        !Ops::Base::IsFloatEqual(tilingParam.dstTypeMax, 0.0f) && tilingParam.scaleAlg != SCALE_ALG_DST_TYPE_MAX,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "dst_type_max",
+                                              std::to_string(tilingParam.dstTypeMax),
+                                              "A non-zero dst_type_max is only supported with scale_alg=2"),
+        return ge::GRAPH_FAILED);
+
     auto* attrMaxLowBound = attrs->GetAttrPointer<float>(INDEX_ATTR_MAX_LOW_BOUND);
     if (attrMaxLowBound != nullptr) {
         tilingParam.maxLowBound = static_cast<float>(*attrMaxLowBound);
@@ -292,6 +310,15 @@ static ge::graphStatus GetAttr(const gert::TilingContext* context, DynamicMxQuan
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "max_low_bound",
                                                       std::to_string(tilingParam.maxLowBound),
                                                       "max_low_bound must be 0 when scale_alg != 1"),
+                return ge::GRAPH_FAILED);
+
+    // max_low_bound 是 kernel 内 amax 的下限（Maxs(amax, maxLowBound)）：+Inf 会把全部 scale 推成
+    // Inf 驱动导致 y 全错（实机 scale_alg=1 + max_low_bound=Inf 放行且 y 输出 0% 正确），
+    // NaN 同样越过 <0 比较；有限性检查此前仅对 scale_alg=3 生效，现对全部取值生效
+    OP_CHECK_IF(!std::isfinite(tilingParam.maxLowBound),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "max_low_bound",
+                                                      std::to_string(tilingParam.maxLowBound),
+                                                      "The value of max_low_bound must be a finite number"),
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(tilingParam.maxLowBound < 0,
@@ -343,6 +370,16 @@ static ge::graphStatus CheckShape(const gert::TilingContext* context, const Dyna
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(xShape.GetDimNum()),
                                                  "The shape dim of x must be within the range [1, 7]"),
         return ge::GRAPH_FAILED);
+
+    // 空/零长度维在参数校验阶段显式拒绝：BaseCalc 会把 dimSize=0 的 blockSize 收缩为 0，
+    // DoTiling/AutoTiling 以 0 作除数或产生 BlockDim=0（实机 x=[0,128]/[128,0] 均 OPTILING_FAILURE）
+    for (int64_t i = 0; i < static_cast<int64_t>(xShape.GetDimNum()); ++i) {
+        OP_CHECK_IF(xShape.GetDim(i) <= 0,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", std::to_string(xShape.GetDim(i)),
+                                                          "Each dim of x must be positive; empty tensors are not "
+                                                          "supported"),
+                    return ge::GRAPH_FAILED);
+    }
 
     OP_CHECK_IF(tilingParam.axis >= static_cast<int64_t>(xShape.GetDimNum()) ||
                     tilingParam.axis < static_cast<int64_t>(-1 * xShape.GetDimNum()),
@@ -701,6 +738,8 @@ ge::graphStatus Tiling4DynamicMxQuant(gert::TilingContext* context)
                 OP_LOGE(context->GetNodeName(), "Failed to get ub size, ubSize: %ld.", tilingParam.ubSize),
                 return ge::GRAPH_FAILED);
     tilingParam.vfLen = Ops::Base::GetVRegSize(context);
+    OP_CHECK_IF(tilingParam.vfLen == 0, OP_LOGE(context->GetNodeName(), "Failed to get vector register size."),
+                return ge::GRAPH_FAILED);
     tilingParam.workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
 
     auto inputXPtrEarly = context->GetInputDesc(0);
@@ -740,7 +779,10 @@ ge::graphStatus Tiling4DynamicMxQuant(gert::TilingContext* context)
                 OP_LOGE(context->GetNodeName(), "DynamicMxQuantSetTilingData set tiling data fail."),
                 return ge::GRAPH_FAILED);
 
-    if (tilingParam.blockSizeNumInAxis % DIGIT_TWO) {
+    // 与 SetTilingKey 的 isOddScale 判定保持一致：非尾轴模板恒为 ODD_SCALE（scale post + SyncAll），
+    // 尾轴仅块数为奇时为 ODD。只要最终 tilingKey 编码 ODD_SCALE，就必须设置 batch mode，
+    // 否则多流场景下 Post 的 SyncAll 可能因核未同时启动而永等。
+    if (!tilingParam.isTailAxis || tilingParam.blockSizeNumInAxis % DIGIT_TWO) {
         context->SetScheduleMode(1); // 设置为batch mode模式，所有核同时启动
     }
 

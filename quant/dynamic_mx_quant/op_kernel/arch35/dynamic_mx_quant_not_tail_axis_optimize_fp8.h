@@ -191,7 +191,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeFP8<T, U, isTail>::Compu
         Reg::RegTensor<float> reversedShareExpRegTensorFP32Zero;
         Reg::RegTensor<float> reversedShareExpRegTensorFP32One;
         Reg::RegTensor<uint16_t> bias;
-        Reg::RegTensor<uint16_t> zero;
         Reg::RegTensor<uint16_t> nan;
         Reg::RegTensor<uint8_t> outZero;
         Reg::RegTensor<uint8_t> outOne;
@@ -206,7 +205,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeFP8<T, U, isTail>::Compu
         Reg::RegTensor<uint16_t> xSelectRegTensor;
         Reg::UnalignRegForLoad u0;
         Reg::UnalignRegForStore u1;
-        Reg::MaskReg zeroMask;
         Reg::MaskReg infMask;
         Reg::MaskReg invalidDataMask;
         Reg::MaskReg specialDataMask;
@@ -224,7 +222,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeFP8<T, U, isTail>::Compu
         Reg::Duplicate(nan, BF16_NAN_CUSTOM);
         Reg::Duplicate(fp8Nan, FP8_DEFAULT_MAX_EXP);
         Reg::Duplicate(bias, BF16_EXP_BIAS);
-        Reg::Duplicate(zero, 0);
         Reg::Duplicate(specialExp, BF16_SPECIAL_EXP_THRESHOLD);
         Reg::Duplicate(invalidMaskFp16, FP16_INVALID);
 
@@ -295,11 +292,10 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeFP8<T, U, isTail>::Compu
         Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
 
         // 求1/scale
-        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMax, zero, mask);
         Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMax, bias, mask);
+        // E8M0 code 0 is 2^-127, so a zero shared exponent still needs its 2^127 reciprocal.
         Reg::Sub(reversedShareExpRegTensor, bias, expMax, mask);
         Reg::Select<uint16_t>(reversedShareExpRegTensor, reversedShareExpRegTensor, nan, infMask);
-        Reg::Select<uint16_t>(reversedShareExpRegTensor, reversedShareExpRegTensor, zero, zeroMask);
         Reg::Select<uint16_t>(reversedShareExpRegTensor, specialExp, reversedShareExpRegTensor, specialDataMask);
 
         auto scaleAddr = maxExpAddr;

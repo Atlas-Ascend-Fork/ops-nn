@@ -154,11 +154,15 @@ def _mx_calculate_share_exp(fp_array, scale_axis, mx_ele_dtype):
     return res
 
 
-def _mx_calculate_share_exp_nv(fp_array, scale_axis, mx_ele_dtype):
-    max_norm = _get_dtype_range(mx_ele_dtype)[1]
+def _mx_calculate_share_exp_nv(
+    fp_array, scale_axis, mx_ele_dtype, max_low_bound=0.0, dst_type_max=0.0
+):
+    max_norm = dst_type_max or _get_dtype_range(mx_ele_dtype)[1]
     fp_abs_max = np.max(np.abs(fp_array), axis=scale_axis, keepdims=True).astype(
         np.float32
     )
+    zero_blocks = fp_abs_max == 0
+    fp_abs_max = np.maximum(fp_abs_max, np.float32(max_low_bound))
     s_fp32 = fp_abs_max / max_norm
     binary_ints = np.array(s_fp32.view(np.uint32))
     exponent_mask = np.uint32(0x7F800000)
@@ -172,7 +176,8 @@ def _mx_calculate_share_exp_nv(fp_array, scale_axis, mx_ele_dtype):
         (condition_1 | condition_2), exponents_int16 + 1, exponents_int16
     )
     res = (exponents_int16 - 127).astype(np.float32)
-    res[fp_abs_max == 0] = -float("inf")
+    # max_low_bound must not turn an originally all-zero block into a nonzero scale.
+    res[zero_blocks] = -float("inf")
     return res
 
 
@@ -203,8 +208,23 @@ def _mx_quantize_to_element_format(fp_array, share_exp, mx_ele_dtype, round_mode
     else:
         raise ValueError(f"mx element dtype [{mx_ele_dtype}] is not recognized.")
 
-    ret = fp_array / (2**share_exp)
-    private_exp = np.floor(np.log2(np.abs(ret.astype(np.float32)) + (ret == 0))).astype(
+    # The FP16 kernel promotes the input before scaling for FP4 floor. Keep
+    # tiny negative products in FP32 until the FP4 conversion rounds them.
+    if mx_dtype in ("float4_e2m1", "float4_e1m2") and round_mode == "floor":
+        compute_dtype = np.float32 if fp_array.dtype == np.float16 else fp_array.dtype
+        reciprocal = np.asarray(2 ** (-share_exp), dtype=compute_dtype)
+        ret = np.multiply(fp_array.astype(compute_dtype), reciprocal)
+    else:
+        ret = fp_array / (2**share_exp)
+    ret_abs = np.abs(ret.astype(np.float32))
+    # FP32 log2 can round a value just below 2**n up to n (e.g. nextafter(8, 0)).
+    # frexp gives the exact binary exponent for finite nonzero values.
+    _, binary_exp = np.frexp(ret_abs)
+    private_exp = np.where(
+        ret_abs == 0, np.where(ret == 0, 0.0, -np.inf), binary_exp - 1
+    )
+    private_exp = np.where(np.isinf(ret_abs), np.inf, private_exp)
+    private_exp = np.where(np.isnan(ret_abs), np.nan, private_exp).astype(
         fp_array.dtype, copy=False
     )
     min_exp = 0 if "float4_e1m2" in mx_dtype else -(2 ** (exp_bits - 1)) + 2
@@ -276,6 +296,8 @@ def _mx_quantize(
     block_size=32,
     round_mode="rint",
     scale_alg=0,
+    dst_type_max=0.0,
+    max_low_bound=0.0,
 ):
     if not isinstance(fp_array, np.ndarray):
         raise RuntimeError(
@@ -297,13 +319,19 @@ def _mx_quantize(
     fp_array, orig_shape, padded_shape = _mx_reshape_to_blocks(
         fp_array, axis, block_size
     )
-    if scale_alg == 0 or (mx_ele_dtype in ("float4_e2m1", "float4_e1m2")):
+    if scale_alg == 0 or (
+        scale_alg != 2 and mx_ele_dtype in ("float4_e2m1", "float4_e1m2")
+    ):
         share_exp = _mx_calculate_share_exp(
             fp_array, scale_axis=axis + 1, mx_ele_dtype=mx_ele_dtype
         )
     else:
         share_exp = _mx_calculate_share_exp_nv(
-            fp_array, scale_axis=axis + 1, mx_ele_dtype=mx_ele_dtype
+            fp_array,
+            scale_axis=axis + 1,
+            mx_ele_dtype=mx_ele_dtype,
+            max_low_bound=max_low_bound if scale_alg == 1 else 0.0,
+            dst_type_max=dst_type_max if scale_alg == 2 else 0.0,
         )
     scale_emax = 2 ** (8 - 1) - 1  # 8 for E8M0
     share_exp[share_exp > scale_emax] = float("NaN")
@@ -543,5 +571,7 @@ def dynamic_mx_quant_golden(
             block_size=block_size,
             round_mode=round_mode,
             scale_alg=scale_alg,
+            dst_type_max=dst_type_max,
+            max_low_bound=max_low_bound,
         )
         return ret[1], ret[0]

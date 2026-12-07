@@ -28,6 +28,9 @@
 namespace DynamicDualLevelMxQuant {
 using namespace AscendC;
 
+// Preserve FP32 subnormal operands while normalizing BF16 blocks before OCP quantization.
+constexpr Reg::DivSpecificMode DUAL_LEVEL_DIV_NO_FTZ = {Reg::MaskMergeMode::ZEROING, false,
+                                                        DivAlgo::PRECISION_0ULP_FTZ_FALSE};
 constexpr int64_t DB_BUFFER = 2;
 constexpr int64_t DIGIT_TWO = 2;
 constexpr int64_t DIGIT_EIGHT = 8;
@@ -576,8 +579,8 @@ __simd_callee__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needS
     Reg::Cast<float, xDtype, castTraitXdtypetoFp32Zero>(xZeroFP32, xReg, maskAll16);
     Reg::Cast<float, xDtype, castTraitXdtypetoFp32One>(xOneFP32, xReg, maskAll16);
 
-    Reg::Div(xZeroFP32, xZeroFP32, level0ScaleReg, maskAll32);
-    Reg::Div(xOneFP32, xOneFP32, level0ScaleReg, maskAll32);
+    Reg::Div<float, &DUAL_LEVEL_DIV_NO_FTZ>(xZeroFP32, xZeroFP32, level0ScaleReg, maskAll32);
+    Reg::Div<float, &DUAL_LEVEL_DIV_NO_FTZ>(xOneFP32, xOneFP32, level0ScaleReg, maskAll32);
     // cast to xDtype for mxQuant
     Reg::Cast<xDtype, float, castTraitFp32toBF16>(xZero, xZeroFP32, maskAll32);
     Reg::Cast<xDtype, float, castTraitFp32toBF16>(xOne, xOneFP32, maskAll32);
@@ -607,6 +610,10 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
     Reg::RegTensor<uint16_t> xTmp1ExpBF16;
     Reg::RegTensor<uint16_t> xTmp0ExpFP16;
     Reg::RegTensor<uint16_t> xTmp1ExpFP16;
+    Reg::RegTensor<uint16_t> absMask;
+    Reg::RegTensor<uint16_t> xTmp0AbsBits;
+    Reg::RegTensor<uint16_t> xTmp1AbsBits;
+    Reg::RegTensor<uint16_t> absMax;
 
     Reg::RegTensor<uint16_t> expMaskBF16;
     Reg::RegTensor<uint16_t> expMaskFP16;
@@ -632,6 +639,7 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
 
     Reg::Duplicate(expMaskBF16, INF_FOR_BF16);
     Reg::Duplicate(expMaskFP16, INF_FOR_FP16);
+    Reg::Duplicate(absMask, ABS_FOR_UINT16);
     Reg::Duplicate(yMaxExp, FP4_E2M1_BF16_MAX_EXP);
     Reg::Duplicate(nanE8M0, NAN_FOR_FP8_E8M0);
     Reg::Duplicate(biasE8M0, BF16_EXP_BIAS);
@@ -643,6 +651,11 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
         // 交织搬运，一次搬256个B16
         Reg::LoadAlign<xDtype, Reg::PostLiteral::POST_MODE_UPDATE, Reg::LoadDist::DIST_DINTLV_B16>(
             xTmp0, xTmp1, xTmpUbAddr, vlForHalfNumber_ * DIGIT_TWO);
+        // A nonzero subnormal has zero exponent bits; use the original value bits to detect an all-zero block.
+        Reg::And(xTmp0AbsBits, (Reg::RegTensor<uint16_t>&)xTmp0, absMask, maskAll16);
+        Reg::And(xTmp1AbsBits, (Reg::RegTensor<uint16_t>&)xTmp1, absMask, maskAll16);
+        Reg::Max(absMax, xTmp0AbsBits, xTmp1AbsBits, maskAll16);
+        Reg::ReduceDataBlock<Reg::ReduceType::MAX>(absMax, absMax, maskAll16);
 
         if constexpr (IsSameType<xDtype, half>::value) {
             // 提取指数位
@@ -674,7 +687,7 @@ __simd_vf__ inline void DynamicDualLevelMxQuantBase<xDtype, roundMode, needSmoot
         // inf/nan值单独处理，结果为E8M0的nan
         Reg::Compare<uint16_t, CMPMODE::NE>(infMask, xTmp0ExpBF16, expMaskBF16, maskAll16);
         // 0值单独处理，结果为0
-        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, xTmp0ExpBF16, zero, maskAll16);
+        Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, absMax, zero, maskAll16);
         // 指数位不足被量化类型的ele_max时，为subnormal场景，结果为0
         Reg::Compare<uint16_t, CMPMODE::LE>(invalidDataMask, xTmp0ExpBF16, yMaxExp, maskAll16);
         Reg::Select<uint16_t>(xTmp0ExpBF16, yMaxExp, xTmp0ExpBF16, invalidDataMask);

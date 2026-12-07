@@ -1113,6 +1113,21 @@ TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_float32_hifloat
                     dstTypeMax, expectTilingData);
 }
 
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_reject_empty_x)
+{
+    // 空 x（shapeSize==0）须在 tiling 前置校验拒绝，避免 AutoTiling 以 0 规格切核不受控失败
+    gert::StorageShape shape = {{0, 256}, {0, 256}};
+    gert::StorageShape scaleShape = {{1, 2}, {1, 2}};
+    float minScale = 0.0;
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, minScale, roundMode, rowBlockSize,
+                    colBlockSize, dstTypeMax, "", ge::GRAPH_FAILED);
+}
+
 // namespace error_message
 
 // Global listener: after each test, verify no EZ9999 was captured
