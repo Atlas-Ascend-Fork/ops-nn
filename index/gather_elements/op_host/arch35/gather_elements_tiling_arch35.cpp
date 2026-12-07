@@ -185,14 +185,11 @@ ge::graphStatus GatherElementsSimtTiling::GetShapeAttrsInfo()
     return resAttr;
 }
 
-inline int GatherElementsSimtTiling::HandleCount(int& count, int i, int j)
+inline int64_t GatherElementsSimtTiling::HandleCount(int i, int j)
 {
-    int val = 1;
+    int64_t val = 1;
     for (int k = i; k < j; k++) {
         val *= xShape_[k];
-    }
-    if (j <= axis_) {
-        count += (j - i - 1);
     }
     return val;
 }
@@ -352,9 +349,19 @@ void GatherElementsSimtTiling::MergeAxis()
                 j++;
             }
             if (j - i > 1) {
-                int val = HandleCount(count, i, j);
-                xShapeMerge_.AppendDim(val);
-                indexShapeMerge_.AppendDim(val);
+                int64_t val = HandleCount(i, j);
+                if (val > INT32_MAX_BOUND) { // 乘积超 int32 上限，放弃合轴
+                    for (int k = i; k < j; k++) {
+                        xShapeMerge_.AppendDim(xShape_[k]);
+                        indexShapeMerge_.AppendDim(indexShape_[k]);
+                    }
+                } else {
+                    if (j <= axis_) {
+                        count += (j - i - 1);
+                    }
+                    xShapeMerge_.AppendDim(val);
+                    indexShapeMerge_.AppendDim(val);
+                }
             } else {
                 xShapeMerge_.AppendDim(xShape_[i]);
                 indexShapeMerge_.AppendDim(indexShape_[i]);
