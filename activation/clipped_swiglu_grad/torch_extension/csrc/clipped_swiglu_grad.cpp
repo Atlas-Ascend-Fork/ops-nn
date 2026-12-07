@@ -48,7 +48,7 @@ bool IsSupportedDtype(const at::ScalarType& dtype)
 
 void CheckXShape(const at::Tensor& x, int64_t dim)
 {
-    TORCH_CHECK(x.dim() > 0, "x rank should be greater than 0");
+    TORCH_CHECK(x.dim() > 0, "x rank should be greater than 0, but got ", x.dim());
     int64_t normalizedDim = dim < 0 ? dim + x.dim() : dim;
     TORCH_CHECK(normalizedDim >= 0 && normalizedDim < x.dim(), "dim should be in range [", -x.dim(), ", ", x.dim() - 1,
                 "], but got ", dim);
