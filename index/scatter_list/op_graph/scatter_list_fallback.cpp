@@ -52,7 +52,7 @@ static graphStatus ScatterListHostExecuteFunc(OpExecuteContext* hostApiCtx)
     } while (true);
 
     auto indices = hostApiCtx->GetInputTensor(idx++);
-    OP_CHECK_IF(indices == nullptr, OP_LOGE_WITH_INVALID_INPUT(hostApiCtx->GetNodeName(), "indice"),
+    OP_CHECK_IF(indices == nullptr, OP_LOGE_WITH_INVALID_INPUT(hostApiCtx->GetNodeName(), "indices"),
                 return GRAPH_FAILED);
 
     auto update = hostApiCtx->GetInputTensor(idx++);

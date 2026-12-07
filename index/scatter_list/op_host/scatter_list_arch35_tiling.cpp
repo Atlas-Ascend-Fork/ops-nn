@@ -58,7 +58,6 @@ ge::graphStatus ReportArch35Failure(const char* opName, const std::string& reaso
     const std::vector<const char*> keys = {"opName", "reason"};
     const std::vector<const char*> values = {opName, reason.c_str()};
     REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
-    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }
 
@@ -92,7 +91,7 @@ ge::graphStatus ParseVarTensorList(gert::TilingContext* context, Arch35Context& 
     OP_CHECK_IF(
         ctx.tensorNum == 0,
         OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "var", std::to_string(ctx.tensorNum).c_str(),
-                                                  "var can not be a empty tensor list"),
+                                                  "var cannot be an empty tensor list"),
         return ge::GRAPH_FAILED);
 
     auto firstShapePtr = context->GetDynamicInputShape(ARCH35_VAR_IR_INDEX, 0);
@@ -123,7 +122,7 @@ ge::graphStatus ValidateReduceAttr(gert::TilingContext* context)
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(strcmp(reduce, "update") != 0,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "reduce", reduce,
-                                                      "reduce only support update now"),
+                                                      "reduce only supports update now"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -154,7 +153,7 @@ static ge::graphStatus CheckVarUpdatesRank(gert::TilingContext* context, const g
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(ctx.tensorNum) + ", " + std::to_string(updatesShape.GetDim(0))).c_str(),
-                    "The tensor num of var must equal to update first dim"),
+                    "The tensor num of var must be equal to the first dim of updates"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -192,7 +191,7 @@ static ge::graphStatus NormalizeAxis(gert::TilingContext* context, Arch35Context
     ctx.normAxis = (*axisPtr < 0) ? (ctx.updatesDims + *axisPtr) : *axisPtr;
     OP_CHECK_IF(ctx.normAxis <= 0 || ctx.normAxis >= ctx.updatesDims,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis",
-                                                      std::to_string(ctx.normAxis).c_str(), "axis is error"),
+                                                      std::to_string(ctx.normAxis).c_str(), "axis is invalid"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -227,19 +226,19 @@ static ge::graphStatus ResolveLeadTrail(gert::TilingContext* context, const gert
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(varLeadNum) + ", " + std::to_string(ctx.leadNum)).c_str(),
-                    "var shape1 must be equal update shape1"),
+                    "var shape1 must be equal to updates shape1"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(varTrailLen != ctx.trailLen,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(varTrailLen) + ", " + std::to_string(ctx.trailLen)).c_str(),
-                    "var shape3 must be equal update shape3"),
+                    "var shape3 must be equal to updates shape3"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(ctx.updateAxisLen > ctx.varAxisLen,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "updates, var",
                     (std::to_string(ctx.updateAxisLen) + ", " + std::to_string(ctx.varAxisLen)).c_str(),
-                    "update shape2 must < var shape2"),
+                    "updates shape2 must be less than or equal to var shape2"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -259,7 +258,7 @@ static ge::graphStatus CheckVarUpdatesDtype(gert::TilingContext* context, const 
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (Ops::Base::ToString(varDtype) + ", " + Ops::Base::ToString(updatesDtype)).c_str(),
-                    "The dtype of all elements of var should be euqal to the dtype of updates"),
+                    "The dtype of all elements of var should be equal to the dtype of updates"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -307,7 +306,7 @@ ge::graphStatus ParseIndice(gert::TilingContext* context, Arch35Context& ctx)
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "indice, updates",
                     (std::to_string(indiceShape.GetDim(0)) + ", " + std::to_string(ctx.tensorNum)).c_str(),
-                    "The first dim of indice should be euqal to the first dim of updates"),
+                    "The first dim of indice should be equal to the first dim of updates"),
                 return ge::GRAPH_FAILED);
     if (ctx.indiceDims == ARCH35_INDICE_PAIR) {
         OP_CHECK_IF(indiceShape.GetDim(1) != ARCH35_INDICE_PAIR,
@@ -341,7 +340,7 @@ ge::graphStatus ParseMask(gert::TilingContext* context, Arch35Context& ctx)
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "mask, updates",
                     (std::to_string(maskShape.GetDim(0)) + ", " + std::to_string(ctx.tensorNum)).c_str(),
-                    "The first dim of mask must be euqal to the first dim of updates"),
+                    "The first dim of mask must be equal to the first dim of updates"),
                 return ge::GRAPH_FAILED);
     ctx.hasMask = 1;
     return ge::GRAPH_SUCCESS;

@@ -104,9 +104,13 @@ ge::graphStatus ModulateGradTilingArch35(gert::TilingContext* context, bool isSc
     tiling.split_by_d = (tilingStrategy == MODULATE_GRAD_TILING_D) ? 1 : 0;
     context->SetTilingKey(GET_TPL_TILING_KEY(tilingStrategy, isScale, isShift));
     auto res = context->SetBlockDim(tiling.usedCores);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetBlockDim failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                OP_LOGE(context, "SetBlockDim(%u) failed with status %u.", tiling.usedCores, res),
+                return ge::GRAPH_FAILED);
     res = context->SetLocalMemorySize(ubSize);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                OP_LOGE(context, "SetLocalMemorySize(%lu bytes) failed with status %u.", ubSize, res),
+                return ge::GRAPH_FAILED);
 
     errno_t ret = memcpy_s(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity(), &tiling,
                            sizeof(ModulateGradRegbaseTilingData));

@@ -135,9 +135,11 @@ ge::graphStatus ReverseSequenceRowPermTiling::DoOpTiling()
     }
     rowBytes_ = aLenElems_ * inputData_.xDtypeSize;
     int64_t budget = static_cast<int64_t>(ubSize_) - DMA_UB_RESERVED_SIZE;
-    OP_CHECK_IF(budget <= DOUBLE_BUFFER * UB_BLOCK_BYTES,
-                OP_LOGE(context_->GetNodeName(), "ub size:%lu is too small for rowperm.", ubSize_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        budget <= DOUBLE_BUFFER * UB_BLOCK_BYTES,
+        OP_LOGE(context_->GetNodeName(), "UB size %lu bytes is too small for rowperm; at least %ld bytes are required.",
+                ubSize_, DMA_UB_RESERVED_SIZE + DOUBLE_BUFFER * UB_BLOCK_BYTES + 1),
+        return ge::GRAPH_FAILED);
     int64_t chunkBytes = Ops::Base::FloorAlign(budget / DOUBLE_BUFFER, UB_BLOCK_BYTES);
     chunkElems_ = chunkBytes / inputData_.xDtypeSize;
     chunksPerRow_ = Ops::Base::CeilDiv(rowBytes_, chunkBytes);

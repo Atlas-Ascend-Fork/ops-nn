@@ -231,9 +231,10 @@ void ReverseSequenceBSTiling::DoUBTiling()
 
 ge::graphStatus ReverseSequenceBSTiling::DoOpTiling()
 {
-    OP_CHECK_IF(InitializationVars() != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "ub size:%lu is less than Dcache size:128k", ubSize_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        InitializationVars() != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Failed to initialize ReverseSequence block tiling variables."),
+        return ge::GRAPH_FAILED);
     DoUBTiling();
     DoBlockTiling();
     SetTilingData();

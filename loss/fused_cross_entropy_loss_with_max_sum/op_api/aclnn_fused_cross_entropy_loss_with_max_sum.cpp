@@ -87,13 +87,15 @@ static inline bool CheckShape(const aclTensor* logitsMax, const aclTensor* sumEx
         OP_CHECK_SHAPE_NOT_EQUAL(vocabParallelLogitsOptional, softMaxOutOptional, return false);
         // kernel按vocab第0维切行并外推lossOut行偏移，行数与logitsMax不一致会导致lossOut静默少写或越界写
         if (vocabParallelLogitsOptional->GetViewShape().GetDim(DIM0) != logitsMax->GetViewShape().GetDim(DIM0)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "vocabParallelLogitsOptional dim0 must be equal to logitsMax dim0.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "vocabParallelLogitsOptional dimension 0 (%ld) must match logitsMax dimension 0 (%ld).",
+                    vocabParallelLogitsOptional->GetViewShape().GetDim(DIM0), logitsMax->GetViewShape().GetDim(DIM0));
             return false;
         }
         // 词表维为空（V=0）属不支持形态，kernel无法对空词表做softmax计算
         if (vocabParallelLogitsOptional->GetViewShape().GetDim(DIM1) <= 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "vocabParallelLogitsOptional last dim (vocab size) must be greater than 0.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "vocabParallelLogitsOptional vocabulary size is %ld and must be positive.",
+                    vocabParallelLogitsOptional->GetViewShape().GetDim(DIM1));
             return false;
         }
     }
@@ -122,7 +124,7 @@ static aclnnStatus CheckParams(const aclTensor* logitsMax, const aclTensor* sumE
         ACLNN_ERR_PARAM_INVALID);
 
     if (labelSmoothing != 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Currently, only labelSmoothing=0 are supported.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Currently, only labelSmoothing=0 is supported.");
         return ACLNN_ERR_PARAM_INVALID;
     }
 

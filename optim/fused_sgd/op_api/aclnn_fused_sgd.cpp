@@ -89,11 +89,14 @@ static bool CheckTensorListCount(const aclTensorList* paramsRef, const aclTensor
         return false;
     }
     if (gradsRef->Size() != tensorCount) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradsRef tensor count does not match paramsRef.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradsRef has %zu tensors and must match paramsRef (%zu tensors).",
+                static_cast<size_t>(gradsRef->Size()), static_cast<size_t>(tensorCount));
         return false;
     }
     if (momentumBufferListOptionalRef != nullptr && momentumBufferListOptionalRef->Size() != tensorCount) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentumBufferListOptionalRef tensor count does not match paramsRef.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "momentumBufferListOptionalRef has %zu tensors and must match paramsRef (%zu tensors).",
+                static_cast<size_t>(momentumBufferListOptionalRef->Size()), static_cast<size_t>(tensorCount));
         return false;
     }
     return true;
@@ -109,7 +112,7 @@ static bool CheckDtype(const aclTensorList* paramsRef, const aclTensorList* grad
     op::DataType inputType = paramsTensor->GetDataType();
     for (uint64_t i = 0; i < paramsRef->Size(); i++) {
         if ((*paramsRef)[i]->GetDataType() != inputType || (*gradsRef)[i]->GetDataType() != inputType) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expects all input tensors with the same dtype.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "paramsRef and gradsRef tensors must have the same dtype.");
             return false;
         }
     }
@@ -119,7 +122,7 @@ static bool CheckDtype(const aclTensorList* paramsRef, const aclTensorList* grad
         OP_CHECK_DTYPE_NOT_SAME(paramsTensor, momentumTensor, return false);
         for (uint64_t i = 0; i < momentumBufferListOptionalRef->Size(); i++) {
             if ((*momentumBufferListOptionalRef)[i]->GetDataType() != inputType) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expects all input tensors with the same dtype.");
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentumBufferListOptionalRef tensor dtype must match paramsRef.");
                 return false;
             }
         }
@@ -162,15 +165,15 @@ static bool CheckAttr(const aclTensorList* momentumBufferListOptionalRef, float 
                       float dampening, bool nesterov)
 {
     if (weightDecay < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weightDecay[%f] shoule be greater or equal than 0", weightDecay);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weightDecay[%f] should be greater than or equal to 0", weightDecay);
         return false;
     }
     if (momentum < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentum[%f] shoule be greater or equal than 0", momentum);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentum[%f] should be greater than or equal to 0", momentum);
         return false;
     }
     if (lr < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "lr[%f] shoule be greater or equal than 0", lr);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "lr[%f] should be greater than or equal to 0", lr);
         return false;
     }
     const float EPS = 1e-6f;
@@ -181,15 +184,13 @@ static bool CheckAttr(const aclTensorList* momentumBufferListOptionalRef, float 
     }
     if ((momentumBufferListOptionalRef == nullptr && std::abs(momentum) >= EPS)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "momentum[%f] is invalid. momentum shoube be 0 when momentumBufferListOptionalRef is nullptr.",
-                momentum);
+                "momentum[%g] should be less than %g when momentumBufferListOptionalRef is nullptr.", momentum, EPS);
         return false;
     }
     if ((momentumBufferListOptionalRef != nullptr && (momentum < 0.0 || std::abs(momentum) < EPS))) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "momentum[%f] is invalid. momentum shoube be greater than 0 when momentumBufferListOptionalRef is not "
-                "nullptr.",
-                momentum);
+                "momentum[%g] should be greater than or equal to %g when momentumBufferListOptionalRef is not nullptr.",
+                momentum, EPS);
         return false;
     }
     return true;

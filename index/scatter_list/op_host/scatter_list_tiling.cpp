@@ -328,7 +328,7 @@ ge::graphStatus ScatterListTiling::GetAxisAndUpdatesDtype(const gert::Shape& upd
                 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (Ops::Base::ToString(varTensorDtype) + ", " + Ops::Base::ToString(updatesDtype)).c_str(),
-                    "The dtype of all elements of var should be euqal to the dtype of updates"),
+                    "The dtype of all elements of var should be equal to the dtype of updates"),
                 return ge::GRAPH_FAILED);
     updatesOneBlock = BLOCK_SIZE / updatesDtypeSize;
     dim3CountAlign = Ops::Base::CeilAlign(dim3Count, updatesOneBlock);
@@ -352,7 +352,7 @@ ge::graphStatus ScatterListTiling::GetIndiceData()
         indiceDim0 != dim0Count,
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "indice, updates",
                                                (std::to_string(indiceDim0) + ", " + std::to_string(dim0Count)).c_str(),
-                                               "The first dim of indice should be euqal to the first dim of updates"),
+                                               "The first dim of indice should be equal to the first dim of updates"),
         return ge::GRAPH_FAILED);
     indiceCount = dim0Count;
     if (indiceDims == DIM_2) {
@@ -403,7 +403,7 @@ ge::graphStatus ScatterListTiling::GetMaskData()
         maskDim0 != dim0Count,
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "mask, updates",
                                                (std::to_string(maskDim0) + ", " + std::to_string(dim0Count)).c_str(),
-                                               "The first dim of mask must be euqal to the first dim of updates"),
+                                               "The first dim of mask must be equal to the first dim of updates"),
         return ge::GRAPH_FAILED);
     maskCount = dim0Count;
     auto maskDescPtr = context->GetOptionalInputDesc(MASK_INDEX);

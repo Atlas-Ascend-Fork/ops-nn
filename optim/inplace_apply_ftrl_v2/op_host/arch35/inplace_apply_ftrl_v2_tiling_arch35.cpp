@@ -69,12 +69,12 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
         *coreNum = ascendcPlatform.GetCoreNumAic();
     }
     if (*coreNum == 0) {
-        OP_LOGE(context, "GetCoreNumAiv/Aic both 0, invalid platform");
+        OP_LOGE(context, "Both AIV and AIC core counts are 0; at least one must be positive.");
         return ge::GRAPH_FAILED;
     }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
     if (*ubSize == 0) {
-        OP_LOGE(context, "ubSize is 0, invalid platform");
+        OP_LOGE(context, "UB capacity is 0 bytes and must be positive.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -332,7 +332,8 @@ static ge::graphStatus InplaceApplyFtrlV2TilingFunc(gert::TilingContext* context
     // 分核算术使用 int64 乘法；先确认 totalElements * minDtypeBits + (MIN_TILING_BITS - 1) 不会溢出。
     const int64_t maxTilingNumerator = std::numeric_limits<int64_t>::max() - static_cast<int64_t>(MIN_TILING_BITS - 1);
     if (totalElements > maxTilingNumerator / static_cast<int64_t>(minDtypeBits)) {
-        OP_LOGE(context, "InplaceApplyFtrlV2: totalElements %ld is too large for tiling arithmetic", totalElements);
+        OP_LOGE(context, "The element count %ld exceeds the tiling limit of %ld.", totalElements,
+                maxTilingNumerator / static_cast<int64_t>(minDtypeBits));
         return ge::GRAPH_FAILED;
     }
 
