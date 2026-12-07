@@ -159,7 +159,7 @@ bool Conv3DDXV2KernelSplitTiling::CheckKernelSplitHW11Enable()
     uint64_t batchDepth = static_cast<uint64_t>(runInfo_.batch_n) * runInfo_.dedx_d;
     uint64_t mCnt = Ops::Base::CeilDiv(mValueForCheck, static_cast<uint64_t>(BASIC_BLOCK_SIZE_256));
     uint64_t nCnt = Ops::Base::CeilDiv(nValueForCheck, static_cast<uint64_t>(BASIC_BLOCK_SIZE_256));
-    if (batchDepth * mCnt * nCnt <= coreNum_) { // 优化前无法分满核则不走kernel拆分
+    if (!IsSocVersion960() && batchDepth * mCnt * nCnt <= coreNum_) { // 优化前无法分满核则不走kernel拆分
         return false;
     }
     if (runInfo_.dedx_cin_g <= BASIC_BLOCK_SIZE_32 || runInfo_.dedy_cout_g <= BASIC_BLOCK_SIZE_32) { // 小shape不准入
