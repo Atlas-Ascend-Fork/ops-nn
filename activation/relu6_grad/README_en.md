@@ -46,8 +46,10 @@ English | [简体中文](./README.md)
 - For DOUBLE, gradients and features must have the same shape, and the output has that shape. If features is outside the open interval `(0, 6)` or is NaN, a corresponding gradient of NaN or positive or negative infinity produces NaN.
 - Dynamic shapes and dynamic ranks are supported.
 - <term>Ascend 950PR&950DT products</term>:
-  - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, gradients and features support two-way broadcasting, and the rank of each does not exceed 8; GE graph mode supports empty tensors that satisfy the broadcast relationship.
+  - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, gradients and features support two-way broadcasting, and the rank of each does not exceed 8. rank-0 (scalar) inputs are supported and treated as single elements. Empty tensors that satisfy the broadcast relationship are supported.
   - Output shape constraints: The output is the broadcast shape of the two inputs; the number of output elements of an empty tensor is 0.
+  - When the operator is called through TensorFlow, the shape of features must be exactly the same as that of gradients.
+  - For FLOAT16, FLOAT, and BFLOAT16, when features is outside the open interval `(0, 6)` and gradients is NaN or positive/negative Inf, this operator outputs 0, while the native TensorFlow Relu6Grad outputs NaN or positive/negative Inf.
 - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>:
   - Input shape constraints: For FLOAT16, FLOAT, and BFLOAT16, the shape of features must be consistent with gradients or be [1].
   - Output shape constraints: Consistent with gradients.

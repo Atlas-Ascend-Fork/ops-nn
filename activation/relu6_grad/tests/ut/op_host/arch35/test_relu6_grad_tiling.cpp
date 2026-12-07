@@ -23,6 +23,8 @@
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
 #include "atvoss/broadcast/broadcast_tiling.h"
+#include "activation/relu6_grad/op_kernel/arch35/relu6_grad_struct.h"
+#include "op_host/tiling_templates_registry.h"
 #include "../../../../op_host/arch35/relu6_grad_tiling_arch35.h"
 
 using namespace ut_util;
@@ -57,7 +59,8 @@ static ge::graphStatus RunTiling(ge::DataType gradDtype, ge::DataType featDtype,
                                  gert::StorageShape& gShape, gert::StorageShape& fShape, gert::StorageShape& outShape,
                                  const std::array<ge::Format, 3>& storageFormats = ND_FORMATS,
                                  const std::array<ge::Format, 3>& originFormats = ND_FORMATS,
-                                 uint64_t* outTilingKey = nullptr)
+                                 uint64_t* outTilingKey = nullptr, uint32_t* outBlockDim = nullptr,
+                                 std::vector<uint8_t>* outTilingData = nullptr)
 {
     std::map<std::string, std::string> soc_infos;
     std::map<std::string, std::string> aicore_spec;
@@ -115,6 +118,14 @@ static ge::graphStatus RunTiling(ge::DataType gradDtype, ge::DataType featDtype,
     auto ret = tiling_func(context);
     if (ret == ge::GRAPH_SUCCESS && outTilingKey != nullptr) {
         *outTilingKey = context->GetTilingKey();
+    }
+    if (ret == ge::GRAPH_SUCCESS && outBlockDim != nullptr) {
+        *outBlockDim = context->GetBlockDim();
+    }
+    if (ret == ge::GRAPH_SUCCESS && outTilingData != nullptr) {
+        const auto* rawTilingData = context->GetRawTilingData();
+        const auto* tilingDataBytes = static_cast<const uint8_t*>(rawTilingData->GetData());
+        outTilingData->assign(tilingDataBytes, tilingDataBytes + rawTilingData->GetDataSize());
     }
     return ret;
 }
@@ -306,4 +317,57 @@ TEST_F(Relu6GradTilingTest, feat_over_max_dim_num_reject)
     gert::StorageShape g = {{1}, {1}};
     gert::StorageShape f = {{2, 1, 1, 1, 1, 1, 1, 1, 2}, {2, 1, 1, 1, 1, 1, 1, 1, 2}};
     EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, g, f, f), ge::GRAPH_FAILED);
+}
+
+// rank-0 (scalar) inputs are normalized to {1} by BroadcastBaseTiling and must be accepted.
+TEST_F(Relu6GradTilingTest, rank0_scalar_inputs_accepted)
+{
+    gert::StorageShape g = {{}, {}};
+    gert::StorageShape f = {{}, {}};
+    gert::StorageShape o = {{}, {}};
+    EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, g, f, o), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(Relu6GradTilingTest, rank0_scalar_feature_broadcast_accepted)
+{
+    gert::StorageShape g = {{16, 16}, {16, 16}};
+    gert::StorageShape f = {{}, {}};
+    EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, g, f, g), ge::GRAPH_SUCCESS);
+}
+
+// Empty tensor: a 0-element output takes the zero-work tiling (1 core) instead of being rejected.
+TEST_F(Relu6GradTilingTest, empty_output_zero_work_tiling)
+{
+    gert::StorageShape g = {{0}, {0}};
+    gert::StorageShape f = {{0}, {0}};
+    uint64_t tilingKey = 1;
+    uint32_t blockDim = 0;
+    std::vector<uint8_t> tilingData;
+    EXPECT_EQ(RunTiling(ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, g, f, g, ND_FORMATS, ND_FORMATS, &tilingKey,
+                        &blockDim, &tilingData),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingKey, GET_TPL_TILING_KEY(1));
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_FALSE(tilingData.empty());
+    for (uint8_t byte : tilingData) {
+        EXPECT_EQ(byte, 0U);
+    }
+}
+
+TEST_F(Relu6GradTilingTest, empty_output_with_broadcast_shape_zero_work_tiling)
+{
+    gert::StorageShape g = {{4, 0, 3}, {4, 0, 3}};
+    gert::StorageShape f = {{1}, {1}};
+    uint64_t tilingKey = 1;
+    uint32_t blockDim = 0;
+    std::vector<uint8_t> tilingData;
+    EXPECT_EQ(RunTiling(ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, g, f, g, ND_FORMATS, ND_FORMATS, &tilingKey,
+                        &blockDim, &tilingData),
+              ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tilingKey, GET_TPL_TILING_KEY(1));
+    EXPECT_EQ(blockDim, 1U);
+    EXPECT_FALSE(tilingData.empty());
+    for (uint8_t byte : tilingData) {
+        EXPECT_EQ(byte, 0U);
+    }
 }
