@@ -58,14 +58,24 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttnFunction(gert::Infer
     }
     const size_t locationRank = samplingLocationsShape->GetDimNum();
     if (valueShape->GetDimNum() <= INPUT_VALUE_DIM_3 || locationRank <= INPUT_LOCAT_DIM_2) {
-        OP_LOGE(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        ge::ReportPredefinedErrMsg(
+            "EZ1001", {"message"},
+            {("MultiScaleDeformableAttnFunction: value rank " + std::to_string(valueShape->GetDimNum()) +
+              " (minimum 4), sampling_locations rank " + std::to_string(locationRank) + " (minimum 3).")
+                 .c_str()});
         return ge::GRAPH_FAILED;
     }
 
     const int64_t locationDim1 = samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_1);
     const bool isTranspose = locationDim1 >= 0 && locationDim1 < 32;
     if (isTranspose && locationRank <= INPUT_LOCAT_DIM_5) {
-        OP_LOGE(context->GetNodeName(), "Missing the query dimension in transposed sampling_locations.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing the query dimension in transposed sampling_locations.");
+        ge::ReportPredefinedErrMsg("EZ1001", {"message"},
+                                   {("MultiScaleDeformableAttnFunction: missing the query dimension in transposed "
+                                     "sampling_locations. Got rank " +
+                                     std::to_string(locationRank) + ", expected at least 6.")
+                                        .c_str()});
         return ge::GRAPH_FAILED;
     }
     int64_t numHeads = isTranspose ? locationDim1 : samplingLocationsShape->GetDim(INPUT_LOCAT_DIM_2);

@@ -43,7 +43,14 @@ static ge::graphStatus InferShapeForMultiScaleDeformableAttentionGrad(gert::Infe
     const bool locationUnknownRank = Ops::Base::IsUnknownRank(*samplingLocationsShape);
     if ((!valueUnknownRank && valueShape->GetDimNum() < 4) ||
         (!locationUnknownRank && samplingLocationsShape->GetDimNum() < 6)) {
-        OP_LOGE(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Missing required dimensions in value or sampling_locations.");
+        ge::ReportPredefinedErrMsg(
+            "EZ1001", {"message"},
+            {("MultiScaleDeformableAttentionGrad: value rank " +
+              (valueUnknownRank ? "unknown" : std::to_string(valueShape->GetDimNum())) +
+              " (minimum 4), sampling_locations rank " +
+              (locationUnknownRank ? "unknown" : std::to_string(samplingLocationsShape->GetDimNum())) + " (minimum 6).")
+                 .c_str()});
         return ge::GRAPH_FAILED;
     }
     if (valueUnknownRank) {
