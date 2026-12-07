@@ -81,17 +81,17 @@ aclnnStatus aclnnIndexAdd(
         <td>self（aclTensor*）</td>
         <td>输入</td>
         <td>输入张量。</td>
-        <td>支持1-8维；0维self无合法dim取值（dim取值范围[-self.dim(), self.dim()-1]在0维时为空集），由第一段校验拒绝。</td>
+        <td>支持0-8维；0维self的dim仅支持0或-1，index与source的元素数须一致。</td>
         <td>FLOAT、FLOAT16、INT32、INT16、INT8、UINT8、DOUBLE、INT64、BOOL、BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim（int64_t）</td>
         <td>输入</td>
         <td>指定的维度。</td>
-        <td>取值范围为[-self.dim(), self.dim()-1]。</td>
+        <td>self为0维时仅支持0或-1；其他情况取值范围为[-self.dim(), self.dim()-1]。</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -183,15 +183,15 @@ aclnnStatus aclnnIndexAdd(
       <td>传入的self、index、source、alpha、out是空指针。</td>
       </tr>
       <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>self、index、source、out的数据类型不在支持的范围之内。</td>
       </tr>
       <tr>
       <td>self、source和out的数据类型不一致。</td>
       </tr>
       <tr>
-      <td>dim的值不在[-self.dim(), self.dim()-1]范围内。</td>
+      <td>dim的值不满足参数说明中的取值范围。</td>
       </tr>
       <tr>
       <td>self和source除了在维度dim上，其余维度上存在shape值不相等。</td>
@@ -201,6 +201,9 @@ aclnnStatus aclnnIndexAdd(
       </tr>
       <tr>
       <td>index的shape大小和source在维度dim上的shape值不相等。</td>
+      </tr>
+      <tr>
+      <td>0维self的index和source元素数不一致。</td>
       </tr>
       <tr>
       <td>out的shape和self的shape不相等。</td>
