@@ -40,6 +40,39 @@ constexpr uint32_t LIMIT_THREAD = 256;
 #endif
 constexpr int32_t DIM_2 = 2;
 
+namespace {
+bool IsIndexPutOffsetValid(const gert::TilingContext* context, size_t idx, const char* offsetName)
+{
+    const int64_t viewOffset = context->InputIsView(idx) ? context->GetInputOffset(idx) : 0;
+    OP_CHECK_IF(
+        viewOffset < 0,
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), offsetName, std::to_string(viewOffset).c_str(), ">= 0"),
+        return false);
+    return true;
+}
+
+uint64_t GetIndexPutPromotionFactor(gert::TilingContext* context, uint64_t lastDim, uint64_t elementBytes)
+{
+    if (elementBytes == 0) {
+        return 0;
+    }
+    const uint64_t selfOffset = context->InputIsView(0) ? context->GetInputOffset(0) : 0;
+    const uint64_t valuesOffset = context->InputIsView(1) ? context->GetInputOffset(1) : 0;
+    // IndexPutV2 reads values and writes self. Check both offsets in element
+    // units to avoid overflow when converting offsets to bytes.
+    for (uint64_t width : {16UL, 8UL, 4UL, 2UL}) {
+        if (elementBytes >= width) {
+            continue;
+        }
+        const uint64_t factor = width / elementBytes;
+        if (lastDim % factor == 0 && selfOffset % factor == 0 && valuesOffset % factor == 0) {
+            return factor;
+        }
+    }
+    return 1;
+}
+} // namespace
+
 template <typename T>
 ge::graphStatus InitTilingData(gert::TilingContext* context, T*& tilingData)
 {
@@ -88,6 +121,15 @@ uint64_t IndexSimtTiling::UpdateTilingData()
         nonTailIndex = nonTailIndex || (!indexFlag[inputDimNum_ - 1]);
     }
     if (!accumulateMode_ && nonTailIndex) {
+        if (isIndexPut_) {
+            const uint64_t factor = GetIndexPutPromotionFactor(context_, inputShapes_[inputDimNum_ - 1], GenXDtype());
+            if (factor != 0) {
+                inputShapes_[inputDimNum_ - 1] /= factor;
+                inputLength_ /= factor;
+                outputLength_ /= factor;
+            }
+            return factor;
+        }
         uint64_t dataTypeBytes = GenXDtype();
         if (dataTypeBytes == 0UL) {
             auto firstInput = context_->GetInputDesc(0);
@@ -132,7 +174,7 @@ ge::graphStatus IndexSimtTiling::GetParamsShapeInfo()
     // get output size
     auto const outputSize = isIndexPut_ ? context_->GetInputShape(1) : context_->GetOutputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context_, outputSize);
-    auto const outputSizeSal = outputSize->GetStorageShape();
+    auto const outputSizeSal = GetIndexShape(outputSize, isIndexPut_ && context_->InputIsView(1));
     outputLength_ = outputSizeSal.GetShapeSize();
     OP_LOGD("IndexSimt", "outputLength_: %lu", outputLength_);
     // get the size of indices of indexed dim
@@ -176,6 +218,11 @@ ge::graphStatus IndexSimtTiling::GetShapeAttrsInfo()
     OP_LOGD("IndexSimtTiling", "tiling for %s", op_type);
     isIndexPut_ = std::string_view(op_type) == "IndexPutV2";
     if (isIndexPut_) {
+        if (!IsIndexPutOffsetValid(context_, 0, "self_offset") ||
+            !IsIndexPutOffsetValid(context_, 1, "values_offset") ||
+            !IsIndexPutOffsetValid(context_, INDICES_IDX + 1, "indices_offset")) {
+            return ge::GRAPH_FAILED;
+        }
         auto const attrs = context_->GetAttrs();
         auto* accumuMode = attrs->GetAttrPointer<bool>(0);
         if (accumuMode != nullptr && *accumuMode) {
