@@ -36,11 +36,16 @@
 
 - Example:
 
-  ```text
+  ```python
   a = tensor([[1, 2, 3],
               [4, 5, 6]],dtype=float)
   b = tensor([1, 1, 1], dtype=float)
   c = mv(a, b)
+  ```
+
+  The expected output is as follows.
+
+  ```text
   c: tensor([6, 15],dtype=float)
   ```
 
