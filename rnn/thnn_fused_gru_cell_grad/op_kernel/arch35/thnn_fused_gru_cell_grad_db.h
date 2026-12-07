@@ -19,6 +19,11 @@
 
 constexpr int64_t GATE_CNT_PER_HIDDEN_DB = 3; // 门梯度列宽 = 3H
 constexpr int64_t DB_FP32_BYTES = 4;          // fp32 字节数（kernel 侧无 DB_FP32_BYTES 宏）
+// DbFold4 的 4 路 acc 平面按行距 w 连续排布，下列常量即各平面相对 accPtr_ 的行偏移
+constexpr uint32_t DB_ACC_PLANE_NUM = 4; // acc 平面总数（每路占 1 行）
+constexpr uint32_t DB_ACC_PLANE_1 = 1;   // 第 2 路 acc 平面
+constexpr uint32_t DB_ACC_PLANE_2 = 2;   // 第 3 路 acc 平面
+constexpr uint32_t DB_ACC_PLANE_3 = 3;   // 第 4 路 acc 平面
 
 // ---------------------------------------------------------------------------
 // 辅助实现：向量拷贝（fp32 tile）与 b16 缩位 Cast
@@ -277,8 +282,10 @@ public:
             stagingInFlight_ = false;
         }
         for (uint32_t wp = 0; wp < bh_; ++wp) {
-            DbFold4(accPtr_ + (wp * 4U) * w, accPtr_ + (wp * 4U + 1U) * w, accPtr_ + (wp * 4U + 2U) * w,
-                    accPtr_ + (wp * 4U + 3U) * w, warpPtr_ + wp * w, static_cast<uint32_t>(N_));
+            DbFold4(accPtr_ + (wp * DB_ACC_PLANE_NUM) * w, accPtr_ + (wp * DB_ACC_PLANE_NUM + DB_ACC_PLANE_1) * w,
+                    accPtr_ + (wp * DB_ACC_PLANE_NUM + DB_ACC_PLANE_2) * w,
+                    accPtr_ + (wp * DB_ACC_PLANE_NUM + DB_ACC_PLANE_3) * w, warpPtr_ + wp * w,
+                    static_cast<uint32_t>(N_));
         }
         DbYTree(warpPtr_, w, static_cast<uint32_t>(N_), bh_); // → warpPtr 行 0
         // staging 行 → GM（V→MTE3 交接 + MTE3_V 武装供下一 c2 fold WAR）
@@ -391,12 +398,14 @@ private:
             if (im1_ == 0) {
                 // plain：4acc(start=0, step=1) + fold
                 StreamAcc(0, cols, gmGates, j0, w);
-                DbFold4(accPtr_, accPtr_ + w, accPtr_ + 2 * w, accPtr_ + 3 * w, outPtr_, cols);
+                DbFold4(accPtr_, accPtr_ + DB_ACC_PLANE_1 * w, accPtr_ + DB_ACC_PLANE_2 * w,
+                        accPtr_ + DB_ACC_PLANE_3 * w, outPtr_, cols);
             } else {
                 // warp：warpVals[wp] = fold(4acc(start=wp, step=bh))；y 树 → warpVals[0]
                 for (uint32_t wp = 0; wp < bh_; ++wp) {
                     StreamAcc(static_cast<int64_t>(wp), cols, gmGates, j0, w);
-                    DbFold4(accPtr_, accPtr_ + w, accPtr_ + 2 * w, accPtr_ + 3 * w, warpPtr_ + wp * w, cols);
+                    DbFold4(accPtr_, accPtr_ + DB_ACC_PLANE_1 * w, accPtr_ + DB_ACC_PLANE_2 * w,
+                            accPtr_ + DB_ACC_PLANE_3 * w, warpPtr_ + wp * w, cols);
                 }
                 DbYTree(warpPtr_, w, cols, bh_);
                 CopyTile(warpPtr_, outPtr_, cols);
@@ -407,7 +416,8 @@ private:
                 for (uint32_t wp = 0; wp < bh_; ++wp) {
                     const int64_t start = static_cast<int64_t>(wp) + static_cast<int64_t>(c2) * im2_;
                     StreamAcc(start, cols, gmGates, j0, w);
-                    DbFold4(accPtr_, accPtr_ + w, accPtr_ + 2 * w, accPtr_ + 3 * w, warpPtr_ + wp * w, cols);
+                    DbFold4(accPtr_, accPtr_ + DB_ACC_PLANE_1 * w, accPtr_ + DB_ACC_PLANE_2 * w,
+                            accPtr_ + DB_ACC_PLANE_3 * w, warpPtr_ + wp * w, cols);
                 }
                 DbYTree(warpPtr_, w, cols, bh_);
                 CopyTile(warpPtr_, stagingPtr_ + c2 * w, cols);
