@@ -413,6 +413,10 @@ bool QuantBatchMatmulV4PergroupArch35Tiling::CheckPergroupDimAndOutput(const ger
                 x2ScaleShape.GetDimNum(), x2OffsetShape.GetDimNum());
         return false;
     }
+    if (!inputParams_.CheckInputShapeRange(x1Shape, "x1", INT32_MAX) ||
+        !inputParams_.CheckInputShapeRange(x2Shape, "x2", INT32_MAX)) {
+        return false;
+    }
     if (!InferOutBatchDim(x1Shape, x2Shape)) {
         OP_LOGD(inputParams_.opName,
                 "In %s, expected batch dims of x1 and x2 to be broadcastable, but got non-broadcastable.",

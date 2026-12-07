@@ -39,9 +39,9 @@ public:
     __aicore__ inline void Process();
 
 private:
-    __aicore__ inline void CopyIn(uint32_t progress, uint32_t currentNum);
+    __aicore__ inline void CopyIn(uint64_t progress, uint32_t currentNum);
     __aicore__ inline void Compute(uint32_t currentNum);
-    __aicore__ inline void CopyOut(uint32_t progress, uint32_t currentNum);
+    __aicore__ inline void CopyOut(uint64_t progress, uint32_t currentNum);
 
 private:
     // Queues
@@ -130,9 +130,9 @@ __aicore__ inline void QbmmInt4ToInt8Preprocess::Process()
         return;
 
     uint64_t loopCount = DequantBmm::CeilDiv(blockLength_, static_cast<uint64_t>(ubLength_));
-    for (uint32_t i = 0; i < loopCount; i++) {
+    for (uint64_t i = 0; i < loopCount; i++) {
         uint64_t remaining = blockLength_ - ubLength_ * i;
-        uint32_t currentNum = DequantBmm::Min(static_cast<uint32_t>(remaining), ubLength_);
+        uint32_t currentNum = static_cast<uint32_t>(DequantBmm::Min(remaining, static_cast<uint64_t>(ubLength_)));
 
         currentNum = DequantBmm::FloorAlign(currentNum, ELEM_ALIGN_64);
         if (currentNum == 0)
@@ -144,7 +144,7 @@ __aicore__ inline void QbmmInt4ToInt8Preprocess::Process()
     }
 }
 
-__aicore__ inline void QbmmInt4ToInt8Preprocess::CopyIn(uint32_t progress, uint32_t currentNum)
+__aicore__ inline void QbmmInt4ToInt8Preprocess::CopyIn(uint64_t progress, uint32_t currentNum)
 {
     LocalTensor<int8_t> int4Local = inQueueInt4_.AllocTensor<int8_t>();
     DataCopy(int4Local, srcInt4Global_[progress * ubLength_ / NUM_2], static_cast<uint32_t>(currentNum) / NUM_2);
@@ -170,7 +170,7 @@ __aicore__ inline void QbmmInt4ToInt8Preprocess::Compute(uint32_t currentNum)
     outQueueInt8_.EnQue<int8_t>(int8Local);
 }
 
-__aicore__ inline void QbmmInt4ToInt8Preprocess::CopyOut(uint32_t progress, uint32_t currentNum)
+__aicore__ inline void QbmmInt4ToInt8Preprocess::CopyOut(uint64_t progress, uint32_t currentNum)
 {
     LocalTensor<int8_t> int8Local = outQueueInt8_.DeQue<int8_t>();
     DataCopy(dstInt8Global_[progress * ubLength_], int8Local, static_cast<uint32_t>(currentNum * sizeof(int8_t)));

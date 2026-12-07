@@ -113,6 +113,10 @@ bool QuantBatchMatmulInplaceAddHelper<BaseT>::InitMatmulSize(const gert::Shape& 
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(this->inputParams_.opName, "K", std::to_string(kSize).c_str(),
                                                       "the K dimension of x1 and x2 must be positive"),
                 return false);
+    if (!this->inputParams_.CheckInputShapeRange(x1Shape, "x1", UINT32_MAX) ||
+        !this->inputParams_.CheckInputShapeRange(x2Shape, "x2", UINT32_MAX)) {
+        return false;
+    }
     this->inputParams_.mSize = static_cast<uint64_t>(this->inputParams_.transA ? x1Inner : x1Outer);
     this->inputParams_.kSize = static_cast<uint64_t>(kSize);
     this->inputParams_.nSize = static_cast<uint64_t>(this->inputParams_.transB ? x2Outer : x2Inner);
@@ -554,6 +558,10 @@ bool QuantBatchMatmulInplaceAddHelper<BaseT>::AnalyzeInputs()
                         this->inputParams_.opName, "x1DimNum, x2DimNum",
                         FormatString("%zu, %zu", x1Shape.GetDimNum(), x2Shape.GetDimNum()).c_str(),
                         "the batch dimensions of x1 and x2 must be broadcastable"),
+                    return false);
+    OP_TILING_CHECK(!this->CheckOutputShapeAvailable(),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(this->inputParams_.opName, "yRef", "M * N",
+                                                          "the output element count must fit in int64"),
                     return false);
     if (!this->SetQuantMode(scaleShape, pertokenShape) || !ValidateQuantParams(x1ScaleShape, scaleShape) ||
         !CheckShapeVaild(x1Shape, x2Shape)) {

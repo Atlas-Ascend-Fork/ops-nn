@@ -1,3 +1,10 @@
 caseName,socVersion,x1Dims,x2Dims,expectedResult,expectedTilingKey,expectedNumBlocks,checkTilingMeta
 legal_rank2_should_succeed_dav3510,Dav3510,1024 1024,1024 1024,GRAPH_SUCCESS,1049,32,true
 legal_rank2_should_succeed_910b,Ascend910B,128 1024,256 1024,GRAPH_SUCCESS,1040,1,true
+m_above_int32_max_dav3510,Dav3510,2147483648 1024,256 1024,GRAPH_FAILED,0,0,false
+n_above_int32_max_dav3510,Dav3510,128 1024,2147483648 1024,GRAPH_FAILED,0,0,false
+overflow_fix_input_stride_before,Dav3510,128 2097152,256 2097152,GRAPH_SUCCESS,1049,32,false
+overflow_fix_input_stride_after,Dav3510,128 2098176,256 2098176,GRAPH_SUCCESS,1049,32,false
+overflow_fix_output_stride_before,Dav3510,128 1024,1048576 1024,GRAPH_SUCCESS,1049,32,false
+overflow_fix_output_stride_after,Dav3510,128 1024,1048832 1024,GRAPH_SUCCESS,1049,32,false
+overflow_fix_preprocess_large,Dav3510,128 33554432,256 33554432,GRAPH_SUCCESS,1049,32,false

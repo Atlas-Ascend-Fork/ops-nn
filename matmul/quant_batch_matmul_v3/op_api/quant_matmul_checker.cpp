@@ -18,6 +18,7 @@
 #include "../op_host/mx_scale_nz_shape.h"
 #include "log/log.h"
 #include "matmul/common/op_host/log_format_util.h"
+#include "utils/extern_math_util.h"
 #include "op_common/op_host/util/op_const_def.h"
 
 using namespace op;
@@ -1003,7 +1004,13 @@ int64_t QuantMatmulChecker::InferOutputShape(std::vector<int64_t>& batchRecord) 
             return OUTPUT_INFER_FAIL;
         }
         int64_t curBatchValue = static_cast<int64_t>(std::max(shortDimVal, longDimVal));
-        inferredOutbatchValue = inferredOutbatchValue * curBatchValue;
+        if (ge::MulOverflow(inferredOutbatchValue, curBatchValue, inferredOutbatchValue)) {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(apiName_, "x1, x2",
+                                                   FormatString("%s, %s", op::ToString(x1_->GetViewShape()).GetString(),
+                                                                op::ToString(x2_->GetViewShape()).GetString()),
+                                                   "the broadcast batch size must fit in int64");
+            return OUTPUT_INFER_FAIL;
+        }
         batchRecord.push_back(curBatchValue);
     }
     return inferredOutbatchValue;
