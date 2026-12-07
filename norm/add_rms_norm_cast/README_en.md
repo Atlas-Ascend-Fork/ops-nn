@@ -119,4 +119,4 @@ The output does not support non-contiguous tensors.
 | Invocation method   | Sample Code           | Description                                         |
 | ---------------- | --------------------------- | --------------------------------------------------- |
 | aclnn API  | [test_aclnn_add_rms_norm_cast](examples/test_aclnn_add_rms_norm_cast.cpp) | Invokes the AddRmsNormCast operator through the [aclnnAddRmsNormCast](docs/aclnnAddRmsNormCast_en.md) API. |
-| Graph mode | -  | Invokes the AddRmsNormCast operator through graph construction using the [operator IR](op_graph/add_rms_norm_cast_proto.h).         |
+| GE graph mode | -  | Invokes the AddRmsNormCast operator through graph construction using the [operator IR](op_graph/add_rms_norm_cast_proto.h).         |
