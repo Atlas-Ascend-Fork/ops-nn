@@ -744,3 +744,43 @@ TEST_F(L2NormalizeGradTiling, reject_unrepresentable_tensor_offsets)
     EXPECT_EQ(RunTilingSameShape({4294967296LL, 4294967296LL, 0}, {1}, key), ge::GRAPH_SUCCESS);
     EXPECT_EQ(key, 8000U);
 }
+
+// 2067：7030 通路在 fp16 下，accElems 曾按 16 对齐计算而 sumBufBytes 按 8 对齐分配，
+// 内核 ZeroSums 按 accElems 写入会越过缓冲末尾。形状 [256, 1000, 8]：归约轴之后的维度长度为 8，
+// 外层组数不小于核数，保持 7030 选路。
+TEST_F(L2NormalizeGradTiling, strided_split_fp16_acc_fits_sum_buf)
+{
+    gert::StorageShape s = MakeShape({256, 1000, 8});
+    uint64_t key = 0;
+    L2NormalizeGradTilingData actualTiling{};
+    ASSERT_EQ(RunTiling(s, s, s, s, {1}, key, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                        ge::FORMAT_ND, FakePlatform{}, &actualTiling),
+              ge::GRAPH_SUCCESS);
+    ASSERT_EQ(key, 7030U);
+    EXPECT_LE(static_cast<int64_t>(actualTiling.accElems) * static_cast<int64_t>(sizeof(float)),
+              actualTiling.sumBufBytes);
+}
+
+// 2051 / 2066 / 13141：README 声明 x 支持 1~8 维，tiling 对秩 9 与秩 0 都应拒收。
+TEST_F(L2NormalizeGradTiling, tiling_rank_bounds_rejected)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunTilingSameShape({1, 1, 1, 1, 1, 1, 1, 1, 1}, {1}, key), ge::GRAPH_FAILED);
+    EXPECT_EQ(RunTilingSameShape({}, {}, key), ge::GRAPH_FAILED);
+}
+
+TEST_F(L2NormalizeGradTiling, tiling_rank8_accepted)
+{
+    uint64_t key = 0;
+    EXPECT_EQ(RunTilingSameShape({2, 2, 2, 2, 2, 2, 2, 2}, {0, 1, 2, 3, 4, 5, 6, 7}, key), ge::GRAPH_SUCCESS);
+}
+
+// 13140：README 仅声明 ND，私有存储格式（如 FRACTAL_NZ）应在 tiling 拒收，而不是按连续布局执行。
+TEST_F(L2NormalizeGradTiling, tiling_private_storage_format_rejected)
+{
+    gert::StorageShape s = MakeShape({32, 512});
+    uint64_t key = 0;
+    EXPECT_EQ(
+        RunTiling(s, s, s, s, {1}, key, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_FRACTAL_NZ),
+        ge::GRAPH_FAILED);
+}

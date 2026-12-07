@@ -10,11 +10,12 @@
 
 #include "op_common/log/log.h"
 #include "register/op_impl_registry.h"
+#include "l2_normalize_grad_graph_infer.h"
 
 using namespace ge;
 
 namespace ops {
-static ge::graphStatus InferDataType4L2NormalizeGrad(gert::InferDataTypeContext* context)
+ge::graphStatus InferDataType4L2NormalizeGrad(gert::InferDataTypeContext* context)
 {
     if (context == nullptr) {
         return GRAPH_FAILED;
@@ -23,6 +24,16 @@ static ge::graphStatus InferDataType4L2NormalizeGrad(gert::InferDataTypeContext*
     if (xDataType != DT_FLOAT16 && xDataType != DT_FLOAT) {
         OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", Ops::Base::ToString(xDataType).c_str(),
                                   "float16 or float32");
+        return GRAPH_FAILED;
+    }
+    const DataType yDataType = context->GetInputDataType(1);
+    const DataType dyDataType = context->GetInputDataType(2);
+    if (yDataType != xDataType || dyDataType != xDataType) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x, y, dy",
+                                               (Ops::Base::ToString(xDataType) + ", " + Ops::Base::ToString(yDataType) +
+                                                ", " + Ops::Base::ToString(dyDataType))
+                                                   .c_str(),
+                                               "the dtypes of x, y and dy must all be the same");
         return GRAPH_FAILED;
     }
     if (context->SetOutputDataType(0, xDataType) != GRAPH_SUCCESS) {
