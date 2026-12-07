@@ -12,6 +12,7 @@
  * \file transpose_quant_batch_mat_mul_tiling_advanced.cc
  * \brief
  */
+#include <cstdint>
 #include "transpose_quant_batch_mat_mul_tiling_advanced.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
 #include "transpose_quant_batch_mat_mul_tiling_strategy.h"
@@ -644,6 +645,14 @@ ge::graphStatus TransposeQuantBatchMatMulTiling::GetBatchInfo(const gert::Tiling
             Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
                 .c_str(),
             Ops::NN::FormatString("%s of %s must be equal", "Batch-axis", "x1, x2").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    if (batchA > static_cast<uint64_t>(UINT32_MAX)) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            args.opName, "x1, x2",
+            Ops::NN::FormatString("%s, %s", Ops::Base::ToString(aShape).c_str(), Ops::Base::ToString(bShape).c_str())
+                .c_str(),
+            "Batch-axis of x1, x2 must be less than or equal to UINT32_MAX");
         return ge::GRAPH_FAILED;
     }
     batchInfo.batchA3 = batchA;
