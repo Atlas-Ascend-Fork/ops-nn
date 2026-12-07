@@ -195,7 +195,9 @@ ASCENDC_TPL_ARGS_DECL(
     ASCENDC_TPL_BOOL_DECL( // weight的格式
         IS_WEIGHT_NZ, 0, 1), );
 ASCENDC_TPL_SEL(
-#if !defined(__CCE_AICORE__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__
+// DAV_9201/DAV_9202 use dedicated 1:1 or AIC-only selectors below.
+#if (!defined(__CCE_AICORE__) || !__FIXED_POINT_ONLY_CUBE_TO_L0C__) && \
+    !(defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
 #if !defined(__CCE_AICORE__) || (defined(MICROSCALING) && !defined(WEIGHT_ND))
     ASCENDC_TPL_ARGS_SEL(
         ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_1_2),
