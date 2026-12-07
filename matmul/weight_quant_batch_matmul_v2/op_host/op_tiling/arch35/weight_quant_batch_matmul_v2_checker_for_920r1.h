@@ -45,6 +45,15 @@ private:
     bool CheckInputSize(const gert::StorageShape* xShape, const gert::StorageShape* weightShape);
     bool CheckAntiQuantShape(const gert::StorageShape* antiQuantScaleShape,
                              const gert::StorageShape* antiQuantOffsetShape);
+    bool CheckAntiQuantScaleDim(size_t antiQuantScaleDimNum, size_t maxAntiQuantScaleShapeLen);
+    bool CheckAntiQuantOffsetNotProvided(const gert::StorageShape* antiQuantOffsetShape);
+    bool CheckAntiQuantPerChannelSize(size_t antiQuantScaleShapeSize);
+    bool BuildAntiQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
+    bool BuildPerGroupExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
+    bool BuildPerGroupQuantExpectShape(gert::Shape& expectShape, uint64_t& kNum, bool isA16W8C016PerG);
+    bool CheckAntiQuantScaleAndOffsetShape(const gert::Shape& expectShape,
+                                           const gert::StorageShape* antiQuantScaleShape,
+                                           const gert::StorageShape* antiQuantOffsetShape);
     bool CheckShapeAdvanced();
     gert::TilingContext* context_ = nullptr;
     WeightQuantBatchMatmulInfo inputParams_;

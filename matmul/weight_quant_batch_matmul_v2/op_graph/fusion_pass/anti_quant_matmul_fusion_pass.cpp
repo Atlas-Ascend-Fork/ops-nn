@@ -219,7 +219,8 @@ static bool CheckNodeDtype(const ge::GNode& mmNode, const ge::GNode& antiquantNo
     return true;
 }
 
-static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNode, FusionCtx& ctx)
+static bool GetMatMulShapes(const ge::GNode& mmNode, std::vector<int64_t>& mmInX1Shape,
+                            std::vector<int64_t>& mmInX2Shape)
 {
     ge::TensorDesc mmInX1Desc;
     if (mmNode.GetInputDesc(kXPort, mmInX1Desc) != ge::GRAPH_SUCCESS) {
@@ -229,25 +230,24 @@ static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNo
     if (mmNode.GetInputDesc(kWeightPort, mmInX2Desc) != ge::GRAPH_SUCCESS) {
         return false;
     }
-    auto mmInX1Shape = mmInX1Desc.GetOriginShape().GetDims();
-    auto mmInX2Shape = mmInX2Desc.GetOriginShape().GetDims();
+    mmInX1Shape = mmInX1Desc.GetOriginShape().GetDims();
+    mmInX2Shape = mmInX2Desc.GetOriginShape().GetDims();
     if (mmInX1Shape.size() != kMatMulDimNum || mmInX2Shape.size() != kMatMulDimNum) {
         OP_LOGW(kFusedOpType, "The shape length of matmul input x1 and x2 are %zu and %zu, which must be 2",
                 mmInX1Shape.size(), mmInX2Shape.size());
         return false;
     }
-    bool dynamicMode = false;
     for (auto dim : mmInX1Shape) {
         if (dim < 0) {
-            dynamicMode = true;
-            break;
+            OP_LOGW(kFusedOpType, "Dynamic shape is not supported yet.");
+            return false;
         }
     }
-    if (dynamicMode) {
-        OP_LOGW(kFusedOpType, "Dynamic shape is not supported yet.");
-        return false;
-    }
+    return true;
+}
 
+static bool CheckAntiQuantInputShape(const ge::GNode& antiquantNode)
+{
     ge::TensorDesc antiquantInDesc;
     if (antiquantNode.GetInputDesc(0, antiquantInDesc) != ge::GRAPH_SUCCESS) {
         return false;
@@ -258,7 +258,12 @@ static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNo
                 antiquantInShape.size());
         return false;
     }
+    return true;
+}
 
+// Read transpose attrs: MatMul uses "transpose_x1/x2", BatchMatMul uses "adj_x1/x2".
+static bool GetTransposeAttrs(const ge::GNode& mmNode, FusionCtx& ctx)
+{
     ge::AscendString mmType;
     if (mmNode.GetType(mmType) != ge::GRAPH_SUCCESS) {
         return false;
@@ -278,11 +283,11 @@ static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNo
         OP_LOGW(kFusedOpType, "Failed to get attr transpose_x2 of matmul node");
         return false;
     }
-    // Read transpose attrs: MatMul uses "transpose_x1/x2", BatchMatMul uses "adj_x1/x2".
-    // Compute M/K/N from shapes considering transpose: x2 is the weight, so when transposed N comes first.
-    ctx.mDim = ctx.mmTransX1 ? mmInX1Shape[1] : mmInX1Shape[0];
-    ctx.nDim = ctx.mmTransX2 ? mmInX2Shape[0] : mmInX2Shape[1];
-    ctx.kDim = ctx.mmTransX1 ? mmInX1Shape[0] : mmInX1Shape[1];
+    return true;
+}
+
+static bool CheckShapeLimit(const FusionCtx& ctx)
+{
     // Shape准入 (only on 2201): M<=64, K>=5120, N>=5120.
     bool shapeMeet = (ctx.mDim <= kMdimMax) && ctx.nDim >= kDimMin && ctx.kDim >= kDimMin;
     // Blacklist (only on 2201): (K,N)=(5120,10240) or (10240,5120) causes tiling issues.
@@ -298,6 +303,21 @@ static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNo
         return false;
     }
     return true;
+}
+
+static bool CheckNodeShape(const ge::GNode& mmNode, const ge::GNode& antiquantNode, FusionCtx& ctx)
+{
+    std::vector<int64_t> mmInX1Shape;
+    std::vector<int64_t> mmInX2Shape;
+    if (!GetMatMulShapes(mmNode, mmInX1Shape, mmInX2Shape) || !CheckAntiQuantInputShape(antiquantNode) ||
+        !GetTransposeAttrs(mmNode, ctx)) {
+        return false;
+    }
+    // Compute M/K/N from shapes considering transpose: x2 is the weight, so when transposed N comes first.
+    ctx.mDim = ctx.mmTransX1 ? mmInX1Shape[1] : mmInX1Shape[0];
+    ctx.nDim = ctx.mmTransX2 ? mmInX2Shape[0] : mmInX2Shape[1];
+    ctx.kDim = ctx.mmTransX1 ? mmInX1Shape[0] : mmInX1Shape[1];
+    return CheckShapeLimit(ctx);
 }
 
 // Verify AntiQuant/Add/Mul each have exactly one consumer (otherwise fusion would break other paths).
@@ -397,6 +417,30 @@ static bool GetConstValue(const ge::GNodePtr& constNode, float* dataValue, int64
 //   antiquant_offset = offset_data / anti_scale + anti_offset  (offset_data must be divided by
 //                       anti_scale to move it from the multiply position to the add position)
 //
+static bool GetConstInputData(const ge::GNodePtr& node, int32_t inputIndex, const char* nodeName, float* dataValue,
+                              int64_t dataLen)
+{
+    ge::GNodePtr inputNode = node->GetInDataNodesAndPortIndexs(inputIndex).first;
+    if (inputNode == nullptr) {
+        OP_LOGW(kFusedOpType, "The const input node of %s is null", nodeName);
+        return false;
+    }
+    ge::AscendString inputType;
+    if (inputNode->GetType(inputType) != ge::GRAPH_SUCCESS) {
+        OP_LOGW(kFusedOpType, "Failed to get type of %s const input node", nodeName);
+        return false;
+    }
+    if (std::string(inputType.GetString()).find(kOpTypeConst) == std::string::npos) {
+        OP_LOGW(kFusedOpType, "The %s input node is not Const, but is %s", nodeName, inputType.GetString());
+        return false;
+    }
+    if (!GetConstValue(inputNode, dataValue, dataLen)) {
+        OP_LOGW(kFusedOpType, "The const value of %s is invalid", nodeName);
+        return false;
+    }
+    return true;
+}
+
 static bool CalAntiQuantPara(const FusionCtx& ctx, uint16_t* antiquantScale, uint16_t* antiquantOffset, int64_t scaleN,
                              int64_t offsetN)
 {
@@ -426,22 +470,7 @@ static bool CalAntiQuantPara(const FusionCtx& ctx, uint16_t* antiquantScale, uin
     }
     // Read Add's const offset; if Add is absent, offset defaults to all zeros.
     if (ctx.nodeAdd != nullptr) {
-        ge::GNodePtr addInputNode = ctx.nodeAdd->GetInDataNodesAndPortIndexs(ctx.addInputIndex).first;
-        if (addInputNode == nullptr) {
-            OP_LOGW(kFusedOpType, "The const input node of Add is null");
-            return false;
-        }
-        ge::AscendString addInputType;
-        if (addInputNode->GetType(addInputType) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get type of Add const input node");
-            return false;
-        }
-        if (std::string(addInputType.GetString()).find(kOpTypeConst) == std::string::npos) {
-            OP_LOGW(kFusedOpType, "The Add input node is not Const, but is %s", addInputType.GetString());
-            return false;
-        }
-        if (!GetConstValue(addInputNode, offsetData.get(), offsetN)) {
-            OP_LOGW(kFusedOpType, "The const value of Add is invalid");
+        if (!GetConstInputData(ctx.nodeAdd, ctx.addInputIndex, kOpTypeAdd, offsetData.get(), offsetN)) {
             return false;
         }
     } else {
@@ -451,22 +480,7 @@ static bool CalAntiQuantPara(const FusionCtx& ctx, uint16_t* antiquantScale, uin
     }
     // Read Mul's const scale; if Mul is absent, scale defaults to all ones.
     if (ctx.nodeMul != nullptr) {
-        ge::GNodePtr mulInputNode = ctx.nodeMul->GetInDataNodesAndPortIndexs(ctx.mulInputIndex).first;
-        if (mulInputNode == nullptr) {
-            OP_LOGW(kFusedOpType, "The const input node of Mul is null");
-            return false;
-        }
-        ge::AscendString mulInputType;
-        if (mulInputNode->GetType(mulInputType) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get type of Mul const input node");
-            return false;
-        }
-        if (std::string(mulInputType.GetString()).find(kOpTypeConst) == std::string::npos) {
-            OP_LOGW(kFusedOpType, "The Mul input node is not Const, but is %s", mulInputType.GetString());
-            return false;
-        }
-        if (!GetConstValue(mulInputNode, scaleData.get(), scaleN)) {
-            OP_LOGW(kFusedOpType, "The const value of Mul is invalid");
+        if (!GetConstInputData(ctx.nodeMul, ctx.mulInputIndex, kOpTypeMul, scaleData.get(), scaleN)) {
             return false;
         }
     } else {
@@ -521,6 +535,69 @@ static void SetConsumerInputDesc(ge::GNode* consumer, int64_t port, const ge::Da
     consumer->UpdateInputDesc(port, desc);
 }
 
+static bool FindChainInput(const ge::GNode& node, const char* typeA, const char* typeB, ge::GNodePtr& chainNode,
+                           int32_t& chainPort)
+{
+    for (int32_t port = 0; port < kBinaryOpInputNum; port++) {
+        auto inNode = GetInputNode(node, port);
+        if (inNode == nullptr) {
+            continue;
+        }
+        ge::AscendString inType;
+        if (inNode->GetType(inType) != ge::GRAPH_SUCCESS) {
+            continue;
+        }
+        const std::string inTypeStr(inType.GetString());
+        if (inTypeStr == typeA || inTypeStr == typeB) {
+            chainNode = inNode;
+            chainPort = port;
+            return true;
+        }
+    }
+    return false;
+}
+
+// Add has two inputs: one from AntiQuant, the other is a const offset.
+static bool MatchAddPattern(const ge::GNodePtr& addNode, FusionCtx& ctx)
+{
+    ctx.nodeAdd = addNode;
+    ge::GNodePtr antiNode = nullptr;
+    int32_t addChainPort = -1;
+    if (!FindChainInput(*ctx.nodeAdd, kOpTypeAntiQuant, kOpTypeAntiQuant, antiNode, addChainPort)) {
+        OP_LOGW(kFusedOpType, "No AntiQuant input found on Add node");
+        return false;
+    }
+    ctx.addInputIndex = 1 - addChainPort;
+    ctx.nodeAntiquant = antiNode;
+    return true;
+}
+
+// Mul has two inputs: one from the AntiQuant(->Add) chain, the other is a const scale.
+static bool MatchMulPattern(const ge::GNodePtr& mulNode, FusionCtx& ctx)
+{
+    ctx.nodeMul = mulNode;
+    ge::GNodePtr mulChainNode = nullptr;
+    int32_t mulChainPort = -1;
+    if (!FindChainInput(*ctx.nodeMul, kOpTypeAdd, kOpTypeAntiQuant, mulChainNode, mulChainPort)) {
+        OP_LOGW(kFusedOpType, "No AntiQuant/Add chain input found on Mul node");
+        return false;
+    }
+    ctx.mulInputIndex = 1 - mulChainPort;
+    ge::AscendString mulPreType;
+    if (mulChainNode->GetType(mulPreType) != ge::GRAPH_SUCCESS) {
+        return false;
+    }
+    const std::string mulPreTypeStr(mulPreType.GetString());
+    if (mulPreTypeStr == kOpTypeAdd) {
+        return MatchAddPattern(mulChainNode, ctx);
+    }
+    if (mulPreTypeStr == kOpTypeAntiQuant) {
+        ctx.nodeAntiquant = mulChainNode;
+        return true;
+    }
+    return false;
+}
+
 // Match one of three patterns by backtracking from MatMul's weight (x2) input:
 //   x2 is Mul → check Mul's chain input: Add or AntiQuant
 //   x2 is AntiQuant
@@ -531,10 +608,10 @@ static bool MatchPattern(const ge::GNode& matmulNode, FusionCtx& ctx)
         return false;
     }
     ctx.nodeMatmul = std::make_shared<ge::GNode>(matmulNode);
-    auto x2Input = GetInputNode(matmulNode, kWeightPort);
     ctx.nodeAdd = nullptr;
     ctx.nodeMul = nullptr;
     ctx.nodeAntiquant = nullptr;
+    auto x2Input = GetInputNode(matmulNode, kWeightPort);
     if (x2Input == nullptr) {
         return false;
     }
@@ -544,65 +621,7 @@ static bool MatchPattern(const ge::GNode& matmulNode, FusionCtx& ctx)
     }
     const std::string x2TypeStr(x2Type.GetString());
     if (x2TypeStr == kOpTypeMul) {
-        ctx.nodeMul = x2Input;
-        // Mul has two inputs: one from the AntiQuant(->Add) chain, the other is a const scale.
-        ge::GNodePtr mulChainNode = nullptr;
-        int32_t mulChainPort = -1;
-        for (int32_t port = 0; port < kBinaryOpInputNum; port++) {
-            auto inNode = GetInputNode(*ctx.nodeMul, port);
-            if (inNode == nullptr) {
-                continue;
-            }
-            ge::AscendString inType;
-            if (inNode->GetType(inType) != ge::GRAPH_SUCCESS) {
-                continue;
-            }
-            const std::string inTypeStr(inType.GetString());
-            if (inTypeStr == kOpTypeAdd || inTypeStr == kOpTypeAntiQuant) {
-                mulChainNode = inNode;
-                mulChainPort = port;
-                break;
-            }
-        }
-        if (mulChainNode == nullptr) {
-            OP_LOGW(kFusedOpType, "No AntiQuant/Add chain input found on Mul node");
-            return false;
-        }
-        ctx.mulInputIndex = 1 - mulChainPort;
-        ge::AscendString mulPreType;
-        if (mulChainNode->GetType(mulPreType) != ge::GRAPH_SUCCESS) {
-            return false;
-        }
-        const std::string mulPreTypeStr(mulPreType.GetString());
-        if (mulPreTypeStr == kOpTypeAdd) {
-            ctx.nodeAdd = mulChainNode;
-            // Add has two inputs: one from AntiQuant, the other is a const offset.
-            ge::GNodePtr antiNode = nullptr;
-            int32_t addChainPort = -1;
-            for (int32_t port = 0; port < kBinaryOpInputNum; port++) {
-                auto inNode = GetInputNode(*ctx.nodeAdd, port);
-                if (inNode == nullptr) {
-                    continue;
-                }
-                ge::AscendString inType;
-                if (inNode->GetType(inType) != ge::GRAPH_SUCCESS) {
-                    continue;
-                }
-                if (std::string(inType.GetString()) == kOpTypeAntiQuant) {
-                    antiNode = inNode;
-                    addChainPort = port;
-                    break;
-                }
-            }
-            if (antiNode == nullptr) {
-                OP_LOGW(kFusedOpType, "No AntiQuant input found on Add node");
-                return false;
-            }
-            ctx.addInputIndex = 1 - addChainPort;
-            ctx.nodeAntiquant = antiNode;
-        } else if (mulPreTypeStr == kOpTypeAntiQuant) {
-            ctx.nodeAntiquant = mulChainNode;
-        } else {
+        if (!MatchMulPattern(x2Input, ctx)) {
             return false;
         }
     } else if (x2TypeStr == kOpTypeAntiQuant) {
@@ -816,6 +835,78 @@ static bool CollectNodesToRemove(const FusionCtx& ctx, std::vector<ge::GNode>& n
     return true;
 }
 
+static bool GetBinaryOpConstSize(const ge::GNodePtr& node, int32_t inputIndex, const char* opName, const char* sizeName,
+                                 int64_t nDim, int64_t& constN)
+{
+    ge::TensorDesc inputDesc;
+    if (node->GetInputDesc(inputIndex, inputDesc) != ge::GRAPH_SUCCESS) {
+        OP_LOGW(kFusedOpType, "Failed to get input desc of %s", opName);
+        return false;
+    }
+    auto inputShape = inputDesc.GetOriginShape().GetDims();
+    constN = std::accumulate(inputShape.cbegin(), inputShape.cend(), static_cast<int64_t>(1),
+                             std::multiplies<int64_t>());
+    if (constN != 1 && constN != nDim) {
+        OP_LOGW(kFusedOpType, "%s_n only supports 1 or n_dim while %s_n and n_dim are %ld and %ld", sizeName, sizeName,
+                constN, nDim);
+        return false;
+    }
+    return true;
+}
+
+static bool ComputeAntiQuantConstSizes(const FusionCtx& ctx, int64_t& scaleN, int64_t& offsetN)
+{
+    if (ctx.nodeMul != nullptr &&
+        !GetBinaryOpConstSize(ctx.nodeMul, ctx.mulInputIndex, kOpTypeMul, "scale", ctx.nDim, scaleN)) {
+        return false;
+    }
+    if (ctx.nodeAdd != nullptr &&
+        !GetBinaryOpConstSize(ctx.nodeAdd, ctx.addInputIndex, kOpTypeAdd, "offset", ctx.nDim, offsetN)) {
+        return false;
+    }
+    return true;
+}
+
+static bool AllocateAntiQuantBuffers(int64_t scaleN, int64_t offsetN, std::unique_ptr<uint16_t[]>& antiquantScale,
+                                     std::unique_ptr<uint16_t[]>& antiquantOffset)
+{
+    try {
+        // make_unique不会返回空指针，只会返回异常，无需在后面加空指针校验
+        antiquantScale = std::make_unique<uint16_t[]>(scaleN);
+        antiquantOffset = std::make_unique<uint16_t[]>(offsetN);
+    } catch (const std::bad_alloc&) {
+        OP_LOGW(kFusedOpType, "Failed to allocate memory for antiquant_scale/offset");
+        return false;
+    }
+    return true;
+}
+
+static bool ReplaceSubgraph(const ge::fusion::SubgraphBoundary& boundary, const ge::Graph& replacement,
+                            ge::CustomPassContext& passContext)
+{
+    passContext.SetPassName(ge::AscendString(kFusedOpType));
+#if GE_COMPILER_VERSION_NUM >= 90100000
+    // GE 9.1.0+ 运行时存在带 CustomPassContext 的 Replace 强符号（替换时自动执行融合
+    // 检查与上报），优先使用；旧运行时（如 9.0.1 toolkit）无该符号，弱引用解析为空，
+    // 回退到 2 参数版本。
+    using ReplaceWithCtxFn = ge::Status (*)(const ge::fusion::SubgraphBoundary&, const ge::Graph&,
+                                            ge::CustomPassContext&);
+    auto replaceWithCtx = static_cast<ReplaceWithCtxFn>(&ge::fusion::SubgraphRewriter::Replace);
+    if (replaceWithCtx != nullptr) {
+        if (replaceWithCtx(boundary, replacement, passContext) != ge::SUCCESS) {
+            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+            return false;
+        }
+        return true;
+    }
+#endif
+    if (ge::fusion::SubgraphRewriter::Replace(boundary, replacement) != ge::SUCCESS) {
+        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+        return false;
+    }
+    return true;
+}
+
 static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::GNode& matmulNode, bool supportV1,
                                           ge::CustomPassContext& passContext)
 {
@@ -828,45 +919,13 @@ static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::G
 
     int64_t scaleN = 1;
     int64_t offsetN = 1;
-    if (ctx.nodeMul != nullptr) {
-        ge::TensorDesc mulInputDesc;
-        if (ctx.nodeMul->GetInputDesc(ctx.mulInputIndex, mulInputDesc) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get input desc of Mul");
-            return ge::GRAPH_NOT_CHANGED;
-        }
-        auto mulInputShape = mulInputDesc.GetOriginShape().GetDims();
-        scaleN = std::accumulate(mulInputShape.cbegin(), mulInputShape.cend(), static_cast<int64_t>(1),
-                                 std::multiplies<int64_t>());
-        if (scaleN != 1 && scaleN != ctx.nDim) {
-            OP_LOGW(kFusedOpType, "scale_n only supports 1 or n_dim while scale_n and n_dim are %ld and %ld", scaleN,
-                    ctx.nDim);
-            return ge::GRAPH_NOT_CHANGED;
-        }
-    }
-    if (ctx.nodeAdd != nullptr) {
-        ge::TensorDesc addInputDesc;
-        if (ctx.nodeAdd->GetInputDesc(ctx.addInputIndex, addInputDesc) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get input desc of Add");
-            return ge::GRAPH_NOT_CHANGED;
-        }
-        auto addInputShape = addInputDesc.GetOriginShape().GetDims();
-        offsetN = std::accumulate(addInputShape.cbegin(), addInputShape.cend(), static_cast<int64_t>(1),
-                                  std::multiplies<int64_t>());
-        if (offsetN != 1 && offsetN != ctx.nDim) {
-            OP_LOGW(kFusedOpType, "offset_n only supports 1 or n_dim while offset_n and n_dim are %ld and %ld", offsetN,
-                    ctx.nDim);
-            return ge::GRAPH_NOT_CHANGED;
-        }
+    if (!ComputeAntiQuantConstSizes(ctx, scaleN, offsetN)) {
+        return ge::GRAPH_NOT_CHANGED;
     }
 
     std::unique_ptr<uint16_t[]> antiquantScale;
     std::unique_ptr<uint16_t[]> antiquantOffset;
-    try {
-        // make_unique不会返回空指针，只会返回异常，无需在后面加空指针校验
-        antiquantScale = std::make_unique<uint16_t[]>(scaleN);
-        antiquantOffset = std::make_unique<uint16_t[]>(offsetN);
-    } catch (const std::bad_alloc&) {
-        OP_LOGW(kFusedOpType, "Failed to allocate memory for antiquant_scale/offset");
+    if (!AllocateAntiQuantBuffers(scaleN, offsetN, antiquantScale, antiquantOffset)) {
         return ge::GRAPH_NOT_CHANGED;
     }
     if (!CalAntiQuantPara(ctx, antiquantScale.get(), antiquantOffset.get(), scaleN, offsetN)) {
@@ -893,29 +952,9 @@ static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::G
         return ge::GRAPH_NOT_CHANGED;
     }
 
-    passContext.SetPassName(ge::AscendString(kFusedOpType));
-#if GE_COMPILER_VERSION_NUM >= 90100000
-    // GE 9.1.0+ 运行时存在带 CustomPassContext 的 Replace 强符号（替换时自动执行融合
-    // 检查与上报），优先使用；旧运行时（如 9.0.1 toolkit）无该符号，弱引用解析为空，
-    // 回退到 2 参数版本。
-    using ReplaceWithCtxFn = ge::Status (*)(const ge::fusion::SubgraphBoundary&, const ge::Graph&,
-                                            ge::CustomPassContext&);
-    auto replaceWithCtx = static_cast<ReplaceWithCtxFn>(&ge::fusion::SubgraphRewriter::Replace);
-    if (replaceWithCtx != nullptr) {
-        if (replaceWithCtx(*boundary, *replacement, passContext) != ge::SUCCESS) {
-            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
-            return ge::GRAPH_NOT_CHANGED;
-        }
-    } else if (ge::fusion::SubgraphRewriter::Replace(*boundary, *replacement) != ge::SUCCESS) {
-        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+    if (!ReplaceSubgraph(*boundary, *replacement, passContext)) {
         return ge::GRAPH_NOT_CHANGED;
     }
-#else
-    if (ge::fusion::SubgraphRewriter::Replace(*boundary, *replacement) != ge::SUCCESS) {
-        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
-        return ge::GRAPH_NOT_CHANGED;
-    }
-#endif
 
     for (auto& node : nodesToRemove) {
         if (graph->RemoveNode(*node) != ge::GRAPH_SUCCESS) {

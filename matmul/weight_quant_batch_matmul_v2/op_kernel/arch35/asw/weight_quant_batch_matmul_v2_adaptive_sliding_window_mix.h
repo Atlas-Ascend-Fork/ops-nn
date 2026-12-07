@@ -106,6 +106,12 @@ public:
     __aicore__ inline void CopyWeightGm2L1(uint64_t nOffset, uint64_t kOffset);
     __aicore__ inline void GetABToL1QuadrupleBuff(uint64_t mOffset, uint64_t nOffset, uint64_t kOutIdx);
     __aicore__ inline void ProcessSingleBlock(uint64_t mOffset, uint64_t nOffset, uint64_t kInnerIdx);
+    __aicore__ inline void ProcessKInnerOnAic(uint64_t mOffset, uint64_t nOffset, uint64_t kOutIdx, uint64_t kInnerIdx,
+                                              uint64_t kBlockSize, const L0CopyAndCalcParams& l0CopyAndCalcParams,
+                                              const FixL0CToDstParams& fixL0CToDstParams);
+    __aicore__ inline void ProcessKInnerOnAiv(uint64_t mOffset, uint64_t nOffset, uint64_t kInnerIdx);
+    __aicore__ inline void UpdateAicL1BufferIndex();
+    __aicore__ inline void UpdateAivUbBufferFlag(uint64_t kOutIdx, uint64_t totalKBlocks);
     __aicore__ inline void CopyResToGM(uint64_t mOffset, uint64_t nOffset);
     __aicore__ inline void UpdateMmParams(uint64_t mOffset, uint64_t nOffset, L0CopyAndCalcParams& l0CopyAndCalcParams,
                                           FixL0CToDstParams& fixL0CToDstParams);
@@ -621,6 +627,63 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_
     SetFlag<HardEvent::MTE2_V>(eventIdBiasMte2ToV_);
 }
 
+template <typename biasType, bool useUb4Buff>
+__aicore__ inline void PrepareBiasColumn(uint16_t nIdx, uint16_t floatStride, uint16_t b16Stride, uint16_t stride,
+                                         __local_mem__ biasType* biasUbAddr,
+                                         MicroAPI::RegTensor<float>& biasFloatRegTensor,
+                                         MicroAPI::RegTensor<biasType>& biasRegTensor, MicroAPI::MaskReg castMask)
+{
+    static constexpr MicroAPI::CastTrait castTrait = {MicroAPI::RegLayout::ZERO, MicroAPI::SatMode::NO_SAT,
+                                                      MicroAPI::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
+    MicroAPI::AddrReg biasReg;
+    if constexpr (useUb4Buff) {
+        if constexpr (IsSameType<biasType, float>::value) {
+            biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, floatStride);
+        } else {
+            biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, b16Stride);
+        }
+    } else {
+        biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, stride);
+    }
+    if constexpr (IsSameType<biasType, float>::value) {
+        MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_NORM>(biasFloatRegTensor, biasUbAddr, biasReg);
+    } else {
+        MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_US_B16>(biasRegTensor, biasUbAddr, biasReg);
+        MicroAPI::Cast<float, biasType, castTrait>(biasFloatRegTensor, biasRegTensor, castMask);
+    }
+}
+
+template <typename biasType>
+__aicore__ inline void LoadBiasZeroDim(MicroAPI::RegTensor<float>& biasFloatRegTensor,
+                                       MicroAPI::RegTensor<biasType>& biasRegTensor, __local_mem__ biasType* biasUbAddr,
+                                       MicroAPI::MaskReg castMask)
+{
+    static constexpr MicroAPI::CastTrait castTrait = {MicroAPI::RegLayout::ZERO, MicroAPI::SatMode::NO_SAT,
+                                                      MicroAPI::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
+    if constexpr (IsSameType<biasType, float>::value) {
+        MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_NORM>(biasFloatRegTensor, biasUbAddr);
+    } else {
+        MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_US_B16>(biasRegTensor, biasUbAddr);
+        MicroAPI::Cast<float, biasType, castTrait>(biasFloatRegTensor, biasRegTensor, castMask);
+    }
+}
+
+template <typename yType, bool hasBias>
+__aicore__ inline void AddBiasCastStore(MicroAPI::RegTensor<float>& accRegTensor,
+                                        MicroAPI::RegTensor<float>& biasFloatRegTensor,
+                                        MicroAPI::RegTensor<yType>& castRegTensor, MicroAPI::MaskReg castMask,
+                                        MicroAPI::MaskReg datacopyToUbMask, __local_mem__ yType* destUbAddr,
+                                        MicroAPI::AddrReg castReg)
+{
+    static constexpr MicroAPI::CastTrait castTrait = {MicroAPI::RegLayout::ZERO, MicroAPI::SatMode::NO_SAT,
+                                                      MicroAPI::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
+    if constexpr (hasBias) {
+        MicroAPI::Add(accRegTensor, biasFloatRegTensor, accRegTensor, castMask);
+    }
+    MicroAPI::Cast<yType, float, castTrait>(castRegTensor, accRegTensor, castMask);
+    MicroAPI::DataCopy<yType, MicroAPI::StoreDist::DIST_PACK_B32>(destUbAddr, castRegTensor, castReg, datacopyToUbMask);
+}
+
 template <typename yType, typename biasType, bool hasBias, bool useUb4Buff>
 __aicore__ inline void CastToYType(const ScaleAccParam<yType, biasType>& param)
 {
@@ -642,95 +705,46 @@ __aicore__ inline void CastToYType(const ScaleAccParam<yType, biasType>& param)
     __local_mem__ yType* destUbAddr = param.castDestAddr;
     __local_mem__ float* accUbAddr = param.accAddr;
 
-    static constexpr MicroAPI::CastTrait castTrait = {MicroAPI::RegLayout::ZERO, MicroAPI::SatMode::NO_SAT,
-                                                      MicroAPI::MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
-
     if (param.mCount == 1) {
         for (uint16_t nIdx = 0; nIdx < param.nCount; nIdx++) {
             if constexpr (hasBias) {
-                MicroAPI::AddrReg biasReg;
-                if constexpr (useUb4Buff) {
-                    if constexpr (IsSameType<biasType, float>::value) {
-                        biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, floatStride);
-                    } else {
-                        biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, b16Stride);
-                    }
-                } else {
-                    biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, stride);
-                }
-                if constexpr (IsSameType<biasType, float>::value) {
-                    MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_NORM>(biasFloatRegTensor, biasUbAddr,
-                                                                                biasReg);
-                } else {
-                    MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_US_B16>(biasRegTensor, biasUbAddr, biasReg);
-                    MicroAPI::Cast<float, biasType, castTrait>(biasFloatRegTensor, biasRegTensor, castMask);
-                }
+                PrepareBiasColumn<biasType, useUb4Buff>(nIdx, floatStride, b16Stride, stride, biasUbAddr,
+                                                        biasFloatRegTensor, biasRegTensor, castMask);
             }
             MicroAPI::AddrReg accReg = MicroAPI::CreateAddrReg<float>(nIdx, floatStride);
             MicroAPI::DataCopy<float, MicroAPI::LoadDist::DIST_NORM>(accRegTensor, accUbAddr, accReg);
-            if constexpr (hasBias) {
-                MicroAPI::Add(accRegTensor, biasFloatRegTensor, accRegTensor, castMask);
-            }
-            MicroAPI::Cast<yType, float, castTrait>(castRegTensor, accRegTensor, castMask);
             MicroAPI::AddrReg castReg = MicroAPI::CreateAddrReg<yType>(nIdx, stride);
-            MicroAPI::DataCopy<yType, MicroAPI::StoreDist::DIST_PACK_B32>(destUbAddr, castRegTensor, castReg,
-                                                                          datacopyToUbMask);
+            AddBiasCastStore<yType, hasBias>(accRegTensor, biasFloatRegTensor, castRegTensor, castMask,
+                                             datacopyToUbMask, destUbAddr, castReg);
         }
     }
 
     if (param.nCount == 1) {
         if constexpr (hasBias) {
-            if constexpr (IsSameType<biasType, float>::value) {
-                MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_NORM>(biasFloatRegTensor, biasUbAddr);
-            } else {
-                MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_US_B16>(biasRegTensor, biasUbAddr);
-                MicroAPI::Cast<float, biasType, castTrait>(biasFloatRegTensor, biasRegTensor, castMask);
-            }
+            LoadBiasZeroDim<biasType>(biasFloatRegTensor, biasRegTensor, biasUbAddr, castMask);
         }
         for (uint16_t mIdx = 0; mIdx < param.mCount; mIdx++) {
             MicroAPI::AddrReg accReg = MicroAPI::CreateAddrReg<float>(mIdx, floatStride);
             MicroAPI::DataCopy<float, MicroAPI::LoadDist::DIST_NORM>(accRegTensor, accUbAddr, accReg);
-            if constexpr (hasBias) {
-                MicroAPI::Add(accRegTensor, biasFloatRegTensor, accRegTensor, castMask);
-            }
-            MicroAPI::Cast<yType, float, castTrait>(castRegTensor, accRegTensor, castMask);
             MicroAPI::AddrReg castReg = MicroAPI::CreateAddrReg<yType>(mIdx, stride);
-            MicroAPI::DataCopy<yType, MicroAPI::StoreDist::DIST_PACK_B32>(destUbAddr, castRegTensor, castReg,
-                                                                          datacopyToUbMask);
+            AddBiasCastStore<yType, hasBias>(accRegTensor, biasFloatRegTensor, castRegTensor, castMask,
+                                             datacopyToUbMask, destUbAddr, castReg);
         }
         return;
     }
 
     for (uint16_t nIdx = 0; nIdx < param.nCount; nIdx++) {
         if constexpr (hasBias) {
-            MicroAPI::AddrReg biasReg;
-            if constexpr (useUb4Buff) {
-                if constexpr (IsSameType<biasType, float>::value) {
-                    biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, floatStride);
-                } else {
-                    biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, b16Stride);
-                }
-            } else {
-                biasReg = MicroAPI::CreateAddrReg<biasType>(nIdx, stride);
-            }
-            if constexpr (IsSameType<biasType, float>::value) {
-                MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_NORM>(biasFloatRegTensor, biasUbAddr, biasReg);
-            } else {
-                MicroAPI::DataCopy<biasType, MicroAPI::LoadDist::DIST_US_B16>(biasRegTensor, biasUbAddr, biasReg);
-                MicroAPI::Cast<float, biasType, castTrait>(biasFloatRegTensor, biasRegTensor, castMask);
-            }
+            PrepareBiasColumn<biasType, useUb4Buff>(nIdx, floatStride, b16Stride, stride, biasUbAddr,
+                                                    biasFloatRegTensor, biasRegTensor, castMask);
         }
         for (uint16_t mIdx = 0; mIdx < param.mCount; mIdx++) {
             MicroAPI::AddrReg accReg = MicroAPI::CreateAddrReg<float>(nIdx, floatStride, mIdx,
                                                                       param.nCount * floatStride);
             MicroAPI::DataCopy<float, MicroAPI::LoadDist::DIST_NORM>(accRegTensor, accUbAddr, accReg);
-            if constexpr (hasBias) {
-                MicroAPI::Add(accRegTensor, biasFloatRegTensor, accRegTensor, castMask);
-            }
-            MicroAPI::Cast<yType, float, castTrait>(castRegTensor, accRegTensor, castMask);
             MicroAPI::AddrReg castReg = MicroAPI::CreateAddrReg<yType>(nIdx, stride, mIdx, param.nCount * stride);
-            MicroAPI::DataCopy<yType, MicroAPI::StoreDist::DIST_PACK_B32>(destUbAddr, castRegTensor, castReg,
-                                                                          datacopyToUbMask);
+            AddBiasCastStore<yType, hasBias>(accRegTensor, biasFloatRegTensor, castRegTensor, castMask,
+                                             datacopyToUbMask, destUbAddr, castReg);
         }
     }
 }
@@ -775,6 +789,73 @@ __aicore__ inline void WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_
 }
 
 LOCAL_TEMPLATE_CLASS_PARAMS_ASW_MIX
+__aicore__ inline void WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::ProcessKInnerOnAic(
+    uint64_t mOffset, uint64_t nOffset, uint64_t kOutIdx, uint64_t kInnerIdx, uint64_t kBlockSize,
+    const L0CopyAndCalcParams& l0CopyAndCalcParams, const FixL0CToDstParams& fixL0CToDstParams)
+{
+    // FixPipe交替写入UB的多块buffer，开头不用等Vector同步
+    if (kIterateIdx_ > PIPE_V_TO_FIX_SYNC_START) {
+        WaitForVector();
+    }
+
+    if constexpr (useL14Buff) {
+        IterateMatmulForQuadrupleBuff(kInnerIdx, l0CopyAndCalcParams, fixL0CToDstParams);
+    } else {
+        IterateMatmul(mOffset, nOffset, kOutIdx, kInnerIdx, kBlockSize);
+    }
+    NotifyVector();
+}
+
+LOCAL_TEMPLATE_CLASS_PARAMS_ASW_MIX
+__aicore__ inline void WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::ProcessKInnerOnAiv(
+    uint64_t mOffset, uint64_t nOffset, uint64_t kInnerIdx)
+{
+    WaitForCube();
+    ProcessSingleBlock(mOffset, nOffset, kInnerIdx);
+
+    // FixPipe交替写入UB的多块buffer，最后baseK不需要设置核间同步标记防止不匹配
+    if (kIterateIdx_ < pipeVToFixSyncCount_) {
+        NotifyCube();
+    }
+}
+
+LOCAL_TEMPLATE_CLASS_PARAMS_ASW_MIX
+__aicore__ inline void
+WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::UpdateAicL1BufferIndex()
+{
+    // L1 2 or 4 buffer切换
+    SetFlag<HardEvent::MTE1_MTE2>(eventIdsMte1ToMte2_[curL1BufIdx_]);
+    curL1BufIdx_ = (curL1BufIdx_ + 1) & L1_BUFFER_MASK;
+    if constexpr (useL14Buff) {
+        // L0AB double buffer 切换
+        SetFlag<HardEvent::M_MTE1>(eventIdsMToMte1_[l0BufIdx_]);
+        l0BufIdx_ ^= 1;
+    }
+}
+
+LOCAL_TEMPLATE_CLASS_PARAMS_ASW_MIX
+__aicore__ inline void WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::UpdateAivUbBufferFlag(
+    uint64_t kOutIdx, uint64_t totalKBlocks)
+{
+    // 一次 K 方向计算结束，ping pong 切换
+    if constexpr (useUb4Buff) {
+        dbFlag_ = dbFlag_ ^ 1;
+        if (dbFlag_ == IDX_0 || kOutIdx == totalKBlocks - 1) {
+            scaleDbFlag_ == IDX_0 ? SetFlag<HardEvent::V_MTE2>(eventIdUbPingVToMte2_) :
+                                    SetFlag<HardEvent::V_MTE2>(eventIdUbPongVToMte2_);
+            scaleDbFlag_ = scaleDbFlag_ ^ 1;
+        }
+        if (kOutIdx == totalKBlocks - 1) {
+            dbFlag_ = IDX_0;
+        }
+    } else {
+        scaleDbFlag_ == IDX_0 ? SetFlag<HardEvent::V_MTE2>(eventIdUbPingVToMte2_) :
+                                SetFlag<HardEvent::V_MTE2>(eventIdUbPongVToMte2_);
+        scaleDbFlag_ = scaleDbFlag_ ^ 1;
+    }
+}
+
+LOCAL_TEMPLATE_CLASS_PARAMS_ASW_MIX
 __aicore__ inline void
 WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::ProcessBaseBlockCompute(uint64_t mOffset,
                                                                                                   uint64_t nOffset,
@@ -810,58 +891,21 @@ WeightQuantBatchMatmulV2ASWMixKernel<LOCAL_TEMPLATE_FUNC_PARAMS_ASW_MIX>::Proces
         uint64_t kInnerBlockCount = CeilDiv<uint64_t>(curKL1Size_, tiling_->matmulTiling.baseK);
         for (uint64_t kInnerIdx = 0; kInnerIdx < kInnerBlockCount; kInnerIdx++) {
             if ASCEND_IS_AIC {
-                // FixPipe交替写入UB的多块buffer，开头不用等Vector同步
-                if (kIterateIdx_ > PIPE_V_TO_FIX_SYNC_START) {
-                    WaitForVector();
-                }
-
-                if constexpr (useL14Buff) {
-                    IterateMatmulForQuadrupleBuff(kInnerIdx, l0CopyAndCalcParams, fixL0CToDstParams);
-                } else {
-                    IterateMatmul(mOffset, nOffset, kOutIdx, kInnerIdx, kBlockSize);
-                }
-                NotifyVector();
+                ProcessKInnerOnAic(mOffset, nOffset, kOutIdx, kInnerIdx, kBlockSize, l0CopyAndCalcParams,
+                                   fixL0CToDstParams);
             }
             if ASCEND_IS_AIV {
-                WaitForCube();
-                ProcessSingleBlock(mOffset, nOffset, kInnerIdx);
-
-                // FixPipe交替写入UB的多块buffer，最后baseK不需要设置核间同步标记防止不匹配
-                if (kIterateIdx_ < pipeVToFixSyncCount_) {
-                    NotifyCube();
-                }
+                ProcessKInnerOnAiv(mOffset, nOffset, kInnerIdx);
             }
             kIterateIdx_++;
         }
 
         if ASCEND_IS_AIC {
-            // L1 2 or 4 buffer切换
-            SetFlag<HardEvent::MTE1_MTE2>(eventIdsMte1ToMte2_[curL1BufIdx_]);
-            curL1BufIdx_ = (curL1BufIdx_ + 1) & L1_BUFFER_MASK;
-            if constexpr (useL14Buff) {
-                // L0AB double buffer 切换
-                SetFlag<HardEvent::M_MTE1>(eventIdsMToMte1_[l0BufIdx_]);
-                l0BufIdx_ ^= 1;
-            }
+            UpdateAicL1BufferIndex();
         }
 
         if ASCEND_IS_AIV {
-            // 一次 K 方向计算结束，ping pong 切换
-            if constexpr (useUb4Buff) {
-                dbFlag_ = dbFlag_ ^ 1;
-                if (dbFlag_ == IDX_0 || kOutIdx == totalKBlocks - 1) {
-                    scaleDbFlag_ == IDX_0 ? SetFlag<HardEvent::V_MTE2>(eventIdUbPingVToMte2_) :
-                                            SetFlag<HardEvent::V_MTE2>(eventIdUbPongVToMte2_);
-                    scaleDbFlag_ = scaleDbFlag_ ^ 1;
-                }
-                if (kOutIdx == totalKBlocks - 1) {
-                    dbFlag_ = IDX_0;
-                }
-            } else {
-                scaleDbFlag_ == IDX_0 ? SetFlag<HardEvent::V_MTE2>(eventIdUbPingVToMte2_) :
-                                        SetFlag<HardEvent::V_MTE2>(eventIdUbPongVToMte2_);
-                scaleDbFlag_ = scaleDbFlag_ ^ 1;
-            }
+            UpdateAivUbBufferFlag(kOutIdx, totalKBlocks);
         }
     }
     curL1BufIdx_ = 0; // 下一轮计算需要从第0个buff开始，保证尾块场景无问题
