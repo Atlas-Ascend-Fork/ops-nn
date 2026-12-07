@@ -102,6 +102,17 @@ class DynamicMxQuantGoldenTest(unittest.TestCase):
         scale, _ = GOLDEN._mx_quantize(x, scale_alg=2, dst_type_max=3.0)
         np.testing.assert_array_equal(scale.view(np.uint8), [[[127, 0]]])
 
+    def test_fp16_fp4_floor_keeps_negative_tiny_value_until_rounding(self):
+        x = np.zeros((1, 32), dtype=np.float16)
+        x[0, :2] = [-(2**-14), 8192]
+        for alg in (0, 2):
+            with self.subTest(scale_alg=alg):
+                scale, y = GOLDEN._mx_quantize(
+                    x, mx_ele_dtype="float4_e2m1", round_mode="floor", scale_alg=alg
+                )
+                np.testing.assert_array_equal(scale.view(np.uint8), [[[138, 0]]])
+                self.assertEqual(float(y[0, 0]), -0.5)
+
     def test_nvfp4_zero_and_padding_with_lower_bound(self):
         for dtype in (np.float16, bfloat16):
             for k in (2, 16, 18, 32, 48, 66, 65538):

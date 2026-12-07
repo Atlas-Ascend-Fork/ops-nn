@@ -20,6 +20,10 @@ __golden__ = {
 }
 
 
+__input__ = {
+    "kernel": {"dynamic_dual_level_mx_quant": "dynamic_dual_level_mx_quant_input"}
+}
+
 DATA_TYPE_INT_TO_STR = {
     0: "float32",
     1: "float16",
@@ -425,6 +429,20 @@ def _mx_quantize(
     return scale_array, ele_array
 
 
+class _OriginalDtypeArray(np.ndarray):
+    """Keep the DUT input dtype when TTK promotes the golden input to FP32."""
+
+    def __array_finalize__(self, source):
+        self.original_dtype = getattr(source, "original_dtype", None)
+
+
+def dynamic_dual_level_mx_quant_input(x, smooth_scale, **kwargs):
+    """Attach the input dtype before TTK's mixed-precision golden promotion."""
+    tagged = np.asarray(x).view(_OriginalDtypeArray)
+    tagged.original_dtype = tagged.dtype
+    return tagged, smooth_scale
+
+
 def _dual_level_level0(x, smooth_scale, level0_block_size):
     x_dtype = x.dtype
     if smooth_scale is not None:
@@ -500,7 +518,14 @@ def dynamic_dual_level_mx_quant_golden(
     if int(level1_block_size) != 32:
         raise ValueError("level1_block_size only supports 32")
 
+    # Mixed comparison promotes x to FP32. Restore the dtype that the kernel
+    # uses when writing its level0 temporary before running level1 quantization.
+    original_dtype = getattr(x, "original_dtype", None)
     x = np.asarray(x)
+    if original_dtype is not None:
+        x = x.astype(original_dtype, copy=False)
+        if smooth_scale is not None:
+            smooth_scale = np.asarray(smooth_scale).astype(original_dtype, copy=False)
     temp, level0_scale = _dual_level_level0(x, smooth_scale, int(level0_block_size))
     level1_scale, y = _mx_quantize(
         temp,

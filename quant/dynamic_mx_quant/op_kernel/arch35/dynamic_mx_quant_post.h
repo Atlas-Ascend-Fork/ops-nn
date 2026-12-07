@@ -93,6 +93,9 @@ __aicore__ inline void DynamicMxQuantPost::Init(GM_ADDR mxScale, GM_ADDR workspa
 {
     SyncAll();
     blockIdx_ = GetBlockIdx();
+    // CopyIn 用 NDDMA DataCopy（COPY_WITH_DIM_2）读回各核写入的 workspace，
+    // 平台规范要求首次 NDDMA DataCopy 前完成 Dci 配置，否则直通搬运路径未定义
+    AscendC::NdDmaDci();
     if (blockIdx_ > 0) {
         return;
     }

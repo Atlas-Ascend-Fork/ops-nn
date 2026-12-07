@@ -261,7 +261,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisFP8<T, U, isTail>::ComputeOCP(in
         Reg::RegTensor<uint16_t> reversedShareExp;
         Reg::RegTensor<uint16_t> specialExp;
         Reg::RegTensor<uint16_t> bias;
-        Reg::RegTensor<uint16_t> zero;
         Reg::RegTensor<uint16_t> nan;
         Reg::RegTensor<uint16_t> y0;
         Reg::RegTensor<uint16_t> y1;
@@ -284,7 +283,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisFP8<T, U, isTail>::ComputeOCP(in
         Reg::MaskReg p0;
         Reg::MaskReg p1;
         Reg::MaskReg infMask;
-        Reg::MaskReg zeroMask;
         Reg::MaskReg invalidDataMask;
         Reg::MaskReg specialDataMask;
 
@@ -302,7 +300,6 @@ __aicore__ inline void DynamicMxQuantNotTailAxisFP8<T, U, isTail>::ComputeOCP(in
         Reg::Duplicate(fp8MaxExp, FP8_BF16_MAX_EXP);
         Reg::Duplicate(fp8Nan, FP8_DEFAULT_MAX_EXP);
         Reg::Duplicate(bias, BF16_EXP_BIAS);
-        Reg::Duplicate(zero, 0);
         Reg::Duplicate(nan, BF16_NAN_CUSTOM);
         Reg::Duplicate(specialExp, BF16_SPECIAL_EXP_THRESHOLD);
         Reg::Duplicate(invalidMaskU16, FP16_INVALID);
@@ -343,11 +340,10 @@ __aicore__ inline void DynamicMxQuantNotTailAxisFP8<T, U, isTail>::ComputeOCP(in
             Reg::StoreUnAlign(mxScaleAddr, mxScale, u1, vfNum16);
             Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
             // 求1/scale
-            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMax, zero, p0);
             Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMax, bias, p0);
+            // E8M0 code 0 is 2^-127, so a zero shared exponent still needs its 2^127 reciprocal.
             Reg::Sub(reversedShareExp, bias, expMax, p0);
             Reg::Select<uint16_t>(reversedShareExp, reversedShareExp, nan, infMask);
-            Reg::Select<uint16_t>(reversedShareExp, reversedShareExp, zero, zeroMask);
             Reg::Select<uint16_t>(reversedShareExp, specialExp, reversedShareExp, specialDataMask);
 
             // 求data value
@@ -420,12 +416,10 @@ __aicore__ inline void DynamicMxQuantNotTailAxisFP8<T, U, isTail>::ComputeOCP(in
             Reg::StoreUnAlign(mxScaleAddr, mxScale, u1, tailVfLen);
             Reg::StoreUnAlignPost(mxScaleAddr, u1, 0);
             // 求1/scale
-            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, expMax, zero, p1);
             Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, expMax, bias, p1);
             Reg::Sub(reversedShareExp, bias, expMax, p1);
             Reg::Select<uint16_t>(reversedShareExp, specialExp, reversedShareExp, specialDataMask);
             Reg::Select<uint16_t>(reversedShareExp, reversedShareExp, nan, infMask);
-            Reg::Select<uint16_t>(reversedShareExp, reversedShareExp, zero, zeroMask);
             if constexpr (isTail) {
                 Reg::Duplicate(reversedShareExp, reversedShareExp, p1);
             }

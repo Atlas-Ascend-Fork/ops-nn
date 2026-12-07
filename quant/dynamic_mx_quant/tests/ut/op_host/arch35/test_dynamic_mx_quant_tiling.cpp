@@ -61,7 +61,7 @@ static void ExecuteTestCase(ge::DataType inDtype, ge::DataType outDtype, gert::S
                             ge::graphStatus status = ge::GRAPH_SUCCESS, int64_t scaleAlg = 0,
                             const string& roundMode = "rint", float maxLowBound = 0.0f, float dstTypeMax = 0.0f,
                             ge::Format inputFormat = ge::FORMAT_ND, int64_t expectedCalcMode = -1,
-                            bool expectOptimized = false)
+                            bool expectOptimized = false, int64_t expectedScheduleMode = -1)
 {
     string compile_info_string = R"({
          "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -143,6 +143,9 @@ static void ExecuteTestCase(ge::DataType inDtype, ge::DataType outDtype, gert::S
     ASSERT_EQ(tiling_func(tiling_context), status);
     if (status == ge::GRAPH_FAILED) {
         return;
+    }
+    if (expectedScheduleMode >= 0) {
+        EXPECT_EQ(tiling_context->GetScheduleMode(), static_cast<uint32_t>(expectedScheduleMode));
     }
     // todo check tiling result
     auto tiling_key = tiling_context->GetTilingKey();
@@ -305,6 +308,80 @@ TEST_F(DynamicMxQuantTiling, DynamicMxQuant_tiling_ascendc_bfloat16_fp4e1m2_tail
     string expectTilingData = "33 253952 4 32 64 64 64 1 33554432 32 2 32 524288 524288 1480 0 0 0";
 
     ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT4_E1M2, shape, scaleShape, axis, blockSize, expectTilingData);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_nontail_even_blocks_sets_schedule_mode)
+{
+    // 非尾轴 + 偶数块：isOddScale 恒为 ODD（scale post + SyncAll），
+    // 必须设置 batch schedule mode，否则多流场景 SyncAll 可能因核未同时启动而永等
+    gert::StorageShape shape = {{128, 4}, {128, 4}};
+    gert::StorageShape scaleShape = {{1, 4, 2}, {1, 4, 2}};
+    int64_t axis = 0;
+    int64_t blockSize = 64;
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, axis, blockSize, "", ge::GRAPH_SUCCESS, 0,
+                    "rint", 0.0f, 0.0f, ge::FORMAT_ND, 0, false, 1);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_reject_empty_dim0)
+{
+    // 空/零长度维须在 CheckShape 显式拒绝，否则 BaseCalc 把 blockSize 收缩为 0，
+    // DoTiling 以 0 作除数或产生 BlockDim=0（实机 OPTILING_FAILURE 不受控）
+    gert::StorageShape shape = {{0, 128}, {0, 128}};
+    gert::StorageShape scaleShape = {{0, 2, 2}, {0, 2, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, -1, 32, "", ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_reject_empty_tail_dim)
+{
+    gert::StorageShape shape = {{128, 0}, {128, 0}};
+    gert::StorageShape scaleShape = {{128, 0, 2}, {128, 0, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, -1, 32, "", ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_reject_inf_max_low_bound)
+{
+    // max_low_bound=+Inf 此前仅在 scale_alg=3 检查有限性；alg=1 放行后 kernel 内
+    // Maxs(amax, Inf) 把全部 scale 推成 Inf 驱动，y 输出 0% 正确（实机复现）
+    gert::StorageShape shape = {{128, 512}, {128, 512}};
+    gert::StorageShape scaleShape = {{128, 8, 2}, {128, 8, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, -1, 32, "", ge::GRAPH_FAILED, 1, "rint",
+                    std::numeric_limits<float>::infinity(), 0.0f);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_reject_dst_type_max_without_alg2)
+{
+    // 非 0 的 dst_type_max 仅在 scale_alg=2 有语义；alg=0 静默接受会留下无意义的 invDstTypeMax
+    gert::StorageShape shape = {{128, 512}, {128, 512}};
+    gert::StorageShape scaleShape = {{128, 8, 2}, {128, 8, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, -1, 32, "", ge::GRAPH_FAILED, 0, "rint",
+                    0.0f, 7.0f);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_accept_alg2_dst_type_max)
+{
+    // 合法的 scale_alg=2 + E2M1 + blocksize=32 + dst_type_max∈[6,12] 不受新校验影响
+    gert::StorageShape shape = {{128, 512}, {128, 512}};
+    gert::StorageShape scaleShape = {{128, 8, 2}, {128, 8, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT4_E2M1, shape, scaleShape, -1, 32,
+                    "97 253952 4 32 64 64 64 1 128 512 2 512 2 2 1480 0 0 0", ge::GRAPH_SUCCESS, 2, "rint", 0.0f, 6.0f);
+}
+
+TEST_F(DynamicMxQuantTiling, DynamicMxQuant_nontail_smallpost_clamps_rows_per_task)
+{
+    // postAxisSize=1 时单任务行数 = blockNumPerTask * blockSize 会越过 65535（uint16 nBurst 上限），
+    // 须收缩 blockNumPerTask 并重算 totalTaskNum（SEC-1.1 钳制分支）
+    gert::StorageShape shape = {{4194304, 1}, {4194304, 1}};
+    gert::StorageShape scaleShape = {{65536, 1, 2}, {65536, 1, 2}};
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, 0, 32,
+                    "64 64 32 0 32 292 4194304 1 128 131072 1 65536 0 65536 5 131072 10 13108 0 0 1 0 0 0 0 0 0 0 0 0",
+                    ge::GRAPH_SUCCESS, 0, "rint", 0.0f, 0.0f, ge::FORMAT_ND, -1, true);
 }
 
 TEST_F(DynamicMxQuantTiling, DynamicMxQuant_tiling_ascendc_float16_fp4e2m1_tail_axis)

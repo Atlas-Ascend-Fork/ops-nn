@@ -55,7 +55,7 @@ static string to_string(void* buf, size_t size)
 static void ExecuteTestCase(ge::DataType inDtype, ge::DataType outDtype, gert::StorageShape shape,
                             gert::StorageShape scaleShape, float minScale, string roundMode, int64_t rowBlockSize,
                             int64_t colBlockSize, float dstTypeMax, string expectTilingData,
-                            ge::graphStatus status = ge::GRAPH_SUCCESS)
+                            ge::graphStatus status = ge::GRAPH_SUCCESS, bool checkTilingData = true)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -142,7 +142,9 @@ static void ExecuteTestCase(ge::DataType inDtype, ge::DataType outDtype, gert::S
     auto tiling_data_result = to_string<int64_t>(
         raw_tiling_data->GetData(),
         raw_tiling_data->GetDataSize() - (optiling::MAX_CORE_COUNT * 3 - 74) * sizeof(int64_t));
-    EXPECT_EQ(tiling_data_result, expectTilingData);
+    if (checkTilingData) {
+        EXPECT_EQ(tiling_data_result, expectTilingData);
+    }
 }
 
 static void ExecuteTestCaseA2(ge::DataType inDtype, ge::DataType outDtype, gert::StorageShape shape,
@@ -1111,6 +1113,38 @@ TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_float32_hifloat
 
     ExecuteTestCase(ge::DT_FLOAT, ge::DT_HIFLOAT8, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
                     dstTypeMax, expectTilingData);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_reject_empty_x)
+{
+    // 空 x（shapeSize==0）须在 tiling 前置校验拒绝，避免 AutoTiling 以 0 规格切核不受控失败
+    gert::StorageShape shape = {{0, 256}, {0, 256}};
+    gert::StorageShape scaleShape = {{1, 2}, {1, 2}};
+    float minScale = 0.0;
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E5M2, shape, scaleShape, minScale, roundMode, rowBlockSize,
+                    colBlockSize, dstTypeMax, "", ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_float16_int8_alltiling_fallback)
+{
+    // 行/列块循环无完美整除切分（rowBlockLoopNum=5, colBlockLoopNum=13），AutoTiling 走
+    // allTiling 收集 + 排序兜底路径，而非整除提前返回；此处只验证流程与结果合法性，
+    // 不逐字段比对 tiling 串（排序选择的组合值非人工可维护）
+    gert::StorageShape shape = {{5, 832}, {5, 832}};
+    gert::StorageShape scaleShape = {{5, 13}, {5, 13}};
+    float minScale = 0.0;
+    string roundMode = "rint";
+    int64_t rowBlockSize = 1;
+    int64_t colBlockSize = 64;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_INT8, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                    dstTypeMax, "", ge::GRAPH_SUCCESS, false);
 }
 
 // namespace error_message

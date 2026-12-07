@@ -389,16 +389,13 @@ def dynamic_block_mx_quant_golden(
         else:
             raise ValueError(f"mx element dtype [{mx_ele_dtype}] is not recognized.")
         bfloat16_type = numpy_bfloat16()
-        bf16_array = fp_array.astype(bfloat16_type)
-        binary_ints = numpy.array(bf16_array.view(numpy.uint16))
-        exponent_mask = numpy.uint16(0x7F80)  # 二进制：0111111110000000
-        # 提取指数部分并转换为uint16
-        exponents = (binary_ints & exponent_mask) >> 7
-        condition = exponents == 0
         ret = fp_array / (2**share_exp)
         if fp_array.dtype.name == "bfloat16":
             ret = ret.astype(bfloat16_type)
-        ret = numpy.where(condition, numpy.where(numpy.signbit(ret), -0.0, 0.0), ret)
+        # E8M0 scale 0 still represents 2**-127; only actual zero input stays zero.
+        ret = numpy.where(
+            fp_array == 0, numpy.where(numpy.signbit(ret), -0.0, 0.0), ret
+        )
         private_exp = numpy.floor(
             numpy.log2(numpy.abs(ret.astype(numpy.float32)) + (ret == 0))
         ).astype(fp_array.dtype, copy=False)
@@ -434,7 +431,7 @@ def dynamic_block_mx_quant_golden(
         ):  # tie away from zero(c language round).
             sign = numpy.signbit(fp_array)
             rounded_abs = numpy.floor(
-                numpy.abs(fp_array) + numpy.array([0.5], dtype=fp_array.dtype)
+                numpy.abs(fp_array).astype(numpy.float32) + numpy.float32(0.5)
             )
             fp_array = numpy.where(sign, -rounded_abs, rounded_abs)
         elif round_mode == "floor":  # round to minus infinity(c language floor)

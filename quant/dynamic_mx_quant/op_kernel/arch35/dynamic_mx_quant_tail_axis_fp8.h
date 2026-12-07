@@ -637,15 +637,12 @@ __aicore__ inline void DynamicMxQuantTailAxisFP8<T, U, SCALE_ALG>::ComputeScaleO
         Reg::Duplicate(scaleBias, BF16_EXP_BIAS);
         Reg::RegTensor<uint16_t> fp8NanU16;
         Reg::Duplicate(fp8NanU16, FP8_DEFAULT_MAX_EXP);
-        Reg::RegTensor<uint16_t> zeroU16;
-        Reg::Duplicate(zeroU16, 0);
         Reg::RegTensor<uint16_t> nanU16;
         Reg::Duplicate(nanU16, BF16_NAN_CUSTOM);
         Reg::RegTensor<uint16_t> specialExpU16;
         Reg::Duplicate(specialExpU16, BF16_SPECIAL_EXP_THRESHOLD);
 
         Reg::MaskReg cmpResult;
-        Reg::MaskReg zeroMask;
         Reg::MaskReg cmpResultSub;
         Reg::MaskReg preMaskScale;
         Reg::MaskReg invalidDataMask;
@@ -667,12 +664,10 @@ __aicore__ inline void DynamicMxQuantTailAxisFP8<T, U, SCALE_ALG>::ComputeScaleO
                 mxScaleLocalAddr, scaleValue, VF_LEN_32,
                 preMaskScale); // 128 个scale，占用 128 * 1 Btyes = VF_LEN_32 * sizeof(uint16_t)
 
-            Reg::Compare<uint16_t, CMPMODE::NE>(zeroMask, sharedExp, zeroU16, preMaskScale);
-
             Reg::Compare<uint16_t, CMPMODE::EQ>(specialDataMask, sharedExp, scaleBias, preMaskScale);
+            // E8M0 code 0 is 2^-127, so a zero shared exponent still needs its 2^127 reciprocal.
             Reg::Sub(halfScale, scaleBias, sharedExp, preMaskScale);
             Reg::Select<uint16_t>(halfScale, halfScale, nanU16, cmpResult);
-            Reg::Select<uint16_t>(halfScale, halfScale, zeroU16, zeroMask);
             Reg::Select<uint16_t>(halfScale, specialExpU16, halfScale, specialDataMask);
 
             Reg::StoreAlign<uint16_t, Reg::PostLiteral::POST_MODE_UPDATE>(recipScaleLocalAddr, halfScale, VF_LEN_16,

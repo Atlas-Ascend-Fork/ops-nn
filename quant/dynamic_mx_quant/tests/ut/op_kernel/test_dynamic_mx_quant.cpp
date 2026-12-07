@@ -198,3 +198,65 @@ TEST_F(dynamic_mx_quant_test, test_case_tail_axis_scale_alg_two)
     AscendC::GmFree(tilingDatafromBin);
     free(path_);
 }
+
+TEST_F(dynamic_mx_quant_test, test_case_nontail_normal_odd_scale_post)
+{
+    // 覆盖非尾轴 NORMAL 模板（tilingKey=4386: NORMAL+ALG0+RINT+ODD_SCALE）与 Post 交织打包路径
+    size_t inputXSize = 64 * 32 * sizeof(float);
+    size_t outputY = 64 * 32 * sizeof(int8_t);
+    size_t outputScale = 2 * 32 * sizeof(int8_t);
+    size_t tiling_data_size = sizeof(DynamicMxQuantTilingData);
+    uint32_t blockDim = 2;
+
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(inputXSize);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(outputY);
+    uint8_t* mxScale = (uint8_t*)AscendC::GmAlloc(outputScale);
+    uint8_t* workSpace = (uint8_t*)AscendC::GmAlloc(1024 * 1024 * 16);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tiling_data_size);
+
+    char* path_ = get_current_dir_name();
+    string path(path_);
+
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    DynamicMxQuantTilingData* tilingDatafromBin = reinterpret_cast<DynamicMxQuantTilingData*>(tiling);
+    tilingDatafromBin->totalCoreNum = 64;
+    tilingDatafromBin->usedCoreNum = 2;
+    tilingDatafromBin->blockFactor = 1;
+    tilingDatafromBin->tailBlockFactor = 0;
+    tilingDatafromBin->ubDim = 0;
+    tilingDatafromBin->uo = 1;
+    tilingDatafromBin->ubFactor = 64;
+    tilingDatafromBin->tailUbFactor = 0;
+    tilingDatafromBin->roundMode = 4;
+    tilingDatafromBin->dstType = 39;
+    tilingDatafromBin->blockSize = 32;
+    tilingDatafromBin->scaleAlg = 1;
+    tilingDatafromBin->blockSizeNumInAxis = 2;
+    tilingDatafromBin->tailBlockSize = 0;
+    tilingDatafromBin->isPad = 0;
+    tilingDatafromBin->isTailAxis = 0;
+    tilingDatafromBin->preAxisSize = 1;
+    tilingDatafromBin->postAxisSize = 32;
+    tilingDatafromBin->mxScaleSize = 64;
+    tilingDatafromBin->tilingKey = 4386;
+    tilingDatafromBin->calcMode = 1;
+    tilingDatafromBin->subNumForScale = 0;
+    tilingDatafromBin->subNumForFP16Scale = 0;
+    tilingDatafromBin->dstTypeMax = 0.0f;
+    tilingDatafromBin->invDstTypeMax = 1.0f / 6.0f;
+    tilingDatafromBin->maxLowBound = 0.0f;
+
+    ICPU_SET_TILING_KEY(4386);
+    auto dynamic_mx_quant_kernel = [](GM_ADDR x, GM_ADDR y, GM_ADDR mxScale, GM_ADDR workSpace, GM_ADDR tiling) {
+        ::dynamic_mx_quant<TPL_NOT_TAIL_AXIS_QUANT_NORMAL, TPL_SCALE_ALG_1, TPL_RINT, TPL_ODD_SCALE>(x, y, mxScale,
+                                                                                                     workSpace, tiling);
+    };
+    ICPU_RUN_KF(dynamic_mx_quant_kernel, blockDim, x, y, mxScale, workSpace, tiling);
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(y);
+    AscendC::GmFree(mxScale);
+    AscendC::GmFree(workSpace);
+    AscendC::GmFree(tilingDatafromBin);
+    free(path_);
+}
