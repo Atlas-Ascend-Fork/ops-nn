@@ -114,3 +114,27 @@ TEST_F(l2_inverse_test, abnormal_less_min_dim)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// Regression coverage: inverse-empty-validation
+TEST_F(l2_inverse_test, invalid_empty_matrix_geometry)
+{
+    for (const vector<int64_t>& shape : vector<vector<int64_t>>{{0}, {0, 2, 3}, {2, 0, 3}}) {
+        auto self = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnInverse, INPUT(self), OUTPUT(out));
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_F(l2_inverse_test, valid_empty_square_matrix_geometry)
+{
+    for (const vector<int64_t>& shape : vector<vector<int64_t>>{{0, 2, 2}, {0, 0}, {2, 0, 0}}) {
+        auto self = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc(shape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnInverse, INPUT(self), OUTPUT(out));
+        uint64_t workspaceSize = 99;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+        EXPECT_EQ(workspaceSize, 0U);
+    }
+}

@@ -59,19 +59,17 @@ static inline bool CheckShape(const aclTensor* self, const aclTensor* out)
     // self的数据维度不能超过8
     OP_CHECK_MAX_DIM(self, MAX_DIM_LEN, return false);
 
-    if (!self->IsEmpty()) {
-        // self的数据维度不能小于2
-        OP_CHECK_MIN_DIM(self, MIN_DIM_LEN, return false);
+    // self的数据维度不能小于2
+    OP_CHECK_MIN_DIM(self, MIN_DIM_LEN, return false);
 
-        const Shape& shape = self->GetViewShape();
-        const int64_t dimNum = static_cast<int64_t>(shape.GetDimNum());
-        // self必须是方阵
-        if (shape.GetDim(dimNum - LAST_DIM) != shape.GetDim(dimNum - LAST_2_DIM)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "The input tensor must be batches of square matrices, but they are %ld by %ld matrices",
-                    shape.GetDim(dimNum - LAST_DIM), shape.GetDim(dimNum - LAST_2_DIM));
-            return false;
-        }
+    const Shape& shape = self->GetViewShape();
+    const int64_t dimNum = static_cast<int64_t>(shape.GetDimNum());
+    // self必须是方阵
+    if (shape.GetDim(dimNum - LAST_DIM) != shape.GetDim(dimNum - LAST_2_DIM)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The input tensor must be batches of square matrices, but they are %ld by %ld matrices",
+                shape.GetDim(dimNum - LAST_DIM), shape.GetDim(dimNum - LAST_2_DIM));
+        return false;
     }
     return true;
 }
