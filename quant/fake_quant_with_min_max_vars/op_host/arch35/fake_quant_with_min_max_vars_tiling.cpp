@@ -107,9 +107,11 @@ static std::string DescribeShape(const gert::Shape& shape)
 }
 
 // min/max are per-tensor quantization scalars: the kernel unconditionally
-// copies a fixed 4-byte float from each of them, so any shape other than (1,)
-// would read out of bounds (empty tensor) or take an undefined element
-// (multi-element tensor). Reject them here, before any kernel launch.
+// copies a fixed 4-byte float from each of them, so the shape must carry
+// exactly one element — rank-0 () (TF scalar semantics; artifacts spec
+// rank_range [0,1]) and (1,) are both accepted. An empty tensor would read
+// out of bounds and a multi-element tensor would take an undefined element.
+// Reject them here, before any kernel launch.
 static ge::graphStatus CheckScalarInputShape(gert::TilingContext* context)
 {
     const char* scalarInputNames[2] = {"min", "max"};
@@ -117,9 +119,9 @@ static ge::graphStatus CheckScalarInputShape(gert::TilingContext* context)
         auto input = context->GetInputShape(i + 1); // input 1 = min, input 2 = max
         OP_CHECK_NULL_WITH_CONTEXT(context, input);
         auto shape = input->GetStorageShape();
-        if (shape.GetDimNum() != 1 || shape.GetDim(0) != 1) {
+        if (shape.GetDimNum() > 1 || (shape.GetDimNum() == 1 && shape.GetDim(0) != 1)) {
             OP_LOGE_FOR_INVALID_SHAPE(context->GetNodeName(), scalarInputNames[i],
-                                      ("[" + DescribeShape(shape) + "]").c_str(), "[1]");
+                                      ("[" + DescribeShape(shape) + "]").c_str(), "[] or [1]");
             return ge::GRAPH_FAILED;
         }
     }
