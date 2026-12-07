@@ -1,6 +1,6 @@
 # MatmulReshapeTransposeFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:59:49.414Z pushedAt=2026-10-13T01:47:29.744Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:14:15.016Z pushedAt=2026-11-25T07:56:35.450Z nl=2 -->
 
 ## Fusion Pattern
 
@@ -8,7 +8,7 @@ This fusion deletes the Transpose operators before and after the Matmul operator
 
 The structure in the dashed box can appear once or multiple times.
 
-![](../../../docs/en/figures/MatmulReshapeTransposeFusionPass_1.png)
+![](../../../docs/en/figures/matmul_reshape_transpose_fusion_pass_1.png)
 
 ## Constraints
 
@@ -23,17 +23,17 @@ The structure in the dashed box can appear once or multiple times.
 ## Applicable Products
 
 <!-- npu="310b" id1 -->
-<term>Atlas 200I/500 A2 inference products</term>
+Atlas 200I/500 A2 inference products
 <!-- end id1 -->
 
 <!-- npu="910b" id2 -->
-<term>Atlas A2 products</term>
+Atlas A2 products
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-<term>Atlas A3 products</term>
+Atlas A3 products
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id4 -->

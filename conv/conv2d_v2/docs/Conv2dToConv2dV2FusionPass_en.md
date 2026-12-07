@@ -1,16 +1,16 @@
 # Conv2dToConv2dV2FusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-11T12:38:39.408Z pushedAt=2026-11-16T06:28:26.334Z nl=2 -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:47:17.742Z pushedAt=2026-11-25T07:56:35.236Z nl=2 -->
 
-## Description
+## Fusion Pattern
 
-Converts the Conv2d operator into the Conv2dv2 operator. The fused Conv2dv2 operator has exactly the same input, output, and attributes as the original Conv2d operator.
+This fusion rule converts the Conv2d operator into the Conv2dv2 operator. The fused Conv2dv2 operator has exactly the same inputs, outputs, and attributes as the original Conv2d operator.
 
-![Conv2dToConv2dV2FusionPass fusion pattern](../../../docs/en/figures/Conv2dToConv2dV2FusionPass_1.png)
+![Conv2dToConv2dV2FusionPass fusion diagram](../../../docs/en/figures/Conv2dToConv2dV2FusionPass_1.png)
 
 ## Constraints
 
-The input data type only supports Fp32, BF16, FP16, HIFloat8 (in the HIFloat8 case, bias is Fp32).
+The input data type supports only: Fp32, BF16, FP16, HIFloat8 (for HIFloat8, bias is Fp32).
 
 ## Applicable Products
 

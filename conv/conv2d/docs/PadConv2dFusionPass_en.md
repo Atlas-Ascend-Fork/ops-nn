@@ -1,14 +1,14 @@
 # PadConv2dFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-11T12:42:46.658Z pushedAt=2026-11-16T06:28:26.376Z nl=2 -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:47:08.897Z pushedAt=2026-11-25T07:56:35.233Z nl=2 -->
 
-## Description
+## Fusion Pattern
 
-Fuses the Pad/PadV3+Conv2d operators into a Conv2d operator.
+This fusion fuses the Pad/PadV3+Conv2d operators into a Conv2d operator.
 
-The forward fusion use case applies only to the Pad/PadV3+Conv2d graphs.
+The forward fusion mode applies only to the Pad/PadV3+Conv2d graph scenario.
 <!-- npu="A3,910b,910,310p,310b" id6 -->
-The backward fusion use case applies only to the backward process corresponding to the forward use case in a training network. When Pad+Conv2DBackpropFilterD is encountered, it is fused into a new Conv2DBackpropFilterD to eliminate Pad. When Conv2DBackpropInputD+Slice is encountered, it is fused into a new Conv2DBackpropInputD to eliminate Slice. The products applicable to this use case are as follows:
+The backward fusion mode applies only to the backward process corresponding to the forward scenario in a training network. When Pad+Conv2DBackpropFilterD is encountered, it is fused into a new Conv2DBackpropFilterD to eliminate Pad. When Conv2DBackpropInputD+Slice is encountered, it is fused into a new Conv2DBackpropInputD to eliminate Slice. This scenario is applicable to the following products:
 <!-- npu="310p" id8 -->
 - Atlas inference products
 <!-- end id8 -->
@@ -26,20 +26,20 @@ The backward fusion use case applies only to the backward process corresponding 
 <!-- end id12 -->
 <!-- end id6 -->
 
-![PadConv2dFusionPass fusion pattern 1](../../../docs/en/figures/PadConv2dFusionPass_1.png)
+![PadConv2dFusionPass fusion mode 1](../../../docs/en/figures/PadConv2dFusionPass_1.png)
 
 ## Constraints
 
-- Dynamic shapes are not supported.
-- The Pad/PadV3 operator connected to multiple Conv2d structures is not supported. In the structure before fusion, the first node is connected only to the next node, not to multiple nodes.
-- The control edge of the Pad/PadV3 node cannot be connected to the fused Cube node (Conv2d/Conv2DBackpropFilterD).
-- `paddings` cannot be smaller than 0.
+- Dynamic shape is not supported.
+- A Pad/PadV3 operator connected to multiple Conv2d structures is not supported. The first node of the structure before fusion connects only to the next node, not to multiple nodes.
+- The control edge of the Pad/PadV3 node cannot connect to the fused Cube node (Conv2d/Conv2DBackpropFilterD).
+- paddings values less than 0 are not supported.
 - The PadV3 operator supports fusion only when mode is constant and constant\_values is 0 (dtype is fp32).
 - The paddings input of the Pad/PadV3 operator must be a Const node, and the data type supports only int32 or int64.
 - The x input format of the Pad/PadV3 operator supports only NCHW or NHWC.
-- The N/C dimension padding of the Pad/PadV3 operator supports only 0. Padding is supported on the H/W dimensions of Conv2d, and the fused pad size must be within the range [0, 255].
+- The N/C dimension pad of the Pad/PadV3 operator supports only 0. Padding is supported on the H/W dimensions of Conv2d. The fused pad size must be within [0, 255].
 <!-- npu="A3,910b,910,310p,310b" id13 -->
-- After fusion, both pad_top and pad_bottom must be less than kernel_h. This constraint applies to the following product models:
+- The fused pad_top and pad_bottom are both less than kernel_h. This constraint is applicable to the following product models:
     <!-- npu="310p" id14 -->
     - Atlas inference products
     <!-- end id14 -->

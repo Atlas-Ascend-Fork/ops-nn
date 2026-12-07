@@ -1,25 +1,25 @@
 # PadDepthwiseConv2dFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-11T12:43:04.867Z pushedAt=2026-11-16T06:28:26.379Z nl=2 -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T11:52:28.347Z pushedAt=2026-11-25T07:56:35.284Z nl=2 -->
 
-## Description
+## Fusion Pattern
 
-Fuses the Pad and DepthwiseConv2D operators into a DepthwiseConv2D operator.
+This fusion rule fuses the Pad and DepthwiseConv2D operators into a DepthwiseConv2D operator.
 
 ![PadDepthwiseConv2dFusionPass fusion diagram](../../../docs/en/figures/PadDepthwiseConv2dFusionPass_1.png)
 
 ## Constraints
 
 - Pad does not support dynamic shape input or dynamic shape output.
-- Before fusion, DepthwiseConv2D must have the padding attribute, and the value must be VALID.
-- In the Pad output, the number of DepthwiseConv2D output nodes must be 1, and all output nodes of the Pad node must be DepthwiseConv2D.
-- The paddings input of Pad must be a Const node, and the data type supports only int32 or int64.
-- The x input format of the Pad operator supports only NCHW or NHWC.
-- The Pad operator supports padding only in the H/W dimensions of DepthwiseConv2D. The padding in the N/C dimensions must be 0.
+- Before fusion, DepthwiseConv2D must have a padding attribute, and it must be VALID.
+- In the output of Pad, the number of DepthwiseConv2D output nodes must be 1, and all output nodes of the Pad node must be DepthwiseConv2D.
+- The paddings input of Pad must be a Const node, and the data type only supports int32 or int64.
+- The x input format of the Pad operator only supports NCHW or NHWC.
+- The Pad operator only supports padding in the H/W dimensions of DepthwiseConv2D. The padding in the N/C dimensions must be 0.
 - The fused pad size must be within the range [0, 255].
-- The Pad node cannot carry control edges.
+- The Pad node cannot have control edges.
 <!-- npu="A3,910b,910,310p,310b" id6 -->
-- After fusion, both pad_top and pad_bottom are smaller than kernel_h. This constraint applies to the following products:
+- The fused pad_top and pad_bottom must both be less than kernel_h. This constraint applies to the following product models:
     <!-- npu="310p" id8 -->
     - Atlas inference products
     <!-- end id8 -->

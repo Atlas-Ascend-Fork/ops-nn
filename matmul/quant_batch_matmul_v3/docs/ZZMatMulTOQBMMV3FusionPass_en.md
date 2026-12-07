@@ -1,15 +1,17 @@
 # ZZMatMulTOQBMMV3FusionPass
 
-## Fusion Patterns
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:15:47.910Z pushedAt=2026-11-25T07:56:35.467Z nl=2 -->
 
-This fusion converts MatMul/MatMulV2/MatMulV3 and BatchMatMul/BatchMatMulV2/BatchMatMulV3 into QuantBatchMatmulV3, inserting a constant scale of 1.0. The bias input, transpose attributes, and output y data type are preserved.
+## Fusion Pattern
 
-![Before and after converting MatMul to QuantBatchMatmulV3](../../../docs/en/figures/ZZMatMulTOQBMMV3FusionPass_1.png)
+This fusion converts the MatMul/MatMulV2/MatMulV3 and BatchMatMul/BatchMatMulV2/BatchMatMulV3 operators into the QuantBatchMatMulV3 operator, and inserts a constant with a scale of 1.0 as the scale input. The bias input, transpose attribute, and data type of output y remain unchanged.
+
+![Schematic diagram before and after MatMul-to-QuantBatchMatmulV3 fusion](../../../docs/en/figures/zz_matmul_to_qbmmv3_fusion_pass_1.png)
 
 ## Constraints
 
 - MatMul types include MatMul, MatMulV2, MatMulV3, BatchMatMul, BatchMatMulV2, and BatchMatMulV3.
-- The supported input data type is HIFLOAT8.
+- The input supports the HIFLOAT8 data type.
 <!-- npu="950" id1 -->
 - <term>Ascend 950PR&950DT products</term>: Support the combination of INT8 input and INT32 output.
 <!-- end id1 -->

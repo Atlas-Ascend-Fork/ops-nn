@@ -1,30 +1,30 @@
 # WeightQuantBatchMatmulV2TransposeFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T17:10:14.756Z pushedAt=2026-10-13T01:47:29.770Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:22:06.075Z pushedAt=2026-11-25T07:56:35.521Z nl=2 -->
 
-## Fusion Patterns
+## Fusion Pattern
 
 <!-- npu="950,A3,910b" id1 -->
 Fusion pattern 1: Delete the Transpose/TransposeD nodes before the x and/or weight inputs of the WeightQuantBatchMatmulV2 operator from the graph, and write the transpose information to the transpose_x and transpose_weight attributes of the operator. When the weight input is connected to a Transpose node, also delete the Transpose/TransposeD nodes before the antiquant_scale and antiquant_offset inputs from the graph. See the following figure.
 
-![](../../../docs/en/figures/WeightQuantBatchMatmulV2TransposeFusionPass_1.png)
+![](../../../docs/en/figures/weight_quant_batch_matmul_v2_transpose_fusion_pass_1.png)
 
 Fusion pattern 2: Delete the Transpose/TransposeD node before the weight input of the WeightQuantBatchMatmulV2 operator from the graph, and write the transpose information to the transpose_weight attribute of the operator. Also delete the simple Reshape nodes before the antiquant_scale and antiquant_offset inputs from the graph. See the following figure.
 
-![](../../../docs/en/figures/WeightQuantBatchMatmulV2TransposeFusionPass_2.png)
+![](../../../docs/en/figures/weight_quant_batch_matmul_v2_transpose_fusion_pass_2.png)
 
 This fusion mode is supported on the following products.
 
 <!-- npu="910b" id2 -->
-<term>Atlas A2 products</term>
+Atlas A2 products
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-<term>Atlas A3 products</term>
+Atlas A3 products
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id4 -->
 <!-- end id1 -->
 

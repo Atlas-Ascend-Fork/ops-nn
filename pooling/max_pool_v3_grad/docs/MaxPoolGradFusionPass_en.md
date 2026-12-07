@@ -1,13 +1,13 @@
 # MaxPoolGradFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T17:04:39.532Z pushedAt=2026-10-13T01:47:29.757Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:36:00.926Z pushedAt=2026-11-25T07:56:35.637Z nl=2 -->
 
 ## Fusion Pattern
 
 <!-- npu="950" id1 -->
 The MaxPoolGrad operator in the network has no corresponding operator binary implementation on supported products. This fusion rule replaces the eligible MaxPoolGrad operators in the graph with MaxPoolV3Grad operators as a whole. The inputs and outputs remain in one-to-one correspondence, and attributes are rewritten with equivalent semantics. The attribute conversion rules used by MaxPoolGradFusionPass are the same as those used by MaxPoolFusionPass when converting MaxPool to MaxPoolV3. See the figure below.
 
-![](../../../docs/en/figures/MaxPoolGradFusionPass_1.png)
+![](../../../docs/en/figures/max_pool_grad_fusion_pass_1.png)
 
 <!-- end id1 -->
 
@@ -46,5 +46,5 @@ The attribute correspondence before and after fusion is as follows. Attributes m
 ## Applicable Products
 
 <!-- npu="950" id2 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id2 -->

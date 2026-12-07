@@ -1,8 +1,8 @@
 # MatmulToGemmOpFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T17:02:09.273Z pushedAt=2026-10-13T01:47:29.749Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:14:49.152Z pushedAt=2026-11-25T07:56:35.459Z nl=2 -->
 
-## Fusion Patterns
+## Fusion Pattern
 
 <!-- npu="910b" id1 -->
 - <term>Atlas A2 products</term>: This fusion will perform operator conversion of MatMulV3/MatMulV2/MatMul operators that conform to graph fusion patterns into GemmV2 operators.
@@ -14,7 +14,7 @@
 - <term>Ascend 950PR&950DT products</term>: This fusion will perform operator conversion of MatMulV3/MatMulV2/MatMul operators that conform to graph fusion patterns into GemmV3 operators.
 <!-- end id3 -->
 
-![](../../../docs/en/figures/MatmulToGemmOpFusionPass_1.png)
+![](../../../docs/en/figures/matmul_to_gemm_op_fusion_pass_1.png)
 
 ## Constraints
 
@@ -43,13 +43,13 @@
 ## Applicable Products
 
 <!-- npu="910b" id9 -->
-<term>Atlas A2 products</term>
+Atlas A2 products
 <!-- end id9 -->
 
 <!-- npu="A3" id10 -->
-<term>Atlas A3 products</term>
+Atlas A3 products
 <!-- end id10 -->
 
 <!-- npu="950" id11 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id11 -->

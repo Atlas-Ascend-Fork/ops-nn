@@ -1,26 +1,26 @@
 # BatchMatMul2TransposeBatchMatMulFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:54:13.177Z pushedAt=2026-10-13T01:47:29.716Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:20:10.426Z pushedAt=2026-11-25T07:56:35.503Z nl=2 -->
 
-## Fusion Patterns
+## Fusion Pattern
 
-**Pattern 1:**
+**Mode 1:**
 
 When the Transpose (optional), BatchMatMul, and Transpose nodes are connected in the sequence shown in the following figure, they can be fused into a TransposeBatchMatMul operator node.
 
-![](../../../docs/en/figures/BatchMatMul2TransposeBatchMatMulFusionPass_1.png)
+![](../../../docs/en/figures/batch_matmul_2_transpose_batch_matmul_fusion_pass_1.png)
 
 **Pattern 2:**
 
 When the x1 input shape of the BatchMatMul/BatchMatMulV2 node is \[B2,B1,1,K\] and the x2 input shape is \[1,B1,K,N\]/\[1,B1,N,K\], the nodes are fused into the TransposeBatchMatMul operator: x1 and x2 are first merged along axes via Reshape into \[B2,B1,K\] and \[B1,K,N\]/\[B1,N,K\] respectively, then computed by TransposeBatchMatMul to obtain \[B2,B1,N\], and finally restored via Reshape to \[B2,B1,1,N\].
 
-![](../../../docs/en/figures/BatchMatMul2TransposeBatchMatMulFusionPass_2.png)
+![](../../../docs/en/figures/batch_matmul_2_transpose_batch_matmul_fusion_pass_2.png)
 
 **Pattern 3:**
 
 When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Reshape, Reshape, and Transpose nodes are connected in the sequence shown in the following figure, they can be fused into a TransposeBatchMatMul operator node.
 
-![](../../../docs/en/figures/BatchMatMul2TransposeBatchMatMulFusionPass_3.png)
+![](../../../docs/en/figures/batch_matmul_2_transpose_batch_matmul_fusion_pass_3.png)
 
 ## Constraints
 
@@ -29,7 +29,7 @@ When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Res
 - Supported data types of input x1, x2, and output out (inputs and outputs must correspond): BFLOAT16, FLOAT16, FLOAT32.
 - In Mode 3, the output of out is \[B1,M,B/B1\*N\], and B%B1=0.
 - The adj\_x1 and adj\_x2 attributes of BatchMatMul/BatchMatMulV2 nodes must both be false.
-- Only the static graph mode is supported.
+- Only static graph mode is supported.
 - The bias input is not supported.
   <!-- npu="910b" id1 -->
 - <term>Atlas A2 products</term>: The x1 input supports \[B,M,K\] or \[M,B,K\], and the x2 input supports only \[B,K,N\]. The attributes of the corresponding TransposeBatchMatMul are perm\_x1=\[0,1,2\]/\[1,0,2\] and perm\_x2=\[0,1,2\].
@@ -56,7 +56,7 @@ When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Res
   <!-- end id6 -->
 
   <!-- npu="950" id7 -->
-- <term>Ascend 950PR&950DT products</term>: The input of x1 is \[B,M,K\] or \[M,B,K\], the input of x2 is \[B,K,N\] or \[B,N,K\], and the attributes of the corresponding TransposeBatchMatMul are perm\_x1=\[0,1,2\]/\[1,0,2\] and perm\_x2=\[0,1,2\]/\[0,2,1\].
+- <term>Ascend 950PR&950DT products</term>: The input of x1 is \[B,M,K\] or \[M,B,K\], the input of x2 is \[B,K,N\] or \[B,N,K\], and the attributes of the corresponding TransposeBatchMatMul are perm\_x1=\[0,1,2\]/\[1,0,2\], perm\_x2=\[0,1,2\]/\[0,2,1\].
   <!-- end id7 -->
 
   <!-- npu="950" id8 -->
@@ -75,7 +75,7 @@ When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Res
 - <term>Atlas A3 products</term>: Enabling HF32 is not supported.
   <!-- end id10 -->
 
-- Only the static graph mode is supported.
+- Only static graph mode is supported.
 - The bias input is not supported.
   <!-- npu="910b" id11 -->
 - <term>Atlas A2 products</term>: The input must satisfy B1\*K<65536.
@@ -88,13 +88,13 @@ When the Transpose (optional), Transpose (optional), BatchMatMul, Transpose, Res
 ## Applicable Products
 
 <!-- npu="910b" id13 -->
-<term>Atlas A2 products</term>
+Atlas A2 products
 <!-- end id13 -->
 
 <!-- npu="A3" id14 -->
-<term>Atlas A3 products</term>
+Atlas A3 products
 <!-- end id14 -->
 
 <!-- npu="950" id15 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id15 -->

@@ -1,27 +1,27 @@
 # InplaceAddLayerNormFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:57:20.373Z pushedAt=2026-10-13T01:47:29.735Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:28:14.025Z pushedAt=2026-11-25T07:56:35.578Z nl=2 -->
 
 ## Fusion Pattern
 
 <!-- npu="950,A3,910b" id1 -->
 Fusion Mode 1: Replace the AddLayerNorm operator in the graph with the InplaceAddLayerNorm operator so that the layer normalization result and the addition result are written back in-place to x1 and x2 respectively, as shown in the figure below.
 
-The products supported by this fusion mode are as follows.
+This fusion mode is supported on the following products.
 
 <!-- npu="910b" id2 -->
-<term>Atlas A2 products</term>
+Atlas A2 products
 <!-- end id2 -->
 
 <!-- npu="A3" id3 -->
-<term>Atlas A3 products</term>
+Atlas A3 products
 <!-- end id3 -->
 
 <!-- npu="950" id4 -->
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 <!-- end id4 -->
 
-![](../../../docs/en/figures/InplaceAddLayerNormFusionPass_1.png)
+![](../../../docs/en/figures/inplace_add_layer_norm_fusion_pass_1.png)
 
 <!-- end id1 -->
 

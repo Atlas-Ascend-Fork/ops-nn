@@ -1,13 +1,13 @@
 # LayerNormRemoveBroadcastFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:58:19.228Z pushedAt=2026-10-13T01:47:29.737Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:30:49.268Z pushedAt=2026-11-25T07:56:35.594Z nl=2 -->
 
-## Fusion Patterns
+## Fusion Pattern
 
 <!-- npu="950" id1 -->
-Fusion mode 1: On <term>Ascend 950PR&950DT products</term>, the BroadcastTo before the gamma and beta inputs of the LayerNorm operator is removed from the graph. gamma and beta are directly used as inputs of the LayerNorm operator, and begin_norm_axis and begin_params_axis are both set to the start axis of the normalization dimension. The following figure shows an example.
+Fusion mode 1: On Ascend 950PR/950DT products, the BroadcastTo before the gamma and beta inputs of the LayerNorm operator is removed from the graph. gamma and beta are directly used as inputs of the LayerNorm operator, and begin_norm_axis and begin_params_axis are both set to the start axis of the normalization dimension. The following figure shows an example.
 
-![](../../../docs/en/figures/LayerNormRemoveBroadcastFusionPass_1.png)
+![](../../../docs/en/figures/layer_norm_remove_broadcast_fusion_pass_1.png)
 
 <!-- end id1 -->
 

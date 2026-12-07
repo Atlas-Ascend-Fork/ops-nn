@@ -1,12 +1,12 @@
 # MatMulReshapeBiasAddFusionPass
 
-<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-10-12T16:59:44.409Z pushedAt=2026-10-13T01:47:29.742Z -->
+<!-- md-trans-meta sourceCommit=unknown translatedAt=2026-11-24T12:13:43.368Z pushedAt=2026-11-25T07:56:35.447Z nl=2 -->
 
 ## Fusion Pattern
 
 This fusion rule fuses the MatMul/MatMulV2 → Reshape → BiasAdd/Add structure into MatMul/MatMulV2 with a bias input (has_bias=true): Delete the BiasAdd/Add node, and connect the bias directly to MatMul/MatMulV2. Keep the Reshape node and move it after MatMul/MatMulV2. The output of Reshape is then directly connected to downstream nodes.
 
-![](../../../docs/en/figures/MatMulReshapeBiasAddFusionPass_1.png)
+![](../../../docs/en/figures/matmul_reshape_bias_add_fusion_pass_1.png)
 
 ## Constraints
 
@@ -23,18 +23,18 @@ This fusion rule fuses the MatMul/MatMulV2 → Reshape → BiasAdd/Add structure
 
 <!-- npu="910b" id1 -->
 
-<term>Atlas A2 products</term>
+Atlas A2 products
 
 <!-- end id1 -->
 
 <!-- npu="A3" id2 -->
 
-<term>Atlas A3 products</term>
+Atlas A3 products
 
 <!-- end id2 -->
 
 <!-- npu="950" id3 -->
 
-<term>Ascend 950PR&950DT products</term>
+Ascend 950PR&950DT products
 
 <!-- end id3 -->
