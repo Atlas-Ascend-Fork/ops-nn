@@ -193,7 +193,7 @@ aclnnStatus aclnnConvolution(
   <td>output（aclTensor*）</td>
   <td>输出</td>
   <td>表示卷积输出。</td>
-  <td><ul><li>支持空Tensor。</li><li>数据类型需要与input、weight推导之后的数据类型保持一致。</li><li>transposed=false时，通道数等于weight第一维；transposed=true时，通道数等于weight.shape[1]*groups，其他维度≥0。</li></ul></td>
+  <td><ul><li>支持空Tensor。</li><li>transposed=false时，支持output的数据类型与input、weight推导之后的数据类型不一致。</li><li>transposed=true且output的数据类型为FLOAT时，数据类型需要与input、weight推导之后的数据类型保持一致。</li><li>当数据类型属于FLOAT、FLOAT16、BFLOAT16时，transposed=true且output的数据类型不为FLOAT的场景，可在支持的数据类型范围内指定与input、weight推导之后不同的output数据类型，例如FLOAT输入对应FLOAT16输出、FLOAT输入对应BFLOAT16输出，或FLOAT16输入对应BFLOAT16输出。算子按input、weight推导之后的数据类型完成计算，再将结果转换为output的数据类型，可能产生精度损失。</li><li>transposed=false时，通道数等于weight第一维；transposed=true时，通道数等于weight.shape[1]*groups，其他维度≥0。</li></ul></td>
   <td>FLOAT、FLOAT16、BFLOAT16、HIFLOAT8、FLOAT8_E4M3FN</td>
   <td>NCL、NCHW、NCDHW</td>
   <td>3-5</td>
@@ -264,7 +264,7 @@ aclnnStatus aclnnConvolution(
   <td rowspan="11" align="left">161002</td>
   <td align="left">input、weight、bias、output数据类型和数据格式不在支持的范围之内。</td>
   </tr>
-  <tr><td align="left">input和output数据类型不一致；transposed=false时，支持input和output数据类型不一致，不会触发该类型报错。</td></tr>
+  <tr><td align="left">input和output数据类型不一致；transposed=false时，或数据类型属于FLOAT、FLOAT16、BFLOAT16且transposed=true、output的数据类型不为FLOAT时，支持数据类型不一致，不会触发该类型报错。transposed=true且output的数据类型为FLOAT时，input和output数据类型需要保持一致。</td></tr>
   <tr><td align="left">stride、padding、dilation、outputPadding输入shape不对。</td></tr>
   <tr><td align="left">groups输入不对的情况。</td></tr>
   <tr><td align="left">output的shape不满足InferShape结果。</td></tr>

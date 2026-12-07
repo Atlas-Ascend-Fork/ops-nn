@@ -195,7 +195,7 @@ aclnnStatus aclnnConvolution(
   <td>output (aclTensor*)</td>
   <td>Output</td>
   <td>Represents the convolution output.</td>
-  <td><ul><li>Empty tensor is supported.</li><li>The data type must be consistent with the resulting data type after deduction of input and weight.</li><li>The number of channels is equal to the first dimension of weight, and other dimensions are greater than or equal to 0.</li></ul></td>
+  <td><ul><li>Empty tensor is supported.</li><li>When transposed=false, output may have a data type different from the resulting data type after deduction of input and weight.</li><li>When transposed=true and output is FLOAT, the data type must be consistent with the resulting data type after deduction of input and weight.</li><li>For the FLOAT, FLOAT16, and BFLOAT16 data types, when transposed=true and output is not FLOAT, output may have a different supported data type, for example, FLOAT input with FLOAT16 output, FLOAT input with BFLOAT16 output, or FLOAT16 input with BFLOAT16 output. The computation uses the data type after deduction of input and weight, and the result is then converted to the output data type, which may cause precision loss.</li><li>The number of channels is equal to the first dimension of weight, and other dimensions are greater than or equal to 0.</li></ul></td>
   <td>FLOAT, FLOAT16, BFLOAT16, HIFLOAT8, FLOAT8_E4M3FN</td>
   <td>NCL, NCHW, NCDHW</td>
   <td>3-5</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnConvolution(
   <td rowspan="11" align="left">161002</td>
   <td align="left">The data type and data format of input, weight, bias, and output are not within the supported range.</td>
   </tr>
-  <tr><td align="left">The data types of input and output are inconsistent. When transposed=false, inconsistent data types of input and output are supported, and this type of error is not triggered.</td></tr>
+  <tr><td align="left">The data types of input and output are inconsistent. Inconsistent data types are supported when transposed=false, or when the data types are FLOAT, FLOAT16, or BFLOAT16, transposed=true, and output is not FLOAT, and this type of error is not triggered. When transposed=true and output is FLOAT, the data types of input and output must be consistent.</td></tr>
   <tr><td align="left">The input shape of stride, padding, dilation, and outputPadding is incorrect.</td></tr>
   <tr><td align="left">The case where the groups input is incorrect.</td></tr>
   <tr><td align="left">The shape of output does not meet the infershape result.</td></tr>
