@@ -77,6 +77,13 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>y</td>
+      <td>输出</td>
+      <td>损失值，shape与pred一致，同一行内各元素取值相同。数据类型与pred一致。</td>
+      <td>FLOAT16、FLOAT</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>gamma</td>
       <td>属性</td>
       <td>调制因子的指数，公式中的gamma，缺省值为2.0。</td>
@@ -96,13 +103,6 @@
       <td>归约方式，支持'none'、'mean'、'sum'，缺省值为'mean'。输出y的shape随该属性：'none'时与pred同形，'mean'、'sum'时为标量。当前仅支持'none'，须显式传入。</td>
       <td>STRING</td>
       <td>-</td>
-    </tr>
-    <tr>
-      <td>y</td>
-      <td>输出</td>
-      <td>损失值，shape与pred一致，同一行内各元素取值相同。数据类型与pred一致。</td>
-      <td>FLOAT16、FLOAT</td>
-      <td>ND</td>
     </tr>
   </tbody></table>
 

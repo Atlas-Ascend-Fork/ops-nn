@@ -95,7 +95,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td>gradOutput（aclTensor*）</td>
       <td>输入</td>
       <td>表示输入张量，公式中的gradOutput。</td>
-      <td>-</td>
+      <td>支持空Tensor。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND、NCHW、NHWC</td>
       <td>0-8</td>
@@ -115,7 +115,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td>out（aclTensor*）</td>
       <td>输出</td>
       <td>表示输出张量，公式中的out。</td>
-      <td>-</td>
+      <td><ul><li>支持空Tensor。</li><li>shape需要与gradOutput、self相同。</li></ul></td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND、NCHW、NHWC</td>
       <td>0-8</td>

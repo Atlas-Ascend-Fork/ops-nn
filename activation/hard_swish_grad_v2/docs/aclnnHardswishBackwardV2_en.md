@@ -94,7 +94,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td>gradOutput (aclTensor*)</td>
       <td>Input</td>
       <td>Input tensor. Corresponds to gradOutput in the formula.</td>
-      <td>-</td>
+      <td>Supports empty tensors.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -114,7 +114,7 @@ aclnnStatus aclnnHardswishBackwardV2(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>Output tensor, which is out in the formula.</td>
-      <td>-</td>
+      <td><ul><li>Supports empty tensors.</li><li>The shape must be the same as those of gradOutput and self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
