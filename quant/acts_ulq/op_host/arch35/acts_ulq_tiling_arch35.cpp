@@ -27,6 +27,8 @@ struct ActsULQCompileInfo {
 };
 
 constexpr uint32_t ALIGN_ELEM = 128U; // 主 tile 128 元素对齐（向量对齐下限）
+// kernel 的 clampBuf 固定占用 128B；另预留 128B，避免主体 tile 占满 UB
+constexpr uint64_t UB_RESERVED_BYTES = 256U;
 constexpr size_t WORKSPACE_NUM = 1;
 constexpr size_t WS_SYS_SIZE = 0U;
 
@@ -50,7 +52,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t* u
     OP_CHECK_IF(*coreNum <= 0, OP_LOGE(context, "coreNum is invalid: %ld", static_cast<long>(*coreNum)),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, *ubSize);
-    OP_CHECK_IF(*ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*ubSize <= UB_RESERVED_BYTES,
+                OP_LOGE(context, "ubSize must be greater than 256, got %llu", static_cast<unsigned long long>(*ubSize)),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -94,6 +98,12 @@ public:
         }
 
         // ---- UB/多核切分 + 填 TilingData + SetBlockDim（tilingKey 已在入口置 0：REGISTER_NONE_TILING）----
+        const uint32_t bpe = BytesPerElement(isFp16, maskBool);
+        const uint64_t minUbSize = UB_RESERVED_BYTES + static_cast<uint64_t>(ALIGN_ELEM) * bpe;
+        OP_CHECK_IF(ubSize_ < minUbSize,
+                    OP_LOGE(ctx_, "ubSize is too small for one aligned tile: %llu < %llu",
+                            static_cast<unsigned long long>(ubSize_), static_cast<unsigned long long>(minUbSize)),
+                    return ge::GRAPH_FAILED);
         const TilePlan plan = ComputeTiles(ubSize_, coreNum_, totalElements_, isFp16, maskBool);
         OP_CHECK_IF(FillTilingData(plan) != ge::GRAPH_SUCCESS, OP_LOGE(ctx_, "fill tiling data failed"),
                     return ge::GRAPH_FAILED);
@@ -254,7 +264,7 @@ private:
     static TilePlan ComputeTiles(uint64_t ubSize, int64_t coreNum, uint64_t totalElements, bool isFp16, bool maskBool)
     {
         const uint32_t bpe = BytesPerElement(isFp16, maskBool);
-        const uint64_t ubTileCap = ubSize / bpe;
+        const uint64_t ubTileCap = (ubSize - UB_RESERVED_BYTES) / bpe;
         uint64_t tileLength = std::min<uint64_t>(ubTileCap, totalElements) / ALIGN_ELEM * ALIGN_ELEM;
         if (tileLength == 0) {
             tileLength = std::min<uint64_t>(ubTileCap, static_cast<uint64_t>(ALIGN_ELEM)); // 退化保护

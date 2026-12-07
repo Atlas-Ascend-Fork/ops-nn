@@ -78,6 +78,7 @@ constexpr size_t kTilingDatumSize = sizeof(ActsULQTilingDataLayout);
 namespace ulq_oracle {
 
 constexpr uint64_t kAlignElem = 128;      // 向量对齐下限（元素）
+constexpr uint64_t kUbFixedReserve = 256; // clampBuf 128B + 固定余量 128B
 constexpr uint64_t kBpeFp32FpMask = 24;   // fp32 × 浮点 mask
 constexpr uint64_t kBpeFp32BoolMask = 18; // fp32 × BOOL mask
 constexpr uint64_t kBpeFp16FpMask = 26;   // fp16 × 浮点 mask
@@ -124,7 +125,7 @@ Expected Compute(const std::vector<int64_t>& xDims, bool isFp16, bool maskBool, 
         return e;
     }
     const uint64_t totalU = static_cast<uint64_t>(total);
-    const uint64_t ubTileCap = ubSize / bpe;
+    const uint64_t ubTileCap = (ubSize - kUbFixedReserve) / bpe;
     uint64_t tileLength = std::min(ubTileCap, totalU) / kAlignElem * kAlignElem;
     if (tileLength == 0) {
         tileLength = std::min<uint64_t>(ubTileCap, kAlignElem); // 退化保护（理论路径）
@@ -313,7 +314,16 @@ TEST_F(ActsULQTilingUt, Fp16BoolMaskFormBudget)
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, true, true, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// fp32 × BOOL mask 容量绑定（bpe=18 咬合）：x=16384 > ubTileCap=14108 → tileLength=14016
+// fp32 × 浮点 mask 容量绑定（bpe=24）：ubTileCap=10570 → tileLength=10496
+TEST_F(ActsULQTilingUt, Fp32FpMaskCapacityBound)
+{
+    CaseIn c;
+    c.xShape = {16384};
+    Invoke(c);
+    ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
+}
+
+// fp32 × BOOL mask 容量绑定（bpe=18）：ubTileCap=14094 → tileLength=14080
 TEST_F(ActsULQTilingUt, Fp32BoolMaskCapacityBound)
 {
     CaseIn c;
@@ -323,7 +333,7 @@ TEST_F(ActsULQTilingUt, Fp32BoolMaskCapacityBound)
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, true, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// fp16 × 浮点 mask 容量绑定（bpe=26 咬合）：x=10240 > ubTileCap=9765 → tileLength=9728
+// fp16 × 浮点 mask 容量绑定（bpe=26）：ubTileCap=9757 → tileLength=9728
 TEST_F(ActsULQTilingUt, Fp16FpMaskCapacityBound)
 {
     CaseIn c;
@@ -333,7 +343,7 @@ TEST_F(ActsULQTilingUt, Fp16FpMaskCapacityBound)
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, true, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// fp16 × BOOL mask 容量绑定（bpe=20 咬合）：x=16384 > ubTileCap=12697 → tileLength=12544
+// fp16 × BOOL mask 容量绑定（bpe=20）：ubTileCap=12684 → tileLength=12672
 TEST_F(ActsULQTilingUt, Fp16BoolMaskCapacityBound)
 {
     CaseIn c;
@@ -418,7 +428,7 @@ TEST_F(ActsULQTilingUt, EmptyPrefixOverflowTensorSuccess)
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// UB 容量界定的 tileLength（非默认 ubSize=9600 → cap=400 → tileLength 对齐 384）
+// UB 容量界定的 tileLength（ubSize=9600 → cap=(9600-256)/24=389 → tileLength 对齐 384）
 TEST_F(ActsULQTilingUt, UbCapacityBoundsTileLength)
 {
     CaseIn c;
@@ -465,12 +475,12 @@ TEST_F(ActsULQTilingUt, AlignmentBoundaryAbove128)
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// 核数阈值精确值：ubSize=3072（cap=128）× total=3072 → tileCount=24 == coreNum=24
+// 核数阈值精确值：ubSize=3328（(3328-256)/24=128）× total=3072 → tileCount=24 == coreNum=24
 TEST_F(ActsULQTilingUt, CoreCountThresholdExact)
 {
     CaseIn c;
     c.xShape = {3072};
-    c.ubSize = 3072;
+    c.ubSize = 3328;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
@@ -480,7 +490,7 @@ TEST_F(ActsULQTilingUt, CoreCountThresholdPlusOne)
 {
     CaseIn c;
     c.xShape = {3200};
-    c.ubSize = 3072;
+    c.ubSize = 3328;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
@@ -490,37 +500,37 @@ TEST_F(ActsULQTilingUt, CoreCountThresholdMinusOne)
 {
     CaseIn c;
     c.xShape = {2944};
-    c.ubSize = 3072;
+    c.ubSize = 3328;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// UB 预算阈值精确值：ubSize=9216 → cap=384 == totalElements=384（min 切换点）
+// UB 预算阈值精确值：ubSize=256+384×24=9472 → cap=384 == totalElements=384（min 切换点）
 TEST_F(ActsULQTilingUt, UbBudgetThresholdExact)
 {
     CaseIn c;
     c.xShape = {384};
-    c.ubSize = 9216;
+    c.ubSize = 9472;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// UB 预算阈值 +1：cap=385 > total=384 → min 仍取 total
+// UB 预算阈值 +1 字节：cap 仍为 384，min 仍取 total，验证向下取整边界
 TEST_F(ActsULQTilingUt, UbBudgetThresholdPlusOne)
 {
     CaseIn c;
     c.xShape = {384};
-    c.ubSize = 9240;
+    c.ubSize = 9473;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
 
-// UB 预算阈值 -1：cap=383 < total=384 → min 取 cap，383 向下对齐 256
+// UB 预算阈值 -1 字节：cap=383 < total=384 → min 取 cap，383 向下对齐 256
 TEST_F(ActsULQTilingUt, UbBudgetThresholdMinusOne)
 {
     CaseIn c;
     c.xShape = {384};
-    c.ubSize = 9192;
+    c.ubSize = 9471;
     Invoke(c);
     ExpectTilingSuccess(ulq_oracle::Compute(c.xShape, false, false, c.coreNum, c.ubSize, c.fixedMin));
 }
@@ -787,6 +797,24 @@ TEST_F(ActsULQTilingUt, PlatformUbSizeZeroRejected)
 {
     CaseIn c;
     c.ubSize = 0;
+    Invoke(c);
+    ExpectTilingFailure();
+}
+
+// 固定预留边界：ubSize=256 时主体预算为 0，必须在减法前显式拒绝
+TEST_F(ActsULQTilingUt, PlatformUbSizeFixedReserveRejected)
+{
+    CaseIn c;
+    c.ubSize = 256;
+    Invoke(c);
+    ExpectTilingFailure();
+}
+
+// 病态平台：ubSize=257 虽大于固定预留，也不足一个 128 元素 fp32 主体 tile，显式拒绝而非除零
+TEST_F(ActsULQTilingUt, PlatformUbSizeBelowMinimumAlignedTileRejected)
+{
+    CaseIn c;
+    c.ubSize = 257;
     Invoke(c);
     ExpectTilingFailure();
 }
