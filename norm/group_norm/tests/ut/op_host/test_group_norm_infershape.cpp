@@ -109,18 +109,20 @@ TEST_F(GroupNorm, group_norm_infershape_rejects_rank_one)
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
 }
 
-TEST_F(GroupNorm, group_norm_infershape_preserves_rank_nine)
+TEST_F(GroupNorm, group_norm_infershape_rank_boundaries)
 {
     ge::op::GroupNorm op;
-    op.UpdateInputDesc("x", create_desc({1, 4, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT));
+    op.UpdateInputDesc("x", create_desc({1, 4, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT));
     op.SetAttr("num_groups", 2);
 
     Runtime2TestParam param{{"num_groups"}};
-    // Preserve the pre-PR inference contract.
     EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(op.GetOutputDesc("y").GetShape().GetDims(), std::vector<int64_t>({1, 4, 2, 2, 2, 2, 2, 2, 2}));
+    EXPECT_EQ(op.GetOutputDesc("y").GetShape().GetDims(), std::vector<int64_t>({1, 4, 2, 2, 2, 2, 2, 2}));
     EXPECT_EQ(op.GetOutputDesc("mean").GetShape().GetDims(), std::vector<int64_t>({1, 2}));
     EXPECT_EQ(op.GetOutputDesc("variance").GetShape().GetDims(), std::vector<int64_t>({1, 2}));
+
+    op.UpdateInputDesc("x", create_desc({1, 4, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT));
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_FAILED);
 }
 
 TEST_F(GroupNorm, group_norm_infershape_preserves_zero_num_groups)

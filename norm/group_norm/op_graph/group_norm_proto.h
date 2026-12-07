@@ -29,7 +29,7 @@ namespace ge {
  * @par Attributes:
  * @li num_groups: Required int. C must be divisible by num_groups.
  * @li data_format: Optional string. Defaults to "NCHW" and is reserved for compatibility.
- * @li eps: Optional float. Defaults to 0.0001.
+ * @li eps: Optional positive float. Defaults to 0.0001.
  * @li is_training: Optional bool. Defaults to true and is reserved for compatibility.
  *
  * @par Outputs:

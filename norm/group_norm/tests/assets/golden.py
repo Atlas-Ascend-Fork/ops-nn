@@ -88,8 +88,11 @@ def aclnn_group_norm_golden(x, gamma, beta, *, num_groups, eps=1e-4, **kwargs):
         x.shape
     )
     broadcast_shape = (1, channel) + (1,) * (x.ndim - 2)
-    y_fp32 = normalized * gamma.astype(np.float32).reshape(broadcast_shape)
-    y_fp32 += beta.astype(np.float32).reshape(broadcast_shape)
+    y_fp32 = normalized
+    if gamma is not None:
+        y_fp32 = y_fp32 * gamma.astype(np.float32).reshape(broadcast_shape)
+    if beta is not None:
+        y_fp32 += beta.astype(np.float32).reshape(broadcast_shape)
     return [
         y_fp32.astype(output_dtype),
         mean_fp32.astype(output_dtype),
@@ -123,8 +126,8 @@ def _aten_group_norm_third_party(x, gamma, beta, *, num_groups, eps=1e-4, **kwar
     import torch
 
     x_t = torch.as_tensor(x).to(torch.float64)
-    gamma_t = torch.as_tensor(gamma).to(torch.float64)
-    beta_t = torch.as_tensor(beta).to(torch.float64)
+    gamma_t = None if gamma is None else torch.as_tensor(gamma).to(torch.float64)
+    beta_t = None if beta is None else torch.as_tensor(beta).to(torch.float64)
     batch, channel = x_t.shape[0], x_t.shape[1]
     hxw = 1
     for dim in x_t.shape[2:]:
@@ -173,8 +176,8 @@ class TorchGroupNormTestSpec:
 
         # 独立参考实现：FP32 总体统计量的手写计算，不调用被测公开通路
         # torch.nn.functional.group_norm，保证 E2E 参考独立性。
-        batch, channel = input.shape[0], input.shape[1]
-        grouped = input.to(torch.float32).reshape(batch, num_groups, -1)
+        channel = input.shape[1]
+        grouped = input.to(torch.float32).unflatten(1, (num_groups, -1)).flatten(2)
         mean = grouped.mean(dim=-1, keepdim=True)
         variance = (grouped - mean).pow(2).mean(dim=-1, keepdim=True)
         normalized = (grouped - mean) * torch.rsqrt(variance + eps)
