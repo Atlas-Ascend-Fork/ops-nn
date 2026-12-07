@@ -29,7 +29,12 @@ table_logger.setLevel(logging.INFO)
 table_logger.propagate = False
 
 SUMMARY_HEADER = "op_name,testcase_name,test_type,result_csv,status"
-SUMMARY_FILES = ["kernel_summary.csv", "aclnn_summary.csv", "e2e_summary.csv"]
+SUMMARY_FILES = [
+    "kernel_summary.csv",
+    "aclnn_summary.csv",
+    "e2e_summary.csv",
+    "geir_summary.csv",
+]
 COL_WIDTHS = {"op": 20, "testcase": 70, "type": 8, "status": 8}
 
 
@@ -206,7 +211,7 @@ def main():
     parser.add_argument("--result_csv", help="Result CSV file path")
     parser.add_argument("--op_name", help="Operator name")
     parser.add_argument("--testcase_name", help="Testcase name")
-    parser.add_argument("--test_type", help="Test type (kernel/aclnn/e2e)")
+    parser.add_argument("--test_type", help="Test type (kernel/aclnn/e2e/geir)")
     parser.add_argument("--summary_file", help="Summary CSV file path")
     parser.add_argument("--log_path", help="Log directory path")
 

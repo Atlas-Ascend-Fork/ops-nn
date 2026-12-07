@@ -1924,6 +1924,13 @@ class AclnnQuantMatmulV5TestSpec:
 # ============================================================================
 
 
+# Public aliases for GEIR fixpipe golden (avoid private helper access).
+CLOSE_STANDARD = _CLOSE_STANDARD
+pack_u64_scale = _util.pack_u64_scale
+u64_to_deq_scale = _util.u64_to_deq_scale
+u64_to_offset = _util.u64_to_offset
+
+
 __spec__ = {
     "quant_batch_matmul_v3": "QuantBatchMatmulV3TestSpec",
     "aclnnQuantMatmulV3": "AclnnQuantMatmulV3TestSpec",

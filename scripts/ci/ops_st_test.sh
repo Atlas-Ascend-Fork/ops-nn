@@ -229,12 +229,12 @@ merge_ops_lists() {
 
 # Print usage information and exit
 usage() {
-    echo "Usage: bash ops_st_test.sh [--soc_version=ascend950] [--ops=op1,op2,op3] [--test_type=kernel,aclnn,e2e] [--pr_filelist=pr_filelist.txt]"
+    echo "Usage: bash ops_st_test.sh [--soc_version=ascend950] [--ops=op1,op2,op3] [--test_type=kernel,aclnn,e2e,geir] [--pr_filelist=pr_filelist.txt]"
     echo "       bash ops_st_test.sh pr_filelist.txt"
     echo "Options:"
     echo "    --soc_version   (Optional) Specify soc version. Supported: ascend910b, ascend950, ascend960. If not specified, auto-detect via 'python3 -m ttk info'."
     echo "    --ops           (Optional) Specify operators to test (comma-separated). If not specified, extract from git diff."
-    echo "    --test_type     (Optional) Specify test types to run (comma-separated). Supported: kernel, aclnn, e2e. Default: all types."
+    echo "    --test_type     (Optional) Specify test types to run (comma-separated). Supported: kernel, aclnn, e2e, geir. Default: all types."
     echo "    --pr_filelist   (Optional) Path to file containing list of changed files (one per line). If not specified, extract from git diff."
     echo "    --case_path     (Optional) Custom base path for test cases. If specified, st_path will be {case_path}/\${op_type}/\${op_name}"
     echo "    --testcase, -t  (Optional) Specify testcase name(s) to run (comma-separated). Mutually exclusive; cannot specify both or repeat."
@@ -252,6 +252,7 @@ usage() {
     echo "    bash ops_st_test.sh --soc_version=ascend950 --test_type=kernel"
     echo "    bash ops_st_test.sh --soc_version=ascend950 --test_type=kernel,e2e"
     echo "    bash ops_st_test.sh --soc_version=ascend960 --test_type=kernel"
+    echo "    bash ops_st_test.sh --soc_version=ascend950 --test_type=geir --case_path=/path/to/opstest"
     echo "    bash ops_st_test.sh --update_ttk"
 }
 
@@ -466,7 +467,7 @@ find_test_cases() {
         return 0
     fi
 
-    local all_prefixes=("ttk_kernel" "ttk_aclnn" "ttk_e2e")
+    local all_prefixes=("ttk_kernel" "ttk_aclnn" "ttk_e2e" "ttk_geir")
     local search_prefixes=()
 
     if [[ -n "${test_type_list}" ]]; then
@@ -687,6 +688,71 @@ run_aclnn_test() {
     fi
 }
 
+run_geir_test() {
+    local op_name="$1"
+    local test_csv="$2"
+    local ops_test_path="$3"
+
+    if [[ ! -f "${test_csv}" ]]; then
+        print_warning "Test csv file not found: ${test_csv}, skipping this test case"
+        return 0
+    fi
+
+    if [[ ! -d "${ops_test_path}" ]]; then
+        print_warning "Plugin directory not found: ${ops_test_path}, skipping this test case"
+        return 0
+    fi
+
+    if ! check_plugin_assets "${ops_test_path}" "${op_name}"; then
+        return 0
+    fi
+
+    local testcase_name
+    testcase_name=$(basename "${test_csv}" .csv)
+    local log_op_dir="${log_path}/${op_name}"
+    mkdir -p "${log_op_dir}"
+
+    print_msg "Running geir test for ${op_name}, testcase: ${testcase_name}"
+
+    cd "${ttk_path}"
+
+    local -a cmd=(
+        python3 -m ttk geir
+        -i "${test_csv}"
+        -o "${log_op_dir}/${testcase_name}_result.csv"
+        --plugin "${ops_test_path}"
+        --run 1
+        --compare close
+        --task-prof false
+        --no-memory-check
+    )
+    if [[ -n "${testcase_filter}" ]]; then
+        cmd+=(-t "${testcase_filter}")
+    fi
+    print_msg "Executing: ${cmd[*]}"
+
+    local start_time
+    start_time=$(date +%s)
+    "${cmd[@]}" 2>&1 | tee "${log_op_dir}/${testcase_name}_run.log" > /dev/null
+    local test_failed=${PIPESTATUS[0]}
+    local end_time
+    end_time=$(date +%s)
+    local elapsed=$((end_time - start_time))
+
+    if [[ ${test_failed} -ne 0 ]]; then
+        print_error "geir test failed for ${op_name}, testcase: ${testcase_name}, elapsed: ${elapsed}s"
+    else
+        print_msg "geir test completed for ${op_name}, testcase: ${testcase_name}, elapsed: ${elapsed}s"
+    fi
+
+    local result_csv="${log_op_dir}/${testcase_name}_result.csv"
+    echo "${result_csv}"
+
+    if [[ ${test_failed} -ne 0 ]]; then
+        return 1
+    fi
+}
+
 # Run end-to-end test for an op using ttk e2e mode
 run_e2e_test() {
     local op_name="$1"
@@ -824,7 +890,7 @@ print_reproduction_commands() {
         echo ""
     } >&2
 
-    local summary_files=("kernel_summary.csv" "aclnn_summary.csv" "e2e_summary.csv")
+    local summary_files=("kernel_summary.csv" "aclnn_summary.csv" "e2e_summary.csv" "geir_summary.csv")
     for sf in "${summary_files[@]}"; do
         local summary_path="${log_path}/${sf}"
         [[ ! -f "${summary_path}" ]] && continue
@@ -884,6 +950,7 @@ print_reproduction_commands() {
                                 pc_flag=""
                             fi
                         fi;;
+                geir)   ttk_mode="geir";   extra_flags=""; pc_flag="";;
                 *)      ttk_mode="${test_type}"; extra_flags="";;
             esac
 
@@ -945,6 +1012,7 @@ run_single_op_test() {
     local kernel_csvs=()
     local aclnn_csvs=()
     local e2e_csvs=()
+    local geir_csvs=()
     local test_case_array=(${test_cases})
     local result_csv
     local testcase_name
@@ -956,6 +1024,7 @@ run_single_op_test() {
         ["e2e"]="run_e2e_test"
         ["e2e_c"]="run_e2e_test"
         ["e2e_d"]="run_e2e_test"
+        ["geir"]="run_geir_test"
     )
 
     for test_item in "${test_case_array[@]}"; do
@@ -992,6 +1061,7 @@ run_single_op_test() {
     summarize_op_results "${op_name}" "kernel" "${kernel_csvs[*]}"
     summarize_op_results "${op_name}" "aclnn" "${aclnn_csvs[*]}"
     summarize_op_results "${op_name}" "e2e" "${e2e_csvs[*]}"
+    summarize_op_results "${op_name}" "geir" "${geir_csvs[*]}"
 
     # Emit lines in 'op_name:testcase_name:result_csv' format for the caller
     for csv in "${result_csvs[@]}"; do
@@ -1086,7 +1156,7 @@ parse_args() {
     fi
 
     if [[ -n "${test_type_list}" ]]; then
-        IFS=',' read -r -a valid_types <<< "kernel,aclnn,e2e"
+        IFS=',' read -r -a valid_types <<< "kernel,aclnn,e2e,geir"
         IFS=',' read -r -a input_types <<< "${test_type_list}"
         for input_type in "${input_types[@]}"; do
             local found=0
@@ -1097,7 +1167,7 @@ parse_args() {
                 fi
             done
             if [[ ${found} -eq 0 ]]; then
-                print_error "Unsupported test_type: ${input_type}. Supported: kernel, aclnn, e2e"
+                print_error "Unsupported test_type: ${input_type}. Supported: kernel, aclnn, e2e, geir"
                 exit 1
             fi
         done
