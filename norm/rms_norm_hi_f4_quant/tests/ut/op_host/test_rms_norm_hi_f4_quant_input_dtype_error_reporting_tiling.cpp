@@ -15,6 +15,7 @@
 #include <functional>
 #include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "platform/platform_infos_def.h"
+#include "exe_graph/runtime/kernel_context.h"
 #include "tiling_context_faker.h"
 #include "op_impl_registry.h"
 #include "../../../op_host/op_tiling/rms_norm_hi_f4_quant_tiling.h"
@@ -244,4 +245,116 @@ TEST(RmsNormHiF4QuantInputDtypeErrorReporting, Case13558)
             EXPECT_EQ(Field(errors, "reason"), "Output rstd dtype must be float32");
             EXPECT_NE(Field(errors, "incorrect_dtype"), "<missing>");
         });
+}
+
+TEST(RmsNormHiF4QuantInputDtypeErrorReporting, InputDescNullAndAllInputChainsNull)
+{
+    static gert::StorageShape xShape{{8, 64}, {8, 64}};
+    static gert::StorageShape gammaShape{{64}, {64}};
+    static gert::StorageShape yShape{{8, 64}, {8, 64}};
+    static gert::StorageShape scaleShape{{8, 1, 1}, {8, 1, 1}};
+    static gert::StorageShape rstdShape{{8, 1}, {8, 1}};
+    static auto tilingData = gert::TilingData::CreateCap(4096);
+    static auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    static fe::PlatFormInfos platform;
+    platform.Init();
+    optiling::RmsNormHiF4QuantCompileInfo compileInfo{};
+
+    // 1. xDesc 为空（保持合法非零 IR 输入数，将实例 shape 置空使 GetInputDesc(0) 返回空）
+    auto xNullHolder = gert::TilingContextFaker()
+                           .SetOpType("RmsNormHiF4Quant")
+                           .NodeIoNum(1, 3)
+                           .InputShapes({nullptr})
+                           .OutputShapes({&yShape, &scaleShape, &rstdShape})
+                           .NodeOutputTd(0, Ops::NN::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                           .NodeOutputTd(1, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                           .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                           .CompileInfo(&compileInfo)
+                           .PlatformInfo(reinterpret_cast<char*>(&platform))
+                           .TilingData(tilingData.get())
+                           .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                           .Build();
+    auto* xNullCtx = xNullHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(xNullCtx, nullptr);
+    ASSERT_EQ(xNullCtx->GetInputDesc(0), nullptr);
+    ClearErrors();
+    ExposedRmsHi4Tiling xNullTiling(xNullCtx);
+    EXPECT_EQ(xNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
+    auto errors = TakeSnapshot();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(Field(errors, "reason"), "Missing tiling context object: context_->GetInputDesc(X_INDEX)");
+
+    // 2. gammaDesc 为空
+    auto gammaNullHolder = gert::TilingContextFaker()
+                               .SetOpType("RmsNormHiF4Quant")
+                               .NodeIoNum(1, 3)
+                               .InputShapes({&xShape})
+                               .OutputShapes({&yShape, &scaleShape, &rstdShape})
+                               .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(0, Ops::NN::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(1, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .CompileInfo(&compileInfo)
+                               .PlatformInfo(reinterpret_cast<char*>(&platform))
+                               .TilingData(tilingData.get())
+                               .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                               .Build();
+    auto* gammaNullCtx = gammaNullHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(gammaNullCtx, nullptr);
+    ASSERT_NE(gammaNullCtx->GetInputDesc(0), nullptr);
+    ASSERT_EQ(gammaNullCtx->GetInputDesc(1), nullptr);
+    ClearErrors();
+    ExposedRmsHi4Tiling gammaNullTiling(gammaNullCtx);
+    EXPECT_EQ(gammaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
+    errors = TakeSnapshot();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(Field(errors, "reason"), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)");
+
+    // 3. betaFlag_=1 但可选 betaDesc 为空
+    auto betaNullHolder = gert::TilingContextFaker()
+                              .SetOpType("RmsNormHiF4Quant")
+                              .NodeIoNum(3, 3)
+                              .InputShapes({&xShape, &gammaShape, nullptr})
+                              .OutputShapes({&yShape, &scaleShape, &rstdShape})
+                              .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, Ops::NN::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(1, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .CompileInfo(&compileInfo)
+                              .PlatformInfo(reinterpret_cast<char*>(&platform))
+                              .TilingData(tilingData.get())
+                              .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                              .Build();
+    auto* betaNullCtx = betaNullHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(betaNullCtx, nullptr);
+    ASSERT_EQ(betaNullCtx->GetOptionalInputDesc(2), nullptr);
+    ClearErrors();
+    ExposedRmsHi4Tiling betaNullTiling(betaNullCtx);
+    betaNullTiling.SetBetaFlag(1U);
+    EXPECT_EQ(betaNullTiling.CheckInputDtype(), ge::GRAPH_FAILED);
+    errors = TakeSnapshot();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(Field(errors, "reason"), "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)");
+
+    // 4. 将整条 input chain（shape 线 + tensor 线）置空，比真实图模式仅缺 host Tensor 更严苛，基于 InputDesc 仍应通过
+    auto graphHolder = MakeRmsHi4Context(&compileInfo, xShape, gammaShape, ge::DT_FLOAT16, ge::DT_FLOAT16,
+                                         ge::DT_FLOAT16, Ops::NN::DT_HIFLOAT4, Ops::NN::DT_HIFLOAT4_SCALE, ge::DT_FLOAT,
+                                         false);
+    auto* graphCtx = graphHolder.GetContext<gert::TilingContext>();
+    auto* kernelCtx = graphHolder.GetContext<gert::KernelContext>();
+    ASSERT_NE(graphCtx, nullptr);
+    ASSERT_NE(kernelCtx, nullptr);
+    for (size_t i = 0; i < 3U; ++i) {
+        kernelCtx->MutableInput(i)->Set(nullptr, nullptr);
+        ASSERT_EQ(graphCtx->GetInputTensor(i), nullptr);
+    }
+    ClearErrors();
+    ExposedRmsHi4Tiling graphTiling(graphCtx);
+    graphTiling.SetBetaFlag(1U);
+    EXPECT_EQ(graphTiling.CheckInputDtype(), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(TakeSnapshot().empty());
 }

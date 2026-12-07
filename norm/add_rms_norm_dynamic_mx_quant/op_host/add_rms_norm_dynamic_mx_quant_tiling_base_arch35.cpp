@@ -81,15 +81,12 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckX3Input()
         OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Shape validation failed; propagate the reported error"),
         return ge::GRAPH_FAILED);
 
-    const gert::Tensor* x3Tensor = context_->GetOptionalInputTensor(X3_INDEX);
-    OP_CHECK_IF(
-        x3Tensor == nullptr,
-        Ops::NN::ErrorReport::TilingFailure(
-            context_->GetNodeName(),
-            "Optional input x3 shape is present (hasX3=1) but its tiling-phase tensor object is missing; internal "
-            "context tensor materialization gap, not an empty user tensor."),
-        return ge::GRAPH_FAILED);
-    ge::DataType x3Dtype = x3Tensor->GetDataType();
+    const gert::CompileTimeTensorDesc* x3Desc = context_->GetOptionalInputDesc(X3_INDEX);
+    OP_CHECK_IF(x3Desc == nullptr,
+                Ops::NN::ErrorReport::TilingFailure(
+                    context_->GetNodeName(), "Missing tiling context object: context_->GetOptionalInputDesc(X3_INDEX)"),
+                return ge::GRAPH_FAILED);
+    ge::DataType x3Dtype = x3Desc->GetDataType();
     OP_CHECK_IF(x3Dtype != xDtype_,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                     context_->GetNodeName(), "x3", Ops::Base::ToString(static_cast<ge::DataType>(x3Dtype)).c_str(),
@@ -172,22 +169,24 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckInputDtype()
     std::set<ge::DataType> supportedXDtypes = {ge::DT_FLOAT16, ge::DT_BF16};
     std::set<ge::DataType> supportedGammaDtypes = {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT};
 
-    OP_CHECK_IF(context_->GetInputTensor(X1_INDEX) == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context_->GetNodeName(),
-                    "Required input x1 passed shape validation but its tiling-phase tensor object is missing; "
-                    "internal context tensor materialization gap, not an empty user tensor."),
+    const auto* x1Desc = context_->GetInputDesc(X1_INDEX);
+    const auto* x2Desc = context_->GetInputDesc(X2_INDEX);
+    const auto* gammaDesc = context_->GetInputDesc(GAMMA_INDEX);
+    OP_CHECK_IF(x1Desc == nullptr,
+                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
+                                                    "Missing tiling context object: context_->GetInputDesc(X1_INDEX)"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context_->GetInputTensor(X2_INDEX) == nullptr,
-                Ops::NN::ErrorReport::TilingFailure(
-                    context_->GetNodeName(),
-                    "Required input x2 passed shape validation but its tiling-phase tensor object is missing; "
-                    "internal context tensor materialization gap, not an empty user tensor."),
+    OP_CHECK_IF(x2Desc == nullptr,
+                Ops::NN::ErrorReport::TilingFailure(context_->GetNodeName(),
+                                                    "Missing tiling context object: context_->GetInputDesc(X2_INDEX)"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, context_->GetInputTensor(GAMMA_INDEX));
-    ge::DataType x1Dtype = context_->GetInputTensor(X1_INDEX)->GetDataType();
-    ge::DataType x2Dtype = context_->GetInputTensor(X2_INDEX)->GetDataType();
-    ge::DataType gammaDtype = context_->GetInputTensor(GAMMA_INDEX)->GetDataType();
+    OP_CHECK_IF(gammaDesc == nullptr,
+                Ops::NN::ErrorReport::TilingFailure(
+                    context_->GetNodeName(), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)"),
+                return ge::GRAPH_FAILED);
+    ge::DataType x1Dtype = x1Desc->GetDataType();
+    ge::DataType x2Dtype = x2Desc->GetDataType();
+    ge::DataType gammaDtype = gammaDesc->GetDataType();
 
     // x1 and x2 must have same dtype
     std::string x2ReasonStr = "same as x1 (" + Ops::Base::ToString(static_cast<ge::DataType>(x1Dtype)) + ")";
@@ -209,7 +208,13 @@ ge::graphStatus AddRmsNormDynamicMxQuantRegbaseTilingBase::CheckInputDtype()
                                           "float16, bfloat16 or float32"),
                 return ge::GRAPH_FAILED);
     if (betaFlag_) {
-        ge::DataType betaDtype = context_->GetInputTensor(BETA_INDEX)->GetDataType();
+        const auto* betaDesc = context_->GetOptionalInputDesc(BETA_INDEX);
+        OP_CHECK_IF(
+            betaDesc == nullptr,
+            Ops::NN::ErrorReport::TilingFailure(
+                context_->GetNodeName(), "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)"),
+            return ge::GRAPH_FAILED);
+        ge::DataType betaDtype = betaDesc->GetDataType();
         std::string betaReasonStr = "same as gamma (" + Ops::Base::ToString(static_cast<ge::DataType>(gammaDtype)) +
                                     ")";
         OP_CHECK_IF(gammaDtype != betaDtype,

@@ -54,6 +54,7 @@ struct ExposedGetShapeAttrsInfo : optiling::AddRmsNormHiF4QuantRFullLoadTiling {
 struct ExposedCheckInputDtype : optiling::AddRmsNormHiF4QuantRFullLoadTiling {
     using AddRmsNormHiF4QuantRFullLoadTiling::AddRmsNormHiF4QuantRFullLoadTiling;
     ge::graphStatus RunCheckInputDtype() { return CheckInputDtype(); }
+    void SetBetaFlag(uint32_t flag) { betaFlag_ = flag; }
 };
 
 struct Cfg {
@@ -469,42 +470,37 @@ TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target916_SCALE_DTYPE)
     EXPECT_EQ(errors[0].args_map.at("reason"), "Output scale dtype must be HIFLOAT4_SCALE");
 }
 
-TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target904_X1_TENSOR_NULL)
+// 对应原治理台账 scan_id=904 (group=G13, line=110)：迁移至 GetInputDesc 后构造 x1 InputDesc 为空验证 EZ1008
+TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target904_X1_DESC_NULL)
 {
-    static gert::StorageShape x1{{8, 64}, {8, 64}};
-    static gert::StorageShape x2{{8, 64}, {8, 64}};
-    static gert::StorageShape gamma{{64}, {64}};
-    static gert::StorageShape beta{{64}, {64}};
     static gert::StorageShape y{{8, 64}, {8, 64}};
     static gert::StorageShape xOut{{8, 64}, {8, 64}};
     static gert::StorageShape mxScale{{8, 1}, {8, 1}};
     static gert::StorageShape rstd{{8}, {8}};
+    static auto tilingData = gert::TilingData::CreateCap(4096);
+    static auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    static fe::PlatFormInfos platform;
+    platform.Init();
     optiling::AddRmsNormHiF4QuantCompileInfo info{};
-    Cfg cfg{&x1,
-            &x2,
-            &gamma,
-            &beta,
-            &y,
-            &xOut,
-            &mxScale,
-            &rstd,
-            ge::DT_FLOAT16,
-            ge::DT_FLOAT16,
-            ge::DT_FLOAT16,
-            ge::DT_FLOAT16,
-            ge::DT_HIFLOAT4,
-            ge::DT_FLOAT16,
-            Ops::NN::DT_HIFLOAT4_SCALE,
-            ge::DT_FLOAT};
-    auto holder = MakeAddHi4Context(cfg, &info);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AddRmsNormHiF4Quant")
+                      .NodeIoNum(1, 4)
+                      .InputShapes({nullptr})
+                      .OutputShapes({&y, &xOut, &mxScale, &rstd})
+                      .NodeOutputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .CompileInfo(&info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform))
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .Build();
     auto* context = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(context, nullptr);
-    gert::KernelContext* kernelContext = reinterpret_cast<gert::KernelContext*>(context);
-    ASSERT_NE(kernelContext, nullptr);
+    ASSERT_EQ(context->GetInputDesc(0), nullptr);
     ClearErrors();
-    kernelContext->MutableInput(0)->Set(nullptr, nullptr);
-    ASSERT_EQ(context->GetInputTensor(0), nullptr);
-    ASSERT_NE(context->GetInputTensor(1), nullptr);
     ExposedCheckInputDtype tiling(context);
     std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][904] BEGIN scan_id=904 group=G13 line=110" << std::endl;
     const ge::graphStatus status = tiling.RunCheckInputDtype();
@@ -517,10 +513,60 @@ TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target904_X1_TENSOR_NULL)
     EXPECT_EQ(errors[0].error_id, "EZ1008");
     EXPECT_EQ(errors[0].args_map.count("opName"), 1U);
     EXPECT_FALSE(errors[0].args_map.at("opName").empty());
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputTensor(X1_INDEX)");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X1_INDEX)");
 }
 
-TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target905_X2_TENSOR_NULL)
+// 对应原治理台账 scan_id=905 (group=G13, line=111)：迁移至 GetInputDesc 后构造 x2 InputDesc 为空验证 EZ1008
+TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target905_X2_DESC_NULL)
+{
+    static gert::StorageShape x1{{8, 64}, {8, 64}};
+    static gert::StorageShape y{{8, 64}, {8, 64}};
+    static gert::StorageShape xOut{{8, 64}, {8, 64}};
+    static gert::StorageShape mxScale{{8, 1}, {8, 1}};
+    static gert::StorageShape rstd{{8}, {8}};
+    static auto tilingData = gert::TilingData::CreateCap(4096);
+    static auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    static fe::PlatFormInfos platform;
+    platform.Init();
+    optiling::AddRmsNormHiF4QuantCompileInfo info{};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("AddRmsNormHiF4Quant")
+                      .NodeIoNum(1, 4)
+                      .IrInstanceNum(std::vector<uint32_t>{1}, std::vector<uint32_t>{1, 1, 1, 1})
+                      .InputShapes({&x1})
+                      .OutputShapes({&y, &xOut, &mxScale, &rstd})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .CompileInfo(&info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform))
+                      .TilingData(tilingData.get())
+                      .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(context->GetInputDesc(0), nullptr);
+    ASSERT_EQ(context->GetInputDesc(1), nullptr);
+    ClearErrors();
+    ExposedCheckInputDtype tiling(context);
+    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] BEGIN scan_id=905 group=G13 line=111" << std::endl;
+    const ge::graphStatus status = tiling.RunCheckInputDtype();
+    const ErrSnapshot errors = TakeSnapshot();
+    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] return=" << status << " count=" << errors.size()
+              << " errors: " << Report(errors) << std::endl;
+    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] END" << std::endl;
+    EXPECT_EQ(status, ge::GRAPH_FAILED);
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.count("opName"), 1U);
+    EXPECT_FALSE(errors[0].args_map.at("opName").empty());
+    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(X2_INDEX)");
+}
+
+TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, GammaAndBetaDescNullAndAllInputChainsNull)
 {
     static gert::StorageShape x1{{8, 64}, {8, 64}};
     static gert::StorageShape x2{{8, 64}, {8, 64}};
@@ -530,7 +576,70 @@ TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target905_X2_TENSOR_NULL)
     static gert::StorageShape xOut{{8, 64}, {8, 64}};
     static gert::StorageShape mxScale{{8, 1}, {8, 1}};
     static gert::StorageShape rstd{{8}, {8}};
+    static auto tilingData = gert::TilingData::CreateCap(4096);
+    static auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    static fe::PlatFormInfos platform;
+    platform.Init();
     optiling::AddRmsNormHiF4QuantCompileInfo info{};
+
+    // 1. gammaDesc 为空
+    auto gammaNullHolder = gert::TilingContextFaker()
+                               .SetOpType("AddRmsNormHiF4Quant")
+                               .NodeIoNum(2, 4)
+                               .InputShapes({&x1, &x2})
+                               .OutputShapes({&y, &xOut, &mxScale, &rstd})
+                               .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(2, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                               .CompileInfo(&info)
+                               .PlatformInfo(reinterpret_cast<char*>(&platform))
+                               .TilingData(tilingData.get())
+                               .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                               .Build();
+    auto* gammaNullCtx = gammaNullHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(gammaNullCtx, nullptr);
+    ASSERT_EQ(gammaNullCtx->GetInputDesc(2), nullptr);
+    ClearErrors();
+    ExposedCheckInputDtype gammaNullTiling(gammaNullCtx);
+    EXPECT_EQ(gammaNullTiling.RunCheckInputDtype(), ge::GRAPH_FAILED);
+    auto errors = TakeSnapshot();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputDesc(GAMMA_INDEX)");
+
+    // 2. betaFlag_=1 但可选 betaDesc 为空
+    auto betaNullHolder = gert::TilingContextFaker()
+                              .SetOpType("AddRmsNormHiF4Quant")
+                              .NodeIoNum(4, 4)
+                              .InputShapes({&x1, &x2, &gamma, nullptr})
+                              .OutputShapes({&y, &xOut, &mxScale, &rstd})
+                              .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, ge::DT_HIFLOAT4, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(2, Ops::NN::DT_HIFLOAT4_SCALE, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .CompileInfo(&info)
+                              .PlatformInfo(reinterpret_cast<char*>(&platform))
+                              .TilingData(tilingData.get())
+                              .Workspace(reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get()))
+                              .Build();
+    auto* betaNullCtx = betaNullHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(betaNullCtx, nullptr);
+    ASSERT_EQ(betaNullCtx->GetOptionalInputDesc(3), nullptr);
+    ClearErrors();
+    ExposedCheckInputDtype betaNullTiling(betaNullCtx);
+    betaNullTiling.SetBetaFlag(1U);
+    EXPECT_EQ(betaNullTiling.RunCheckInputDtype(), ge::GRAPH_FAILED);
+    errors = TakeSnapshot();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].args_map.at("reason"),
+              "Missing tiling context object: context_->GetOptionalInputDesc(BETA_INDEX)");
+
+    // 3. 将整条 input chain（shape 线 + tensor 线）置空，比真实图模式仅缺 host Tensor 更严苛，基于 InputDesc 仍应通过
     Cfg cfg{&x1,
             &x2,
             &gamma,
@@ -547,26 +656,18 @@ TEST(AddRmsNormHiF4QuantInputDtypeErrorReporting, Target905_X2_TENSOR_NULL)
             ge::DT_FLOAT16,
             Ops::NN::DT_HIFLOAT4_SCALE,
             ge::DT_FLOAT};
-    auto holder = MakeAddHi4Context(cfg, &info);
-    auto* context = holder.GetContext<gert::TilingContext>();
-    ASSERT_NE(context, nullptr);
-    gert::KernelContext* kernelContext = reinterpret_cast<gert::KernelContext*>(context);
-    ASSERT_NE(kernelContext, nullptr);
+    auto graphHolder = MakeAddHi4Context(cfg, &info);
+    auto* graphCtx = graphHolder.GetContext<gert::TilingContext>();
+    ASSERT_NE(graphCtx, nullptr);
+    auto* kernelCtx = reinterpret_cast<gert::KernelContext*>(graphCtx);
+    ASSERT_NE(kernelCtx, nullptr);
+    for (size_t i = 0; i < 4U; ++i) {
+        kernelCtx->MutableInput(i)->Set(nullptr, nullptr);
+        ASSERT_EQ(graphCtx->GetInputTensor(i), nullptr);
+    }
     ClearErrors();
-    kernelContext->MutableInput(1)->Set(nullptr, nullptr);
-    ASSERT_EQ(context->GetInputTensor(1), nullptr);
-    ASSERT_NE(context->GetInputTensor(0), nullptr);
-    ExposedCheckInputDtype tiling(context);
-    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] BEGIN scan_id=905 group=G13 line=111" << std::endl;
-    const ge::graphStatus status = tiling.RunCheckInputDtype();
-    const ErrSnapshot errors = TakeSnapshot();
-    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] return=" << status << " count=" << errors.size()
-              << " errors: " << Report(errors) << std::endl;
-    std::cout << "[AddRmsNormHiF4QuantInputDtypeErrorReporting][905] END" << std::endl;
-    EXPECT_EQ(status, ge::GRAPH_FAILED);
-    ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(errors[0].error_id, "EZ1008");
-    EXPECT_EQ(errors[0].args_map.count("opName"), 1U);
-    EXPECT_FALSE(errors[0].args_map.at("opName").empty());
-    EXPECT_EQ(errors[0].args_map.at("reason"), "Missing tiling context object: context_->GetInputTensor(X2_INDEX)");
+    ExposedCheckInputDtype graphTiling(graphCtx);
+    graphTiling.SetBetaFlag(1U);
+    EXPECT_EQ(graphTiling.RunCheckInputDtype(), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(TakeSnapshot().empty());
 }
