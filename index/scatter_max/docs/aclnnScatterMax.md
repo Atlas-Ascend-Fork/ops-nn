@@ -80,7 +80,7 @@ aclnnStatus aclnnScatterMax(
     <tr>
       <td>varRef</td>
       <td>输入/输出</td>
-      <td>公式中的输入varRef，要进行更新的初始张量，原地更新。</td>
+      <td>公式中的输入varRef，要进行更新的初始张量，原地更新。stride需连续，支持storage偏移的连续视图，不支持广播视图与跨步视图。</td>
       <td>-</td>
       <td>FLOAT16、FLOAT32、INT32、INT8、UINT8</td>
       <td>ND</td>
