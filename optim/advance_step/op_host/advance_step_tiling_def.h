@@ -40,7 +40,7 @@ constexpr uint16_t MAX_CORE_COUNT = 48;
 
 struct AdvanceStepCompileInfo {};
 
-enum class UB_TILING_POLICY : uint32_t { ONE_CORE_NO_SPEC = 1, FULL_LOAD = 2 };
+enum class UB_TILING_POLICY : uint32_t { ONE_CORE_NO_SPEC = 1, FULL_LOAD = 2, SIMT_NO_SPEC = 3 };
 
 class AdvanceStepTilingHelper {
 public:

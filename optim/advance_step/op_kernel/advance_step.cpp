@@ -18,6 +18,39 @@
 using namespace AscendC;
 using namespace AdvanceStepNs;
 
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510 && !defined(ASCENDC_CPU_DEBUG)
+#include "simt_api/asc_simt.h"
+
+namespace {
+constexpr uint32_t THREADS_PER_BLOCK = 256;
+
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREADS_PER_BLOCK) inline void AdvanceRows(
+    uint32_t block, uint32_t blocks, uint32_t rows, uint32_t queries, int64_t stride, int64_t blockSize,
+    __gm__ int64_t* tokens, __gm__ const int64_t* sampled, __gm__ int64_t* positions, __gm__ int64_t* lengths,
+    __gm__ int64_t* slots, __gm__ const int64_t* tables)
+{
+    for (uint32_t row = block * blockDim.x + threadIdx.x; row < rows; row += blocks * blockDim.x) {
+        if (row < queries) {
+            const int64_t pos = lengths[row];
+            const int64_t column = pos / blockSize;
+            int64_t slot = 0;
+            if (column >= 0 && column < stride) {
+                slot = tables[row * stride + column] * blockSize + pos % blockSize;
+            }
+            tokens[row] = sampled[row];
+            positions[row] = pos;
+            lengths[row] = pos + 1;
+            slots[row] = slot;
+        } else {
+            tokens[row] = 0;
+            positions[row] = 0;
+            slots[row] = -1;
+        }
+    }
+}
+} // namespace
+#endif
+
 extern "C" __global__ __aicore__ void advance_step(GM_ADDR input_tokens, GM_ADDR sampled_token_ids,
                                                    GM_ADDR input_positions, GM_ADDR seq_lens, GM_ADDR slot_mapping,
                                                    GM_ADDR block_tables, GM_ADDR spec_token, GM_ADDR accepted_num,
@@ -44,5 +77,14 @@ extern "C" __global__ __aicore__ void advance_step(GM_ADDR input_tokens, GM_ADDR
         op.Init(input_tokens, sampled_token_ids, input_positions, seq_lens, slot_mapping, block_tables, spec_token,
                 accepted_num, userWs, &tilingData, &Pipe);
         op.Process();
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510 && !defined(ASCENDC_CPU_DEBUG)
+    } else if (TILING_KEY_IS(3)) {
+        asc_vf_call<AdvanceRows>(
+            dim3(THREADS_PER_BLOCK), static_cast<uint32_t>(GetBlockIdx()),
+            static_cast<uint32_t>(tilingData.needCoreNum), static_cast<uint32_t>(tilingData.numSeqs),
+            static_cast<uint32_t>(tilingData.numQueries), tilingData.blockTablesStride, tilingData.blockSize,
+            (__gm__ int64_t*)input_tokens, (__gm__ const int64_t*)sampled_token_ids, (__gm__ int64_t*)input_positions,
+            (__gm__ int64_t*)seq_lens, (__gm__ int64_t*)slot_mapping, (__gm__ const int64_t*)block_tables);
+#endif
     }
 }
