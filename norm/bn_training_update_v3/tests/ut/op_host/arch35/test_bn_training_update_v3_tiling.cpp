@@ -56,7 +56,7 @@ gert::StorageShape MakeShape(const std::vector<int64_t>& dims)
 ge::graphStatus RunTiling(const std::vector<int64_t>& xDims, int64_t c, uint64_t& tilingKey,
                           int64_t* blockDim = nullptr, ge::DataType xDt = ge::DT_FLOAT,
                           ge::DataType statDt = ge::DT_FLOAT, ge::Format fmt = ge::FORMAT_ND, bool hasEpsilon = true,
-                          BNTrainingUpdateV3TilingData* outTd = nullptr)
+                          BNTrainingUpdateV3TilingData* outTd = nullptr, int nzStatIndex = -1)
 {
     string compile_info_string = R"({
             "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -124,15 +124,15 @@ ge::graphStatus RunTiling(const std::vector<int64_t>& xDims, int64_t c, uint64_t
                       .CompileInfo(&compile_info)
                       .PlatformInfo(reinterpret_cast<char*>(&platform_info))
                       .NodeInputTd(0, xDt, fmt, fmt)
-                      .NodeInputTd(1, statDt, fmt, fmt)
-                      .NodeInputTd(2, statDt, fmt, fmt)
-                      .NodeInputTd(3, statDt, fmt, fmt)
-                      .NodeInputTd(4, statDt, fmt, fmt)
+                      .NodeInputTd(1, statDt, ge::FORMAT_ND, nzStatIndex == 1 ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND)
+                      .NodeInputTd(2, statDt, ge::FORMAT_ND, nzStatIndex == 2 ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND)
+                      .NodeInputTd(3, statDt, ge::FORMAT_ND, nzStatIndex == 3 ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND)
+                      .NodeInputTd(4, statDt, ge::FORMAT_ND, nzStatIndex == 4 ? ge::FORMAT_FRACTAL_NZ : ge::FORMAT_ND)
                       .NodeOutputTd(0, xDt, fmt, fmt)
-                      .NodeOutputTd(1, statDt, fmt, fmt)
-                      .NodeOutputTd(2, statDt, fmt, fmt)
-                      .NodeOutputTd(3, statDt, fmt, fmt)
-                      .NodeOutputTd(4, statDt, fmt, fmt)
+                      .NodeOutputTd(1, statDt, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, statDt, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, statDt, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(4, statDt, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs(attrs)
                       .TilingData(param.get())
                       .Workspace(ws_size)
@@ -455,4 +455,26 @@ TEST_F(BNTrainingUpdateV3TilingUT, reject_missing_epsilon)
     uint64_t key = 0;
     EXPECT_EQ(RunTiling({2, 3, 4, 5}, 3, key, nullptr, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, false),
               ge::GRAPH_FAILED);
+}
+
+TEST_F(BNTrainingUpdateV3TilingUT, rank_upper_bound)
+{
+    uint64_t key = 0;
+    const std::vector<int64_t> rank8(8, 2);
+    const std::vector<int64_t> rank9(9, 2);
+    for (auto fmt : {ge::FORMAT_ND, ge::FORMAT_NCHW}) {
+        EXPECT_EQ(RunTiling(rank8, 2, key, nullptr, ge::DT_FLOAT, ge::DT_FLOAT, fmt), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(RunTiling(rank9, 2, key, nullptr, ge::DT_FLOAT, ge::DT_FLOAT, fmt), ge::GRAPH_FAILED);
+    }
+    EXPECT_EQ(RunTiling(rank9, 2, key, nullptr, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_NHWC), ge::GRAPH_SUCCESS);
+}
+
+TEST_F(BNTrainingUpdateV3TilingUT, reject_non_nd_stat_storage_format)
+{
+    uint64_t key = 0;
+    for (int i = 1; i <= 4; ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(RunTiling({2, 3}, 3, key, nullptr, ge::DT_FLOAT, ge::DT_FLOAT, ge::FORMAT_ND, true, nullptr, i),
+                  ge::GRAPH_FAILED);
+    }
 }

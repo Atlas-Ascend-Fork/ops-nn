@@ -51,14 +51,14 @@ static bool CheckShapeSame(const gert::TilingContext* context_, const size_t lef
                                                              ("input[" + std::to_string(leftIndex) + "]").c_str(),
                                                              "the input shape is missing in the tiling context; check "
                                                              "that the graph node provides all required inputs"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     } else {
         leftShape = context_->GetOutputShape(leftIndex);
         OP_CHECK_IF(leftShape == nullptr,
                     ReportTilingStageError(context_->GetNodeName(),
                                            "the output shape is missing in the tiling context; check that InferShape "
                                            "executed and the framework propagated the output shapes"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     }
     if (isRightInput) {
         rightShape = context_->GetInputShape(rightIndex);
@@ -67,14 +67,14 @@ static bool CheckShapeSame(const gert::TilingContext* context_, const size_t lef
                                                              ("input[" + std::to_string(rightIndex) + "]").c_str(),
                                                              "the input shape is missing in the tiling context; check "
                                                              "that the graph node provides all required inputs"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     } else {
         rightShape = context_->GetOutputShape(rightIndex);
         OP_CHECK_IF(rightShape == nullptr,
                     ReportTilingStageError(context_->GetNodeName(),
                                            "the output shape is missing in the tiling context; check that InferShape "
                                            "executed and the framework propagated the output shapes"),
-                    return ge::GRAPH_FAILED);
+                    return false);
     }
 
     // get storage shape
@@ -89,7 +89,7 @@ static bool CheckShapeSame(const gert::TilingContext* context_, const size_t lef
                     ("the shape at leftIndex " + std::to_string(leftIndex) +
                      " must be the same as the shape at rightIndex " + std::to_string(rightIndex))
                         .c_str()),
-                return ge::GRAPH_FAILED);
+                return false);
     return true;
 }
 
@@ -139,12 +139,12 @@ static ge::graphStatus InputDtypeCheck(gert::TilingContext* context_, ge::DataTy
     return ge::GRAPH_SUCCESS;
 }
 
-static void CheckInputShapes(gert::TilingContext* context_)
+static bool CheckInputShapes(gert::TilingContext* context_)
 {
-    CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true);
-    CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false);
-    CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true);
-    CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
+    return CheckShapeSame(context_, INPUT_IDX_ZERO, INPUT_IDX_ONE, true, true) &&
+           CheckShapeSame(context_, INPUT_IDX_ZERO, OUTPUT_IDX_ZERO, true, false) &&
+           CheckShapeSame(context_, INPUT_IDX_TWO, INPUT_IDX_THREE, true, true) &&
+           CheckShapeSame(context_, INPUT_IDX_FOUR, OUTPUT_IDX_ONE, true, false);
 }
 
 static bool GetAllInputDtypes(gert::TilingContext* context_, ParamsAdaLayerNormGrad& commonParams)
@@ -353,7 +353,9 @@ ge::graphStatus CheckOutputDtype(const gert::TilingContext* context_, ParamsAdaL
 
 ge::graphStatus AdaLayerNormGradTilingBase::GetShapeAttrsInfo()
 {
-    CheckInputShapes(context_);
+    if (!CheckInputShapes(context_)) {
+        return ge::GRAPH_FAILED;
+    }
 
     GetAllInputDtypes(context_, commonParams);
     // clac shpape
