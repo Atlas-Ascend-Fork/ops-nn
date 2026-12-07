@@ -354,7 +354,7 @@ TEST_F(ApplyAdagradDTilingErrorCodeTest, null_workspace_reports_ez1008_once)
     const auto error = CaptureError();
 
     ExpectSingleFormalError(error, "EZ1008");
-    EXPECT_NE(ErrorValue(error, "reason").find("workspace sizes is null"), std::string::npos);
+    EXPECT_NE(ErrorValue(error, "reason").find("workspace size is null"), std::string::npos);
 }
 
 // ---- TilingParse 入口（KernelRunContextFaker 构造，与存量 adam_apply_one UT 写法一致）----

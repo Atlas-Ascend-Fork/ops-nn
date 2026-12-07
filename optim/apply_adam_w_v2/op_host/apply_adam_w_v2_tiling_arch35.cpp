@@ -62,7 +62,7 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::SetTilingData()
         tiling_->gt = 1.0f;
     }
     size_t* currentWorkspace = tilingContext_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace sizes is null in SetTilingData");
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext_, currentWorkspace, "workspace size is null in SetTilingData");
     currentWorkspace[0] = 0;
     PrintInfo();
     tilingKey = GET_TPL_TILING_KEY(schMode, amsgrad);
