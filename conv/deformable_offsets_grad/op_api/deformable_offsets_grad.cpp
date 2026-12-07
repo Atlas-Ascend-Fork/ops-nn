@@ -41,7 +41,8 @@ const std::tuple<aclTensor*, aclTensor*> DeformableOffsetsGrad(const aclTensor* 
         DeformableOffsetsGrad, OP_INPUT(grad_output, input, offsets), OP_OUTPUT(grad_x, grad_offsets),
         OP_ATTR(stride, pads, kernel_size, dilations, data_format, deformable_groups, modulated));
     if (ret != ACL_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "DeformableOffsetsGradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                               "DeformableOffsetsGradAiCore ADD_TO_LAUNCHER_LIST_AICORE failed.");
         return std::tuple<aclTensor*, aclTensor*>(nullptr, nullptr);
     }
     return std::tuple<aclTensor*, aclTensor*>(grad_x, grad_offsets);

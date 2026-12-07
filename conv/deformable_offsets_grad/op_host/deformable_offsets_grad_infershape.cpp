@@ -21,6 +21,7 @@
  */
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 
 using namespace ge;
 using namespace gert;
@@ -30,9 +31,17 @@ static ge::graphStatus CopyShapeInput2OutputInDeformableOffsetsGrad(gert::InferS
                                                                     size_t outputIdx)
 {
     auto inShape = context->GetInputShape(inputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inShape);
+    OP_CHECK_IF(
+        inShape == nullptr,
+        ReportTilingExecutionFailure(
+            (context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsetsGrad"), "in is nullptr"),
+        return ge::GRAPH_FAILED);
     auto outShape = context->GetOutputShape(outputIdx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outShape);
+    OP_CHECK_IF(
+        outShape == nullptr,
+        ReportTilingExecutionFailure(
+            (context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsetsGrad"), "out is nullptr"),
+        return ge::GRAPH_FAILED);
     *outShape = *inShape;
     return ge::GRAPH_SUCCESS;
 }
@@ -44,12 +53,17 @@ static ge::graphStatus InferShape4DeformableOffsetsGrad(gert::InferShapeContext*
     constexpr size_t inputOffsetsIdx = 2;
     constexpr size_t outputGradXIdx = 0;
     constexpr size_t outputGradOffsetsIdx = 1;
-    OP_CHECK_IF(CopyShapeInput2OutputInDeformableOffsetsGrad(context, inputXIdx, outputGradXIdx) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "copy input x shape to output grad_x failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(CopyShapeInput2OutputInDeformableOffsetsGrad(context, inputOffsetsIdx, outputGradOffsetsIdx) !=
-                    ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "copy input offsets shape to output grad_offsets failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CopyShapeInput2OutputInDeformableOffsetsGrad(context, inputXIdx, outputGradXIdx) != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT((context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsetsGrad"),
+                               "copy input x shape to output grad_x failed"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        CopyShapeInput2OutputInDeformableOffsetsGrad(context, inputOffsetsIdx, outputGradOffsetsIdx) !=
+            ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT((context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsetsGrad"),
+                               "copy input offsets shape to output grad_offsets failed"),
+        return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "End to do InferShape4DeformableOffsetsGrad");
     return ge::GRAPH_SUCCESS;
 }
