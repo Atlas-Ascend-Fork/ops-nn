@@ -123,7 +123,7 @@ int main()
     aclOpExecutor* executor;
 
     const char* roundMode = "rint";
-    // 参与scaleOut计算的最小scale值，取值不小于0
+    // 参与scaleOut计算的约束参数，取值不小于0
     double minScale = 0;
     // 行分块大小，A2/A3系列产品仅支持取值1
     int64_t rowBlockSize = 1;

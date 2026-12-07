@@ -34,14 +34,16 @@
   $$
 
   $$
-  scaleOut = min(input\_max / (FP8\_MAX/HiF8\_MAX/DST\_TYPE\_MAX / INT8\_MAX), 1/minScale)
+  scaleOut = min(input\_max / max\_of\_output\_type, 1/minScale)
   $$
 
   $$
-  yOut = cast\_to\_[FP8/HiF8/INT8](x / scaleOut)
+  yOut = cast\_to\_[FP8/HIFLOAT8/INT8](x / scaleOut)
   $$
 
-  Where block\_reduce\_max represents finding the maximum value in each block.
+  Where:
+  - max\_of\_output\_type is determined by dstType: FP8\_E5M2\_MAX (57344) for FLOAT8\_E5M2, FP8\_E4M3\_MAX (448) for FLOAT8\_E4M3FN, HIFLOAT8\_MAX (32768) for HIFLOAT8, and INT8\_MAX (127) for INT8; the value of dstTypeMax is used when dstTypeMax is non-zero.
+  - block\_reduce\_max represents finding the maximum value in each block.
 
 ## Function Prototype
 
@@ -100,7 +102,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>x (aclTensor*)</td>
       <td>Input</td>
       <td>Indicates the input tensor of the operator. Corresponds to `x` in the formula.</td>
-      <td>Empty tensors are not supported.</td>
+      <td>Empty tensors are supported.</td>
       <td>FLOAT16, BFLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -109,7 +111,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>minScale (double)</td>
       <td>Input</td>
-      <td>Minimum scale value used in the scaleOut computation. Corresponds to `minScale` in the formula.</td>
+      <td>Constraint parameter in the scaleOut computation, corresponding to `minScale` in the formula: its reciprocal 1/minScale acts as the upper bound of scaleOut (equivalently, the quantization gain 1/scaleOut is kept no less than minScale).</td>
       <td>The value must be no less than 0.</td>
       <td>-</td>
       <td>-</td>
@@ -119,7 +121,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>roundModeOptional (char*)</td>
       <td>Input</td>
-      <td>Optional parameter. Specifies the conversion method for casting to the output. Value options: rint, round.</td>
+      <td>Optional parameter. Specifies the conversion method for casting to the output. Value options: rint and round; rint rounds to the nearest even, and round rounds half away from zero. Defaults to rint when not specified.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -140,7 +142,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>rowBlockSize (int64_t)</td>
       <td>Input</td>
       <td>Specifies the row size of a block.</td>
-      <td>Supported values: 1, 128, 256, 512.</td>
+      <td>Supported values: 1, 64, 128, 256, 512.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -170,7 +172,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
       <td>Quantized output tensor. Corresponds to `yOut` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>The shape must be the same as that of `x`.</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>The shape must be the same as that of `x`.</li></ul></td>
       <td>INT8, FLOAT8_E4M3FN, FLOAT8_E5M2, HIFLOAT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -180,7 +182,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>scaleOut (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the scaleOut used for quantization, corresponding to `scaleOut` in the formula.</td>
-      <td><ul><li>Empty tensors are not supported.</li><li>If the shape of input `x` is [M, N], the shape of output `scaleOut` is [ceil(M/rowBlockSize), ceil(N/colBlockSize)]. If the shape of input `x` is [B, M, N], the shape of output `scaleOut` is [B, ceil(M/rowBlockSize), ceil(N/colBlockSize)].</li></ul></td>
+      <td><ul><li>Empty tensors are supported.</li><li>If the shape of input `x` is [M, N], the shape of output `scaleOut` is [ceil(M/rowBlockSize), ceil(N/colBlockSize)]. If the shape of input `x` is [B, M, N], the shape of output `scaleOut` is [B, ceil(M/rowBlockSize), ceil(N/colBlockSize)].</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -211,16 +213,16 @@ aclnnStatus aclnnDynamicBlockQuantV2(
 
   <!-- npu="A3,910b" id7 -->
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
+    - The data type of the parameter `x` only supports FLOAT16 and BFLOAT16.
     - The parameter `roundModeOptional` only supports rint.
     - The `dstType` parameter supports only the value 2, indicating INT8.
     - The parameter `rowBlockSize` only supports value 1.
-    - The `colBlockSize` parameter supports only the values 1 or 128.
+    - The `colBlockSize` parameter supports only the value 128.
     - The `dstTypeMax` parameter supports only the value 0.
     - The data type of the parameter `yOut` only supports INT8.
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT products</term>:
-    - The shapes of `x`, `yOut`, and `scaleOut` support only 2D or 3D.
     - The value of the `roundModeOptional` parameter has a correspondence with the data type of the `yOut` parameter:
       - When the data type of output `yOut` is HIFLOAT8, the `roundModeOptional` parameter supports being set to round.
       - If the data type of output `yOut` is INT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, the parameter `roundModeOptional` can be set to rint.

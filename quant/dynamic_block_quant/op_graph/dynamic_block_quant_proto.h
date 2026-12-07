@@ -25,8 +25,9 @@ namespace ge {
 - x: A tensor of type float16, bfloat16 or float32. Shape must be 2-dimensional or 3-dimensional.
 
 * @par Attributes:
-- min_scale: (Optional) Minimum scale value for quantization. Must be a positive float.
-*   Defaults to 0.0.
+- min_scale: (Optional) Constraint parameter: 1/min_scale acts as the upper bound of scale
+*   (equivalently, the quantization gain 1/scale is kept >= min_scale). Must be >= 0. A
+*   value of 0.0 disables the bound (1/min_scale treated as +inf). Defaults to 0.0.
 - round_mode: (Optional) Quantization rounding mode. Valid values:
 *   - "rint": Supported for FLOAT8_E5M2/FLOAT8_E4M3FN
 *   - "round": Supported for HIFLOAT8 only
@@ -38,7 +39,7 @@ namespace ge {
 *   - 36: FLOAT8_E4M3FN
 *   Defaults to 35 (FLOAT8_E5M2).
 - row_block_size: (Optional) Number of elements per block in -2 dimension.
-* Only support 1, 128, 256, 512. Defaults to 1.
+* Only support 1, 64, 128, 256, 512. Defaults to 1.
 - col_block_size: (Optional) Number of elements per block in -1 dimension.
 * Only support 64, 128, 192, 256. Defaults to 128.
 - dst_type_max: (Optional) Maximum Value of the target data type.

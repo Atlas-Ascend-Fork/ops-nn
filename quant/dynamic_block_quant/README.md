@@ -22,14 +22,16 @@
   $$
 
   $$
-  scale = min((FP8\_MAX/HiF8\_MAX /DST\_TYPE\_MAX / INT8\_MAX) / input\_max, 1/min_scale)
+  scale = min(input\_max / max\_of\_output\_type, 1/min\_scale)
   $$
 
   $$
-  y = cast\_to\_[FP8/HiF8/INT8](x / scale)
+  y = cast\_to\_[FP8/HIFLOAT8/INT8](x / scale)
   $$
 
-  其中block\_reduce\_max代表求每个block中的最大值。
+  其中：
+  - max\_of\_output\_type为目标数据类型的最大值，由dst\_type决定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），INT8为INT8\_MAX（127）；HIFLOAT8为HIFLOAT8\_MAX（32768），当dst\_type\_max非0时取dst\_type\_max的值。
+  - block\_reduce\_max代表求每个block中的最大值。
 
 ## 参数说明
 
@@ -59,7 +61,7 @@
     <tr>
       <td>min_scale</td>
       <td>可选属性</td>
-      <td><ul><li>表示参与scale计算的最小scale值，对应公式中的`min_scale`。必须为正浮点数。</li><li>默认值为0.0。</li></ul></td>
+      <td><ul><li>表示约束scale上限的参数，对应公式中的`min_scale`：其倒数1/min_scale作为scale的上限参与min计算（等价于约束块内量化增益1/scale不小于min_scale）。取值范围为大于等于0；取值为0.0时表示不启用该约束（1/min_scale视为+∞）。</li><li>默认值为0.0。</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -80,7 +82,7 @@
     <tr>
       <td>row_block_size</td>
       <td>可选属性</td>
-      <td><ul><li>表示行维度上每个块包含的元素数量。支持取值1，128，256，512。</li><li>默认值为1。</li></ul></td>
+      <td><ul><li>表示行维度上每个块包含的元素数量。支持取值1，64，128，256，512。</li><li>默认值为1。</li></ul></td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -115,16 +117,15 @@
   </tbody></table>
 
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-    - 参数`x`、`y`、`scale`的shape仅支持2维
+    - 参数`x`的数据类型仅支持FLOAT16、BFLOAT16。
     - 参数`round_mode`只支持rint。
     - 参数`dst_type`仅支持取值2，代表INT8。
-    - 参数`row_block_size`仅支持取值1或128。
-    - 参数`col_block_size`仅支持取值1。
+    - 参数`row_block_size`仅支持取值1。
+    - 参数`col_block_size`仅支持取值128。
     - 参数`dst_type_max`仅支持取值0。
     - 参数`y`的数据类型仅支持INT8。
 
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 参数`x`、`y`、`scale`的shape仅支持2维或3维。
     - 参数`round_mode`的取值与参数`y`的数据类型存在对应关系：
       - 当输出`y`的数据类型是HIFLOAT8时，参数`round_mode`支持设置为round。
       - 当输出`y`的数据类型是INT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，参数`round_mode`支持设置为rint。

@@ -32,14 +32,16 @@
   $$
 
   $$
-  scaleOut = min(input\_max / (FP8\_MAX/HiF8\_MAX/DST\_TYPE\_MAX / INT8\_MAX), 1/minScale)
+  scaleOut = min(input\_max / max\_of\_output\_type, 1/minScale)
   $$
 
   $$
-  yOut = cast\_to\_[FP8/HiF8/INT8](x / scaleOut)
+  yOut = cast\_to\_[FP8/HIFLOAT8/INT8](x / scaleOut)
   $$
 
-  其中block\_reduce\_max代表求每个block中的最大值。
+  其中：
+  - max\_of\_output\_type根据dstType确定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）；当dstTypeMax非0时取dstTypeMax的值。
+  - block\_reduce\_max代表求每个block中的最大值。
 
 ## 函数原型
 
@@ -98,7 +100,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>x（aclTensor*）</td>
       <td>输入</td>
       <td>表示算子输入的Tensor。对应公式中的`x`。</td>
-      <td>不支持空Tensor。</td>
+      <td>支持空Tensor。</td>
       <td>FLOAT16、BFLOAT16、FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -107,7 +109,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>minScale（double）</td>
       <td>输入</td>
-      <td>参与scaleOut计算的最小scale值，对应公式中的`minScale`。</td>
+      <td>参与scaleOut计算的约束参数，对应公式中的`minScale`：其倒数1/minScale作为scaleOut的上限参与min计算（等价于约束量化增益1/scaleOut不小于minScale）。</td>
       <td>取值不小于0。</td>
       <td>-</td>
       <td>-</td>
@@ -117,7 +119,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
     <tr>
       <td>roundModeOptional（char*）</td>
       <td>输入</td>
-      <td>可选参数，指定cast到输出的转换方式，支持取值rint、round。</td>
+      <td>可选参数，指定cast到输出的转换方式，支持取值rint、round；rint为就近偶数舍入，round为四舍五入；未传入时默认取rint。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -138,7 +140,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>rowBlockSize（int64_t）</td>
       <td>输入</td>
       <td>指定一个block的行大小。</td>
-      <td>支持取值1、128、256、512。</td>
+      <td>支持取值1、64、128、256、512。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -168,7 +170,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>yOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化后的输出Tensor。对应公式中的`yOut`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>shape与`x`保持一致。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>shape与`x`保持一致。</li></ul></td>
       <td>INT8、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
       <td>ND</td>
       <td>2-3</td>
@@ -178,7 +180,7 @@ aclnnStatus aclnnDynamicBlockQuantV2(
       <td>scaleOut（aclTensor*）</td>
       <td>输出</td>
       <td>表示量化使用的scaleOut，对应公式中的`scaleOut`。</td>
-      <td><ul><li>不支持空Tensor。</li><li>如果输入`x`的shape为[M, N]，输出`scaleOut`的shape维度为[ceil(M/rowBlockSize), ceil(N/colBlockSize)]；如果输入`x`的shape为[B, M, N]，输出`scaleOut`的shape维度为[B, ceil(M/rowBlockSize), ceil(N/colBlockSize)]。</li></ul></td>
+      <td><ul><li>支持空Tensor。</li><li>如果输入`x`的shape为[M, N]，输出`scaleOut`的shape维度为[ceil(M/rowBlockSize), ceil(N/colBlockSize)]；如果输入`x`的shape为[B, M, N]，输出`scaleOut`的shape维度为[B, ceil(M/rowBlockSize), ceil(N/colBlockSize)]。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>2-3</td>
@@ -219,7 +221,6 @@ aclnnStatus aclnnDynamicBlockQuantV2(
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 参数`x`、`yOut`、`scaleOut`的shape仅支持2维或3维。
     - 参数`roundModeOptional`的取值与参数`yOut`的数据类型存在对应关系：
       - 当输出`yOut`的数据类型是HIFLOAT8时，参数`roundModeOptional`支持设置为round。
       - 当输出`yOut`的数据类型是INT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，参数`roundModeOptional`支持设置为rint。

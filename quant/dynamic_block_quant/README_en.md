@@ -24,14 +24,16 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  scale = min((FP8\_MAX/HiF8\_MAX /DST\_TYPE\_MAX / INT8\_MAX) / input\_max, 1/min_scale)
+  scale = min(input\_max / max\_of\_output\_type, 1/min\_scale)
   $$
 
   $$
-  y = cast\_to\_[FP8/HiF8/INT8](x / scale)
+  y = cast\_to\_[FP8/HIFLOAT8/INT8](x / scale)
   $$
 
-  block\_reduce\_max denotes computing the maximum value in each block.
+  Where:
+  - max\_of\_output\_type is the maximum value of the target data type, determined by dst\_type: FP8\_E5M2\_MAX (57344) for FLOAT8\_E5M2, FP8\_E4M3\_MAX (448) for FLOAT8\_E4M3FN, and INT8\_MAX (127) for INT8; HIFLOAT8\_MAX (32768) for HIFLOAT8, and the value of dst\_type\_max is used when dst\_type\_max is non-zero.
+  - block\_reduce\_max denotes computing the maximum value in each block.
 
 ## Parameters
 
@@ -61,7 +63,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>min_scale</td>
       <td>Optional attribute</td>
-      <td><ul><li>Minimum scale value involved in the scale computation, corresponding to `min_scale` in the formula. It must be a positive floating-point number.</li><li>Default value: 0.0.</li></ul></td>
+      <td><ul><li>Constraint on the scale upper bound, corresponding to `min_scale` in the formula: its reciprocal 1/min_scale acts as the upper bound of scale in the min computation (equivalently, the per-block quantization gain 1/scale is kept no less than min_scale). Must be >= 0. A value of 0.0 disables this constraint (1/min_scale is treated as +inf).</li><li>Default value: 0.0.</li></ul></td>
       <td>FLOAT32</td>
       <td>-</td>
     </tr>
@@ -82,7 +84,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>row_block_size</td>
       <td>Optional attribute</td>
-      <td><ul><li>Number of elements contained in each block along the row dimension. Values 1, 128, 256, and 512 are supported.</li><li>Default value: 1.</li></ul></td>
+      <td><ul><li>Number of elements contained in each block along the row dimension. Values 1, 64, 128, 256, and 512 are supported.</li><li>Default value: 1.</li></ul></td>
       <td>INT</td>
       <td>-</td>
     </tr>
@@ -117,16 +119,15 @@ English | [简体中文](./README.md)
   </tbody></table>
 
   - <term>Atlas A2 products</term>, <term>Atlas A3 products</term>:
-    - The shape of parameters `x`, `y`, and `scale` supports only 2 dimensions
+    - The data type of parameter `x` supports only FLOAT16 and BFLOAT16.
     - Parameter `round_mode` supports only rint.
     - Parameter `dst_type` supports only the value 2, representing INT8.
-    - Parameter `row_block_size` supports only the values 1 or 128.
-    - Parameter `col_block_size` supports only the value 1.
+    - Parameter `row_block_size` supports only the value 1.
+    - Parameter `col_block_size` supports only the value 128.
     - Parameter `dst_type_max` supports only the value 0.
     - The data type of parameter `y` supports only INT8.
 
   - <term>Ascend 950PR&950DT products</term>:
-    - The shape of parameters `x`, `y`, and `scale` supports 2 or 3 dimensions.
     - The value of parameter `round_mode` has a mapping with the data type of parameter `y`:
       - When the data type of output `y` is HIFLOAT8, parameter `round_mode` supports round.
       - When the data type of output `y` is INT8, FLOAT8_E4M3FN, or FLOAT8_E5M2, parameter `round_mode` supports rint.

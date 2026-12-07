@@ -40,7 +40,7 @@
   $$
 
   其中：
-  - max\_of\_output\_type根据dstType选择对应的FP8\_MAX/HIFLOAT8\_MAX / INT8\_MAX。
+  - max\_of\_output\_type根据dstType确定：FLOAT8\_E5M2为FP8\_E5M2\_MAX（57344），FLOAT8\_E4M3FN为FP8\_E4M3\_MAX（448），HIFLOAT8为HIFLOAT8\_MAX（32768），INT8为INT8\_MAX（127）。
   - block\_reduce\_max代表求每个block中的最大值。
 
 ## 函数原型
@@ -108,7 +108,7 @@ aclnnStatus aclnnDynamicBlockQuant(
     <tr>
       <td>minScale（double）</td>
       <td>输入</td>
-      <td>参与scaleOut计算的最小scale值，对应公式中的`minScale`。</td>
+      <td>参与scaleOut计算的约束参数，对应公式中的`minScale`：其倒数1/minScale作为scaleOut的上限参与min计算（等价于约束量化增益1/scaleOut不小于minScale）。</td>
       <td>取值不小于0。</td>
       <td>-</td>
       <td>-</td>
@@ -118,7 +118,7 @@ aclnnStatus aclnnDynamicBlockQuant(
     <tr>
       <td>roundModeOptional（char*）</td>
       <td>输入</td>
-      <td>可选参数，指定cast到输出的转换方式，支持取值rint、round。</td>
+      <td>可选参数，指定cast到输出的转换方式，支持取值rint、round；rint为就近偶数舍入，round为四舍五入；未传入时默认取rint。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -209,7 +209,6 @@ aclnnStatus aclnnDynamicBlockQuant(
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 参数`x`、`yOut`、`scaleOut`的shape仅支持2维或3维。
     - 参数`roundModeOptional`的取值与参数`yOut`的数据类型存在对应关系：
       - 当输出`yOut`的数据类型是HIFLOAT8时，参数`roundModeOptional`支持设置为round。
       - 当输出`yOut`的数据类型是INT8、FLOAT8_E4M3FN、FLOAT8_E5M2时，参数`roundModeOptional`支持设置为rint。
@@ -422,7 +421,7 @@ aclnnStatus aclnnDynamicBlockQuant(
       aclOpExecutor* executor;
 
       const char* roundMode = "rint";
-      // 参与scaleOut计算的最小scale值，取值不小于0
+      // 参与scaleOut计算的约束参数，取值不小于0
       double minScale = 0;
       // 行分块大小，A2/A3系列产品仅支持取值1
       int64_t rowBlockSize = 1;
@@ -587,7 +586,7 @@ aclnnStatus aclnnDynamicBlockQuant(
     aclOpExecutor* executor;
 
     const char* roundMode = "rint";
-    // 参与scaleOut计算的最小scale值，取值不小于0
+    // 参与scaleOut计算的约束参数，取值不小于0
     double minScale = 0.1;
     // 行分块大小，支持取值1、64、128、256、512
     int64_t rowBlockSize = 1;
