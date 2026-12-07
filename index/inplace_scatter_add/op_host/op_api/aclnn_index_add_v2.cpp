@@ -32,6 +32,9 @@
 #include "opdev/platform.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
+#include "log/log.h"
+
+#include <string>
 
 using namespace op;
 #ifdef __cplusplus
@@ -127,9 +130,33 @@ static bool CheckShape(const aclTensor* self, const aclTensor* index, const aclT
     OP_CHECK_MAX_DIM(source, MAX_DIM_LEN, return false);
     int64_t selfDimNum = static_cast<int64_t>(self->GetViewShape().GetDimNum());
     if (selfDimNum == 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of self should be in range [1, %zu], but dimNum of self is 0.",
-                MAX_DIM_LEN);
-        return false;
+        if (dim != 0) {
+            OP_LOGE_FOR_INVALID_VALUE("aclnnIndexAddV2", "dim", std::to_string(dim), "0 when self is 0-D");
+            return false;
+        }
+        if (index->GetViewShape().GetDimNum() > 1) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnIndexAddV2", "index",
+                                         std::to_string(index->GetViewShape().GetDimNum()) + "D",
+                                         "0D or 1D when self is 0-D");
+            return false;
+        }
+        int64_t indexSize = index->GetViewShape().GetShapeSize();
+        int64_t sourceSize = source->GetViewShape().GetShapeSize();
+        if (indexSize != sourceSize) {
+            std::string incorrectSizes = "[" + std::to_string(indexSize) + "], [" + std::to_string(sourceSize) + "]";
+            OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                "aclnnIndexAddV2", "index, source", incorrectSizes,
+                "The numbers of elements in index and source must be equal when self is 0-D");
+            return false;
+        }
+        if (self->GetViewShape() != out->GetViewShape()) {
+            std::string incorrectShapes = std::string(op::ToString(self->GetViewShape()).GetString()) + ", " +
+                                          op::ToString(out->GetViewShape()).GetString();
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnIndexAddV2", "self, out", incorrectShapes,
+                                                   "The shapes of self and out must be equal");
+            return false;
+        }
+        return true;
     }
     if (dim < -selfDimNum || dim >= selfDimNum) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dim should be in [-self.dims(), self.dims), but dim is %ld.", dim);

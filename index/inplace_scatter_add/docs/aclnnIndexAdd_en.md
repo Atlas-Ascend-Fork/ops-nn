@@ -83,17 +83,17 @@ aclnnStatus aclnnIndexAdd(
         <td>self (const aclTensor*)</td>
         <td>Input</td>
         <td>Provides the initial values for accumulation. The operation may modify its data in place. The const qualifier applies to the tensor descriptor and does not guarantee that the tensor data remains unchanged.</td>
-        <td>1 to 8 dimensions are supported. A 0-D self has no valid dim value (the value range [-self.dim(), self.dim()-1] is empty when self is 0-D), and it is rejected by the first-phase validation.</td>
+        <td>0 to 8 dimensions are supported. For a 0-D self, dim must be 0 or -1, and index and source must have the same number of elements.</td>
         <td>FLOAT, FLOAT16, INT32, INT16, INT8, UINT8, DOUBLE, INT64, BOOL, BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim (int64_t)</td>
         <td>Input</td>
         <td>The specified dimension.</td>
-        <td>The value range is [-self.dim(), self.dim()-1].</td>
+        <td>For a 0-D self, only 0 and -1 are supported. Otherwise, the value range is [-self.dim(), self.dim()-1].</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -185,15 +185,15 @@ aclnnStatus aclnnIndexAdd(
       <td>Null pointers are passed for self, index, source, alpha, and out.</td>
       </tr>
       <tr>
-      <td rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="7">161002</td>
+      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="8">161002</td>
       <td>The data types of self, index, source, and out are not in the supported range.</td>
       </tr>
       <tr>
       <td>The data types of self, source, and out are not consistent.</td>
       </tr>
       <tr>
-      <td>The value of dim is not within the range [-self.dim(), self.dim()-1].</td>
+      <td>The value of dim does not meet the range described in the parameter description.</td>
       </tr>
       <tr>
       <td>The shape values of self and source are not equal on dimensions other than dim.</td>
@@ -203,6 +203,9 @@ aclnnStatus aclnnIndexAdd(
       </tr>
       <tr>
       <td>The shape size of index is not equal to the shape value of source on dimension dim.</td>
+      </tr>
+      <tr>
+      <td>For a 0-D self, index and source have different element counts.</td>
       </tr>
       <tr>
       <td>The shape of out is not equal to the shape of self.</td>

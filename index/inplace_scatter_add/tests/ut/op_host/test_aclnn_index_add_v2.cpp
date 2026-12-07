@@ -422,16 +422,155 @@ TEST_F(l2_index_add_v2_test, case_alpha_float_self_bool_reject)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
-// A 0-dim self is rejected by the first-stage validation with 161002 (V2 route, "DimNum of self should
-// be in range [1, 8]").
-TEST_F(l2_index_add_v2_test, case_self_zero_dim)
+// A 0-dim self accepts zero, one, or multiple updates. Numeric behavior is covered by ACLNN tests.
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_multiple_updates)
 {
     auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
     int64_t dims = 0;
-    auto index_desc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0, 2, 4});
+    auto index_desc = TensorDesc({3}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0, 0, 0});
     auto source_desc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
     auto scalar_desc = ScalarDesc(1.0f);
     int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// A high-rank source with one element is valid for a scalar self.
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_high_rank_source)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({1, 1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_invalid_dim)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 1;
+    auto index_desc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_index_rank_invalid)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({1, 1}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_index_source_size_mismatch)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({2}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0, 0});
+    auto source_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_out_shape_mismatch)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    auto out_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(out_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// Preserve the legacy scalar contract for the non-high-performance V2 route.
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_single_update)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_empty_source)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({0}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{});
+    auto source_desc = TensorDesc({0}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 1;
+
+    auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
+                        OUTPUT(tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}
+
+// mode=0 remains the two-dimensional high-performance path; scalar support does not expand it.
+TEST_F(l2_index_add_v2_test, case_self_zero_dim_mode0_rejected)
+{
+    auto tensor_desc = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    int64_t dims = 0;
+    auto index_desc = TensorDesc({1}, ACL_INT32, ACL_FORMAT_NCHW).Value(vector<int32_t>{0});
+    auto source_desc = TensorDesc({1}, ACL_FLOAT, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scalar_desc = ScalarDesc(1.0f);
+    int64_t mode = 0;
 
     auto ut = OP_API_UT(aclnnIndexAddV2, INPUT(tensor_desc, dims, index_desc, source_desc, scalar_desc, mode),
                         OUTPUT(tensor_desc));

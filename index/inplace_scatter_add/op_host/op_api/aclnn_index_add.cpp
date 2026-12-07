@@ -31,7 +31,9 @@
 #include "op_api/aclnn_util.h"
 #include "runtime/context.h"
 #include "acl/acl_rt.h"
+#include "log/log.h"
 
+#include <string>
 #include <vector>
 
 using namespace op;
@@ -152,9 +154,33 @@ static bool CheckShape(const aclTensor* self, const aclTensor* index, const aclT
     int64_t selfDimNum = static_cast<int64_t>(self->GetViewShape().GetDimNum());
 
     if (selfDimNum == 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of self should be in range [1, %zu], but dimNum of self is 0.",
-                MAX_DIM_LEN);
-        return false;
+        if (dim != -1 && dim != 0) {
+            OP_LOGE_FOR_INVALID_VALUE("aclnnIndexAdd", "dim", std::to_string(dim), "0 or -1 when self is 0-D");
+            return false;
+        }
+        if (index->GetViewShape().GetDimNum() > 1) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM("aclnnIndexAdd", "index",
+                                         std::to_string(index->GetViewShape().GetDimNum()) + "D",
+                                         "0D or 1D when self is 0-D");
+            return false;
+        }
+        int64_t indexSize = index->GetViewShape().GetShapeSize();
+        int64_t sourceSize = source->GetViewShape().GetShapeSize();
+        if (indexSize != sourceSize) {
+            std::string incorrectSizes = "[" + std::to_string(indexSize) + "], [" + std::to_string(sourceSize) + "]";
+            OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
+                "aclnnIndexAdd", "index, source", incorrectSizes,
+                "The numbers of elements in index and source must be equal when self is 0-D");
+            return false;
+        }
+        if (self->GetViewShape() != out->GetViewShape()) {
+            std::string incorrectShapes = std::string(op::ToString(self->GetViewShape()).GetString()) + ", " +
+                                          op::ToString(out->GetViewShape()).GetString();
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON("aclnnIndexAdd", "self, out", incorrectShapes,
+                                                   "The shapes of self and out must be equal");
+            return false;
+        }
+        return true;
     }
     if (dim < -selfDimNum || dim >= selfDimNum) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "dim should be in [-self.dims(), self.dims), but dim is %ld.", dim);
@@ -441,15 +467,15 @@ aclnnStatus aclnnIndexAddGetWorkspaceSize(const aclTensor* self, const int64_t d
     auto sourceContiguous = l0op::Contiguous(source, uniqueExecutor.get());
     CHECK_RET(sourceContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
     const aclTensor* alphaTensor = nullptr;
-    bool is91095 = Ops::NN::AclnnUtil::IsRegbase();
-    bool useNewOp = (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910B ||
+    bool isRegBase = Ops::NN::AclnnUtil::IsRegbase();
+    bool useNewOp = self->GetViewShape().GetDimNum() > 0 &&
+                    (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910B ||
                      GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND910_93 ||
                      (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 &&
                       (deterministicValue != 0))) &&
                     dim == 0 && self->GetViewShape().GetDim(0) < MAX_SORT_SHAPE_DIM &&
-                    (self->GetDataType() == op::DataType::DT_BF16 || self->GetDataType() == op::DataType::DT_FLOAT16) &&
-                    (!(self->GetViewShape().GetDimNum() == 0 && index->GetViewShape().GetShapeSize() == 1));
-    if (self->GetDataType() == op::DataType::DT_BF16 && !useNewOp && !is91095) {
+                    (self->GetDataType() == op::DataType::DT_BF16 || self->GetDataType() == op::DataType::DT_FLOAT16);
+    if (self->GetDataType() == op::DataType::DT_BF16 && !useNewOp && !isRegBase) {
         selfContiguous = l0op::Cast(selfContiguous, op::DataType::DT_FLOAT, uniqueExecutor.get());
         CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
         sourceContiguous = l0op::Cast(sourceContiguous, op::DataType::DT_FLOAT, uniqueExecutor.get());
@@ -466,6 +492,10 @@ aclnnStatus aclnnIndexAddGetWorkspaceSize(const aclTensor* self, const int64_t d
     auto indexContiguous = l0op::Contiguous(index, uniqueExecutor.get());
     CHECK_RET(indexContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
     const aclTensor* indexAddOut = nullptr;
+    // The RegBase AICore scalar path accepts one update. Route scalar multi-update inputs to AICPU
+    // without changing the legacy A2/A3 dispatch behavior.
+    bool useAiCpuForScalarMultiUpdate = isRegBase && self->GetViewShape().GetDimNum() == 0 &&
+                                        indexContiguous->GetViewShape().GetShapeSize() > 1;
 
     if (inplaceScatterAddSupport(selfContiguous, dim, alpha)) {
         indexAddOut = l0op::InplaceScatterAddAiCore(selfContiguous, indexContiguous, sourceContiguous,
@@ -473,12 +503,12 @@ aclnnStatus aclnnIndexAddGetWorkspaceSize(const aclTensor* self, const int64_t d
     } else if (useNewOp) {
         indexAddOut = DoIndexAddWithSorted(selfContiguous, dim, indexContiguous, sourceContiguous, alphaTensor,
                                            uniqueExecutor.get());
-    } else if (is91095 && deterministicValue != 0 && self->GetViewShape().GetDimNum() > 0) {
-        OP_LOGD("[IndexAddIndexPut] dispatch to index_put branch, is91095=%d, deterministicValue=%ld.", is91095,
+    } else if (isRegBase && deterministicValue != 0 && self->GetViewShape().GetDimNum() > 0) {
+        OP_LOGD("[IndexAddIndexPut] dispatch to index_put branch, isRegBase=%d, deterministicValue=%ld.", isRegBase,
                 deterministicValue);
         indexAddOut = DoIndexAddWithIndexPut(selfContiguous, dim, indexContiguous, sourceContiguous, alphaTensor,
                                              uniqueExecutor.get());
-    } else if (IsAICoreSupport(self)) {
+    } else if (!useAiCpuForScalarMultiUpdate && IsAICoreSupport(self)) {
         indexAddOut = l0op::InplaceIndexAddAiCore(selfContiguous, dim, indexContiguous, sourceContiguous, alphaTensor,
                                                   uniqueExecutor.get());
     } else {
@@ -486,7 +516,7 @@ aclnnStatus aclnnIndexAddGetWorkspaceSize(const aclTensor* self, const int64_t d
                                                  uniqueExecutor.get());
     }
     CHECK_RET(indexAddOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
-    if (self->GetDataType() == op::DataType::DT_BF16 && !is91095) {
+    if (self->GetDataType() == op::DataType::DT_BF16 && !isRegBase) {
         indexAddOut = l0op::Cast(indexAddOut, op::DataType::DT_BF16, uniqueExecutor.get());
     }
     CHECK_RET(indexAddOut != nullptr, ACLNN_ERR_INNER_NULLPTR);

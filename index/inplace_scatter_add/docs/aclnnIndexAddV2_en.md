@@ -84,17 +84,17 @@ aclnnStatus aclnnIndexAddV2(
         <td>self (const aclTensor*)</td>
         <td>Input</td>
         <td>Provides the initial values for accumulation. The operation may modify its data in place. The const qualifier applies to the tensor descriptor and does not guarantee that the tensor data remains unchanged.</td>
-        <td>1 to 8 dimensions are supported. A 0-D self has no valid dim value (the value range [-self.dim(), self.dim()-1] is empty when self is 0-D), and it is rejected by the first-phase validation.</td>
+        <td>0 to 8 dimensions are supported. For a 0-D self, index and source must have the same number of elements. See the dim parameter for its constraints.</td>
         <td>FLOAT, FLOAT16, INT32, INT16, INT8, UINT8, DOUBLE, INT64, BOOL, BFLOAT16</td>
         <td>ND</td>
-        <td>1-8</td>
+        <td>0-8</td>
         <td>√</td>
       </tr>
       <tr>
         <td>dim (int64_t)</td>
         <td>Input</td>
         <td>The specified dimension.</td>
-        <td>Value range: [-self.dim(), self.dim()-1].</td>
+        <td>For a 0-D self, dim must be 0. With deterministic computation disabled, scalar accumulation is supported only when mode is not 0; the mode=0 non-empty accumulation path does not support a 0-D self. An empty source only copies self to out without accumulation. With deterministic computation enabled, the call is delegated to aclnnIndexAdd and both 0 and -1 are supported. Otherwise, the value range is [-self.dim(), self.dim()-1].</td>
         <td>INT64</td>
         <td>-</td>
         <td>-</td>
@@ -196,15 +196,15 @@ aclnnStatus aclnnIndexAddV2(
       <td>self, index, source, alpha, or out is a null pointer.</td>
       </tr>
       <tr>
-      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="9">161002</td>
+      <td rowspan="10">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="10">161002</td>
       <td>The data types of self, index, source, and out are not within the supported range.</td>
       </tr>
       <tr>
       <td>The data types of self, source, and out are not consistent.</td>
       </tr>
       <tr>
-      <td>The value of dim is not within the range [-self.dim(), self.dim()-1].</td>
+      <td>The value of dim does not meet the range described in the parameter description.</td>
       </tr>
       <tr>
       <td>The data type of alpha cannot be converted to the data type of self (for example, alpha is not BOOL while self is BOOL, or alpha is a complex type).</td>
@@ -217,6 +217,9 @@ aclnnStatus aclnnIndexAddV2(
       </tr>
       <tr>
       <td>The shape size of index is not equal to the shape size of source on dimension dim.</td>
+      </tr>
+      <tr>
+      <td>For a 0-D self, index and source have different element counts.</td>
       </tr>
       <tr>
       <td>The shape of out is not equal to the shape of self.</td>
