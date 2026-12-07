@@ -83,19 +83,16 @@ __aicore__ inline float PowInfinity()
     return value;
 }
 
-// Round the fp32 exponent to the bandwidth torch sees for a bfloat16 scalar (round-half-to-even on
-// the top 16 bits). fp16 already arrives as a half and is exact in fp32; fp32 stays exact.
+// The hardware scalar already arrives in fp32 (aclnn converts the bf16/fp16 scalar to
+// float). torch _foreach_pow's CUDA fast path computes with opmath_type<T> and, for
+// bfloat16/half, casts the exponent to float (NOT back to bf16). So the exponent keeps its
+// full fp32 precision: the previous bf16 round-to-even turned an odd integer exponent such
+// as 505 into the even 504 and made a negative base return +inf, whereas GPU/golden keep it
+// odd and return -inf. Return the fp32 value unchanged for every storage dtype.
 template <typename T>
 __aicore__ inline float PowScalarToFloat(float value)
 {
-    if constexpr (IsSameType<T, bfloat16_t>::value) {
-        uint32_t bits;
-        __builtin_memcpy(&bits, &value, sizeof(bits));
-        uint32_t lsb = (bits >> 16) & 1U;
-        bits += 0x7FFFU + lsb;
-        bits &= 0xFFFF0000U;
-        __builtin_memcpy(&value, &bits, sizeof(value));
-    }
+    (void)sizeof(T);
     return value;
 }
 
