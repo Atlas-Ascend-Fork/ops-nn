@@ -749,6 +749,19 @@ TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_arch35_reject_row_
     params.batchSize = 1;
     params.seqSize = 1;
 
+    params.rowSize = 1;
+    params.colSize = 133;
+    ASSERT_EQ(tiling.RunDoOpTiling(), ge::GRAPH_SUCCESS);
+    for (size_t index : {2U, 3U, 4U}) { // rstd, mean, scale
+        SCOPED_TRACE(index);
+        auto slot = holder.GetContext<gert::KernelContext>()->MutableInput(index);
+        auto& shape = slot->GetValue<void*>();
+        auto savedShape = shape;
+        shape = nullptr;
+        EXPECT_EQ(tiling.RunDoOpTiling(), ge::GRAPH_FAILED);
+        shape = savedShape;
+    }
+
     // row < 1 rejection
     params.rowSize = 0;
     params.colSize = 133;
@@ -800,3 +813,36 @@ static const auto _inst_ADA_LAYER_NORM_GRAD = []() {
     testing::UnitTest::GetInstance()->listeners().Append(new ADA_LAYER_NORM_GRADNoEz9999Check());
     return 0;
 }();
+
+TEST_F(AdaLayerNormGradTiling, ada_layer_norm_grad_tiling_950_rank_upper_bound)
+{
+    gert::StorageShape gamma = {{133}, {133}};
+    for (size_t rank : {8U, 9U}) {
+        gert::StorageShape dy;
+        gert::StorageShape stats;
+        for (size_t axis = 0; axis < rank; ++axis) {
+            int64_t statDim = axis == 0 ? 64 : 1;
+            int64_t dyDim = axis == rank - 1 ? 133 : statDim;
+            dy.MutableOriginShape().AppendDim(dyDim);
+            dy.MutableStorageShape().AppendDim(dyDim);
+            stats.MutableOriginShape().AppendDim(statDim);
+            stats.MutableStorageShape().AppendDim(statDim);
+        }
+        // The singleton sequence axis allows scale to use the full dy shape.
+        RunAdaLayerNormGrad950Tiling(dy, dy, stats, stats, dy, gamma, gamma, dy, dy, dy, gamma, gamma, ge::DT_FLOAT,
+                                     ge::DT_FLOAT, 110, 64, 64 * 136 * 2 * 4, ASCEND_950_UB_SIZE,
+                                     rank == 8 ? ge::GRAPH_SUCCESS : ge::GRAPH_FAILED);
+    }
+}
+
+TEST_F(AdaLayerNormGradTiling, reject_mismatched_dy_and_x)
+{
+    gert::StorageShape dy = {{2, 3, 8}, {2, 3, 8}};
+    gert::StorageShape x = {{3, 2, 8}, {3, 2, 8}};
+    gert::StorageShape stats = {{2, 3, 1}, {2, 3, 1}};
+    gert::StorageShape scale = {{2, 8}, {2, 8}};
+    gert::StorageShape gamma = {{8}, {8}};
+
+    RunAdaLayerNormGrad950Tiling(dy, x, stats, stats, scale, gamma, gamma, dy, scale, scale, gamma, gamma, ge::DT_FLOAT,
+                                 ge::DT_FLOAT, 0, 0, 0, ASCEND_950_UB_SIZE, ge::GRAPH_FAILED);
+}

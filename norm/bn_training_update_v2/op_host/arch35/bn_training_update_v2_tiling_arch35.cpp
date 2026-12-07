@@ -45,6 +45,7 @@ using namespace ge;
 
 namespace optiling {
 
+static constexpr size_t MAX_ND_RANK = 8;
 static constexpr int64_t VL = 64;                             // fp32 向量寄存器宽度
 static constexpr int64_t CHUNK_CHANNELS = 64;                 // 统计量 staging 粒度（每份 64 × 4B = 256B）
 static constexpr int64_t MERGE_CHANNELS = 4 * CHUNK_CHANNELS; // R==1 合并 tile 系数缓冲槽位（256 项）
@@ -142,9 +143,9 @@ ge::graphStatus BNTrainingUpdateV2Tiling::CheckXDescAndShape()
                                            "ND, NCHW or NCDHW"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
-        dimNum < 2,
+        dimNum < 2 || dimNum > MAX_ND_RANK,
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xStorageShape).c_str(),
-                                              "dim num must be no less than 2"),
+                                              "rank must be between 2 and 8"),
         return ge::GRAPH_FAILED);
     for (size_t i = 0; i < dimNum; i++) {
         OP_CHECK_IF(xStorageShape.GetDim(i) < 0,
@@ -195,6 +196,11 @@ ge::graphStatus BNTrainingUpdateV2Tiling::CheckStatInputs()
                     return ge::GRAPH_FAILED);
         auto statDesc = context_->GetInputDesc(statIndexes[i]);
         OP_CHECK_NULL_WITH_CONTEXT(context_, statDesc);
+        auto statFormat = statDesc->GetStorageFormat();
+        OP_CHECK_IF(statFormat != ge::FORMAT_ND,
+                    OP_LOGE_FOR_INVALID_FORMAT(context_->GetNodeName(), statNames[i],
+                                               Ops::Base::ToString(statFormat).c_str(), "ND"),
+                    return ge::GRAPH_FAILED);
         OP_CHECK_IF(statDesc->GetDataType() != ge::DT_FLOAT,
                     OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), statNames[i],
                                               Ops::Base::ToString(statDesc->GetDataType()).c_str(), "float32"),
