@@ -219,14 +219,14 @@ TEST_F(CeluV2TilingTest, test_celu_v2_tiling_alpha_nan_accepted_011)
 
 TEST_F(CeluV2TilingTest, test_celu_v2_tiling_alpha_near_zero_positive_012)
 {
-    // 0 < alpha < 1e-7 is inside the public contract (alpha != 0): the tiling
-    // must accept it (previously rejected by the removed |alpha| < 1e-7 guard).
+    // A small positive alpha is inside the tiling contract (alpha != 0 is the only
+    // rejection): the tiling must accept it.
     CeluV2TilingTestCase({1, 64, 2, 64}, ge::DT_FLOAT, 1e-8f, ge::GRAPH_SUCCESS);
 }
 
 TEST_F(CeluV2TilingTest, test_celu_v2_tiling_alpha_near_zero_negative_013)
 {
-    // -1e-7 < alpha < 0 is likewise contract-legal (alpha != 0).
+    // A small negative non-zero alpha is likewise contract-legal (alpha != 0).
     CeluV2TilingTestCase({1, 64, 2, 64}, ge::DT_FLOAT, -1e-8f, ge::GRAPH_SUCCESS);
 }
 

@@ -115,7 +115,7 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha (aclScalar*)</td>
       <td>Input</td>
       <td>Indicates the activation coefficient of the CELU activation function, α in the formula.</td>
-      <td><ul><li>The data type must be convertible to FLOAT (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">Conversion Relationship</a>).</li><li>α cannot be 0 or NaN.</li></ul></td>
+      <td><ul><li>The data type must be convertible to FLOAT (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">Conversion Relationship</a>).</li><li>α must be finite and non-zero after conversion to float32.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -157,9 +157,6 @@ aclnnStatus aclnnInplaceCelu(
   <!-- npu="910" id7 -->
   - <term>Atlas training products</term>: support data types FLOAT and FLOAT16.
   <!-- end id7 -->
-  <!-- npu="A3,910b,910,310p,310b" id9 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: alpha within the subnormal domain (|α|<1e-7) is rejected.
-  <!-- end id9 -->
 
 - **Return value**
 
@@ -202,7 +199,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>The value of alpha is 0.</td>
     </tr>
     <tr>
-      <td>The value of alpha is NaN.</td>
+      <td>alpha is non-finite or underflows to 0 after conversion to float32.</td>
     </tr>
   </tbody></table>
 
@@ -289,7 +286,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>alpha (aclScalar*)</td>
       <td>Input</td>
       <td>Indicates the activation coefficient of the CELU activation function, α in the formula.</td>
-      <td><ul><li>The data type must be a data type convertible to FLOAT (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">Conversion Relationship</a>).</li><li>α cannot be 0 or NaN.</li></ul></td>
+      <td><ul><li>The data type must be a data type convertible to FLOAT (see <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">Conversion Relationship</a>).</li><li>α must be finite and non-zero after conversion to float32.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -321,9 +318,6 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
    <!-- npu="910" id8 -->
    - <term>Atlas training products</term>: the supported data types are FLOAT and FLOAT16.
    <!-- end id8 -->
-   <!-- npu="A3,910b,910,310p,310b" id14 -->
-   - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: alpha within the subnormal domain (|α|<1e-7) is rejected.
-   <!-- end id14 -->
 
 - **Return value**
 
@@ -361,7 +355,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
       <td>The value of alpha is 0.</td>
     </tr>
     <tr>
-      <td>The value of alpha is NaN.</td>
+      <td>alpha is non-finite or underflows to 0 after conversion to float32.</td>
     </tr>
   </tbody></table>
 

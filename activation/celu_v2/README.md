@@ -63,7 +63,6 @@ $$
 </tbody></table>
 
 - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：数据类型不支持BFLOAT16。
-- <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>：alpha次正规域（|α|<1e-7）内拒绝。
 
 ## 约束说明
 

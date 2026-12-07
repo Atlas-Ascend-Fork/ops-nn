@@ -65,7 +65,6 @@ where:
 </tbody></table>
 
 - <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: BFLOAT16 is not supported.
-- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas training products</term>, <term>Atlas inference products</term>, <term>Atlas 200I/500 A2 inference products</term>: alpha within the subnormal domain (|α|<1e-7) is rejected.
 
 ## Constraints
 
