@@ -80,7 +80,7 @@ ge::graphStatus CalculateOutputWidth(Context* context, int64_t inputWidth, int64
     } else {
         outputWidth = (inputWidth + padLeft + padRight - *ksize) / *strides + 1;
     }
-    if (padLeft != 0 && (outputWidth - 1) * *strides >= inputWidth + padLeft) {
+    if ((*ceilMode || padLeft != 0) && (outputWidth - 1) * *strides >= inputWidth + padLeft) {
         --outputWidth;
     }
     return ge::GRAPH_SUCCESS;
