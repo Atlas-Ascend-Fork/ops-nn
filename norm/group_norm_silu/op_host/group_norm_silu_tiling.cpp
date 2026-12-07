@@ -35,6 +35,8 @@ static const uint64_t DIM_1 = 1;
 static const uint64_t DEFAULT_PROCESSSIZE = 8192;
 static const uint64_t DEFAULT_PROCESSSIZE_KIRINX90 = 5120;
 static const uint64_t DEFAULT_NUMGROUPS = 32;
+static const float DEFAULT_EPS = 1e-5;
+static const bool DEFAULT_ACTIVATESILU = true;
 static const uint64_t RESERVED_WORKSPACE_SIZE_910B = static_cast<uint64_t>(16 * 1024 * 1024);
 static const uint64_t RESERVED_WORKSPACE_SIZE_310P = static_cast<uint64_t>(2 * 1024 * 1024);
 static const uint64_t FLOAT32_BYTES = 4;
@@ -356,9 +358,12 @@ static void SetAttrParams(const gert::TilingContext* context, GroupNormSiluTilin
     const int64_t* numGroups = attrs->GetAttrPointer<int64_t>(INDEX_NUM_GROUPS);
     const float* epsilon = attrs->GetAttrPointer<float>(INDEX_EPSILON);
     const bool* activateSilu = attrs->GetAttrPointer<bool>(INDEX_ACTIVATE_SILU);
+    // eps/activate_silu 为 OPTIONAL 属性（def 默认 1e-5/true），GE 图模式可能未下发，缺省时按 def 默认值兜底
+    float eps = epsilon == nullptr ? DEFAULT_EPS : *epsilon;
+    int64_t activateSiluVal = activateSilu == nullptr ? (DEFAULT_ACTIVATESILU ? 1 : 0) : (*activateSilu ? 1 : 0);
     tilingData.set_numGroups(*numGroups);
-    tilingData.set_epsilon(*epsilon);
-    tilingData.set_activateSilu(*activateSilu);
+    tilingData.set_epsilon(eps);
+    tilingData.set_activateSilu(activateSiluVal);
 }
 
 static void SetTilingParams(const gert::TilingContext* context, GroupNormSiluTilingData& tilingData)

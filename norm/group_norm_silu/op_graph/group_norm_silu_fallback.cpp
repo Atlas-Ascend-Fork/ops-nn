@@ -52,8 +52,10 @@ static graphStatus GroupNormSiluExecuteFunc(OpExecuteContext* hostApiCtx)
 
     const int32_t* group = attrs->GetAttrPointer<int32_t>(FIRST_ATTR_INDEX);
     const float* epsValue = attrs->GetAttrPointer<float>(SECOND_ATTR_INDEX);
-    double eps = *epsValue;
-    bool activateSilu = *(attrs->GetAttrPointer<bool>(THIRD_ATTR_INDEX));
+    const bool* activateSiluPtr = attrs->GetAttrPointer<bool>(THIRD_ATTR_INDEX);
+    // eps/activate_silu 为 OPTIONAL 属性（def 默认 1e-5/true），GE 图模式可能未下发，缺省时按 def 默认值兜底
+    double eps = epsValue == nullptr ? 1e-5 : *epsValue;
+    bool activateSilu = activateSiluPtr == nullptr ? true : *activateSiluPtr;
 
     // execute opapi
     auto apiRet = CANN_OPS_OPB_SYN_EXEC_ACLNN(hostApiCtx, aclnnGroupNormSiluV2, self, gamma, beta, *group, eps,
