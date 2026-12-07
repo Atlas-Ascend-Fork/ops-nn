@@ -127,7 +127,7 @@ aclnnStatus aclnnGather(
         <td>index (aclTensor*)</td>
         <td>Input</td>
         <td>The index in the formula.</td>
-        <td>The number of dimensions must be consistent with self, and the shape must be consistent with out. Except for the specified dimension dim, the size of each dimension must be less than or equal to the size of the corresponding dimension of self.<br>The values in index represent the indices of self on the dim axis, with a value range of [-self.shape[dim], self.shape[dim] - 1]. Out-of-bound indices in index are not supported.</td>
+        <td>The number of dimensions must be consistent with self, and the shape must be consistent with out. Except for the specified dimension dim, the size of each dimension must be less than or equal to the size of the corresponding dimension of self.<br>The values in index represent the indices of self on the dim axis, with a value range of [0, self.shape[dim] - 1]. Out-of-bound indices in index are not supported.</td>
         <td>INT32, INT64</td>
         <td>-</td>
         <td>0-8</td>
