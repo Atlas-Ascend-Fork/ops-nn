@@ -19,7 +19,7 @@ add_kernel_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch31/quant_batch_matmul_v4.cpp
-    COMPUTE_UNITS kirinx90
+    COMPUTE_UNITS kirinx90 kirin9030
     AUTO_SYNC false
 )
 

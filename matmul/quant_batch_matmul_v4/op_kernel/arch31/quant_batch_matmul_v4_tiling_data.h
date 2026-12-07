@@ -28,7 +28,8 @@ struct alignas(8) QuantBatchMatmulV4Arch31TilingData {
     int32_t tilingN;
     int32_t blockDim;
     int32_t hasBias;
-    int32_t transposeX2;
+    int32_t l1Size;
+    int32_t kChunk;
 };
 #pragma pack(pop)
 
