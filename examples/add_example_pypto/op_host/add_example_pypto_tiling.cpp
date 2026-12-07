@@ -25,6 +25,7 @@
 #include "register/op_def_registry.h"
 #include "register/tilingdata_base.h"
 #include "log/log.h"
+#include <string>
 // PyPTO 生成的头文件（顺序：tilingkey在前，tiling在后），路径由 pypto_include_tiling_gen() 注入
 #include "AddExamplePyptoTilingKey_tilingkey.h"
 #include "AddExamplePyptoTiling_tiling.h"
@@ -65,9 +66,11 @@ static ge::graphStatus AddExamplePyptoTilingFunc(gert::TilingContext* context)
     auto inputX1 = context->GetInputShape(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputX1);
     const auto& shapeX1 = inputX1->GetStorageShape();
-    OP_CHECK_IF(shapeX1.GetDimNum() != DIMS_LIMIT,
-                OP_LOGE(context, "AddExamplePypto: input dim = %zu, should be equal 2", shapeX1.GetDimNum()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        shapeX1.GetDimNum() != DIMS_LIMIT,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x1", std::to_string(shapeX1.GetDimNum()),
+                                                 "the shape dim of x1 must be " + std::to_string(DIMS_LIMIT)),
+        return ge::GRAPH_FAILED);
 
     // kernel 用同一份 rows/columns 构造 x1、x2、y 的寻址，x2 与 x1 必须完全同 shape，
     // 否则 kernel 会按 x1 的范围访问 x2，产生越界 GM 访问。
@@ -75,22 +78,28 @@ static ge::graphStatus AddExamplePyptoTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, inputX2);
     const auto& shapeX2 = inputX2->GetStorageShape();
     OP_CHECK_IF(shapeX2.GetDimNum() != shapeX1.GetDimNum(),
-                OP_LOGE(context, "AddExamplePypto: x2 dim = %zu, should equal x1 dim = %zu", shapeX2.GetDimNum(),
-                        shapeX1.GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "x1,x2",
+                    "[" + std::to_string(shapeX1.GetDimNum()) + ", " + std::to_string(shapeX2.GetDimNum()) + "]",
+                    "the shape dims of x1 and x2 must be the same"),
                 return ge::GRAPH_FAILED);
     for (size_t i = 0; i < shapeX1.GetDimNum(); i++) {
-        OP_CHECK_IF(shapeX2.GetDim(i) != shapeX1.GetDim(i),
-                    OP_LOGE(context, "AddExamplePypto: x2 shape[%zu] = %ld, should equal x1 shape[%zu] = %ld", i,
-                            shapeX2.GetDim(i), i, shapeX1.GetDim(i)),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            shapeX2.GetDim(i) != shapeX1.GetDim(i),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "x1,x2", Ops::Base::ToString(shapeX1) + " and " + Ops::Base::ToString(shapeX2),
+                "the shapes of x1 and x2 must be the same"),
+            return ge::GRAPH_FAILED);
     }
 
     int64_t rows = shapeX1.GetDim(0);
     int64_t columns = shapeX1.GetDim(1);
-    OP_CHECK_IF(rows % TILE_ROWS != 0 || columns % TILE_COLUMNS != 0,
-                OP_LOGE(context, "AddExamplePypto: shape [%ld, %ld] should be aligned to [%ld, %ld]", rows, columns,
-                        TILE_ROWS, TILE_COLUMNS),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        rows % TILE_ROWS != 0 || columns % TILE_COLUMNS != 0,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x1", Ops::Base::ToString(shapeX1),
+                                              "the shape of x1 must be aligned to [" + std::to_string(TILE_ROWS) +
+                                                  ", " + std::to_string(TILE_COLUMNS) + "]"),
+        return ge::GRAPH_FAILED);
 
     // 3、设置workspace，本算子不需要额外workspace
     size_t* currentWorkspace = context->GetWorkspaceSizes(1);
