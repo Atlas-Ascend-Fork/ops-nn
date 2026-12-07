@@ -154,8 +154,8 @@ aclnnStatus aclnnNLLLoss2d(
         <td>out (aclTensor*)</td>
         <td>Output</td>
         <td>out in the formula.</td>
-        <td><ul><li>When reduction is 0 (none), the shape is the same as the shape of target; otherwise, the shape is (1,).</li><li>The data type must be one that the data type of self can be converted to (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>); if it differs from self, the result is converted to the data type of the output.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
-        <td>The data type must be one that the data type of self can be converted to.</td>
+        <td><ul><li>When reduction is 0 (none), the shape of out must be the same as the shape of target; otherwise, out must be a single-element Tensor with shape () (0D) or (1,).</li><li>The data type must be convertible from the data type of self: floating or complex types are allowed. It is recommended to keep it consistent with self.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
+        <td>Data types convertible from self (such as FLOAT, FLOAT16, BFLOAT16)</td>
         <td>ND</td>
         <td>-</td>
         <td>-</td>
@@ -164,8 +164,8 @@ aclnnStatus aclnnNLLLoss2d(
         <td>totalWeightOut (aclTensor*)</td>
         <td>Output</td>
         <td>totalWeightOut in the formula.</td>
-        <td><ul><li>The output value is valid when reduction is non-zero (non-none), and the shape is (1,).</li><li>The data type must be one that the data type of self can be converted to (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>); if it differs from self, the result is converted to the data type of the output.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
-        <td>The data type must be one that the data type of self can be converted to.</td>
+        <td><ul><li>The output value is valid when reduction is non-zero (non-none); the tensor must be a single-element Tensor with shape () (0D) or (1,). The value is invalid when reduction is none.</li><li>The data type must be convertible from the data type of self.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
+        <td>Data types convertible from self (such as FLOAT, FLOAT16, BFLOAT16)</td>
         <td>ND</td>
         <td>-</td>
         <td>-</td>
@@ -222,7 +222,7 @@ aclnnStatus aclnnNLLLoss2d(
       <td>The data type or data format of self, target, weight, out, or totalWeightOut is not within the supported range.</td>
       </tr>
       <tr>
-      <td>The data types of self and weight are inconsistent; or the data type of out or totalWeightOut cannot be converted from the data type of self.</td>
+      <td>The data types of self and weight are inconsistent; or the data types of out and totalWeightOut cannot be converted from the data type of self.</td>
       </tr>
        <tr>
       <td>The shape and format of self, target, weight, out, and totalWeightOut are incorrect.</td>

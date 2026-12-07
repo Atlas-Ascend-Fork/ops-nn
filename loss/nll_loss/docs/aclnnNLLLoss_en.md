@@ -157,8 +157,8 @@ aclnnStatus aclnnNLLLoss(
       <td>out (aclTensor*)</td>
       <td>Output</td>
       <td>out in the formula.</td>
-      <td><ul><li>If reduction is 0 (none) and the shape of self is 2D, the shape of out is (N,); otherwise, it is (1,).</li><li>The data type is consistent with self.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td><ul><li>If reduction is 0 (none) and the shape of self is 2D, the shape of out must be (N,); otherwise, out must be a single-element Tensor with shape () (0D) or (1,).</li><li>The data type must be convertible from the data type of self: floating or complex types are allowed. It is recommended to keep it consistent with self.</li><li>Non-contiguous Tensor is supported; the result is written back to out through ViewCopy.</li></ul></td>
+      <td>Data types convertible from self (such as FLOAT, FLOAT16, BFLOAT16)</td>
       <td>ND</td>
       <td>-</td>
       <td>-</td>
@@ -167,8 +167,8 @@ aclnnStatus aclnnNLLLoss(
       <td>totalWeightOut (aclTensor*)</td>
       <td>Output</td>
       <td>totalWeight in the formula.</td>
-      <td><ul><li>The output is valid when reduction is non-zero (not none), and the shape is (1,); the value is invalid when reduction is none.</li><li>The data type is consistent with self.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
+      <td><ul><li>The output is valid when reduction is non-zero (not none); the tensor must be a single-element Tensor with shape () (0D) or (1,). The value is invalid when reduction is none.</li><li>The data type must be convertible from the data type of self.</li><li>Non-contiguous Tensor is supported; the result is written back through ViewCopy.</li></ul></td>
+      <td>Data types convertible from self (such as FLOAT, FLOAT16, BFLOAT16)</td>
       <td>ND</td>
       <td>-</td>
       <td>-</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnNLLLoss(
       <td>The data types or data formats of self, target, and weight are not within the supported range.</td>
       </tr>
       <tr>
-      <td>The data types of self and weight are inconsistent; or the data types of out and totalWeightOut are inconsistent with self.</td>
+      <td>The data types of self and weight are inconsistent; or the data types of out and totalWeightOut cannot be converted from the data type of self.</td>
       </tr>
        <tr>
       <td>The shapes of self, target, weight, out, and totalWeightOut are incorrect.</td>

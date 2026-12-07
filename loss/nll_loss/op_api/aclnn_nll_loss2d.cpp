@@ -148,13 +148,13 @@ static bool CheckShape2D(const aclTensor* self, const aclTensor* target, const a
         OP_CHECK_SHAPE_NOT_EQUAL(out, target, return false);
     } else {
         OP_CHECK(out->Numel() == 1,
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of out tensor should be [1], but current is %s.",
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected a single element tensor, but got: %s.",
                          op::ToString(out->GetViewShape()).GetString()),
                  return false);
     }
 
     OP_CHECK(totalWeightOut->Numel() == 1,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of totalWeightOut tensor should be [1], but current is %s.",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected a single element tensor, but got: %s.",
                      op::ToString(totalWeightOut->GetViewShape()).GetString()),
              return false);
 

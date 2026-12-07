@@ -144,7 +144,7 @@ aclnnStatus aclnnSmoothL1Loss(
       <td class="tg-0lax">输出</td>
       <td class="tg-0lax">公式中输出的损失函数ℓ(self,target)。</td>
       <td class="tg-0lax">当reduction为none时，shape与self和target的<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>结果一致，当reduction为mean或sum时result为rank-0标量（0维张量），数据类型为self和target推导后可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。当reduction为mean或sum时，result的数据格式须为ND。当result为DOUBLE类型时，输出为计算结果按<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>转换（Cast）后的DOUBLE值。</td>
-      <td class="tg-0lax">FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>
+      <td class="tg-0lax">可由self和target推导后类型转换得到的类型（比如FLOAT、FLOAT16、BFLOAT16、DOUBLE）</td>
       <td class="tg-0lax">ND、NCL、NCHW、NHWC</td>
       <td class="tg-0lax">0-8</td>
       <td class="tg-0lax">√</td>
@@ -197,7 +197,7 @@ aclnnStatus aclnnSmoothL1Loss(
     <tr>
       <td class="tg-0pky" rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td class="tg-0pky" rowspan="7">161002</td>
-      <td class="tg-0pky">self、target或result的数据类型不在支持的范围之内。</td>
+      <td class="tg-0pky">self、target的数据类型不在支持的范围之内；或result的数据类型无法由self和target推导后的数据类型转换得到。</td>
     </tr>
     <tr>
       <td class="tg-0pky">self、target或result的shape不符合约束。</td>

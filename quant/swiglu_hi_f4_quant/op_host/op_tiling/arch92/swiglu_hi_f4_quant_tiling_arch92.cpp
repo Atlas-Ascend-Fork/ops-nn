@@ -135,29 +135,34 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
 
     // Get axis
     auto* attrAxis = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_AXIS);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrAxis);
-    attrParam_.axis = (attrAxis != nullptr) ? static_cast<int64_t>(*attrAxis) : -1;
+    const int64_t axis = (attrAxis != nullptr) ? *attrAxis : -1;
+    attrParam_.axis = axis;
 
     // Convert positive axis to negative index
     if (attrParam_.axis >= 0) {
         attrParam_.axis -= inputInfo_.dimNum;
     }
-    OP_CHECK_IF(attrParam_.axis != -1 && attrParam_.axis != -2,
-                OP_LOGE(context_->GetNodeName(), "The axis should be -1/-2, please check."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrParam_.axis != -1,
+                OP_LOGE(context_->GetNodeName(), "axis must refer to the last dimension (-1 or %ld), but got %ld.",
+                        inputInfo_.dimNum - 1, axis),
+                return ge::GRAPH_FAILED);
 
     attrParam_.blockSize = QUANT_BLOCK_SIZE;
 
     // Get activate_dim
     auto* attrActivateDim = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_ACTIVATE_DIM);
-    attrParam_.activateDim = (attrActivateDim != nullptr) ? static_cast<int64_t>(*attrActivateDim) : -1;
+    const int64_t activateDim = (attrActivateDim != nullptr) ? *attrActivateDim : -1;
+    attrParam_.activateDim = activateDim;
     OP_LOGD(context_->GetNodeName(), "attr activate_dim = %ld", attrParam_.activateDim);
 
     if (attrParam_.activateDim >= 0) {
         attrParam_.activateDim -= inputInfo_.dimNum;
     }
-    OP_CHECK_IF(attrParam_.activateDim != -1 && attrParam_.activateDim != -2,
-                OP_LOGE(context_->GetNodeName(), "The activateDim should be -1/-2, please check."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        attrParam_.activateDim != -1,
+        OP_LOGE(context_->GetNodeName(), "activateDim must refer to the last dimension (-1 or %ld), but got %ld.",
+                inputInfo_.dimNum - 1, activateDim),
+        return ge::GRAPH_FAILED);
 
     // Get activate_left
     auto* attrActivateLeft = attrs->GetAttrPointer<bool>(INDEX_ATTR_ACTIVATE_LEFT);
@@ -167,7 +172,9 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
     // Get swiglu_mode
     auto* attrSwigluMode = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SWIGLU_MODE);
     attrParam_.swigluMode = (attrSwigluMode != nullptr) ? static_cast<int64_t>(*attrSwigluMode) : 0;
-    OP_LOGD(context_->GetNodeName(), "attr swiglu_mode = %ld", attrParam_.swigluMode);
+    OP_CHECK_IF(attrParam_.swigluMode != 0 && attrParam_.swigluMode != 1,
+                OP_LOGE(context_->GetNodeName(), "swigluMode must be 0 or 1, but got %ld.", attrParam_.swigluMode),
+                return ge::GRAPH_FAILED);
 
     // Get clamp_limit
     auto* attrClampLimit = attrs->GetAttrPointer<float>(INDEX_ATTR_CLAMP_LIMIT);
@@ -192,11 +199,6 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
                 OP_LOGE(context_->GetNodeName(),
                         "The scale_alg only support 0(mse_first) or 1(unbiased), but is %ld, please check.",
                         attrParam_.scaleAlg),
-                return ge::GRAPH_FAILED);
-
-    // 当前仅支持activate_dim=-1 axis=-1组合
-    OP_CHECK_IF(attrParam_.activateDim != -1 && attrParam_.axis != -1,
-                OP_LOGE(context_->GetNodeName(), "Only support activate_dim=-1 and axis=-1, please check."),
                 return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;

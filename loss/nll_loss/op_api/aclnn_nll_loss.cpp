@@ -158,7 +158,7 @@ static bool CheckShape(const aclTensor* self, const aclTensor* target, const acl
     }
 
     OP_CHECK(totalWeightOut->GetViewShape().GetShapeSize() == 1,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Shape of totalWeightOut tensor should be [1], but current is %s.",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected a single element tensor, but got: %s.",
                      op::ToString(totalWeightOut->GetViewShape()).GetString()),
              return false);
 

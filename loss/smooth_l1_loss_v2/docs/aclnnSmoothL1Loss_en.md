@@ -146,7 +146,7 @@ aclnnStatus aclnnSmoothL1Loss(
       <td class="tg-0lax">Output</td>
       <td class="tg-0lax">The loss function ℓ(self,target) output in the formula.</td>
       <td class="tg-0lax">When reduction is none, the shape is the same as the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> result of self and target. When reduction is mean or sum, the shape is [1]. The data type is the data type that self and target can be converted to after derivation (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>). When reduction is mean or sum, the format of result must be ND. When result is of the DOUBLE type, the output is the DOUBLE value obtained by casting (<a href="../../../docs/en/context/conversion_relationship.md" target="_blank">conversion relationship</a>) the computation result.</td>
-      <td class="tg-0lax">FLOAT, FLOAT16, BFLOAT16, DOUBLE</td>
+      <td class="tg-0lax">Data types convertible from the type derived from self and target (such as FLOAT, FLOAT16, BFLOAT16, DOUBLE)</td>
       <td class="tg-0lax">ND, NCL, NCHW, NHWC</td>
       <td class="tg-0lax">0-8</td>
       <td class="tg-0lax">√</td>
@@ -199,7 +199,7 @@ aclnnStatus aclnnSmoothL1Loss(
     <tr>
       <td class="tg-0pky" rowspan="7">ACLNN_ERR_PARAM_INVALID</td>
       <td class="tg-0pky" rowspan="7">161002</td>
-      <td class="tg-0pky">The data type of self, target, or result is not within the supported range.</td>
+      <td class="tg-0pky">The data types of self and target are not within the supported range; or the data type of result cannot be converted from the data type derived from self and target.</td>
     </tr>
     <tr>
       <td class="tg-0pky">The shape of self, target, or result does not meet the constraints.</td>
