@@ -123,7 +123,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
         <td>Input</td>
         <td>Label value.</td>
         <td>-</td>
-        <td>Keep consistent with self.</td>
+        <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>Keep consistent with self.</td>
         <td>√</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
       <td>Input</td>
       <td>Binary cross entropy weight.</td>
       <td>The shape must be able to <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to target.</td>
-      <td>Keep consistent with self.</td>
+      <td>FLOAT16, FLOAT, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>
@@ -143,7 +143,7 @@ aclnnStatus aclnnBinaryCrossEntropyWithLogits(
         <td>Input</td>
         <td>Positive class weight for each class.</td>
         <td>The shape must be able to be <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast</a> to target.</td>
-        <td>Keep consistent with self</td>
+        <td>FLOAT16, FLOAT, BFLOAT16</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>

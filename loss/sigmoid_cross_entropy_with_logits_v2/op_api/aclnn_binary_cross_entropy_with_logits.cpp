@@ -56,6 +56,13 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
     }
 }
 
+// 判断是否为arch35或arch92，该架构下新增对可选输入 weight/posWeight 的 dtype 校验
+static bool IsArch35OrArch92()
+{
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
+    return curArch == Ops::Base::DAV_3510 || curArch == Ops::Base::DAV_9201 || curArch == Ops::Base::DAV_9202;
+}
+
 static bool CheckNotNull(const aclTensor* self, const aclTensor* target, const aclTensor* out)
 {
     OP_CHECK_NULL(self, return false);
@@ -65,7 +72,8 @@ static bool CheckNotNull(const aclTensor* self, const aclTensor* target, const a
     return true;
 }
 
-static bool CheckDtypeValid(const aclTensor* self, const aclTensor* target, const aclTensor* out)
+static bool CheckDtypeValid(const aclTensor* self, const aclTensor* target, const aclTensor* weight,
+                            const aclTensor* posWeight, const aclTensor* out)
 {
     const auto& supportList = GetDtypeSupportList();
     // 检查self的数据类型是否在支持列表内
@@ -79,6 +87,19 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* target, cons
 
     // 输出类型与target类型一致
     OP_CHECK_DTYPE_NOT_MATCH(target, out->GetDataType(), return false);
+
+    // 仅arch35和arch92校验可选输入 weight/posWeight 的数据类型，其他保持原有逻辑
+    if (IsArch35OrArch92()) {
+        // 检查weight的数据类型是否在支持列表内，weight为空例外
+        if (weight != nullptr) {
+            OP_CHECK_DTYPE_NOT_SUPPORT(weight, supportList, return false);
+        }
+
+        // 检查posWeight的数据类型是否在支持列表内，posWeight为空例外
+        if (posWeight != nullptr) {
+            OP_CHECK_DTYPE_NOT_SUPPORT(posWeight, supportList, return false);
+        }
+    }
 
     return true;
 }
@@ -142,7 +163,7 @@ static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* target, c
     CHECK_RET(CheckNotNull(self, target, out), ACLNN_ERR_PARAM_NULLPTR);
 
     // 2. 检查输入的数据类型是否在API支持的数据类型范围之内，需要根据api定义校验
-    CHECK_RET(CheckDtypeValid(self, target, out), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckDtypeValid(self, target, weight, posWeight, out), ACLNN_ERR_PARAM_INVALID);
 
     // 3. 检查reduction取值是否合法
     CHECK_RET(CheckReduction(reduction, out), ACLNN_ERR_PARAM_INVALID);

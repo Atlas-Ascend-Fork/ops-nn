@@ -13,6 +13,8 @@
 #include <float.h>
 #include "gtest/gtest.h"
 #include "opdev/op_log.h"
+#include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 
 #include "../../../op_api/aclnn_binary_cross_entropy_with_logits.h"
 
@@ -114,6 +116,27 @@ TEST_F(l2BinaryCrossEntropyWithLogitsTest, case_bcelosswithlogits_for_diff_dtype
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// arch35 validates optional inputs weight/posWeight dtype
+TEST_F(l2BinaryCrossEntropyWithLogitsTest, case_bcelosswithlogits_for_optional_dtype_check_on_arch35)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto self_tensor_desc = TensorDesc({5, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto target_tensor_desc = TensorDesc({5, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto weight_tensor_desc = TensorDesc({5, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    auto pos_weight_tensor_desc = TensorDesc({5, 5}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(0, 1);
+    int64_t reduction = Reduction::None;
+    auto out_tensor_desc = TensorDesc(self_tensor_desc).Precision(0.0001, 0.0001);
+
+    auto ut = OP_API_UT(
+        aclnnBinaryCrossEntropyWithLogits,
+        INPUT(self_tensor_desc, target_tensor_desc, weight_tensor_desc, pos_weight_tensor_desc, reduction),
+        OUTPUT(out_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
 
 // test target and self have different shape
