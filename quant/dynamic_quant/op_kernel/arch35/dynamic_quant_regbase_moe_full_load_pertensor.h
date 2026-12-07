@@ -38,7 +38,7 @@ constexpr uint32_t EIGHT = 8;
 constexpr uint32_t ONE = 1;
 constexpr uint32_t ALIGN_32B = 32;
 
-template <typename xDtype, typename yDtype, bool hasSmooth, uint32_t useBufferNum, bool isSymmetrical>
+template <typename xDtype, typename yDtype, bool hasSmooth, int64_t useBufferNum, bool isSymmetrical>
 class DynamicQuantRegbaseMoeFullLoadPertensor : public DynamicQuantNDOpt::DynamicQuantBase {
 private:
     using yCopyDtype = std::conditional_t<IsSameType<yDtype, int4b_t>::value, uint8_t, yDtype>;
@@ -81,13 +81,13 @@ public:
         groupValue = groupIndexLocal.GetValue(0);
         LoadSmooth(0);
 
-        for (int32_t i = 0; i < loopCnt; i++) {
-            int32_t offsetRow = baseRow + i * multiRowNum;
+        for (int64_t i = 0; i < loopCnt; i++) {
+            int64_t offsetRow = baseRow + i * multiRowNum;
             CopyInX(multiRowNum, i);
             ComputeMaxRowScaleMoE(multiRowNum, offsetRow);
         }
         if (remainRow > 0) {
-            int32_t offsetRow = baseRow + loopCnt * multiRowNum;
+            int64_t offsetRow = baseRow + loopCnt * multiRowNum;
             CopyInX(remainRow, loopCnt);
             ComputeMaxRowScaleMoE(remainRow, offsetRow);
         }
@@ -162,20 +162,20 @@ public:
         groupValue = groupIndexLocal.GetValue(0);
         LoadSmooth(0);
 
-        for (int32_t i = 0; i < loopCnt; i++) {
-            int32_t offsetRow = baseRow + i * multiRowNum;
+        for (int64_t i = 0; i < loopCnt; i++) {
+            int64_t offsetRow = baseRow + i * multiRowNum;
             CopyInX(multiRowNum, i);
             ComputeYMoE(multiRowNum, offsetRow, scaleOutLocalAddr, offsetLocalAddr);
             CopyOut(multiRowNum, i);
         }
         if (remainRow > 0) {
-            int32_t offsetRow = baseRow + loopCnt * multiRowNum;
+            int64_t offsetRow = baseRow + loopCnt * multiRowNum;
             CopyInX(remainRow, loopCnt);
             ComputeYMoE(remainRow, offsetRow, scaleOutLocalAddr, offsetLocalAddr);
             CopyOut(remainRow, loopCnt);
         }
         if (blockIdx == 0) {
-            DataCopyParams copyParams{1, (uint16_t)(sizeof(float)), 0, 0};
+            DataCopyExtParams copyParams{1, static_cast<uint32_t>(sizeof(float)), 0, 0, 0};
             DataCopyPad(scaleGm[0], scaleOutLocal, copyParams);
             if constexpr (isSymmetrical == false) {
                 DataCopyPad(offsetGm[0], offsetLocal, copyParams);
@@ -230,42 +230,43 @@ private:
         } else {
             workspaceTmp1.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workSpace), tilingData_.coreNum);
         }
+        const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(tilingData_.coreNum);
         if constexpr (isSymmetrical == false) {
             offsetGm.SetGlobalBuffer((__gm__ float*)offset);
             pPipe->InitBuffer(offsetQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MinOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
             pPipe->InitBuffer(MinToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         } else {
             pPipe->InitBuffer(scaleToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         }
         pPipe->InitBuffer(inQueue, useBufferNum, lenMultiRow * sizeof(xDtype));
         pPipe->InitBuffer(outQueue, useBufferNum, outLen * sizeof(yCopyDtype));
         pPipe->InitBuffer(scaleOutQueue, useBufferNum, TWO_FIVE_SIX);
 
-        uint32_t smoothBufSize = sizeHalfLen * sizeof(xDtype);
+        int64_t smoothBufSize = sizeHalfLen * sizeof(xDtype);
         pPipe->InitBuffer(smoothQueue, useBufferNum, smoothBufSize);
 
-        uint32_t groupIndexAlignSize = ((tilingData_.groupNum * sizeof(int32_t) + ALIGN_32B - 1) / ALIGN_32B) *
-                                       ALIGN_32B;
+        int64_t groupIndexAlignSize = ((tilingData_.groupNum * sizeof(int32_t) + ALIGN_32B - 1) / ALIGN_32B) *
+                                      ALIGN_32B;
         pPipe->InitBuffer(groupIndexQueue, 1, groupIndexAlignSize);
     }
 
     __aicore__ inline void PreloadGroupIndex()
     {
         groupIndexLocal = groupIndexQueue.template AllocTensor<int32_t>();
-        uint32_t groupIndexAlignNum = ((tilingData_.groupNum * sizeof(int32_t) + ALIGN_32B - 1) / ALIGN_32B) *
-                                      ALIGN_32B / sizeof(int32_t);
+        int64_t groupIndexAlignNum = ((tilingData_.groupNum * sizeof(int32_t) + ALIGN_32B - 1) / ALIGN_32B) *
+                                     ALIGN_32B / sizeof(int32_t);
         DataCopy(groupIndexLocal, groupIndexGm, groupIndexAlignNum);
         groupIndexQueue.EnQue(groupIndexLocal);
         groupIndexLocal = groupIndexQueue.DeQue<int32_t>();
     }
 
-    __aicore__ inline void LoadSmooth(uint32_t smoothIdx)
+    __aicore__ inline void LoadSmooth(int64_t smoothIdx)
     {
         if (curSmoothIdx != UINT32_MAX) {
             smoothQueue.FreeTensor(smoothLocal);
@@ -280,7 +281,7 @@ private:
         curSmoothIdx = smoothIdx;
     }
 
-    __aicore__ inline __ubuf__ xDtype* GetSmoothRowAddr(uint32_t smoothIdx)
+    __aicore__ inline __ubuf__ xDtype* GetSmoothRowAddr(int64_t smoothIdx)
     {
         if (smoothIdx != curSmoothIdx) {
             LoadSmooth(smoothIdx);
@@ -288,9 +289,9 @@ private:
         return (__ubuf__ xDtype*)smoothLocal.GetPhyAddr();
     }
 
-    __aicore__ inline uint32_t GetSmoothIndexLocal(int32_t realRowNum, int32_t& groupVal, uint32_t startIndex)
+    __aicore__ inline int64_t GetSmoothIndexLocal(int64_t realRowNum, int32_t& groupVal, int64_t startIndex)
     {
-        for (uint32_t index = startIndex; index < tilingData_.groupNum; index++) {
+        for (int64_t index = startIndex; index < tilingData_.groupNum; index++) {
             groupVal = groupIndexLocal.GetValue(index);
             if (groupVal >= realRowNum) {
                 return index;
@@ -299,33 +300,36 @@ private:
         return startIndex;
     }
 
-    __aicore__ inline void CopyInX(int32_t multiRow, int32_t loopNum)
+    __aicore__ inline void CopyInX(int32_t multiRow, int64_t loopNum)
     {
         LocalTensor<xDtype> inLocal = inQueue.template AllocTensor<xDtype>();
         DataCopyExtParams copyParams = {static_cast<uint16_t>(multiRow),
                                         static_cast<uint32_t>(tilingData_.rowLen * sizeof(xDtype)), 0, 0, 0};
         DataCopyPadExtParams<xDtype> padParams{true, 0, rightPadding, 0};
-        DataCopyPad(inLocal, inGm[loopNum * lenGMMultiRow], copyParams, padParams);
+        DataCopyPad(inLocal, inGm[static_cast<int64_t>(loopNum) * lenGMMultiRow], copyParams, padParams);
         inQueue.template EnQue(inLocal);
     }
 
     __aicore__ inline void CopyInScaleByEle(int64_t offset, uint32_t elementNum)
     {
-        DataCopyParams copyParams{1, (uint16_t)(elementNum * sizeof(float)), 0, 0};
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0};
         if constexpr (isSymmetrical == false) {
             LocalTensor<float> MaxFromWorkSpaceLocal = MaxFromWorkSpaceQueue.template AllocTensor<float>();
-            DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                        {false, 0, 0, 0});
+            DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset],
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             MaxFromWorkSpaceQueue.template EnQue(MaxFromWorkSpaceLocal);
 
             LocalTensor<float> MinFromWorkSpaceLocal = MinFromWorkSpaceQueue.template AllocTensor<float>();
-            DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                        {false, 0, 0, 0});
+            DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset],
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             MinFromWorkSpaceQueue.template EnQue(MinFromWorkSpaceLocal);
         } else {
             LocalTensor<float> scaleFromWorkSpaceLocal = scaleFromWorkSpaceQueue.template AllocTensor<float>();
             DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset],
-                        {1, (uint16_t)(elementNum * sizeof(float)), 0, 0}, {false, 0, 0, 0});
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             scaleFromWorkSpaceQueue.template EnQue(scaleFromWorkSpaceLocal);
         }
     }
@@ -334,25 +338,28 @@ private:
     {
         if constexpr (isSymmetrical == false) {
             auto tmp1 = MaxToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp1[blockIdx], tmp1, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp1[blockIdx], tmp1,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             MaxToWorkSpaceQueue.FreeTensor(tmp1);
 
             auto tmp2 = MinToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp2[blockIdx], tmp2, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp2[blockIdx], tmp2,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             MinToWorkSpaceQueue.FreeTensor(tmp2);
         } else {
             auto tmp = scaleToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp1[blockIdx], tmp, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp1[blockIdx], tmp,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             scaleToWorkSpaceQueue.FreeTensor(tmp);
         }
     }
 
     __aicore__ inline void ComputeMaxRowScaleVF(__ubuf__ xDtype* inLocalAddr, __ubuf__ xDtype* smoothLocalAddr,
                                                 __ubuf__ float* scaleLocalAddr, __ubuf__ float* maxLocalAddr,
-                                                __ubuf__ float* minLocalAddr, uint32_t multiRow)
+                                                __ubuf__ float* minLocalAddr, int32_t multiRow)
     {
-        uint32_t dtypeSize = sizeof(float);
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
+        uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint32_t rowCount = sizeHalfLen;
         uint16_t vfLoop = (tilingData_.rowLen + VL - 1) / VL;
 
@@ -459,7 +466,7 @@ private:
                                                 __ubuf__ float* minLocalAddr, __ubuf__ float* minOutLocalAddr,
                                                 uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -536,7 +543,7 @@ private:
     __aicore__ inline void ComputeScaleSymVF(__ubuf__ float* maxLocalAddr, __ubuf__ float* minLocalAddr,
                                              __ubuf__ float* scaleLocalAddr, uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -561,7 +568,7 @@ private:
     __aicore__ inline void ComputeOffsetSymVF(__ubuf__ float* maxLocalAddr, __ubuf__ float* scaleLocalAddr,
                                               __ubuf__ float* offsetLocalAddr, uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -585,7 +592,7 @@ private:
         }
     }
 
-    __aicore__ inline void ComputeMaxRowScaleMoE(int32_t multiRow, int32_t offsetRow)
+    __aicore__ inline void ComputeMaxRowScaleMoE(int32_t multiRow, int64_t offsetRow)
     {
         LocalTensor<xDtype> inLocal = inQueue.template DeQue<xDtype>();
         __ubuf__ xDtype* inLocalAddr = (__ubuf__ xDtype*)inLocal.GetPhyAddr();
@@ -607,19 +614,19 @@ private:
             scaleToWorkSpaceLocalAddr = (__ubuf__ float*)scaleToWorkSpaceLocal.GetPhyAddr();
         }
 
-        for (int32_t segStart = 0; segStart < multiRow;) {
-            int32_t realRowStart = offsetRow + segStart + 1;
+        for (int64_t segStart = 0; segStart < multiRow;) {
+            int64_t realRowStart = offsetRow + segStart + 1;
             if (groupValue < realRowStart) {
                 smoothIndex = GetSmoothIndexLocal(realRowStart, groupValue, smoothIndex + 1);
             }
             __ubuf__ xDtype* smoothRowAddr = GetSmoothRowAddr(smoothIndex);
 
-            int32_t boundary = groupValue - offsetRow;
-            int32_t segEnd = boundary < multiRow ? boundary : multiRow;
-            int32_t segLen = segEnd - segStart;
+            int64_t boundary = groupValue - offsetRow;
+            int64_t segEnd = boundary < multiRow ? boundary : multiRow;
+            int64_t segLen = segEnd - segStart;
 
-            ComputeMaxRowScaleVF(inLocalAddr + segStart * sizeHalfLen, smoothRowAddr, scaleToWorkSpaceLocalAddr,
-                                 maxToWorkSpaceLocalAddr, minToWorkSpaceLocalAddr, segLen);
+            ComputeMaxRowScaleVF(inLocalAddr + static_cast<uint32_t>(segStart) * sizeHalfLen, smoothRowAddr,
+                                 scaleToWorkSpaceLocalAddr, maxToWorkSpaceLocalAddr, minToWorkSpaceLocalAddr, segLen);
 
             segStart = segEnd;
         }
@@ -656,7 +663,7 @@ private:
         }
     }
 
-    __aicore__ inline void ComputeYMoE(int32_t multiRow, int32_t offsetRow, __ubuf__ float* scaleAddr,
+    __aicore__ inline void ComputeYMoE(int32_t multiRow, int64_t offsetRow, __ubuf__ float* scaleAddr,
                                        __ubuf__ float* offsetAddr)
     {
         LocalTensor<yCopyDtype> yLocal = outQueue.template AllocTensor<yCopyDtype>();
@@ -665,19 +672,19 @@ private:
         __ubuf__ xDtype* xAddr = (__ubuf__ xDtype*)xLocal.GetPhyAddr();
         __ubuf__ yCopyDtype* yAddr = (__ubuf__ yCopyDtype*)yLocal.GetPhyAddr();
 
-        for (int32_t segStart = 0; segStart < multiRow;) {
-            int32_t realRowStart = offsetRow + segStart + 1;
+        for (int64_t segStart = 0; segStart < multiRow;) {
+            int64_t realRowStart = offsetRow + segStart + 1;
             if (groupValue < realRowStart) {
                 smoothIndex = GetSmoothIndexLocal(realRowStart, groupValue, smoothIndex + 1);
             }
             __ubuf__ xDtype* smoothRowAddr = GetSmoothRowAddr(smoothIndex);
 
-            int32_t boundary = groupValue - offsetRow;
-            int32_t segEnd = boundary < multiRow ? boundary : multiRow;
-            int32_t segLen = segEnd - segStart;
+            int64_t boundary = groupValue - offsetRow;
+            int64_t segEnd = boundary < multiRow ? boundary : multiRow;
+            int64_t segLen = segEnd - segStart;
 
-            ComputeYVF(xAddr + segStart * sizeHalfLen, smoothRowAddr, yAddr + segStart * outAlignLen, scaleAddr,
-                       offsetAddr, segLen);
+            ComputeYVF(xAddr + static_cast<uint32_t>(segStart) * sizeHalfLen, smoothRowAddr,
+                       yAddr + static_cast<uint32_t>(segStart) * outAlignLen, scaleAddr, offsetAddr, segLen);
 
             segStart = segEnd;
         }
@@ -685,17 +692,17 @@ private:
         inQueue.FreeTensor(xLocal);
         outQueue.template EnQue<yCopyDtype>(yLocal);
     }
-    __aicore__ inline void CopyOut(int32_t multiRow, int32_t loopCount)
+    __aicore__ inline void CopyOut(int32_t multiRow, int64_t loopCount)
     {
         LocalTensor<yCopyDtype> yLocal = outQueue.template DeQue<yCopyDtype>();
         DataCopyExtParams copyParams{static_cast<uint16_t>(multiRow),
                                      static_cast<uint32_t>(tilingData_.rowLen * sizeof(yCopyDtype)), 0, 0, 0};
         if constexpr (IsSameType<yDtype, int4b_t>::value) {
             copyParams.blockLen = copyParams.blockLen >> 1;
-            uint32_t index = (loopCount * lenGMMultiRow) / 2;
+            int64_t index = (static_cast<int64_t>(loopCount) * lenGMMultiRow) / 2;
             DataCopyPad(outGm[index], yLocal, copyParams);
         } else {
-            DataCopyPad(outGm[loopCount * lenGMMultiRow], yLocal, copyParams);
+            DataCopyPad(outGm[static_cast<int64_t>(loopCount) * lenGMMultiRow], yLocal, copyParams);
         }
         outQueue.FreeTensor(yLocal);
     }
@@ -703,10 +710,10 @@ private:
     __aicore__ inline void ComputeYVF(__ubuf__ xDtype* xAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ yCopyDtype* yAddr,
                                       __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr, int32_t multiRow)
     {
-        uint32_t dtypeSize = sizeof(float);
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
+        uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint32_t rowCount = sizeHalfLen;
-        uint16_t vfLoop = (rowCount + VL - 1) / VL;
+        uint16_t vfLoop = static_cast<uint16_t>((rowCount + VL - 1) / VL);
 
         __VEC_SCOPE__
         {
@@ -825,14 +832,14 @@ private:
     LocalTensor<xDtype> smoothLocal;
     LocalTensor<int32_t> groupIndexLocal;
 
-    int32_t baseRow = 0;
-    uint32_t smoothIndex = 0;
+    int64_t baseRow = 0;
+    int64_t smoothIndex = 0;
     int32_t groupValue = 0;
     int64_t scaleOffset = 0;
     float maxValue = 0.0;
     float maxValueNoSym = 0.0;
 
-    uint32_t curSmoothIdx = UINT32_MAX;
+    int64_t curSmoothIdx = UINT32_MAX;
 
     constexpr static AscendC::Reg::CastTrait castTraitB16ToB32 = {
         AscendC::Reg::RegLayout::ZERO, AscendC::Reg::SatMode::UNKNOWN, AscendC::Reg::MaskMergeMode::ZEROING,

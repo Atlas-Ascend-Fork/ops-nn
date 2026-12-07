@@ -61,8 +61,8 @@ private:
     __aicore__ inline void SetMaxValue();
     __aicore__ inline void SetSymMaxValue();
     __aicore__ inline void SetNoSymMaxValue();
-    __aicore__ inline void ProcessLoop(uint32_t i, uint32_t j);
-    __aicore__ inline void CopyInByEle(int64_t offset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPadding);
+    __aicore__ inline void ProcessLoop(int64_t i, int64_t j);
+    __aicore__ inline void CopyInByEle(int64_t offset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPadding);
     __aicore__ inline void ComputeMaxScale(uint32_t elementNum, __ubuf__ float* scaleLocalAddr,
                                            __ubuf__ float* offsetLocalAddr);
     __aicore__ inline void ComputeMaxScaleAndYTail(uint32_t elementNum, __ubuf__ float* scaleLocalAddr,
@@ -78,7 +78,7 @@ private:
                                       __ubuf__ float* offsetLocalAddr, uint32_t elementNum);
     __aicore__ inline void ParseTilingData(const DynamicQuantTilingDataArch35& tilingData);
     __aicore__ inline void CopyOutScale(int64_t offset);
-    __aicore__ inline void CopyOutY(int64_t offset, uint32_t element);
+    __aicore__ inline void CopyOutY(int64_t offset, int64_t element);
 
 private:
     TPipe* pPipe = nullptr;
@@ -99,19 +99,19 @@ private:
     GlobalTensor<float> scaleGm;
     GlobalTensor<float> offsetGm;
 
-    uint32_t blockIdx;
+    int64_t blockIdx;
     uint32_t sizeFloatLen;
     uint32_t outAlignLen;
-    uint32_t rowPerHeadCore;
-    uint32_t rowPerTailCore;
-    uint32_t lenHead;
-    uint32_t lenTail;
+    int64_t rowPerHeadCore;
+    int64_t rowPerTailCore;
+    int64_t lenHead;
+    int64_t lenTail;
     uint32_t outLen;
-    uint32_t outLenHead;
-    uint32_t outLenTail;
-    uint32_t loopCnt = 0;
-    uint32_t loopCntHead;
-    uint32_t loopCntTail;
+    int64_t outLenHead;
+    int64_t outLenTail;
+    int64_t loopCnt = 0;
+    int64_t loopCntHead;
+    int64_t loopCntTail;
     uint8_t rightPadding = 0;
 
     int64_t offsetBase = 0;
@@ -291,20 +291,19 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
         return;
     }
 
-    for (uint32_t i = 0; i < loopCntHead; i++) {
-        for (uint32_t j = 0; j < THIRTY_TWO; j++) {
+    for (int64_t i = 0; i < loopCntHead; i++) {
+        for (int64_t j = 0; j < THIRTY_TWO; j++) {
             ProcessLoop(i, j);
         }
     }
 
-    for (uint32_t i = 0; i < loopCntTail; i++) {
+    for (int64_t i = 0; i < loopCntTail; i++) {
         ProcessLoop(loopCntHead, i);
     }
 }
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
-__aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetrical>::ProcessLoop(uint32_t i,
-                                                                                                  uint32_t j)
+__aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetrical>::ProcessLoop(int64_t i, int64_t j)
 {
     LocalTensor<float> scaleLocal = scaleQueue.AllocTensor<float>();
     __ubuf__ float* scaleLocalAddr = (__ubuf__ float*)scaleLocal.GetPhyAddr();
@@ -323,8 +322,8 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
     offsetBase = i * THIRTY_TWO + j;
     srcOffset = offsetBase * tilingData_.rowLen;
     bool needFinalInLoop = (tilingData_.innerLoopTail == 0) && (tilingData_.innerLoopTimes > 0);
-    uint32_t finalLoopIdx = tilingData_.innerLoopTimes > 0 ? tilingData_.innerLoopTimes - 1 : 0;
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
+    int64_t finalLoopIdx = tilingData_.innerLoopTimes > 0 ? tilingData_.innerLoopTimes - 1 : 0;
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < tilingData_.innerLoopTimes; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         if (needFinalInLoop && innerLoopIndex == finalLoopIdx) {
             ComputeMaxScaleAndYTail(tilingData_.innerLoopEle, scaleLocalAddr, offsetLocalAddr);
@@ -341,8 +340,8 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
     }
 
     srcOffset = offsetBase * tilingData_.rowLen;
-    uint32_t yLoopTimes = needFinalInLoop ? (tilingData_.innerLoopTimes - 1) : tilingData_.innerLoopTimes;
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < yLoopTimes; innerLoopIndex++) {
+    int64_t yLoopTimes = needFinalInLoop ? (tilingData_.innerLoopTimes - 1) : tilingData_.innerLoopTimes;
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < yLoopTimes; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         ComputeY(tilingData_.innerLoopEle, scaleLocalAddr, offsetLocalAddr);
         CopyOutY(srcOffset, tilingData_.innerLoopEle);
@@ -357,12 +356,12 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetrical>::CopyInByEle(int64_t offset,
-                                                                                                  uint32_t loopIndex,
+                                                                                                  int64_t loopIndex,
                                                                                                   uint32_t elementNum,
                                                                                                   uint8_t rightPadding)
 {
-    DataCopyParams copyParams{1, (uint16_t)(elementNum * sizeof(T)), 0, 0};
-    DataCopyPadParams padParams{true, 0, rightPadding, 0};
+    DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(T)), 0, 0, 0};
+    DataCopyPadExtParams<T> padParams{true, 0, rightPadding, 0};
 
     LocalTensor<T> inLocal = inQueue.AllocTensor<T>();
     DataCopyPad(inLocal, inGm[offset], copyParams, padParams);
@@ -431,7 +430,7 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
     __ubuf__ T* inLocalAddr, __ubuf__ T* smoothLocalAddr, __ubuf__ float* maxLocalAddr, __ubuf__ float* minLocalAddr,
     uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t tailNum = (elementNum % VL == 0) ? VL : elementNum % VL;
@@ -573,7 +572,7 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
     __ubuf__ T* inLocalAddr, __ubuf__ T* smoothLocalAddr, __ubuf__ yCopyDtype* outAddr, __ubuf__ float* scaleLocalAddr,
     __ubuf__ float* offsetLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
 
@@ -644,7 +643,7 @@ template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetrical>::CopyOutScale(int64_t offset)
 {
     LocalTensor<float> scaleLocal = scaleQueue.DeQue<float>();
-    DataCopyParams copyParams{1, (uint16_t)(sizeof(float)), 0, 0};
+    DataCopyExtParams copyParams{1, static_cast<uint32_t>(sizeof(float)), 0, 0, 0};
     DataCopyPad(scaleGm[offset], scaleLocal, copyParams);
     scaleQueue.FreeTensor(scaleLocal);
     if constexpr (!isSymmetrical) {
@@ -656,13 +655,13 @@ __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetri
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantLargeShapeDb<T, yDtype, hasSmooth, isSymmetrical>::CopyOutY(int64_t offset,
-                                                                                               uint32_t element)
+                                                                                               int64_t element)
 {
     LocalTensor<yCopyDtype> outLocal = outQueue.DeQue<yCopyDtype>();
-    DataCopyExtParams copyExtParams{(uint16_t)1, (uint16_t)(element * sizeof(yCopyDtype)), 0, 0, 0};
+    DataCopyExtParams copyExtParams{1, static_cast<uint32_t>(element * sizeof(yCopyDtype)), 0, 0, 0};
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         copyExtParams.blockLen = copyExtParams.blockLen >> 1;
-        uint32_t offset2 = offset / 2;
+        int64_t offset2 = offset / 2;
         DataCopyPad(outGm[offset2], outLocal, copyExtParams);
     } else {
         DataCopyPad(outGm[offset], outLocal, copyExtParams);

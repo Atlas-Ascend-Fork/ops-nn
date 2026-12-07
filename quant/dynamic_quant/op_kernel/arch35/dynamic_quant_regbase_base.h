@@ -23,6 +23,14 @@
 namespace DynamicQuantNDOpt {
 using namespace AscendC;
 
+__aicore__ inline uint32_t GetReduceWorkspaceUbBytes(int64_t elementCount)
+{
+    // The last VF load reads a full vector, including masked lanes.
+    constexpr int64_t vectorBytes = AscendC::VECTOR_REG_WIDTH;
+    const int64_t bytes = elementCount * static_cast<int64_t>(sizeof(float));
+    return static_cast<uint32_t>((bytes + vectorBytes - 1) / vectorBytes * vectorBytes);
+}
+
 constexpr uint32_t BUFFER_NUM = 1;
 constexpr uint32_t DOUBLE_BUFFER_NUM = 2;
 constexpr uint32_t FIFTEEN = 15;
@@ -78,32 +86,6 @@ public:
         tilingData_.groupNum = tilingData->groupNum;
         tilingData_.hasSmooth = tilingData->hasSmooth;
         tilingData_.dstTypeMax = tilingData->dstTypeMax;
-    }
-
-    __aicore__ inline void InitBaseBuffer()
-    {
-        pPipe->InitBuffer(tempScale, THIRTY_TWO);
-        pPipe->InitBuffer(tempCastUb, sizeHalfLen * sizeof(float));
-        pPipe->InitBuffer(fp32_buf_, sizeHalfLen * sizeof(float));
-    }
-
-    __aicore__ inline void InitLargeShapeBaseBuffer()
-    {
-        pPipe->InitBuffer(tempScale, THIRTY_TWO);
-        pPipe->InitBuffer(tempCastUb, tilingData_.innerLoopEle * sizeof(float));
-        pPipe->InitBuffer(fp32_buf_, tilingData_.innerLoopEle * sizeof(float));
-    }
-
-    __aicore__ inline void DuplicateConst()
-    {
-        if (!isAsymmetrical) {
-            constScale = tempScale.Get<float>();
-            if (ORIG_DTYPE_Y == DT_INT4) {
-                Duplicate<float>(constScale, DYNAMIC_QUANT_INT4_SYM_SCALE, MAX_VALUE_NUM);
-            } else {
-                Duplicate<float>(constScale, DYNAMIC_QUANT_INT8_SYM_SCALE, MAX_VALUE_NUM);
-            }
-        }
     }
 
     // 所有载模板都使用
@@ -167,120 +149,26 @@ public:
         InitCommonParams();
     }
 
-    // 大shape模板使用
-    __aicore__ inline void InitLargeShapeParams(GM_ADDR offset)
-    {
-        blockIdx = GetBlockIdx();
-        if (offset != nullptr) {
-            isAsymmetrical = true;
-        }
-        rowPerHeadCore = tilingData_.rowPerHeadCore;
-        rowPerTailCore = tilingData_.rowPerTailCore;
-
-        // 如果是大shape，一次只算一行，所以不存在尾行
-        if (blockIdx < tilingData_.headCoreNum) {
-            loopCnt = rowPerHeadCore;
-        } else if (blockIdx >= tilingData_.headCoreNum && blockIdx < tilingData_.coreNum) {
-            loopCnt = rowPerTailCore;
-        } else {
-        }
-        // 尾轴切分，最后剩余的部分
-        uint32_t sizeTailLen = (tilingData_.innerLoopTail + FIFTEEN) / SIXTEEN * SIXTEEN;
-        rightPadding = sizeTailLen - tilingData_.innerLoopTail;
-        sizeFloatLen = (loopCnt + SEVEN) / EIGHT * EIGHT;
-        if (ORIG_DTYPE_Y == DT_INT4) {
-            outAlignLen = (tilingData_.innerLoopEle + SIXTY_THREE) / SIXTY_FOUR * SIXTY_FOUR;
-        } else {
-            outAlignLen = tilingData_.innerLoopEle;
-        }
-        InitCommonParams();
-    }
-
-    __aicore__ inline void GetScale(float max_value, float& scale)
-    {
-        if (ORIG_DTYPE_Y == DT_INT4) {
-            scale = DYNAMIC_QUANT_INT4_SYM_SCALE / max_value;
-        } else {
-            scale = DYNAMIC_QUANT_INT8_SYM_SCALE / max_value;
-        }
-    }
-
-    __aicore__ inline void GetScaleAndOffset(float max_value, float min_value, float& scale, float& offset)
-    {
-        if (ORIG_DTYPE_Y == DT_INT4) {
-            scale = GetMax((max_value - min_value) / DYNAMIC_QUANT_INT4_SCALE, DYNAMIC_QUANT_EPSINON);
-            offset = DYNAMIC_QUANT_INT4_OFFSET - max_value / scale;
-        } else {
-            scale = GetMax((max_value - min_value) / DYNAMIC_QUANT_INT8_SCALE, DYNAMIC_QUANT_EPSINON);
-            offset = DYNAMIC_QUANT_INT8_OFFSET - max_value / scale;
-        }
-    }
-
-    __aicore__ inline void ReduceMaxInplace(const LocalTensor<float>& src_local, uint32_t count)
-    {
-        uint64_t repsFp32 = static_cast<uint64_t>(count) >> 6; // 6 is cound / ELEM_PER_REP_FP32
-        uint64_t offsetsFp32 = repsFp32 << 6;                  // 6 is repsFp32 * ELEM_PER_REP_FP32
-        uint64_t remsFp32 = count & 0x3f;                      // 0x3f 63, count % ELEM_PER_REP_FP32
-
-        if (likely(repsFp32 > 1)) {
-            // 8 is rep stride
-            Max(src_local, src_local[ELEM_PER_REP_FP32], src_local, ELEM_PER_REP_FP32, repsFp32 - 1,
-                {1, 1, 1, 0, 8, 0});
-            PipeBarrier<PIPE_V>();
-        }
-        if (unlikely(remsFp32 > 0) && unlikely(offsetsFp32 > 0)) {
-            Max(src_local, src_local[offsetsFp32], src_local, remsFp32, 1, {1, 1, 1, 0, 8, 0});
-            PipeBarrier<PIPE_V>();
-        }
-        uint32_t mask = repsFp32 > 0 ? ELEM_PER_REP_FP32 : count;
-        // 8 is rep stride
-        WholeReduceMax(src_local, src_local, mask, 1, 8, 1, 8);
-    }
-
-    __aicore__ inline void ReduceMaxInplace(const LocalTensor<half>& src_local, uint32_t count)
-    {
-        uint64_t repsHalf = static_cast<uint64_t>(count) >> 7; // 7 is count / ELEM_PER_REP_HALF
-        uint64_t offsetsHalf = repsHalf << 7;                  // 6 is repsHalf * ELEM_PER_REP_HALF
-        uint64_t remsHalf = count & 0x7f;                      // 0x7f 127, count % ELEM_PER_REP_HALF
-
-        if (likely(repsHalf > 1)) {
-            // 8 is rep stride
-            Max(src_local, src_local[ELEM_PER_REP_HALF], src_local, ELEM_PER_REP_HALF, repsHalf - 1,
-                {1, 1, 1, 0, 8, 0});
-            PipeBarrier<PIPE_V>();
-        }
-        if (unlikely(remsHalf > 0) && unlikely(offsetsHalf > 0)) {
-            Max(src_local, src_local[offsetsHalf], src_local, remsHalf, 1, {1, 1, 1, 0, 8, 0});
-            PipeBarrier<PIPE_V>();
-        }
-        uint32_t mask = repsHalf > 0 ? ELEM_PER_REP_HALF : count;
-        // 8 is rep stride
-        WholeReduceMax(src_local, src_local, mask, 1, 8, 1, 8);
-    }
-
-    __aicore__ inline float GetMax(float a, float b) { return a > b ? a : b; }
-
 protected:
     TPipe* pPipe = nullptr;
     /* tiling data */
     DynamicQuantTilingDataArch35 tilingData_;
 
     /* variable */
-    uint32_t blockIdx, sizeFloatLen, sizeHalfLen, outAlignLen, multiRowNum;
-    uint32_t rowPerHeadCore, rowPerTailCore;
-    uint32_t lenHead, lenTail, lenMultiRow, lenGMMultiRow, outLen;
+    int64_t blockIdx;
+    uint32_t sizeFloatLen, sizeHalfLen, outAlignLen, multiRowNum;
+    int64_t rowPerHeadCore, rowPerTailCore;
+    int64_t lenHead, lenTail;
+    uint32_t lenMultiRow, outLen;
+    int64_t lenGMMultiRow;
     uint32_t outInt8PaddingLen, outInt4PaddingLen;
-    uint32_t outLenHead, outLenTail, originOutSize;
-    uint32_t loopCnt = 0;
-    uint32_t remainRow = 0;
+    int64_t outLenHead, outLenTail;
+    int64_t originOutSize;
+    int64_t loopCnt = 0;
+    int64_t remainRow = 0;
     uint8_t rightPadding = 0;
     bool isPad = false;
     bool isAsymmetrical = false;
-
-    AscendC::TBuf<AscendC::TPosition::VECCALC> tempScale, fp32_buf_, tempCastUb;
-
-    /* local memory */
-    LocalTensor<float> constScale;
 };
 } // namespace DynamicQuantNDOpt
 #endif // DynamicQuantRegbaseBase

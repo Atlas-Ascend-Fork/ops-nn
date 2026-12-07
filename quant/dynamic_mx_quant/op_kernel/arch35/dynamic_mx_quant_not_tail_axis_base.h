@@ -162,11 +162,11 @@ __aicore__ inline void DynamicMxQuantBase<T, U, ISTAIL>::InitCopyParams(int64_t 
 {
     if (ubDim_ == DIM2) {
         inCopyParams_ = {static_cast<uint16_t>(blockCount), static_cast<uint32_t>(dataLen * sizeof(T)),
-                         static_cast<uint32_t>((postAxisSize_) * sizeof(T)), static_cast<uint32_t>(dataLen * sizeof(T)),
+                         static_cast<int64_t>((postAxisSize_) * sizeof(T)), static_cast<uint32_t>(dataLen * sizeof(T)),
                          static_cast<uint32_t>(0)};
         outCopyParams_ = {static_cast<uint16_t>(blockCount),
                           static_cast<uint32_t>(dataLen / DIGIT_TWO * sizeof(uint8_t)), static_cast<uint32_t>(0),
-                          static_cast<uint32_t>((postAxisSize_ - dataLen) / DIGIT_TWO * sizeof(uint8_t)),
+                          static_cast<int64_t>((postAxisSize_ - dataLen) / DIGIT_TWO * sizeof(uint8_t)),
                           static_cast<uint32_t>(0)};
     } else {
         inCopyParams_ = {static_cast<uint16_t>(blockCount), static_cast<uint32_t>(dataLen * sizeof(T)),
