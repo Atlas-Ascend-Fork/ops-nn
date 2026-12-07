@@ -248,7 +248,7 @@ aclnnStatus aclnnInplaceSigmoid(
       <td>-</td>
       <td>FLOAT、FLOAT16、DOUBLE、COMPLEX64、COMPLEX128、BFLOAT16</td>
       <td>ND</td>
-      <td>1-8</td>
+      <td>0-8</td>
       <td>√</td>
     </tr>
        <tr>

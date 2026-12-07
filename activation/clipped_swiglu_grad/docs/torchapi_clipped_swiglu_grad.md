@@ -30,7 +30,7 @@
 - 计算流程：
 
   1. 将`x`基于参数`dim`进行合轴，合轴后维度为`[pre, dim2H]`；`grad_y`合轴后维度为`[pre, dim2H // 2]`。
-  2. 根据`group_index`，对`x`的`pre`轴进行过滤处理，仅前`group`行参与计算，其余行梯度为 0。
+  2. 根据`group_index`，对`x`的`pre`轴进行过滤处理，仅前`group`行（`group`为`group_index`各元素之和）参与计算，其余行梯度为 0。
   3. 根据`interleaved`，对`x`进行切分，得到`x0`和`x1`两部分（与正向一致）。
   4. 重算正向中间量：
      - $\mathbf{x}_0' = \min(\mathbf{x}_0, \text{limit})$
@@ -41,7 +41,7 @@
      - $\text{mask}_{x_1} = (-\text{limit} \le \mathbf{x}_1 \le \text{limit})$
      - $\mathbf{grad}_{x_0} = \text{grad\_y} \times (\mathbf{x}_1' + \text{bias}) \times s \times (1 + \alpha \times \mathbf{x}_0' \times (1 - s)) \times \text{mask}_{x_0}$
      - $\mathbf{grad}_{x_1} = \text{grad\_y} \times \mathbf{x}_0' \times s \times \text{mask}_{x_1}$
-  6. 将`grad_x0`、`grad_x1`散回`dx`（与切分方式对应），重塑输出维度与`x`一致。
+  6. 将`grad_x0`、`grad_x1`散回`grad_x`（与切分方式对应），重塑输出维度与`x`一致。
 
 ## 函数原型
 

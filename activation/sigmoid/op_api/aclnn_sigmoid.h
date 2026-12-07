@@ -23,8 +23,7 @@ extern "C" {
  * @domain aclnn_ops_infer
  *
  * 算子功能： 对输入Tensor完成sigmoid操作
- * @param [in] self: npu device侧的aclTensor, 数据类型支持浮点类型，shape为非空，支持非连续的Tensor，数据格式支持ND，
- * 支持非连续的Tensor。
+ * @param [in] self: npu device侧的aclTensor, 数据类型支持浮点类型，shape支持0-8维，支持非连续的Tensor，数据格式支持ND。
  * @param [in] out: npu device侧的aclTensor, 数据类型支持浮点类型, shape与self保持相同，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
@@ -51,9 +50,8 @@ ACLNN_API aclnnStatus aclnnSigmoid(void* workspace, uint64_t workspaceSize, aclO
  * @domain aclnn_ops_infer
  *
  * 算子功能： 对输入Tensor完成sigmoid操作
- * @param [in] self: npu device侧的aclTensor,
- * 数据类型支持浮点类型，shape为非空，支持非连续的Tensor，数据格式支持ND、NCHW、
- * NHWC、支持非连续的Tensor，数据格式支持ND。
+ * @param [in] selfRef: npu device侧的aclTensor,
+ * 数据类型支持浮点类型，shape支持0-8维，支持非连续的Tensor，数据格式支持ND。
  * @param [out] workspaceSize: 返回用户需要在npu device侧申请的workspace大小。
  * @param [out] executor: 返回op执行器，包含算子计算流程。
  * @return aclnnStatus: 返回状态码
