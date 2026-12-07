@@ -111,8 +111,21 @@ struct QuickDivParams {
     int64_t quickDivColM;
 };
 
+struct SplitParams {
+    int64_t row;
+    int64_t col;
+    int64_t numel;
+    int64_t realCoreNum;
+    int64_t numPerCore;
+    int64_t ubFactorNum;
+    int64_t loopNumPerCore;
+    int64_t loopTailPerCore;
+    int64_t loopNumTailCore;
+    int64_t loopTailTailCore;
+};
+
 static ge::graphStatus RunTiling(gert::StorageShape& xShape, bool transpose, int64_t& tilingKeyOut,
-                                 QuickDivParams* quickDiv = nullptr)
+                                 QuickDivParams* quickDiv = nullptr, SplitParams* split = nullptr)
 {
     fe::PlatFormInfos platformInfo;
     map<string, string> socInfos;
@@ -184,7 +197,54 @@ static ge::graphStatus RunTiling(gert::StorageShape& xShape, bool transpose, int
         const auto* end = static_cast<const uint8_t*>(tilingData->GetData()) + tilingData->GetDataSize();
         std::memcpy(quickDiv, end - sizeof(*quickDiv), sizeof(*quickDiv));
     }
+    if (ret == ge::GRAPH_SUCCESS && split != nullptr) {
+        const auto* data = tilingContext->GetRawTilingData();
+        if (data->GetDataSize() < sizeof(*split)) {
+            return ge::GRAPH_FAILED;
+        }
+        std::memcpy(split, data->GetData(), sizeof(*split));
+    }
     return ret;
+}
+
+TEST_F(NonZeroWithValueTilingTest, ub_exact_and_tail_partitions)
+{
+    gert::StorageShape probeShape = {{1, 64}, {1, 64}};
+    int64_t key = -1;
+    SplitParams probe{};
+    ASSERT_EQ(RunTiling(probeShape, true, key, nullptr, &probe), ge::GRAPH_SUCCESS);
+    ASSERT_GT(probe.ubFactorNum, 64);
+    struct PartitionCase {
+        int64_t perCore;
+        int64_t tailCore;
+        int64_t mainLoops;
+        int64_t mainTail;
+        int64_t tailLoops;
+        int64_t tailTail;
+    };
+    const int64_t factor = probe.ubFactorNum;
+    const PartitionCase cases[] = {
+        {factor, factor, 1, 0, 1, 0},
+        {factor + 1, factor, 1, 1, 1, 0},
+        {2 * factor + 1, 2 * factor - 16, 2, 1, 1, factor - 16},
+    };
+    for (const auto& test : cases) {
+        const int64_t elements = test.perCore * 63 + test.tailCore;
+        SCOPED_TRACE(elements);
+        gert::StorageShape shape = {{1, elements}, {1, elements}};
+        SplitParams actual{};
+        ASSERT_EQ(RunTiling(shape, true, key, nullptr, &actual), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(key, 1020);
+        EXPECT_EQ(actual.numel, elements);
+        EXPECT_EQ(actual.realCoreNum, 64);
+        EXPECT_EQ(actual.numPerCore, test.perCore);
+        EXPECT_EQ(actual.ubFactorNum, factor);
+        EXPECT_EQ(actual.loopNumPerCore, test.mainLoops);
+        EXPECT_EQ(actual.loopTailPerCore, test.mainTail);
+        EXPECT_EQ(actual.loopNumTailCore, test.tailLoops);
+        EXPECT_EQ(actual.loopTailTailCore, test.tailTail);
+        EXPECT_EQ(actual.loopNumTailCore * factor + actual.loopTailTailCore, test.tailCore);
+    }
 }
 
 // 非空 2D → general 路径,tilingKey = 1020

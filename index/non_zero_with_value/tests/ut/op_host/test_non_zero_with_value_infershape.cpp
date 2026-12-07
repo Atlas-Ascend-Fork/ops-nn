@@ -15,6 +15,7 @@
 #include "ut_op_common.h"
 #include "infershape_test_util.h"
 #include "platform/platform_info.h"
+#include "../../../op_graph/non_zero_with_value_proto.h"
 
 class NonZeroWithValueProtoTest : public testing::Test {
 protected:
@@ -172,25 +173,28 @@ TEST_F(NonZeroWithValueProtoTest, infershape_rank3_fail)
     auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NonZeroWithValue")->infer_shape;
     ASSERT_NE(inferShapeFunc, nullptr);
 
-    gert::Shape x_shape = {2, 3, 4};
-    gert::Shape value_shape = {};
-    gert::Shape index_shape = {};
-    gert::Shape count_shape = {};
+    gert::Shape invalidShapes[] = {{}, {3}, {2, 3, 4}};
+    for (auto& x_shape : invalidShapes) {
+        SCOPED_TRACE(x_shape.GetDimNum());
+        gert::Shape value_shape = {};
+        gert::Shape index_shape = {};
+        gert::Shape count_shape = {};
 
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(1, 3)
-                      .IrInputNum({1})
-                      .InputShapes({&x_shape})
-                      .OutputShapes({&value_shape, &index_shape, &count_shape})
-                      .NodeAttrs({{"transpose", Ops::NN::AnyValue::CreateFrom<bool>(true)},
-                                  {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(3)}})
-                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .Build();
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(1, 3)
+                          .IrInputNum({1})
+                          .InputShapes({&x_shape})
+                          .OutputShapes({&value_shape, &index_shape, &count_shape})
+                          .NodeAttrs({{"transpose", Ops::NN::AnyValue::CreateFrom<bool>(true)},
+                                      {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(3)}})
+                          .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .Build();
 
-    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+        ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+    }
 }
 
 // InferDataType:value=float, index=int32(由 attr dtype), count=int32
@@ -249,4 +253,15 @@ TEST_F(NonZeroWithValueProtoTest, inferdatatype_nullptr)
     auto inferDataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NonZeroWithValue")->infer_datatype;
     ASSERT_NE(inferDataTypeFunc, nullptr);
     ASSERT_EQ(inferDataTypeFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+TEST_F(NonZeroWithValueProtoTest, registered_optional_attribute_defaults)
+{
+    ge::op::NonZeroWithValue implicit("implicit_defaults");
+    ge::op::NonZeroWithValue explicitDefaults("explicit_defaults");
+    explicitDefaults.set_attr_transpose(false).set_attr_dtype(ge::DT_INT32);
+    EXPECT_FALSE(implicit.get_attr_transpose());
+    EXPECT_EQ(implicit.get_attr_dtype(), ge::DT_INT32);
+    EXPECT_EQ(implicit.get_attr_transpose(), explicitDefaults.get_attr_transpose());
+    EXPECT_EQ(implicit.get_attr_dtype(), explicitDefaults.get_attr_dtype());
 }

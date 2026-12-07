@@ -15,7 +15,7 @@
 
 #include <iostream>
 #include <fstream>
-#include <string.h>
+#include <cstring>
 #include <stdint.h>
 #include <vector>
 #include <string>
@@ -64,8 +64,7 @@ uint32_t GetDataTypeSize(DataType dt)
     return 4;
 }
 
-int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& input_tensor_desc, DataType data_type,
-                    int value)
+int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& input_tensor_desc, DataType data_type)
 {
     input_tensor_desc.SetRealDimCnt(shapes.size());
     size_t size = 1;
@@ -74,16 +73,17 @@ int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& in
     }
     uint32_t unitSize = GetDataTypeSize(data_type);
     uint32_t data_len = size * unitSize;
-    // Byte-wise buffer; every element gets the full value pattern of its dtype width.
     uint8_t* pData = new (std::nothrow) uint8_t[data_len == 0 ? 1 : data_len];
     if (pData == nullptr) {
         printf("%s - ERROR - [XIR]: Allocate host input buffer failed\n", GetTime().c_str());
         return FAILED;
     }
+    const float fp32Value = 2.0F;
+    const uint16_t fp16Value = 0x4000; // IEEE binary16 representation of 2.0.
+    const void* value = data_type == ge::DT_FLOAT16 ? static_cast<const void*>(&fp16Value) :
+                                                      static_cast<const void*>(&fp32Value);
     for (uint32_t i = 0; i < data_len; i += unitSize) {
-        for (uint32_t j = 0; j < unitSize; ++j) {
-            pData[i + j] = static_cast<uint8_t>(value);
-        }
+        std::memcpy(pData + i, value, unitSize);
     }
     // Hand the buffer to the Tensor with a deleter: ownership transfers and the memory is
     // released by the Tensor itself, so the lifetime never depends on constructor copy semantics.
@@ -112,7 +112,7 @@ int32_t GenOnesData(vector<int64_t> shapes, Tensor& input_tensor, TensorDesc& in
     ph##idx##_desc.SetOriginFormat(FORMAT_ND);                                                      \
     ph##idx##_desc.SetOriginShape(ge::Shape(ph##idx##_shape));                                      \
     Tensor tensor_ph##idx;                                                                          \
-    ret = GenOnesData(ph##idx##_shape, tensor_ph##idx, ph##idx##_desc, inDtype, 2);                 \
+    ret = GenOnesData(ph##idx##_shape, tensor_ph##idx, ph##idx##_desc, inDtype);                    \
     if (ret != SUCCESS) {                                                                           \
         printf("%s - ERROR - [XIR]: Generate input data failed\n", GetTime().c_str());              \
         return FAILED;                                                                              \
@@ -196,6 +196,12 @@ int main(int argc, char* argv[])
     std::map<AscendString, AscendString> graph_options = {};
     uint32_t graph_id = 0;
     ret = session->AddGraph(graph_id, graph, graph_options);
+    if (ret != SUCCESS) {
+        printf("%s - ERROR - [XIR]: Add graph failed\n", GetTime().c_str());
+        delete session;
+        GEFinalize();
+        return FAILED;
+    }
 
     std::string file_path = "./dump";
     aclgrphDumpGraph(graph, file_path.c_str(), file_path.length());
