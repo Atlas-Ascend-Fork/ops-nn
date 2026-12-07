@@ -70,9 +70,11 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, map<string, string>& s
 // targetDtypeOv: 覆盖 target 的 dtype(默认 DT_UNDEFINED = 与 input_x 同 dtype)。
 // 用于验证"target 必须与 input_x 同 dtype": dtype 属 binary key, 混合组合在二进制匹配阶段
 // 就被挡掉、走不到 tiling, 故该校验只能在 host UT 取证。
+// targetDims: 可选覆盖 target 的 shape；为空时与 inDims 相同。
 static void DoTilingCase(const std::vector<int64_t>& inDims, ge::DataType dtype, bool logInput, bool full, float eps,
                          const std::string& reduction, bool expectSuccess, uint32_t expectReduction,
-                         ge::DataType targetDtypeOv = ge::DT_UNDEFINED)
+                         ge::DataType targetDtypeOv = ge::DT_UNDEFINED,
+                         const std::vector<int64_t>* targetDims = nullptr)
 {
     fe::PlatFormInfos platFormInfo;
     map<string, string> socInfos;
@@ -86,12 +88,21 @@ static void DoTilingCase(const std::vector<int64_t>& inDims, ge::DataType dtype,
     auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
 
     gert::StorageShape inShape;
+    gert::StorageShape targetShape;
     gert::StorageShape outShape;
     for (auto d : inDims) {
         inShape.MutableOriginShape().AppendDim(d);
         inShape.MutableStorageShape().AppendDim(d);
         outShape.MutableOriginShape().AppendDim(d);
         outShape.MutableStorageShape().AppendDim(d);
+    }
+    gert::StorageShape* targetShapePtr = &inShape;
+    if (targetDims != nullptr) {
+        for (auto d : *targetDims) {
+            targetShape.MutableOriginShape().AppendDim(d);
+            targetShape.MutableStorageShape().AppendDim(d);
+        }
+        targetShapePtr = &targetShape;
     }
 
     optiling::PoissonNllLossCompileInfo compileInfo;
@@ -104,7 +115,7 @@ static void DoTilingCase(const std::vector<int64_t>& inDims, ge::DataType dtype,
                       .SetOpType(opType)
                       .NodeIoNum(2, 1)
                       .IrInstanceNum({1, 1})
-                      .InputShapes({&inShape, &inShape})
+                      .InputShapes({&inShape, targetShapePtr})
                       .OutputShapes({&outShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
@@ -238,4 +249,31 @@ TEST_F(PoissonNllLossTiling, invalid_reduction_rejected)
 TEST_F(PoissonNllLossTiling, eps_zero_rejected)
 {
     DoTilingCase({16, 16}, ge::DT_FLOAT, false, false, 0.0f, "mean", false, REDUCTION_MEAN);
+}
+
+// The rank of input_x and target must not exceed 8.
+TEST_F(PoissonNllLossTiling, rank9_rejected)
+{
+    DoTilingCase({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT, true, false, 1e-8f, "none", false, REDUCTION_NONE);
+}
+
+TEST_F(PoissonNllLossTiling, rank8_accepted)
+{
+    DoTilingCase({2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, true, false, 1e-8f, "none", true, REDUCTION_NONE);
+}
+
+// Unknown dims (-1) make the element count negative and corrupt the split arithmetic; tiling must reject.
+TEST_F(PoissonNllLossTiling, negative_dim_rejected)
+{
+    DoTilingCase({-1}, ge::DT_FLOAT, true, false, 1e-8f, "none", false, REDUCTION_NONE);
+    DoTilingCase({16, -1}, ge::DT_FLOAT, true, false, 1e-8f, "sum", false, REDUCTION_SUM);
+    DoTilingCase({-2}, ge::DT_FLOAT, true, false, 1e-8f, "mean", false, REDUCTION_MEAN);
+}
+
+// With mismatched input_x/target shapes, tiling must not split by input_x alone.
+TEST_F(PoissonNllLossTiling, target_shape_mismatch_rejected)
+{
+    const std::vector<int64_t> targetDims{128, 64};
+    DoTilingCase({128, 128}, ge::DT_FLOAT, true, false, 1e-8f, "none", false, REDUCTION_NONE, ge::DT_UNDEFINED,
+                 &targetDims);
 }

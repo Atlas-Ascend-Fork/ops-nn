@@ -152,24 +152,70 @@ TEST_F(PoissonNllLossInfershapeTest, unknown_rank_sum_is_scalar)
     EXPECT_EQ(op.GetOutputDesc(0).GetShape().GetDimNum(), 0);
 }
 
-TEST_F(PoissonNllLossInfershapeTest, poissonnllloss_infer_datatype)
+// ---------------- InferShape support-range checks ----------------
+
+static ge::graphStatus RunInferShapeOp(ge::op::PoissonNllLoss& op)
 {
-    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("PoissonNllLoss"), nullptr);
-    auto dataTypeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("PoissonNllLoss")->infer_datatype;
-    ASSERT_NE(dataTypeFunc, nullptr);
-    ge::DataType in0 = ge::DT_FLOAT;
-    ge::DataType in1 = ge::DT_FLOAT;
-    ge::DataType expOut0 = ge::DT_FLOAT;
-    auto contextHolder = gert::InferDataTypeContextFaker()
-                             .NodeIoNum(2, 1)
-                             .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                             .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                             .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                             .InputDataTypes({&in0, &in1})
-                             .OutputDataTypes({&expOut0})
-                             .Build();
-    auto context = contextHolder.GetContext<gert::InferDataTypeContext>();
-    ASSERT_NE(context, nullptr);
-    EXPECT_EQ(dataTypeFunc(context), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+    Runtime2TestParam param{{"log_input", "full", "eps", "reduction"}};
+    return InferShapeTest(op, param);
+}
+
+static void SetPnllAttrs(ge::op::PoissonNllLoss& op, float eps, const std::string& reduction)
+{
+    op.SetAttr("log_input", true);
+    op.SetAttr("full", false);
+    op.SetAttr("eps", eps);
+    op.SetAttr("reduction", reduction);
+}
+
+TEST_F(PoissonNllLossInfershapeTest, eps_zero_rejected)
+{
+    ge::op::PoissonNllLoss op;
+    op.UpdateInputDesc("input_x", create_desc({32, 64}, ge::DT_FLOAT));
+    op.UpdateInputDesc("target", create_desc({32, 64}, ge::DT_FLOAT));
+    SetPnllAttrs(op, 0.0f, "mean");
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+}
+
+TEST_F(PoissonNllLossInfershapeTest, invalid_reduction_rejected)
+{
+    ge::op::PoissonNllLoss op;
+    op.UpdateInputDesc("input_x", create_desc({32, 64}, ge::DT_FLOAT));
+    op.UpdateInputDesc("target", create_desc({32, 64}, ge::DT_FLOAT));
+    SetPnllAttrs(op, 1e-8f, "avg");
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+}
+
+TEST_F(PoissonNllLossInfershapeTest, rank9_rejected)
+{
+    ge::op::PoissonNllLoss op;
+    op.UpdateInputDesc("input_x", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
+    op.UpdateInputDesc("target", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
+    SetPnllAttrs(op, 1e-8f, "none");
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+}
+
+// The rank limit is checked on each input separately: a known rank over the limit is rejected even
+// when the other input has an unknown rank.
+TEST_F(PoissonNllLossInfershapeTest, rank9_with_unknown_rank_target_rejected)
+{
+    ge::op::PoissonNllLoss op;
+    op.UpdateInputDesc("input_x", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
+    op.UpdateInputDesc("target", create_desc({-2}, ge::DT_FLOAT));
+    SetPnllAttrs(op, 1e-8f, "none");
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+}
+
+TEST_F(PoissonNllLossInfershapeTest, rank9_target_with_unknown_rank_input_rejected)
+{
+    ge::op::PoissonNllLoss op;
+    op.UpdateInputDesc("input_x", create_desc({-2}, ge::DT_FLOAT));
+    op.UpdateInputDesc("target", create_desc({1, 1, 1, 1, 1, 1, 1, 1, 1}, ge::DT_FLOAT));
+    SetPnllAttrs(op, 1e-8f, "none");
+    EXPECT_EQ(RunInferShapeOp(op), ge::GRAPH_FAILED);
+}
+
+TEST_F(PoissonNllLossInfershapeTest, rank8_accepted)
+{
+    DoInferCase({2, 2, 2, 2, 2, 2, 2, 2}, ge::DT_FLOAT, "none", {2, 2, 2, 2, 2, 2, 2, 2});
 }

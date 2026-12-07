@@ -12,6 +12,7 @@
  * \file poisson_nll_loss_infershape.cpp
  * \brief
  */
+#include <cstring>
 #include <string>
 #include "util/shape_util.h"
 #include "graph/utils/type_utils.h"
@@ -26,7 +27,10 @@ static constexpr int64_t IDX_0 = 0;
 static constexpr int64_t IDX_1 = 1;
 // Attribute index in def.cpp: log_input(0), full(1), eps(2), reduction(3)
 static constexpr size_t ATTR_REDUCTION_IDX = 3;
+static constexpr size_t ATTR_EPS_IDX = 2;
 static constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
+// Keep in sync with PNLL_MAX_SUPPORTED_RANK in op_host/arch35/poisson_nll_loss_tiling_arch35.cpp.
+static constexpr int64_t MAX_SUPPORTED_RANK = 8;
 
 static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context)
 {
@@ -37,6 +41,23 @@ static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context
     OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
     const gert::Shape* targetShape = context->GetInputShape(IDX_1);
     OP_CHECK_NULL_WITH_CONTEXT(context, targetShape);
+
+    // The rank limit is checked on each input separately, so a known rank over the limit is rejected
+    // even when the other input has an unknown rank.
+    OP_CHECK_IF(
+        !Ops::Base::IsUnknownRank(*inputShape) && static_cast<int64_t>(inputShape->GetDimNum()) > MAX_SUPPORTED_RANK,
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "input_x",
+            (std::to_string(inputShape->GetDimNum()) + ", " + std::to_string(MAX_SUPPORTED_RANK)).c_str(),
+            "the rank of input_x and target must not exceed 8"),
+        return GRAPH_FAILED);
+    OP_CHECK_IF(
+        !Ops::Base::IsUnknownRank(*targetShape) && static_cast<int64_t>(targetShape->GetDimNum()) > MAX_SUPPORTED_RANK,
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "target",
+            (std::to_string(targetShape->GetDimNum()) + ", " + std::to_string(MAX_SUPPORTED_RANK)).c_str(),
+            "the rank of input_x and target must not exceed 8"),
+        return GRAPH_FAILED);
 
     // input_x and target must have the exact same shape (non-broadcast operator).
     // This mirrors the ascend910b TBE entry gate `if not operator.eq(shape_input, shape_target): raise`
@@ -68,11 +89,23 @@ static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context
     gert::Shape* outputShape = context->GetOutputShape(IDX_0);
     OP_CHECK_NULL_WITH_CONTEXT(context, outputShape);
 
-    // Get reduction attribute (index 3)
+    // Get attributes: eps (index 2) and reduction (index 3)
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    const float* eps = attrs->GetAttrPointer<float>(ATTR_EPS_IDX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, eps);
+    // eps guards ln(input + eps) on the log_input=false path; mirrors the tiling gate and the ascend910b entry.
+    OP_CHECK_IF(*eps == 0.0f,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "eps", std::to_string(*eps).c_str(),
+                                                      "The value of eps must not be zero"),
+                return GRAPH_FAILED);
     const char* reduction = attrs->GetAttrPointer<char>(ATTR_REDUCTION_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, reduction);
+    // An unknown reduction must not silently fall into the scalar-output branch.
+    OP_CHECK_IF(strcmp(reduction, "none") != 0 && strcmp(reduction, "sum") != 0 && strcmp(reduction, "mean") != 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "reduction", reduction,
+                                                      "The value of reduction must be none, sum or mean"),
+                return GRAPH_FAILED);
 
     // Set output shape based on reduction mode
     if (strcmp(reduction, "none") == 0) {
@@ -87,17 +120,5 @@ static ge::graphStatus InferShapePoissonNllLoss(gert::InferShapeContext* context
     return GRAPH_SUCCESS;
 }
 
-static ge::graphStatus InferDataType4PoissonNllLoss(gert::InferDataTypeContext* context)
-{
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
-    OP_LOGD(context->GetNodeName(), "InferDataType4PoissonNllLoss enter");
-    // loss 与 input_x 同类型
-    context->SetOutputDataType(0, context->GetInputDataType(0));
-    OP_LOGD(context->GetNodeName(), "InferDataType4PoissonNllLoss end");
-    return ge::GRAPH_SUCCESS;
-}
-
-IMPL_OP_INFERSHAPE(PoissonNllLoss).InferShape(InferShapePoissonNllLoss).InferDataType(InferDataType4PoissonNllLoss);
+IMPL_OP_INFERSHAPE(PoissonNllLoss).InferShape(InferShapePoissonNllLoss);
 } // namespace ops

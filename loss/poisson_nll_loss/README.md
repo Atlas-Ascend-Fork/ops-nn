@@ -64,6 +64,13 @@
       <td>ND</td>
     </tr>
     <tr>
+      <td>loss</td>
+      <td>输出</td>
+      <td>损失计算结果，公式中的loss。数据类型与输入一致，reduction为none时shape与input_x相同，为mean/sum时为标量。</td>
+      <td>FLOAT16、FLOAT32</td>
+      <td>ND</td>
+    </tr>
+    <tr>
       <td>log_input</td>
       <td>属性</td>
       <td>控制是否对输入取指数，取值为true/false，默认true，具体计算见计算公式。</td>
@@ -91,18 +98,11 @@
       <td>STRING</td>
       <td>-</td>
     </tr>
-    <tr>
-      <td>loss</td>
-      <td>输出</td>
-      <td>损失计算结果，公式中的loss。数据类型与输入一致，reduction为none时shape与input_x相同，为mean/sum时为标量。</td>
-      <td>FLOAT16、FLOAT32</td>
-      <td>ND</td>
-    </tr>
   </tbody></table>
 
 ## 约束说明
 
-无。
+- input_x、target的维度数不超过8。
 
 ## 调用说明
 
