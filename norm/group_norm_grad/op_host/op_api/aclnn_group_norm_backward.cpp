@@ -195,13 +195,17 @@ static bool CheckAttr(int64_t C, int64_t group)
     OP_CHECK(group > 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected group to be greater than 0, got %ld.", group),
              return false);
     // 检查C是否能被group整除
-    OP_CHECK(C % group == 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C can be divided by group, but got false."),
+    OP_CHECK(C % group == 0,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "Expected C to be divisible by group, but got C %ld, "
+                     "group %ld.",
+                     C, group),
              return false);
 
     if (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_2201) {
         // 检查C//GROUP是否超过8000
         OP_CHECK(C / group <= UPPER_CARRYING_LIMIT,
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C / group <= 8000 to be true, but got false."),
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C / group <= 8000, but got C %ld, group %ld.", C, group),
                  return false);
         // 检查C是否超过240000
         OP_CHECK(C <= MAX_C_SIZE, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expecting C to not exceed 240000, got %ld.", C),
@@ -211,7 +215,7 @@ static bool CheckAttr(int64_t C, int64_t group)
                GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9202) {
         // 仅检查C//GROUP是否超过8000，C上限不适用于该类平台
         OP_CHECK(C / group <= UPPER_CARRYING_LIMIT,
-                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C / group <= 8000 to be true, but got false."),
+                 OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected C / group <= 8000, but got C %ld, group %ld.", C, group),
                  return false);
     }
     return true;
@@ -227,19 +231,31 @@ static bool CheckShape(const aclTensor* gradOut, const aclTensor* input, const a
 
     // 检查gradOut的元素数量是否等于 N * C * HxW
     OP_CHECK(GetTensorNumel(gradOut) == N * C * HxW,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected gradOut.numel() == N * C * HxW to be true, but got false."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "Expected gradOut.numel() == N * C * HxW, but got gradOut.numel() %ld, "
+                     "N * C * HxW %ld.",
+                     GetTensorNumel(gradOut), N * C * HxW),
              return false);
     // 检查input的元素数量是否等于 N * C * HxW
     OP_CHECK(GetTensorNumel(input) == N * C * HxW,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected input.numel() == N * C * HxW to be true, but got false."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "Expected input.numel() == N * C * HxW, but got input.numel() %ld, "
+                     "N * C * HxW %ld.",
+                     GetTensorNumel(input), N * C * HxW),
              return false);
     // 检查mean的元素数量是否等于 N * group
     OP_CHECK(GetTensorNumel(mean) == N * group,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected mean.numel() == N * group to be true, but got false."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "Expected mean.numel() == N * group, but got mean.numel() %ld, "
+                     "N * group %ld.",
+                     GetTensorNumel(mean), N * group),
              return false);
     // 检查rstd的元素数量是否等于 N * group
     OP_CHECK(GetTensorNumel(rstd) == N * group,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected rstd.numel() == N * group to be true, but got false."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "Expected rstd.numel() == N * group, but got rstd.numel() %ld, "
+                     "N * group %ld.",
+                     GetTensorNumel(rstd), N * group),
              return false);
     // 获取原始输入shape
     auto orginInputShape = input->GetViewShape();
@@ -249,7 +265,10 @@ static bool CheckShape(const aclTensor* gradOut, const aclTensor* input, const a
     }
     // 检查(gamma是否为空指针)或者(元素数量是否等于C)
     if (gamma != nullptr && (GetTensorNumel(gamma) != C)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected gamma.numel() == C to be true, but got false.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Expected gamma.numel() == C, but got gamma.numel() %ld, "
+                "C %ld.",
+                GetTensorNumel(gamma), C);
         return false;
     }
     // 检查gradInput的shape是否与gradOut不同。
