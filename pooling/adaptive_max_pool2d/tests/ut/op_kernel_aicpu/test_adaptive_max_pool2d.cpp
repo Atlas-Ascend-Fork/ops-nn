@@ -133,8 +133,8 @@ ADPOOL2D_CASE_WITH_SHAPE(adaptive_max_pool2d_float_succ_1, float_t, DT_FLOAT, in
 vector<int64_t> list_out_nhwc_1 = {1, 2};
 vector<vector<int64_t>> shapes_nhwc_1 = {{2, 3, 2}, {1, 2, 2}};
 float_t input_nhwc_1[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
-float_t expect_output0_nhwc_1[] = {5, 6, 11, 12};
-int32_t expect_output1_nhwc_1[] = {4, 5, 4, 5};
+float_t expect_output0_nhwc_1[] = {9, 10, 11, 12};
+int32_t expect_output1_nhwc_1[] = {4, 4, 5, 5};
 ADPOOL2D_CASE_WITH_SHAPE_NHWC(adaptive_max_pool2d_float_succ_NHWC_1, float_t, DT_FLOAT, int32_t, DT_INT32,
                               shapes_nhwc_1, input_nhwc_1, expect_output0_nhwc_1, expect_output1_nhwc_1,
                               list_out_nhwc_1)
@@ -271,3 +271,25 @@ Eigen::half expect_output0_f16_1[] = {Eigen::half(6), Eigen::half(8), Eigen::hal
 int32_t expect_output1_f16_1[] = {5, 7, 13, 15};
 ADPOOL2D_CASE_WITH_SHAPE(adaptive_max_pool2d_float16_succ_1, Eigen::half, DT_FLOAT16, int32_t, DT_INT32, shapes_f16_1,
                          input_f16_1, expect_output0_f16_1, expect_output1_f16_1, list_out_f16_1)
+
+TEST_F(TEST_ADAPTIVE_MAX_POOL2D_UT, NHWC_MULTICHANNEL_BATCH_OUTPUT_STRIDES)
+{
+    vector<float> input = {1, 10, 2, 20, 3, 30, 4, 40, 101, 110, 102, 120, 103, 130, 104, 140};
+    for (int64_t size : {1, 2}) {
+        vector<float> output(4 * size * size);
+        vector<int64_t> indices(4 * size * size);
+        vector<int64_t> output_size = {size, size};
+        auto node = CpuKernelUtils::CreateNodeDef();
+        NodeDefBuilder(node.get(), "AdaptiveMaxPool2d", "AdaptiveMaxPool2d")
+            .Attr("output_size", output_size)
+            .Input({"x", DT_FLOAT, {2, 2, 2, 2}, input.data(), FORMAT_NHWC})
+            .Output({"y", DT_FLOAT, {2, size, size, 2}, output.data()})
+            .Output({"argmax", DT_INT64, {2, size, size, 2}, indices.data()});
+        RUN_KERNEL(node, HOST, KERNEL_STATUS_OK);
+        vector<float> expected = size == 1 ? vector<float>{4, 40, 104, 140} : input;
+        EXPECT_EQ(output, expected);
+        for (size_t i = 0; i < indices.size(); ++i) {
+            EXPECT_EQ(indices[i], size == 1 ? 3 : (i / 2) % 4);
+        }
+    }
+}

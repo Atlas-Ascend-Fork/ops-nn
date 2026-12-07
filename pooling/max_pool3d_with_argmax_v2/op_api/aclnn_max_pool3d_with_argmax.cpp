@@ -257,8 +257,9 @@ aclnnStatus aclnnMaxPool3dWithArgmaxGetWorkspaceSize(const aclTensor* self, cons
     // Default to NCDHW
     std::string dataFormat = (self->GetStorageFormat() == ge::FORMAT_NDHWC) ? "NDHWC" : "NCDHW";
 
-    // Check whether the tensor is empty (the operator does not support empty tensors)
-    if (self->IsEmpty() || out->IsEmpty()) {
+    // Preserve empty-input convention. Empty out for nonempty input must reach
+    // inferred output-shape validation (e.g. kernel > input yielding axes < 1).
+    if (self->IsEmpty()) {
         *workspaceSize = 0;
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;

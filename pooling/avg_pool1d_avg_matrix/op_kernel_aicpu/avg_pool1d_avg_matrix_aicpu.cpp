@@ -60,7 +60,7 @@ static int64_t CalculateWoutput(const int64_t w_in_input, const int64_t pad_l, c
     } else {
         res = ((w_in_input + pad_l + pad_r) - k_size) / strides + 1;
     }
-    if (pad_l > 0) {
+    if (ceil_mode || pad_l > 0) {
         if (((res - 1) * strides) >= (w_in_input + pad_l)) {
             res--;
         }

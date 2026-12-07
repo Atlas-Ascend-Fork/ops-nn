@@ -206,3 +206,36 @@ TEST(AvgPool1DAvgMatrixInferShape, StaticWidthRange)
     ExpectShape(*context->GetOutputShapeRange(kOutputY)->GetMin(), {1, 16, 1, 4});
     ExpectShape(*context->GetOutputShapeRange(kOutputY)->GetMax(), {1, 16, 1, 4});
 }
+
+TEST(AvgPool1DAvgMatrixInferShape, NoPadCeilDropsEmptyTrailingWindow)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPool1DAvgMatrix")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    for (bool ceilMode : {false, true}) {
+        for (auto format : {ge::FORMAT_NCHW, ge::FORMAT_NHWC}) {
+            const bool nhwc = format == ge::FORMAT_NHWC;
+            gert::StorageShape inputShape = {{1, 1, 1, 2}, {1, 1, 1, 2}};
+            if (nhwc) {
+                inputShape = {{1, 1, 2, 1}, {1, 1, 2, 1}};
+            }
+            gert::StorageShape outputShape = {{}, {}};
+            auto holder = BuildShapeContext(inputShape, outputShape, format, 1, 2, {0, 0}, ceilMode);
+            auto* context = holder.GetContext<gert::InferShapeContext>();
+            ASSERT_EQ(inferShape(context), ge::GRAPH_SUCCESS);
+            ExpectShape(*context->GetOutputShape(kOutputY),
+                        nhwc ? std::vector<int64_t>{1, 1, 1, 16} : std::vector<int64_t>{1, 16, 1, 1});
+        }
+    }
+}
+
+TEST(AvgPool1DAvgMatrixInferShape, NoPadCeilRetainsPartialTrailingWindow)
+{
+    auto inferShape = gert::OpImplRegistry::GetInstance().GetOpImpl("AvgPool1DAvgMatrix")->infer_shape;
+    ASSERT_NE(inferShape, nullptr);
+    gert::StorageShape inputShape = {{1, 1, 1, 4}, {1, 1, 1, 4}};
+    gert::StorageShape outputShape = {{}, {}};
+    auto holder = BuildShapeContext(inputShape, outputShape, ge::FORMAT_NCHW, 2, 3, {0, 0}, true);
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(inferShape(context), ge::GRAPH_SUCCESS);
+    ExpectShape(*context->GetOutputShape(kOutputY), {1, 16, 1, 2});
+}

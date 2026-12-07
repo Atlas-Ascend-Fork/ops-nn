@@ -34,6 +34,9 @@ struct AdaptiveCalcArgs {
     int64_t in_stride_d = 0;
     int64_t in_stride_h = 0;
     int64_t in_stride_w = 0;
+    int64_t out_stride_d = 0;
+    int64_t out_stride_h = 0;
+    int64_t out_stride_w = 0;
 };
 
 inline int64_t StartIndex(int64_t offset, int64_t out_size, int64_t in_size)
@@ -70,10 +73,10 @@ void AdaptiveMaxPool2dSingleOutFrame(const CpuKernelContext& ctx, AdaptiveCalcAr
 
                     SCALAR_T* in_point = args.input_data + d * args.in_stride_d + in_start_h * args.in_stride_h +
                                          in_start_w * args.in_stride_w;
-                    SCALAR_T* out_point = args.output_data + d * args.out_size_h * args.out_size_w +
-                                          offset_h * args.out_size_w + offset_w;
-                    INDICES_T* indices_point = args.indices_data + d * args.out_size_h * args.out_size_w +
-                                               offset_h * args.out_size_w + offset_w;
+                    int64_t out_offset = d * args.out_stride_d + offset_h * args.out_stride_h +
+                                         offset_w * args.out_stride_w;
+                    SCALAR_T* out_point = args.output_data + out_offset;
+                    INDICES_T* indices_point = args.indices_data + out_offset;
 
                     int64_t ih = 0;
                     int64_t iw = 0;
@@ -226,6 +229,18 @@ uint32_t AdaptiveMaxPool2dOutCpuTemplate(const CpuKernelContext& ctx)
     args.in_stride_d = args.in_size_h * args.in_size_w;
     args.in_stride_h = args.in_size_w;
     args.in_stride_w = 1;
+
+    args.out_stride_d = args.out_size_h * args.out_size_w;
+    args.out_stride_h = args.out_size_w;
+    args.out_stride_w = 1;
+    if (input_format == FORMAT_NHWC) {
+        args.in_stride_d = 1;
+        args.in_stride_h = args.in_size_w * args.in_size_d;
+        args.in_stride_w = args.in_size_d;
+        args.out_stride_d = 1;
+        args.out_stride_h = args.out_size_w * args.in_size_d;
+        args.out_stride_w = args.in_size_d;
+    }
 
     args.input_data = static_cast<SCALAR_T*>(input.GetData());
     args.output_data = static_cast<SCALAR_T*>(ctx.Output(kFirstOutputIndex)->GetData());

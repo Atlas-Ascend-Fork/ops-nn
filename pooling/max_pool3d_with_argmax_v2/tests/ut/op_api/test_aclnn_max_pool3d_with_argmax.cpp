@@ -610,3 +610,25 @@ TEST_F(l2_max_pool3d_with_argmax_test, ascend910B1_case_aicore_incorrect_indices
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// Issue #7884: kernel > input with zero-sized out must return 161002, not success via empty-out early return.
+TEST_F(l2_max_pool3d_with_argmax_test, rejects_kernel_larger_than_input_spatial)
+{
+    vector<int64_t> self_dims = {2, 3, 4, 5, 6};
+    vector<int64_t> kernel_dims = {8, 8, 8};
+    vector<int64_t> stride_dims = {2, 2, 2};
+    vector<int64_t> padding_dims = {0, 0, 0};
+    vector<int64_t> dilation_dims = {1, 1, 1};
+    vector<int64_t> out_dims = {2, 3, 0, 0, 0};
+    vector<int64_t> indices_dims = {2, 3, 0, 0, 0};
+
+    auto ut = OP_API_UT(
+        aclnnMaxPool3dWithArgmax,
+        INPUT(TensorDesc(self_dims, ACL_FLOAT, ACL_FORMAT_NCDHW), IntArrayDesc(kernel_dims), IntArrayDesc(stride_dims),
+              IntArrayDesc(padding_dims), IntArrayDesc(dilation_dims), false),
+        OUTPUT(TensorDesc(out_dims, ACL_FLOAT, ACL_FORMAT_NCDHW),
+               TensorDesc(indices_dims, ACL_INT32, ACL_FORMAT_NCDHW)));
+
+    uint64_t workspace_size = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
+}
