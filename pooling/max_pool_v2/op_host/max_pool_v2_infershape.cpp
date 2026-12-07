@@ -21,7 +21,7 @@ using namespace ge;
 namespace ops {
 constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
 constexpr int64_t UNKNOWN_RANK_DIM_VALUE_ = -2LL;
-constexpr size_t SHAPE_NHWC_SIZE = 4;
+constexpr int64_t SHAPE_NHWC_SIZE = 4LL; // 与 GetShapeSize() 的 int64_t 同型比较, 避免转无符号后负值回绕
 constexpr size_t INSHAPE_DIM_NUM = 4;
 constexpr size_t INPUT_KSIZE_IDX = 1;
 constexpr size_t INPUT_STRIDES_IDX = 2;
@@ -119,10 +119,12 @@ static ge::graphStatus InferShapePaddingSame(gert::InferShapeContext* context, s
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "strides",
                                                          "required parameter strides is missing"),
                 return ge::GRAPH_FAILED);
-    if (static_cast<uint64_t>(strides->GetShapeSize()) != SHAPE_NHWC_SIZE) {
-        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of strides",
-                                     std::to_string(static_cast<uint64_t>(strides->GetShapeSize())).c_str(), "4");
+    if (strides->GetShapeSize() != SHAPE_NHWC_SIZE) {
+        // LCOV_EXCL_START 入口 InferShape4MaxPoolV2 已校验过 strides 长度, 此处为兜底分支, 正常路径不可达
+        OP_LOGE_FOR_INVALID_LISTSIZE(opName_, "Length of strides", std::to_string(strides->GetShapeSize()).c_str(),
+                                     "4");
         return GRAPH_FAILED;
+        // LCOV_EXCL_STOP
     }
     int64_t hstridesData = static_cast<int64_t>(strides->GetData<int32_t>()[hDim]);
     int64_t wstridesData = static_cast<int64_t>(strides->GetData<int32_t>()[wDim]);

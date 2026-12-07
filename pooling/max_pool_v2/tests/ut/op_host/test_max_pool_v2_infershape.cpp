@@ -62,6 +62,16 @@ static std::unique_ptr<uint8_t[]> MakeConstInt32Tensor(const std::vector<int32_t
     *tensorOut = tensor;
     return holder;
 }
+
+// 只有 shape、没有数据的 int32 张量: 用于触达 GetData<int32_t>() 返回空指针的防御分支
+static void InitShapeOnlyInt32Tensor(gert::Tensor& tensor, int64_t dimSize)
+{
+    tensor.SetDataType(ge::DT_INT32);
+    tensor.MutableStorageShape().AppendDim(dimSize);
+    tensor.MutableOriginShape().AppendDim(dimSize);
+    tensor.SetOriginFormat(ge::FORMAT_ND);
+    tensor.SetStorageFormat(ge::FORMAT_ND);
+}
 } // namespace
 
 TEST_F(MaxPoolV2, MaxPoolV2_infershape_test1)
@@ -641,4 +651,203 @@ TEST_F(MaxPoolV2, MaxPoolV2_infershape_boundary_ksize_255_strides_63)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_SUCCESS);
     gert::Shape* output = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(0);
     ASSERT_EQ(Shape2String(*output), "[1, 2, 64, 3]");
+}
+
+// ---------------- 上下文空指针防御分支 ----------------
+// 说明: 单参数 IrInstanceNum 是空操作, 实例数必须由双参数 IrInstanceNum 控制;
+//       某一路实例数置 0 时, 对应 GetInputShape/GetInputTensor 按下标越界规则返回空指针。
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_input_shape)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    // 完全不注入输入: GetInputShape(0) 按下标越界规则返回空指针
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(context->GetInputShape(0), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_output_shape)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor* ksizeTensor = nullptr;
+    auto ksizeHolder = MakeConstInt32Tensor({1, 1, 3, 3}, &ksizeTensor);
+    gert::Tensor* stridesTensor = nullptr;
+    auto stridesHolder = MakeConstInt32Tensor({1, 1, 2, 2}, &stridesTensor);
+
+    // 输出实例数置 0 且不调用 NodeOutputTd, 使 GetOutputShape(0) 返回空指针
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {0})
+                      .InputShapes({&xShape, ksizeTensor, stridesTensor})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(context->GetOutputShape(0), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_attrs)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor* ksizeTensor = nullptr;
+    auto ksizeHolder = MakeConstInt32Tensor({1, 1, 3, 3}, &ksizeTensor);
+    gert::Tensor* stridesTensor = nullptr;
+    auto stridesHolder = MakeConstInt32Tensor({1, 1, 2, 2}, &stridesTensor);
+
+    // 不注入任何属性: 命中 attrs 空指针分支, 或属性缺失时的 padding 空指针分支
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&xShape, ksizeTensor, stridesTensor})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_missing_padding_attr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor* ksizeTensor = nullptr;
+    auto ksizeHolder = MakeConstInt32Tensor({1, 1, 3, 3}, &ksizeTensor);
+    gert::Tensor* stridesTensor = nullptr;
+    auto stridesHolder = MakeConstInt32Tensor({1, 1, 2, 2}, &stridesTensor);
+
+    // 只给 data_format, 缺 padding: GetAttrPointer<char>(0) 返回空指针
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&xShape, ksizeTensor, stridesTensor})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_ksize_tensor)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+
+    // 只注入 x, ksize 槽位不存在: GetInputTensor(1) 返回空指针
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 0, 0}, {1})
+                      .InputShapes({&xShape})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(context->GetInputTensor(1), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_ksize_data)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor ksizeNoData;
+    InitShapeOnlyInt32Tensor(ksizeNoData, 4);
+    gert::Tensor* stridesTensor = nullptr;
+    auto stridesHolder = MakeConstInt32Tensor({1, 1, 2, 2}, &stridesTensor);
+
+    // ksize 长度合法但无数据: 越过长度校验后命中 GetData 空指针分支
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&xShape, &ksizeNoData, stridesTensor})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context->GetInputTensor(1), nullptr);
+    ASSERT_EQ(context->GetInputTensor(1)->GetData<int32_t>(), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_strides_tensor)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor* ksizeTensor = nullptr;
+    auto ksizeHolder = MakeConstInt32Tensor({1, 1, 3, 3}, &ksizeTensor);
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 0}, {1})
+                      .InputShapes({&xShape, ksizeTensor, nullptr})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(context->GetInputTensor(2), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(MaxPoolV2, MaxPoolV2_infershape_fail_null_strides_data)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MaxPoolV2")->infer_shape;
+
+    gert::StorageShape xShape = {{1, 3, 8, 8}, {1, 3, 8, 8}};
+    gert::Tensor* ksizeTensor = nullptr;
+    auto ksizeHolder = MakeConstInt32Tensor({1, 1, 3, 3}, &ksizeTensor);
+    gert::Tensor stridesNoData;
+    InitShapeOnlyInt32Tensor(stridesNoData, 4);
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("MaxPoolV2")
+                      .IrInstanceNum({1, 1, 1}, {1})
+                      .InputShapes({&xShape, ksizeTensor, &stridesNoData})
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::Format::FORMAT_ND, ge::Format::FORMAT_ND)
+                      .NodeAttrs({{"padding", Ops::NN::AnyValue::CreateFrom<std::string>("SAME")},
+                                  {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCHW")}})
+                      .Build();
+
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context->GetInputTensor(2), nullptr);
+    ASSERT_EQ(context->GetInputTensor(2)->GetData<int32_t>(), nullptr);
+    ASSERT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }

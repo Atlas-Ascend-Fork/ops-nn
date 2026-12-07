@@ -63,7 +63,8 @@ static void InitPlatForm(fe::PlatFormInfos& platFormInfo, const std::string& soc
 static void ExecuteRegBaseTilingTest(const gert::StorageShape& grad_shape, const gert::StorageShape& indices_shape,
                                      const gert::StorageShape& posidx_shape, const gert::StorageShape& output_shape,
                                      ge::DataType grad_dtype, int64_t num_weights, int64_t padding_idx,
-                                     bool scale_grad_by_freq, ge::graphStatus expect_result)
+                                     bool scale_grad_by_freq, ge::graphStatus expect_result,
+                                     int64_t ub_size_override = -1)
 {
     std::string op_type("EmbeddingDenseGradV2");
     ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
@@ -106,6 +107,11 @@ static void ExecuteRegBaseTilingTest(const gert::StorageShape& grad_shape, const
     ASSERT_NE(param, nullptr);
     auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
     auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    // tiling_parse 之后改写平台 UB 大小, 用于触达 GetPlatformInfo 的 ubSize_ <= 0 防御分支
+    if (ub_size_override >= 0) {
+        compile_info.ubSizePlatForm = static_cast<uint64_t>(ub_size_override);
+    }
 
     auto holder = gert::TilingContextFaker()
                       .NodeIoNum(3, 1)
@@ -326,4 +332,31 @@ TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_indices_int64)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+}
+
+// ==================== 平台资源异常与 elewise 回退分支 ====================
+
+// UB 大小为 0: 触达 GetPlatformInfo 的 ubSize_ <= 0 分支与 ReportTilingFailure(EZ1008) 上报路径
+TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_zero_ub_size_reports_tiling_error)
+{
+    gert::StorageShape grad_shape = {{1024, 4096}, {1024, 4096}};
+    gert::StorageShape indices_shape = {{1024}, {1024}};
+    gert::StorageShape posidx_shape = {{1024}, {1024}};
+    gert::StorageShape output_shape = {{100, 4096}, {100, 4096}};
+
+    ExecuteRegBaseTilingTest(grad_shape, indices_shape, posidx_shape, output_shape, ge::DT_FLOAT, 100, -1, false,
+                             ge::GRAPH_FAILED, 0);
+}
+
+// elewise 轴字节数低于单次搬运下限(512B): ChooseElewiseFactor 试探循环一次都不进,
+// 走 chosenFactor == 0 的回退分支(取 elewiseAxis_ 作为搬运粒度)
+TEST_F(EmbeddingDenseGradV2RegBaseTiling, regbase_tiling_small_elewise_uses_fallback_factor)
+{
+    gert::StorageShape grad_shape = {{100, 100}, {100, 100}};
+    gert::StorageShape indices_shape = {{100}, {100}};
+    gert::StorageShape posidx_shape = {{100}, {100}};
+    gert::StorageShape output_shape = {{50, 100}, {50, 100}};
+
+    ExecuteRegBaseTilingTest(grad_shape, indices_shape, posidx_shape, output_shape, ge::DT_FLOAT, 50, -1, false,
+                             ge::GRAPH_SUCCESS);
 }
