@@ -21,8 +21,8 @@
 
 namespace ge {
 /**
-* @brief Computes the output as scale * (x + bias) if x+bias > 0 and scale * negative_slope * (x+bias)
-* if x+bias <= 0 . \n
+* @brief Computes the output as scale * (x + bias) if x+bias >= 0 and scale * negative_slope * (x+bias)
+* if x+bias < 0 . \n
 
 * @par Inputs:
 * Two input:

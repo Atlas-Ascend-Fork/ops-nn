@@ -106,14 +106,14 @@ aclnnStatus aclnnInplaceCelu(
       <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>0-8</td>
+      <td>任意维</td>
       <td>√</td>
     </tr>
       <tr>
       <td>alpha（aclScalar*）</td>
       <td>输入</td>
       <td>表示CELU激活函数的激活系数，公式中的α。</td>
-      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α不能为0。</li></ul></td>
+      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为float32后必须为有限非零值。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -124,9 +124,9 @@ aclnnStatus aclnnInplaceCelu(
       <td>输出</td>
       <td>表示CELU激活函数的输出。</td>
       <td><ul><li>数据类型需要是self可转换的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>shape需要与self一致。</li></ul></td>
-      <td>FLOAT、FLOAT16、BFLOAT16、COMPLEX64</td>
+      <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>0-8</td>
+      <td>任意维</td>
       <td>√</td>
     </tr>
      <tr>
@@ -185,19 +185,19 @@ aclnnStatus aclnnInplaceCelu(
       <td>self的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>alpha的数据类型不可转换为FLOAT。</td>
+      <td>out的数据类型不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>out的数据类型不是self可转换的。</td>
+      <td>alpha的数据类型不可转换为FLOAT。</td>
     </tr>
     <tr>
       <td>self、out的shape不一致。</td>
     </tr>
     <tr>
-      <td>self、out的维度大于8。</td>
-    </tr>
-      <tr>
       <td>alpha等于0。</td>
+    </tr>
+    <tr>
+      <td>alpha转换为float32后为非有限值或下溢为0。</td>
     </tr>
   </tbody></table>
 
@@ -272,19 +272,19 @@ aclnnStatus aclnnInplaceCelu(
   <tbody>
       <tr>
       <td>selfRef（aclTensor*）</td>
-      <td>输入</td>
+      <td>输入/输出</td>
       <td>表示CELU激活函数的输入，公式中的x。</td>
       <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
-      <td>0-8</td>
+      <td>任意维</td>
       <td>√</td>
     </tr>
       <tr>
       <td>alpha（aclScalar*）</td>
       <td>输入</td>
-      <td>表示CELU激活函数的激活系数，公式中的\alpha。</td>
-      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>alpha不能为0。</li></ul></td>
+      <td>表示CELU激活函数的激活系数，公式中的α。</td>
+      <td><ul><li>数据类型需要是可转换为FLOAT的数据类型（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</li><li>α转换为float32后必须为有限非零值。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -350,10 +350,10 @@ aclnnStatus aclnnInplaceCelu(
       <td>alpha的数据类型不可转换为FLOAT。</td>
     </tr>
     <tr>
-      <td>selfRef的维度大于8。</td>
+      <td>alpha等于0。</td>
     </tr>
     <tr>
-      <td>alpha等于0。</td>
+      <td>alpha转换为float32后为非有限值或下溢为0。</td>
     </tr>
   </tbody></table>
 

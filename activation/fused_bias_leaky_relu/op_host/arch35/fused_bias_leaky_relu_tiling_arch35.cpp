@@ -42,6 +42,22 @@ constexpr int64_t DOUBLE_BUFFER_MULTIPLIER = 2;
 constexpr float DEFAULT_NEGATIVE_SLOPE = 0.2f;
 constexpr float DEFAULT_SCALE = 1.414213562373f;
 
+// 左补前导 1 维后逐维严格相等校验（内部实现细节，不在对外文档中呈现）
+static bool ShapesEqualAfterLeadingOneAlign(const gert::Shape& lhs, const gert::Shape& rhs)
+{
+    const size_t lhsDimNum = lhs.GetDimNum();
+    const size_t rhsDimNum = rhs.GetDimNum();
+    const size_t maxDimNum = (lhsDimNum > rhsDimNum) ? lhsDimNum : rhsDimNum;
+    for (size_t i = 0; i < maxDimNum; ++i) {
+        const int64_t lhsDim = (i + lhsDimNum < maxDimNum) ? 1 : lhs.GetDim(i - (maxDimNum - lhsDimNum));
+        const int64_t rhsDim = (i + rhsDimNum < maxDimNum) ? 1 : rhs.GetDim(i - (maxDimNum - rhsDimNum));
+        if (lhsDim != rhsDim) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& ubSize, int64_t& coreNum)
 {
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
@@ -54,53 +70,37 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType,
-                                         float& negativeSlope, float& scale)
+static ge::graphStatus CheckShapeValidity(gert::TilingContext* context, const gert::Shape& inputShapeX,
+                                          const gert::Shape& inputShapeBias, const gert::Shape& outShapeY,
+                                          int64_t& totalNum)
 {
-    constexpr int64_t MAX_DIM_NUM = 8;
-    const std::string maxDimNumStr = std::to_string(MAX_DIM_NUM);
-
-    auto inputX = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputX);
-    auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
-
-    OP_CHECK_IF(inputShapeX.GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "x", std::to_string(inputShapeX.GetDimNum()).c_str(),
-                    ("The dim num of x must be less than or equal to " + maxDimNumStr).c_str()),
-                return ge::GRAPH_FAILED);
-
-    auto inputBias = context->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputBias);
-    auto inputShapeBias = EnsureNotScalar(inputBias->GetStorageShape());
-
-    OP_CHECK_IF(inputShapeBias.GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                    context->GetNodeName(), "bias", std::to_string(inputShapeBias.GetDimNum()).c_str(),
-                    ("The dim num of bias must be less than or equal to " + maxDimNumStr).c_str()),
-                return ge::GRAPH_FAILED);
-
-    auto outY = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, outY);
-    auto outShapeY = EnsureNotScalar(outY->GetStorageShape());
-
-    OP_CHECK_IF(
-        inputShapeX != inputShapeBias,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-            context->GetNodeName(), "bias",
-            (std::to_string(inputShapeX.GetDimNum()) + ", " + std::to_string(inputShapeBias.GetDimNum())).c_str(),
-            "bias shape must be identical to x shape, x dim num is , bias dim num is"),
-        return ge::GRAPH_FAILED);
-
-    OP_CHECK_IF(inputShapeX != outShapeY,
+    OP_CHECK_IF(!ShapesEqualAfterLeadingOneAlign(inputShapeX, inputShapeBias),
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                    context->GetNodeName(), "x",
-                    (std::to_string(inputShapeX.GetDimNum()) + ", " + std::to_string(outShapeY.GetDimNum())).c_str(),
-                    "y shape must be identical to x shape, x dim num is , y dim num is"),
+                    context->GetNodeName(), "x and bias",
+                    (Ops::Base::ToString(inputShapeX) + " and " + Ops::Base::ToString(inputShapeBias)).c_str(),
+                    "x and bias must have the same shape after left-padding leading 1 dims"),
+                return ge::GRAPH_FAILED);
+
+    OP_CHECK_IF(!ShapesEqualAfterLeadingOneAlign(inputShapeX, outShapeY),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "x and y",
+                    (Ops::Base::ToString(inputShapeX) + " and " + Ops::Base::ToString(outShapeY)).c_str(),
+                    "x and y must have the same shape after left-padding leading 1 dims"),
                 return ge::GRAPH_FAILED);
 
     totalNum = inputShapeX.GetShapeSize();
+    // GetShapeSize() 返回负值表示非法 shape：维度乘积溢出 int64 时返回负的溢出哨兵(kInvalidDimValue)，
+    // 或存在负 dim（非法维度值）。负值会绕过 totalNum==0 的空 Tensor 短路并进入切分算术,必须在此显式拒绝。
+    OP_CHECK_IF(totalNum < 0,
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "x", std::to_string(totalNum).c_str(),
+                                                          "invalid shape (negative size: overflow or negative dim)"),
+                return ge::GRAPH_FAILED);
 
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckDtypeConsistency(gert::TilingContext* context, ge::DataType& dataType)
+{
     const std::set<ge::DataType> supportedDtype = {ge::DT_FLOAT16, ge::DT_FLOAT};
     auto inputDescX = context->GetInputDesc(0);
     OP_CHECK_NULL_WITH_CONTEXT(context, inputDescX);
@@ -118,24 +118,51 @@ static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& 
                                           "DT_FLOAT16, DT_FLOAT"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(biasDtype != dataType,
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "bias",
-                                                      (std::string(Ops::Base::ToString(biasDtype).c_str()) + ", " +
-                                                       std::string(Ops::Base::ToString(dataType).c_str()))
-                                                          .c_str(),
-                                                      "bias dtype must be same as x dtype"),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "bias and x",
+                    (Ops::Base::ToString(biasDtype) + " and " + Ops::Base::ToString(dataType)).c_str(),
+                    "bias dtype must be same as x dtype"),
                 return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(
-        inputDescX->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "x",
-                                   Ops::Base::ToString(inputDescX->GetFormat().GetStorageFormat()).c_str(), "ND"),
-        return ge::GRAPH_FAILED);
+    auto outputDescY = context->GetOutputDesc(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outputDescY);
+    auto yDtype = outputDescY->GetDataType();
+    OP_CHECK_IF(supportedDtype.count(yDtype) == 0,
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "y", Ops::Base::ToString(yDtype).c_str(),
+                                          "DT_FLOAT16, DT_FLOAT"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(yDtype != dataType,
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "y and x",
+                    (Ops::Base::ToString(yDtype) + " and " + Ops::Base::ToString(dataType)).c_str(),
+                    "y dtype must be same as x dtype"),
+                return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(
-        inputDescBias->GetFormat().GetStorageFormat() != ge::FORMAT_ND,
-        OP_LOGE_FOR_INVALID_FORMAT(context->GetNodeName(), "bias",
-                                   Ops::Base::ToString(inputDescBias->GetFormat().GetStorageFormat()).c_str(), "ND"),
-        return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* context, int64_t& totalNum, ge::DataType& dataType,
+                                         float& negativeSlope, float& scale)
+{
+    auto inputX = context->GetInputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputX);
+    auto inputShapeX = EnsureNotScalar(inputX->GetStorageShape());
+
+    auto inputBias = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputBias);
+    auto inputShapeBias = EnsureNotScalar(inputBias->GetStorageShape());
+
+    auto outY = context->GetOutputShape(0);
+    OP_CHECK_NULL_WITH_CONTEXT(context, outY);
+    auto outShapeY = EnsureNotScalar(outY->GetStorageShape());
+
+    if (CheckShapeValidity(context, inputShapeX, inputShapeBias, outShapeY, totalNum) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    if (CheckDtypeConsistency(context, dataType) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     auto attrs = context->GetAttrs();
     OP_CHECK_NULL_WITH_CONTEXT(context, attrs);

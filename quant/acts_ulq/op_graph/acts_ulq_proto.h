@@ -25,7 +25,7 @@ namespace ge {
 
 *@par Inputs:
 *@li x: A Tensor of feature map. Must be one of the following types: float16, float32.
-* Supports empty Tensor. The format support ND. Supports 0-8 dimensions.
+* Supports empty Tensor. The format support ND.
 *@li clamp_min: A Tensor of the min clamp value of feature map. Must be one of the
 * following types: float16, float32, and the data type must be the same as "x".
 * Does not support empty Tensor. The format support ND. The shape must be 1.

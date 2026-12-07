@@ -133,3 +133,59 @@ TEST_F(FusedBiasLeakyReluKernelTest, test_very_large_shape)
     uint64_t tilingKey = 1;
     RunKernelTest(totalNum, negativeSlope, scale, tilingKey);
 }
+
+// 类型参数化直调:覆盖 DTYPE_X 宏绑定之外的 dtype 实例(FP16 的 NEED_CAST 路径)。
+// kernel 入口模板仅以 BUFFER_MODE 为非类型参数,同一入口符号在不同 DTYPE_X 翻译单元下
+// 会产生同名不同体的 ODR 冲突,故此处直接实例化 NsFusedBiasLeakyRelu::FusedBiasLeakyRelu<T, N>
+// 类模板(类型参与符号修饰,无 ODR 风险)。
+template <typename T, int BUFFER_MODE>
+static void RunKernelTypedTest(size_t totalNum, float negativeSlope, float scale)
+{
+    size_t typeSize = sizeof(T);
+    size_t inputSize = totalNum * typeSize;
+    size_t tilingDataSize = sizeof(FusedBiasLeakyReluTilingData);
+    size_t workspaceSize = 32;
+
+    uint8_t* x = (uint8_t*)AscendC::GmAlloc(inputSize);
+    uint8_t* bias = (uint8_t*)AscendC::GmAlloc(inputSize);
+    uint8_t* y = (uint8_t*)AscendC::GmAlloc(inputSize);
+    uint8_t* workspace = (uint8_t*)AscendC::GmAlloc(workspaceSize);
+    uint8_t* tiling = (uint8_t*)AscendC::GmAlloc(tilingDataSize);
+
+    FusedBiasLeakyReluTilingData* tilingData = reinterpret_cast<FusedBiasLeakyReluTilingData*>(tiling);
+    tilingData->totalNum = static_cast<int64_t>(totalNum);
+    tilingData->blockFactor = static_cast<int64_t>(totalNum);
+    tilingData->ubFactor = static_cast<int64_t>(totalNum > 4096 ? 4096 : totalNum);
+    tilingData->negativeSlope = negativeSlope;
+    tilingData->scale = scale;
+
+    uint32_t blockDim = 1;
+    ICPU_SET_TILING_KEY(BUFFER_MODE);
+    AscendC::SetKernelMode(KernelMode::AIV_MODE);
+    auto KernelCall = [](GM_ADDR x, GM_ADDR bias, GM_ADDR y, GM_ADDR workspace, GM_ADDR tiling) {
+        REGISTER_TILING_DEFAULT(FusedBiasLeakyReluTilingData);
+        GET_TILING_DATA_WITH_STRUCT(FusedBiasLeakyReluTilingData, tilingData, tiling);
+        NsFusedBiasLeakyRelu::FusedBiasLeakyRelu<T, BUFFER_MODE> op;
+        op.Init(x, bias, y, &tilingData);
+        op.Process();
+    };
+    ICPU_RUN_KF(KernelCall, blockDim, x, bias, y, workspace, tiling);
+
+    AscendC::GmFree(x);
+    AscendC::GmFree(bias);
+    AscendC::GmFree(y);
+    AscendC::GmFree(workspace);
+    AscendC::GmFree(tiling);
+}
+
+// FP16(NEED_CAST)路径:Cast 缓冲初始化 + FP32 计算链 + Cast 回写
+TEST_F(FusedBiasLeakyReluKernelTest, test_fp16_small) { RunKernelTypedTest<half, 0>(8, 0.2f, 1.414213562373f); }
+
+TEST_F(FusedBiasLeakyReluKernelTest, test_fp16_medium) { RunKernelTypedTest<half, 0>(1024, 0.2f, 1.414213562373f); }
+
+TEST_F(FusedBiasLeakyReluKernelTest, test_fp16_large) { RunKernelTypedTest<half, 0>(8192, 0.2f, 1.414213562373f); }
+
+TEST_F(FusedBiasLeakyReluKernelTest, test_fp16_double_buffer)
+{
+    RunKernelTypedTest<half, 1>(65536, 0.2f, 1.414213562373f);
+}

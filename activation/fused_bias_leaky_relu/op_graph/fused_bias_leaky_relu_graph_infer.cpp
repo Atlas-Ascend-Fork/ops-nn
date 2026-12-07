@@ -27,7 +27,7 @@ static ge::graphStatus InferDataTypeFusedBiasLeakyRelu(gert::InferDataTypeContex
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeFusedBiasLeakyRelu");
 
-    ge::DataType inputDataType = context->GetInputDataType(IDX_0);
+    const ge::DataType inputDataType = context->GetInputDataType(IDX_0);
     context->SetOutputDataType(IDX_0, inputDataType);
 
     OP_LOGD(context->GetNodeName(), "End to do InferDataTypeFusedBiasLeakyRelu");

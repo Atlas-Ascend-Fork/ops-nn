@@ -26,19 +26,6 @@
 namespace optiling {
 namespace {
 
-std::string Shape2String(const gert::Shape& shape)
-{
-    std::string s = "[";
-    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
-        if (i != 0) {
-            s += ", ";
-        }
-        s += std::to_string(shape.GetDim(i));
-    }
-    s += "]";
-    return s;
-}
-
 struct ThnnFusedLstmCellTilingInfo {
     gert::Shape cxShape;
     uint64_t B;

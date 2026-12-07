@@ -26,6 +26,8 @@ __spec__ = {
     "aclnnInplaceSelu": "AclnnInplaceSeluTestSpec",
     "tf.nn.selu": "SeluTensorFlowSpec",
     "tf.raw_ops.Selu": "SeluTensorFlowSpec",
+    # ONNX E2E: explicit opset 18 (environment onnx opset 21 > ATC limit 18).
+    "onnx.18.Selu": "SeluOnnxSpec",
     # torch path not registered: F.selu dispatches to builtin Elu on NPU
 }
 
@@ -43,6 +45,20 @@ _TOLERANCE = {
     "float64": {"standard": "isclose"},
     "int32": {"standard": "binary_equal"},
     "int8": {"standard": "binary_equal"},
+}
+
+# ONNX E2E is a two-party comparison (golden vs NPU): the onnx domain has no
+# third-party XPU channel (TTK ONNX_XPU_UNSUPPORTED), so third-party
+# cross_check is unreachable with third_party=None. mix_tolerance is TTK's
+# default float criterion and needs only golden and NPU; float64 uses isclose
+# (cross_check is physically unreachable for f64).
+_ONNX_TOLERANCE = {
+    "float16": {"standard": "mix_tolerance"},
+    "float32": {"standard": "mix_tolerance"},
+    "bfloat16": {"standard": "mix_tolerance"},
+    "float64": {"standard": "isclose"},
+    "int8": {"standard": "binary_equal"},
+    "int32": {"standard": "binary_equal"},
 }
 
 
@@ -213,3 +229,23 @@ class SeluTensorFlowSpec:
     golden = _golden
     third_party = {"tf": _TfSelu}
     tolerance = _TOLERANCE
+
+
+class SeluOnnxSpec:
+    """ONNX E2E spec registered by CSV ``api_name`` ``onnx.18.Selu``.
+
+    The ONNX domain needs an explicit opset segment (environment onnx opset
+    21 exceeds the ATC limit 18), so only ``onnx.18.Selu`` is registered. The
+    plugin accepts the ONNX default alpha/gamma only (equal to the operator
+    constants); the onnx domain has no third-party XPU channel, hence
+    two-party ``mix_tolerance`` for f16/f32/bf16 and ``binary_equal`` for ints.
+    The dtype face covers all REG_OP-registered dtypes
+    (f16/f32/bf16/int8/int32/float64). float64 has no third-party channel and
+    cross_check is physically unreachable, so it is compared with ``isclose``;
+    it is absent from the Ascend C (AI Core) kernel and runs on the AICPU TF
+    kernel fallback (ATC routes f64 there), yet is still validated on the ONNX
+    lane."""
+
+    golden = _golden
+    third_party = None
+    tolerance = _ONNX_TOLERANCE

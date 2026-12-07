@@ -10,29 +10,37 @@
 
 /*!
  * \file acts_ulq_graph_infer.cpp
- * \brief acts_ulq operator graph infer resource
+ * \brief 输出 dtype 推导——y/x_clamped_loss=x.dtype；mask 为 BOOL 保留，其余（未声明/非 BOOL 声明）统一取 x.dtype
  */
-#include "log/log.h"
+
 #include "register/op_impl_registry.h"
+#include "exe_graph/runtime/infer_datatype_context.h"
 
 using namespace ge;
+
 namespace ops {
+namespace {
+constexpr size_t kInputX = 0;
+constexpr size_t kOutputY = 0;
+constexpr size_t kOutputClampMinMask = 1;
+constexpr size_t kOutputClampMaxMask = 2;
+constexpr size_t kOutputLoss = 3;
+} // namespace
 
-static constexpr uint32_t INPUT_DATA_IDX = 0;
-static constexpr uint32_t OUTPUT_IDX = 0;
-static constexpr uint32_t OUTPUT_CLAMP_MIN_MASK_IDX = 1;
-static constexpr uint32_t OUTPUT_CLAMP_MAX_MASK_IDX = 2;
-static constexpr uint32_t OUTPUT_X_CLAMPED_LOSS_IDX = 3;
-
-static ge::graphStatus InferDataTypeForActsUlq(gert::InferDataTypeContext* context)
+static ge::graphStatus InferDataType4ActsULQ(gert::InferDataTypeContext* context)
 {
-    const ge::DataType dataDtype = context->GetInputDataType(INPUT_DATA_IDX);
-    context->SetOutputDataType(OUTPUT_IDX, dataDtype);
-    context->SetOutputDataType(OUTPUT_CLAMP_MIN_MASK_IDX, dataDtype);
-    context->SetOutputDataType(OUTPUT_CLAMP_MAX_MASK_IDX, dataDtype);
-    context->SetOutputDataType(OUTPUT_X_CLAMPED_LOSS_IDX, dataDtype);
+    const ge::DataType xDtype = context->GetInputDataType(kInputX);
+    context->SetOutputDataType(kOutputY, xDtype);
+    context->SetOutputDataType(kOutputLoss, xDtype);
+    const size_t maskOutputs[] = {kOutputClampMinMask, kOutputClampMaxMask};
+    for (size_t mask : maskOutputs) {
+        if (context->GetOutputDataType(mask) != ge::DT_BOOL) {
+            context->SetOutputDataType(mask, xDtype); // BOOL 保留；其余(未声明/非 BOOL 声明)统一取 x.dtype
+        }
+    }
     return ge::GRAPH_SUCCESS;
 }
 
-IMPL_OP(ActsULQ).InferDataType(InferDataTypeForActsUlq);
+IMPL_OP(ActsULQ).InferDataType(InferDataType4ActsULQ);
+
 } // namespace ops

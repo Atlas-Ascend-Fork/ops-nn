@@ -22,6 +22,7 @@
 #include "kernel_tiling/kernel_tiling.h"
 #include "simt_api/common_functions.h"
 #include "simt_api/asc_simt.h"
+#include "simt_api/device_sync_functions.h"
 #include "inplace_update_tiling_data.h"
 #include "inplace_update_tiling_key.h"
 
@@ -42,10 +43,10 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpInplaceUpdate
                                                                                      __gm__ T* v_gm, __gm__ T* y_gm)
 {
     int32_t coreId = blockIdx.x;
-    int32_t startRow = coreId * perCoreN;
-    int32_t endRow = startRow + perCoreN;
-    if (endRow > n) {
-        endRow = n;
+    int64_t startRow = static_cast<int64_t>(coreId) * static_cast<int64_t>(perCoreN);
+    int64_t endRow = startRow + static_cast<int64_t>(perCoreN);
+    if (endRow > static_cast<int64_t>(n)) {
+        endRow = static_cast<int64_t>(n);
     }
     if (startRow >= endRow) {
         return;
@@ -58,6 +59,10 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void OpInplaceUpdate
          idx += static_cast<int64_t>(THREAD_NUM)) {
         y_gm[idx] = x_gm[idx];
     }
+
+    // 同步线程：Phase 1 与 Phase 2 对同一 y 元素的写入线程划分不同，
+    // 须保证整体拷贝全部落地后才执行索引更新，避免拷贝值覆盖更新值
+    asc_syncthreads();
 
     // Phase 2: 索引更新 v → y
     for (int32_t kIdx = 0; kIdx < k; kIdx++) {
