@@ -237,11 +237,15 @@ __aicore__ inline void SwigluGroupQuantGrad<T>::ComputeSiLUGrad(LocalTensor<floa
     LocalTensor<float> siluGradX0LocalTensor = xFloatLocalTensor[tileLength * SILU_GRAD_BUFFER_INDEX + 2 * tileLength];
     LocalTensor<float> tmpLocalTensor = xFloatLocalTensor[tileLength * TMP_BUFFER_INDEX];
 
-    Exp(tmpLocalTensor, x0FloatLocalTensor, computeSize);
+    // Stable sigmoid 1/(1+exp(-x0)): naive exp(x0)/(1+exp(x0)) yields inf/inf=NaN
+    // when x0=+inf or x0>~88.7 (fp32 exp overflow).
+    Muls(tmpLocalTensor, x0FloatLocalTensor, -1.0f, computeSize);
     PipeBarrier<PIPE_V>();
-    Copy(sigmoidX0LocalTensor, tmpLocalTensor, computeSize);
+    Exp(tmpLocalTensor, tmpLocalTensor, computeSize);
     PipeBarrier<PIPE_V>();
     Adds(tmpLocalTensor, tmpLocalTensor, 1.0f, computeSize);
+    PipeBarrier<PIPE_V>();
+    Duplicate(sigmoidX0LocalTensor, (float)1.0, computeSize);
     PipeBarrier<PIPE_V>();
     Div(sigmoidX0LocalTensor, sigmoidX0LocalTensor, tmpLocalTensor, computeSize);
     PipeBarrier<PIPE_V>();
