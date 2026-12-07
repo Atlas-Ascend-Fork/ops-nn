@@ -80,6 +80,18 @@ static void SetExpectedTilingFieldIfPresent(std::vector<int32_t>& tilingDataInt,
     std::memcpy(reinterpret_cast<char*>(tilingDataInt.data()) + fieldOffset, &value, sizeof(T));
 }
 
+static gert::Shape MakeHif4ScaleShape(int64_t batchDimNum, int64_t batchValue, int64_t dim0, int64_t dim1)
+{
+    gert::Shape shape;
+    for (int64_t idx = 0; idx < batchDimNum; ++idx) {
+        shape.AppendDim(batchValue);
+    }
+    shape.AppendDim(dim0);
+    shape.AppendDim(dim1);
+    shape.AppendDim(1);
+    return shape;
+}
+
 static gert::Shape TransNd2Nz(const gert::Shape& inShape, int64_t c0 = 32)
 {
     gert::Shape outShape;
@@ -484,8 +496,10 @@ void QuantBatchMatmulV3TilingTestParam::Prepare(QuantBatchMatmulV3CompileInfo& c
         scaleShape.MutableStorageShape() = gert::Shape({1});
     } else if (quantMode == 8) { // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
         const int64_t groups = ops::CeilDiv<int64_t>(k, 64);
-        pertokenShape.MutableStorageShape() = transA ? gert::Shape({groups, m, 1}) : gert::Shape({m, groups, 1});
-        scaleShape.MutableStorageShape() = transB ? gert::Shape({n, groups, 1}) : gert::Shape({groups, n, 1});
+        pertokenShape.MutableStorageShape() = MakeHif4ScaleShape(std::max<int64_t>(x1Dim - 2, 0), batchA,
+                                                                 transA ? groups : m, transA ? m : groups);
+        scaleShape.MutableStorageShape() = MakeHif4ScaleShape(std::max<int64_t>(x2Dim - 2, 0), batchB,
+                                                              transB ? n : groups, transB ? groups : n);
     } else if (quantMode == 7) { // X2 per-group CSV cases use G=128.
         const int64_t groupCnt = ops::CeilDiv<int64_t>(k, 128);
         scaleShape.MutableStorageShape() = x2Dim == 3 ? gert::Shape({batchB, groupCnt, n}) : gert::Shape({groupCnt, n});
@@ -709,8 +723,10 @@ void QuantBatchMatmulV3TilingTestParam::InvokeTilingFunc(QuantBatchMatmulV3Compi
         scaleShape.MutableStorageShape() = gert::Shape({1});
     } else if (quantMode == 8) { // HIF4 groups: [M, ceil(K/64), 1] and [ceil(K/64), N, 1].
         const int64_t groups = ops::CeilDiv<int64_t>(k, 64);
-        pertokenShape.MutableStorageShape() = transA ? gert::Shape({groups, m, 1}) : gert::Shape({m, groups, 1});
-        scaleShape.MutableStorageShape() = transB ? gert::Shape({n, groups, 1}) : gert::Shape({groups, n, 1});
+        pertokenShape.MutableStorageShape() = MakeHif4ScaleShape(std::max<int64_t>(x1Dim - 2, 0), batchA,
+                                                                 transA ? groups : m, transA ? m : groups);
+        scaleShape.MutableStorageShape() = MakeHif4ScaleShape(std::max<int64_t>(x2Dim - 2, 0), batchB,
+                                                              transB ? n : groups, transB ? groups : n);
     } else if (quantMode == 7) { // X2 per-group CSV cases use G=128.
         const int64_t groupCnt = ops::CeilDiv<int64_t>(k, 128);
         scaleShape.MutableStorageShape() = x2Dim == 3 ? gert::Shape({batchB, groupCnt, n}) : gert::Shape({groupCnt, n});

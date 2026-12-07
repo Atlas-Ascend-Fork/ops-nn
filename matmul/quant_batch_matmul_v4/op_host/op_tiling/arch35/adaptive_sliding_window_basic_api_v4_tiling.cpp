@@ -56,24 +56,32 @@ bool AdaptiveSlidingWindowBasicTilingV4::CheckPerTileShape(const gert::Shape& x1
     inputParams_.batchBias = inputParams_.hasBias ? GetBatchSize(biasShape->GetStorageShape()) : 1;
     auto x1ShapeLen = x1Shape.GetDimNum();
     auto x2ShapeLen = x2Shape.GetDimNum();
+    if (!CheckShapeInRangeForMandtoryInputs(x1ShapeLen, x2ShapeLen) ||
+        !inputParams_.CheckInputShapeRange(x1Shape, "x1", UINT32_MAX) ||
+        !inputParams_.CheckInputShapeRange(x2Shape, "x2", UINT32_MAX)) {
+        return false;
+    }
 
     auto x1Inner = x1Shape.GetDim(x1ShapeLen - LAST_FIRST_DIM_INDEX);
     auto x1Outer = x1Shape.GetDim(x1ShapeLen - LAST_SECOND_DIM_INDEX);
     auto x2Inner = x2Shape.GetDim(x2ShapeLen - LAST_FIRST_DIM_INDEX);
     auto x2Outer = x2Shape.GetDim(x2ShapeLen - LAST_SECOND_DIM_INDEX);
-    const std::vector<int64_t> dimValueOfMKN = {x1Inner, x1Outer, x2Inner, x2Outer};
     inputParams_.mSize = static_cast<uint64_t>(inputParams_.transA ? x1Inner : x1Outer);
     inputParams_.kSize = static_cast<uint64_t>(inputParams_.transA ? x1Outer : x1Inner);
     inputParams_.nSize = static_cast<uint64_t>(inputParams_.transB ? x2Outer : x2Inner);
 
-    inputParams_.batchA = GetBatchSize(x1Shape);
-    inputParams_.batchB = GetBatchSize(x2Shape);
-    AnalyzeBatchInfo(x1Shape, x2Shape);
-    if (!InferOutBatchDim(x1Shape, x2Shape)) {
+    if (!InferOutBatchDim(x1Shape, x2Shape, UINT32_MAX)) {
         OP_LOGD(inputParams_.opName,
                 "batch dim cannot be broadcasted or the batch dims of output do not match with input.");
         return false;
     }
+    OP_TILING_CHECK(!CheckOutputShapeAvailable(),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(inputParams_.opName, "y", "batch * M * N",
+                                                          "the output element count must fit in int64"),
+                    return false);
+    inputParams_.batchA = GetBatchSize(x1Shape);
+    inputParams_.batchB = GetBatchSize(x2Shape);
+    AnalyzeBatchInfo(x1Shape, x2Shape);
 
     if (!CheckInputValidInPertileMode(scaleShape, pertokenShape, x1Shape, x2Shape)) {
         OP_LOGD(inputParams_.opName, "CheckInputValidInPertileMode failed.");

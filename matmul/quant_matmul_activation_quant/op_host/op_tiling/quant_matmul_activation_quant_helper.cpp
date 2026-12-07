@@ -242,16 +242,9 @@ bool QuantMatmulActivationQuantHelper<BaseT>::CheckInputShapeRange(const gert::S
     if (!this->CheckShapeInRangeForMandtoryInputs(x1ShapeLen, x2ShapeLen)) {
         return false;
     }
-    for (const auto* shape : {&x1Shape, &x2Shape}) {
-        const char* shapeName = shape == &x1Shape ? "x1" : "x2";
-        for (size_t i = 0; i < shape->GetDimNum(); ++i) {
-            const int64_t dim = shape->GetDim(i);
-            OP_CHECK_IF(dim <= 0 || dim > static_cast<int64_t>(std::numeric_limits<uint32_t>::max()),
-                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                            this->inputParams_.opName, shapeName, std::to_string(dim).c_str(),
-                            "the input dimensions must be positive and fit the uint32 tiling fields"),
-                        return false);
-        }
+    if (!this->inputParams_.CheckInputShapeRange(x1Shape, "x1", UINT32_MAX) ||
+        !this->inputParams_.CheckInputShapeRange(x2Shape, "x2", UINT32_MAX)) {
+        return false;
     }
 
     const size_t rank = std::max(x1ShapeLen, x2ShapeLen);

@@ -58,6 +58,7 @@ public:
     uint64_t GetMatmulApiMSize() const; // mm api单次计算的M
     uint64_t GetTotalMatmulApiMSize(uint64_t baseM) const;
     uint64_t GetTotalBaseMCnt(uint64_t baseM) const;
+    bool CheckInputShapeRange(const gert::Shape& shape, const char* inputName, int64_t maxDim) const;
     void Reset(); // 新增数据成员要修改Reset函数
 
     bool initFlag = false; // 避免重复解析flag
@@ -184,6 +185,7 @@ protected:
     std::string QuantModeToString(BasicQuantMode quantMode) const;
     uint64_t GetBatchSize(const gert::Shape& shape) const;
     bool InferOutBatchDim(const gert::Shape& x1Shape, const gert::Shape& x2Shape);
+    bool InferOutBatchDim(const gert::Shape& x1Shape, const gert::Shape& x2Shape, uint64_t maxBatch);
     int8_t CheckFusionBatchA(const gert::Shape& x1Shape, const gert::Shape& x2Shape,
                              const gert::StorageShape* biasShape, uint64_t fusedDimValue) const;
     bool CheckOutputShapeAvailable() const;

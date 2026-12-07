@@ -210,6 +210,16 @@ inline uint64_t GetScaleMultiBase(const QuantBatchMatmulInfo& inputParams)
     return inputParams.isHif4PerGroup ? 1UL : qmmv3_tiling_const::MXFP_MULTI_BASE_SIZE;
 }
 
+inline double GetDtypeBytes(ge::DataType dtype)
+{
+    constexpr double FOUR_BIT_DTYPE_BYTES = 0.5;
+    if (dtype == ge::DT_INT4 || dtype == ge::DT_FLOAT4_E2M1 || dtype == ge::DT_FLOAT4_E1M2 ||
+        dtype == Ops::NN::DT_HIFLOAT4) {
+        return FOUR_BIT_DTYPE_BYTES;
+    }
+    return static_cast<double>(ge::GetSizeByDataType(dtype));
+}
+
 inline bool IsBInnerAxisAligned(const QuantBatchMatmulInfo& inputParams)
 {
     const uint64_t bInnerAxis = inputParams.transB ? inputParams.kSize : inputParams.nSize;
