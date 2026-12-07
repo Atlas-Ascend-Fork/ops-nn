@@ -11,6 +11,7 @@
  * \file advance_step_tiling.cpp
  * \brief
  */
+#include <algorithm>
 #include <vector>
 #include <iostream>
 #include "register/op_impl_registry.h"
@@ -648,6 +649,16 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
                 OP_LOGE("CheckAdvTiling", "blockTables stride %ld must be positive, empty tensor is not supported.",
                         this->blockTablesStride_),
                 return ge::GRAPH_FAILED);
+
+    // Each SIMT lane owns one row, including the padding suffix.
+    constexpr int64_t rowsPerBlock = 256;
+    if (this->socVersion_ == platform_ascendc::SocVersion::ASCEND950 && this->numSeqs_ >= 32) {
+        this->needCoreNum_ = std::min(CeilDiv(this->numSeqs_, rowsPerBlock), static_cast<int64_t>(this->aivNum_));
+        OP_CHECK_IF(this->needCoreNum_ <= 0, OP_LOGE("CheckAdvTiling", "No vector cores available"),
+                    return ge::GRAPH_FAILED);
+        this->ubTilingPolicy_ = UB_TILING_POLICY::SIMT_NO_SPEC;
+        return ge::GRAPH_SUCCESS;
+    }
 
     // V1 主循环多核切分（阈值启用）：多核短 kernel（每核行数过小）实测存在标量 GM 存储
     // 在栅格拆除时的丢失窗口（950PR 实测每核 ≤3 行时部分行写入丢失、每核 1000 行正常），
