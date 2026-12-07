@@ -23,6 +23,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "infershape_test_util.h"
 #include "register/op_impl_registry.h"
+#include "../../../op_graph/cosine_embedding_loss_proto.h"
 #include "ut_op_common.h"
 #include "ut_op_util.h"
 
@@ -37,7 +38,8 @@ void AppendShape(gert::StorageShape& shape, const std::vector<int64_t>& dims)
 
 void RunInferShapeCase(const std::vector<int64_t>& x1Dims, const std::vector<int64_t>& x2Dims,
                        const std::vector<int64_t>& targetDims, const char* reduction, ge::graphStatus expectedStatus,
-                       const std::vector<int64_t>& expectedOutputDims = {})
+                       const std::vector<int64_t>& expectedOutputDims = {},
+                       const std::vector<int64_t>& declaredOutputDims = {})
 {
     gert::StorageShape x1Shape;
     gert::StorageShape x2Shape;
@@ -46,6 +48,7 @@ void RunInferShapeCase(const std::vector<int64_t>& x1Dims, const std::vector<int
     AppendShape(x1Shape, x1Dims);
     AppendShape(x2Shape, x2Dims);
     AppendShape(targetShape, targetDims);
+    AppendShape(outputShape, declaredOutputDims);
 
     std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
         {"margin", Ops::NN::AnyValue::CreateFrom<float>(0.0f)}};
@@ -184,4 +187,68 @@ TEST_F(CosineEmbeddingLossInferShape, rejects_invalid_input_dtypes)
         EXPECT_EQ(opImpl->infer_datatype(context), ge::GRAPH_FAILED);
         EXPECT_EQ(context->GetOutputDataType(0), outputDtypeBefore);
     }
+}
+
+TEST_F(CosineEmbeddingLossInferShape, legal_rank_one_broadcast)
+{
+    RunInferShapeCase({1}, {1, 1, 1, 1, 1, 1, 1, 1}, {1}, "none", ge::GRAPH_SUCCESS, {1, 1, 1, 1, 1, 1, 1});
+    RunInferShapeCase({4}, {2, 4}, {2}, "none", ge::GRAPH_SUCCESS, {2});
+    RunInferShapeCase({}, {2, 4}, {2}, "none", ge::GRAPH_FAILED);
+}
+
+TEST_F(CosineEmbeddingLossInferShape, declared_output_shape_is_replaced)
+{
+    for (const std::vector<int64_t> declared : {std::vector<int64_t>{}, {999}, {999, 999}, {1, 1, 1}}) {
+        SCOPED_TRACE(testing::PrintToString(declared));
+        RunInferShapeCase({2, 3}, {2, 3}, {2}, "none", ge::GRAPH_SUCCESS, {2}, declared);
+        RunInferShapeCase({2, 3}, {2, 3}, {2}, "sum", ge::GRAPH_SUCCESS, {1}, declared);
+        RunInferShapeCase({2, 3}, {2, 3}, {2}, nullptr, ge::GRAPH_SUCCESS, {1}, declared);
+    }
+}
+
+TEST_F(CosineEmbeddingLossInferShape, legal_mixed_target_and_declared_output_dtype)
+{
+    const ge::DataType legalTypes[][3] = {
+        {ge::DT_INT32, ge::DT_INT32, ge::DT_FLOAT16},
+        {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT},
+    };
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("CosineEmbeddingLoss");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+    for (const auto& inputTypes : legalTypes) {
+        for (ge::DataType declared : {ge::DT_FLOAT16, ge::DT_BOOL, ge::DT_INT64}) {
+            ge::DataType x1 = inputTypes[0];
+            ge::DataType x2 = inputTypes[1];
+            ge::DataType target = inputTypes[2];
+            ge::DataType output = declared;
+            auto holder = gert::InferDataTypeContextFaker()
+                              .NodeIoNum(3, 1)
+                              .IrInstanceNum({1, 1, 1})
+                              .NodeInputTd(0, x1, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(1, x2, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeInputTd(2, target, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .NodeOutputTd(0, declared, ge::FORMAT_ND, ge::FORMAT_ND)
+                              .InputDataTypes({&x1, &x2, &target})
+                              .OutputDataTypes({&output})
+                              .Build();
+            auto* context = holder.GetContext<gert::InferDataTypeContext>();
+            ASSERT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+            EXPECT_EQ(context->GetOutputDataType(0), ge::DT_FLOAT);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossInferShape, registered_optional_attribute_defaults)
+{
+    ge::op::CosineEmbeddingLoss op("implicit_defaults");
+    ge::op::CosineEmbeddingLoss explicitDefaults("explicit_defaults");
+    explicitDefaults.set_attr_margin(0.0f).set_attr_reduction("mean");
+    float margin = -1.0f;
+    std::string reduction;
+    ASSERT_EQ(op.GetAttr("margin", margin), ge::GRAPH_SUCCESS);
+    ASSERT_EQ(op.GetAttr("reduction", reduction), ge::GRAPH_SUCCESS);
+    EXPECT_FLOAT_EQ(margin, 0.0f);
+    EXPECT_EQ(reduction, "mean");
+    EXPECT_FLOAT_EQ(op.get_attr_margin(), explicitDefaults.get_attr_margin());
+    EXPECT_EQ(op.get_attr_reduction(), explicitDefaults.get_attr_reduction());
 }

@@ -282,3 +282,41 @@ TEST_F(CosineEmbeddingLossArch35Tiling, large_n_uses_row_tile_split)
                   ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT32, -0.7960737922501269f, "sum", true, REDUCTION_SUM,
                   229432668480LL, 4, COSINE_EMBEDDING_LOSS_FEATURE_BROADCAST_REDUCTION_PATH);
 }
+
+TEST_F(CosineEmbeddingLossArch35Tiling, reduction_fast_path_n_boundary)
+{
+    const int64_t threshold = COSINE_EMBEDDING_LOSS_CONST_REDUCTION_MIN_N;
+    for (int64_t n : {threshold - 1, threshold, threshold + 1}) {
+        for (const std::string reduction : {"sum", "mean"}) {
+            SCOPED_TRACE(std::to_string(n) + " " + reduction);
+            const uint32_t path = n < threshold ? COSINE_EMBEDDING_LOSS_GENERIC_PATH :
+                                                  COSINE_EMBEDDING_LOSS_CONST_REDUCTION_PATH;
+            RunTilingCase({1, 2, 1}, {1, 2, 1}, {n}, {1}, {1, n}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, 0.25f,
+                          reduction, true, reduction == "sum" ? REDUCTION_SUM : REDUCTION_MEAN, n, 2, path);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossArch35Tiling, feature_broadcast_sorted_stats_boundary)
+{
+    const int64_t threshold = COSINE_EMBEDDING_LOSS_CONST_REDUCTION_MIN_N;
+    const int64_t limit = COSINE_EMBEDDING_LOSS_MAX_SORTED_STATS;
+    for (int64_t columns : {limit - 1, limit, limit + 1}) {
+        const int64_t rows = (threshold + columns - 1) / columns;
+        for (const std::string reduction : {"sum", "mean"}) {
+            SCOPED_TRACE(std::to_string(columns) + " " + reduction);
+            const uint32_t path = columns <= limit ? COSINE_EMBEDDING_LOSS_FEATURE_BROADCAST_REDUCTION_PATH :
+                                                     COSINE_EMBEDDING_LOSS_CONST_REDUCTION_PATH;
+            RunTilingCase({1, 1, rows}, {columns, 2, 1}, {1}, {1}, {columns, rows}, ge::DT_FLOAT, ge::DT_FLOAT,
+                          ge::DT_FLOAT, 0.25f, reduction, true, reduction == "sum" ? REDUCTION_SUM : REDUCTION_MEAN,
+                          columns * rows, 2, path);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossArch35Tiling, none_does_not_select_reduction_fast_path)
+{
+    const int64_t n = COSINE_EMBEDDING_LOSS_CONST_REDUCTION_MIN_N;
+    RunTilingCase({1, 2, 1}, {1, 2, 1}, {n}, {1, n}, {1, n}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, 0.25f, "none",
+                  true, REDUCTION_NONE, n, 2, COSINE_EMBEDDING_LOSS_GENERIC_PATH);
+}

@@ -113,10 +113,6 @@ class _IntugCompose:
 def _inject_nonfinite(dy, x, variance, mean, testcase_name=""):
     """DFX-nonfinite 档的定点注入: 只对用例名含 `_nonfinite` 的用例生效。
 
-    为什么不能靠 CSV 的 input_data_ranges 写 inf/nan: TTK 的 RandomData 会把值域里的
-    inf/nan **钳到 dtype 极值**(ttk/utilities/data.py `_digitize_inf_nan`), 写了也造不出
-    非有限数据 —— 那一档会变成"名字叫 nonfinite、数据却全是普通数"的空跑。
-
     只注入**数据面**输入(dy, x), 不注入权重/统计量(variance, mean):
     后者是逐通道广播量, 注入会让整通道输出非有限, 掩盖"非有限值沿计算链如何传播"这一档
     真正要看的东西。位置固定不随机(随机会让复现依赖 seed, 小 shape 时还可能一个都注不进去):

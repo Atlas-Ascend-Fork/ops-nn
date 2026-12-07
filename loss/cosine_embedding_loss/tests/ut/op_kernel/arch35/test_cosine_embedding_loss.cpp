@@ -13,10 +13,12 @@
  * \brief CosineEmbeddingLoss arch35 kernel UT.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -136,6 +138,84 @@ protected:
     static void SetUpTestCase() { std::cout << "CosineEmbeddingLossArch35Kernel SetUp" << std::endl; }
     static void TearDownTestCase() { std::cout << "CosineEmbeddingLossArch35Kernel TearDown" << std::endl; }
 };
+
+TEST_F(CosineEmbeddingLossArch35Kernel, contiguous_feature_tile_boundaries)
+{
+    for (int64_t features : {3, 64, 65}) {
+        SCOPED_TRACE(features);
+        std::vector<float> x1(3 * features);
+        std::vector<float> x2(3 * features);
+        for (int64_t row = 0; row < 3; ++row) {
+            for (int64_t feature = 0; feature < features; ++feature) {
+                const int64_t index = row * features + feature;
+                x1[index] = static_cast<float>(feature % 7 - 3) * 0.25f + static_cast<float>(row + 1) * 0.5f;
+                x2[index] = static_cast<float>(feature % 5 - 2) * 0.5f + static_cast<float>(row) * 0.25f;
+            }
+            const int64_t last = (row + 1) * features - 1;
+            x1[last] = 8.0f + 2.0f * static_cast<float>(row);
+            x2[last] = row == 1 ? 7.0f : -6.0f;
+        }
+        const std::vector<float> target = {1.0f, -1.0f, 0.0f};
+        std::vector<float> y(3, -99.0f);
+        RunCosineKernel(x1, x2, target, {3}, features, {features}, {features}, {1}, 1, 1,
+                        COSINE_EMBEDDING_LOSS_REDUCTION_NONE, 0.25f, y, COSINE_EMBEDDING_LOSS_CONTIG_2D_PATH, 64, 2);
+        for (int64_t row = 0; row < 3; ++row) {
+            SCOPED_TRACE(row);
+            double dot = 0.0;
+            double norm1 = 0.0;
+            double norm2 = 0.0;
+            for (int64_t feature = 0; feature < features; ++feature) {
+                const double a = x1[row * features + feature];
+                const double b = x2[row * features + feature];
+                dot += a * b;
+                norm1 += a * a;
+                norm2 += b * b;
+            }
+            const double cosine = dot / (std::sqrt(norm1 + 1e-12) * std::sqrt(norm2 + 1e-12));
+            const double expected = target[row] == 1.0f ? 1.0 - cosine :
+                                                          (target[row] == -1.0f ? std::max(0.0, cosine - 0.25) : 0.0);
+            EXPECT_NEAR(y[row], expected, 1e-5);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossArch35Kernel, nonfinite_margin_attribute)
+{
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::vector<float> x = {1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f};
+    const std::vector<float> target = {1.0f, -1.0f, 0.0f};
+    for (float margin : {inf, -inf, nan}) {
+        SCOPED_TRACE(margin);
+        for (uint32_t path : {COSINE_EMBEDDING_LOSS_GENERIC_PATH, COSINE_EMBEDDING_LOSS_CONTIG_2D_PATH}) {
+            SCOPED_TRACE(path);
+            std::vector<float> y(3, -99.0f);
+            RunCosineKernel(x, x, target, {3}, 2, {2}, {2}, {1}, 1, 1, COSINE_EMBEDDING_LOSS_REDUCTION_NONE, margin, y,
+                            path, 64, 2);
+            EXPECT_NEAR(y[0], 0.0f, 1e-5f);
+            if (std::isnan(margin)) {
+                EXPECT_TRUE(std::isnan(y[1]));
+            } else if (margin < 0.0f) {
+                EXPECT_EQ(y[1], inf);
+            } else {
+                EXPECT_FLOAT_EQ(y[1], 0.0f);
+            }
+            EXPECT_FLOAT_EQ(y[2], 0.0f);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossArch35Kernel, finite_margin_outside_advisory_range)
+{
+    const std::vector<float> x = {1.0f, 0.0f};
+    const std::vector<float> target = {-1.0f};
+    for (float margin : {-2.0f, 2.0f}) {
+        SCOPED_TRACE(margin);
+        std::vector<float> y(1, -99.0f);
+        RunCosineKernel(x, x, target, {1}, 2, {2}, {2}, {0}, 1, 1, COSINE_EMBEDDING_LOSS_REDUCTION_NONE, margin, y);
+        EXPECT_NEAR(y[0], margin < 0.0f ? 3.0f : 0.0f, 1e-5f);
+    }
+}
 
 TEST_F(CosineEmbeddingLossArch35Kernel, none_fp32_two_rows)
 {
@@ -290,6 +370,63 @@ TEST_F(CosineEmbeddingLossArch35Kernel, const_reduction_path_falls_back_for_nonc
                     COSINE_EMBEDDING_LOSS_CONST_REDUCTION_PATH);
 
     EXPECT_NEAR(y[0], 0.8f, 1e-4f);
+}
+
+TEST_F(CosineEmbeddingLossArch35Kernel, reduction_fast_path_n_boundary_sum_and_mean)
+{
+    const int64_t threshold = COSINE_EMBEDDING_LOSS_CONST_REDUCTION_MIN_N;
+    const std::vector<float> x1(2, 1.0f);
+    const std::vector<float> x2(2, 1.0f);
+    for (int64_t n : {threshold - 1, threshold, threshold + 1}) {
+        const std::vector<float> target(n, -1.0f);
+        for (uint32_t reduction : {COSINE_EMBEDDING_LOSS_REDUCTION_SUM, COSINE_EMBEDDING_LOSS_REDUCTION_MEAN}) {
+            SCOPED_TRACE(std::to_string(n) + " " + std::to_string(reduction));
+            const uint32_t path = n < threshold ? COSINE_EMBEDDING_LOSS_GENERIC_PATH :
+                                                  COSINE_EMBEDDING_LOSS_CONST_REDUCTION_PATH;
+            std::vector<float> y(1, -1.0f);
+            RunCosineKernel(x1, x2, target, {1, n}, 2, {0, 0}, {0, 0}, {0, 1}, 1, 1, reduction, 0.25f, y, path);
+            const float expected = reduction == COSINE_EMBEDDING_LOSS_REDUCTION_SUM ? 0.75f * n : 0.75f;
+            EXPECT_NEAR(y[0], expected, reduction == COSINE_EMBEDDING_LOSS_REDUCTION_SUM ? 0.25f : 1e-6f);
+        }
+    }
+}
+
+TEST_F(CosineEmbeddingLossArch35Kernel, sorted_stats_boundary_nonuniform_sum_and_mean)
+{
+    const int64_t limit = COSINE_EMBEDDING_LOSS_MAX_SORTED_STATS;
+    const std::vector<float> target = {-1.0f};
+    for (int64_t columns : {limit - 1, limit, limit + 1}) {
+        // The tiling UT checks the million-row gate; keep the scalar fallback small in CPU simulation.
+        constexpr int64_t rows = 7;
+        std::vector<float> x1(rows);
+        std::vector<float> x2(2 * columns);
+        for (int64_t row = 0; row < rows; ++row) {
+            x1[row] = static_cast<float>(row % 7 - 3) * 0.25f;
+        }
+        double expectedSum = 0.0;
+        for (int64_t col = 0; col < columns; ++col) {
+            const double b0 = 0.5 + static_cast<double>(col % 5) * 0.125;
+            const double b1 = -0.75 + static_cast<double>(col % 7) * 0.25;
+            x2[2 * col] = static_cast<float>(b0);
+            x2[2 * col + 1] = static_cast<float>(b1);
+            for (const double a : x1) {
+                const double cosine = a * (b0 + b1) /
+                                      (std::sqrt(2.0 * a * a + 1e-12) * std::sqrt(b0 * b0 + b1 * b1 + 1e-12));
+                expectedSum += std::max(0.0, cosine - 0.25);
+            }
+        }
+        for (uint32_t reduction : {COSINE_EMBEDDING_LOSS_REDUCTION_SUM, COSINE_EMBEDDING_LOSS_REDUCTION_MEAN}) {
+            SCOPED_TRACE(std::to_string(columns) + " " + std::to_string(reduction));
+            const uint32_t path = columns <= limit ? COSINE_EMBEDDING_LOSS_FEATURE_BROADCAST_REDUCTION_PATH :
+                                                     COSINE_EMBEDDING_LOSS_CONST_REDUCTION_PATH;
+            std::vector<float> y(1, -1.0f);
+            RunCosineKernel(x1, x2, target, {columns, rows}, 2, {0, 1}, {2, 0}, {0, 0}, 0, 1, reduction, 0.25f, y,
+                            path);
+            const double expected = reduction == COSINE_EMBEDDING_LOSS_REDUCTION_SUM ? expectedSum :
+                                                                                       expectedSum / (columns * rows);
+            EXPECT_NEAR(y[0], expected, std::max(1e-5, std::abs(expected) * 1e-5));
+        }
+    }
 }
 
 TEST_F(CosineEmbeddingLossArch35Kernel, feature_broadcast_reduction_matches_generic_sum)

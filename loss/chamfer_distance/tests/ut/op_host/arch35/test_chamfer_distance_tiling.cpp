@@ -22,6 +22,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
+#include "register/op_impl_registry.h"
 
 using namespace ut_util;
 using namespace std;
@@ -268,4 +269,61 @@ TEST_F(ChamferDistanceTiling, test_tiling_shape_mismatch)
     uint32_t blockDim = 0;
     EXPECT_EQ(DoChamferDistanceTilingCase({2, 4, 128}, ge::DT_FLOAT, ge::DT_FLOAT, tilingKey, blockDim, {2, 4, 64}),
               ge::GRAPH_FAILED);
+}
+
+TEST_F(ChamferDistanceTiling, output_shape_is_inferred_instead_of_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ChamferDistance");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+    gert::Shape input = {2, 3, 5};
+    gert::Shape outputs[] = {{999}, {999, 999, 999}, {}, {1}};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 4)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&input, &input})
+                      .OutputShapes({&outputs[0], &outputs[1], &outputs[2], &outputs[3]})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto* context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(impl->infer_shape(context), ge::GRAPH_SUCCESS);
+    for (size_t i = 0; i < 4; ++i) {
+        const auto* shape = context->GetOutputShape(i);
+        ASSERT_EQ(shape->GetDimNum(), 2);
+        EXPECT_EQ(shape->GetDim(0), 3);
+        EXPECT_EQ(shape->GetDim(1), 5);
+    }
+}
+
+TEST_F(ChamferDistanceTiling, output_dtype_is_inferred_instead_of_rejected)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl("ChamferDistance");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_datatype, nullptr);
+    for (ge::DataType input : {ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_BF16}) {
+        ge::DataType outputs[] = {ge::DT_BOOL, ge::DT_DOUBLE, ge::DT_FLOAT16, ge::DT_INT64};
+        auto holder = gert::InferDataTypeContextFaker()
+                          .NodeIoNum(2, 4)
+                          .IrInstanceNum({1, 1})
+                          .InputDataTypes({&input, &input})
+                          .OutputDataTypes({&outputs[0], &outputs[1], &outputs[2], &outputs[3]})
+                          .NodeInputTd(0, input, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeInputTd(1, input, ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(0, outputs[0], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(1, outputs[1], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(2, outputs[2], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .NodeOutputTd(3, outputs[3], ge::FORMAT_ND, ge::FORMAT_ND)
+                          .Build();
+        auto* context = holder.GetContext<gert::InferDataTypeContext>();
+        ASSERT_EQ(impl->infer_datatype(context), ge::GRAPH_SUCCESS);
+        EXPECT_EQ(context->GetOutputDataType(0), input);
+        EXPECT_EQ(context->GetOutputDataType(1), input);
+        EXPECT_EQ(context->GetOutputDataType(2), ge::DT_INT32);
+        EXPECT_EQ(context->GetOutputDataType(3), ge::DT_INT32);
+    }
 }

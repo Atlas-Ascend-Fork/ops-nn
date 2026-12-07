@@ -187,6 +187,73 @@ protected:
     static void TearDownTestCase() { std::cout << "INTrainingUpdateGrad ErrorCode InferShape TearDown" << std::endl; }
 };
 
+TEST_F(INTrainingUpdateGradErrorCodeInferShape, unsupported_dtype_representatives_at_each_input)
+{
+    const char* names[] = {"dy", "x", "variance", "mean"};
+    for (ge::DataType invalid : {ge::DT_DOUBLE, ge::DT_INT32, ge::DT_INT8, ge::DT_UINT8}) {
+        for (size_t index = 0; index < 4; ++index) {
+            SCOPED_TRACE(std::string(names[index]) + " " + std::to_string(invalid));
+            ge::DataType inputs[] = {ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT};
+            inputs[index] = invalid;
+            ScopedErrorContext errorContext;
+            EXPECT_EQ(RunInferDataType(inputs[0], inputs[1], inputs[2], inputs[3]), ge::GRAPH_FAILED);
+            EXPECT_EQ(CaptureError().count, 1U);
+        }
+    }
+}
+
+TEST_F(INTrainingUpdateGradErrorCodeInferShape, declared_outputs_are_inference_oracles)
+{
+    auto* impl = gert::OpImplRegistry::GetInstance().GetOpImpl(kOpType);
+    ASSERT_NE(impl, nullptr);
+    gert::Shape dy = MakeShape(kGoodDy);
+    gert::Shape stat = MakeShape(kGoodStat);
+    gert::Shape gamma = MakeShape({999, 999});
+    gert::Shape beta = MakeShape({1});
+    auto shapeHolder = gert::InferShapeContextFaker()
+                           .SetOpType(kOpType)
+                           .NodeIoNum(4, 2)
+                           .IrInstanceNum({1, 1, 1, 1})
+                           .InputShapes({&dy, &dy, &stat, &stat})
+                           .OutputShapes({&gamma, &beta})
+                           .NodeInputTd(0, ge::DT_FLOAT, kFormat, kFormat)
+                           .NodeInputTd(1, ge::DT_FLOAT, kFormat, kFormat)
+                           .NodeInputTd(2, ge::DT_FLOAT, kFormat, kFormat)
+                           .NodeInputTd(3, ge::DT_FLOAT, kFormat, kFormat)
+                           .NodeOutputTd(0, ge::DT_FLOAT16, kFormat, kFormat)
+                           .NodeOutputTd(1, ge::DT_BOOL, kFormat, kFormat)
+                           .Build();
+    auto* shapeContext = shapeHolder.GetContext<gert::InferShapeContext>();
+    ASSERT_EQ(impl->infer_shape(shapeContext), ge::GRAPH_SUCCESS);
+    for (size_t output = 0; output < 2; ++output) {
+        const auto* shape = shapeContext->GetOutputShape(output);
+        ASSERT_EQ(shape->GetDimNum(), kGoodStat.size());
+        for (size_t axis = 0; axis < kGoodStat.size(); ++axis) {
+            EXPECT_EQ(shape->GetDim(axis), kGoodStat[axis]);
+        }
+    }
+    ge::DataType input = ge::DT_FLOAT;
+    ge::DataType gammaType = ge::DT_FLOAT16;
+    ge::DataType betaType = ge::DT_BOOL;
+    auto dtypeHolder = gert::InferDataTypeContextFaker()
+                           .SetOpType(kOpType)
+                           .NodeIoNum(4, 2)
+                           .IrInstanceNum({1, 1, 1, 1})
+                           .InputDataTypes({&input, &input, &input, &input})
+                           .OutputDataTypes({&gammaType, &betaType})
+                           .NodeInputTd(0, input, kFormat, kFormat)
+                           .NodeInputTd(1, input, kFormat, kFormat)
+                           .NodeInputTd(2, input, kFormat, kFormat)
+                           .NodeInputTd(3, input, kFormat, kFormat)
+                           .NodeOutputTd(0, gammaType, kFormat, kFormat)
+                           .NodeOutputTd(1, betaType, kFormat, kFormat)
+                           .Build();
+    auto* dtypeContext = dtypeHolder.GetContext<gert::InferDataTypeContext>();
+    ASSERT_EQ(impl->infer_datatype(dtypeContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(dtypeContext->GetOutputDataType(0), ge::DT_FLOAT);
+    EXPECT_EQ(dtypeContext->GetOutputDataType(1), ge::DT_FLOAT);
+}
+
 // 1. dy 非 6 维（5D）：EZ0012，param_name=dy，incorrect_dim=5
 TEST_F(INTrainingUpdateGradErrorCodeInferShape, infershape_reject_rank_not_six_ez0012)
 {
