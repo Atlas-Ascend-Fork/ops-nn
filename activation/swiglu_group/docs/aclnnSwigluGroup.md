@@ -51,7 +51,7 @@
   y = y \times weightOptional
   $$
 
-  当`groupIndexOptional`非空时，按count模式控制实际处理的token数：实际处理的token数为`groupIndexOptional`所有元素之和与`bs`两者中的较小值，其中`bs`为x除最后一维外的维度乘积。
+  当`groupIndexOptional`非空时，按count模式控制实际处理的token数：实际处理的token数为`groupIndexOptional`所有元素之和与`bs`两者中的较小值，其中`bs`为x除最后一维外的维度乘积。仅前`min(sum, bs)`个token的计算结果写入out；当元素之和小于`bs`（含和为0）时，out中其余token位置不被写出，内容为未定义（不保证保留原值或清零）。
 
 ## 函数原型
 
@@ -313,10 +313,37 @@ int Init(int32_t deviceId, aclrtStream* stream)
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); aclFinalize(); return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
+              aclrtResetDevice(deviceId); aclFinalize(); return ret);
     return ACL_SUCCESS;
+}
+
+// 公共资源释放函数：正常路径与错误路径统一在此显式释放，避免资源泄漏。
+void ReleaseResources(aclTensor* x, aclTensor* y, void* xDeviceAddr, void* yDeviceAddr, void* workspaceAddr,
+                      aclrtStream stream, int32_t deviceId)
+{
+    if (x != nullptr) {
+        aclDestroyTensor(x);
+    }
+    if (y != nullptr) {
+        aclDestroyTensor(y);
+    }
+    if (xDeviceAddr != nullptr) {
+        aclrtFree(xDeviceAddr);
+    }
+    if (yDeviceAddr != nullptr) {
+        aclrtFree(yDeviceAddr);
+    }
+    if (workspaceAddr != nullptr) {
+        aclrtFree(workspaceAddr);
+    }
+    if (stream != nullptr) {
+        aclrtDestroyStream(stream);
+    }
+    aclrtResetDevice(deviceId);
+    aclFinalize();
 }
 
 template <typename T>
@@ -327,9 +354,14 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     // 调用aclrtMalloc申请Device侧内存
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // 调用aclrtMemcpy将Host侧数据拷贝到Device侧内存上
+    // 调用aclrtMemcpy将Host侧数据拷贝到Device侧内存上，失败时释放已申请的Device内存
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+        aclrtFree(*deviceAddr);
+        *deviceAddr = nullptr;
+        return ret;
+    }
 
     // 计算连续tensor的strides
     std::vector<int64_t> strides(shape.size(), 1);
@@ -347,7 +379,7 @@ int main()
 {
     // 1. （固定写法）device/stream初始化，参考acl对外接口列表
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
@@ -363,15 +395,18 @@ int main()
 
     void* xDeviceAddr = nullptr;
     void* yDeviceAddr = nullptr;
+    void* workspaceAddr = nullptr;
     aclTensor* x = nullptr;
     aclTensor* y = nullptr;
 
-    // 创建x aclTensor
+    // 创建x aclTensor，失败时统一释放已申请资源
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, ACL_FLOAT16, &x);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
     // 创建y aclTensor
     ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, ACL_FLOAT16, &y);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
 
     // weightOptional与groupIndexOptional为可选输入，此处传入nullptr表示不使用
     double clampLimit = -1.0;
@@ -382,42 +417,33 @@ int main()
     // 调用aclnnSwigluGroup第一段接口
     ret = aclnnSwigluGroupGetWorkspaceSize(x, nullptr, nullptr, clampLimit, y, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroupGetWorkspaceSize failed. ERROR: %d\n", ret);
-              return ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     // 根据第一段接口计算出的workspaceSize申请Device内存
-    void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret);
+                  ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     }
     // 调用aclnnSwigluGroup第二段接口
     ret = aclnnSwigluGroup(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     // 4. （固定写法）同步等待任务执行结束
     ret = aclrtSynchronizeStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     // 5. 获取输出的值，将Device侧内存上的结果拷贝至Host侧
     std::vector<uint16_t> resultData(GetShapeSize(yShape), 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
                       resultData.size() * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
-              return ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     LOG_PRINT("result[0] is: %u\n", resultData[0]);
 
-    // 6. 释放aclTensor和aclScalar，需要根据具体API的接口定义修改
-    aclDestroyTensor(x);
-    aclDestroyTensor(y);
-
-    // 7. 释放Device资源，需要根据具体API的接口定义修改
-    aclrtFree(xDeviceAddr);
-    aclrtFree(yDeviceAddr);
-    if (workspaceSize > 0) {
-        aclrtFree(workspaceAddr);
-    }
-    aclrtDestroyStream(stream);
-    aclrtResetDevice(deviceId);
-    aclFinalize();
+    // 6. 释放aclTensor、Device内存与stream/device，成功路径与失败路径统一走ReleaseResources
+    ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
     return 0;
 }
 ```

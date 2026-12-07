@@ -53,7 +53,7 @@
   y = y \times weightOptional
   $$
 
-  When `groupIndexOptional` is not empty, the count mode controls the number of tokens actually processed: the number of tokens actually processed is the smaller value between the sum of all elements in `groupIndexOptional` and `bs`, where `bs` is the product of the dimensions of x except the last dimension.
+  When `groupIndexOptional` is not empty, the count mode controls the number of tokens actually processed: the number of tokens actually processed is the smaller value between the sum of all elements in `groupIndexOptional` and `bs`, where `bs` is the product of the dimensions of x except the last dimension. Only the first `min(sum, bs)` tokens are computed and written to out; when the sum is smaller than `bs` (including a sum of 0), the remaining token positions of out are not written and their content is undefined (neither the original values nor zeros are guaranteed).
 
 ## Function Prototype
 
@@ -315,10 +315,38 @@ int Init(int32_t deviceId, aclrtStream* stream)
     auto ret = aclInit(nullptr);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclInit failed. ERROR: %d\n", ret); return ret);
     ret = aclrtSetDevice(deviceId);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSetDevice failed. ERROR: %d\n", ret); aclFinalize(); return ret);
     ret = aclrtCreateStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtCreateStream failed. ERROR: %d\n", ret);
+              aclrtResetDevice(deviceId); aclFinalize(); return ret);
     return ACL_SUCCESS;
+}
+
+// Common resource release function: both the success path and the failure paths release explicitly
+// here to avoid resource leaks.
+void ReleaseResources(aclTensor* x, aclTensor* y, void* xDeviceAddr, void* yDeviceAddr, void* workspaceAddr,
+                      aclrtStream stream, int32_t deviceId)
+{
+    if (x != nullptr) {
+        aclDestroyTensor(x);
+    }
+    if (y != nullptr) {
+        aclDestroyTensor(y);
+    }
+    if (xDeviceAddr != nullptr) {
+        aclrtFree(xDeviceAddr);
+    }
+    if (yDeviceAddr != nullptr) {
+        aclrtFree(yDeviceAddr);
+    }
+    if (workspaceAddr != nullptr) {
+        aclrtFree(workspaceAddr);
+    }
+    if (stream != nullptr) {
+        aclrtDestroyStream(stream);
+    }
+    aclrtResetDevice(deviceId);
+    aclFinalize();
 }
 
 template <typename T>
@@ -329,9 +357,15 @@ int CreateAclTensor(const std::vector<T>& hostData, const std::vector<int64_t>& 
     // Call aclrtMalloc to allocate memory on the device.
     auto ret = aclrtMalloc(deviceAddr, size, ACL_MEM_MALLOC_HUGE_FIRST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMalloc failed. ERROR: %d\n", ret); return ret);
-    // Call aclrtMemcpy to copy data from the host to the device memory.
+    // Call aclrtMemcpy to copy data from the host to the device memory. Release the allocated
+    // device memory if the copy fails.
     ret = aclrtMemcpy(*deviceAddr, size, hostData.data(), size, ACL_MEMCPY_HOST_TO_DEVICE);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret); return ret);
+    if (ret != ACL_SUCCESS) {
+        LOG_PRINT("aclrtMemcpy failed. ERROR: %d\n", ret);
+        aclrtFree(*deviceAddr);
+        *deviceAddr = nullptr;
+        return ret;
+    }
 
     // Compute the strides of the contiguous tensor.
     std::vector<int64_t> strides(shape.size(), 1);
@@ -349,7 +383,7 @@ int main()
 {
     // 1. (Boilerplate) Initialize device/stream. For details, see the ACL external API list.
     int32_t deviceId = 0;
-    aclrtStream stream;
+    aclrtStream stream = nullptr;
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
@@ -365,15 +399,18 @@ int main()
 
     void* xDeviceAddr = nullptr;
     void* yDeviceAddr = nullptr;
+    void* workspaceAddr = nullptr;
     aclTensor* x = nullptr;
     aclTensor* y = nullptr;
 
-    // Create the x aclTensor.
+    // Create the x aclTensor. Release all allocated resources on failure.
     ret = CreateAclTensor(xHostData, xShape, &xDeviceAddr, ACL_FLOAT16, &x);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
     // Create the y aclTensor.
     ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, ACL_FLOAT16, &y);
-    CHECK_RET(ret == ACL_SUCCESS, return ret);
+    CHECK_RET(ret == ACL_SUCCESS, ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
+              return ret);
 
     // weightOptional and groupIndexOptional are optional inputs. Passing nullptr here indicates that they are not used.
     double clampLimit = -1.0;
@@ -384,42 +421,34 @@ int main()
     // Call the first-phase API of aclnnSwigluGroup.
     ret = aclnnSwigluGroupGetWorkspaceSize(x, nullptr, nullptr, clampLimit, y, &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroupGetWorkspaceSize failed. ERROR: %d\n", ret);
-              return ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     // Allocate Device memory based on the workspaceSize calculated by the first-phase API.
-    void* workspaceAddr = nullptr;
     if (workspaceSize > 0) {
         ret = aclrtMalloc(&workspaceAddr, workspaceSize, ACL_MEM_MALLOC_HUGE_FIRST);
-        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret); return ret);
+        CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("allocate workspace failed. ERROR: %d\n", ret);
+                  ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     }
     // Call the second-phase API of aclnnSwigluGroup.
     ret = aclnnSwigluGroup(workspaceAddr, workspaceSize, executor, stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnSwigluGroup failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     // 4. (Boilerplate) Synchronously wait for the task execution to complete.
     ret = aclrtSynchronizeStream(stream);
-    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
+    CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
 
     // 5. Obtain the output value and copy the result from Device memory to the Host side.
     std::vector<uint16_t> resultData(GetShapeSize(yShape), 0);
     ret = aclrtMemcpy(resultData.data(), resultData.size() * sizeof(resultData[0]), yDeviceAddr,
                       resultData.size() * sizeof(resultData[0]), ACL_MEMCPY_DEVICE_TO_HOST);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("copy result from device to host failed. ERROR: %d\n", ret);
-              return ret);
+              ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId); return ret);
     LOG_PRINT("result[0] is: %u\n", resultData[0]);
 
-    // 6. Release aclTensor and aclScalar. Modify them based on the specific API definition.
-    aclDestroyTensor(x);
-    aclDestroyTensor(y);
-
-    // 7. Release Device resources. Modify them based on the specific API definition.
-    aclrtFree(xDeviceAddr);
-    aclrtFree(yDeviceAddr);
-    if (workspaceSize > 0) {
-        aclrtFree(workspaceAddr);
-    }
-    aclrtDestroyStream(stream);
-    aclrtResetDevice(deviceId);
-    aclFinalize();
+    // 6. Release the aclTensors, device memory, and stream/device. Both the success path and the
+    // failure paths go through ReleaseResources.
+    ReleaseResources(x, y, xDeviceAddr, yDeviceAddr, workspaceAddr, stream, deviceId);
     return 0;
 }
 ```

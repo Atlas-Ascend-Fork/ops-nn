@@ -44,9 +44,9 @@
 ```python
 cann_ops_nn.swiglu_group(
     x,
-    *,
     weight=None,
     group_index=None,
+    *,
     clamp_limit=-1.0,
 ) -> Tensor
 ```

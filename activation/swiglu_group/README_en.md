@@ -51,11 +51,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- When `group_index` is passed, its data type is INT64, and it is the number of grouped tokens in count mode. The values in `group_index` must be greater than or equal to 0. The number of actually processed rows is the smaller of the sum of all elements of `group_index` and `bs` (`bs` is the product of the dimensions of `x` except the last dimension).
+- When `group_index` is passed, its data type is INT64, and it is the number of grouped tokens in count mode. The values in `group_index` must be greater than or equal to 0. The number of actually processed rows is the smaller of the sum of all elements of `group_index` and `bs` (`bs` is the product of the dimensions of `x` except the last dimension). Only the first `min(sum, bs)` rows are computed and written to `y`; when the element sum is smaller than `bs` (including a sum of 0), the remaining rows of `y` are not written and their content is undefined (neither the original values nor zeros are guaranteed).
 
 ## Invocation Description
 
-| Invocation method | Invocation sample | Description |
+| Invocation method | Sample code | Description |
 | :--- | :--- | :--- |
-| aclnn invocation | [test_aclnn_swiglu_group](./examples/test_aclnn_swiglu_group.cpp) | Calls the SwigluGroup operator through the [aclnnSwigluGroup](./docs/aclnnSwigluGroup_en.md) interface. |
-| Graph-mode invocation | [test_geir_swiglu_group](./examples/test_geir_swiglu_group.cpp) | Calls the SwigluGroup operator by building a graph through [operator IR](./op_graph/swiglu_group_proto.h). |
+| aclnn API | [test_aclnn_swiglu_group](./examples/test_aclnn_swiglu_group.cpp) | Calls the SwigluGroup operator through the [aclnnSwigluGroup](./docs/aclnnSwigluGroup_en.md) interface. |
+| GE graph mode | [test_geir_swiglu_group](./examples/test_geir_swiglu_group.cpp) | Calls the SwigluGroup operator by building a graph through [operator IR](./op_graph/swiglu_group_proto.h). |
+| PyTorch API | - | Calls the SwigluGroup operator through the [swiglu_group](./docs/torchapi_swiglu_group_en.md) interface. |
