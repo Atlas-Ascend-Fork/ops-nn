@@ -42,7 +42,8 @@ TILING_DATA_FIELD_DEF(uint32_t, axisStride);
 TILING_DATA_FIELD_DEF_ARR(uint32_t, 8, targetStrides);
 TILING_DATA_FIELD_DEF_ARR(uint32_t, 7, indicesStrides);
 TILING_DATA_FIELD_DEF_ARR(uint32_t, 7, updatesStrides);
-TILING_DATA_FIELD_DEF_ARR(uint32_t, 2, reserved);
+TILING_DATA_FIELD_DEF(uint32_t, axisSize);
+TILING_DATA_FIELD_DEF(uint32_t, reserved);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(ScatterElementsV2_3000001, ScatterElementsV2SmallShapeTilingData)

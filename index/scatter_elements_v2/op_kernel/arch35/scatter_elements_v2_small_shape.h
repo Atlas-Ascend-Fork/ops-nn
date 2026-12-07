@@ -18,26 +18,33 @@ namespace ScatterElements {
 template <typename T, typename IndexT, uint32_t Rank, uint32_t Dim, bool SingleRow, uint32_t MaxThreads>
 __simt_vf__ __aicore__ LAUNCH_BOUND(MaxThreads) inline void ScatterSmallShapeNone(
     __gm__ T* var, __gm__ const IndexT* indices, __gm__ const T* updates, uint32_t count, uint32_t dataStride,
-    uint32_t indicesStride, uint32_t updatesStride, GM_ADDR tiling)
+    uint32_t indicesStride, uint32_t updatesStride, uint32_t indexBound, GM_ADDR tiling)
 {
+    bool hasIndexError = false;
     for (uint32_t i = blockIdx.x * blockDim.x + threadIdx.x; i < count; i += gridDim.x * blockDim.x) {
+        const IndexT index = indices[i];
+        if (!IsScatterIndexValid(index, indexBound)) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
+        const uint32_t indexValue = static_cast<uint32_t>(index);
         if constexpr (Rank == 1) {
-            var[static_cast<uint32_t>(indices[i])] = updates[i];
+            var[indexValue] = updates[i];
         } else if constexpr (Rank == 2) {
             const uint32_t row = SingleRow ? 0 : i / indicesStride;
             const uint32_t col = i - row * indicesStride;
             uint32_t target;
             if constexpr (Dim == 0) {
-                target = static_cast<uint32_t>(indices[i]) * dataStride + col;
+                target = indexValue * dataStride + col;
             } else {
-                target = row * dataStride + static_cast<uint32_t>(indices[i]);
+                target = row * dataStride + indexValue;
             }
             var[target] = updates[row * updatesStride + col];
         } else {
             GET_TILING_DATA_PTR_WITH_STRUCT(ScatterElementsV2SmallShapeTilingData, td, tiling);
             uint32_t remaining = i;
             uint32_t source = 0;
-            uint32_t target = static_cast<uint32_t>(indices[i]) * td->axisStride;
+            uint32_t target = indexValue * td->axisStride;
 #pragma unroll
             for (uint32_t d = 0; d < Rank - 1; ++d) {
                 const uint32_t coordinate = remaining / td->indicesStrides[d];
@@ -50,6 +57,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(MaxThreads) inline void ScatterSmallShapeNon
             var[target] = updates[source];
         }
     }
+    ascendc_assert(!hasIndexError, "index out of bounds\n");
 }
 
 template <typename T, typename IndexT, uint32_t Rank, uint32_t Dim = 0, bool SingleRow = false>
@@ -68,7 +76,8 @@ __aicore__ inline void LaunchScatterSmallShapeRank(__gm__ T* var, __gm__ const I
         updatesStride = td->updatesStride;
     }
     asc_vf_call<ScatterSmallShapeNone<T, IndexT, Rank, Dim, SingleRow, maxThreads>>(
-        dim3(td->threads), var, indices, updates, td->allAxis, dataStride, indicesStride, updatesStride, tiling);
+        dim3(td->threads), var, indices, updates, td->allAxis, dataStride, indicesStride, updatesStride, td->axisSize,
+        tiling);
 }
 
 template <typename T, typename IndexT>

@@ -880,6 +880,7 @@ ge::graphStatus ScatterElementsV2AscTiling::PostTiling()
         fastTiling.set_targetStrides(targetStrides);
         fastTiling.set_indicesStrides(indicesStrides);
         fastTiling.set_updatesStrides(updatesStrides);
+        fastTiling.set_axisSize(static_cast<uint32_t>(dataCurSize_[dim_]));
         if (context_->GetRawTilingData()->GetCapacity() < fastTiling.GetDataSize()) {
             return ge::GRAPH_FAILED;
         }

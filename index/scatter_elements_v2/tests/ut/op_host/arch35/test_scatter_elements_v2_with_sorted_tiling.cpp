@@ -57,7 +57,8 @@ struct ScatterElementsV2SmallShapeTiling {
     uint32_t targetStrides[8];
     uint32_t indicesStrides[7];
     uint32_t updatesStrides[7];
-    uint32_t reserved[2];
+    uint32_t axisSize;
+    uint32_t reserved;
 };
 static_assert(sizeof(ScatterElementsV2SmallShapeTiling) == 128);
 
@@ -763,6 +764,7 @@ TEST_F(ScatterElementsV2WithSortedTiling, small_none_last_axis_preserves_source_
     EXPECT_EQ(result.rawTilingSize, 128UL);
     EXPECT_EQ(result.blockDim, 6U);
     EXPECT_EQ(result.smallShape.allAxis, 1713U);
+    EXPECT_EQ(result.smallShape.axisSize, 1718U);
     EXPECT_EQ(result.smallShape.dim, 1U);
     EXPECT_EQ(result.smallShape.targetStrides[0], 1718U);
     EXPECT_EQ(result.smallShape.indicesStrides[0], 1713U);

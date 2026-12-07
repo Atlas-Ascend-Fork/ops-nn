@@ -27,23 +27,29 @@ __simt_callee__ __aicore__ inline void ComputeTensorUpdates(__gm__ IDX_T* indice
                                                             __gm__ CAST_T* dataWorkspace, COMP_T count,
                                                             const ScatterOffsetParams<COMP_T, RANK, true>& params)
 {
+    const COMP_T axisSize = static_cast<COMP_T>(params.tilingUb[SCATTER_AXIS_SIZE_UB_SLOT]);
+    bool hasIndexError = false;
     for (COMP_T i = blockIdx.x * blockDim.x + threadIdx.x; i < count; i += gridDim.x * blockDim.x) {
-        auto offsets = CalcScatterOffsets<RANK, DIM, true>(i, static_cast<COMP_T>(indices[i]), params);
+        const IDX_T index = indices[i];
+        if (!IsScatterIndexValid(index, axisSize)) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
+        auto offsets = CalcScatterOffsets<RANK, DIM, true>(i, static_cast<COMP_T>(index), params);
         if constexpr (SCATTER_USE_WORKSPACE<DATA_T, REDU>) {
             UpdateScatterValue<REDU>(dataWorkspace + offsets.output, updatesWorkspace[offsets.updates]);
         } else {
             UpdateScatterValue<REDU>(y + offsets.output, updates[offsets.updates]);
         }
     }
+    ReportScatterIndexError<SCATTER_USE_WORKSPACE<DATA_T, REDU>>(hasIndexError, params.tilingUb);
 }
 
 template <typename DATA_T, typename IDX_T, typename COMP_T, typename CAST_T, const uint32_t REDU,
           const uint32_t THREAD_USED>
-__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_USED) inline void SimtComputeDim1(__gm__ IDX_T* indices,
-                                                                             __gm__ DATA_T* updates, __gm__ DATA_T* y,
-                                                                             __gm__ CAST_T* updatesWorkspaceGm,
-                                                                             __gm__ CAST_T* xWorkspaceGm,
-                                                                             COMP_T allAxis);
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_USED) inline void SimtComputeDim1(
+    __gm__ IDX_T* indices, __gm__ DATA_T* updates, __gm__ DATA_T* y, __gm__ CAST_T* updatesWorkspaceGm,
+    __gm__ CAST_T* xWorkspaceGm, COMP_T allAxis, __ubuf__ uint64_t* TilingUint64Ub);
 
 template <typename DATA_T, typename IDX_T, typename COMP_T, typename CAST_T, const uint32_t REDU, const uint16_t DIM,
           const uint32_t THREAD_USED>
@@ -353,14 +359,12 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
 
 template <typename DATA_T, typename IDX_T, typename COMP_T, typename CAST_T, const uint32_t REDU,
           const uint32_t THREAD_USED>
-__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_USED) inline void SimtComputeDim1(__gm__ IDX_T* indices,
-                                                                             __gm__ DATA_T* updates, __gm__ DATA_T* y,
-                                                                             __gm__ CAST_T* updatesWorkspaceGm,
-                                                                             __gm__ CAST_T* xWorkspaceGm,
-                                                                             COMP_T allAxis)
+__simt_vf__ __aicore__ LAUNCH_BOUND(THREAD_USED) inline void SimtComputeDim1(
+    __gm__ IDX_T* indices, __gm__ DATA_T* updates, __gm__ DATA_T* y, __gm__ CAST_T* updatesWorkspaceGm,
+    __gm__ CAST_T* xWorkspaceGm, COMP_T allAxis, __ubuf__ uint64_t* TilingUint64Ub)
 {
     ScatterOffsetParams<COMP_T, 1, true> offsetParams;
-    LoadScatterStrides(offsetParams, nullptr);
+    LoadScatterStrides(offsetParams, TilingUint64Ub);
     ComputeTensorUpdates<DATA_T, IDX_T, COMP_T, CAST_T, REDU, 1, 0>(indices, updates, y, updatesWorkspaceGm,
                                                                     xWorkspaceGm, allAxis, offsetParams);
 }
@@ -517,8 +521,9 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
             updatesWorkspace = (__gm__ CAST_T*)updatesWorkspaceGm_.GetPhyAddr();
         }
         if constexpr (RANK == DIM_1) {
+            // Rank 1 uses the UB buffer only for index validation.
             asc_vf_call<TENSOR_KERNEL>(dim3(THREADS), indices, updates, output, updatesWorkspace, dataWorkspace,
-                                       allAxis_);
+                                       allAxis_, strideAddr);
         } else {
             asc_vf_call<TENSOR_KERNEL>(dim3(THREADS), indices, updates, output, updatesWorkspace, dataWorkspace,
                                        strideAddr, allAxis_, divisionParams...);
@@ -553,6 +558,17 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
     const uint64_t* tilingUint64 = reinterpret_cast<const uint64_t*>(tilingData_);
     for (uint32_t i = 0; i < TILING_DATA_UINT64_NUM; i++) {
         TilingUint64Ub.SetValue(i, tilingUint64[i]);
+    }
+    // Derive the axis extent once per core from the contiguous data strides.
+    const auto dim = tilingData_->dim;
+    uint64_t axisSize = dim == 0 ? static_cast<uint64_t>(dataAxis_) : tilingData_->dataStride[dim - 1];
+    if (dim + 1 < tilingData_->rank) {
+        const uint64_t stride = tilingData_->dataStride[dim];
+        axisSize = stride == 0 ? 0 : axisSize / stride;
+    }
+    TilingUint64Ub.SetValue(SCATTER_AXIS_SIZE_UB_SLOT, axisSize);
+    if constexpr (SCATTER_USE_WORKSPACE<DATA_T, REDU>) {
+        TilingUint64Ub.template ReinterpretCast<uint32_t>().SetValue(SCATTER_INDEX_ERROR_UB_SLOT, 0);
     }
     DataSyncBarrier<MemDsbT::UB>();
 
@@ -790,6 +806,10 @@ __aicore__ inline void KernelScatterElements<DATA_T, IDX_T, COMP_T, CAST_T, REDU
 
     if constexpr (SCATTER_USE_WORKSPACE<DATA_T, REDU>) {
         SyncAll();
+        // The workspace barrier must finish before any core reports an error.
+        DataSyncBarrier<MemDsbT::UB>();
+        ascendc_assert(TilingUint64Ub.template ReinterpretCast<uint32_t>().GetValue(SCATTER_INDEX_ERROR_UB_SLOT) == 0,
+                       "index out of bounds\n");
         if (blockIdx_ < usedCoreNum_) {
             CopyResToY();
         }

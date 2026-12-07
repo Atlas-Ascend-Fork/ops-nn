@@ -23,6 +23,7 @@
 #include "simt_api/device_atomic_functions.h"
 #include "simt_api/asc_fp16.h"
 #include "simt_api/asc_bf16.h"
+#include "utils/debug/asc_assert.h"
 
 namespace ScatterElements {
 using namespace AscendC;
@@ -50,6 +51,8 @@ constexpr uint32_t PARAM_DIM8_NUM = 14;
 constexpr uint32_t PARAM_UB_NUM = 16;
 constexpr uint32_t TILING_DATA_UINT64_NUM = 21;
 constexpr uint32_t TILING_DATA_UB_NUM = 24;
+constexpr uint32_t SCATTER_AXIS_SIZE_UB_SLOT = TILING_DATA_UINT64_NUM;
+constexpr uint32_t SCATTER_INDEX_ERROR_UB_SLOT = (SCATTER_AXIS_SIZE_UB_SLOT + 1) * sizeof(uint64_t) / sizeof(uint32_t);
 constexpr int64_t DB_BUFFER = 1;
 constexpr int64_t GM_ALIGN = 512;
 constexpr int16_t TILING_ARRAY_LEN = 7;
@@ -190,8 +193,29 @@ constexpr bool SCATTER_USE_WORKSPACE = REDU == REDU_ADD &&
                                        (IsSameType<DATA_T, int8_t>::value || IsSameType<DATA_T, uint8_t>::value ||
                                         IsSameType<DATA_T, int16_t>::value);
 
+template <typename IDX_T, typename COMP_T>
+__simt_callee__ __aicore__ inline bool IsScatterIndexValid(IDX_T index, COMP_T indexBound)
+{
+    using CheckT = std::conditional_t<(sizeof(IDX_T) > sizeof(COMP_T)), uint64_t, COMP_T>;
+    // Unsigned comparison also rejects negative indices without narrowing INT64 values.
+    return static_cast<CheckT>(index) < static_cast<CheckT>(indexBound);
+}
+
+template <bool DEFER_ERROR>
+__simt_callee__ __aicore__ inline void ReportScatterIndexError(bool hasIndexError, __ubuf__ uint64_t* tilingUb)
+{
+    if constexpr (DEFER_ERROR) {
+        if (hasIndexError) [[unlikely]] {
+            reinterpret_cast<__ubuf__ uint32_t*>(tilingUb)[SCATTER_INDEX_ERROR_UB_SLOT] |= 1U;
+        }
+    } else {
+        ascendc_assert(!hasIndexError, "index out of bounds\n");
+    }
+}
+
 template <typename COMP_T, uint16_t RANK, bool NEED_UPDATES>
 struct ScatterOffsetParams {
+    __ubuf__ uint64_t* tilingUb;
     COMP_T dataStride[RANK];
     COMP_T indicesStride[RANK];
     COMP_T updatesStride[NEED_UPDATES ? RANK : 1];
@@ -203,6 +227,7 @@ template <typename COMP_T, uint16_t RANK, bool NEED_UPDATES>
 __simt_callee__ __aicore__ inline void LoadScatterStrides(ScatterOffsetParams<COMP_T, RANK, NEED_UPDATES>& params,
                                                           __ubuf__ uint64_t* strides)
 {
+    params.tilingUb = strides;
 #pragma unroll
     for (uint16_t d = 0; d < RANK - 1; ++d) {
         params.dataStride[d] = static_cast<COMP_T>(strides[d]);

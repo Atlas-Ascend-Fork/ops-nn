@@ -51,8 +51,15 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SCALAR_THREAD_NUM) inline void SimtComputeSc
     } else {
         output = y;
     }
+    const COMP_T axisSize = static_cast<COMP_T>(strides[SCATTER_AXIS_SIZE_UB_SLOT]);
+    bool hasIndexError = false;
     for (COMP_T i = blockIdx.x * blockDim.x + threadIdx.x; i < count; i += gridDim.x * blockDim.x) {
-        auto offsets = CalcScatterOffsets<RANK, DIM, false>(i, static_cast<COMP_T>(indices[i]), params);
+        const IDX_T index = indices[i];
+        if (!IsScatterIndexValid(index, axisSize)) [[unlikely]] {
+            hasIndexError = true;
+            continue;
+        }
+        auto offsets = CalcScatterOffsets<RANK, DIM, false>(i, static_cast<COMP_T>(index), params);
         if constexpr (REDU == REDU_MUL) {
             // Multiply follows the tensor path's non-deterministic update semantics.
             output[offsets.output] = MultiplyScalarValue(output[offsets.output], value);
@@ -60,6 +67,7 @@ __simt_vf__ __aicore__ LAUNCH_BOUND(SCALAR_THREAD_NUM) inline void SimtComputeSc
             UpdateScatterValue<REDU>(output + offsets.output, value);
         }
     }
+    ReportScatterIndexError<SCATTER_USE_WORKSPACE<DATA_T, REDU>>(hasIndexError, strides);
 }
 
 } // namespace ScatterElements
