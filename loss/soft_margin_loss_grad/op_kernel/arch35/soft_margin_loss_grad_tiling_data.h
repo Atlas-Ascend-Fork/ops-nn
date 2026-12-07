@@ -49,7 +49,7 @@ struct SoftMarginLossGradTilingData {
     MultiCoreResult multicore;
     int64_t per_buf_bytes; // (ub_per_core/kPhysNodes)&kAlignMask，kAlignBytes 字节对齐
     int64_t cof_is_mean;   // reduction==1(mean) → 1，否则 0
-    int64_t total_num;     // Broadcast output element count; independent of the mean normalizer.
+    int64_t total_num;     // Element count of predict received by the kernel entry.
     float normalization;   // host double reciprocal rounded once to FP32
     int32_t normalization_padding = 0;
     int64_t max_bro_shape[kRank];

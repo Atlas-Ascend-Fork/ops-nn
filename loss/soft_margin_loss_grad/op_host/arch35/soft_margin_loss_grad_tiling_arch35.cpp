@@ -309,6 +309,16 @@ static ge::graphStatus SoftMarginLossGradTiling(gert::TilingContext* context)
         return ge::GRAPH_SUCCESS;
     }
 
+    // Identical high-rank inputs are elementwise and contiguous; flatten only the internal tiling view.
+    if (rank > SMLG_RANK_4 && ins.size() == kMaxInputSlots && ins[0] == ins[1] && ins[1] == ins[2] && total_num > 0) {
+        maxb.assign(1, total_num);
+        nout.assign(1, total_num);
+        for (auto& shape : nin) {
+            shape.assign(1, total_num);
+        }
+        rank = 1;
+    }
+
     int64_t mapped = (rank <= SMLG_RANK_4) ? SMLG_RANK_4 : ((rank <= SMLG_RANK_8) ? SMLG_RANK_8 : SMLG_RANK_MAX);
     ge::graphStatus ret = ge::GRAPH_FAILED;
     if (mapped == SMLG_RANK_4) {
