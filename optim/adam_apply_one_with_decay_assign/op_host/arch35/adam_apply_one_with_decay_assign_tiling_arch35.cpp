@@ -33,16 +33,11 @@ constexpr static uint64_t ADAM_APPLY_ONE_WITH_DECAY_ASSIGN_COMMON_TILING_PRIORIT
 constexpr static int32_t INPUT_NUM = 11;
 constexpr static int32_t OUTPUT_NUM = 3;
 constexpr static int32_t INPUT4_INDEX = 4;
-constexpr static int32_t BETA1_INDEX = 5;
-constexpr static int32_t BETA2_INDEX = 6;
-constexpr static int32_t BETA3_INDEX = 7;
-constexpr static int32_t BETA4_INDEX = 8;
-constexpr static int32_t BETA5_INDEX = 9;
 constexpr static int32_t ADD2_INDEX = 10;
 constexpr const char* K_OP_NAME = "AdamApplyOneWithDecayAssign";
 constexpr const char* kInputNames[] = {"input0", "input1", "input2", "input3", "input4", "mul0_x",
                                        "mul1_x", "mul2_x", "mul3_x", "mul4_x", "add2_y"};
-constexpr const char* kOutputNames[] = {"output0", "output1", "output2"};
+constexpr const char* kOutputNames[] = {"input1", "input2", "input3"};
 
 static ge::graphStatus TilingPrepareForAdamApplyOneWithDecayAssign(gert::TilingParseContext* context)
 {
@@ -153,14 +148,10 @@ ge::graphStatus AdamApplyOneWithDecayAssignTiling::CheckIsScalar(int32_t inputId
 
 ge::graphStatus AdamApplyOneWithDecayAssignTiling::CheckShape()
 {
-    // 参数名沿用算子原型中的公开符号（η/β1/β2/β3/β4/λ/ϵ），与接口文档保持一致。
-    if (CheckIsScalar(INPUT4_INDEX, "η") != ge::GRAPH_SUCCESS ||
-        CheckIsScalar(BETA1_INDEX, "β1") != ge::GRAPH_SUCCESS ||
-        CheckIsScalar(BETA2_INDEX, "β2") != ge::GRAPH_SUCCESS ||
-        CheckIsScalar(BETA3_INDEX, "β3") != ge::GRAPH_SUCCESS ||
-        CheckIsScalar(BETA4_INDEX, "β4") != ge::GRAPH_SUCCESS || CheckIsScalar(BETA5_INDEX, "λ") != ge::GRAPH_SUCCESS ||
-        CheckIsScalar(ADD2_INDEX, "ϵ") != ge::GRAPH_SUCCESS) {
-        return ge::GRAPH_FAILED;
+    for (int32_t inputIdx = INPUT4_INDEX; inputIdx <= ADD2_INDEX; ++inputIdx) {
+        if (CheckIsScalar(inputIdx, kInputNames[inputIdx]) != ge::GRAPH_SUCCESS) {
+            return ge::GRAPH_FAILED;
+        }
     }
     return ge::GRAPH_SUCCESS;
 }

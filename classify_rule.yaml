@@ -1883,7 +1883,6 @@ HPTG3@ops-nn:
         - ops/ops-nn/optim/adam_apply_one_with_decay_assign/op_host/config/ascend950/
         - ops/ops-nn/optim/adam_apply_one_with_decay_assign/op_host/adam_apply_one_with_decay_assign_def.cpp
         - ops/ops-nn/optim/adam_apply_one_with_decay_assign/op_kernel/arch35/
-        - ops/ops-nn/optim/adam_apply_one_with_decay_assign/op_kernel/adam_apply_one_with_decay_assign_apt.cpp
         - ops/ops-nn/optim/apply_adagrad_d/op_graph/apply_adagrad_d_proto.h
         - ops/ops-nn/optim/apply_adagrad_d/op_host/arch35/
         - ops/ops-nn/optim/apply_adagrad_d/op_host/config/ascend950/

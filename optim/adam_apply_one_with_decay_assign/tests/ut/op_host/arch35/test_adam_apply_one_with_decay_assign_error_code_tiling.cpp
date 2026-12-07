@@ -222,21 +222,21 @@ TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, null_tiling_context_repor
     EXPECT_NE(ErrorValue(error, "reason").find("TilingContext is nullptr"), std::string::npos);
 }
 
-// β1 非标量：CheckIsScalar 首报 EZ0009，CheckShape 仅透传返回值（原为裸 OP_LOGE "Shape check failed." 叠加内部码）。
-TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, beta1_not_scalar_reports_ez0009_once)
+// mul0_x（beta1）非标量：CheckIsScalar 首报 EZ0009，CheckShape 仅透传返回值。
+TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, mul0_x_not_scalar_reports_ez0009_once)
 {
     RunCaseOptions options;
-    options.nonScalarIdx = 5; // β1
+    options.nonScalarIdx = 5; // mul0_x
     ScopedErrorContext errorContext;
     EXPECT_EQ(RunTilingCase(options), ge::GRAPH_FAILED);
     const auto error = CaptureError();
 
     ExpectSingleFormalError(error, "EZ0009");
     EXPECT_EQ(error.keys.size(), 4U);
-    EXPECT_EQ(ErrorValue(error, "param_name"), "β1");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "mul0_x");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
     EXPECT_EQ(ErrorValue(error, "incorrect_shape"), "[16, 8, 375]");
-    EXPECT_EQ(ErrorValue(error, "reason"), "β1 must be a scalar.");
+    EXPECT_EQ(ErrorValue(error, "reason"), "mul0_x must be a scalar.");
 }
 
 // 必选输入 add2_y 缺失（节点仅挂接 10 个输入）：GetShapeAttrsInfo 输入循环首报 EZ0004
@@ -254,7 +254,7 @@ TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, missing_last_input_report
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
 }
 
-// 输出 output2 缺失（节点仅挂接 2 个输出）：GetShapeAttrsInfo 输出循环首报 EZ0004
+// 输出槽位 2 的注册参数 input3 缺失（节点仅挂接 2 个输出）：GetShapeAttrsInfo 输出循环首报 EZ0004
 TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, missing_output_reports_ez0004_once)
 {
     RunCaseOptions options;
@@ -265,7 +265,7 @@ TEST_F(AdamApplyOneWithDecayAssignTilingErrorCodeTest, missing_output_reports_ez
 
     ExpectSingleFormalError(error, "EZ0004");
     EXPECT_EQ(error.keys.size(), 2U);
-    EXPECT_EQ(ErrorValue(error, "param_name"), "output2");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "input3");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
 }
 

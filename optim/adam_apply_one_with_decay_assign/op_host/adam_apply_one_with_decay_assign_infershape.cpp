@@ -12,65 +12,83 @@
  * \file adam_apply_one_with_decay_assign_infershape.cpp
  * \brief
  */
+#include <vector>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "error_util.h"
 #include "infershape_broadcast_util.h"
+#include "util/shape_util.h"
 
 using namespace Ops::Base;
 using namespace ge;
 namespace ops {
-constexpr size_t INPUT0_IDX = 0;
-constexpr size_t INPUT1_IDX = 1;
-constexpr size_t INPUT2_IDX = 2;
-constexpr size_t INPUT3_IDX = 3;
-constexpr size_t OUTPUT0_IDX = 0;
-constexpr size_t OUTPUT1_IDX = 1;
-constexpr size_t OUTPUT2_IDX = 2;
+constexpr size_t TENSOR_INPUT_NUM = 4;
+constexpr size_t OUTPUT_NUM = 3;
 constexpr const char* kInputNames[] = {"input0", "input1", "input2", "input3"};
-constexpr const char* kOutputNames[] = {"output0", "output1", "output2"};
+constexpr const char* kOutputNames[] = {"input1", "input2", "input3"};
 
 static ge::graphStatus InferShape4AdamApplyOneWithDecayAssign(gert::InferShapeContext* context)
 {
-    auto input0_shape = context->GetInputShape(INPUT0_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input0_shape, kInputNames[INPUT0_IDX]);
-    auto input1_shape = context->GetInputShape(INPUT1_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input1_shape, kInputNames[INPUT1_IDX]);
-    auto input2_shape = context->GetInputShape(INPUT2_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input2_shape, kInputNames[INPUT2_IDX]);
-    auto input3_shape = context->GetInputShape(INPUT3_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, input3_shape, kInputNames[INPUT3_IDX]);
-    auto output0_shape = context->GetOutputShape(OUTPUT0_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output0_shape, kOutputNames[OUTPUT0_IDX]);
-    auto output1_shape = context->GetOutputShape(OUTPUT1_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output1_shape, kOutputNames[OUTPUT1_IDX]);
-    auto output2_shape = context->GetOutputShape(OUTPUT2_IDX);
-    OP_CHECK_NULL_WITH_INVALID_INPUT(context, output2_shape, kOutputNames[OUTPUT2_IDX]);
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    std::vector<const gert::Shape*> inputs(TENSOR_INPUT_NUM);
+    for (size_t idx = 0; idx < TENSOR_INPUT_NUM; ++idx) {
+        inputs[idx] = context->GetInputShape(idx);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(context, inputs[idx], kInputNames[idx]);
+    }
 
-    // 广播失败属于用户可构造的多参数 shape 关系错误：按 EZ0010 首报，携带双方实际 shape 与关系约束。
-    OP_CHECK_IF(
-        !BroadcastShape(input0_shape, input1_shape, output0_shape),
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input0 and input1",
-                                               (ToString(*input0_shape) + " and " + ToString(*input1_shape)).c_str(),
-                                               "The shapes of input0 and input1 should be broadcastable"),
-        return ge::GRAPH_FAILED);
+    gert::Shape broadcastShape;
+    OP_CHECK_IF(!BroadcastShape(inputs[0], inputs[1], &broadcastShape),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input0 and input1",
+                                                       (ToString(*inputs[0]) + " and " + ToString(*inputs[1])).c_str(),
+                                                       "The shapes of input0 and input1 should be broadcastable"),
+                return ge::GRAPH_FAILED);
+    for (size_t idx = 2; idx < TENSOR_INPUT_NUM; ++idx) {
+        gert::Shape tmpShape;
+        OP_CHECK_IF(!BroadcastShape(&broadcastShape, inputs[idx], &tmpShape),
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), kInputNames[idx],
+                        (ToString(*inputs[idx]) + " and " + ToString(broadcastShape)).c_str(),
+                        "The shape of this input should be broadcastable with previous inputs"),
+                    return ge::GRAPH_FAILED);
+        broadcastShape = tmpShape;
+    }
 
-    OP_CHECK_IF(
-        !BroadcastShape(input0_shape, input2_shape, output1_shape),
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input0 and input2",
-                                               (ToString(*input0_shape) + " and " + ToString(*input2_shape)).c_str(),
-                                               "The shapes of input0 and input2 should be broadcastable"),
-        return ge::GRAPH_FAILED);
+    // input1/input2/input3 are in-place outputs. Their storage must cover the common compute domain.
+    for (size_t state = 1; state < TENSOR_INPUT_NUM; ++state) {
+        if (Ops::Base::IsUnknownRank(broadcastShape) || Ops::Base::IsUnknownRank(*inputs[state]) ||
+            Ops::Base::IsUnknownShape(broadcastShape) || Ops::Base::IsUnknownShape(*inputs[state])) {
+            continue;
+        }
+        OP_CHECK_IF(*inputs[state] != broadcastShape,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), kInputNames[state],
+                        (ToString(*inputs[state]) + " and " + ToString(broadcastShape)).c_str(),
+                        "The shape of this in-place input must equal the common broadcast shape"),
+                    return ge::GRAPH_FAILED);
+    }
 
-    OP_CHECK_IF(
-        !BroadcastShape(input2_shape, input3_shape, output2_shape),
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input2 and input3",
-                                               (ToString(*input2_shape) + " and " + ToString(*input3_shape)).c_str(),
-                                               "The shapes of input2 and input3 should be broadcastable"),
-        return ge::GRAPH_FAILED);
-
+    for (size_t idx = 0; idx < OUTPUT_NUM; ++idx) {
+        auto outputShape = context->GetOutputShape(idx);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(context, outputShape, kOutputNames[idx]);
+        *outputShape = broadcastShape;
+    }
     return GRAPH_SUCCESS;
 }
 
-IMPL_OP_INFERSHAPE(AdamApplyOneWithDecayAssign).InferShape(InferShape4AdamApplyOneWithDecayAssign);
+static ge::graphStatus InferDataType4AdamApplyOneWithDecayAssign(gert::InferDataTypeContext* context)
+{
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    for (size_t idx = 0; idx < OUTPUT_NUM; ++idx) {
+        context->SetOutputDataType(idx, context->GetInputDataType(idx + 1));
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+IMPL_OP_INFERSHAPE(AdamApplyOneWithDecayAssign)
+    .InferShape(InferShape4AdamApplyOneWithDecayAssign)
+    .InferDataType(InferDataType4AdamApplyOneWithDecayAssign);
 } // namespace ops

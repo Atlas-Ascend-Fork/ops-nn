@@ -128,7 +128,7 @@ ge::graphStatus RunInferShapeCase(const std::vector<int64_t>& input1Dims, size_t
     auto input0 = MakeShape({16, 8, 375});
     auto input1 = MakeShape(input1Dims);
     auto input2 = MakeShape({16, 8, 375});
-    gert::StorageShape input3 = {{1}, {1}};
+    auto input3 = MakeShape({16, 8, 375});
     gert::StorageShape outShape = {{}, {}};
     std::vector<gert::StorageShape*> outputShapes(outputNum, &outShape);
     std::vector<uint32_t> outputInstanceNum(outputNum, 1);
@@ -180,7 +180,7 @@ TEST_F(AdamApplyOneWithDecayAssignInferShapeErrorCodeTest, broadcast_failure_rep
     EXPECT_EQ(formalCount, 1U);
 }
 
-// 输出缺失（节点仅挂接 2 个输出，output2 缺失）：EZ0004 携带输出参数名。
+// 输出缺失（节点仅挂接 2 个输出，输出槽位 2 的 input3 缺失）：EZ0004 携带注册输出参数名。
 TEST_F(AdamApplyOneWithDecayAssignInferShapeErrorCodeTest, missing_output_reports_ez0004_once)
 {
     ScopedErrorContext errorContext;
@@ -189,7 +189,7 @@ TEST_F(AdamApplyOneWithDecayAssignInferShapeErrorCodeTest, missing_output_report
 
     ExpectSingleFormalError(error, "EZ0004");
     EXPECT_EQ(error.keys.size(), 2U);
-    EXPECT_EQ(ErrorValue(error, "param_name"), "output2");
+    EXPECT_EQ(ErrorValue(error, "param_name"), "input3");
     EXPECT_EQ(ErrorValue(error, "op_name"), kOpName);
 }
 

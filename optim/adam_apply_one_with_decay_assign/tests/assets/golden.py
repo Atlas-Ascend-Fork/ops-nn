@@ -45,11 +45,9 @@ the updated m, slot 2 the updated var — exactly the v_new / m_new / var_new
 triple of the non-assign sibling, written back over the inputs of the same name.
 Return order here follows those output slots.
 
-Note the proto header's inline formula parenthesizes output2 as
-``output1 / sqrt(output0) + add2_y + input3 * mul4_x``; README.md and the kernel
-DAG both agree on ``(output1 / (sqrt(output0) + add2_y) + input3 * mul4_x)``,
-the epsilon-in-denominator Adam form implemented here. The proto comment is a
-typo, not a second semantic.
+The proto header, README.md, kernel DAG, and this golden all use
+``output1 / (sqrt(output0) + add2_y)``: epsilon is added to the square root
+before the division.
 
 Registered names:
   - "adam_apply_one_with_decay_assign" / "AdamApplyOneWithDecayAssign"

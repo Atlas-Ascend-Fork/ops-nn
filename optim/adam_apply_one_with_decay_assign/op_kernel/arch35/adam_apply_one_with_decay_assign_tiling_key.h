@@ -13,8 +13,8 @@
  * \brief adam_apply_one_with_decay_assign_tiling_key head file
  */
 
-#ifndef ADAM_APPLY_ONE_WICH_DECAY_ASSIGN_STRUCT_H
-#define ADAM_APPLY_ONE_WICH_DECAY_ASSIGN_STRUCT_H
+#ifndef ADAM_APPLY_ONE_WITH_DECAY_ASSIGN_STRUCT_H
+#define ADAM_APPLY_ONE_WITH_DECAY_ASSIGN_STRUCT_H
 
 #include "atvoss/broadcast/broadcast_base_struct.h"
 
@@ -24,4 +24,4 @@ ASCENDC_TPL_ARGS_DECL(AdamApplyOneWithDecayAssign, BRC_TEMP_SCH_MODE_KEY_DECL(sc
 
 ASCENDC_TPL_SEL(ASCENDC_TPL_ARGS_SEL(BRC_TEMP_SCH_MODE_KEY_SEL(schMode)));
 
-#endif // ADAM_APPLY_ONE_WICH_DECAY_ASSIGN_STRUCT_H
+#endif // ADAM_APPLY_ONE_WITH_DECAY_ASSIGN_STRUCT_H
