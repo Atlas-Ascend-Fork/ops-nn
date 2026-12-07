@@ -6,7 +6,7 @@
 
 This fusion replaces the Conv3DBackpropInput operator that matches the graph fusion pattern with the Conv3DBackpropInputV2 operator. During the process, it inserts Transpose operators for the filter (DHWCN to NCDHW) and out\_backprop (NDHWC to NCDHW) that satisfy the constraints, so that Conv3DBackpropInputV2 computes in NCDHW format. It inserts a Transpose on the operator output side (NCDHW back to the original format) to keep the graph semantics unchanged. The conversion to NCDHW format hits the optimized path for NCDHW input, improving performance in this use case.
 
-As shown in the figure below for the before and after of fusion:
+Before and after fusion:
 
 ![](../../../docs/en/figures/conv3d_backprop_input_to_v2_fusion_pass.png)
 

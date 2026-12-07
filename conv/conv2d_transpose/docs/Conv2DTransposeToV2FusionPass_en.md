@@ -6,7 +6,7 @@
 
 This fusion converts the Conv2DTranspose operator that matches the graph fusion pattern into a Conv3DTranspose operator. During the process, Unsqueeze operators are added to the input filter and x to ensure that the input dimension of Conv3DTranspose is 5D. A Squeeze operator is added to the output of Conv3DTranspose to ensure that the final output is 4D, which matches the output dimension of Conv2DTranspose.
 
-As shown in the figure below for the before and after of fusion:
+Before and after fusion:
 
 ![](../../../docs/en/figures/conv2d_transpose_to_v2_fusion_pass.png)
 

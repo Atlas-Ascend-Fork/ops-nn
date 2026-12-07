@@ -6,7 +6,7 @@
 
 This fusion changes the Conv3DBackpropFilter operator that matches the graph fusion pattern to the Conv3DBackpropFilterV2 operator. During the process, a Transpose operator is added to the output that satisfies the constraint condition.
 
-As shown in the figure below for the before and after of fusion:
+Before and after fusion:
 
 ![](../../../docs/en/figures/conv3d_backprop_filter_to_v2_fusion_pass.png)
 

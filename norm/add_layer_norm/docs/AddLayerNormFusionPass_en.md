@@ -5,7 +5,7 @@
 ## Fusion Pattern
 
 - Scenario 1: basic scenario. Fuses Add + Cast\( optional \)+ LayerNorm/LayerNormV3/LayerNormV4 into the AddLayerNorm operator.
-  ![add_layer_norm_fusion_pass_1](../../../docs/en/figures/add_layer_norm_fusion_pass_1.png) =
+  ![add_layer_norm_fusion_pass_1](../../../docs/en/figures/add_layer_norm_fusion_pass_1.png)
 
   ![add_layer_norm_fusion_pass_2](../../../docs/en/figures/add_layer_norm_fusion_pass_2.png)
 
