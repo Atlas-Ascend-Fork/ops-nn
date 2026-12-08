@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.quant.dynamic_quant_update_scatter.op_host.CMakeLists.txt ")
 
 set(SUPPORT_COMPUTE_UNIT "ascend910_93" "ascend910b" "kirinx90" "kirin9030" "ascend950")
 set(SUPPORT_TILING_DIR "arch22" "arch22" "arch22" "arch22" "arch35")

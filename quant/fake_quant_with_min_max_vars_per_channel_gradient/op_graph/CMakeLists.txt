@@ -8,5 +8,4 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.quant.fake_quant_with_min_max_vars_per_channel_gradient.graph_plugin.CMakeLists.txt ")
 add_graph_plugin_sources()

@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 #----------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.quant.dynamic_block_hi_f4_quant.CMakeLists.txt ")
 file(GLOB CURRENT_DIRS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/*)
 message(STATUS "=== Debug: CURRENT_DIRS =${CURRENT_DIRS} ")
 foreach(SUB_DIR ${CURRENT_DIRS})

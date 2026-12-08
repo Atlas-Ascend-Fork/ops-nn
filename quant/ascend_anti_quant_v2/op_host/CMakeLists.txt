@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start quant.ascend_anti_quant_v2.op_host.CMakeLists.txt ")
 
 # 设置算子定义时支持的芯片类型
 set(SUPPORT_COMPUTE_UNIT "dav_3510" "dav_9201" "dav_9202")

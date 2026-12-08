@@ -113,7 +113,6 @@ def merge_op_proto(
     op_defs = []
     ops = set()
     for proto_path in protos_path:
-        print(f"proto_path: {proto_path}")
         if allowed is not None or active:
             for op_name, op_def in active_protos(proto_path, compiler, flags, inputs):
                 if op_name not in ops and (allowed is None or op_name in allowed):

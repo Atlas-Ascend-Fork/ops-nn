@@ -8,7 +8,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------------------------------------
 
-message(STATUS "=== Debug: start ops.quant.fake_quant_with_min_max_vars_per_channel.op_host.CMakeLists.txt ")
 
 # 设置算子定义时支持的芯片类型
 set(SUPPORT_COMPUTE_UNIT "dav_3510")

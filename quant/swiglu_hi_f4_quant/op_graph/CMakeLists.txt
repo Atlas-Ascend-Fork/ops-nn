@@ -26,5 +26,4 @@ if(SWIGLU_HI_F4_QUANT_CANN_VERSION AND
     return()
 endif()
 
-message(STATUS "=== Debug: start ops.quant.swiglu_hi_f4_quant.op_graph.CMakeLists.txt ")
 add_graph_plugin_sources()
