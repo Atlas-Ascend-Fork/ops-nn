@@ -22,7 +22,12 @@ raw ``sigmoid_focal_loss_grad`` name is registered because this operator is
 tested through Kernel direct-call and GEIR paths only. GEIR reuses the Kernel
 spec. The Torch small-operator composition is also registered as the
 third-party reference, with the L0 cross-check standard.
+
+Native inputs accumulate in FP32 and round back to pred's dtype. In TTK
+Promote mode, FP64 inputs and unrounded reference outputs retain their precision.
 """
+
+import struct
 
 import torch
 
@@ -36,8 +41,9 @@ _L0 = {
     "float32": {"standard": "cross_check", "level": "L0"},
 }
 
-# TBE Constant.CONST_FP_MIN (the minimum normal float32 value).
-CONST_FP_MIN = 1.17549435e-38
+# Exact minimum normal FP32 value, also when the reference computes in FP64.
+CONST_FP_MIN = 2.0**-126
+_CHUNK_ELEMENTS = 1 << 20
 
 
 def _to_torch(x, name, float_only=True):
@@ -68,6 +74,8 @@ def _compute(
     alpha=0.25,
     gamma=2.0,
     reduction="mean",
+    *,
+    promoted=False,
 ):
     """Compute SigmoidFocalLossGrad using the frozen TBE operation order."""
     pred_t = _to_torch(pred, "pred", float_only=True)
@@ -93,12 +101,53 @@ def _compute(
 
     orig_dtype_str = _orig_dtype_str(pred_t)
 
-    # The operation sequence below mirrors sigmoid_focal_loss_grad_compute.
-    pred_f = pred_t.to(torch.float32)
-    target_f = target_t.to(torch.float32)
-    dout_f = dout_t.to(torch.float32)
-    if has_weight:
-        weight_f = weight_t.to(torch.float32)
+    # IR float attributes are rounded before the operator receives them.
+    alpha = struct.unpack("f", struct.pack("f", alpha))[0]
+    gamma = struct.unpack("f", struct.pack("f", gamma))[0]
+
+    # Native FP16 inputs accumulate in FP32. Preserve TTK's promoted FP64
+    # inputs so cross_check has a reference independent of FP32 rounding.
+    tensors = (pred_t, dout_t, weight_t) if has_weight else (pred_t, dout_t)
+    compute_dtype = (
+        torch.float64
+        if promoted and any(t.dtype == torch.float64 for t in tensors)
+        else torch.float32
+    )
+    output_dtype = (
+        compute_dtype
+        if promoted
+        else (torch.float16 if orig_dtype_str == "float16" else torch.float32)
+    )
+    output = torch.empty(pred_t.shape, dtype=output_dtype, device=pred_t.device)
+    pred_flat = pred_t.reshape(-1)
+    target_flat = target_t.reshape(-1)
+    dout_flat = dout_t.reshape(-1)
+    weight_flat = weight_t.reshape(-1) if has_weight else None
+    output_flat = output.reshape(-1)
+    element_count = pred_t.numel()
+    coefficient = 1.0 / element_count if element_count else 0.0
+    # Keep temporary storage bounded for the original multi-million-element
+    # cases. Every chunk uses the full tensor's mean coefficient.
+    for start in range(0, element_count, _CHUNK_ELEMENTS):
+        end = min(start + _CHUNK_ELEMENTS, element_count)
+        pred_f = pred_flat[start:end].to(compute_dtype)
+        target_f = target_flat[start:end].to(compute_dtype)
+        dout_f = (dout_flat if dout_t.dim() == 0 else dout_flat[start:end]).to(
+            compute_dtype
+        )
+        weight_f = weight_flat[start:end].to(compute_dtype) if has_weight else None
+        output_flat[start:end].copy_(
+            _compute_chunk(
+                pred_f, target_f, dout_f, weight_f, alpha, gamma, reduction, coefficient
+            )
+        )
+    return output
+
+
+def _compute_chunk(
+    pred_f, target_f, dout_f, weight_f, alpha, gamma, reduction, coefficient
+):
+    """Evaluate the unchanged elementwise operation sequence for one chunk."""
 
     probs = torch.sigmoid(pred_f)
     probs_nadd = torch.sub(1.0, probs)
@@ -134,22 +183,14 @@ def _compute(
     grad_back = torch.mul(dneg, target_f)
     result = torch.add(grad_front, grad_back)
 
-    if has_weight:
+    if weight_f is not None:
         result = torch.mul(result, weight_f)
 
     result = torch.mul(result, dout_f)
 
     if reduction == "mean":
-        element_count = 1.0
-        for dim in pred_f.shape:
-            element_count *= dim
-        coefficient = 1.0 / element_count if element_count != 0.0 else 0.0
         result = torch.mul(result, coefficient)
-
-    output_dtype = torch.float16 if orig_dtype_str == "float16" else torch.float32
-    output = result.to(output_dtype)
-
-    return output
+    return result
 
 
 def sigmoid_focal_loss_grad_golden(
@@ -162,10 +203,18 @@ def sigmoid_focal_loss_grad_golden(
     reduction="mean",
     **kwargs,
 ):
-    """Return the Kernel/GEIR Golden in the same carrier type as ``pred``."""
-    del kwargs
+    """Return native output values or the unrounded TTK Promote reference."""
     is_torch = isinstance(pred, torch.Tensor)
-    output = _compute(pred, target, dout, weight, alpha, gamma, reduction)
+    output = _compute(
+        pred,
+        target,
+        dout,
+        weight,
+        alpha,
+        gamma,
+        reduction,
+        promoted=kwargs.get("golden_mode") == "Promote",
+    )
     if is_torch:
         return [output]
 

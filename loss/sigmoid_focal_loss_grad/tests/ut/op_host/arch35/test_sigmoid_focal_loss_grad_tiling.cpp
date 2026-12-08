@@ -129,7 +129,7 @@ OracleResult ComputeOracle(const CaseSpec& c)
     result.td.weightDtype = c.hasWeight && c.weightDtype == ge::DT_FLOAT ? 1 : 0;
     result.td.alpha = c.alpha;
     result.td.gamma = c.gamma;
-    result.td.reduceMeanCoef = c.reduction == "mean" ? 1.0F / static_cast<float>(dim0) : 1.0F;
+    result.td.reduceMeanCoef = c.reduction == "mean" ? static_cast<float>(1.0 / static_cast<double>(dim0)) : 1.0F;
     result.blockDim = static_cast<uint32_t>(blockNum);
     result.tilingKey = ChooseTilingKey(c);
     return result;
@@ -327,6 +327,20 @@ TEST_F(SigmoidFocalLossGradTilingTest, MultiCoreAndUbTailMatchOracle)
     EXPECT_GT(actual_.blockNum, 1);
     EXPECT_GT(actual_.ubLoopOfFormerBlock, 1);
     EXPECT_NE(actual_.ubTailOfTailBlock, actual_.ubFormer);
+}
+
+TEST_F(SigmoidFocalLossGradTilingTest, MeanCoefficientPreservesLargeElementCount)
+{
+    CaseSpec c;
+    c.shape = {7025413, 9};
+    Invoke(c);
+    ASSERT_EQ(status_, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(actual_.reduceMeanCoef, 0x1.0fb5bcp-26F);
+
+    c.shape = {1, 79999638};
+    Invoke(c);
+    ASSERT_EQ(status_, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(actual_.reduceMeanCoef, 0x1.ad7faap-27F);
 }
 
 TEST_F(SigmoidFocalLossGradTilingTest, RejectsUnsupportedDtypes)
