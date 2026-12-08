@@ -272,6 +272,7 @@ aclnnStatus aclnnGather(
 
 - deterministic computation:
   - aclnnGather defaults to a deterministic implementation.
+- The FLOAT8_E8M0 data type does not support non-contiguous tensor scenarios.
 
 ## Example
 
