@@ -425,6 +425,7 @@ void GetUbSize()
 namespace {
 constexpr int64_t CONV_TRANSPOSE_2D_DIM_SIZE = 4;
 constexpr int64_t CONV_TRANSPOSE_3D_DIM_SIZE = 5;
+constexpr int64_t CONV_TRANSPOSE_SPATIAL_DIM_SIZE = 3;
 constexpr int64_t CONV_TRANSPOSE_CI_INDEX = 1;
 constexpr int64_t CONV_TRANSPOSE_D_INDEX = 2;
 constexpr int64_t CONV_TRANSPOSE_H_INDEX = 3;
@@ -472,8 +473,11 @@ bool ShouldUseConvTranspose2DVecFallbackWithL1(const aclTensor* input, const acl
     auto filterCo0 = (weight->GetDataType() == DataType::DT_FLOAT) ? kByteBlock / dtypeBytes : kBlockSize;
     auto kernelElements = weightShape.GetDim(weightShape.GetDimNum() - 2) *
                           weightShape.GetDim(weightShape.GetDimNum() - 1);
-    uint64_t weightL1Size = static_cast<uint64_t>(kernelElements) * filterCo0 * kBlockSize * dtypeBytes;
-    uint64_t biasL1Size = bias == nullptr ? 0 : kBlockSize * ge::GetSizeByDataType(bias->GetDataType());
+    uint64_t weightL1Size = static_cast<uint64_t>(kernelElements) * static_cast<uint64_t>(filterCo0) *
+                            static_cast<uint64_t>(kBlockSize) * static_cast<uint64_t>(dtypeBytes);
+    uint64_t biasL1Size = bias == nullptr ?
+                              0U :
+                              static_cast<uint64_t>(kBlockSize * ge::GetSizeByDataType(bias->GetDataType()));
     return weightL1Size + biasL1Size > l1Size;
 }
 
@@ -488,8 +492,8 @@ bool ShouldUseConvTranspose3DVecFallbackWithL1(const aclTensor* input, const acl
     auto weightShape = weight->GetViewShape();
     auto outputShape = output->GetViewShape();
     if (inputShape.GetDimNum() != CONV_TRANSPOSE_3D_DIM_SIZE || weightShape.GetDimNum() != CONV_TRANSPOSE_3D_DIM_SIZE ||
-        outputShape.GetDimNum() != CONV_TRANSPOSE_3D_DIM_SIZE || stride->Size() != CONV_TRANSPOSE_3D_DIM_SIZE - 2 ||
-        dilation->Size() != CONV_TRANSPOSE_3D_DIM_SIZE - 2) {
+        outputShape.GetDimNum() != CONV_TRANSPOSE_3D_DIM_SIZE || stride->Size() != CONV_TRANSPOSE_SPATIAL_DIM_SIZE ||
+        dilation->Size() != CONV_TRANSPOSE_SPATIAL_DIM_SIZE) {
         return false;
     }
     if (op::GetPrimaryFormat(input->GetStorageFormat()) != Format::FORMAT_NCDHW ||
@@ -539,9 +543,11 @@ bool ShouldUseConvTranspose3DVecFallbackWithL1(const aclTensor* input, const acl
     int64_t aL1D = (l1RealDkCheck - 1 + strideD - 1) / strideD + 1;
     aL1D = std::max(std::min(aL1D, aD), static_cast<int64_t>(1));
 
-    uint64_t aL1Size = static_cast<uint64_t>(hValueMax) * wValue * aL1D * aC0 * dtypeBytes;
-    uint64_t bL1Size = static_cast<uint64_t>(kH) * filterCo0 * kW * filterCi0 * dtypeBytes;
-    uint64_t fillZeroSize = isFp32 ? 0 : kBlockSize * kBlockSize * dtypeBytes;
+    uint64_t aL1Size = static_cast<uint64_t>(hValueMax) * static_cast<uint64_t>(wValue) * static_cast<uint64_t>(aL1D) *
+                       static_cast<uint64_t>(aC0) * static_cast<uint64_t>(dtypeBytes);
+    uint64_t bL1Size = static_cast<uint64_t>(kH) * static_cast<uint64_t>(filterCo0) * static_cast<uint64_t>(kW) *
+                       static_cast<uint64_t>(filterCi0) * static_cast<uint64_t>(dtypeBytes);
+    uint64_t fillZeroSize = isFp32 ? 0U : static_cast<uint64_t>(kBlockSize * kBlockSize * dtypeBytes);
     bool wSizeLimit = std::max(aC, wValue) <= kDimWNormalUp;
     // Cube tiling also needs alignment and auxiliary L1 space, so leave a 25% safety margin.
     constexpr uint64_t kL1MarginNumerator = 3;
@@ -561,15 +567,15 @@ const aclTensor* GetConvTransposeVecFallbackOutputInfo(aclTensor* output, aclOpE
     }
     op::Shape outputShape5d(
         {outputShape.GetDim(0), outputShape.GetDim(1), 1, outputShape.GetDim(2), outputShape.GetDim(3)});
-    auto outputInfo = executor->CreateView(output, outputShape5d, output->GetViewOffset());
+    auto* outputInfo = executor->CreateView(output, outputShape5d, output->GetViewOffset());
     if (outputInfo == nullptr) {
         return nullptr;
     }
-    const_cast<aclTensor*>(outputInfo)->SetStorageShape(outputShape5d);
-    const_cast<aclTensor*>(outputInfo)->SetOriginalShape(outputShape5d);
-    const_cast<aclTensor*>(outputInfo)->SetStorageFormat(Format::FORMAT_NCDHW);
-    const_cast<aclTensor*>(outputInfo)->SetOriginalFormat(Format::FORMAT_NCDHW);
-    const_cast<aclTensor*>(outputInfo)->SetViewFormat(Format::FORMAT_NCDHW);
+    outputInfo->SetStorageShape(outputShape5d);
+    outputInfo->SetOriginalShape(outputShape5d);
+    outputInfo->SetStorageFormat(Format::FORMAT_NCDHW);
+    outputInfo->SetOriginalFormat(Format::FORMAT_NCDHW);
+    outputInfo->SetViewFormat(Format::FORMAT_NCDHW);
     return outputInfo;
 }
 
