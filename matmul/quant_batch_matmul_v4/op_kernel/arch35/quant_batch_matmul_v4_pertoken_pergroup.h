@@ -282,12 +282,10 @@ private:
         uint64_t X1_offset = static_cast<uint64_t>(offset_.offsetA) + static_cast<uint64_t>(kidx) * groupSizeK_ +
                              (static_cast<uint64_t>(subBlockIdx_) * maxAivM_ + static_cast<uint64_t>(ubCalcM_) * midx) *
                                  block_.matmulTilingData_->Ka;
-        uint16_t blockCount = curAivM;
-        uint16_t dstGap = 0;
         // INT8: 1 byte per element, no packing
-        uint16_t blockLen = groupSizeK_ / DATA_BLOCK_LEN;
-        uint16_t srcGap = (block_.matmulTilingData_->Ka - groupSizeK_) / DATA_BLOCK_LEN;
-        DataCopy(X1INT8, x1Global_[X1_offset], {blockCount, blockLen, srcGap, dstGap});
+        DataCopyExtParams copyParams{static_cast<uint16_t>(curAivM), groupSizeK_,
+                                     static_cast<int64_t>(block_.matmulTilingData_->Ka) - groupSizeK_, 0, 0};
+        DataCopyPad(X1INT8, x1Global_[X1_offset], copyParams, {false, 0, 0, 0});
         SetFlag<HardEvent::MTE2_V>(eX1_);
         WaitFlag<HardEvent::MTE2_V>(eX1_);
     }
@@ -389,13 +387,13 @@ private:
         SetFlag<HardEvent::V_MTE2>(eX1Scale_);
         Cast(dequantOut, dequantAccu, RoundMode::CAST_RINT, curAivM * curAivN);
         SetFlag<HardEvent::V_MTE3>(EVENT_ID7);
-        uint64_t stride = DATA_BLOCK / sizeof(yType);
-        DataCopyParams copyParams{uint16_t(curAivM), uint16_t(curAivN / stride), // * sizeof(bfloat16) / 32B
-                                  0, uint16_t((block_.matmulTilingData_->N - curAivN) / stride)};
+        DataCopyExtParams copyParams{
+            static_cast<uint16_t>(curAivM), static_cast<uint32_t>(curAivN * sizeof(yType)), 0,
+            (static_cast<int64_t>(block_.matmulTilingData_->N) - curAivN) * static_cast<int64_t>(sizeof(yType)), 0};
         uint64_t offset = offset_.offsetC;
-        offset += subBlockIdx_ * maxAivM_ * block_.matmulTilingData_->N;
+        offset += static_cast<uint64_t>(subBlockIdx_) * maxAivM_ * block_.matmulTilingData_->N;
         WaitFlag<HardEvent::V_MTE3>(EVENT_ID7);
-        DataCopy(yGlobal_[offset], dequantOut, copyParams);
+        DataCopyPad(yGlobal_[offset], dequantOut, copyParams);
         SetFlag<HardEvent::MTE3_V>(EVENT_ID7);
         return;
     }

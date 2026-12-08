@@ -19,6 +19,7 @@
 #include "arch35/quant_batch_matmul_v3_tiling_util.h"
 #include "quant_batch_matmul_info_factory.h"
 #include "error_util.h"
+#include "matmul/common/op_host/log_format_util.h"
 #include "matmul/common/op_host/matmul_error_report.h"
 #include "matmul/common/op_host/op_tiling/debug_tiling.h"
 #include "platform/platform_infos_def.h"
@@ -271,7 +272,13 @@ uint64_t QuantBatchMatmulV3TilingBase::GetBatchSize(const gert::Shape& shape) co
 
 bool QuantBatchMatmulV3TilingBase::InferOutBatchDim(const gert::Shape& x1Shape, const gert::Shape& x2Shape)
 {
-    inputParams_.batchC = 1U;
+    return InferOutBatchDim(x1Shape, x2Shape, UINT64_MAX);
+}
+
+bool QuantBatchMatmulV3TilingBase::InferOutBatchDim(const gert::Shape& x1Shape, const gert::Shape& x2Shape,
+                                                    uint64_t maxBatch)
+{
+    uint64_t batch = 1;
     auto x1DimNum = x1Shape.GetDimNum();
     auto x2DimNum = x2Shape.GetDimNum();
     auto outDimNum = std::max(x1DimNum, x2DimNum);
@@ -281,11 +288,18 @@ bool QuantBatchMatmulV3TilingBase::InferOutBatchDim(const gert::Shape& x1Shape, 
     for (size_t i = 0; i < outDimNum - LAST_SECOND_DIM_INDEX; i++) {
         auto shortDim = i < validOffset ? 1 : shapeShort.GetDim(i - validOffset);
         auto longDim = shapeLong.GetDim(i);
-        if (shortDim > 1 && longDim > 1 && shortDim != longDim) {
+        if (shortDim <= 0 || longDim <= 0 || (shortDim > 1 && longDim > 1 && shortDim != longDim)) {
             return false;
         }
-        inputParams_.batchC = inputParams_.batchC * static_cast<uint64_t>(std::max(shortDim, longDim));
+        const auto dim = static_cast<uint64_t>(std::max(shortDim, longDim));
+        OP_TILING_CHECK(batch > maxBatch / dim,
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            inputParams_.opName, "x1, x2", Shape2String(x1Shape) + ", " + Shape2String(x2Shape),
+                            "the broadcast batch size must be at most " + std::to_string(maxBatch)),
+                        return false);
+        batch *= dim;
     }
+    inputParams_.batchC = batch;
     return true;
 }
 
@@ -639,12 +653,17 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeInputs()
     if (!AnalyzeGroupInfo(scaleShape, pertokenShape)) {
         return false;
     }
+    const bool useUint32Batch = !isTilingOut_ &&
+                                (compileInfo_.npuArch == NpuArch::DAV_3510 ||
+                                 compileInfo_.npuArch == NpuArch::DAV_9201 ||
+                                 compileInfo_.npuArch == NpuArch::DAV_9202) &&
+                                GetDtypeBytes(inputParams_.aDtype) == GetDtypeBytes(inputParams_.bDtype);
+    OP_TILING_CHECK(!InferOutBatchDim(x1Shape, x2Shape, useUint32Batch ? UINT32_MAX : UINT64_MAX),
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Batch dimension can not be broadcasted."),
+                    return false);
     inputParams_.batchA = GetBatchSize(x1Shape);
     inputParams_.batchB = GetBatchSize(x2Shape);
     AnalyzeBatchInfo(context_->GetInputShape(0)->GetOriginShape(), context_->GetInputShape(1)->GetOriginShape());
-    OP_TILING_CHECK(!InferOutBatchDim(x1Shape, x2Shape),
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Batch dimension can not be broadcasted."),
-                    return false);
     if (!SetQuantMode(scaleShape, pertokenShape)) {
         return false;
     }
@@ -698,15 +717,8 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeInputs()
 
 bool QuantBatchMatmulV3TilingBase::CheckOutputShapeAvailable() const
 {
-    int64_t m = static_cast<int64_t>(inputParams_.mSize);
-    int64_t n = static_cast<int64_t>(inputParams_.nSize);
-    int64_t b = static_cast<int64_t>(inputParams_.batchC);
-    int64_t mul = m * n;
-    if (mul / m != n) {
-        return false;
-    }
-    mul *= b;
-    return mul / b == m * n;
+    return inputParams_.mSize != 0 && inputParams_.batchC != 0 &&
+           inputParams_.nSize <= static_cast<uint64_t>(INT64_MAX) / inputParams_.mSize / inputParams_.batchC;
 }
 
 void QuantBatchMatmulV3TilingBase::AnalyzeBatchInfo(const gert::Shape& oriShapeA, const gert::Shape& oriShapeB)
@@ -1052,6 +1064,26 @@ uint64_t QuantBatchMatmulInfo::GetTotalMatmulApiMSize(uint64_t baseM) const
 uint64_t QuantBatchMatmulInfo::GetTotalBaseMCnt(uint64_t baseM) const
 {
     return ops::CeilDiv(GetTotalMatmulApiMSize(baseM), baseM); // m方向需要的轮数
+}
+
+bool QuantBatchMatmulInfo::CheckInputShapeRange(const gert::Shape& shape, const char* inputName, int64_t maxDim) const
+{
+    int64_t elements = 1;
+    for (size_t i = 0; i < shape.GetDimNum(); ++i) {
+        const int64_t dim = shape.GetDim(i);
+        OP_TILING_CHECK(
+            dim <= 0 || dim > maxDim,
+            OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                opName, Ops::NN::FormatString("%s dimension %zu", inputName, i).c_str(), std::to_string(dim).c_str(),
+                "the dimension must be in [1, " + std::to_string(maxDim) + "]"),
+            return false);
+        OP_TILING_CHECK(elements > INT64_MAX / dim,
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, inputName, Shape2String(shape).c_str(),
+                                                              "the product of shape dimensions must fit in int64"),
+                        return false);
+        elements *= dim;
+    }
+    return true;
 }
 
 void QuantBatchMatmulInfo::Reset()

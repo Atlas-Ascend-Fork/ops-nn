@@ -831,7 +831,7 @@ __aicore__ inline void BlockEpiloguePertile<QBMM_BLOCK_EPILOGUE_PERTILE_FUNC_LOC
 {
     AscendC::DataCopyExtParams copyParams{blkCount, static_cast<uint32_t>(blkLen * sizeof(YType)),
                                           static_cast<uint32_t>(srcStride * sizeof(YType) / AscendC::ONE_BLK_SIZE),
-                                          static_cast<uint32_t>(dstStride * sizeof(YType)), 0};
+                                          static_cast<int64_t>(dstStride) * static_cast<int64_t>(sizeof(YType)), 0};
     AscendC::DataCopyPad<YType>(cGlobal_[yOffset], ubRes, copyParams);
 }
 
