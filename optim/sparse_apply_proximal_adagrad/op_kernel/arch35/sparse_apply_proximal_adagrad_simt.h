@@ -58,6 +58,70 @@ __simt_callee__ inline float ToComputeFloat(bfloat16_t v) { return __bfloat162fl
 __simt_callee__ inline half FloatToHalf(float v) { return __float2half(v); }
 __simt_callee__ inline bfloat16_t FloatToBfloat16(float v) { return __float2bfloat16(v); }
 
+__simt_callee__ inline float SumResidual(float x, float y, float sum)
+{
+    // Explicit SIMT fmaf operations keep the two rounding steps separate.
+    return fabsf(x) >= fabsf(y) ? fmaf(1.0f, fmaf(1.0f, x, -sum), y) : fmaf(1.0f, fmaf(1.0f, y, -sum), x);
+}
+
+__simt_callee__ inline float RootResidual(float accum, float grad, float rootMant, int rootExp)
+{
+    // Recover the low part of sqrt(accum + grad^2) in the root mantissa's units.
+    const float g = ldexpf(grad, -rootExp);
+    const float a = ldexpf(accum, -2 * rootExp);
+    const float square = fmaf(g, g, 0.0f);
+    const float sum = fmaf(1.0f, square, a);
+    const float low = SumResidual(square, a, sum) + fmaf(g, g, -square);
+    return (fmaf(-rootMant, rootMant, sum) + low) / (2.0f * rootMant);
+}
+
+__simt_callee__ inline float ScaledProximalUpdate(float var, float accum, float grad, float lr, float l1, float l2,
+                                                  float root)
+{
+    int lrExp, rootExp, varExp, gradExp, l2Exp;
+    const float lrMant = frexpf(lr, &lrExp);
+    const float rootMant = frexpf(root, &rootExp);
+    frexpf(var, &varExp);
+    frexpf(grad, &gradExp);
+    frexpf(l2, &l2Exp);
+    const int rateExp = lrExp - rootExp;
+    const int stepExp = gradExp + rateExp;
+    const int proxExp = grad != 0.0f && (var == 0.0f || stepExp > varExp) ? stepExp : varExp;
+    const float scaledProx = fmaf(-lrMant, ldexpf(grad, rateExp - proxExp), ldexpf(var, -proxExp) * rootMant);
+
+    // Combine the gradient and signed threshold before multiplying by their common rate.
+    const float signedL1 = copysignf(l1, scaledProx);
+    const float adjustedGrad = fmaf(1.0f, grad, signedL1);
+    const float gradLow = SumResidual(grad, signedL1, adjustedGrad);
+    int adjustedExp;
+    frexpf(adjustedGrad, &adjustedExp);
+    const int termExp = adjustedExp + rateExp;
+    const int numExp = adjustedGrad != 0.0f && (var == 0.0f || termExp > varExp) ? termExp : varExp;
+    const float v = ldexpf(var, -numExp);
+    const float g = ldexpf(adjustedGrad, rateExp - numExp);
+    const float rootLow = RootResidual(accum, grad, rootMant, rootExp);
+    const float varTerm = fmaf(v, rootMant, 0.0f);
+    const float gradTerm = fmaf(g, lrMant, 0.0f);
+    const float num = fmaf(1.0f, varTerm, -gradTerm);
+    float numLow = SumResidual(varTerm, -gradTerm, num) + fmaf(v, rootMant, -varTerm) - fmaf(g, lrMant, -gradTerm);
+    numLow += v * rootLow - ldexpf(gradLow, rateExp - numExp) * lrMant;
+
+    // The remainder distinguishes rounding to the largest finite float from genuine overflow.
+    const int regExp = l2Exp + rateExp;
+    const int denExp = l2 != 0.0f && regExp > 0 ? regExp : 0;
+    const float rootTerm = ldexpf(rootMant, -denExp);
+    const float reg = ldexpf(l2, rateExp - denExp);
+    const float regTerm = fmaf(reg, lrMant, 0.0f);
+    const float den = fmaf(1.0f, rootTerm, regTerm);
+    const float denLow = SumResidual(rootTerm, regTerm, den) + fmaf(reg, lrMant, -regTerm) + ldexpf(rootLow, -denExp);
+    float result = num / den;
+    result += (fmaf(-result, den, num) + (numLow - result * denLow)) / den;
+    if (l1 > 0.0f) {
+        result = copysignf(fmaxf(copysignf(1.0f, scaledProx) * result, 0.0f), scaledProx);
+    }
+    return ldexpf(result, numExp - denExp);
+}
+
 } // namespace detail
 
 template <typename T, typename IndexT>
@@ -103,7 +167,8 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
         }
 
         float fNewAccum = fAccum + fGrad * fGrad;
-        float fLr1 = fLr / sqrtf(fNewAccum);
+        const float fRoot = sqrtf(fNewAccum);
+        float fLr1 = fLr / fRoot;
         float fProxVar = fVar - fGrad * fLr1;
         float fLr2 = 1.0f / (1.0f + fL2 * fLr1);
 
@@ -119,6 +184,12 @@ __simt_vf__ __aicore__ __launch_bounds__(THREAD_NUM) inline void SparseApplyProx
         }
 
         if constexpr (std::is_same_v<T, float>) {
+            // A non-finite intermediate can precede a finite proximal update.
+            if ((!isfinite(fLr1) || !isfinite(fProxVar) || fLr2 == 0.0f) && fAccum > 0.0f && fRoot > 0.0f &&
+                isfinite(fRoot) && isfinite(fVar) && fLr > 0.0f && isfinite(fLr) && fL1 >= 0.0f && isfinite(fL1) &&
+                fL2 >= 0.0f && isfinite(fL2)) {
+                fNewVar = detail::ScaledProximalUpdate(fVar, fAccum, fGrad, fLr, fL1, fL2, fRoot);
+            }
             accum[rowOffset] = fNewAccum;
             var[rowOffset] = fNewVar;
         } else if constexpr (std::is_same_v<T, half>) {
