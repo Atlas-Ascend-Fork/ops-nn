@@ -177,7 +177,7 @@ private:
         WaitFlag<HardEvent::MTE2_V>(evMte2ToV_);
         const uint64_t totalTiles = nCnt * tileCnt;
         const bool singleRepeat = (alignedHW_ / K0 == 1U);
-        bool foldCout = singleRepeat && (totalTiles > 1U);
+        bool foldCout = singleRepeat && (totalTiles > 1U) && (tileCnt == tilesPerSlot_);
         if (foldCout) {
             TransTile(nd, nz, totalTiles); // 整批 n×c1 连续，一次/分块转置
         } else {
@@ -283,7 +283,7 @@ private:
 
         uint64_t srcList[WEIGHT_5HD_ADDR_LIST_SIZE];
         uint64_t dstList[WEIGHT_5HD_ADDR_LIST_SIZE];
-        const uint64_t c1Pairs = tileCnt / 2; // 2 = fp32 单次 trans 打包相邻 2 个 c1（k0=8，2×8=16 通道）
+        const uint64_t c1Pairs = CeilDiv(tileCnt, 2); // 2 = fp32 单次 trans 打包相邻 2 个 c1（k0=8，2×8=16 通道）
         if (singleRepeat && (c1Pairs > 1U)) {
             const uint16_t srcFoldStride = static_cast<uint16_t>(WEIGHT_5HD_ADDR_LIST_SIZE * alignedHW_ *
                                                                  sizeof(Weight5HDT) / C0_SIZE);
