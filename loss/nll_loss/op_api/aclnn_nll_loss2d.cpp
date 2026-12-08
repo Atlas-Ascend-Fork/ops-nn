@@ -9,7 +9,6 @@
  */
 
 #include "aclnn_nll_loss2d.h"
-#include "loss/nll_loss_common/op_api/target_value_range.h"
 #include "aclnn_kernels/transpose.h"
 #include "aclnn_kernels/transdata.h"
 #include "aclnn_kernels/reshape.h"
@@ -249,9 +248,6 @@ aclnnStatus aclnnNLLLoss2dGetWorkspaceSize(const aclTensor* self, const aclTenso
     // 固定写法，创建OpExecutor
     auto uniqueExecutor = CREATE_EXECUTOR();
     CHECK_RET(uniqueExecutor.get() != nullptr, ACLNN_ERR_INNER_CREATE_EXECUTOR);
-    // 本算子在一段做 target 值域校验（D2H 回读 device 数据）。executor 缓存命中会整体跳过一段，
-    // 导致"同签名先合法后越界"的调用绕过校验，必须禁用。
-    uniqueExecutor->AbandonCache();
 
     // 固定写法，参数检查
     auto ret = CheckParams(self, target, weight, reduction, ignoreIndex, out, totalWeightOut);
