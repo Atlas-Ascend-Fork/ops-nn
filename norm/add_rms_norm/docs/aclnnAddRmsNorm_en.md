@@ -141,7 +141,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>rstdOut (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the reciprocal of the standard deviation after normalization. Corresponds to the reciprocal of `Rms(x)` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>The number of dimensions remains consistent with `x1`. The dimensions that do not need norm remain consistent with the corresponding dimensions of `x1`, and the dimensions that need norm (the last few dimensions with the same number of dimensions as `gamma`) are all 1. Example of the relationship among rstdOut shape, x1 shape, and gamma shape: if x1 shape is (2, 3, 4, 8) and gamma shape is (8), rstdOut shape is (2, 3, 4, 1); if x1 shape is (2, 3, 4, 8) and gamma shape is (4, 8), rstdOut shape is (2, 3, 1, 1).</li><li>When nullptr is passed in, the final output of this parameter is invalid.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The number of dimensions remains consistent with `x1`. The dimensions that do not need norm remain consistent with the corresponding dimensions of `x1`, and the dimensions that need norm (the last few dimensions with the same number of dimensions as `gamma`) are all 1. Example of the relationship among rstdOut shape, x1 shape, and gamma shape: if x1 shape is (2, 3, 4, 8) and gamma shape is (8), rstdOut shape is (2, 3, 4, 1); if x1 shape is (2, 3, 4, 8) and gamma shape is (4, 8), rstdOut shape is (2, 3, 1, 1).</li><li>Pass nullptr only for the combinations marked as null pointers in the product tables below.</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
       <td>1-8</td>
@@ -151,7 +151,7 @@ aclnnStatus aclnnAddRmsNorm(
       <td>xOut (aclTensor*)</td>
       <td>Output</td>
       <td>Indicates the result of the Add calculation. Corresponds to `x` in the formula.</td>
-      <td><ul><li>Supports null Tensor.</li><li>The shape and data type remain consistent with the shape and data type of input `x1`.</li><li>When nullptr is passed in for `xOut`, the final output of this parameter is invalid.</li></ul></td>
+      <td><ul><li>Supports empty tensors.</li><li>The shape and data type remain consistent with the shape and data type of input `x1`.</li><li>Pass nullptr only for the combinations marked as null pointers in the product tables below.</li></ul></td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>ND</td>
       <td>1-8</td>
@@ -222,6 +222,10 @@ aclnnStatus aclnnAddRmsNorm(
       <td>The input and output parameters do not satisfy the constraints in the parameter description.</td>
     </tr>
   </tbody></table>
+
+  <!-- npu="950" id11 -->
+  - <term>Ascend 950PR&950DT products</term>: 161001 is returned when either rstdOut or xOut is a null pointer.
+  <!-- end id11 -->
 
 ## aclnnAddRmsNorm
 
