@@ -12,19 +12,24 @@
  * \file test_scatter_tiling.cpp
  * \brief
  */
+#include <algorithm>
+#include <limits>
 #include <iostream>
 #include <vector>
 
 #include <gtest/gtest.h>
 #include "log/log.h"
 
-#include "common/kernel_run_context_facker.h"
+#include "kernel_run_context_facker.h"
 #include "tiling_context_faker.h"
 #include "tiling_case_executor.h"
 #include "array_ops.h"
-#include "common/ut_op_util.h"
-#include "common/test_cube_util.h"
+#include "ut_op_util.h"
+#include "test_cube_util.h"
+#include "base/context_builder/op_tiling_context_builder.h"
+#include "graph/ascend_string.h"
 #include "../../../../op_host/arch35/scatter_tiling.h"
+#include "../../../../op_host/arch35/scatter_tiling_arch35.h"
 
 using namespace std;
 
@@ -72,7 +77,7 @@ TEST_F(ScatterTiling, scatter_axis_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -114,8 +119,8 @@ TEST_F(ScatterTiling, scatter_axis_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -164,7 +169,7 @@ TEST_F(ScatterTiling, scatter_axis_2_large_batch)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -206,8 +211,8 @@ TEST_F(ScatterTiling, scatter_axis_2_large_batch)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -256,7 +261,7 @@ TEST_F(ScatterTiling, scatter_axis_2_large_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -298,8 +303,8 @@ TEST_F(ScatterTiling, scatter_axis_2_large_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -348,7 +353,7 @@ TEST_F(ScatterTiling, scatter_axis_3)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -390,8 +395,8 @@ TEST_F(ScatterTiling, scatter_axis_3)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -440,7 +445,7 @@ TEST_F(ScatterTiling, scatter_axis_3_large_batch)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -482,8 +487,8 @@ TEST_F(ScatterTiling, scatter_axis_3_large_batch)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -532,7 +537,7 @@ TEST_F(ScatterTiling, scatter_axis_3_large_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -574,8 +579,8 @@ TEST_F(ScatterTiling, scatter_axis_3_large_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -624,7 +629,7 @@ TEST_F(ScatterTiling, scatter_axis_3_large_update_910)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -666,8 +671,8 @@ TEST_F(ScatterTiling, scatter_axis_3_large_update_910)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -716,7 +721,7 @@ TEST_F(ScatterTiling, Scattertiling_error)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -758,8 +763,8 @@ TEST_F(ScatterTiling, Scattertiling_error)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -808,7 +813,7 @@ TEST_F(ScatterTiling, Scattertiling_error_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -850,8 +855,8 @@ TEST_F(ScatterTiling, Scattertiling_error_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -868,9 +873,41 @@ TEST_F(ScatterTiling, Scattertiling_error_2)
 
 TEST_F(ScatterTiling, Scattertiling_prepare)
 {
-    std::string compileInfo = R"({"vars": {"ub_size": 253952, "core_num": 32, "support_data_move_pad": false}})";
-    optiling::ScatterKvCompileInfo info;
-    EXPECT_EQ(TilingParseTest("Scatter", compileInfo, &info), ge::GRAPH_SUCCESS);
+    string platform_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 253952, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(platform_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::ScatterKvCompileInfo compile_info;
+
+    std::string op_type("Scatter");
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(platform_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+
+    EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::TilingParseContext>()), ge::GRAPH_SUCCESS);
 }
 
 TEST_F(ScatterTiling, scatter_axis_2_small_update)
@@ -907,7 +944,7 @@ TEST_F(ScatterTiling, scatter_axis_2_small_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -949,8 +986,8 @@ TEST_F(ScatterTiling, scatter_axis_2_small_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -999,7 +1036,7 @@ TEST_F(ScatterTiling, scatter_axis_2_one_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -1041,8 +1078,8 @@ TEST_F(ScatterTiling, scatter_axis_2_one_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1091,7 +1128,7 @@ TEST_F(ScatterTiling, scatter_tilinfg_110)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {8, 262144, false, false}; // compile info
@@ -1133,8 +1170,8 @@ TEST_F(ScatterTiling, scatter_tilinfg_110)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1183,7 +1220,7 @@ TEST_F(ScatterTiling, scatter_BS1_1)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -1225,8 +1262,8 @@ TEST_F(ScatterTiling, scatter_BS1_1)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1275,7 +1312,7 @@ TEST_F(ScatterTiling, scatter_BS1_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, false, true};
@@ -1317,8 +1354,8 @@ TEST_F(ScatterTiling, scatter_BS1_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1367,7 +1404,7 @@ TEST_F(ScatterTiling, scatter_david_axis_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1409,8 +1446,8 @@ TEST_F(ScatterTiling, scatter_david_axis_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1459,7 +1496,7 @@ TEST_F(ScatterTiling, scatter_david_axis_2_large_batch)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1501,8 +1538,8 @@ TEST_F(ScatterTiling, scatter_david_axis_2_large_batch)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1551,7 +1588,7 @@ TEST_F(ScatterTiling, scatter_david_axis_2_large_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1593,8 +1630,8 @@ TEST_F(ScatterTiling, scatter_david_axis_2_large_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1643,7 +1680,7 @@ TEST_F(ScatterTiling, scatter_david_axis_3)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1685,8 +1722,8 @@ TEST_F(ScatterTiling, scatter_david_axis_3)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1735,7 +1772,7 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_batch)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1777,8 +1814,8 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_batch)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1827,7 +1864,7 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1869,8 +1906,8 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -1919,7 +1956,7 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_update_910)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -1961,8 +1998,8 @@ TEST_F(ScatterTiling, scatter_david_axis_3_large_update_910)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2011,7 +2048,7 @@ TEST_F(ScatterTiling, Scatter_david_tiling_error)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2053,8 +2090,8 @@ TEST_F(ScatterTiling, Scatter_david_tiling_error)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2103,7 +2140,7 @@ TEST_F(ScatterTiling, Scatter_david_tiling_error_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2145,8 +2182,8 @@ TEST_F(ScatterTiling, Scatter_david_tiling_error_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2195,7 +2232,7 @@ TEST_F(ScatterTiling, scatter_david_axis_2_small_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2237,8 +2274,8 @@ TEST_F(ScatterTiling, scatter_david_axis_2_small_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2287,7 +2324,7 @@ TEST_F(ScatterTiling, scatter_david_axis_2_one_update)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2329,8 +2366,8 @@ TEST_F(ScatterTiling, scatter_david_axis_2_one_update)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2379,7 +2416,7 @@ TEST_F(ScatterTiling, scatter_david_tilinfg_110)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {8, 262144, true, false}; // compile info
@@ -2421,8 +2458,8 @@ TEST_F(ScatterTiling, scatter_david_tilinfg_110)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2472,7 +2509,7 @@ TEST_F(ScatterTiling, scatter_david_indices_0_update_2)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2516,8 +2553,8 @@ TEST_F(ScatterTiling, scatter_david_indices_0_update_2)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2567,7 +2604,7 @@ TEST_F(ScatterTiling, scatter_david_indices_4_test)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2611,8 +2648,8 @@ TEST_F(ScatterTiling, scatter_david_indices_4_test)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2662,7 +2699,7 @@ TEST_F(ScatterTiling, scatter_david_onecore_test)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2706,8 +2743,8 @@ TEST_F(ScatterTiling, scatter_david_onecore_test)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2757,7 +2794,7 @@ TEST_F(ScatterTiling, scatter_david_onecore_int64_test)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2801,8 +2838,8 @@ TEST_F(ScatterTiling, scatter_david_onecore_int64_test)
                       .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
@@ -2815,6 +2852,170 @@ TEST_F(ScatterTiling, scatter_david_onecore_int64_test)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+}
+
+static size_t GetTilingFieldBaseSize(const optiling::FieldInfo& field)
+{
+    const std::string dtype(field.dtype_);
+    if (dtype == "bool" || dtype == "int8_t" || dtype == "uint8_t") {
+        return 1;
+    }
+    if (dtype == "int16_t" || dtype == "uint16_t") {
+        return 2;
+    }
+    if (dtype == "int32_t" || dtype == "uint32_t" || dtype == "float") {
+        return 4;
+    }
+    if (dtype == "int64_t" || dtype == "uint64_t" || dtype == "double") {
+        return 8;
+    }
+    return 0;
+}
+
+static size_t GetTilingFieldOffset(const std::vector<optiling::FieldInfo>& fields, const std::string& name)
+{
+    size_t offset = 0;
+    for (const auto& field : fields) {
+        const size_t baseSize = GetTilingFieldBaseSize(field);
+        if (baseSize == 0) {
+            return std::numeric_limits<size_t>::max();
+        }
+        const size_t alignSize = std::min<size_t>(baseSize, 8);
+        offset = (offset + alignSize - 1) / alignSize * alignSize;
+        if (name == field.name_) {
+            return offset;
+        }
+        const size_t elemCount = std::string(field.classType_) == "1" ? field.arrSize_ : 1;
+        offset += baseSize * elemCount;
+    }
+    return std::numeric_limits<size_t>::max();
+}
+
+static void RunScatterPromoteViewOffset(int64_t dataViewOffset, int64_t updatesViewOffset, int64_t expectDtypeSize,
+                                        int64_t expectUpdatesDim3)
+{
+    gert::StorageShape data_shape = {{1, 1, 1, 8}, {16}};
+    gert::StorageShape indices_shape = {{1}, {1}};
+    gert::StorageShape update_shape = {{1, 1, 1, 8}, {16}};
+    int64_t axis = 1;
+    string reduction = "update";
+    std::vector<gert::StorageShape> output_shapes(1, {{1, 1, 1, 8}, {1, 1, 1, 8}});
+
+    string platform_info_string = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196608, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    std::map<std::string, std::string> soc_infos;
+    std::map<std::string, std::string> aicore_spec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}};
+    GetPlatFormInfos(platform_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::ScatterKvCompileInfo compile_info = {48, 196608};
+
+    std::string op_type("Scatter");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(platform_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+
+    gert::StorageFormat storage_format = {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()};
+    gert::TensorV2 data_input(data_shape, storage_format, gert::kOnHost, ge::DT_INT8, nullptr);
+    gert::TensorV2 indices_input(indices_shape, storage_format, gert::kOnHost, ge::DT_INT32, nullptr);
+    gert::TensorV2 updates_input(update_shape, storage_format, gert::kOnHost, ge::DT_INT8, nullptr);
+    data_input.SetOffset(dataViewOffset);
+    updates_input.SetOffset(updatesViewOffset);
+    gert::TensorV2 output_input(output_shapes[0], storage_format, gert::kOnHost, ge::DT_INT8, nullptr);
+    std::vector<gert::Tensor*> input_tensors = {reinterpret_cast<gert::Tensor*>(&data_input),
+                                                reinterpret_cast<gert::Tensor*>(&indices_input),
+                                                reinterpret_cast<gert::Tensor*>(&updates_input)};
+    std::vector<gert::Tensor*> output_tensors = {reinterpret_cast<gert::Tensor*>(&output_input)};
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+    auto* tiling_buf = reinterpret_cast<gert::TilingData*>(param.get());
+    gert::OpTilingContextBuilder builder;
+    builder.OpType(ge::AscendString(op_type.c_str()))
+        .OpName(ge::AscendString(op_type.c_str()))
+        .IONum(input_tensors.size(), output_tensors.size())
+        .InputTensors(input_tensors)
+        .OutputTensors(output_tensors)
+        .CompileInfo(&compile_info)
+        .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+        .TilingData(tiling_buf)
+        .Workspace(ws_size);
+    builder.AppendAttr(ge::AscendString(reduction.c_str())).AppendAttr(axis);
+    auto holder = builder.Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext();
+    ASSERT_NE(tiling_context, nullptr);
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("VectorCore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+
+    ASSERT_EQ(tiling_func(tiling_context), ge::GRAPH_SUCCESS);
+    auto* raw_tiling = tiling_context->GetRawTilingData();
+    ASSERT_NE(raw_tiling, nullptr);
+    optiling::ScatterTilingData tilingDef;
+    const auto fields = tilingDef.GetFieldInfo();
+    const size_t updatesDim3Offset = GetTilingFieldOffset(fields, "updatesDim3");
+    const size_t dtypeSizeOffset = GetTilingFieldOffset(fields, "dtypeSize");
+    ASSERT_NE(updatesDim3Offset, std::numeric_limits<size_t>::max());
+    ASSERT_NE(dtypeSizeOffset, std::numeric_limits<size_t>::max());
+    ASSERT_EQ(raw_tiling->GetDataSize(), tilingDef.GetDataSize());
+    const auto* tiling_bytes = static_cast<const uint8_t*>(raw_tiling->GetData());
+    int64_t updatesDim3 = 0;
+    int64_t dtypeSize = 0;
+    memcpy(&updatesDim3, tiling_bytes + updatesDim3Offset, sizeof(updatesDim3));
+    memcpy(&dtypeSize, tiling_bytes + dtypeSizeOffset, sizeof(dtypeSize));
+    EXPECT_EQ(dtypeSize, expectDtypeSize);
+    EXPECT_EQ(updatesDim3, expectUpdatesDim3);
+}
+
+TEST_F(ScatterTiling, scatter_promote_view_offset_aligned) { RunScatterPromoteViewOffset(0, 0, 8, 1); }
+
+TEST_F(ScatterTiling, scatter_promote_view_offset_aligned_nonzero) { RunScatterPromoteViewOffset(8, 8, 8, 1); }
+
+TEST_F(ScatterTiling, scatter_promote_updates_view_offset_partially_aligned)
+{
+    // 1B offset：8/4/2B 提升均不对齐，保持原始 dtype
+    RunScatterPromoteViewOffset(0, 1, 1, 8);
+    // 2B offset：8B 不对齐，降到 2B 提升
+    RunScatterPromoteViewOffset(0, 2, 2, 4);
+    // 4B offset：8B 不对齐，降到 4B 提升
+    RunScatterPromoteViewOffset(0, 4, 4, 2);
+}
+
+TEST_F(ScatterTiling, scatter_promote_data_view_offset_partially_aligned)
+{
+    RunScatterPromoteViewOffset(1, 0, 1, 8);
+    RunScatterPromoteViewOffset(2, 0, 2, 4);
+    RunScatterPromoteViewOffset(4, 0, 4, 2);
 }
 
 TEST_F(ScatterTiling, scatter_david_onecore_int32_test)
@@ -2852,7 +3053,7 @@ TEST_F(ScatterTiling, scatter_david_onecore_int32_test)
     struct ScatterKvCompileInfo {
         int64_t core_num;
         int64_t ub_size;
-        bool is910_95;
+        bool isRegbase;
         bool support_data_move_pad;
     };
     ScatterKvCompileInfo compile_info = {48, 196608, true, true};
@@ -2896,8 +3097,8 @@ TEST_F(ScatterTiling, scatter_david_onecore_int32_test)
                       .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeAttrs({{"reduction", ge::AnyValue::CreateFrom<string>(reduction)},
-                                  {"axis", ge::AnyValue::CreateFrom<int64_t>(axis)}})
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<string>(reduction)},
+                                  {"axis", Ops::NN::AnyValue::CreateFrom<int64_t>(axis)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
                       .Build();
