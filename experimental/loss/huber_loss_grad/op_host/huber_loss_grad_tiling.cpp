@@ -25,6 +25,8 @@
  * 采用基于UB容量约束的二分搜索求解最优tile长度。
  */
 
+#include <limits>
+#include <string>
 #include "log/log.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
@@ -185,10 +187,50 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, targetsDesc);
     auto dt = predictionsDesc->GetDataType();
     auto targetsDt = targetsDesc->GetDataType();
-    OP_CHECK_IF(dt != targetsDt,
-                OP_LOGE(context, "predictions and targets dtype mismatch: %d vs %d", static_cast<int>(dt),
-                        static_cast<int>(targetsDt)),
-                return ge::GRAPH_FAILED);
+    const std::string actualDtypes = "predictions=" + ge::TypeUtils::DataTypeToSerialString(dt) +
+                                     ", targets=" + ge::TypeUtils::DataTypeToSerialString(targetsDt);
+    OP_CHECK_IF(
+        dt != targetsDt,
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "predictions, targets", actualDtypes.c_str(),
+                                               "predictions and targets must have identical dtype"),
+        return ge::GRAPH_FAILED);
+    if (dt != ge::DT_FLOAT && dt != ge::DT_FLOAT16 && dt != ge::DT_BF16) {
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "predictions",
+                                  ge::TypeUtils::DataTypeToSerialString(dt).c_str(),
+                                  "DT_FLOAT, DT_FLOAT16 or DT_BFLOAT16");
+        return ge::GRAPH_FAILED;
+    }
+
+    const gert::StorageShape* predictionsShape = context->GetInputShape(0);
+    const gert::StorageShape* targetsShape = context->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictionsShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, targetsShape);
+
+    const gert::Shape& predictionsStorageShape = predictionsShape->GetStorageShape();
+    const gert::Shape& targetsStorageShape = targetsShape->GetStorageShape();
+    const std::string actualShapes = "predictions=" + std::to_string(predictionsStorageShape.GetDimNum()) +
+                                     "D, targets=" + std::to_string(targetsStorageShape.GetDimNum()) + "D";
+    if (predictionsStorageShape.GetDimNum() != targetsStorageShape.GetDimNum()) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "predictions, targets", actualShapes.c_str(),
+                                               "ranks must match for elementwise HuberLossGrad");
+        return ge::GRAPH_FAILED;
+    }
+    for (size_t i = 0; i < predictionsStorageShape.GetDimNum(); ++i) {
+        const int64_t predictionsDim = predictionsStorageShape.GetDim(i);
+        const int64_t targetsDim = targetsStorageShape.GetDim(i);
+        const std::string actualDim = "dim[" + std::to_string(i) + "]: predictions=" + std::to_string(predictionsDim) +
+                                      ", targets=" + std::to_string(targetsDim);
+        if (predictionsDim < 0 || targetsDim < 0) {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "predictions, targets", actualDim.c_str(),
+                                                   "tiling requires concrete dimensions to compute input size");
+            return ge::GRAPH_FAILED;
+        }
+        if (predictionsDim != targetsDim) {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "predictions, targets", actualDim.c_str(),
+                                                   "elementwise HuberLossGrad requires identical shapes");
+            return ge::GRAPH_FAILED;
+        }
+    }
 
     // 1. 获取平台运行时信息
     uint64_t ubSize;
@@ -196,10 +238,40 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
     OP_CHECK_IF(GetPlatformInfo(context, ubSize, coreNum) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context, "GetPlatformInfo error"), return ge::GRAPH_FAILED);
 
-    // 2. 获取输入信息
-    uint32_t inputNum = context->GetInputShape(0)->GetStorageShape().GetShapeSize();
+    // 2. 获取输入信息，按维度计算并检查uint32_t tiling字段的取值范围
+    const uint64_t maxUint32 = std::numeric_limits<uint32_t>::max();
+    bool hasZeroDimension = false;
+    for (size_t i = 0; i < predictionsStorageShape.GetDimNum(); ++i) {
+        hasZeroDimension = hasZeroDimension || predictionsStorageShape.GetDim(i) == 0;
+    }
+    uint64_t inputNum64 = hasZeroDimension ? 0 : 1;
+    for (size_t i = 0; i < predictionsStorageShape.GetDimNum() && !hasZeroDimension; ++i) {
+        const uint64_t dim = static_cast<uint64_t>(predictionsStorageShape.GetDim(i));
+        if (inputNum64 > maxUint32 / dim) {
+            const std::string actualSize = "elements=" + std::to_string(inputNum64) + "*" + std::to_string(dim) +
+                                           " (exceeds UINT32_MAX=" + std::to_string(maxUint32) + ")";
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(context->GetNodeName(), "predictions", actualSize.c_str(),
+                                                      "element count must fit uint32_t tiling fields");
+            return ge::GRAPH_FAILED;
+        }
+        inputNum64 *= dim;
+    }
+
     uint32_t typeLength = 0;
     ge::TypeUtils::GetDataTypeLength(dt, typeLength);
+    const uint64_t inputBytes64 = inputNum64 * typeLength;
+    const uint64_t inputBlockNum64 = (inputBytes64 + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    const uint64_t inputLengthAligned64 = inputBlockNum64 * BLOCK_SIZE;
+    const uint64_t maxInputBlockNum = maxUint32 / BLOCK_SIZE - 1;
+    if (inputBlockNum64 > maxInputBlockNum) {
+        const std::string actualSize = "alignedBytes+32=" + std::to_string(inputLengthAligned64 + BLOCK_SIZE);
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            context->GetNodeName(), "predictions", actualSize.c_str(),
+            "aligned input bytes plus one 32-byte scheduling block must fit uint32_t tiling fields");
+        return ge::GRAPH_FAILED;
+    }
+    const uint32_t inputNum = static_cast<uint32_t>(inputNum64);
+    const uint32_t inputLengthAlgin32 = static_cast<uint32_t>(inputLengthAligned64);
 
     // 3. 获取WorkspaceSize
     OP_CHECK_IF(GetWorkspaceSize(context) != ge::GRAPH_SUCCESS, OP_LOGE(context, "GetWorkspaceSize error"),
@@ -215,8 +287,6 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
     uint32_t tileBlockNum = (tileDataNum * typeLength) / BLOCK_SIZE;
 
     // 5. 核间负载均衡
-    uint32_t inputLength = inputNum * typeLength;
-    uint32_t inputLengthAlgin32 = (((inputLength + BLOCK_SIZE - 1) / BLOCK_SIZE) * BLOCK_SIZE);
     coreNum = (coreNum < inputLengthAlgin32 / BLOCK_SIZE) ? coreNum : inputLengthAlgin32 / BLOCK_SIZE;
     coreNum = (coreNum >= 1) ? coreNum : 1;
 
@@ -277,11 +347,6 @@ static ge::graphStatus HuberLossGradTilingFunc(gert::TilingContext* context)
 
     context->SetBlockDim(coreNum);
 
-    // 数据类型合法性校验，避免非法 dtype 触发后续除零等异常。
-    if (dt != ge::DT_FLOAT && dt != ge::DT_FLOAT16 && dt != ge::DT_BF16) {
-        OP_LOGE(context, "get dtype error");
-        return ge::GRAPH_FAILED;
-    }
     context->SetTilingKey(GET_TPL_TILING_KEY(HUBER_LOSS_GRAD_TPL_SCH_MODE_0));
 
     return ge::GRAPH_SUCCESS;

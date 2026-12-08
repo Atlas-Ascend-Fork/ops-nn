@@ -75,7 +75,10 @@ $$
 
 ## 约束说明
 
-无
+- `predictions` 与 `targets` 必须具有相同的 rank 和每一维大小；算子按元素计算，不支持广播。
+- `predictions` 与 `targets` 的数据类型必须一致，支持 FLOAT、FLOAT16 和 BFLOAT16。
+- 不满足 shape 或 dtype 约束，或 shape 含未解析维度时，tiling 返回参数错误；算子不会广播输入或自动转换 dtype。
+- 为匹配当前 `uint32_t` tiling 字段，必须满足 `ceil(numel * dtype_size / 32) * 32 + 32 <= UINT32_MAX`；即 32 字节对齐后的输入大小不超过 4,294,967,232 字节。超出范围的 shape 会在 tiling 阶段报错。
 
 ## 调用说明
 
