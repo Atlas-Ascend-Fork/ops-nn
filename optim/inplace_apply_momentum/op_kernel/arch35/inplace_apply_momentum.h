@@ -170,7 +170,9 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::Init(GM_ADDR var, GM_A
         lrGm.SetGlobalBuffer((__gm__ T*)lr, 1);
         auto scalarTensor = scalarBuf_.Get<T>();
         AscendC::DataCopyPad(scalarTensor, lrGm, scalarCopy, scalarPad);
-        AscendC::PipeBarrier<PIPE_MTE2>();
+        event_t eventMte2S = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::MTE2_S));
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_S>(eventMte2S);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_S>(eventMte2S);
         if constexpr (std::is_same_v<T, float>) {
             lrValue_ = scalarTensor.GetValue(0);
         } else if constexpr (std::is_same_v<T, half>) {
@@ -191,13 +193,18 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::Init(GM_ADDR var, GM_A
             };
             lrValue_ = bf16ToF32(scalarTensor.GetValue(0));
         }
+        event_t eventStoMte2 = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::S_MTE2));
+        AscendC::SetFlag<AscendC::HardEvent::S_MTE2>(eventStoMte2);
+        AscendC::WaitFlag<AscendC::HardEvent::S_MTE2>(eventStoMte2);
     }
     {
         GlobalTensor<T> momGm;
         momGm.SetGlobalBuffer((__gm__ T*)momentum, 1);
         auto scalarTensor = scalarBuf_.Get<T>();
         AscendC::DataCopyPad(scalarTensor, momGm, scalarCopy, scalarPad);
-        AscendC::PipeBarrier<PIPE_MTE2>();
+        event_t eventMte2S = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::MTE2_S));
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_S>(eventMte2S);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_S>(eventMte2S);
         if constexpr (std::is_same_v<T, float>) {
             momentumValue_ = scalarTensor.GetValue(0);
         } else if constexpr (std::is_same_v<T, half>) {
@@ -270,7 +277,10 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::CopyIn(int64_t progres
         AscendC::DataCopyPad(vH, varGM[progress * ubLength_], copyParams, padParams);
         AscendC::DataCopyPad(aH, accumGM[progress * ubLength_], copyParams, padParams);
         AscendC::DataCopyPad(gH, gradGM[progress * ubLength_], copyParams, padParams);
-        AscendC::PipeBarrier<PIPE_MTE2>();
+        // half 输入缓冲没有 EnQue/DeQue，需要手动 MTE2→V 同步后再 Cast
+        event_t eventMte2V = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::MTE2_V));
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(eventMte2V);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(eventMte2V);
 
         auto vF = inVarBuf.AllocTensor<float>();
         auto aF = inAccumBuf.AllocTensor<float>();
@@ -282,7 +292,6 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::CopyIn(int64_t progres
         inAccumBuf.EnQue(aF);
         inGradBuf.EnQue(gF);
 
-        AscendC::PipeBarrier<PIPE_MTE2>();
         inVarHalf.FreeTensor(vH);
         inAccumHalf.FreeTensor(aH);
         inGradHalf.FreeTensor(gH);
@@ -326,12 +335,14 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::ComputeAndCopyOut(int6
             AscendC::Sub(varOut, varFp32, sgdBuf, uK);
         }
 
-        AscendC::PipeBarrier<PIPE_V>();
+        // Vector 计算结果需要对 MTE3 可见后再写输出
+        event_t eventVToMte3 = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::V_MTE3));
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(eventVToMte3);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(eventVToMte3);
 
         AscendC::DataCopyPad(varOutGM[progress * ubLength_], varOut, copyParams);
         AscendC::DataCopyPad(accumOutGM[progress * ubLength_], accumOut, copyParams);
 
-        AscendC::PipeBarrier<PIPE_MTE3>();
         outVarHalf.FreeTensor(varOut);
         outAccumHalf.FreeTensor(accumOut);
     } else {
@@ -358,17 +369,19 @@ __aicore__ inline void InplaceApplyMomentum<T, SCH_MODE>::ComputeAndCopyOut(int6
 
         AscendC::Cast(vH, varFp32, AscendC::RoundMode::CAST_ROUND, K);
         AscendC::Cast(aH, accumFp32, AscendC::RoundMode::CAST_ROUND, K);
-        AscendC::PipeBarrier<PIPE_V>();
+        // Vector 计算结果需要对 MTE3 可见后再写输出
+        event_t eventVToMte3 = static_cast<event_t>(pipe.FetchEventID(AscendC::HardEvent::V_MTE3));
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(eventVToMte3);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(eventVToMte3);
 
         AscendC::DataCopyPad(varOutGM[progress * ubLength_], vH, copyParams);
         AscendC::DataCopyPad(accumOutGM[progress * ubLength_], aH, copyParams);
 
-        AscendC::PipeBarrier<PIPE_MTE3>();
         outVarHalf.FreeTensor(vH);
         outAccumHalf.FreeTensor(aH);
     }
 
-    AscendC::PipeBarrier<PIPE_MTE3>();
+    // FP32 输入缓冲为 TQue（EnQue/DeQue），其 WAR 由 TQue 内部事件保证。
     inVarBuf.FreeTensor(varFp32);
     inAccumBuf.FreeTensor(accumFp32);
     inGradBuf.FreeTensor(gradFp32);
