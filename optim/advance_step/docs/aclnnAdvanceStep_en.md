@@ -110,7 +110,7 @@ aclnnStatus aclnnAdvanceStep(
   <tbody>
     <tr>
       <td>inputTokens (aclTensor*)</td>
-      <td>Input</td>
+      <td>Input/Output</td>
       <td>Input/output parameter of the AdvanceStep computation to be performed. It is the output inputTokens in the formula, used to update the token value in the vLLM model.</td>
       <td><ul><li>Does not support empty tensor.</li><li>The shape length is consistent with numSeqs.</li><li>The value range is a non-negative integer (0 is a valid value).</li></ul></td>
       <td>INT64</td>

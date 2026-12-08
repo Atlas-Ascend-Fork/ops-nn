@@ -27,6 +27,22 @@
 
 Computes the backward propagation of the binary classification logistic loss function of [aclnnSoftMarginLoss](../../soft_margin_loss/docs/aclnnSoftMarginLoss.md). The reduction parameter specifies the calculation method of the loss function, supporting 'none', 'mean', and 'sum'. 'none' indicates that no reduction is applied, 'mean' indicates that the sum of the output will be divided by the number of elements in the output, and 'sum' indicates that the output will be summed.
 
+- Formula:
+
+  When reduction is 'none' or 'sum':
+
+  $$
+  out_i = gradOutput_i \cdot \frac{-target_i \cdot \exp(-self_i \cdot target_i)}{1 + \exp(-self_i \cdot target_i)}
+  $$
+
+  When reduction is 'mean':
+
+  $$
+  out_i = \frac{1}{N} \cdot gradOutput_i \cdot \frac{-target_i \cdot \exp(-self_i \cdot target_i)}{1 + \exp(-self_i \cdot target_i)}
+  $$
+
+  where $N$ is the total number of elements in self.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnSoftMarginLossBackwardGetWorkspaceSize" API to obtain the workspace size required for the computation and the executor containing the computation flow of the operator, and then call the "aclnnSoftMarginLossBackward" API to perform the computation.
@@ -99,7 +115,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
       <tr>
         <td class="tg-0pky">target (aclTensor*)</td>
         <td class="tg-0pky">Input</td>
-        <td class="tg-0pky">Actual label, corresponding to input y in the formula.</td>
+        <td class="tg-0pky">Actual label, corresponding to input target in the formula.</td>
         <td class="tg-0pky">The shape must satisfy the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> with gradOutput and self.<br>The data type and the data types of gradOutput and self must satisfy the data type derivation rule (see also <a href="../../../docs/en/context/conversion_relationship.md" target="_blank">mutual conversion relationship</a>).</td>
         <td class="tg-0pky">FLOAT, FLOAT16, BFLOAT16</td>
         <td class="tg-0pky">ND</td>

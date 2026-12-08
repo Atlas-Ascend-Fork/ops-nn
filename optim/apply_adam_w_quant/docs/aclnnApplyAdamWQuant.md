@@ -231,7 +231,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">weightDecay（double）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">权重衰减系数，AdamW优化器公式中λ参数，推荐0.999，范围0~1。</td>
+      <td class="tg-0pky">权重衰减系数，AdamW优化器公式中λ参数，默认1.0，取值范围0~1。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">DOUBLE</td>
       <td class="tg-0pky">-</td>
@@ -251,7 +251,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0lax">gnormScale（double）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">对输入参数grad进行缩放的参数，推荐0.999，范围0~1。</td>
+      <td class="tg-0lax">对输入参数grad进行缩放的参数，默认1.0，取值范围0~1。</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">DOUBLE</td>
       <td class="tg-0lax">-</td>

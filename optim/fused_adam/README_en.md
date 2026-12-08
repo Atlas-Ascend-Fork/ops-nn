@@ -134,35 +134,35 @@ $$
   <tr>
     <td>lr (double)</td>
     <td>Attribute</td>
-    <td>The learning rate, η in the formula.</td>
+    <td>The learning rate, η in the formula. Value range: ≥0. Default: 0.001.</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>beta1 (double)</td>
     <td>Attribute</td>
-    <td>The β<sub>1</sub> parameter.</td>
+    <td>The β<sub>1</sub> parameter. Value range: ≥0. Default: 0.9.</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>beta2 (double)</td>
     <td>Attribute</td>
-    <td>The β<sub>2</sub> parameter.</td>
+    <td>The β<sub>2</sub> parameter. Value range: ≥0. Default: 0.999.</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>weightDecay (double)</td>
     <td>Attribute</td>
-    <td>The weight decay coefficient, λ in the formula.</td>
+    <td>The weight decay coefficient, λ in the formula. Value range: ≥0. Default: 0.0.</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>eps (double)</td>
     <td>Attribute</td>
-    <td>Prevents the divisor from being 0.</td>
+    <td>A small constant added to avoid division by zero, which is ε in the formula. Default: 1e-8. Values outside [0, 1e-7] may affect accuracy.</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>

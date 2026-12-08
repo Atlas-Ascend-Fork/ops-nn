@@ -137,7 +137,7 @@ English | [简体中文](./README.md)
   <tr>
     <td>emaDecay</td>
     <td>Attribute</td>
-    <td>Decay rate of the exponential moving average (EMA), which corresponds to emaDecay in the formula. Value range: (0,1). Default value: 0.9999.</td>
+    <td>Decay rate of the exponential moving average (EMA), which corresponds to emaDecay in the formula. Value range: 0 to 1 (inclusive). Default value: 0.9999.</td>
     <td>FLOAT</td>
     <td>-</td>
   </tr>
@@ -179,7 +179,7 @@ English | [简体中文](./README.md)
   <tr>
     <td>weightDecay</td>
     <td>Attribute</td>
-    <td>Weight decay, which corresponds to weightDecay in the formula. Value range: (0,1). Default value: 0.0.</td>
+    <td>Weight decay coefficient, which corresponds to weightDecay in the formula. Value range: ≥0. Default value: 0.0, where 0 indicates that weight decay is disabled.</td>
     <td>FLOAT</td>
     <td>-</td>
   </tr>

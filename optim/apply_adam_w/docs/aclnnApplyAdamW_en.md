@@ -75,6 +75,8 @@
   \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{\mathrm{eff}}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
+  where $\eta$ is the learning rate (lr), $\lambda$ is the weight decay coefficient (weightDecay), and $\epsilon$ is eps.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). Call the "aclnnApplyAdamWGetWorkspaceSize" API first to obtain the workspace size required for computation and the executor containing the operator computation process, and then call the "aclnnApplyAdamW" API to perform the computation.
@@ -196,7 +198,7 @@ aclnnStatus aclnnApplyAdamW(
     <tr>
       <td class="tg-0pky">weightDecay (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Weight decay coefficient.</td>
+      <td class="tg-0pky">Weight decay coefficient, corresponding to λ in the formula, used to suppress excessively large weights. Value range: real numbers greater than or equal to 0. The typical value is 0.01.</td>
       <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef</td>
       <td class="tg-0pky">ND</td>
@@ -206,7 +208,7 @@ aclnnStatus aclnnApplyAdamW(
     <tr>
       <td class="tg-0pky">beta1 (aclTensor*)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">beta1 parameter.</td>
+      <td class="tg-0pky">beta1 parameter, the exponential decay rate of the first moment estimate, corresponding to β1 in the formula. Value range: [0, 1). The typical value is 0.9.</td>
       <td class="tg-0pky">The number of elements is required to be 1 (rank-0 scalar tensors and any shape with 1 element are supported).</td>
       <td class="tg-0pky">Remain consistent with varRef</td>
       <td class="tg-0pky">ND</td>

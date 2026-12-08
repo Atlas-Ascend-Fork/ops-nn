@@ -42,11 +42,11 @@ English | [简体中文](./README.md)
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  \hat{v}_{t}^{max}=\begin{cases}\max(\hat{v}_{t-1}^{max}, \hat{v}_{t}) & \text{if } amsgrad = true\\ \hat{v}_{t} & \text{if } amsgrad = false\end{cases}
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}^{max}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## Parameters
@@ -91,7 +91,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>maxExpAvgSqsRef</td>
       <td>Input/Output</td>
-      <td>The maximum second-order momentum list (TensorList), the maxGradNorm in the formula.</td>
+      <td>The maximum second-order momentum list (TensorList), corresponding to $\hat{v}_{t}^{max}$ in the formula.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
@@ -112,49 +112,49 @@ English | [简体中文](./README.md)
     <tr>
       <td>gradScaleOptional</td>
       <td>Input</td>
-      <td>An optional input, the gradient scaling factor. When foundInfOptional=1, the gradients are cleared and parameter updates stop.</td>
+      <td>Optional input. When it is not passed, no gradient scaling is performed; when it is passed, the gradient is scaled by this factor before the parameter update.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>foundInfOptional</td>
       <td>Input</td>
-      <td>An optional input, indicating whether Inf/NaN occurs. Updates stop when it equals 1.</td>
+      <td>An optional input, indicating whether Inf/NaN occurs. When it equals 1, the gradient is cleared to zero and the parameter update stops.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>lr</td>
       <td>Attribute</td>
-      <td><ul><li>The learning rate.</li><li>The value range is (0,1), and the default value is 0.001. It is the η in the formula.</li></ul></td>
+      <td><ul><li>The learning rate.</li><li>The value range is greater than 0, and the default value is 0.001. It is the η in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>beta1</td>
       <td>Attribute</td>
-      <td><ul><li>The beta1 parameter.</li><li>The value range is (0,1), and the default value is 0.9. It is the β1 in the formula.</li></ul></td>
+      <td><ul><li>The beta1 parameter.</li><li>The value range is greater than or equal to 0 and less than 1, and the default value is 0.9. It is the β1 in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>beta2</td>
       <td>Attribute</td>
-      <td><ul><li>The beta2 parameter.</li><li>The value range is (0,1), and the default value is 0.999. It is the β2 in the formula.</li></ul></td>
+      <td><ul><li>The beta2 parameter.</li><li>The value range is greater than or equal to 0 and less than 1, and the default value is 0.999. It is the β2 in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>weightDecay</td>
       <td>Attribute</td>
-      <td><ul><li>The weight decay coefficient.</li><li>The value range is (0,1), and the default value is 0.0. It is the λ in the formula.</li></ul></td>
+      <td><ul><li>The weight decay coefficient.</li><li>The value range is greater than or equal to 0, and the default value is 0.0. It is the λ in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>eps</td>
       <td>Attribute</td>
-      <td><ul><li>The parameter that prevents division by 0.</li><li>The default value is 1e-8. It is the ϵ in the formula.</li></ul></td>
+      <td><ul><li>A small constant added to avoid division by zero.</li><li>The value range is >0, and the default value is 1e-8. It is the ϵ in the formula.</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>

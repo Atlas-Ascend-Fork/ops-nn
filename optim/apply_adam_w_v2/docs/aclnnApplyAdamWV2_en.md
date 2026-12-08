@@ -127,7 +127,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>Input/Output</td>
         <td>Weight to be calculated, which is also the output. θ in the formula.</td>
         <td>Returns success directly for an empty tensor without writing back the result.</td>
-        <td>FLOAT16, BFLOAT16, FLOAT32</td>
+        <td>FLOAT16, BFLOAT16 (supported on some platforms), FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>INT64, FLOAT32</td>
         <td>ND</td>
         <td>-</td>
-        <td>x</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>lr (float)</td>
@@ -359,7 +359,7 @@ aclnnStatus aclnnApplyAdamWV2(
 
 ## Constraints
 
-- The data types of varRef, mRef, and vRef must be consistent; the data types of grad and maxGradNormOptionalRef (if provided) must be consistent. When the data types of varRef, mRef, and vRef differ from those of grad and maxGradNormOptionalRef, only the mixed-precision combination where varRef, mRef, and vRef are FLOAT32 and grad and maxGradNormOptionalRef are FLOAT16 or BFLOAT16 is supported. The supported data types of varRef, mRef, vRef, grad, and maxGradNormOptionalRef are FLOAT16, BFLOAT16, and FLOAT32.
+- The data types of varRef, mRef, and vRef must be consistent; the data types of grad and maxGradNormOptionalRef (if provided) must be consistent. When the data types of varRef, mRef, and vRef differ from those of grad and maxGradNormOptionalRef, only the mixed-precision combination where varRef, mRef, and vRef are FLOAT32 and grad and maxGradNormOptionalRef are FLOAT16 or BFLOAT16 is supported. The supported data types of varRef, mRef, vRef, grad, and maxGradNormOptionalRef are FLOAT16, BFLOAT16, and FLOAT32. BFLOAT16 support depends on the platform: DAV_2201, DAV_3510, DAV_9201, and DAV_9202 support BFLOAT16, while DAV_1001 and other unlisted platforms support only FLOAT16 and FLOAT32.
 - The shapes of the input tensors varRef, mRef, vRef, grad, and maxGradNormOptionalRef (if provided) must remain consistent.
 - When amsgrad is true, maxGradNormOptionalRef is required, and its shape must be consistent with that of varRef. When amsgrad is false, maxGradNormOptionalRef is optional. max_grad_norm is declared as an optional input (OPTIONAL_INPUT) in the graph-side prototype, while the aclnn API treats it as a conditionally required parameter when amsgrad is true.
 - Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty varRef without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.

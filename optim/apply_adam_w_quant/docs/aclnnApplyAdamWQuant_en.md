@@ -233,7 +233,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0pky">weightDecay (double)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Weight decay coefficient, the λ parameter in the AdamW optimizer formula. Recommended value: 0.999, range: 0-1.</td>
+      <td class="tg-0pky">Weight decay coefficient, the λ parameter in the AdamW optimizer formula. Default: 1.0. Range: 0-1.</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">DOUBLE</td>
       <td class="tg-0pky">-</td>
@@ -253,7 +253,7 @@ aclnnStatus aclnnApplyAdamWQuant(
     <tr>
       <td class="tg-0lax">gnormScale (double)</td>
       <td class="tg-0lax">Input</td>
-      <td class="tg-0lax">Parameter used to scale the input parameter grad. The recommended value is 0.999, and the range is 0-1.</td>
+      <td class="tg-0lax">Parameter used to scale the input parameter grad. Default: 1.0. Range: 0-1.</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">DOUBLE</td>
       <td class="tg-0lax">-</td>

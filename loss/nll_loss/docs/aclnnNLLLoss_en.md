@@ -34,7 +34,7 @@
   $$
   \ell(x, y) = L = \{l_1,\dots,l_N\}^\top, \quad
   l_n = - w_{y_n} x_{n,y_n}, \quad
-  w_{c} = \text{weight}[c] \cdot \mathbb{1}\{c \not=   \text{ignoreIndex}\},
+  w_{c} = \text{weight}[c] \cdot \mathbb{1}\{c \not= \text{ignoreIndex}\},
   $$
 
   where $x$ is self, $y$ is target, $w$ is weight, and $N$ is the batch size. If `reduction` is not `'none'`, then:
@@ -42,9 +42,9 @@
   $$
   \ell(x, y) = \begin{cases}
       \sum_{n=1}^N \frac{1}{\sum_{n=1}^N w_{y_n}} l_n, &
-      \text{if reduction} = \text{`mean'}\\
+      \text{if reduction} = \text{'mean'}\\
       \sum_{n=1}^N l_n,  &
-      \text{if reduction} = \text{`sum'}
+      \text{if reduction} = \text{'sum'}
   \end{cases}
   $$
 

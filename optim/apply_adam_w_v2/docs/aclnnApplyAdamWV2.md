@@ -125,7 +125,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>输入/输出</td>
         <td>待计算的权重输入同时也是输出，公式中的θ。</td>
         <td>支持空Tensor，直接返回成功，不写回结果。</td>
-        <td>FLOAT16、BFLOAT16、FLOAT32</td>
+        <td>FLOAT16、BFLOAT16（部分平台支持）、FLOAT32</td>
         <td>ND</td>
         <td>1-8</td>
         <td>√</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnApplyAdamWV2(
         <td>INT64、FLOAT32</td>
         <td>ND</td>
         <td>-</td>
-        <td>x</td>
+        <td>√</td>
       </tr>
       <tr>
         <td>lr（float）</td>
@@ -357,7 +357,7 @@ aclnnStatus aclnnApplyAdamWV2(
 
 ## 约束说明
 
-- 输入张量中varRef、mRef、vRef的数据类型必须一致；grad与maxGradNormOptionalRef（若提供）的数据类型必须一致。当varRef、mRef、vRef与grad、maxGradNormOptionalRef的数据类型不一致时，仅支持varRef、mRef、vRef为FLOAT32且grad、maxGradNormOptionalRef为FLOAT16或BFLOAT16的混合精度组合。varRef、mRef、vRef、grad、maxGradNormOptionalRef支持的数据类型为FLOAT16、BFLOAT16、FLOAT32。
+- 输入张量中varRef、mRef、vRef的数据类型必须一致；grad与maxGradNormOptionalRef（若提供）的数据类型必须一致。当varRef、mRef、vRef与grad、maxGradNormOptionalRef的数据类型不一致时，仅支持varRef、mRef、vRef为FLOAT32且grad、maxGradNormOptionalRef为FLOAT16或BFLOAT16的混合精度组合。varRef、mRef、vRef、grad、maxGradNormOptionalRef支持的数据类型为FLOAT16、BFLOAT16、FLOAT32，其中BFLOAT16的支持与平台相关：DAV_2201、DAV_3510、DAV_9201、DAV_9202平台支持BFLOAT16，DAV_1001及其他未列出的平台仅支持FLOAT16、FLOAT32。
 - 输入张量中varRef、mRef、vRef、grad以及maxGradNormOptionalRef（若提供）的shape必须保持一致。
 - 当amsgrad为true时，maxGradNormOptionalRef必选，且其shape必须与varRef一致；当amsgrad为false时，maxGradNormOptionalRef可选。max_grad_norm在图侧原型中声明为可选输入（OPTIONAL_INPUT），aclnn接口在amsgrad为true时将其作为条件必选参数处理。
 - 空Tensor：aclnn接口对空的varRef直接返回ACLNN_SUCCESS且不写回结果（workspaceSize置0）；其余张量参数的空Tensor未声明支持；Kernel/图侧（arch35通路）在输入维度为0时tiling阶段返回失败。

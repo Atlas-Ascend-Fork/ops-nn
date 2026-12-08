@@ -25,7 +25,7 @@
 
 ## Function
 
-- Description: Computes the BCELoss between the input logits and the target labels.
+- Description: Computes the BCELoss between the input self and the target labels.
 
 - Formula:
 

@@ -22,13 +22,13 @@ English | [简体中文](./README.md)
   When `reduction` is `mean`:
 
   $$
-  MselossBackward(grad, x, y) = grad * (x - y) * 2 / x.numel()
+  MseLossBackward(grad, x, y) = grad * (x - y) * 2 / x.numel()
   $$
 
   In the formula, `x.numel()` denotes the number of elements in `x`. If `reduction` is not `mean`, then:
 
   $$
-  MselossBackward(grad, x, y) = grad * (x - y) * 2
+  MseLossBackward(grad, x, y) = grad * (x - y) * 2
   $$
 
 ## Parameters
@@ -73,7 +73,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>y</td>
       <td>Output</td>
-      <td>The output MselossBackward in the formula, whose shape is the broadcast result of the shapes of predict, label and dout.</td>
+      <td>The output MseLossBackward in the formula, whose shape is the broadcast result of the shapes of predict, label and dout.</td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
     </tr>

@@ -20,13 +20,13 @@
   当`reduction`为`mean`时：
 
   $$
-  MselossBackward(grad, x, y) = grad * (x - y) * 2 / x.numel()
+  MseLossBackward(grad, x, y) = grad * (x - y) * 2 / x.numel()
   $$
 
   其中`x.numel()`表示`x`中的元素个数。如果`reduction`不是`mean`,那么：
 
   $$
-  MselossBackward(grad, x, y) = grad * (x - y) * 2
+  MseLossBackward(grad, x, y) = grad * (x - y) * 2
   $$
 
 ## 参数说明
@@ -71,7 +71,7 @@
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>公式中的输出MselossBackward，shape为predict、label、dout三者broadcast之后的结果。</td>
+      <td>公式中的输出MseLossBackward，shape为predict、label、dout三者broadcast之后的结果。</td>
       <td>BFLOAT16、FLOAT16、FLOAT32</td>
       <td>ND</td>
     </tr>

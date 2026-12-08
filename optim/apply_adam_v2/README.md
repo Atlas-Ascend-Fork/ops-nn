@@ -88,7 +88,7 @@ Tensor表示张量，shape表示形状，dtype表示数据类型。ND表示多�
 - FLOAT16（16位浮点数）输入时，内部使用FLOAT32（32位浮点数）计算，输出再转回FLOAT16。
 - `adam`模式下，仅当提供max_grad_norm且其值大于0时启用梯度裁剪。global_grad_norm为非数值（NaN）、无穷大（Inf）或小于`1e-10`时按1处理；处理后若大于1，则`clip_coeff = 1 / global_grad_norm`，否则`clip_coeff = 1`。未启用裁剪时`clip_coeff = 1`。max_grad_norm用作裁剪开关，其数值不作为缩放分子。
 - `mbart_adam`模式下不进行梯度裁剪，若未提供step_size，则使用lr作为step_size。
-- 算子默认确定性实现，相同输入产生相同输出。
+- 算子为纯逐元素计算，无跨核归约或原子累加，默认确定性实现，相同输入产生相同输出。
 - 合法元数据的空Tensor（任意维度长度为0）返回与输入shape、dtype一致的三个空输出，不进行数值计算。
 - Tensor的维度数支持0至8。
 - 动态shape支持情况：Kernel模式支持`-1`（未知维度）和`-2`（未知维度数）；图引擎（Graph Engine，GE）图模式不支持`-1`或`-2`，因为canndev内置形状推导无法将未知维度正确传播到原地更新输出。该说明适用于图模式，aclnn接口的shape约束参见[aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md#约束说明)。

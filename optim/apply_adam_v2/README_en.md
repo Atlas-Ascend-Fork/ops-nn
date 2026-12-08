@@ -90,7 +90,7 @@ Tensor denotes a multidimensional array, shape denotes its dimensions, and dtype
 - For FLOAT16 (16-bit floating-point) input, the internal computation uses FLOAT32 (32-bit floating-point), and the output is converted back to FLOAT16.
 - In `adam` mode, gradient clipping is enabled only when max_grad_norm is provided and its value is greater than 0. When global_grad_norm is not a number (NaN), infinite (Inf), or less than `1e-10`, it is treated as 1. After this processing, if the value is greater than 1, `clip_coeff = 1 / global_grad_norm`; otherwise, `clip_coeff = 1`. When clipping is not enabled, `clip_coeff = 1`. max_grad_norm is a clipping switch; its value is not used as the scaling numerator.
 - In `mbart_adam` mode, no gradient clipping is performed. If step_size is not provided, lr is used as step_size.
-- The operator is deterministic by default, and the same input produces the same output.
+- The operator performs pure element-wise computation with no cross-core reduction or atomic accumulation. It is deterministic by default, and the same input produces the same output.
 - An empty tensor (a tensor with any dimension of length 0) with valid metadata returns three empty outputs with the same shape and dtype as the input, without numeric computation.
 - The tensor rank ranges from 0 to 8.
 - Dynamic shape support: Kernel mode supports `-1` (an unknown dimension) and `-2` (an unknown rank). Graph Engine (GE) graph mode does not support `-1` or `-2`, because the built-in shape inference in canndev cannot correctly propagate unknown dimensions to in-place outputs. This description applies to graph mode; for the shape constraints of the aclnn interface, see [aclnnApplyAdamV2](docs/aclnnApplyAdamV2.md#约束说明).

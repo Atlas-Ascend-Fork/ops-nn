@@ -71,6 +71,8 @@
   \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{\mathrm{eff}}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
+  其中$\eta$为学习率（lr），$\lambda$为权重衰减系数（weightDecay），$\epsilon$为eps。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnApplyAdamWGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnApplyAdamW”接口执行计算。
@@ -192,7 +194,7 @@ aclnnStatus aclnnApplyAdamW(
     <tr>
       <td class="tg-0pky">weightDecay（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">权重衰减系数。</td>
+      <td class="tg-0pky">权重衰减系数，公式中的λ，用于抑制权重过大，取值范围为大于等于0的实数，通常取0.01。</td>
       <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>
@@ -202,7 +204,7 @@ aclnnStatus aclnnApplyAdamW(
     <tr>
       <td class="tg-0pky">beta1（aclTensor*）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">beta1参数。</td>
+      <td class="tg-0pky">beta1参数，一阶矩估计的指数衰减率，公式中的β1，取值范围为[0, 1)，通常取0.9。</td>
       <td class="tg-0pky">元素个数要求为1（支持rank-0标量Tensor及元素个数为1的任意shape）。</td>
       <td class="tg-0pky">与varRef保持一致</td>
       <td class="tg-0pky">ND</td>

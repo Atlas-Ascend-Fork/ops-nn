@@ -35,7 +35,7 @@
   y_i = - weight_i \cdot (target_i \cdot ln(x_i) + (1 - target_i) \cdot ln(1- x_i))
   $$
 
-  Where $x$ represents the output of the previous network layer, i.e., the forward prediction value; $target$ represents the label value of the sample. Find the partial derivative of the binary cross-entropy with respect to $x$:
+  Where $x$ represents the output of the previous network layer, i.e., the forward prediction value; $target$ represents the label value of the sample; $weight$ represents the weight of each sample; $grad\_output$ represents the gradient passed in during backward propagation; $out$ represents the computation result; $reduction$ represents the reduction mode, with values 0 (none), 1 (mean), and 2 (sum), indicating no reduction, averaging over the number of elements, and summation, respectively. Find the partial derivative of the binary cross-entropy with respect to $x$:
 
   $$
   \begin{aligned}

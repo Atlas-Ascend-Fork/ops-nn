@@ -207,7 +207,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>lr (double)</td>
         <td>Input</td>
-        <td>Learning rate, which is η in the formula.</td>
+        <td>Learning rate, which is η in the formula. Value range: ≥0. Default: 0.001.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -217,7 +217,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>beta1 (double)</td>
         <td>Input</td>
-        <td>β<sub>1</sub> parameter.</td>
+        <td>β<sub>1</sub> parameter. Value range: ≥0. Default: 0.9.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -227,7 +227,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>beta2 (double)</td>
         <td>Input</td>
-        <td>β<sub>2</sub> parameter.</td>
+        <td>β<sub>2</sub> parameter. Value range: ≥0. Default: 0.999.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -237,7 +237,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>weightDecay (double)</td>
         <td>Input</td>
-        <td>Weight decay coefficient, which is λ in the formula.</td>
+        <td>Weight decay coefficient, which is λ in the formula. Value range: ≥0. Default: 0.0.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -247,7 +247,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>eps (double)</td>
         <td>Input</td>
-        <td>Prevents division by zero.</td>
+        <td>A small constant added to avoid division by zero, which is ε in the formula. Default: 1e-8. Values outside [0, 1e-7] may affect accuracy.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>

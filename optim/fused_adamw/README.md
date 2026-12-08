@@ -40,11 +40,11 @@
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  \hat{v}_{t}^{max}=\begin{cases}\max(\hat{v}_{t-1}^{max}, \hat{v}_{t}) & \text{if } amsgrad = true\\ \hat{v}_{t} & \text{if } amsgrad = false\end{cases}
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}^{max}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## 参数说明
@@ -89,7 +89,7 @@
     <tr>
       <td>maxExpAvgSqsRef</td>
       <td>输入/输出</td>
-      <td>最大二阶动量列表（TensorList），公式中的maxGradNorm。</td>
+      <td>最大二阶动量列表（TensorList），公式中的$\hat{v}_{t}^{max}$。</td>
       <td>FLOAT16、BFLOAT16、FLOAT</td>
       <td>ND</td>
     </tr>
@@ -110,49 +110,49 @@
     <tr>
       <td>gradScaleOptional</td>
       <td>输入</td>
-      <td>可选输入，梯度缩放因数。当foundInfOptional=1时，梯度清零并停止参数更新。</td>
+      <td>可选输入，不传入时不进行梯度缩放；传入时先按缩放因数缩放梯度再更新参数。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>foundInfOptional</td>
       <td>输入</td>
-      <td>可选输入，标识是否出现Inf/NaN。等于1时停止更新。</td>
+      <td>可选输入，标识是否出现Inf/NaN。等于1时梯度清零并停止参数更新。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>lr</td>
       <td>属性</td>
-      <td><ul><li>学习率。</li><li>取值范围是(0,1)，默认为0.001。计算公式中的η。</li></ul></td>
+      <td><ul><li>学习率。</li><li>取值范围是大于0，默认为0.001。计算公式中的η。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>beta1</td>
       <td>属性</td>
-      <td><ul><li>beta1参数。</li><li>取值范围是(0,1)，默认为0.9。计算公式中的β1。</li></ul></td>
+      <td><ul><li>beta1参数。</li><li>取值范围是大于等于0且小于1，默认为0.9。计算公式中的β1。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>beta2</td>
       <td>属性</td>
-      <td><ul><li>beta2参数。</li><li>取值范围是(0,1)，默认为0.999。计算公式中的β2。</li></ul></td>
+      <td><ul><li>beta2参数。</li><li>取值范围是大于等于0且小于1，默认为0.999。计算公式中的β2。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>weightDecay</td>
       <td>属性</td>
-      <td><ul><li>权重衰减系数。</li><li>取值范围是(0,1)，默认为0.0。计算公式中的λ。</li></ul></td>
+      <td><ul><li>权重衰减系数。</li><li>取值范围是大于等于0，默认为0.0。计算公式中的λ。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
     <tr>
       <td>eps</td>
       <td>属性</td>
-      <td><ul><li>防除0参数。</li><li>默认为1e-8。计算公式中的ϵ。</li></ul></td>
+      <td><ul><li>为避免分母为0而加的微小常数。</li><li>取值范围大于0，默认为1e-8。计算公式中的ϵ。</li></ul></td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>

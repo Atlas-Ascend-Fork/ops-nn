@@ -76,21 +76,21 @@ English | [简体中文](./README.md)
     </tr></thead>
   <tbody>
     <tr>
-      <td>varRef</td>
+      <td>var</td>
       <td>Input</td>
       <td>Parameter tensor to be updated, input θ in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>mRef</td>
+      <td>m</td>
       <td>Input</td>
       <td>First moment corresponding to the parameter to be updated, input m in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
       <td>ND</td>
     </tr>
     <tr>
-      <td>vRef</td>
+      <td>v</td>
       <td>Input</td>
       <td>Second moment corresponding to the parameter to be updated, input v in the formula, and also serves as the output updated in place.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
@@ -111,7 +111,7 @@ English | [简体中文](./README.md)
       <td>ND</td>
     </tr>
     <tr>
-      <td>maxGradNormOptionalRef</td>
+      <td>max_grad_norm</td>
       <td>Optional Input</td>
       <td>Stores the maximum value of the v parameter, input maxGradNorm in the formula. This parameter is required when amsgrad is true, and also serves as the output updated in place; it is optional when amsgrad is false, and is not updated.</td>
       <td>FLOAT16, BFLOAT16, FLOAT</td>
@@ -139,7 +139,7 @@ English | [简体中文](./README.md)
       <td>-</td>
     </tr>
     <tr>
-      <td>weightDecay</td>
+      <td>weight_decay</td>
       <td>Attribute</td>
       <td><ul><li>Weight decay coefficient.</li><li>The value range is (0,1), and the default is 0.1. It is λ in the formula.</li></ul></td>
       <td>FLOAT</td>
@@ -170,14 +170,14 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- The shapes of the input tensors varRef, mRef, vRef, grad, and maxGradNormOptionalRef (if provided) must be consistent; the number of elements of step must be 1.
-- The data types of varRef, mRef, and vRef must be consistent; the data types of grad and maxGradNormOptionalRef (if provided) must be consistent. When the data types of varRef, mRef, and vRef differ from those of grad and maxGradNormOptionalRef, only the mixed-precision combination where varRef, mRef, and vRef are FLOAT32 and grad and maxGradNormOptionalRef are FLOAT16 or BFLOAT16 is supported.
-- When amsgrad is true, maxGradNormOptionalRef is required, and its shape must be consistent with that of varRef. When amsgrad is false, maxGradNormOptionalRef is optional.
+- The shapes of the input tensors var, m, v, grad, and max_grad_norm (if provided) must be consistent; the number of elements of step must be 1.
+- The data types of var, m, and v must be consistent; the data types of grad and max_grad_norm (if provided) must be consistent. When the data types of var, m, and v differ from those of grad and max_grad_norm, only the mixed-precision combination where var, m, and v are FLOAT32 and grad and max_grad_norm are FLOAT16 or BFLOAT16 is supported.
+- When amsgrad is true, max_grad_norm is required, and its shape must be consistent with that of var. When amsgrad is false, max_grad_norm is optional.
 - max_grad_norm is declared as an optional input (OPTIONAL_INPUT) in the graph-side prototype, while the aclnn API treats it as a conditionally required parameter when amsgrad is true.
-- Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty varRef without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.
+- Empty tensor: the aclnn API returns ACLNN_SUCCESS directly for an empty var without writing back the result (workspaceSize is set to 0). Empty tensors for the other tensor parameters are not declared as supported. On the Kernel/graph side (arch35 path), the tiling phase fails when the input dimension is 0.
 - Dynamic shape (-1) and dynamic rank (-2) are supported.
-- Cross-parameter memory overlap or aliasing (for example, varRef and grad sharing the same address) is not declared as supported. Callers must ensure that the storage addresses of the input tensors do not overlap.
-- The value ranges (0,1) of lr, beta1, beta2, and weightDecay are descriptive and are not used as rejection conditions.
+- Cross-parameter memory overlap or aliasing (for example, var and grad sharing the same address) is not declared as supported. Callers must ensure that the storage addresses of the input tensors do not overlap.
+- The value ranges (0,1) of lr, beta1, beta2, and weight_decay are descriptive and are not used as rejection conditions.
 - The rank of input tensors on the Kernel/graph side is not explicitly declared. Special values such as inf, NaN, and subnormal numbers are not specially handled.
 - On the Kernel/graph side (GE path), input validation is performed during the tiling phase. If validation fails, GRAPH_FAILED is returned, and the specific error code is undefined. For the return codes of the aclnn API, see the aclnnApplyAdamWV2 document.
 

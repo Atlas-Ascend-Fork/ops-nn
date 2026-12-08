@@ -25,6 +25,22 @@
 
 计算[aclnnSoftMarginLoss](../../soft_margin_loss/docs/aclnnSoftMarginLoss.md)二分类逻辑损失函数的反向传播。reduction指定损失函数的计算方式，支持'none'、'mean'、'sum'。'none'表示不应用reduction，'mean'表示输出的总和将除以输出中的元素数，'sum'表示输出将被求和。
 
+- 计算公式：
+
+  当reduction为'none'或'sum'时：
+
+  $$
+  out_i = gradOutput_i \cdot \frac{-target_i \cdot \exp(-self_i \cdot target_i)}{1 + \exp(-self_i \cdot target_i)}
+  $$
+
+  当reduction为'mean'时：
+
+  $$
+  out_i = \frac{1}{N} \cdot gradOutput_i \cdot \frac{-target_i \cdot \exp(-self_i \cdot target_i)}{1 + \exp(-self_i \cdot target_i)}
+  $$
+
+  其中$N$为self展开后的元素总数。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSoftMarginLossBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSoftMarginLossBackward”接口执行计算。
@@ -97,7 +113,7 @@ aclnnStatus aclnnSoftMarginLossBackward(
       <tr>
         <td class="tg-0pky">target（aclTensor*）</td>
         <td class="tg-0pky">输入</td>
-        <td class="tg-0pky">真实的标签，公式中的输入y。</td>
+        <td class="tg-0pky">真实的标签，公式中的输入target。</td>
         <td class="tg-0pky">shape需要与gradOutput、self满足<a href="../../../docs/zh/context/broadcast_relationship.md" target="_blank">broadcast关系</a>。<br>数据类型与gradOutput、self的数据类型需满足数据类型推导规则（参见<a href="../../../docs/zh/context/conversion_relationship.md" target="_blank">互转换关系</a>）。</td>
         <td class="tg-0pky">FLOAT、FLOAT16、BFLOAT16</td>
         <td class="tg-0pky">ND</td>
