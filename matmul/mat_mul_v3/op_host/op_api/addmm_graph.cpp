@@ -125,7 +125,8 @@ static inline bool CheckMatmul(const aclTensor* self, const aclTensor* mat1, con
     OP_CHECK_WRONG_DIMENSION(mat2, 2, return false);
 
     if ((mat1->GetViewShape())[1] != (mat2->GetViewShape())[0]) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, mat1 Kdim[%ld], mat2 Kdim[%ld].",
+                (mat1->GetViewShape())[1], (mat2->GetViewShape())[0]);
         return false;
     }
 
@@ -141,7 +142,8 @@ static inline bool CheckMatmul(const aclTensor* self, const aclTensor* mat1, con
 static inline bool CheckBroadcast(const aclTensor* self, const aclTensor* mat1, const aclTensor* mat2)
 {
     if (self->GetViewShape().GetDimNum() > DIM_SIZE_TWO) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dim of self should be less than 3.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dim of self should be less than 3, but got %zu.",
+                self->GetViewShape().GetDimNum());
         return false;
     }
     if (self->GetStorageShape().GetDimNum() < DIM_SIZE_ONE) {
@@ -425,11 +427,13 @@ static inline bool CheckMatmulWeightNz(const aclTensor* mat1, const aclTensor* m
     }
 
     if (mat1->GetViewShape().GetDimNum() != DIM_SIZE_TWO || mat2->GetViewShape().GetDimNum() != DIM_SIZE_TWO) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dim of mat1 and mat2 should be 2.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dim of mat1[%zu] and mat2[%zu] should be 2.",
+                mat1->GetViewShape().GetDimNum(), mat2->GetViewShape().GetDimNum());
         return false;
     }
     if ((mat1->GetViewShape())[1] != (mat2->GetViewShape())[0]) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, mat1 Kdim[%ld], mat2 Kdim[%ld].",
+                (mat1->GetViewShape())[1], (mat2->GetViewShape())[0]);
         return false;
     }
 

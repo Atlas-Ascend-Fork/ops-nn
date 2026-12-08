@@ -258,6 +258,52 @@ std::shared_ptr<Graph> BuildEinsumGraphDynamic(const std::string& name, const st
     return graphBuilder.BuildAndReset({output});
 }
 
+// 构建输出desc缺失的Einsum图: 用于触发handler读取输出desc失败的错误分支
+std::shared_ptr<Graph> BuildEinsumGraphNoOutDesc(
+    const std::string& name, const std::string& equation, size_t inputNum,
+    const std::vector<std::vector<int64_t>>& inputDims,
+    const std::vector<std::vector<std::pair<int64_t, int64_t>>>& inputRanges, DataType dtype)
+{
+    auto graphBuilder = EsGraphBuilder(name.c_str());
+    auto* graph = graphBuilder.GetCGraphBuilder()->GetGraph();
+
+    std::vector<EsTensorHolder> inputs;
+    for (size_t i = 0; i < inputNum; ++i) {
+        auto desc = MakeTensorDesc(inputDims[i], dtype);
+        desc.SetShapeRange(inputRanges[i]);
+        auto input = graphBuilder.CreateInput(static_cast<int64_t>(i), ("x" + std::to_string(i)).c_str(), dtype,
+                                              FORMAT_ND, inputDims[i]);
+        input.GetProducer()->UpdateOutputDesc(0, desc);
+        inputs.push_back(input);
+    }
+
+    CompliantNodeBuilder builder(graph);
+    builder.OpType("Einsum").Name(name.c_str());
+    if (inputNum == 2) {
+        builder.IrDefInputs({{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""},
+                             {"x2", CompliantNodeBuilder::kEsIrInputRequired, ""}});
+    } else {
+        builder.IrDefInputs({{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""}});
+    }
+    builder.IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
+        .IrDefAttrs({
+            {"equation", CompliantNodeBuilder::kEsAttrRequired, "String", CreateFrom(AscendString(equation.c_str()))},
+            {"N", CompliantNodeBuilder::kEsAttrRequired, "Int", CreateFrom(static_cast<int64_t>(inputNum))},
+        });
+    auto einsumNode = builder.Build();
+
+    for (size_t i = 0; i < inputNum; ++i) {
+        AddEdgeAndUpdatePeerDesc(*graph, *inputs[i].GetProducer(), 0, einsumNode, static_cast<int32_t>(i));
+        auto desc = MakeTensorDesc(inputDims[i], dtype);
+        desc.SetShapeRange(inputRanges[i]);
+        einsumNode.UpdateInputDesc(static_cast<int32_t>(i), desc);
+    }
+    // 刻意不调用 UpdateOutputDesc: 使 handler 内 GetOutputDesc 失败
+
+    auto output = EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(einsumNode, 0));
+    return graphBuilder.BuildAndReset({output});
+}
+
 } // namespace
 
 class EinsumPassTest : public testing::Test {
@@ -554,6 +600,151 @@ TEST_F(EinsumPassTest, unsupportedDtypeFail)
     EinsumPass pass;
     Status status = pass.Run(graph, passContext);
     EXPECT_TRUE(status == GRAPH_NOT_CHANGED || status == SUCCESS);
+}
+
+// === Wrong dims count tests (defensive checks in dynamic pattern handlers) ===
+// 输入维度数与方程标签数不一致时融合必须被拒绝:
+// 无论被前置校验(CheckLabelConsistency)还是被 handler 维度检查拦截, 结果均为 NOT_CHANGED。
+
+// 覆盖 einsum_fusion_pass 1016: abcd,aecd->aceb 要求 x0/x1 均 4 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdAecd2AcebWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic(
+        "dyn_bad_abcd_aecd_aceb", "abcd,aecd->aceb", 2, {{-1, -1, -1}, {-1, -1, -1, -1}},
+        {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}, {1, 40}}}, {-1, -1, -1, -1}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1065: abcd,adbe->acbe 要求 x0/x1 均 4 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdAdbe2AcbeWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic(
+        "dyn_bad_abcd_adbe_acbe", "abcd,adbe->acbe", 2, {{-1, -1, -1}, {-1, -1, -1, -1}},
+        {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}, {1, 40}}}, {-1, -1, -1, -1}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1118: abcd,cde->abe 要求 x0 4 维 x1 3 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdCde2AbeWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic("dyn_bad_abcd_cde_abe", "abcd,cde->abe", 2, {{-1, -1, -1}, {-1, -1, -1}},
+                                         {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}}}, {-1, -1, -1},
+                                         DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1825: abcd,ced->abce 要求 x0 4 维 x1 3 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdCed2AbceWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic("dyn_bad_abcd_ced_abce", "abcd,ced->abce", 2, {{-1, -1, -1}, {-1, -1, -1}},
+                                         {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}}}, {-1, -1, -1, -1},
+                                         DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1879: abcd,ebcd->bcae 要求 x0/x1 均 4 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdEbcd2BcaeWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic(
+        "dyn_bad_abcd_ebcd_bcae", "abcd,ebcd->bcae", 2, {{-1, -1, -1}, {-1, -1, -1, -1}},
+        {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}, {1, 40}}}, {-1, -1, -1, -1}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1933: abcd,dabe->cabe 要求 x0/x1 均 4 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdDabe2CabeWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic(
+        "dyn_bad_abcd_dabe_cabe", "abcd,dabe->cabe", 2, {{-1, -1, -1}, {-1, -1, -1, -1}},
+        {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}, {1, 40}}}, {-1, -1, -1, -1}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 1986: a,b->ab 要求 x0/x1 均 1 维, 此处 x0 给 2 维
+TEST_F(EinsumPassTest, dynamicShapeAxB2ABWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic("dyn_bad_a_b_ab", "a,b->ab", 2, {{-1, -1}, {-1}},
+                                         {{{1, 10}, {1, 20}}, {{1, 30}}}, {-1, -1}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 2037: abcd,aecd->eb 要求 x0/x1 均 4 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdAecd2EbWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic("dyn_bad_abcd_aecd_eb", "abcd,aecd->eb", 2, {{-1, -1, -1}, {-1, -1, -1, -1}},
+                                         {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}, {1, 30}, {1, 40}}}, {-1, -1},
+                                         DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 2097: abcd,eb->aecd 要求 x0 4 维 x1 2 维, 此处 x0 给 3 维
+TEST_F(EinsumPassTest, dynamicShapeAbcdEb2AecdWrongDims)
+{
+    auto graph = BuildEinsumGraphDynamic("dyn_bad_abcd_eb_aecd", "abcd,eb->aecd", 2, {{-1, -1, -1}, {-1, -1}},
+                                         {{{1, 10}, {1, 20}, {1, 30}}, {{1, 10}, {1, 20}}}, {-1, -1, -1, -1},
+                                         DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
+// 覆盖 einsum_fusion_pass 2585: 输出方程标签数超过输出维度数(带省略号), 维度信息不足
+TEST_F(EinsumPassTest, ellipsisOutputLabelsExceedDimsFail)
+{
+    // 输出方程 "abc..." 含 3 个显式标签, 但输出仅 2 维, 标签数超出维度数
+    auto graph = BuildEinsumGraph("eq_bad_ellipsis_out", "...,abc->abc...", 2, {{10, 20}, {10, 20, 30}}, {10, 20},
+                                  DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+// 覆盖 einsum_fusion_pass GetNodeName/GetNodeType(433-448): handler读取输出desc失败时
+// 错误日志携带节点名和类型信息; 构造无输出desc的Einsum节点触发
+TEST_F(EinsumPassTest, dynamicShapeNoOutputDescFail)
+{
+    auto graph = BuildEinsumGraphNoOutDesc("dyn_no_outdesc_abcd_cd_abd", "abc,cd->abd", 2, {{-1, -1, -1}, {-1, -1}},
+                                           {{{1, 10}, {1, 20}, {1, 30}}, {{1, 30}, {1, 40}}}, DT_FLOAT16);
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    EinsumPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
 }
 
 // === Missing 18 hardcoded equation scenarios ===

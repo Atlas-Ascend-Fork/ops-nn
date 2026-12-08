@@ -1250,7 +1250,7 @@ bool BatchMatmulV3BaseTiling::CheckVectorShapeDims()
     const size_t MAX_DIM = 6;
     if (aDims < MIN_DIM || aDims > MAX_DIM || bDims < MIN_DIM || bDims > MAX_DIM) {
         OP_LOGD(args_.opName,
-                "BatchMatmulV3BaseTiling: A and B must have between %d and %d dimensions. "
+                "BatchMatmulV3BaseTiling: A and B must have between %zu and %zu dimensions. "
                 "Bmm vector opt version not supported.",
                 MIN_DIM, MAX_DIM);
         return false;

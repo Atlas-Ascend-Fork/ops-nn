@@ -70,9 +70,13 @@ ge::graphStatus InferDataTypeForFusedMatMul(gert::InferDataTypeContext* context)
     OP_CHECK_IF(!IsFusedMatMulInputDtype(aDtype) || !IsFusedMatMulInputDtype(bDtype),
                 CUBE_INNER_ERR_REPORT(context->GetNodeName(), "input dtype not support"), return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(aDtype != bDtype,
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "a data type should be same as b data type"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        aDtype != bDtype,
+        CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                              "a data type should be same as b data type, but a data type is %s, b data type is %s.",
+                              ge::TypeUtils::DataTypeToSerialString(aDtype).c_str(),
+                              ge::TypeUtils::DataTypeToSerialString(bDtype).c_str()),
+        return ge::GRAPH_FAILED);
 
     // bias: quant仅fp16; scale_add不支持bias; 其余模式与x1同dtype或fp32
     if (biasDtype != ge::DT_UNDEFINED) {
@@ -106,7 +110,11 @@ ge::graphStatus InferDataTypeForFusedMatMul(gert::InferDataTypeContext* context)
                     return ge::GRAPH_FAILED);
         if (cDtype != ge::DT_UNDEFINED) {
             OP_CHECK_IF(aDtype != cDtype,
-                        CUBE_INNER_ERR_REPORT(context->GetNodeName(), "c data type should be same as x1 data type"),
+                        CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                              "c data type should be same as x1 data type, but c data type is %s, x1 "
+                                              "data type is %s.",
+                                              ge::TypeUtils::DataTypeToSerialString(cDtype).c_str(),
+                                              ge::TypeUtils::DataTypeToSerialString(aDtype).c_str()),
                         return ge::GRAPH_FAILED);
         }
     }

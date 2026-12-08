@@ -272,11 +272,12 @@ static bool CheckMxRotationShape(const aclTensor* x, const aclTensor* rotation)
                  kOpName, "rotation last dim", FormatString("%ld", K).c_str(),
                  FormatString("The value of %s must be in %s", "rotation last dim", "[32, 64, 128, 256]").c_str()),
              return false);
-    OP_CHECK(N % K == 0,
-             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                 kOpName, "N", FormatString("%ld", N).c_str(),
-                 FormatString("The value of %s must be divisible by %s", "N", "K").c_str()),
-             return false);
+    OP_CHECK(
+        N % K == 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "N", FormatString("%ld", N).c_str(),
+            FormatString("The value of %s must be divisible by %s, the value of %s is %ld", "N", "K", "K", K).c_str()),
+        return false);
 
     if (rotDimNum == MIN_ROT_DIM_NUM) {
         OP_CHECK(rotShape.GetDim(0) == K,
@@ -358,11 +359,12 @@ static bool CheckHif4Shape(const aclTensor* x, const aclTensor* rotation, const 
     if (!CheckHif4RotKSize(K)) {
         return false;
     }
-    OP_CHECK(N % K == 0,
-             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                 kOpName, "N", FormatString("%ld", N).c_str(),
-                 FormatString("The value of %s must be divisible by %s", "N", "K").c_str()),
-             return false);
+    OP_CHECK(
+        N % K == 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "N", FormatString("%ld", N).c_str(),
+            FormatString("The value of %s must be divisible by %s, the value of %s is %ld", "N", "K", "K", K).c_str()),
+        return false);
     return CheckHif4RotMatrixShape(rotation->GetViewShape(), K) &&
            CheckOutputShape(x, yOut, scaleOut, HIF4_SCALE_LAST_SIZE);
 }
@@ -410,11 +412,12 @@ static bool CheckIntRotationShape(const aclTensor* x, const aclTensor* rotation)
              OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(kOpName, "rotK", "0",
                                                    FormatString("The value of %s cannot be %s", "rotK", "0").c_str()),
              return false);
-    OP_CHECK(N % K == 0,
-             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                 kOpName, "N", FormatString("%ld", N).c_str(),
-                 FormatString("The value of %s must be divisible by %s", "N", "K").c_str()),
-             return false);
+    OP_CHECK(
+        N % K == 0,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            kOpName, "N", FormatString("%ld", N).c_str(),
+            FormatString("The value of %s must be divisible by %s, the value of %s is %ld", "N", "K", "K", K).c_str()),
+        return false);
     OP_CHECK(rotShape.GetDim(0) == K,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  kOpName, "rotation", op::ToString(rotShape).GetString(),
@@ -574,7 +577,7 @@ static bool CheckRoundModeValid(const char* roundModeValue, const aclTensor* yOu
             roundMode == "rint",
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 kOpName, "round_mode", roundMode.c_str(),
-                FormatString("When yOut dtype is FLOAT8_E4M3/FLOAT8_E5M2/HIFLOAT4, %s only support rint", "round_mode")
+                FormatString("When yOut dtype is FLOAT8_E4M3/FLOAT8_E5M2/HIFLOAT4, %s only supports rint", "round_mode")
                     .c_str()),
             return false);
     }

@@ -330,6 +330,19 @@ TEST_F(MatMulToMatmulV3FusionPassTest, matMulFp16FusionSuccess)
     CheckFusedV3Node({false, false, 0, kOpImplModeHf32}, graph);
 }
 
+// 覆盖 CheckInputDtype 失败分支: 非法 dtype 触发带实际 dtype 的拒绝日志(GetInputDtypeDesc/NodeName)
+TEST_F(MatMulToMatmulV3FusionPassTest, matMulUnsupportedDtypeFail)
+{
+    auto graph = BuildMatMulLikeGraph("matMulUnsupportedDtypeFail", "MatMul", {10832, 4224}, {4224, 1408},
+                                      {10832, 1408}, DT_INT64, false, false, {}, kOpImplModeHf32);
+
+    CustomPassContext passContext;
+    passContext.SetPassName(kPassName);
+    MatMulToMatmulV3FusionPass pass;
+    Status status = pass.Run(graph, passContext);
+    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
+}
+
 TEST_F(MatMulToMatmulV3FusionPassTest, matMulFp32FusionSuccess)
 {
     auto graph = BuildMatMulLikeGraph("matMulFp32FusionSuccess", "MatMul", {122872, 6}, {6, 2}, {122872, 2}, DT_FLOAT,

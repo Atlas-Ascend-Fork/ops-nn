@@ -203,7 +203,10 @@ void BatchMatMulV3Tiling::MergeBatchAndMAxis(MatMulV3BatchInfo& batchInfo)
         return;
     }
     if (batchInfo.batchA > static_cast<uint64_t>(INT32_MAX) / args_.mValue) {
-        OP_LOGI(args_.opName, "m value will exceed int32 max value after merge axis, stop merging !");
+        OP_LOGI(args_.opName,
+                "m value will exceed int32 max value after merge axis, stop merging: m=%lu, batchA=%lu, merged m=%lu, "
+                "int32 max=%d.",
+                args_.mValue, batchInfo.batchA, batchInfo.batchA * args_.mValue, INT32_MAX);
         return;
     }
     OP_LOGD(args_.opName, "Merge Batch and M axis");

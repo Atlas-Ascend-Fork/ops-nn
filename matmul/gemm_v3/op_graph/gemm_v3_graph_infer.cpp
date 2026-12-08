@@ -35,16 +35,21 @@ ge::graphStatus InferDataTypeForGemmV3(gert::InferDataTypeContext* context)
     const ge::DataType bDtype = context->GetInputDataType(1);
     const ge::DataType cDtype = context->GetOptionalInputDataType(2);
     OP_CHECK_IF(!IsGemmV3InputDtype(aDtype) || !IsGemmV3InputDtype(bDtype),
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "gemmv3 input dtype not support"),
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                      "gemmv3 input dtype is not supported, a dtype:%s, b dtype:%s, supported dtypes: "
+                                      "float16/bfloat16/float32",
+                                      ge::TypeUtils::DataTypeToSerialString(aDtype).c_str(),
+                                      ge::TypeUtils::DataTypeToSerialString(bDtype).c_str()),
                 return ge::GRAPH_FAILED);
     // y按c推导: c为fp16/bf16时y跟随c(16进16出), c为fp32时y为fp32(覆盖16进32出);
     // c未实例化时放行,由infershape给出"c必填"的准确报错,此时y退化为跟随a
     ge::DataType yDtype = aDtype;
     if (cDtype != ge::DT_UNDEFINED) {
-        OP_CHECK_IF(
-            cDtype != ge::DT_FLOAT && cDtype != ge::DT_FLOAT16 && cDtype != ge::DT_BF16,
-            CUBE_INNER_ERR_REPORT(context->GetNodeName(), "gemmv3 input c dtype only support float16/bfloat16/float32"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(cDtype != ge::DT_FLOAT && cDtype != ge::DT_FLOAT16 && cDtype != ge::DT_BF16,
+                    CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                          "gemmv3 input c dtype only supports float16/bfloat16/float32, but got %s",
+                                          ge::TypeUtils::DataTypeToSerialString(cDtype).c_str()),
+                    return ge::GRAPH_FAILED);
         yDtype = cDtype;
     }
     context->SetOutputDataType(0, yDtype);

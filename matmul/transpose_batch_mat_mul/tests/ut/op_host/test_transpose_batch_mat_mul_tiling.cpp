@@ -921,6 +921,83 @@ TEST(TransposeBatchMatMulAdvancedTilingTest, BiasExists)
     EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_FAILED);
 }
 
+// 覆盖 advanced tiling 421: bias shape must be (N,) or (1,N) (DAV_3510 平台走 bias 合法路径)
+TEST(TransposeBatchMatMulAdvancedTilingTest, BiasWrongShape)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2},
+                      /*batchSplitFactor=*/1, /*hasBias=*/true, /*hasScale=*/false, /*scaleShape=*/{0},
+                      /*biasShape=*/{2, 64, 8});
+    c.compileInfo.npuArch = NpuArch::DAV_3510;
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_FAILED);
+}
+
+// 覆盖 advanced tiling 427: bias last dimension must equal N
+TEST(TransposeBatchMatMulAdvancedTilingTest, BiasLastDimMismatch)
+{
+    // N = x2[perm_x2[2]] = 256, bias 最后一维 100 != 256
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2},
+                      /*batchSplitFactor=*/1, /*hasBias=*/true, /*hasScale=*/false, /*scaleShape=*/{0},
+                      /*biasShape=*/{1, 100});
+    c.compileInfo.npuArch = NpuArch::DAV_3510;
+    TransposeBatchMatMulTiling tiling(c.ctx);
+    EXPECT_EQ(tiling.DoTiling(), ge::GRAPH_FAILED);
+}
+
+// ================== Einsum mode check tests ==================
+// 直调 IsPpMatmulEinsumMode 覆盖 einsum_tiling.cpp 的各校验失败分支
+// 覆盖 einsum_tiling 52: bias or scale 输入存在时不支持 PpMatmulEinsum
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectBiasOrScale)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2},
+                      /*batchSplitFactor=*/1, /*hasBias=*/true);
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
+// 覆盖 einsum_tiling 61-63: batch_split_factor != 1 时不支持 PpMatmulEinsum
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectBatchSplitFactor)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2},
+                      /*batchSplitFactor=*/3);
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
+// 覆盖 einsum_tiling 85-89: perm list 元素个数必须为 3
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectPermSize)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
+// 覆盖 einsum_tiling 101-102: perm 元素必须在 [0, 2] 范围内
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectPermElement)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{3, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
+// 覆盖 einsum_tiling 104-105: permA 必须为 {1,0,2}
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectPermACode)
+{
+    AdvancedContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{0, 1, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
+// 覆盖 einsum_tiling 115-117: 输入必须是 3 维
+TEST(TransposeBatchMatMulEinsumModeCheckTest, RejectDimNot3D)
+{
+    AdvancedContext c({64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                      /*perm_x1=*/{1, 0, 2}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
+    EXPECT_EQ(optiling::transpose_batch_mat_mul::IsPpMatmulEinsumMode(c.ctx), ge::GRAPH_FAILED);
+}
+
 // 覆盖 advanced tiling 340,342: scale exists with CheckScale returning failure
 TEST(TransposeBatchMatMulAdvancedTilingTest, ScaleExistsInvalid)
 {
@@ -1034,6 +1111,26 @@ TEST(TransposeBatchMatMulBaseTilingTest, InvalidPerm)
     BaseTilingContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
                         /*perm_x1=*/{2, 0, 1}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
     // transA_ = (2+1)(0+1)(1+1) = 312, not 213 or 123
+    using namespace optiling::transpose_batch_mat_mul;
+    TransposeBatchMatMulBaseTiling tiling(c.ctx);
+    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
+}
+
+// 覆盖 base_tiling 708-716: perm list 元素越界(5 不在 [0,2] 内), 触发 PermListToString 输出实际 perm
+TEST(TransposeBatchMatMulBaseTilingTest, InvalidPermListElement)
+{
+    BaseTilingContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                        /*perm_x1=*/{5, 0, 1}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
+    using namespace optiling::transpose_batch_mat_mul;
+    TransposeBatchMatMulBaseTiling tiling(c.ctx);
+    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
+}
+
+// 覆盖 base_tiling 708-716: perm list 元素个数不是 3
+TEST(TransposeBatchMatMulBaseTilingTest, InvalidPermListSize)
+{
+    BaseTilingContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
+                        /*perm_x1=*/{1, 0}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
     using namespace optiling::transpose_batch_mat_mul;
     TransposeBatchMatMulBaseTiling tiling(c.ctx);
     EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);

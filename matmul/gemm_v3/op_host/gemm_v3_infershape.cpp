@@ -12,7 +12,9 @@
  * \file gemm_v3_infershape.cpp
  * \brief
  */
+#include <initializer_list>
 #include <string>
+#include <utility>
 
 #include "runtime/infer_shape_context.h"
 #include "register/op_impl_registry.h"
@@ -27,6 +29,20 @@ const size_t kMatmulV2MinShapeSize = 2;
 const size_t kAddmmMaxShapeSize = 3;
 const size_t kOutputIdx = 0;
 
+std::string GetNullNames(const std::initializer_list<std::pair<const void*, const char*>>& items)
+{
+    std::string names;
+    for (const auto& item : items) {
+        if (item.first == nullptr) {
+            if (!names.empty()) {
+                names += ",";
+            }
+            names += item.second;
+        }
+    }
+    return names;
+}
+
 ge::graphStatus InferShapeForGemmV3(InferShapeContext* context)
 {
     auto op_name = context->GetNodeName();
@@ -36,19 +52,27 @@ ge::graphStatus InferShapeForGemmV3(InferShapeContext* context)
     auto shape_out = context->GetOutputShape(kOutputIdx);
     auto attrs = context->GetAttrs();
     // 当前仅支持累加场景，shape_c不支持为空
-    OP_CHECK_IF(
-        shape_a == nullptr || shape_b == nullptr || shape_c == nullptr || shape_out == nullptr || attrs == nullptr,
-        CUBE_INNER_ERR_REPORT(op_name, "gemmv3 input or output or attrs is null"), return ge::GRAPH_FAILED);
+    const std::string nullShapeAttrNames = GetNullNames(
+        {{shape_a, "shape_a"}, {shape_b, "shape_b"}, {shape_c, "shape_c"}, {shape_out, "shape_out"}, {attrs, "attrs"}});
+    OP_CHECK_IF(!nullShapeAttrNames.empty(),
+                CUBE_INNER_ERR_REPORT(op_name, "gemmv3 input or output or attrs is null, null item: %s",
+                                      nullShapeAttrNames.c_str()),
+                return ge::GRAPH_FAILED);
 
     const float* alpha = attrs->GetAttrPointer<float>(0);
     const float* beta = attrs->GetAttrPointer<float>(1);
-    OP_CHECK_IF(alpha == nullptr || beta == nullptr, CUBE_INNER_ERR_REPORT(op_name, "gemmv3 attribute is null"),
+    const std::string nullScaleAttrNames = GetNullNames({{alpha, "alpha"}, {beta, "beta"}});
+    OP_CHECK_IF(!nullScaleAttrNames.empty(),
+                CUBE_INNER_ERR_REPORT(op_name, "gemmv3 attribute is null, null item: %s", nullScaleAttrNames.c_str()),
                 return ge::GRAPH_FAILED);
     const bool* trans_a = attrs->GetAttrPointer<bool>(2);
     const bool* trans_b = attrs->GetAttrPointer<bool>(3);
     const bool* enable_hf32 = attrs->GetAttrPointer<bool>(4);
-    OP_CHECK_IF(trans_a == nullptr || trans_b == nullptr || enable_hf32 == nullptr,
-                CUBE_INNER_ERR_REPORT(op_name, "gemmv3 attribute is null"), return ge::GRAPH_FAILED);
+    const std::string nullAttrNames = GetNullNames(
+        {{trans_a, "trans_a"}, {trans_b, "trans_b"}, {enable_hf32, "enable_hf32"}});
+    OP_CHECK_IF(!nullAttrNames.empty(),
+                CUBE_INNER_ERR_REPORT(op_name, "gemmv3 attribute is null, null item: %s", nullAttrNames.c_str()),
+                return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(),
             "gemmv3 a_shape: %s, b_shape: %s, c_shape:%s, transpose_a: %d, transpose_b: %d, enable_hf32: %d",
             Shape2String(*shape_a).c_str(), Shape2String(*shape_b).c_str(), Shape2String(*shape_c).c_str(), *trans_a,

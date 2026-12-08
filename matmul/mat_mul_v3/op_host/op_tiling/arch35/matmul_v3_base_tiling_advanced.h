@@ -155,7 +155,7 @@ protected:
                         args_.kValue * args_.nValue * args_.bDtypeSize * batchInfo_->batchB;
         }
 
-        OP_LOGD("MatMulV3", "Input + Output totalSize: %lu, l2Size:%lu.", totalSize, compileInfo_.l2Size);
+        OP_LOGD("MatMulV3", "Input + Output totalSize: %lu bytes, l2Size:%lu bytes.", totalSize, compileInfo_.l2Size);
         if (compileInfo_.npuArch == NpuArch::DAV_RESV) {
             if (!enableUncache_) {
                 OP_LOGD("MatMulV3", "enable_uncache is not set to 1, L2 uncache disabled.");
@@ -396,7 +396,9 @@ protected:
             !useHighLevelApi && (tilingData.tCubeTiling.shareMode != 0 || tilingData.tCubeTiling.baseM <= 0 ||
                                  tilingData.tCubeTiling.baseN <= 0 || tilingData.tCubeTiling.baseK <= 0 ||
                                  tilingData.tCubeTiling.singleCoreK <= 0),
-            OP_LOGE(args_.opName, "invalid basic tiling: shareMode=%d, baseM=%d, baseN=%d, baseK=%d, singleCoreK=%d",
+            OP_LOGE(args_.opName,
+                    "invalid basic tiling: shareMode=%d (expect 0), baseM=%d, baseN=%d, baseK=%d, singleCoreK=%d "
+                    "(expect > 0)",
                     tilingData.tCubeTiling.shareMode, tilingData.tCubeTiling.baseM, tilingData.tCubeTiling.baseN,
                     tilingData.tCubeTiling.baseK, tilingData.tCubeTiling.singleCoreK),
             return ge::GRAPH_FAILED);

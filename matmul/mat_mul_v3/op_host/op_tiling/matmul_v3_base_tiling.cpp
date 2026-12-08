@@ -232,7 +232,8 @@ void MatmulV3BaseTiling::InitCompileInfo() // 检查输入属性是否支持
 
     TilingPrepareForOpCache(context_);
     OP_LOGI(context_->GetNodeName(),
-            "parse compile info soc:%d, l1Size:%lu, l2Size:%lu, coreNum:%lu, supportL0c2out:%d, supportL12BtBf16:%d",
+            "parse compile info soc:%d, l1Size:%lu bytes, l2Size:%lu bytes, coreNum:%lu, supportL0c2out:%d, "
+            "supportL12BtBf16:%d",
             static_cast<int32_t>(compileInfo.socVersion), compileInfo.l1Size, compileInfo.l2Size, compileInfo.aicNum,
             compileInfo.supportL0c2out, compileInfo.supportL12BtBf16);
     compileInfoInit_ = true;
@@ -372,7 +373,11 @@ static ge::graphStatus OpSpecificCheck(const gert::TilingContext& context, const
 
     if (isFusedMatMul) {
         if (args.aFormat != ge::FORMAT_ND || args.bFormat != ge::FORMAT_ND || args.outFormat != ge::FORMAT_ND) {
-            OP_LOGE(args.opName, "FusedMatMul relu only supports ND format");
+            OP_LOGE(args.opName,
+                    "FusedMatMul relu only supports ND format, but aFormat is %s, bFormat is %s, outFormat is %s.",
+                    ge::TypeUtils::FormatToSerialString(args.aFormat).c_str(),
+                    ge::TypeUtils::FormatToSerialString(args.bFormat).c_str(),
+                    ge::TypeUtils::FormatToSerialString(args.outFormat).c_str());
             return ge::GRAPH_FAILED;
         }
         // A2/A3 cube supports KEEP_DTYPE FP32; HF32 remains a separate math mode.
@@ -2154,7 +2159,7 @@ bool MatmulV3BaseTiling::NeedSolveFixBound()
         return false;
     }
     if (args_.mValue < compileInfo_.aicNum * MIN_TAIL) {
-        OP_LOGD(args_.opName, "M value is too small since BL1 fullload temp needs long sequence to get better perf.");
+        OP_LOGD(args_.opName, "M value is too small since BL1 full load temp needs long sequence to get better perf.");
         return false;
     }
     // avoid scalar bound when Bmatrix is too small
@@ -2410,7 +2415,7 @@ bool MatmulV3BaseTiling::IsSupportSingleCoreSplitK() const
     bool isMKNsmallK = IsSupportSingleCoreSplitSmallK(args_.nValue, args_.mValue);
     bool isNKMsmallK = IsSupportSingleCoreSplitSmallK(args_.mValue, args_.nValue);
     if (isMKNsmallK || isNKMsmallK) {
-        OP_LOGI(args_.opName, "Hit mat_mul_v3 single-core-splitk (K=1536) MKN/NKM channel.\n");
+        OP_LOGI(args_.opName, "Hit mat_mul_v3 single-core-splitk (K=1536) MKN/NKM channel.");
         return true;
     }
     // n非对齐为fixpipe bound, 走单核切K，由于存在串行的前vector处理，非对齐场景可能性能更差，维持原4M限制不变
@@ -2537,13 +2542,13 @@ bool MatmulV3BaseTiling::CheckSingleCoreSplitKEdgeCases(const MatmulV3RunInfo& t
                               static_cast<float32_t>(tmpRunInfo.singleCoreN * tmpRunInfo.singleCoreM *
                                                      compileInfo_.aicNum));
         if (avgRatio < 0.7f) { // 0.7是经验值
-            OP_LOGD(args_.opName, "singleK avg_ratio small than 0.7.");
+            OP_LOGD(args_.opName, "singleK avg_ratio is smaller than 0.7.");
             return true;
         }
         // singleCoreN 小于等于640 mac利用率小于0.6，多核切K场景下N在896到2048之间mac利用率一般大于0.6
         if (n256Align_ && args_.nValue >= 896UL && args_.nValue <= 2048UL &&
             (tmpRunInfo.singleCoreN <= 640UL || avgRatio < 0.85f)) {
-            OP_LOGD(args_.opName, "multiK may better than singleK");
+            OP_LOGD(args_.opName, "multiK may be better than singleK");
             return true;
         }
     }
@@ -3120,7 +3125,7 @@ bool MatmulV3BaseTiling::DoSingleCoreSplitKAL1FullLoadTiling()
     }
 
     if (!CheckSingleCoreSplitKAL1FullLoadTilingOk(tmpRunInfo)) {
-        OP_LOGI(args_.opName, "CheckSingleCoreSplitKAL1FullLoadTilingOk failed");
+        OP_LOGI(args_.opName, "CheckSingleCoreSplitKAL1FullLoadTilingOk returns false, skip the template");
         return false;
     }
 
