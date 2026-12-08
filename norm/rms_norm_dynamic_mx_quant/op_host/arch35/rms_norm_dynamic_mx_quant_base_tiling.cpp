@@ -155,7 +155,16 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::CheckDtype()
 
     if (hasOutputRstd_) {
         auto outputRstdPtr = context_->GetOutputDesc(2);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, outputRstdPtr);
+        // rstd 输出描述符缺失属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
+        if (outputRstdPtr == nullptr) {
+            const std::string msgOpName = std::string(context_->GetNodeName());
+            const std::string reasonMsg = "Tiling context is missing required output rstd tensor descriptor "
+                                          "(output index 2) while output_rstd is true; check graph output binding.";
+            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get output rstd tensor descriptor.");
+            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                      (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+            return ge::GRAPH_FAILED;
+        }
         auto rstdDtype = outputRstdPtr->GetDataType();
         OP_CHECK_IF(
             rstdDtype != ge::DT_FLOAT,
@@ -280,7 +289,16 @@ ge::graphStatus RmsNormDynamicMxQuantTilingBase::CheckShape()
 
     if (hasOutputRstd_) {
         auto rstdShapePtr = context_->GetOutputShape(2);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, rstdShapePtr);
+        // rstd 输出描述存在但缺少 shape 元数据属于合法输入下的 tiling 失败：按已注册语义码 EZ1008 正式上报
+        if (rstdShapePtr == nullptr) {
+            const std::string msgOpName = std::string(context_->GetNodeName());
+            const std::string reasonMsg = "Tiling context is missing required output rstd shape metadata "
+                                          "(output index 2) while output_rstd is true; check graph output binding.";
+            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "Failed to get output rstd shape.");
+            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                      (std::vector<const char*>{msgOpName.c_str(), reasonMsg.c_str()}));
+            return ge::GRAPH_FAILED;
+        }
         auto rstdShape = rstdShapePtr->GetStorageShape();
         int64_t rstdDimNum = rstdShape.GetDimNum();
         OP_CHECK_IF(rstdDimNum != xShapeDimNum,
