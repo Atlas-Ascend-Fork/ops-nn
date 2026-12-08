@@ -66,6 +66,7 @@ const uint64_t OPTIONAL_INPUT_DIM_MAX_VALUE = 2;
 const int ANTIQUANT_GROUP_SIZE_MIN_VALUE = 32;
 const uint64_t INT4_NUMS_IN_INT32 = 8;
 const int64_t M_K_N_MAX_VALUE = 65535;
+const int64_t M_K_N_INT32_MAX_VALUE = 2147483647;
 const int64_t MAX_MK_VALUE = 512000000;
 const int64_t SECOND_LAST_DIM = 2;
 const int64_t THIRD_LAST_DIM = 3;
@@ -646,6 +647,18 @@ static bool CheckDimValueLimit(const aclTensor* weight, int64_t kX, int64_t mX, 
     return false;
 }
 
+static bool CheckDimValueInt32LimitDAV3510(int64_t kX, int64_t mX, int64_t nWeight)
+{
+    if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
+        (kX > M_K_N_INT32_MAX_VALUE || nWeight > M_K_N_INT32_MAX_VALUE || mX > M_K_N_INT32_MAX_VALUE)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "On DAV_3510, m,k,n shouldn't be larger than %ld, actual m is %ld, k is %ld, n is %ld.",
+                M_K_N_INT32_MAX_VALUE, mX, kX, nWeight);
+        return false;
+    }
+    return true;
+}
+
 static bool CheckInt8DimValue(const aclTensor* weight, int64_t kX, int64_t nWeight)
 {
     if (weight->GetDataType() != DataType::DT_INT8) {
@@ -699,6 +712,7 @@ static bool CheckXWeightDimValue(const aclTensor* weight, int64_t kX, int64_t mX
     int64_t kWeight = GetWeightK(weight);
     int64_t nWeight = GetWeightN(weight);
     CHECK_RET(CheckDimValueLimit(weight, kX, mX, nWeight, transposeX), false);
+    CHECK_RET(CheckDimValueInt32LimitDAV3510(kX, mX, nWeight), false);
     CHECK_RET(CheckInt8DimValue(weight, kX, nWeight), false);
     CHECK_RET(CheckInt4DimValue(weight, kWeight, nWeight, transposeWeight), false);
     return true;
