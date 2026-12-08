@@ -55,7 +55,14 @@ __simt_callee__ inline void AddcmulTensorCompute(int64_t elemCount, CalcT scalar
         CalcT cx1 = static_cast<CalcT>(x1Ptr[index]);
         CalcT cx2 = static_cast<CalcT>(x2Ptr[index]);
         CalcT cx3 = static_cast<CalcT>(x3Ptr[index]);
-        CalcT result = cx1 + scalarVal * (cx2 * cx3);
+        CalcT result;
+        if constexpr (IsSameType<CalcT, float>::value) {
+            // Match the scalar-one addcmul path without rounding the product
+            // before cancellation. Other scalars retain the x2 * x3 ordering.
+            result = scalarVal == 1.0f ? fmaf(cx2, cx3, cx1) : fmaf(scalarVal, cx2 * cx3, cx1);
+        } else {
+            result = cx1 + scalarVal * (cx2 * cx3);
+        }
         yPtr[index] = static_cast<T>(result);
     }
 }
