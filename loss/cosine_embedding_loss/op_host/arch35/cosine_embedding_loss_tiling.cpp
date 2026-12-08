@@ -52,6 +52,7 @@ constexpr int64_t OUTPUT_BLOCK_ELEMENTS_FP32 = 8;
 constexpr uint64_t UB_RESERVED_BYTES = 4UL * 1024UL;
 constexpr size_t SYS_WORKSPACE_BYTES = 16UL * 1024UL * 1024UL;
 constexpr int64_t LONG_FEATURE_MIN_LENGTH = 4096;
+constexpr int64_t LONG_FEATURE_PREFIX_MIN_LENGTH = 1 << 20;
 constexpr int64_t LONG_FEATURE_MAX_LENGTH = 1 << 24;
 constexpr int64_t LONG_FEATURE_MAX_OUTPUTS = 512;
 constexpr int64_t LONG_FEATURE_MAX_MEAN_OUTPUTS = 1024;
@@ -198,22 +199,59 @@ ge::graphStatus CheckStorageFormat(gert::TilingContext* context, const char* nam
     return ge::GRAPH_SUCCESS;
 }
 
+// After removing the feature axis, physical rows must be consecutive modulo the target-only prefix.
+bool HasPackedFeatureOutputs(const CosineEmbeddingLossTilingData& t)
+{
+    if (t.d <= 0 || t.x1ReduceStride <= 0 || t.x1Num % t.d != 0) {
+        return false;
+    }
+    const int64_t rows = t.x1Num / t.d;
+    int64_t span = 1;
+    for (int64_t axis = static_cast<int64_t>(t.outputRank) - 1; axis >= 0; --axis) {
+        const int64_t extent = t.outputShape[axis];
+        if (extent <= 1) {
+            continue;
+        }
+        if (span == rows) {
+            if (t.x1OutStrides[axis] != 0) {
+                return false;
+            }
+            continue;
+        }
+        const int64_t stride = span < t.x1ReduceStride ? span : span * t.d;
+        if (t.x1OutStrides[axis] != stride || extent > rows / span) {
+            return false;
+        }
+        span *= extent;
+    }
+    return span == rows;
+}
+
 bool ConfigureLongFeaturePath(CosineEmbeddingLossTilingData& tiling, ge::DataType dtype, int64_t availableCoreNum,
                               uint64_t ubSize)
 {
-    const int64_t columns = tiling.x1ReduceStride;
-    const bool reduced = tiling.reduction == cel::kReductionMean && dtype == ge::DT_INT32;
-    const bool direct = tiling.reduction == cel::kReductionNone && (dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16);
-    const int64_t pitch = reduced ? COSINE_EMBEDDING_LOSS_LONG_FEATURE_MEAN_PITCH : columns;
-    if ((!direct && !reduced) || tiling.x2ReduceStride != 0 || tiling.d < LONG_FEATURE_MIN_LENGTH ||
-        tiling.d > LONG_FEATURE_MAX_LENGTH || columns < LONG_FEATURE_MIN_COLUMNS ||
-        columns > LONG_FEATURE_MAX_COLUMNS || columns > pitch ||
-        tiling.n > (reduced ? LONG_FEATURE_MAX_MEAN_OUTPUTS : LONG_FEATURE_MAX_OUTPUTS)) {
+    if (tiling.d < LONG_FEATURE_MIN_LENGTH || tiling.d > LONG_FEATURE_MAX_LENGTH) {
         return false;
     }
+    const int64_t columns = tiling.x1ReduceStride;
     const int64_t dataRows = tiling.x1Num / tiling.d;
+    const bool scalarFp32 = dtype == ge::DT_FLOAT && tiling.x2Num == 1 && tiling.reduction != cel::kReductionNone &&
+                            columns >= OUTPUT_BLOCK_ELEMENTS_FP32 && columns % OUTPUT_BLOCK_ELEMENTS_FP32 == 0 &&
+                            HasPackedFeatureOutputs(tiling);
+    const bool reduced = (tiling.reduction == cel::kReductionMean && dtype == ge::DT_INT32) || scalarFp32;
+    const bool direct = tiling.reduction == cel::kReductionNone && (dtype == ge::DT_FLOAT || dtype == ge::DT_FLOAT16);
+    // A single core stores the complete expanded result for narrow FP16 columns.
+    const bool prefixOutput = direct && dtype == ge::DT_FLOAT16 && tiling.n > dataRows &&
+                              columns >= OUTPUT_BLOCK_ELEMENTS_FP32 && columns < LONG_FEATURE_MIN_COLUMNS &&
+                              tiling.d >= LONG_FEATURE_PREFIX_MIN_LENGTH && HasPackedFeatureOutputs(tiling);
+    const int64_t pitch = (reduced || prefixOutput) ? COSINE_EMBEDDING_LOSS_LONG_FEATURE_MEAN_PITCH : columns;
+    if ((!direct && !reduced) || tiling.x2ReduceStride != 0 ||
+        (!scalarFp32 && !prefixOutput && columns < LONG_FEATURE_MIN_COLUMNS) || columns > LONG_FEATURE_MAX_COLUMNS ||
+        columns > pitch || tiling.n > (reduced ? LONG_FEATURE_MAX_MEAN_OUTPUTS : LONG_FEATURE_MAX_OUTPUTS)) {
+        return false;
+    }
     if (dataRows < columns || dataRows % columns != 0 || tiling.n % dataRows != 0 ||
-        (reduced ? tiling.n <= dataRows : tiling.n != dataRows)) {
+        ((reduced || prefixOutput) ? tiling.n <= dataRows : tiling.n != dataRows)) {
         return false;
     }
     const int64_t groups = dataRows / columns;
@@ -221,13 +259,15 @@ bool ConfigureLongFeaturePath(CosineEmbeddingLossTilingData& tiling, ge::DataTyp
     const uint64_t x1Bytes = DtypeBytes(dtype);
     const uint64_t x1RowBytes = pitch * x1Bytes;
     const uint64_t statBytes = pitch * COSINE_EMBEDDING_LOSS_LONG_FEATURE_ACC_PLANES * sizeof(float);
-    if (splits < 2 || (!reduced && (x1RowBytes % (OUTPUT_BLOCK_ELEMENTS_FP32 * sizeof(float)) != 0 ||
-                                    columns % OUTPUT_BLOCK_ELEMENTS_FP32 != 0))) {
+    if (splits < 2 || (!reduced && !prefixOutput &&
+                       (x1RowBytes % (OUTPUT_BLOCK_ELEMENTS_FP32 * sizeof(float)) != 0 ||
+                        columns % OUTPUT_BLOCK_ELEMENTS_FP32 != 0))) {
         return false;
     }
 
     // Input tile, broadcast values, and statistics each have a VF read guard for their last column vector.
-    const uint64_t fixedBytes = UB_RESERVED_BYTES + 2 * pitch * sizeof(float) + (splits + 1) * statBytes +
+    const int64_t stage = prefixOutput ? Ops::Base::CeilAlign(tiling.n, OUTPUT_BLOCK_ELEMENTS_FP32) : pitch;
+    const uint64_t fixedBytes = UB_RESERVED_BYTES + (stage + pitch) * sizeof(float) + (splits + 1) * statBytes +
                                 VECTOR_LENGTH_FP32 * (x1Bytes + 2 * sizeof(float));
     if (ubSize <= fixedBytes) {
         return false;
@@ -442,7 +482,12 @@ static ge::graphStatus TilingForCosineEmbeddingLoss(gert::TilingContext* context
     const bool isContiguous2D = xBroadcastDims.size() == 2 && outputDims.size() == 1 && tiling->x1ReduceStride == 1 &&
                                 tiling->x2ReduceStride == 1 &&
                                 (tiling->targetOutStrides[0] == 0 || tiling->targetOutStrides[0] == 1);
-    if (isContiguous2D && ubSize > UB_RESERVED_BYTES) {
+    // A one-element feature needs no horizontal reduction. Pack adjacent rows
+    // into the existing column kernel when x2 is broadcast and labels are dense.
+    const bool vectorizeRows = isContiguous2D && x1Dt == ge::DT_INT32 && d == 1 && reduction == cel::kReductionNone &&
+                               n >= 4096 && tiling->x1OutStrides[0] == 1 && tiling->x2OutStrides[0] == 0 &&
+                               tiling->targetOutStrides[0] == 1;
+    if (isContiguous2D && !vectorizeRows && ubSize > UB_RESERVED_BYTES) {
         const int64_t availableBytes = static_cast<int64_t>(ubSize - UB_RESERVED_BYTES);
         const int64_t rawFeatureTile = availableBytes / (2 * DtypeBytes(x1Dt));
         const int64_t maxFeatureTile = Ops::Base::FloorAlign(rawFeatureTile, VECTOR_LENGTH_FP32);
@@ -466,7 +511,10 @@ static ge::graphStatus TilingForCosineEmbeddingLoss(gert::TilingContext* context
     }
     const bool targetAddsPrefix = outputDims.size() > xReducedDims.size() &&
                                   std::equal(xReducedDims.rbegin(), xReducedDims.rend(), outputDims.rbegin());
-    const bool longFeatureOutput = reduction == cel::kReductionNone ? outputDims == xReducedDims : targetAddsPrefix;
+    const bool expandedDirectOutput = reduction == cel::kReductionNone && targetAddsPrefix && n > x1Num / d;
+    const bool longFeatureOutput = reduction == cel::kReductionNone ?
+                                       (outputDims == xReducedDims || expandedDirectOutput) :
+                                       targetAddsPrefix;
     const bool splitLongFeature = x1Dims == xBroadcastDims && longFeatureOutput &&
                                   ConfigureLongFeaturePath(*tiling, x1Dt, availableCoreNum, ubSize);
     if (splitLongFeature) {
@@ -483,8 +531,9 @@ static ge::graphStatus TilingForCosineEmbeddingLoss(gert::TilingContext* context
     auto workspaces = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workspaces);
     const bool reduceLongFeature = splitLongFeature && reduction != cel::kReductionNone;
-    const int64_t featurePitch = reduceLongFeature ? COSINE_EMBEDDING_LOSS_LONG_FEATURE_MEAN_PITCH :
-                                                     tiling->x1ReduceStride;
+    const int64_t featurePitch = (reduceLongFeature || expandedDirectOutput) ?
+                                     COSINE_EMBEDDING_LOSS_LONG_FEATURE_MEAN_PITCH :
+                                     tiling->x1ReduceStride;
     const int64_t reductionStride = reduceLongFeature ? COSINE_EMBEDDING_LOSS_WS_CORE_STRIDE : 0;
     const int64_t workspaceStride = splitLongFeature ?
                                         featurePitch * COSINE_EMBEDDING_LOSS_LONG_FEATURE_ACC_PLANES + reductionStride :
