@@ -28,6 +28,7 @@
 #include "kernel_run_context_facker.h"
 #include "../../../../common/op_host/op_tiling/conv_platform_util.h"
 #include "test_cube_util.h"
+#include "conv/extend_conv_transpose/op_host/op_tiling/extend_conv_transpose.h"
 
 #define SUCCESS 0
 
@@ -393,7 +394,7 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
      true,
      8,
      262146,
-     "8 2 2 1 2 1 1 32 5 5 1 0 0 1 0 0 2 4 256 512 256 512 16 16 1 20 16 1 40 32 1 2 2 1 1 1 2 2 0 0 0 1 1 1 1 1 1 1 "
+     "8 2 2 1 2 2 1 32 5 5 1 0 0 1 0 0 2 4 256 512 256 512 16 16 1 20 16 1 40 32 1 2 2 1 1 1 2 2 0 0 0 1 1 1 1 1 1 1 "
      "512 256 1 256 128 256 1 1 1 1 256 0 0 0 0 0 0 0 0 13 "},
 
     {"net_ndhwc_int8_2_fp16_stride_2",
@@ -508,10 +509,10 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
      0,
      true,
      true,
-     6,
-     2,
-     "6 1 1 2 2 2 1 16 4 4 1 0 0 1 0 0 2 1 192 256 192 256 16 16 1 18 7 1 36 14 1 4 4 1 1 1 2 2 0 1 1 2 2 2 2 1 1 1 "
-     "256 64 1 256 128 64 16 16 1 1 256 0 0 0 0 0 0 0 0 42 "},
+     8,
+     262146,
+     "8 2 2 1 2 2 1 16 4 4 1 0 0 1 0 0 2 1 192 256 192 256 16 16 1 18 7 1 36 14 1 4 4 1 1 1 2 2 0 1 1 2 2 2 2 1 1 "
+     "1 256 192 1 64 80 192 1 1 1 1 64 0 0 0 0 0 0 0 0 42 "},
 
     {"net_ndhwc_fp16_2_fp16_stride_2_no_scale",
      "SOC_L1_1024",
@@ -588,7 +589,7 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
      true,
      8,
      262146,
-     "8 2 2 1 2 1 1 32 5 5 1 0 0 1 0 0 2 12 64 512 64 512 16 16 1 4 8 1 16 32 1 4 4 1 1 1 4 4 0 0 0 3 3 3 3 1 1 1 512 "
+     "8 2 2 1 2 2 1 32 5 5 1 0 0 1 0 0 2 12 64 512 64 512 16 16 1 4 8 1 16 32 1 4 4 1 1 1 4 4 0 0 0 3 3 3 3 1 1 1 512 "
      "64 1 256 128 64 1 1 1 1 256 0 0 0 0 0 0 0 0 13 "},
 
     {"net_ndhwc_fp16_2_fp16_group_4",
@@ -939,7 +940,7 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
      true,
      8,
      262146,
-     "8 2 2 1 2 1 1 32 4 5 1 0 0 1 0 0 2 1 64 128 64 128 4 4 1 112 56 1 448 224 1 4 4 1 1 1 4 4 0 0 0 3 3 3 3 1 1 1 "
+     "8 2 2 1 2 2 1 32 4 5 1 0 0 1 0 0 2 1 64 128 64 128 4 4 1 112 56 1 448 224 1 4 4 1 1 1 4 4 0 0 0 3 3 3 3 1 1 1 "
      "128 64 1 512 32 64 1 1 1 1 512 0 0 0 0 0 0 0 0 13 "},
 
     {"net_ndhwc_a16w16_multi_batch",
@@ -978,8 +979,8 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
      true,
      8,
      262146,
-     "8 2 2 1 2 1 1 16 4 4 1 0 0 1 0 0 2 4 64 256 64 256 16 16 1 40 32 1 80 64 1 2 2 1 1 1 2 2 0 0 0 1 1 1 1 1 1 1 256 "
-     "64 1 768 16 64 1 1 1 1 768 0 0 0 0 0 0 0 0 42 "},
+     "8 2 2 1 2 2 1 16 4 4 1 0 0 1 0 0 2 4 64 256 64 256 16 16 1 40 32 1 80 64 1 2 2 1 1 1 2 2 0 0 0 1 1 1 1 1 1 1 256 "
+     "64 1 832 16 64 1 1 1 1 832 0 0 0 0 0 0 0 0 42 "},
 
     {"net_ndhwc_a16w8_multi_batch",
      "SOC_L1_1024",
@@ -1439,5 +1440,264 @@ ExtendConvTransposeTilingTestParam cases_params_fuse[] = {
 
 INSTANTIATE_TEST_CASE_P(Conv3DDX_cases_params_fuse, ExtendConvTransposeTilingRunTime,
                         testing::ValuesIn(cases_params_fuse));
+
+// ============================================================================
+// 白盒补充用例：覆盖 E2E 期望串之外的关键行为分支——B1 分段（kValueSegment）全载退化/
+// 防御兜底、A1 双缓冲新决策、知识库回填门禁与场景契约。实现与 conv3d_backprop_input_v2
+// 共用，通过融合子类 ExtendConvTransposeSmallKernelTiling 直调。
+// ============================================================================
+
+// 小核白盒装配：fp16、stride/dilation 1、kd=1 基础几何；cin/cout/hkWk/hw/coreNum 为用例差异参数。
+static void SetupSmallKernelCase(Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling& tiling, int32_t cin, int32_t cout,
+                                 int32_t hkWk, int32_t hw, int32_t coreNum)
+{
+    tiling.opName_ = "ExtendConvTranspose";
+    tiling.runInfo_.real_g = 1;
+    tiling.runInfo_.kernel_h = hkWk;
+    tiling.runInfo_.kernel_w = hkWk;
+    tiling.runInfo_.dedx_h = hw;
+    tiling.runInfo_.dedx_w = hw;
+    tiling.runInfo_.dedy_h = hw;
+    tiling.runInfo_.dedy_w = hw;
+    tiling.runInfo_.stride_h = 1;
+    tiling.runInfo_.stride_w = 1;
+    tiling.runInfo_.batch_n = 1;
+    tiling.runInfo_.dedx_d = 1;
+    tiling.runInfo_.dedy_d = 1;
+    tiling.runInfo_.dilation_d = 1;
+    tiling.runInfo_.dilation_h = 1;
+    tiling.runInfo_.dilation_w = 1;
+    tiling.runInfo_.dedx_cin = cin;
+    tiling.runInfo_.dedx_cin_g = cin;
+    tiling.runInfo_.dedy_cout = cout;
+    tiling.runInfo_.dedy_cout_g = cout;
+    tiling.runInfo_.filterFormat = ge::FORMAT_NCHW;
+    tiling.tilingRunInfo_.k0 = 16;
+    tiling.tilingRunInfo_.n0 = 16;
+    tiling.tilingRunInfo_.m0 = 16;
+    tiling.blockSize_ = 32;
+    tiling.dtypeByteL0a_ = 2;
+    tiling.dtypeByteL0b_ = 2;
+    tiling.platformInfo_.l1_size = 512 * 1024;
+    tiling.platformInfo_.l0_c_size = 256 * 1024;
+    tiling.platformInfo_.l0_ab_size = 64 * 1024;
+    tiling.coreNum_ = coreNum;
+}
+
+// 构造仅服务于白盒直调的 TilingContext（不跑注册链），socFuse 控制融合/非融合 SoC 平台信息注入。
+template <typename ContextHook>
+static void RunWhiteBoxTilingContext(bool socFuse, ContextHook&& hook)
+{
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    Ops::NN::Conv::Conv3DBackpropV2CompileInfo compile_info;
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto tiling_data = gert::TilingData::CreateCap(2048);
+    std::initializer_list<int64_t> sz = {5}, x = {1, 32, 1, 8, 8}, flt = {1, 32, 1, 2, 2};
+    std::initializer_list<int64_t> bias = {32}, y = {1, 64, 1, 8, 8};
+    gert::StorageShape input_size = {sz, sz};
+    gert::StorageShape x_shape = {x, x};
+    gert::StorageShape filter_shape = {flt, flt};
+    gert::StorageShape bias_shape = {bias, bias};
+    gert::StorageShape scale_shape = {bias, bias};
+    std::vector<gert::StorageShape> output_shapes(1, {y, y});
+    std::vector<void*> output_shapes_ref(1);
+    output_shapes_ref[0] = &output_shapes[0];
+    std::vector<void*> inputShape = {&input_size, &x_shape, &filter_shape, &bias_shape, &scale_shape};
+    std::string op_type("ExtendConvTranspose");
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes(inputShape)
+                      .OutputShapes(output_shapes_ref)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeAttrs(
+                          {{"strides", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                           {"pads", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0, 0})},
+                           {"dilations", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({1, 1, 1, 1, 1})},
+                           {"groups", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+                           {"data_format", Ops::NN::AnyValue::CreateFrom<std::string>("NCDHW")},
+                           {"output_padding", Ops::NN::AnyValue::CreateFrom<std::vector<int64_t>>({0, 0, 0, 0, 0})},
+                           {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                           {"fusion_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                           {"y_quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_NCDHW, ge::FORMAT_NCDHW)
+                      .CompileInfo(&compile_info)
+                      .Workspace(workspace)
+                      .TilingData(tiling_data.get())
+                      .Build();
+    auto tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context, nullptr);
+    if (socFuse) {
+        std::map<std::string, std::string> fuseSocInfo = {{"cube_vector_combine", "fuse"}};
+        tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", fuseSocInfo);
+    }
+    hook(tiling_context);
+}
+
+class ExtendConvTransposeSmallKernelWhiteBox : public testing::Test {};
+
+// 覆盖①：CalStepK 分段规划两分支——(a) B1 双段整体驻留 L1 时 bestD1==totalD1，kValueSegment 归 0
+// （kernel 读 0 即全载布局）、bl1Pbuffer 回 OFF，SetTilingData 须写 0 形成契约闭环；
+// (b) 防御兜底：正常链路 bestD1 不可能为 0，模拟准入后 L1 与规划口径错位，保底最小段并告警。
+// 同用例校验 A1 pingpong 新决策：hwI=64、4 块、8 核单轮次零尾块，旧决策（多轮次才开启）应为
+// false，新决策按 DB_ON 预算直接优先开启；以及 InitBaseMNK 的 L0A/L0B 默认双缓冲、L0C 单缓冲。
+TEST_F(ExtendConvTransposeSmallKernelWhiteBox, small_kernel_seg_planning_degenerate_and_fallback)
+{
+    RunWhiteBoxTilingContext(true, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        SetupSmallKernelCase(tiling, 64, 32, 2, 8, 8); // 全量 B1=16KB，双段也可整体驻留 512KB L1
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        tiling.SetSmallKernelCoreInfo(coreParams, l0Params);
+        tiling.InitBaseMNK(l0Params);
+        EXPECT_TRUE(tiling.enableB1Seg_);
+        EXPECT_EQ(coreParams.singleCoreM, 16U); // ceil(64/16)=4 块 ≤ 8 核：单轮次、零尾块
+        EXPECT_TRUE(tiling.enableA1Db_);        // 旧决策此处应为 false
+        EXPECT_EQ(l0Params.al0Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+        EXPECT_EQ(l0Params.bl0Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+        EXPECT_EQ(l0Params.cl0Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_OFF));
+        Ops::NN::Conv::L1TilingParams l1Params;
+        tiling.CalStepK(l1Params, l0Params);
+        EXPECT_EQ(l1Params.al1Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+        EXPECT_EQ(tiling.tilingRunInfo_.kValueSegment, 0U); // bestD1==totalD1 → 全载退化
+        EXPECT_EQ(l1Params.bl1Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_OFF));
+        tiling.SetTilingData(coreParams, l1Params, l0Params);
+        EXPECT_EQ(tiling.tilingData_.get_kValueSegment(), 0U); // 0 值契约：kernel 读 0 即全载布局
+        EXPECT_EQ(tiling.tilingData_.get_bl1Pbuffer(), static_cast<uint32_t>(Ops::NN::Conv::DB_OFF));
+
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling fallback(context);
+        SetupSmallKernelCase(fallback, 512, 512, 3, 10, 32); // 全量 B1=4.5MB >> L1 → 分段准入
+        Ops::NN::Conv::CoreTilingParams coreParams2;
+        Ops::NN::Conv::L0TilingParams l0Params2;
+        fallback.SetSmallKernelCoreInfo(coreParams2, l0Params2);
+        EXPECT_TRUE(fallback.enableB1Seg_);
+        fallback.platformInfo_.l1_size = 200 * 1024; // 双最小段（2×144KB）不可容 → bestD1==0
+        Ops::NN::Conv::L1TilingParams l1Params2;
+        fallback.CalStepK(l1Params2, l0Params2);
+        EXPECT_EQ(fallback.tilingRunInfo_.kValueSegment, 16U * 3U * 3U); // 兜底保最小段 k0×hk×wk
+        EXPECT_EQ(l1Params2.bl1Pbuffer, static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+    });
+}
+
+// 覆盖②：知识库回填门禁——越 L1 的旧条目被 CheckSmallKernelRepoTilingLayout 拒收后，
+// DoLibApiTiling 放弃回填计划（isGetTilingFromRepo=false），就地重规划兜底，
+// 布局契约字段 baseM/al1Pbuffer/kValueSegment/bl1Pbuffer 全部按新 bank 分离布局重写。
+TEST_F(ExtendConvTransposeSmallKernelWhiteBox, small_kernel_repo_violating_entry_falls_back_to_replan)
+{
+    RunWhiteBoxTilingContext(true, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        SetupSmallKernelCase(tiling, 512, 512, 3, 10, 32);
+        constexpr uint8_t enableSmallKernel = 4; // 与 host 侧 ENABLE_SMALL_KERNEL（tiling .cpp 内部定义）一致
+        tiling.loadB1Condition_ = enableSmallKernel;
+        tiling.isGetTilingFromRepo = true;
+        tiling.tilingData_.set_baseM(4096); // 旧条目：按旧 L1 布局生成的贴边 baseM
+        tiling.tilingData_.set_al1Pbuffer(static_cast<uint8_t>(Ops::NN::Conv::DB_ON));
+        tiling.tilingData_.set_kValueSegment(0);
+        EXPECT_FALSE(tiling.CheckSmallKernelRepoTilingLayout()); // 全载条目越 L1 → 拒收
+        (void)tiling.DoLibApiTiling();                           // 门禁拒收 → 就地重规划兜底
+        EXPECT_FALSE(tiling.isGetTilingFromRepo);
+        EXPECT_EQ(tiling.tilingData_.get_baseM(), 16U);                   // 重规划覆写 repo 的 4096
+        EXPECT_EQ(tiling.tilingData_.get_kValueSegment(), 16U * 3U * 3U); // 最小段 segD1=1
+        EXPECT_EQ(tiling.tilingData_.get_bl1Pbuffer(), static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+        EXPECT_EQ(tiling.tilingData_.get_al1Pbuffer(), static_cast<uint32_t>(Ops::NN::Conv::DB_ON));
+    });
+}
+
+// 覆盖③：CheckSmallKernelRepoTilingLayout 的 FZ 分支——FZ 条目不解读 kValueSegment 段值
+// （畸形段值既不崩溃也不改变判定），始终按 FZ 全载布局精确落位重验；非小核条目直接放行。
+TEST_F(ExtendConvTransposeSmallKernelWhiteBox, small_kernel_repo_recheck_ignores_seg_value_for_fractal_z)
+{
+    RunWhiteBoxTilingContext(true, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        SetupSmallKernelCase(tiling, 512, 512, 3, 10, 32);
+        tiling.dtypeByteL0a_ = 2;
+        tiling.dtypeByteL0b_ = 1; // A16W8 + FRACTAL_Z：IsLoadB1FractalZ 生效（融合 SoC）
+        tiling.runInfo_.filterFormat = ge::FORMAT_FRACTAL_Z;
+        constexpr uint8_t enableSmallKernel = 4;
+        tiling.loadB1Condition_ = enableSmallKernel;
+        tiling.tilingData_.set_baseM(16);
+        tiling.tilingData_.set_al1Pbuffer(static_cast<uint8_t>(Ops::NN::Conv::DB_ON));
+        tiling.tilingData_.set_kValueSegment(999);               // 畸形段值：FZ 分支不解读
+        EXPECT_FALSE(tiling.CheckSmallKernelRepoTilingLayout()); // FZ 全载 B1=2.25MB 越 L1 → 拒收
+        tiling.runInfo_.dedy_cout = 32;
+        tiling.runInfo_.dedy_cout_g = 32;
+        tiling.runInfo_.dedx_cin = 64;
+        tiling.runInfo_.dedx_cin_g = 64;
+        EXPECT_TRUE(tiling.CheckSmallKernelRepoTilingLayout()); // FZ B1=18KB 可容 → 放行
+        tiling.loadB1Condition_ = 0;
+        EXPECT_TRUE(tiling.CheckSmallKernelRepoTilingLayout()); // 非小核条目不做小核重验，直接放行
+    });
+}
+
+// 覆盖④：ApplyRepoSceneContract——融合 SoC 恢复 loadB1FractalZ（修复回放恒置 0），小核条目
+// 固定 ORIGIN 分组（enlarge=0 的常规规则应为 ENLARGE）；非融合维持原口径（恒 0、仅 enlarge 决定）。
+TEST_F(ExtendConvTransposeSmallKernelWhiteBox, apply_repo_scene_contract_restores_fz_and_origin_on_fused_soc)
+{
+    RunWhiteBoxTilingContext(true, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        SetupSmallKernelCase(tiling, 512, 512, 3, 10, 32);
+        tiling.dtypeByteL0a_ = 2;
+        tiling.dtypeByteL0b_ = 1; // A16W8
+        tiling.runInfo_.filterFormat = ge::FORMAT_FRACTAL_Z;
+        constexpr uint8_t enableSmallKernel = 4;
+        tiling.loadB1Condition_ = enableSmallKernel;
+        tiling.tilingData_.set_enlarge(0);
+        tiling.tilingData_.set_loadB1FractalZ(0);
+        tiling.groupConvMode_ = Ops::NN::Conv::TILING_GROUP_MODE_ENLARGE;
+        tiling.ApplyRepoSceneContract();
+        EXPECT_EQ(tiling.tilingData_.get_loadB1FractalZ(), 1U);                    // 融合恢复 FZ 标志
+        EXPECT_EQ(tiling.groupConvMode_, Ops::NN::Conv::TILING_GROUP_MODE_ORIGIN); // 小核固定 ORIGIN
+        tiling.runInfo_.filterFormat = ge::FORMAT_NCHW; // 非 FZ 场景 + 非小核条目 + enlarge=0
+        tiling.loadB1Condition_ = 0;
+        tiling.groupConvMode_ = Ops::NN::Conv::TILING_GROUP_MODE_ORIGIN;
+        tiling.ApplyRepoSceneContract();
+        EXPECT_EQ(tiling.tilingData_.get_loadB1FractalZ(), 0U);
+        EXPECT_EQ(tiling.groupConvMode_, Ops::NN::Conv::TILING_GROUP_MODE_ENLARGE); // 常规分组规则
+    });
+    RunWhiteBoxTilingContext(false, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        SetupSmallKernelCase(tiling, 512, 512, 3, 10, 32);
+        tiling.dtypeByteL0a_ = 2;
+        tiling.dtypeByteL0b_ = 1;
+        tiling.runInfo_.filterFormat = ge::FORMAT_FRACTAL_Z;
+        constexpr uint8_t enableSmallKernel = 4;
+        tiling.loadB1Condition_ = enableSmallKernel;
+        tiling.tilingData_.set_enlarge(1);
+        tiling.tilingData_.set_loadB1FractalZ(1);
+        tiling.groupConvMode_ = Ops::NN::Conv::TILING_GROUP_MODE_ENLARGE;
+        tiling.ApplyRepoSceneContract();
+        EXPECT_EQ(tiling.tilingData_.get_loadB1FractalZ(), 0U); // 非融合维持恒 0（即使 FZ 场景）
+        EXPECT_EQ(tiling.groupConvMode_, Ops::NN::Conv::TILING_GROUP_MODE_ORIGIN);
+        tiling.tilingData_.set_enlarge(0);
+        tiling.groupConvMode_ = Ops::NN::Conv::TILING_GROUP_MODE_ORIGIN;
+        tiling.ApplyRepoSceneContract();
+        EXPECT_EQ(tiling.groupConvMode_, Ops::NN::Conv::TILING_GROUP_MODE_ENLARGE); // 仅 enlarge 决定
+    });
+}
+
+// 覆盖⑤：知识库回放 schema 的 kValueSegment 回读——新增 tuning 字段默认 0（未记录该字段的
+// 旧条目按全载回放），新条目经 TranslateTilingData 回读进 tilingData 供小核 kernel 消费。
+TEST_F(ExtendConvTransposeSmallKernelWhiteBox, repo_replay_translates_kvalue_segment_field)
+{
+    RunWhiteBoxTilingContext(true, [](gert::TilingContext* context) {
+        Ops::NN::Conv::ExtendConvTransposeSmallKernelTiling tiling(context);
+        auto legacyTuner = std::make_shared<tuningtiling::Conv3DBackpropInputTunerTiling>();
+        EXPECT_EQ(legacyTuner->kValueSegment, 0U); // 旧条目缺字段 → 默认 0
+        tiling.TranslateTilingData(legacyTuner);
+        EXPECT_EQ(tiling.tilingData_.get_kValueSegment(), 0U);
+        auto segTuner = std::make_shared<tuningtiling::Conv3DBackpropInputTunerTiling>();
+        segTuner->kValueSegment = 288U;
+        tiling.TranslateTilingData(segTuner);
+        EXPECT_EQ(tiling.tilingData_.get_kValueSegment(), 288U);
+    });
+}
 
 } // namespace

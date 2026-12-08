@@ -50,7 +50,7 @@ private:
     uint64_t SelectSmallKernelCoreM(uint64_t hwI, uint64_t batchDepth, uint64_t coreNum, uint64_t m0,
                                     uint64_t maxMByBuffer) const;
     uint64_t SelectSmallKernelCoreMWithBuffering(uint64_t hwI, uint64_t batchDepth, uint64_t coreNum, uint64_t m0,
-                                                 uint64_t maxM, uint64_t maxSingleCoreMByL0C);
+                                                 uint64_t maxM, uint64_t maxSingleCoreMByL0C, uint64_t b1RegionBytes);
     bool HasSupportedSmallKernelDimensions() const;
     bool HasSupportedSmallKernelFormats() const;
     bool HasSupportedSmallKernelPadding() const;
@@ -62,13 +62,27 @@ private:
     // for small kernel optimize
     uint64_t CalSmallKernelLocalHo(uint64_t maxM, uint64_t wi, uint64_t hk, uint64_t dilationH, uint64_t hoExpand);
     uint64_t CalcSmallKernelA1Size(uint64_t baseM) const;
-    uint64_t CalcSmallKernelL1FixedSize() const;
-    uint64_t CalcMaxSingleCoreMByL1(uint64_t maxM, uint32_t a1Pbuffer) const;
+    // B1/bias/scale 逐块尺寸（口径 = kernel Get*SizeBytes/GetB1RegionBytes），供精确落位预算复用
+    uint64_t CalcSmallKernelCinResident() const;
+    uint64_t CalcSmallKernelB1Size() const;
+    uint64_t CalcSmallKernelBiasSize() const;
+    uint64_t CalcSmallKernelScaleBlockSize(uint32_t idx) const;
+    uint64_t CalcSmallKernelMinSegBytes() const;
+    uint64_t CalcSmallKernelSegBufBytes(uint64_t segD1) const;
+    // 复刻 kernel ComputeScalarTiling / Get*L1OffBytes 的 L1 落位，用于准入判定
+    uint64_t CalcSmallKernelBank0End(uint64_t a1Size, uint64_t b1RegionBytes) const;
+    uint64_t CalcSmallKernelPongEnd(uint64_t a1Size, uint32_t a1Pbuffer, uint64_t b1RegionBytes) const;
+    bool CheckSmallKernelL1Layout(uint64_t baseM, uint32_t a1Pbuffer, uint64_t b1RegionBytes) const;
+    // 知识库回填计划复核：小核条目按 bank 分离布局的精确落位重验实际 baseM/al1Pbuffer/kValueSegment。
+    bool CheckSmallKernelRepoTilingLayout();
+    uint64_t CalcMaxSingleCoreMByL1(uint64_t maxM, uint32_t a1Pbuffer, uint64_t b1RegionBytes) const;
     // B1 整 FZG 一次直搬（全载 Cin，blockCount=1）：校验单块 blockLen 上限。
     bool ValidateLoadB1Copy() const;
     bool CheckSmallKernelEnable();
 
     bool enableA1Db_ = false;
+    // B1 非全载（L1B 分段）：全载预算不满足且非 FZ 时按分段预算准入，规划 bl1Pbuffer=2 + kValueSegment
+    bool enableB1Seg_ = false;
 };
 
 } // namespace Conv

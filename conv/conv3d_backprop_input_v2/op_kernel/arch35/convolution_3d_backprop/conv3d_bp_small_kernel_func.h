@@ -137,6 +137,30 @@ __aicore__ inline void LoadWeightL1(const LocalTensor<filterType>& b1, uint32_t 
     }
 }
 
+__aicore__ inline void LoadWeightL1Seg(const LocalTensor<filterType>& b1, uint32_t nStart, uint32_t curN,
+                                       uint32_t curNAlign, uint32_t coutStart, uint32_t segCout)
+{
+    // B1 非全载（L1B 分段）段装载：Dn2Nz 参数与 LoadWeightL1 非 FZ 分支逐字段一致，
+    // 仅两处差异：dValue 取段内有效 cout；srcOffset 前移 coutStart*cin*hkWk。
+    // GM 布局 [cout][hkwk][cin]（NDHWC 滤波；D 轴恒等于 1：kd=1，cout 块步长 = hkWk*cin，不含 kd）。
+    // 段边界落在 cout/c0 块粒度 ⇒ 段内布局与全量前缀同构（dst 侧 [cout/c0][hkwk][cinAlign][c0] 不变）。
+    // 注意：b1 必须是显式 (offset, size=b1SegElemCount_) 构造的段缓冲张量（镜像 A1 先例），
+    // 禁止经父张量 operator[] 切片（其语义 dataLen-=offset，会放大或清零清零长度）。
+    InitL1ZeroFilter(b1);
+    uint64_t srcOffset = static_cast<uint64_t>(nStart) +
+                         static_cast<uint64_t>(coutStart) * tiling_->cin * static_cast<uint32_t>(hkWk_);
+    Dn2NzParams params;
+    params.dnNum = static_cast<uint32_t>(hkWk_);
+    params.dValue = min(segCout, tiling_->cout - coutStart);
+    params.nValue = curN;
+    params.srcDnMatrixStride = tiling_->cin;
+    params.srcDValue = tiling_->cin * static_cast<uint32_t>(hkWk_);
+    params.dstNzMatrixStride = curNAlign << tiling_->c0BitsB;
+    params.dstNzC0Stride = static_cast<uint32_t>(hkWk_) * curNAlign;
+    params.dstNzNStride = 1;
+    DataCopy(b1, filterGm_[srcOffset], params);
+}
+
 template <typename channelWiseType>
 __aicore__ inline void LoadChannelWiseL1(const LocalTensor<channelWiseType>& dst,
                                          const GlobalTensor<channelWiseType>& src, uint32_t loadNum)
@@ -335,6 +359,9 @@ __aicore__ inline void CopyOut(const LocalTensor<L0cT>& c0, uint32_t batchIdx, u
     }
 #endif
     SetFixpipeQuant<yType>(params);
+    // unitFlag：单输出读后翻回 MAD 可写（WITH_FLIP）；双输出第一路读后保持 FIX 可读（ENABLE_ONLY），
+    // 由第二路 params1 显式覆盖为 WITH_FLIP 翻回——镜像 conv2d_small_kernel DoCopyOut 的 dualOutput 语义。
+    params.unitFlag = hasSecondOutput_ ? conv::UNIT_FLAG_ENABLE_ONLY : conv::UNIT_FLAG_ENABLE_WITH_FLIP;
     uint64_t batchOffset = static_cast<uint64_t>(batchIdx) * tiling_->cin * diHiWi_;
     uint64_t dstOffset = batchOffset + static_cast<uint64_t>(nStart) * diHiWi_ + mStart;
     if (GetScaleFormat(scale0Format) != Convolution3DBackprop::CubeFormat::UNSUPPORT &&
@@ -349,6 +376,9 @@ __aicore__ inline void CopyOut(const LocalTensor<L0cT>& c0, uint32_t batchIdx, u
     if (hasSecondOutput_) {
         FixpipeParamsArch3510<CO2Layout::COLUMN_MAJOR> params1 = params;
         SetFixpipeQuant<y1Type, true>(params1);
+        // params1 经拷贝继承第一路 unitFlag（ENABLE_ONLY），必须显式覆盖为 WITH_FLIP 读后翻回 MAD 可写，
+        // 否则 C0 永不翻回、下一轮首个 mmad 硬件死等（评审条件 C3；当前 4 入口均不传 y1，路径不可达仍保守实现）。
+        params1.unitFlag = conv::UNIT_FLAG_ENABLE_WITH_FLIP;
 #if __FIXED_POINT_ONLY_CUBE_TO_L0C__
         // 第二路输出（y1）独立 relu：覆盖为 enRelu1（params 继承的是 y0 的 enRelu）。
         params1.preReluMode = static_cast<ReluMode>(tiling_->enRelu1);

@@ -115,6 +115,9 @@ TUNING_TILING_DATA_FIELD_DEF(uint8_t, tilingHkWkMode);
 TUNING_TILING_DATA_FIELD_DEF(uint64_t, usrSpaceSize);
 TUNING_TILING_DATA_FIELD_DEF(uint64_t, kSegment);
 TUNING_TILING_DATA_FIELD_DEF(uint64_t, kSegmentTail);
+// 未记录 kValueSegment 的知识库条目按 B1 全载回放。
+uint64_t kValueSegment = 0;
+FieldHandler kValueSegment_handler_{this, "uint64_t", "kValueSegment"};
 TUNING_TILING_DATA_FIELD_DEF(bool, enableSplitK);
 TUNING_TILING_DATA_FIELD_DEF(bool, useUbAccumForSplitK);
 // 预留字段，1-4存放4个uint64_t类型的参数，5-6存放4个uint32_t类型的参数,
@@ -154,11 +157,11 @@ DECLARE_SCHEMA(
     FIELD(Conv3DBackpropInputTunerTiling, enableVecTransFlag),
     FIELD(Conv3DBackpropInputTunerTiling, enableSplitKernelFlag), FIELD(Conv3DBackpropInputTunerTiling, tilingHkWkMode),
     FIELD(Conv3DBackpropInputTunerTiling, usrSpaceSize), FIELD(Conv3DBackpropInputTunerTiling, kSegment),
-    FIELD(Conv3DBackpropInputTunerTiling, kSegmentTail), FIELD(Conv3DBackpropInputTunerTiling, enableSplitK),
-    FIELD(Conv3DBackpropInputTunerTiling, useUbAccumForSplitK), FIELD(Conv3DBackpropInputTunerTiling, reservedParam1),
-    FIELD(Conv3DBackpropInputTunerTiling, reservedParam2), FIELD(Conv3DBackpropInputTunerTiling, reservedParam3),
-    FIELD(Conv3DBackpropInputTunerTiling, reservedParam4), FIELD(Conv3DBackpropInputTunerTiling, reservedParam5),
-    FIELD(Conv3DBackpropInputTunerTiling, reservedParam6), FIELD(Conv3DBackpropInputTunerTiling, reservedParam7),
-    FIELD(Conv3DBackpropInputTunerTiling, reservedParam8));
+    FIELD(Conv3DBackpropInputTunerTiling, kSegmentTail), FIELD(Conv3DBackpropInputTunerTiling, kValueSegment),
+    FIELD(Conv3DBackpropInputTunerTiling, enableSplitK), FIELD(Conv3DBackpropInputTunerTiling, useUbAccumForSplitK),
+    FIELD(Conv3DBackpropInputTunerTiling, reservedParam1), FIELD(Conv3DBackpropInputTunerTiling, reservedParam2),
+    FIELD(Conv3DBackpropInputTunerTiling, reservedParam3), FIELD(Conv3DBackpropInputTunerTiling, reservedParam4),
+    FIELD(Conv3DBackpropInputTunerTiling, reservedParam5), FIELD(Conv3DBackpropInputTunerTiling, reservedParam6),
+    FIELD(Conv3DBackpropInputTunerTiling, reservedParam7), FIELD(Conv3DBackpropInputTunerTiling, reservedParam8));
 } // namespace tuningtiling
 #endif
