@@ -296,7 +296,7 @@ uint32_t EmbeddingDenseGradV2ForRegBase::ChooseElewiseFactor(int64_t resBufSize)
     // 行内地址连续，放大单次搬运可显著减少 CopyGrad 的 MTE2 指令数。
     uint32_t chosenFactor = 0;
     for (int64_t chunkBytes = chunkUpper; chunkBytes >= static_cast<int64_t>(MAX_CACHE_LINE_LIMIT);
-         chunkBytes = chunkBytes >> 1) {
+         chunkBytes = chunkBytes / DOUBLE) {
         uint32_t factor = static_cast<uint32_t>(chunkBytes / gradDtypeSize_);
         if (factor == 0) {
             continue;

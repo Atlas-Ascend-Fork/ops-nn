@@ -30,10 +30,12 @@ using namespace Pool3DGradCommon;
 
 constexpr uint32_t BUFFER_NUM = 2;
 constexpr uint32_t BLOCK_BYTES = 32; // UB/DataBlock 32 字节, 架构不变量
+constexpr int32_t B16 = 2;           // 2 字节 dtype (fp16/bf16), 与 pool_3d_common 命名一致
+constexpr int32_t B32 = 4;           // 4 字节 dtype (fp32), 与 pool_3d_common 命名一致
 
 // 散落索引类型: 硬件强制 (2 字节数据→uint16, 4 字节数据→uint32)
 template <typename T>
-using IndexU = typename std::conditional<sizeof(T) == 2, uint16_t, uint32_t>::type;
+using IndexU = typename std::conditional<sizeof(T) == B16, uint16_t, uint32_t>::type;
 
 // 仅 Arange 使用 (Arange 只吃有符号): uint32→int32, uint16→int16
 template <typename U>
@@ -48,7 +50,7 @@ template <typename T, typename U>
 __simd_callee__ inline void DivIndex(Reg::RegTensor<U>& res, Reg::RegTensor<U>& src, U divisor, uint32_t magic,
                                      int16_t shift, Reg::MaskReg& mask)
 {
-    if constexpr (sizeof(T) == 4) {
+    if constexpr (sizeof(T) == B32) {
         Reg::RegTensor<U> magicReg;
         Reg::Duplicate(magicReg, magic);
         PoolUtils::Index::FastDivImplVF(res, src, magicReg, shift, mask);
@@ -280,7 +282,7 @@ __aicore__ inline void Pool3DGradKsizeOne<T>::Backward()
     uint32_t shiftHW = 0;
     uint32_t magicDHW = 0;
     uint32_t shiftDHW = 0;
-    if constexpr (sizeof(T) == 4) {
+    if constexpr (sizeof(T) == B32) {
         GetUintDivMagicAndShift<uint32_t>(magicW, shiftW, static_cast<uint32_t>(wGradActual_));
         GetUintDivMagicAndShift<uint32_t>(magicHW, shiftHW, static_cast<uint32_t>(hGradActual_ * wGradActual_));
         GetUintDivMagicAndShift<uint32_t>(magicDHW, shiftDHW,
