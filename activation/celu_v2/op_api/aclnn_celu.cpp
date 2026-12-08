@@ -93,7 +93,7 @@ static inline bool CheckAttributeValue(const aclScalar* alpha)
 {
     const float alphaValue = alpha->ToFloat();
     // alpha转换为float32后必须是有限非零值。
-    if (alphaValue == 0.0f || !std::isfinite(alphaValue)) {
+    if (std::fpclassify(alphaValue) == FP_ZERO || !std::isfinite(alphaValue)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "alpha must be finite and non-zero for CELU.");
         return false;
     }
