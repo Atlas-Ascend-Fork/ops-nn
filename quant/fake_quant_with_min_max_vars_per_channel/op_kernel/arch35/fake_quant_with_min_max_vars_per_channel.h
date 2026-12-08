@@ -24,6 +24,10 @@
  *      阶段 3 主公式 (clip/shift/div/floor/mul/add/bothMul)
  *   6. invQuantRange_ host 算好下发，避免 VF 内重复 Div
  *   7. CastTrait 仍集中在 _base.h（v2.1 已就绪）
+ *
+ * 行打包模式（尾轴 N <= 64，tiling packedMode=1）：
+ *   floor(64/N) 行共享一个 64 lane 向量，min/max 按通道模式复制后通道参数每核只算一次；
+ *   min/max 超出安全域（见 kFastBound）时回退逐行路径
  */
 #ifndef _FAKE_QUANT_WITH_MIN_MAX_VARS_PER_CHANNEL_H_
 #define _FAKE_QUANT_WITH_MIN_MAX_VARS_PER_CHANNEL_H_
@@ -57,6 +61,31 @@ private:
     __aicore__ inline void CopyInX(int64_t curLen, int64_t xElemOff);
     __aicore__ inline void Compute(int64_t curLen, LocalTensor<T>& minSeg, LocalTensor<T>& maxSeg);
     __aicore__ inline void CopyOutY(int64_t curLen, int64_t yElemOff);
+
+    // 行打包模式（通道参数全部落在安全域时启用，否则回退逐行路径）
+    __aicore__ inline void ProcessPacked();
+    __aicore__ inline void PreparePackedParams();
+    template <bool ALIGNED>
+    __aicore__ inline void RunPackedLoop(int64_t totalElems, int64_t baseElem);
+    template <bool ALIGNED>
+    __aicore__ inline void ComputePackedFast(__ubuf__ T* xAddr, __ubuf__ T* yAddr, __ubuf__ T* pAddr, uint32_t remain);
+    __aicore__ inline void CopyInPacked(int64_t elemOff, int64_t elems);
+    __aicore__ inline void CopyOutPacked(int64_t elemOff, int64_t elems);
+
+    static constexpr uint32_t PARAM_STRIDE = VL; // 通道参数向量按 64 lane 间隔存放
+    static constexpr uint32_t R_MIN = 0;         // paramBuf_ 布局：min/max 副本在前，参数向量在后
+    static constexpr uint32_t R_MAX = 1;
+    static constexpr uint32_t P_BASE = 2;
+    static constexpr uint32_t P_NUDGED_MIN = 0;
+    static constexpr uint32_t P_NUDGED_MAX = 1;
+    static constexpr uint32_t P_SCALE_SAFE = 2;
+    static constexpr uint32_t P_INV_SCALE_SAFE = 3;
+    static constexpr uint32_t P_KEEP = 4;
+    static constexpr uint32_t P_NAN_EQ = 5;
+    static constexpr uint32_t P_COUNT = 6;
+    static constexpr float kFltMax = 3.4028234663852886e+38f;
+    // 所有通道 |min|,|max| 均不超过 FLT_MAX/8 时，原实现中的溢出/次正规/越界兜底分支均为恒等选择
+    static constexpr float kFastBound = kFltMax / 8.0f;
 
     TPipe pipe_;
     // 行相关 DB
@@ -97,6 +126,16 @@ private:
     int64_t myTailLen_ = 0;
 
     int64_t baseLenAligned64_ = 0; // align_up(baseLen, 64)
+
+    // 行打包模式
+    bool packed_ = false;
+    bool fastPath_ = false;  // 通道参数全部落在安全域时走打包路径，否则回退逐行路径
+    int64_t packChunks_ = 1; // 每个 UB 块的子块数
+    int64_t packRows_ = 1;   // 每个子块的行数 floor(64/N)
+    int64_t packLen_ = VL;   // 每个子块的有效 lane 数 = packRows_ * N
+    float qRange_ = 0.0f;
+    float qHalf_ = 0.0f;
+    TBuf<TPosition::VECCALC> paramBuf_;
 };
 
 // =============================================================================
@@ -106,6 +145,9 @@ template <typename T>
 __aicore__ inline void FakeQuantPerChannelNativePC<T>::Init(GM_ADDR x, GM_ADDR minIn, GM_ADDR maxIn, GM_ADDR y,
                                                             const FakeQuantWithMinMaxVarsPerChannelTilingData* td)
 {
+    // 逐行与打包两条路径都按 float 读写 UB，算子仅支持 FP32
+    static_assert(IsSameType<T, float>::value, "FakeQuantPerChannelNativePC only supports float");
+
     // 1. 缓存 tiling
     numCore_ = td->numCore;
     blockAxis_ = td->blockAxis;
@@ -120,6 +162,15 @@ __aicore__ inline void FakeQuantPerChannelNativePC<T>::Init(GM_ADDR x, GM_ADDR m
     tailDim_ = td->tailDim;
     quantMin_ = td->quantMin;
     quantMax_ = td->quantMax;
+    qRange_ = quantMax_ - quantMin_;
+    qHalf_ = qRange_ * 0.5f;
+    // 仅切行（blockAxis=0）时本核数据连续，可按展平元素流打包
+    packed_ = (td->packedMode == 1) && (blockAxis_ == 0) && tailDim_ >= 1 && tailDim_ <= VL;
+    if (packed_) {
+        packRows_ = VL / tailDim_;
+        packLen_ = packRows_ * tailDim_;
+        packChunks_ = (td->packChunks >= 1) ? td->packChunks : 1;
+    }
 
     if (baseN_ < 1) {
         baseN_ = 1;
@@ -164,6 +215,18 @@ __aicore__ inline void FakeQuantPerChannelNativePC<T>::Init(GM_ADDR x, GM_ADDR m
     yGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(y));
 
     // 4. 分配 UB（v2.2 方案 A：仅 4 个 Queue，无任何行无关 TBuf）
+    if (packed_) {
+        // x/y 缓冲为打包布局与逐行布局共用，取较大者；打包布局尾部留 64 个元素供整寄存器非对齐读写
+        int64_t packBufBytes = ((packChunks_ * packLen_ + VL) * static_cast<int64_t>(sizeof(T)) + 31) / 32 * 32;
+        int64_t rowBufBytes = baseN_ * baseLen_ * static_cast<int64_t>(sizeof(T));
+        int64_t bufBytes = (packBufBytes > rowBufBytes) ? packBufBytes : rowBufBytes;
+        pipe_.InitBuffer(inQueueX_, BUF_NUM, bufBytes);
+        pipe_.InitBuffer(outQueueY_, BUF_NUM, bufBytes);
+        pipe_.InitBuffer(inQueueMin_, BUF_NUM, baseLenAligned64_ * sizeof(T));
+        pipe_.InitBuffer(inQueueMax_, BUF_NUM, baseLenAligned64_ * sizeof(T));
+        pipe_.InitBuffer(paramBuf_, (P_BASE + P_COUNT) * PARAM_STRIDE * sizeof(T));
+        return;
+    }
     pipe_.InitBuffer(inQueueX_, BUF_NUM, baseN_ * baseLen_ * sizeof(T));
     pipe_.InitBuffer(outQueueY_, BUF_NUM, baseN_ * baseLen_ * sizeof(T));
     pipe_.InitBuffer(inQueueMin_, BUF_NUM, baseLenAligned64_ * sizeof(T));
@@ -179,6 +242,14 @@ __aicore__ inline void FakeQuantPerChannelNativePC<T>::Process()
 {
     if (myHeadRows_ <= 0 || myTailLen_ <= 0) {
         return;
+    }
+
+    if (packed_) {
+        PreparePackedParams();
+        if (fastPath_) {
+            ProcessPacked();
+            return;
+        }
     }
 
     int64_t nBlockNum = (myHeadRows_ + baseN_ - 1) / baseN_;
@@ -646,6 +717,314 @@ __aicore__ inline void FakeQuantPerChannelNativePC<T>::Compute(int64_t curLen, L
 
     outQueueY_.template EnQue<T>(yLocal);
     inQueueX_.FreeTensor(xLocal);
+}
+
+// =============================================================================
+// 行打包模式：本核数据为连续元素流，子块 = packRows_ 行（packLen_ 个 lane）
+//   lane i 对应通道 i % N；通道参数只依赖 min/max，每核只算一次
+// =============================================================================
+template <typename T>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::CopyInPacked(int64_t elemOff, int64_t elems)
+{
+    LocalTensor<T> xLocal = inQueueX_.template AllocTensor<T>();
+    DataCopyExtParams cpyParams;
+    cpyParams.blockCount = 1;
+    cpyParams.blockLen = static_cast<uint32_t>(elems * sizeof(T));
+    cpyParams.srcStride = 0;
+    cpyParams.dstStride = 0;
+    cpyParams.rsv = 0;
+    DataCopyPadExtParams<T> padParams{false, 0, 0, 0};
+    DataCopyPad(xLocal, xGm_[elemOff], cpyParams, padParams);
+    inQueueX_.template EnQue<T>(xLocal);
+}
+
+template <typename T>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::CopyOutPacked(int64_t elemOff, int64_t elems)
+{
+    LocalTensor<T> yLocal = outQueueY_.template DeQue<T>();
+    DataCopyExtParams cpyParams;
+    cpyParams.blockCount = 1;
+    cpyParams.blockLen = static_cast<uint32_t>(elems * sizeof(T));
+    cpyParams.srcStride = 0;
+    cpyParams.dstStride = 0;
+    cpyParams.rsv = 0;
+    DataCopyPad(yGm_[elemOff], yLocal, cpyParams);
+    outQueueY_.template FreeTensor(yLocal);
+}
+
+template <typename T>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::PreparePackedParams()
+{
+    LocalTensor<T> repBuf = paramBuf_.Get<T>();
+    LocalTensor<T> minRep = repBuf[R_MIN * PARAM_STRIDE];
+    LocalTensor<T> maxRep = repBuf[R_MAX * PARAM_STRIDE];
+    uint32_t n = static_cast<uint32_t>(tailDim_);
+    DataCopyExtParams cpyParams;
+    cpyParams.blockCount = 1;
+    cpyParams.blockLen = static_cast<uint32_t>(tailDim_ * sizeof(T));
+    cpyParams.srcStride = 0;
+    cpyParams.dstStride = 0;
+    cpyParams.rsv = 0;
+    DataCopyPadExtParams<T> padParams{false, 0, 0, 0};
+    DataCopyPad(minRep, minGm_, cpyParams, padParams);
+    DataCopyPad(maxRep, maxGm_, cpyParams, padParams);
+    event_t evMS = static_cast<event_t>(pipe_.template FetchEventID<HardEvent::MTE2_S>());
+    SetFlag<HardEvent::MTE2_S>(evMS);
+    WaitFlag<HardEvent::MTE2_S>(evMS);
+
+    // 判定安全域（每个通道只读一次），并把 lane [N, packLen_) 按 i % N 补齐成通道模式
+    fastPath_ = true;
+    uint32_t len = static_cast<uint32_t>(packLen_);
+    for (uint32_t c = 0; c < n; ++c) {
+        float lo = minRep.GetValue(c);
+        float hi = maxRep.GetValue(c);
+        if (!(lo <= kFastBound && lo >= -kFastBound && hi <= kFastBound && hi >= -kFastBound)) {
+            fastPath_ = false;
+            break;
+        }
+        for (uint32_t i = c + n; i < len; i += n) {
+            minRep.SetValue(i, lo);
+            maxRep.SetValue(i, hi);
+        }
+    }
+    if (!fastPath_) {
+        return;
+    }
+    event_t evSV = static_cast<event_t>(pipe_.template FetchEventID<HardEvent::S_V>());
+    SetFlag<HardEvent::S_V>(evSV);
+    WaitFlag<HardEvent::S_V>(evSV);
+
+    __ubuf__ T* pAddr = reinterpret_cast<__ubuf__ T*>(repBuf.GetPhyAddr());
+    __ubuf__ T* minAddr = pAddr + R_MIN * PARAM_STRIDE;
+    __ubuf__ T* maxAddr = pAddr + R_MAX * PARAM_STRIDE;
+    uint32_t remain = static_cast<uint32_t>(packLen_);
+    const float qMin = quantMin_;
+    const float qMax = quantMax_;
+    const float qRange = qRange_; // 0-ULP Div 用：scale = (max-min)/qRange
+    static constexpr AscendC::Reg::DivSpecificMode kDivMode = {AscendC::Reg::MaskMergeMode::ZEROING,
+                                                               true}; // true = 0-ULP fp32 Div
+
+    __VEC_SCOPE__
+    {
+        // === 输入 ===
+        AscendC::Reg::RegTensor<float> vregMin;
+        AscendC::Reg::RegTensor<float> vregMax;
+        // === 中间量（与 Compute 阶段 2 在安全域内的有效指令一致）===
+        AscendC::Reg::RegTensor<float> vregZero;
+        AscendC::Reg::RegTensor<float> vregOne;
+        AscendC::Reg::RegTensor<float> vregQRange;
+        AscendC::Reg::RegTensor<float> vregScale;
+        AscendC::Reg::RegTensor<float> vregDiffSaved;
+        AscendC::Reg::RegTensor<float> vregScaleSafe;
+        AscendC::Reg::RegTensor<float> vregDiffSafe;
+        AscendC::Reg::RegTensor<float> vregInvScaleSafe;
+        AscendC::Reg::RegTensor<float> vregKeep;
+        AscendC::Reg::RegTensor<float> vregTiny;
+        AscendC::Reg::RegTensor<float> vregNonNeg;
+        AscendC::Reg::RegTensor<float> vregDegenerate;
+        AscendC::Reg::RegTensor<float> vregZpFromMin;
+        AscendC::Reg::RegTensor<float> vregZpClipped;
+        AscendC::Reg::RegTensor<int32_t> vregZpInt;
+        AscendC::Reg::RegTensor<float> vregNudgedZp;
+        AscendC::Reg::RegTensor<float> vregNudgedMin;
+        AscendC::Reg::RegTensor<float> vregNudgedMax;
+        AscendC::Reg::RegTensor<float> vregInf;
+        AscendC::Reg::RegTensor<float> vregNanEq;
+        AscendC::Reg::MaskReg mask;
+        AscendC::Reg::MaskReg maskTiny;
+        AscendC::Reg::MaskReg maskNeg;
+        AscendC::Reg::MaskReg maskEq;
+        AscendC::Reg::MaskReg maskMinNz;
+        AscendC::Reg::MaskReg maskEqNz;
+
+        mask = AscendC::Reg::UpdateMask<float>(remain);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(vregMin, minAddr);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(vregMax, maxAddr);
+
+        AscendC::Reg::Sub<float>(vregZero, vregMin, vregMin, mask);
+        AscendC::Reg::Adds<float>(vregOne, vregZero, 1.0f, mask);
+        AscendC::Reg::Adds<float>(vregQRange, vregZero, qRange, mask);
+
+        // 2.1 scale = (max - min) / qRange
+        AscendC::Reg::Sub<float>(vregDiffSaved, vregMax, vregMin, mask);
+        AscendC::Reg::Div<float, &kDivMode>(vregScale, vregDiffSaved, vregQRange, mask);
+
+        // 2.2 退化通道判定：|scale| < FLT_MIN_NORMAL
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::LT>(maskTiny, vregScale, 1.17549435e-38f, mask);
+        AscendC::Reg::Select<float>(vregTiny, vregOne, vregZero, maskTiny);
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::GT>(maskNeg, vregScale, -1.17549435e-38f, mask);
+        AscendC::Reg::Select<float>(vregNonNeg, vregOne, vregZero, maskNeg);
+        AscendC::Reg::Mul<float>(vregDegenerate, vregTiny, vregNonNeg, mask);
+        AscendC::Reg::Sub<float>(vregKeep, vregOne, vregDegenerate, mask);
+
+        // 2.3 scaleSafe / invScaleSafe：退化通道取安全值，正常通道逐位等于原值
+        AscendC::Reg::Mul<float>(vregScaleSafe, vregScale, vregKeep, mask);
+        AscendC::Reg::Add<float>(vregScaleSafe, vregScaleSafe, vregDegenerate, mask);
+        AscendC::Reg::Mul<float>(vregDiffSafe, vregDiffSaved, vregKeep, mask);
+        AscendC::Reg::Add<float>(vregDiffSafe, vregDiffSafe, vregDegenerate, mask);
+        AscendC::Reg::Div<float, &kDivMode>(vregInvScaleSafe, vregQRange, vregDiffSafe, mask);
+
+        // 2.4/2.5 nudged_zp = floor(clip(qMin - min / scaleSafe, qMin, qMax) + 0.5)
+        AscendC::Reg::Div<float, &kDivMode>(vregZpFromMin, vregMin, vregScaleSafe, mask);
+        AscendC::Reg::Muls<float>(vregZpFromMin, vregZpFromMin, -1.0f, mask);
+        AscendC::Reg::Adds<float>(vregZpFromMin, vregZpFromMin, qMin, mask);
+        AscendC::Reg::Maxs<float, float, AscendC::Reg::MaskMergeMode::ZEROING>(vregZpClipped, vregZpFromMin, qMin,
+                                                                               mask);
+        AscendC::Reg::Mins<float, float, AscendC::Reg::MaskMergeMode::ZEROING>(vregZpClipped, vregZpClipped, qMax,
+                                                                               mask);
+        AscendC::Reg::Adds<float>(vregZpClipped, vregZpClipped, 0.5f, mask);
+        AscendC::Reg::Cast<int32_t, float, kCastFp32ToInt32Floor>(vregZpInt, vregZpClipped, mask);
+        AscendC::Reg::Cast<float, int32_t, kCastInt32ToFp32>(vregNudgedZp, vregZpInt, mask);
+
+        // 2.6 nudged_min / nudged_max
+        AscendC::Reg::Muls<float>(vregNudgedMin, vregNudgedZp, -1.0f, mask);
+        AscendC::Reg::Adds<float>(vregNudgedMin, vregNudgedMin, qMin, mask);
+        AscendC::Reg::Mul<float>(vregNudgedMin, vregNudgedMin, vregScaleSafe, mask);
+        AscendC::Reg::Muls<float>(vregNudgedMax, vregNudgedZp, -1.0f, mask);
+        AscendC::Reg::Adds<float>(vregNudgedMax, vregNudgedMax, qMax, mask);
+        AscendC::Reg::Mul<float>(vregNudgedMax, vregNudgedMax, vregScaleSafe, mask);
+
+        // K1（Issue #101）：min==max≠0 相等通道的 NaN 载体，主循环按 lane 直接相加
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::EQ>(maskEq, vregDiffSaved, 0.0f, mask);
+        AscendC::Reg::Compares<float, AscendC::CMPMODE::NE>(maskMinNz, vregMin, 0.0f, mask);
+        AscendC::Reg::MaskAnd(maskEqNz, maskEq, maskMinNz, mask);
+        AscendC::Reg::Adds<float>(vregInf, vregZero, kFltMax, mask);
+        AscendC::Reg::Adds<float>(vregInf, vregInf, kFltMax, mask);
+        AscendC::Reg::Sub<float>(vregNanEq, vregInf, vregInf, mask);
+        AscendC::Reg::Select<float>(vregNanEq, vregNanEq, vregZero, maskEqNz);
+
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_NUDGED_MIN) * PARAM_STRIDE, vregNudgedMin, mask);
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_NUDGED_MAX) * PARAM_STRIDE, vregNudgedMax, mask);
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_SCALE_SAFE) * PARAM_STRIDE, vregScaleSafe, mask);
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_INV_SCALE_SAFE) * PARAM_STRIDE, vregInvScaleSafe, mask);
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_KEEP) * PARAM_STRIDE, vregKeep, mask);
+        AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(
+            pAddr + (P_BASE + P_NAN_EQ) * PARAM_STRIDE, vregNanEq, mask);
+    } // __VEC_SCOPE__
+}
+
+template <typename T>
+template <bool ALIGNED>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::ComputePackedFast(__ubuf__ T* xAddr, __ubuf__ T* yAddr,
+                                                                         __ubuf__ T* pAddr, uint32_t remain)
+{
+    __VEC_SCOPE__
+    {
+        AscendC::Reg::RegTensor<float> vregX;
+        AscendC::Reg::RegTensor<float> vregNudgedMin;
+        AscendC::Reg::RegTensor<float> vregNudgedMax;
+        AscendC::Reg::RegTensor<float> vregScaleSafe;
+        AscendC::Reg::RegTensor<float> vregInvScaleSafe;
+        AscendC::Reg::RegTensor<float> vregKeep;
+        AscendC::Reg::RegTensor<float> vregNanEq;
+        AscendC::Reg::RegTensor<float> vregClamped;
+        AscendC::Reg::RegTensor<float> vregShift;
+        AscendC::Reg::RegTensor<float> vregScaled;
+        AscendC::Reg::RegTensor<int32_t> vregFlrInt;
+        AscendC::Reg::RegTensor<float> vregFloored;
+        AscendC::Reg::RegTensor<float> vregOut;
+        AscendC::Reg::RegTensor<float> vregNan;
+        AscendC::Reg::MaskReg mask = AscendC::Reg::UpdateMask<float>(remain);
+
+        if constexpr (ALIGNED) {
+            AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(vregX, xAddr);
+        } else {
+            AscendC::Reg::Load<float>(vregX, xAddr);
+        }
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(
+            vregNudgedMin, pAddr + (P_BASE + P_NUDGED_MIN) * PARAM_STRIDE);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(
+            vregNudgedMax, pAddr + (P_BASE + P_NUDGED_MAX) * PARAM_STRIDE);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(
+            vregScaleSafe, pAddr + (P_BASE + P_SCALE_SAFE) * PARAM_STRIDE);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(
+            vregInvScaleSafe, pAddr + (P_BASE + P_INV_SCALE_SAFE) * PARAM_STRIDE);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(vregKeep,
+                                                                          pAddr + (P_BASE + P_KEEP) * PARAM_STRIDE);
+        AscendC::Reg::LoadAlign<float, AscendC::Reg::LoadDist::DIST_NORM>(vregNanEq,
+                                                                          pAddr + (P_BASE + P_NAN_EQ) * PARAM_STRIDE);
+
+        // 安全域内 ③/P1-01/④/P1-06 均为恒等选择，只保留主公式
+        AscendC::Reg::Min<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregClamped, vregX, vregNudgedMax, mask);
+        AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::ZEROING>(vregClamped, vregClamped, vregNudgedMin, mask);
+        AscendC::Reg::Sub<float>(vregShift, vregClamped, vregNudgedMin, mask);
+        AscendC::Reg::Mul<float>(vregScaled, vregShift, vregInvScaleSafe, mask);
+        AscendC::Reg::Adds<float>(vregScaled, vregScaled, 0.5f, mask);
+        AscendC::Reg::Cast<int32_t, float, kCastFp32ToInt32Floor>(vregFlrInt, vregScaled, mask);
+        AscendC::Reg::Cast<float, int32_t, kCastInt32ToFp32>(vregFloored, vregFlrInt, mask);
+        AscendC::Reg::Mul<float>(vregOut, vregFloored, vregScaleSafe, mask);
+        AscendC::Reg::Add<float>(vregOut, vregOut, vregNudgedMin, mask);
+        AscendC::Reg::Mul<float>(vregOut, vregOut, vregKeep, mask);
+        AscendC::Reg::Sub<float>(vregNan, vregClamped, vregClamped, mask);
+        AscendC::Reg::Add<float>(vregOut, vregOut, vregNan, mask);
+        AscendC::Reg::Add<float>(vregOut, vregOut, vregNanEq, mask);
+
+        if constexpr (ALIGNED) {
+            AscendC::Reg::StoreAlign<float, AscendC::Reg::StoreDist::DIST_NORM_B32>(yAddr, vregOut, mask);
+        } else {
+            AscendC::Reg::Store<float>(yAddr, vregOut);
+        }
+    } // __VEC_SCOPE__
+}
+
+template <typename T>
+template <bool ALIGNED>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::RunPackedLoop(int64_t totalElems, int64_t baseElem)
+{
+    __ubuf__ T* pAddr = reinterpret_cast<__ubuf__ T*>(paramBuf_.Get<T>().GetPhyAddr());
+    int64_t chunkElems = packChunks_ * packLen_;
+    int64_t numBlocks = (totalElems + chunkElems - 1) / chunkElems;
+    int64_t totalChunks = (totalElems + packLen_ - 1) / packLen_;
+    uint32_t fullRemain = static_cast<uint32_t>(packLen_);
+    uint32_t lastRemain = static_cast<uint32_t>(totalElems - (totalChunks - 1) * packLen_);
+
+    // 双缓冲：先发起下一块搬入，再计算当前块
+    CopyInPacked(baseElem, (totalElems < chunkElems) ? totalElems : chunkElems);
+    for (int64_t b = 0; b < numBlocks; ++b) {
+        int64_t blockStart = b * chunkElems;
+        int64_t blockElems = totalElems - blockStart;
+        if (blockElems > chunkElems) {
+            blockElems = chunkElems;
+        }
+        if (b + 1 < numBlocks) {
+            int64_t nextElems = totalElems - (blockStart + chunkElems);
+            CopyInPacked(baseElem + blockStart + chunkElems, (nextElems > chunkElems) ? chunkElems : nextElems);
+        }
+        LocalTensor<T> xLocal = inQueueX_.template DeQue<T>();
+        LocalTensor<T> yLocal = outQueueY_.template AllocTensor<T>();
+        __ubuf__ T* xAddr = reinterpret_cast<__ubuf__ T*>(xLocal.GetPhyAddr());
+        __ubuf__ T* yAddr = reinterpret_cast<__ubuf__ T*>(yLocal.GetPhyAddr());
+
+        int64_t chunksInBlock = (blockElems + packLen_ - 1) / packLen_;
+        int64_t firstChunk = blockStart / packLen_;
+        for (int64_t j = 0; j < chunksInBlock; ++j) {
+            uint32_t remain = (firstChunk + j + 1 == totalChunks) ? lastRemain : fullRemain;
+            __ubuf__ T* xChunk = xAddr + j * packLen_;
+            __ubuf__ T* yChunk = yAddr + j * packLen_;
+            ComputePackedFast<ALIGNED>(xChunk, yChunk, pAddr, remain);
+        }
+        outQueueY_.template EnQue<T>(yLocal);
+        inQueueX_.template FreeTensor(xLocal);
+        CopyOutPacked(baseElem + blockStart, blockElems);
+    }
+}
+
+template <typename T>
+__aicore__ inline void FakeQuantPerChannelNativePC<T>::ProcessPacked()
+{
+    int64_t totalElems = myHeadRows_ * tailDim_;
+    int64_t baseElem = myHeadRowOffset_ * tailDim_;
+    PreparePackedParams();
+    if ((packLen_ & 7) == 0) {
+        RunPackedLoop<true>(totalElems, baseElem);
+    } else {
+        RunPackedLoop<false>(totalElems, baseElem);
+    }
 }
 
 } // namespace NsFakeQuantPerChannel

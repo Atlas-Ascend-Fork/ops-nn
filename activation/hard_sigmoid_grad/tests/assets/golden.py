@@ -27,7 +27,7 @@ __spec__ = {
     "torch.nn.functional.hardsigmoid": "HardSigmoidGradTorchSpec",
 }
 
-_DEFAULT_ALPHA = 1.0 / 6.0
+_DEFAULT_ALPHA = float(np.float32(1.0 / 6.0))
 _DEFAULT_BETA = 0.5
 
 _TOLERANCE = {
@@ -39,8 +39,8 @@ _TOLERANCE = {
 
 def _masked(grads, input_x, alpha, beta):
     """grads * alpha where 0 < alpha*input_x + beta < 1 (open interval, float64)."""
-    alpha_d = np.float64(alpha)
-    beta_d = np.float64(beta)
+    alpha_d = np.float64(np.float32(alpha))
+    beta_d = np.float64(np.float32(beta))
     x = np.asarray(input_x).astype(np.float64)
     grad = np.asarray(grads).astype(np.float64)
     inner = alpha_d * x + beta_d
@@ -169,6 +169,15 @@ def _resolve_grad_x(instance, gradOutput=None, self=None, *args, **kwargs):
         x = kwargs.get("input")
     if x is None:
         x = self
+    # GEIR feeds inputs by proto schema name (grads / input_x); when bind_params
+    # cannot match the keyword names above, the arrays land in *args. Fall back
+    # to the positional channel so third_party never receives None.
+    if grad is None and args:
+        grad = args[0]
+    if x is None and len(args) > 1:
+        x = args[1]
+    elif x is None and args:
+        x = args[0]
     return grad, x
 
 

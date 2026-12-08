@@ -16,7 +16,7 @@
  *   - skill 通用：numCore / blockAxis / blockFactor / blockTailFactor / blockUnion /
  *                 ubAxis / baseN / baseLen / axis / dim0 / dim1 / dim2 / hasZeroPoint
  *   - Native PC 专用扩展：headNum / tailDim
- *   - 本算子专用：quantMin / quantMax / numBits / narrowRange
+ *   - 本算子专用：quantMin / quantMax / numBits / narrowRange / packedMode / packChunks
  *
  * DESIGN.md v2.1 §3.2
  */
@@ -56,6 +56,10 @@ struct FakeQuantWithMinMaxVarsPerChannelTilingData {
     float quantMax = 0.0f;
     int32_t numBits = 8;
     int32_t narrowRange = 0;
+
+    // === 行打包模式（尾轴 N <= 64 时启用）===
+    int64_t packedMode = 0; // 1 = 多行共享一个 64 lane 向量
+    int64_t packChunks = 0; // 每个 UB 块容纳的子块数
 };
 
 #endif // _FAKE_QUANT_WITH_MIN_MAX_VARS_PER_CHANNEL_TILING_DATA_H_

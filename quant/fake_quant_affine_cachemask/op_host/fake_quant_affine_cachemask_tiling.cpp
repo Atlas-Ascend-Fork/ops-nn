@@ -116,9 +116,13 @@ ge::graphStatus FakeQuantAffineCachemaskTiling::Init()
     // 0 维（标量）x 无 GetDim(0) 可读，视为单通道
     headNum = (xShape.GetDimNum() == 0) ? 1 : xShape.GetDim(0);
     if (headNum == 0) {
-        return ge::GRAPH_FAILED;
+        // 空张量（首维为 0）：headNum 规整为 1、calcLength=0，kernel 侧 tileNum=0 早退，
+        // 不再返回 GRAPH_FAILED 导致编译失败
+        headNum = 1;
+        calcLength = 0;
+    } else {
+        calcLength = totalLength / headNum;
     }
-    calcLength = totalLength / headNum;
 
     OP_LOGD(tilingContext->GetNodeName(), "headNum %lu, calcLength %lu, totalLength %lu.", headNum, calcLength,
             totalLength);
