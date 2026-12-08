@@ -33,14 +33,8 @@ auto CeilDiv(T dividend, T divisor) -> T
     return (divisor == 0) ? 0 : ((dividend + divisor - 1) / divisor);
 }
 
-template <typename T>
-inline __attribute__((always_inline)) ge::graphStatus PostLayerNormPtrFunc(T* tilingDataPtr,
-                                                                           NormTilingDataPtrCon& ptrCon,
-                                                                           gert::TilingContext* context)
+inline ge::graphStatus GetPlatInfo(NormTilingDataPtrCon& ptrCon, gert::TilingContext* context)
 {
-    OP_CHECK_IF(tilingDataPtr == nullptr, OP_LOGE(context->GetNodeName(), "tilingDataPtr should not be empty"),
-                return ge::GRAPH_FAILED);
-
     auto platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
         auto compileInfoPtr = reinterpret_cast<const Tiling4LayerNormQuantCompileInfo*>(context->GetCompileInfo());
@@ -51,6 +45,20 @@ inline __attribute__((always_inline)) ge::graphStatus PostLayerNormPtrFunc(T* ti
         auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
         ptrCon.maxCoreNum = ascendcPlatform.GetCoreNum();
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ptrCon.maxUbSize);
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+template <typename T>
+inline __attribute__((always_inline)) ge::graphStatus PostLayerNormPtrFunc(T* tilingDataPtr,
+                                                                           NormTilingDataPtrCon& ptrCon,
+                                                                           gert::TilingContext* context)
+{
+    OP_CHECK_IF(tilingDataPtr == nullptr, OP_LOGE(context->GetNodeName(), "tilingDataPtr should not be empty"),
+                return ge::GRAPH_FAILED);
+
+    if (GetPlatInfo(ptrCon, context) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
     }
 
     ptrCon.maxEleFp16 = ptrCon.maxUbSize / 2; // buffer * 2

@@ -88,6 +88,24 @@ constexpr size_t OUTPUT_Y = 0;
 constexpr size_t OUTPUT_RES_OUT = 1;
 constexpr size_t ATTR_DST_TYPE = 3;
 
+static ge::graphStatus CheckGammaBetaShape(gert::InferShapeContext* context, const std::string& opName)
+{
+    if (GetInputDimNum(INPUT_BETA, context) != 0) {
+        if (GetInputDimNum(INPUT_GAMMA, context) != GetInputDimNum(INPUT_BETA, context)) {
+            OP_LOGE_WITHOUT_REPORT(opName, "gamma_shape are not equal to beta_shape");
+            return ge::GRAPH_FAILED;
+        }
+
+        for (size_t i = 0; i < GetInputDimNum(INPUT_GAMMA, context); i++) {
+            if (GetInputDim(INPUT_GAMMA, i, context) != GetInputDim(INPUT_BETA, i, context)) {
+                OP_LOGE_WITHOUT_REPORT(opName, "gamma_shape dim are not equal to beta_shape dim.");
+                return ge::GRAPH_FAILED;
+            }
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 static ge::graphStatus InferShape4RmsNormQuant(gert::InferShapeContext* context)
 {
     bool EN_QUANT = true;
@@ -109,18 +127,8 @@ static ge::graphStatus InferShape4RmsNormQuant(gert::InferShapeContext* context)
 
     OP_LOGD(OP_NAME, "Begin to do NormInferShape");
 
-    if (GetInputDimNum(INPUT_BETA, context) != 0) {
-        if (GetInputDimNum(INPUT_GAMMA, context) != GetInputDimNum(INPUT_BETA, context)) {
-            OP_LOGE_WITHOUT_REPORT(OP_NAME, "gamma_shape are not equal to beta_shape");
-            return ge::GRAPH_FAILED;
-        }
-
-        for (size_t i = 0; i < GetInputDimNum(INPUT_GAMMA, context); i++) {
-            if (GetInputDim(INPUT_GAMMA, i, context) != GetInputDim(INPUT_BETA, i, context)) {
-                OP_LOGE_WITHOUT_REPORT(OP_NAME, "gamma_shape dim are not equal to beta_shape dim.");
-                return ge::GRAPH_FAILED;
-            }
-        }
+    if (CheckGammaBetaShape(context, OP_NAME) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
     }
 
     if (GetInputDim(INPUT_GAMMA, GetInputDimNum(INPUT_GAMMA, context) - 1, context) !=

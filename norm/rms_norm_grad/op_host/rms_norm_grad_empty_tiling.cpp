@@ -189,6 +189,48 @@ ge::graphStatus RmsNormGradEmptyTiling::CheckInputsShape()
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus CheckOutputsDtype(gert::TilingContext* context)
+{
+    // 空张量路径同样校验输出 dtype：dxOut 与 dy 同 dtype、dgammaOut 必须为
+    // FLOAT；放行非法组合时非 FP32 dgammaOut 会按 4 字节元素写入造成越界写。
+    auto dyDesc = context->GetInputDesc(INPUT_INDEX_0);
+    OP_CHECK_IF(
+        dyDesc == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "dy",
+                                                 "the input desc of a required input is missing in the tiling "
+                                                 "context; check that the graph node provides all required inputs"),
+        return ge::GRAPH_FAILED);
+    auto dyDtype = dyDesc->GetDataType();
+    auto dxDesc = context->GetOutputDesc(0);
+    OP_CHECK_IF(
+        dxDesc == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "dxOut",
+                                                 "the output desc of required output dxOut is missing in the tiling "
+                                                 "context; check that the graph node provides all required outputs"),
+        return ge::GRAPH_FAILED);
+    auto dxDtype = dxDesc->GetDataType();
+    if (dyDtype != dxDtype) {
+        std::string dtypeMsg = ToString(dxDtype) + " and " + ToString(dyDtype);
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "dxOut and dy", dtypeMsg.c_str(),
+                                               "The dtypes of output dxOut and input dy must be the same");
+        return ge::GRAPH_FAILED;
+    }
+    auto dgammaDesc = context->GetOutputDesc(1);
+    OP_CHECK_IF(
+        dgammaDesc == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "dgammaOut",
+                                                 "the output desc of required output dgammaOut is missing in the "
+                                                 "tiling context; check that the graph node provides all required "
+                                                 "outputs"),
+        return ge::GRAPH_FAILED);
+    auto dgammaDtype = dgammaDesc->GetDataType();
+    OP_CHECK_IF((dgammaDtype != ge::DataType::DT_FLOAT),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "dgammaOut", ToString(dgammaDtype).c_str(), "FLOAT"),
+                return ge::GRAPH_FAILED);
+
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus RmsNormGradEmptyTiling::CheckInputsDtypeAndFormat()
 {
     for (int i = 0; i < INPUT_NUM; i++) {
@@ -222,44 +264,7 @@ ge::graphStatus RmsNormGradEmptyTiling::CheckInputsDtypeAndFormat()
         }
     }
 
-    // 空张量路径同样校验输出 dtype：dxOut 与 dy 同 dtype、dgammaOut 必须为
-    // FLOAT；放行非法组合时非 FP32 dgammaOut 会按 4 字节元素写入造成越界写。
-    auto dyDesc = context_->GetInputDesc(INPUT_INDEX_0);
-    OP_CHECK_IF(
-        dyDesc == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "dy",
-                                                 "the input desc of a required input is missing in the tiling "
-                                                 "context; check that the graph node provides all required inputs"),
-        return ge::GRAPH_FAILED);
-    auto dyDtype = dyDesc->GetDataType();
-    auto dxDesc = context_->GetOutputDesc(0);
-    OP_CHECK_IF(
-        dxDesc == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "dxOut",
-                                                 "the output desc of required output dxOut is missing in the tiling "
-                                                 "context; check that the graph node provides all required outputs"),
-        return ge::GRAPH_FAILED);
-    auto dxDtype = dxDesc->GetDataType();
-    if (dyDtype != dxDtype) {
-        std::string dtypeMsg = ToString(dxDtype) + " and " + ToString(dyDtype);
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "dxOut and dy", dtypeMsg.c_str(),
-                                               "The dtypes of output dxOut and input dy must be the same");
-        return ge::GRAPH_FAILED;
-    }
-    auto dgammaDesc = context_->GetOutputDesc(1);
-    OP_CHECK_IF(
-        dgammaDesc == nullptr,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeName(), "dgammaOut",
-                                                 "the output desc of required output dgammaOut is missing in the "
-                                                 "tiling context; check that the graph node provides all required "
-                                                 "outputs"),
-        return ge::GRAPH_FAILED);
-    auto dgammaDtype = dgammaDesc->GetDataType();
-    OP_CHECK_IF((dgammaDtype != ge::DataType::DT_FLOAT),
-                OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "dgammaOut", ToString(dgammaDtype).c_str(), "FLOAT"),
-                return ge::GRAPH_FAILED);
-
-    return ge::GRAPH_SUCCESS;
+    return CheckOutputsDtype(context_);
 }
 
 ge::graphStatus RmsNormGradEmptyTiling::GetShapeAttrsInfo()

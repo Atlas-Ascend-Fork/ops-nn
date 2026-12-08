@@ -556,6 +556,33 @@ static ge::graphStatus SetDfmYShape(InferShapeContext* context, const DfmOutputS
     return ReportInvalidFormat(nodeName, "y", "NCHW or NHWC", yFormat);
 }
 
+static ge::graphStatus CheckDfmInputPad(const InferShapeContext* context, const DfmInputShapes& shapes,
+                                        const DfmAttrs& dfmAttrs)
+{
+    const int64_t ihPad = (shapes.ih > UNKNOWN_DIM && shapes.kh > 0) ?
+                              shapes.ih + dfmAttrs.padt + dfmAttrs.padb - dfmAttrs.dilh * (shapes.kh - 1) - 1 :
+                              0;
+    const int64_t iwPad = (shapes.iw > UNKNOWN_DIM && shapes.kw > 0) ?
+                              shapes.iw + dfmAttrs.padl + dfmAttrs.padr - dfmAttrs.dilw * (shapes.kw - 1) - 1 :
+                              0;
+    if (CheckDfmInputWithPad(context, shapes, ihPad, iwPad) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static void LogDfmShapeInferResult(const InferShapeContext* context, const DfmInputShapes& shapes,
+                                   const DfmAttrs& dfmAttrs, const DfmOutputShape& yShape)
+{
+    OP_LOGD(context->GetNodeName(),
+            "x_shape:(N:%ld, C:%ld, H:%ld, W:%ld); filter_shape:(N:%ld, C:%ld, H:%ld, W:%ld); "
+            "y_shape(N:%ld, C:%ld, H:%ld, W:%ld); strides(H:%ld, W:%ld); dilations(H:%ld, W:%ld); "
+            "pads(T:%ld, B:%ld, L:%ld, R:%ld). Leave shape infer. ",
+            shapes.in, shapes.ic, shapes.ih, shapes.iw, shapes.kn, shapes.kc, shapes.kh, shapes.kw, yShape.on,
+            yShape.oc, yShape.oh, yShape.ow, dfmAttrs.strh, dfmAttrs.strw, dfmAttrs.dilh, dfmAttrs.dilw, dfmAttrs.padt,
+            dfmAttrs.padb, dfmAttrs.padl, dfmAttrs.padr);
+}
+
 static ge::graphStatus InferShapeForDeformableConv2D(InferShapeContext* context)
 {
     OPS_CHECK_NULL_WITH_CONTEXT(context, context);
@@ -586,13 +613,7 @@ static ge::graphStatus InferShapeForDeformableConv2D(InferShapeContext* context)
         }
     }
     if (!yShape.isZeroTensor) {
-        const int64_t ihPad = (shapes.ih > UNKNOWN_DIM && shapes.kh > 0) ?
-                                  shapes.ih + dfmAttrs.padt + dfmAttrs.padb - dfmAttrs.dilh * (shapes.kh - 1) - 1 :
-                                  0;
-        const int64_t iwPad = (shapes.iw > UNKNOWN_DIM && shapes.kw > 0) ?
-                                  shapes.iw + dfmAttrs.padl + dfmAttrs.padr - dfmAttrs.dilw * (shapes.kw - 1) - 1 :
-                                  0;
-        if (CheckDfmInputWithPad(context, shapes, ihPad, iwPad) != ge::GRAPH_SUCCESS) {
+        if (CheckDfmInputPad(context, shapes, dfmAttrs) != ge::GRAPH_SUCCESS) {
             return ge::GRAPH_FAILED;
         }
     }
@@ -603,13 +624,7 @@ static ge::graphStatus InferShapeForDeformableConv2D(InferShapeContext* context)
     if (SetDfmYShape(context, yShape) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
-    OP_LOGD(context->GetNodeName(),
-            "x_shape:(N:%ld, C:%ld, H:%ld, W:%ld); filter_shape:(N:%ld, C:%ld, H:%ld, W:%ld); "
-            "y_shape(N:%ld, C:%ld, H:%ld, W:%ld); strides(H:%ld, W:%ld); dilations(H:%ld, W:%ld); "
-            "pads(T:%ld, B:%ld, L:%ld, R:%ld). Leave shape infer. ",
-            shapes.in, shapes.ic, shapes.ih, shapes.iw, shapes.kn, shapes.kc, shapes.kh, shapes.kw, yShape.on,
-            yShape.oc, yShape.oh, yShape.ow, dfmAttrs.strh, dfmAttrs.strw, dfmAttrs.dilh, dfmAttrs.dilw, dfmAttrs.padt,
-            dfmAttrs.padb, dfmAttrs.padl, dfmAttrs.padr);
+    LogDfmShapeInferResult(context, shapes, dfmAttrs, yShape);
     return ge::GRAPH_SUCCESS;
 }
 

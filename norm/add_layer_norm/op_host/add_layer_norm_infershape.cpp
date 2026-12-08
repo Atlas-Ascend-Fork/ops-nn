@@ -30,6 +30,26 @@ static constexpr int X_IDX = 3;
 
 using namespace ge;
 namespace ops {
+static ge::graphStatus SetMeanAndRstdShape(gert::InferShapeContext* context, const gert::Shape* x1_shape,
+                                           const gert::Shape* gamma_shape, gert::Shape* mean_shape,
+                                           gert::Shape* rstd_shape)
+{
+    if (x1_shape->GetDimNum() < gamma_shape->GetDimNum()) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "x1,gamma",
+            std::to_string(x1_shape->GetDimNum()) + "D" + ", " + std::to_string(gamma_shape->GetDimNum()) + "D",
+            "The rank of x1 must be at least the rank of gamma");
+        return GRAPH_FAILED;
+    }
+    auto shape(*x1_shape);
+    for (size_t i = shape.GetDimNum() - gamma_shape->GetDimNum(); i < shape.GetDimNum(); i++) {
+        shape.SetDim(i, 1);
+    }
+    *mean_shape = shape;
+    *rstd_shape = shape;
+    return GRAPH_SUCCESS;
+}
+
 static ge::graphStatus InferShape4AddLayerNorm(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
@@ -67,20 +87,7 @@ static ge::graphStatus InferShape4AddLayerNorm(gert::InferShapeContext* context)
         OP_LOGI(context, "End to do InferShape4AddLayerNorm, gamma shape is [-2].");
         return GRAPH_SUCCESS;
     }
-    if (x1_shape->GetDimNum() < gamma_shape->GetDimNum()) {
-        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-            context->GetNodeName(), "x1,gamma",
-            std::to_string(x1_shape->GetDimNum()) + "D" + ", " + std::to_string(gamma_shape->GetDimNum()) + "D",
-            "The rank of x1 must be at least the rank of gamma");
-        return GRAPH_FAILED;
-    }
-    auto shape(*x1_shape);
-    for (size_t i = shape.GetDimNum() - gamma_shape->GetDimNum(); i < shape.GetDimNum(); i++) {
-        shape.SetDim(i, 1);
-    }
-    *mean_shape = shape;
-    *rstd_shape = shape;
-    return GRAPH_SUCCESS;
+    return SetMeanAndRstdShape(context, x1_shape, gamma_shape, mean_shape, rstd_shape);
 }
 
 static graphStatus InferDataType4AddLayerNorm(gert::InferDataTypeContext* context)

@@ -40,6 +40,26 @@ static const size_t GRAD_OUT_NUM = 3;
 static const std::vector<std::string> inputIdx = {"dy", "x", "rstd", "mean", "gamma"};
 static const std::vector<std::string> outputIdx = {"pd_x", "pd_gamma", "pd_beta"};
 
+static ge::graphStatus CheckShapeSameAndReport(const gert::TilingContext* context_, const gert::StorageShape* leftShape,
+                                               const gert::StorageShape* rightShape, const std::string& leftName,
+                                               const std::string& rightName)
+{
+    // get storage shape
+    gert::Shape leftShapeVal = leftShape->GetStorageShape();
+    gert::Shape rightShapeVal = rightShape->GetStorageShape();
+    // check the leftIndex shape and rightIndex shape are the same
+    if (leftShapeVal != rightShapeVal) {
+        std::string paramMsg = rightName + " and " + leftName;
+        std::string shapeMsg = ToString(rightShapeVal) + " and " + ToString(leftShapeVal);
+        std::string reasonMsg = "The shapes of parameter " + rightName + " and parameter " + leftName +
+                                " must be the same";
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), paramMsg.c_str(), shapeMsg.c_str(),
+                                               reasonMsg.c_str());
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
 ge::graphStatus CheckShapeSame(const gert::TilingContext* context_, const size_t leftIndex, const size_t rightIndex,
                                const bool isLeftInput, const bool isRightInput)
 {
@@ -82,20 +102,7 @@ ge::graphStatus CheckShapeSame(const gert::TilingContext* context_, const size_t
                     return ge::GRAPH_FAILED);
     }
 
-    // get storage shape
-    gert::Shape leftShapeVal = leftShape->GetStorageShape();
-    gert::Shape rightShapeVal = rightShape->GetStorageShape();
-    // check the leftIndex shape and rightIndex shape are the same
-    if (leftShapeVal != rightShapeVal) {
-        std::string paramMsg = rightName + " and " + leftName;
-        std::string shapeMsg = ToString(rightShapeVal) + " and " + ToString(leftShapeVal);
-        std::string reasonMsg = "The shapes of parameter " + rightName + " and parameter " + leftName +
-                                " must be the same";
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), paramMsg.c_str(), shapeMsg.c_str(),
-                                               reasonMsg.c_str());
-        return ge::GRAPH_FAILED;
-    }
-    return ge::GRAPH_SUCCESS;
+    return CheckShapeSameAndReport(context_, leftShape, rightShape, leftName, rightName);
 }
 
 ge::graphStatus InputDtypeCheck(gert::TilingContext* context_, ge::DataType dyDtype, ge::DataType xDtype,

@@ -342,6 +342,21 @@ static ge::graphStatus CheckInputOutputShapeNull(const gert::TilingContext* cont
     return ge::GRAPH_SUCCESS;
 }
 
+static bool CheckDimNumRange(const gert::TilingContext* context, size_t dyDimNum, size_t gammaDimNum)
+{
+    OP_TILING_CHECK(
+        (dyDimNum > MAX_DIM_X) || (dyDimNum < MIN_DIM_X),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "dy", std::to_string(dyDimNum).c_str(),
+                                                 "dim num should be in range [2, 8]"),
+        return false);
+    OP_TILING_CHECK(
+        (gammaDimNum > MAX_DIM_GAMMA) || (gammaDimNum < MIN_DIM_GAMMA),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "gamma", std::to_string(gammaDimNum).c_str(),
+                                                 "dim num should be in range [1, 7]"),
+        return false);
+    return true;
+}
+
 static bool CheckInputOutputShapeDim(const gert::TilingContext* context)
 {
     // check input/output shape dimensions
@@ -368,16 +383,9 @@ static bool CheckInputOutputShapeDim(const gert::TilingContext* context)
     size_t dgammaDimNum = dgammaShape->GetStorageShape().GetDimNum();
 
     // Check shape dim range
-    OP_TILING_CHECK(
-        (dyDimNum > MAX_DIM_X) || (dyDimNum < MIN_DIM_X),
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "dy", std::to_string(dyDimNum).c_str(),
-                                                 "dim num should be in range [2, 8]"),
-        return false);
-    OP_TILING_CHECK(
-        (gammaDimNum > MAX_DIM_GAMMA) || (gammaDimNum < MIN_DIM_GAMMA),
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "gamma", std::to_string(gammaDimNum).c_str(),
-                                                 "dim num should be in range [1, 7]"),
-        return false);
+    if (!CheckDimNumRange(context, dyDimNum, gammaDimNum)) {
+        return false;
+    }
 
     // Check shape dim relationship
     OP_TILING_CHECK(

@@ -55,13 +55,10 @@ static bool ShapeNumel(const gert::Shape& shape, int64_t& numel)
     return true;
 }
 
-static ge::graphStatus InferShape4RmsNormGrad(gert::InferShapeContext* context)
+static ge::graphStatus CheckRmsNormGradInputShapes(gert::InferShapeContext* context, const gert::Shape* x_shape,
+                                                   const gert::Shape* gamma_shape, const gert::Shape* dy_shape,
+                                                   const gert::Shape* rstd_shape)
 {
-    OP_LOGD(context, "Begin to do InferShape4RmsNormGrad.");
-    const gert::Shape* dy_shape = context->GetInputShape(0);
-    const gert::Shape* x_shape = context->GetInputShape(1);
-    const gert::Shape* rstd_shape = context->GetInputShape(2);
-    const gert::Shape* gamma_shape = context->GetInputShape(3);
     OP_CHECK_IF(
         x_shape == nullptr,
         OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x",
@@ -86,6 +83,152 @@ static ge::graphStatus InferShape4RmsNormGrad(gert::InferShapeContext* context)
                     "the input shape of required input rstd is missing in the infer-shape context; check that the "
                     "graph node provides all required inputs"),
                 return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckRmsNormGradRank(gert::InferShapeContext* context, const gert::Shape* x_shape,
+                                            const gert::Shape* gamma_shape)
+{
+    size_t xDimNum = x_shape->GetDimNum();
+    size_t gammaDimNum = gamma_shape->GetDimNum();
+    OP_CHECK_IF(xDimNum < 1 || xDimNum > MAX_DIM_NUM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x", std::to_string(xDimNum).c_str(),
+                                                         "in the range of [1, 8]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gammaDimNum < 1 || gammaDimNum > MAX_DIM_NUM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "gamma",
+                                                         std::to_string(gammaDimNum).c_str(), "in the range of [1, 8]"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(gammaDimNum > xDimNum,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    context->GetNodeName(), "gamma and x",
+                    (std::to_string(gammaDimNum) + " and " + std::to_string(xDimNum)).c_str(),
+                    "The shape dim of input gamma must be less than or equal to that of input x"),
+                return ge::GRAPH_FAILED);
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckRmsNormGradDyShape(gert::InferShapeContext* context, const gert::Shape* x_shape,
+                                               const gert::Shape* gamma_shape, const gert::Shape* dy_shape)
+{
+    size_t xDimNum = x_shape->GetDimNum();
+    size_t gammaDimNum = gamma_shape->GetDimNum();
+    if (!IsUnknownRank(*dy_shape)) {
+        OP_CHECK_IF(dy_shape->GetDimNum() != xDimNum,
+                    OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                        context->GetNodeName(), "dy and x",
+                        (std::to_string(dy_shape->GetDimNum()) + " and " + std::to_string(xDimNum)).c_str(),
+                        "The shape dims of input dy and input x must be the same"),
+                    return ge::GRAPH_FAILED);
+        size_t rowRank = xDimNum - gammaDimNum;
+        for (size_t i = 0; i < xDimNum; i++) {
+            int64_t dyDim = dy_shape->GetDim(i);
+            int64_t xDim = x_shape->GetDim(i);
+            OP_CHECK_IF(
+                dyDim >= 0 && xDim >= 0 && dyDim != xDim,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "dy and x",
+                    ("dim " + std::to_string(i) + ": " + std::to_string(dyDim) + " vs " + std::to_string(xDim)).c_str(),
+                    "The shapes of input dy and input x must be the same"),
+                return ge::GRAPH_FAILED);
+            if (i >= rowRank) {
+                int64_t gammaDim = gamma_shape->GetDim(i - rowRank);
+                OP_CHECK_IF(
+                    gammaDim >= 0 && xDim >= 0 && gammaDim != xDim,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "gamma and x",
+                        ("dim " + std::to_string(i) + ": " + std::to_string(gammaDim) + " vs " + std::to_string(xDim))
+                            .c_str(),
+                        "The shape of input gamma must match the last dims of input x"),
+                    return ge::GRAPH_FAILED);
+            }
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckRmsNormGradRstdDims(gert::InferShapeContext* context, const gert::Shape* x_shape,
+                                                const gert::Shape* rstd_shape, size_t rowRank, int64_t rowNumel)
+{
+    size_t rstdDimNum = rstd_shape->GetDimNum();
+    // rstd 维数超过 8 须显式拒绝（与 tiling CheckInputDim 同口径）
+    OP_CHECK_IF(rstdDimNum > MAX_DIM_NUM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "rstd",
+                                                         std::to_string(rstdDimNum).c_str(), "in the range of [1, 8]"),
+                return ge::GRAPH_FAILED);
+    int64_t rstdNumel = 0;
+    bool rstdOk = ShapeNumel(*rstd_shape, rstdNumel);
+    OP_CHECK_IF(!rstdOk,
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd", "numel overflow",
+                                                       "The element count of input rstd overflows int64"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        rstdNumel != rowNumel,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd",
+                                               (std::to_string(rstdNumel) + " vs " + std::to_string(rowNumel)).c_str(),
+                                               "The element count of input rstd must equal the row count of input x"),
+        return ge::GRAPH_FAILED);
+    // 逐维增强检查（仅 rstd rank ≥ rowRank 时）：前缀须与 x 逐维相等，剩余维必须为 1
+    if (rstdDimNum >= rowRank) {
+        for (size_t i = 0; i < rstdDimNum; i++) {
+            int64_t rstdDim = rstd_shape->GetDim(i);
+            int64_t expected = (i < rowRank) ? x_shape->GetDim(i) : 1;
+            OP_CHECK_IF(rstdDim != expected,
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            context->GetNodeName(), "rstd",
+                            ("dim " + std::to_string(i) + ": " + std::to_string(rstdDim) + " vs expected " +
+                             std::to_string(expected))
+                                .c_str(),
+                            "The shape of input rstd must match the non-normalized prefix of input x, "
+                            "with optional trailing dims equal to 1"),
+                        return ge::GRAPH_FAILED);
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckRmsNormGradRstdShape(gert::InferShapeContext* context, const gert::Shape* x_shape,
+                                                 const gert::Shape* gamma_shape, const gert::Shape* rstd_shape)
+{
+    size_t xDimNum = x_shape->GetDimNum();
+    size_t gammaDimNum = gamma_shape->GetDimNum();
+    // rstd 校验仅依赖 rstd 与 x 前缀维的 rank/静态性，不要求 x 全部维静态。
+    if (!IsUnknownRank(*rstd_shape) && !IsUnknownRank(*x_shape)) {
+        size_t rowRank = xDimNum - gammaDimNum;
+        // 仅要求 x 前缀维静态即可计算行数；溢出须显式拒绝（与旧版一致），动态维跳过。
+        bool prefixDynamic = false;
+        int64_t rowNumel = 1;
+        for (size_t i = 0; i < rowRank; i++) {
+            int64_t xDim = x_shape->GetDim(i);
+            if (xDim < 0) {
+                prefixDynamic = true;
+                break;
+            }
+            if (MulOverflow(rowNumel, xDim, &rowNumel)) {
+                OP_CHECK_IF(true,
+                            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                                context->GetNodeName(), "x", "numel overflow",
+                                "The product of the non-normalized prefix dims of input x overflows int64"),
+                            return ge::GRAPH_FAILED);
+            }
+        }
+        if (!prefixDynamic && AllStaticDims(*rstd_shape)) {
+            return CheckRmsNormGradRstdDims(context, x_shape, rstd_shape, rowRank, rowNumel);
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus InferShape4RmsNormGrad(gert::InferShapeContext* context)
+{
+    OP_LOGD(context, "Begin to do InferShape4RmsNormGrad.");
+    const gert::Shape* dy_shape = context->GetInputShape(0);
+    const gert::Shape* x_shape = context->GetInputShape(1);
+    const gert::Shape* rstd_shape = context->GetInputShape(2);
+    const gert::Shape* gamma_shape = context->GetInputShape(3);
+    if (CheckRmsNormGradInputShapes(context, x_shape, gamma_shape, dy_shape, rstd_shape) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     // get output shapes
     gert::Shape* dx_shape = context->GetOutputShape(0);
@@ -104,111 +247,14 @@ static ge::graphStatus InferShape4RmsNormGrad(gert::InferShapeContext* context)
     // Host 门独立校验，与 tiling CheckInputDim 同口径；动态 shape（-1/-2）跳过数值比较。
     // 按各约束实际依赖的输入分别判 rank，避免任一输入 rank 未知导致全部校验连带跳过。
     if (!IsUnknownRank(*x_shape) && !IsUnknownRank(*gamma_shape)) {
-        size_t xDimNum = x_shape->GetDimNum();
-        size_t gammaDimNum = gamma_shape->GetDimNum();
-        OP_CHECK_IF(xDimNum < 1 || xDimNum > MAX_DIM_NUM,
-                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x",
-                                                             std::to_string(xDimNum).c_str(), "in the range of [1, 8]"),
-                    return ge::GRAPH_FAILED);
-        OP_CHECK_IF(gammaDimNum < 1 || gammaDimNum > MAX_DIM_NUM,
-                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                        context->GetNodeName(), "gamma", std::to_string(gammaDimNum).c_str(), "in the range of [1, 8]"),
-                    return ge::GRAPH_FAILED);
-        OP_CHECK_IF(gammaDimNum > xDimNum,
-                    OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                        context->GetNodeName(), "gamma and x",
-                        (std::to_string(gammaDimNum) + " and " + std::to_string(xDimNum)).c_str(),
-                        "The shape dim of input gamma must be less than or equal to that of input x"),
-                    return ge::GRAPH_FAILED);
-        if (!IsUnknownRank(*dy_shape)) {
-            OP_CHECK_IF(dy_shape->GetDimNum() != xDimNum,
-                        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                            context->GetNodeName(), "dy and x",
-                            (std::to_string(dy_shape->GetDimNum()) + " and " + std::to_string(xDimNum)).c_str(),
-                            "The shape dims of input dy and input x must be the same"),
-                        return ge::GRAPH_FAILED);
-            size_t rowRank = xDimNum - gammaDimNum;
-            for (size_t i = 0; i < xDimNum; i++) {
-                int64_t dyDim = dy_shape->GetDim(i);
-                int64_t xDim = x_shape->GetDim(i);
-                OP_CHECK_IF(
-                    dyDim >= 0 && xDim >= 0 && dyDim != xDim,
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                        context->GetNodeName(), "dy and x",
-                        ("dim " + std::to_string(i) + ": " + std::to_string(dyDim) + " vs " + std::to_string(xDim))
-                            .c_str(),
-                        "The shapes of input dy and input x must be the same"),
-                    return ge::GRAPH_FAILED);
-                if (i >= rowRank) {
-                    int64_t gammaDim = gamma_shape->GetDim(i - rowRank);
-                    OP_CHECK_IF(gammaDim >= 0 && xDim >= 0 && gammaDim != xDim,
-                                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                                    context->GetNodeName(), "gamma and x",
-                                    ("dim " + std::to_string(i) + ": " + std::to_string(gammaDim) + " vs " +
-                                     std::to_string(xDim))
-                                        .c_str(),
-                                    "The shape of input gamma must match the last dims of input x"),
-                                return ge::GRAPH_FAILED);
-                }
-            }
+        if (CheckRmsNormGradRank(context, x_shape, gamma_shape) != ge::GRAPH_SUCCESS) {
+            return ge::GRAPH_FAILED;
         }
-        // rstd 校验仅依赖 rstd 与 x 前缀维的 rank/静态性，不要求 x 全部维静态。
-        if (!IsUnknownRank(*rstd_shape) && !IsUnknownRank(*x_shape)) {
-            size_t rowRank = xDimNum - gammaDimNum;
-            // 仅要求 x 前缀维静态即可计算行数；溢出须显式拒绝（与旧版一致），动态维跳过。
-            bool prefixDynamic = false;
-            int64_t rowNumel = 1;
-            for (size_t i = 0; i < rowRank; i++) {
-                int64_t xDim = x_shape->GetDim(i);
-                if (xDim < 0) {
-                    prefixDynamic = true;
-                    break;
-                }
-                if (MulOverflow(rowNumel, xDim, &rowNumel)) {
-                    OP_CHECK_IF(true,
-                                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                                    context->GetNodeName(), "x", "numel overflow",
-                                    "The product of the non-normalized prefix dims of input x overflows int64"),
-                                return ge::GRAPH_FAILED);
-                }
-            }
-            if (!prefixDynamic && AllStaticDims(*rstd_shape)) {
-                size_t rstdDimNum = rstd_shape->GetDimNum();
-                // rstd 维数超过 8 须显式拒绝（与 tiling CheckInputDim 同口径）
-                OP_CHECK_IF(
-                    rstdDimNum > MAX_DIM_NUM,
-                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                        context->GetNodeName(), "rstd", std::to_string(rstdDimNum).c_str(), "in the range of [1, 8]"),
-                    return ge::GRAPH_FAILED);
-                int64_t rstdNumel = 0;
-                bool rstdOk = ShapeNumel(*rstd_shape, rstdNumel);
-                OP_CHECK_IF(!rstdOk,
-                            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "rstd", "numel overflow",
-                                                                   "The element count of input rstd overflows int64"),
-                            return ge::GRAPH_FAILED);
-                OP_CHECK_IF(rstdNumel != rowNumel,
-                            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                                context->GetNodeName(), "rstd",
-                                (std::to_string(rstdNumel) + " vs " + std::to_string(rowNumel)).c_str(),
-                                "The element count of input rstd must equal the row count of input x"),
-                            return ge::GRAPH_FAILED);
-                // 逐维增强检查（仅 rstd rank ≥ rowRank 时）：前缀须与 x 逐维相等，剩余维必须为 1
-                if (rstdDimNum >= rowRank) {
-                    for (size_t i = 0; i < rstdDimNum; i++) {
-                        int64_t rstdDim = rstd_shape->GetDim(i);
-                        int64_t expected = (i < rowRank) ? x_shape->GetDim(i) : 1;
-                        OP_CHECK_IF(rstdDim != expected,
-                                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                                        context->GetNodeName(), "rstd",
-                                        ("dim " + std::to_string(i) + ": " + std::to_string(rstdDim) + " vs expected " +
-                                         std::to_string(expected))
-                                            .c_str(),
-                                        "The shape of input rstd must match the non-normalized prefix of input x, "
-                                        "with optional trailing dims equal to 1"),
-                                    return ge::GRAPH_FAILED);
-                    }
-                }
-            }
+        if (CheckRmsNormGradDyShape(context, x_shape, gamma_shape, dy_shape) != ge::GRAPH_SUCCESS) {
+            return ge::GRAPH_FAILED;
+        }
+        if (CheckRmsNormGradRstdShape(context, x_shape, gamma_shape, rstd_shape) != ge::GRAPH_SUCCESS) {
+            return ge::GRAPH_FAILED;
         }
     }
     *dx_shape = *x_shape;
