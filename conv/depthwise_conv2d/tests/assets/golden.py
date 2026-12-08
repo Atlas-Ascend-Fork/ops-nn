@@ -137,3 +137,33 @@ def depthwise_conv2d_golden(
     )
     out = _conv2dv2_module().conv2d_v2_golden(x, weight, bias, offset_w, **call_kwargs)
     return out.astype(np.int32) if quantized else out
+
+
+__spec__ = {"depthwise_to_conv2d_fuse": "DepthwiseToConv2dFuseSpec"}
+
+
+class DepthwiseToConv2dFuseSpec:
+    """depthwise_to_conv2d_fuse：单节点 depthwise_conv2d，d0→x、d1→filter、
+    d2→bias（offset_w 缺省不接）；DepthwiseToConv2dFusionPass 融合后语义不变，
+    golden 复用本文件 depthwise_conv2d_golden，属性从嵌套 o0 展平传入。"""
+
+    def golden(*args, **kwargs):
+        x, filt = args[0], args[1]
+        bias = args[2] if len(args) > 2 else None
+        attrs = kwargs.get("o0") or {}
+        pass_kwargs = {
+            k: kwargs[k]
+            for k in ("input_formats", "output_formats", "output_dtypes")
+            if k in kwargs
+        }
+        return depthwise_conv2d_golden(
+            x,
+            filt,
+            bias,
+            None,
+            strides=list(attrs.get("strides", [1, 1, 1, 1])),
+            pads=list(attrs.get("pads", [0, 0, 0, 0])),
+            dilations=list(attrs.get("dilations", [1, 1, 1, 1])),
+            data_format=str(attrs.get("data_format", "NHWC")).upper(),
+            **pass_kwargs,
+        )

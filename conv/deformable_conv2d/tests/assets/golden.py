@@ -19,6 +19,8 @@ offsets 通道为 value-block 布局 ``[dx block | dy block | mask block]``，�
 ``[0, ih-1] x [0, iw-1]`` 内取值，越界邻域贡献 0。
 """
 
+# deformable_conv2_d：op 级用例与 PadConv2dFusionPass 式图融合用例
+# （fp_test/fusion_pass_general_cases.csv）共用的锚点与 spec golden。
 __spec__ = {"deformable_conv2_d": "DeformableConv2DTestSpec"}
 
 import numpy as np
@@ -74,7 +76,10 @@ class DeformableConv2DTestSpec:
         offsets = args[0] if len(args) > 0 else None
         bias = args[1] if len(args) > 1 else None
 
-        attrs = kwargs.get("attributes", kwargs) or {}
+        attrs = kwargs.get("attributes")
+        if not isinstance(attrs, dict):
+            # GEIR 图模式：单节点属性收在 o0 键下（kernel 单算子模式在顶层）
+            attrs = kwargs.get("o0") or kwargs or {}
         strides = list(attrs.get("strides", [1, 1, 1, 1]))
         pads = list(attrs.get("pads", [0, 0, 0, 0]))
         dilations = list(attrs.get("dilations", [1, 1, 1, 1]))
@@ -99,7 +104,15 @@ class DeformableConv2DTestSpec:
         if nhwc:
             x = np.transpose(x, (0, 3, 1, 2))  # NHWC -> NCHW
             if off is not None:
-                off = np.transpose(off, (0, 3, 1, 2))  # NHWC -> NCHW
+                # GE 语义：offsets 恒为 NCHW 布局 (1, blocks*dfm*kk, oh, ow)，
+                # 即使 x 为 NHWC；仅当 offsets 声明为 NHWC 布局时才转置
+                exp_off_c = (3 if modulated else 2) * dfm * (w.shape[0] * w.shape[1])
+                if (
+                    off.ndim == 4
+                    and off.shape[3] == exp_off_c
+                    and off.shape[1] != exp_off_c
+                ):
+                    off = np.transpose(off, (0, 3, 1, 2))  # NHWC -> NCHW
             w = np.transpose(w, (3, 2, 0, 1))  # HWCN -> NCHW
             sh, sw = int(strides[1]), int(strides[2])
             dh, dw = int(dilations[1]), int(dilations[2])
@@ -188,13 +201,17 @@ class DeformableConv2DTestSpec:
 
         ``data_format`` 属性与实际张量可能冲突（如属性写 NHWC 而张量为 NCHW），
         此时按张量实际排布计算，与 infershape 以输入 origin format 优先的规则一致。
+        offsets 两种布局均可：NCHW (1, blocks*dfm*kk, oh, ow)（GE infershape 约束）
+        或 NHWC (1, oh, ow, blocks*dfm*kk)。
         """
         if data_format != "NHWC" or x.ndim != 4 or w.ndim != 4:
             return False
         kk = int(w.shape[0]) * int(w.shape[1])  # HWCN: 前两维是 kernel
         exp_off_c = (3 if modulated else 2) * dfm * kk
         c_ok = x.shape[3] == int(w.shape[2])  # x.C == filter.C
-        off_ok = off is None or (off.ndim == 4 and off.shape[3] == exp_off_c)
+        off_ok = off is None or (
+            off.ndim == 4 and (off.shape[3] == exp_off_c or off.shape[1] == exp_off_c)
+        )
         return bool(c_ok and off_ok)
 
 
