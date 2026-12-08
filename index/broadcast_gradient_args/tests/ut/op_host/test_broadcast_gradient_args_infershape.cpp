@@ -561,3 +561,68 @@ TEST_P(BroadcastGradientArgsErrorCode, RejectsInvalidValuesWithSpecificError)
 
 INSTANTIATE_TEST_SUITE_P(Int32Int64AndDtype, BroadcastGradientArgsErrorCode, testing::Values(0, 1, 2, 3, 4));
 } // namespace
+
+// 覆盖 dtype 校验负向分支的用例（对应维测日志整改 PR，规则 3.1.14）
+TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_dtype_not_support)
+{
+    auto x1_shape = gert::Shape{2};
+    auto x2_shape = gert::Shape{2};
+    std::vector<float> x1_value = {2.0f, 1.0f};
+    std::vector<float> x2_value = {1.0f, 2.0f};
+    std::unique_ptr<uint8_t[]> x1_tensor_holder;
+    std::unique_ptr<uint8_t[]> x2_tensor_holder;
+
+    auto x1Tensor = CreateConstTensor(x1_shape, x1_value, ge::DT_FLOAT, x1_tensor_holder);
+    auto x2Tensor = CreateConstTensor(x2_shape, x2_value, ge::DT_FLOAT, x2_tensor_holder);
+    auto x1OutputShape = gert::Shape{};
+    auto x2OutputShape = gert::Shape{};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("BroadcastGradientArgs")
+                      .NodeIoNum(2, 2)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes(std::vector<void*>{static_cast<void*>(x1Tensor), static_cast<void*>(x2Tensor)})
+                      .OutputShapes({&x1OutputShape, &x2OutputShape})
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BroadcastGradientArgs")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
+
+TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_dtype_not_equal)
+{
+    auto x1_shape = gert::Shape{2};
+    auto x2_shape = gert::Shape{2};
+    std::vector<int32_t> x1_value = {2, 1};
+    std::vector<int64_t> x2_value = {1, 2};
+    std::unique_ptr<uint8_t[]> x1_tensor_holder;
+    std::unique_ptr<uint8_t[]> x2_tensor_holder;
+
+    auto x1Tensor = CreateConstTensor(x1_shape, x1_value, ge::DT_INT32, x1_tensor_holder);
+    auto x2Tensor = CreateConstTensor(x2_shape, x2_value, ge::DT_INT64, x2_tensor_holder);
+    auto x1OutputShape = gert::Shape{};
+    auto x2OutputShape = gert::Shape{};
+
+    auto holder = gert::InferShapeContextFaker()
+                      .SetOpType("BroadcastGradientArgs")
+                      .NodeIoNum(2, 2)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes(std::vector<void*>{static_cast<void*>(x1Tensor), static_cast<void*>(x2Tensor)})
+                      .OutputShapes({&x1OutputShape, &x2OutputShape})
+                      .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BroadcastGradientArgs")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
+}
