@@ -155,8 +155,8 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
       <td>传入的self或outputSize或out是空指针。</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>self的数据类型和数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
@@ -173,6 +173,9 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
     </tr>
     <tr>
       <td>仅<term>Ascend 950PR&950DT系列产品</term>：self或out的shape的除第一维度以外不大于0。</td>
+    </tr>
+    <tr>
+      <td>self为空Tensor，但out为非空Tensor。</td>
     </tr>
     <tr>
       <td>self和out维度不一致。</td>
