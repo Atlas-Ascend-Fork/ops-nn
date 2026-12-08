@@ -135,15 +135,17 @@ static bool CheckDtypeValid(const aclTensor* x, const aclTensor* scale, const ac
     }
 
     if (static_cast<int64_t>(y->GetDataType()) != dstType) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out(y) data type must be the same as dstType.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "out(y) data type(%s) must be the same as dstType(%s).",
+                op::ToString(y->GetDataType()).GetString(),
+                op::ToString(static_cast<op::DataType>(dstType)).GetString());
         return false;
     }
 
     if (scale->GetDataType() != op::DataType::DT_FLOAT &&
         (x->GetDataType() == op::DataType::DT_HIFLOAT8 || x->GetDataType() == op::DataType::DT_FLOAT8_E5M2 ||
          x->GetDataType() == op::DataType::DT_FLOAT8_E4M3FN)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when x is of type %s, scale must be FLOAT",
-                op::ToString(x->GetDataType()).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when x is of type %s, scale must be FLOAT, but got %s",
+                op::ToString(x->GetDataType()).GetString(), op::ToString(scale->GetDataType()).GetString());
         return false;
     }
 
@@ -195,17 +197,24 @@ static bool CheckXAndScaleDim(const aclTensor* x, const aclTensor* scale)
     auto scaleLastDim = (scaleDimNum > 0) ? scaleShape.GetDim(scaleDimNum - 1) : 0;
     if (xDimNum == 1 && scaleLastDim != 1 && scaleLastDim != xLastDim * INT4_NUMS_IN_INT32) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "when the dtype of x is int32 and x dim is 1, scale shape must be [1] or 8 times of x shape.");
+                "when the dtype of x is int32 and x dim is 1, scale shape must be [1] or 8 times of x shape. "
+                "scale shape:%s, x shape:%s",
+                op::ToString(scaleShape).GetString(), op::ToString(xShape).GetString());
         return false;
     } else if (xDimNum > 1) {
         if (scaleDimNum == 1 && scaleLastDim != xSecondLastDim && scaleLastDim != 1 &&
             scaleLastDim != xLastDim * INT4_NUMS_IN_INT32) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when the dtype of x is int32 and scale dim is 1, scale last dim must be "
-                                             "[1], 8 times of x last dim or x -2 dim.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "when the dtype of x is int32 and scale dim is 1, scale last dim must be "
+                    "[1], 8 times of x last dim or x -2 dim. "
+                    "scale shape:%s, x shape:%s",
+                    op::ToString(scaleShape).GetString(), op::ToString(xShape).GetString());
             return false;
         } else if (scaleDimNum > 1 && scaleLastDim != 1 && scaleLastDim != xLastDim * INT4_NUMS_IN_INT32) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when the dtype of x is int32, scale last dim must be [1] or 8 times of x last dim.");
+                    "when the dtype of x is int32, scale last dim must be [1] or 8 times of x last dim. "
+                    "scale shape:%s, x shape:%s",
+                    op::ToString(scaleShape).GetString(), op::ToString(xShape).GetString());
             return false;
         }
     }
@@ -237,7 +246,7 @@ static bool CheckShapeForInt32(const aclTensor* x, const aclTensor* y)
     for (size_t axis = 0; axis < dimNum - 1; ++axis) {
         if (x->GetViewShape().GetDim(axis) != y->GetViewShape().GetDim(axis)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "x dtype is int32. The shape of x and y should be same, expect for the size of the last axis."
+                    "x dtype is int32. The shape of x and y should be same, except for the size of the last axis. "
                     "x shape:%s, y shape:%s, axis:%zu",
                     op::ToString(x->GetViewShape()).GetString(), op::ToString(y->GetViewShape()).GetString(), axis);
             return false;
