@@ -42,9 +42,9 @@
   $$
   \ell(x, y) = \begin{cases}
       \sum_{n=1}^N \frac{1}{\sum_{n=1}^N w_{y_n}} l_n, &
-      \text{if reduction} = \text{`mean`}\\
+      \text{if reduction} = \text{'mean'}\\
       \sum_{n=1}^N l_n,  &
-      \text{if reduction} = \text{`sum`}
+      \text{if reduction} = \text{'sum'}
   \end{cases}
   $$
 

@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：计算输入logits与标签target之间的BCELoss损失。
+- 接口功能：计算输入self与标签target之间的BCELoss损失。
 
 - 计算公式：
 

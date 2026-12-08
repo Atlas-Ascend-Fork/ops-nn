@@ -180,7 +180,12 @@
 
 ## 约束说明
 
-无
+- 输入`var`、`grad`、`m`、`v`的shape必须完全一致。
+- 输入`qmap_m`、`qmap_v`的shape必须一致，且元素个数均为256。
+- 输入`absmax_m`、`absmax_v`的元素个数必须均等于`ceil(var元素数 / block_size)`。
+- 输入`step`的shape必须为`[1]`。
+- 属性`block_size`必须为256。
+- `var`的维度数必须在[1, 8]范围内。
 
 ## 调用说明
 

@@ -132,35 +132,35 @@ $$
   <tr>
     <td>lr（double）</td>
     <td>属性</td>
-    <td>学习率，公式中的η。</td>
+    <td>学习率，公式中的η。取值范围≥0，默认0.001。</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>beta1（double）</td>
     <td>属性</td>
-    <td>β<sub>1</sub>参数。</td>
+    <td>β<sub>1</sub>参数。取值范围≥0，默认0.9。</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>beta2（double）</td>
     <td>属性</td>
-    <td>β<sub>2</sub>参数。</td>
+    <td>β<sub>2</sub>参数。取值范围≥0，默认0.999。</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>weightDecay（double）</td>
     <td>属性</td>
-    <td>权重衰减系数，公式中的λ。</td>
+    <td>权重衰减系数，公式中的λ。取值范围≥0，默认0.0。</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>
   <tr>
     <td>eps（double）</td>
     <td>属性</td>
-    <td>防止除数为0。</td>
+    <td>为避免分母为0而加的微小常数，公式中的ε。默认取值为1e-8，取值超出[0, 1e-7]范围时可能影响精度。</td>
     <td>DOUBLE</td>
     <td>-</td>
   </tr>

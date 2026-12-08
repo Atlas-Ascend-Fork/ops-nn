@@ -169,7 +169,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
     <tr>
       <td>predictedLogitsOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The result of the logit corresponding to the target minus global_max, that is, predictedLogits in the formula.</td>
+      <td>The result of the logit corresponding to the target minus globalLogitsMax, that is, predictedLogits in the formula.</td>
       <td>shape is the same as target; the corresponding position is 0 when the target is not in the current rank shard.</td>
       <td>FLOAT</td>
       <td>ND</td>
@@ -179,7 +179,7 @@ aclnnStatus aclnnInplaceCrossEntropySumExpAndIndexLogit(
     <tr>
       <td>sumExpLogitsOut (aclTensor*)</td>
       <td>Output</td>
-      <td>The local sum of exp(logits - global_max) along the last dimension, that is, sumExpLogits in the formula.</td>
+      <td>The local sum of exp(logits - globalLogitsMax) along the last dimension, that is, sumExpLogits in the formula.</td>
       <td>shape is the same as target.</td>
       <td>FLOAT</td>
       <td>ND</td>

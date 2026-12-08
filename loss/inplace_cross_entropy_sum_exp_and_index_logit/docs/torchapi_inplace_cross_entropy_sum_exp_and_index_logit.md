@@ -153,7 +153,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>predicted_logits</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>target对应的logit减去global_max的结果，公式中的predicted_logits。target不在当前rank分片内时对应位置为0。</td>
+        <td>target对应的logit减去global_logits_max的结果，公式中的predicted_logits。target不在当前rank分片内时对应位置为0。</td>
         <td>float32</td>
         <td>同target.shape</td>
     </tr>
@@ -161,7 +161,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>sum_exp_logits</td>
         <td>Tensor</td>
         <td>必选</td>
-        <td>本地exp(logits - global_max) 沿最后一维的求和，公式中的sum_exp_logits。</td>
+        <td>本地exp(logits - global_logits_max) 沿最后一维的求和，公式中的sum_exp_logits。</td>
         <td>float32</td>
         <td>同target.shape</td>
     </tr>

@@ -44,11 +44,11 @@
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  \hat{v}_{t}^{max}=\begin{cases}\max(\hat{v}_{t-1}^{max}, \hat{v}_{t}) & \text{if } amsgrad = true\\ \hat{v}_{t} & \text{if } amsgrad = false\end{cases}
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}^{max}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## 函数原型
@@ -153,7 +153,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>maxExpAvgSqsRef（aclTensorList*）</td>
         <td>输入/输出</td>
-        <td><ul><li>不支持空Tensor。</li><li>保存最大二阶矩列表，与更新后的expAvgSqsRef比较后取最大值输出。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>保存最大二阶矩列表，与更新后的expAvgSqsRef比较后取最大值输出，公式中的$\hat{v}_{t}^{max}$。</li></ul></td>
         <td>maxExpAvgSqsRef为aclTensorList类型，不支持传入空指针（nullptr）。amsgrad参数为false时该参数不参与计算，但仍须传入有效列表。</td>
         <td>与“paramsRef”参数一致。</td>
         <td>ND</td>
@@ -174,7 +174,7 @@ aclnnStatus aclnnFusedAdamw(
         <td>gradScaleOptional（aclTensor*）</td>
         <td>输入</td>
         <td>可选输入，梯度缩放因数。</td>
-        <td>当foundInfOptional=1时，梯度清零并停止参数更新。</td>
+        <td>可选输入，不传入时不进行梯度缩放；传入时先按缩放因数缩放梯度再更新参数。</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -184,7 +184,7 @@ aclnnStatus aclnnFusedAdamw(
         <td>foundInfOptional（aclTensor*）</td>
         <td>输入</td>
         <td>可选输入，标识是否出现Inf/NaN。</td>
-        <td>等于1时停止更新。</td>
+        <td>可选输入，等于1时梯度清零并停止参数更新。</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>lr（double）</td>
         <td>输入</td>
-        <td>学习率，公式中的η。</td>
+        <td>学习率，公式中的η。取值范围大于0，默认0.001。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -203,7 +203,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>beta1（double）</td>
         <td>输入</td>
-        <td>β<sub>1</sub>参数。</td>
+        <td>β<sub>1</sub>参数，一阶矩估计的指数衰减率。取值范围[0, 1)，默认0.9。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -213,7 +213,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>beta2（double）</td>
         <td>输入</td>
-        <td>β<sub>2</sub>参数。</td>
+        <td>β<sub>2</sub>参数，二阶矩估计的指数衰减率。取值范围[0, 1)，默认0.999。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -223,7 +223,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>weightDecay（double）</td>
         <td>输入</td>
-        <td>权重衰减系数，公式中的λ。</td>
+        <td>权重衰减系数，公式中的λ。取值范围大于等于0，默认0.0。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -233,7 +233,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>eps（double）</td>
         <td>输入</td>
-        <td>防止除数为0。</td>
+        <td>为避免分母为0而加的微小常数，公式中的ε。取值范围大于0，默认1e-8。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>

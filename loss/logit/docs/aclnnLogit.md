@@ -44,6 +44,8 @@
   \end{cases}
   $$
 
+  当eps小于0时不限制输入范围，即$z_i = x_i$。
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnLogitGetWorkspaceSize”接口获取入参并根据计算流程计算所需workspace大小，再调用“aclnnLogit”接口执行计算。
@@ -104,8 +106,8 @@ aclnnStatus aclnnLogit(
       <tr>
       <td>eps（double）</td>
       <td>输入</td>
-      <td>输入input的epsilon限制边界，防止除0错误，公式中的eps。</td>
-      <td>建议值-1。</td>
+      <td>输入input的epsilon限制边界，防止除0错误，公式中的eps。取值为实数，小于0时不限制输入范围，直接使用原始输入参与计算；大于等于0时输入被限制在[eps, 1-eps]区间内。</td>
+      <td>建议值-1，即不对输入做限制。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

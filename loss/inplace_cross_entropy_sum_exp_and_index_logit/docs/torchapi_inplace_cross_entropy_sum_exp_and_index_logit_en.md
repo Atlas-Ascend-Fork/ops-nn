@@ -155,7 +155,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>predicted_logits</td>
         <td>Tensor</td>
         <td>required</td>
-        <td>Result of the logit corresponding to the target minus global_max, that is, predicted_logits in the formula. The corresponding position is 0 when the target is not within the current rank shard.</td>
+        <td>Result of the logit corresponding to the target minus global_logits_max, that is, predicted_logits in the formula. The corresponding position is 0 when the target is not within the current rank shard.</td>
         <td>float32</td>
         <td>Same as target.shape</td>
     </tr>
@@ -163,7 +163,7 @@ cann_ops_nn.inplace_cross_entropy_sum_exp_and_index_logit(
         <td>sum_exp_logits</td>
         <td>Tensor</td>
         <td>required</td>
-        <td>Local sum of exp(logits - global_max) along the last dimension, that is, sum_exp_logits in the formula.</td>
+        <td>Local sum of exp(logits - global_logits_max) along the last dimension, that is, sum_exp_logits in the formula.</td>
         <td>float32</td>
         <td>Same as target.shape</td>
     </tr>

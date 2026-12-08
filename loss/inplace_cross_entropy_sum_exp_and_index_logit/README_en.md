@@ -109,7 +109,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>sum_exp_logits</td>
       <td>Output</td>
-      <td>Sum of the local exp(logits - global_max) along the last dimension, corresponding to sum_exp_logits in the formula.</td>
+      <td>Sum of the local exp(logits - global_logits_max) along the last dimension, corresponding to sum_exp_logits in the formula.</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>

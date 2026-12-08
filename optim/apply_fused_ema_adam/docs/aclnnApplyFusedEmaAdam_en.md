@@ -208,7 +208,7 @@ aclnnStatus aclnnApplyFusedEmaAdam(
     <tr>
       <td class="tg-0pky">emaDecay (double)</td>
       <td class="tg-0pky">Input</td>
-      <td class="tg-0pky">Decay rate of the exponential moving average (EMA), corresponding to emaDecay in the formula.</td>
+      <td class="tg-0pky">Decay rate of the exponential moving average (EMA), corresponding to emaDecay in the formula. Value range: 0 to 1 (inclusive). Default: 0.9999.</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">DOUBLE</td>
       <td class="tg-0pky">-</td>
@@ -268,7 +268,7 @@ aclnnStatus aclnnApplyFusedEmaAdam(
     <tr>
       <td class="tg-0lax">weightDecay (double)</td>
       <td class="tg-0lax">Input</td>
-      <td class="tg-0lax">Weight decay, which is weightDecay in the corresponding formula.</td>
+      <td class="tg-0lax">Weight decay coefficient, which is weightDecay in the corresponding formula. Value range: ≥0. Default: 0.0, where 0 indicates that weight decay is disabled. The typical value is 0.01.</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">DOUBLE</td>
       <td class="tg-0lax">-</td>

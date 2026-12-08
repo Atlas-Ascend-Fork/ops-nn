@@ -147,7 +147,7 @@ aclnnStatus aclnnApplyAdamV2(
 - `maxGradNormOptional`和`stepSizeOptional`均可缺省，但`globalGradNorm`和`weightDecay`仍为必选Tensor。
 - `varRef`、`mRef`、`vRef`是三个独立的状态量，调用方应提供独立的存储，避免与其他计算输入发生存储重叠。
 - 数值范围遵循[ApplyAdamV2约束说明](../README.md#数值范围)。其中`vRef`表示非负二阶矩，`mRef`和`grad`允许为负值；调用方应保证参数和中间结果符合Adam更新的数值定义域。
-- 本接口默认采用确定性实现。
+- 本接口为纯逐元素计算，无跨核归约或原子累加，默认采用确定性实现。
 
 ## 调用示例
 

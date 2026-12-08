@@ -46,11 +46,11 @@
   $$
 
   $$
-  if(amsgrad) : maxGradNorm = max(maxGradNorm,\hat{v}_{t})
+  \hat{v}_{t}^{max}=\begin{cases}\max(\hat{v}_{t-1}^{max}, \hat{v}_{t}) & \text{if } amsgrad = true\\ \hat{v}_{t} & \text{if } amsgrad = false\end{cases}
   $$
 
   $$
-  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
+  \theta_{t+1}=\theta_{t}-\frac{\eta}{\sqrt{\hat{v}_{t}^{max}}+\epsilon} \hat{m}_{t}-\eta \cdot \lambda \cdot \theta_{t}
   $$
 
 ## Function Prototype
@@ -155,7 +155,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>maxExpAvgSqsRef (aclTensorList*)</td>
         <td>Input/Output</td>
-        <td><ul><li>Does not support null Tensor.</li><li>Stores the list of maximum second moments and outputs the maximum value after comparing it with the updated expAvgSqsRef.</li></ul></td>
+        <td><ul><li>Does not support null Tensor.</li><li>Stores the list of maximum second moments and outputs the maximum value after comparing it with the updated expAvgSqsRef, corresponding to $\hat{v}_{t}^{max}$ in the formula.</li></ul></td>
         <td>maxExpAvgSqsRef is of the aclTensorList type and cannot be a null pointer. When the amsgrad parameter is false, this parameter is not involved in the computation, but a valid list must still be passed.</td>
         <td>Consistent with the "paramsRef" parameter.</td>
         <td>ND</td>
@@ -176,7 +176,7 @@ aclnnStatus aclnnFusedAdamw(
         <td>gradScaleOptional (aclTensor*)</td>
         <td>Input</td>
         <td>Optional input. Gradient scaling factor.</td>
-        <td>When foundInfOptional=1, the gradient is cleared to zero and the parameter update stops.</td>
+        <td>Optional input. When it is not passed, no gradient scaling is performed; when it is passed, the gradient is scaled by this factor before the parameter update.</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -186,7 +186,7 @@ aclnnStatus aclnnFusedAdamw(
         <td>foundInfOptional (aclTensor*)</td>
         <td>Input</td>
         <td>Optional input that indicates whether Inf/NaN occurs.</td>
-        <td>Update stops when the value is 1.</td>
+        <td>Optional input. When the value is 1, the gradient is cleared to zero and the parameter update stops.</td>
         <td>FLOAT</td>
         <td>ND</td>
         <td>-</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>lr (double)</td>
         <td>Input</td>
-        <td>Learning rate, η in the formula.</td>
+        <td>Learning rate, η in the formula. Value range: >0. Default: 0.001.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -205,7 +205,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>beta1 (double)</td>
         <td>Input</td>
-        <td>β<sub>1</sub> parameter.</td>
+        <td>β<sub>1</sub> parameter, the exponential decay rate of the first moment estimate. Value range: [0, 1). Default: 0.9.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -215,7 +215,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>beta2 (double)</td>
         <td>Input</td>
-        <td>β<sub>2</sub> parameter.</td>
+        <td>β<sub>2</sub> parameter, the exponential decay rate of the second moment estimate. Value range: [0, 1). Default: 0.999.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>weightDecay (double)</td>
         <td>Input</td>
-        <td>Weight decay coefficient, λ in the formula.</td>
+        <td>Weight decay coefficient, λ in the formula. Value range: ≥0. Default: 0.0.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -235,7 +235,7 @@ aclnnStatus aclnnFusedAdamw(
       <tr>
         <td>eps (double)</td>
         <td>Input</td>
-        <td>Prevents division by zero.</td>
+        <td>A small constant added to avoid division by zero, ε in the formula. Value range: >0. Default: 1e-8.</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>

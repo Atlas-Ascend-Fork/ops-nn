@@ -135,7 +135,7 @@
   <tr>
     <td>emaDecay</td>
     <td>属性</td>
-    <td>指数移动平均（EMA）的衰减速率，对应公式中的emaDecay，取值范围是(0,1)，默认为0.9999。</td>
+    <td>指数移动平均（EMA）的衰减速率，对应公式中的emaDecay，取值范围是0~1（含），默认为0.9999。</td>
     <td>FLOAT</td>
     <td>-</td>
   </tr>
@@ -177,7 +177,7 @@
   <tr>
     <td>weightDecay</td>
     <td>属性</td>
-    <td>权重衰减，对应公式中的weightDecay，取值范围是(0,1)，默认为0.0。</td>
+    <td>权重衰减系数，对应公式中的weightDecay，取值范围是大于等于0，默认为0.0，置为0表示不启用权重衰减。</td>
     <td>FLOAT</td>
     <td>-</td>
   </tr>

@@ -149,7 +149,7 @@ Returns `aclnnStatus`, where 0 indicates that the task is submitted successfully
 - Both `maxGradNormOptional` and `stepSizeOptional` can be omitted, but `globalGradNorm` and `weightDecay` are still mandatory tensors.
 - `varRef`, `mRef`, and `vRef` are three independent state variables. The caller should provide independent storage to avoid storage overlap with other compute inputs.
 - The value range follows [ApplyAdamV2 Constraints](../README_en.md#numerical-range). `vRef` indicates a non-negative second-order moment, while `mRef` and `grad` may be negative. The caller should ensure that the parameters and intermediate results conform to the numerical domain of the Adam update.
-- This API defaults to a deterministic implementation.
+- This API performs pure element-wise computation with no cross-core reduction or atomic accumulation and defaults to a deterministic implementation.
 
 ## Examples
 

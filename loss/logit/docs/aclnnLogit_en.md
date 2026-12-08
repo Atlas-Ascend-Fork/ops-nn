@@ -46,6 +46,8 @@
   \end{cases}
   $$
 
+  When eps is less than 0, no clamping is applied, that is, $z_i = x_i$.
+
 ## Function Prototype
 
 Each operator uses a [two-phase API](../../../docs/en/context/two_phase_api.md). You must first call the "aclnnLogitGetWorkspaceSize" API to get input parameters and calculate the required workspace size based on the calculation process, and then call the "aclnnLogit" API to perform the computation.
@@ -106,8 +108,8 @@ aclnnStatus aclnnLogit(
       <tr>
       <td>eps (double)</td>
       <td>Input</td>
-      <td>Epsilon boundary for the input, preventing division-by-zero errors. Corresponds to eps in the formula.</td>
-      <td>Recommended value: -1.</td>
+      <td>Epsilon boundary for the input, preventing division-by-zero errors. Corresponds to eps in the formula. The value is a real number. When it is less than 0, no clamping is applied and the original input is used directly; when it is greater than or equal to 0, the input is clamped to [eps, 1-eps].</td>
+      <td>Recommended value: -1, which means no clamping is applied to the input.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

@@ -33,7 +33,7 @@
   y_i = - weight_i \cdot (target_i \cdot ln(x_i) + (1 - target_i) \cdot ln(1- x_i))
   $$
 
-  其中$x$表示网络前一层的输出，即正向的预测值；$target$表示样本的标签值，求二元交叉熵对$x$的偏导：
+  其中$x$表示网络前一层的输出，即正向的预测值；$target$表示样本的标签值；$weight$表示各样本的权重；$grad\_output$表示反向传播传入的梯度；$out$表示计算结果；$reduction$表示归约方式，取值为0（none）、1（mean）、2（sum），分别表示不归约、按元素数取平均、求和。求二元交叉熵对$x$的偏导：
 
   $$
   \begin{aligned}

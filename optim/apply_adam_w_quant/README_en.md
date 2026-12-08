@@ -182,7 +182,12 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-None
+- The shapes of `var`, `grad`, `m`, and `v` must be exactly the same.
+- `qmap_m` and `qmap_v` must have the same shape, and each must contain 256 elements.
+- The number of elements in `absmax_m` and `absmax_v` must both equal `ceil(var element count / block_size)`.
+- The shape of `step` must be `[1]`.
+- The `block_size` attribute must be 256.
+- The rank of `var` must be in the range [1, 8].
 
 ## Invocation Description
 

@@ -206,7 +206,7 @@ aclnnStatus aclnnApplyFusedEmaAdam(
     <tr>
       <td class="tg-0pky">emaDecay（double）</td>
       <td class="tg-0pky">输入</td>
-      <td class="tg-0pky">指数移动平均（EMA）的衰减速率，对应公式中的emaDecay。</td>
+      <td class="tg-0pky">指数移动平均（EMA）的衰减速率，对应公式中的emaDecay。取值范围0~1（含），默认0.9999。</td>
       <td class="tg-0pky">-</td>
       <td class="tg-0pky">DOUBLE</td>
       <td class="tg-0pky">-</td>
@@ -266,7 +266,7 @@ aclnnStatus aclnnApplyFusedEmaAdam(
     <tr>
       <td class="tg-0lax">weightDecay（double）</td>
       <td class="tg-0lax">输入</td>
-      <td class="tg-0lax">权重衰减，对应公式中的weightDecay。</td>
+      <td class="tg-0lax">权重衰减系数，对应公式中的weightDecay。取值范围大于等于0，默认0.0，置为0表示不启用权重衰减；通常取0.01。</td>
       <td class="tg-0lax">-</td>
       <td class="tg-0lax">DOUBLE</td>
       <td class="tg-0lax">-</td>

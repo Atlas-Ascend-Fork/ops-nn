@@ -107,7 +107,7 @@
     <tr>
       <td>sum_exp_logits</td>
       <td>输出</td>
-      <td>本地exp(logits - global_max) 沿最后一维的求和，对应公式中的sum_exp_logits。</td>
+      <td>本地exp(logits - global_logits_max) 沿最后一维的求和，对应公式中的sum_exp_logits。</td>
       <td>FLOAT</td>
       <td>ND</td>
     </tr>
