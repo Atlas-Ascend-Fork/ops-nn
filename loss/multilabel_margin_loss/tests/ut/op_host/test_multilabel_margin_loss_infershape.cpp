@@ -11,7 +11,8 @@
 /*!
  * \file test_multilabel_margin_loss_infershape.cpp
  * \brief MultilabelMarginLoss graph infershape UT (faker-based). 覆盖 none/mean/sum × 2D/1D + 动态 shape(-1) + 动态
- * rank(-2)。 y: none+2D->(N); none+1D 或 mean/sum->标量; is_target == x shape。
+ * rank(-2)。 y: none+2D->(N); none+1D 或 mean/sum->标量; is_target == x shape。动态 rank 不分 SoC：
+ * none->(-1)，mean/sum->标量（对齐基线）。
  */
 
 #include <gtest/gtest.h>
@@ -43,8 +44,14 @@ static ge::graphStatus RunInfer(const gert::Shape& x, const std::string& reducti
 {
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("MultilabelMarginLoss");
     EXPECT_NE(opImpl, nullptr);
+    if (opImpl == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     auto fn = opImpl->infer_shape;
     EXPECT_NE(fn, nullptr);
+    if (fn == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     gert::Shape target = x;
     auto holder = gert::InferShapeContextFaker()
                       .NodeIoNum(2, 2)
@@ -113,21 +120,58 @@ TEST_F(MultilabelMarginLossInferShapeTest, dynamic_dim_minus1)
     EXPECT_EQ(ShapeToVec(it), (std::vector<int64_t>{-1, 8}));
 }
 
-// 动态 rank(-2, UNKNOWN_RANK):A5(Ascend950)透传 -2（-2 处理 soc 门控为 regbase，A2 走基线不处理）。
-TEST_F(MultilabelMarginLossInferShapeTest, unknown_rank_minus2)
+// 动态 rank(-2, UNKNOWN_RANK)：不分 SoC，对齐基线 -2 shape 段——none -> y = (-1)（批维未知），mean / sum -> 标量；
+// is_target == x 形状（即 (-2)）。
+// 平台 mock：infershape 不查询平台信息，mock 不改变执行路径；保留它是为了在重新引入 SoC 门控时让用例失败。
+static void MockSoc(const std::string& soc)
 {
-    // -2 UNKNOWN_RANK 传播是 A5(regbase/Ascend950)行为,mock 950 平台以覆盖该分支。
     fe::PlatformInfo platformInfo;
     fe::OptionalInfo optiCompilationInfo;
-    platformInfo.str_info.short_soc_version = "Ascend950";
-    optiCompilationInfo.soc_version = "Ascend950";
-    fe::PlatformInfoManager::Instance().platform_info_map_["Ascend950"] = platformInfo;
+    platformInfo.str_info.short_soc_version = soc;
+    optiCompilationInfo.soc_version = soc;
+    fe::PlatformInfoManager::Instance().platform_info_map_[soc] = platformInfo;
     fe::PlatformInfoManager::Instance().SetOptionalCompilationInfo(optiCompilationInfo);
+}
 
+class MultilabelMarginLossUnknownRankTest : public testing::TestWithParam<std::string> {};
+
+INSTANTIATE_TEST_SUITE_P(Soc, MultilabelMarginLossUnknownRankTest,
+                         testing::Values("Ascend950", "Ascend350", "Ascend910B"));
+
+TEST_P(MultilabelMarginLossUnknownRankTest, none_y_minus1)
+{
+    MockSoc(GetParam());
+    gert::Shape x = {-2}, y, it;
+    ASSERT_EQ(RunInfer(x, "none", y, it), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(ShapeToVec(y), (std::vector<int64_t>{-1}));
+    EXPECT_EQ(ShapeToVec(it), (std::vector<int64_t>{-2}));
+}
+
+TEST_P(MultilabelMarginLossUnknownRankTest, mean_y_scalar)
+{
+    MockSoc(GetParam());
     gert::Shape x = {-2}, y, it;
     ASSERT_EQ(RunInfer(x, "mean", y, it), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(ShapeToVec(y), (std::vector<int64_t>{-2}));
+    EXPECT_EQ(y.GetDimNum(), 0u);
     EXPECT_EQ(ShapeToVec(it), (std::vector<int64_t>{-2}));
+}
+
+TEST_P(MultilabelMarginLossUnknownRankTest, sum_y_scalar)
+{
+    MockSoc(GetParam());
+    gert::Shape x = {-2}, y, it;
+    ASSERT_EQ(RunInfer(x, "sum", y, it), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(y.GetDimNum(), 0u);
+    EXPECT_EQ(ShapeToVec(it), (std::vector<int64_t>{-2}));
+}
+
+// 未知秩 + 不下发 reduction：属性读取先于未知秩分支（与基线同序），必须失败（mock 950：修前 950
+// 路径不读属性即返回成功）。
+TEST_F(MultilabelMarginLossInferShapeTest, unknown_rank_attr_absent_fail)
+{
+    MockSoc("Ascend950");
+    gert::Shape x = {-2}, y, it;
+    EXPECT_EQ(RunInfer(x, "mean", y, it, false), ge::GRAPH_FAILED);
 }
 
 TEST_F(MultilabelMarginLossInferShapeTest, multilabelmarginloss_infer_datatype)
