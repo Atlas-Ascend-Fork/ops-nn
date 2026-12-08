@@ -691,6 +691,137 @@ TEST_F(l2_group_norm_backward_test, case_C_not_div_group_abnormal)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_group_norm_backward_test, case_input_numel_ne_abnormal)
+{
+    const int64_t N = 2;
+    const int64_t C = 3;
+    const int64_t HxW = 4;
+    const int64_t group = 1;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW + 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW + 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_group_norm_backward_test, case_mean_numel_ne_abnormal)
+{
+    const int64_t N = 2;
+    const int64_t C = 3;
+    const int64_t HxW = 4;
+    const int64_t group = 1;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group + 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_group_norm_backward_test, case_rstd_numel_ne_abnormal)
+{
+    const int64_t N = 2;
+    const int64_t C = 3;
+    const int64_t HxW = 4;
+    const int64_t group = 1;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group + 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_group_norm_backward_test, case_gamma_numel_ne_abnormal)
+{
+    const int64_t N = 2;
+    const int64_t C = 3;
+    const int64_t HxW = 4;
+    const int64_t group = 1;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C - 1}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_group_norm_backward_test, case_cperg_over_8000_abnormal)
+{
+    NpuArchManager archManager(Ops::Base::DAV_2201);
+    const int64_t N = 1;
+    const int64_t C = 16002;
+    const int64_t HxW = 1;
+    const int64_t group = 2;
+    auto grad_out_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto gamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto mean_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto rstd_desc = TensorDesc({N, group}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto output_mask = BoolArrayDesc(vector<bool>{true, true, true});
+    auto grad_input_desc = TensorDesc({N, C, HxW}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dgamma_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto dbeta_desc = TensorDesc({C}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(
+        aclnnGroupNormBackward,
+        INPUT(grad_out_desc, input_desc, mean_desc, rstd_desc, gamma_desc, N, C, HxW, group, output_mask),
+        OUTPUT(grad_input_desc, dgamma_desc, dbeta_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 TEST_F(l2_group_norm_backward_test, Ascend950PR_9599_case_float_normal)
 {
     const int64_t N = 2;
