@@ -24,6 +24,23 @@ using namespace std;
 
 using GmBufferPtr = std::unique_ptr<uint8_t, void (*)(void*)>;
 
+// Read one fixture and fail fast when it is missing/oversized or the actual
+// byte count differs from the expected one.
+static bool ReadFileChecked(const std::string& filePath, size_t& fileSize, void* buffer, size_t expectedSize)
+{
+    size_t actualSize = expectedSize;
+    if (!ReadFile(filePath, actualSize, buffer, expectedSize)) {
+        ADD_FAILURE() << "ReadFile failed: " << filePath;
+        return false;
+    }
+    if (actualSize != expectedSize) {
+        ADD_FAILURE() << "Unexpected size for " << filePath << ": expected " << expectedSize << ", got " << actualSize;
+        return false;
+    }
+    fileSize = actualSize;
+    return true;
+}
+
 extern "C" __global__ __aicore__ void advance_step(GM_ADDR input_tokens, GM_ADDR sampled_token_ids,
                                                    GM_ADDR input_positions, GM_ADDR seq_lens, GM_ADDR slot_mapping,
                                                    GM_ADDR block_tables, GM_ADDR spec_token, GM_ADDR accepted_num,
@@ -78,12 +95,21 @@ TEST_F(advance_step_test, test_advance_step_int_0)
     std::string fileName5 = "./advance_step_data/slot_mapping_input_advance_step.bin";
     std::string fileName6 = "./advance_step_data/block_tables_input_advance_step.bin";
 
-    ReadFile(fileName1, inputTokenSize, input_tokens, inputTokenSize);
-    ReadFile(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize);
-    ReadFile(fileName3, inputTokenSize, input_positions, inputTokenSize);
-    ReadFile(fileName4, inputTokenSize, seq_lens, inputTokenSize);
-    ReadFile(fileName5, inputTokenSize, slot_mapping, inputTokenSize);
-    ReadFile(fileName6, inputTokenSize, block_tables, inputTokenSize);
+    GmBufferPtr inputTokensGuard(input_tokens, AscendC::GmFree);
+    GmBufferPtr sampledTokenIdsGuard(sampled_token_ids, AscendC::GmFree);
+    GmBufferPtr inputPositionsGuard(input_positions, AscendC::GmFree);
+    GmBufferPtr seqLensGuard(seq_lens, AscendC::GmFree);
+    GmBufferPtr slotMappingGuard(slot_mapping, AscendC::GmFree);
+    GmBufferPtr blockTablesGuard(block_tables, AscendC::GmFree);
+    GmBufferPtr workspaceGuard(workspace, AscendC::GmFree);
+    GmBufferPtr tilingGuard(tiling, AscendC::GmFree);
+
+    ASSERT_TRUE(ReadFileChecked(fileName1, inputTokenSize, input_tokens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName3, inputTokenSize, input_positions, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName4, inputTokenSize, seq_lens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName5, inputTokenSize, slot_mapping, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName6, inputTokenSize, block_tables, inputTokenSize));
 
     AdvanceStepTilingDataTest* tilingDatafromBin = reinterpret_cast<AdvanceStepTilingDataTest*>(tiling);
     tilingDatafromBin->needCoreNum = needCoreNum;
@@ -110,14 +136,6 @@ TEST_F(advance_step_test, test_advance_step_int_0)
     WriteFile(fileName3, seq_lens, inputTokenSize);
     WriteFile(fileName4, slot_mapping, inputTokenSize);
 
-    AscendC::GmFree((void*)input_tokens);
-    AscendC::GmFree((void*)sampled_token_ids);
-    AscendC::GmFree((void*)input_positions);
-    AscendC::GmFree((void*)seq_lens);
-    AscendC::GmFree((void*)slot_mapping);
-    AscendC::GmFree((void*)block_tables);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
     EXPECT_EQ(system("cd ./advance_step_data/ && python3 compare_data.py 'int64'"), 0);
 }
 
@@ -164,12 +182,21 @@ TEST_F(advance_step_test, test_advance_step_int_1)
     std::string fileName5 = "./advance_step_data/oob_slot_mapping_input_advance_step.bin";
     std::string fileName6 = "./advance_step_data/oob_block_tables_input_advance_step.bin";
 
-    ReadFile(fileName1, inputTokenSize, input_tokens, inputTokenSize);
-    ReadFile(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize);
-    ReadFile(fileName3, inputTokenSize, input_positions, inputTokenSize);
-    ReadFile(fileName4, inputTokenSize, seq_lens, inputTokenSize);
-    ReadFile(fileName5, inputTokenSize, slot_mapping, inputTokenSize);
-    ReadFile(fileName6, inputTokenSize, block_tables, inputTokenSize);
+    GmBufferPtr inputTokensGuard(input_tokens, AscendC::GmFree);
+    GmBufferPtr sampledTokenIdsGuard(sampled_token_ids, AscendC::GmFree);
+    GmBufferPtr inputPositionsGuard(input_positions, AscendC::GmFree);
+    GmBufferPtr seqLensGuard(seq_lens, AscendC::GmFree);
+    GmBufferPtr slotMappingGuard(slot_mapping, AscendC::GmFree);
+    GmBufferPtr blockTablesGuard(block_tables, AscendC::GmFree);
+    GmBufferPtr workspaceGuard(workspace, AscendC::GmFree);
+    GmBufferPtr tilingGuard(tiling, AscendC::GmFree);
+
+    ASSERT_TRUE(ReadFileChecked(fileName1, inputTokenSize, input_tokens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName3, inputTokenSize, input_positions, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName4, inputTokenSize, seq_lens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName5, inputTokenSize, slot_mapping, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName6, inputTokenSize, block_tables, inputTokenSize));
 
     AdvanceStepTilingDataTest* tilingDatafromBin = reinterpret_cast<AdvanceStepTilingDataTest*>(tiling);
     tilingDatafromBin->needCoreNum = needCoreNum;
@@ -197,14 +224,6 @@ TEST_F(advance_step_test, test_advance_step_int_1)
     WriteFile(fileName3, seq_lens, inputTokenSize);
     WriteFile(fileName4, slot_mapping, inputTokenSize);
 
-    AscendC::GmFree((void*)input_tokens);
-    AscendC::GmFree((void*)sampled_token_ids);
-    AscendC::GmFree((void*)input_positions);
-    AscendC::GmFree((void*)seq_lens);
-    AscendC::GmFree((void*)slot_mapping);
-    AscendC::GmFree((void*)block_tables);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
     EXPECT_EQ(system("cd ./advance_step_data/ && python3 compare_data.py 'int64' oob_"), 0);
 }
 
@@ -251,12 +270,21 @@ TEST_F(advance_step_test, test_advance_step_int_4)
     std::string fileName5 = "./advance_step_data/slot_mapping_input_advance_step.bin";
     std::string fileName6 = "./advance_step_data/block_tables_input_advance_step.bin";
 
-    ReadFile(fileName1, inputTokenSize, input_tokens, inputTokenSize);
-    ReadFile(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize);
-    ReadFile(fileName3, inputTokenSize, input_positions, inputTokenSize);
-    ReadFile(fileName4, inputTokenSize, seq_lens, inputTokenSize);
-    ReadFile(fileName5, inputTokenSize, slot_mapping, inputTokenSize);
-    ReadFile(fileName6, inputTokenSize, block_tables, inputTokenSize);
+    GmBufferPtr inputTokensGuard(input_tokens, AscendC::GmFree);
+    GmBufferPtr sampledTokenIdsGuard(sampled_token_ids, AscendC::GmFree);
+    GmBufferPtr inputPositionsGuard(input_positions, AscendC::GmFree);
+    GmBufferPtr seqLensGuard(seq_lens, AscendC::GmFree);
+    GmBufferPtr slotMappingGuard(slot_mapping, AscendC::GmFree);
+    GmBufferPtr blockTablesGuard(block_tables, AscendC::GmFree);
+    GmBufferPtr workspaceGuard(workspace, AscendC::GmFree);
+    GmBufferPtr tilingGuard(tiling, AscendC::GmFree);
+
+    ASSERT_TRUE(ReadFileChecked(fileName1, inputTokenSize, input_tokens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName2, sampledTokenSize, sampled_token_ids, sampledTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName3, inputTokenSize, input_positions, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName4, inputTokenSize, seq_lens, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName5, inputTokenSize, slot_mapping, inputTokenSize));
+    ASSERT_TRUE(ReadFileChecked(fileName6, inputTokenSize, block_tables, inputTokenSize));
 
     AdvanceStepTilingDataTest* tilingDatafromBin = reinterpret_cast<AdvanceStepTilingDataTest*>(tiling);
     tilingDatafromBin->needCoreNum = needCoreNum;
@@ -281,32 +309,7 @@ TEST_F(advance_step_test, test_advance_step_int_4)
     WriteFile(fileName3, seq_lens, inputTokenSize);
     WriteFile(fileName4, slot_mapping, inputTokenSize);
 
-    AscendC::GmFree((void*)input_tokens);
-    AscendC::GmFree((void*)sampled_token_ids);
-    AscendC::GmFree((void*)input_positions);
-    AscendC::GmFree((void*)seq_lens);
-    AscendC::GmFree((void*)slot_mapping);
-    AscendC::GmFree((void*)block_tables);
-    AscendC::GmFree((void*)workspace);
-    AscendC::GmFree((void*)tiling);
     EXPECT_EQ(system("cd ./advance_step_data/ && python3 compare_data.py 'int64'"), 0);
-}
-
-// Read one fixture and fail fast when it is missing/oversized or the actual
-// byte count differs from the expected one.
-static bool ReadFileChecked(const std::string& filePath, size_t& fileSize, void* buffer, size_t expectedSize)
-{
-    size_t actualSize = expectedSize;
-    if (!ReadFile(filePath, actualSize, buffer, expectedSize)) {
-        ADD_FAILURE() << "ReadFile failed: " << filePath;
-        return false;
-    }
-    if (actualSize != expectedSize) {
-        ADD_FAILURE() << "Unexpected size for " << filePath << ": expected " << expectedSize << ", got " << actualSize;
-        return false;
-    }
-    fileSize = actualSize;
-    return true;
 }
 
 static void RunV2Case(bool vectorGather)
