@@ -14,21 +14,34 @@
  */
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 
 using namespace ge;
 namespace ops {
 static ge::graphStatus InferShape4LpLoss(gert::InferShapeContext* context)
 {
     gert::Shape* out_shape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_shape);
+    OP_CHECK_IF(out_shape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "y is nullptr"),
+                return ge::GRAPH_FAILED);
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "attrs is nullptr"),
+                return ge::GRAPH_FAILED);
     const char* reduction = attrs->GetAttrPointer<char>(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, reduction);
+    OP_CHECK_IF(reduction == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "reduction is nullptr"),
+                return ge::GRAPH_FAILED);
     if (strcmp(reduction, "none") == 0) {
         // if reduction == "none" , output shape = x shape
         const gert::Shape* in_shape = context->GetInputShape(0);
-        OP_CHECK_NULL_WITH_CONTEXT(context, in_shape);
+        OP_CHECK_IF(in_shape == nullptr,
+                    ReportTilingExecutionFailure(
+                        (context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"), "predict is nullptr"),
+                    return ge::GRAPH_FAILED);
         const size_t input_rank = in_shape->GetDimNum();
         out_shape->SetDimNum(input_rank);
         for (size_t i = 0; i < input_rank; ++i) {

@@ -26,6 +26,7 @@
 #include "op_host/tiling_util.h"
 #include "platform/platform_info.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 #include "op_host/tiling_templates_registry.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "util/math_util.h"
@@ -67,6 +68,11 @@ std::map<ge::DataType, uint32_t> targetTypeKeyMap = {
     {ge::DT_UINT8, 30},
 };
 
+static void SetTilingData(NLLLossACTilingData& tiling, NLLLossACTilingParam& tilingParam);
+static uint32_t LargestPowerOfTwo(uint32_t n);
+static void Tiling4NLLLossSimt(gert::TilingContext* context, NLLLossACTilingParam& tilingParams);
+static void Tiling4NLLLossSimd(gert::TilingContext* context, NLLLossACTilingParam& tilingParams);
+
 static inline const gert::Shape& EnsureNotScalar(const gert::Shape& in_shape)
 {
     if (in_shape.IsScalar()) {
@@ -81,6 +87,259 @@ static T CeilDiv(T x, T y)
     return y == 0 ? x : (x + y - 1) / y;
 }
 
+static ge::graphStatus Tiling4NLLLossAC(gert::TilingContext* context, uint32_t maxCoreNum, uint32_t maxThread)
+{
+    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC begins");
+    NLLLossACTilingData tiling;
+    NLLLossACTilingParam tilingParams;
+    size_t usrSize = 0;
+
+    tilingParams.maxCoreNum = maxCoreNum;
+    tilingParams.maxThread = maxThread;
+    OP_LOGD("NLLLoss", "maxCoreNum: %u", tilingParams.maxCoreNum);
+
+    uint64_t ubSizePlatForm{0};
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
+    tilingParams.ubSize = ubSizePlatForm - DCACHE_SIZE;
+    auto xTensorShape = context->GetInputShape(0);
+    OP_CHECK_IF(xTensorShape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "x is nullptr"),
+                return ge::GRAPH_FAILED);
+    const gert::Shape& xShape = xTensorShape->GetStorageShape();
+    auto targetTensorShape = context->GetInputShape(1);
+    OP_CHECK_IF(targetTensorShape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "target is nullptr"),
+                return ge::GRAPH_FAILED);
+    const gert::Shape& targetShape = EnsureNotScalar(targetTensorShape->GetStorageShape());
+
+    if (xShape.GetDimNum() == INPUT_ONE_DIM || xShape.GetDimNum() == INPUT_TWO_DIM) {
+        auto nsize = xShape.GetDimNum() == 1 ? 1 : xShape.GetDim(0);
+        if (targetShape.GetDim(0) < nsize) {
+            std::string reasonMsg = "The 0th axis of input target must be greater than or equal to the elements " +
+                                    std::to_string(nsize) + " of input x, but current target 0th axis is " +
+                                    std::to_string(targetShape.GetDim(0)) +
+                                    ", "
+                                    "where the elements of x indicates the number of axes that require normalization "
+                                    "computation";
+            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "target and x",
+                shapeMsg.c_str(), reasonMsg.c_str());
+            return ge::GRAPH_FAILED;
+        }
+        OP_CHECK_IF(
+            targetShape.GetDimNum() != 1,
+            OP_LOGE_FOR_INVALID_SHAPEDIM((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                         "target", std::to_string(targetShape.GetDimNum()).c_str(), "1D"),
+            return ge::GRAPH_FAILED);
+    } else if (xShape.GetDimNum() == INPUT_FOUR_DIM) {
+        auto nsize = xShape.GetDim(0);
+        auto hsize = xShape.GetDim(NUMBER_TWO);
+        auto wsize = xShape.GetDim(NUMBER_THREE);
+
+        OP_CHECK_IF(
+            (xShape.GetShapeSize() < 0),
+            OP_LOGE_FOR_INVALID_SHAPESIZE((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "x",
+                                          ToString(xShape).c_str(), "greater than or equal to 0"),
+            return ge::GRAPH_FAILED);
+        if (targetShape.GetDim(0) < nsize) {
+            std::string
+                reasonMsg = "The 0th axis of input target must be greater than or equal to the N-dimension of input x, "
+                            "where N is the 0th axis";
+            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "target and x",
+                shapeMsg.c_str(), reasonMsg.c_str());
+            return ge::GRAPH_FAILED;
+        }
+        if (targetShape.GetDim(1) < hsize) {
+            std::string
+                reasonMsg = "The 1st axis of input target must be greater than or equal to the H-dimension of input x, "
+                            "where H is the 2nd axis";
+            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "target and x",
+                shapeMsg.c_str(), reasonMsg.c_str());
+            return ge::GRAPH_FAILED;
+        }
+        if (targetShape.GetDim(NUMBER_TWO) < wsize) {
+            std::string
+                reasonMsg = "The 2nd axis of input target must be greater than or equal to the W-dimension of input x, "
+                            "where W is the 3rd axis";
+            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "target and x",
+                shapeMsg.c_str(), reasonMsg.c_str());
+            return ge::GRAPH_FAILED;
+        }
+        OP_CHECK_IF(
+            targetShape.GetDimNum() != 3,
+            OP_LOGE_FOR_INVALID_SHAPEDIM((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                         "target", std::to_string(targetShape.GetDimNum()).c_str(), "3D"),
+            return ge::GRAPH_FAILED);
+    } else {
+        OP_LOGE_FOR_INVALID_SHAPEDIM((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "x",
+                                     std::to_string(xShape.GetDimNum()).c_str(), "1D, 2D or 4D");
+        return ge::GRAPH_FAILED;
+    }
+
+    auto xTensorType = context->GetInputDesc(0);
+    OP_CHECK_IF(xTensorType == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "x is nullptr"),
+                return ge::GRAPH_FAILED);
+    auto xType = xTensorType->GetDataType();
+    tilingParams.xDims = xShape.GetDimNum();
+
+    if (tilingParams.xDims == INPUT_FOUR_DIM) {
+        tilingParams.xDimN = xShape.GetDim(0);
+        tilingParams.xDimC = xShape.GetDim(1);
+        tilingParams.xDimH = xShape.GetDim(NUMBER_TWO);
+        tilingParams.xDimW = xShape.GetDim(NUMBER_THREE);
+    } else if (tilingParams.xDims == INPUT_TWO_DIM) {
+        tilingParams.xDimN = xShape.GetDim(0);
+        tilingParams.xDimC = xShape.GetDim(1);
+    } else {
+        tilingParams.xDimN = 1;
+        tilingParams.xDimC = xShape.GetDim(0);
+    }
+    OP_CHECK_IF(xTypeKeyMap.count(xType) == 0,
+                OP_LOGE_FOR_INVALID_DTYPE((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "x",
+                                          ToString(xType).c_str(), "FLOAT, FLOAT16 or BF16"),
+                return ge::GRAPH_FAILED);
+    tilingParams.dtypeSize = sizeof(xType);
+
+    auto targetTensorType = context->GetInputDesc(1);
+    OP_CHECK_IF(targetTensorType == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "target is nullptr"),
+                return ge::GRAPH_FAILED);
+    auto targetType = targetTensorType->GetDataType();
+    OP_CHECK_IF(targetTypeKeyMap.count(targetType) == 0,
+                OP_LOGE_FOR_INVALID_DTYPE((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                          "target", ToString(targetType).c_str(), "INT32, INT64 or UINT8"),
+                return ge::GRAPH_FAILED);
+
+    auto weightShape = context->GetOptionalInputShape(WEIGHT_INDEX);
+    if (weightShape == nullptr) {
+        OP_LOGI("NLLLoss", "Weight is null");
+        tilingParams.isWeightPresent = 0;
+    } else {
+        OP_LOGI("NLLLoss", "Weight is not null");
+        tilingParams.isWeightPresent = 1;
+    }
+
+    auto const attrs = context->GetAttrs();
+    OP_CHECK_IF(attrs == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "attrs is nullptr"),
+                return ge::GRAPH_FAILED);
+
+    auto* reduction = attrs->GetAttrPointer<char>(0);
+    OP_CHECK_IF(reduction == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "reduction is nullptr"),
+                return ge::GRAPH_FAILED);
+    if (strcmp(reduction, "none") == 0) {
+        tilingParams.reduction = REDUCTION_NONE;
+    } else if (strcmp(reduction, "sum") == 0) {
+        tilingParams.reduction = REDUCTION_SUM;
+    } else if (strcmp(reduction, "mean") == 0) {
+        tilingParams.reduction = REDUCTION_MEAN;
+    } else {
+        OP_LOGE_FOR_INVALID_VALUE((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"), "reduction",
+                                  reduction, "mean, sum or none");
+        return ge::GRAPH_FAILED;
+    }
+
+    const auto* ignoreIndex = attrs->GetAttrPointer<int64_t>(1);
+    OP_CHECK_IF(ignoreIndex == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "ignore_index is nullptr"),
+                return ge::GRAPH_FAILED);
+    tilingParams.ignoreIndex = *ignoreIndex;
+
+    if (xShape.GetShapeSize() == 0) {
+        tilingParams.coreNum = 1;
+        tilingParams.tilingKey = SCHID_EMPTY;
+    } else {
+        if ((tilingParams.xDims == 1) || (tilingParams.reduction == 0) ||
+            ((tilingParams.xDimN < MIX_MODE_THRESHOD) && (tilingParams.xDims == INPUT_TWO_DIM)) ||
+            (tilingParams.xDims == INPUT_FOUR_DIM)) {
+            Tiling4NLLLossSimt(context, tilingParams);
+        } else {
+            Tiling4NLLLossSimd(context, tilingParams);
+        }
+    }
+
+    SetTilingData(tiling, tilingParams);
+    context->SetBlockDim(tilingParams.coreNum);
+    const uint64_t tilingKeyTemp = GET_TPL_TILING_KEY(tilingParams.tilingKey, tilingParams.xDims,
+                                                      tilingParams.reduction);
+    context->SetTilingKey(tilingKeyTemp);
+    context->SetLocalMemorySize(ubSizePlatForm - DCACHE_SIZE);
+    context->SetScheduleMode(1);
+    auto rawTilingData = context->GetRawTilingData();
+    OP_CHECK_IF(rawTilingData == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "rawTilingData is nullptr"),
+                return ge::GRAPH_FAILED);
+    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
+    rawTilingData->SetDataSize(tiling.GetDataSize());
+
+    if (tilingParams.reduction == REDUCTION_SUM || tilingParams.reduction == REDUCTION_MEAN) {
+        usrSize = tilingParams.maxCoreNum * sizeof(float) * NUMBER_TWO;
+    }
+    size_t* workspace = context->GetWorkspaceSizes(1);
+    OP_CHECK_IF(workspace == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "workspace is nullptr"),
+                return ge::GRAPH_FAILED);
+    workspace[0] = platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetLibApiWorkSpaceSize() + usrSize;
+    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC is end");
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus NLLLossTiling(gert::TilingContext* context)
+{
+    OP_LOGD(context->GetNodeName(), "NLLLossTiling running begin");
+    auto compileInfo = static_cast<const NLLLossCompileInfo*>(context->GetCompileInfo());
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
+    OP_LOGD(context->GetNodeName(), "NLLLossTiling tik compile_info is Null! Running simt tiling!");
+    uint32_t maxCoreNum = compileInfo->maxCoreNum;
+    uint32_t maxThread = compileInfo->maxThread;
+    return Tiling4NLLLossAC(context, maxCoreNum, maxThread);
+}
+
+static ge::graphStatus TilingPrepareForNLLLoss(gert::TilingParseContext* context)
+{
+    OP_LOGD(context->GetNodeName(), "TilingPrepare is running.");
+    auto compileInfo = context->GetCompiledInfo<NLLLossCompileInfo>();
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
+    OP_LOGD(context->GetNodeName(), "AscendC SIMT Graph Success!");
+    auto platformInfo = context->GetPlatformInfo();
+    OP_CHECK_IF(platformInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "platformInfo is nullptr"),
+                return ge::GRAPH_FAILED);
+    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
+    compileInfo->maxCoreNum = ascendcPlatform.GetCoreNumAiv();
+    OP_CHECK_IF((compileInfo->maxCoreNum == 0UL),
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
+                                             "maxCoreNum is invalid: " + std::to_string(compileInfo->maxCoreNum)),
+                return ge::GRAPH_FAILED);
+    compileInfo->maxThread = 2048U;
+    return ge::GRAPH_SUCCESS;
+}
 static void SetTilingData(NLLLossACTilingData& tiling, NLLLossACTilingParam& tilingParam)
 {
     tiling.set_ignoreIndex(tilingParam.ignoreIndex);
@@ -200,219 +459,6 @@ static void Tiling4NLLLossSimd(gert::TilingContext* context, NLLLossACTilingPara
                                                                                   tilingParams.usedLogicCore;
 }
 
-static ge::graphStatus Tiling4NLLLossAC(gert::TilingContext* context, uint32_t maxCoreNum, uint32_t maxThread)
-{
-    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC begins");
-    NLLLossACTilingData tiling;
-    NLLLossACTilingParam tilingParams;
-    size_t usrSize = 0;
-
-    tilingParams.maxCoreNum = maxCoreNum;
-    tilingParams.maxThread = maxThread;
-    OP_LOGD("NLLLoss", "maxCoreNum: %u", tilingParams.maxCoreNum);
-
-    uint64_t ubSizePlatForm{0};
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
-    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
-    tilingParams.ubSize = ubSizePlatForm - DCACHE_SIZE;
-    auto xTensorShape = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xTensorShape);
-    const gert::Shape& xShape = xTensorShape->GetStorageShape();
-    auto targetTensorShape = context->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetTensorShape);
-    const gert::Shape& targetShape = EnsureNotScalar(targetTensorShape->GetStorageShape());
-
-    if (xShape.GetDimNum() == INPUT_ONE_DIM || xShape.GetDimNum() == INPUT_TWO_DIM) {
-        auto nsize = xShape.GetDimNum() == 1 ? 1 : xShape.GetDim(0);
-        if (targetShape.GetDim(0) < nsize) {
-            std::string reasonMsg = "The 0th axis of input target must be greater than or equal to the elements " +
-                                    std::to_string(nsize) + " of input x, but current target 0th axis is " +
-                                    std::to_string(targetShape.GetDim(0)) +
-                                    ", "
-                                    "where the elements of x indicates the number of axes that require normalization "
-                                    "computation";
-            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "target and x", shapeMsg.c_str(),
-                                                   reasonMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
-        OP_CHECK_IF(targetShape.GetDimNum() != 1,
-                    OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "target",
-                                                 std::to_string(targetShape.GetDimNum()).c_str(), "1D"),
-                    return ge::GRAPH_FAILED);
-    } else if (xShape.GetDimNum() == INPUT_FOUR_DIM) {
-        auto nsize = xShape.GetDim(0);
-        auto hsize = xShape.GetDim(NUMBER_TWO);
-        auto wsize = xShape.GetDim(NUMBER_THREE);
-
-        OP_CHECK_IF((xShape.GetShapeSize() < 0),
-                    OP_LOGE_FOR_INVALID_SHAPESIZE(context->GetNodeName(), "x", ToString(xShape).c_str(),
-                                                  "greater than or equal to 0"),
-                    return ge::GRAPH_FAILED);
-        if (targetShape.GetDim(0) < nsize) {
-            std::string
-                reasonMsg = "The 0th axis of input target must be greater than or equal to the N-dimension of input x, "
-                            "where N is the 0th axis";
-            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "target and x", shapeMsg.c_str(),
-                                                   reasonMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
-        if (targetShape.GetDim(1) < hsize) {
-            std::string
-                reasonMsg = "The 1st axis of input target must be greater than or equal to the H-dimension of input x, "
-                            "where H is the 2nd axis";
-            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "target and x", shapeMsg.c_str(),
-                                                   reasonMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
-        if (targetShape.GetDim(NUMBER_TWO) < wsize) {
-            std::string
-                reasonMsg = "The 2nd axis of input target must be greater than or equal to the W-dimension of input x, "
-                            "where W is the 3rd axis";
-            std::string shapeMsg = ToString(targetShape) + " and " + ToString(xShape);
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "target and x", shapeMsg.c_str(),
-                                                   reasonMsg.c_str());
-            return ge::GRAPH_FAILED;
-        }
-        OP_CHECK_IF(targetShape.GetDimNum() != 3,
-                    OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "target",
-                                                 std::to_string(targetShape.GetDimNum()).c_str(), "3D"),
-                    return ge::GRAPH_FAILED);
-    } else {
-        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(xShape.GetDimNum()).c_str(),
-                                     "1D, 2D or 4D");
-        return ge::GRAPH_FAILED;
-    }
-
-    auto xTensorType = context->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xTensorType);
-    auto xType = xTensorType->GetDataType();
-    tilingParams.xDims = xShape.GetDimNum();
-
-    if (tilingParams.xDims == INPUT_FOUR_DIM) {
-        tilingParams.xDimN = xShape.GetDim(0);
-        tilingParams.xDimC = xShape.GetDim(1);
-        tilingParams.xDimH = xShape.GetDim(NUMBER_TWO);
-        tilingParams.xDimW = xShape.GetDim(NUMBER_THREE);
-    } else if (tilingParams.xDims == INPUT_TWO_DIM) {
-        tilingParams.xDimN = xShape.GetDim(0);
-        tilingParams.xDimC = xShape.GetDim(1);
-    } else {
-        tilingParams.xDimN = 1;
-        tilingParams.xDimC = xShape.GetDim(0);
-    }
-    OP_CHECK_IF(
-        xTypeKeyMap.count(xType) == 0,
-        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", ToString(xType).c_str(), "FLOAT, FLOAT16 or BF16"),
-        return ge::GRAPH_FAILED);
-    tilingParams.dtypeSize = sizeof(xType);
-
-    auto targetTensorType = context->GetInputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetTensorType);
-    auto targetType = targetTensorType->GetDataType();
-    OP_CHECK_IF(targetTypeKeyMap.count(targetType) == 0,
-                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "target", ToString(targetType).c_str(),
-                                          "INT32, INT64 or UINT8"),
-                return ge::GRAPH_FAILED);
-
-    auto weightShape = context->GetOptionalInputShape(WEIGHT_INDEX);
-    if (weightShape == nullptr) {
-        OP_LOGI("NLLLoss", "Weight is null");
-        tilingParams.isWeightPresent = 0;
-    } else {
-        OP_LOGI("NLLLoss", "Weight is not null");
-        tilingParams.isWeightPresent = 1;
-    }
-
-    auto const attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
-
-    auto* reduction = attrs->GetAttrPointer<char>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, reduction);
-    if (strcmp(reduction, "none") == 0) {
-        tilingParams.reduction = REDUCTION_NONE;
-    } else if (strcmp(reduction, "sum") == 0) {
-        tilingParams.reduction = REDUCTION_SUM;
-    } else if (strcmp(reduction, "mean") == 0) {
-        tilingParams.reduction = REDUCTION_MEAN;
-    } else {
-        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "reduction", reduction, "mean, sum or none");
-        return ge::GRAPH_FAILED;
-    }
-
-    const auto* ignoreIndex = attrs->GetAttrPointer<int64_t>(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, ignoreIndex);
-    tilingParams.ignoreIndex = *ignoreIndex;
-
-    if (xShape.GetShapeSize() == 0) {
-        tilingParams.coreNum = 1;
-        tilingParams.tilingKey = SCHID_EMPTY;
-    } else {
-        if ((tilingParams.xDims == 1) || (tilingParams.reduction == 0) ||
-            ((tilingParams.xDimN < MIX_MODE_THRESHOD) && (tilingParams.xDims == INPUT_TWO_DIM)) ||
-            (tilingParams.xDims == INPUT_FOUR_DIM)) {
-            Tiling4NLLLossSimt(context, tilingParams);
-        } else {
-            Tiling4NLLLossSimd(context, tilingParams);
-        }
-    }
-
-    SetTilingData(tiling, tilingParams);
-    context->SetBlockDim(tilingParams.coreNum);
-    const uint64_t tilingKeyTemp = GET_TPL_TILING_KEY(tilingParams.tilingKey, tilingParams.xDims,
-                                                      tilingParams.reduction);
-    context->SetTilingKey(tilingKeyTemp);
-    context->SetLocalMemorySize(ubSizePlatForm - DCACHE_SIZE);
-    context->SetScheduleMode(1);
-    auto rawTilingData = context->GetRawTilingData();
-    OP_CHECK_NULL_WITH_CONTEXT(context, rawTilingData);
-    tiling.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
-    rawTilingData->SetDataSize(tiling.GetDataSize());
-
-    if (tilingParams.reduction == REDUCTION_SUM || tilingParams.reduction == REDUCTION_MEAN) {
-        usrSize = tilingParams.maxCoreNum * sizeof(float) * NUMBER_TWO;
-    }
-    size_t* workspace = context->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, workspace);
-    workspace[0] = platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetLibApiWorkSpaceSize() + usrSize;
-    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC is end");
-    return ge::GRAPH_SUCCESS;
-}
-
-static ge::graphStatus NLLLossTiling(gert::TilingContext* context)
-{
-    OP_LOGD(context->GetNodeName(), "NLLLossTiling running begin");
-    auto compileInfo = static_cast<const NLLLossCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
-    OP_LOGD(context->GetNodeName(), "NLLLossTiling tik compile_info is Null! Running simt tiling!");
-    uint32_t maxCoreNum = compileInfo->maxCoreNum;
-    uint32_t maxThread = compileInfo->maxThread;
-    return Tiling4NLLLossAC(context, maxCoreNum, maxThread);
-}
-
-static ge::graphStatus TilingPrepareForNLLLoss(gert::TilingParseContext* context)
-{
-    OP_LOGD(context->GetNodeName(), "TilingPrepare is running.");
-    auto compileInfo = context->GetCompiledInfo<NLLLossCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
-    OP_LOGD(context->GetNodeName(), "AscendC SIMT Graph Success!");
-    auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
-    auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
-    compileInfo->maxCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(
-        (compileInfo->maxCoreNum <= 0),
-        OP_LOGE(context->GetNodeName(), "The core num %u is invalid, valid range is >0", compileInfo->maxCoreNum),
-        return ge::GRAPH_FAILED);
-    compileInfo->maxThread = 2048U;
-    OP_CHECK_IF(
-        (compileInfo->maxThread <= 0),
-        OP_LOGE(context->GetNodeName(), "The thread num %u is invalid, valid range is >0", compileInfo->maxThread),
-        return ge::GRAPH_FAILED);
-    return ge::GRAPH_SUCCESS;
-}
 // register tiling inferface of the Nllloss op
 IMPL_OP_OPTILING(NLLLoss).Tiling(NLLLossTiling).TilingParse<NLLLossCompileInfo>(TilingPrepareForNLLLoss);
 

@@ -25,6 +25,7 @@
 #include "atvoss/reduce/reduce_tiling.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 
 using namespace ge;
 
@@ -59,8 +60,11 @@ ge::graphStatus L2LossTiling::SetTilingData()
 ge::graphStatus L2LossTiling::TilingReduce()
 {
     ReduceOpInputParam opInput;
-    OP_CHECK_IF((ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
-                OP_LOGE(tilingContext->GetNodeName(), "ReduceOp get x input failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
+        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
+                               "ReduceOp get x input failed"),
+        return ge::GRAPH_FAILED);
     opInput.axes.resize(opInput.shape.size());
     for (size_t i = 0; i < opInput.shape.size(); i++) {
         opInput.axes[i] = i;
@@ -75,8 +79,9 @@ ge::graphStatus L2LossTiling::TilingReduce()
 
     OP_CHECK_IF(
         (status == ge::GRAPH_FAILED),
-        OP_LOGE(tilingContext->GetNodeName(), "ReduceOp Tiling failed, dtype [%s] should be in (half/bf16/float)",
-                ge::TypeUtils::DataTypeToSerialString(opInput.inputDtype).c_str()),
+        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
+                               "ReduceOp Tiling failed, dtype [%s] should be in (half/bf16/float)",
+                               ge::TypeUtils::DataTypeToSerialString(opInput.inputDtype).c_str()),
         return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -84,9 +89,16 @@ ge::graphStatus L2LossTiling::TilingReduce()
 ge::graphStatus L2LossTiling::RunTiling()
 {
     auto outputDesc = tilingContext->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, outputDesc);
-    OP_CHECK_IF(TilingReduce() != ge::GRAPH_SUCCESS,
-                OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for reduce"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        outputDesc == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"), "y is nullptr"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        TilingReduce() != ge::GRAPH_SUCCESS,
+        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
+                               "do tiling failed for reduce"),
+        return ge::GRAPH_FAILED);
     return SetTilingData();
 }
 
@@ -94,12 +106,15 @@ static ge::graphStatus TilingForL2Loss(gert::TilingContext* context)
 {
     OP_LOGD("L2LossTiling", "Enter TilingForL2Loss");
     if (context == nullptr) {
-        OP_LOGE("L2LossTiling", "Tiling context is null");
+        ReportTilingExecutionFailure("L2Loss", "tiling context is nullptr");
         return ge::GRAPH_FAILED;
     }
 
     auto compileInfo = reinterpret_cast<const ReduceOpCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "L2Loss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
     OP_LOGD("L2LossTiling", "Enter new L2LossTiling");
     L2LossTiling tiling(context);
     return tiling.RunTiling();

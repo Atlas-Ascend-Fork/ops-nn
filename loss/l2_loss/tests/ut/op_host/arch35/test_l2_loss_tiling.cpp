@@ -218,3 +218,76 @@ TEST_F(L2LossDavidTiling, l2_loss_david_tiling8)
         expectStr = "1 1 1 1 1 1 1 1 33792 4575657221408424000 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 ";
     DoL2LossTilingCase(inputShape, outputShape, ge::DT_FLOAT /*inputdtype*/, expectStr);
 }
+
+// 新增 errcode 分支覆盖：tiling context 为空，走 ReportTilingFailure(EZ1008)
+TEST_F(L2LossDavidTiling, l2_loss_tiling_context_nullptr)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("L2Loss"), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L2Loss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+    EXPECT_EQ(tilingFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：tiling compileInfo 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(L2LossDavidTiling, l2_loss_tiling_compileinfo_nullptr)
+{
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L2Loss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    auto holder = gert::TilingContextFaker().NodeIoNum(1, 1).CompileInfo(nullptr).Build();
+    EXPECT_EQ(tilingFunc(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：tiling 输出描述符为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(L2LossDavidTiling, l2_loss_tiling_outputdesc_nullptr)
+{
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L2Loss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    auto holder = gert::TilingContextFaker().NodeIoNum(1, 1).CompileInfo(&compileInfo).Build();
+    EXPECT_EQ(tilingFunc(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增负向用例覆盖：x dtype 非法（非 float/half/bf16），走 TilingReduce 失败路径
+TEST_F(L2LossDavidTiling, l2_loss_tiling_dtype_invalid)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics);
+
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("L2Loss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    gert::StorageShape xShape = {{2048, 1, 48}, {2048, 1, 48}};
+    gert::StorageShape yShape = {{}, {}};
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(1, 1)
+                      .IrInstanceNum({1})
+                      .InputShapes({&xShape})
+                      .OutputShapes({&yShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+                      .NodeInputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+}

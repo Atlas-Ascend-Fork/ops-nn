@@ -333,3 +333,69 @@ TEST_F(NLLLossProtoTest, fail_dtype_infer_0)
         EXPECT_EQ(data_type_func(context), ge::GRAPH_FAILED);
     }
 }
+
+// 新增 errcode 分支覆盖：infershape x 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(NLLLossProtoTest, nll_loss_infershape_x_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(3, 2).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape target 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(NLLLossProtoTest, nll_loss_infershape_target_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(3, 2).InputShapes({&xShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape y 输出 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(NLLLossProtoTest, nll_loss_infershape_y_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    gert::Shape targetShape = {3};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(3, 2).InputShapes({&xShape, &targetShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape total_weight 输出 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(NLLLossProtoTest, nll_loss_infershape_total_weight_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    gert::Shape targetShape = {3};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 2)
+                      .InputShapes({&xShape, &targetShape})
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape attrs 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(NLLLossProtoTest, nll_loss_infershape_attrs_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    gert::Shape targetShape = {3};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(3, 2)
+                      .InputShapes({&xShape, &targetShape})
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

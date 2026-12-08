@@ -1056,3 +1056,189 @@ TEST_F(NLLLossGradTiling, NLLLossGrad_AC_tiling_empty_output_nonempty_input)
     ASSERT_NE(tiling_func, nullptr);
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
 }
+
+// 新增：tiling_parse 无 compileInfo，覆盖 ReportTilingFailure(EZ1008)
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_parse_compileinfo_nullptr)
+{
+    string hardwareInfo = R"({"hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(hardwareInfo.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platFormInfo;
+    platFormInfo.Init();
+
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad"), nullptr);
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->tiling_parse;
+    ASSERT_NE(tilingParseFunc, nullptr);
+
+    string compileInfoStr = R"({"device_id": null})";
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platFormInfo)})
+                            .Outputs({nullptr})
+                            .Build();
+    EXPECT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+}
+
+// 负向用例共用 helper：构造非法 shape/reduction 触发校验 error 路径
+static void DoNLLLossGradInvalidCase(std::initializer_list<int64_t> xShape, std::initializer_list<int64_t> yGradShape,
+                                     std::initializer_list<int64_t> targetShape,
+                                     std::initializer_list<int64_t> weightShape,
+                                     std::initializer_list<int64_t> totalWeightShape,
+                                     std::initializer_list<int64_t> xGradShape, std::string reduction)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"UB_SIZE": 196608, "CORE_NUM": 64}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    gert::StorageShape x = {xShape, xShape};
+    gert::StorageShape yGrad = {yGradShape, yGradShape};
+    gert::StorageShape target = {targetShape, targetShape};
+    gert::StorageShape weight = {weightShape, weightShape};
+    gert::StorageShape totalWeight = {totalWeightShape, totalWeightShape};
+    gert::StorageShape xGrad = {xGradShape, xGradShape};
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&x, &yGrad, &target, &weight, &totalWeight})
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)},
+                                  {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+// 新增负向用例覆盖：reduction 非法取值
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_reduction_invalid)
+{
+    DoNLLLossGradInvalidCase({32, 2}, {1}, {32}, {2}, {1}, {32, 2}, "bogus");
+}
+
+// 新增负向用例覆盖：x 为 4D 且 H 维度非法
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_height_invalid)
+{
+    DoNLLLossGradInvalidCase({32, 2, 0, 4}, {32, 2, 0, 4}, {32, 2, 0, 4}, {2}, {1}, {32, 2, 0, 4}, "mean");
+}
+
+// 新增负向用例覆盖：x 维度非法（3D）
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_rank_invalid)
+{
+    DoNLLLossGradInvalidCase({32, 2, 4}, {32, 2, 4}, {32, 2, 4}, {2}, {1}, {32, 2, 4}, "mean");
+}
+
+// 判空负向用例共用 helper：缺省指定项触发判空 error 路径
+static void DoNLLLossGradNullCase(bool withInputShape, bool withReduction, bool withIgnoreIndex)
+{
+    string compile_info_string = R"({
+        "hardware_info": {"UB_SIZE": 196608, "CORE_NUM": 64}
+    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::NLLLossGradCompileInfo compile_info;
+
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    gert::StorageShape x = {{32, 2}, {32, 2}};
+    gert::StorageShape yGrad = {{1}, {1}};
+    gert::StorageShape target = {{32}, {32}};
+    gert::StorageShape weight = {{2}, {2}};
+    gert::StorageShape totalWeight = {{1}, {1}};
+    gert::StorageShape xGrad = {{32, 2}, {32, 2}};
+
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs;
+    if (withReduction) {
+        attrs.emplace_back("reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean"));
+    }
+    if (withIgnoreIndex) {
+        attrs.emplace_back("ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100));
+    }
+
+    std::vector<gert::StorageShape*> inputShapes;
+    if (withInputShape) {
+        inputShapes = {&x, &yGrad, &target, &weight, &totalWeight};
+    }
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes(inputShapes)
+                      .OutputShapes({&xGrad})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs(attrs)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+// 新增判空用例覆盖：x 输入 shape 为空
+// 新增判空用例覆盖：attrs 为空
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_attrs_nullptr) { DoNLLLossGradNullCase(true, false, false); }
+
+// 新增判空用例覆盖：reduction 属性缺失
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_reduction_nullptr) { DoNLLLossGradNullCase(true, false, true); }
+
+// 新增判空用例覆盖：ignore_index 属性缺失
+TEST_F(NLLLossGradTiling, NLLLossGrad_tiling_ignore_index_nullptr) { DoNLLLossGradNullCase(true, true, false); }
