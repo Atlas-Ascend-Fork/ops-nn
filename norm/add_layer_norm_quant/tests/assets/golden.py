@@ -110,4 +110,12 @@ def golden(
 
 
 class AddLayerNormQuantTestSpec:
+    # y1/y2 为 int8 量化输出，按 1 LSB 量化判据比较；ptol 容忍量化阶跃边界。
+    # 浮点输出与 out_scales 按相对误差统计判（同 add_rms_norm_quant）；本机无 XPU 三方腿，不用 cross_check。
+    tolerance = {
+        "int8": {"standard": "quant", "ptol": 0.001},
+        "float16": {"standard": "stat_rel_err"},
+        "bfloat16": {"standard": "stat_rel_err"},
+        "float32": {"standard": "stat_rel_err"},
+    }
     golden = staticmethod(golden)
