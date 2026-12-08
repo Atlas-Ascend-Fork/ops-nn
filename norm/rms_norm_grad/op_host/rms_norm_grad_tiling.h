@@ -73,12 +73,12 @@ TILING_DATA_FIELD_DEF(int64_t, colsLastCoreDG);
 TILING_DATA_FIELD_DEF(int64_t, colsPerTailCoreDG);
 TILING_DATA_FIELD_DEF(int64_t, rowsPerUBDG);
 TILING_DATA_FIELD_DEF(int32_t, powerofTwoValueDG);
-TILING_DATA_FIELD_DEF(int32_t, rowsTailDG);
-TILING_DATA_FIELD_DEF(int32_t, totalBlockCountDG);
-TILING_DATA_FIELD_DEF(int32_t, mainBlockCountDG);
-TILING_DATA_FIELD_DEF(int32_t, tailBlockCountwithPadDG);
-TILING_DATA_FIELD_DEF(int32_t, powerOfTwoBlockCountDG);
-TILING_DATA_FIELD_DEF(int32_t, tailBlockCountWithoutPadDG);
+TILING_DATA_FIELD_DEF(int64_t, rowsTailDG);
+TILING_DATA_FIELD_DEF(int64_t, totalBlockCountDG);
+TILING_DATA_FIELD_DEF(int64_t, mainBlockCountDG);
+TILING_DATA_FIELD_DEF(int64_t, tailBlockCountwithPadDG);
+TILING_DATA_FIELD_DEF(int64_t, powerOfTwoBlockCountDG);
+TILING_DATA_FIELD_DEF(int64_t, tailBlockCountWithoutPadDG);
 TILING_DATA_FIELD_DEF(int32_t, binaryAddKDG);
 TILING_DATA_FIELD_DEF(uint32_t, usedCoreNumDG);
 TILING_DATA_FIELD_DEF(uint32_t, blockSize);
@@ -182,13 +182,13 @@ protected:
     int64_t colsLastCoreDG_{0};
     int64_t isPowerofTwoDG_{0};
     int32_t powerofTwoValueDG_{0};
-    int32_t rowsTailDG_{0};
+    int64_t rowsTailDG_{0};
     int32_t maxRowsNumDG_{0};
-    int32_t totalBlockCountDG_{0};
-    int32_t mainBlockCountDG_{0};
-    int32_t tailBlockCountwithPadDG_{0};
-    int32_t powerOfTwoBlockCountDG_{0};
-    int32_t tailBlockCountWithoutPadDG_{0};
+    int64_t totalBlockCountDG_{0};
+    int64_t mainBlockCountDG_{0};
+    int64_t tailBlockCountwithPadDG_{0};
+    int64_t powerOfTwoBlockCountDG_{0};
+    int64_t tailBlockCountWithoutPadDG_{0};
     int32_t binaryAddKDG_{0};
     int64_t tailCoreNumDG_{0};
 
@@ -206,7 +206,7 @@ protected:
     ge::graphStatus CalcTilingDataDgamma();
     int32_t CalcRowsTails();
     int64_t GetSizeOfBlockAlign(int64_t nonAlignSize);
-    int32_t NearestLowerPowerOfTwo(int32_t temp);
+    int32_t NearestLowerPowerOfTwo(int64_t temp);
     void LogTilingResult();
 };
 
