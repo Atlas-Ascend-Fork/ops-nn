@@ -193,6 +193,13 @@ private:
         SetFlag<HardEvent::MTE2_S>(id);
         WaitFlag<HardEvent::MTE2_S>(id);
     }
+    // 标量读（S）之后如果还要用 MTE2 覆盖同一块 UB，必须先做 S→MTE2 同步，否则存在 WAR 竞争
+    __aicore__ inline void SToMTE2Sync()
+    {
+        event_t id = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::S_MTE2));
+        SetFlag<HardEvent::S_MTE2>(id);
+        WaitFlag<HardEvent::S_MTE2>(id);
+    }
     __aicore__ inline void MTE3ToSSync()
     {
         event_t id = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE3_S));
@@ -602,6 +609,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::FindFirstIndex(i
     for (uint32_t sIdx = 0; sIdx < searchTimes && !found; sIdx++) {
         uint32_t curLen = (sIdx == searchTimes - 1) ? searchTail : scatterLength;
         int64_t gmOff = sfGmBase + sIdx * scatterLength;
+        SToMTE2Sync();
         SafeCopyIn(cumsumLocal, softMaxGm[gmOff], curLen);
         MTE2ToSSync();
         if (cumsumLocal.GetValue(curLen - 1) <= threshold) {
@@ -669,6 +677,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessCumsumAnd
             return;
         }
 
+        SToMTE2Sync();
         SafeCopyIn(cumsumLocal, softMaxGm[sfGmBase + halfLen - 1], 1);
         MTE2ToSSync();
         float firstHalfCumsum = cumsumLocal.GetValue(0);
@@ -684,6 +693,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessCumsumAnd
         }
 
         if (vocabSize_ & 1u) {
+            SToMTE2Sync();
             SafeCopyIn(cumsumLocal, softMaxGm[sfGmBase + halfLen - 1], 1);
             MTE2ToSSync();
             float secondHalfCumsum = cumsumLocal.GetValue(0);
@@ -794,6 +804,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ScatterBoundary(
     for (uint32_t ci = 0; ci < copyTimes; ci++) {
         uint32_t curLen = (ci == copyTimes - 1) ? copyTail : scatterLength;
         int64_t gmOff = sortedBase + firstIdx + ci * scatterLength;
+        SToMTE2Sync();
         SafeCopyIn(scatterIdxLocal, mGmSortedIndices_[gmOff], curLen);
         SafeCopyIn(scatterValLocal, mGmSortedValue_[gmOff], curLen);
         MTE2ToVSync();
@@ -852,6 +863,7 @@ __aicore__ inline uint32_t ApplyTopKTopPOpt<inputT, calT, outputT>::FindKthStart
     while (kthStartIdx > 0) {
         uint32_t chunkLen = (kthStartIdx > scatterLength) ? scatterLength : kthStartIdx;
         uint32_t chunkStart = kthStartIdx - chunkLen;
+        SToMTE2Sync();
         SafeCopyIn(scatterValLocal, mGmSortedValue_[sortedBase + chunkStart], chunkLen);
         MTE2ToSSync();
         bool foundBoundary = false;
@@ -915,6 +927,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::FillNegInfAndSca
     for (uint32_t ci = 0; ci < copyTimes; ci++) {
         uint32_t curLen = (ci == copyTimes - 1) ? copyTail : scatterLength;
         int64_t gmOff = topKStart + ci * scatterLength;
+        SToMTE2Sync();
         SafeCopyIn(scatterValLocal, mGmSortedValue_[gmOff], curLen);
         SafeCopyIn(scatterIdxLocal, mGmSortedIndices_[gmOff], curLen);
         MTE2ToVSync();
@@ -1157,6 +1170,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessTopKTopPO
             while (searchPos > 0 && !exDone) {
                 uint32_t chunkLen = (searchPos > scatterLength) ? scatterLength : searchPos;
                 uint32_t chunkStart = searchPos - chunkLen;
+                SToMTE2Sync();
                 SafeCopyIn(scatterValLocal, mGmSortedValue_[sortedBase + chunkStart], chunkLen);
                 MTE2ToSSync();
                 for (int32_t i = static_cast<int32_t>(chunkLen) - 1; i >= 0; i--) {
@@ -1185,6 +1199,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessTopKTopPO
             for (uint32_t wi = 0; wi < writeTimes; wi++) {
                 uint32_t curLen = (wi == writeTimes - 1) ? writeTail : scatterLength;
                 int64_t idxGmOff = sortedBase + excludeStart + wi * scatterLength;
+                SToMTE2Sync();
                 SafeCopyIn(scatterIdxLocal, mGmSortedIndices_[idxGmOff], curLen);
                 MTE2ToSSync();
                 if constexpr (IsSameType<inputT, float>::value) {
@@ -1313,6 +1328,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessTopPOpt()
             while (searchPos > 0 && !exDone) {
                 uint32_t chunkLen = (searchPos > scatterLength) ? scatterLength : searchPos;
                 uint32_t chunkStart = searchPos - chunkLen;
+                SToMTE2Sync();
                 SafeCopyIn(scatterValLocal, mGmSortedValue_[sortedBase + chunkStart], chunkLen);
                 MTE2ToSSync();
                 for (int32_t i = static_cast<int32_t>(chunkLen) - 1; i >= 0; i--) {
@@ -1341,6 +1357,7 @@ __aicore__ inline void ApplyTopKTopPOpt<inputT, calT, outputT>::ProcessTopPOpt()
             for (uint32_t wi = 0; wi < writeTimes; wi++) {
                 uint32_t curLen = (wi == writeTimes - 1) ? writeTail : scatterLength;
                 int64_t idxGmOff = sortedBase + excludeStart + wi * scatterLength;
+                SToMTE2Sync();
                 SafeCopyIn(scatterIdxLocal, mGmSortedIndices_[idxGmOff], curLen);
                 MTE2ToSSync();
                 if constexpr (IsSameType<inputT, float>::value) {

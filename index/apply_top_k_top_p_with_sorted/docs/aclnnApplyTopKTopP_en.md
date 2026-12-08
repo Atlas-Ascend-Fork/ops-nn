@@ -62,7 +62,7 @@
   $$
 
   - Restore the filtered results to the original order based on sortedIndices.
-  $out[b][v] = sortedValue[b][sortedIndices[b][v]]$
+  $$out[b][sortedIndices[b][v]] = sortedValue[b][v]$$
   where $0 \le b \lt logits.size(0), 0 \le v \lt logits.size(1)$.
 
 ## Function Prototype
@@ -258,6 +258,9 @@ aclnnStatus aclnnApplyTopKTopP(
 
 - Deterministic computation:
   - aclnnApplyTopKTopP defaults to a deterministic implementation.
+- Other constraints:
+  - When the size of the last dimension of logits is 1, no filtering is performed and the output is the same as the input logits.
+  - When any of logits, p, or k is an empty tensor, the API returns directly and does not write out.
 
 ## Example
 
