@@ -254,3 +254,224 @@ TEST_F(LpLossDavidTiling, lp_loss_david_tiling4)
     // workspaces nullptr return failed
     EXPECT_EQ(tilingFunc(tiling_context), ge::GRAPH_FAILED);
 }
+
+// 新增 errcode 分支覆盖：tiling context 为空，走 ReportTilingFailure(EZ1008)
+TEST_F(LpLossDavidTiling, lp_loss_tiling_context_nullptr)
+{
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss"), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+    EXPECT_EQ(tilingFunc(nullptr), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：tiling_parse compileInfo 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossDavidTiling, lp_loss_tiling_parse_compileinfo_nullptr)
+{
+    string hardwareInfo = R"({"hardware_info": {"UB_SIZE": 253952, "CORE_NUM": 64}})";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(hardwareInfo.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platFormInfo;
+    platFormInfo.Init();
+
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->tiling_parse;
+    ASSERT_NE(tilingParseFunc, nullptr);
+
+    string compileInfoStr = R"({"device_id": null})";
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compileInfoStr.c_str()), reinterpret_cast<void*>(&platFormInfo)})
+                            .Outputs({nullptr})
+                            .Build();
+    EXPECT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：tiling attrs 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossDavidTiling, lp_loss_tiling_attrs_nullptr)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics);
+
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    gert::StorageShape xShape = {{2048, 48}, {2048, 48}};
+    gert::StorageShape aShape = {{2048, 48}, {2048, 48}};
+    gert::StorageShape oShape = {{1}, {1}};
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &aShape})
+                      .OutputShapes({&oShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+}
+
+// 负向用例共用 helper：构造非法输入触发 shape/dtype/value 校验 error 路径
+static void DoLpLossInvalidCase(std::initializer_list<int64_t> predictShape, std::initializer_list<int64_t> lableShape,
+                                std::initializer_list<int64_t> outputShape, ge::DataType predictDtype,
+                                ge::DataType labelDtype, ge::DataType outputDtype, int64_t p, std::string reduction)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics);
+
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    gert::StorageShape xShape = {predictShape, predictShape};
+    gert::StorageShape aShape = {lableShape, lableShape};
+    gert::StorageShape oShape = {outputShape, outputShape};
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(2, 1)
+                      .IrInstanceNum({1, 1})
+                      .InputShapes({&xShape, &aShape})
+                      .OutputShapes({&oShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+                      .NodeInputTd(0, predictDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, labelDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, outputDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<int64_t>(p)},
+                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>(reduction)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+}
+
+// 新增负向用例覆盖：输出 dtype 非法，走 OP_LOGE_FOR_INVALID_DTYPE
+TEST_F(LpLossDavidTiling, lp_loss_tiling_output_dtype_invalid)
+{
+    DoLpLossInvalidCase({2048, 48}, {2048, 48}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_INT32, 1, "sum");
+}
+
+// 新增负向用例覆盖：predict/label dtype 不一致
+TEST_F(LpLossDavidTiling, lp_loss_tiling_dtype_mismatch)
+{
+    DoLpLossInvalidCase({2048, 48}, {2048, 48}, {1}, ge::DT_FLOAT, ge::DT_FLOAT16, ge::DT_FLOAT, 1, "sum");
+}
+
+// 新增负向用例覆盖：predict/label shape 不一致
+TEST_F(LpLossDavidTiling, lp_loss_tiling_shape_mismatch)
+{
+    DoLpLossInvalidCase({2048, 48}, {2048, 32}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, 1, "sum");
+}
+
+// 新增负向用例覆盖：p 非法取值
+TEST_F(LpLossDavidTiling, lp_loss_tiling_p_invalid)
+{
+    DoLpLossInvalidCase({2048, 48}, {2048, 48}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, 2, "sum");
+}
+
+// 新增负向用例覆盖：reduction 非法取值
+TEST_F(LpLossDavidTiling, lp_loss_tiling_reduction_invalid)
+{
+    DoLpLossInvalidCase({2048, 48}, {2048, 48}, {1}, ge::DT_FLOAT, ge::DT_FLOAT, ge::DT_FLOAT, 1, "bogus");
+}
+
+// 判空负向用例共用 helper：缺省指定项触发判空 error 路径
+static void DoLpLossNullCase(bool withP, bool withReduction, bool withTilingData)
+{
+    fe::PlatFormInfos platFormInfo;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    InitPlatForm(platFormInfo, socInfos, aicoreSpec, intrinsics);
+
+    Ops::Base::ReduceOpCompileInfo compileInfo;
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->tiling;
+    ASSERT_NE(tilingFunc, nullptr);
+
+    gert::StorageShape xShape = {{2048, 48}, {2048, 48}};
+    gert::StorageShape aShape = {{2048, 48}, {2048, 48}};
+    gert::StorageShape oShape = {{1}, {1}};
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(16 * 4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs;
+    if (withP) {
+        attrs.emplace_back("p", Ops::NN::AnyValue::CreateFrom<int64_t>(1));
+    }
+    if (withReduction) {
+        attrs.emplace_back("reduction", Ops::NN::AnyValue::CreateFrom<std::string>("sum"));
+    }
+
+    gert::TilingContextFaker builder;
+    builder.NodeIoNum(2, 1)
+        .IrInstanceNum({1, 1})
+        .InputShapes({&xShape, &aShape})
+        .OutputShapes({&oShape})
+        .CompileInfo(&compileInfo)
+        .PlatformInfo(reinterpret_cast<char*>(&platFormInfo))
+        .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+        .NodeAttrs(attrs);
+    if (withTilingData) {
+        builder.TilingData(param.get());
+    }
+    builder.Workspace(wsSize);
+    auto holder = builder.Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tilingContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tilingContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_FAILED);
+}
+
+// 新增判空用例覆盖：tiling 为空
+TEST_F(LpLossDavidTiling, lp_loss_tiling_tiling_nullptr) { DoLpLossNullCase(true, true, false); }
+
+// 新增判空用例覆盖：p 属性缺失
+TEST_F(LpLossDavidTiling, lp_loss_tiling_p_nullptr) { DoLpLossNullCase(false, true, true); }
+
+// 新增判空用例覆盖：reduction 属性缺失
+TEST_F(LpLossDavidTiling, lp_loss_tiling_reduction_nullptr) { DoLpLossNullCase(true, false, true); }

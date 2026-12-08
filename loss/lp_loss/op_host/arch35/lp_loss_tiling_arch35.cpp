@@ -21,6 +21,7 @@
 #include "log/log.h"
 #include "platform/platform_info.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 #include "atvoss/broadcast/broadcast_tiling.h"
 #include "atvoss/elewise/elewise_tiling.h"
 #include "util/platform_util.h"
@@ -55,33 +56,56 @@ private:
 ge::graphStatus LpLossTiling::CheckShape()
 {
     auto predictStorageShape = tilingContext->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, predictStorageShape);
+    OP_CHECK_IF(
+        predictStorageShape == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "predict is nullptr"),
+        return ge::GRAPH_FAILED);
     const gert::Shape& inputPShape = EnsureNotScalar(predictStorageShape->GetStorageShape());
     auto labelStorageShape = tilingContext->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, labelStorageShape);
+    OP_CHECK_IF(
+        labelStorageShape == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "label is nullptr"),
+        return ge::GRAPH_FAILED);
     const gert::Shape& inputLShape = EnsureNotScalar(labelStorageShape->GetStorageShape());
     auto inputPDesc = tilingContext->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, inputPDesc);
+    OP_CHECK_IF(
+        inputPDesc == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "predict is nullptr"),
+        return ge::GRAPH_FAILED);
     auto inputLDesc = tilingContext->GetInputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, inputLDesc);
+    OP_CHECK_IF(
+        inputLDesc == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "label is nullptr"),
+        return ge::GRAPH_FAILED);
     auto outputDesc = tilingContext->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, outputDesc);
+    OP_CHECK_IF(
+        outputDesc == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "y is nullptr"),
+        return ge::GRAPH_FAILED);
     this->outputDtype = outputDesc->GetDataType();
     auto iter = DTYEP_2_INT_KEY.find(this->outputDtype);
-    OP_CHECK_IF(iter == DTYEP_2_INT_KEY.end(),
-                OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "y", ToString(this->outputDtype).c_str(),
-                                          "FLOAT, FLOAT16 or BF16"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        iter == DTYEP_2_INT_KEY.end(),
+        OP_LOGE_FOR_INVALID_DTYPE((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                  "y", ToString(this->outputDtype).c_str(), "FLOAT, FLOAT16 or BF16"),
+        return ge::GRAPH_FAILED);
     if (inputPDesc->GetDataType() != inputLDesc->GetDataType()) {
         std::string dtypeMsg = ToString(inputPDesc->GetDataType()) + " and " + ToString(inputLDesc->GetDataType());
-        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(tilingContext->GetNodeName(), "predict and label", dtypeMsg.c_str(),
-                                               "The dtypes of input predict and input label must be the same");
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "predict and label",
+            dtypeMsg.c_str(), "The dtypes of input predict and input label must be the same");
         return ge::GRAPH_FAILED;
     }
     if (inputPShape != inputLShape) {
         std::string shapeMsg = ToString(inputPShape) + " and " + ToString(inputLShape);
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "predict and label", shapeMsg.c_str(),
-                                               "The shapes of input predict and input label must be the same");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "predict and label",
+            shapeMsg.c_str(), "The shapes of input predict and input label must be the same");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -111,14 +135,20 @@ ge::graphStatus LpLossTiling::TilingEle()
     key.Dtype = DTYEP_2_INT_KEY.at(this->outputDtype);
     if (this->outputDtype == ge::DT_FLOAT16 || this->outputDtype == ge::DT_BF16) {
         // fp16需要cast成fp32处理
-        OP_CHECK_IF(eleBaseTiling.DoTiling<LpLoss::LpLossOp<half>::OpDag>(tiling->baseTiling) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for fp16"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            eleBaseTiling.DoTiling<LpLoss::LpLossOp<half>::OpDag>(tiling->baseTiling) != ge::GRAPH_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                   "do tiling failed for fp16"),
+            return ge::GRAPH_FAILED);
     } else if (this->outputDtype == ge::DT_FLOAT) {
-        OP_CHECK_IF(eleBaseTiling.DoTiling<LpLoss::LpLossOp<float>::OpDag>(tiling->baseTiling) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for fp32"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            eleBaseTiling.DoTiling<LpLoss::LpLossOp<float>::OpDag>(tiling->baseTiling) != ge::GRAPH_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                   "do tiling failed for fp32"),
+            return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "y", ToString(this->outputDtype).c_str(),
-                                  "FLOAT, FLOAT16 or BF16");
+        OP_LOGE_FOR_INVALID_DTYPE((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                  "y", ToString(this->outputDtype).c_str(), "FLOAT, FLOAT16 or BF16");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -127,8 +157,11 @@ ge::graphStatus LpLossTiling::TilingEle()
 ge::graphStatus LpLossTiling::TilingReduce(const ReduceOpCompileInfo* compileInfo)
 {
     ReduceOpInputParam opInput;
-    OP_CHECK_IF((ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
-                OP_LOGE(tilingContext->GetNodeName(), "ReduceOp get x dtype failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
+        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                               "ReduceOp get x dtype failed"),
+        return ge::GRAPH_FAILED);
 
     opInput.axes.resize(opInput.shape.size());
     for (size_t i = 0; i < opInput.shape.size(); i++) {
@@ -139,13 +172,17 @@ ge::graphStatus LpLossTiling::TilingReduce(const ReduceOpCompileInfo* compileInf
             OP_CHECK_IF((Tiling4ReduceOp<LpLoss::LpLossSumDag<half, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, compileInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "LpLoss Tiling failed for half sum"),
+                        OP_LOGE_WITHOUT_REPORT(
+                            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                            "LpLoss Tiling failed for half sum"),
                         return ge::GRAPH_FAILED);
         } else {
             OP_CHECK_IF((Tiling4ReduceOp<LpLoss::LpLossMeanDag<half, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, compileInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "LpLoss Tiling failed for half mean"),
+                        OP_LOGE_WITHOUT_REPORT(
+                            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                            "LpLoss Tiling failed for half mean"),
                         return ge::GRAPH_FAILED);
         }
     } else {
@@ -153,13 +190,17 @@ ge::graphStatus LpLossTiling::TilingReduce(const ReduceOpCompileInfo* compileInf
             OP_CHECK_IF((Tiling4ReduceOp<LpLoss::LpLossSumDag<float, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, compileInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "LpLoss Tiling failed for float sum"),
+                        OP_LOGE_WITHOUT_REPORT(
+                            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                            "LpLoss Tiling failed for float sum"),
                         return ge::GRAPH_FAILED);
         } else {
             OP_CHECK_IF((Tiling4ReduceOp<LpLoss::LpLossMeanDag<float, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, compileInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "LpLoss Tiling failed for float mean"),
+                        OP_LOGE_WITHOUT_REPORT(
+                            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                            "LpLoss Tiling failed for float mean"),
                         return ge::GRAPH_FAILED);
         }
     }
@@ -168,32 +209,61 @@ ge::graphStatus LpLossTiling::TilingReduce(const ReduceOpCompileInfo* compileInf
 
 ge::graphStatus LpLossTiling::RunTiling(const ReduceOpCompileInfo* compileInfo)
 {
-    OP_CHECK_IF(CheckShape() == ge::GRAPH_FAILED, OP_LOGE(tilingContext, "check shape failed"),
+    OP_CHECK_IF(CheckShape() == ge::GRAPH_FAILED, OP_LOGE_WITHOUT_REPORT(tilingContext, "check shape failed"),
                 return ge::GRAPH_FAILED);
     auto attrs = tilingContext->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, attrs);
+    OP_CHECK_IF(
+        attrs == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "attrs is nullptr"),
+        return ge::GRAPH_FAILED);
     tiling = tilingContext->GetTilingData<LpLossTilingData>();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, tiling);
+    OP_CHECK_IF(
+        tiling == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "tiling is nullptr"),
+        return ge::GRAPH_FAILED);
     auto P = attrs->GetAttrPointer<int>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, P);
-    OP_CHECK_IF(*P != 1, OP_LOGE_FOR_INVALID_VALUE(tilingContext->GetNodeName(), "p", std::to_string(*P).c_str(), "1"),
+    OP_CHECK_IF(
+        P == nullptr,
+        ReportTilingExecutionFailure(
+            (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"), "p is nullptr"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        *P != 1,
+        OP_LOGE_FOR_INVALID_VALUE((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                  "p", std::to_string(*P).c_str(), "1"),
+        return ge::GRAPH_FAILED);
+    const char* reductionName = attrs->GetAttrPointer<char>(1);
+    OP_CHECK_IF(reductionName == nullptr,
+                ReportTilingExecutionFailure(
+                    (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                    "reduction is nullptr"),
                 return ge::GRAPH_FAILED);
-    const string reductionStr = string(attrs->GetAttrPointer<char>(1));
+    const string reductionStr(reductionName);
     auto iter = STR_2_INT.find(reductionStr);
     OP_CHECK_IF(
         iter == STR_2_INT.end(),
-        OP_LOGE_FOR_INVALID_VALUE(tilingContext->GetNodeName(), "reduction", reductionStr.c_str(), "none, sum or mean"),
+        OP_LOGE_FOR_INVALID_VALUE((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                  "reduction", reductionStr.c_str(), "none, sum or mean"),
         return ge::GRAPH_FAILED);
     this->reduction = iter->second;
     key.Reduction = this->reduction;
     if (reductionStr == "none") {
-        OP_CHECK_IF(TilingEle() != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for elewise"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            TilingEle() != ge::GRAPH_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                   "do tiling failed for elewise"),
+            return ge::GRAPH_FAILED);
     } else if (reductionStr == "mean" || reductionStr == "sum") {
-        OP_CHECK_IF(TilingReduce(compileInfo) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for reduce"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            TilingReduce(compileInfo) != ge::GRAPH_SUCCESS,
+            OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                   "do tiling failed for reduce"),
+            return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_FOR_INVALID_VALUE(tilingContext->GetNodeName(), "reduction", reductionStr.c_str(), "none, sum or mean");
+        OP_LOGE_FOR_INVALID_VALUE((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "LpLoss"),
+                                  "reduction", reductionStr.c_str(), "none, sum or mean");
         return ge::GRAPH_FAILED;
     }
     return SetTilingData();
@@ -203,12 +273,15 @@ static ge::graphStatus TilingForLpLoss(gert::TilingContext* context)
 {
     OP_LOGD("LpLossTiling", "Enter TilingForLpLoss");
     if (context == nullptr) {
-        OP_LOGE("LpLossTiling", "Tiling context is null");
+        ReportTilingExecutionFailure("LpLoss", "tiling context is nullptr");
         return ge::GRAPH_FAILED;
     }
 
     auto compileInfo = static_cast<const ReduceOpCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
     // 走新的模板tiling
     OP_LOGD("LpLossTiling", "Enter new LpLossTiling");
     LpLossTiling tiling(context);
@@ -218,41 +291,48 @@ static ge::graphStatus TilingForLpLoss(gert::TilingContext* context)
 ge::graphStatus TilingPrepareForLpLoss(gert::TilingParseContext* context)
 {
     auto compileInfo = context->GetCompiledInfo<ReduceOpCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
 
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "platformInfo is nullptr"),
+                return ge::GRAPH_FAILED);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo->vectorCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo->vectorCoreNum == 0UL),
-                OP_LOGE(context->GetNodeName(), "ReduceOp GetHardwareInfo Failed, vectorCoreNum:%lu, expected > 0",
-                        compileInfo->vectorCoreNum),
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "vectorCoreNum is invalid: " + std::to_string(compileInfo->vectorCoreNum)),
                 return ge::GRAPH_FAILED);
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     OP_CHECK_IF(ubSize <= CACHE_BUF_SIZE,
-                OP_LOGE(context->GetNodeName(), "ReduceOp GetHardwareInfo Failed, ubSize:%lu, at least:%lu.", ubSize,
-                        CACHE_BUF_SIZE),
+                ReportTilingExecutionFailure(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                    "ubSize is invalid: " + std::to_string(ubSize) + ", at least " + std::to_string(CACHE_BUF_SIZE)),
                 return ge::GRAPH_FAILED);
     compileInfo->ubSize = ubSize;
 
     compileInfo->cacheLineSize = Ops::Base::GetCacheLineSize(context);
     OP_CHECK_IF(compileInfo->cacheLineSize == 0UL,
-                OP_LOGE(context->GetNodeName(), "ReduceOp GetHardwareInfo Failed, cacheLineSize:%lu, expected > 0.",
-                        compileInfo->cacheLineSize),
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "cacheLineSize is invalid: " + std::to_string(compileInfo->cacheLineSize)),
                 return ge::GRAPH_FAILED);
 
     compileInfo->ubBlockSize = Ops::Base::GetUbBlockSize(context);
     OP_CHECK_IF(compileInfo->ubBlockSize == 0UL,
-                OP_LOGE(context->GetNodeName(), "ReduceOp GetHardwareInfo Failed, ubBlockSize:%lu, expected > 0.",
-                        compileInfo->ubBlockSize),
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "ubBlockSize is invalid: " + std::to_string(compileInfo->ubBlockSize)),
                 return ge::GRAPH_FAILED);
 
     compileInfo->vRegSize = Ops::Base::GetVRegSize(context);
     OP_CHECK_IF(compileInfo->vRegSize == 0UL,
-                OP_LOGE(context->GetNodeName(), "ReduceOp GetHardwareInfo Failed, vRegSize:%lu, expected > 0.",
-                        compileInfo->vRegSize),
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "LpLoss"),
+                                             "vRegSize is invalid: " + std::to_string(compileInfo->vRegSize)),
                 return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(),

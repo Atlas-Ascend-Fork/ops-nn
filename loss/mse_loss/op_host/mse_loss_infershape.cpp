@@ -19,26 +19,45 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 #include "util/math_util.h"
+#include "error_util.h"
 
 using namespace ge;
 namespace ops {
 static ge::graphStatus InferShapeTwoInOneOutWithReduction(gert::InferShapeContext* context)
 {
     auto input_x_shape = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input_x_shape);
+    OP_CHECK_IF(input_x_shape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "predict is nullptr"),
+                return ge::GRAPH_FAILED);
     auto input_y_shape = context->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, input_y_shape);
+    OP_CHECK_IF(input_y_shape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "label is nullptr"),
+                return ge::GRAPH_FAILED);
 
     auto out_shape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_shape);
+    OP_CHECK_IF(out_shape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "y is nullptr"),
+                return ge::GRAPH_FAILED);
     auto attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "attrs is nullptr"),
+                return ge::GRAPH_FAILED);
 
     const char* reduction = attrs->GetAttrPointer<char>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, reduction);
+    OP_CHECK_IF(reduction == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "reduction is nullptr"),
+                return ge::GRAPH_FAILED);
     if (strcmp(reduction, "none") == 0) {
         auto in_shape = context->GetInputShape(0);
-        OP_CHECK_NULL_WITH_CONTEXT(context, in_shape);
+        OP_CHECK_IF(in_shape == nullptr,
+                    ReportTilingExecutionFailure(
+                        (context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"), "predict is nullptr"),
+                    return ge::GRAPH_FAILED);
         *out_shape = *in_shape;
     } else {
         // if reduction == "mean" or reduction == "sum" , output a scalar

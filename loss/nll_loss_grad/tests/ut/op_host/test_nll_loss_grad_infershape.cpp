@@ -231,3 +231,50 @@ TEST_F(nll_loss_grad, fail_dtype_infer_0)
         EXPECT_EQ(data_type_func(context), ge::GRAPH_FAILED);
     }
 }
+
+// 新增 errcode 分支覆盖：infershape x 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(nll_loss_grad, nll_loss_grad_infershape_x_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(5, 1).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape target 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(nll_loss_grad, nll_loss_grad_infershape_target_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(5, 1).InputShapes({&xShape, &xShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape 输出 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(nll_loss_grad, nll_loss_grad_infershape_outshape_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(5, 1).InputShapes({&xShape, &xShape, &xShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape attrs 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(nll_loss_grad, nll_loss_grad_infershape_attrs_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("NLLLossGrad")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(5, 1)
+                      .InputShapes({&xShape, &xShape, &xShape})
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

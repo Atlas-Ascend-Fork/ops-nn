@@ -76,3 +76,55 @@ TEST_F(LpLossTest, lp_loss_test_case02_rt2_none)
     auto output0_desc = lp_loss_op.GetOutputDesc(0);
     EXPECT_EQ(output0_desc.GetShape().GetDims(), expected_output_shape);
 }
+
+// 新增 errcode 分支覆盖：infershape 输出描述符为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossTest, lp_loss_infershape_outshape_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(2, 1).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape attrs 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossTest, lp_loss_infershape_attrs_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape reduction 属性缺失，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossTest, lp_loss_infershape_reduction_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<int64_t>(1)}})
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape reduction 为 none 且输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(LpLossTest, lp_loss_infershape_input_shape_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("LpLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"p", Ops::NN::AnyValue::CreateFrom<int64_t>(1)},
+                                  {"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("none")}})
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

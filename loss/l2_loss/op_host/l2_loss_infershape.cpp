@@ -14,6 +14,7 @@
  */
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "error_util.h"
 
 using namespace ge;
 using namespace Ops::Base;
@@ -23,7 +24,10 @@ static ge::graphStatus InferShape4L2Loss(gert::InferShapeContext* context)
     OP_LOGD(context->GetNodeName(), "Do InferShape4L2Loss start");
 
     auto out_shape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_shape);
+    OP_CHECK_IF(out_shape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "L2Loss"),
+                                             "y is nullptr"),
+                return ge::GRAPH_FAILED);
 
     out_shape->SetDimNum(0);
 

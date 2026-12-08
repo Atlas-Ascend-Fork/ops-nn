@@ -57,3 +57,65 @@ TEST_F(mse_loss, mse_loss_infershape_diff_test)
     auto output0_desc = op.GetOutputDesc(0);
     EXPECT_EQ(output0_desc.GetShape().GetDims(), expected_output_shape);
 }
+
+TEST_F(mse_loss, mse_loss_infershape_reduction_none)
+{
+    ge::op::MseLoss op;
+    std::vector<std::pair<int64_t, int64_t>> shape_range = {};
+    auto tensor_desc = create_desc_shape_range({8, 8}, ge::DT_FLOAT16, ge::FORMAT_ND, {8, 8}, ge::FORMAT_ND,
+                                               shape_range);
+    op.UpdateInputDesc("predict", tensor_desc);
+    op.UpdateInputDesc("label", tensor_desc);
+    op.SetAttr("reduction", "none");
+    Runtime2TestParam param{{"reduction"}};
+    EXPECT_EQ(InferShapeTest(op, param), ge::GRAPH_SUCCESS);
+}
+
+// 新增 errcode 分支覆盖：infershape predict 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(mse_loss, mse_loss_infershape_input_x_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(2, 1).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape label 输入 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(mse_loss, mse_loss_infershape_input_y_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(2, 1).InputShapes({&xShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape 输出 shape 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(mse_loss, mse_loss_infershape_outshape_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    gert::Shape yShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker().NodeIoNum(2, 1).InputShapes({&xShape, &yShape}).Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+// 新增 errcode 分支覆盖：infershape attrs 为空，走 ReportTilingExecutionFailure(EZ1008)
+TEST_F(mse_loss, mse_loss_infershape_attrs_nullptr)
+{
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("MseLoss")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    gert::Shape xShape = {3, 4};
+    gert::Shape yShape = {3, 4};
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(2, 1)
+                      .InputShapes({&xShape, &yShape})
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .Build();
+    EXPECT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}

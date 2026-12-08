@@ -12,9 +12,11 @@
  * \file nll_loss_grad_infershape.cpp
  * \brief
  */
+#include "graph/utils/type_utils.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 #include "log/log.h"
+#include "error_util.h"
 
 using namespace ge;
 
@@ -31,17 +33,33 @@ static ge::graphStatus InferShapeForNLLLossGrad(gert::InferShapeContext* context
 {
     OP_LOGD(context->GetNodeName(), "infershape is begin");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, x_shape);
+    OP_CHECK_IF(x_shape == nullptr,
+                ReportTilingExecutionFailure(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "x is nullptr"),
+                return ge::GRAPH_FAILED);
     auto target_shape = context->GetInputShape(INPUT_IDX_TARGET);
-    OP_CHECK_NULL_WITH_CONTEXT(context, target_shape);
+    OP_CHECK_IF(target_shape == nullptr,
+                ReportTilingExecutionFailure(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "target is nullptr"),
+                return ge::GRAPH_FAILED);
 
     auto out_y_shape = context->GetOutputShape(INPUT_IDX_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, out_y_shape);
+    OP_CHECK_IF(out_y_shape == nullptr,
+                ReportTilingExecutionFailure(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "y is nullptr"),
+                return ge::GRAPH_FAILED);
 
     auto attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    OP_CHECK_IF(attrs == nullptr,
+                ReportTilingExecutionFailure(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "attrs is nullptr"),
+                return ge::GRAPH_FAILED);
     const char* attr_reduction = attrs->GetAttrPointer<char>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, attr_reduction);
+    OP_CHECK_IF(
+        attr_reduction == nullptr,
+        ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"),
+                                     "reduction is nullptr"),
+        return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*x_shape)) {
         OP_LOGD(context->GetNodeName(), "input shape is UnknownRank, set output shape to (-2, )");
@@ -70,7 +88,9 @@ static ge::graphStatus InferShapeForNLLLossGrad(gert::InferShapeContext* context
         return GRAPH_SUCCESS;
     }
 
-    OP_LOGE(context->GetNodeName(), "x_shape->GetDimNum() only support 1, 2 and 4");
+    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+        (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "x",
+        std::to_string(x_shape->GetDimNum()).c_str(), "only support 1, 2 and 4");
     return GRAPH_FAILED;
 }
 
@@ -79,7 +99,9 @@ graphStatus InferDtypeForNLLLossGrad(gert::InferDataTypeContext* context)
     OP_LOGI(context->GetNodeName(), "inferdtype is begin");
     auto x_dtype = context->GetInputDataType(IDX_ZERO);
     OP_CHECK_IF((x_dtype != ge::DT_FLOAT) && (x_dtype != ge::DT_FLOAT16) && (x_dtype != ge::DT_BF16),
-                OP_LOGE(context->GetNodeName(), "x_dtype only support float, float16 and bfloat16"),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    (context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLossGrad"), "x",
+                    ge::TypeUtils::DataTypeToSerialString(x_dtype).c_str(), "only support float, float16 and bfloat16"),
                 return GRAPH_FAILED);
 
     context->SetOutputDataType(IDX_ZERO, x_dtype);

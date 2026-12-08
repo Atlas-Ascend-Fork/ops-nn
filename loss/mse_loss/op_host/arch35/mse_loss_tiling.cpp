@@ -21,6 +21,7 @@
 #include "atvoss/broadcast/broadcast_tiling.h"
 #include "mse_loss_tiling_arch35.h"
 #include "mse_loss_tiling.h"
+#include "error_util.h"
 
 namespace optiling {
 ge::graphStatus TilingForMseLoss(gert::TilingContext* context)
@@ -29,15 +30,24 @@ ge::graphStatus TilingForMseLoss(gert::TilingContext* context)
     auto compileInfo = static_cast<const MseLossCompileInfo*>(context->GetCompileInfo());
 
     auto predictInputShape = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, predictInputShape);
+    OP_CHECK_IF(predictInputShape == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "predict is nullptr"),
+                return ge::GRAPH_FAILED);
     auto& oriShape = Ops::Base::EnsureNotScalar(predictInputShape->GetOriginShape());
 
     auto inputDesc = context->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputDesc);
+    OP_CHECK_IF(inputDesc == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "input is nullptr"),
+                return ge::GRAPH_FAILED);
     ge::DataType dataType = inputDesc->GetDataType();
     std::vector<gert::Shape> dimShapes = {oriShape};
 
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_IF(compileInfo == nullptr,
+                ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "MseLoss"),
+                                             "compileInfo is nullptr"),
+                return ge::GRAPH_FAILED);
     // 走新的模板tiling
 
     OP_LOGD("MseLossTiling", "Enter new MseLossTiling");
@@ -48,7 +58,7 @@ ge::graphStatus TilingForMseLoss(gert::TilingContext* context)
 ge::graphStatus TilingPrePareForMseLoss(gert::TilingParseContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE("TilingPrePareForMseLoss", "Tiling context is nullptr");
+        ReportTilingExecutionFailure("MseLoss", "tiling context is nullptr");
         return ge::GRAPH_FAILED;
     }
 
