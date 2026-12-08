@@ -28,6 +28,9 @@ struct CheckerCase {
     bool transB = false;
     bool hasOffset = true;
     int64_t quantScaleSize = 0;
+    int64_t m = 16;
+    int64_t k = 128;
+    int64_t n = 64;
     bool hasQuantOffset = false;
     std::vector<int64_t> offsetShapeOverride;
 };
@@ -43,9 +46,9 @@ gert::Shape MakeShape(const std::vector<int64_t>& dims)
 
 ge::graphStatus RunChecker(const CheckerCase& c)
 {
-    constexpr int64_t m = 16;
-    constexpr int64_t k = 128;
-    constexpr int64_t n = 64;
+    const int64_t m = c.m;
+    const int64_t k = c.k;
+    const int64_t n = c.n;
     const bool isInt4 = c.weightDtype == ge::DT_INT4;
     const int64_t groupSize = isInt4 ? 64 : 0;
     const auto weightOrigin = c.transB ? std::vector<int64_t>{n, k} : std::vector<int64_t>{k, n};
@@ -197,5 +200,34 @@ TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsSeparateQuantOffset)
     c.outputDtype = ge::DT_INT8;
     c.quantScaleSize = 1;
     c.hasQuantOffset = true;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
+}
+
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, AcceptsKNOver65535)
+{
+    CheckerCase c;
+    c.k = 65600;
+    c.n = 65600;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_SUCCESS);
+}
+
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsMDimOverInt32)
+{
+    CheckerCase c;
+    c.m = 2147483648LL;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
+}
+
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsKDimOverInt32)
+{
+    CheckerCase c;
+    c.k = 2147483648LL;
+    EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
+}
+
+TEST(WeightQuantBatchMatmulV2Checker4MmadS8S4Test, RejectsNDimOverInt32)
+{
+    CheckerCase c;
+    c.n = 2147483648LL;
     EXPECT_EQ(RunChecker(c), ge::GRAPH_FAILED);
 }

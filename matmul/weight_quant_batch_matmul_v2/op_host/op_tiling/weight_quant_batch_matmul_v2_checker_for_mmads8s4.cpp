@@ -365,6 +365,17 @@ bool WeightQuantBatchMatmulV2Checker4MmadS8S4::CheckInputShape(const gert::Stora
                         (std::to_string(inputParams_.kSize) + ", " + std::to_string(kBSize)).c_str(),
                         "the k dim of x and weight must be equal"),
                     return false);
+    OP_TILING_CHECK(
+        inputParams_.mSize > MAX_INT32,
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(inputParams_.opName, "x", std::to_string(inputParams_.mSize).c_str(),
+                                                  "the dim of m can not be greater than 2147483647"),
+        return false);
+    OP_TILING_CHECK(inputParams_.kSize > MAX_INT32 || inputParams_.nSize > MAX_INT32,
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        inputParams_.opName, "x, weight",
+                        (std::to_string(inputParams_.kSize) + ", " + std::to_string(inputParams_.nSize)).c_str(),
+                        "the dim of k and n can not be greater than 2147483647"),
+                    return false);
     return true;
 }
 

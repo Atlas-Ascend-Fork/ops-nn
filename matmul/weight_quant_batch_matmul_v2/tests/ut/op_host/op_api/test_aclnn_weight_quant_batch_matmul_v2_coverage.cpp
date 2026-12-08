@@ -1167,3 +1167,39 @@ TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, float_nz_c0_2_mx_nzapi_success)
     auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
     EXPECT_EQ(RunNz(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 32, y), ACLNN_SUCCESS);
 }
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, k_exceed_65535_success)
+{
+    auto* x = MakeTensor({16, 65600}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({65600, 32}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_SUCCESS);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, m_exceed_int32_invalid)
+{
+    auto* x = MakeTensor({2147483648LL, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({64, 32}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({2147483648LL, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, k_exceed_int32_invalid)
+{
+    auto* x = MakeTensor({16, 2147483648LL}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({2147483648LL, 32}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_weight_quant_batch_matmul_v2_cov_950, n_exceed_int32_invalid)
+{
+    auto* x = MakeTensor({16, 64}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* weight = MakeTensor({64, 2147483648LL}, ACL_INT8, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* scale = MakeTensor({1, 2147483648LL}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    auto* y = MakeTensor({16, 2147483648LL}, ACL_FLOAT16, ACL_FORMAT_ND, LAYOUT_CONTIGUOUS);
+    EXPECT_EQ(RunV2(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y), ACLNN_ERR_PARAM_INVALID);
+}

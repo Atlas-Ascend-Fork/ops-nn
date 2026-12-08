@@ -666,8 +666,15 @@ bool CheckShapeDims(WeightQuantBatchMatmulInfo* inputParams, NpuArch npuArch)
                         (std::to_string(inputParams->kSize) + ", " + std::to_string(inputParams->nSize)).c_str(),
                         "the dim of k and n can not be greater than 65535"),
                     return false);
-    uint64_t batchMax = inputParams->transA ? MAX_SHAPE_DIM : MAX_INT32;
-    OP_TILING_CHECK(npuArch != Ops::Base::DAV_3510 && (inputParams->mSize > batchMax),
+    OP_TILING_CHECK(
+        npuArch == Ops::Base::DAV_3510 && (inputParams->kSize > MAX_INT32 || inputParams->nSize > MAX_INT32),
+        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+            inputParams->opName, "x, weight",
+            (std::to_string(inputParams->kSize) + ", " + std::to_string(inputParams->nSize)).c_str(),
+            "the dim of k and n can not be greater than 2147483647 on DAV_3510"),
+        return false);
+    uint64_t batchMax = (inputParams->transA && npuArch != Ops::Base::DAV_3510) ? MAX_SHAPE_DIM : MAX_INT32;
+    OP_TILING_CHECK(inputParams->mSize > batchMax,
                     OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
                         inputParams->opName, "x", std::to_string(inputParams->mSize).c_str(),
                         ("the dim of m can not be greater than " + std::to_string(batchMax)).c_str()),
