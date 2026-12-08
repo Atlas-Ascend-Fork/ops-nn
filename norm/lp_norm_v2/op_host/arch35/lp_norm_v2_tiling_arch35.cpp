@@ -152,9 +152,8 @@ ge::graphStatus LpNormV2Tiling::HandlePInf(const ReduceOpCompileInfo* compileInf
     templateNum_ = p_ < 0 ? TEMPLATE_P_NINF : TEMPLATE_P_INF;
     if (!dypeXEqualY) {
         if (xDtype_ == ge::DT_FLOAT16) {
-            // fp16 inf/-inf场景不需要升精度
             OP_CHECK_IF(
-                (Tiling4ReduceOp<LpNormV2::LpNormV2PInfDag<half, half, float>::OpDag>(
+                (Tiling4ReduceOp<LpNormV2::LpNormV2PInfDag<half, float, float>::OpDag>(
                      tilingContext_, opInput, key_.reduceTiling, compileInfo, &reduceTiling) == ge::GRAPH_FAILED),
                 , return ge::GRAPH_FAILED);
         } else if (xDtype_ == ge::DT_BF16) {
@@ -164,8 +163,7 @@ ge::graphStatus LpNormV2Tiling::HandlePInf(const ReduceOpCompileInfo* compileInf
                 , return ge::GRAPH_FAILED);
         }
     } else if (xDtype_ == ge::DT_FLOAT16) {
-        // fp16 inf/-inf场景不需要升精度
-        OP_CHECK_IF((Tiling4ReduceOp<LpNormV2::LpNormV2PInfDag<half, half, half>::OpDag>(
+        OP_CHECK_IF((Tiling4ReduceOp<LpNormV2::LpNormV2PInfDag<half, float, half>::OpDag>(
                          tilingContext_, opInput, key_.reduceTiling, compileInfo, &reduceTiling) == ge::GRAPH_FAILED),
                     , return ge::GRAPH_FAILED);
     } else if (xDtype_ == ge::DT_BF16) {
