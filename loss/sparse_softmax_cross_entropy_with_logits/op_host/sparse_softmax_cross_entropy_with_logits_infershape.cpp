@@ -11,10 +11,12 @@
  * \file sparse_softmax_cross_entropy_with_logits_infershape.cpp
  * \brief
  */
+#include <string>
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
 #include "util/math_util.h"
+#include "error_util.h"
 
 using namespace ge;
 constexpr uint64_t INPUT_FEATURES_IDX = 0;
@@ -31,25 +33,42 @@ static graphStatus InferShape4SparseSoftmaxCrossEntropyWithLogits(gert::InferSha
 {
     OP_LOGD(context, "Begin to do InferShape4SparseSoftmaxCrossEntropyWithLogits.");
     const gert::Shape* featuresShape = context->GetInputShape(INPUT_FEATURES_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, featuresShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, featuresShape, "features");
     const gert::Shape* labelsShape = context->GetInputShape(INPUT_LABLES_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, labelsShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, labelsShape, "labels");
 
     gert::Shape* lossShape = context->GetOutputShape(OUTPUT_LOSS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, lossShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, lossShape, "loss");
     gert::Shape* backpropShape = context->GetOutputShape(OUTPUT_BACKPROP_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, backpropShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, backpropShape, "backprop");
 
-    OP_CHECK_IF(!Ops::Base::IsUnknownRank(*featuresShape) && featuresShape->GetDimNum() < DIM_NUM_2,
-                OP_LOGE(context, "Features must be at least 2D matrix [N, C]."), return ge::GRAPH_FAILED);
+    if (!Ops::Base::IsUnknownRank(*featuresShape) && featuresShape->GetDimNum() < DIM_NUM_2) {
+        std::string dimMsg = std::to_string(featuresShape->GetDimNum());
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "features", dimMsg.c_str(),
+                                                 "The shape dim of input features must be at least 2 [N, C]");
+        return ge::GRAPH_FAILED;
+    }
     if (!Ops::Base::IsUnknownRank(*featuresShape) && !Ops::Base::IsUnknownRank(*labelsShape)) {
-        OP_CHECK_IF(labelsShape->GetDimNum() != (featuresShape->GetDimNum() - 1),
-                    OP_LOGE(context, "Labels.dimNum must equal featuresShape.dimNum - 1."), return ge::GRAPH_FAILED);
+        if (labelsShape->GetDimNum() != (featuresShape->GetDimNum() - 1)) {
+            std::string dimNumMsg = std::to_string(labelsShape->GetDimNum()) + " and " +
+                                    std::to_string(featuresShape->GetDimNum());
+            OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                context->GetNodeName(), "labels and features", dimNumMsg.c_str(),
+                "The shape dim of input labels must be one less than that of input features");
+            return ge::GRAPH_FAILED;
+        }
 
         for (uint32_t i = 0; i < featuresShape->GetDimNum() - 1; i++) {
             if (featuresShape->GetDim(i) != UNKNOWN_DIM && labelsShape->GetDim(i) != UNKNOWN_DIM &&
                 featuresShape->GetDim(i) != labelsShape->GetDim(i)) {
-                OP_LOGE(context, "Labels.shape must equal features.shape except for last dim");
+                std::string shapeMsg = Ops::Base::ToString(*labelsShape) + " and " +
+                                       Ops::Base::ToString(*featuresShape);
+                std::string reasonMsg = "The shape of input labels must equal the shape of input features except "
+                                        "for the last dim, mismatch at dim " +
+                                        std::to_string(i) + ": " + std::to_string(labelsShape->GetDim(i)) + " vs " +
+                                        std::to_string(featuresShape->GetDim(i));
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "labels and features", shapeMsg.c_str(),
+                                                       reasonMsg.c_str());
                 return ge::GRAPH_FAILED;
             }
         }
