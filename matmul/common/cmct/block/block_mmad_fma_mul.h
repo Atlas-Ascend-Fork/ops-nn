@@ -87,6 +87,8 @@ public:
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x0);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x1);
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x2);
+        // bias行单缓冲跨tile复用: 0x3保护"上一tile BiasFillVfT(V)读完 -> 本tile CopyInBias(MTE2)覆盖"
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
         AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(0x0);
     }
 
@@ -95,6 +97,7 @@ public:
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x0);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x1);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x2);
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x3);
         AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(0x0);
     }
 
@@ -506,6 +509,8 @@ public:
         // 保证k循环内BiasFillVfT发射时bias行已就绪; 填充与首组CopyInA/B(MTE2)两管线并行,
         // V管程序序保证填充先于FmaMulKernel首组从CPing装载
         if (hasBias_) {
+            // 上一tile的BiasFillVfT(V)已把bias行装入寄存器后才能覆盖该UB行
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(0x3);
             CopyInBias(biasGlobal, ubLocal_[ubOffsetBias_]);
             AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(0x0);
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(0x0);
@@ -563,6 +568,9 @@ public:
                     if (loopK_ > 1U) {
                         AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
                     }
+                    if (hasBias_) {
+                        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
+                    }
                 }
             } else {
                 // CPing/CPong预填充(与transB同款移入此处): 单k组免Add免Out路径CopyOut直读CPing,
@@ -601,6 +609,9 @@ public:
                     // CPong不读无需清
                     if (loopK_ > 1U) {
                         AscendC::Duplicate<float>(ubLocal_[ubOffsetCPong], 0, static_cast<int32_t>(baseM_ * baseN_));
+                    }
+                    if (hasBias_) {
+                        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(0x3);
                     }
                 }
             }
