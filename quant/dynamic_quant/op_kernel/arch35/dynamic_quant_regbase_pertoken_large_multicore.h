@@ -61,9 +61,9 @@ private:
     __aicore__ inline void ProcessY();
     __aicore__ inline void ProcessScaleRow();
     __aicore__ inline void ProcessScaleCol();
-    __aicore__ inline void ProcessScaleRowLoop(uint32_t i, uint32_t j);
-    __aicore__ inline void ProcessYRow(uint32_t i, uint32_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr);
-    __aicore__ inline void CopyInByEle(int64_t offset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPadding);
+    __aicore__ inline void ProcessScaleRowLoop(int64_t i, int64_t j);
+    __aicore__ inline void ProcessYRow(int64_t i, int64_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr);
+    __aicore__ inline void CopyInByEle(int64_t offset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPadding);
     __aicore__ inline void CopyInScaleByEle(int64_t offset, uint32_t elementNum);
     __aicore__ inline void ComputeMaxRowScale(uint32_t elementNum);
     __aicore__ inline void ComputeMaxColScale(uint32_t elementNum, __ubuf__ float* maxAddr, __ubuf__ float* minAddr,
@@ -84,7 +84,7 @@ private:
                                       __ubuf__ yCopyDtype* outAddr, __ubuf__ float* scaleLocalAddr,
                                       __ubuf__ float* offsetLocalAddr, uint32_t elementNum);
     __aicore__ inline void ParseTilingData(const DynamicQuantTilingDataArch35& tilingData);
-    __aicore__ inline void CopyOutY(int64_t offset, uint32_t element);
+    __aicore__ inline void CopyOutY(int64_t offset, int64_t element);
     __aicore__ inline void CopyUB2Workspace(int64_t size);
 
 private:
@@ -113,27 +113,27 @@ private:
     GlobalTensor<float> workspaceTmp1;
     GlobalTensor<float> workspaceTmp2;
 
-    uint32_t blockIdx;
-    uint32_t tokenIdx;
-    uint32_t coreLocalIdx;
+    int64_t blockIdx;
+    int64_t tokenIdx;
+    int64_t coreLocalIdx;
     uint32_t coreNumPerToken;
     uint32_t sizeFloatLen;
     uint32_t outAlignLen;
-    uint32_t elePerHeadCore;
-    uint32_t elePerTailCore;
+    int64_t elePerHeadCore;
+    int64_t elePerTailCore;
     uint32_t eleCount;
     uint32_t headSlices;
     uint32_t innerLoopCnt;
     uint32_t innerLoopFull;
     uint32_t innerLoopRem;
-    uint32_t lenHead;
-    uint32_t lenTail;
-    uint32_t outLenHead;
-    uint32_t outLenTail;
+    int64_t lenHead;
+    int64_t lenTail;
+    int64_t outLenHead;
+    int64_t outLenTail;
     uint32_t loopCnt;
     uint32_t loopCntHead;
     uint32_t loopCntTail;
-    uint32_t totalTokenNum;
+    int64_t totalTokenNum;
     uint8_t rightPadding = 0;
 
     int64_t offsetBase = 0;
@@ -184,10 +184,9 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     eleCount = (coreLocalIdx < headSlices) ? elePerHeadCore : elePerTailCore;
 
     if (coreLocalIdx < headSlices) {
-        coreStartOffset = static_cast<int64_t>(coreLocalIdx) * static_cast<int64_t>(elePerHeadCore);
+        coreStartOffset = coreLocalIdx * elePerHeadCore;
     } else {
-        coreStartOffset = static_cast<int64_t>(headSlices) * static_cast<int64_t>(elePerHeadCore) +
-                          static_cast<int64_t>(coreLocalIdx - headSlices) * static_cast<int64_t>(elePerTailCore);
+        coreStartOffset = headSlices * elePerHeadCore + (coreLocalIdx - headSlices) * elePerTailCore;
     }
 
     innerLoopCnt = (eleCount + tilingData_.innerLoopEle - 1) / tilingData_.innerLoopEle;
@@ -230,18 +229,19 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
         smoothGm.SetGlobalBuffer((__gm__ T*)smooth_scales);
         pPipe->InitBuffer(smoothQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     }
+    const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(coreNumPerToken);
     if constexpr (isSymmetrical == false) {
         offsetGm.SetGlobalBuffer((__gm__ float*)offset);
         pPipe->InitBuffer(offsetQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MinOutQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
         pPipe->InitBuffer(MaxToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MaxFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
         pPipe->InitBuffer(MinToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(MinFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     } else {
         pPipe->InitBuffer(scaleToWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
-        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, TWO_FIVE_SIX);
+        pPipe->InitBuffer(scaleFromWorkSpaceQueue, DOUBLE_BUFFER_NUM, reduceUbBytes);
     }
     pPipe->InitBuffer(inQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(T));
     pPipe->InitBuffer(outQueue, DOUBLE_BUFFER_NUM, tilingData_.innerLoopEle * sizeof(yCopyDtype));
@@ -326,7 +326,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     ProcessYRow(0, 0, scaleOutLocalAddr, offsetLocalAddr);
 
     if (coreLocalIdx == 0) {
-        DataCopyParams copyParams{1, (uint16_t)(sizeof(float)), 0, 0};
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(sizeof(float)), 0, 0, 0};
         DataCopyPad(scaleGm[tokenIdx], scaleOutLocal, copyParams);
         if constexpr (isSymmetrical == false) {
             DataCopyPad(offsetGm[tokenIdx], offsetLocal, copyParams);
@@ -340,11 +340,11 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::ProcessScaleRowLoop(
-    uint32_t i, uint32_t j)
+    int64_t i, int64_t j)
 {
     offsetBase = i * THIRTY_TWO + j;
     srcOffset = tokenIdx * tilingData_.rowLen + coreStartOffset + offsetBase * tilingData_.innerLoopEle;
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < innerLoopFull; innerLoopIndex++) {
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < innerLoopFull; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         ComputeMaxRowScale(tilingData_.innerLoopEle);
         srcOffset += tilingData_.innerLoopEle;
@@ -415,7 +415,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
         scaleOutLocalAddr = (__ubuf__ float*)scaleOutLocal.GetPhyAddr();
     }
     scaleOffset = 0;
-    CopyInScaleByEle(static_cast<int64_t>(tokenIdx) * static_cast<int64_t>(coreNumPerToken), coreNumPerToken);
+    CopyInScaleByEle(tokenIdx * coreNumPerToken, coreNumPerToken);
     ComputeMaxColScale(coreNumPerToken, MaxOutLocalAddr, MinOutLocalAddr, scaleOutLocalAddr, offsetLocalAddr);
     if constexpr (isSymmetrical == false) {
         MaxOutQueue.FreeTensor(MaxOutLocal);
@@ -429,7 +429,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::CopyInByEle(
-    int64_t offset, uint32_t loopIndex, uint32_t elementNum, uint8_t rightPadding)
+    int64_t offset, int64_t loopIndex, uint32_t elementNum, uint8_t rightPadding)
 {
     DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(T)), 0, 0, 0};
     DataCopyPadExtParams<T> padParams{true, 0, rightPadding, 0};
@@ -439,7 +439,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     inQueue.EnQue(inLocal);
 
     if constexpr (hasSmooth == 1) {
-        int64_t smoothOffset = offset - static_cast<int64_t>(tokenIdx) * static_cast<int64_t>(tilingData_.rowLen);
+        int64_t smoothOffset = offset - tokenIdx * tilingData_.rowLen;
         LocalTensor<T> smoothLocal = smoothQueue.AllocTensor<T>();
         DataCopyPad(smoothLocal, smoothGm[smoothOffset], copyParams, padParams);
         smoothQueue.EnQue(smoothLocal);
@@ -450,21 +450,24 @@ template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::CopyInScaleByEle(
     int64_t offset, uint32_t elementNum)
 {
-    DataCopyParams copyParams{1, (uint16_t)(elementNum * sizeof(float)), 0, 0};
+    DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0};
     if constexpr (isSymmetrical == false) {
         LocalTensor<float> MaxFromWorkSpaceLocal = MaxFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         MaxFromWorkSpaceQueue.EnQue(MaxFromWorkSpaceLocal);
 
         LocalTensor<float> MinFromWorkSpaceLocal = MinFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         MinFromWorkSpaceQueue.EnQue(MinFromWorkSpaceLocal);
     } else {
         LocalTensor<float> scaleFromWorkSpaceLocal = scaleFromWorkSpaceQueue.AllocTensor<float>();
-        DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                    {false, 0, 0, 0});
+        DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset],
+                    DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                    DataCopyPadExtParams<float>{false, 0, 0, 0});
         scaleFromWorkSpaceQueue.EnQue(scaleFromWorkSpaceLocal);
     }
 }
@@ -475,21 +478,18 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
 {
     if constexpr (isSymmetrical == false) {
         auto tmp1 = MaxToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp1[static_cast<int64_t>(tokenIdx) * static_cast<int64_t>(coreNumPerToken) +
-                                  static_cast<int64_t>(coreLocalIdx)],
-                    tmp1, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp1[tokenIdx * coreNumPerToken + coreLocalIdx], tmp1,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         MaxToWorkSpaceQueue.FreeTensor(tmp1);
 
         auto tmp2 = MinToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp2[static_cast<int64_t>(tokenIdx) * static_cast<int64_t>(coreNumPerToken) +
-                                  static_cast<int64_t>(coreLocalIdx)],
-                    tmp2, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp2[tokenIdx * coreNumPerToken + coreLocalIdx], tmp2,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         MinToWorkSpaceQueue.FreeTensor(tmp2);
     } else {
         auto tmp = scaleToWorkSpaceQueue.DeQue<float>();
-        DataCopyPad(workspaceTmp1[static_cast<int64_t>(tokenIdx) * static_cast<int64_t>(coreNumPerToken) +
-                                  static_cast<int64_t>(coreLocalIdx)],
-                    tmp, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+        DataCopyPad(workspaceTmp1[tokenIdx * coreNumPerToken + coreLocalIdx], tmp,
+                    DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
         scaleToWorkSpaceQueue.FreeTensor(tmp);
     }
 }
@@ -582,7 +582,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     __ubuf__ T* inLocalAddr, __ubuf__ T* smoothLocalAddr, __ubuf__ float* scaleLocalAddr, __ubuf__ float* maxLocalAddr,
     __ubuf__ float* minLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
 
@@ -623,12 +623,15 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
                 AscendC::Reg::Mul(vreg3, vreg3, vreg4, preg0);
             }
             if constexpr (isSymmetrical == false) {
-                AscendC::Reg::Max(vreg9_1, vreg3, vreg9_1, preg0);
-                AscendC::Reg::Min(vreg9_2, vreg3, vreg9_2, preg0);
+                // Tail lanes outside preg0 must keep their previous accumulations; ZEROING would
+                // inject 0 into the final full-lane Reduce and corrupt max/min for all-negative
+                // or all-positive rows.
+                AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_1, vreg3, vreg9_1, preg0);
+                AscendC::Reg::Min<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_2, vreg3, vreg9_2, preg0);
             } else {
                 AscendC::Reg::Abs(vreg6_1, vreg3, preg0);
                 AscendC::Reg::Muls(vreg6_1, vreg6_1, float(1.0) / maxValue, preg0);
-                AscendC::Reg::Max(vreg9_1, vreg6_1, vreg9_1, preg0);
+                AscendC::Reg::Max<float, AscendC::Reg::MaskMergeMode::MERGING>(vreg9_1, vreg6_1, vreg9_1, preg0);
             }
         }
 
@@ -652,7 +655,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     __ubuf__ float* scaleLocalAddr, __ubuf__ float* scaleOutLocalAddr, __ubuf__ float* maxLocalAddr,
     __ubuf__ float* maxOutLocalAddr, __ubuf__ float* minLocalAddr, __ubuf__ float* minOutLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t maskNum;
@@ -734,7 +737,7 @@ template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::ComputeScaleSymVF(
     __ubuf__ float* maxLocalAddr, __ubuf__ float* minLocalAddr, __ubuf__ float* scaleLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t maskNum;
@@ -763,7 +766,7 @@ template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::ComputeOffsetSymVF(
     __ubuf__ float* maxLocalAddr, __ubuf__ float* scaleLocalAddr, __ubuf__ float* offsetLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
     uint32_t maskNum;
@@ -821,7 +824,7 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
     __ubuf__ T* inLocalAddr, __ubuf__ T* smoothLocalAddr, __ubuf__ yCopyDtype* outAddr, __ubuf__ float* scaleLocalAddr,
     __ubuf__ float* offsetLocalAddr, uint32_t elementNum)
 {
-    uint32_t dtypeSize = sizeof(float);
+    uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
     uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
     uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
 
@@ -894,13 +897,13 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::CopyOutY(int64_t offset,
-                                                                                                       uint32_t element)
+                                                                                                       int64_t element)
 {
     LocalTensor<yCopyDtype> outLocal = outQueue.DeQue<yCopyDtype>();
-    DataCopyExtParams copyExtParams{(uint16_t)1, (uint16_t)(element * sizeof(yCopyDtype)), 0, 0, 0};
+    DataCopyExtParams copyExtParams{1, static_cast<uint32_t>(element * sizeof(yCopyDtype)), 0, 0, 0};
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         copyExtParams.blockLen = copyExtParams.blockLen >> 1;
-        uint32_t offset2 = offset / 2;
+        int64_t offset2 = offset / 2;
         DataCopyPad(outGm[offset2], outLocal, copyExtParams);
     } else {
         DataCopyPad(outGm[offset], outLocal, copyExtParams);
@@ -910,12 +913,12 @@ __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, is
 
 template <typename T, typename yDtype, int64_t hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantPertenLargeMulticore<T, yDtype, hasSmooth, isSymmetrical>::ProcessYRow(
-    uint32_t i, uint32_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr)
+    int64_t i, int64_t j, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr)
 {
     offsetBase = i * THIRTY_TWO + j;
     srcOffset = tokenIdx * tilingData_.rowLen + coreStartOffset + offsetBase * tilingData_.innerLoopEle;
-    uint32_t loopIdx = 0;
-    for (uint32_t innerLoopIndex = 0; innerLoopIndex < innerLoopFull; innerLoopIndex++) {
+    int64_t loopIdx = 0;
+    for (int64_t innerLoopIndex = 0; innerLoopIndex < innerLoopFull; innerLoopIndex++) {
         CopyInByEle(srcOffset, innerLoopIndex, tilingData_.innerLoopEle, 0);
         ComputeY(tilingData_.innerLoopEle, scaleAddr, offsetAddr);
         CopyOutY(srcOffset, tilingData_.innerLoopEle);

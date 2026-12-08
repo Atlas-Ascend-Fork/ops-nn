@@ -41,7 +41,7 @@ constexpr uint32_t REG_LEN = 64;
 constexpr float POS_INFINITY = INFINITY;
 constexpr float NEG_INFINITY = -INFINITY;
 
-template <typename xDtype, typename yDtype, bool hasSmooth, uint32_t useBufferNum, bool isSymmetrical = true>
+template <typename xDtype, typename yDtype, bool hasSmooth, int64_t useBufferNum, bool isSymmetrical = true>
 class DynamicQuantRegbaseFullLoad : public DynamicQuantBase {
 private:
     // 如果输出的数据类型是INT4，用INT8处理，其余的输出类型不变
@@ -90,6 +90,7 @@ private:
         if (blockIdx < tilingData_.headCoreNum) {
             baseRow = blockIdx * rowPerHeadCore;
             // headCore处理的元素总数lenHead、outLenHead。如果输出是INT4，这边outLenHead数量是lenHead一半
+            // GM 元素偏移必须以 64 位计算，否则元素总数超过 2^32 时偏移会回绕
             inGm.SetGlobalBuffer((__gm__ xDtype*)x + blockIdx * lenHead, lenHead);
             outGm.SetGlobalBuffer((__gm__ yCopyDtype*)y + blockIdx * outLenHead, outLenHead);
             // scale每次偏移每个核处理的row数量的地址
@@ -100,12 +101,11 @@ private:
             // tailCoreGM申请
         } else {
             baseRow = tilingData_.headCoreNum * rowPerHeadCore + (blockIdx - tilingData_.headCoreNum) * rowPerTailCore;
-            inGm.SetGlobalBuffer(
-                (__gm__ xDtype*)x + tilingData_.headCoreNum * lenHead + (blockIdx - tilingData_.headCoreNum) * lenTail,
-                lenTail);
-            outGm.SetGlobalBuffer((__gm__ yCopyDtype*)y + tilingData_.headCoreNum * outLenHead +
-                                      (blockIdx - tilingData_.headCoreNum) * outLenTail,
-                                  outLenTail);
+            int64_t tailBlockIdx = blockIdx - tilingData_.headCoreNum;
+            int64_t headEleOffset = tilingData_.headCoreNum * lenHead;
+            int64_t headOutOffset = tilingData_.headCoreNum * outLenHead;
+            inGm.SetGlobalBuffer((__gm__ xDtype*)x + headEleOffset + tailBlockIdx * lenTail, lenTail);
+            outGm.SetGlobalBuffer((__gm__ yCopyDtype*)y + headOutOffset + tailBlockIdx * outLenTail, outLenTail);
             scaleGm.SetGlobalBuffer((__gm__ float*)scale + baseRow, rowPerTailCore);
             if constexpr (isSymmetrical == false) {
                 offsetGm.SetGlobalBuffer((__gm__ float*)offset + baseRow, rowPerTailCore);
@@ -138,7 +138,7 @@ private:
         DataCopyExtParams copyParams = {static_cast<uint16_t>(multiRow),
                                         static_cast<uint32_t>(tilingData_.rowLen * sizeof(xDtype)), 0, 0, 0};
         DataCopyPadExtParams<xDtype> padParams{true, 0, rightPadding, 0};
-        DataCopyPad(inLocal, inGm[loopNum * lenGMMultiRow], copyParams, padParams);
+        DataCopyPad(inLocal, inGm[static_cast<int64_t>(loopNum) * lenGMMultiRow], copyParams, padParams);
         inQueue.template EnQue(inLocal);
 
         if constexpr (hasSmooth) {
@@ -152,7 +152,7 @@ private:
 
     __aicore__ inline void Compute(int32_t multiRow)
     {
-        uint32_t index = 0;
+        int64_t index = 0;
         LocalTensor<float> scaleLocal = scaleQueue.template AllocTensor<float>();
         LocalTensor<yCopyDtype> yLocal = outQueue.template AllocTensor<yCopyDtype>();
         LocalTensor<xDtype> xLocal = inQueue.template DeQue<xDtype>();
@@ -197,7 +197,7 @@ private:
         if constexpr (isSymmetrical == false) {
             LocalTensor<float> offsetLocal = offsetQueue.template DeQue<float>();
             DataCopyExtParams offsetCopyParams{1, static_cast<uint32_t>(multiRow * sizeof(float)), 0, 0, 0};
-            DataCopyPad(offsetGm[loopCount * multiRowNum], offsetLocal, offsetCopyParams);
+            DataCopyPad(offsetGm[static_cast<int64_t>(loopCount) * multiRowNum], offsetLocal, offsetCopyParams);
             offsetQueue.FreeTensor(offsetLocal);
         }
 
@@ -205,14 +205,14 @@ private:
                                      static_cast<uint32_t>(tilingData_.rowLen * sizeof(yCopyDtype)), 0, 0, 0};
         if constexpr (IsSameType<yDtype, int4b_t>::value) {
             copyParams.blockLen = copyParams.blockLen >> 1;
-            uint32_t index = (loopCount * lenGMMultiRow) / 2;
+            int64_t index = (static_cast<int64_t>(loopCount) * lenGMMultiRow) / 2;
             DataCopyPad(outGm[index], yLocal, copyParams);
         } else {
-            DataCopyPad(outGm[loopCount * lenGMMultiRow], yLocal, copyParams);
+            DataCopyPad(outGm[static_cast<int64_t>(loopCount) * lenGMMultiRow], yLocal, copyParams);
         }
 
         DataCopyExtParams scaleCopyParams{1, static_cast<uint32_t>(multiRow * sizeof(float)), 0, 0, 0};
-        DataCopyPad(scaleGm[loopCount * multiRowNum], scaleLocal, scaleCopyParams);
+        DataCopyPad(scaleGm[static_cast<int64_t>(loopCount) * multiRowNum], scaleLocal, scaleCopyParams);
 
         outQueue.FreeTensor(yLocal);
         scaleQueue.FreeTensor(scaleLocal);
@@ -249,7 +249,7 @@ private:
         AscendC::Reg::MaskReg pregHalf = AscendC::Reg::CreateMask<float, AscendC::Reg::MaskPattern::H>();
 
         uint32_t sreg1 = sizeHalfLen;
-        uint16_t vfLoop = (sizeHalfLen + VL - 1) / VL;
+        uint16_t vfLoop = static_cast<uint16_t>((sizeHalfLen + VL - 1) / VL);
         for (uint16_t j = 0; j < vfLoop; j++) {
             auto addr = yAddr + indexRow * outAlignLen + j * VL;
             preg2 = AscendC::Reg::UpdateMask<float>(sreg1);
@@ -316,7 +316,7 @@ private:
         AscendC::Reg::UnalignRegForStore ureg1;
 
         uint32_t rowCount = sizeHalfLen;
-        uint16_t vfLoop = (rowCount + VL - 1) / VL;
+        uint16_t vfLoop = static_cast<uint16_t>((rowCount + VL - 1) / VL);
         uint32_t sreg0 = rowCount;
         uint32_t sregTail = tailNum;
         AscendC::Reg::Duplicate(vregMaxX, NEG_INFINITY, preg1);
@@ -428,12 +428,12 @@ private:
     GlobalTensor<float> offsetGm;
     GlobalTensor<yCopyDtype> outGm;
 
-    int32_t baseRow = 0;
+    int64_t baseRow = 0;
     float maxValue = 0.0;
     float offsetValue = 0.0;
     float offsetDivValue = 0.0;
     uint32_t tailNum = 0;
-    uint16_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
+    uint32_t VL = AscendC::VECTOR_REG_WIDTH / sizeof(float);
 
     static constexpr AscendC::Reg::DivSpecificMode mode = {AscendC::Reg::MaskMergeMode::ZEROING, true};
     constexpr static AscendC::Reg::CastTrait castTraitB16ToB32 = {

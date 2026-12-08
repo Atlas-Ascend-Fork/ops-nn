@@ -39,7 +39,8 @@ __global__ __aicore__ void dynamic_quant(GM_ADDR x, GM_ADDR smooth_scales, GM_AD
 #if (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
     int64_t oriOverflowMode = AscendC::GetCtrlSpr<FLOAT_OVERFLOW_MODE_CTRL, FLOAT_OVERFLOW_MODE_CTRL>();
 #endif
-    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIV_ONLY);
+    // The multi-core per-token template uses hardware SyncAll.
+    KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIV_1_0);
     TPipe pipe;
     REGISTER_TILING_DEFAULT(DynamicQuantTilingDataArch35);
     GET_TILING_DATA_WITH_STRUCT(DynamicQuantTilingDataArch35, tilingData, tiling);
@@ -66,8 +67,9 @@ __global__ __aicore__ void dynamic_quant(GM_ADDR x, GM_ADDR smooth_scales, GM_AD
         op.Init(x, smooth_scales, group_index, y, scale, nullptr, workSpace, tilingData);
         op.Process();
     } else if constexpr (quantMode == TPL_PERTEN_LARGE_MULTICORE) {
+        GM_ADDR usrWorkspace = GetUserWorkspace(workSpace);
         DynamicQuantPertenLargeMulticore<DTYPE_X, DTYPE_Y, static_cast<int64_t>(hasSmooth), true> op(&pipe);
-        op.Init(x, smooth_scales, y, scale, nullptr, workSpace, tilingData);
+        op.Init(x, smooth_scales, y, scale, nullptr, usrWorkspace, tilingData);
         op.Process();
     } else if constexpr (quantMode == TPL_EMPTY_TENSOR) {
         return;

@@ -86,18 +86,18 @@ private:
     int64_t rowTailCoreNum_ = 0;
     int64_t colTailCoreNum_ = 0;
 
-    int32_t rowCoreIdx_ = 0;
-    int32_t colCoreIdx_ = 0;
+    int64_t rowCoreIdx_ = 0;
+    int64_t colCoreIdx_ = 0;
 
     bool isRowTailCore_ = false;
     bool isColTailCore_ = false;
 
-    int32_t rowCoreTileNum_ = 0;
-    int32_t colCoreTileNum_ = 0;
-    int32_t rowUbLoop_ = 0;
-    int32_t colUbLoop_ = 0;
-    int32_t coreRowNum_ = 0;
-    int32_t coreColNum_ = 0;
+    int64_t rowCoreTileNum_ = 0;
+    int64_t colCoreTileNum_ = 0;
+    int64_t rowUbLoop_ = 0;
+    int64_t colUbLoop_ = 0;
+    int64_t coreRowNum_ = 0;
+    int64_t coreColNum_ = 0;
 
     // 所在block
     int64_t preRowBlockNum_ = 0;
@@ -308,7 +308,7 @@ __aicore__ inline void DynamicBlockQuantSmallBlockSize<T, U, RMode>::CopyIn(int3
             int32_t colBlockSize = colIdx == blockCol - 1 ? blockColNum - colIdx * blockSizeCol_ : blockSizeCol_;
             DataCopyExtParams copyParams = {static_cast<uint16_t>(rowBlockSize),
                                             static_cast<uint32_t>(colBlockSize * sizeof(T)),
-                                            static_cast<uint32_t>((colNum_ - colBlockSize) * sizeof(T)), 0, 0};
+                                            static_cast<int64_t>((colNum_ - colBlockSize) * sizeof(T)), 0, 0};
             DataCopyPadExtParams<T> padParams{false, 0, 0, 0};
             DataCopyPad<T, PaddingMode::Compact>(inLocal[ubOffset], xGm_[gmOffset], copyParams, padParams);
             int64_t blockTotalNum = rowBlockSize * colBlockSize;
@@ -550,7 +550,7 @@ __aicore__ inline void DynamicBlockQuantSmallBlockSize<T, U, RMode>::CopyOut(int
 
             DataCopyExtParams outCopyParams = {static_cast<uint16_t>(rowBlockSize),
                                                static_cast<uint32_t>(colBlockSize * sizeof(U)), 0,
-                                               static_cast<uint32_t>((colNum_ - colBlockSize) * sizeof(U)), 0};
+                                               static_cast<int64_t>((colNum_ - colBlockSize) * sizeof(U)), 0};
             DataCopyExtParams scaleCopyParams = {1, static_cast<uint32_t>(1 * sizeof(float)), 0, 0, 0};
 
             DataCopyPad<U, PaddingMode::Compact>(yGm_[outGmOffset], outLocal[outUbOffset], outCopyParams);

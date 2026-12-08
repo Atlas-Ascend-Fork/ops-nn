@@ -37,7 +37,7 @@ constexpr uint32_t SIXTY_FOUR = 64;
 constexpr uint32_t EIGHT = 8;
 constexpr uint32_t ONE = 1;
 
-template <typename xDtype, typename yDtype, bool hasSmooth, uint32_t useBufferNum, bool isSymmertrical>
+template <typename xDtype, typename yDtype, bool hasSmooth, int64_t useBufferNum, bool isSymmertrical>
 class DynamicQuantRegbaseFullLoadPertensor : public DynamicQuantNDOpt::DynamicQuantBase {
 private:
     using yCopyDtype = std::conditional_t<IsSameType<yDtype, int4b_t>::value, uint8_t, yDtype>;
@@ -168,7 +168,7 @@ public:
             ProcessYRow(remainRow, loopCnt, scaleOutLocalAddr, offsetLocalAddr);
         }
         if (blockIdx == 0) {
-            DataCopyParams copyParams{1, (uint16_t)(sizeof(float)), 0, 0};
+            DataCopyExtParams copyParams{1, static_cast<uint32_t>(sizeof(float)), 0, 0, 0};
             DataCopyPad(scaleGm[0], scaleOutLocal, copyParams);
             if constexpr (isSymmertrical == false) {
                 DataCopyPad(offsetGm[0], offsetLocal, copyParams);
@@ -221,18 +221,19 @@ private:
         } else {
             workspaceTmp1.SetGlobalBuffer(reinterpret_cast<__gm__ float*>(workSpace), tilingData_.coreNum);
         }
+        const uint32_t reduceUbBytes = DynamicQuantNDOpt::GetReduceWorkspaceUbBytes(tilingData_.coreNum);
         if constexpr (isSymmertrical == false) {
             offsetGm.SetGlobalBuffer((__gm__ float*)offset);
             pPipe->InitBuffer(offsetQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MinOutQueue, useBufferNum, TWO_FIVE_SIX);
             pPipe->InitBuffer(MaxToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MaxFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
             pPipe->InitBuffer(MinToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(MinFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         } else {
             pPipe->InitBuffer(scaleToWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
-            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, TWO_FIVE_SIX);
+            pPipe->InitBuffer(scaleFromWorkSpaceQueue, useBufferNum, reduceUbBytes);
         }
         pPipe->InitBuffer(inQueue, useBufferNum, lenMultiRow * sizeof(xDtype));
         pPipe->InitBuffer(outQueue, useBufferNum, outLen * sizeof(yCopyDtype));
@@ -245,7 +246,7 @@ private:
         DataCopyExtParams copyParams = {static_cast<uint16_t>(multiRow),
                                         static_cast<uint32_t>(tilingData_.rowLen * sizeof(xDtype)), 0, 0, 0};
         DataCopyPadExtParams<xDtype> padParams{true, 0, rightPadding, 0};
-        DataCopyPad(inLocal, inGm[loopNum * lenGMMultiRow], copyParams, padParams);
+        DataCopyPad(inLocal, inGm[static_cast<int64_t>(loopNum) * lenGMMultiRow], copyParams, padParams);
         inQueue.template EnQue(inLocal);
 
         if constexpr (hasSmooth) {
@@ -259,21 +260,24 @@ private:
 
     __aicore__ inline void CopyInScaleByEle(int64_t offset, uint32_t elementNum)
     {
-        DataCopyParams copyParams{1, (uint16_t)(elementNum * sizeof(float)), 0, 0};
+        DataCopyExtParams copyParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0};
         if constexpr (isSymmertrical == false) {
             LocalTensor<float> MaxFromWorkSpaceLocal = MaxFromWorkSpaceQueue.template AllocTensor<float>();
-            DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                        {false, 0, 0, 0});
+            DataCopyPad(MaxFromWorkSpaceLocal, workspaceTmp1[offset],
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             MaxFromWorkSpaceQueue.template EnQue(MaxFromWorkSpaceLocal);
 
             LocalTensor<float> MinFromWorkSpaceLocal = MinFromWorkSpaceQueue.template AllocTensor<float>();
-            DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset], {1, (uint16_t)(elementNum * sizeof(float)), 0, 0},
-                        {false, 0, 0, 0});
+            DataCopyPad(MinFromWorkSpaceLocal, workspaceTmp2[offset],
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             MinFromWorkSpaceQueue.template EnQue(MinFromWorkSpaceLocal);
         } else {
             LocalTensor<float> scaleFromWorkSpaceLocal = scaleFromWorkSpaceQueue.template AllocTensor<float>();
             DataCopyPad(scaleFromWorkSpaceLocal, workspaceTmp1[offset],
-                        {1, (uint16_t)(elementNum * sizeof(float)), 0, 0}, {false, 0, 0, 0});
+                        DataCopyExtParams{1, static_cast<uint32_t>(elementNum * sizeof(float)), 0, 0, 0},
+                        DataCopyPadExtParams<float>{false, 0, 0, 0});
             scaleFromWorkSpaceQueue.template EnQue(scaleFromWorkSpaceLocal);
         }
     }
@@ -281,25 +285,28 @@ private:
     {
         if constexpr (isSymmertrical == false) {
             auto tmp1 = MaxToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp1[blockIdx], tmp1, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp1[blockIdx], tmp1,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             MaxToWorkSpaceQueue.FreeTensor(tmp1);
 
             auto tmp2 = MinToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp2[blockIdx], tmp2, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp2[blockIdx], tmp2,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             MinToWorkSpaceQueue.FreeTensor(tmp2);
         } else {
             auto tmp = scaleToWorkSpaceQueue.template DeQue<float>();
-            DataCopyPad(workspaceTmp1[blockIdx], tmp, {1, (uint16_t)(size * sizeof(float)), 0, 0});
+            DataCopyPad(workspaceTmp1[blockIdx], tmp,
+                        DataCopyExtParams{1, static_cast<uint32_t>(size * sizeof(float)), 0, 0, 0});
             scaleToWorkSpaceQueue.FreeTensor(tmp);
         }
     }
 
     __aicore__ inline void ComputeMaxRowScaleVF(__ubuf__ xDtype* inLocalAddr, __ubuf__ xDtype* smoothLocalAddr,
                                                 __ubuf__ float* scaleLocalAddr, __ubuf__ float* maxLocalAddr,
-                                                __ubuf__ float* minLocalAddr, uint32_t multiRow)
+                                                __ubuf__ float* minLocalAddr, int32_t multiRow)
     {
-        uint32_t dtypeSize = sizeof(float);
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
+        uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint32_t rowCount = sizeHalfLen;
         uint16_t vfLoop = (tilingData_.rowLen + VL - 1) / VL;
 
@@ -411,7 +418,7 @@ private:
                                                 __ubuf__ float* minLocalAddr, __ubuf__ float* minOutLocalAddr,
                                                 uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -491,7 +498,7 @@ private:
     __aicore__ inline void ComputeScaleSymVF(__ubuf__ float* maxLocalAddr, __ubuf__ float* minLocalAddr,
                                              __ubuf__ float* scaleLocalAddr, uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -520,7 +527,7 @@ private:
     __aicore__ inline void ComputeOffsetSymVF(__ubuf__ float* maxLocalAddr, __ubuf__ float* scaleLocalAddr,
                                               __ubuf__ float* offsetLocalAddr, uint32_t elementNum)
     {
-        uint32_t dtypeSize = sizeof(float);
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
         uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint16_t vfLoopNum = (elementNum + VL - 1) / VL;
         uint32_t maskNum;
@@ -630,7 +637,7 @@ private:
 
     __aicore__ inline void ComputeY(int32_t multiRow, __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr)
     {
-        uint32_t index = 0;
+        int64_t index = 0;
         LocalTensor<yCopyDtype> yLocal = outQueue.template AllocTensor<yCopyDtype>();
         LocalTensor<xDtype> xLocal = inQueue.template DeQue<xDtype>();
         LocalTensor<xDtype> smoothLocal;
@@ -661,10 +668,10 @@ private:
                                      static_cast<uint32_t>(tilingData_.rowLen * sizeof(yCopyDtype)), 0, 0, 0};
         if constexpr (IsSameType<yDtype, int4b_t>::value) {
             copyParams.blockLen = copyParams.blockLen >> 1;
-            uint32_t index = (loopCount * lenGMMultiRow) / 2;
+            int64_t index = (static_cast<int64_t>(loopCount) * lenGMMultiRow) / 2;
             DataCopyPad(outGm[index], yLocal, copyParams);
         } else {
-            DataCopyPad(outGm[loopCount * lenGMMultiRow], yLocal, copyParams);
+            DataCopyPad(outGm[static_cast<int64_t>(loopCount) * lenGMMultiRow], yLocal, copyParams);
         }
         outQueue.FreeTensor(yLocal);
     }
@@ -672,10 +679,10 @@ private:
     __aicore__ inline void ComputeYVF(__ubuf__ xDtype* xAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ yCopyDtype* yAddr,
                                       __ubuf__ float* scaleAddr, __ubuf__ float* offsetAddr, int32_t multiRow)
     {
-        uint32_t dtypeSize = sizeof(float);
-        uint16_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
+        uint32_t dtypeSize = static_cast<uint16_t>(sizeof(float));
+        uint32_t VL = AscendC::VECTOR_REG_WIDTH / dtypeSize;
         uint32_t rowCount = sizeHalfLen;
-        uint16_t vfLoop = (rowCount + VL - 1) / VL;
+        uint16_t vfLoop = static_cast<uint16_t>((rowCount + VL - 1) / VL);
 
         __VEC_SCOPE__
         {

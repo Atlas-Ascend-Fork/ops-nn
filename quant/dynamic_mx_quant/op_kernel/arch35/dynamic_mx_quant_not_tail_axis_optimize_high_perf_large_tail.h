@@ -219,7 +219,7 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype
                            dataLen;
     DataCopyExtParams copyInParams = {static_cast<uint16_t>(blockCount),
                                       static_cast<uint32_t>(dataLen * sizeof(xDtype)),
-                                      static_cast<uint32_t>((postAxisSize_ - dataLen) * sizeof(xDtype)),
+                                      static_cast<int64_t>((postAxisSize_ - dataLen) * sizeof(xDtype)),
                                       static_cast<uint32_t>(0), static_cast<uint32_t>(0)};
     DataCopyPadExtParams<xDtype> padParams{true, 0, static_cast<uint8_t>(rightPadding), 0};
 
@@ -304,7 +304,7 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype
     uint16_t outBurst = 0;
     uint32_t outBlockLen = 0;
     uint32_t srcStride = 0;
-    uint32_t dstStride = 0;
+    int64_t dstStride = 0;
     int64_t YOffset = yOffset;
     uint32_t scaleSrcStride = DIGIT_TWO * ops::CeilDiv(dataLen, static_cast<int64_t>(32)) -
                               ops::CeilDiv(DIGIT_TWO * dataLen, static_cast<int64_t>(32));
@@ -323,13 +323,12 @@ __aicore__ inline void DynamicMxQuantNotTailAxisOptimizeLargeTail<xDtype, yDtype
         YOffset = yOffset;
     }
     DataCopyExtParams yCopyOutParams = {static_cast<uint16_t>(outBurst), static_cast<uint32_t>(outBlockLen),
-                                        static_cast<uint32_t>(srcStride), static_cast<uint32_t>(dstStride),
-                                        static_cast<uint32_t>(0)};
+                                        static_cast<uint32_t>(srcStride), dstStride, static_cast<uint32_t>(0)};
 
     DataCopyExtParams scaleCopyOutParams = {
         static_cast<uint16_t>(ops::CeilDiv(blockCount, DIGIT_TWO * blockSize_)),
         static_cast<uint32_t>(dataLen * DIGIT_TWO * sizeof(uint8_t)), static_cast<uint32_t>(scaleSrcStride),
-        static_cast<uint32_t>(DIGIT_TWO * (postAxisSize_ - dataLen) * sizeof(uint8_t)), static_cast<uint32_t>(0)};
+        static_cast<int64_t>(DIGIT_TWO * (postAxisSize_ - dataLen) * sizeof(uint8_t)), static_cast<uint32_t>(0)};
 
     LocalTensor<uint8_t> yLocal = outQueue.template DeQue<uint8_t>();
     DataCopyPad(yGm_[YOffset], yLocal, yCopyOutParams);

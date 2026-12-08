@@ -17,6 +17,7 @@
 #include "log/log.h"
 #include "util/math_util.h"
 #include "platform/platform_infos_def.h"
+#include "op_common/op_host/util/platform_util.h"
 #include "error_util.h"
 #include "quant/dynamic_quant/op_kernel/arch35/dynamic_quant_struct.h"
 #include "quant/dynamic_quant/op_kernel/arch35/dynamic_quant_arch35_tilingdata.h"
@@ -93,6 +94,16 @@ constexpr uint32_t MAIN_QUEUE_FACTOR = 4;
 constexpr uint32_t EVEN_ALIGN_MASK = 1;
 // batch mode 调度模式
 constexpr uint32_t BATCH_SCHEDULE_MODE = 1;
+constexpr int64_t REDUCE_SCALAR_QUEUE_BYTES = 256;
+
+static int64_t GetReduceUbBytes(int64_t elements, int64_t vectorBytes, bool isSymmetrical)
+{
+    const int64_t inputBytes = elements * static_cast<int64_t>(sizeof(float));
+    const int64_t alignedBytes = (inputBytes + vectorBytes - 1) / vectorBytes * vectorBytes;
+    // Per buffer: scale output and partial write, or six scalar queues for max/min and offset.
+    return isSymmetrical ? 2 * REDUCE_SCALAR_QUEUE_BYTES + alignedBytes :
+                           6 * REDUCE_SCALAR_QUEUE_BYTES + 2 * alignedBytes;
+}
 
 constexpr float HIFLOAT8_MAX_VALUE = 32768.0;
 constexpr float FLT_EPSILON = 1e-6f;
@@ -111,15 +122,15 @@ void DynamicQuantRegbaseTiling::SetTilingKey(gert::TilingContext* context) const
     context->SetTilingKey(tilingKey);
 }
 ge::graphStatus DynamicQuantRegbaseTiling::CheckOpDim(const gert::StorageShape* shape1,
-                                                      const gert::StorageShape* shape2, uint32_t shape1Dim,
-                                                      uint32_t shape2Dim) const
+                                                      const gert::StorageShape* shape2, int64_t shape1Dim,
+                                                      int64_t shape2Dim) const
 {
     // 检查两个Tensor的shape是否一样
     if (shape1Dim != shape2Dim) {
         return ge::GRAPH_FAILED;
     }
 
-    for (uint32_t i = 0; i < shape1Dim; i++) {
+    for (int64_t i = 0; i < shape1Dim; i++) {
         if (shape1->GetStorageShape().GetDim(i) != shape2->GetStorageShape().GetDim(i)) {
             return ge::GRAPH_FAILED;
         }
@@ -143,6 +154,10 @@ ge::graphStatus DynamicQuantRegbaseTiling::CheckOpInputShape(const gert::TilingC
     }
     int64_t xDimLast = xShape->GetStorageShape().GetDim(xDimNum - 1);
     int64_t xDimSecendToLast = xShape->GetStorageShape().GetDim(xDimNum - PER_CHANNEL_EXCLUDE_DIM);
+    OP_CHECK_IF((!isEmptyTensor && xDimLast > static_cast<int64_t>(UINT32_MAX)),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "x", std::to_string(xDimLast),
+                                                      "The last dim of x must be less than or equal to UINT32_MAX"),
+                return ge::GRAPH_FAILED);
 
     if (yDtype == ge::DT_INT4) {
         OP_CHECK_IF((xDimLast % EVEN_FACTOR),
@@ -172,14 +187,14 @@ ge::graphStatus DynamicQuantRegbaseTiling::CheckOpInputShape(const gert::TilingC
 
         size_t smoothDimNum = smoothShape->GetStorageShape().GetDimNum();
         // 针对moe场景下的校验
-        if (groupNum >= 1UL) {
+        if (groupNum >= 1) {
             OP_CHECK_IF((smoothDimNum != MOE_SMOOTH_NUM),
                         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                             context->GetNodeName(), "smooth_scales", std::to_string(smoothDimNum),
                             "When groupNum is more than 0, the shape dim of smooth_scales must be equal to 2"),
                         return ge::GRAPH_FAILED);
             int64_t smoothDimFirst = smoothShape->GetStorageShape().GetDim(0);
-            if (groupNum != static_cast<size_t>(smoothDimFirst)) {
+            if (groupNum != smoothDimFirst) {
                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                     context->GetNodeName(), "smooth_scales, group_index",
                     std::to_string(smoothDimFirst) + ", " + std::to_string(groupNum),
@@ -486,9 +501,9 @@ void DynamicQuantRegbaseTiling::PrintTilingData(gert::TilingContext* context) co
 {
     DynamicQuantTilingDataArch35* tilingDataPtr = context->GetTilingData<DynamicQuantTilingDataArch35>();
     OP_LOGD(context,
-            "tilingData is coreNum:%u, rowLen:%u, headCoreNum:%u, rowPerHeadCore:%u, "
-            "rowPerTailCore:%u, multiRowNumHeadCore:%u, multiRowNumTailCore:%u, "
-            "innerLoopEle:%u, innerLoopTimes:%u, innerLoopTail:%u, groupNum:%u, hasSmooth:%u, dstTypeMax:%f",
+            "tilingData is coreNum:%ld, rowLen:%ld, headCoreNum:%ld, rowPerHeadCore:%ld, "
+            "rowPerTailCore:%ld, multiRowNumHeadCore:%ld, multiRowNumTailCore:%ld, "
+            "innerLoopEle:%ld, innerLoopTimes:%ld, innerLoopTail:%ld, groupNum:%ld, hasSmooth:%ld, dstTypeMax:%f",
             tilingDataPtr->coreNum, tilingDataPtr->rowLen, tilingDataPtr->headCoreNum, tilingDataPtr->rowPerHeadCore,
             tilingDataPtr->rowPerTailCore, tilingDataPtr->multiRowNumHeadCore, tilingDataPtr->multiRowNumTailCore,
             tilingDataPtr->innerLoopEle, tilingDataPtr->innerLoopTimes, tilingDataPtr->innerLoopTail,
@@ -511,7 +526,7 @@ void DynamicQuantRegbaseTiling::SetTilingData(gert::TilingContext* context) cons
     tilingDataPtr->innerLoopTimes = innerLoopTimes;
     tilingDataPtr->innerLoopTail = innerLoopTail;
     tilingDataPtr->groupNum = groupNum;
-    tilingDataPtr->hasSmooth = hasSmooth ? 1 : 0;
+    tilingDataPtr->hasSmooth = hasSmooth ? 1L : 0L;
     tilingDataPtr->dstTypeMax = dstTypeMax;
 }
 
@@ -539,90 +554,108 @@ void DynamicQuantRegbaseTiling::CalculateCoreNum(const gert::TilingContext* cont
     rowLen = xShape->GetStorageShape().GetDim(xShape->GetStorageShape().GetDimNum() - 1);
     // 获取输入x的维度x-1
     size_t dimNum = xShape->GetStorageShape().GetDimNum() - 1;
-    uint64_t tempHeadCoreNum = 1;
-    for (size_t i = 0; i < dimNum; i++) {
+    int64_t tempHeadCoreNum = 1;
+    for (int64_t i = 0; i < static_cast<int64_t>(dimNum); i++) {
         tempHeadCoreNum *= xShape->GetStorageShape().GetDim(i);
     }
     // 设置rowNum为x除了最后一维以外所有维度的乘积
     rowNum = tempHeadCoreNum;
     headCoreNum = rowNum % vectorCoreNum;
-    rowPerHeadCore = (rowNum + vectorCoreNum - 1U) / vectorCoreNum;
+    rowPerHeadCore = (rowNum + vectorCoreNum - 1) / vectorCoreNum;
     rowPerTailCore = rowNum / vectorCoreNum;
-    coreNum = std::max(std::min(vectorCoreNum, rowNum), ONE);
+    coreNum = std::max<int64_t>(std::min<int64_t>(vectorCoreNum, rowNum), ONE);
 }
 
 // 设置useDb，打开DB的情况
 // 设置quantMode_
 // 对于大shape设置innerLoopEle、innerLoopTimes、innerLoopTail、multiRowNumHeadCore、multiRowNumTailCore
 // 对于全载场景，设置multiRowNumHeadCore、multiRowNumTailCore，每次UB搬运处理的row数量
-void DynamicQuantRegbaseTiling::CalculateTilingData()
+ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingData(gert::TilingContext* context)
 {
     // 每个row的元素数量对齐16
-    uint32_t alignedRowLen = AlignUp<ROW_ALIGN_SIZE>(rowLen);
-    uint64_t maxUseUbSize = ubSize - RESERVED_LENGTH;
-    uint32_t smoothBuffer = (hasSmooth ? 1UL : 0UL);
-    uint32_t offsetBuffer = 1UL;
+    int64_t alignedRowLen = AlignUp<ROW_ALIGN_SIZE>(rowLen);
+    int64_t maxUseUbSize = ubSize - RESERVED_LENGTH;
+    int64_t smoothBuffer = (hasSmooth ? 1UL : 0UL);
+    int64_t offsetBuffer = 1UL;
     // pertoken：非 pertensor、非 MOE，perchannel 在上层已分流到 CalculateTilingDataForPerChannel
     // 必须在 quantMode_ 被改写前取值
     const bool isPerToken = (quantMode_ == TPL_COMMON_FULL_LOAD && groupNum == 0);
+    const bool isPerTensor = (quantMode_ == TPL_PER_TENSOR_FULL_LOAD);
 
-    uint64_t calcSize = static_cast<uint64_t>(alignedRowLen) *
-                        (smoothBuffer * SMOOTH_BYTES_SIZE + REQUIRED_BYTES_SIZE + offsetBuffer * OFFSET_BYTES_SIZE);
+    int64_t calcSize = alignedRowLen *
+                       (smoothBuffer * SMOOTH_BYTES_SIZE + REQUIRED_BYTES_SIZE + offsetBuffer * OFFSET_BYTES_SIZE);
     // 如果开double buffer的话，buffer一次处理的数量会有变化
-    uint64_t calcDbSize = static_cast<uint64_t>(alignedRowLen) *
-                          (smoothBuffer * DB_SMOOTH_BYTES_SIZE + DB_REQUIRED_BYTES_SIZE +
-                           offsetBuffer * DB_OFFSET_BYTES_SIZE);
+    int64_t calcDbSize = alignedRowLen * (smoothBuffer * DB_SMOOTH_BYTES_SIZE + DB_REQUIRED_BYTES_SIZE +
+                                          offsetBuffer * DB_OFFSET_BYTES_SIZE);
+    const bool usePertenMulticore = isPerToken && rowNum <= vectorCoreNum / DOUBLE &&
+                                    calcSize >= FOURBLE * maxUseUbSize;
+    int64_t vectorBytes = 0;
+    if (isPerTensor || usePertenMulticore) {
+        vectorBytes = Ops::Base::GetVRegSize(context);
+        OP_CHECK_IF(vectorBytes < static_cast<int64_t>(sizeof(float)),
+                    OP_LOGE(context, "Invalid vector register size: %ld.", vectorBytes), return ge::GRAPH_FAILED);
+    }
+    const int64_t reduceUbBytes = isPerTensor ? GetReduceUbBytes(coreNum, vectorBytes, isSymmetrical_) : 0;
+    // The MoE full-load template also holds the group indices in UB.
+    const int64_t groupUbBytes = isPerTensor ?
+                                     AlignUp<OUTPUT_ROW_ALIGN_SIZE>(groupNum * static_cast<int64_t>(sizeof(int32_t))) :
+                                     0;
 
     // 一个UB装不下一个row的情况
     // 一个UB可以装下一个row，但是无法开启double buffer
     // 一个UB可以装下一个row，但是可以开启double buffer
-    if (calcSize > maxUseUbSize) {
+    if (calcSize > maxUseUbSize - reduceUbBytes - groupUbBytes) {
         // pertoken 场景下，若 token 数 <= 核数的一半，尾轴多核切分以利用更多核
-        if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD && groupNum == 0 && rowNum <= vectorCoreNum / DOUBLE &&
-            calcSize >= FOURBLE * maxUseUbSize) {
-            CalculateTilingForPertenLargeMulticore(maxUseUbSize, smoothBuffer);
-            return;
+        if (usePertenMulticore) {
+            return CalculateTilingForPertenLargeMulticore(maxUseUbSize, smoothBuffer, vectorBytes);
         }
-        uint64_t calcLargeBuf = DOUBLE * (static_cast<uint64_t>(smoothBuffer) * SMOOTH_QUEUE_FACTOR +
-                                          MAIN_QUEUE_FACTOR); // for inQueue,outQueue&smoothQueue DB
-        maxUseUbSize -= RESERVED_LENGTH;                      // for scaleQueue DB
+        int64_t calcLargeBuf = DOUBLE * (smoothBuffer * SMOOTH_QUEUE_FACTOR +
+                                         MAIN_QUEUE_FACTOR); // for inQueue,outQueue&smoothQueue DB
+        maxUseUbSize -= RESERVED_LENGTH;                     // for scaleQueue DB
         useDb = true;
-        innerLoopEle = static_cast<uint32_t>(maxUseUbSize) / static_cast<uint32_t>(calcLargeBuf) / FLOAT_NUM_ONE_RPT *
-                       FLOAT_NUM_ONE_RPT;
+        innerLoopEle = maxUseUbSize / calcLargeBuf / FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+        if (isPerTensor) {
+            // X/smooth are B16 and the output queue uses at most one byte per element.
+            const int64_t queueBytesPerElement = DOUBLE * (DOUBLE * (ONE + smoothBuffer) + ONE);
+            const int64_t reduceCapacity = (ubSize - RESERVED_LENGTH - DOUBLE * reduceUbBytes) / queueBytesPerElement /
+                                           FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+            innerLoopEle = std::min(innerLoopEle, reduceCapacity);
+        }
+        OP_CHECK_IF(innerLoopEle <= 0, OP_LOGE(context, "Insufficient UB for DynamicQuant large-shape tiling."),
+                    return ge::GRAPH_FAILED);
         innerLoopTimes = rowLen / innerLoopEle;
         innerLoopTail = rowLen % innerLoopEle;
-        multiRowNumHeadCore = std::min({COMPARE_INT, ONE, rowPerHeadCore});
-        multiRowNumTailCore = std::min({COMPARE_INT, ONE, rowPerTailCore});
+        multiRowNumHeadCore = std::min<int64_t>(COMPARE_INT, std::min<int64_t>(ONE, rowPerHeadCore));
+        multiRowNumTailCore = std::min<int64_t>(COMPARE_INT, std::min<int64_t>(ONE, rowPerTailCore));
 
         if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD) {
             quantMode_ = groupNum > 0 ? TPL_MOE_LARGE_SHAPE : TPL_COMMON_LARGE_SHAPE;
         } else {
             quantMode_ = groupNum > 0 ? TPL_MOE_PER_TENSOR_LARGE_SHAPE : TPL_PER_TENSOR_LARGE_SHAPE;
         }
-    } else if (calcDbSize > maxUseUbSize) {
+    } else if (calcDbSize > maxUseUbSize - DOUBLE * reduceUbBytes - groupUbBytes) {
         // 一个UB可以装下一个row，但按 calcDbSize 估算无法开启double buffer。
         // pertoken 场景下 calcDbSize 把 scale/offset 按每元素 4 字节计入，远大于 kernel 实际占用
         // （arch35 full-load 只申请 in/out/smooth/scale/offset 五个队列，scale/offset 为常数项），
         // 因此先按真实占用重算，能开 DB 就开；算不下时回退到原来的不开 DB 分支。
-        uint32_t ubAvail = 0;
+        int64_t ubAvail = 0;
         if (isPerToken) {
-            uint64_t alignOutLen = (yDtype == ge::DT_INT4) ? AlignUp<OUTPUT_ROW_ALIGN_SIZE_INT4>(rowLen) :
-                                                             AlignUp<OUTPUT_ROW_ALIGN_SIZE>(rowLen);
+            int64_t alignOutLen = (yDtype == ge::DT_INT4) ? AlignUp<OUTPUT_ROW_ALIGN_SIZE_INT4>(rowLen) :
+                                                            AlignUp<OUTPUT_ROW_ALIGN_SIZE>(rowLen);
             // 双 buffer 下每个 row 的占用：x、smooth 各 2 份，y 2 份
-            uint64_t frameBytes = DOUBLE *
-                                  ((ONE + smoothBuffer) * DOUBLE * static_cast<uint64_t>(alignedRowLen) + alignOutLen);
-            uint64_t usedConst = PT_DB_CONST_BYTES + PT_DB_RESERVED_BYTES;
-            ubAvail = (maxUseUbSize > usedConst) ? static_cast<uint32_t>((maxUseUbSize - usedConst) / frameBytes) : 0;
+            int64_t frameBytes = DOUBLE * ((ONE + smoothBuffer) * DOUBLE * alignedRowLen + alignOutLen);
+            int64_t usedConst = PT_DB_CONST_BYTES + PT_DB_RESERVED_BYTES;
+            ubAvail = (maxUseUbSize > usedConst) ? (maxUseUbSize - usedConst) / frameBytes : 0;
         }
         if (ubAvail > 0) {
             useDb = true;
         } else {
             useDb = false;
             // 取UB可以处理的row数量
-            ubAvail = static_cast<uint32_t>(maxUseUbSize) / static_cast<uint32_t>(calcSize);
+            ubAvail = (maxUseUbSize - reduceUbBytes - groupUbBytes) / calcSize;
         }
-        multiRowNumHeadCore = std::min({ubAvail, COMPARE_INT, rowPerHeadCore});
-        multiRowNumTailCore = std::min({ubAvail, COMPARE_INT, rowPerTailCore});
+        multiRowNumHeadCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerHeadCore));
+        multiRowNumTailCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerTailCore));
         if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD) {
             quantMode_ = groupNum > 0 ? TPL_MOE_FULL_LOAD : TPL_COMMON_FULL_LOAD;
         } else {
@@ -630,15 +663,16 @@ void DynamicQuantRegbaseTiling::CalculateTilingData()
         }
     } else {
         useDb = true;
-        uint32_t ubAvail = static_cast<uint32_t>(maxUseUbSize) / static_cast<uint32_t>(calcDbSize);
-        multiRowNumHeadCore = std::min({ubAvail, COMPARE_INT, rowPerHeadCore});
-        multiRowNumTailCore = std::min({ubAvail, COMPARE_INT, rowPerTailCore});
+        int64_t ubAvail = (maxUseUbSize - DOUBLE * reduceUbBytes - groupUbBytes) / calcDbSize;
+        multiRowNumHeadCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerHeadCore));
+        multiRowNumTailCore = std::min<int64_t>(ubAvail, std::min<int64_t>(COMPARE_INT, rowPerTailCore));
         if (quantMode_ != TPL_PER_TENSOR_FULL_LOAD) {
             quantMode_ = groupNum > 0 ? TPL_MOE_FULL_LOAD : TPL_COMMON_FULL_LOAD;
         } else {
             quantMode_ = groupNum > 0 ? TPL_MOE_PER_TENSOR_FULL_LOAD : TPL_PER_TENSOR_FULL_LOAD;
         }
     }
+    return ge::GRAPH_SUCCESS;
 }
 
 void DynamicQuantRegbaseTiling::IsCapableForFullLoad(const gert::TilingContext* context)
@@ -647,8 +681,8 @@ void DynamicQuantRegbaseTiling::IsCapableForFullLoad(const gert::TilingContext* 
     int64_t tempNBlockSize = 1;
     int64_t tempMBlockSize = 1;
     int64_t tempBatchBlockSize = 1;
-    uint64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
-    for (int32_t i = 1; i <= nMaxLoopNum; i++) {
+    int64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
+    for (int64_t i = 1; i <= nMaxLoopNum; i++) {
         // maximum m blocksize in ub, buffers in ub are: x, y, scale, offset, smoothscale
         // db * (mMaxBlockSize * nBlockSize * (sizeof(half) + sizeof(int8)) + 4 * nBlockSize * sizeof(float) + mLen *
         // sizeof(half)) < maxUbSize
@@ -667,7 +701,7 @@ void DynamicQuantRegbaseTiling::IsCapableForFullLoad(const gert::TilingContext* 
                              (tempNBlockSize * (mLen * USE_BUFFER_NUM * (sizeof(int16_t) + sizeof(int8_t)) +
                                                 SUM_INPUT_OUTPUT_NUM * USE_BUFFER_NUM * sizeof(float)));
         batchBlockSize = tempBatchBlockSize > 0 ? tempBatchBlockSize : 1;
-        batchBlockNum = Ops::Base::CeilDiv(static_cast<int64_t>(totalBatchLen), batchBlockSize);
+        batchBlockNum = Ops::Base::CeilDiv(totalBatchLen, batchBlockSize);
         batchTailBlockSize = totalBatchLen - (batchBlockNum - 1) * batchBlockSize;
         if (tempNBlockSize >= nLen) {
             break;
@@ -688,14 +722,14 @@ void DynamicQuantRegbaseTiling::IsCapableForRecompute(const gert::TilingContext*
     int64_t newSize;
     int64_t tempBlockNumForN;
     int64_t tempTailBlockNum;
-    uint64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
+    int64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
     // recompute
     if (quantMode_ != TPL_PER_CHANNEL_FULL_LOAD && nBlockNum * totalBatchLen >= vectorCoreNum) {
         iscapable = true;
         tempBlockNumForN = Ops::Base::CeilDiv(nLen, nBlockSize);
         tempTailBlockNum = nLen - (tempBlockNumForN - 1) * nBlockSize;
         float ratio = tempTailBlockNum * 1.0 / nBlockSize;
-        for (int i = 2; i <= nMaxLoopNum; i++) {
+        for (int64_t i = 2; i <= nMaxLoopNum; i++) {
             newSize = PER_CHANNEL_N_BASE_SIZE * i;
             tempBlockNumForN = Ops::Base::CeilDiv(nLen, newSize);
             if (tempBlockNumForN * totalBatchLen < vectorCoreNum) {
@@ -713,8 +747,7 @@ void DynamicQuantRegbaseTiling::IsCapableForRecompute(const gert::TilingContext*
         // maximum m blocksize in ub, buffers in ub are: x, smoothscale, y, col_max, col_min, scale, offset
         // db * (mMaxBlockSize * nBlockSize * (sizeof(half) + sizeof(int8)) + 4 * nBlockSize * sizeof(float) +
         // mMaxBlockSize * sizeof(half)) < maxUbSize
-        mBlockSize = (static_cast<int64_t>(maxUseUbSize) -
-                      PER_CHANNEL_FLOAT_BUF_NUM * USE_BUFFER_NUM * sizeof(float) * nBlockSize) /
+        mBlockSize = (maxUseUbSize - PER_CHANNEL_FLOAT_BUF_NUM * USE_BUFFER_NUM * sizeof(float) * nBlockSize) /
                      (nBlockSize * USE_BUFFER_NUM * (sizeof(int16_t) + sizeof(int8_t)) +
                       USE_BUFFER_NUM * sizeof(int16_t));
         OPS_ERR_IF(
@@ -734,13 +767,12 @@ void DynamicQuantRegbaseTiling::IsCapableForRecompute(const gert::TilingContext*
 void DynamicQuantRegbaseTiling::IsCapableForSplitM(gert::TilingContext* context)
 {
     int64_t mMaxBlockSize;
-    uint64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
+    int64_t maxUseUbSize = ubSize - RESERVED_LENGTH * PER_CHANNEL_RESERVED_FACTOR;
     if (quantMode_ == TPL_PER_CHANNEL_SPLIT_M) {
         context->SetScheduleMode(SPLIT_M_SCHEDULE_MODE);
         // db * (mMaxBlockSize * nBlockSize * (sizeof(half) + sizeof(int8)) + 4 * nBlockSize * sizeof(float) +
         // mMaxBlockSize * sizeof(half)) < maxUbSize
-        mMaxBlockSize = (static_cast<int64_t>(maxUseUbSize) -
-                         PER_CHANNEL_FLOAT_BUF_NUM * USE_BUFFER_NUM * sizeof(float) * nBlockSize) /
+        mMaxBlockSize = (maxUseUbSize - PER_CHANNEL_FLOAT_BUF_NUM * USE_BUFFER_NUM * sizeof(float) * nBlockSize) /
                         (nBlockSize * USE_BUFFER_NUM * (sizeof(int16_t) + sizeof(int8_t)) +
                          USE_BUFFER_NUM * sizeof(int16_t));
         mBlockSize = mMaxBlockSize;
@@ -753,25 +785,27 @@ void DynamicQuantRegbaseTiling::IsCapableForSplitM(gert::TilingContext* context)
     }
 }
 
-void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(uint64_t maxUseUbSize, uint32_t smoothBuffer)
+ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(int64_t maxUseUbSize,
+                                                                                  int64_t smoothBuffer,
+                                                                                  int64_t vectorBytes)
 {
     quantMode_ = TPL_PERTEN_LARGE_MULTICORE;
 
     // 每个 token 分配的核数（至少 2，由前置条件 rowNum <= vectorCoreNum/2 保证）
-    uint32_t coreNumPerToken = vectorCoreNum / static_cast<uint32_t>(rowNum);
+    int64_t coreNumPerToken = vectorCoreNum / rowNum;
     if (coreNumPerToken < DOUBLE) {
         coreNumPerToken = DOUBLE;
     }
 
     // 每个核处理的 rowLen 切片大小
-    uint32_t elePerHeadCore = (rowLen + coreNumPerToken - 1) / coreNumPerToken;
-    uint32_t elePerTailCore = rowLen / coreNumPerToken;
+    int64_t elePerHeadCore = (rowLen + coreNumPerToken - 1) / coreNumPerToken;
+    int64_t elePerTailCore = rowLen / coreNumPerToken;
 
     if (yDtype == ge::DT_INT4) {
         if ((elePerTailCore & 1) != 0) {
-            elePerTailCore = elePerTailCore & ~EVEN_ALIGN_MASK;
+            elePerTailCore = elePerTailCore & ~static_cast<int64_t>(EVEN_ALIGN_MASK);
         }
-        uint32_t remaining = rowLen - elePerTailCore * coreNumPerToken;
+        int64_t remaining = rowLen - elePerTailCore * coreNumPerToken;
         if (remaining == 0) {
             elePerHeadCore = elePerTailCore;
         } else {
@@ -779,25 +813,32 @@ void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(uint64_t 
         }
     }
 
-    uint32_t headSlices = 0;
+    int64_t headSlices = 0;
     if (elePerHeadCore == elePerTailCore) {
         headSlices = coreNumPerToken;
     } else {
-        uint32_t diff = elePerHeadCore - elePerTailCore;
+        int64_t diff = elePerHeadCore - elePerTailCore;
         headSlices = (rowLen - coreNumPerToken * elePerTailCore) / diff;
     }
 
     // 总核数
-    coreNum = coreNumPerToken * static_cast<uint32_t>(rowNum);
+    coreNum = coreNumPerToken * rowNum;
 
     // UB 内循环切分参数
-    uint64_t calcBuf = DOUBLE * (static_cast<uint64_t>(smoothBuffer) * SMOOTH_QUEUE_FACTOR + MAIN_QUEUE_FACTOR);
-    uint64_t calcMaxUb = maxUseUbSize;
+    int64_t calcBuf = DOUBLE * (smoothBuffer * SMOOTH_QUEUE_FACTOR + MAIN_QUEUE_FACTOR);
+    int64_t calcMaxUb = maxUseUbSize;
     calcMaxUb -= RESERVED_LENGTH;
 
     useDb = true;
-    innerLoopEle = static_cast<uint32_t>(calcMaxUb) / static_cast<uint32_t>(calcBuf) / FLOAT_NUM_ONE_RPT *
-                   FLOAT_NUM_ONE_RPT;
+    innerLoopEle = calcMaxUb / calcBuf / FLOAT_NUM_ONE_RPT * FLOAT_NUM_ONE_RPT;
+    const int64_t reduceUbBytes = GetReduceUbBytes(coreNumPerToken, vectorBytes, isSymmetrical_);
+    const int64_t queueBytesPerElement = DOUBLE * (DOUBLE * (ONE + smoothBuffer) + ONE);
+    const int64_t reduceCapacity = (maxUseUbSize - DOUBLE * reduceUbBytes) / queueBytesPerElement / FLOAT_NUM_ONE_RPT *
+                                   FLOAT_NUM_ONE_RPT;
+    innerLoopEle = std::min(innerLoopEle, reduceCapacity);
+    if (innerLoopEle <= 0) {
+        return ge::GRAPH_FAILED;
+    }
 
     // 尾核处理的元素数与 inner-loop 的关系
     innerLoopTimes = elePerHeadCore / innerLoopEle;
@@ -813,6 +854,7 @@ void DynamicQuantRegbaseTiling::CalculateTilingForPertenLargeMulticore(uint64_t 
     rowPerTailCore = elePerTailCore;
     // headCoreNum 复用为 coreNumPerToken，kernel 侧据此判断当前核属于哪个 token
     headCoreNum = coreNumPerToken;
+    return ge::GRAPH_SUCCESS;
 }
 
 ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingDataForPerChannel(gert::TilingContext* context)
@@ -830,8 +872,8 @@ ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingDataForPerChannel(gert
                return ge::GRAPH_FAILED);
     // 获取输入x的维度x-2
     size_t dimNum = xShape->GetStorageShape().GetDimNum() - PER_CHANNEL_EXCLUDE_DIM;
-    uint64_t tempBatchLen = 1;
-    for (size_t i = 0; i < dimNum; i++) {
+    int64_t tempBatchLen = 1;
+    for (int64_t i = 0; i < static_cast<int64_t>(dimNum); i++) {
         tempBatchLen *= xShape->GetStorageShape().GetDim(i);
     }
     // 设置totalBatchLen为x除了最后两维以外所有维度的乘积
@@ -847,9 +889,9 @@ ge::graphStatus DynamicQuantRegbaseTiling::CalculateTilingDataForPerChannel(gert
     IsCapableForSplitM(context);
     headCoreNum = totalBlockNum % vectorCoreNum;
     headCoreNum = headCoreNum > 0 ? headCoreNum : vectorCoreNum;
-    blockPerHead = Ops::Base::CeilDiv(totalBlockNum, static_cast<int64_t>(vectorCoreNum));
+    blockPerHead = Ops::Base::CeilDiv(totalBlockNum, vectorCoreNum);
     blockPerTail = blockPerHead - 1;
-    coreNum = std::max(vectorCoreNum, ONE);
+    coreNum = std::max<int64_t>(vectorCoreNum, ONE);
     // 默认开db
     useDb = true;
     SetTilingDataForPerChannel(context);
@@ -869,7 +911,7 @@ void DynamicQuantRegbaseTiling::SetTilingDataForPerChannel(gert::TilingContext* 
     tilingDataPtr->nBlockSize = nBlockSize;
     tilingDataPtr->nTailBlockSize = nLen - nBlockSize * (nBlockNum - 1);
     tilingDataPtr->nBlockNum = nBlockNum;
-    tilingDataPtr->nBaseSize = PER_CHANNEL_N_BASE_SIZE;
+    tilingDataPtr->nBaseSize = static_cast<int64_t>(PER_CHANNEL_N_BASE_SIZE);
     tilingDataPtr->nBaseLoopNum = nBaseLoopNum;
     tilingDataPtr->blockPerHead = blockPerHead;
     tilingDataPtr->blockPerTail = blockPerTail;
@@ -885,10 +927,10 @@ void DynamicQuantRegbaseTiling::PrintTilingDataForPerChannel(gert::TilingContext
 {
     DynamicQuantTilingDataArch35* tilingDataPtr = context->GetTilingData<DynamicQuantTilingDataArch35>();
     OP_LOGD(context,
-            "tilingData is totalBatchLen:%u, mLen:%u, mBlockSize:%u, mTailBlockSize:%u, mBlockNum:%u, "
-            "nLen:%u, nBlockSize:%u, nTailBlockSize:%u, nBlockNum:%u, "
-            "nBaseSize:%u, nBaseLoopNum:%u, blockPerHead:%u, blockPerTail:%u, totalBlockNum:%u"
-            "batchBlockSize:%u, batchTailBlockSize:%u, batchBlockNum:%u",
+            "tilingData is totalBatchLen:%ld, mLen:%ld, mBlockSize:%ld, mTailBlockSize:%ld, mBlockNum:%ld, "
+            "nLen:%ld, nBlockSize:%ld, nTailBlockSize:%ld, nBlockNum:%ld, "
+            "nBaseSize:%ld, nBaseLoopNum:%ld, blockPerHead:%ld, blockPerTail:%ld, totalBlockNum:%ld"
+            "batchBlockSize:%ld, batchTailBlockSize:%ld, batchBlockNum:%ld",
             tilingDataPtr->totalBatchLen, tilingDataPtr->mLen, tilingDataPtr->mBlockSize, tilingDataPtr->mTailBlockSize,
             tilingDataPtr->mBlockNum, tilingDataPtr->nLen, tilingDataPtr->nBlockSize, tilingDataPtr->nTailBlockSize,
             tilingDataPtr->nBlockNum, tilingDataPtr->nBaseSize, tilingDataPtr->nBaseLoopNum,
@@ -903,10 +945,10 @@ ge::graphStatus DynamicQuantRegbaseTiling::GetCompileInfo(const gert::TilingCont
     OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
     vectorCoreNum = compileInfo->vectorCoreNum;
     ubSize = compileInfo->ubSize;
-    OP_CHECK_IF(
-        (vectorCoreNum <= 0 || ubSize <= 0),
-        OP_LOGE(context, "RunFusionKernelTiling GetCompileInfo Failed, coreNum:%u, ubSize:%lu.", vectorCoreNum, ubSize),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((vectorCoreNum <= 0 || ubSize <= 0),
+                OP_LOGE(context, "RunFusionKernelTiling GetCompileInfo Failed, coreNum:%ld, ubSize:%ld.", vectorCoreNum,
+                        ubSize),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -927,7 +969,9 @@ ge::graphStatus DynamicQuantRegbaseTiling::RunFusionKernelTiling(gert::TilingCon
     }
     if (!isPerChannel_) {
         CalculateCoreNum(context);
-        CalculateTilingData();
+        OP_CHECK_IF(CalculateTilingData(context) != ge::GRAPH_SUCCESS,
+                    OP_LOGE_WITHOUT_REPORT(context, "DynamicQuant tiling does not fit in UB."),
+                    return ge::GRAPH_FAILED);
     } else {
         CalculateTilingDataForPerChannel(context);
     }
@@ -937,8 +981,8 @@ ge::graphStatus DynamicQuantRegbaseTiling::RunFusionKernelTiling(gert::TilingCon
     size_t* workSpaces = context->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context, workSpaces);
 
-    size_t normalWorkSpace = coreNum * sizeof(float);
-    size_t perChannelWorkSpace = totalBatchLen * nLen * sizeof(float);
+    int64_t normalWorkSpace = coreNum * static_cast<int64_t>(sizeof(float));
+    int64_t perChannelWorkSpace = totalBatchLen * nLen * static_cast<int64_t>(sizeof(float));
     workSpaces[0] = SYS_WORKSPACE_SIZE;
     if (quantMode_ == TPL_PER_CHANNEL_SPLIT_M) {
         workSpaces[0] += isSymmetrical_ ? perChannelWorkSpace : perChannelWorkSpace * ASYMMETRICAL;
@@ -951,7 +995,7 @@ ge::graphStatus DynamicQuantRegbaseTiling::RunFusionKernelTiling(gert::TilingCon
         quantMode_ == TPL_PERTEN_LARGE_MULTICORE) {
         context->SetScheduleMode(BATCH_SCHEDULE_MODE); // 设置为batch mode模式，所有核同时启动
     }
-    context->SetBlockDim(coreNum);
+    context->SetBlockDim(static_cast<uint32_t>(coreNum));
     return ge::GRAPH_SUCCESS;
 }
 

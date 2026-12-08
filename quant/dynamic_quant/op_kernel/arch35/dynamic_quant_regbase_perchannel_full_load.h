@@ -38,9 +38,9 @@ public:
 private:
     using yCopyDtype = std::conditional_t<IsSameType<yDtype, int4b_t>::value, uint8_t, yDtype>;
     __aicore__ inline void ParseTilingData(const DynamicQuantTilingDataArch35* tilingData);
-    __aicore__ inline void ProcessSingleBlock(uint32_t batchBlockIdx, uint32_t nBlockIdx, uint32_t bBlockSize,
+    __aicore__ inline void ProcessSingleBlock(int64_t batchBlockIdx, int64_t nBlockIdx, uint32_t bBlockSize,
                                               uint32_t nBlockSize);
-    __aicore__ inline void CopyIn(uint32_t bBlockSize, uint32_t nBlockSize, uint64_t xOffset, uint64_t smoothOffset);
+    __aicore__ inline void CopyIn(uint32_t bBlockSize, uint32_t nBlockSize, int64_t xOffset, int64_t smoothOffset);
     __aicore__ inline void Compute(uint32_t bBlockSize, uint32_t nBlockSize);
     __aicore__ inline void ComputeVFforSymmetric(__ubuf__ xDtype* inAddr, __ubuf__ xDtype* smoothAddr,
                                                  __ubuf__ yCopyDtype* yAddr, __ubuf__ float* scaleAddr,
@@ -49,7 +49,7 @@ private:
                                                    __ubuf__ yCopyDtype* yAddr, __ubuf__ float* scaleAddr,
                                                    __ubuf__ float* offsetAddr, uint32_t bBlockSize,
                                                    uint32_t nBlockSize);
-    __aicore__ inline void CopyOut(uint32_t bBlockSize, uint32_t nBlockSize, uint64_t xOffset, uint64_t scaleOffset);
+    __aicore__ inline void CopyOut(uint32_t bBlockSize, uint32_t nBlockSize, int64_t xOffset, int64_t scaleOffset);
 
     /* ascendc variable */
     TQue<QuePosition::VECIN, USE_BUFFER_NUM> inQueue_;
@@ -64,30 +64,31 @@ private:
     GlobalTensor<float> offsetGm, scaleGm;
     GlobalTensor<yCopyDtype> outGm;
 
-    uint32_t coreNum_ = 0;
-    uint32_t headCoreNum_ = 0;
-    uint32_t totalBatchLen_ = 0;
-    uint32_t mLen_ = 0;
-    uint32_t nLen_ = 0;
+    int64_t coreNum_ = 0;
+    int64_t headCoreNum_ = 0;
+    int64_t totalBatchLen_ = 0;
+    int64_t mLen_ = 0;
+    int64_t nLen_ = 0;
     uint32_t nBlockSize_ = 0;
     uint32_t nTailBlockSize_ = 0;
-    uint32_t nBlockNum_ = 0;
-    uint32_t nBaseLoopNum_ = 0;
-    uint32_t blockPerHead_ = 0;
-    uint32_t blockPerTail_ = 0;
-    uint32_t totalBlockNum_ = 0;
+    int64_t nBlockNum_ = 0;
+    int64_t nBaseLoopNum_ = 0;
+    int64_t blockPerHead_ = 0;
+    int64_t blockPerTail_ = 0;
+    int64_t totalBlockNum_ = 0;
     uint32_t nBaseSize_ = 0;
-    uint32_t blockIdx = 0;
-    uint32_t curCoreProcessNum_ = 0;
-    uint32_t blockStart_ = 0;
-    uint32_t blockEnd_ = 0;
+    int64_t blockIdx = 0;
+    int64_t curCoreProcessNum_ = 0;
+    int64_t blockStart_ = 0;
+    int64_t blockEnd_ = 0;
     uint32_t outBufferSize_ = 0;
     float maxValue = 0.0;
     float maxValueDiv = 0.0;
     float offsetDivValue = 0.0;
-    uint32_t batchBlockSize_ = 1;
-    uint32_t batchTailBlockSize_ = 1;
-    uint32_t batchBlockNum_ = 1;
+    int64_t batchBlockSize_ = 1;
+    uint32_t mLen32_ = 0;
+    int64_t batchTailBlockSize_ = 1;
+    int64_t batchBlockNum_ = 1;
     float dstTypeMax = 0.0;
 };
 
@@ -139,6 +140,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
     headCoreNum_ = tilingData->headCoreNum;
     totalBatchLen_ = tilingData->totalBatchLen;
     mLen_ = tilingData->mLen;
+    mLen32_ = static_cast<uint32_t>(tilingData->mLen);
     nLen_ = tilingData->nLen;
     nBlockSize_ = tilingData->nBlockSize;
     nTailBlockSize_ = tilingData->nTailBlockSize;
@@ -153,9 +155,9 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
     batchBlockNum_ = tilingData->batchBlockNum;
     dstTypeMax = tilingData->dstTypeMax;
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-        outBufferSize_ = batchBlockSize_ * mLen_ * nBlockSize_ / 2;
+        outBufferSize_ = static_cast<uint32_t>(batchBlockSize_ * mLen_ * nBlockSize_ / 2);
     } else {
-        outBufferSize_ = batchBlockSize_ * mLen_ * nBlockSize_;
+        outBufferSize_ = static_cast<uint32_t>(batchBlockSize_ * mLen_ * nBlockSize_);
     }
 }
 
@@ -165,11 +167,12 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, ha
     if (blockIdx >= coreNum_) {
         return;
     }
-    for (uint32_t i = blockStart_; i < blockEnd_; i++) {
-        uint32_t nBlockIdx = i / batchBlockNum_;
-        uint32_t batchBlockIdx = i - nBlockIdx * batchBlockNum_;
+    for (int64_t i = blockStart_; i < blockEnd_; i++) {
+        int64_t nBlockIdx = i / batchBlockNum_;
+        int64_t batchBlockIdx = i - nBlockIdx * batchBlockNum_;
         uint32_t nBlockSize = (nBlockIdx + 1) == nBlockNum_ ? nTailBlockSize_ : nBlockSize_;
-        uint32_t bBlockSize = (batchBlockIdx + 1) == batchBlockNum_ ? batchTailBlockSize_ : batchBlockSize_;
+        uint32_t bBlockSize = static_cast<uint32_t>((batchBlockIdx + 1) == batchBlockNum_ ? batchTailBlockSize_ :
+                                                                                            batchBlockSize_);
         ProcessSingleBlock(batchBlockIdx, nBlockIdx, bBlockSize, nBlockSize);
     }
 }
@@ -177,7 +180,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, ha
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void
 DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>::ProcessSingleBlock(
-    uint32_t batchBlockIdx, uint32_t nBlockIdx, uint32_t bBlockSize, uint32_t nBlockSize)
+    int64_t batchBlockIdx, int64_t nBlockIdx, uint32_t bBlockSize, uint32_t nBlockSize)
 {
     uint64_t xOffset = batchBlockIdx * batchBlockSize_ * nLen_ * mLen_ + nBlockIdx * nBlockSize_;
     uint64_t smoothOffset = 0;
@@ -189,13 +192,13 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyIn(
-    uint32_t bBlockSize, uint32_t nBlockSize, uint64_t xOffset, uint64_t smoothOffset)
+    uint32_t bBlockSize, uint32_t nBlockSize, int64_t xOffset, int64_t smoothOffset)
 {
-    uint8_t copyPadNumPerRow = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP16) - nBlockSize;
+    uint8_t copyPadNumPerRow = ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP16) - nBlockSize;
     LocalTensor<xDtype> inLocal = inQueue_.AllocTensor<xDtype>();
-    DataCopyExtParams copyParams = {static_cast<uint16_t>(mLen_ * bBlockSize),
+    DataCopyExtParams copyParams = {static_cast<uint16_t>(mLen32_ * bBlockSize),
                                     static_cast<uint32_t>(nBlockSize * sizeof(xDtype)),
-                                    static_cast<uint32_t>((nLen_ - nBlockSize) * sizeof(xDtype)), 0, 0};
+                                    static_cast<int64_t>((nLen_ - nBlockSize) * sizeof(xDtype)), 0, 0};
     DataCopyPadExtParams<xDtype> padParams{true, 0, copyPadNumPerRow, 0};
     DataCopyPad(inLocal, inGm[xOffset], copyParams, padParams);
     inQueue_.EnQue(inLocal);
@@ -254,14 +257,14 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
     __ubuf__ xDtype* inAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ yCopyDtype* yAddr, __ubuf__ float* scaleAddr,
     uint32_t bBlockSize, uint32_t nBlockSize)
 {
-    uint32_t nSizeScale = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP32);
-    uint32_t nSize = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP16);
-    uint32_t nSizeOut = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP8);
+    uint32_t nSizeScale = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP32));
+    uint32_t nSize = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP16));
+    uint32_t nSizeOut = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP8));
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-        nSizeOut = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_IN4);
+        nSizeOut = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_IN4));
     }
-    uint16_t mLoopNum = static_cast<uint16_t>(mLen_);
-    uint16_t nLoopNum = static_cast<uint16_t>(ops::CeilDiv(nSize, REG_LEN));
+    uint16_t mLoopNum = static_cast<uint16_t>(mLen32_);
+    uint16_t nLoopNum = static_cast<uint16_t>(ops::CeilDiv<int64_t>(nSize, REG_LEN));
     uint16_t baBlockSize = static_cast<uint16_t>(bBlockSize);
     __VEC_SCOPE__
     {
@@ -288,7 +291,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
                 Reg::Duplicate<float>(vregColMax, NEG_INFINITY, preg0);
                 for (uint16_t j = 0; j < mLoopNum; j++) {
                     Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_UNPACK_B16>(
-                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + j * nSize + bIdx * mLen_ * nSize));
+                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + j * nSize + bIdx * mLen32_ * nSize));
                     Reg::Cast<float, xDtype, castTraitB16ToB32>(vregInFp32, vregIn, preg0);
                     if constexpr (hasSmooth) {
                         Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_BRC_B16>(vregSmooth,
@@ -303,7 +306,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
                 for (uint16_t k = 0; k < mLoopNum; k++) {
                     auto addr = yAddr + i * REG_LEN + (bIdx * mLoopNum + k) * nSizeOut;
                     Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_UNPACK_B16>(
-                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + k * nSize + bIdx * mLen_ * nSize));
+                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + k * nSize + bIdx * mLen32_ * nSize));
                     Reg::Cast<float, xDtype, castTraitB16ToB32>(vregInFp32, vregIn, preg0);
                     if constexpr (hasSmooth) {
                         Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_BRC_B16>(vregSmooth,
@@ -314,7 +317,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
                     Reg::Div<float>(vregOutFp32, vregInFp32, vregOutScale, preg0);
                     CastToDstType<yDtype, yCopyDtype>(vregOutFp32, vregOut, preg0);
                     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-                        addr = yAddr + (i * REG_LEN + (bIdx * mLen_ + k) * nSizeOut) / 2;
+                        addr = yAddr + (i * REG_LEN + (bIdx * mLen32_ + k) * nSizeOut) / 2;
                         Reg::StoreAlign<yCopyDtype, Reg::StoreDist::DIST_PACK4_B32>(addr, vregOut, pregH);
                     } else {
                         Reg::StoreAlign<yCopyDtype, Reg::StoreDist::DIST_PACK4_B32>(addr, vregOut, preg0);
@@ -333,14 +336,14 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
     __ubuf__ xDtype* inAddr, __ubuf__ xDtype* smoothAddr, __ubuf__ yCopyDtype* yAddr, __ubuf__ float* scaleAddr,
     __ubuf__ float* offsetAddr, uint32_t bBlockSize, uint32_t nBlockSize)
 {
-    uint32_t nSizeScale = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP32);
-    uint32_t nSize = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP16);
-    uint32_t nSizeOut = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_FP8);
+    uint32_t nSizeScale = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP32));
+    uint32_t nSize = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP16));
+    uint32_t nSizeOut = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_FP8));
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-        nSizeOut = ops::CeilAlign(nBlockSize, ALIGN_NUMBER_IN4);
+        nSizeOut = static_cast<uint32_t>(ops::CeilAlign<int64_t>(nBlockSize, ALIGN_NUMBER_IN4));
     }
-    uint16_t mLoopNum = static_cast<uint16_t>(mLen_);
-    uint16_t nLoopNum = static_cast<uint16_t>(ops::CeilDiv(nSize, REG_LEN));
+    uint16_t mLoopNum = static_cast<uint16_t>(mLen32_);
+    uint16_t nLoopNum = static_cast<uint16_t>(ops::CeilDiv<int64_t>(nSize, REG_LEN));
     uint16_t baBlockSize = static_cast<uint16_t>(bBlockSize);
 
     __VEC_SCOPE__
@@ -377,7 +380,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
                 Reg::Duplicate<float>(vregColMin, POS_INFINITY, preg0);
                 for (uint16_t j = 0; j < mLoopNum; j++) {
                     Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_UNPACK_B16>(
-                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + (j + bIdx * mLen_) * nSize));
+                        vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + (j + bIdx * mLen32_) * nSize));
                     Reg::Cast<float, xDtype, castTraitB16ToB32>(vregInFp32, vregIn, preg0);
                     if constexpr (hasSmooth) {
                         Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_BRC_B16>(vregSmooth,
@@ -394,7 +397,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
                 Reg::Sub<float>(vregOffset, vregMaxFactor, vregDivScale, preg0);
 
                 for (uint16_t k = 0; k < mLoopNum; k++) {
-                    auto addr = yAddr + i * REG_LEN + (k + bIdx * mLen_) * nSizeOut;
+                    auto addr = yAddr + i * REG_LEN + (k + bIdx * mLen32_) * nSizeOut;
                     Reg::LoadAlign<xDtype, Reg::LoadDist::DIST_UNPACK_B16>(
                         vregIn, (__ubuf__ xDtype*)(inAddr + i * REG_LEN + (k + bIdx * mLen_) * nSize));
                     Reg::Cast<float, xDtype, castTraitB16ToB32>(vregInFp32, vregIn, preg0);
@@ -409,7 +412,7 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
 
                     CastToDstType<yDtype, yCopyDtype>(vregOutFp32, vregOut, preg0);
                     if constexpr (IsSameType<yDtype, int4b_t>::value) {
-                        addr = yAddr + (i * REG_LEN + (k + bIdx * mLen_) * nSizeOut) / 2;
+                        addr = yAddr + (i * REG_LEN + (k + bIdx * mLen32_) * nSizeOut) / 2;
                         Reg::StoreAlign<yCopyDtype, Reg::StoreDist::DIST_PACK4_B32>(addr, vregOut, pregH);
                     } else {
                         Reg::StoreAlign<yCopyDtype, Reg::StoreDist::DIST_PACK4_B32>(addr, vregOut, preg0);
@@ -426,13 +429,13 @@ DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyOut(
-    uint32_t bBlockSize, uint32_t nBlockSize, uint64_t xOffset, uint64_t scaleOffset)
+    uint32_t bBlockSize, uint32_t nBlockSize, int64_t xOffset, int64_t scaleOffset)
 {
     LocalTensor<yCopyDtype> yLocal = outQueue_.DeQue<yCopyDtype>();
     LocalTensor<float> scaleLocal = scaleQueue_.DeQue<float>();
     DataCopyExtParams scaleCopyParams{static_cast<uint16_t>(bBlockSize),
                                       static_cast<uint32_t>(nBlockSize * sizeof(float)), 0,
-                                      static_cast<uint32_t>((nLen_ - nBlockSize) * sizeof(float)), 0};
+                                      static_cast<int64_t>((nLen_ - nBlockSize) * sizeof(float)), 0};
     DataCopyPad(scaleGm[scaleOffset], scaleLocal, scaleCopyParams);
 
     LocalTensor<float> offsetLocal;
@@ -441,9 +444,9 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelFullLoad<xDtype, yDtype, ha
         DataCopyPad(offsetGm[scaleOffset], offsetLocal, scaleCopyParams);
         offsetQueue_.FreeTensor(offsetLocal);
     }
-    DataCopyExtParams copyParams{static_cast<uint16_t>(mLen_ * bBlockSize),
+    DataCopyExtParams copyParams{static_cast<uint16_t>(mLen32_ * bBlockSize),
                                  static_cast<uint32_t>(nBlockSize * sizeof(yCopyDtype)), 0,
-                                 static_cast<uint32_t>((nLen_ - nBlockSize) * sizeof(yCopyDtype)), 0};
+                                 static_cast<int64_t>((nLen_ - nBlockSize) * sizeof(yCopyDtype)), 0};
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         copyParams.blockLen = copyParams.blockLen >> 1;
         copyParams.dstStride = copyParams.dstStride >> 1;

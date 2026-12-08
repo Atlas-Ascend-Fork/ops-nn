@@ -62,11 +62,11 @@ public:
             return;
         }
 
-        for (uint32_t blockIdx = blockStartIndex_; blockIdx < blockEndIndex_; blockIdx++) {
+        for (int64_t blockIdx = blockStartIndex_; blockIdx < blockEndIndex_; blockIdx++) {
             // 当前block所在的batch的编号
-            uint32_t batchIndex = blockIdx / nBlockNum_;
+            int64_t batchIndex = blockIdx / nBlockNum_;
             // 当前切块在对应batch中的局部编号
-            uint32_t localBatchIndex = blockIdx % nBlockNum_;
+            int64_t localBatchIndex = blockIdx % nBlockNum_;
             // 当前切块对应的列数
             uint32_t currColNumForBlock = (localBatchIndex + 1) == nBlockNum_ ? nTailBlockSize_ : nBlockSize_;
             LoopProcess(currColNumForBlock, batchIndex, localBatchIndex);
@@ -79,13 +79,13 @@ private:
     __aicore__ inline void InitAndSetBuffer(GM_ADDR x, GM_ADDR smooth_scales, GM_ADDR y, GM_ADDR scale, GM_ADDR offset);
 
     /** @brief 处理每个mLen * nBaseSize大小的块 */
-    __aicore__ inline void LoopProcess(uint32_t blockColNum, uint32_t batchIndex, uint32_t localBatchIndex)
+    __aicore__ inline void LoopProcess(uint32_t blockColNum, int64_t batchIndex, int64_t localBatchIndex)
     {
         uint32_t newColNum = (localBatchIndex + 1) == nBlockNum_ ? nTailBlockSizeAligned_ : nBlockSize_;
         uint32_t newColNumB8 = (localBatchIndex + 1) == nBlockNum_ ? nTailBlockSizeAlignedB8_ : nBlockSize_;
-        uint64_t localBatchOffset = localBatchIndex * nBlockSize_;
-        uint64_t xStartOffset = batchIndex * mLen_ * nLen_ + localBatchOffset;
-        uint64_t scaleOffset = batchIndex * nLen_ + localBatchOffset; // scale和offset共用一个地址偏移量
+        int64_t localBatchOffset = localBatchIndex * nBlockSize_;
+        int64_t xStartOffset = batchIndex * mLen_ * nLen_ + localBatchOffset;
+        int64_t scaleOffset = batchIndex * nLen_ + localBatchOffset; // scale和offset共用一个地址偏移量
 
         LocalTensor<float> colMaxLocal = colMaxQueue_.AllocTensor<float>();
         LocalTensor<float> scaleLocal = scaleQueue_.AllocTensor<float>();
@@ -96,12 +96,12 @@ private:
             offsetLocal = offsetQueue_.AllocTensor<float>();
         }
 
-        uint32_t xShift = mBlockSize_ * nLen_;
-        uint32_t smoothShift = mBlockSize_;
-        uint64_t smoothOffset = 0;
-        uint64_t xOffset = xStartOffset;
+        int64_t xShift = mBlockSize_ * nLen_;
+        int64_t smoothShift = mBlockSize_;
+        int64_t smoothOffset = 0;
+        int64_t xOffset = xStartOffset;
 
-        for (uint32_t mBaseIndex = 0; mBaseIndex < mBlockNum_; mBaseIndex++) {
+        for (int64_t mBaseIndex = 0; mBaseIndex < mBlockNum_; mBaseIndex++) {
             uint32_t currRowNum = mBaseIndex + 1 == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
             // copyIn使用未padding时的列宽
             // inQueue申请并入队、smoothQueue申请并入队
@@ -115,7 +115,7 @@ private:
 
         smoothOffset = 0;
         xOffset = xStartOffset;
-        for (uint32_t mBaseIndex = 0; mBaseIndex < mBlockNum_; mBaseIndex++) {
+        for (int64_t mBaseIndex = 0; mBaseIndex < mBlockNum_; mBaseIndex++) {
             uint32_t currRowNum = mBaseIndex + 1 == mBlockNum_ ? mTailBlockSize_ : mBlockSize_;
             // copyIn使用未padding时的列宽
             // inQueue申请并入队、smoothQueue申请并入队
@@ -140,15 +140,15 @@ private:
         colMaxQueue_.FreeTensor(colMaxLocal);
     }
 
-    __aicore__ inline void CopyIn(uint32_t blockRowNum, uint32_t blockColNum, uint64_t xOffset, uint64_t smoothOffset);
+    __aicore__ inline void CopyIn(uint32_t blockRowNum, uint32_t blockColNum, int64_t xOffset, int64_t smoothOffset);
 
     __aicore__ inline void ComputeInner(LocalTensor<float>& colMaxLocal, LocalTensor<float>& colMinLocal,
                                         LocalTensor<float>& scaleLocal, LocalTensor<float>& offsetLocal,
-                                        uint32_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNum);
+                                        int64_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNum);
 
     __aicore__ inline void ComputeOut(LocalTensor<float>& colMaxLocal, LocalTensor<float>& colMinLocal,
                                       LocalTensor<float>& scaleLocal, LocalTensor<float>& offsetLocal,
-                                      uint32_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNumForX,
+                                      int64_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNumForX,
                                       uint32_t blockColNumForY);
 
     template <bool isLastBlock>
@@ -172,9 +172,9 @@ private:
                                                    __ubuf__ float* offsetAddr, uint32_t blockRowNum,
                                                    uint32_t blockColNumForX, uint32_t blockColNumForY);
 
-    __aicore__ inline void CopyOutScaleAndOffset(uint32_t blockColNum, uint64_t scaleOffset);
+    __aicore__ inline void CopyOutScaleAndOffset(uint32_t blockColNum, int64_t scaleOffset);
 
-    __aicore__ inline void CopyOutY(uint32_t blockRowNum, uint32_t blockColNum, uint64_t xOffset);
+    __aicore__ inline void CopyOutY(uint32_t blockRowNum, uint32_t blockColNum, int64_t xOffset);
 
     /* tiling data */
     DynamicQuantTilingDataArch35 tilingData_;
@@ -195,30 +195,30 @@ private:
     GlobalTensor<yCopyDtype> outGm_;
 
     /* variable */
-    uint32_t coreIndex_ = 0; // 当前核的索引
-    uint32_t coreNum_ = 0;
-    uint32_t hasSmooth_ = 0;
-    uint32_t blockStartIndex_ = 0; // 当前核上切块的起始索引
-    uint32_t blockEndIndex_ = 0;   // 当前核上切块的结束索引（不包含该索引对应的块）
-    uint32_t headCoreNum_ = 0;
-    uint32_t totalBatchLen_ = 0;
-    uint32_t mLen_ = 0;
+    int64_t coreIndex_ = 0; // 当前核的索引
+    int64_t coreNum_ = 0;
+    int64_t hasSmooth_ = 0;
+    int64_t blockStartIndex_ = 0; // 当前核上切块的起始索引
+    int64_t blockEndIndex_ = 0;   // 当前核上切块的结束索引（不包含该索引对应的块）
+    int64_t headCoreNum_ = 0;
+    int64_t totalBatchLen_ = 0;
+    int64_t mLen_ = 0;
     uint32_t mBlockSize_ = 0;
     uint32_t mTailBlockSize_ = 0;
-    uint32_t mBlockNum_ = 0;
-    uint32_t nLen_ = 0;
+    int64_t mBlockNum_ = 0;
+    int64_t nLen_ = 0;
     uint32_t nBlockSize_ = 0;
-    uint32_t nBaseSize_ = 0;
+    int64_t nBaseSize_ = 0;
     uint32_t nTailBlockSize_ = 0;
     uint32_t nTailBlockSizeAligned_ = 0;
     uint32_t nTailBlockSizeAlignedB8_ = 0;
     uint32_t nTailBlockSizePadding_ = 0;
-    uint32_t nBlockNum_ = 0;
-    uint32_t nBaseLoopNum_ = 0;
-    uint32_t blockPerHead_ = 0;
-    uint32_t blockPerTail_ = 0;
-    uint32_t totalBlockNum_ = 0;
-    uint32_t currBlockNumOnCore_ = 0;
+    int64_t nBlockNum_ = 0;
+    int64_t nBaseLoopNum_ = 0;
+    int64_t blockPerHead_ = 0;
+    int64_t blockPerTail_ = 0;
+    int64_t totalBlockNum_ = 0;
+    int64_t currBlockNumOnCore_ = 0;
     float dstTypeMax = 0;
 
     float maxValue_ = 0.0;
@@ -243,12 +243,12 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
     nLen_ = tilingData.nLen;                     // n轴大小
     nBlockSize_ = tilingData.nBlockSize; // 单次切分，UB内可放的N轴大小，为nBaseSize的整数倍(BaseN)
     nTailBlockSize_ = tilingData.nTailBlockSize; // 按nBlockSize切分N轴时，尾块的N轴大小
-    nTailBlockSizeAligned_ = ops::CeilAlign(nTailBlockSize_, static_cast<uint32_t>(FP16_UB_ALIGNED_NUM));
+    nTailBlockSizeAligned_ = ops::CeilAlign<int64_t>(nTailBlockSize_, static_cast<uint32_t>(FP16_UB_ALIGNED_NUM));
     uint32_t alignB8Num = INT8_UB_ALIGNED_NUM;
     if constexpr (IsSameType<yDtype, int4b_t>::value) {
         alignB8Num = INT4_UB_ALIGNED_NUM;
     }
-    nTailBlockSizeAlignedB8_ = ops::CeilAlign(nTailBlockSize_, alignB8Num);
+    nTailBlockSizeAlignedB8_ = ops::CeilAlign<int64_t>(nTailBlockSize_, alignB8Num);
     nTailBlockSizePadding_ = nTailBlockSizeAligned_ - nTailBlockSize_;
     nBlockNum_ = tilingData.nBlockNum;         // 对每个batch，N轴切分的循环次数
     nBaseSize_ = tilingData.nBaseSize;         // 对N轴切分，最小并行的元素个数(256/2 = 128)
@@ -291,12 +291,12 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyIn(
-    uint32_t blockRowNum, uint32_t blockColNum, uint64_t xOffset, uint64_t smoothOffset)
+    uint32_t blockRowNum, uint32_t blockColNum, int64_t xOffset, int64_t smoothOffset)
 {
     uint32_t copyPadNumPerRow = blockColNum == nBlockSize_ ? 0 : nTailBlockSizePadding_;
     LocalTensor<xDtype> inLocal = inQueue_.AllocTensor<xDtype>();
     // 修改stride，srcStride改成(nLen - blockColNum) * sizeof(xDtype)
-    uint32_t srcStrideNum = nLen_ - blockColNum;
+    int64_t srcStrideNum = nLen_ - blockColNum;
     DataCopyExtParams copyParams = {static_cast<uint16_t>(blockRowNum),
                                     static_cast<uint32_t>(blockColNum * sizeof(xDtype)),
                                     static_cast<int64_t>(srcStrideNum * sizeof(xDtype)), 0, 0};
@@ -316,7 +316,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, h
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical>::ComputeInner(
     LocalTensor<float>& colMaxLocal, LocalTensor<float>& colMinLocal, LocalTensor<float>& scaleLocal,
-    LocalTensor<float>& offsetLocal, uint32_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNum)
+    LocalTensor<float>& offsetLocal, int64_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNum)
 {
     __ubuf__ float* colMaxLocalAddr = (__ubuf__ float*)colMaxLocal.GetPhyAddr();
     __ubuf__ float* colMinLocalAddr = (__ubuf__ float*)colMinLocal.GetPhyAddr();
@@ -360,7 +360,7 @@ __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, h
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical>::ComputeOut(
     LocalTensor<float>& colMaxLocal, LocalTensor<float>& colMinLocal, LocalTensor<float>& scaleLocal,
-    LocalTensor<float>& offsetLocal, uint32_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNumForX,
+    LocalTensor<float>& offsetLocal, int64_t mBlockIndex, uint32_t blockRowNum, uint32_t blockColNumForX,
     uint32_t blockColNumForY)
 {
     __ubuf__ float* colMaxLocalAddr = (__ubuf__ float*)colMaxLocal.GetPhyAddr();
@@ -404,7 +404,7 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
     __ubuf__ yCopyDtype* yAddr, uint32_t blockRowNum, uint32_t blockColNumForX, uint32_t blockColNumForY)
 {
     constexpr uint16_t elementNumPerLoop = FP32_VF_ALIGNED_NUM; // 从UB一次读入VF的元素个数
-    uint16_t nLoopNum = ops::CeilDiv(blockColNumForX, static_cast<uint32_t>(elementNumPerLoop));
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(blockColNumForX, static_cast<uint32_t>(elementNumPerLoop));
     uint16_t mLoopNum = static_cast<uint16_t>(blockRowNum);
     float scalar = maxValue_;
     __VEC_SCOPE__
@@ -463,7 +463,7 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
     uint32_t blockRowNum, uint32_t blockColNum)
 {
     constexpr uint16_t elementNumPerLoop = FP32_VF_ALIGNED_NUM; // 从UB一次读入VF的元素个数
-    uint16_t nLoopNum = ops::CeilDiv(blockColNum, static_cast<uint32_t>(elementNumPerLoop));
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(blockColNum, static_cast<uint32_t>(elementNumPerLoop));
     uint16_t mLoopNum = static_cast<uint16_t>(blockRowNum);
     float scalar = maxValue_;
     __VEC_SCOPE__
@@ -515,7 +515,7 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
 {
     uint16_t elementNumPerLoop = FP32_VF_ALIGNED_NUM;
     uint32_t curBaseNAligned = curBlockSize;
-    uint16_t nLoopNum = ops::CeilDiv(curBaseNAligned, static_cast<uint32_t>(elementNumPerLoop));
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(curBaseNAligned, static_cast<uint32_t>(elementNumPerLoop));
     uint16_t mLoopNum = static_cast<uint16_t>(curBaseM);
 
     __VEC_SCOPE__
@@ -567,7 +567,7 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
     uint32_t curBaseNAligned = blockColNumForX;
     uint32_t curBaseNAlignedB8 = blockColNumForY;
     // 相除的两个类型要相同
-    uint16_t nLoopNum = ops::CeilDiv(
+    uint16_t nLoopNum = ops::CeilDiv<int64_t>(
         curBaseNAligned,
         static_cast<uint32_t>(elementNumPerLoop)); // 一个vf里面的列需要多少次循环（按个数算）判断是否需要
     uint16_t mLoopNum = static_cast<uint16_t>(blockRowNum);
@@ -648,7 +648,7 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void
 DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyOutScaleAndOffset(
-    uint32_t blockColNum, uint64_t scaleOffset)
+    uint32_t blockColNum, int64_t scaleOffset)
 {
     LocalTensor<float> scaleLocal = scaleQueue_.DeQue<float>();
     DataCopyExtParams scaleCopyParams{1, static_cast<uint32_t>(blockColNum * sizeof(float)), 0, 0, 0};
@@ -665,10 +665,10 @@ DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical
 
 template <typename xDtype, typename yDtype, bool hasSmooth, bool isSymmetrical>
 __aicore__ inline void DynamicQuantRegbasePerChannnelRecompute<xDtype, yDtype, hasSmooth, isSymmetrical>::CopyOutY(
-    uint32_t blockRowNum, uint32_t blockColNum, uint64_t xOffset)
+    uint32_t blockRowNum, uint32_t blockColNum, int64_t xOffset)
 {
     LocalTensor<yCopyDtype> yLocal = outQueue_.DeQue<yCopyDtype>();
-    uint32_t dstStrideNum = nLen_ - blockColNum;
+    int64_t dstStrideNum = nLen_ - blockColNum;
     DataCopyExtParams copyParams{static_cast<uint16_t>(blockRowNum),
                                  static_cast<uint32_t>(blockColNum * sizeof(yCopyDtype)), 0,
                                  static_cast<int64_t>(dstStrideNum * sizeof(yCopyDtype)), 0};
