@@ -787,6 +787,9 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       std::vector<int64_t> weightScaleStorageShape = {n, scaleK, 2};
       std::vector<int64_t> weightScaleStrides = {2, scaleK * 2, 1};
       std::vector<int64_t> outWeightStorageShape = {CEIL_DIV(k, 32), CEIL_DIV(n, 16), 16, 32};
+      std::vector<int64_t> outWeightScaleStorageShape = {CEIL_DIV(n, 16), scaleK, 16, 2};
+      // viewStrides 跟随 3 维逻辑 view，NZ 存储排布由 outWeightScaleStorageShape 描述。
+      std::vector<int64_t> outWeightScaleStrides;
       std::vector<int64_t> outShape = {m, n};
       std::vector<int64_t> outStrides = {n, 1};
 
@@ -797,7 +800,7 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       std::vector<uint8_t> weightScaleHostData(GetShapeSize(weightScaleStorageShape),
                                                0b10000101); // FLOAT8_E8M0 64.0
       std::vector<uint8_t> outWeightHostData(GetShapeSize(outWeightStorageShape) / 2, 0);
-      std::vector<uint8_t> outWeightScaleHostData(GetShapeSize(weightScaleStorageShape), 0);
+      std::vector<uint8_t> outWeightScaleHostData(GetShapeSize(outWeightScaleStorageShape), 0);
       std::vector<uint16_t> outHostData(GetShapeSize(outShape), 0);
 
       void* x1DeviceAddr = nullptr;
@@ -846,8 +849,9 @@ aclnnStatus aclnnQuantMatmulWeightNz(
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outWeightPtr(outWeight, aclDestroyTensor);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-      ret = CreateAclTensor(outWeightScaleHostData, weightScaleViewShape, weightScaleStrides, weightScaleStorageShape,
-                            ACL_FLOAT8_E8M0, ACL_FORMAT_ND, &outWeightScaleDeviceAddr, &outWeightScale);
+      ret = CreateAclTensor(outWeightScaleHostData, weightScaleViewShape, outWeightScaleStrides,
+                            outWeightScaleStorageShape, ACL_FLOAT8_E8M0, ACL_FORMAT_FRACTAL_NZ_C0_2,
+                            &outWeightScaleDeviceAddr, &outWeightScale);
       std::unique_ptr<void, aclError (*)(void*)> outWeightScaleDeviceAddrPtr(outWeightScaleDeviceAddr, aclrtFree);
       std::unique_ptr<aclTensor, aclnnStatus (*)(const aclTensor*)> outWeightScalePtr(outWeightScale, aclDestroyTensor);
       CHECK_RET(ret == ACL_SUCCESS, return ret);
