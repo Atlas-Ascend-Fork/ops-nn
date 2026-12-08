@@ -73,7 +73,8 @@ struct FmPartloadInnerBatchProcessor : FmPartloadProcessor<BlockCtx, TilingData,
                                                          ibMax * static_cast<uint32_t>(AlignB(hoL0, GM0));
         const uint32_t l0cN = static_cast<uint32_t>(
             AlignB(((tiling.nL0 < blockCtx.actualCo) ? static_cast<uint32_t>(tiling.nL0) : blockCtx.actualCo), GN0));
-        l0cPpOn_ = static_cast<uint64_t>(mActual) * l0cN * sizeof(L0cT) <= static_cast<uint64_t>(ASC_L0C_SIZE) / 2;
+        l0cPpOn_ = static_cast<uint64_t>(mActual) * l0cN * sizeof(L0cT) <=
+                   static_cast<uint64_t>(ASC_L0C_SIZE) / DOUBLE_BUFFER_NUM;
         l0cPp_ = 0;
         SetFlag<HardEvent::FIX_M>(static_cast<event_t>(0));
         if (l0cPpOn_) {
@@ -148,7 +149,8 @@ private:
 
                 const bool hasNextGroup = (batchGroupIdx + 1 < loopBatch);
                 const uint32_t nextBatchIdx = blockCtx.curBatchIdx + blockCtx.curInnerBatch;
-                const uint32_t nextInnerBatch = (batchGroupIdx + 2 == loopBatch) ? tail : innerBatchTotal;
+                const bool nextGroupIsTail = (batchGroupIdx + DOUBLE_BUFFER_NUM == loopBatch);
+                const uint32_t nextInnerBatch = nextGroupIsTail ? tail : innerBatchTotal;
 
                 ProcessBatchGroup(blockCtx, tiling, state, biasGm, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, x,
                                   y, y1, 0, 0, batchGroupIdx, hasNextGroup, nextBatchIdx, nextInnerBatch,

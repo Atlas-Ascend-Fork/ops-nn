@@ -233,7 +233,7 @@ protected:
                             nextBatch = blockCtx.curBatchIdx + blockCtx.curInnerBatch;
                             const uint32_t tail = static_cast<uint32_t>(blockCtx.singleCoreBatch) -
                                                   (loopBatch - 1) * innerBatchTotal;
-                            nextInnerBatch = (batchIdx + 2 == loopBatch) ? tail : innerBatchTotal;
+                            nextInnerBatch = (batchIdx + DOUBLE_BUFFER_NUM == loopBatch) ? tail : innerBatchTotal;
                         }
                         if (hasNext) {
                             ChunkPeek first;

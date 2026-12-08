@@ -116,12 +116,15 @@ ASCENDC_TPL_ARGS_DECL(
         ASCENDC_TPL_UINT_SEL(IsASWT, ASCENDC_TPL_UI_LIST, CONV_ASWT_DISABLE),                                        \
         ASCENDC_TPL_UINT_SEL(ConvToL1, ASCENDC_TPL_UI_LIST, CONV_TO_L1_DISABLE)
 
-// Folded key: InnerBatch > 1 (M-mode NORMAL conv), fmap fully resident in L1, the
-// remaining constraints mirror CONV2D_SMALL_KERNEL_WEIGHT_PARTLOAD_SEL with the fold
-// SEL enabled (InnerBatch > 1) and the M-mode / NORMAL-conv / multi-batch subspace.
+// Folded key: InnerBatch > 1 (M-mode NORMAL conv). The fmap may be fully resident
+// (FULLLOAD_AL1) or streamed over Cin (ONLY_M / OTHER => SPLIT); the fold kernel supports
+// both, so all reachable FmapTiling values are registered. The remaining constraints
+// mirror CONV2D_SMALL_KERNEL_WEIGHT_PARTLOAD_SEL on the M-mode / NORMAL-conv / multi-batch
+// subspace.
 #define CONV2D_SMALL_KERNEL_WEIGHT_PARTLOAD_IB_SEL()                                                                 \
     ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_AIC_ONLY),                                                               \
-        ASCENDC_TPL_UINT_SEL(FmapTiling, ASCENDC_TPL_UI_LIST, CONV_FMAP_TILING_FULLLOAD_AL1),                        \
+        ASCENDC_TPL_UINT_SEL(FmapTiling, ASCENDC_TPL_UI_LIST, CONV_FMAP_TILING_FULLLOAD_AL1,                         \
+                             CONV_FMAP_TILING_ONLY_M_FULLLOAD_AL1_AL0, CONV_FMAP_TILING_OTHER),                      \
         ASCENDC_TPL_UINT_SEL(WeightTiling, ASCENDC_TPL_UI_LIST, CONV_WEIGHT_TILING_ONLY_N_FULLLOAD_BL1_BL0,          \
                              CONV_WEIGHT_TILING_OTHER),                                                              \
         ASCENDC_TPL_UINT_SEL(L1PingPong, ASCENDC_TPL_UI_LIST, CONV_L1_PINGPONG_ALL_CLOSE, CONV_L1_PINGPONG_AL1_OPEN, \
