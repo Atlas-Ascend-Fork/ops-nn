@@ -1746,6 +1746,92 @@ TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_outpu
         EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
         const auto errors = manager.GetRawErrorMessages();
         ASSERT_EQ(errors.size(), 1U);
-        EXPECT_EQ(errors[0].error_id, "EZ9999");
+        // rstd shape 元数据缺失由算子按合法输入下的 tiling 失败正式上报 EZ1008，且不再追加泛化内部码
+        EXPECT_EQ(errors[0].error_id, "EZ1008");
+        ASSERT_EQ(errors[0].args_map.count("opName"), 1U);
+        EXPECT_EQ(errors[0].args_map.at("opName"), ctx->GetNodeName());
+        ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
+        EXPECT_NE(errors[0].args_map.at("reason").find("rstd"), std::string::npos);
     }
+}
+
+// output_rstd=true 但图节点未绑定第 3 个输出 rstd（节点仅声明 2 个输出）：
+// CheckDtype 先于 CheckShape 执行，输出描述符缺失时应正式上报 EZ1008 且不追加泛化内部码
+TEST_F(RmsNormDynamicMxQuantTilingArch35, rms_norm_dynamic_mx_quant_tiling_output_rstd_desc_missing)
+{
+    const std::string compileInfoJson = R"({
+       "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                         "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                         "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_ndnz": false,
+                         "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                         "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                         "CORE_NUM": 64}
+    })";
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compileInfoJson.c_str(), socInfos, aicoreSpec, intrinsics);
+
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    platformInfo.SetPlatformRes("SoCInfo", socInfos);
+    platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
+    platformInfo.SetCoreNumByCoreType("AICore");
+    platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    struct RmsNormDynamicMxQuantCompileInfo {
+        int64_t coreNum = 64;
+        int64_t ubSize = 245760;
+    } compileInfo;
+
+    const auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("RmsNormDynamicMxQuant");
+    ASSERT_NE(opImpl, nullptr);
+    auto tilingFunc = opImpl->tiling;
+
+    gert::StorageShape xShape = {{1024}, {1024}};
+    gert::StorageShape gammaShape = {{1024}, {1024}};
+    gert::StorageShape yShape = {{1024}, {1024}};
+    gert::StorageShape mxscaleShape = {{16, 2}, {16, 2}};
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto wsHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto* wsSize = reinterpret_cast<gert::ContinuousVector*>(wsHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("RmsNormDynamicMxQuant")
+                      .NodeIoNum(2, 2)
+                      .IrInstanceNum({1, 1}, {1, 1})
+                      .InputShapes({&xShape, &gammaShape})
+                      .OutputShapes({&yShape, &mxscaleShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT4_E2M1, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT8_E8M0, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"epsilon", Ops::NN::AnyValue::CreateFrom<float>(1e-6F)},
+                                  {"scale_alg", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("rint")},
+                                  {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(40)},
+                                  {"output_rstd", Ops::NN::AnyValue::CreateFrom<bool>(true)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    auto* ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    ASSERT_NE(ctx->GetComputeNodeInfo(), nullptr);
+    // 节点未声明第 3 个输出：描述符查询越界返回空指针，即 rstd 输出整体未绑定
+    ASSERT_EQ(ctx->GetOutputDesc(2), nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    EXPECT_EQ(tilingFunc(ctx), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    ASSERT_EQ(errors[0].args_map.count("opName"), 1U);
+    EXPECT_EQ(errors[0].args_map.at("opName"), ctx->GetNodeName());
+    ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
+    EXPECT_NE(errors[0].args_map.at("reason").find("rstd"), std::string::npos);
+    EXPECT_NE(errors[0].args_map.at("reason").find("descriptor"), std::string::npos);
 }
