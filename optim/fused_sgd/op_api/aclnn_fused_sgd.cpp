@@ -112,7 +112,7 @@ static bool CheckDtype(const aclTensorList* paramsRef, const aclTensorList* grad
     op::DataType inputType = paramsTensor->GetDataType();
     for (uint64_t i = 0; i < paramsRef->Size(); i++) {
         if ((*paramsRef)[i]->GetDataType() != inputType || (*gradsRef)[i]->GetDataType() != inputType) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "paramsRef and gradsRef tensors must have the same dtype.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expects all input tensors with the same dtype.");
             return false;
         }
     }
@@ -122,7 +122,7 @@ static bool CheckDtype(const aclTensorList* paramsRef, const aclTensorList* grad
         OP_CHECK_DTYPE_NOT_SAME(paramsTensor, momentumTensor, return false);
         for (uint64_t i = 0; i < momentumBufferListOptionalRef->Size(); i++) {
             if ((*momentumBufferListOptionalRef)[i]->GetDataType() != inputType) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "momentumBufferListOptionalRef tensor dtype must match paramsRef.");
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "expects all input tensors with the same dtype.");
                 return false;
             }
         }
