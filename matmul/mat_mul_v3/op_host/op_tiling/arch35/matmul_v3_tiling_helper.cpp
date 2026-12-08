@@ -437,9 +437,15 @@ bool MatMulV3TilingHelper::IsSelfNonContiguous(const gert::TilingContext* contex
 bool MatMulV3TilingHelper::IsTransposeNonContiguous(const gert::TilingContext* context, uint64_t idx)
 {
     // 获得stride 然后根据stride判断
-    auto viewShape = context->GetInputShape(idx)->GetOriginShape();
+    auto inputShape = context->GetInputShape(idx);
+    if (inputShape == nullptr) {
+        return false;
+    }
     auto viewStride = context->GetInputStride(idx);
-    OP_CHECK_NULL_WITH_CONTEXT(context, viewStride);
+    if (viewStride == nullptr) {
+        return false;
+    }
+    auto viewShape = inputShape->GetOriginShape();
     int64_t dimNum = viewStride->GetDimNum();
     StrideIndexPairs strideIndexPairs;
     strideIndexPairs.reserve(dimNum);
