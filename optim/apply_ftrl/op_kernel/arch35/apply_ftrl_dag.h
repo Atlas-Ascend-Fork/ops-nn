@@ -28,39 +28,6 @@ namespace ApplyFtrlOp {
 using namespace Ops::Base;
 
 #ifdef __CCE_AICORE__
-namespace PowerDetail {
-namespace R = AscendC::Reg;
-using F = R::RegTensor<float>;
-using M = R::MaskReg;
-constexpr R::DivSpecificMode DIV = {R::MaskMergeMode::ZEROING, true, AscendC::DivAlgo::DIFF_COMPENSATION};
-// These algebraic identities use SDK arithmetic instead of a general power
-// approximation. Keeping x^1 exact also preserves finite values near FLT_MAX.
-__simd_vf__ inline void CanonicalPower(__ubuf__ float* dst, __ubuf__ float* base, __ubuf__ float* exponent,
-                                       __ubuf__ float* sdkPower, uint32_t count)
-{
-    constexpr uint32_t LANES = AscendC::GetVecLen() / sizeof(float);
-    const uint16_t repeats = static_cast<uint16_t>((count + LANES - 1) / LANES);
-    for (uint16_t repeat = 0; repeat < repeats; ++repeat) {
-        const uint32_t offset = repeat * LANES;
-        uint32_t remaining = count - offset;
-        M mask = R::UpdateMask<float>(remaining);
-        M identity, reciprocal;
-        F a, p, power, one, inverse, result;
-        R::LoadAlign(a, base + offset);
-        R::LoadAlign(p, exponent + offset);
-        R::LoadAlign(power, sdkPower + offset);
-        R::Duplicate(one, 1.0f, mask);
-        R::Div<float, &DIV>(inverse, one, a, mask);
-        R::CompareScalar<float, AscendC::CMPMODE::EQ>(reciprocal, p, -1.0f, mask);
-        R::Select(result, inverse, power, reciprocal);
-        R::CompareScalar<float, AscendC::CMPMODE::EQ>(identity, p, 1.0f, mask);
-        R::Select(result, a, result, identity);
-        R::StoreAlign(dst + offset, result, mask);
-    }
-}
-
-} // namespace PowerDetail
-
 // Scalar widening that is bit-identical to Vec::Cast<T, U, CAST_MODE_NONE> applied to a
 // broadcast tile: bf16 must go through ToFloat (bisheng rejects the direct static_cast),
 // while half -> float and float -> float are exact.
@@ -75,20 +42,6 @@ __aicore__ inline T ScalarToCompute(U value)
 }
 #endif
 
-template <class T>
-struct CanonicalPower : public Vec::ElemwiseTernaryOP<T, T, T, T> {
-    __aicore__ inline CanonicalPower(LocalTensor<T>& dst, LocalTensor<T>& base, LocalTensor<T>& exponent,
-                                     LocalTensor<T>& sdkPower, uint32_t count)
-    {
-#ifdef __CCE_AICORE__
-        static_assert(std::is_same<T, float>::value, "ApplyFtrl power uses FP32 intermediates");
-        asc_vf_call<PowerDetail::CanonicalPower>((__ubuf__ float*)dst.GetPhyAddr(), (__ubuf__ float*)base.GetPhyAddr(),
-                                                 (__ubuf__ float*)exponent.GetPhyAddr(),
-                                                 (__ubuf__ float*)sdkPower.GetPhyAddr(), count);
-#endif
-    }
-};
-
 // ---------------------------------------------------------------------------
 // Fused hand-written VF nodes (register-resident, no intermediate LocalTensor).
 //
@@ -96,13 +49,13 @@ struct CanonicalPower : public Vec::ElemwiseTernaryOP<T, T, T, T> {
 // chain it replaces; only the intermediate UB materialization is removed. All
 // arithmetic instructions are IEEE-exact single operations, so the per-element
 // result is bit-identical (0-ULP) to the unfused DAG. The precision-sensitive
-// ops (Vec::Power, Vec::DivHighPrecision, Vec::Cast) intentionally stay as
+// ops (Vec::Power, Vec::Div, Vec::Cast) intentionally stay as
 // regular DAG nodes.
 //
 // Formula order is preserved end to end:
 //   accum_new = accum + grad * grad
-//   sigma     = (accum_new^-lr_power - accum^-lr_power) / lr
-//   linear_new = linear + (grad - sigma * var)      <- (sigma * var) formed first
+//   correction = ((accum_new^-lr_power - accum^-lr_power) * var) / lr
+//   linear_new = linear + (grad - correction)
 //   x_res      = sign(linear_new) * l1 - linear_new
 //   quadratic  = accum_new^-lr_power / lr + 2 * l2
 //   var        = |linear_new| > l1 ? x_res / quadratic : 0
@@ -141,12 +94,12 @@ struct CalcAccumNew : public Vec::ElemwiseBinaryOP<T, T, T> {
     }
 };
 
-// linear_new = linear + (grad - sigma * var)
-// replaces: Mul(sigma, var) + Sub(grad, ...) + Add(linear, ...)   [3 nodes -> 1 node]
+// linear_new = linear + (grad - correction)
+// replaces: Sub(grad, correction) + Add(linear, ...)            [2 nodes -> 1 node]
 template <typename T>
-struct CalcLinearNew : public Vec::ElemwiseQuaternaryOP<T, T, T, T, T> {
+struct CalcLinearNew : public Vec::ElemwiseTernaryOP<T, T, T, T> {
     __aicore__ inline CalcLinearNew(LocalTensor<T>& linearNew, LocalTensor<T>& linear, LocalTensor<T>& grad,
-                                    LocalTensor<T>& sigma, LocalTensor<T>& var, int32_t count)
+                                    LocalTensor<T>& correction, int32_t count)
     {
 #ifdef __CCE_AICORE__
         constexpr uint32_t LANES = AscendC::GetVecLen() / sizeof(T);
@@ -155,23 +108,20 @@ struct CalcLinearNew : public Vec::ElemwiseQuaternaryOP<T, T, T, T, T> {
         static_assert(std::is_same<T, float>::value, "ApplyFtrl fused VF nodes run in FP32");
         __ubuf__ T* linAddr = (__ubuf__ T*)linear.GetPhyAddr();
         __ubuf__ T* gradAddr = (__ubuf__ T*)grad.GetPhyAddr();
-        __ubuf__ T* sigmaAddr = (__ubuf__ T*)sigma.GetPhyAddr();
-        __ubuf__ T* varAddr = (__ubuf__ T*)var.GetPhyAddr();
+        __ubuf__ T* correctionAddr = (__ubuf__ T*)correction.GetPhyAddr();
         __ubuf__ T* outAddr = (__ubuf__ T*)linearNew.GetPhyAddr();
         __VEC_SCOPE__
         {
             AscendC::Reg::MaskReg preg;
-            AscendC::Reg::RegTensor<T> linReg, gradReg, sigmaReg, varReg, sigmaMulVarReg, gradSubReg, linearNewReg;
+            AscendC::Reg::RegTensor<T> linReg, gradReg, correctionReg, gradSubReg, linearNewReg;
             for (uint16_t repeat = 0; repeat < repeats; ++repeat) {
                 const uint32_t offset = repeat * LANES;
                 uint32_t remaining = totalLen - offset;
                 preg = AscendC::Reg::UpdateMask<T>(remaining);
                 AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(linReg, linAddr + offset);
                 AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(gradReg, gradAddr + offset);
-                AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(sigmaReg, sigmaAddr + offset);
-                AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(varReg, varAddr + offset);
-                AscendC::Reg::Mul(sigmaMulVarReg, sigmaReg, varReg, preg);
-                AscendC::Reg::Sub(gradSubReg, gradReg, sigmaMulVarReg, preg);
+                AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_NORM>(correctionReg, correctionAddr + offset);
+                AscendC::Reg::Sub(gradSubReg, gradReg, correctionReg, preg);
                 AscendC::Reg::Add(linearNewReg, linReg, gradSubReg, preg);
                 AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_NORM>(outAddr + offset, linearNewReg, preg);
             }
@@ -297,11 +247,11 @@ struct ApplyFtrlDag {
     using OpCopyInLinear = Bind<Vec::CopyIn<U>, Placeholder::In2<U>>;
     using OpCopyInGrad = Bind<Vec::CopyIn<U>, Placeholder::In3<U>>;
     using OpCopyInLr = Bind<Vec::Duplicate<U>, Placeholder::In4<U, Placeholder::ScalarAttr<true>>>;
-    using OpCopyInLrPower = Bind<Vec::Duplicate<U>, Placeholder::In7<U, Placeholder::ScalarAttr<true>>>;
-    // lr / lr_power keep the promoted tensor path: Vec::DivHighPrecision and Vec::Power
-    // require tensor operands, and negating a NaN exponent through Muls must be preserved
-    // for 0-ULP. l1 / l2 are consumed as raw scalars by the fused VF nodes below, so their
-    // Duplicate + Cast tiles are dropped (bit-identical U -> FP32 widening in ScalarToCompute).
+    using OpCopyInLrPower = std::conditional_t<
+        std::is_same<U, bfloat16_t>::value, Bind<Vec::Duplicate<U>, Placeholder::In7<U, Placeholder::ScalarAttr<true>>>,
+        Bind<Vec::CopyIn<U>, Placeholder::In7<U, Placeholder::ScalarAttr<true>>>>;
+    // lr and lr_power are converted to FP32 for the divide and power nodes.
+    // l1 and l2 are widened inside their fused VF nodes.
 
     using OpVarCast = Bind<Vec::Cast<T, U, 0>, OpCopyInVar>;
     using OpAccumCast = Bind<Vec::Cast<T, U, 0>, OpCopyInAccum>;
@@ -316,25 +266,21 @@ struct ApplyFtrlDag {
 
     using OpNegOne = MAKE_CONST(T, -1);
     using OpIndex = Bind<Vec::Muls<T>, OpLrPowerCast, OpNegOne>;
-    using OpAccNewSdkPower = Bind<Vec::Power<T>, OpAccumNew, OpIndex>;
-    using OpAccSdkPower = Bind<Vec::Power<T>, OpAccumCast, OpIndex>;
-    using OpAccNewPower = Bind<CanonicalPower<T>, OpAccumNew, OpIndex, OpAccNewSdkPower>;
-    using OpAccPower = Bind<CanonicalPower<T>, OpAccumCast, OpIndex, OpAccSdkPower>;
+    using OpAccNewPower = Bind<Vec::Power<T>, OpAccumNew, OpIndex>;
+    using OpAccPower = Bind<Vec::Power<T>, OpAccumCast, OpIndex>;
     using OpAccSub = Bind<Vec::Sub<T>, OpAccNewPower, OpAccPower>;
-    // Compute sigma before multiplying by var, as in the FTRL update formula.
-    // This avoids forming the potentially overflowing product (power_new - power_old) * var.
-    using OpSigma = Bind<Vec::DivHighPrecision<T>, OpAccSub, OpLrCast>;
-    // linear + (grad - sigma * var): sigma * var is formed first, same as the framework order.
-    using OpLinearNew = Bind<CalcLinearNew<T>, OpLinearCast, OpGradCast, OpSigma, OpVarCast>;
+    using OpAccSMulVar = Bind<Vec::Mul<T>, OpAccSub, OpVarCast>;
+    using OpCorrection = Bind<Vec::Div<T>, OpAccSMulVar, OpLrCast>;
+    using OpLinearNew = Bind<CalcLinearNew<T>, OpLinearCast, OpGradCast, OpCorrection>;
     using OpLinearOutCast = Bind<Vec::Cast<U, T, 1>, OpLinearNew>;
     using OpCopyOutLinear = Bind<Vec::CopyOut<U>, Placeholder::Out2<U>, OpLinearOutCast>; // update input2: linear
 
     // x_res = sign(linearNew) * l1 - linearNew  (was 8 separate DAG nodes)
     using OpXRes = Bind<CalcXRes<T, U>, OpLinearNew, Placeholder::In5<U, Placeholder::ScalarAttr<true>>>;
-    using OpAccNewPowerDiv = Bind<Vec::DivHighPrecision<T>, OpAccNewPower, OpLrCast>;
+    using OpAccNewPowerDiv = Bind<Vec::Div<T>, OpAccNewPower, OpLrCast>;
     // quadratic = powNew / lr + 2 * l2  (was 2 separate DAG nodes)
     using OpQuad = Bind<CalcQuad<T, U>, OpAccNewPowerDiv, Placeholder::In6<U, Placeholder::ScalarAttr<true>>>;
-    using OpVarSelectTrue = Bind<Vec::DivHighPrecision<T>, OpXRes, OpQuad>;
+    using OpVarSelectTrue = Bind<Vec::Div<T>, OpXRes, OpQuad>;
     // var = (|linearNew| > l1) ? varTrue : 0  (was 3 separate DAG nodes)
     using OpVarNew = Bind<CalcVarGate<T, U>, OpVarSelectTrue, OpLinearNew,
                           Placeholder::In5<U, Placeholder::ScalarAttr<true>>>;
