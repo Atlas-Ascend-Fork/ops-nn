@@ -48,7 +48,7 @@ static inline ge::graphStatus SetUnknownRank(gert::Shape* output_shape)
 
 static ge::graphStatus InferShapeForNLLLoss(gert::InferShapeContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "infershape is begin");
+    OP_LOGD(context->GetNodeName(), "infershape begins");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_IF(x_shape == nullptr,
                 ReportTilingExecutionFailure((context->GetNodeName() != nullptr ? context->GetNodeName() : "NLLLoss"),
@@ -114,13 +114,13 @@ static ge::graphStatus InferShapeForNLLLoss(gert::InferShapeContext* context)
 
     // reduction "mean" or "sum" or 1D, output y is scalar
     out_y_shape->SetDimNum(0);
-    OP_LOGD(context->GetNodeName(), "infershape is success");
+    OP_LOGD(context->GetNodeName(), "infershape succeeded");
     return GRAPH_SUCCESS;
 }
 
 graphStatus InferDtypeForNLLLoss(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "inferdtype is begin");
+    OP_LOGI(context->GetNodeName(), "inferdtype begins");
     auto x_dtype = context->GetInputDataType(IDX_ZERO);
     OP_CHECK_IF((x_dtype != ge::DT_FLOAT) && (x_dtype != ge::DT_FLOAT16) && (x_dtype != ge::DT_BF16),
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -138,7 +138,7 @@ graphStatus InferDtypeForNLLLoss(gert::InferDataTypeContext* context)
     context->SetOutputDataType(IDX_ZERO, x_dtype);
     context->SetOutputDataType(IDX_ONE, x_dtype);
 
-    OP_LOGI(context->GetNodeName(), "inferdtype is success");
+    OP_LOGI(context->GetNodeName(), "inferdtype succeeded");
     return GRAPH_SUCCESS;
 }
 

@@ -106,7 +106,8 @@ static inline bool CheckReduction2D(int64_t reduction)
 {
     // 检查self和other能否做数据类型推导
     if (reduction > MAX_REDUCTION || reduction < MIN_REDUCTION) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction should be between 0 and 2, but current is [%ld].", reduction);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction should be none (0), mean (1) or sum (2), but current is [%ld].",
+                reduction);
         return false;
     }
     return true;
@@ -117,7 +118,7 @@ static bool CheckShape2D(const aclTensor* self, const aclTensor* target, const a
 {
     size_t selfDimNum = self->GetViewShape().GetDimNum();
     OP_CHECK(selfDimNum == 4,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor dim should be 4D, other dim not supported."), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor dim should be 4D, but got %zu.", selfDimNum), return false);
 
     const auto nClasses = self->GetViewShape().GetDim(1);
     OP_CHECK(weight->GetViewShape().GetDimNum() == 1 && weight->GetViewShape().GetDim(0) == nClasses,
@@ -128,7 +129,7 @@ static bool CheckShape2D(const aclTensor* self, const aclTensor* target, const a
 
     size_t targetDimNum = target->GetViewShape().GetDimNum();
     OP_CHECK(targetDimNum == 3,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "target tensor dim should be 3D, other dim not supported."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "target tensor dim should be 3D, but got %zu.", targetDimNum),
              return false);
 
     const auto input0 = self->GetViewShape().GetDim(0);
@@ -162,7 +163,8 @@ static bool CheckShape2D(const aclTensor* self, const aclTensor* target, const a
     // inspected here, so any non-empty target is rejected, including an all-ignore one (which ATen accepts).
     // Keep this consistent with aclnnNLLLoss' 1D entry, which applies the same guard.
     if (self->IsEmpty() && nClasses == 0 && target->GetViewShape().GetShapeSize() > 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Target is out of bounds");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Target is out of bounds: nClasses is %ld, valid target range is [0, nClasses-1]", nClasses);
         return false;
     }
     return true;

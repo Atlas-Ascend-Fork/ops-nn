@@ -123,10 +123,12 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* self, const
     }
 
     size_t selfDimNum = self->GetViewShape().GetDimNum();
-    OP_CHECK(selfDimNum == 4, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 4D."), return false);
+    OP_CHECK(selfDimNum == 4, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 4D, but got %zuD.", selfDimNum),
+             return false);
 
     size_t targetDimNum = target->GetViewShape().GetDimNum();
-    OP_CHECK(targetDimNum == 3, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "target tensor should be 3D."), return false);
+    OP_CHECK(targetDimNum == 3,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "target tensor should be 3D, but got %zuD.", targetDimNum), return false);
 
     OP_CHECK(self->GetViewShape().GetDim(0) == target->GetViewShape().GetDim(0) &&
                  self->GetViewShape().GetDim(2) == target->GetViewShape().GetDim(1) &&

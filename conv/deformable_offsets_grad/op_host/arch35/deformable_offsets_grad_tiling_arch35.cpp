@@ -193,7 +193,7 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::Init(const int64_t coreN
             ("[" + std::to_string(stridesData_[0]) + ", " + std::to_string(stridesData_[1]) + ", " +
              std::to_string(stridesData_[2]) + ", " + std::to_string(stridesData_[3]) + "]")
                 .c_str(),
-            "H and W dimension of strides must be greater than 0. "
+            "H and W dimensions of strides must be greater than 0. "
             "(The third dimension of stride is H dimension and the last dimension is W dimension in NCHW format; "
             "the second dimension of stride is H dimension and the third dimension is W dimension in NHWC format)"),
         return ge::GRAPH_FAILED);
@@ -201,7 +201,7 @@ ge::graphStatus DeformableOffsetsGradAscendCTilingImpl::Init(const int64_t coreN
                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                     (context_->GetNodeName() != nullptr ? context_->GetNodeName() : "DeformableOffsetsGrad"),
                     "dilations", ("[" + std::to_string(dilationH_) + ", " + std::to_string(dilationW_) + "]").c_str(),
-                    "H and W dimension of dilations must be greater than 0"),
+                    "H and W dimensions of dilations must be greater than 0"),
                 return ge::GRAPH_FAILED);
     // conved img
     imgOutHeight_ = static_cast<int64_t>(

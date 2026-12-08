@@ -299,7 +299,7 @@ static ge::graphStatus Tiling4NLLLossAC(gert::TilingContext* context, uint32_t m
                                              "workspace is nullptr"),
                 return ge::GRAPH_FAILED);
     workspace[0] = platform_ascendc::PlatformAscendC(context->GetPlatformInfo()).GetLibApiWorkSpaceSize() + usrSize;
-    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC is end");
+    OP_LOGD(context->GetNodeName(), "Tiling4NLLLossAC has ended");
     return ge::GRAPH_SUCCESS;
 }
 

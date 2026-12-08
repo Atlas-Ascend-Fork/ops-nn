@@ -59,8 +59,11 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     if (coreNum == 0) {
         coreNum = ascendcPlatform.GetCoreNum();
     }
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ubSize <= 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum must be greater than 0, but got %ld", coreNum),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize <= 0,
+                OP_LOGE(context, "ubSize must be greater than 0, but got %lu", static_cast<unsigned long>(ubSize)),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -200,13 +203,21 @@ static ge::graphStatus L2LossTilingFunc(gert::TilingContext* context)
     }
     ret = CalculateCoreBlockNums(coreNum, shapeInfo);
     if (ret != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context, "coreNum or tileBlockNum is 0, invalid number");
+        OP_LOGE(context, "invalid tiling number: coreNum %ld, tileBlockNum %lu, both must be greater than 0",
+                static_cast<long>(coreNum), static_cast<unsigned long>(shapeInfo.tileBlockNum));
         return ret;
     }
     // 溢出保护：确保关键字段不超出 uint32_t 范围
     OP_CHECK_IF(shapeInfo.bigCoreDataNum > UINT32_MAX || shapeInfo.smallCoreDataNum > UINT32_MAX ||
                     shapeInfo.tileDataNum > UINT32_MAX || shapeInfo.inputNum > UINT32_MAX,
-                OP_LOGE(context, "tiling data overflow: shape too large for uint32_t"), return ge::GRAPH_FAILED);
+                OP_LOGE(context,
+                        "tiling data overflow: bigCoreDataNum %lu, smallCoreDataNum %lu, tileDataNum %lu, "
+                        "inputNum %lu, must be <= %u",
+                        static_cast<unsigned long>(shapeInfo.bigCoreDataNum),
+                        static_cast<unsigned long>(shapeInfo.smallCoreDataNum),
+                        static_cast<unsigned long>(shapeInfo.tileDataNum),
+                        static_cast<unsigned long>(shapeInfo.inputNum), UINT32_MAX),
+                return ge::GRAPH_FAILED);
     tiling->smallCoreDataNum = static_cast<uint32_t>(shapeInfo.smallCoreDataNum);
     tiling->bigCoreDataNum = static_cast<uint32_t>(shapeInfo.bigCoreDataNum);
     tiling->tileDataNum = static_cast<uint32_t>(shapeInfo.tileDataNum);

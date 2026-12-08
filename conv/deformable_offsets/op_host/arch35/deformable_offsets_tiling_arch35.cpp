@@ -148,7 +148,7 @@ ge::graphStatus UpdateStrideAndDilationByFormat(const gert::TilingContext* conte
                         (context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsets"),
                         "strides and dilations",
                         ("{" + std::to_string(stridesData[0]) + "," + std::to_string(stridesData[1]) + "," +
-                         std::to_string(stridesData[2]) + "," + std::to_string(stridesData[3]) + "}" + "and" + "{" +
+                         std::to_string(stridesData[2]) + "," + std::to_string(stridesData[3]) + "}" + " and " + "{" +
                          std::to_string(dilatesData[0]) + "," + std::to_string(dilatesData[1]) + "," +
                          std::to_string(dilatesData[2]) + "," + std::to_string(dilatesData[3]) + "}")
                             .c_str(),
@@ -166,7 +166,7 @@ ge::graphStatus UpdateStrideAndDilationByFormat(const gert::TilingContext* conte
                         (context->GetNodeName() != nullptr ? context->GetNodeName() : "DeformableOffsets"),
                         "strides and dilations",
                         ("{" + std::to_string(stridesData[0]) + "," + std::to_string(stridesData[1]) + "," +
-                         std::to_string(stridesData[2]) + "," + std::to_string(stridesData[3]) + "}" + "and" + "{" +
+                         std::to_string(stridesData[2]) + "," + std::to_string(stridesData[3]) + "}" + " and " + "{" +
                          std::to_string(dilatesData[0]) + "," + std::to_string(dilatesData[1]) + "," +
                          std::to_string(dilatesData[2]) + "," + std::to_string(dilatesData[3]) + "}")
                             .c_str(),

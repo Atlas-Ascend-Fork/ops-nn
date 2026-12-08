@@ -33,7 +33,7 @@ ge::graphStatus InferDataTypeDeformableOffsetsGrad(gert::InferDataTypeContext* c
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeDeformableOffsetsGrad");
     context->SetOutputDataType(IDX_GRAD_X, context->GetInputDataType(IDX_X));
     context->SetOutputDataType(IDX_GRAD_OFFSETS, context->GetInputDataType(IDX_OFFSETS));
-    OP_LOGD(context->GetNodeName(), "End to do InferDataTypeDeformableOffsetsGrad");
+    OP_LOGD(context->GetNodeName(), "Finished InferDataTypeDeformableOffsetsGrad");
     return ge::GRAPH_SUCCESS;
 }
 

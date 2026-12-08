@@ -76,7 +76,7 @@ static ge::graphStatus GetReductionMode(gert::TilingContext* context, uint32_t& 
 
     const int64_t* p = attrs->GetInt(0);
     OP_CHECK_IF(p == nullptr, OP_LOGE(context, "p is nullptr"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(*p != 1, OP_LOGE(context, "LpLoss only supports p == 1"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(*p != 1, OP_LOGE(context, "LpLoss only supports p == 1, but got %ld", *p), return ge::GRAPH_FAILED);
 
     const char* reductionStr = attrs->GetStr(1);
     if (reductionStr != nullptr) {
@@ -87,7 +87,7 @@ static ge::graphStatus GetReductionMode(gert::TilingContext* context, uint32_t& 
         } else if (strcmp(reductionStr, "sum") == 0) {
             reductionMode = 2U;
         } else {
-            OP_LOGE(context, "Unsupported reduction mode: %s", reductionStr);
+            OP_LOGE(context, "Unsupported reduction mode: %s, supported modes are none, mean, sum", reductionStr);
             return ge::GRAPH_FAILED;
         }
     }
@@ -114,7 +114,8 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context, int64_t co
                                         uint64_t blockSize)
 {
     OP_CHECK_IF(context == nullptr, OP_LOGE(context, "context is nullptr"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum is invalid"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum must be greater than 0, but got %ld", coreNum),
+                return ge::GRAPH_FAILED);
     size_t usrSize = 0;
     if (reductionMode != 0U) {
         size_t syncAllSize = static_cast<size_t>(coreNum) * blockSize;
@@ -161,7 +162,9 @@ static ge::graphStatus GetInputMeta(gert::TilingContext* context, uint64_t& inpu
     auto labelShape = context->GetInputShape(1);
     OP_CHECK_IF(labelShape == nullptr, OP_LOGE(context, "label shape is nullptr"), return ge::GRAPH_FAILED);
     const gert::Shape& inputLabelShape = EnsureNotScalar(labelShape->GetStorageShape());
-    OP_CHECK_IF(inputShape != inputLabelShape, OP_LOGE(context, "predict and label shapes must match"),
+    OP_CHECK_IF(inputShape != inputLabelShape,
+                OP_LOGE(context, "predict and label shapes must match, but predict is %s, label is %s",
+                        Ops::Base::ToString(inputShape).c_str(), Ops::Base::ToString(inputLabelShape).c_str()),
                 return ge::GRAPH_FAILED);
 
     auto desc = context->GetInputDesc(0);
@@ -169,7 +172,10 @@ static ge::graphStatus GetInputMeta(gert::TilingContext* context, uint64_t& inpu
     auto labelDesc = context->GetInputDesc(1);
     OP_CHECK_IF(labelDesc == nullptr, OP_LOGE(context, "label desc is nullptr"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(desc->GetDataType() != labelDesc->GetDataType(),
-                OP_LOGE(context, "predict and label dtypes must match"), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "predict and label dtypes must match, but predict is %s, label is %s",
+                        ge::TypeUtils::DataTypeToSerialString(desc->GetDataType()).c_str(),
+                        ge::TypeUtils::DataTypeToSerialString(labelDesc->GetDataType()).c_str()),
+                return ge::GRAPH_FAILED);
 
     dataType = desc->GetDataType();
     uint32_t typeLength = 0;

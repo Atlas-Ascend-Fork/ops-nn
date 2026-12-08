@@ -69,8 +69,8 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* target, cons
     if (reduction == REDUCTION_NONE_NUM) {
         if (!IsFloatingType(self->GetDataType()) && IsFloatingType(target->GetDataType())) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "Input dtype should be either floating point or complex dtypes. Got %s instead.",
-                    ToString(self->GetDataType()).GetString());
+                    "Input dtype should be floating point or complex; got self %s and target %s instead.",
+                    ToString(self->GetDataType()).GetString(), ToString(target->GetDataType()).GetString());
             return false;
         }
     }
@@ -150,7 +150,7 @@ static void CheckFormat(const aclTensor* x)
 {
     op::Format format = x->GetStorageFormat();
     if (format == Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGW("Format of input gets [%s], this format mat lead to precision failure",
+        OP_LOGW("Format of input gets [%s], this format may lead to precision failure",
                 op::ToString(format).GetString());
     }
 }
