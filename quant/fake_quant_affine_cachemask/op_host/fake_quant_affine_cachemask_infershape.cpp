@@ -15,6 +15,9 @@
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/shape_util.h"
+#include "platform/platform_info.h"
+#include "op_common/op_host/util/op_const_def.h"
+#include <cstdlib>
 
 using namespace ge;
 namespace ops {
@@ -24,6 +27,24 @@ static constexpr size_t INPUT_IDX_ZERO_POINT = 2;
 static constexpr size_t OUTPUT_IDX_Y = 0;
 static constexpr size_t OUTPUT_IDX_MASK = 1;
 static constexpr int64_t MAX_RANK = 8;
+
+// 平台信息在 UT faker 等极简上下文可能取不到，取不到时按非 A2 处理（交由 tiling 兜底）
+static bool IsA2Soc()
+{
+    fe::PlatFormInfos platformInfo;
+    fe::OptionalInfos optionalInfo;
+    if (fe::PlatformInfoManager::Instance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) !=
+        ge::GRAPH_SUCCESS) {
+        OP_LOGW("IsA2Soc", "GetPlatformInfoWithOutSocVersion failed, A2-only checks are skipped.");
+        return false;
+    }
+    std::string npuArchStr;
+    if (!platformInfo.GetPlatformRes("version", "NpuArch", npuArchStr)) {
+        OP_LOGW("IsA2Soc", "GetPlatformRes NpuArch failed, A2-only checks are skipped.");
+        return false;
+    }
+    return std::atoi(npuArchStr.c_str()) == static_cast<int32_t>(Ops::Base::DAV_2201);
+}
 
 static ge::graphStatus FakeQuantAffineCachemaskInferShape(gert::InferShapeContext* context)
 {
@@ -110,6 +131,14 @@ static ge::graphStatus FakeQuantAffineCachemaskInferShape(gert::InferShapeContex
                         return ge::GRAPH_FAILED);
             positiveAxis = (axis < 0) ? axis + rank : axis;
             expectSize = xShape->GetDim(positiveAxis);
+            // A2 非 regbase 路径 kernel 仅支持 axis=0，axis≠0 在 infershape 阶段拦截，
+            // 避免走到 tiling 报 E90003；未知秩交由 tiling 按真实 shape 判定
+            OP_CHECK_IF(positiveAxis != 0 && IsA2Soc(),
+                        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                            "FakeQuantAffineCachemask", "axis", std::to_string(axis).c_str(),
+                            "A2 (DAV_2201) non-regbase path supports only axis=0 in GE graph mode; use the aclnn entry "
+                            "(which normalizes via Transpose) or pre-transpose the input"),
+                        return ge::GRAPH_FAILED);
         }
         if (expectSize >= 0) {
             int64_t scaleNum = scaleShape->GetShapeSize();
@@ -175,6 +204,12 @@ static graphStatus FakeQuantAffineCachemaskInferDtype(gert::InferDataTypeContext
                                               Ops::Base::ToString(zpDtype).c_str(),
                                               "zero_point dtype must be INT32, FLOAT, FLOAT16 or BF16"),
         return ge::GRAPH_FAILED);
+    // A2(DAV_2201) 不支持 BF16：在 infershape 阶段直接拦截，避免走到 tiling 报 E90003
+    OP_CHECK_IF(inputDtype == ge::DT_BF16 && IsA2Soc(),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                    "FakeQuantAffineCachemask", "x", Ops::Base::ToString(inputDtype).c_str(),
+                    "BF16 is not supported on A2 (DAV_2201); on A2, x supports only FLOAT16 and FLOAT"),
+                return ge::GRAPH_FAILED);
     context->SetOutputDataType(OUTPUT_IDX_Y, inputDtype);
     context->SetOutputDataType(OUTPUT_IDX_MASK, DT_BOOL);
     OP_LOGD(context, "y dtype: %s", Ops::Base::ToString(context->GetOutputDataType(OUTPUT_IDX_Y)).c_str());

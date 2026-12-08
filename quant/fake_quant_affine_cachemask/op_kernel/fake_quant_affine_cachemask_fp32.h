@@ -55,6 +55,9 @@ public:
 
     __aicore__ inline void Process()
     {
+        if (this->tileNum == 0) {
+            return;
+        }
         this->CommonBufferGet(infBuf, zeroBuf, oneBuf, quantMinQueueBuf, quantMaxQueueBuf, infTensor, zeroTensor,
                               oneTensor, quantMinTensor, quantMaxTensor, this->tileLength);
         for (uint32_t i = 0; i < this->circleNum; i++) {

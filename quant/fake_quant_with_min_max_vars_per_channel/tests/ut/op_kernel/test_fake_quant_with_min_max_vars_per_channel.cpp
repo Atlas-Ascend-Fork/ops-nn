@@ -84,7 +84,7 @@ static inline int64_t GetCoreNumLike(int64_t taskNum, int64_t coreNum)
 
 // 简化 tiling 计算：固定 coreNum，仅供 UT 使用，路径与 host tiling 一致
 void ComputeTiling(FakeQuantWithMinMaxVarsPerChannelTilingData* td, int64_t M, int64_t N, int32_t numBits,
-                   bool narrowRange, int64_t coreNum = 48)
+                   bool narrowRange, int64_t coreNum = 48, bool packed = false)
 {
     int64_t dtypeSize = sizeof(float);
 
@@ -190,6 +190,17 @@ void ComputeTiling(FakeQuantWithMinMaxVarsPerChannelTilingData* td, int64_t M, i
     td->quantMax = quantMax;
     td->numBits = numBits;
     td->narrowRange = narrowRange ? 1 : 0;
+    // 与 tiling 的 CalcPackChunks 一致；非打包时显式写 0，kernel 不会读到未初始化字段
+    td->packedMode = 0;
+    td->packChunks = 1;
+    if (packed) {
+        int64_t fixed = kReservedUB + (8 * kVL + 2 * kBufNum * kVL) * static_cast<int64_t>(sizeof(float));
+        int64_t perQueue = (kUbSize - fixed) * 8 / 10 / (2 * kBufNum * static_cast<int64_t>(sizeof(float)));
+        int64_t maxBaseN = std::max<int64_t>(perQueue / td->baseLen, 1);
+        td->packedMode = 1;
+        td->packChunks = (perQueue - kVL) / ((kVL / N) * N);
+        td->baseN = std::min(td->baseN, maxBaseN);
+    }
 }
 
 // =============================================================================
@@ -315,7 +326,7 @@ void FillLinspace(float* p, int64_t n, float lo, float hi)
 // 通用执行函数：构造数据 → 调 kernel → 校验（返回 y 供调用方显式断言）
 std::vector<float> RunCase(int64_t M, int64_t N, int32_t numBits, bool narrowRange, const std::vector<float>& minVec,
                            const std::vector<float>& maxVec, float xLo = -1.0f, float xHi = 1.0f, bool zeroOut = false,
-                           float atol = 1e-4f, int64_t nanIndex = -1)
+                           float atol = 1e-4f, int64_t nanIndex = -1, bool packed = false)
 {
     EXPECT_EQ(static_cast<int64_t>(minVec.size()), N);
     EXPECT_EQ(static_cast<int64_t>(maxVec.size()), N);
@@ -344,7 +355,13 @@ std::vector<float> RunCase(int64_t M, int64_t N, int32_t numBits, bool narrowRan
 
     // 2) 计算 tiling
     auto* td = reinterpret_cast<FakeQuantWithMinMaxVarsPerChannelTilingData*>(tiling);
-    ComputeTiling(td, M, N, numBits, narrowRange);
+    ComputeTiling(td, M, N, numBits, narrowRange, 48, packed);
+    if (packed) {
+        // 打包路径的前提：按行切分（否则 kernel 回退逐行路径）且 tiling 已开启打包
+        EXPECT_EQ(td->blockAxis, 0);
+        EXPECT_EQ(td->packedMode, 1);
+        EXPECT_GT(td->packChunks, 1);
+    }
     uint32_t blockDim = static_cast<uint32_t>(td->numCore);
 
     // 3) 跑 kernel（模板入口，固定 D_T_X=FQ_TPL_DT_FP32, MODE=2, HAS_ZP=0, ROUND_MODE=0）
@@ -588,5 +605,116 @@ TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_both_zero_output_zero
                                    /*xLo=*/-1.0f, /*xHi=*/1.0f, /*zeroOut=*/true);
     for (size_t i = 0; i < y.size(); ++i) {
         EXPECT_EQ(y[i], 0.0f) << "i=" << i;
+    }
+}
+
+// =============================================================================
+// 行打包模式（packedMode=1）：多行共享一个 64 lane 向量，通道参数每核只算一次；
+// min/max 超出安全域（|min| 或 |max| > FLT_MAX/8）时回退逐行路径
+// =============================================================================
+
+// 对齐子块（N=16 → 4 行/块）+ 尾部不满一个子块（M=37）；max 取 1.4 使 zp 远离半整数边界
+// （模拟器的除法舍入与器件不同，zp=127.5 这类边界在模拟器上会偏一级）
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_aligned_fast)
+{
+    int64_t M = 37;
+    int64_t N = 16;
+    std::vector<float> mn(N), mx(N);
+    for (int64_t i = 0; i < N; ++i) {
+        mn[i] = -1.0f - 0.1f * static_cast<float>(i);
+        mx[i] = 1.4f + 0.1f * static_cast<float>(i);
+    }
+    RunCase(M, N, /*num_bits=*/8, /*narrow_range=*/false, mn, mx,
+            /*xLo=*/-1.5f, /*xHi=*/1.5f, /*zeroOut=*/false, /*atol=*/2e-2f, /*nanIndex=*/-1, /*packed=*/true);
+}
+
+// 非对齐子块（N=3 → 63 lane，N=5 → 60 lane）+ 尾部不满一个子块
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_unaligned_fast)
+{
+    std::vector<float> mn3(3, -1.0f), mx3(3, 1.4f);
+    RunCase(65, 3, /*num_bits=*/8, /*narrow_range=*/false, mn3, mx3,
+            /*xLo=*/-1.0f, /*xHi=*/1.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/-1, /*packed=*/true);
+    std::vector<float> mn5(5, -2.0f), mx5(5, 2.0f);
+    RunCase(23, 5, /*num_bits=*/8, /*narrow_range=*/true, mn5, mx5,
+            /*xLo=*/-2.0f, /*xHi=*/2.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/-1, /*packed=*/true);
+}
+
+// 回退：量程溢出防护（min/max=±FLT_MAX，超出安全域 → 逐行路径），对齐 N=8 与非对齐 N=3
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_fallback_range_overflow_guard)
+{
+    for (int64_t n : {8, 3}) {
+        std::vector<float> mn(n, -3.402823466e38f), mx(n, 3.402823466e38f);
+        RunCase(40, n, /*num_bits=*/8, /*narrow_range=*/false, mn, mx,
+                /*xLo=*/-1e38f, /*xHi=*/1e38f, /*zeroOut=*/false, /*atol=*/3.0e36f, /*nanIndex=*/-1,
+                /*packed=*/true);
+    }
+}
+
+// 回退：倒数次正规防护（P1-01，超出安全域 → 逐行路径），非对齐子块
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_fallback_inv_subnormal_guard)
+{
+    std::vector<float> mn(3, -3.402823466e38f), mx(3, -1.0f);
+    RunCase(44, 3, /*num_bits=*/2, /*narrow_range=*/false, mn, mx,
+            /*xLo=*/-3.4e38f, /*xHi=*/-1.0f, /*zeroOut=*/false, /*atol=*/1.2e38f, /*nanIndex=*/-1, /*packed=*/true);
+}
+
+// 特殊通道在非对齐子块下的逐 lane 语义：相等非零 → NaN、全零 → 0、反向 → nudgedMin、x 为 NaN → NaN
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_special_channels)
+{
+    std::vector<float> eq(3, -100.0f);
+    std::vector<float> y = RunCase(43, 3, /*num_bits=*/8, /*narrow_range=*/false, eq, eq,
+                                   /*xLo=*/-1.0f, /*xHi=*/1.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/-1,
+                                   /*packed=*/true);
+    for (size_t i = 0; i < y.size(); ++i) {
+        EXPECT_TRUE(std::isnan(y[i])) << "i=" << i;
+    }
+
+    std::vector<float> zero(3, 0.0f);
+    y = RunCase(43, 3, /*num_bits=*/8, /*narrow_range=*/false, zero, zero,
+                /*xLo=*/-1.0f, /*xHi=*/1.0f, /*zeroOut=*/true, /*atol=*/1e-4f, /*nanIndex=*/-1, /*packed=*/true);
+    for (size_t i = 0; i < y.size(); ++i) {
+        EXPECT_EQ(y[i], 0.0f) << "i=" << i;
+    }
+
+    std::vector<float> rn(3, 6.0f), rm(3, -5.0f);
+    y = RunCase(43, 3, /*num_bits=*/8, /*narrow_range=*/false, rn, rm,
+                /*xLo=*/1.0f, /*xHi=*/5.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/-1, /*packed=*/true);
+    float scale = (-5.0f - 6.0f) / 255.0f;
+    float zp = 0.0f - 6.0f / scale;
+    float nudgedZp = std::floor(std::min(std::max(zp, 0.0f), 255.0f) + 0.5f);
+    float nudgedMin = (0.0f - nudgedZp) * scale;
+    for (size_t i = 0; i < y.size(); ++i) {
+        EXPECT_NEAR(y[i], nudgedMin, 1e-5f) << "i=" << i;
+    }
+
+    std::vector<float> nm(5, -1.0f), xm(5, 1.0f);
+    y = RunCase(13, 5, /*num_bits=*/8, /*narrow_range=*/false, nm, xm,
+                /*xLo=*/-1.0f, /*xHi=*/1.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/7, /*packed=*/true);
+    EXPECT_TRUE(std::isnan(y[7]));
+}
+
+// 混合通道共存于同一子块（N=5）：全零 / 相等非零 / 次正规退化 / 正常 / 反向
+TEST_F(fake_quant_with_min_max_vars_per_channel_test, case_packed_mixed_channels)
+{
+    int64_t M = 50;
+    int64_t N = 5;
+    std::vector<float> mn(N), mx(N);
+    mn[0] = 0.0f;
+    mx[0] = 0.0f;
+    mn[1] = 0.5f;
+    mx[1] = 0.5f;
+    mn[2] = 0.0f;
+    mx[2] = 1.17549435e-38f;
+    mn[3] = -1.0f;
+    mx[3] = 1.4f;
+    mn[4] = 6.0f;
+    mx[4] = -5.0f;
+    std::vector<float> y = RunCase(M, N, /*num_bits=*/8, /*narrow_range=*/false, mn, mx,
+                                   /*xLo=*/-1.0f, /*xHi=*/5.0f, /*zeroOut=*/false, /*atol=*/1e-4f, /*nanIndex=*/-1,
+                                   /*packed=*/true);
+    for (int64_t r = 0; r < M; ++r) {
+        EXPECT_EQ(y[r * N], 0.0f) << "row=" << r;
+        EXPECT_TRUE(std::isnan(y[r * N + 1])) << "row=" << r;
+        EXPECT_EQ(y[r * N + 2], 0.0f) << "row=" << r;
     }
 }

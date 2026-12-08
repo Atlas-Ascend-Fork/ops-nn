@@ -45,6 +45,9 @@ constexpr size_t kMaxRank = 8U;         // README 约束：x rank ∈ [1, 8]
 // [v2.2 方案 A] RESERVED_UB 回调到 1 KB：取消 Select/Floor 高阶 API，无需 24 KB 预留
 constexpr int64_t kReservedUB = 1 * 1024;
 constexpr int64_t DEFAULT_UB_SIZE = 192 * 1024;
+// 行打包模式：尾轴 N <= 64 时 floor(64/N) 行共享一个 64 lane 向量
+constexpr int64_t kPackTailPad = kVL;        // x/y 每个缓冲的尾部余量（整寄存器非对齐读写）
+constexpr int64_t kPackFixedElems = 8 * kVL; // 6 个通道参数向量 + min/max 副本
 
 constexpr size_t WORKSPACE_NUM = 1;
 constexpr uint32_t WS_SYS_SIZE = 0U;
@@ -66,6 +69,8 @@ struct TilingResult {
     int64_t dim2 = 0;
     int64_t headNum = 0;
     int64_t tailDim = 0;
+    int64_t packedMode = 0;
+    int64_t packChunks = 1;
 };
 
 // ----------------------------------------------------------------------------
@@ -349,6 +354,32 @@ static void CalcNativePCUB(TilingResult& res, uint64_t ubSize, int64_t dtypeSize
 }
 
 // ----------------------------------------------------------------------------
+// CalcPackChunks：尾轴 N <= 64 时启用行打包
+//   子块 = floor(64/N) 行共 subLen 个 lane。x/y 缓冲为打包布局与逐行布局共用
+//   （极值输入回退逐行路径），每个缓冲最多装 perQueue 个元素，按可用 UB 的 80% 反推
+// ----------------------------------------------------------------------------
+static void CalcPackChunks(TilingResult& res, uint64_t ubSize)
+{
+    int64_t n = res.tailDim;
+    if (n <= 0 || n > kVL) {
+        return;
+    }
+    int64_t subLen = (kVL / n) * n;
+    int64_t fixedBytes = kReservedUB + (kPackFixedElems + 2 * kBufNum * kVL) * static_cast<int64_t>(sizeof(float));
+    int64_t avail = static_cast<int64_t>(ubSize) - fixedBytes;
+    if (avail <= 0) {
+        avail = static_cast<int64_t>(ubSize) / 2;
+    }
+    int64_t perQueue = avail * 8 / 10 / (2 * kBufNum * static_cast<int64_t>(sizeof(float)));
+    if (perQueue < subLen + kPackTailPad || res.baseLen <= 0) {
+        return;
+    }
+    res.packedMode = 1;
+    res.packChunks = (perQueue - kPackTailPad) / subLen;
+    res.baseN = std::min(res.baseN, std::max<int64_t>(perQueue / res.baseLen, 1));
+}
+
+// ----------------------------------------------------------------------------
 // WriteTilingData（DESIGN §3.4.7）
 // ----------------------------------------------------------------------------
 static void WriteTilingData(FakeQuantWithMinMaxVarsPerChannelTilingData* td, const TilingResult& res, float quantMin,
@@ -378,6 +409,8 @@ static void WriteTilingData(FakeQuantWithMinMaxVarsPerChannelTilingData* td, con
     // numBits 已在 SelectMode 校验为 [2,16]，此处收窄到 int32 存盘安全
     td->numBits = static_cast<int32_t>(numBits);
     td->narrowRange = narrowRange ? 1 : 0;
+    td->packedMode = res.packedMode;
+    td->packChunks = res.packChunks;
 }
 
 static void LogTilingData(gert::TilingContext* context, const FakeQuantWithMinMaxVarsPerChannelTilingData* tiling)
@@ -385,11 +418,12 @@ static void LogTilingData(gert::TilingContext* context, const FakeQuantWithMinMa
     OP_LOGI(context->GetNodeName(),
             "FakeQuantWithMinMaxVarsPerChannel TilingData: numCore=%ld blockAxis=%ld blockFactor=%ld "
             "blockTailFactor=%ld blockUnion=%ld ubAxis=%ld baseN=%ld baseLen=%ld axis=%ld dim0=%ld dim1=%ld "
-            "dim2=%ld hasZeroPoint=%ld headNum=%ld tailDim=%ld quantMin=%f quantMax=%f numBits=%d narrowRange=%d",
+            "dim2=%ld hasZeroPoint=%ld headNum=%ld tailDim=%ld quantMin=%f quantMax=%f numBits=%d narrowRange=%d "
+            "packedMode=%ld packChunks=%ld",
             tiling->numCore, tiling->blockAxis, tiling->blockFactor, tiling->blockTailFactor, tiling->blockUnion,
             tiling->ubAxis, tiling->baseN, tiling->baseLen, tiling->axis, tiling->dim0, tiling->dim1, tiling->dim2,
             tiling->hasZeroPoint, tiling->headNum, tiling->tailDim, tiling->quantMin, tiling->quantMax, tiling->numBits,
-            tiling->narrowRange);
+            tiling->narrowRange, tiling->packedMode, tiling->packChunks);
 }
 
 // ----------------------------------------------------------------------------
@@ -512,6 +546,7 @@ static ge::graphStatus FakeQuantWithMinMaxVarsPerChannelTilingFunc(gert::TilingC
 
     // 8. CalcNativePCUB
     CalcNativePCUB(res, ubSize, sizeof(float));
+    CalcPackChunks(res, ubSize);
 
     // 9. WriteTilingData
     WriteTilingData(tiling, res, quantMin, quantMax, numBits, narrowRange);

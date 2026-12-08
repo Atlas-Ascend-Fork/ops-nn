@@ -204,6 +204,52 @@ TEST_F(FakeQuantWithMinMaxVarsPerChannelTiling, tiling_block_axis_0_large_m)
     EXPECT_EQ(consumed, M);
 }
 
+// case 2b: 尾轴 N<=64 → 行打包模式开启；x/y 缓冲（两种布局取大）+ 常驻向量 + min/max 队列不超 UB 上限
+TEST_F(FakeQuantWithMinMaxVarsPerChannelTiling, tiling_packed_mode_small_n)
+{
+    int64_t M = 4096, N = 3;
+    gert::StorageShape x_shape = {{M, N}, {M, N}};
+    gert::StorageShape mn_shape = {{N}, {N}};
+    gert::StorageShape mx_shape = {{N}, {N}};
+    gert::StorageShape y_shape = {{M, N}, {M, N}};
+
+    SETUP_TILING_CTX(x_shape, mn_shape, mx_shape, y_shape, 8, false);
+
+    const auto* td = ExtractTilingData(tiling_context);
+    ASSERT_NE(td, nullptr);
+    EXPECT_EQ(td->blockAxis, 0);
+    EXPECT_EQ(td->packedMode, 1);
+
+    int64_t f = static_cast<int64_t>(sizeof(float));
+    int64_t subLen = (64 / N) * N;
+    // 子块数取 UB 预算内可容纳的最大值：再加一个子块就会超出每个 x/y 缓冲的额度
+    int64_t perQueue = (196608 - (1024 + (8 * 64 + 2 * 2 * 64) * f)) * 8 / 10 / (2 * 2 * f);
+    EXPECT_GT(td->packChunks, 1);
+    EXPECT_LE(td->packChunks * subLen + 64, perQueue);
+    EXPECT_GT((td->packChunks + 1) * subLen + 64, perQueue);
+
+    int64_t packBytes = ((td->packChunks * subLen + 64) * f + 31) / 32 * 32;
+    int64_t rowBytes = td->baseN * td->baseLen * f;
+    int64_t bufBytes = (packBytes > rowBytes) ? packBytes : rowBytes;
+    EXPECT_LE(4 * bufBytes + (8 * 64 + 2 * 2 * 64) * f + 1024, 196608);
+}
+
+// case 2c: 尾轴 N>64 → 不启用行打包
+TEST_F(FakeQuantWithMinMaxVarsPerChannelTiling, tiling_packed_mode_large_n)
+{
+    int64_t M = 64, N = 65;
+    gert::StorageShape x_shape = {{M, N}, {M, N}};
+    gert::StorageShape mn_shape = {{N}, {N}};
+    gert::StorageShape mx_shape = {{N}, {N}};
+    gert::StorageShape y_shape = {{M, N}, {M, N}};
+
+    SETUP_TILING_CTX(x_shape, mn_shape, mx_shape, y_shape, 8, false);
+
+    const auto* td = ExtractTilingData(tiling_context);
+    ASSERT_NE(td, nullptr);
+    EXPECT_EQ(td->packedMode, 0);
+}
+
 // case 3: num_bits=2 → quantMax=3
 TEST_F(FakeQuantWithMinMaxVarsPerChannelTiling, tiling_num_bits_2)
 {
