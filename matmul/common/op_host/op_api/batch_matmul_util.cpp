@@ -945,6 +945,53 @@ const aclTensor* ExecBatchMatmulOp(const aclTensor* self, const aclTensor* mat2,
     return ExecBatchMatmulOpWithBiasAndAttrs(self, mat2, nullptr, out, adjX1, adjX2, cubeMathType, executor, false);
 }
 
+namespace {
+// expand 广播输入（batch 维 stride=0）：所有 batch 共享同一份数据。把 stride=0 且 size>1 的
+// batch 维折叠成 1，交给 batch matmul 的 batch 广播，避免 Contiguous 把逻辑上的 N 份物化（会 OOM）。
+const aclTensor* CollapseExpandBroadcastBatch(const aclTensor* tensor, const aclTensor* other, const aclTensor* out,
+                                              aclOpExecutor* executor)
+{
+    if (tensor == nullptr) {
+        return nullptr;
+    }
+    const auto& shape = tensor->GetViewShape();
+    const size_t dimNum = shape.GetDimNum();
+    if (dimNum < 3 || out == nullptr) {
+        return tensor;
+    }
+    const auto& strides = tensor->GetViewStrides();
+    const bool otherRankMatched = (other != nullptr) && (other->GetViewShape().GetDimNum() == dimNum);
+    const bool outRankMatched = (out->GetViewShape().GetDimNum() == dimNum);
+    // 只有对侧操作数在对应 batch 维提供完整长度（非 stride=0 广播）且与 out 的该维一致时才折叠，
+    // 保证折叠后 max(两侧 batch) == out 的 batch 维，避免把输出 batch 退化成 1（不做功能性回归）。
+    if (!otherRankMatched || !outRankMatched) {
+        return tensor;
+    }
+    const auto& otherShape = other->GetViewShape();
+    const auto& otherStrides = other->GetViewStrides();
+    const auto& outShape = out->GetViewShape();
+    op::Shape newShape = shape;
+    bool changed = false;
+    for (size_t i = 0; i + 2 < dimNum; ++i) {
+        if (strides[i] != 0 || shape.GetDim(i) <= 1) {
+            continue;
+        }
+        const int64_t otherDim = otherShape.GetDim(i);
+        if (otherStrides[i] == 0 || otherDim <= 1 || outShape.GetDim(i) != otherDim) {
+            continue;
+        }
+        newShape.SetDim(i, 1);
+        changed = true;
+    }
+    if (!changed) {
+        return tensor;
+    }
+    OP_LOGI("bmm input has expand-broadcast batch dim (stride=0); collapse the broadcast side to 1 (other operand "
+            "supplies the full batch, matching out) to avoid materialization.");
+    return executor->CreateView(tensor, newShape, tensor->GetStorageShape(), strides, tensor->GetViewOffset());
+}
+} // namespace
+
 const aclTensor* ExecBmmOpWithBias(const aclTensor* self, const aclTensor* mat2, const aclTensor* bias,
                                    const aclTensor* out, int8_t cubeMathType, aclOpExecutor* executor, bool isBaddbmm)
 {
@@ -954,6 +1001,15 @@ const aclTensor* ExecBmmOpWithBias(const aclTensor* self, const aclTensor* mat2,
         CHECK_RET(emptyOut != nullptr, nullptr);
         return emptyOut;
     }
+
+    // 折叠 expand 广播的 batch 维（stride=0）：仅当对侧操作数提供完整 batch 且与 out 的 batch 一致时折叠，
+    // 保证 max(两侧 batch) 不变；否则保持原 shape 走 Contiguous，避免输出 batch 退化。
+    const aclTensor* selfCollapsed = CollapseExpandBroadcastBatch(self, mat2, out, executor);
+    CHECK_RET(selfCollapsed != nullptr, nullptr);
+    const aclTensor* mat2Collapsed = CollapseExpandBroadcastBatch(mat2, self, out, executor);
+    CHECK_RET(mat2Collapsed != nullptr, nullptr);
+    self = selfCollapsed;
+    mat2 = mat2Collapsed;
 
     // reformat，全部转成ND
     auto reformatSelf = self;
@@ -1121,6 +1177,15 @@ const aclTensor* ExecBmmOpWithBiasV2(const aclTensor* self, const aclTensor* mat
         CHECK_RET(emptyOut != nullptr, nullptr);
         return emptyOut;
     }
+
+    // 折叠 expand 广播的 batch 维（stride=0）：仅当对侧操作数提供完整 batch 且与 out 的 batch 一致时折叠，
+    // 保证 max(两侧 batch) 不变；否则保持原 shape 走 Contiguous，避免输出 batch 退化。
+    const aclTensor* selfCollapsed = CollapseExpandBroadcastBatch(self, mat2, out, executor);
+    CHECK_RET(selfCollapsed != nullptr, nullptr);
+    const aclTensor* mat2Collapsed = CollapseExpandBroadcastBatch(mat2, self, out, executor);
+    CHECK_RET(mat2Collapsed != nullptr, nullptr);
+    self = selfCollapsed;
+    mat2 = mat2Collapsed;
     auto transposeSelf = Ops::NN::IsTransposeLastTwoDims(self);
     auto transposeMat2 = Ops::NN::IsTransposeLastTwoDims(mat2);
     bool isANeedSwapInnerTwoDim = false; // 非连续场景下左矩阵转置属性

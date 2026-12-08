@@ -3523,3 +3523,135 @@ TEST_F(l2_batch_matmul_test, ascend960pr_bmm_invalid_dtype)
     uint64_t workspace_size = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspace_size), ACLNN_ERR_PARAM_INVALID);
 }
+
+// ===================== CollapseExpandBroadcastBatch（expand 广播 batch stride=0） =====================
+namespace {
+const aclTensor* MakeUtBroadcastBatchSelf(aclOpExecutor* executor, int64_t b, int64_t m, int64_t k)
+{
+    // self 视图 {b,m,k} stride {0,k,1}（batch 广播），storage 连续 {m,k}
+    return MakeViewTensor(executor, op::DataType::DT_FLOAT16, {m, k}, {b, m, k}, op::Strides({0, k, 1}));
+}
+
+const aclTensor* MakeUtBroadcastBatchMat2(aclOpExecutor* executor, int64_t b, int64_t k, int64_t n)
+{
+    // mat2 视图 {b,k,n} stride {0,1,k}（batch 广播 + 末两维转置），storage 连续 {n,k}
+    return MakeViewTensor(executor, op::DataType::DT_FLOAT16, {n, k}, {b, k, n}, op::Strides({0, 1, k}));
+}
+} // namespace
+
+// 对侧提供完整 batch 且与 out 一致 -> 折叠广播 side 为 1
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_CollapseWhenOtherProvidesBatch)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* self = MakeTensor(executor, {b, m, k}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* mat2 = MakeUtBroadcastBatchMat2(executor, b, k, n);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(mat2, self, out, executor);
+    ASSERT_NE(res, nullptr);
+    EXPECT_EQ(res->GetViewShape().GetDim(0), 1);
+    EXPECT_EQ(res->GetViewShape().GetDim(1), k);
+    EXPECT_EQ(res->GetViewShape().GetDim(2), n);
+}
+
+// 对侧 batch=1（不提供完整 batch）-> 不折叠，保持原 tensor
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_KeepWhenOtherBatchIsOne)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* self = MakeUtBroadcastBatchSelf(executor, b, m, k);
+    auto* mat2 = MakeTensor(executor, {1, k, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, mat2, out, executor);
+    EXPECT_EQ(res, self);
+}
+
+// 两侧都广播 -> 不折叠（否则输出 batch 退化为 1）
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_KeepWhenBothBroadcast)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* self = MakeUtBroadcastBatchSelf(executor, b, m, k);
+    auto* mat2 = MakeUtBroadcastBatchMat2(executor, b, k, n);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(mat2, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, mat2, out, executor);
+    EXPECT_EQ(res, self);
+}
+
+// 维度 < 3 -> 直接返回
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_KeepWhenRankLt3)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* t2d = MakeTensor(executor, {m, k}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* o2d = MakeTensor(executor, {m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(t2d, nullptr);
+    ASSERT_NE(o2d, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(t2d, t2d, o2d, executor);
+    EXPECT_EQ(res, t2d);
+}
+
+// 对侧维度数不匹配 -> 直接返回
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_KeepWhenRankMismatch)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    const int64_t n = 16;
+    auto* self = MakeUtBroadcastBatchSelf(executor, b, m, k);
+    auto* other2d = MakeTensor(executor, {k, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    auto* out = MakeTensor(executor, {b, m, n}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(other2d, nullptr);
+    ASSERT_NE(out, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, other2d, out, executor);
+    EXPECT_EQ(res, self);
+}
+
+// out 为空 -> 直接返回
+TEST_F(BatchMatmulL0OpDirectTest, Util_CollapseExpandBroadcastBatch_KeepWhenOutNull)
+{
+    auto uniqueExecutor = CREATE_EXECUTOR();
+    ASSERT_NE(uniqueExecutor.get(), nullptr);
+    auto* executor = uniqueExecutor.get();
+    const int64_t b = 4;
+    const int64_t m = 2;
+    const int64_t k = 8;
+    auto* self = MakeUtBroadcastBatchSelf(executor, b, m, k);
+    auto* other = MakeTensor(executor, {b, m, k}, op::DataType::DT_FLOAT16, op::Format::FORMAT_ND);
+    ASSERT_NE(self, nullptr);
+    ASSERT_NE(other, nullptr);
+    auto* res = bmmu::CollapseExpandBroadcastBatch(self, other, nullptr, executor);
+    EXPECT_EQ(res, self);
+}
