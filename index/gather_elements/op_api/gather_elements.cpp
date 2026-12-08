@@ -74,6 +74,14 @@ static const std::initializer_list<op::DataType> EIGHT_BYTE_DTYPE_LIST = {op::Da
 
 static const std::initializer_list<op::DataType> VGATHER_DTYPE_LIST = {op::DataType::DT_FLOAT16, op::DataType::DT_BF16};
 
+// The non-Regbase bool AICore configurations are available only on A2/A3.
+static bool IsA2A3Bool(const op::DataType dtype)
+{
+    auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
+    return dtype == op::DataType::DT_BOOL &&
+           (socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93);
+}
+
 static int64_t GetDtypeSize(const op::DataType dtype)
 {
     auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
@@ -82,7 +90,7 @@ static int64_t GetDtypeSize(const op::DataType dtype)
             return ONE_BYTE;
         }
     } else {
-        if (op::CheckType(dtype, ONE_BYTE_DTYPE_LIST)) {
+        if (op::CheckType(dtype, ONE_BYTE_DTYPE_LIST) || IsA2A3Bool(dtype)) {
             return ONE_BYTE;
         }
     }
@@ -186,7 +194,7 @@ static bool IsAiCoreSupport(const aclTensor* self, const aclTensor* index, const
             return false;
         }
     } else {
-        if (!op::CheckType(self->GetDataType(), AICORE_DTYPE_SUPPORT_LIST)) {
+        if (!op::CheckType(self->GetDataType(), AICORE_DTYPE_SUPPORT_LIST) && !IsA2A3Bool(self->GetDataType())) {
             return false;
         }
     }
