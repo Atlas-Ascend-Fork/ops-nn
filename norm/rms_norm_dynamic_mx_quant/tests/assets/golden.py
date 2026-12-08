@@ -8,8 +8,8 @@
 """CPU references for the Ascend 950 RmsNormDynamicMxQuant interfaces.
 
 Adapted from MyTestCase/Rms_norm_dynamicMXQuant/golden/current and golden/ttk.
-The MX exponent, rounding, and minimum-exponent rules are also retained from
-golden/historical_0825/golden.py. No TTK or NPU module is imported here.
+The MX rounding logic follows golden/historical_0825/golden.py.
+No TTK or NPU module is imported here.
 
 The native/ACLNN references preserve FP32 normalization intermediates and the
 cast back to the original x dtype before MX quantization. Gamma and beta keep
@@ -91,10 +91,7 @@ def _power_of_two(exponent):
 def _mx_quantize(value, dst_type, scale_alg, round_mode):
     """Quantize rows; return semantic element and E8M0 arrays, not uint8 values.
 
-    This preserves source subnormals before shared scaling, and follows the
-    OCP minimum-shared-exponent flushing, cuBLAS exponent rounding, and the
-    unused scale byte's zero encoding. The original archived reference remains
-    available for provenance; device validation of these boundaries is required.
+    The minimum E8M0 scale is 2**-127. Unused scale bytes are padded with zero.
     """
     dtype, emax, mantissa_bits, min_exp, max_value = _FORMATS[int(dst_type)]
     shape = value.shape
@@ -131,10 +128,6 @@ def _mx_quantize(value, dst_type, scale_alg, round_mode):
 
         exponent = np.where(exponent > 127, np.nan, np.maximum(exponent, -127))
         scaled = blocks / _power_of_two(exponent)
-        if use_ocp:
-            scaled = np.where(
-                exponent == -127, np.copysign(np.float32(0), blocks), scaled
-            )
         private_exp = np.maximum(
             np.floor(np.log2(np.abs(scaled) + (scaled == 0))), min_exp
         )
