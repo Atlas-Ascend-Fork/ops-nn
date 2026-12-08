@@ -191,7 +191,8 @@ ge::graphStatus ApplyMomentumRegbaseTiling::SetTilingData()
     uint32_t blockDim = static_cast<uint32_t>(tiling_->elewiseTiling.blockNum);
     OP_CHECK_IF(blockDim <= 0,
                 ReportTilingExecutionFailure(tilingContext_->GetNodeName(),
-                                             "the blockNum of elewiseTiling is not positive in SetTilingData"),
+                                             "the blockNum of elewiseTiling is " + std::to_string(blockDim) +
+                                                 ", expected to be positive in SetTilingData"),
                 return ge::GRAPH_FAILED);
     tilingContext_->SetBlockDim(blockDim);
     return ge::GRAPH_SUCCESS;

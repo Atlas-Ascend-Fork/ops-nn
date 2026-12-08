@@ -129,7 +129,7 @@
     <tr>
     <td>use_locking</td>
     <td>属性</td>
-    <td>是否使用锁机制保护更新操作，默认为False。仅支持False。</td>
+    <td>是否使用锁机制保护更新操作，默认为False。该属性仅作占位，不参与kernel计算，当前不生效。</td>
     <td>Bool</td>
     <td>-</td>
     </tr>
