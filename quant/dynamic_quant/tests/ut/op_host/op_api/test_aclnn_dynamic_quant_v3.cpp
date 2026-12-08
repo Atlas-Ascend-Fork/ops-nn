@@ -17,6 +17,7 @@
 #include "op_api_ut_common/tensor_desc.h"
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
+#include "opdev/platform.h"
 
 using namespace op;
 using namespace std;
@@ -173,4 +174,94 @@ TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_bf16_int8_wit
     uint64_t workspace_size = 0;
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_INNER);
+}
+
+// pertensor下scale维度数不为1
+TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_pertensor_scale_dimnum_fail_09)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({2, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "pertensor";
+    bool isSymmetrical = true;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV3, INPUT(x_desc, nullptr, nullptr, dstType, isSymmetrical, quantMode),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// pertensor下scale首维不为1
+TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_pertensor_scale_dim_fail_10)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "pertensor";
+    bool isSymmetrical = true;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV3, INPUT(x_desc, nullptr, nullptr, dstType, isSymmetrical, quantMode),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// perchannel下scale前缀维度与x不匹配
+TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_perchannel_scale_prefix_fail_11)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({2, 4, 8}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({3, 4, 8}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "perchannel";
+    bool isSymmetrical = true;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV3, INPUT(x_desc, nullptr, nullptr, dstType, isSymmetrical, quantMode),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// perchannel下scale尾维与x尾维不一致
+TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_perchannel_scale_lastdim_fail_12)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({2, 4, 8}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({2, 4, 8}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({2, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "perchannel";
+    bool isSymmetrical = true;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV3, INPUT(x_desc, nullptr, nullptr, dstType, isSymmetrical, quantMode),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// quantMode非法
+TEST_F(l2_dynamic_quant_v3_test, ascend950PR_9589_dynamic_quant_v3_invalid_quantmode_fail_13)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+    int64_t dstType = static_cast<int32_t>(ACL_INT8);
+    const char* quantMode = "invalid_mode";
+    bool isSymmetrical = true;
+
+    auto ut = OP_API_UT(aclnnDynamicQuantV3, INPUT(x_desc, nullptr, nullptr, dstType, isSymmetrical, quantMode),
+                        OUTPUT(y_desc, scale_desc, nullptr));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
