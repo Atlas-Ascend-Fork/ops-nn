@@ -57,6 +57,11 @@ const int32_t groupIndex = 3;
 constexpr uint8_t SINGLE_CORE_DIN_SIZE = 1;
 constexpr uint8_t DEFAULT_FIXED_SHIFT_VAL = 42;
 constexpr uint8_t DEFAULT_FIXED_SHIFT_VAL_A16W8 = 13;
+// ExtendConvTranspose/ExtendConvTransposeV2 支持的 fixed_shift_value 范围，超出范围时回退到默认值
+constexpr int64_t EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MIN_FP16 = 34;
+constexpr int64_t EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MAX_FP16 = 43;
+constexpr int64_t EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MIN_A16W8 = 5;
+constexpr int64_t EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MAX_A16W8 = 14;
 constexpr uint32_t NO_SPLIT_KERNEL = 0;
 constexpr uint32_t RESERVED_SIZE = 4;
 constexpr uint64_t SMALL_BLOCK_SIZE_LIMIT = static_cast<int64_t>(256 * 256); // 最优基本块限制
@@ -333,10 +338,25 @@ ge::graphStatus Conv3DDXV2InnerProductTiling::GetLargeHkWkTilingMode()
 void Conv3DDXV2InnerProductTiling::SetFuseTilingRunInfo()
 {
     const auto fixedShiftVal = context_->GetAttrs()->GetAttrPointer<int64_t>(FIXED_SHIFT_VAL_INDEX);
-    const auto fixedShiftValDefault = runInfo_.b_dtype_bytes == 1 ? DEFAULT_FIXED_SHIFT_VAL_A16W8 :
-                                                                    DEFAULT_FIXED_SHIFT_VAL;
-    if (fixedShiftVal == nullptr || *fixedShiftVal <= 0 ||
-        *fixedShiftVal > static_cast<int64_t>(fixedShiftValDefault)) {
+    const bool isInt8Weight = runInfo_.b_dtype_bytes == ge::GetSizeByDataType(ge::DT_INT8);
+    const bool isA16W8 = runInfo_.a_dtype_bytes == ge::GetSizeByDataType(ge::DT_FLOAT16) && isInt8Weight;
+    const bool isFp16 = runInfo_.a_dtype_bytes == ge::GetSizeByDataType(ge::DT_FLOAT16) &&
+                        runInfo_.b_dtype_bytes == ge::GetSizeByDataType(ge::DT_FLOAT16);
+    const bool isExtendConvTranspose = opType_ == optiling::OpTypeV2::kExtendConvTranspose ||
+                                       opType_ == optiling::OpTypeV2::kExtendConvTransposeV2;
+    const auto fixedShiftValDefault = isInt8Weight ? DEFAULT_FIXED_SHIFT_VAL_A16W8 : DEFAULT_FIXED_SHIFT_VAL;
+    int64_t fixedShiftValMin = 1;
+    int64_t fixedShiftValMax = static_cast<int64_t>(fixedShiftValDefault);
+    if (isExtendConvTranspose) {
+        if (isA16W8) {
+            fixedShiftValMin = EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MIN_A16W8;
+            fixedShiftValMax = EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MAX_A16W8;
+        } else if (isFp16) {
+            fixedShiftValMin = EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MIN_FP16;
+            fixedShiftValMax = EXTEND_CONV_TRANSPOSE_FIXED_SHIFT_VAL_MAX_FP16;
+        }
+    }
+    if (fixedShiftVal == nullptr || *fixedShiftVal < fixedShiftValMin || *fixedShiftVal > fixedShiftValMax) {
         runInfo_.fixedShiftVal = fixedShiftValDefault;
     } else {
         runInfo_.fixedShiftVal = static_cast<uint8_t>(*fixedShiftVal);
