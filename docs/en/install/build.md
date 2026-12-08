@@ -37,7 +37,7 @@ bash build.sh --help
 
 | Name              | Required/Optional  | Description                                                                        |
 |------------------|--------|-----------------------------------------------------------------------------|
-| -j${n}           | Optional     | Specifies the number of compilation threads. ${n} is the specific number of threads. The default value is the number of CPU cores (for example, -j8). If the specified number of threads exceeds the number of CPU cores, it is automatically adjusted to the number of CPU cores.   |
+| -j${n}           | Optional     | Specifies the number of compilation threads, where ${n} is the requested number (for example, -j8). Defaults to the number of logical CPUs detected by the system. An explicit value is passed directly to the build tool without being capped at the CPU count.   |
 | -v               | Optional     | Outputs detailed process information during compilation (equivalent to adding VERBOSE=1 to the make compilation command).                               |
 | -O${n}           | Optional     | Specifies the compilation optimization level. Supports O0/O1/O2/O3 (for example, -O3). ${n} is the optimization level identifier.                                |
 | -u               | Optional     | Enables the unit test (UT) compilation mode and compiles all UT targets.                                                    |
