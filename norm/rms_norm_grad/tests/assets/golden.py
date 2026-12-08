@@ -52,6 +52,7 @@ def rms_norm_grad_golden(dy, x, rstd, gamma, **kwargs):
     _np_to_torch = {
         np.float16: torch.float16,
         np.float32: torch.float32,
+        np.float64: torch.float64,
         np.int8: torch.int8,
         np.int16: torch.int16,
         np.int32: torch.int32,
