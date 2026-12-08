@@ -87,7 +87,7 @@ void Conv3DDWV2BasicBlockTilingArch35::Reset()
     OP_TILING_CHECK(
         EOK != memset_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(), 0,
                         context_->GetRawTilingData()->GetCapacity()),
-        CUBE_INNER_ERR_REPORT(opName_, "Fail to clear tiling data"), return);
+        CUBE_INNER_ERR_REPORT(opName_, "Failed to clear tiling data"), return);
     libApiWorkSpaceSize_ = 0U;
     opName_ = nullptr;
 }
@@ -102,7 +102,8 @@ ge::graphStatus Conv3DDWV2BasicBlockTilingArch35::SetPlatformCompileInfo()
                     return ge::GRAPH_FAILED);
 
     OP_TILING_CHECK(compileInfoPtr->core_num <= 0,
-                    CUBE_INNER_ERR_REPORT(opName_, "core_num is invalid, core_num: %u", compileInfoPtr->core_num),
+                    CUBE_INNER_ERR_REPORT(opName_, "core_num is invalid, core_num: %u, it must be greater than 0",
+                                          compileInfoPtr->core_num),
                     return ge::GRAPH_FAILED);
 
     platformInfo_.socVersion = compileInfoPtr->shortSocVersion;
@@ -113,11 +114,11 @@ ge::graphStatus Conv3DDWV2BasicBlockTilingArch35::SetPlatformCompileInfo()
     platformInfo_.l1_size = compileInfoPtr->l1_size;
     platformInfo_.ub_size = compileInfoPtr->ub_size;
     platformInfo_.npuArch = compileInfoPtr->npuArch;
-    OP_LOGD(
-        opName_,
-        "get platform info success: core_num:%u, l0a_size:%lu, l0b_size:%lu, l0c_size:%lu, l1_size:%lu, ub_size:%lu",
-        platformInfo_.core_num, platformInfo_.l0a_size, platformInfo_.l0b_size, platformInfo_.l0c_size,
-        platformInfo_.l1_size, platformInfo_.ub_size);
+    OP_LOGD(opName_,
+            "get platform info success: core_num:%u, l0a_size:%lu bytes, l0b_size:%lu bytes, l0c_size:%lu bytes, "
+            "l1_size:%lu bytes, ub_size:%lu bytes",
+            platformInfo_.core_num, platformInfo_.l0a_size, platformInfo_.l0b_size, platformInfo_.l0c_size,
+            platformInfo_.l1_size, platformInfo_.ub_size);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -147,8 +148,19 @@ ge::graphStatus Conv3DDWV2BasicBlockTilingArch35::GetShapeAttrsInfo()
 
     isHiF8Flag_ = runInfo_.a_dtype == ge::DT_HIFLOAT8 && runInfo_.b_dtype == ge::DT_HIFLOAT8 &&
                   runInfo_.c_dtype == ge::DT_FLOAT;
-    if (!CheckAttrs() || !CheckFormat() || !CheckKernelSize()) {
-        OP_LOGE(context_->GetNodeName(), "params is invalid");
+    if (!CheckAttrs()) {
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "params are invalid, CheckAttrs failed, see the error report above");
+        return ge::GRAPH_FAILED;
+    }
+    if (!CheckFormat()) {
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "params are invalid, CheckFormat failed, see the error report above");
+        return ge::GRAPH_FAILED;
+    }
+    if (!CheckKernelSize()) {
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "params are invalid, CheckKernelSize failed, see the error report above");
         return ge::GRAPH_FAILED;
     }
     dtypeByte_ = runInfo_.a_dtype_bytes;
@@ -1175,7 +1187,7 @@ bool Conv3DDWV2BasicBlockTilingArch35::CheckAttrs()
     OP_CHECK_IF(runInfo_.groups < 1 || runInfo_.groups > UINT16_MAX,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     opName_, "group", std::to_string(runInfo_.groups).c_str(),
-                    FormatString("The value of group must be range [1, %d]", UINT16_MAX).c_str()),
+                    FormatString("The value of group must be in the range [1, %d]", UINT16_MAX).c_str()),
                 return false);
     return true;
 }
@@ -1199,7 +1211,8 @@ bool Conv3DDWV2BasicBlockTilingArch35::CheckFormat()
     bool isNo2DFilterFormat = (format_.filterFormat == ge::FORMAT_NDHWC || format_.filterFormat == ge::FORMAT_DHWCN) &&
                               (runInfo_.kd != 1 || runInfo_.di != 1 || runInfo_.dout != 1);
     if (isNo2DFilterFormat) {
-        OP_LOGD(opName_, "When filterFormat is NDHWC or DHWCN , Daxis  Greater 1, no support streamK");
+        OP_LOGD(opName_,
+                "When filterFormat is NDHWC or DHWCN and the D axis is greater than 1, streamK is not supported");
     }
     deterNotSupportFormat_ = (format_.fmapFormat != ge::FORMAT_NCDHW && format_.fmapFormat != ge::FORMAT_NDHWC) ||
                              (format_.dedyFormat != ge::FORMAT_NCDHW && format_.dedyFormat != ge::FORMAT_NDHWC) ||
@@ -1231,31 +1244,32 @@ bool Conv3DDWV2BasicBlockTilingArch35::CheckKernelSize()
     int64_t kwMax = (runInfo_.wi + totalPadingW - 1) / runInfo_.dilation_w + 1;
 
     // kernel大小判断
-    OP_CHECK_IF(
-        runInfo_.kd > kdMax,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            opName_, "D of filter", std::to_string(runInfo_.kd).c_str(),
-            FormatString(
-                "The value of D of filter must be less than (Din + PaddingHead + PaddingTail -1) / DilationD + 1 = %ld",
-                kdMax)
-                .c_str()),
-        return false);
+    OP_CHECK_IF(runInfo_.kd > kdMax,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    opName_, "D of filter", std::to_string(runInfo_.kd).c_str(),
+                    FormatString(
+                        "The value of D of filter must be less than or equal to (Din + PaddingHead + PaddingTail -1) / "
+                        "DilationD + 1 = %ld",
+                        kdMax)
+                        .c_str()),
+                return false);
     OP_CHECK_IF(
         runInfo_.kh > khMax,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             opName_, "H of filter", std::to_string(runInfo_.kh).c_str(),
-            FormatString(
-                "The value of H of filter must be less than (Hin + PaddingUp + PaddingDown -1) / DilationH + 1 = %ld",
-                khMax)
+            FormatString("The value of H of filter must be less than or equal to (Hin + PaddingUp + PaddingDown -1) / "
+                         "DilationH + 1 = %ld",
+                         khMax)
                 .c_str()),
         return false);
     OP_CHECK_IF(
         runInfo_.kw > kwMax,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(opName_, "W of filter", std::to_string(runInfo_.kw).c_str(),
-                                              FormatString("The value of W of filter must be less than (Win + "
-                                                           "PaddingLeft + PaddingRight -1) / DilationW + 1 = %ld",
-                                                           kwMax)
-                                                  .c_str()),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            opName_, "W of filter", std::to_string(runInfo_.kw).c_str(),
+            FormatString("The value of W of filter must be less than or equal to (Win + PaddingLeft + PaddingRight "
+                         "-1) / DilationW + 1 = %ld",
+                         kwMax)
+                .c_str()),
         return false);
     return true;
 }
@@ -1459,7 +1473,7 @@ bool Conv3DDWV2BasicBlockTilingArch35::PrintInputsAttrs(conv_bp_v2_kernel::TConv
     auto dilationsShape = GetAttrVector(context_, DILATION_INDEX, CONV3D_BP_DIM, "dilations"); // dilation idx 2
 
     auto attrs = context_->GetAttrs();
-    OP_CHECK_IF(attrs == nullptr, OP_LOGE(opName_, "get attrs from context fail."), return false);
+    OP_CHECK_IF(attrs == nullptr, OP_LOGE(opName_, "Failed to get attrs from context."), return false);
     const auto groups = attrs->GetAttrPointer<int64_t>(GROUPS_INDEX);       // groups idx 3
     const auto enableHf32 = attrs->GetAttrPointer<bool>(ENABLE_HF32_INDEX); // enable_hf32 idx 5
     OP_CHECK_IF(groups == nullptr,

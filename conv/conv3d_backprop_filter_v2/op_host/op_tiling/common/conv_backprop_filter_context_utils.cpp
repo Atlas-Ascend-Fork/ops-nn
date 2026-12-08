@@ -137,7 +137,7 @@ bool SetStridesAttr(const gert::TilingContext* context, Conv3dBpFilterV2RunInfo&
     std::vector<int64_t> normalized_strides(strides->GetSize(), 0);
     const ge::Format input_format = context->GetInputDesc(INPUT_DESC)->GetOriginFormat();
     OP_CHECK_IF(!GetNCDHWShape(strides_data, normalized_strides.data(), input_format),
-                OP_LOGW(op_name, "GetNCDHWShape failed."), return false);
+                OP_LOGW(op_name, "GetNCDHWShape for strides failed."), return false);
 
     // check param limit
     OP_CHECK_IF(normalized_strides[NCDHW_N_INDEX] != 1 || normalized_strides[NCDHW_C_INDEX] != 1,
@@ -254,7 +254,7 @@ bool SetDilationsAttr(const gert::TilingContext* context, Conv3dBpFilterV2RunInf
     std::vector<int64_t> normalized_dilations(dilations->GetSize(), 0);
     const ge::Format input_format = context->GetInputDesc(INPUT_DESC)->GetOriginFormat();
     OP_CHECK_IF(!GetNCDHWShape(dilations_data, normalized_dilations.data(), input_format),
-                OP_LOGW(op_name, "GetNCDHWShape failed."), return false);
+                OP_LOGW(op_name, "GetNCDHWShape for dilations failed."), return false);
 
     if (!CheckDilationsNC(op_name, normalized_dilations)) {
         return false;
@@ -496,7 +496,7 @@ bool SetFmapDesc(const gert::TilingContext* context, Conv3dBpFilterV2RunInfo& ru
                 return false);
     std::vector<int64_t> normalized_input_shape(CONV_BACKPROP_SHAPE_DIM, 0);
     OP_CHECK_IF(!GetNCDHWShape(inputShape->GetOriginShape(), normalized_input_shape.data(), input_format),
-                OP_LOGW(op_name, "GetNCDHWShape failed."), return false);
+                OP_LOGW(op_name, "GetNCDHWShape for x shape failed."), return false);
 
     if (!ValidateInputShapeRange(op_name, normalized_input_shape)) {
         return false;
@@ -612,7 +612,7 @@ bool SetGradOutputDesc(const gert::TilingContext* context, Conv3dBpFilterV2RunIn
     const ge::Format gradOutputFormat = gradOutputDesc->GetOriginFormat();
     std::vector<int64_t> normalized_dedy_shape(CONV_BACKPROP_SHAPE_DIM, 0);
     OP_CHECK_IF(!GetNCDHWShape(gradOutputShape->GetOriginShape(), normalized_dedy_shape.data(), gradOutputFormat),
-                OP_LOGW(op_name, "GetNCDHWShape failed."), return false);
+                OP_LOGW(op_name, "GetNCDHWShape for out_backprop shape failed."), return false);
 
     if (!CheckGradOutputShapeRange(op_name, normalized_dedy_shape)) {
         return false;
@@ -651,7 +651,9 @@ static bool ValidateOutputDescBasic(const char* op_name, const gert::TilingConte
         return false;
     }
     if (CONV_BACKPROP_SHAPE_DIM != outputShape->GetOriginShape().GetDimNum()) {
-        CUBE_INNER_ERR_REPORT(op_name, "output origin shape dims is invalid.");
+        OP_LOGE_FOR_INVALID_SHAPEDIM(op_name, "output origin shape dims",
+                                     std::to_string(outputShape->GetOriginShape().GetDimNum()),
+                                     FormatString("%ld", CONV_BACKPROP_SHAPE_DIM).c_str());
         return false;
     }
     return true;
@@ -738,7 +740,7 @@ bool SetOutputDesc(const gert::TilingContext* context, Conv3dBpFilterV2RunInfo& 
 
     std::vector<int64_t> normalized_output_shape(CONV_BACKPROP_SHAPE_DIM, 0);
     OP_CHECK_IF(!GetNCDHWShape(outputShape->GetOriginShape(), normalized_output_shape.data(), output_format),
-                OP_LOGW(op_name, "GetNCDHWShape failed."), return false);
+                OP_LOGW(op_name, "GetNCDHWShape for output shape failed."), return false);
 
     int32_t filter_shape_ci = 0;
     if (!ValidateFilterShapeC(op_name, runInfoV2, normalized_output_shape, filter_shape_ci)) {
@@ -865,7 +867,7 @@ static bool ValidatePadsAttr(const char* op_name, const gert::RuntimeAttrs* attr
                     "before attribute access."),
                 return false);
     pads = attrs->GetAttrPointer<gert::ContinuousVector>(PADS_INDEX);
-    OP_CHECK_IF(pads == nullptr, CUBE_INNER_ERR_REPORT(op_name, "failed to get pads from context fail."), return false);
+    OP_CHECK_IF(pads == nullptr, CUBE_INNER_ERR_REPORT(op_name, "failed to get pads from context."), return false);
     OP_CHECK_IF(pads->GetSize() != CONV_BACKPROP_PADS_DIM,
                 OP_LOGE_FOR_INVALID_LISTSIZE(op_name, "pads", std::to_string(pads->GetSize()),
                                              std::to_string(CONV_BACKPROP_PADS_DIM)),
@@ -968,8 +970,8 @@ bool SetConvBackpropFilterAttrs(const gert::TilingContext* context, Conv3dBpFilt
 
     if (std::max({runInfoV2.pad_f, runInfoV2.pad_b, runInfoV2.pad_u, runInfoV2.pad_d, runInfoV2.pad_l,
                   runInfoV2.pad_r}) > 0) {
-        OP_LOGD(op_name, "gradient calculation in padding regions is shape-dependent."
-                         "certain kernel optimizations may skip computation and explicitly force these gradients to 0");
+        OP_LOGD(op_name, "gradient calculation in padding regions is shape-dependent. Certain kernel optimizations "
+                         "may skip computation and explicitly force these gradients to 0");
     }
     return CheckGradOutputShape(context, runInfoV2);
 }

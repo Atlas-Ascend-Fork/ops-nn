@@ -104,7 +104,8 @@ static ge::graphStatus InferShape4DepthwiseConv2DBackpropFilter(gert::InferShape
                 y_shape->SetDim(idx, data[idx]);
             }
         } else {
-            CUBE_INNER_ERR_REPORT(context->GetNodeName(), "filter_size dtype %s not support, only int32/int64.",
+            CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                  "filter_size dtype %s is not supported, only int32/int64 are supported.",
                                   ge::TypeUtils::DataTypeToAscendString(dtype).GetString());
             return ge::GRAPH_FAILED;
         }

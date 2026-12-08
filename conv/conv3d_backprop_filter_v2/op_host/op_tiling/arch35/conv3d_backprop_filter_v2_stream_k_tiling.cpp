@@ -101,8 +101,8 @@ ge::graphStatus Conv3DBackpropFilterV2StreamKTiling::DoOpTiling()
            << "dilation is [1, 1, " << runInfo_.dilation_d << ", " << runInfo_.dilation_h << ", " << runInfo_.dilation_w
            << "]. ";
         CUBE_INNER_ERR_REPORT(opName_,
-                              "StreamK tiling template do optiling failed. Exceed L1 buffer size, please check the "
-                              "shape and attribute. %s",
+                              "StreamK tiling template failed during op tiling. The L1 buffer size is exceeded, "
+                              "please check the shape and attribute. %s",
                               ss.str().c_str());
         return ge::GRAPH_FAILED;
     }
@@ -140,7 +140,7 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlockForStreamK(uin
         }
 
         if (singleShapeM * blockTiling_.blockBaseN * L0C_DTYPE_BYTE > platformInfo_.l0c_size) {
-            OP_LOGD(opName_, "base block after adjust exceed L0C size,stop adjust block baseM");
+            OP_LOGD(opName_, "Base block exceeds L0C size after adjustment, stop adjusting block baseM");
             break;
         }
 
@@ -177,7 +177,7 @@ void Conv3DBackpropFilterV2StreamKTiling::AdjustSmallCaseBaseBlockForSingleCoreN
 
         uint64_t blockBaseK = GetBaseK(blockTiling_.blockBaseM, singleCoreN);
         if (singleCoreN * blockTiling_.blockBaseM * L0C_DTYPE_BYTE > platformInfo_.l0c_size) {
-            OP_LOGD(opName_, "base block after adjust exceed L0C size, singleCoreN[%lu].", singleCoreN);
+            OP_LOGD(opName_, "Base block exceeds L0C size after adjustment, singleCoreN[%lu].", singleCoreN);
             continue;
         }
 
@@ -271,8 +271,7 @@ bool Conv3DBackpropFilterV2StreamKTiling::IsMte2BatchDoutBetter(uint64_t singleS
     uint64_t hwStepKb = std::min(static_cast<uint64_t>(blockTiling_.stepKb), Ops::Base::CeilDiv(singleShapeK, hwBaseK));
     uint64_t hwMte2Count = CalcMte2CountPerCore(singleCoreBatchDout, hwSingleCoreHo, hwBaseK, hwStepKa, hwStepKb);
     if (bdMte2Count < hwMte2Count) {
-        OP_LOGI(opName_, "StreamK select BatchDout: MTE2 count BatchDout[%lu] <= HWout[%lu].", bdMte2Count,
-                hwMte2Count);
+        OP_LOGI(opName_, "StreamK select BatchDout: MTE2 count BatchDout[%lu] < HWout[%lu].", bdMte2Count, hwMte2Count);
         return true;
     }
     return false;

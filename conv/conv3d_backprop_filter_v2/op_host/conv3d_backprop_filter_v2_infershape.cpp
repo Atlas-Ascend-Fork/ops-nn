@@ -76,7 +76,8 @@ static ge::graphStatus InferShapeForConv3DBackpropFilter(gert::InferShapeContext
     OP_CHECK_IF(CheckOutputPaddingListSize(context, bpParamIdx) != ge::GRAPH_SUCCESS,
                 OP_LOGE(context->GetNodeName(), "check output_padding failed."), return ge::GRAPH_FAILED);
     auto const_tensor = context->GetInputTensor(1);
-    OP_CHECK_IF(const_tensor == nullptr, CUBE_INNER_ERR_REPORT(context->GetNodeName(), "get null tensor"),
+    OP_CHECK_IF(const_tensor == nullptr,
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "failed to get input tensor 1 (filter_size)"),
                 return ge::GRAPH_FAILED);
     size_t const_tensor_dim_num = static_cast<size_t>(const_tensor->GetOriginShape().GetShapeSize());
 
@@ -109,7 +110,10 @@ static ge::graphStatus InferDataTypeForConv3DBackpropFilterV2(gert::InferDataTyp
     OP_LOGD(context->GetNodeName(), "InferDataTypeForConv3DBackpropFilterV2 enter");
     // V2 kernel仅注册fp32-y组合，输出固定fp32；声明dtype由fusion pass插入的Cast节点恢复
     ge::graphStatus ret = context->SetOutputDataType(0, ge::DT_FLOAT);
-    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS, CUBE_INNER_ERR_REPORT(context->GetNodeName(), "[InferDataType] Failed."),
+    OP_CHECK_IF(ret != ge::GRAPH_SUCCESS,
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                      "[InferDataType] SetOutputDataType failed, output index:%d, dtype:%s, ret:%d", 0,
+                                      "DT_FLOAT", static_cast<int32_t>(ret)),
                 return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "InferDataTypeForConv3DBackpropFilterV2 end");
     return ge::GRAPH_SUCCESS;
