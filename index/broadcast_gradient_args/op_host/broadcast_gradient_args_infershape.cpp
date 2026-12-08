@@ -159,8 +159,7 @@ graphStatus InferShape4BroadcastGradientArgs(gert::InferShapeContext* context)
     ge::DataType x1_dtype = x1_tensor->GetDataType();
     ge::DataType x2_dtype = x2_tensor->GetDataType();
     if (x1_dtype != x2_dtype) {
-        std::string dtypeMsg = std::to_string(static_cast<int64_t>(x1_dtype)) + " and " +
-                               std::to_string(static_cast<int64_t>(x2_dtype));
+        std::string dtypeMsg = Ops::Base::ToString(x1_dtype) + " and " + Ops::Base::ToString(x2_dtype);
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x1 and x2", dtypeMsg.c_str(),
                                                "x1 and x2 must have the same dtype");
         return ge::GRAPH_FAILED;
@@ -181,7 +180,9 @@ graphStatus InferShape4BroadcastGradientArgs(gert::InferShapeContext* context)
                                                                  y1_shape, y2_shape);
         }
         default: {
-            OP_LOGE(context->GetNodeName(), "x1 and x2 only support INT_32 or INT_64!");
+            std::string dtypeMsg = Ops::Base::ToString(x1_dtype);
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), "x1 and x2", dtypeMsg.c_str(),
+                                                   "x1 and x2 only support INT_32 or INT_64");
             return ge::GRAPH_FAILED;
         }
     }

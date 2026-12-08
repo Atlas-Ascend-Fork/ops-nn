@@ -12,6 +12,7 @@
 #include "../../../../op_host/op_api/aclnn_batch_norm.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "op_api_ut_common/tensor_desc.h"
+#include "opdev/platform.h"
 
 class l2BatchNormTest : public testing::Test {
 protected:
@@ -853,4 +854,119 @@ TEST_F(l2BatchNormTest, l2_batch_norm_5d_nd_train_success)
     EXPECT_EQ(getWorkspaceResult, ACL_SUCCESS);
 
     // ut.TestPrecision();
+}
+
+// 覆盖 CheckOtherShape / CheckFormat 负向分支的用例（对应维测日志整改 PR，规则 3.1.14）
+TEST_F(l2BatchNormTest, l2_batch_norm_err_weight_shape)
+{
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto weightDesc = TensorDesc({2, 5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, weightDesc, nullptr, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, l2_batch_norm_err_bias_shape)
+{
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto biasDesc = TensorDesc({6}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, biasDesc, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, l2_batch_norm_err_runningmean_shape)
+{
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto rMeanDesc = TensorDesc({7}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, rMeanDesc, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, l2_batch_norm_err_runningvar_shape)
+{
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto rVarDesc = TensorDesc({9}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto outDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, nullptr, rVarDesc, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, l2_batch_norm_err_format4)
+{
+    // 5D input NCHW（非 NCDHW/ND）命中非 regbase 5D format 校验
+    auto selfDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto outDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, l2_batch_norm_err_format5)
+{
+    // input 4D + output 5D NCHW 命中非 regbase 5D format 校验的 output 分支
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto outDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, ascend950_l2_batch_norm_err_format_5d_input)
+{
+    // regbase 平台 5D input NCHW（非 NCDHW/NDHWC）命中 regbase 5D format 校验的 input 分支
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto selfDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto outDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2BatchNormTest, ascend950_l2_batch_norm_err_format_5d_output)
+{
+    // regbase 平台 input 4D + output 5D NCHW 命中 regbase 5D format 校验的 output 分支
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto selfDesc = TensorDesc({3, 5, 4, 6}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto outDesc = TensorDesc({3, 5, 4, 6, 5}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto meanDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto varDesc = TensorDesc({5}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto ut = OP_API_UT(aclnnBatchNorm, INPUT(selfDesc, nullptr, nullptr, nullptr, nullptr, false, 0.1, 1e-5),
+                        OUTPUT(outDesc, meanDesc, varDesc));
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_ERR_PARAM_INVALID);
 }

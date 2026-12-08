@@ -29,6 +29,7 @@
 #include "op_api/aclnn_util.h"
 #include "aclnn_batch_norm.h"
 #include "op_common/op_host/util/op_const_def.h"
+#include "log/log.h"
 
 #include "batch_norm_graph.h"
 
@@ -128,32 +129,37 @@ static bool CheckFormat(const aclTensor* input, const aclTensor* out)
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         if ((input->GetViewShape().GetDimNum() == MAX_BN_DIMS) &&
             ((inputFormat != Format::FORMAT_NCDHW) && (inputFormat != Format::FORMAT_NDHWC))) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input should be NCDHW or NDHWC, when input dim is 5.");
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnBatchNorm", "input", op::ToString(inputFormat).GetString(),
+                                       "NCDHW or NDHWC when input dim is 5");
             return false;
         }
 
         if ((out->GetViewShape().GetDimNum() == MAX_BN_DIMS) &&
             ((outputFormat != Format::FORMAT_NCDHW) && (outputFormat != Format::FORMAT_NDHWC))) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of output should be NCDHW or NDHWC, when input dim is 5.");
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnBatchNorm", "output", op::ToString(outputFormat).GetString(),
+                                       "NCDHW or NDHWC when output dim is 5");
             return false;
         }
     } else {
         // 5维ND放行，由主流程ReFormat为NCDHW自动处理（issue#7146）；其余非NCDHW格式维持原有校验
         if ((input->GetViewShape().GetDimNum() == MAX_BN_DIMS) && (inputFormat != Format::FORMAT_NCDHW) &&
             (inputFormat != Format::FORMAT_ND)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of input should be NCDHW or ND, when input dim is 5.");
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnBatchNorm", "input", op::ToString(inputFormat).GetString(),
+                                       "NCDHW or ND when input dim is 5");
             return false;
         }
 
         if ((out->GetViewShape().GetDimNum() == MAX_BN_DIMS) && (outputFormat != Format::FORMAT_NCDHW) &&
             (outputFormat != Format::FORMAT_ND)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of output should be NCDHW or ND, when input dim is 5.");
+            OP_LOGE_FOR_INVALID_FORMAT("aclnnBatchNorm", "output", op::ToString(outputFormat).GetString(),
+                                       "NCDHW or ND when output dim is 5");
             return false;
         }
     }
 
     if (op::IsPrivateFormat(input->GetStorageFormat())) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND、NCL、NCHW、NCDHW.");
+        OP_LOGE_FOR_INVALID_FORMAT("aclnnBatchNorm", "input", op::ToString(inputFormat).GetString(),
+                                   "ND, NCL, NCHW or NCDHW");
         return false;
     }
     return true;
@@ -171,25 +177,41 @@ static bool CheckShape(const aclTensor* input, const aclTensor* out)
     return true;
 }
 
-static bool CheckOtherShape(int64_t dimC, const aclTensor* weight, const aclTensor* bias, const aclTensor* runningMean,
-                            const aclTensor* runningVar)
+static bool CheckOtherShape(const aclTensor* input, int64_t dimC, const aclTensor* weight, const aclTensor* bias,
+                            const aclTensor* runningMean, const aclTensor* runningVar)
 {
     if (weight != nullptr && (weight->GetViewShape().GetDimNum() != 1 || weight->GetViewShape()[0] != dimC)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim of weight should be one and shape is channel num of input.");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "aclnnBatchNorm", "weight", op::ToString(weight->GetViewShape()).GetString(),
+            (std::string("dim should be one and shape should be [") + std::to_string(dimC) +
+             "] (channel size of input, input shape is " + op::ToString(input->GetViewShape()).GetString() + ")")
+                .c_str());
         return false;
     }
     if (bias != nullptr && (bias->GetViewShape().GetDimNum() != 1 || bias->GetViewShape()[0] != dimC)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim of bias should be one and shape is channel num of input.");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "aclnnBatchNorm", "bias", op::ToString(bias->GetViewShape()).GetString(),
+            (std::string("dim should be one and shape should be [") + std::to_string(dimC) +
+             "] (channel size of input, input shape is " + op::ToString(input->GetViewShape()).GetString() + ")")
+                .c_str());
         return false;
     }
     if (runningMean != nullptr &&
         (runningMean->GetViewShape().GetDimNum() != 1 || runningMean->GetViewShape()[0] != dimC)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim of runningMean should be one and shape is channel num of input.");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "aclnnBatchNorm", "runningMean", op::ToString(runningMean->GetViewShape()).GetString(),
+            (std::string("dim should be one and shape should be [") + std::to_string(dimC) +
+             "] (channel size of input, input shape is " + op::ToString(input->GetViewShape()).GetString() + ")")
+                .c_str());
         return false;
     }
     if (runningVar != nullptr &&
         (runningVar->GetViewShape().GetDimNum() != 1 || runningVar->GetViewShape()[0] != dimC)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Dim of runningVar should be one and shape is channel num of input.");
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            "aclnnBatchNorm", "runningVar", op::ToString(runningVar->GetViewShape()).GetString(),
+            (std::string("dim should be one and shape should be [") + std::to_string(dimC) +
+             "] (channel size of input, input shape is " + op::ToString(input->GetViewShape()).GetString() + ")")
+                .c_str());
         return false;
     }
     return true;
@@ -206,7 +228,7 @@ static aclnnStatus CheckParams(const aclTensor* input, const aclTensor* weight, 
 
     CHECK_RET(CheckShape(input, output), ACLNN_ERR_PARAM_INVALID);
     int64_t dimC = GetBatchNormDimC(input);
-    CHECK_RET(CheckOtherShape(dimC, weight, bias, runningMean, runningVar), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckOtherShape(input, dimC, weight, bias, runningMean, runningVar), ACLNN_ERR_PARAM_INVALID);
 
     if (training) {
         const op::Shape expectWeightShape = op::Shape{dimC};
