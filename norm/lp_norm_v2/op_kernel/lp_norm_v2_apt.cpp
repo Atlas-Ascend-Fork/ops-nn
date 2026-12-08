@@ -25,10 +25,9 @@ using namespace LpNormV2;
 template <typename Dtype>
 struct GetPromoteType {};
 
-// inf / -inf 场景下做max/min不需要升精度
 template <>
 struct GetPromoteType<half> {
-    using T = half;
+    using T = float;
 };
 
 template <>
