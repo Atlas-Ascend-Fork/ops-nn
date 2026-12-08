@@ -33,11 +33,20 @@ _TOLERANCE = {
 }
 
 
-def _pow_reference(s, t):
-    """Match the operator: the scalar is rounded to x's storage dtype (torch wraps a
-    scalar operand into the tensor dtype) before the fp64 pow, then cast to x dtype.
+_OPMATH_DTYPE = {
+    torch.float16: torch.float32,
+    torch.bfloat16: torch.float32,
+    torch.float32: torch.float32,
+    torch.float64: torch.float64,
+}
 
-    - float paths: base = round_to_x_dtype(scalar); compute in float64 and cast to x dtype.
+
+def _pow_reference(s, t):
+    """Match the operator (GPU baseline): torch _foreach_pow.ScalarAndTensor's CUDA fast
+    path casts the scalar base to opmath (bf16/half/fp32 -> float) and does NOT round it
+    to the narrow storage dtype.
+
+    - float paths: base = scalar in opmath dtype; pow in opmath; result cast to x dtype.
     - int32 path: scalar is int64; exponent is int32; overflow wraps to int64
       during the multiply and to int32 on the final store, matching IntPow.
     """
@@ -59,8 +68,9 @@ def _pow_reference(s, t):
             else:
                 result[neg] = 0
         return result
-    base = torch.tensor(float(s), dtype=t.dtype).to(torch.float64)
-    return torch.pow(base, t.to(torch.float64)).to(t.dtype)
+    om = _OPMATH_DTYPE.get(t.dtype, torch.float32)
+    base = torch.tensor(float(s), dtype=om)
+    return torch.pow(base, t.to(om)).to(t.dtype)
 
 
 def _to_scalar(v):
