@@ -64,6 +64,10 @@ struct Arch35TilingFakerOptions {
     bool setYDesc = true;      // 是否设置y输出desc
     bool xShapeNull = false;   // x输入shape为nullptr
     bool yShapeNull = false;   // y输出shape为nullptr
+    // tiling上下文使用的平台信息JSON，空串表示沿用kArch35CompileInfoStr。
+    // TilingParse（TilingPrepareForClippedSwiglu）自身也校验核数/UB非0，若整条链都用
+    // 异常平台信息则在parse阶段就失败，走不到arch35 tiling的平台校验，故两段分开设置。
+    std::string tilingPlatformInfo;
 };
 
 static void RunArch35TilingCase(const initializer_list<int64_t>& xDims, const initializer_list<int64_t>* groupDims,
@@ -159,14 +163,26 @@ static void RunArch35TilingCase(const initializer_list<int64_t>& xDims, const in
 
     gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
     ASSERT_NE(tiling_context, nullptr);
+    map<string, string> tilingSocVersion = socVersion;
+    map<string, string> tilingSocInfos = soc_infos;
+    map<string, string> tilingAicoreSpec = aicore_spec;
+    map<string, string> tilingIntrinsics = intrinsics;
+    if (!opt.tilingPlatformInfo.empty()) {
+        tilingSocInfos.clear();
+        tilingAicoreSpec.clear();
+        tilingIntrinsics.clear();
+        GetPlatFormInfos(opt.tilingPlatformInfo.c_str(), tilingSocInfos, tilingAicoreSpec, tilingIntrinsics,
+                         tilingSocVersion);
+    }
+
     if (opt.setPlatform) {
         ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
-        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersion);
-        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", tilingSocVersion);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", tilingSocInfos);
+        holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", tilingAicoreSpec);
         holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
         holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                    intrinsics);
+                                                                                    tilingIntrinsics);
     }
 
     if (opt.missingShape != Arch35TilingFakerOptions::MissingShape::NONE) {
@@ -363,8 +379,14 @@ TEST_F(ClippedSwigluArch35TilingTest, arch35_workspace_null_failed)
 {
     Arch35TilingFakerOptions opt;
     opt.setWorkspace = false;
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
     RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
                         ge::GRAPH_FAILED, opt);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "GetWorkspaceSizes(1) returned a null pointer");
 }
 
 TEST_F(ClippedSwigluArch35TilingTest, arch35_x_desc_null_failed)
@@ -416,4 +438,47 @@ TEST_F(ClippedSwigluArch35TilingTest, arch35_y_desc_null_failed)
     opt.setYDesc = false;
     RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
                         ge::GRAPH_FAILED, opt);
+}
+
+// ========== 平台信息异常分支 ==========
+// 平台信息注入只改本用例栈上的fe::PlatFormInfos，设备ST无法构造这类平台。
+
+// kArch35CompileInfoStr中的单个硬件字段替换为异常值。
+static std::string Arch35PlatformInfoWith(const std::string& from, const std::string& to)
+{
+    std::string json = kArch35CompileInfoStr;
+    const auto pos = json.find(from);
+    EXPECT_NE(pos, std::string::npos);
+    if (pos != std::string::npos) {
+        json.replace(pos, from.size(), to);
+    }
+    return json;
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, arch35_aiv_core_num_zero_failed)
+{
+    Arch35TilingFakerOptions opt;
+    opt.tilingPlatformInfo = Arch35PlatformInfoWith("\"CORE_NUM\": 64", "\"CORE_NUM\": 0");
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
+                        ge::GRAPH_FAILED, opt);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "AIV core count is 0, expected a positive count");
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, arch35_ub_size_zero_failed)
+{
+    Arch35TilingFakerOptions opt;
+    opt.tilingPlatformInfo = Arch35PlatformInfoWith("\"UB_SIZE\": 245760", "\"UB_SIZE\": 0");
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    RunArch35TilingCase({5760}, nullptr, {2880}, ge::DT_FLOAT16, ge::DT_INT64, -1, 1.702f, 7.0f, 1.0f, false,
+                        ge::GRAPH_FAILED, opt);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "UB size is 0 bytes, expected a positive size");
 }

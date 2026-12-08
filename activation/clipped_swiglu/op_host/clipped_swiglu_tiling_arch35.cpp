@@ -130,20 +130,21 @@ ge::graphStatus ClippedSwigluArch35Tiling::GetPlatformInfo()
     OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     coreNumAll_ = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(
-        (coreNumAll_ <= 0),
-        ReportTilingExecutionFailure(context_->GetNodeName(), "AIV core count is 0, expected a positive count."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((coreNumAll_ <= 0),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "AIV core count is 0, expected a positive count"),
+                return ge::GRAPH_FAILED);
     uint64_t ubSize;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     ubSize_ = ubSize;
     OP_CHECK_IF((ubSize_ == 0),
-                ReportTilingExecutionFailure(context_->GetNodeName(), "UB size is 0 bytes, expected a positive size."),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB size is 0 bytes, expected a positive size"),
                 return ge::GRAPH_FAILED);
     blockSize_ = Ops::Base::GetUbBlockSize(context_);
+    // GetUbBlockSize 当前是恒返回 32U 的占位实现（其注释为 "will using AscendC api later"），
+    // 改为读平台信息后该值可能为 0，这里保留拦截，避免 CountUbFactor 的除法被零除。
     OP_CHECK_IF((blockSize_ <= 0),
-                ReportTilingExecutionFailure(context_->GetNodeName(), "UB block size must be positive. Got " +
-                                                                          std::to_string(blockSize_) + " bytes."),
+                ReportTilingExecutionFailure(context_->GetNodeName(), "UB block size must be positive, got " +
+                                                                          std::to_string(blockSize_) + " bytes"),
                 return ge::GRAPH_FAILED);
     workspaceSize_ = 0;
     return ge::GRAPH_SUCCESS;
@@ -168,7 +169,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::DoTiling()
     context_->SetBlockDim(realCoreNum_);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     if (workspaces == nullptr) {
-        return ReportTilingExecutionFailure(context_->GetNodeName(), "GetWorkspaceSizes(1) returned a null pointer.");
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "GetWorkspaceSizes(1) returned a null pointer");
     }
     workspaces[0] = workspaceSize_;
     return ge::GRAPH_SUCCESS;
@@ -313,7 +314,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckAfterDim(const gert::Shape& xSha
             int64_t xShapeValue = xShape.GetDim(i);
             int64_t yShapeValue = inputShapeY.GetDim(i);
             std::string shapeMsgValue = "xShape[" + std::to_string(i) + "] should be equal yShape[" +
-                                        std::to_string(i) + "].";
+                                        std::to_string(i) + "]";
             OP_CHECK_IF(
                 xShapeValue != yShapeValue,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x and y", shapeMsg, shapeMsgValue),
@@ -365,7 +366,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckY()
         int64_t xShapeValue = xShape.GetDim(i);
         int64_t yShapeValue = inputShapeY.GetDim(i);
         std::string shapeMsgValue = "xShape[" + std::to_string(i) + "] should be equal yShape[" + std::to_string(i) +
-                                    "].";
+                                    "]";
         OP_CHECK_IF(xShapeValue != yShapeValue,
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x and y", shapeMsg, shapeMsgValue),
                     return ge::GRAPH_FAILED);

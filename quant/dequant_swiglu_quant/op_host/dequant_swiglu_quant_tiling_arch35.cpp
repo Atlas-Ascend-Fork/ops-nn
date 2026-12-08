@@ -230,13 +230,13 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::GetAttrActivateDim()
                 .c_str()),
         return ge::GRAPH_FAILED);
     // 校验切分轴对应的shape是不是偶数
-    OP_CHECK_IF(xShape_.GetDim(activateDim_) % 2 != 0,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    context_->GetNodeName(), "x", Ops::Base::ToString(xShape_).c_str(),
-                    ("The size of x along axis " + std::to_string(activateDim_) + " must be even, but got " +
-                     std::to_string(xShape_.GetDim(activateDim_)) + ".")
-                        .c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xShape_.GetDim(activateDim_) % 2 != 0,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xShape_).c_str(),
+                                              ("The size of x along axis " + std::to_string(activateDim_) +
+                                               " must be even, but got " + std::to_string(xShape_.GetDim(activateDim_)))
+                                                  .c_str()),
+        return ge::GRAPH_FAILED);
 
     // 如果activateDim不是尾轴，则不允许输入group
     if (activateDim_ != static_cast<int64_t>(xDimNum_ - 1)) {
@@ -295,7 +295,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckOutputY()
                             context_->GetNodeName(), "x and y",
                             (Ops::Base::ToString(xShape_) + " and " + Ops::Base::ToString(yShape)).c_str(),
                             ("dimension[" + std::to_string(i) + "] of y must be equal to dimension[" +
-                             std::to_string(i) + "] of x.")
+                             std::to_string(i) + "] of x")
                                 .c_str()),
                         return ge::GRAPH_FAILED);
         } else {
@@ -331,7 +331,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputWeightScale()
     // 如果输入x是int32，则weight_scale必须有值，合法性校验
     OP_CHECK_IF((xDType == ge::DT_INT32) && (wScaleDesc == nullptr),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "weight_scale", "None",
-                                                      "weight_scale is required when x has dtype INT32."),
+                                                      "weight_scale is required when x has dtype INT32"),
                 return ge::GRAPH_FAILED);
 
     // weight_scale不为空，进行判断
@@ -409,7 +409,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputActScale()
         OP_CHECK_IF(
             xDType == ge::DT_FLOAT16 || xDType == ge::DT_BF16,
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "activation_scale", "not None",
-                                                  "activation_scale must be omitted when x has dtype BF16 or FP16."),
+                                                  "activation_scale must be omitted when x has dtype BF16 or FP16"),
             return ge::GRAPH_FAILED);
 
         ge::DataType aScaleDType = aScaleDesc->GetDataType();
@@ -468,9 +468,9 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputBias()
         // x：bf16, float16，bias不支持输入
         if (xDType == ge::DT_BF16 or xDType == ge::DT_FLOAT16) {
             OP_CHECK_IF(BIAS_SUPPORT_DTYPE.find(biasDtype) != BIAS_SUPPORT_DTYPE.end(),
-                        OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "bias",
-                                                  ge::TypeUtils::DataTypeToSerialString(biasDtype).c_str(),
-                                                  "bias must be omitted when x has dtype BF16 or FP16."),
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "bias",
+                                                              ge::TypeUtils::DataTypeToSerialString(biasDtype).c_str(),
+                                                              "bias must be omitted when x has dtype BF16 or FP16"),
                         return ge::GRAPH_FAILED);
         }
 
@@ -597,7 +597,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantScale()
                             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                                 context_->GetNodeName(), "quant_scale", Ops::Base::ToString(qScaleShape).c_str(),
                                 ("When quant_scale dimension is " + std::to_string(qScaleDimNum) +
-                                 " and group_index is not provided, the first dimension of quant_scale must be 1.")
+                                 " and group_index is not provided, the first dimension of quant_scale must be 1")
                                     .c_str()),
                             return ge::GRAPH_FAILED);
             }
@@ -607,7 +607,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantScale()
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                         context_->GetNodeName(), "quant_scale", Ops::Base::ToString(qScaleShape).c_str(),
                         "When quant_mode is static and group_index is not provided, the first dimension of quant_scale "
-                        "must equal the last dimension of y or be 1 (broadcastable)."),
+                        "must equal the last dimension of y or be 1 (broadcastable)"),
                     return ge::GRAPH_FAILED);
             } else if (quantMode_ == 1) {
                 OP_CHECK_IF(
@@ -615,7 +615,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantScale()
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                         context_->GetNodeName(), "quant_scale", Ops::Base::ToString(qScaleShape).c_str(),
                         "When quant_mode is dynamic and group_index is not provided, the last dimension of quant_scale "
-                        "must equal the last dimension of y."),
+                        "must equal the last dimension of y"),
                     return ge::GRAPH_FAILED);
             }
             quantIsOne_ = qScaleShape.GetDim(qScaleDimNum - 1) == yShape.GetDim(xDimNum_ - 1) ? 0 : 1;
@@ -625,7 +625,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantScale()
     if (quantMode_ == 0) {
         OP_CHECK_IF(!hasQuantScale_,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "quant_scale", "None",
-                                                          "quant_scale is required when quant_mode is static."),
+                                                          "quant_scale is required when quant_mode is static"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -652,7 +652,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantOffset()
         OP_CHECK_IF(quantMode_ != 0,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "quant_offset", "not None",
                                                           "quant_offset is only supported when quant_mode is static. "
-                                                          "Omit quant_offset for dynamic quantization."),
+                                                          "Omit quant_offset for dynamic quantization"),
                     return ge::GRAPH_FAILED);
         auto qOffsetStorageShape = context_->GetOptionalInputShape(QUANT_OFFSET_INDEX);
         if (qOffsetStorageShape == nullptr) {
@@ -691,7 +691,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantOffset()
                             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                                 context_->GetNodeName(), "quant_offset", Ops::Base::ToString(qOffsetShape).c_str(),
                                 ("When quant_offset dimension is " + std::to_string(qOffsetDimNum) +
-                                 " and group_index is not provided, the first dimension of quant_offset must be 1.")
+                                 " and group_index is not provided, the first dimension of quant_offset must be 1")
                                     .c_str()),
                             return ge::GRAPH_FAILED);
             }
@@ -700,7 +700,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputQuantOffset()
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context_->GetNodeName(), "quant_offset", Ops::Base::ToString(qOffsetShape).c_str(),
                     "When quant_mode is static and group_index is not provided, the first dimension of quant_offset "
-                    "must equal the last dimension of y or be 1 (broadcastable)."),
+                    "must equal the last dimension of y or be 1 (broadcastable)"),
                 return ge::GRAPH_FAILED);
         }
         hasQuantOffset_ = true;
@@ -769,7 +769,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckOutputScale()
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "scale",
                                                           Ops::Base::ToString(scaleShape).c_str(),
                                                           "The shape of scale must match the shape of y with its last "
-                                                          "dimension removed."),
+                                                          "dimension removed"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -800,7 +800,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::GetAttr()
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     context_->GetNodeName(), "dst_type", std::to_string(dstType_).c_str(),
                     "dst_type must be one of [2=INT8, 34=HIFLOAT8, 35=FLOAT8_E5M2, 36=FLOAT8_E4M3FN, "
-                    "40=FLOAT4_E2M1, 41=FLOAT4_E1M2]."),
+                    "40=FLOAT4_E2M1, 41=FLOAT4_E1M2]"),
                 return ge::GRAPH_FAILED);
     // 校验round_mode
     const char* attrRoundMode = attrs->GetAttrPointer<char>(ATTR_ROUND_MODE_INDEX);
@@ -823,7 +823,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::GetAttr()
                         roundMode_ != 0,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                         context_->GetNodeName(), "round_mode", roundMode.c_str(),
-                        "round_mode must be rint when y has dtype INT8, FLOAT8_E5M2, or FLOAT8_E4M3FN."),
+                        "round_mode must be rint when y has dtype INT8, FLOAT8_E5M2, or FLOAT8_E4M3FN"),
                     return ge::GRAPH_FAILED);
     } else {
         // 校验y属于hifloat8时，roundMode是不是round
