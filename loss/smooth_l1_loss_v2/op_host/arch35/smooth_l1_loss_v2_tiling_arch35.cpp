@@ -17,6 +17,7 @@
 #include <graph/utils/type_utils.h>
 #include "tiling/tiling_api.h"
 #include "platform/platform_ascendc.h"
+#include "error_util.h"
 #include "log/log.h"
 #include "loss/smooth_l1_loss_v2/op_kernel/arch35/smooth_l1_loss_v2_dag.h"
 #include "loss/smooth_l1_loss_v2/op_kernel/arch35/smooth_l1_loss_v2_tiling_key.h"
@@ -25,11 +26,6 @@
 using namespace std;
 using namespace Ops::Base;
 
-namespace {
-const size_t INDEX_PREDICT = 0;
-const size_t INPUT_INDEX_SHAPE = 1;
-const size_t NEGTIVE_CONST_ONE = -1;
-} // namespace
 namespace optiling {
 static const uint32_t REDUCTION_MEAN = 2;
 static const float NEGTIVE_CONST_HALF = -0.5;
@@ -38,17 +34,17 @@ static const map<ge::DataType, uint32_t> DTYEP_2_INT_KEY{{ge::DT_FLOAT16, 10}, {
 ge::graphStatus SmoothL1LossV2Tiling::CheckShape()
 {
     auto predictStorageShape = tilingContext->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, predictStorageShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, predictStorageShape, "predict");
     const gert::Shape& inputPShape = Ops::Base::EnsureNotScalar(predictStorageShape->GetStorageShape());
     auto labelStorageShape = tilingContext->GetInputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, labelStorageShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, labelStorageShape, "label");
     const gert::Shape& inputLShape = Ops::Base::EnsureNotScalar(labelStorageShape->GetStorageShape());
     auto inputPDesc = tilingContext->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, inputPDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, inputPDesc, "predict");
     auto inputLDesc = tilingContext->GetInputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, inputLDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, inputLDesc, "label");
     auto outputDesc = tilingContext->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, outputDesc);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, outputDesc, "loss");
     this->outputDtype = outputDesc->GetDataType();
     auto iter = DTYEP_2_INT_KEY.find(this->outputDtype);
     OP_CHECK_IF(iter == DTYEP_2_INT_KEY.end(),
@@ -74,7 +70,7 @@ ge::graphStatus SmoothL1LossV2Tiling::SetTilingData()
 {
     OP_LOGD(tilingContext->GetNodeName(), "Enter SetTilingData");
     auto rawTilingData = tilingContext->GetRawTilingData();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, rawTilingData);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext, rawTilingData, "get tilingdata ptr failed");
     uint64_t tilingKey;
     GEN_REDUCE_TILING_KEY(tilingKey, key.ReduceTiling, key.Reduction, key.Dtype);
     OP_LOGI(tilingContext->GetNodeName(),
@@ -83,6 +79,7 @@ ge::graphStatus SmoothL1LossV2Tiling::SetTilingData()
             key.Reduction, key.Dtype);
     if (static_cast<int32_t>(this->reduction) < 1) {
         size_t* currentWorkspace = tilingContext->GetWorkspaceSizes(1);
+        OP_CHECK_NULL_EXEC_FAILURE(tilingContext, currentWorkspace, "workspace sizes is null");
         currentWorkspace[0] = 0;
         tilingContext->SetBlockDim(tiling->baseTiling.blockNum);
     }
@@ -98,11 +95,13 @@ ge::graphStatus SmoothL1LossV2Tiling::TilingEle()
         // fp16需要cast成fp32处理
         OP_CHECK_IF(eleBaseTiling.DoTiling<SmoothL1LossV2::SmoothL1LossV2OpDag<half>::OpDag>(tiling->baseTiling) !=
                         ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for fp16"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "do tiling failed for fp16"),
+                    return ge::GRAPH_FAILED);
     } else if (this->outputDtype == ge::DT_FLOAT) {
         OP_CHECK_IF(eleBaseTiling.DoTiling<SmoothL1LossV2::SmoothL1LossV2OpDag<float>::OpDag>(tiling->baseTiling) !=
                         ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for fp32"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "do tiling failed for fp32"),
+                    return ge::GRAPH_FAILED);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(tilingContext->GetNodeName(), "loss", ToString(this->outputDtype).c_str(),
                                   "FLOAT, FLOAT16 or BF16");
@@ -115,7 +114,8 @@ ge::graphStatus SmoothL1LossV2Tiling::TilingReduce(const SmoothL1LossV2CompileIn
 {
     Ops::Base::ReduceOpInputParam opInput;
     OP_CHECK_IF((Ops::Base::ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
-                OP_LOGE(tilingContext->GetNodeName(), "ReduceOp get x input failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "ReduceOp get x input failed"),
+                return ge::GRAPH_FAILED);
 
     opInput.axes.resize(opInput.shape.size());
     for (size_t i = 0; i < opInput.shape.size(); i++) {
@@ -126,13 +126,15 @@ ge::graphStatus SmoothL1LossV2Tiling::TilingReduce(const SmoothL1LossV2CompileIn
             OP_CHECK_IF((Tiling4ReduceOp<SmoothL1LossV2::SmoothL1LossV2SumDag<half, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, &compileInfo->opInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "SmoothL1LossV2 Tiling failed for SumDag<half, float>"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(),
+                                               "SmoothL1LossV2 Tiling failed for SumDag<half, float>"),
                         return ge::GRAPH_FAILED);
         } else {
             OP_CHECK_IF((Tiling4ReduceOp<SmoothL1LossV2::SmoothL1LossV2MeanDag<half, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, &compileInfo->opInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "SmoothL1LossV2 Tiling failed for MeanDag<half, float>"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(),
+                                               "SmoothL1LossV2 Tiling failed for MeanDag<half, float>"),
                         return ge::GRAPH_FAILED);
         }
     } else {
@@ -140,13 +142,15 @@ ge::graphStatus SmoothL1LossV2Tiling::TilingReduce(const SmoothL1LossV2CompileIn
             OP_CHECK_IF((Tiling4ReduceOp<SmoothL1LossV2::SmoothL1LossV2SumDag<float, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, &compileInfo->opInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "SmoothL1LossV2 Tiling failed for SumDag<float, float>"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(),
+                                               "SmoothL1LossV2 Tiling failed for SumDag<float, float>"),
                         return ge::GRAPH_FAILED);
         } else {
             OP_CHECK_IF((Tiling4ReduceOp<SmoothL1LossV2::SmoothL1LossV2MeanDag<float, float>::OpDag>(
                              tilingContext, opInput, key.ReduceTiling, &compileInfo->opInfo, &(tiling->reduceTiling)) ==
                          ge::GRAPH_FAILED),
-                        OP_LOGE(tilingContext->GetNodeName(), "SmoothL1LossV2 Tiling failed for MeanDag<float, float>"),
+                        OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(),
+                                               "SmoothL1LossV2 Tiling failed for MeanDag<float, float>"),
                         return ge::GRAPH_FAILED);
         }
     }
@@ -155,14 +159,16 @@ ge::graphStatus SmoothL1LossV2Tiling::TilingReduce(const SmoothL1LossV2CompileIn
 
 ge::graphStatus SmoothL1LossV2Tiling::RunTiling(const SmoothL1LossV2CompileInfo* compileInfo)
 {
-    OP_CHECK_IF(CheckShape() == ge::GRAPH_FAILED, OP_LOGE(tilingContext, "check shape failed"),
+    OP_CHECK_IF(CheckShape() == ge::GRAPH_FAILED, OP_LOGE_WITHOUT_REPORT(tilingContext, "check shape failed"),
                 return ge::GRAPH_FAILED);
     tiling = tilingContext->GetTilingData<SmoothL1LossV2::SmoothL1LossV2TilingData>();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, tiling);
+    OP_CHECK_NULL_EXEC_FAILURE(tilingContext, tiling, "get tilingdata ptr failed");
     auto attrs = tilingContext->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(tilingContext, attrs);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, attrs, "attrs");
     const float* sigmaPtr = attrs->GetAttrPointer<float>(0);
-    const string reductionStr = string(attrs->GetAttrPointer<char>(1));
+    const char* reductionPtr = attrs->GetAttrPointer<char>(1);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(tilingContext, reductionPtr, "reduction");
+    const string reductionStr = string(reductionPtr);
     float sigma = (sigmaPtr == nullptr) ? 1.0 : *sigmaPtr;
     OP_CHECK_IF(
         sigma < 0,
@@ -180,10 +186,12 @@ ge::graphStatus SmoothL1LossV2Tiling::RunTiling(const SmoothL1LossV2CompileInfo*
     key.Reduction = this->reduction;
     if (reductionStr == "none") {
         OP_CHECK_IF(TilingEle() != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for elewise"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "do tiling failed for elewise"),
+                    return ge::GRAPH_FAILED);
     } else if (reductionStr == "mean" || reductionStr == "sum") {
         OP_CHECK_IF(TilingReduce(compileInfo) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(tilingContext->GetNodeName(), "do tiling failed for reduce"), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(tilingContext->GetNodeName(), "do tiling failed for reduce"),
+                    return ge::GRAPH_FAILED);
     } else {
         OP_LOGE_FOR_INVALID_VALUE(tilingContext->GetNodeName(), "reduction", reductionStr.c_str(), "none, sum or mean");
         return ge::GRAPH_FAILED;
@@ -194,10 +202,8 @@ ge::graphStatus SmoothL1LossV2Tiling::RunTiling(const SmoothL1LossV2CompileInfo*
 ge::graphStatus TilingForSmoothL1LossV2(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "%s begin.", __func__);
-    auto predict = context->GetInputShape(INDEX_PREDICT);
-    OP_CHECK_NULL_WITH_CONTEXT(context, predict);
     auto compileInfo = static_cast<const SmoothL1LossV2CompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo, "compile info is null");
     // 走新的模板tiling
     OP_LOGD("SmoothL1LossV2Tiling", "Enter new SmoothL1LossV2Tiling");
     SmoothL1LossV2Tiling smoothTiling(context);
@@ -208,9 +214,9 @@ static ge::graphStatus TilingPrepareForSmoothL1LossV2(gert::TilingParseContext* 
 {
     OP_LOGD(context->GetNodeName(), "%s begin.", __func__);
     auto compileInfo = context->GetCompiledInfo<SmoothL1LossV2CompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo, "compile info is null");
     fe::PlatFormInfos* platformInfoPtr = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfoPtr, "platform info is null");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     compileInfo->coreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, compileInfo->ubSize);

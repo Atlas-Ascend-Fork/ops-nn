@@ -27,6 +27,14 @@ constexpr size_t LOSS_MEAN_DIM = 1;
 constexpr size_t LOSS_MEAN_INDEX = 0;
 constexpr size_t LOSS_MEAN_SHAPE = 1;
 static constexpr int64_t UNKNOWN_DIM_VALUE_ = -1LL;
+
+// predict 与 label 的 shape 不一致时上报 EZ0010，并带上两者的实际 shape
+void ReportShapeMismatch(gert::InferShapeContext* context, const gert::Shape* predict, const gert::Shape* label)
+{
+    std::string shapeMsg = Ops::Base::ToString(*predict) + " and " + Ops::Base::ToString(*label);
+    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "predict and label", shapeMsg.c_str(),
+                                           "The shapes of input predict and input label must be the same");
+} // ReportShapeMismatch
 } // namespace
 
 namespace ops {
@@ -35,33 +43,34 @@ static ge::graphStatus SmoothL1LossV2InferShapeFunc(gert::InferShapeContext* con
     OP_LOGD(context->GetNodeName(), "SmoothL1LossV2InferShapeFunc begin.");
 
     auto predict = context->GetInputShape(INDEX_PREDICT);
-    OP_CHECK_NULL_WITH_CONTEXT(context, predict);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, predict, "predict");
 
     auto label = context->GetInputShape(INDEX_LABEL);
-    OP_CHECK_NULL_WITH_CONTEXT(context, label);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, label, "label");
 
     if (!Ops::Base::IsUnknownRank(*predict) && !Ops::Base::IsUnknownRank(*label)) {
         auto predictDimNum = predict->GetDimNum();
         auto labelDimNum = label->GetDimNum();
         if (predictDimNum != labelDimNum) {
-            OP_LOGE(context->GetNodeName(), "Input[predict]'s shape is not equal to Input[label]'s.");
+            ReportShapeMismatch(context, predict, label);
             return GRAPH_FAILED;
         }
         for (size_t i = 0; i < predictDimNum; i++) {
             if (predict->GetDim(i) != UNKNOWN_DIM_VALUE_ && label->GetDim(i) != UNKNOWN_DIM_VALUE_ &&
                 predict->GetDim(i) != label->GetDim(i)) {
-                OP_LOGE(context->GetNodeName(), "Input[predict]'s shape is not equal to Input[label]'s.");
+                ReportShapeMismatch(context, predict, label);
                 return GRAPH_FAILED;
             }
         }
     }
 
     auto attrs = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrs);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, attrs, "attrs");
     const char* reduction = attrs->GetAttrPointer<char>(INDEX_REDUCTION);
-    OP_CHECK_NULL_WITH_CONTEXT(context, reduction);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, reduction, "reduction");
 
     auto loss = context->GetOutputShape(INDEX_LOSS);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, loss, "loss");
     if (strcmp(reduction, ATTR_NONE) == 0) {
         *loss = *predict;
     } else {
@@ -78,7 +87,8 @@ graphStatus SmoothL1LossV2InferDtypeFunc(gert::InferDataTypeContext* context)
 
     auto predictDtype = context->GetInputDataType(INDEX_PREDICT);
     OP_CHECK_IF((predictDtype != ge::DT_FLOAT) && (predictDtype != ge::DT_FLOAT16) && (predictDtype != ge::DT_BF16),
-                OP_LOGE(context->GetNodeName(), "predict only support float, float16 and bfloat16"),
+                OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "predict", Ops::Base::ToString(predictDtype).c_str(),
+                                          "FLOAT, FLOAT16 or BF16"),
                 return GRAPH_FAILED);
 
     context->SetOutputDataType(INDEX_LOSS, predictDtype);

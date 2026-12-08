@@ -124,11 +124,11 @@ int64_t SparseSoftmaxCrossEntropyWithLogitsTiling::GetMod(int64_t l_value, int64
 ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::CheckInputDtype()
 {
     auto input = context_->GetInputDesc(INPUT_FEATURES_IDX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, input);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, input, "features");
     auto featuresDtype = input->GetDataType();
 
     input = context_->GetInputDesc(INPUT_LABELS_IDX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, input);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, input, "labels");
     auto labelsDtype = input->GetDataType();
 
     bool validDtype = featuresDtype == ge::DT_BF16 || featuresDtype == ge::DT_FLOAT || featuresDtype == ge::DT_FLOAT16;
@@ -148,10 +148,10 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::CheckInputDtype()
 ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::CheckInputShape()
 {
     auto featuresShape = context_->GetInputShape(INPUT_FEATURES_IDX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, featuresShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, featuresShape, "features");
     auto featuresStorageShape = featuresShape->GetStorageShape();
     auto labelsShape = context_->GetInputShape(INPUT_LABELS_IDX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, labelsShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, labelsShape, "labels");
     auto labelsStorageShape = labelsShape->GetStorageShape();
     if (featuresStorageShape.GetDimNum() - 1 != labelsStorageShape.GetDimNum()) {
         std::string dimNumMsg = std::to_string(labelsStorageShape.GetDimNum()) + " and " +
@@ -351,11 +351,14 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::Init()
     OP_LOGD(context_->GetNodeName(), "Enter SparseSoftmaxCrossEntropyWithLogitsTiling init.");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((coreNum <= 0), OP_LOGE(context_->GetNodeName(), "GetHardwareInfo Failed vectorCoreNum %ld", coreNum),
-                return ge::GRAPH_FAILED);
+    if (coreNum <= 0) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(),
+                                            "GetHardwareInfo Failed vectorCoreNum " + std::to_string(coreNum));
+    }
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF((ubSize == 0UL), OP_LOGE(context_->GetNodeName(), "GetHardwareInfo Failed ubSize %lu", ubSize),
-                return ge::GRAPH_FAILED);
+    if (ubSize == 0UL) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "GetHardwareInfo Failed ubSize 0");
+    }
     ubSize -= SIMD_SIMT_DCACHE_SIZE;
     ubBlockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context_));
     vfLenB32 = static_cast<int64_t>(Ops::Base::GetVRegSize(context_));
@@ -363,12 +366,14 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::Init()
 
     if (tilingData_ == nullptr) {
         tilingData_ = context_->GetTilingData<SparseSoftmaxCrossEntropyWithLogitsTilingData>();
-        OP_CHECK_IF((tilingData_ == nullptr), OP_LOGE(context_->GetNodeName(), "get tilingdata ptr failed"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_NULL_EXEC_FAILURE(context_, tilingData_, "get tilingdata ptr failed");
     }
-    OP_CHECK_IF((memset_s(tilingData_, sizeof(SparseSoftmaxCrossEntropyWithLogitsTilingData), 0,
-                          sizeof(SparseSoftmaxCrossEntropyWithLogitsTilingData)) != EOK),
-                OP_LOGE(context_->GetNodeName(), "memset tilingdata failed"), return ge::GRAPH_FAILED);
+    auto ret = memset_s(tilingData_, sizeof(SparseSoftmaxCrossEntropyWithLogitsTilingData), 0,
+                        sizeof(SparseSoftmaxCrossEntropyWithLogitsTilingData));
+    if (ret != EOK) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(),
+                                            "memset tilingdata failed, ret = " + std::to_string(ret));
+    }
     OP_LOGD(context_->GetNodeName(), "Exit SparseSoftmaxCrossEntropyWithLogitsTiling init.");
     return ge::GRAPH_SUCCESS;
 }
@@ -377,11 +382,11 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
 {
     OP_LOGD(context_->GetNodeName(), "Enter SparseSoftmaxCrossEntropyWithLogitsTiling DoTiling.v1.1");
     OP_CHECK_IF((CheckInputDtype() != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "CheckInputParams is failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputParams is failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF((CheckInputShape() != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "CheckInputShapes is failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputShapes is failed"), return ge::GRAPH_FAILED);
     auto output = context_->GetOutputShape(OUTPUT_BACKPROP_IDX);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, output);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, output, "backprop");
     auto outputShape = output->GetStorageShape();
     auto outputDimNum = outputShape.GetDimNum();
     baseTiling_.r = outputShape.GetDim(outputDimNum - 1);
@@ -393,7 +398,8 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
         return ge::GRAPH_FAILED;
     }
     baseTiling_.a = outputShape.GetShapeSize() / baseTiling_.r;
-    OP_CHECK_IF((CalTilingData() != ge::GRAPH_SUCCESS), OP_LOGE(context_->GetNodeName(), "Calculate TilingData failed"),
+    OP_CHECK_IF((CalTilingData() != ge::GRAPH_SUCCESS),
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "Calculate TilingData failed"),
                 return ge::GRAPH_FAILED);
 
     GetTilingKey();
@@ -407,7 +413,7 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
     context_->SetScheduleMode(1);
     context_->SetLocalMemorySize(ubSize);
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, workspaces, "get workspace sizes ptr failed");
     workspaces[0] = 0;
     OP_LOGD(context_->GetNodeName(), "Exit SparseSoftmaxCrossEntropyWithLogitsTiling DoTiling.");
     return ge::GRAPH_SUCCESS;
@@ -416,18 +422,20 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
 ge::graphStatus Tiling4SparseSoftmaxCrossEntropyWithLogits(gert::TilingContext* context)
 {
     if (context == nullptr) {
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("SparseSoftmaxCrossEntropyWithLogits", "tiling context is nullptr");
     }
     OP_LOGD(context->GetNodeName(), "Start Tiling4SparseSoftmaxCrossEntropyWithLogits.");
 
     SparseSoftmaxCrossEntropyWithLogitsTiling tilingImpl = SparseSoftmaxCrossEntropyWithLogitsTiling(context);
     if (tilingImpl.Init() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4SparseSoftmaxCrossEntropyWithLogitsForAscendC init failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Tiling4SparseSoftmaxCrossEntropyWithLogitsForAscendC init failed.");
         return ge::GRAPH_FAILED;
     }
 
     if (tilingImpl.DoTiling() != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Tiling4SparseSoftmaxCrossEntropyWithLogitsForAscendC do tiling failed.");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Tiling4SparseSoftmaxCrossEntropyWithLogitsForAscendC do tiling failed.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "end Tiling4SparseSoftmaxCrossEntropyWithLogits");
@@ -437,8 +445,7 @@ ge::graphStatus Tiling4SparseSoftmaxCrossEntropyWithLogits(gert::TilingContext* 
 ge::graphStatus TilingParse4SparseSoftmaxCrossEntropyWithLogits(gert::TilingParseContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE("SparseSoftmaxCrossEntropyWithLogits", "Tiling context is nullptr");
-        return ge::GRAPH_FAILED;
+        return ReportTilingExecutionFailure("SparseSoftmaxCrossEntropyWithLogits", "tiling parse context is nullptr");
     }
     return ge::GRAPH_SUCCESS;
 }
