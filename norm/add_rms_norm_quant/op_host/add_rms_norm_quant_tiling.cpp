@@ -50,6 +50,8 @@ constexpr size_t DEST_MAX = 100;
 constexpr size_t MAX_LEN_SIMPLIFIED_KEY = 256;
 
 uint32_t optionalUbNum_0 = 0;
+// BF16 形态标志（scales1/scales2/zeroPoints1/zeroPoints2 任一为 BF16），用于 SingleN UB 尾部预留（issue #10333）
+
 uint32_t optionalUbNum_1 = 0;
 constexpr uint32_t MODEKEY_WEIGHT = 10000;
 constexpr uint32_t BIAS_WEIGHT = 1000;
@@ -113,21 +115,28 @@ static uint32_t CalcTilingKeyWithOptionalInput(gert::TilingContext* context)
     return ge::GRAPH_SUCCESS;
 }
 
+// 可选参数占用 ubFactor 的大小（每元素字节）：有 beta 和 scales2 时为新增场景。
+// SingleN 的 scales2Buf/zeroPoints2Buf 在双路 bf16 时按 fp32 目标 4B + bf16 暂存 2B = 6B/元素
+// 分配（issue #10333），opt1 按实际 dtype 逐项记账（记账偏小会使 unitBuf 超配、TPipe 总量
+// 超出 UB 触发 CCU 507035）；bf16 判定基准取 scales1/zeroPoints1（与 kernel 模板
+// TScale/TOffset 同源，首段 NOT_SAME(x1, s1)/NOT_SAME(x1, s2) 校验保证二者恒一致）；
+// normal/splitD 的 scales2/zp2 维持原 4B 分配口径
 static void CalcOptionalUbNum(const uint32_t hasScales2, const uint32_t hasBeta, const uint32_t hasZeroPoints1,
-                              const uint32_t hasZeroPoints2)
+                              const uint32_t hasZeroPoints2, const uint32_t scales1Bf16, const uint32_t zp1Bf16)
 {
     optionalUbNum_0 = 0;
     optionalUbNum_1 = 0;
-    // 可选参数占用ubFactor的大小, 有beta和s2时，才是新增场景，否则不做改变
     if (hasScales2 > INT_ZERO || hasBeta > INT_ZERO) {
         optionalUbNum_0 = hasBeta * SIZE_HALF + hasZeroPoints1 * SIZE_FLOAT + SIZE_FLOAT;
-        optionalUbNum_1 = SIZE_FLOAT;
+        // SingleN：inQueueBeta（4B）+ scales2Buf/zeroPoints2Buf（4B + 2B·bf）
+        optionalUbNum_1 = static_cast<uint32_t>(hasScales2 > INT_ZERO || hasBeta > INT_ZERO) * SIZE_FLOAT +
+                          static_cast<uint32_t>(hasScales2 > INT_ZERO) * (SIZE_FLOAT + scales1Bf16 * SIZE_HALF) +
+                          static_cast<uint32_t>(hasScales2 > INT_ZERO && hasZeroPoints2 > INT_ZERO) *
+                              (SIZE_FLOAT + zp1Bf16 * SIZE_HALF);
         if (hasScales2 > INT_ZERO) {
             optionalUbNum_0 += SIZE_FLOAT + SIZE_HALF;
-            optionalUbNum_1 += SIZE_FLOAT;
             if (hasZeroPoints2 > INT_ZERO) {
                 optionalUbNum_0 += SIZE_FLOAT;
-                optionalUbNum_1 += SIZE_FLOAT;
             }
         }
     }
@@ -177,7 +186,13 @@ ge::graphStatus GetOpDescInfo(gert::TilingContext* context, uint32_t& numCol, ui
     numCol = static_cast<uint32_t>(numColTmp);
     numRow = static_cast<uint32_t>(numRowTmp);
     float avgFactor = (numCol == INT_ZERO) ? 0.0f : 1.0f / static_cast<float>(numCol);
-    CalcOptionalUbNum(hasScales2, hasBeta, hasZeroPoints1, hasZeroPoints2);
+    // 双路 scales2/zeroPoints2 的 bf16 dtype 用于 SingleN 的 6B/元素 缓冲记账（issue #10333）
+    const auto isBf16Desc2 = [context](size_t idx) {
+        auto* desc = context->GetInputDesc(idx);
+        return desc != nullptr && desc->GetDataType() == ge::DT_BF16 ? 1U : 0U;
+    };
+    CalcOptionalUbNum(hasScales2, hasBeta, hasZeroPoints1, hasZeroPoints2, isBf16Desc2(INPUT_IDX_SCALES2),
+                      isBf16Desc2(INPUT_IDX_ZERO_POINTS2));
     addRMSNormQuantTilingData.set_divMode(divMode ? INT_ONE : INT_ZERO);
     addRMSNormQuantTilingData.set_epsilon(epsilon);
     addRMSNormQuantTilingData.set_avgFactor(avgFactor);

@@ -62,6 +62,8 @@ public:
         // pipe alloc memory to queue, the unit is Bytes
         Ppipe->InitBuffer(inQueueX, BUFFER_NUM, ubFactor * sizeof(TX));
         Ppipe->InitBuffer(inQueueGamma, BUFFER_NUM, ubFactor * sizeof(TX));
+        // scales1/beta 等单路参数的 bf16 源暂存于 fp32 目标区切片内（stageMul=1，元素级
+        // 覆写序安全，4B/元素即足，issue #10333）
         Ppipe->InitBuffer(scales1Buf, ubFactor * sizeof(float));
         Ppipe->InitBuffer(outQueueY1, BUFFER_NUM, ubFactor * sizeof(TX));
 
@@ -88,6 +90,9 @@ public:
             Ppipe->InitBuffer(tmpBuf, ubFactor * sizeof(float));
             scales2Gm.SetGlobalBuffer((__gm__ TScale*)scales2, numCol);
             Ppipe->InitBuffer(outQueueY2, BUFFER_NUM, ubFactor * sizeof(TX));
+            // normal 模板的 scales2/zp2 维持原 4B 分配与切片内暂存（stageMul=1）：扩缓冲会使
+            // VECCALC 池超限触发 VEC UB 越界（507035），且该模板 bf16 dual 本存在独立的静默
+            // 精度缺陷（实测 27%/15% 元素错值），另行立项处理（issue #10333 仅覆盖 SingleN）
             Ppipe->InitBuffer(scales2Buf, ubFactor * sizeof(float));
             if (hasZeroPoints2) {
                 zeroPoints2Gm.SetGlobalBuffer((__gm__ TOffset*)zero_points2, numCol);
@@ -203,12 +208,13 @@ private:
             inQueueBeta.EnQue(betaLocal);
         }
 
-        AddRmsNormQuantBase::CopyInScales<TScale>(scales1Buf, scales1Gm, numCol, ubFactor);
-        AddRmsNormQuantBase::CopyInZeroPoints<TOffset>(zeroPoints1Buf, zeroPoints1Gm, numCol, ubFactor, hasZeroPoints1);
+        AddRmsNormQuantBase::CopyInScales<TScale>(scales1Buf, scales1Gm, numCol, ubFactor, 1);
+        AddRmsNormQuantBase::CopyInZeroPoints<TOffset>(zeroPoints1Buf, zeroPoints1Gm, numCol, ubFactor, hasZeroPoints1,
+                                                       1);
         if (hasScales2) {
-            AddRmsNormQuantBase::CopyInScales<TScale>(scales2Buf, scales2Gm, numCol, ubFactor);
+            AddRmsNormQuantBase::CopyInScales<TScale>(scales2Buf, scales2Gm, numCol, ubFactor, 1);
             AddRmsNormQuantBase::CopyInZeroPoints<TOffset>(zeroPoints2Buf, zeroPoints2Gm, numCol, ubFactor,
-                                                           hasZeroPoints2);
+                                                           hasZeroPoints2, 1);
         }
     }
 

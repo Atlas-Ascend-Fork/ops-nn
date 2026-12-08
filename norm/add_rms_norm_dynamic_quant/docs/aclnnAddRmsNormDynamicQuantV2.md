@@ -415,6 +415,7 @@ aclnnStatus aclnnAddRmsNormDynamicQuantV2(
   - 当outputMask[1]为True时，y2Out和scale2Out为有效输出；当outputMask[1]为False时，y2Out和scale2Out为无效输出。
   - 当outputMask为空时，y1Out和scale1Out始终为有效输出。
   - 当outputMask为空时，y2Out和scale2Out在smoothScale1Optional和smoothScale2Optional均有效时为有效输出，否则为无效输出。
+  - 在<term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>上，当`x1`、`x2`或`gamma`为空tensor时，接口整体早退不执行计算：`y1Out`、`y2Out`、`xOut`、`scale1Out`、`scale2Out`为无效输出，输出为空或不写入，调用方不应读取其值。
 
 - **各产品型号支持数据类型说明**
 

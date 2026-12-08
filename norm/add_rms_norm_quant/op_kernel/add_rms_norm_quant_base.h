@@ -235,13 +235,16 @@ __aicore__ inline void RoundFloat2Int8(LocalTensor<int8_t>& dstTensor, LocalTens
 
 template <typename TScale>
 __aicore__ inline void CopyInScales(TBuf<TPosition::VECCALC>& scalesBuf, const GlobalTensor<TScale>& scalesGm,
-                                    uint32_t num, uint32_t ubFactor)
+                                    uint32_t num, uint32_t ubFactor, uint32_t stageMul)
 {
     LocalTensor<float> scales1Local = scalesBuf.Get<float>();
     if constexpr (is_same<TScale, float>::value) {
         DataCopyCustom<float>(scales1Local, scalesGm, num);
     } else { // bfloat16
-        LocalTensor<bfloat16_t> scales1Bf16 = scalesBuf.Get<bfloat16_t>()[ubFactor];
+        // bf16 源暂存偏移由 stageMul 指定：1 = 切片内（fp32 目标区 [0,4B) 的 [2B,4B) 段，
+        // 逐元素覆写序安全、缓冲 4B/元素即可）；2 = fp32 目标区之外（缓冲需 6B/元素，
+        // 双路 scales2 使用，issue #10333）
+        LocalTensor<bfloat16_t> scales1Bf16 = scalesBuf.Get<bfloat16_t>()[stageMul * ubFactor];
         DataCopyCustom<bfloat16_t>(scales1Bf16, scalesGm, num);
         event_t eventMte2V = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
         SetFlag<HardEvent::MTE2_V>(eventMte2V);
@@ -254,7 +257,7 @@ __aicore__ inline void CopyInScales(TBuf<TPosition::VECCALC>& scalesBuf, const G
 template <typename TOffset>
 __aicore__ inline void CopyInZeroPoints(TBuf<TPosition::VECCALC>& zeroPointsBuf,
                                         const GlobalTensor<TOffset>& zeroPointsGm, uint32_t num, uint32_t ubFactor,
-                                        uint32_t hasZeroPoints)
+                                        uint32_t hasZeroPoints, uint32_t stageMul)
 {
     if (!hasZeroPoints) {
         return;
@@ -269,7 +272,8 @@ __aicore__ inline void CopyInZeroPoints(TBuf<TPosition::VECCALC>& zeroPointsBuf,
         Cast(zeroPointsFp32, zeroPointsInt32, RoundMode::CAST_NONE, num);
         PipeBarrier<PIPE_V>();
     } else {
-        LocalTensor<bfloat16_t> zeroPointsBf16 = zeroPointsBuf.Get<bfloat16_t>()[ubFactor];
+        // 同 CopyInScales：stageMul=1 切片内 / 2 目标区之外（issue #10333）
+        LocalTensor<bfloat16_t> zeroPointsBf16 = zeroPointsBuf.Get<bfloat16_t>()[stageMul * ubFactor];
         DataCopyCustom<bfloat16_t>(zeroPointsBf16, zeroPointsGm, num);
         event_t eventMte2V2 = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::MTE2_V));
         SetFlag<HardEvent::MTE2_V>(eventMte2V2);
