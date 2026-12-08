@@ -10,6 +10,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+import logging
+
 from typing import List, Optional, Union
 import numpy as np
 import torch
@@ -143,6 +145,10 @@ def _compute_conv_backward(
             weight = torch.from_numpy(weight_np)
             gradOutput = torch.from_numpy(gradOutput_np)
         elif cubeMathType == 2 and not is_bfloat16_input:
+            # USE_FP16（CMT=2）的精度口径：仅 fp32/fp16 输入做 FP16 网格量化，
+            # bfloat16 输入保持原精度——与 eager 侧保持一致：非 fp32 输入一律按
+            # must_keep_origin_dtype 注入、不触发降精度，两侧口径必须同源，
+            # 否则 golden 量化而设备精算会造成 DX/DW 错配。
             gradOutput = gradOutput.to(torch.float16).to(torch.float32)
             input = input.to(torch.float16).to(torch.float32)
             weight = weight.to(torch.float16).to(torch.float32)
@@ -525,12 +531,28 @@ def aten_convolution_backward_golden(
     """
     Golden for torch.ops.aten.convolution_backward.
     Supports 1D, 2D, 3D convolution backward.
-    E2E: NPU torch.ops.aten.convolution_backward does not accept cubeMathType,
-    so force cubeMathType=0 to avoid HF32 simulation mismatch.
+
+    cubeMathType 优先级：
+      1. 用例属性（attributes 的 CubeMathType / cubeMathType，经 **kwargs 透传）——TTK 会按该值
+         设置设备精度模式（torch_npu.npu.conv.cube_math_type），golden 必须按同一档位模拟，
+         否则设备与 golden 口径不一致会导致 e2e 假失败；
+      2. 未携带时保持历史行为：fp32 输入按 1（HF32），其它按 0。
     """
-    cubeMathType = 0
-    if isinstance(input, torch.Tensor) and input.dtype == torch.float32:
-        cubeMathType = 1
+    _case_cube_math_type = kwargs.get("CubeMathType", kwargs.get("cubeMathType", None))
+    if _case_cube_math_type is None:
+        cubeMathType = 0
+        if isinstance(input, torch.Tensor) and input.dtype == torch.float32:
+            cubeMathType = 1
+    else:
+        try:
+            cubeMathType = int(_case_cube_math_type)
+        except (TypeError, ValueError):
+            logging.warning(
+                "[golden] invalid CubeMathType %r (expect int 0-4); fallback to 0. "
+                "Device side follows the CSV value, mismatch may cause false failure.",
+                _case_cube_math_type,
+            )
+            cubeMathType = 0
 
     input_shape = (
         input.shape

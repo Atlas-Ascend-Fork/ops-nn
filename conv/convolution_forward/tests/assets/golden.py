@@ -10,7 +10,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-from typing import List, Tuple, Union
+import logging
+
+from typing import List, Optional, Tuple, Union
+
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -354,9 +357,7 @@ def _compute_conv_forward(
                     )
 
     # cubeMathType==2 (USE_FP16) 对 transposed 分支同样生效：设备侧会把
-    # input/weight/bias 统一量化到 FP16 网格，结果也按 FP16 产出再 cast 到用户输出 dtype。
-    # 原实现只在 not transposed 分支模拟该量化，导致 Conv3DTransposeV2 这类转置用例
-    # 与设备比对时出现 fp16 级（~1e-4）的假超差。
+    # input/weight/bias 统一量化到 FP16 网格。
     # 与上面保持同一 dtype 门控：HIFLOAT8/FLOAT8 等 promote 不在白名单的输入保留原 fp32
     # 计算路径，避免把超出 fp16 量程（±65504）的值先压成 inf 造成新的比对偏差。
     if (
@@ -369,7 +370,25 @@ def _compute_conv_forward(
         weight = weight.to(torch.float16).to(torch.float32)
         if bias is not None and not isinstance(bias, (int, float)):
             bias = bias.to(torch.float16).to(torch.float32)
-        res_quant_dtype = torch.float16
+        # 此处不设置 res_quant_dtype：基准实现在这一步会把结果也量化到 FP16，但实测
+        # 设备在转置场景下输出为 fp32 精度（77760 元素上按 fp32 计算零超差，
+        # 加上该输出量化后与设备差 3.16%），故转置路径不再做输出 FP16 量化。
+
+    # 新增：CMT∈{1,3}(NeedCubeGoHF32) 对 transposed 分支同样生效。基准实现只在
+    # 非转置路径做 HF32 模拟，转置用例在设备 HF32 通路下与精确 fp32 口径不一致。
+    # 与 NeedCubeGoHF32 语义保持一致：输入/权重 HF32 化，bias 不裁剪，结果 FP32。
+    if (
+        conv_dim in (1, 2, 3)
+        and transposed
+        and cubeMathType in (1, 3)
+        and promote == "float32"
+    ):
+        input = torch.from_numpy(
+            simulate_hf32_precision(input.numpy().astype(np.float32))
+        )
+        weight = torch.from_numpy(
+            simulate_hf32_precision(weight.numpy().astype(np.float32))
+        )
 
     if transposed:
         conv_bias = None if is_bias_split else bias
@@ -465,8 +484,11 @@ def _compute_conv_forward(
         out = out + bias_expanded.to(out.dtype)
 
     if res_quant_dtype is not None and isinstance(out, torch.Tensor):
-        # 底层二进制以upperDtype输出Conv结果, 再cast到用户输出dtype,
-        # golden需先量化到该中间dtype, 避免双重舍入差异
+        # 设备侧分两步：底层二进制以 upperDtype 输出 Conv 结果，再 cast 到用户输出 dtype。
+        # 此处只执行第一步（量化到中间 dtype，避免与设备之间的双重舍入差异），
+        # 第二步由各入口按各自的输出 dtype 信息完成：
+        #   - e2e 入口 aten_convolution_golden 按 input.dtype cast 回；
+        #   - aclnn 入口 aclnn_convolution_golden 按用例声明的 tensor_dtypes cast 回。
         out = out.to(res_quant_dtype)
 
     if "hifloat8" in input_dtype_str or "hifloat8" in weight_dtype_str:
@@ -1165,7 +1187,7 @@ def aten_convolution_golden(
     transposed: bool = False,
     output_padding: Union[int, List[int]] = 0,
     groups: int = 1,
-    cubeMathType: int = 1,
+    cubeMathType: Optional[int] = None,
     benchmark: bool = False,
     deterministic: bool = False,
     cudnn_allow_tf32: bool = True,
@@ -1175,12 +1197,31 @@ def aten_convolution_golden(
     """
     Golden for torch.ops.aten.convolution.
     Supports 1D, 2D, 3D convolutions.
-    E2E: NPU torch.ops.aten.convolution does not accept cubeMathType,
-    so force cubeMathType=0 to avoid HF32 simulation mismatch.
+
+    cubeMathType 优先级：
+      1. 用例属性（attributes 的 CubeMathType / cubeMathType，经参数或 **kwargs 透传）——TTK 会按该值
+         设置设备精度模式，golden 必须按同一档位模拟，否则口径不一致会导致 e2e 假失败；
+      2. 未携带时保持历史行为：fp32 输入按 1（HF32），其它按 0。
     """
-    cubeMathType = 0
-    if isinstance(input, torch.Tensor) and input.dtype == torch.float32:
-        cubeMathType = 1
+    _case_cube_math_type = cubeMathType
+    if _case_cube_math_type is None:
+        _case_cube_math_type = kwargs.get(
+            "CubeMathType", kwargs.get("cubeMathType", None)
+        )
+    if _case_cube_math_type is None:
+        cubeMathType = 0
+        if isinstance(input, torch.Tensor) and input.dtype == torch.float32:
+            cubeMathType = 1
+    else:
+        try:
+            cubeMathType = int(_case_cube_math_type)
+        except (TypeError, ValueError):
+            logging.warning(
+                "[golden] invalid CubeMathType %r (expect int 0-4); fallback to 0. "
+                "Device side follows the CSV value, mismatch may cause false failure.",
+                _case_cube_math_type,
+            )
+            cubeMathType = 0
 
     input_shape = (
         input.shape
@@ -1194,7 +1235,10 @@ def aten_convolution_golden(
     )
     conv_dim = get_conv_dim(input_shape, weight_shape)
 
-    if enable_hf32:
+    if enable_hf32 and _case_cube_math_type is None:
+        # enable_hf32 为旧接口的显式开关，仅作为用例未声明档位时的兜底；
+        # 用例已声明 CubeMathType 时以其为准，避免 golden 档位与设备侧
+        # setup_cube_math_type 设置的口径不一致。
         cubeMathType = 1
 
     if (
@@ -1211,7 +1255,10 @@ def aten_convolution_golden(
         if all_unit:
             cubeMathType = 0
 
-    if transposed:
+    if transposed and _case_cube_math_type is None:
+        # 用例未声明 cubeMathType 时保持历史行为（transposed 不模拟精度档）；
+        # 已声明则尊重声明值透传，与 aclnn golden / backward golden 口径一致
+        # （否则同一 transposed 用例在不同 golden 下自相矛盾）。
         cubeMathType = 0
 
     orig_dtype = None

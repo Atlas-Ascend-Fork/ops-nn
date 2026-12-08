@@ -10,6 +10,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
+import sys
+
 from typing import List, Optional, Union
 
 __input__ = {
@@ -131,5 +133,86 @@ def aten_convolution_backward_input(
     Input function for torch.ops.aten.convolution_backward.
     Supports 1D, 2D, 3D convolution backward.
     """
+    # 精度管理按命令类型分流：
+    #
+    # 1) graph 命令（带 -c/-d/--aclgraph）：不注入 ACL_PRECISION_MODE
+    #    （它是进程级，会污染 GE 图编译），改为关闭预编译 kernel 复用
+    #    （jit_compile=False），让 TTK 的 setup_cube_math_type 按用例设置的
+    #    op 级精度（conv.cube_math_type / conv.allow_hf32）在在线编译时生效。
+    #
+    # 2) pure eager 命令：注入 ACL（op 级 flag 对 aten.convolution_backward
+    #    分解出的 DX/DW eager 不生效）。jit_compile 对 eager 无收益且会改变
+    #    编译档位，故不设。
+    #
+    # 3) eager 侧按 CMT 四档注入（组合见下方 _keep_dtype / _allow_hf32 处说明）。
+    #    图模式下各档位由 TTK 的 op 级 setup_cube_math_type 承担，与本注入路径无关。
+    _cmt = kwargs.get("CubeMathType", kwargs.get("cubeMathType", None))
+    if _cmt is not None:
+        # 与 golden 保持同一口径：先归一化为 int 再按档位分支。
+        # 用例属性可能以字符串形式声明（如 '2'），若直接与 0/1/2 比较会全部落空、
+        # 导致 eager 侧一个精度档都不注入，而 golden 侧 int() 后按该档模拟 ——
+        # 两侧口径错位会造成假失败。转换失败与 golden 一致按 0 处理。
+        try:
+            _cmt = int(_cmt)
+        except (TypeError, ValueError):
+            print(
+                f"[input] invalid CubeMathType {_cmt!r}, expect int 0-4; fallback to 0"
+            )
+            _cmt = 0
+        _graph_flags = ("-c", "--const", "-d", "--dynamic", "--aclgraph")
+        _is_graph_cmd = False
+        for _arg in sys.argv:
+            if _arg in _graph_flags:
+                _is_graph_cmd = True
+                break
+            if _arg.startswith(("-c=", "--const=", "-d=", "--dynamic=")):
+                if not _arg.endswith("=false"):
+                    _is_graph_cmd = True
+                    break
+        if _is_graph_cmd:
+            # graph 命令：只关预编译 kernel 复用，不动进程级 ACL
+            try:
+                import torch
+                import torch_npu  # noqa: F401
+
+                torch.npu.set_compile_mode(jit_compile=False)
+                torch.npu.config.allow_internal_format = False
+            except Exception as exc:  # noqa: BLE001
+                print(f"[input] set compile mode failed: {exc}")
+        else:
+            # pure eager 命令：按 CMT 档位注入 ACL（0/1/2 三档 + CMT=3 显式不注入）
+            try:
+                import torch
+                import torch_npu  # noqa: F401
+
+                _tensors = [
+                    t
+                    for t in (grad_output, input, weight)
+                    if isinstance(t, torch.Tensor)
+                ]
+                _is_fp32 = bool(_tensors) and all(
+                    t.dtype == torch.float32 for t in _tensors
+                )
+                # 四档实际只有三种组合，差异集中在 conv/matmul 的 allow_hf32：
+                #   保持原精度 —— 非 fp32 输入、或 CMT=0：ACL 保持原 dtype、关闭 hf32
+                #   允许降精度 —— fp32 输入且 CMT∈{1,2,3}：ACL 允许 fp32→fp16
+                #       其中 CMT∈{1,3} 走 HF32 通路，需额外开启 allow_hf32
+                # 非 fp32 输入不降精度：与 golden 侧同源，golden 对非 fp32 不做
+                # FP16 网格量化，两侧必须一致。
+                _keep_dtype = (not _is_fp32) or _cmt == 0
+                _option = {
+                    "ACL_PRECISION_MODE": (
+                        "must_keep_origin_dtype"
+                        if _keep_dtype
+                        else "allow_fp32_to_fp16"
+                    )
+                }
+                torch.npu.set_option(_option)
+                _allow_hf32 = _is_fp32 and _cmt in (1, 3)
+                torch.npu.conv.allow_hf32 = _allow_hf32
+                torch.npu.matmul.allow_hf32 = _allow_hf32
+            except Exception as exc:  # noqa: BLE001
+                print(f"[input] set npu precision option failed: {exc}")
+
     # e2e模式: 返回None, 让框架使用已生成的raw_inputs
     return None
