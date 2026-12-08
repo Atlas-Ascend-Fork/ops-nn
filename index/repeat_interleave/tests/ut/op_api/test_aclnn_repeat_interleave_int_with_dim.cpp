@@ -304,3 +304,16 @@ TEST_F(l2_repeat_interleave_dim_int_test, zero_repeats_invalid_output)
     test_run_invalid({2, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 0, -1, 0, {0, 4}, ACL_FLOAT, ACL_FORMAT_ND);
     test_run_invalid({2, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 0, 0, 0, {4, 4}, ACL_FLOAT, ACL_FORMAT_ND);
 }
+
+// repeats==1 fast path: out shape must still equal the derived output shape (self shape).
+TEST_F(l2_repeat_interleave_dim_int_test, scalar_repeat_validates_out_shape)
+{
+    // valid: out shape equals self shape
+    test_run({1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 0, 1, {1, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, -2, 2, {2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    // invalid: out shape differs from self shape while outputSize is self-consistent
+    test_run_invalid({1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 0, 1, {1}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run_invalid({2, 3}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, -2, 2, {3}, ACL_FLOAT, ACL_FORMAT_ND);
+    test_run_invalid({1, 4}, ACL_FLOAT, ACL_FORMAT_ND, {-1, 1}, 1, 0, 1, {4}, ACL_FLOAT, ACL_FORMAT_ND);
+}

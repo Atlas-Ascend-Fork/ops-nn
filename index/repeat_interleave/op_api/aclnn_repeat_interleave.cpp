@@ -753,6 +753,8 @@ aclnnStatus aclnnRepeatInterleaveIntWithDimGetWorkspaceSize(const aclTensor* sel
     // repeats等于1，直接返回原tensor
     if (repeats == 1) {
         auto selfContiguous = l0op::Contiguous(self, uniqueExecutor.get());
+        CHECK_RET(selfContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        CHECK_RET(CheckRepeatresOutShape(selfContiguous, out), ACLNN_ERR_PARAM_INVALID);
         auto viewcopyResult = l0op::ViewCopy(selfContiguous, out, uniqueExecutor.get());
         CHECK_RET(viewcopyResult != nullptr, ACLNN_ERR_INNER_NULLPTR);
         *workspaceSize = uniqueExecutor->GetWorkspaceSize();
