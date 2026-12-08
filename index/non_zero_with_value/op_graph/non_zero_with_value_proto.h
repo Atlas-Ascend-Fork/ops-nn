@@ -30,9 +30,9 @@ namespace ge {
 * x: A 2D Tensor. Supported dtypes: double, float32, float16, int8, uint8, int16, uint16, int32,
 *     uint32, int64, uint64, bool. \n
 
-* @par Attributes:
-* @li transpose: An optional bool. Defaults to false. On Ascend 950PR&950DT products (arch35) only
-*     transpose=true (coordinate-major index layout) is supported; false is not delivered.
+ * @par Attributes:
+* @li transpose: An optional bool. Defaults to false. Only transpose=true (coordinate-major index layout) is
+*     supported on Ascend 950PR&950DT products (arch35); transpose=false is rejected at tiling.
 * @li dtype: An optional attribute specifying the output index data type. Defaults to DT_INT32.
 *     On Ascend 950PR&950DT products (arch35) only int32 is supported. \n
 
