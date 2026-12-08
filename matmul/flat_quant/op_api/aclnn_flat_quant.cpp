@@ -186,7 +186,7 @@ static bool CheckSpecialIOShape(const aclTensor* x, const aclTensor* out, const 
         OP_CHECK(
             xLastDim == outLastDim,
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON("aclnnFlatQuant", "x", std::to_string(xLastDim).c_str(),
-                                                     "if outType is int4, x last dim must be equal with out last dim"),
+                                                     "if outType is int4, x last dim must be equal to out last dim"),
             return false);
     }
     return true;

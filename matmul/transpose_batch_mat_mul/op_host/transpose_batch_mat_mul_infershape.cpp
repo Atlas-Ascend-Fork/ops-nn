@@ -264,16 +264,30 @@ static ge::graphStatus InferShapeForTransposeBatchMatMul(InferShapeContext* cont
 
     const int64_t kDimX1 = shapeX1Transposed.GetDim(2);
     const int64_t kDimX2 = shapeX2Transposed.GetDim(1);
-    CHECK(kDimX1 != UNKNOWN_DIM && kDimX2 != UNKNOWN_DIM && kDimX1 != kDimX2,
-          OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nameOp, "x1, x2", Ops::Base::ToString(shapeX1Transposed).c_str(),
-                                                 "The k-axis of x1 and x2 must be equal"),
-          return ge::GRAPH_FAILED);
+    CHECK(
+        kDimX1 != UNKNOWN_DIM && kDimX2 != UNKNOWN_DIM && kDimX1 != kDimX2,
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            nameOp, "x1, x2",
+            Ops::NN::FormatString("%s, %s", Ops::Base::ToString(shapeX1Transposed).c_str(),
+                                  Ops::Base::ToString(shapeX2Transposed).c_str())
+                .c_str(),
+            Ops::NN::FormatString(
+                "The k-axis of x1 and x2 must be equal, but k-axis of x1 is %ld, k-axis of x2 is %ld.", kDimX1, kDimX2)
+                .c_str()),
+        return ge::GRAPH_FAILED);
 
     const int64_t batchDimX1 = shapeX1Transposed.GetDim(0);
     const int64_t batchDimX2 = shapeX2Transposed.GetDim(0);
     CHECK(batchDimX1 != UNKNOWN_DIM && batchDimX2 != UNKNOWN_DIM && batchDimX1 != batchDimX2,
-          OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nameOp, "x1, x2", Ops::Base::ToString(shapeX1Transposed).c_str(),
-                                                 "The batch-axis of x1 and x2 must be equal"),
+          OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+              nameOp, "x1, x2",
+              Ops::NN::FormatString("%s, %s", Ops::Base::ToString(shapeX1Transposed).c_str(),
+                                    Ops::Base::ToString(shapeX2Transposed).c_str())
+                  .c_str(),
+              Ops::NN::FormatString(
+                  "The batch-axis of x1 and x2 must be equal, but batch-axis of x1 is %ld, batch-axis of x2 is %ld.",
+                  batchDimX1, batchDimX2)
+                  .c_str()),
           return ge::GRAPH_FAILED);
 
     CHECK(*batchSplitFactor <= 0 ||

@@ -140,7 +140,10 @@ bool BatchMatMulV3IterBatchBasicApiTiling::IsCapable()
                                                         iterBatchL1_); // calculate one of the core load max batch
         double balanceRateOfBatch = avgIterBatch / actualMaxIterBatch; // calculate fb rate of batch
         if (balanceRateOfBatch < defaultBalanceOfBatch) {              // balance of batch lower than 0.8
-            OP_LOGI(args_.opName, "FormulateBalanceRate lower than 0.8, unable to enter in bmm iterbatch module");
+            OP_LOGI(args_.opName,
+                    "FormulateBalanceRate lower than %f, unable to enter in bmm iterbatch module, "
+                    "balanceRateOfBatch is %f.",
+                    defaultBalanceOfBatch, balanceRateOfBatch);
             return false;
         }
     }

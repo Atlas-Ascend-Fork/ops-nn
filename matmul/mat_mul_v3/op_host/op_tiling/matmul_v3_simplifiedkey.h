@@ -70,9 +70,11 @@ inline ge::graphStatus GenSimplifiedKey(gert::TilingContext* context, ge::char_t
         return ge::GRAPH_FAILED;
     }
 
-    OP_TILING_CHECK(strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
-                    CUBE_INNER_ERR_REPORT(context->GetNodeName(), "len of simplifiedKey exceeds max length."),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
+        CUBE_INNER_ERR_REPORT(context->GetNodeName(), "length of simplifiedKey (%zu) exceeds max allowed length (%zu).",
+                              strlen(simplifiedKey), MAX_LEN_SIMPLIFIED_KEY),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }

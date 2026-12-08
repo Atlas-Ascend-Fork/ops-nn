@@ -36,19 +36,29 @@ ge::graphStatus InferDataTypeForTransposeBatchMatMul(gert::InferDataTypeContext*
     const ge::DataType x1Dtype = context->GetInputDataType(0);
     const ge::DataType x2Dtype = context->GetInputDataType(1);
     OP_CHECK_IF(!IsTransposeBatchMatMulInputDtype(x1Dtype) || !IsTransposeBatchMatMulInputDtype(x2Dtype),
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "input dtype not support"), return ge::GRAPH_FAILED);
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                      "input dtype is not supported: x1 dtype %s, x2 dtype %s, supported dtypes: "
+                                      "FLOAT16, BF16, FLOAT32",
+                                      ge::TypeUtils::DataTypeToSerialString(x1Dtype).c_str(),
+                                      ge::TypeUtils::DataTypeToSerialString(x2Dtype).c_str()),
+                return ge::GRAPH_FAILED);
     // x1 and x2 always have the same dtype in every registered combination.
     OP_CHECK_IF(x1Dtype != x2Dtype,
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "x1 dtype should be same as x2 dtype"),
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
+                                      "x1 dtype should be same as x2 dtype, but x1 dtype is %s, x2 dtype is %s.",
+                                      ge::TypeUtils::DataTypeToSerialString(x1Dtype).c_str(),
+                                      ge::TypeUtils::DataTypeToSerialString(x2Dtype).c_str()),
                 return ge::GRAPH_FAILED);
 
     // scale supports only int64/uint64 (per the op definition); when present, y is int8 (quantized output).
     const ge::DataType scaleDtype = context->GetOptionalInputDataType(kTransposeBatchMatMulScaleIdx);
     ge::DataType yDtype = x1Dtype;
     if (scaleDtype != ge::DT_UNDEFINED) {
-        OP_CHECK_IF(scaleDtype != ge::DT_INT64 && scaleDtype != ge::DT_UINT64,
-                    CUBE_INNER_ERR_REPORT(context->GetNodeName(), "scale dtype only support int64/uint64"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            scaleDtype != ge::DT_INT64 && scaleDtype != ge::DT_UINT64,
+            CUBE_INNER_ERR_REPORT(context->GetNodeName(), "scale dtype %s is invalid, only support int64/uint64",
+                                  ge::TypeUtils::DataTypeToSerialString(scaleDtype).c_str()),
+            return ge::GRAPH_FAILED);
         yDtype = ge::DT_INT8;
     }
     context->SetOutputDataType(0, yDtype);

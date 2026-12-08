@@ -15,6 +15,7 @@ import re
 import sys
 import logging
 from dependency_parser import OpDependenciesParser
+from changed_ops import resolve_changed_op
 
 
 OP_CATEGORY_LIST = []
@@ -113,21 +114,27 @@ class OpApiUt(UtMatcher):
 
 class OpHostUt(UtMatcher):
     def _ut_match(self, changed_file):
-        # framework onnx 插件路径，按文件名取算子名：
-        #   common/src/framework/<op>_onnx_plugin.cpp                       （common 插件源）
-        #   common/tests/ut/framework/test_<op>_onnx_plugin.cpp             （common 插件 UT）
-        #   <category>/<op>/tests/ut/framework/test_<op>_onnx_plugin.cpp    （算子级 UT）
-        #   <category>/<op>/framework/<op>_onnx_plugin.cpp                 （算子级插件源）
+        # framework onnx 插件路径，算子名解析规则：
+        #   common/src/framework/<op>_onnx_plugin.cpp                       （common 插件源，按文件名）
+        #   common/tests/ut/framework/test_<op>_onnx_plugin.cpp             （common 插件 UT，按文件名）
+        #   <category>/<op>/tests/ut/framework/test_<op>_onnx_plugin.cpp    （算子级 UT，按文件名）
+        #   <category>/<op>/framework/<file>_onnx_plugin.cpp                （算子级插件源，按目录名）
+        # 算子级插件源按 op 目录名（group(2)）解析而非文件名：存量插件文件名可能与算子目录不一致
+        # （mat_mul_v3/framework/matmul_onnx_plugin.cpp 按文件名会解出类目名 "matmul"，
+        #  在 ops_config.txt 依赖图中查无此算子导致 ut 调度失败）。
         m = re.search(
-            r"(?:^|/)(common/src/framework|[^/]+/tests/ut/framework|[^/]+/framework)/([^/]+_onnx_plugin)\.cpp$",
+            r"(?:^|/)(?:common/src/framework|([^/]+)/tests/ut/framework|([^/]+)/framework)/([^/]+_onnx_plugin)\.cpp$",
             changed_file,
         )
         if m:
-            op = m.group(2)
-            if op.startswith("test_"):
-                op = op[len("test_") :]
-            if op.endswith("_onnx_plugin"):
-                op = op[: -len("_onnx_plugin")]
+            if m.group(2) is not None:
+                op = m.group(2)
+            else:
+                op = m.group(3)
+                if op.startswith("test_"):
+                    op = op[len("test_") :]
+                if op.endswith("_onnx_plugin"):
+                    op = op[: -len("_onnx_plugin")]
             self.ops.add(op)
             return True
         if self.soc_version == "default":
@@ -239,8 +246,7 @@ if __name__ == "__main__":
     with open(changed_files_info_file) as or_f:
         changed_files = or_f.readlines()
     for changed_file in changed_files:
-        if not os.path.exists(r"{}".format(changed_file.strip())):
-            continue
+        file_exists = os.path.exists(changed_file.strip())
         changed_file = (
             str(os.path.relpath(changed_file, os.getenv("BASE_PATH")))
             .strip()
@@ -248,6 +254,18 @@ if __name__ == "__main__":
         )
         if file_filter(changed_file) is False:
             continue
+        if not file_exists:
+            resolved = resolve_changed_op(
+                changed_file.split("/"), set(OP_CATEGORY_LIST)
+            )
+            if resolved is None:
+                continue
+            prefix, second, is_common = resolved
+            op_name = f"{prefix.split('/')[-1]}.common" if is_common else second
+            if not os.path.isdir(os.path.join(os.getenv("BASE_PATH"), prefix, second)):
+                continue
+            if op_name not in parser.all_category_ops.get(prefix.split("/")[-1], []):
+                continue
         # 临时关闭：不强制 common 框架插件配套 framework UT（存量插件多含 protobuf 依赖，无法直接补 UT），
         # 需恢复门禁时取消下行注释即可
         # check_common_framework_ut(changed_file)
@@ -271,17 +289,17 @@ if __name__ == "__main__":
                 matcher.ops.update(default_matcher.ops)
             if matcher.ops:
                 (_, reverse_op_dependencies) = parser.get_dependencies_by_ops(
-                    matcher.ops
+                    sorted(matcher.ops)
                 )  # 获取反向依赖
                 (op_dependencies, _) = parser.get_dependencies_by_ops(
                     reverse_op_dependencies
                 )  # 根据反向依赖，获取编译依赖
-                compile_ops = ";".join(list(set(op_dependencies)))
+                compile_ops = ";".join(sorted(set(op_dependencies)))
                 print(
                     "%s:%s:%s:%s "
                     % (
                         key,
-                        ";".join(reverse_op_dependencies),
+                        ";".join(sorted(set(reverse_op_dependencies))),
                         compile_ops,
                         SOC_VERSION_MAP[soc],
                     )
