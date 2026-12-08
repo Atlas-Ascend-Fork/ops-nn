@@ -153,9 +153,12 @@ aclnnStatus aclnnAdaptiveAvgPool2d(
       <td>self, outputSize, or out is a null pointer.</td>
     </tr>
     <tr>
-      <td rowspan="8">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="8">161002</td>
+      <td rowspan="9">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="9">161002</td>
       <td>The data type or data format of self is not supported.</td>
+    </tr>
+    <tr>
+      <td>self is an empty tensor, but out is a non-empty tensor.</td>
     </tr>
     <tr>
       <td>The data type or data format of self is inconsistent with that of out.</td>

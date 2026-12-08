@@ -8,6 +8,8 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 #include "gtest/gtest.h"
+#include "op_api/aclnn_util.h"
+#include "opdev/platform.h"
 #include <array>
 #include <vector>
 
@@ -261,4 +263,39 @@ TEST_F(l2_adaptive_avg_pool3d_test, adaptive_avg_pool3d_out_nc_dim_invalid)
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
         EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
+}
+// Issue #7886: empty leading dimensions are supported on A2/A3 and Regbase.
+TEST_F(l2_adaptive_avg_pool3d_test, ascend910B2_empty_leading_dimension_regression)
+{
+    for (const auto& inputShape : vector<vector<int64_t>>{{0, 3, 4, 5, 6}, {0, 4, 5, 6}}) {
+        auto outputShape = inputShape;
+        outputShape[outputShape.size() - 3] = 2;
+        outputShape[outputShape.size() - 2] = 3;
+        outputShape[outputShape.size() - 1] = 4;
+        auto self = TensorDesc(inputShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto out = TensorDesc(outputShape, ACL_FLOAT, ACL_FORMAT_ND);
+        auto size = IntArrayDesc(vector<int64_t>{2, 3, 4});
+        auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+        uint64_t workspaceSize = 1;
+        const auto socVersion = op::GetCurrentPlatformInfo().GetSocVersion();
+        const bool isA2A3 = socVersion == op::SocVersion::ASCEND910B || socVersion == op::SocVersion::ASCEND910_93;
+        const auto status = ut.TestGetWorkspaceSize(&workspaceSize);
+        if (Ops::NN::AclnnUtil::IsRegbase() || isA2A3) {
+            EXPECT_EQ(status, ACLNN_SUCCESS);
+            EXPECT_EQ(workspaceSize, 0);
+        } else {
+            EXPECT_EQ(status, ACLNN_ERR_PARAM_INVALID);
+        }
+    }
+}
+
+// A negative leading dimension remains invalid when an empty leading dimension is supported.
+TEST_F(l2_adaptive_avg_pool3d_test, ascend910B2_negative_leading_dimension)
+{
+    auto self = TensorDesc({-1, 3, 4, 5, 6}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto out = TensorDesc({1, 3, 2, 3, 4}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto size = IntArrayDesc(vector<int64_t>{2, 3, 4});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool3d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
 }

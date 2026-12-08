@@ -68,8 +68,15 @@ static bool CheckInputOutputDims(const aclTensor* self, const aclTensor* out)
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Out dims %zu should equal to self dims %zu.", outputDimNum, inputDimNum);
         return false;
     }
-    // ncdhw n = 0, cdhw c= 0 is ok!
-    for (size_t i = Ops::NN::AclnnUtil::IsRegbase() ? 1 : 0; i < inputDimNum; i++) {
+    // A2/A3 and Regbase support an empty leading dimension.
+    const auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
+    const bool isA2A3 = socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93;
+    const size_t firstNonEmptyDim = (Ops::NN::AclnnUtil::IsRegbase() || isA2A3) ? 1 : 0;
+    if (inputShape.GetDim(0) < 0) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The first dimension of self must be non-negative.");
+        return false;
+    }
+    for (size_t i = firstNonEmptyDim; i < inputDimNum; i++) {
         if (inputShape.GetDim(i) <= 0) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self'dims is invalid, self No.[%lu] dim is not bigger than [%d].", i, 0);
             return false;

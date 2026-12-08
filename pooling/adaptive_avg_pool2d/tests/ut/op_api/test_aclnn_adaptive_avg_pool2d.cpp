@@ -221,7 +221,7 @@ TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_dim_invalid)
         auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(input_tensor, int_array_desc), OUTPUT(output_tensor));
         uint64_t workspace_size = 0;
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-        EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
 }
 
@@ -283,4 +283,15 @@ TEST_F(l2_adaptive_avg_pool2d_test, adaptive_avg_pool2d_nc_dim_invalid)
         aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
         EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
     }
+}
+// Issue #7229: preserve empty-input/empty-output compatibility on Ascend 910B.
+TEST_F(l2_adaptive_avg_pool2d_test, ascend910B2_empty_input_empty_output)
+{
+    auto self = TensorDesc({0, 1, 0, 4}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto out = TensorDesc({0, 1, 2, 2}, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto size = IntArrayDesc(vector<int64_t>{2, 2});
+    auto ut = OP_API_UT(aclnnAdaptiveAvgPool2d, INPUT(self, size), OUTPUT(out));
+    uint64_t workspaceSize = 1;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
+    EXPECT_EQ(workspaceSize, 0);
 }
