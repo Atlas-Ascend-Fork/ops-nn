@@ -100,23 +100,6 @@ static inline bool IsValidPermList(const gert::ContinuousVector* permList)
     return true;
 }
 
-static inline std::string PermListToString(const gert::ContinuousVector* permList)
-{
-    if (permList == nullptr || permList->GetData() == nullptr) {
-        return "null";
-    }
-    const auto* perm = static_cast<const int64_t*>(permList->GetData());
-    std::string str = "[";
-    for (size_t i = 0; i < permList->GetSize(); ++i) {
-        if (i > 0) {
-            str += ", ";
-        }
-        str += std::to_string(perm[i]);
-    }
-    str += "]";
-    return str;
-}
-
 ge::graphStatus TransposeBatchMatMulBaseTiling::GetShapeAttrsInfo() // check whether the input attributes are supported
 {
     args_.opName = context_->GetNodeName();
@@ -708,12 +691,11 @@ ge::graphStatus TransposeBatchMatMulBaseTiling::GetShape()
     bPermList_ = attrs->GetAttrPointer<gert::ContinuousVector>(idx++);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, aPermList_);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, bPermList_);
-    OP_TILING_CHECK(!IsValidPermList(aPermList_) || !IsValidPermList(bPermList_),
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
-                        args_.opName, "permX1, permX2",
-                        ("permX1 " + PermListToString(aPermList_) + ", permX2 " + PermListToString(bPermList_)).c_str(),
-                        "Each perm must have 3 elements and each element must be in [0, 2]"),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        !IsValidPermList(aPermList_) || !IsValidPermList(bPermList_),
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(args_.opName, "permX1, permX2", "invalid perm list",
+                                               "Each perm must have 3 elements and each element must be in [0, 2]"),
+        return ge::GRAPH_FAILED);
 
     if (GetShapeMKN(aShape, bShape) != ge::GRAPH_SUCCESS) {
         OP_LOGE_WITHOUT_REPORT(args_.opName, "get m/k/n failed");

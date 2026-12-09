@@ -19,8 +19,6 @@
 #include "runtime/infer_shape_context.h"
 #include "register/op_impl_registry.h"
 #include <algorithm>
-#include <initializer_list>
-#include <utility>
 using namespace gert;
 namespace {
 const int kMatMulX1Idx = 0;
@@ -54,20 +52,6 @@ bool IsInSupportedOpTypes(const char* fusedOpType, const std::vector<const char*
     return false;
 }
 
-std::string GetNullNames(const std::initializer_list<std::pair<const void*, const char*>>& items)
-{
-    std::string names;
-    for (const auto& item : items) {
-        if (item.first == nullptr) {
-            if (!names.empty()) {
-                names += ",";
-            }
-            names += item.second;
-        }
-    }
-    return names;
-}
-
 ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
 {
     OP_CHECK_IF(context == nullptr, CUBE_INNER_ERR_REPORT("FusedMatmul", "context is null"), return ge::GRAPH_FAILED);
@@ -80,28 +64,18 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     auto shape_out = context->GetOutputShape(kOutputIdx);
     auto attrs = context->GetAttrs();
 
-    const std::string nullShapeAttrNames = GetNullNames({{shape_x1, "shape_x1"},
-                                                         {shape_x2, "shape_x2"},
-                                                         {shape_out, "shape_out"},
-                                                         {attrs, "attrs"},
-                                                         {tensor_x1, "tensor_x1"}});
-    OP_CHECK_IF(!nullShapeAttrNames.empty(),
-                CUBE_INNER_ERR_REPORT(op_name, "shape or attrs are null, null item: %s", nullShapeAttrNames.c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        shape_x1 == nullptr || shape_x2 == nullptr || shape_out == nullptr || attrs == nullptr || tensor_x1 == nullptr,
+        CUBE_INNER_ERR_REPORT(op_name, "shape or attrs is null"), return ge::GRAPH_FAILED);
     const bool* trans_a = attrs->GetAttrPointer<bool>(kMatMulX1Idx);
     const bool* trans_b = attrs->GetAttrPointer<bool>(kMatMulX2Idx);
     const bool* enable_hf32 = attrs->GetAttrPointer<bool>(kMatMulX3Idx);
     const char* fused_op_type = attrs->GetAttrPointer<char>(kFusedMatMulX3Idx);
     const int64_t* inner_precise = attrs->GetAttrPointer<int64_t>(kInnerPreciseIdx);
 
-    const std::string nullAttrNames = GetNullNames({{trans_a, "trans_a"},
-                                                    {trans_b, "trans_b"},
-                                                    {enable_hf32, "enable_hf32"},
-                                                    {fused_op_type, "fused_op_type"},
-                                                    {inner_precise, "inner_precise"}});
-    OP_CHECK_IF(!nullAttrNames.empty(),
-                CUBE_INNER_ERR_REPORT(op_name, "attribute is null, null item: %s", nullAttrNames.c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(trans_a == nullptr || trans_b == nullptr || enable_hf32 == nullptr || fused_op_type == nullptr ||
+                    inner_precise == nullptr,
+                CUBE_INNER_ERR_REPORT(op_name, "attribute is null"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(*inner_precise != INNER_PRECISE_HIGH_PRECISION && *inner_precise != INNER_PRECISE_HIGH_PERFORMANCE,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(op_name, "inner_precise", std::to_string(*inner_precise).c_str(),
                                                       "inner_precise only supports 0 or 1"),
@@ -118,7 +92,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     // 不支持bias的OpType拦截bias
     if (!IsInSupportedOpTypes(fused_op_type, kSupportedBiasOpTypes)) {
         OP_CHECK_IF(shape_bias != nullptr && shape_bias->GetDimNum() != 0,
-                    CUBE_INNER_ERR_REPORT(op_name, "bias is not supported for fused_op_type %s", fused_op_type),
+                    CUBE_INNER_ERR_REPORT(op_name, "not support bias in fused_op_type %s", fused_op_type),
                     return ge::GRAPH_FAILED);
     }
     const bool is_quant_op = IsInSupportedOpTypes(fused_op_type, kQuantOpTypes);
@@ -151,8 +125,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     const int dim_out = support_broadcast_batch ? std::max(dim_a, dim_b) : dim_a;
     OP_CHECK_IF(dim_a < kMatmulV2MinShapeSize || dim_b < kMatmulV2MinShapeSize || dim_a > max_dim || dim_b > max_dim ||
                     (!support_broadcast_batch && dim_a != dim_b),
-                CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] [%d] is illegal, expected each in [%d, %d]!", dim_a,
-                                      dim_b, kMatmulV2MinShapeSize, max_dim),
+                CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] [%d] is illegal!", dim_a, dim_b),
                 return ge::GRAPH_FAILED);
     if (!support_broadcast_batch && is_empty) {
         for (int i = 0; i < dim_a - kMatmulV2MinShapeSize; ++i) {
@@ -222,8 +195,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
             int dim_c = shape_x3->GetDimNum();
             OP_LOGD(context->GetNodeName(), "c_shape: %s", Shape2String(*shape_x3).c_str());
             OP_CHECK_IF(dim_c < kMatmulV2MinShapeSize || dim_c > kMatmulV2MaxShapeSize,
-                        CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] is illegal, expected in [%d, %d]!", dim_c,
-                                              kMatmulV2MinShapeSize, kMatmulV2MaxShapeSize),
+                        CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] is illegal!", dim_c),
                         return ge::GRAPH_FAILED);
             OP_CHECK_IF(dim_c == kMatmulV2MinShapeSize && (a_m != shape_x3->GetDim(0) || b_n != shape_x3->GetDim(1)),
                         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
@@ -237,11 +209,8 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                             (dim_a != kMatmulV2MaxShapeSize ||
                              (shape_x3->GetDim(0) != 1 && shape_x3->GetDim(0) != shape_x1->GetDim(0)) ||
                              a_m != shape_x3->GetDim(1) || b_n != shape_x3->GetDim(kMatMulX3Idx)),
-                        CUBE_INNER_ERR_REPORT(op_name,
-                                              "The shape x3(%ld, %ld, %ld) is illegal, expected dim_a=%d, x3[0]=1 or "
-                                              "%ld, x3[1]=m(%lld), x3[2]=n(%lld)!",
-                                              shape_x3->GetDim(0), shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx),
-                                              kMatmulV2MaxShapeSize, shape_x1->GetDim(0), a_m, b_n),
+                        CUBE_INNER_ERR_REPORT(op_name, "The shape x3(%ld, %ld, %ld) is illegal!", shape_x3->GetDim(0),
+                                              shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx)),
                         return ge::GRAPH_FAILED);
         }
     }

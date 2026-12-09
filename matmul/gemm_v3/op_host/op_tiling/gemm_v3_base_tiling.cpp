@@ -46,13 +46,11 @@ ge::graphStatus GemmV3BaseTiling::GetInputDims(const gert::Shape& shapeA, const 
     size_t numDimA = shapeA.GetDimNum();
     size_t numDimB = shapeB.GetDimNum();
     if (numDimA < MIN_NUM_DIM) {
-        OP_LOGE(params_.opName, "illegal number of A dim: (%zu), must be in [%zu, %zu].", numDimA, MIN_NUM_DIM,
-                MAX_NUM_DIM);
+        OP_LOGE(params_.opName, "illegal number of A dim: (%zu)", numDimA);
         return ge::GRAPH_FAILED;
     }
     if (numDimB < MIN_NUM_DIM) {
-        OP_LOGE(params_.opName, "illegal number of B dim: (%zu), must be in [%zu, %zu].", numDimB, MIN_NUM_DIM,
-                MAX_NUM_DIM);
+        OP_LOGE(params_.opName, "illegal number of B dim: (%zu)", numDimB);
         return ge::GRAPH_FAILED;
     }
     if (numDimA != numDimB) {
@@ -89,10 +87,7 @@ ge::graphStatus GemmV3BaseTiling::CalcBiasBroadcastInfo()
     const size_t rankC = shapeC.GetDimNum();
     const size_t rankOut = shapeA.GetDimNum();
     OP_TILING_CHECK(rankC == 0 || rankC > rankOut || rankOut > MAX_NUM_DIM,
-                    OP_LOGE(params_.opName,
-                            "invalid bias rank %zu for output rank %zu, bias rank must be in [1, %zu] and output rank "
-                            "must not exceed %zu.",
-                            rankC, rankOut, rankOut, MAX_NUM_DIM),
+                    OP_LOGE(params_.opName, "invalid bias rank %zu for output rank %zu", rankC, rankOut),
                     return ge::GRAPH_FAILED);
 
     const int64_t dimN = shapeC.GetDim(rankC - LAST_DIM_OFFSET);
@@ -135,10 +130,9 @@ bool GemmV3BaseTiling::IsCapable()
     bool is16In32Out = dtypeY == ge::DT_FLOAT && isLowPrecInput;
     if ((!is16In32Out && dtypeC != dtypeY) || (is16In32Out && dtypeC != dtypeA && dtypeC != dtypeY)) {
         OP_LOGW(params_.opName,
-                "Expected self dtype(%s) to be equal to mat dtype(%s) or out dtype(%s) in 16in32out scenario; "
+                "Expected self dtype(%s) to be equal to mat dtype or out dtype(%s) in 16in32out scenario; "
                 "or expected self dtype to be equal to out dtype in other scenarios.",
-                Ops::Base::ToString(dtypeC).c_str(), Ops::Base::ToString(dtypeA).c_str(),
-                Ops::Base::ToString(dtypeY).c_str());
+                Ops::Base::ToString(dtypeC).c_str(), Ops::Base::ToString(dtypeY).c_str());
         return false;
     }
     bool isValidOutput = (dtypeY == ge::DT_FLOAT16 || dtypeY == ge::DT_BF16 ||
@@ -155,7 +149,7 @@ bool GemmV3BaseTiling::IsCapable()
 ge::graphStatus GemmV3BaseTiling::GetPlatformInfo()
 {
     if (!context_->GetPlatformInfo()) {
-        OP_LOGE(context_->GetNodeName(), "platformInfo is null");
+        OP_LOGW(context_->GetNodeName(), "platformInfo is null");
         return ge::GRAPH_FAILED;
     }
     if (tiling_.GetHardwareInfo() != ge::GRAPH_SUCCESS) {
@@ -195,7 +189,7 @@ ge::graphStatus GemmV3BaseTiling::GetWorkspaceSize()
     workspaceSize_ = NUM_BUFFER * tilingData_.opShape.m0 * tilingData_.opShape.n0 * tilingData_.blockDim *
                          sizeof(float) +
                      platformInfo.GetLibApiWorkSpaceSize();
-    OP_LOGD(params_.opName, "workspaceSize: %llu bytes", workspaceSize_);
+    OP_LOGD(params_.opName, "workspaceSize: %llu", workspaceSize_);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -217,9 +211,7 @@ ge::graphStatus GemmV3BaseTiling::CheckBiasBroadcastUbSize()
     const uint64_t brcbBytes = (maxBrcbRows + FP32_PER_BLOCK - 1) / FP32_PER_BLOCK * FP32_PER_BLOCK * DATA_BLOCK_SIZE;
     OP_TILING_CHECK(
         rawBytes + fp32Bytes + brcbBytes > SIZE_UB_C,
-        OP_LOGE(params_.opName,
-                "broadcast bias UB size exceeds limit: raw[%llu] bytes, fp32[%llu] bytes, brcb[%llu] bytes, "
-                "limit[%llu] bytes",
+        OP_LOGE(params_.opName, "broadcast bias UB size exceeds limit: raw[%llu], fp32[%llu], brcb[%llu], limit[%llu]",
                 static_cast<unsigned long long>(rawBytes), static_cast<unsigned long long>(fp32Bytes),
                 static_cast<unsigned long long>(brcbBytes), static_cast<unsigned long long>(SIZE_UB_C)),
         return ge::GRAPH_FAILED);
@@ -234,7 +226,7 @@ ge::graphStatus GemmV3BaseTiling::PostTiling()
     }
     size_t sizeTilingData = sizeof(GemmV3TilingData);
     OP_TILING_CHECK(sizeTilingData % sizeof(uint64_t) != 0,
-                    OP_LOGE(params_.opName, "tiling data size[%zu] bytes is not aligned to 8 bytes", sizeTilingData),
+                    OP_LOGE(params_.opName, "tiling data size[%zu] is not aligned to 8", sizeTilingData),
                     return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetRawTilingData());
     context_->GetRawTilingData()->SetDataSize(sizeTilingData);

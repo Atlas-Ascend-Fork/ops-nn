@@ -279,7 +279,7 @@ ge::Status BatchMatmulV2QuantProcessFusionPass::GetQuantProcessMode(const ge::GN
         return ge::FAILED);
     FUSION_PASS_CHECK(
         weightDimNum < kWeightDimSize && IsNanoProduct(),
-        OPS_LOG_E(kPassName, "Dim size of weight should be >= 2 in nano platform, but now is %zu.", weightDimNum),
+        OPS_LOG_E(kPassName, "Dim size of weight should >= 2 in nano platform, but now is %zu.", weightDimNum),
         return ge::FAILED);
     if (IsUnknownShape(weightDesc.GetShape())) {
         OPS_LOG_W(kPassName, "Quant process fusion cannot be applied for unknown shape.");

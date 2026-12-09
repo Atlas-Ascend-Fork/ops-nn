@@ -298,7 +298,7 @@ std::vector<GNode> GetMatmulNodes(const GraphPtr& graph)
 bool IsMatmulSkippable(const GNode& matmulNode)
 {
     if (matmulNode.GetOutDataNodesAndPortIndexs(0).empty()) {
-        OPS_LOG_D(kPassName, "Matmul output nodes are empty, no need to process.");
+        OPS_LOG_D(kPassName, "Matmul out nodes is empty, don't need process.");
         return true;
     }
     if (matmulNode.GetInDataNodesAndPortIndexs(kOffsetWInputIdx).first != nullptr) {
@@ -947,7 +947,7 @@ private:
 GNodePtr GetMatmulNodePtr(const GNode& matmulNode)
 {
     auto outDataNodes = matmulNode.GetOutDataNodesAndPortIndexs(0);
-    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes are empty."), return nullptr);
+    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes is empty."), return nullptr);
     FUSION_PASS_CHECK(outDataNodes[0].first == nullptr, OPS_LOG_D(kPassName, "Matmul out node is null."),
                       return nullptr);
     GNodePtr nodePtr = outDataNodes[0].first->GetInDataNodesAndPortIndexs(outDataNodes[0].second).first;
@@ -1045,7 +1045,7 @@ bool GetPostCubeNodes(GNode& matmulNode, GNodePtr& postCubeNode, std::vector<GNo
 {
     intermediateNodes.clear();
     auto outDataNodes = matmulNode.GetOutDataNodesAndPortIndexs(0);
-    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes are empty."), return false);
+    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes is empty."), return false);
     FUSION_PASS_CHECK(outDataNodes.size() != 1, OPS_LOG_D(kPassName, "Matmul must have exactly one chain output."),
                       return false);
 
@@ -1197,12 +1197,7 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     if (trailingQuantNode != nullptr && fusedOpType == kFusedOpTypeRelu) {
         fusedOpType = kFusedOpTypeReluQuant;
     }
-    FUSION_PASS_CHECK(fusedOpType.empty(),
-                      OPS_LOG_E(kPassName,
-                                "Fused op type of node %s resolved from fusion chain is empty, not supported by "
-                                "FusedMatMul, supported lists are [Relu], [AscendQuant], "
-                                "[Relu, AscendQuant] and [AscendQuant, Relu].",
-                                NodeName(matmulNode).c_str()),
+    FUSION_PASS_CHECK(fusedOpType.empty(), OPS_LOG_E(kPassName, "Fusion op list is not supported by FusedMatMul."),
                       return FAILED);
 
     const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
@@ -1216,13 +1211,9 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     TensorDesc x2Desc;
     TensorDesc biasDesc;
     TensorDesc x3Desc;
-    const graphStatus x1DescRet = matmulNode.GetInputDesc(kX1InputIdx, x1Desc);
-    const graphStatus x2DescRet = matmulNode.GetInputDesc(kX2InputIdx, x2Desc);
-    FUSION_PASS_CHECK(
-        x1DescRet != SUCCESS || x2DescRet != SUCCESS,
-        OPS_LOG_E(kPassName, "Failed to get matmul input desc of node %s, x1 index %ld ret=%u, x2 index %ld ret=%u.",
-                  NodeName(matmulNode).c_str(), kX1InputIdx, x1DescRet, kX2InputIdx, x2DescRet),
-        return FAILED);
+    FUSION_PASS_CHECK(matmulNode.GetInputDesc(kX1InputIdx, x1Desc) != SUCCESS ||
+                          matmulNode.GetInputDesc(kX2InputIdx, x2Desc) != SUCCESS,
+                      OPS_LOG_E(kPassName, "Failed to get matmul input desc."), return FAILED);
     if (hasBias) {
         FUSION_PASS_CHECK(matmulNode.GetInputDesc(kBiasInputIdx, biasDesc) != SUCCESS,
                           OPS_LOG_E(kPassName, "Failed to get bias input desc."), return FAILED);
