@@ -851,6 +851,8 @@ static bool GetPreNHTransposeDims(const aclTensor* input, const aclTensor* outBa
 
 static bool CheckPreNHTransposeStride(const aclIntArray* stride5)
 {
+    // 入口兜底空判：CheckPreNHTransposePreconditions 已拦截空指针，此处满足静态检查的初始化校验要求
+    OP_CHECK(stride5 != nullptr, OP_LOGD("stride5 is nullptr, NH transpose disable."), return false);
     // check stride,dilation,padding
     if (stride5->Size() == CONV3D_DIM) {
         auto strideData = stride5->GetData();
