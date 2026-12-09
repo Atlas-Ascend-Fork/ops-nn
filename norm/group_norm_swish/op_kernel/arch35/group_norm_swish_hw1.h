@@ -1,6 +1,6 @@
 /**
  * Copyright (c) 2025 Huawei Technologies Co., Ltd.
- * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * This program is free software; you can redistribute it and/or modify it under the terms and conditions of
  * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
@@ -9,12 +9,12 @@
  */
 
 /*!
- * \file group_norm_swish_hw1_b16.h
- * \brief
+ * \file group_norm_swish_hw1.h
+ * \brief GroupNormSwish HW=1 kernel，合并原 hw1_b16/hw1_b32（T1=float 时走 B32 路径）
  */
 
-#ifndef GROUP_NORM_SWISH_HW1_B16_H
-#define GROUP_NORM_SWISH_HW1_B16_H
+#ifndef GROUP_NORM_SWISH_HW1_H
+#define GROUP_NORM_SWISH_HW1_H
 
 #include "group_norm_swish_base.h"
 
@@ -22,19 +22,24 @@ namespace GroupNormSwish {
 using namespace AscendC;
 
 template <typename T1, typename T2>
-class GroupNormSwishHW1B16 : public GroupNormSwishBase<T1, T2> {
+class GroupNormSwishHW1 : public GroupNormSwishBase<T1, T2> {
 public:
-    __aicore__ inline GroupNormSwishHW1B16(){};
+    __aicore__ inline GroupNormSwishHW1(){};
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR gamma, GM_ADDR beta, GM_ADDR y, GM_ADDR mean, GM_ADDR rstd,
                                 const GroupNormSwishTilingData* tilingData, TPipe* pipeIn);
     __aicore__ inline void Process();
 
 private:
-    __aicore__ inline void ProcessPerCore(const int64_t groupNum);
-    __aicore__ inline void ComputeOneLoop(const int64_t groupNum);
+    // B16 路径（T1 为 half/bfloat16）：Cast 到 fp32 中转，函数内部自取自还
     __aicore__ inline void AccumulateXandX2OneLoop(const int64_t groupId);
     __aicore__ inline void ComputeOneLoopInner(const int64_t groupId, const LocalTensor<float>& gammaLocal,
                                                const LocalTensor<float>& betaLocal);
+    // B32 路径（T1 为 float）：直接原地计算，xUb 由调用方持有传递
+    __aicore__ inline void AccumulateXandX2OneLoop(const int64_t groupId, const LocalTensor<float>& xUb);
+    __aicore__ inline void ComputeOneLoopInner(const int64_t groupId, const LocalTensor<float>& gammaLocal,
+                                               const LocalTensor<float>& betaLocal, const LocalTensor<float>& xUb);
+    __aicore__ inline void ProcessPerCore(const int64_t groupNum);
+    __aicore__ inline void ComputeOneLoop(const int64_t groupNum);
     __aicore__ inline void ComputeMultipleLoop(const int64_t groupNum);
     __aicore__ inline void ComputeMultipleLoopInner(const int64_t groupBegin, const int64_t groupEnd);
     __aicore__ inline void ComputeMeanAndRstd(const int64_t groupId);
@@ -64,9 +69,9 @@ private:
 };
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Init(GM_ADDR x, GM_ADDR gamma, GM_ADDR beta, GM_ADDR y,
-                                                          GM_ADDR mean, GM_ADDR rstd,
-                                                          const GroupNormSwishTilingData* tilingData, TPipe* pipeIn)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::Init(GM_ADDR x, GM_ADDR gamma, GM_ADDR beta, GM_ADDR y, GM_ADDR mean,
+                                                       GM_ADDR rstd, const GroupNormSwishTilingData* tilingData,
+                                                       TPipe* pipeIn)
 {
     if (tilingData->shapeC == tilingData->numGroups) {
         this->tiling = tilingData;
@@ -84,9 +89,11 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Init(GM_ADDR x, GM_ADDR gam
         this->rstdGm.SetGlobalBuffer((__gm__ T2*)rstd + xGMOffset);
 
         this->pipe->InitBuffer(this->inQueueX, 2, loopENum * sizeof(float));
-        this->pipe->InitBuffer(this->x1Buf32, loopENum * sizeof(float));
+        if constexpr (!std::is_same_v<T1, float>) {
+            this->pipe->InitBuffer(this->x1Buf32, loopENum * sizeof(float));
+            this->x1Ub32 = this->x1Buf32.template Get<float>();
+        }
         this->pipe->InitBuffer(this->x2Buf32, loopENum * sizeof(float));
-        this->x1Ub32 = this->x1Buf32.template Get<float>();
         this->x2Ub32 = this->x2Buf32.template Get<float>();
     } else {
         GroupNormSwishBase<T1, T2>::InitGlobal(x, gamma, beta, y, mean, rstd, tilingData, pipeIn);
@@ -99,12 +106,16 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Init(GM_ADDR x, GM_ADDR gam
         this->pipe->InitBuffer(this->outQueueMean, 1, outQueSize * sizeof(float));
         this->pipe->InitBuffer(this->outQueueRstd, 1, outQueSize * sizeof(float));
         // Init TBuf
-        this->pipe->InitBuffer(this->x1Buf32, this->tiling->numPerLoop * sizeof(float));
+        if constexpr (!std::is_same_v<T1, float>) {
+            this->pipe->InitBuffer(this->x1Buf32, this->tiling->numPerLoop * sizeof(float));
+        }
         this->pipe->InitBuffer(this->x2Buf32, this->tiling->numPerLoop * sizeof(float));
         this->pipe->InitBuffer(this->meanBuf32, meanBufSize * 2 * sizeof(float));
         this->pipe->InitBuffer(this->rstdBuf32, meanBufSize * 2 * sizeof(float));
         // Init LocalTensor
-        this->x1Ub32 = this->x1Buf32.template Get<float>();
+        if constexpr (!std::is_same_v<T1, float>) {
+            this->x1Ub32 = this->x1Buf32.template Get<float>();
+        }
         this->x2Ub32 = this->x2Buf32.template Get<float>();
         this->meanUb = this->meanBuf32.template Get<float>();
         this->rstdUb = this->rstdBuf32.template Get<float>();
@@ -114,7 +125,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Init(GM_ADDR x, GM_ADDR gam
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Process()
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::Process()
 {
     if (this->blockIdx >= this->usedBlock) {
         return;
@@ -126,7 +137,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::Process()
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ProcessPerCore(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ProcessPerCore(const int64_t groupNum)
 {
     if (this->tiling->shapeC == this->tiling->numGroups) {
         ComputeEqual(groupNum);
@@ -144,7 +155,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ProcessPerCore(const int64_
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeOneLoop(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeOneLoop(const int64_t groupNum)
 {
     for (int64_t groupId = 0; groupId < groupNum; groupId++) {
         int64_t groupIdGlobal = (this->blockIdx * this->tiling->groupPerCore + groupId) % this->tiling->numGroups;
@@ -155,15 +166,24 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeOneLoop(const int64_
             this->CastGammaAndBeta(gammaLocal, betaLocal, this->tiling->numPerLoop);
         }
         this->CopyInX(groupId * this->tiling->numPerGroup, this->tiling->numPerGroup);
-        AccumulateXandX2OneLoop(groupId);
-        ComputeOneLoopInner(groupId, gammaLocal, betaLocal);
-        this->inQueueGamma.template FreeTensor(gammaLocal);
-        this->inQueueBeta.template FreeTensor(betaLocal);
+        if constexpr (std::is_same_v<T1, float>) {
+            LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
+            AccumulateXandX2OneLoop(groupId, xUb);
+            ComputeOneLoopInner(groupId, gammaLocal, betaLocal, xUb);
+            this->inQueueX.template FreeTensor(xUb);
+            this->inQueueGamma.template FreeTensor(gammaLocal);
+            this->inQueueBeta.template FreeTensor(betaLocal);
+        } else {
+            AccumulateXandX2OneLoop(groupId);
+            ComputeOneLoopInner(groupId, gammaLocal, betaLocal);
+            this->inQueueGamma.template FreeTensor(gammaLocal);
+            this->inQueueBeta.template FreeTensor(betaLocal);
+        }
     }
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::AccumulateXandX2OneLoop(const int64_t groupId)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::AccumulateXandX2OneLoop(const int64_t groupId)
 {
     LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
     Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, this->tiling->numPerGroup);
@@ -184,9 +204,27 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::AccumulateXandX2OneLoop(con
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeOneLoopInner(const int64_t groupId,
-                                                                         const LocalTensor<float>& gammaLocal,
-                                                                         const LocalTensor<float>& betaLocal)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::AccumulateXandX2OneLoop(const int64_t groupId,
+                                                                          const LocalTensor<float>& xUb)
+{
+    this->ReduceSumCustom(this->meanUb, xUb, this->x2Ub32, this->tiling->numPerGroup);
+    event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+    SetFlag<HardEvent::V_S>(eventIdVToS);
+    WaitFlag<HardEvent::V_S>(eventIdVToS);
+
+    float mean = this->meanUb(0) + this->meanUb(1);
+    mean = mean / this->tiling->numPerGroup;
+    Adds(this->x2Ub32, xUb, -mean, this->tiling->numPerGroup);
+    PipeBarrier<PIPE_V>();
+    Mul(this->x2Ub32, this->x2Ub32, this->x2Ub32, this->tiling->numPerGroup);
+    PipeBarrier<PIPE_V>();
+    this->ReduceSumCustom(this->rstdUb, this->x2Ub32, this->x2Ub32, this->tiling->numPerGroup);
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeOneLoopInner(const int64_t groupId,
+                                                                      const LocalTensor<float>& gammaLocal,
+                                                                      const LocalTensor<float>& betaLocal)
 {
     LocalTensor<T1> yUb = this->outQueueY.template AllocTensor<T1>();
     event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
@@ -216,7 +254,50 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeOneLoopInner(const i
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMultipleLoop(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeOneLoopInner(const int64_t groupId,
+                                                                      const LocalTensor<float>& gammaLocal,
+                                                                      const LocalTensor<float>& betaLocal,
+                                                                      const LocalTensor<float>& xUb)
+{
+    LocalTensor<T1> yUb = this->outQueueY.template AllocTensor<T1>();
+    event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+    SetFlag<HardEvent::V_S>(eventIdVToS);
+    WaitFlag<HardEvent::V_S>(eventIdVToS);
+    float mean = this->meanUb(0) + this->meanUb(1);
+    float rstd = this->rstdUb(0) + this->rstdUb(1);
+    mean = mean / this->tiling->numPerGroup;
+    rstd = rstd / this->tiling->numPerGroup;
+    rstd = float(1.0) / sqrt(rstd + this->tiling->epsilon);
+    this->meanOut.SetValue(groupId, mean);
+    this->rstdOut.SetValue(groupId, rstd);
+
+    Adds(xUb, xUb, -mean, this->tiling->shapeD);
+    PipeBarrier<PIPE_V>();
+    Muls(xUb, xUb, rstd, this->tiling->shapeD);
+    PipeBarrier<PIPE_V>();
+    Mul(xUb, xUb, gammaLocal, this->tiling->shapeD);
+    PipeBarrier<PIPE_V>();
+    if (this->tiling->activateSwish) {
+        Add(xUb, xUb, betaLocal, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+        Muls(yUb, xUb, -this->tiling->swishScale, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+        Exp(yUb, yUb, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+        Adds(yUb, yUb, this->scalarOne, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+        Div(yUb, xUb, yUb, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+    } else {
+        Add(yUb, xUb, betaLocal, this->tiling->shapeD);
+        PipeBarrier<PIPE_V>();
+    }
+    this->outQueueY.template EnQue(yUb);
+    this->CopyOutY(groupId * this->tiling->numPerGroup, this->tiling->numPerGroup);
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeMultipleLoop(const int64_t groupNum)
 {
     for (int64_t i = 0; i < loopGTimes - 1; i++) {
         ComputeMultipleLoopInner(i * outQueSize, (i + 1) * outQueSize);
@@ -229,8 +310,8 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMultipleLoop(const i
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMultipleLoopInner(const int64_t groupBegin,
-                                                                              const int64_t groupEnd)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeMultipleLoopInner(const int64_t groupBegin,
+                                                                           const int64_t groupEnd)
 {
     int64_t xOffset, gammaOffset;
     for (int64_t groupId = groupBegin; groupId < groupEnd; groupId++) {
@@ -259,7 +340,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMultipleLoopInner(co
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMeanAndRstd(const int64_t groupId)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeMeanAndRstd(const int64_t groupId)
 {
     this->c[0] = 0;
     this->c[1] = 0;
@@ -274,9 +355,9 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMeanAndRstd(const in
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMeanAndRstdInner(const int64_t groupId,
-                                                                             const int64_t loopTimeBegin,
-                                                                             const int64_t loopTimeEnd)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeMeanAndRstdInner(const int64_t groupId,
+                                                                          const int64_t loopTimeBegin,
+                                                                          const int64_t loopTimeEnd)
 {
     for (int64_t i = loopTimeBegin; i < loopTimeEnd - 1; i++) {
         this->CopyInX(groupId * this->tiling->numPerGroup + i * this->tiling->numPerLoop, this->tiling->numPerLoop);
@@ -297,69 +378,126 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeMeanAndRstdInner(con
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeSumTwoPass(const int64_t num, const int64_t index)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeSumTwoPass(const int64_t num, const int64_t index)
 {
     LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
-    Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, num);
-    PipeBarrier<PIPE_V>();
-    this->inQueueX.template FreeTensor(xUb);
-    // compute mean
-    this->ReduceSumCustom(this->meanUb[index * 2], this->x1Ub32, this->x2Ub32, num);
-    event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
-    SetFlag<HardEvent::V_S>(eventIdVToS);
-    WaitFlag<HardEvent::V_S>(eventIdVToS);
-    float mean = this->meanUb(index * 2) + this->meanUb(index * 2 + 1);
-    mean = mean / num;
-    this->meanUb(index * 2) = mean;
-    // two-pass
-    Adds(this->x2Ub32, this->x1Ub32, -mean, num);
-    PipeBarrier<PIPE_V>();
-    Mul(this->x2Ub32, this->x2Ub32, this->x2Ub32, num);
-    PipeBarrier<PIPE_V>();
-    this->ReduceSumCustom(this->rstdUb[index * 2], this->x2Ub32, this->x2Ub32, num);
-}
-
-template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeGroupNormSwish(const int64_t gammaOffset, const float mean,
-                                                                           const float rstd, const int64_t calcNum)
-{
-    LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
-    Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, calcNum);
-    PipeBarrier<PIPE_V>();
-    this->inQueueX.template FreeTensor(xUb);
-    this->CopyInGammaAndBeta(gammaOffset, this->tiling->numPerLoop, calcNum);
-    LocalTensor<float> gammaLocal = this->inQueueGamma.template DeQue<float>();
-    LocalTensor<float> betaLocal = this->inQueueBeta.template DeQue<float>();
-    if constexpr (!std::is_same_v<T2, float>) {
-        this->CastGammaAndBeta(gammaLocal, betaLocal, this->tiling->numPerLoop);
+    if constexpr (std::is_same_v<T1, float>) {
+        // compute mean
+        this->ReduceSumCustom(this->meanUb[index * 2], xUb, this->x2Ub32, num);
+        event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+        SetFlag<HardEvent::V_S>(eventIdVToS);
+        WaitFlag<HardEvent::V_S>(eventIdVToS);
+        float mean = this->meanUb(index * 2) + this->meanUb(index * 2 + 1);
+        mean = mean / num;
+        this->meanUb(index * 2) = mean;
+        // two-pass
+        Adds(this->x2Ub32, xUb, -mean, num);
+        PipeBarrier<PIPE_V>();
+        this->inQueueX.template FreeTensor(xUb);
+        Mul(this->x2Ub32, this->x2Ub32, this->x2Ub32, num);
+        PipeBarrier<PIPE_V>();
+        this->ReduceSumCustom(this->rstdUb[index * 2], this->x2Ub32, this->x2Ub32, num);
+    } else {
+        Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, num);
+        PipeBarrier<PIPE_V>();
+        this->inQueueX.template FreeTensor(xUb);
+        // compute mean
+        this->ReduceSumCustom(this->meanUb[index * 2], this->x1Ub32, this->x2Ub32, num);
+        event_t eventIdVToS = static_cast<event_t>(GetTPipePtr()->FetchEventID(HardEvent::V_S));
+        SetFlag<HardEvent::V_S>(eventIdVToS);
+        WaitFlag<HardEvent::V_S>(eventIdVToS);
+        float mean = this->meanUb(index * 2) + this->meanUb(index * 2 + 1);
+        mean = mean / num;
+        this->meanUb(index * 2) = mean;
+        // two-pass
+        Adds(this->x2Ub32, this->x1Ub32, -mean, num);
+        PipeBarrier<PIPE_V>();
+        Mul(this->x2Ub32, this->x2Ub32, this->x2Ub32, num);
+        PipeBarrier<PIPE_V>();
+        this->ReduceSumCustom(this->rstdUb[index * 2], this->x2Ub32, this->x2Ub32, num);
     }
-    Adds(this->x1Ub32, this->x1Ub32, -mean, calcNum);
-    PipeBarrier<PIPE_V>();
-    Muls(this->x1Ub32, this->x1Ub32, rstd, calcNum);
-    PipeBarrier<PIPE_V>();
-    Mul(this->x1Ub32, this->x1Ub32, gammaLocal, calcNum);
-    PipeBarrier<PIPE_V>();
-    this->inQueueGamma.template FreeTensor(gammaLocal);
-    Add(this->x1Ub32, this->x1Ub32, betaLocal, calcNum);
-    PipeBarrier<PIPE_V>();
-    this->inQueueBeta.template FreeTensor(betaLocal);
-    this->ComputeSwishB16(calcNum);
-    LocalTensor<T1> yUb = this->outQueueY.template AllocTensor<T1>();
-    Cast(yUb, this->x1Ub32, this->GetRoundMode(), calcNum);
-    PipeBarrier<PIPE_V>();
-    this->outQueueY.template EnQue(yUb);
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqual(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeGroupNormSwish(const int64_t gammaOffset, const float mean,
+                                                                        const float rstd, const int64_t calcNum)
+{
+    if constexpr (std::is_same_v<T1, float>) {
+        LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
+        LocalTensor<T1> yUb = this->outQueueY.template AllocTensor<T1>();
+
+        this->CopyInGammaAndBeta(gammaOffset, this->tiling->numPerLoop, calcNum);
+        LocalTensor<float> gammaLocal = this->inQueueGamma.template DeQue<float>();
+        LocalTensor<float> betaLocal = this->inQueueBeta.template DeQue<float>();
+        if constexpr (!std::is_same_v<T2, float>) {
+            this->CastGammaAndBeta(gammaLocal, betaLocal, this->tiling->numPerLoop);
+        }
+        Adds(xUb, xUb, -mean, calcNum);
+        PipeBarrier<PIPE_V>();
+        Muls(xUb, xUb, rstd, calcNum);
+        PipeBarrier<PIPE_V>();
+        Mul(xUb, xUb, gammaLocal, calcNum);
+        PipeBarrier<PIPE_V>();
+        this->inQueueGamma.template FreeTensor(gammaLocal);
+        if (this->tiling->activateSwish) {
+            Add(xUb, xUb, betaLocal, calcNum);
+            PipeBarrier<PIPE_V>();
+            Muls(yUb, xUb, -this->tiling->swishScale, calcNum);
+            PipeBarrier<PIPE_V>();
+            Exp(yUb, yUb, calcNum);
+            PipeBarrier<PIPE_V>();
+            Adds(yUb, yUb, this->scalarOne, calcNum);
+            PipeBarrier<PIPE_V>();
+            Div(yUb, xUb, yUb, calcNum);
+            PipeBarrier<PIPE_V>();
+        } else {
+            Add(yUb, xUb, betaLocal, calcNum);
+            PipeBarrier<PIPE_V>();
+        }
+        this->inQueueX.template FreeTensor(xUb);
+        this->inQueueBeta.template FreeTensor(betaLocal);
+        this->outQueueY.template EnQue(yUb);
+    } else {
+        LocalTensor<T1> xUb = this->inQueueX.template DeQue<T1>();
+        Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, calcNum);
+        PipeBarrier<PIPE_V>();
+        this->inQueueX.template FreeTensor(xUb);
+        this->CopyInGammaAndBeta(gammaOffset, this->tiling->numPerLoop, calcNum);
+        LocalTensor<float> gammaLocal = this->inQueueGamma.template DeQue<float>();
+        LocalTensor<float> betaLocal = this->inQueueBeta.template DeQue<float>();
+        if constexpr (!std::is_same_v<T2, float>) {
+            this->CastGammaAndBeta(gammaLocal, betaLocal, this->tiling->numPerLoop);
+        }
+        Adds(this->x1Ub32, this->x1Ub32, -mean, calcNum);
+        PipeBarrier<PIPE_V>();
+        Muls(this->x1Ub32, this->x1Ub32, rstd, calcNum);
+        PipeBarrier<PIPE_V>();
+        Mul(this->x1Ub32, this->x1Ub32, gammaLocal, calcNum);
+        PipeBarrier<PIPE_V>();
+        this->inQueueGamma.template FreeTensor(gammaLocal);
+        Add(this->x1Ub32, this->x1Ub32, betaLocal, calcNum);
+        PipeBarrier<PIPE_V>();
+        this->inQueueBeta.template FreeTensor(betaLocal);
+        this->ComputeSwishB16(calcNum);
+        LocalTensor<T1> yUb = this->outQueueY.template AllocTensor<T1>();
+        Cast(yUb, this->x1Ub32, this->GetRoundMode(), calcNum);
+        PipeBarrier<PIPE_V>();
+        this->outQueueY.template EnQue(yUb);
+    }
+}
+
+template <typename T1, typename T2>
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqual(const int64_t groupNum)
 {
     loopETimes = this->CeilDiv(groupNum, loopENum);
     loopETail = this->CeilRem(groupNum, loopENum);
-    if constexpr (std::is_same_v<T2, float>) {
+    if constexpr (!std::is_same_v<T1, float> && std::is_same_v<T2, float>) {
+        // B16 混合精度：x 为 fp16/bf16，mean/rstd 为 fp32
         ComputeEqualMeanDiffType();
         ComputeEqualRstdDiffType();
         ComputeEqualYDiffType(groupNum);
     } else {
+        // 同精度路径（T2 与 T1 同型），或 B32（T1/T2 均为 float）
         ComputeEqualMeanSameType();
         ComputeEqualRstdSameType();
         ComputeEqualYSameType(groupNum);
@@ -367,7 +505,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqual(const int64_t 
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualMeanSameType()
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualMeanSameType()
 {
     int64_t xOffset = 0;
     for (int64_t i = 0; i < loopETimes - 1; i++) {
@@ -396,12 +534,14 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualMeanSameType()
 #else
     this->CopyOutWithOutPadT1(this->meanGm[xOffset], meanUb, loopETail);
 #endif
-    PipeBarrier<PIPE_ALL>();
+    if constexpr (!std::is_same_v<T2, float>) {
+        PipeBarrier<PIPE_ALL>();
+    }
     this->inQueueX.template FreeTensor(meanUb);
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualMeanDiffType()
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualMeanDiffType()
 {
     int64_t xOffset = 0;
     for (int64_t i = 0; i < loopETimes - 1; i++) {
@@ -442,30 +582,45 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualMeanDiffType()
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualRstdSameType()
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualRstdSameType()
 {
     LocalTensor<float> rstdUb = this->inQueueX.template AllocTensor<float>();
     float rstd = float(1.0) / sqrt(this->tiling->epsilon);
     Duplicate(rstdUb, rstd, loopENum);
-    LocalTensor<T2> rstdUbFp16 = rstdUb.template ReinterpretCast<T2>();
-    Cast(rstdUbFp16, rstdUb, this->GetRoundMode(), loopENum);
-    PipeBarrier<PIPE_ALL>();
-    for (int64_t i = 0; i < loopETimes - 1; i++) {
-        DataCopy(this->rstdGm[i * loopENum], rstdUbFp16, loopENum);
-    }
+    if constexpr (std::is_same_v<T2, float>) {
+        PipeBarrier<PIPE_ALL>();
+        for (int64_t i = 0; i < loopETimes - 1; i++) {
+            DataCopy(this->rstdGm[i * loopENum], rstdUb, loopENum);
+        }
 #if __CCE_AICORE__ == 220 or __CCE_AICORE__ == 310
-    DataCopyPad(this->rstdGm[(loopETimes - 1) * loopENum], rstdUbFp16,
-                {1, static_cast<uint16_t>(loopETail * sizeof(T2)), 0, 0});
+        DataCopyPad(this->rstdGm[(loopETimes - 1) * loopENum], rstdUb,
+                    {1, static_cast<uint16_t>(loopETail * sizeof(T2)), 0, 0});
 #else
-    int64_t copyNumAlign = this->CeilDiv(loopETail, this->elementsPerBlockT2) * this->elementsPerBlockT2;
-    DataCopy(this->rstdGm[(loopETimes - 1) * loopENum], rstdUbFp16, copyNumAlign);
+        int64_t copyNumAlign = this->CeilDiv(loopETail, this->elementsPerBlockT2) * this->elementsPerBlockT2;
+        DataCopy(this->rstdGm[(loopETimes - 1) * loopENum], rstdUb, copyNumAlign);
 #endif
-    PipeBarrier<PIPE_ALL>();
-    this->inQueueX.template FreeTensor(rstdUb);
+        this->inQueueX.template FreeTensor(rstdUb);
+    } else {
+        LocalTensor<T2> rstdUbFp16 = rstdUb.template ReinterpretCast<T2>();
+        Cast(rstdUbFp16, rstdUb, this->GetRoundMode(), loopENum);
+        PipeBarrier<PIPE_ALL>();
+        for (int64_t i = 0; i < loopETimes - 1; i++) {
+            DataCopy(this->rstdGm[i * loopENum], rstdUbFp16, loopENum);
+        }
+#if __CCE_AICORE__ == 220 or __CCE_AICORE__ == 310
+        DataCopyPad(this->rstdGm[(loopETimes - 1) * loopENum], rstdUbFp16,
+                    {1, static_cast<uint16_t>(loopETail * sizeof(T2)), 0, 0});
+#else
+        int64_t copyNumAlign = this->CeilDiv(loopETail, this->elementsPerBlockT2) * this->elementsPerBlockT2;
+        DataCopy(this->rstdGm[(loopETimes - 1) * loopENum], rstdUbFp16, copyNumAlign);
+#endif
+        PipeBarrier<PIPE_ALL>();
+        this->inQueueX.template FreeTensor(rstdUb);
+    }
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualRstdDiffType()
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualRstdDiffType()
 {
     LocalTensor<float> rstdUb = this->inQueueX.template AllocTensor<float>();
     float rstd = float(1.0) / sqrt(this->tiling->epsilon);
@@ -486,7 +641,7 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualRstdDiffType()
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualYSameType(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualYSameType(const int64_t groupNum)
 {
     int64_t groupIdGlobal = (this->blockIdx * this->tiling->groupPerCore) % this->tiling->numGroups;
     int64_t movingNum = this->GetMin(this->tiling->numGroups - groupIdGlobal, loopENum);
@@ -501,36 +656,59 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualYSameType(const
         DataCopy(xUb, this->betaGm[groupIdGlobal], copyNumAlign);
 #endif
         PipeBarrier<PIPE_ALL>();
-        if (this->tiling->activateSwish) {
-            Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, movingNum);
-            PipeBarrier<PIPE_V>();
-            Muls(this->x2Ub32, this->x1Ub32, -this->tiling->swishScale, movingNum);
-            PipeBarrier<PIPE_V>();
-            Exp(this->x2Ub32, this->x2Ub32, movingNum);
-            PipeBarrier<PIPE_V>();
-            Adds(this->x2Ub32, this->x2Ub32, this->scalarOne, movingNum);
-            PipeBarrier<PIPE_V>();
-            Div(this->x1Ub32, this->x1Ub32, this->x2Ub32, movingNum);
-            PipeBarrier<PIPE_V>();
-            Cast(xUb, this->x1Ub32, this->GetRoundMode(), movingNum);
-            PipeBarrier<PIPE_ALL>();
-        }
-        LocalTensor<T1> xUbFp16 = xUb.template ReinterpretCast<T1>();
+        if constexpr (std::is_same_v<T2, float>) {
+            if (this->tiling->activateSwish) {
+                Muls(this->x2Ub32, xUb, -this->tiling->swishScale, movingNum);
+                PipeBarrier<PIPE_V>();
+                Exp(this->x2Ub32, this->x2Ub32, movingNum);
+                PipeBarrier<PIPE_V>();
+                Adds(this->x2Ub32, this->x2Ub32, this->scalarOne, movingNum);
+                PipeBarrier<PIPE_V>();
+                Div(xUb, xUb, this->x2Ub32, movingNum);
+                PipeBarrier<PIPE_ALL>();
+            }
+            LocalTensor<T1> xUbFp16 = xUb.template ReinterpretCast<T1>();
 #if __CCE_AICORE__ == 220 or __CCE_AICORE__ == 310
-        DataCopyPad(this->yGm[movedNum], xUbFp16, {1, static_cast<uint16_t>(movingNum * sizeof(T2)), 0, 0});
+            DataCopyPad(this->yGm[movedNum], xUbFp16, {1, static_cast<uint16_t>(movingNum * sizeof(T2)), 0, 0});
 #else
-        this->CopyOutWithOutPadT2(this->yGm[movedNum], xUbFp16, movingNum);
+            this->CopyOutWithOutPadT2(this->yGm[movedNum], xUbFp16, movingNum);
 #endif
-        movedNum += movingNum;
-        groupIdGlobal = (groupIdGlobal + movingNum) % this->tiling->numGroups;
-        movingNum = this->GetMin(this->tiling->numGroups - groupIdGlobal, loopENum);
-        PipeBarrier<PIPE_ALL>();
-        this->inQueueX.template FreeTensor(xUb);
+            movedNum += movingNum;
+            groupIdGlobal = (groupIdGlobal + movingNum) % this->tiling->numGroups;
+            movingNum = this->GetMin(this->tiling->numGroups - groupIdGlobal, loopENum);
+            this->inQueueX.template FreeTensor(xUb);
+        } else {
+            if (this->tiling->activateSwish) {
+                Cast(this->x1Ub32, xUb, RoundMode::CAST_NONE, movingNum);
+                PipeBarrier<PIPE_V>();
+                Muls(this->x2Ub32, this->x1Ub32, -this->tiling->swishScale, movingNum);
+                PipeBarrier<PIPE_V>();
+                Exp(this->x2Ub32, this->x2Ub32, movingNum);
+                PipeBarrier<PIPE_V>();
+                Adds(this->x2Ub32, this->x2Ub32, this->scalarOne, movingNum);
+                PipeBarrier<PIPE_V>();
+                Div(this->x1Ub32, this->x1Ub32, this->x2Ub32, movingNum);
+                PipeBarrier<PIPE_V>();
+                Cast(xUb, this->x1Ub32, this->GetRoundMode(), movingNum);
+                PipeBarrier<PIPE_ALL>();
+            }
+            LocalTensor<T1> xUbFp16 = xUb.template ReinterpretCast<T1>();
+#if __CCE_AICORE__ == 220 or __CCE_AICORE__ == 310
+            DataCopyPad(this->yGm[movedNum], xUbFp16, {1, static_cast<uint16_t>(movingNum * sizeof(T2)), 0, 0});
+#else
+            this->CopyOutWithOutPadT2(this->yGm[movedNum], xUbFp16, movingNum);
+#endif
+            movedNum += movingNum;
+            groupIdGlobal = (groupIdGlobal + movingNum) % this->tiling->numGroups;
+            movingNum = this->GetMin(this->tiling->numGroups - groupIdGlobal, loopENum);
+            PipeBarrier<PIPE_ALL>();
+            this->inQueueX.template FreeTensor(xUb);
+        }
     }
 }
 
 template <typename T1, typename T2>
-__aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualYDiffType(const int64_t groupNum)
+__aicore__ inline void GroupNormSwishHW1<T1, T2>::ComputeEqualYDiffType(const int64_t groupNum)
 {
     int64_t groupIdGlobal = (this->blockIdx * this->tiling->groupPerCore) % this->tiling->numGroups;
     int64_t movingNum = this->GetMin(this->tiling->numGroups - groupIdGlobal, loopENum);
@@ -572,4 +750,4 @@ __aicore__ inline void GroupNormSwishHW1B16<T1, T2>::ComputeEqualYDiffType(const
 }
 
 } // namespace GroupNormSwish
-#endif // GROUP_NORM_SWISH_HW1_B16_H
+#endif // GROUP_NORM_SWISH_HW1_H
