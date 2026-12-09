@@ -294,10 +294,9 @@ ge::graphStatus ConfidenceHeadFusedTiling::DoOpTiling()
                             DOUBLE_BUFFER * BASE_K * BASE_N * INPUT_ELEMENT_SIZE > platformInfo_.l0bSize ||
                             DOUBLE_BUFFER * CUBE_ALIGN * BASE_N * FLOAT_SIZE > platformInfo_.l0cSize,
                         OP_LOGE(context_->GetNodeName(),
-                                "The full-load GEMV tile exceeds on-chip memory capacity, need must be less than "
-                                "available: L1 need [%lu] bytes, available [%lu] bytes; L0A need [%lu] bytes, "
-                                "available [%lu] bytes; L0B need [%lu] bytes, available [%lu] bytes; L0C need "
-                                "[%lu] bytes, available [%lu] bytes.",
+                                "The full-load GEMV tile exceeds on-chip memory capacity: L1 need [%lu] bytes > "
+                                "available [%lu] bytes, L0A need [%lu] bytes > available [%lu] bytes, L0B need [%lu] "
+                                "bytes > available [%lu] bytes, L0C need [%lu] bytes > available [%lu] bytes.",
                                 weightBytes + featureBytes + biasBytes, platformInfo_.l1Size,
                                 DOUBLE_BUFFER * CUBE_ALIGN * BASE_K * INPUT_ELEMENT_SIZE, platformInfo_.l0aSize,
                                 DOUBLE_BUFFER * BASE_K * BASE_N * INPUT_ELEMENT_SIZE, platformInfo_.l0bSize,
