@@ -63,7 +63,8 @@ static bool CheckScaleParam(const aclScalar* scaleOptional, const char* name)
     }
     const auto scaleType = scaleOptional->GetDataType();
     if (scaleType != DataType::DT_FLOAT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s only supports float32.", name);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s only supports float32, got %s.", name,
+                op::ToString(scaleType).GetString());
         return false;
     }
     return true;
@@ -73,11 +74,13 @@ static aclnnStatus CheckDtype(const GemmSyrkParams& params)
 {
     auto aType = params.a->GetDataType();
     if (aType != DataType::DT_FLOAT16 && aType != DataType::DT_BF16 && aType != DataType::DT_FLOAT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a only supports float16, bfloat16 or float32 (HF32 cube mode).");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a only supports float16, bfloat16 or float32 (HF32 cube mode), got %s.",
+                op::ToString(aType).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (params.cRef->GetDataType() != aType) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a and c must have the same dtype.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "a and c must have the same dtype, got a %s, c %s.",
+                op::ToString(aType).GetString(), op::ToString(params.cRef->GetDataType()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (!CheckScaleParam(params.alphaOptional, "alphaOptional") ||
@@ -162,7 +165,8 @@ static aclnnStatus CheckShape(const GemmSyrkParams& params)
     // cases; the batch-axis must match (no in-place broadcast).
     for (int64_t i = 0; i + MIN_DIM_NUM < aDimNum; ++i) {
         if (aShape.GetDim(i) != cShape.GetDim(i)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the batch-axis of a and c must be the same.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the batch-axis of a and c must be the same, got a[%ld]=%ld, c[%ld]=%ld.",
+                    i, aShape.GetDim(i), i, cShape.GetDim(i));
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
@@ -175,7 +179,7 @@ static aclnnStatus CheckShape(const GemmSyrkParams& params)
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (m < 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the m-axis of a must not be a negative number.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the m-axis of a must be non-negative, got %ld.", m);
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -234,7 +238,10 @@ static aclnnStatus CheckParams(const GemmSyrkParams& params)
     CHECK_RET(CheckFillMode(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckCubeMathType(params) == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
     if (!IsNpuArch3510Series()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "GemmSyrk only supports Ascend 950 / 350 (DAV_3510).");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "GemmSyrk only supports Ascend 950 / 350 (DAV_3510), current socVersion %d, npuArch %u.",
+                static_cast<int32_t>(op::GetCurrentPlatformInfo().GetSocVersion()),
+                static_cast<uint32_t>(op::GetCurrentPlatformInfo().GetCurNpuArch()));
         return ACLNN_ERR_PARAM_INVALID;
     }
     return ACLNN_SUCCESS;
@@ -361,8 +368,9 @@ aclnnStatus aclnnGemmSyrkGetWorkspaceSize(const aclTensor* a, aclTensor* cRef, c
 aclnnStatus aclnnGemmSyrk(void* workspace, uint64_t workspaceSize, aclOpExecutor* executor, aclrtStream stream)
 {
     L2_DFX_PHASE_2(aclnnGemmSyrk);
-    CHECK_COND(CommonOpExecutorRun(workspace, workspaceSize, executor, stream) == ACLNN_SUCCESS, ACLNN_ERR_INNER,
-               "This is an error in GemmSyrk launch aicore.");
+    const auto runRet = CommonOpExecutorRun(workspace, workspaceSize, executor, stream);
+    CHECK_COND(runRet == ACLNN_SUCCESS, ACLNN_ERR_INNER,
+               "GemmSyrk launch aicore failed, CommonOpExecutorRun returned %d.", static_cast<int32_t>(runRet));
     return ACLNN_SUCCESS;
 }
 

@@ -36,7 +36,11 @@ aclTensor* GemmSyrk(const aclTensor* a, aclTensor* cRef, float alpha, float beta
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(GemmSyrk, OP_INPUT(a, cRef), OP_OUTPUT(cRef),
                                            OP_ATTR(alpha, beta, transposeX, fillMode, opImplMode));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "ADD_TO_LAUNCHER_LIST_AICORE failed for GemmSyrk, ret=%d, alpha=%f, beta=%f, transposeX=%d, "
+                "fillMode=%s, opImplMode=%ld.",
+                static_cast<int32_t>(ret), alpha, beta, static_cast<int32_t>(transposeX),
+                fillMode == nullptr ? "nullptr" : fillMode, opImplMode);
         return nullptr;
     }
     return cRef;
