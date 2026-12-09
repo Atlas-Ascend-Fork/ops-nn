@@ -31,6 +31,11 @@ constexpr uint32_t STRIDE_8 = 8;
 constexpr uint32_t PER_4NUM_ONEMAX = 4;
 constexpr uint32_t BROADCAST_DIM2 = 2;
 constexpr uint32_t BROADCAST_AXIS1 = 1;
+constexpr float GRAD_SQUARE_OVERFLOW_BOUND = 0x1p64f;
+constexpr float SECOND_MOMENT_SCALE_DOWN = 0x1p-64f;
+constexpr float SCALED_SECOND_MOMENT_MAX = 0x1.fffffep-1f;
+
+enum class SecondMomentMode { NORMAL, SCALED, SKIP_GRADIENT };
 
 template <typename T>
 __aicore__ inline void DataCopyIn(const AscendC::LocalTensor<T>& dst, const AscendC::GlobalTensor<T>& src,
@@ -94,7 +99,7 @@ __aicore__ inline float PowS(const AscendC::LocalTensor<float>& dst, float srcSc
 //   v_out  = v * beta2 + grad'^2 * (1 - beta2)
 //   var_out= (var + (m_out * stepSize) / (sqrt(v_out) + eps*correction2)) * wdFactor
 //   wdFactor = (weight_decay>0) ? (1 - lr*weight_decay) : 1.0f（乘 1.0 为 no-op，等价于原分支跳过）
-template <typename T>
+template <typename T, SecondMomentMode momentMode = SecondMomentMode::NORMAL>
 __simd_vf__ inline void AdamWQuantUpdateVF(__ubuf__ T* dqStateMAddr, __ubuf__ T* dqStateVAddr, __ubuf__ T* varAddr,
                                            __ubuf__ T* gradAddr, float gnormScale, float beta1, float oneMinusBeta1,
                                            float beta2, float oneMinusBeta2, float epsCorr, float stepSize,
@@ -122,11 +127,38 @@ __simd_vf__ inline void AdamWQuantUpdateVF(__ubuf__ T* dqStateMAddr, __ubuf__ T*
         Add(regM, regM, regTmp, mask);
         // v = v*beta2 + grad^2*(1-beta2)
         Muls(regV, regV, beta2, mask);
-        Mul(regGrad, regGrad, regGrad, mask); // grad^2
-        Muls(regTmp, regGrad, oneMinusBeta2, mask);
-        Add(regV, regV, regTmp, mask);
+        if constexpr (momentMode == SecondMomentMode::SCALED) {
+            RegTensor<T> magnitude, normalRoot, scaledGrad;
+            MaskReg squareFits;
+            Abs(magnitude, regGrad, mask);
+            CompareScalar<T, AscendC::CMPMODE::LT>(squareFits, magnitude, GRAD_SQUARE_OVERFLOW_BOUND, mask);
+
+            // Use the original denominator on lanes whose square fits, including tiny gradients in a mixed block.
+            Mul(normalRoot, regGrad, regGrad, squareFits);
+            Muls(normalRoot, normalRoot, oneMinusBeta2, squareFits);
+            Add(normalRoot, regV, normalRoot, squareFits);
+            Sqrt(normalRoot, normalRoot, squareFits);
+
+            // Store v / 2^128 for the entire block so its normalization uses a common scale.
+            Muls(scaledGrad, regGrad, SECOND_MOMENT_SCALE_DOWN, mask);
+            Mul(scaledGrad, scaledGrad, scaledGrad, mask);
+            Muls(scaledGrad, scaledGrad, oneMinusBeta2, mask);
+            Muls(regV, regV, SECOND_MOMENT_SCALE_DOWN, mask);
+            Muls(regV, regV, SECOND_MOMENT_SCALE_DOWN, mask);
+            Add(regV, regV, scaledGrad, mask);
+
+            Sqrt(regTmp, regV, mask);
+            Muls(regTmp, regTmp, GRAD_SQUARE_OVERFLOW_BOUND, mask);
+            Select<T>(regTmp, normalRoot, regTmp, squareFits);
+        } else {
+            if constexpr (momentMode == SecondMomentMode::NORMAL) {
+                Mul(regGrad, regGrad, regGrad, mask); // grad^2
+                Muls(regTmp, regGrad, oneMinusBeta2, mask);
+                Add(regV, regV, regTmp, mask);
+            }
+            Sqrt(regTmp, regV, mask);
+        }
         // denom = sqrt(v) + eps*correction2
-        Sqrt(regTmp, regV, mask);
         Adds(regTmp, regTmp, epsCorr, mask);
         // var = var + (m*stepSize)/denom（regGrad 复用为 m*stepSize，对齐原 tmpVar1 别名 grad 缓存）
         Muls(regGrad, regM, stepSize, mask);
