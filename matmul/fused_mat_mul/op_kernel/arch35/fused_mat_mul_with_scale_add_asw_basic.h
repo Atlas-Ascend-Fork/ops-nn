@@ -19,22 +19,22 @@
 #include "blaze/gemm/block/block_mmad.h"
 #include "blaze/epilogue/block/block_epilogue_fmm_with_scale_add.h"
 #include "blaze/gemm/block/block_scheduler_matmul_basic.h"
+#include "blaze/gemm/utils/common_utils.h"
 #include "fused_mat_mul_tiling_data.h"
 
 namespace FusedMatMulAdvanced {
 
-template <typename ElementType, uint64_t L0C2OUT_MODEL = Blaze::Gemm::ND_ALIG_1V2_FIXPIPE>
+template <typename ElementType>
 __aicore__ inline void FusedMatMulWithScaleAddAswBasicKernel(GM_ADDR x1Gm, GM_ADDR x2Gm, GM_ADDR x3Gm, GM_ADDR yGm,
                                                              GM_ADDR workspaceGm,
                                                              const FusedMatMulTilingData& tilingData)
 {
     using AccType = float;
-    static constexpr bool splitM = L0C2OUT_MODEL == Blaze::Gemm::ND_ALIG_1V2_FIXPIPE;
     // x3/output reuse the UB space after the FP32 accumulator, so accumulator UB ping-pong stays disabled.
     static constexpr uint8_t singleUbBuffer = 1U;
     using Layout = asc::te::nd_ext_layout_ptn;
     using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
-    using DispatchPolicy = Blaze::Gemm::MatmulMultiBlockFixpipeOpti<L0C2OUT_MODEL, 0,
+    using DispatchPolicy = Blaze::Gemm::MatmulMultiBlockFixpipeOpti<Blaze::Gemm::ND_ALIG_1V2_FIXPIPE, 0,
                                                                     Blaze::Gemm::KernelMmadFmmWithScaleAdd>;
     using BlockScheduler = Blaze::Gemm::Block::BlockSchedulerMatmulBasic<ProblemShape, Blaze::Gemm::NONE_FULL_LOAD_MODE,
                                                                          false, true>;
@@ -47,6 +47,7 @@ __aicore__ inline void FusedMatMulWithScaleAddAswBasicKernel(GM_ADDR x1Gm, GM_AD
     const auto& matmulTiling = tilingData.matMulTilingData;
     const auto& matmulBaseTiling = matmulTiling.matMulTilingData;
 
+    constexpr bool splitM = Blaze::Gemm::MIX_CV_RATIO == 2U;
     KernelParams params = {
         {matmulBaseTiling.m, matmulBaseTiling.n, matmulBaseTiling.k, matmulTiling.batchDimAll},
         {x1Gm, x2Gm, nullptr, nullptr, nullptr, workspaceGm, matmulBaseTiling.k, matmulBaseTiling.mL1,

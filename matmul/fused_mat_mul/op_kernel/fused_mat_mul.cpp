@@ -412,7 +412,7 @@ __aicore__ inline void FusedMatMulTensorMm(const FusedMatMulKernelArgs& args)
         static_assert(FULL_LOAD == MAT_MUL_NO_FULL_LOAD && (L0C2OUT_MODEL == MAT_MUL_1V1_ND_ALIG_FIXPIPE ||
                                                             L0C2OUT_MODEL == MAT_MUL_1V2_ND_ALIG_FIXPIPE),
                       "Sigmoid only supports the Blaze Tensor Fixpipe template");
-        FusedMatMulAdvanced::FusedMatMulSigmoidAswBasicKernel<DTYPE_X1, DTYPE_BIAS, aTran, bTran, L0C2OUT_MODEL>(
+        FusedMatMulAdvanced::FusedMatMulSigmoidAswBasicKernel<DTYPE_X1, DTYPE_BIAS, aTran, bTran>(
             args.x1GM, args.x2GM, args.biasGM, args.yGM, args.workspaceGM, tilingData);
     } else if constexpr (OPTYPE == F_OPTYPE_ADD || OPTYPE == F_OPTYPE_MUL) {
         FusedMatMulAdvanced::FusedMatMulAddMulKernel<DTYPE_X1, DTYPE_X2, DTYPE_Y, DTYPE_BIAS, aTran, bTran, OPTYPE,
@@ -461,8 +461,8 @@ __aicore__ inline void FusedMatMulTensorBmm(const FusedMatMulKernelArgs& args)
                                                             L0C2OUT_MODEL == MAT_MUL_1V2_ND_ALIG_FIXPIPE),
                       "Tensor scale_add requires non-full-load Fixpipe output");
         GET_TILING_DATA_WITH_STRUCT(FusedMatMulTilingData, tilingData, args.tilingGM);
-        FusedMatMulAdvanced::FusedMatMulWithScaleAddAswBasicKernel<DTYPE_X1, L0C2OUT_MODEL>(
-            args.x1GM, args.x2GM, args.x3GM, args.yGM, args.workspaceGM, tilingData);
+        FusedMatMulAdvanced::FusedMatMulWithScaleAddAswBasicKernel<DTYPE_X1>(args.x1GM, args.x2GM, args.x3GM, args.yGM,
+                                                                             args.workspaceGM, tilingData);
     } else if constexpr (OPTYPE == F_OPTYPE_RELU || OPTYPE == F_OPTYPE_NONE) {
         static_assert(
             FULL_LOAD == MAT_MUL_NO_FULL_LOAD || FULL_LOAD == MAT_MUL_A_FULL_LOAD || FULL_LOAD == MAT_MUL_B_FULL_LOAD,
