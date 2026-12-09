@@ -25,7 +25,6 @@ namespace ge {
 
 * @par Inputs:
 * @li x1: A Tensor. Must be one of int32, float16, float32. Broadcasting with x2 is supported.
-A2上支持8个，实际内部只支持3个
 * @li x2: A Tensor. Must be one of int32, float16, float32. Broadcasting with x1 is supported.
 * @li target: A Tensor of labels (+1 / -1). It broadcasts with the x1/x2 shape after axis-1 reduction. \n
 
