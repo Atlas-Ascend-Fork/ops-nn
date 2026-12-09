@@ -14,199 +14,67 @@
  */
 #pragma once
 
-#if ASC_DEVKIT_MAJOR >= 9
-#include "kernel_basic_intf.h"
-#else
-#include "kernel_operator.h"
-#endif
-#include "dual_level_quant_batch_matmul_block.h"
-#include "dual_level_quant_batch_matmul_cube_compute.h"
-#include "dual_level_quant_batch_matmul_cube_compute_tools.h"
-#include "dual_level_quant_batch_matmul_vec_compute.h"
+#include "../dual_level_quant_batch_matmul_tiling_data.h"
+#include "tool_arch35.h"
 
-using AscendC::CrossCoreSetFlag;
-using AscendC::CrossCoreWaitFlag;
-using AscendC::LocalTensor;
-using AscendC::TPosition;
+#include "blaze/gemm/kernel/kernel_universal.h"
+#include "blaze/gemm/block/block_mmad.h"
+#include "blaze/gemm/block/block_scheduler_qbmm.h"
+#include "blaze/epilogue/block/block_epilogue_dual_level_scale.h"
 
 namespace DualLevelQuantBatchMatmul::Arch35 {
 
 LOCAL_TEMPLATE_CLASS_PARAMS
 class DualLevelQuantMatmulBasicBlock {
 public:
-    __aicore__ inline DualLevelQuantMatmulBasicBlock() = default;
+    using ProblemShape = asc::te::shape<int64_t, int64_t, int64_t, int64_t>;
+    using LayoutA = asc::te::nd_ext_layout_ptn;
+    using LayoutB = asc::te::zn_layout_ptn;
+    using LayoutC = asc::te::nd_ext_layout_ptn;
+    using Policy = Blaze::Gemm::GroupedMatmulWithScaleMx<0, false, Blaze::Gemm::KernelQbmmWithDualLevelScaleMx, true>;
+    using Mmad = Blaze::Gemm::Block::BlockMmad<Policy, x1Type, LayoutA, x2Type, LayoutB, yType, LayoutC, float,
+                                               LayoutC>;
+    using Epilogue = Blaze::Epilogue::Block::BlockEpilogueDualLevelScale<yType>;
+    using Scheduler = Blaze::Gemm::Block::BlockSchedulerQuantBatchMatmulV3<ProblemShape, 0, LayoutA, LayoutB, x1Type>;
+    using Kernel = Blaze::Gemm::Kernel::GemmUniversal<ProblemShape, Mmad, Epilogue, Scheduler>;
+    using Params = typename Kernel::Params;
 
     __aicore__ inline void Init(__gm__ x1Type* x1, __gm__ x2Type* x2, __gm__ x1Level0ScaleType* x1Level0Scale,
                                 __gm__ x1Level1ScaleType* x1Level1Scale, __gm__ x2Level0ScaleType* x2Level0Scale,
                                 __gm__ x2Level1ScaleType* x2Level1Scale, __gm__ biasType* bias, __gm__ yType* y,
-                                const DualLevelQuantBatchMatmulBasicTilingData* tilingData);
+                                const DualLevelQuantBatchMatmulBasicTilingData* tilingData)
+    {
+        const auto& tiling = *tilingData;
+        const auto biasAddr = hasBias && tiling.hasBias ? reinterpret_cast<GM_ADDR>(bias) : nullptr;
+        params_.problemShape = ProblemShape{tiling.mSize, tiling.nSize, tiling.kSize, 1L};
+        params_.mmadParams.aGmAddr = reinterpret_cast<GM_ADDR>(x1);
+        params_.mmadParams.bGmAddr = reinterpret_cast<GM_ADDR>(x2);
+        params_.mmadParams.scaleAGmAddr = reinterpret_cast<GM_ADDR>(x1Level1Scale);
+        params_.mmadParams.scaleBGmAddr = reinterpret_cast<GM_ADDR>(x2Level1Scale);
+        params_.mmadParams.cGmAddr = reinterpret_cast<GM_ADDR>(y);
+        params_.mmadParams.biasGmAddr = biasAddr;
+        params_.schParams = {tiling.mL1Size,           tiling.nL1Size,           tiling.mTailTile, tiling.nTailTile,
+                             tiling.mBaseTailSplitCnt, tiling.nBaseTailSplitCnt, tiling.mTailMain, tiling.nTailMain};
+        params_.epilogueParams = {
+            reinterpret_cast<__gm__ float*>(x1Level0Scale),
+            reinterpret_cast<__gm__ float*>(x2Level0Scale),
+            reinterpret_cast<__gm__ float*>(biasAddr),
+            y,
+            tiling.nSize,
+            tiling.mL1Size,
+            tiling.nL1Size,
+            static_cast<int64_t>(Blaze::Gemm::CeilDiv(static_cast<uint64_t>(tiling.kSize),
+                                                      static_cast<uint64_t>(tiling.level0GroupSize)))};
+    }
 
-    __aicore__ inline void SetAivToAic();
+    __aicore__ inline void Process()
+    {
+        Kernel kernel;
+        kernel(params_);
+    }
 
-    __aicore__ inline void WaitAivToAic();
-
-    __aicore__ inline void ComputeBasicBlock(DualLevelQbmmBasicBlockOffsetParams& offsetParams,
-                                             L0CopyAndCalcParams& l0Params);
-
-    __aicore__ inline void ComputeAicBasicBlock(DualLevelQbmmBasicBlockOffsetParams& offsetParams,
-                                                L0CopyAndCalcParams& l0Params, FixL0CToDstParams& fixpParams,
-                                                uint64_t kGmOffset);
-
-    __aicore__ inline void ComputeAivBasicBlock(DualLevelQbmmBasicBlockOffsetParams& offsetParams,
-                                                L0CopyAndCalcParams& l0Params, uint64_t kGmOffset);
-
-    __aicore__ inline void End();
-
-protected:
-    static constexpr uint64_t AIV_SYNC_FLAG_DIST = 16;
-    static constexpr uint64_t AIV_TO_AIC_ID = 2;
-    static constexpr uint64_t AIC_TO_AIV_ID = 3;
-
-    static constexpr uint64_t INT4_ONE_BLK_SIZE = 64;
-    static constexpr uint64_t CV_LOOP_NUM = 2;
-    static constexpr uint64_t C_TMP_FP32_UB_OFFSET = 64 * 128;
-    LocalTensor<float> cTmpFp32Ub_{TPosition::VECIN, 0, 248 * 1024};
-
-    DualLevelQuantBatchMatmulVectorCompute<x1Level0ScaleType, x2Level0ScaleType, biasType, yType, hasBias> vecCompute_;
-    DualLevelQuantBatchMatmulCubeCompute<x1Type, x2Type, x1Level1ScaleType, x2Level1ScaleType, float, true>
-        cubeCompute_;
-
-    uint64_t cvLoopIdx_ = 0;
+private:
+    Params params_{};
 };
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::Init(
-    __gm__ x1Type* x1, __gm__ x2Type* x2, __gm__ x1Level0ScaleType* x1Level0Scale,
-    __gm__ x1Level1ScaleType* x1Level1Scale, __gm__ x2Level0ScaleType* x2Level0Scale,
-    __gm__ x2Level1ScaleType* x2Level1Scale, __gm__ biasType* bias, __gm__ yType* y,
-    const DualLevelQuantBatchMatmulBasicTilingData* tilingData)
-{
-    if ASCEND_IS_AIC {
-        cubeCompute_.Init(x1, x2, x1Level1Scale, x2Level1Scale);
-    } else {
-        vecCompute_.Init(x1Level0Scale, x2Level0Scale, bias, y);
-    }
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::ComputeBasicBlock(
-    DualLevelQbmmBasicBlockOffsetParams& offsetParams, L0CopyAndCalcParams& l0Params)
-{
-    FixL0CToDstParams fixpParams;
-    fixpParams.mL0Size = l0Params.mL0Size;
-    fixpParams.nL0Size = l0Params.nL0Size;
-    fixpParams.outNSize = fixpParams.nL0Size;
-
-    // 2 ：m分到两个AIV核上
-    offsetParams.mUbSize = Ops::Base::CeilDiv<uint64_t>(l0Params.mIterSize, 2);
-
-    for (uint64_t kGmOffset = 0; kGmOffset < offsetParams.kSize; kGmOffset += offsetParams.l0BaseK) {
-        offsetParams.kGmOffset = kGmOffset;
-
-        uint64_t kGmRealSize = kGmOffset + offsetParams.l0BaseK > offsetParams.kSize ? offsetParams.kSize - kGmOffset :
-                                                                                       offsetParams.l0BaseK;
-        l0Params.kL1Size = kGmRealSize;
-        l0Params.kL0Size = kGmRealSize;
-
-        if ASCEND_IS_AIC {
-            ComputeAicBasicBlock(offsetParams, l0Params, fixpParams, kGmOffset);
-        } else {
-            ComputeAivBasicBlock(offsetParams, l0Params, kGmOffset);
-        }
-    }
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::ComputeAicBasicBlock(
-    DualLevelQbmmBasicBlockOffsetParams& offsetParams, L0CopyAndCalcParams& l0Params, FixL0CToDstParams& fixpParams,
-    uint64_t kGmOffset)
-{
-    cubeCompute_.WaitMte1ToMte2(offsetParams);
-    cubeCompute_.CopyGmToL1(offsetParams, l0Params);
-    for (uint64_t nL1Offset = 0; nL1Offset < l0Params.nL1Size; nL1Offset += l0Params.nIterSize) {
-        for (uint64_t mL1Offset = 0; mL1Offset < l0Params.mL1Size; mL1Offset += l0Params.mIterSize) {
-            CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID);
-            CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID + AIV_SYNC_FLAG_DIST);
-
-            cubeCompute_.LaunchMatmul(mL1Offset, nL1Offset, 0, kGmOffset % offsetParams.level1ScaleKL1Size,
-                                      cTmpFp32Ub_[cvLoopIdx_ % CV_LOOP_NUM * C_TMP_FP32_UB_OFFSET], l0Params,
-                                      fixpParams);
-
-            CrossCoreSetFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIC_TO_AIV_ID);
-            CrossCoreSetFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIC_TO_AIV_ID + AIV_SYNC_FLAG_DIST);
-            cvLoopIdx_++;
-        }
-    }
-    cubeCompute_.SetMte1ToMte2(offsetParams);
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::ComputeAivBasicBlock(
-    DualLevelQbmmBasicBlockOffsetParams& offsetParams, L0CopyAndCalcParams& l0Params, uint64_t kGmOffset)
-{
-    if (kGmOffset % offsetParams.x1Level0ScaleKUbSize == 0) {
-        vecCompute_.WaitVToMte2ForX1();
-        vecCompute_.CopyX1Level0ScaleToUb(offsetParams, l0Params);
-    }
-    vecCompute_.WaitVToMte2ForX2();
-    vecCompute_.CopyX2Level0ScaleAndBiasToUb(offsetParams, l0Params);
-    vecCompute_.SetAndWaitMte2ToV();
-    for (uint64_t nL1Offset = 0; nL1Offset < l0Params.nL1Size; nL1Offset += l0Params.nIterSize) {
-        uint64_t cFp32BufId = nL1Offset / l0Params.nIterSize;
-        if (kGmOffset == 0) {
-            vecCompute_.WaitMte3ToV(cFp32BufId);
-            vecCompute_.InitUb(cFp32BufId, nL1Offset);
-        }
-        for (uint64_t mL1Offset = 0; mL1Offset < l0Params.mL1Size; mL1Offset += l0Params.mIterSize) {
-            CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_V>(AIC_TO_AIV_ID);
-            vecCompute_.AntiQuantCompute(cFp32BufId, cvLoopIdx_, mL1Offset, nL1Offset, cTmpFp32Ub_, offsetParams,
-                                         l0Params);
-            CrossCoreSetFlag<SyncMode::SYNC_MODE4, PIPE_V>(AIV_TO_AIC_ID);
-            cvLoopIdx_++;
-            if (kGmOffset + offsetParams.l0BaseK >= offsetParams.kSize) {
-                vecCompute_.CopyUbToGm(cFp32BufId, mL1Offset, nL1Offset, offsetParams, l0Params);
-            }
-        }
-        if (kGmOffset + offsetParams.l0BaseK >= offsetParams.kSize) {
-            vecCompute_.SetMte3ToV(cFp32BufId);
-        }
-    }
-
-    if ((kGmOffset + offsetParams.l0BaseK) % offsetParams.x1Level0ScaleKUbSize == 0 ||
-        kGmOffset + offsetParams.l0BaseK >= offsetParams.kSize) {
-        vecCompute_.SetVToMte2ForX1();
-    }
-    vecCompute_.SetVToMTE2ForX2();
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::SetAivToAic()
-{
-    if ASCEND_IS_AIV {
-        CrossCoreSetFlag<SyncMode::SYNC_MODE4, PIPE_V>(AIV_TO_AIC_ID);
-        CrossCoreSetFlag<SyncMode::SYNC_MODE4, PIPE_V>(AIV_TO_AIC_ID);
-    }
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::WaitAivToAic()
-{
-    if ASCEND_IS_AIC {
-        CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID);
-        CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID + AIV_SYNC_FLAG_DIST);
-        CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID);
-        CrossCoreWaitFlag<SyncMode::SYNC_MODE4, PIPE_FIX>(AIV_TO_AIC_ID + AIV_SYNC_FLAG_DIST);
-    }
-}
-
-LOCAL_TEMPLATE_CLASS_PARAMS
-__aicore__ inline void DualLevelQuantMatmulBasicBlock<LOCAL_TEMPLATE_FUNC_PARAMS>::End()
-{
-    if ASCEND_IS_AIC {
-        cubeCompute_.EndSync();
-    } else {
-        vecCompute_.WaitVectorFlag();
-    }
-}
 
 } // namespace DualLevelQuantBatchMatmul::Arch35

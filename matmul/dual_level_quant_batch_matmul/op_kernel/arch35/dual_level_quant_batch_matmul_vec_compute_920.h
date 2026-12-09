@@ -23,6 +23,7 @@
 #include "dual_level_quant_batch_matmul_vf.h"
 #include "op_kernel/math_util.h"
 #include "tool_arch35.h"
+#include "dual_level_quant_batch_matmul_vec_compute.h"
 
 using AscendC::GetSubBlockIdx;
 using AscendC::HardEvent;

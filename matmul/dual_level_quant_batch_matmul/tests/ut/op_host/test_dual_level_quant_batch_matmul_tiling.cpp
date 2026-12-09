@@ -36,6 +36,7 @@
 
 #include "../../../op_host/op_tiling/dual_level_quant_batch_matmul_adaptive_sliding_window_tiling.h"
 #include "../../../op_kernel/dual_level_quant_batch_matmul_tiling_data.h"
+#include "../../../op_kernel/dual_level_quant_batch_matmul_tiling_key.h"
 
 using namespace std;
 using namespace ge;
@@ -62,6 +63,20 @@ static void GetPlatFormInfosDavAware(const string& compileInfo, map<string, stri
 static constexpr uint64_t M = 2048;
 static constexpr uint64_t N = 2048;
 static constexpr uint64_t K = 512;
+
+TEST(DualLevelQuantBatchMatmulPlatformKey, PreserveOriginalPlatformKeys)
+{
+    for (bool hasBias : {false, true}) {
+        const uint64_t originalKey = hasBias ? 0x38D0001UL : 0x28D0001UL;
+        EXPECT_EQ(GET_TPL_TILING_KEY(DLQBMM_SOC_MIX_AIC_1_1, DLQBMM_DEFAULT, DLQBMM_TEMPLATE_CUBEBOUND,
+                                     DLQBMM_QUANT_TYPE_MX, DLQBMM_QUANT_TYPE_PER_GROUP, false, true, hasBias, true),
+                  originalKey);
+        const uint64_t original3510Key = hasBias ? 0x38D0000UL : 0x28D0000UL;
+        EXPECT_EQ(GET_TPL_TILING_KEY(DLQBMM_SOC_MIX_AIC_1_2, DLQBMM_DEFAULT, DLQBMM_TEMPLATE_CUBEBOUND,
+                                     DLQBMM_QUANT_TYPE_MX, DLQBMM_QUANT_TYPE_PER_GROUP, false, true, hasBias, true),
+                  original3510Key);
+    }
+}
 
 class DualLevelQuantBatchMatmulTilingTestParam {
 public:
@@ -524,7 +539,10 @@ void DualLevelQuantBatchMatmulTilingTestParam::InvokeTilingFunc(DualLevelQuantBa
         if (tilingStub) {
             return;
         }
-        EXPECT_EQ(tilingContext->GetTilingKey(), hasBias ? 0x38D0000 : 0x28D0000);
+        // Preserve the original template encoding; only the platform bit differs.
+        const uint64_t platformBits = compileInfo.npuArch == Ops::Base::DAV_9201 ? 0x1UL : 0x0UL;
+        EXPECT_EQ(tilingContext->GetTilingKey(), (hasBias ? 0x38D0000UL : 0x28D0000UL) | platformBits);
+        EXPECT_EQ(tilingContext->GetWorkspaceSizes(1)[0], 0UL);
         EXPECT_EQ(tilingContext->GetBlockDim(), blockDim);
 
         DualLevelQuantBatchMatmulBasicTilingData&
