@@ -306,6 +306,7 @@ bool MatMulToMatmulV3FusionPass::MeetRequirements(const std::unique_ptr<MatchRes
                   "but %s.",
                   GetInputDtypeDesc(matchedNode).c_str()),
         return false);
+        return false);
 
     return true;
 }
