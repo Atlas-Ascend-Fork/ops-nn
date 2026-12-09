@@ -432,7 +432,7 @@ void CrossEntropyLossRegbaseTiling::ComputeUbTiling(int64_t reserveUb, int64_t i
         result = (BaseTiling_.kTimes - 1) ^ (BaseTiling_.kTimes);
         BaseTiling_.cacheStart = countOnes(static_cast<uint64_t>(result));
         cacheUb = (BaseTiling_.cacheStart + 1) * DTYPE_LEN_INT64 * DTYPE_LEN_FP32;
-        OP_LOGI(context_, "cOnceNum %ld, tailUb %ld, cacheStart %ld, cacheUb %ld", BaseTiling_.cOnceNum, tailUb,
+        OP_LOGD(context_, "cOnceNum %ld, tailUb %ld, cacheStart %ld, cacheUb %ld", BaseTiling_.cOnceNum, tailUb,
                 BaseTiling_.cacheStart, cacheUb);
     }
     BaseTiling_.cOnceNumTail = CalculateTail(BaseTiling_.C, BaseTiling_.cOnceNum, BaseTiling_.cLoopTimes);
@@ -526,11 +526,12 @@ ge::graphStatus CrossEntropyLossRegbaseTiling::Init()
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     coreNum = ascendcPlatform.GetCoreNumAiv();
     blockSize = Ops::Base::GetUbBlockSize(context_);
-    OP_CHECK_IF((blockSize <= 0), OP_LOGE(context_, "block size is invalid."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context_, "coreNum must greater than zero, but is %ld", coreNum),
+    OP_CHECK_IF((blockSize <= 0), OP_LOGE(context_, "block size is invalid, blockSize is %ld, expected > 0", blockSize),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context_, "coreNum must be greater than zero, but is %ld", coreNum),
                 return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize must greater than zero, but is %lu", ubSize),
+    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize must be greater than zero, but is %lu", ubSize),
                 return ge::GRAPH_FAILED);
     OP_LOGI(context_, "coreNum is %ld, ubSize is %lu", coreNum, ubSize);
     if (tilingData_ == nullptr) {
@@ -564,7 +565,7 @@ ge::graphStatus CrossEntropyLossRegbaseTiling::DoTiling()
     int64_t workSpaceSize = reduction == static_cast<uint64_t>(0) ? 0 : extraWorkSpace;
     workspaces[0] = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo()).GetLibApiWorkSpaceSize() +
                     workSpaceSize;
-    OP_LOGI(context_, "End dotiling, workspaces is %ld", extraWorkSpace);
+    OP_LOGI(context_, "End dotiling, extra workspace size is %ld bytes", extraWorkSpace);
     return ge::GRAPH_SUCCESS;
 }
 

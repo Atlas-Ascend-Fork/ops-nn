@@ -152,9 +152,11 @@ ge::graphStatus L1LossGradTiling::CaluateReduceElts()
             }
             // 广播元素数 int64 连乘上溢守卫：溢出会使 mean 除数回绕为错误值
             if (broadcastElts > INT64_MAX / dim) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "grads, predict and label",
-                                                      ToString(broadcastOutShape).c_str(),
-                                                      "broadcast element count exceeds int64 range");
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context_->GetNodeName(), "grads, predict and label", ToString(broadcastOutShape).c_str(),
+                    "broadcast element count exceeds int64 range, the accumulated element count is " +
+                        std::to_string(broadcastElts) + " and the dim to multiply is " + std::to_string(dim) +
+                        ", the max is " + std::to_string(INT64_MAX));
                 return ge::GRAPH_FAILED;
             }
             broadcastElts = broadcastElts * dim;
