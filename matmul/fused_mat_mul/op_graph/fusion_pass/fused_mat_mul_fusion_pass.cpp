@@ -1018,6 +1018,18 @@ void SelectPostCubePassByWhiteList(std::vector<PostCubePassInfo>& matchLists)
     }
 }
 
+std::string JoinOpList(const std::vector<AscendString>& fusionOpList)
+{
+    std::string joined;
+    for (const auto& op : fusionOpList) {
+        if (!joined.empty()) {
+            joined += ",";
+        }
+        joined += op.GetString() != nullptr ? op.GetString() : "";
+    }
+    return joined;
+}
+
 // Map the recognized chain to the fused_op_type of FusedMatMul (aligned with canndev
 // GetFusedOpTypeFromFixpipePass, plus the swapped [AscendQuant, Relu] order).
 std::string GetFusedOpTypeFromChain(const std::vector<AscendString>& fusionOpList)
@@ -1199,10 +1211,10 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     }
     FUSION_PASS_CHECK(fusedOpType.empty(),
                       OPS_LOG_E(kPassName,
-                                "Fused op type of node %s resolved from fusion chain is empty, not supported by "
-                                "FusedMatMul, supported lists are [Relu], [AscendQuant], "
+                                "Fusion op list [%s] of node %s is not supported by FusedMatMul, the fusedOpType "
+                                "resolved from it is empty, supported lists are [Relu], [AscendQuant], "
                                 "[Relu, AscendQuant] and [AscendQuant, Relu].",
-                                NodeName(matmulNode).c_str()),
+                                JoinOpList(fusionOpList).c_str(), NodeName(matmulNode).c_str()),
                       return FAILED);
 
     const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
