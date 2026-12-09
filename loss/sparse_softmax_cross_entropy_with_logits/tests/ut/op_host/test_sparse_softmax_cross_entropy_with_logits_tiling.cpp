@@ -549,7 +549,7 @@ TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_error_features_dty
     tc.expectCode = "EZ0019";
     tc.expectParam = "features";
     tc.expectReason = "FLOAT, FLOAT16 or BF16";
-    tc.outerMessages = {"CheckInputParams is failed", "do tiling failed"};
+    tc.outerMessages = {"CheckInputParams failed", "do tiling failed"};
     RunNegativeTilingCase(tc);
 }
 
@@ -564,7 +564,7 @@ TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_error_labels_dtype
     tc.expectCode = "EZ0019";
     tc.expectParam = "labels";
     tc.expectReason = "INT32 or INT64";
-    tc.outerMessages = {"CheckInputParams is failed", "do tiling failed"};
+    tc.outerMessages = {"CheckInputParams failed", "do tiling failed"};
     RunNegativeTilingCase(tc);
 }
 
@@ -579,7 +579,7 @@ TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_error_dim_num_mism
     tc.expectCode = "EZ0013";
     tc.expectParam = "labels and features";
     tc.expectReason = "The shape dim of input labels must be one less than that of input features";
-    tc.outerMessages = {"CheckInputShapes is failed", "do tiling failed"};
+    tc.outerMessages = {"CheckInputShapes failed", "do tiling failed"};
     RunNegativeTilingCase(tc);
 }
 
@@ -595,7 +595,7 @@ TEST_F(SparseSoftmaxCrossEntropyWithLogitsTiling, test_tiling_error_dim_mismatch
     tc.expectCode = "EZ0010";
     tc.expectParam = "labels and features";
     tc.expectReason = "The shape of input labels must be the same as the shape consisting of the first";
-    tc.outerMessages = {"CheckInputShapes is failed", "do tiling failed"};
+    tc.outerMessages = {"CheckInputShapes failed", "do tiling failed"};
     RunNegativeTilingCase(tc);
 }
 
