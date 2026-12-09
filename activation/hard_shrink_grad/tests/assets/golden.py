@@ -54,8 +54,9 @@ def _torch_to_np(t, like):
 
 
 # Elements per CPU aten call: one below the vectorized-branch threshold of
-# every supported dtype (torch 2.14 CPU: float32 16, float16 32, bfloat16 32),
-# so each call takes the scalar branch.
+# every dispatched dtype (torch 2.14 CPU: float32 16, float16 32; bfloat16
+# inputs are upcast to f32 below, so the f32 threshold applies), so each
+# call takes the scalar branch.
 _CHUNK = 15
 
 
@@ -68,6 +69,16 @@ def _hardshrink_grad_torch(grad, self, lambd):
     aten schema wants a Scalar (f32 -> f64 -> f32 is an exact round
     trip, so the normalization cannot shift the threshold).
 
+    For bfloat16 inputs the evaluation stays in the kernel's f32 compute
+    domain: AscendC vector kernels do not support bf16 compare/select,
+    so the kernel casts bf16 to f32 and evaluates ``|x| <= lambd``
+    against the f32 ``lambd`` carried by tiling.  The tensors are
+    upcast to f32 so the aten f32 dispatch keeps ``lambd`` at its
+    original f32 value (the bf16 dispatch RNE-rounds ``lambd`` into the
+    bf16 domain and can flip the verdict at grid-point ``|x|``); the
+    result is cast back to bf16, which is lossless because both 0 and
+    the upcast bf16 values are exact bf16 grid points.
+
     On CPU the aten kernel dispatches to a vectorized branch above a
     per-dtype element threshold which zeroes NaN ``self`` entries
     instead of passing them through.  The CPU reference is evaluated in
@@ -79,21 +90,36 @@ def _hardshrink_grad_torch(grad, self, lambd):
 
     lambd = float(lambd)
     aten = torch.ops.aten.hardshrink_backward
+    bf16 = grad.dtype == torch.bfloat16
+    if bf16:
+        # AscendC has no bf16 vector compare/select: the kernel casts bf16
+        # inputs to f32 and compares against the f32 lambd from tiling, so
+        # upcast here to keep lambd at its original f32 value (the bf16
+        # aten dispatch RNE-rounds lambd into the bf16 domain).
+        grad = grad.to(torch.float32)
+        self = self.to(torch.float32)
     if not grad.is_cpu:
-        return aten(grad, self, lambd)
-    shape = torch.broadcast_shapes(grad.shape, self.shape)
-    numel = 1
-    for dim in shape:
-        numel *= dim
-    if numel <= _CHUNK or (lambd == lambd and not bool(torch.isnan(self).any())):
-        return aten(grad, self, lambd)
-    grad_flat = grad.expand(shape).reshape(-1)
-    self_flat = self.expand(shape).reshape(-1)
-    chunks = [
-        aten(grad_flat[i : i + _CHUNK], self_flat[i : i + _CHUNK], lambd)
-        for i in range(0, numel, _CHUNK)
-    ]
-    return torch.cat(chunks).reshape(shape)
+        result = aten(grad, self, lambd)
+    else:
+        shape = torch.broadcast_shapes(grad.shape, self.shape)
+        numel = 1
+        for dim in shape:
+            numel *= dim
+        if numel <= _CHUNK or (lambd == lambd and not bool(torch.isnan(self).any())):
+            result = aten(grad, self, lambd)
+        else:
+            grad_flat = grad.expand(shape).reshape(-1)
+            self_flat = self.expand(shape).reshape(-1)
+            chunks = [
+                aten(grad_flat[i : i + _CHUNK], self_flat[i : i + _CHUNK], lambd)
+                for i in range(0, numel, _CHUNK)
+            ]
+            result = torch.cat(chunks).reshape(shape)
+    if bf16:
+        # 0 and the upcast bf16 grad values are exact bf16 grid points, so
+        # the f32 -> bf16 cast back is lossless.
+        result = result.to(torch.bfloat16)
+    return result
 
 
 def hard_shrink_grad_golden(grad_out, self, lambd=0.5, **kwargs):
