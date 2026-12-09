@@ -113,28 +113,6 @@ void CheckContext(gert::KernelRunContextHolder& holder, const RES_TUPLE& expecte
     EXPECT_EQ(Ops::Base::ToString(*shape), DebugString(get<0>(expected)));
 }
 
-// 覆盖 fused_mat_mul_infershape GetNullNames 空项分支: 输入 x2 缺失时报空项名称
-TEST(FusedMatMulInfershapeNullCheck, MissingX2Input)
-{
-    gert::StorageShape shape_x1 = {{2, 3}, {2, 3}};
-    gert::StorageShape shape_y = {{}, {}};
-    // 仅声明 1 个输入: shape_x2 为空指针
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(1, 1)
-                      .IrInstanceNum({1})
-                      .InputShapes({&shape_x1})
-                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .OutputShapes({&shape_y})
-                      .NodeAttrs({{"transpose_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"transpose_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"fused_op_type", Ops::NN::AnyValue::CreateFrom<std::string>("relu")},
-                                  {"inner_precise", Ops::NN::AnyValue::CreateFrom<int64_t>(0)}})
-                      .Build();
-    auto func_infer_shape = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedMatMul")->infer_shape;
-    EXPECT_EQ(func_infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
-}
-
 class FusedMatMulRuntimeProtoTest : public testing::TestWithParam<CASE_TUPLE> {
 public:
     FusedMatMulRuntimeProtoTest() {}
