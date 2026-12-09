@@ -139,10 +139,6 @@ static bool CheckFormat(const aclTensor* self, const aclTensor* target, const ac
 static bool CheckShape(const aclTensor* gradOutput, const aclTensor* self, const aclTensor* target,
                        const aclTensor* weightOptional, const aclTensor* out)
 {
-    if (self->IsEmpty()) {
-        return true;
-    }
-
     OP_CHECK_SHAPE_NOT_EQUAL(out, self, return false);
     // gradOutput、target和weightOptional应能broadcast到self
     const op::Shape& selfShape = self->GetViewShape();
