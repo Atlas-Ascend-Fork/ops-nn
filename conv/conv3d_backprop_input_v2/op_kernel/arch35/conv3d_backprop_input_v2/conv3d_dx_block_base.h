@@ -134,7 +134,7 @@ protected:
     bool hasSecondOutput_ = false;
 #endif
 
-    const Conv3DBackpropInputArch35TilingData* tiling_;
+    __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tiling_;
 
     __aicore__ inline void InitBlockStride()
     {

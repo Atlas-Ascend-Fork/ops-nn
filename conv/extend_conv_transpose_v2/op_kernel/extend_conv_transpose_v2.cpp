@@ -37,11 +37,12 @@ __global__ __aicore__ void extend_conv_transpose_v2(GM_ADDR input_size, GM_ADDR 
                                                     GM_ADDR scale0, GM_ADDR scale1, GM_ADDR y0, GM_ADDR y1,
                                                     GM_ADDR workSpace, GM_ADDR tiling)
 {
-    GET_TILING_DATA(tilingData, tiling);
+    // 直接经GM指针按字段取值，避免GET_TILING_DATA入口全量拷贝带来的头开销
+    GET_TILING_DATA_PTR_WITH_STRUCT(Conv3DBackpropInputArch35TilingData, tilingData, tiling);
 
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
 
-    if (tilingData.initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
+    if (tilingData->initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
         Conv3dDxInitOutput<DTYPE_Y> opInitOutput0;
         opInitOutput0.Init(y0, tilingData);
         opInitOutput0.Process(y0);
@@ -52,7 +53,7 @@ __global__ __aicore__ void extend_conv_transpose_v2(GM_ADDR input_size, GM_ADDR 
         opInitOutput1.Destroy();
     }
 
-    if (tilingData.enableVecTrans) {
+    if (tilingData->enableVecTrans) {
         // VecTranspose
         DxVecTranspose::Conv3dDxVecTranspose<DTYPE_FILTER> opVecTranspose;
         opVecTranspose.Init(filter, workSpace, tilingData);

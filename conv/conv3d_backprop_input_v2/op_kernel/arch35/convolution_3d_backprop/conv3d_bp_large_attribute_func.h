@@ -102,8 +102,9 @@ static __aicore__ inline void ComputeForTilingHkWk(Intf* self, LocalTensor<typen
                 if (!ComputeForWkLoop<Intf>(self, kwDilation, woExpand, woStartIdx, curWkIdx)) {
                     continue;
                 }
+                const bool isLastKdLg = (curInnerKdIdx + 1 >= self->ctx.curDkIdx_ + self->ctx.tiling_->singleIterateDk);
                 ComputeForKIter<Intf, hasBias, false>(self, l0a, l0b, l0c, curInnerKdIdx, curDoutIdx, isFirstDHWk,
-                                                      l0PingPongFlag);
+                                                      l0PingPongFlag, isLastKdLg);
                 isFirstDHWk = false;
             }
             self->ctx.curHoIdx_ -= self->ctx.tiling_->dilationH; // 计算一行Hk后需更新curHoIdx，且需要跳过空洞部分

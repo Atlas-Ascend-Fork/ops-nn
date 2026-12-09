@@ -37,8 +37,9 @@ class Conv3dDxOswBlock : public Conv3dDxBase<filterType, filterFormat, dedyType,
 public:
     __aicore__ inline Conv3dDxOswBlock(){};
     __aicore__ inline void Init(GM_ADDR filter, GM_ADDR dedy, GM_ADDR y, GM_ADDR workSpace,
-                                const Conv3DBackpropInputArch35TilingData& tilingData, GM_ADDR bias = nullptr,
-                                GM_ADDR scale0 = nullptr, GM_ADDR y1 = nullptr, GM_ADDR scale1 = nullptr)
+                                __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData,
+                                GM_ADDR bias = nullptr, GM_ADDR scale0 = nullptr, GM_ADDR y1 = nullptr,
+                                GM_ADDR scale1 = nullptr)
     {
         InitTilingData(tilingData);
 
@@ -69,7 +70,7 @@ public:
         this->dedyGm_.SetGlobalBuffer((__gm__ dedyType*)dedy);
         this->yGm_.SetGlobalBuffer((__gm__ yType*)y);
 #ifdef DTYPE_Y1
-        if (tilingData.dualOutput != 0 && y1 != nullptr) {
+        if (tilingData->dualOutput != 0 && y1 != nullptr) {
             this->y1Gm_.SetGlobalBuffer((__gm__ y1Type*)y1);
             this->hasSecondOutput_ = true;
         }
@@ -273,9 +274,9 @@ protected:
         }
     }
 
-    __aicore__ inline void InitTilingData(const Conv3DBackpropInputArch35TilingData& tilingData)
+    __aicore__ inline void InitTilingData(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData)
     {
-        this->tiling_ = &(tilingData);
+        this->tiling_ = tilingData;
         this->dedx_.ctx.curEnableFullLoad_ = this->tiling_->enableFullLoad;
         const auto* tiling = this->tiling_;
         this->singleShapeM_ = tiling->singleCoreM;
@@ -297,7 +298,7 @@ protected:
             }
         }
         // 开启 split cout 同时 split Hk 或 split HkWk 时 Cout 置为 1
-        if (tiling->enableSplitK) {
+        if (unlikely(tiling->enableSplitK)) {
             if constexpr (b1Condition == TPL_GM_TO_L1) {
                 this->singleShapeK_ = static_cast<uint64_t>(tiling->kSegment) * tiling->hk * tiling->wk;
             } else if constexpr (b1Condition == TPL_GM_TO_L1_NO_HK) {
@@ -358,6 +359,82 @@ protected:
         this->fullLoadBiasFlag_ = false;
     }
 
+    __aicore__ inline void PrefetchNextRoundA1Head(uint64_t nextBasicIdx, uint64_t singleCoreM, uint32_t singleCoreCin)
+    {
+        // 跨块预取备用参数预计算: 计算下一轮基本块的GM地址/起始索引/块尺寸,
+        // 存入ctx的xblk*字段(不修改当前块使用的ctx字段)。
+        // K循环最后窗口的preload点(ComputeL1APreLoad)读取这些备用字段发出A1搬运,
+        // MTE2与当前窗口的L1->L0+Mmad重叠(真正的三级流水)。
+        // CalBasicBlockIdx/CalBasicBlockOffset会覆写块类的核索引与offset*字段,
+        // 而本函数返回后调用方还要读取offsetC_(输出地址)/offsetBias_(bias地址),
+        // 必须全部save/restore, 否则当前块输出会写到下一块的位置(精度错误)。
+        uint32_t savedMCoreIdx = this->mCoreIdx_;
+        uint32_t savedNCoreIdx = this->nCoreIdx_;
+        uint32_t savedDCoreIdx = this->dCoreIdx_;
+        uint32_t savedBatchCoreIdx = this->batchCoreIdx_;
+        uint32_t savedGroupCoreIdx = this->groupCoreIdx_;
+        uint32_t savedBlockHoStart = this->curHoStartIdx_;
+        uint64_t savedOffsetA = this->offsetA_;
+        uint64_t savedOffsetB = this->offsetB_;
+        uint64_t savedOffsetC = this->offsetC_;
+        uint64_t savedOffsetBias = this->offsetBias_;
+        uint64_t savedOffsetScale = this->offsetScale_;
+
+        this->CalBasicBlockIdx(nextBasicIdx);
+        uint64_t nextMStart = this->mCoreIdx_ * singleCoreM;
+        uint64_t nextDin = this->dCoreIdx_ * this->singleShapeDin_;
+        uint64_t mCoreUse = (this->mCoreIdx_ == (this->mCnt_ - 1)) ? this->mCoreTail_ : this->singleShapeM_;
+        uint64_t nextMIter = DivCeil(mCoreUse, this->tiling_->baseM);
+        int32_t savedCtxHoStart = this->dedx_.ctx.curHoStartIdx_;
+        int32_t nextHoStart;
+        if constexpr (kernelSplitMode == TPL_SPLIT_KERNEL_HW) {
+            // KS-HW 的 M 空间是抽样后坐标(除以 splitWi_), backpropPadUp 减半
+            // (对齐 SetStartIdx 的 SPLIT_KERNEL_HW 分支)
+            nextHoStart = static_cast<int32_t>(nextMStart / this->dedx_.ctx.splitWi_) -
+                          (this->tiling_->backpropPadUp >> 1);
+        } else {
+            // 本 else 仅 NO_SPLIT 可达: KS-H 被启用条件(IsCrossBlockPreloadEligible 的
+            // !=TPL_SPLIT_KERNEL_H)排除, 不经此处; KS-H 用 curBackPropPadUp_ 的分支
+            // 在上面 KS-HW constexpr 中
+            nextHoStart = static_cast<int32_t>(nextMStart / this->tiling_->wi) - this->tiling_->backpropPadUp;
+        }
+        this->dedx_.ctx.curHoStartIdx_ = nextHoStart;
+        this->CalBasicBlockOffset();
+        auto nextOutBp = this->dedyGm_[this->offsetA_];
+        auto nextWeightB = this->filterGm_[this->offsetB_];
+        // 下一块权重偏移必须在 restore 前采样: restore 会把 offsetB_ 写回当前块值,
+        // 之后比较将退化为恒真(权重切片不同也判定相同), 使 b1Keep 复用错误权重切片
+        uint64_t nextOffsetB = this->offsetB_;
+        uint64_t nextNCoreUse = (this->nCoreIdx_ == (this->nCnt_ - 1)) ? this->nCoreTail_ : this->singleShapeN_;
+        uint32_t nextBatchCoreIdx = this->batchCoreIdx_;
+        this->dedx_.ctx.curHoStartIdx_ = savedCtxHoStart;
+
+        // restore 当前块的索引与偏移
+        this->mCoreIdx_ = savedMCoreIdx;
+        this->nCoreIdx_ = savedNCoreIdx;
+        this->dCoreIdx_ = savedDCoreIdx;
+        this->batchCoreIdx_ = savedBatchCoreIdx;
+        this->groupCoreIdx_ = savedGroupCoreIdx;
+        this->curHoStartIdx_ = savedBlockHoStart;
+        this->offsetA_ = savedOffsetA;
+        this->offsetB_ = savedOffsetB;
+        this->offsetC_ = savedOffsetC;
+        this->offsetBias_ = savedOffsetBias;
+        this->offsetScale_ = savedOffsetScale;
+
+        // 写入备用 GM基址 + 参数预计算预取参数(主要工作: 切换为下一块状态预计算A1/B1搬运参数,
+        // 在跨块执行, K循环触发点仅AllocTensor+DataCopy+EnQue)
+        this->dedx_.ctx.xblkOutBp_ = nextOutBp;
+        this->dedx_.ctx.xblkWeightB_ = nextWeightB;
+        this->dedx_.ctx.xblkPreloadValid_ = 0;
+        // B1 跨块复用判定: 权重偏移仅依赖 nCoreIdx/group(CalcBlockOffsetB), 同核连续块
+        // 在LOOP_DMN(batch内层)布局下offsetB_相等 → B1内容跨块相同, 可保留在 L1复用
+        uint8_t nextSameWeightB = (nextOffsetB == savedOffsetB) ? 1 : 0;
+        this->dedx_.ArmCrossBlockPreload(nextMStart, nextDin, nextHoStart, static_cast<uint32_t>(nextMIter),
+                                         static_cast<uint32_t>(mCoreUse - (nextMIter - 1) * this->tiling_->baseM),
+                                         static_cast<uint32_t>(nextNCoreUse), nextSameWeightB, nextBatchCoreIdx);
+    }
+
     __aicore__ inline void CalBasicBlockCore(uint64_t blockIdx, uint64_t blockNum)
     {
         bool firstloadbias = false;
@@ -410,6 +487,37 @@ protected:
             if (j == 0) {
                 this->CrossCoreWaitVecTrans();
             }
+
+            // B1 跨块复用与跨块预取参数预计算: 启用资格已在 InitParams 判定为 featuresActive_
+            // (Init 期不变量, 见IsCrossBlockPreloadEligible), 不满足时整段跳过,
+            // 块循环仅付一次位测试; 预取条件(存在下一块且group单平面)与原启用一致
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+            if (unlikely(this->dedx_.ctx.featuresActive_ != 0)) {
+                // B1 跨块复用: 按上一块的 b1KeepNext_ 决定本块是否跳过 B1 重新装载,
+                // 必须先于本块的参数预计算(参数预计算会写b1KeepNext_供下一块使用)
+                // 切换须校验槽位有效: 参数预计算块若整块被禁算(如strideD相位过滤,
+                // NoNeedComputeHandle 不触达记录分支), 保留的 B1 槽从未记录,
+                // 激活使用会取到未初始化句柄; 无效时不激活, 本块走正常装载
+                if constexpr (kernelSplitMode == TPL_NO_SPLIT_KERNEL) {
+                    // host bit2 未置位时不复用, 本块正常装载
+                    this->dedx_.ctx.b1KeepActive_ = ((this->tiling_->enableDxPrefetch & DX_PREFETCH_BIT_B1_KEEP) != 0 &&
+                                                     this->dedx_.ctx.b1KeepNext_ != 0 &&
+                                                     this->dedx_.ctx.b1KeepHeadValid_ != 0) ?
+                                                        1 :
+                                                        0;
+                    this->dedx_.ctx.b1KeepNext_ = 0;
+                }
+
+                // 跨块预取备用预计算: 在当前轮IterateAll之前写入下一块的寻址参数,
+                // K循环最后窗口的preload点读取备用发出A1搬运(MTE2与计算重叠)
+                // 本轮开头 CalBasicBlockIdx 之后已执行 basicIdx += blockNum, 此处传入的即下一块的块索引
+                if (j + 1 < this->calRound_ && group == 1) {
+                    this->PrefetchNextRoundA1Head(basicIdx, singleCoreM, singleCoreCin);
+                } else {
+                    this->dedx_.ctx.xblkPreloadValid_ = 0;
+                }
+            }
+#endif
 
             if (unlikely(this->hasBias_)) {
                 this->dedx_.SetBias(this->biasGm_[this->offsetBias_]);

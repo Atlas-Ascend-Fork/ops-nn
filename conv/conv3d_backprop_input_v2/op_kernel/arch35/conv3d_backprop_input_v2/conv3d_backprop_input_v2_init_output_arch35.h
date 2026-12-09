@@ -29,7 +29,7 @@ template <typename yType>
 class Conv3dDxInitOutput {
 public:
     __aicore__ inline Conv3dDxInitOutput() {}
-    __aicore__ inline void Init(GM_ADDR y, const Conv3DBackpropInputArch35TilingData& tilingData)
+    __aicore__ inline void Init(GM_ADDR y, __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData)
     {
         InitTilingData(tilingData);
     }
@@ -100,11 +100,11 @@ protected:
     uint64_t outputSize_;
     TPipe pipe_;
 
-    __aicore__ inline void InitTilingData(const Conv3DBackpropInputArch35TilingData& tilingData)
+    __aicore__ inline void InitTilingData(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData)
     {
-        uint64_t mSize = static_cast<uint64_t>(tilingData.hi) * tilingData.wi;
-        uint64_t nSize = static_cast<uint64_t>(tilingData.cin);
-        outputSize_ = mSize * nSize * tilingData.di * tilingData.batch;
+        uint64_t mSize = static_cast<uint64_t>(tilingData->hi) * tilingData->wi;
+        uint64_t nSize = static_cast<uint64_t>(tilingData->cin);
+        outputSize_ = mSize * nSize * tilingData->di * tilingData->batch;
     }
 };
 } // namespace AscendC

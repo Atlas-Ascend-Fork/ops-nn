@@ -50,17 +50,10 @@ static __aicore__ inline void InitMmadParams(Intf* self)
         // 4用来替换除法运算
         self->ctx.mmad_.m = ((self->ctx.baseUseM_ + BLOCK_CUBE - 1) >> 4) << 4;
     }
-    self->ctx.mmad_.k = self->ctx.tiling_->baseK;
     self->ctx.mmad_.n = self->ctx.baseUseN_;
-    self->ctx.mmad_.unitFlag = 0;
-    self->ctx.mmad_.kDirectionAlign = 0;
-    self->ctx.mmad_.cmatrixSource = 0;
-    self->ctx.mmad_.cmatrixInitVal = 1;
-#if __FIXED_POINT_ONLY_CUBE_TO_L0C__
-    if constexpr (std::is_same<typename Intf::SrcAT, half>::value) {
-        self->ctx.mmad_.fixShiftVal = self->ctx.tiling_->fixedShiftVal;
-    }
-#endif
+    // k/unitFlag/kDirectionAlign/cmatrixSource/cmatrixInitVal/fixShiftVal 为每核
+    // 常量, 已在 InitParams 阶段写入(见 func_arch35 Init 尾部), 此处仅更新随块
+    // 变化的 m/n
 }
 
 template <class Intf>

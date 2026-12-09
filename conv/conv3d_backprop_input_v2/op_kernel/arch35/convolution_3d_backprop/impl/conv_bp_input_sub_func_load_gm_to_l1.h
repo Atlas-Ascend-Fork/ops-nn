@@ -504,14 +504,48 @@ __aicore__ inline void LoadGmDataToB1(Intf* self, uint32_t kIdx, uint32_t curDkI
     self->ctx.inQueL1B_.EnQue(useB1Buf);
 }
 
+// B1首窗搬运发射(跨块预取触发点专用): 首窗位置(kIdx=0,kd=0,hk=0,wk=0)的GM源偏移恒为0,
+// cin/cout尺寸由参数预计算处预计算; 本函数仅做格式分派+DataCopy, 保证触发点标量开销最小。
+// 调用前需将ctx.weightGlobal_临时切换为下一块的权重基址。
+// 前置转置布局头偏移同为0, 但装载函数必须走 Nd2NzTranspose(KS 走
+// ForKernelSplit)而非 xType 格式分派.
+template <class Intf>
+__aicore__ inline void IssueB1HeadCopy(Intf* self, uint32_t curCinSize, uint32_t curCoutSize,
+                                       const LocalTensor<typename Intf::SrcBT>& useB1Buf)
+{
+    if (unlikely(self->ctx.tiling_->enableVecTrans != 0)) {
+        // 前置转置布局(Cout,Dk,Hk,Wk,Cin1,Cin0): 头偏移0, KS需子 kernel重排
+        if constexpr (Intf::conv3dConfig.kernelSplitMode != TPL_NO_SPLIT_KERNEL) {
+            LoadToB1Nd2NzForKernelSplit<Intf>(self, curCinSize, curCoutSize, 0, useB1Buf);
+        } else {
+            LoadToB1Nd2NzTranspose<Intf>(self, curCinSize, curCoutSize, 0, useB1Buf);
+        }
+    } else if constexpr (Intf::Config::xType::format == Convolution3DBackprop::CubeFormat::NCDHW) {
+        LoadGmDataToB1ForDn2Nz<Intf, false>(self, curCinSize, curCoutSize, 0, useB1Buf);
+    } else if constexpr (Intf::Config::xType::format == Convolution3DBackprop::CubeFormat::DHWCN) {
+        LoadGmDataToB1DHWCN2NzTranspose(self, curCinSize, curCoutSize, 0, useB1Buf);
+    } else if constexpr (Intf::Config::xType::format == Convolution3DBackprop::CubeFormat::NDHWC) {
+        LoadGmDataToB1ForNd2Nz<Intf, false>(self, curCinSize, curCoutSize, 0, useB1Buf);
+    } else if constexpr (std::is_same<typename Intf::SrcBT, int8_t>::value) {
+        LoadGmDataToB1ForFz(self, curCinSize, curCoutSize, 0, useB1Buf);
+    }
+}
+
 template <class Intf, class src1_T, bool ksCoutFullLoad>
 __aicore__ inline void LoadToB1(Intf* self, uint64_t kIdx, uint32_t curDkIdx, bool loadFlag)
 {
     if (!loadFlag || unlikely(kIdx >= self->ctx.kIter_ || (self->ctx.isB1FullLoadFlag_ && !self->ctx.isLoadB1_))) {
         return;
     }
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    if constexpr (Intf::conv3dConfig.kernelSplitMode == 0) { // TPL_NO_SPLIT_KERNEL
+        if (unlikely(self->ctx.b1KeepActive_ != 0)) {
+            return;
+        }
+    }
+#endif
 
-    if (EnableVecGroupEnlarge(self)) {
+    if (unlikely(self->ctx.vecGroupEnlarge_)) {
         if ASCEND_IS_AIV_SCALAR {
             GroupTransdataWeight<Intf>(self, kIdx, curDkIdx);
         }

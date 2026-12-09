@@ -35,6 +35,8 @@ constexpr uint8_t FLAG_MTE2_VEC_ID = 9;
 constexpr uint8_t SYNC_MODE = 4;
 constexpr uint8_t CROSS_CORE_FLAG_ID_MAX = 16;
 constexpr uint8_t GROUP_NDDMA_DIM_NUM = 4;
+// load3d 指令的 padList[3] 固定为该值, 计算输出尺寸时下方向的 pad 按该值钳制
+constexpr int32_t LOAD3D_PAD_LIST_FIXED = 255;
 constexpr uint8_t SUB_KERNEL_NUM = 4;
 constexpr uint8_t INDEX_0 = 0;
 constexpr uint8_t INDEX_1 = 1;
@@ -86,16 +88,23 @@ static __aicore__ inline uint32_t AlignUpC0(Intf* self, const uint32_t a)
     return ((a + self->ctx.tiling_->c0 - 1) >> self->ctx.tiling_->c0BitsB) << self->ctx.tiling_->c0BitsB;
 }
 
+// 块边界刷新 hkwk 除数缓存: 除数仅随 splitIndex_ 在块边界变化(块内不变),
+// 频繁执行路径 DivHkWk/DivCeilHkWk/GetHkWkDivisor 经 ctx.hkWkDivisor_ 直读,
+// 免每次 splitHkWkList_[splitIndex_] 列表间接与单/多核双分支
+template <class Intf>
+static __aicore__ inline void RefreshHkWkDivisor(Intf* self)
+{
+    if constexpr (Intf::conv3dConfig.kernelSplitMode != TPL_NO_SPLIT_KERNEL) {
+        self->ctx.hkWkDivisor_ = self->ctx.splitHkWkList_[self->ctx.splitIndex_];
+    } else {
+        self->ctx.hkWkDivisor_ = self->ctx.singleShapeHWk_;
+    }
+}
+
 template <class Intf>
 static __aicore__ inline uint32_t DivHkWk(Intf* self, uint32_t a)
 {
-    if constexpr (Intf::conv3dConfig.kernelSplitMode != TPL_NO_SPLIT_KERNEL) {
-        return self->ctx.splitHkWkList_[self->ctx.splitIndex_] > 1 ?
-                   a / self->ctx.splitHkWkList_[self->ctx.splitIndex_] :
-                   a;
-    } else {
-        return self->ctx.singleShapeHWk_ > 1 ? a / self->ctx.singleShapeHWk_ : a;
-    }
+    return self->ctx.hkWkDivisor_ > 1 ? a / self->ctx.hkWkDivisor_ : a;
 }
 
 template <class Intf>
@@ -111,14 +120,14 @@ static __aicore__ inline bool UseLocalWWindow(const Intf* self)
 template <class Intf>
 static __aicore__ inline uint32_t DivCeilHkWk(Intf* self, uint32_t a)
 {
-    if constexpr (Intf::conv3dConfig.kernelSplitMode != TPL_NO_SPLIT_KERNEL) {
-        return self->ctx.splitHkWkList_[self->ctx.splitIndex_] > 1 ?
-                   (a + self->ctx.splitHkWkList_[self->ctx.splitIndex_] - 1) /
-                       self->ctx.splitHkWkList_[self->ctx.splitIndex_] :
-                   a;
-    } else {
-        return self->ctx.singleShapeHWk_ > 1 ? (a + self->ctx.singleShapeHWk_ - 1) / self->ctx.singleShapeHWk_ : a;
-    }
+    return self->ctx.hkWkDivisor_ > 1 ? (a + self->ctx.hkWkDivisor_ - 1) / self->ctx.hkWkDivisor_ : a;
+}
+
+// K循环scalar外提：统一获取当前hkwk除数（与DivHkWk内部一致），供LoadToB2增量路径局部使用
+template <class Intf>
+static __aicore__ inline uint32_t GetHkWkDivisor(Intf* self)
+{
+    return self->ctx.hkWkDivisor_;
 }
 
 template <class DType>
@@ -176,7 +185,7 @@ __aicore__ inline LocalTensor<typename Intf::SrcBT> GetB1Tbuf(Intf* self, const 
 }
 
 // ENLARGE 且非 fractal_z 直搬时需 AIV 组内转置。
-__aicore__ inline bool EnableVecGroupEnlarge(const Conv3DBackpropInputArch35TilingData* tiling)
+__aicore__ inline bool EnableVecGroupEnlarge(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tiling)
 {
     return tiling->enlarge > 1 && tiling->loadB1FractalZ == 0;
 }

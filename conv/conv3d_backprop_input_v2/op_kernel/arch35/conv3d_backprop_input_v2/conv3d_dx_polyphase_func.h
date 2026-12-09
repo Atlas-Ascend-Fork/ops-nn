@@ -84,9 +84,10 @@ public:
     __aicore__ inline Conv3dPolyphase() = default;
 
     __aicore__ inline void Init(GM_ADDR filter, GM_ADDR dedy, GM_ADDR y,
-                                const Conv3DBackpropInputArch35TilingData& tilingData, GM_ADDR bias = nullptr)
+                                __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData,
+                                GM_ADDR bias = nullptr)
     {
-        tiling_ = &tilingData;
+        tiling_ = tilingData;
         filterGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(filter));
         dedyGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(dedy));
         yGm_.SetGlobalBuffer(reinterpret_cast<__gm__ T*>(y));
@@ -267,7 +268,7 @@ protected:
     }
 #endif
 
-    const Conv3DBackpropInputArch35TilingData* tiling_ = nullptr;
+    __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tiling_ = nullptr;
     GlobalTensor<T> filterGm_;
     GlobalTensor<T> dedyGm_;
     GlobalTensor<T> yGm_;

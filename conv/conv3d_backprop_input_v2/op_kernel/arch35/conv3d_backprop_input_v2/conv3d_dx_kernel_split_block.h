@@ -31,8 +31,9 @@ class Conv3dDxKsBlock
 public:
     __aicore__ inline Conv3dDxKsBlock(){};
     __aicore__ inline void Init(GM_ADDR filter, GM_ADDR dedy, GM_ADDR y, GM_ADDR workSpace,
-                                const Conv3DBackpropInputArch35TilingData& tilingData, GM_ADDR bias = nullptr,
-                                GM_ADDR scale0 = nullptr, GM_ADDR y1 = nullptr, GM_ADDR scale1 = nullptr)
+                                __tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData,
+                                GM_ADDR bias = nullptr, GM_ADDR scale0 = nullptr, GM_ADDR y1 = nullptr,
+                                GM_ADDR scale1 = nullptr)
     {
         if constexpr (kernelSplitMode != TPL_SPLIT_KERNEL_HW) {
             if ASCEND_IS_AIV_SHOULD_RETURN {
@@ -53,7 +54,7 @@ public:
         this->dedyGm_.SetGlobalBuffer((__gm__ dedyType*)dedy);
         this->yGm_.SetGlobalBuffer((__gm__ yType*)y);
 #ifdef DTYPE_Y1
-        if (tilingData.dualOutput != 0 && y1 != nullptr) {
+        if (tilingData->dualOutput != 0 && y1 != nullptr) {
             this->y1Gm_.SetGlobalBuffer((__gm__ y1Type*)y1);
             this->hasSecondOutput_ = true;
         }
@@ -237,11 +238,11 @@ protected:
         return subKernelBackPadUp;
     }
 
-    __aicore__ inline void InitTilingData(const Conv3DBackpropInputArch35TilingData& tilingData)
+    __aicore__ inline void InitTilingData(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tilingData)
     {
-        this->tiling_ = &(tilingData);
-        this->kSUseWorkSpace_ = tilingData.kSUseWorkSpace;
-        this->dedx_.SetKernelSplitParams(tilingData.kSCoutFullLoad, this->kSUseWorkSpace_);
+        this->tiling_ = tilingData;
+        this->kSUseWorkSpace_ = tilingData->kSUseWorkSpace;
+        this->dedx_.SetKernelSplitParams(tilingData->kSCoutFullLoad, this->kSUseWorkSpace_);
         this->singleShapeM_ = this->tiling_->singleCoreM;
         this->singleShapeK_ = static_cast<uint64_t>(this->tiling_->coutG) * this->tiling_->hk * this->tiling_->wk;
         this->singleShapeN_ = this->tiling_->singleCoreCin;

@@ -65,14 +65,24 @@ public:
     struct ContextData : public Config::ContextData {
         __aicore__ inline ContextData(){};
         DEFINE_STUCT_FIELD(TPipe, pipe_);
-        DEFINE_STUCT_FIELD(const Conv3DBackpropInputArch35TilingData*, tiling_);
+        DEFINE_STUCT_FIELD(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData*, tiling_);
+        // === K 循环高频访问字段: 集中前置 ===
+        DEFINE_STUCT_FIELD(uint64_t, kIter_);
+        DEFINE_STUCT_FIELD(uint32_t, tailK_);
+        DEFINE_STUCT_FIELD(uint32_t, curLoadKbl1_);
+        DEFINE_STUCT_FIELD(uint64_t, kIterStepKaTail);
+        DEFINE_STUCT_FIELD(uint64_t, kIterStepKbTail);
+        DEFINE_STUCT_FIELD(uint32_t, stepKaTail);
+        DEFINE_STUCT_FIELD(uint32_t, stepKbTail);
+        DEFINE_STUCT_FIELD(LoadData2DParamsV2, load2dv2_);
+        DEFINE_STUCT_FIELD(MmadParams, mmad_);
+        DEFINE_STUCT_FIELD(LoadData3DParamsV2<typename Intf::SrcAT>, load3d_);
+
         DEFINE_STUCT_FIELD(uint8_t, curEnableFullLoad_);
         DEFINE_STUCT_FIELD(uint64_t, mIter_);
         DEFINE_STUCT_FIELD(uint32_t, nIter_);
-        DEFINE_STUCT_FIELD(uint64_t, kIter_);
         DEFINE_STUCT_FIELD(uint32_t, tailM_);
         DEFINE_STUCT_FIELD(uint32_t, tailN_);
-        DEFINE_STUCT_FIELD(uint32_t, tailK_);
         DEFINE_STUCT_TEMPLATE_FIELD(TQue, inQueL1A_, TPosition::A1, 2); // 有Preload, 队列深度2
         DEFINE_STUCT_TEMPLATE_FIELD(TQue, inQueL1B_, TPosition::B1, 2);
         DEFINE_STUCT_TEMPLATE_FIELD(TQue, l0cPing_, TPosition::CO1, 1);
@@ -86,17 +96,12 @@ public:
         DEFINE_STUCT_TEMPLATE_FIELD(TQue, biasBTQue_, TPosition::C2, 1);
         DEFINE_STUCT_TEMPLATE_FIELD(TBuf, l0aBuf_, TPosition::A2);
         DEFINE_STUCT_TEMPLATE_FIELD(TBuf, l0bBuf_, TPosition::B2);
-        DEFINE_STUCT_FIELD(uint32_t, curLoadKbl1_);
         DEFINE_STUCT_FIELD(uint32_t, curNIdx_);
         DEFINE_STUCT_FIELD(uint64_t, curMIdx_);
         DEFINE_STUCT_FIELD(uint32_t, curDinIdx_);
         DEFINE_STUCT_FIELD(uint32_t, curDkIdx_);
         DEFINE_STUCT_FIELD(uint32_t, channelSize_);
         DEFINE_STUCT_FIELD(uint32_t, curHoSize_);
-        DEFINE_STUCT_FIELD(uint64_t, kIterStepKaTail);
-        DEFINE_STUCT_FIELD(uint64_t, kIterStepKbTail);
-        DEFINE_STUCT_FIELD(uint32_t, stepKaTail);
-        DEFINE_STUCT_FIELD(uint32_t, stepKbTail);
         DEFINE_STUCT_FIELD(int32_t, curHoIdx_);
         DEFINE_STUCT_FIELD(int32_t, curHkIdx_);
         DEFINE_STUCT_FIELD(int32_t, curWkIdx_);
@@ -125,6 +130,17 @@ public:
         DEFINE_STUCT_FIELD(int32_t, curCinStartIdx_);
         DEFINE_STUCT_FIELD(int32_t, curCoutStartIdx_);
         DEFINE_STUCT_FIELD(int32_t, hoExpand_);
+        // NO_SPLIT 钳制常量: Hp/Wp/M 仅依赖 tiling 与 hoExpand_(每核常量),
+        // InitParams 算一次存此, UpdateL1ComputeInfo 每块只做钳制比较
+        DEFINE_STUCT_FIELD(uint64_t, noSplitClampM_);
+        // 步长 D 派生常量: dout*strideD 与 strideD>1, Init 期算一次
+        DEFINE_STUCT_FIELD(int64_t, strideDMulDout_);
+        DEFINE_STUCT_FIELD(uint8_t, strideDgtOne_);
+        // K 方向需要计算与否的判定结果缓存, 以 curDinIdx_/curDkIdx_ 为键; kNeedComputeValid_ 为 0 表示尚无有效缓存
+        DEFINE_STUCT_FIELD(uint32_t, kNeedComputeDinIdx_);
+        DEFINE_STUCT_FIELD(uint32_t, kNeedComputeDkIdx_);
+        DEFINE_STUCT_FIELD(uint8_t, kNeedComputeCache_);
+        DEFINE_STUCT_FIELD(uint8_t, kNeedComputeValid_);
 
         DEFINE_STUCT_FIELD(bool, enableSplitK_);
         DEFINE_STUCT_FIELD(bool, useUbAccumForSplitK_);
@@ -143,6 +159,9 @@ public:
         DEFINE_STUCT_FIELD(uint32_t, rearrangeHIndex_);
         DEFINE_STUCT_FIELD(uint32_t, rearrangeWIndex_);
         DEFINE_STUCT_FIELD(uint32_t, splitIndex_);
+        // hkwk 除数块内缓存: splitIndex_ 仅块边界刷新, 除数块内不变 —
+        // 块边界一次取值存此, DivHkWk/DivCeilHkWk 频繁执行路径免每次列表间接与分支
+        DEFINE_STUCT_FIELD(uint32_t, hkWkDivisor_);
         DEFINE_STUCT_ARRAY_FIELD(int32_t, subPadLeftList_, SUB_KERNEL_NUM);
         DEFINE_STUCT_ARRAY_FIELD(int32_t, subPadRightList_, SUB_KERNEL_NUM);
         DEFINE_STUCT_ARRAY_FIELD(int32_t, subPadUpList_, SUB_KERNEL_NUM);
@@ -163,22 +182,59 @@ public:
         DEFINE_STUCT_FIELD(uint8_t, isFirstIter_);
         DEFINE_STUCT_FIELD(uint8_t, l0PingPongFlag_);
         DEFINE_STUCT_FIELD(uint8_t, enableL0PingPong_);
-        DEFINE_STUCT_FIELD(MmadParams, mmad_);
+        DEFINE_STUCT_FIELD(uint8_t, a1HeadPreloaded_);
+        DEFINE_STUCT_FIELD(uint8_t, b1HeadPreloaded_);
+        DEFINE_STUCT_FIELD(uint8_t, xblkPreloadValid_);
+        DEFINE_STUCT_FIELD(uint8_t, xblkAZeroInit_);
+        DEFINE_STUCT_FIELD(uint8_t, xblkB1Ok_);
+        DEFINE_STUCT_FIELD(uint64_t, xblkASrcOff_);
+        DEFINE_STUCT_FIELD(uint64_t, xblkADstOff_);
+        DEFINE_STUCT_FIELD(uint32_t, xblkCinSize_);
+        DEFINE_STUCT_FIELD(uint32_t, xblkCoutSize_);
+        // 跨块预取的下一块 A1 首窗搬运参数, 由 ArmCrossBlockPreload 计算后保存, CrossBlockPreloadA1
+        // 据此发起搬运: NCDHW 为 Dn2Nz 参数(xblkDn2NzA_), NDHWC 为 Nd2Nz 参数(xblkNd2NzA_)
+        DEFINE_STUCT_FIELD(AscendC::Dn2NzParams, xblkDn2NzA_);
+        DEFINE_STUCT_FIELD(AscendC::Nd2NzParams, xblkNd2NzA_);
         DEFINE_STUCT_FIELD(LoadData2DParams, load2d_);
         using NDDMACopyParams = NdDmaParams<typename Intf::SrcBT, GROUP_NDDMA_DIM_NUM>;
         DEFINE_STUCT_FIELD(NDDMACopyParams, groupCopyParams_);
 
         using LoadData3DParamsV2SrcT = LoadData3DParamsV2<typename Intf::SrcAT>;
-        DEFINE_STUCT_FIELD(LoadData3DParamsV2SrcT, load3d_);
         using srcLocalTensorA = LocalTensor<typename Intf::SrcAT>;
         using srcLocalTensorB = LocalTensor<typename Intf::SrcBT>;
+        // B1 跨块复用(matmul Hit模式): 同核连续块offsetB_相等(权重切片相同)时,
+        // 后续块跳过B1重新装载, 直接复用L1保留的数据。b1KeepNext_由参数预计算处按offsetB_相等
+        // 设置(供下一块), 块起始使用为b1KeepActive_; b1KeepHead_/b1KeepG2_记忆装载块
+        // 两个ping-pong槽的句柄(FreeTensor后地址仍有效, 复用块无新Alloc覆盖)
+        DEFINE_STUCT_FIELD(uint8_t, b1KeepNext_);
+        DEFINE_STUCT_FIELD(uint8_t, b1KeepActive_);
+        // 块内iterate是否为最后一个(M/N/Din三维全到尾): 跨块预取触发点仅在此iterate的
+        // 最后K窗口起点发出, 保证预取EnQue后队列中不再有本块后续装载(否则预取slot会被
+        // 块内下一iterate的DeQue错使用); InitFirstIterState/AdvanceIterIndices维护。
+        DEFINE_STUCT_FIELD(uint8_t, isLastIter_);
+        DEFINE_STUCT_FIELD(srcLocalTensorB, b1KeepHead_);
+        DEFINE_STUCT_FIELD(srcLocalTensorB, b1KeepG2_);
+        // b1KeepHead_/b1KeepG2_ 的记录有效标志: LocalTensor 默认构造不初始化底层地址,
+        // GetPhyAddr()!=0 读到脏值可能对伪造 tensor FreeTensor; 且链终结块释放保留在 L1后
+        // tensor 对象地址仍在, 需标志位同步失效防止下一条 keep 链二次 Free。
+        // InitParams 置 0, 记录时置 1, 终结释放时清 0。
+        DEFINE_STUCT_FIELD(uint8_t, b1KeepHeadValid_);
+        DEFINE_STUCT_FIELD(uint8_t, b1KeepG2Valid_);
+        // 跨块预取/b1Keep 特性资格位: InitParams 调用 IsCrossBlockPreloadEligible 一次判定
+        // (启用条件全部为 Init 期不变量), 块循环以一次位测试替代每块的完整启用检查
+        DEFINE_STUCT_FIELD(uint8_t, featuresActive_);
+        // ENLARGE(AIV 组内转置)路由一次判定: enlarge/loadB1FractalZ 为 tiling 期
+        // 不变量, Init 算一次, 频繁执行路径(ComputeL0B 每迭代)只读此 bool
+        DEFINE_STUCT_FIELD(bool, vecGroupEnlarge_);
         DEFINE_STUCT_FIELD(srcLocalTensorA, cacheA1Buf_);
         DEFINE_STUCT_FIELD(srcLocalTensorB, cacheB1Buf_);
-        using GlobalTnesorA = GlobalTensor<typename Intf::SrcAT>;
-        using GlobalTnesorB = GlobalTensor<typename Intf::SrcBT>;
-        DEFINE_STUCT_FIELD(GlobalTnesorA, outBackPropGlobal_);
-        DEFINE_STUCT_FIELD(GlobalTnesorA, fmapGlobal_);
-        DEFINE_STUCT_FIELD(GlobalTnesorB, weightGlobal_);
+        using GlobalTensorA = GlobalTensor<typename Intf::SrcAT>;
+        using GlobalTensorB = GlobalTensor<typename Intf::SrcBT>;
+        DEFINE_STUCT_FIELD(GlobalTensorA, outBackPropGlobal_);
+        DEFINE_STUCT_FIELD(GlobalTensorA, xblkOutBp_);
+        DEFINE_STUCT_FIELD(GlobalTensorB, xblkWeightB_);
+        DEFINE_STUCT_FIELD(GlobalTensorA, fmapGlobal_);
+        DEFINE_STUCT_FIELD(GlobalTensorB, weightGlobal_);
         DEFINE_STUCT_FIELD(GlobalTensor<typename Intf::BiasT>, biasGlobal_);
         DEFINE_STUCT_FIELD(LocalTensor<typename Intf::BiasT>, biasL1Buf_);
         DEFINE_STUCT_FIELD(LocalTensor<typename Intf::L0cT>, biasBTBuf_);
@@ -212,7 +268,6 @@ public:
         DEFINE_STUCT_FIELD(LocalTensor<float>, castVecTensor_);
         DEFINE_STUCT_FIELD(LocalTensor<typename Intf::IndexT>, idxVecTensor_);
         DEFINE_STUCT_FIELD(LocalTensor<uint32_t>, maskVecTensor_);
-        DEFINE_STUCT_FIELD(LoadData2DParamsV2, load2dv2_);
         DEFINE_STUCT_FIELD(uint64_t, dkHkWk_);
         DEFINE_STUCT_FIELD(uint64_t, hiWi_);
         DEFINE_STUCT_FIELD(uint64_t, diHiWi_);

@@ -412,12 +412,14 @@ static __aicore__ inline void CalcLoadToA1Nd2NzParams(Intf* self, Nd2NzParams& n
     CalcSetFmatrixParams(self, curHoSize, woExpand);
 }
 
-template <class Intf, class src0_T, bool ksCoutFullLoad>
-__aicore__ inline void LoadToA1ForDn2Nz(Intf* self, LocalTensor<typename Intf::SrcAT>& useA1Buf, uint32_t kIdx,
-                                        uint32_t curDoutIdx)
+// A1(Dn2Nz)搬运参数预计算: 含ctx派生字段初始化(load3d_的fmatrix/realWoSize_),
+// 不触碰L1 buffer。跨块预取在跨块(非K循环关键路径)调用本函数预存参数,
+// K循环触发点仅执行AllocTensor+DataCopy+EnQue, 避免触发点标量膨胀。
+template <class Intf, bool ksCoutFullLoad>
+__aicore__ inline void CalcA1Dn2NzLoadParams(Intf* self, uint32_t kIdx, uint32_t curDoutIdx,
+                                             AscendC::Dn2NzParams& dn2NzParams, uint64_t& out2A1SrcAddrOffset,
+                                             uint64_t& out2A1DstAddrOffset, bool& needZeroInit)
 {
-    Dn2NzParams dn2NzParams;
-    uint64_t out2A1DstAddrOffset = 0;
     uint64_t coOffset = 0;
     uint64_t hoOffset = 0;
     uint64_t woOffset = 0;
@@ -427,6 +429,7 @@ __aicore__ inline void LoadToA1ForDn2Nz(Intf* self, LocalTensor<typename Intf::S
     // 换算回放大前的相对Ho坐标（以单核HoStartIdx为原点）
     int64_t curOriHoIdx = curHoIdx;
     uint32_t curCoutIdx = 0;
+    needZeroInit = false;
     if constexpr (!Intf::conv3dConfig.enableC04Flag) {
         curCoutIdx = DivHkWk<Intf>(self, kIdx * self->ctx.tiling_->baseK);
         curCoutIdx += self->ctx.enableSplitK_ ? self->ctx.curCoutStartIdx_ : 0;
@@ -440,9 +443,7 @@ __aicore__ inline void LoadToA1ForDn2Nz(Intf* self, LocalTensor<typename Intf::S
         if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_H) {
             strideH = 1;
         }
-        if (unlikely(self->ctx.tiling_->strideW * strideH > 1)) {
-            InitZeroValue<Intf, typename Intf::SrcAT>(self, useA1Buf, true);
-        }
+        needZeroInit = unlikely(self->ctx.tiling_->strideW * strideH > 1);
         CalcLoadToA1Dn2NzParams<Intf, typename Intf::SrcAT>(self, dn2NzParams, out2A1DstAddrOffset, curCoutIdx, kIdx);
         if (strideH > 1) {
             curHoIdx = self->ctx.curHoIdx_ < 0 ? 0 : self->ctx.curHoIdx_;
@@ -463,7 +464,106 @@ __aicore__ inline void LoadToA1ForDn2Nz(Intf* self, LocalTensor<typename Intf::S
         }
     }
     uint64_t doOffset = static_cast<uint64_t>(curDoutIdx) * self->ctx.hoWo_;
-    uint64_t out2A1SrcAddrOffset = coOffset + doOffset + hoOffset + woOffset;
+    out2A1SrcAddrOffset = coOffset + doOffset + hoOffset + woOffset;
+}
+
+// A1(Nd2Nz, NDHWC weight格式)搬运参数预计算: 与Dn2Nz版对齐的跨块预取拆分版本,
+// 供参数预计算处在跨块预存参数; NDHWC的hoOffset/doOffset含cout因子(通道在最后维度)
+template <class Intf>
+__aicore__ inline void CalcA1Nd2NzLoadParams(Intf* self, uint32_t kIdx, uint32_t curDoutIdx,
+                                             AscendC::Nd2NzParams& nd2NzParams, uint64_t& out2A1SrcAddrOffset,
+                                             uint64_t& out2A1DstAddrOffset, bool& needZeroInit)
+{
+    uint64_t coOffset = 0;
+    uint64_t hoOffset = 0;
+    int64_t curHoStartOffset = self->ctx.curHoStartIdx_ < 0 ? 0 : self->ctx.curHoStartIdx_;
+    int64_t curHoIdx = self->ctx.curHoIdx_ < 0 ? 0 : (self->ctx.curHoIdx_ - curHoStartOffset);
+    int64_t curOriHoIdx = curHoIdx;
+    needZeroInit = false;
+    uint32_t strideH = self->ctx.tiling_->strideH;
+    if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_H) {
+        strideH = 1;
+    }
+    if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_HW) {
+        // 与运行时版 LoadToA1ForNd2Nz 的 KS-HW 分支对齐: 子 kernel参数由 4KernelSplit
+        // 全量计算, coOffset 保持 0, 不做 needZeroInit(运行时该分支同样不补零)
+        Convolution3DBackpropFunc::CalcLoadToA1Nd2NzParams4KernelSplit<Intf>(self, nd2NzParams);
+    } else {
+        needZeroInit = unlikely(self->ctx.tiling_->strideW * strideH > 1);
+        uint32_t curCoutIdx = 0;
+        if constexpr (!Intf::conv3dConfig.enableC04Flag) {
+            curCoutIdx = DivHkWk<Intf>(self, kIdx * self->ctx.tiling_->baseK);
+            curCoutIdx += self->ctx.enableSplitK_ ? self->ctx.curCoutStartIdx_ : 0;
+        }
+        Convolution3DBackpropFunc::CalcLoadToA1Nd2NzParams<Intf, typename Intf::SrcAT>(
+            self, nd2NzParams, out2A1DstAddrOffset, curCoutIdx, kIdx);
+        coOffset = curCoutIdx;
+        if (strideH > 1) {
+            curHoIdx = self->ctx.curHoIdx_ < 0 ? 0 : self->ctx.curHoIdx_;
+            curOriHoIdx = DivCeil(curHoIdx, strideH) - DivCeil(curHoStartOffset, strideH);
+        }
+    }
+    hoOffset = curOriHoIdx * self->ctx.tiling_->wo * self->ctx.tiling_->cout;
+    uint64_t doOffset = static_cast<uint64_t>(curDoutIdx) * self->ctx.hoWo_ * self->ctx.tiling_->cout;
+    // 与通用路径 LoadToA1ForNd2Nz 末尾的三分支 woOffset 计算一致(含 localW/
+    // NO_HK_WK 两支与 KS-HW 分派)
+    uint64_t woOffset = 0;
+    if (unlikely(UseLocalWWindow<Intf>(self))) {
+        woOffset = static_cast<uint64_t>(self->ctx.localWoStart_) * self->ctx.tiling_->cout;
+    } else if constexpr (Intf::conv3dConfig.loadB1Condition == TPL_GM_TO_L1_NO_HK_WK) {
+        woOffset = (self->ctx.curWoLeftIdx_ <= 0 ?
+                        0 :
+                        DivCeil(self->ctx.curWoLeftIdx_, self->ctx.tiling_->strideW) * self->ctx.tiling_->cout);
+    } else if (self->ctx.tiling_->backpropPadLeft < 0) {
+        woOffset += DivCeil(abs(self->ctx.tiling_->backpropPadLeft), self->ctx.tiling_->strideW) *
+                    self->ctx.tiling_->cout;
+    }
+    out2A1SrcAddrOffset = coOffset + doOffset + hoOffset + woOffset;
+}
+
+// ============================================================
+// A1 装载 fmatrix 的 woExpand 终值 — 与装载路径 CalcLoadToA1*Params 的
+// resetWoExpand/localW 逻辑同源, 供跳过自身 A1 装载的点(跨块预取使用分支/
+// 精简 K 循环 阶段 3 标记分支)重算 fmatrix: 这些点原用未收缩的 (wo-1)*strideW+1,
+// 负 backpropPad 或 localW 时与实际装载的 l1W/padList 不一致, LoadData3D
+// 声明的源矩阵尺寸错, M 窗跨声明边界时尾段丢失贡献(静默精度错误)。
+// NO_HK_WK 的 woExpand 收缩在 CalcOutToA1DstAddr 内部, 但两处使用处均
+// 处于 loadB1Condition==GM_TO_L1 启用内, 该场景不可达。
+// ============================================================
+template <class Intf>
+__aicore__ inline uint32_t CalcA1FmatrixWoExpand(Intf* self)
+{
+    if (unlikely(UseLocalWWindow<Intf>(self))) {
+        // localW: CalcOutToA1DstArg 把 woExpand 收缩为 localL1W_ 再喂 fmatrix
+        return self->ctx.localL1W_;
+    }
+    uint32_t woExpand = ((self->ctx.tiling_->wo - 1) * self->ctx.tiling_->strideW) + 1;
+    const bool useGlobalW = Intf::conv3dConfig.loadB1Condition != TPL_GM_TO_L1_NO_HK_WK;
+    uint32_t woStart = useGlobalW && self->ctx.tiling_->backpropPadLeft < 0 ?
+                           DivCeil(abs(self->ctx.tiling_->backpropPadLeft), self->ctx.tiling_->strideW) :
+                           0;
+    uint32_t woEnd = useGlobalW && self->ctx.tiling_->backpropPadRight < 0 ?
+                         DivCeil((woExpand + self->ctx.tiling_->backpropPadRight), self->ctx.tiling_->strideW) :
+                         DivCeil(woExpand, self->ctx.tiling_->strideW);
+    if (useGlobalW && (self->ctx.tiling_->backpropPadLeft < 0 || self->ctx.tiling_->backpropPadRight < 0)) {
+        woExpand = woEnd == woStart ? 1 : (woEnd - woStart - 1) * self->ctx.tiling_->strideW + 1;
+    }
+    return woExpand;
+}
+
+template <class Intf, class src0_T, bool ksCoutFullLoad>
+__aicore__ inline void LoadToA1ForDn2Nz(Intf* self, LocalTensor<typename Intf::SrcAT>& useA1Buf, uint32_t kIdx,
+                                        uint32_t curDoutIdx)
+{
+    AscendC::Dn2NzParams dn2NzParams;
+    uint64_t out2A1SrcAddrOffset = 0;
+    uint64_t out2A1DstAddrOffset = 0;
+    bool needZeroInit = false;
+    CalcA1Dn2NzLoadParams<Intf, ksCoutFullLoad>(self, kIdx, curDoutIdx, dn2NzParams, out2A1SrcAddrOffset,
+                                                out2A1DstAddrOffset, needZeroInit);
+    if (needZeroInit) {
+        InitZeroValue<Intf, typename Intf::SrcAT>(self, useA1Buf, true);
+    }
     if (dn2NzParams.dnNum > 0) { // dn2nz参数有效时，才执行加载，否则先跳过；后续考虑提前计算dn2nz参数减少无效计算
         if constexpr (Intf::conv3dConfig.enableC04Flag) {
             DataCopy<typename Intf::SrcAT, true>(useA1Buf[out2A1DstAddrOffset],

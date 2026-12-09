@@ -107,6 +107,13 @@ TILING_DATA_FIELD_DEF(uint32_t, dDim);
 TILING_DATA_FIELD_DEF(uint32_t, groupDim);
 TILING_DATA_FIELD_DEF(uint32_t, singleCoreGroup);
 TILING_DATA_FIELD_DEF(uint64_t, kValueSegment);
+// kernel 优化开关位域, 由 tiling 计算后下发, kernel 只读:
+//   bit0  使用精简 K 循环(不满足条件时走通用 K 循环)
+//   bit1  允许跨基本块预取下一块的 A1/B1 首窗数据(需 bit0)
+//   bit2  允许相邻基本块复用 L1 中的 B1(需 bit0+bit1)
+// 各位的计算条件见 Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags。
+// 不支持这些优化的芯片(非 9201/9202)恒为 0。
+TILING_DATA_FIELD_DEF(uint8_t, enableDxPrefetch);
 END_TILING_DATA_DEF;
 
 REGISTER_TILING_DATA_CLASS(Conv3DBackpropInputV2, Conv3DBackpropInputArch35TilingData);

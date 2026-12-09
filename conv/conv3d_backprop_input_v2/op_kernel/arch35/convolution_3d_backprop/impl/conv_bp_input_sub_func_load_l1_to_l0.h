@@ -170,12 +170,15 @@ static __aicore__ inline void LoadToB2NoTransposeNoReverse(Intf* self,
                                                            uint32_t srcB1Offset, uint32_t kPos,
                                                            LocalTensor<typename Intf::SrcBT>& l0b)
 {
-    self->ctx.load2dv2_.mStartPosition = 0;
-    self->ctx.load2dv2_.kStartPosition = 0;
-    self->ctx.load2dv2_.kStep = 1;
-    self->ctx.load2dv2_.mStep = self->ctx.blockBaseN_ * DivCeilC0<Intf>(self, self->ctx.baseUseK_);
+    // 参数结构体使用局部变量, 避免循环/调用内反复读写 ctx 内存(每字段一条 LD/ST),
+    // 便于编译器分配寄存器; 持久字段(dstStride/srcStride 等)由局部拷贝带入
+    LoadData2DParamsV2 ld2d = self->ctx.load2dv2_;
+    ld2d.mStartPosition = 0;
+    ld2d.kStartPosition = 0;
+    ld2d.kStep = 1;
+    ld2d.mStep = self->ctx.blockBaseN_ * DivCeilC0<Intf>(self, self->ctx.baseUseK_);
     srcB1Offset = kPos * AlignUp16(self->ctx.baseUseN_) * self->ctx.tiling_->baseK;
-    LoadData(l0b, l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
+    LoadData(l0b, l1B1Matrix[srcB1Offset], ld2d);
 }
 
 template <class Intf>
@@ -196,15 +199,17 @@ static __aicore__ inline void LoadToB2ReverseOnlyCommon(Intf* self, const LocalT
     uint32_t hwKStartIdx = DivHkWk<Intf>(self, kStartPos);
     uint32_t hwKEndIdx = DivCeilHkWk<Intf>(self, kEndPos);
     uint32_t curKRepeat = hwKEndIdx - hwKStartIdx;
+    // 参数结构体使用局部变量, 子循环内更新的 3 个字段无需写回 ctx 再由 LoadData 回读
+    LoadData2DParamsV2 ld2d = self->ctx.load2dv2_;
     for (uint32_t i = 0; i < curKRepeat; i++) {
         uint32_t curHWkStart = (hwKStartIdx + i) * curHkWkSize;
         uint32_t curHWkEnd = curHWkStart + curHkWkSize;
         uint32_t kStepStart = curHWkStart < kStartPos ? kStartPos : curHWkStart;
         uint32_t kStepEnd = curHWkEnd > kEndPos ? kEndPos : curHWkEnd;
-        self->ctx.load2dv2_.kStep = kStepEnd - kStepStart;
-        self->ctx.load2dv2_.kStartPosition = curHWkStart;
-        self->ctx.load2dv2_.mStartPosition = (curHWkEnd - 1 - kStepStart) * self->ctx.blockBaseN_;
-        LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
+        ld2d.kStep = kStepEnd - kStepStart;
+        ld2d.kStartPosition = curHWkStart;
+        ld2d.mStartPosition = (curHWkEnd - 1 - kStepStart) * self->ctx.blockBaseN_;
+        LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], ld2d);
         dstB2Offset += (kStepEnd - kStepStart) * self->ctx.blockBaseN_ * blockSize;
     }
 }
@@ -218,9 +223,10 @@ static __aicore__ inline void LoadToB2ForKernelSplitB1FullLoad(Intf* self,
 {
     if (self->ctx.tiling_->strideH == self->ctx.tiling_->hk) {
         uint32_t kRepeat = self->ctx.baseUseK_ >> self->ctx.tiling_->c0BitsB;
+        LoadData2DParamsV2 ld2d = self->ctx.load2dv2_;
         for (uint32_t i = 0; i < kRepeat; i++) {
-            self->ctx.load2dv2_.kStartPosition = self->ctx.startAddrOffset_ + i * self->ctx.hkWk_;
-            LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
+            ld2d.kStartPosition = self->ctx.startAddrOffset_ + i * self->ctx.hkWk_;
+            LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], ld2d);
             dstB2Offset += self->ctx.dstB2Stride_;
         }
     } else {
@@ -231,14 +237,18 @@ static __aicore__ inline void LoadToB2ForKernelSplitB1FullLoad(Intf* self,
         uint32_t dstStride = self->ctx.splitWkList_[self->ctx.splitIndex_] * self->ctx.blockBaseN_ * blockSize;
         uint32_t curKRepeat = self->ctx.baseUseK_ / self->ctx.splitHkWkC0List_[self->ctx.splitIndex_];
         curKRepeat = curKRepeat > 0 ? curKRepeat : 1;
+        // 参数结构体使用局部副本(由寄存器持有); 基值复位(mStartPosition=块首值/kStartPosition=0)
+        // 必须逐 i 写入局部副本, 否则 kStartPosition 沿用入口时的值、
+        // mStartPosition 跨 i 累积不复位, LoadData2D 取错 L1 行
+        LoadData2DParamsV2 ld2d = self->ctx.load2dv2_;
         for (uint32_t i = 0; i < curKRepeat; i++) {
-            self->ctx.load2dv2_.mStartPosition = firstMStartPosition;
-            self->ctx.load2dv2_.kStartPosition = 0;
+            ld2d.mStartPosition = firstMStartPosition;
+            ld2d.kStartPosition = 0;
             srcB1Offset = (self->ctx.startAddrOffset_ + i * self->ctx.hkWk_) * self->ctx.blockBaseN_ * blockSize;
             for (uint32_t j = 0; j < self->ctx.splitHkList_[self->ctx.splitIndex_]; j++) {
-                self->ctx.load2dv2_.mStartPosition -= j * curMPos;
+                ld2d.mStartPosition -= j * curMPos;
                 dstB2Offset = j * dstStride + i * self->ctx.dstB2Stride_;
-                LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
+                LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], ld2d);
             }
         }
     }
@@ -280,13 +290,47 @@ static __aicore__ inline void LoadToB2(Intf* self, const LocalTensor<typename In
         uint32_t kBlockC0Num = kPos * self->ctx.tiling_->baseK >> self->ctx.tiling_->c0BitsB;
         uint32_t curL1Cout = DivHkWk<Intf>(self, self->ctx.curLoadKbl1_) << self->ctx.tiling_->c0BitsB;
         uint32_t curKRepeat = self->ctx.baseUseK_ >> self->ctx.tiling_->c0BitsB;
-        for (uint32_t i = 0; i < curKRepeat; i++) {
-            uint32_t iRev = kBlockC0Num + i;
-            uint32_t idxC1out = DivHkWk<Intf>(self, iRev);
-            srcB1Offset = self->ctx.baseB1Offset_ + idxC1out * blockSize +
-                          (self->ctx.singleShapeHWk_ - 1 + idxC1out * self->ctx.singleShapeHWk_ - iRev) * curL1Cout;
-            LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
-            dstB2Offset += self->ctx.dstB2Stride_;
+        // K循环scalar外提：仅内层搬运次数大于1时（如baseK=512/c0=16的32次）走增量路径,
+        // idxC1out = iRev / hkwk 与 srcB1Offset 按单位步长推进，消除内层循环的除法与重复乘法
+        // （offset(q,r) = base + q*B + (S-1 + q*S - r)*L，iRev+1 不进位时 delta = -L，进位时 delta = B + (S-1)*L）；
+        // curKRepeat==1（如baseK==c0）时单次直算路径不写load2dv2_字段(只读),
+        // 结构体局部拷贝反而新增指令, 维持ctx直读
+        if (curKRepeat > 1) {
+            LoadData2DParamsV2 ld2d = self->ctx.load2dv2_;
+            uint32_t hkwk = GetHkWkDivisor<Intf>(self);
+            uint32_t idxC1out = kBlockC0Num;
+            uint32_t rem = 0;
+            if (hkwk > 1) {
+                idxC1out = kBlockC0Num / hkwk;
+                rem = kBlockC0Num - idxC1out * hkwk;
+            }
+            // 与直算分支(iRev 逐次)逐项等价: 商/余进位用 hkwk(split 除数),
+            // 偏移公式的 S 用 singleShapeHWk_(直算分支同式), 两者不等时混用会错位
+            uint32_t srcOffset = self->ctx.baseB1Offset_ + idxC1out * blockSize +
+                                 (self->ctx.singleShapeHWk_ - 1 + idxC1out * self->ctx.singleShapeHWk_ - kBlockC0Num) *
+                                     curL1Cout;
+            for (uint32_t i = 0; i < curKRepeat; i++) {
+                srcB1Offset = srcOffset;
+                LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], ld2d);
+                dstB2Offset += self->ctx.dstB2Stride_;
+                ++rem;
+                if (rem >= hkwk) {
+                    rem = 0;
+                    ++idxC1out;
+                    srcOffset += blockSize + (self->ctx.singleShapeHWk_ - 1) * curL1Cout;
+                } else {
+                    srcOffset -= curL1Cout;
+                }
+            }
+        } else {
+            for (uint32_t i = 0; i < curKRepeat; i++) {
+                uint32_t iRev = kBlockC0Num + i;
+                uint32_t idxC1out = DivHkWk<Intf>(self, iRev);
+                srcB1Offset = self->ctx.baseB1Offset_ + idxC1out * blockSize +
+                              (self->ctx.singleShapeHWk_ - 1 + idxC1out * self->ctx.singleShapeHWk_ - iRev) * curL1Cout;
+                LoadData(l0b[dstB2Offset], l1B1Matrix[srcB1Offset], self->ctx.load2dv2_);
+                dstB2Offset += self->ctx.dstB2Stride_;
+            }
         }
     }
 }

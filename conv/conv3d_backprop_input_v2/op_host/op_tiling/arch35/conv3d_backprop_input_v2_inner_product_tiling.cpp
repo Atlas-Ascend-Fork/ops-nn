@@ -15,6 +15,8 @@
 
 #include "conv3d_backprop_input_v2_inner_product_tiling.h"
 #include <algorithm>
+#include <cctype>
+#include <string>
 #include <map>
 #include <numeric>
 #include <log/log.h>
@@ -42,6 +44,13 @@ constexpr uint8_t ENABLE_TILING_HK = 2;
 constexpr uint8_t ENABLE_TILING_HK_WK = 3;
 constexpr uint8_t ENABLE_SMALL_KERNEL = 4;
 constexpr uint8_t ENABLE_LOCAL_W = 5;
+// 与 kernel KFAST_MIN_KITER 同值: V2 精简 K 循环的 kIter 下限
+constexpr uint64_t KFAST_MIN_KITER_HOST = 4;
+// 启用 V2 精简 K 循环与跨块预取所需的每核 cube 计算时间下限 (us)
+constexpr uint64_t CUBE_TIME_MIN_US = 10;
+// fp32 未开 hf32 时 cube 按 fp32 计算, 周期数高于按 16^3 * 2 / 4 估算的值, 估算结果需乘的系数
+constexpr uint64_t FP32_CUBE_CYCLE_RATIO = 8;
+constexpr int32_t INT8_DTYPE_BYTES = 1;
 constexpr uint32_t MAX_16_BIT_NUM = 65535;
 constexpr uint32_t USE_UB_SIZE = 32 * 1024;
 constexpr uint32_t F8_C0_BITS = 5;
@@ -1429,6 +1438,8 @@ void Conv3DDXV2InnerProductTiling::SetCommonTilingData(const CoreTilingParams& c
     dxt.set_enableFullLoad(tilingRunInfo_.enableFullLoadTiling);
     dxt.set_loadB1FractalZ(IsLoadB1FractalZ());
     dxt.set_enableLocalW(static_cast<uint8_t>(enableLocalWSplit_));
+    // 预取位域须在 baseK/stepKb/pbuffer/singleCore* 均已 set_ 之后算 (本函数内上述字段在前)
+    dxt.set_enableDxPrefetch(CalcDxPrefetchFlags());
     std::fill_n(dxt.get_reserved(), RESERVED_SIZE, uint8_t{0});
     dxt.set_polyphaseMode(0);
     dxt.set_polyphaseStrategy(0);
@@ -1486,6 +1497,8 @@ bool Conv3DDXV2InnerProductTiling::GetTilingFromRepo()
     TranslateTilingRunInfo(tunerTiling);
     ApplyRepoSceneContract();
     tilingData_.set_enableLocalW(static_cast<uint8_t>(loadB1Condition_ == ENABLE_LOCAL_W));
+    // 调优库恢复路径: 用恢复后的 tilingData_ 重算准入
+    tilingData_.set_enableDxPrefetch(CalcDxPrefetchFlags());
     std::fill_n(tilingData_.get_reserved(), RESERVED_SIZE, uint8_t{0});
     tilingData_.set_polyphaseMode(0);
     tilingData_.set_polyphaseStrategy(0);
@@ -3407,6 +3420,154 @@ bool Conv3DDXV2InnerProductTiling::IsSocVersion960() const
 {
     return context_->GetCompileInfo<Conv3DBackpropV2CompileInfo>()->npuArch == NpuArch::DAV_9201 ||
            context_->GetCompileInfo<Conv3DBackpropV2CompileInfo>()->npuArch == NpuArch::DAV_9202;
+}
+
+// 读 tilingData_ 中已就位的字段(两条调用路径均已 set_/Translate 完毕)。
+uint8_t Conv3DDXV2InnerProductTiling::CalcDxPrefetchFlags()
+{
+    // 仅 9201/9202 支持这些优化, 其他芯片全关
+    if (!IsSocVersion960()) {
+        return 0;
+    }
+
+    const bool isNoSplit = kernelSplitMode_ == 0;
+    // 格式/类型约束, 与 kernel 侧对应模板的 static_assert 条件一致:
+    // B1 直载 GM->L1, 非 C04, dedy 为 NCDHW/NDHWC, filter 非 int8
+    const bool fmtOk = loadB1Condition_ == TPL_GM_TO_L1 && !tilingRunInfo_.enableC04Flag &&
+                       (runInfo_.outBackpropFormat == ge::FORMAT_NCDHW ||
+                        runInfo_.outBackpropFormat == ge::FORMAT_NDHWC) &&
+                       runInfo_.b_dtype_bytes != INT8_DTYPE_BYTES;
+    const bool tplOkV2 = isNoSplit && fmtOk && !IsLoadB1FractalZ();
+    // 跨块预取仅 NO_SPLIT 模板支持: KS 模式的子 kernel 相位在块循环内推进,
+    // kernel 侧的参数预计算与预取触发均未适配
+    const bool tplOkXblk = isNoSplit && fmtOk;
+    // ENLARGE / splitK / 负 W 方向 pad 时均不启用. L1 乒乓要求按路径区分:
+    //   fullLoad: B1 为单缓冲全载 (K 方向单窗), V2 可用; 跨块 A1 预取仍要求 A1 双缓冲
+    //   非 fullLoad: V2 与跨块预取均要求 A1/B1 双缓冲
+    const bool rtBase = runInfo_.enlarge <= 1 && !tilingRunInfo_.enableSplitK && runInfo_.backprop_pad_l >= 0 &&
+                        runInfo_.backprop_pad_r >= 0;
+    const bool isFullLoad = tilingRunInfo_.enableFullLoadTiling;
+    const bool rtOkV2 = rtBase &&
+                        (isFullLoad || (tilingData_.get_al1Pbuffer() > 1 && tilingData_.get_bl1Pbuffer() > 1));
+    const bool rtOkXblk = rtBase && tilingData_.get_al1Pbuffer() > 1 &&
+                          (isFullLoad || tilingData_.get_bl1Pbuffer() > 1);
+    const uint64_t kIter = Ops::Base::CeilDiv(tilingRunInfo_.kValue, static_cast<uint64_t>(tilingData_.get_baseK()));
+
+    // 基本块总数与每核轮数, 与 kernel CalBasicBlockCnt 同式
+    const uint64_t hwI = static_cast<uint64_t>(runInfo_.dedx_h) * runInfo_.dedx_w;
+    const uint64_t totalCnt = static_cast<uint64_t>(runInfo_.batch_n) * static_cast<uint64_t>(runInfo_.real_g) *
+                              Ops::Base::CeilDiv(static_cast<uint32_t>(runInfo_.dedx_d),
+                                                 tilingData_.get_singleCoreDin()) *
+                              Ops::Base::CeilDiv(hwI, tilingData_.get_singleCoreM()) *
+                              Ops::Base::CeilDiv(tilingRunInfo_.nValue,
+                                                 static_cast<uint64_t>(tilingData_.get_singleCoreCin()));
+    const uint64_t usedCoreNum = std::min(totalCnt, static_cast<uint64_t>(coreNum_));
+    const uint64_t calRound = usedCoreNum == 0 ? 0 : totalCnt / usedCoreNum;
+    const uint64_t tailCnt = usedCoreNum == 0 ? 0 : totalCnt - calRound * usedCoreNum;
+    const uint64_t nCnt = Ops::Base::CeilDiv(tilingRunInfo_.nValue,
+                                             static_cast<uint64_t>(tilingData_.get_singleCoreCin()));
+    const uint64_t mCnt = Ops::Base::CeilDiv(hwI, tilingData_.get_singleCoreM());
+
+    // 每核 cube 计算时间 (us), 与 IsBetterSearchScheme 的引擎周期模型同式:
+    //   每核 MAC 数 = 最多块数 * singleCoreM * singleCoreCin * kValue
+    //   每周期 MAC 数 = BLOCK_CUBE^3 * 2 / B 元素字节数
+    // fp32 未开 hf32 时周期数按 FP32_CUBE_CYCLE_RATIO 倍计.
+    // 低于 CUBE_TIME_MIN_US 的用例执行时间由块入口的固定开销和指令缓存未命中主导,
+    // 精简 K 循环与跨块预取不缩短执行时间, 均不启用.
+    // 主频取平台信息中的 cube_freq (MHz); 平台信息未提供有效主频时无法估算, 不设下限.
+    bool cubeTimeUnknown = true;
+    uint64_t cubeTimeUs = 0;
+    if (usedCoreNum != 0) {
+        const uint64_t maxBlocksPerCore = calRound + (tailCnt > 0 ? 1 : 0);
+        const uint64_t macsPerCore = maxBlocksPerCore * tilingData_.get_singleCoreM() *
+                                     tilingData_.get_singleCoreCin() * tilingRunInfo_.kValue;
+        uint64_t cubeCycles = macsPerCore /
+                              (static_cast<uint64_t>(BLOCK_CUBE) * BLOCK_CUBE * BLOCK_CUBE * 2 / dtypeByteL0b_);
+        if (static_cast<int32_t>(dtypeByteL0b_) == ge::GetSizeByDataType(ge::DT_FLOAT) && !runInfo_.hf32_flag) {
+            cubeCycles *= FP32_CUBE_CYCLE_RATIO;
+        }
+        // 平台参数在 tiling 方法内直接从平台信息读取
+        std::string cubeFreqStr;
+        fe::PlatFormInfos* platformInfo = context_->GetPlatformInfo();
+        if (platformInfo != nullptr && platformInfo->GetPlatformRes("AICoreSpec", "cube_freq", cubeFreqStr) &&
+            !cubeFreqStr.empty() &&
+            std::all_of(cubeFreqStr.begin(), cubeFreqStr.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+            const uint64_t cubeFreqMHz = static_cast<uint64_t>(std::stoul(cubeFreqStr));
+            if (cubeFreqMHz > 0) {
+                cubeTimeUs = cubeCycles / cubeFreqMHz;
+                cubeTimeUnknown = false;
+            }
+        }
+    }
+    const bool cubeEnough = cubeTimeUnknown || cubeTimeUs >= CUBE_TIME_MIN_US;
+
+    uint8_t flags = 0;
+    // bit0: 精简 K 循环. K 迭代次数过少时块入口的参数计算无法摊薄, 走通用循环
+    if (tplOkV2 && rtOkV2 && kIter >= KFAST_MIN_KITER_HOST && cubeEnough) {
+        flags |= DX_PREFETCH_BIT_V2;
+    }
+    // bit1: 跨块预取. 仅当至少有一个核处理两个及以上基本块时才有下一块可预取
+    if (tplOkXblk && rtOkXblk && runInfo_.real_g == 1 && cubeEnough) {
+        if (calRound >= 2 || (calRound == 1 && tailCnt > 0)) {
+            flags |= DX_PREFETCH_BIT_XBLK;
+        }
+    }
+    // bit2: B1 跨块复用. 条件:
+    //   a) B1 至多 DX_B1_KEEP_MAX_WINDOW 个窗口 (kIter <= DX_B1_KEEP_MAX_WINDOW * stepKb),
+    //      kernel 以 b1KeepHead_/b1KeepG2_ 分别保存,
+    //      更多窗口时前两个窗口所在槽会被后续窗口覆写
+    //   b) kernel_d == 1: hk/wk 已折入 K 轴, B1 窗口内容只随 kd 变化
+    //   c) 块内 m/n/din 均只迭代一次: 记录块的两个 B1 槽在块内保持占用, 再次迭代时 B1 装载无法分配槽位
+    //   d) 相邻块的 B1 源偏移相同. 偏移只依赖 n 方向块索引 (CalBasicBlockOffset),
+    //      块遍历顺序见 InitBasicBlockLoopDirect: n 为内层时相邻块 n 索引必不同;
+    //      m 为内层 (LOOP_DNM) 时相邻块通常同 n, 但需逐块核对第 0 核的块序列
+    //      (块索引 = j * usedCoreNum, 与 mCnt 不整除时可能跨组)
+    //   e) 非 fullLoad: fullLoad 下 B1 为单缓冲全载, 跨块保留由 isB1FullLoadFlag_ 对应的逻辑处理
+    //   f) kernel_h * kernel_w > 1 且 tilingKey 为 1 (NO_SPLIT 下即 loadB2Condition_ == B2_TRANSPOSE_AND_REVERSE):
+    //      跨块复用仅在该模板的 2D kernel 形态下启用, 其余模板与 1x1 形态下不缩短执行时间
+    if ((flags & DX_PREFETCH_MASK_V2_XBLK) == DX_PREFETCH_MASK_V2_XBLK && isNoSplit && !isFullLoad) {
+        bool sameWeight = (nCnt == 1);
+        if (!sameWeight) {
+            uint8_t loopDirect;
+            if (runInfo_.kernel_d > 1 || runInfo_.kernel_h > 1 || mCnt > nCnt) {
+                loopDirect = 0; // n 为内层
+            } else {
+                loopDirect = 1; // LOOP_DNM
+            }
+            if (loopDirect == 1 && calRound >= 2 && usedCoreNum > 0) {
+                const uint64_t dinCnt = Ops::Base::CeilDiv(static_cast<uint32_t>(runInfo_.dedx_d),
+                                                           tilingData_.get_singleCoreDin());
+                const uint64_t mnCnt = mCnt * nCnt;
+                const uint64_t depthMNCnt = dinCnt * mnCnt;
+                uint64_t prevN = static_cast<uint64_t>(-1);
+                for (uint64_t j = 0; j < calRound; ++j) {
+                    // 块索引按 batch 回绕 (CalBasicBlockIdx 先减去 batch * depthMNCnt)
+                    const uint64_t idx = (j * usedCoreNum) % depthMNCnt;
+                    const uint64_t n = (idx % mnCnt) / mCnt;
+                    if (j > 0 && n == prevN) {
+                        sameWeight = true;
+                        break;
+                    }
+                    prevN = n;
+                }
+            }
+        }
+        const bool singleIter = tilingData_.get_singleCoreM() == tilingData_.get_baseM() &&
+                                tilingData_.get_singleCoreCin() == tilingData_.get_baseN() &&
+                                tilingData_.get_singleCoreDin() == 1;
+        const uint64_t kernelHW = static_cast<uint64_t>(runInfo_.kernel_h) * runInfo_.kernel_w;
+        if (kIter <= DX_B1_KEEP_MAX_WINDOW * tilingData_.get_stepKb() && runInfo_.kernel_d == 1 && kernelHW > 1 &&
+            loadB2Condition_ == B2_TRANSPOSE_AND_REVERSE && singleIter && sameWeight) {
+            flags |= DX_PREFETCH_BIT_B1_KEEP;
+        }
+    }
+    OP_LOGD(context_->GetNodeName(),
+            "enableDxPrefetch=0x%x (v2=%d xblk=%d keep=%d) kIter=%lu stepKb=%u calRound=%lu totalCnt=%lu nCnt=%lu "
+            "cubeTimeUs=%lu",
+            flags, (flags & DX_PREFETCH_BIT_V2) != 0, (flags & DX_PREFETCH_BIT_XBLK) != 0,
+            (flags & DX_PREFETCH_BIT_B1_KEEP) != 0, kIter, tilingData_.get_stepKb(), calRound, totalCnt, nCnt,
+            cubeTimeUs);
+    return flags;
 }
 
 void Conv3DDXV2InnerProductTiling::SetBackpropPadInfo(optiling::Conv3DBackpropInputArch35TilingData& dxt)

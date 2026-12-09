@@ -213,7 +213,7 @@ __aicore__ inline void InitParamsPart3(Intf* self)
     self->ctx.localPadLeft_ = 0;
     self->ctx.localPadRight_ = 0;
 #endif
-    if (EnableVecGroupEnlarge(self)) {
+    if (unlikely(self->ctx.vecGroupEnlarge_)) {
         self->ctx.groupIterIdx_ = 0;
     }
     if (self->ctx.tiling_->enlarge > 1) {
@@ -308,9 +308,15 @@ __aicore__ inline void InitSingleShapeParams(Intf* self)
 }
 
 template <class Intf>
+static __aicore__ inline bool IsCrossBlockPreloadEligible(Intf* self);
+
+template <class Intf>
 __aicore__ inline void InitParams(Intf* self)
 {
     InitSingleShapeParams<Intf>(self);
+    // ENLARGE 路由 kernel 级一次判定(tiling 不变量): 置于所有 InitParamsFor* 之前,
+    // 后续初始化与频繁执行路径统一只读此 bool, 免逐次 tiling 双字段读取
+    self->ctx.vecGroupEnlarge_ = EnableVecGroupEnlarge(self);
     self->ctx.l0cPingPongFlag_ = 1;
     self->ctx.isFirstIter_ = true;
     self->ctx.curStepKa_ = self->ctx.tiling_->stepKa;
@@ -318,6 +324,12 @@ __aicore__ inline void InitParams(Intf* self)
     InitParamsForSplitDkSplit<Intf>(self);
     self->ctx.enableSplitK_ = self->ctx.tiling_->enableSplitK;
     self->ctx.useUbAccumForSplitK_ = self->ctx.tiling_->useUbAccumForSplitK;
+    if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_NO_SPLIT_KERNEL) {
+        // hkWkDivisor_ 为裸字段(DEFINE_STUCT_FIELD 不清零): Normal 路径 InitParamsForNormal 与
+        // CalcMatrixByteSize 在首块 UpdateL1ComputeInfo 之前即使用 DivHkWk, Init 期先取缓存;
+        // KS 分支不可提前刷(splitIndex_ 亦未初始化), 其 InitParamsFor* 内自带刷新
+        RefreshHkWkDivisor<Intf>(self);
+    }
     if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_HW) {
         InitParamsForKernelSplitHW<Intf>(self);
     } else if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_H) {
@@ -338,6 +350,49 @@ __aicore__ inline void InitParams(Intf* self)
     if constexpr (Intf::conv3dConfig.kernelSplitMode != TPL_NO_SPLIT_KERNEL) {
         self->ctx.hoExpand_ = self->ctx.tiling_->ho;
     }
+    // NO_SPLIT 钳制常量: 纯常量, Init 期算一次
+    {
+        const uint32_t clampHd = (self->ctx.tiling_->hk - 1) * self->ctx.tiling_->dilationH + 1;
+        const uint32_t clampWd = (self->ctx.tiling_->wk - 1) * self->ctx.tiling_->dilationW + 1;
+        const uint32_t clampBpDown = self->ctx.tiling_->backpropPadDown > LOAD3D_PAD_LIST_FIXED ?
+                                         self->ctx.tiling_->backpropPadDown :
+                                         LOAD3D_PAD_LIST_FIXED;
+        const uint32_t clampHp = self->ctx.hoExpand_ + self->ctx.tiling_->backpropPadUp + clampBpDown;
+        const uint32_t clampWp = (self->ctx.tiling_->wo - 1) * self->ctx.tiling_->strideW + 1 +
+                                 self->ctx.tiling_->backpropPadLeft + self->ctx.tiling_->backpropPadRight;
+        self->ctx.noSplitClampM_ = static_cast<uint64_t>(clampHp - clampHd + 1) * (clampWp - clampWd + 1);
+    }
+    // 步长 D 派生常量
+    self->ctx.strideDMulDout_ = static_cast<int64_t>(self->ctx.tiling_->dout) * self->ctx.tiling_->strideD;
+    self->ctx.strideDgtOne_ = self->ctx.tiling_->strideD > 1 ? 1 : 0;
+    self->ctx.kNeedComputeValid_ = 0;
+    // Mmad 常量字段, InitMmadParams 只更新 m/n
+    self->ctx.mmad_.k = self->ctx.tiling_->baseK;
+    self->ctx.mmad_.unitFlag = 0;
+    self->ctx.mmad_.kDirectionAlign = 0;
+    self->ctx.mmad_.cmatrixSource = 0;
+    self->ctx.mmad_.cmatrixInitVal = 1;
+#if __FIXED_POINT_ONLY_CUBE_TO_L0C__
+    if constexpr (std::is_same<typename Intf::SrcAT, half>::value) {
+        self->ctx.mmad_.fixShiftVal = self->ctx.tiling_->fixedShiftVal;
+    }
+#endif
+    self->ctx.a1HeadPreloaded_ = 0;
+    self->ctx.b1HeadPreloaded_ = 0;
+    self->ctx.xblkPreloadValid_ = 0;
+    self->ctx.b1KeepNext_ = 0;
+    self->ctx.b1KeepActive_ = 0;
+    self->ctx.b1KeepHeadValid_ = 0;
+    self->ctx.b1KeepG2Valid_ = 0;
+    self->ctx.isLastIter_ = 0;
+    // 跨块预取/B1 跨块复用资格一次判定(启用条件均为 Init 期不变量, 见 IsCrossBlockPreloadEligible):
+    // 块循环与触发点以一次位测试替代每块的完整启用检查, 不满足时整段落入低频路径.
+    // 这些优化仅在 960 族编译, 其他芯片上资格恒为 0
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+    self->ctx.featuresActive_ = IsCrossBlockPreloadEligible<Intf>(self) ? 1 : 0;
+#else
+    self->ctx.featuresActive_ = 0;
+#endif
     self->ctx.l0PingPongFlag_ = 0;
     self->ctx.l0aPingPongAddr_ = DivDtypeByte<typename Intf::SrcAT>(TOTAL_L0A_SIZE >> 1);
     self->ctx.l0bPingPongAddr_ = DivDtypeByte<typename Intf::SrcBT>(TOTAL_L0B_SIZE >> 1);

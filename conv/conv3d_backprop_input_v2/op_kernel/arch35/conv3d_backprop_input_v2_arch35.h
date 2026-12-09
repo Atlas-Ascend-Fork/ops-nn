@@ -33,14 +33,15 @@ template <uint8_t loadB2Condition, uint8_t kernelSplitMode, uint8_t loadB1Condit
 __global__ __aicore__ void conv3d_backprop_input_v2_arch35(GM_ADDR input_size, GM_ADDR filter, GM_ADDR out_backprop,
                                                            GM_ADDR y, GM_ADDR workSpace, GM_ADDR tiling)
 {
-    GET_TILING_DATA(tilingData, tiling);
+    // 直接经GM指针按字段取值，避免GET_TILING_DATA入口全量拷贝带来的头开销
+    GET_TILING_DATA_PTR_WITH_STRUCT(Conv3DBackpropInputArch35TilingData, tilingData, tiling);
 
     GM_ADDR usrWsp = nullptr;
     if (workSpace != nullptr) {
         usrWsp = GetUserWorkspace(workSpace);
     }
-    if (usrWsp == nullptr && (tilingData.enableVecTrans != 0 || tilingData.kSUseWorkSpace != 0 ||
-                              tilingData.useUbAccumForSplitK || tilingData.singleIterateDk != tilingData.dk)) {
+    if (usrWsp == nullptr && (tilingData->enableVecTrans != 0 || tilingData->kSUseWorkSpace != 0 ||
+                              tilingData->useUbAccumForSplitK || tilingData->singleIterateDk != tilingData->dk)) {
         return;
     }
 
@@ -62,7 +63,7 @@ __global__ __aicore__ void conv3d_backprop_input_v2_arch35(GM_ADDR input_size, G
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_1);
 #endif
 
-    if (tilingData.initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
+    if (tilingData->initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
         Conv3dDxInitOutput<DTYPE_Y> opInitOutput;
         opInitOutput.Init(y, tilingData);
         opInitOutput.Process(y);
@@ -70,7 +71,7 @@ __global__ __aicore__ void conv3d_backprop_input_v2_arch35(GM_ADDR input_size, G
     }
 
     if ASCEND_IS_AIV_SCALAR {
-        if (tilingData.enableVecTrans) {
+        if (tilingData->enableVecTrans) {
             // VecTranspose
             DxVecTranspose::Conv3dDxVecTranspose<DTYPE_FILTER> opVecTranspose;
             opVecTranspose.Init(filter, workSpace, tilingData);

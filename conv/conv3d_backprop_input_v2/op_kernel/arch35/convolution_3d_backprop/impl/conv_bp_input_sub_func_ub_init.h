@@ -46,7 +46,7 @@ __aicore__ inline void InitUbByteSize(Intf* self)
         } else {
             self->ctx.pipe_.InitBuffer(self->ctx.vecBuf_, UB_SIZE);
         }
-    } else if (EnableVecGroupEnlarge(self)) {
+    } else if (unlikely(self->ctx.vecGroupEnlarge_)) {
         if ASCEND_IS_AIV_SCALAR {
             uint32_t GROUP_UB_BUF_SIZE = (UB_SIZE - AscendC::VECTOR_REG_WIDTH) / HALF_FACTOR;
 #if (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))

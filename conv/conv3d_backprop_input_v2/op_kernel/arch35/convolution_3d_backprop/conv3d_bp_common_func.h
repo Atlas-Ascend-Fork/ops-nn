@@ -26,6 +26,10 @@
 #endif
 namespace Convolution3DBackpropFunc {
 
+// 跨块A1预取的前向声明(实现在conv3d_bp_func_arch35.h)
+template <class Intf, bool ksCoutFullLoad>
+static __aicore__ inline void CrossBlockPreloadA1(Intf* self, uint64_t kIdx);
+
 using TypeFalse = struct {
     __uint128_t _[1024];
 };
@@ -72,14 +76,28 @@ __aicore__ inline uint32_t CalFmapH(Intf* self, uint32_t mL1Size)
 }
 
 template <class Intf, bool ksCoutFullLoad>
-static __aicore__ inline void ComputeL1A(Intf* self, uint64_t kIdx, int64_t curDoutIdx, uint32_t l0aKIdx)
+static __aicore__ inline void ComputeL1A(Intf* self, uint64_t kIdx, int64_t curDoutIdx, uint32_t l0aKIdx,
+                                         bool al1PbufferGt1)
 {
     if ASCEND_IS_AIV_SHOULD_RETURN {
         return;
     }
     bool loadFlag = false;
-    if (self->ctx.tiling_->al1Pbuffer > 1) {
+    if (al1PbufferGt1) {
         loadFlag = (kIdx == 0);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        if constexpr (Intf::conv3dConfig.loadB1Condition == TPL_GM_TO_L1) {
+            if (unlikely(loadFlag && self->ctx.a1HeadPreloaded_ != 0)) {
+                // 跨块预取使用: 仅跳过自身装载。参数预计算缓存在使用前已被下一轮
+                // 参数预计算覆写, 不可恢复; 跳过装载同时也跳过了 CalcSetFmatrixParams,
+                // 故须用本块值重算 fmatrix(l1H/l1W/padList), 其余 load3d_
+                // 字段沿用 ComputeStart 的本块现值。
+                CalcSetFmatrixParams<Intf>(self, self->ctx.curHoSize_, CalcA1FmatrixWoExpand<Intf>(self));
+                loadFlag = false;
+                self->ctx.a1HeadPreloaded_ = 0;
+            }
+        }
+#endif
     } else {
         loadFlag = (l0aKIdx == 0);
     }
@@ -87,11 +105,20 @@ static __aicore__ inline void ComputeL1A(Intf* self, uint64_t kIdx, int64_t curD
 }
 
 template <class Intf, bool ksCoutFullLoad>
-static __aicore__ inline void ComputeL1B(Intf* self, uint64_t kIdx, int64_t curKdIdx, uint32_t l0bKIdx)
+static __aicore__ inline void ComputeL1B(Intf* self, uint64_t kIdx, int64_t curKdIdx, uint32_t l0bKIdx,
+                                         bool bl1PbufferGt1)
 {
     bool loadFlag = false;
-    if (self->ctx.tiling_->bl1Pbuffer > 1) {
+    if (bl1PbufferGt1) {
         loadFlag = (kIdx == 0);
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        if constexpr (Intf::conv3dConfig.loadB1Condition == TPL_GM_TO_L1) {
+            if (unlikely(loadFlag && self->ctx.b1HeadPreloaded_ != 0)) {
+                loadFlag = false;
+                self->ctx.b1HeadPreloaded_ = 0;
+            }
+        }
+#endif
     } else {
         loadFlag = (l0bKIdx == 0);
     }
@@ -99,22 +126,33 @@ static __aicore__ inline void ComputeL1B(Intf* self, uint64_t kIdx, int64_t curK
 }
 
 template <class Intf, bool ksCoutFullLoad>
-static __aicore__ inline void ComputeL1APreLoad(Intf* self, uint64_t kIdx, int64_t curDoutIdx, uint32_t l0aKIdx)
+static __aicore__ inline void ComputeL1APreLoad(Intf* self, uint64_t kIdx, int64_t curDoutIdx, uint32_t l0aKIdx,
+                                                bool al1PbufferGt1, bool isLastKd)
 {
     if ASCEND_IS_AIV_SHOULD_RETURN {
         return;
     }
-    if (self->ctx.tiling_->al1Pbuffer <= 1) {
+    if (!al1PbufferGt1) {
         return;
     }
-    Convolution3DBackpropFunc::LoadToA1<Intf, typename Intf::SrcAT, ksCoutFullLoad>(self, self->ctx.curStepKa_ + kIdx,
-                                                                                    curDoutIdx, l0aKIdx == 0);
+    uint64_t nextKIdx = static_cast<uint64_t>(self->ctx.curStepKa_) + kIdx;
+    if (nextKIdx >= self->ctx.kIter_) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        if (l0aKIdx == 0 && isLastKd && unlikely(self->ctx.featuresActive_ != 0) && self->ctx.isLastIter_ != 0) {
+            Convolution3DBackpropFunc::CrossBlockPreloadA1<Intf, ksCoutFullLoad>(self, kIdx);
+        }
+#endif
+        return;
+    }
+    Convolution3DBackpropFunc::LoadToA1<Intf, typename Intf::SrcAT, ksCoutFullLoad>(self, nextKIdx, curDoutIdx,
+                                                                                    l0aKIdx == 0);
 }
 
 template <class Intf, bool ksCoutFullLoad>
-static __aicore__ inline void ComputeL1BPreLoad(Intf* self, uint64_t kIdx, int64_t curKdIdx, uint32_t l0bKIdx)
+static __aicore__ inline void ComputeL1BPreLoad(Intf* self, uint64_t kIdx, int64_t curKdIdx, uint32_t l0bKIdx,
+                                                bool bl1PbufferGt1)
 {
-    if (self->ctx.tiling_->bl1Pbuffer <= 1) {
+    if (!bl1PbufferGt1) {
         return;
     }
     Convolution3DBackpropFunc::LoadToB1<Intf, typename Intf::SrcBT, ksCoutFullLoad>(self, self->ctx.curStepKb_ + kIdx,
@@ -166,20 +204,85 @@ static __aicore__ inline void ComputeL0A(Intf* self, uint32_t l0aKIdx, uint32_t 
 
 template <class Intf, bool hasBias, bool ksCoutFullLoad>
 static __aicore__ inline void ComputeL0BForTQueData(Intf* self, uint32_t l0bKIdx, uint32_t curStepKb,
-                                                    LocalTensor<typename Intf::SrcBT>& l0b)
+                                                    LocalTensor<typename Intf::SrcBT>& l0b, uint64_t kIdx)
 {
-    if (unlikely(l0bKIdx == 0 &&
-                 (!self->ctx.isB1FullLoadFlag_ || (self->ctx.isB1FullLoadFlag_ && self->ctx.isLoadB1_)))) {
-        self->ctx.isLoadB1_ = false;
-        self->ctx.cacheB1Buf_ = self->ctx.inQueL1B_.template DeQue<typename Intf::SrcBT>();
+    if constexpr (Intf::conv3dConfig.kernelSplitMode == 0) { // TPL_NO_SPLIT_KERNEL
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        // B1 跨块复用: 本块复用上一块保留的 B1 时直接取保留的张量, 不经队列 DeQue
+        if (unlikely(l0bKIdx == 0 && self->ctx.b1KeepActive_ != 0)) {
+            self->ctx.cacheB1Buf_ = (kIdx < curStepKb) ? self->ctx.b1KeepHead_ : self->ctx.b1KeepG2_;
+        } else if (unlikely(l0bKIdx == 0 &&
+                            (!self->ctx.isB1FullLoadFlag_ || (self->ctx.isB1FullLoadFlag_ && self->ctx.isLoadB1_)))) {
+            self->ctx.isLoadB1_ = false;
+            self->ctx.cacheB1Buf_ = self->ctx.inQueL1B_.template DeQue<typename Intf::SrcBT>();
+            if (unlikely(self->ctx.b1KeepNext_ != 0)) {
+                if (kIdx < curStepKb) {
+                    // 覆写前先释放之前记录的张量; 是否有效由显式标志表示
+                    // (张量释放后 GetPhyAddr 的返回值不可靠)
+                    if (self->ctx.b1KeepHeadValid_ != 0 &&
+                        self->ctx.b1KeepHead_.GetPhyAddr() != self->ctx.cacheB1Buf_.GetPhyAddr()) {
+                        self->ctx.inQueL1B_.FreeTensor(self->ctx.b1KeepHead_);
+                    }
+                    self->ctx.b1KeepHead_ = self->ctx.cacheB1Buf_;
+                    self->ctx.b1KeepHeadValid_ = 1;
+                } else {
+                    if (self->ctx.b1KeepG2Valid_ != 0 &&
+                        self->ctx.b1KeepG2_.GetPhyAddr() != self->ctx.cacheB1Buf_.GetPhyAddr()) {
+                        self->ctx.inQueL1B_.FreeTensor(self->ctx.b1KeepG2_);
+                    }
+                    self->ctx.b1KeepG2_ = self->ctx.cacheB1Buf_;
+                    self->ctx.b1KeepG2Valid_ = 1;
+                }
+            }
+        }
+#else
+        if (unlikely(l0bKIdx == 0 &&
+                     (!self->ctx.isB1FullLoadFlag_ || (self->ctx.isB1FullLoadFlag_ && self->ctx.isLoadB1_)))) {
+            self->ctx.isLoadB1_ = false;
+            self->ctx.cacheB1Buf_ = self->ctx.inQueL1B_.template DeQue<typename Intf::SrcBT>();
+        }
+#endif
+    } else {
+        if (unlikely(l0bKIdx == 0 &&
+                     (!self->ctx.isB1FullLoadFlag_ || (self->ctx.isB1FullLoadFlag_ && self->ctx.isLoadB1_)))) {
+            self->ctx.isLoadB1_ = false;
+            self->ctx.cacheB1Buf_ = self->ctx.inQueL1B_.template DeQue<typename Intf::SrcBT>();
+        }
     }
 
     LoadToB2<Intf, ksCoutFullLoad>(self, self->ctx.cacheB1Buf_, l0bKIdx, l0b);
 
     if ((l0bKIdx == curStepKb - 1) &&
         (!self->ctx.isB1FullLoadFlag_ || (self->ctx.isB1FullLoadFlag_ && self->ctx.isFreeB1_))) {
-        self->ctx.isLoadB1_ = true;
-        self->ctx.inQueL1B_.FreeTensor(self->ctx.cacheB1Buf_);
+        if constexpr (Intf::conv3dConfig.kernelSplitMode == 0) { // TPL_NO_SPLIT_KERNEL
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+            // 为下一块保留 B1 的块不释放; 复用链的最后一块在其最后一次迭代处释放,
+            // 使各槽位的分配与释放保持配对
+            if (likely(self->ctx.b1KeepNext_ == 0)) {
+                if (likely(self->ctx.b1KeepActive_ == 0) || self->ctx.isLastIter_ != 0) {
+                    self->ctx.isLoadB1_ = true;
+                    self->ctx.inQueL1B_.FreeTensor(self->ctx.cacheB1Buf_);
+                    if (unlikely(self->ctx.b1KeepActive_ != 0)) {
+                        // 释放后清除有效标志, 防止重复释放
+                        if (self->ctx.b1KeepHeadValid_ != 0 &&
+                            self->ctx.cacheB1Buf_.GetPhyAddr() == self->ctx.b1KeepHead_.GetPhyAddr()) {
+                            self->ctx.b1KeepHeadValid_ = 0;
+                        }
+                        if (self->ctx.b1KeepG2Valid_ != 0 &&
+                            self->ctx.cacheB1Buf_.GetPhyAddr() == self->ctx.b1KeepG2_.GetPhyAddr()) {
+                            self->ctx.b1KeepG2Valid_ = 0;
+                        }
+                    }
+                }
+            }
+#else
+            self->ctx.isLoadB1_ = true;
+            self->ctx.inQueL1B_.FreeTensor(self->ctx.cacheB1Buf_);
+#endif
+        } else {
+            self->ctx.isLoadB1_ = true;
+            self->ctx.inQueL1B_.FreeTensor(self->ctx.cacheB1Buf_);
+        }
         if (hasBias && (!self->ctx.tiling_->isBiasFullLoad)) {
             self->ctx.biasBTQue_.FreeTensor(self->ctx.biasBTBuf_);
         }
@@ -224,11 +327,11 @@ static __aicore__ inline void ComputeL0B(Intf* self, uint32_t l0bKIdx, uint64_t 
         UpdateLoadToB2ParamsK<Intf>(self, l0bKIdx);
     }
 
-    if (!EnableVecGroupEnlarge(self) && !Intf::conv3dConfig.enableC04Flag) {
+    if (likely(!self->ctx.vecGroupEnlarge_) && !Intf::conv3dConfig.enableC04Flag) {
         if ASCEND_IS_AIV_SHOULD_RETURN {
             return;
         }
-        ComputeL0BForTQueData<Intf, hasBias, ksCoutFullLoad>(self, l0bKIdx, curStepKb, l0b);
+        ComputeL0BForTQueData<Intf, hasBias, ksCoutFullLoad>(self, l0bKIdx, curStepKb, l0b, kIdx);
     } else {
         ComputeL0BForTBufData<Intf>(self, l0bKIdx, curKdIdx, curStepKb, l0b, kIdx);
     }
@@ -238,30 +341,43 @@ template <class Intf, bool hasBias, bool ksCoutFullLoad>
 static __aicore__ inline void ComputeForKIter(Intf* self, LocalTensor<typename Intf::SrcAT>& l0a,
                                               LocalTensor<typename Intf::SrcBT>& l0b,
                                               LocalTensor<typename Intf::L0cT>& l0c, uint64_t curInnerKdIdx,
-                                              int64_t curDoutIdx, bool isFirstDk, uint8_t& l0PingPongFlag)
+                                              int64_t curDoutIdx, bool isFirstDk, uint8_t& l0PingPongFlag,
+                                              bool isLastKd)
 {
     uint32_t curStepKa = self->ctx.curStepKa_;
     uint32_t curStepKb = self->ctx.curStepKb_;
+    // K循环不变量外提: kIter_/pingpong字段仅在块内setup写入循环内只读, 避免每迭代从ctx重复Load;
+    // al1/bl1Pbuffer同理, 一次读取传参, 消除L1判断链的双层间接
+    const uint64_t kIter = self->ctx.kIter_;
+    const uint32_t l0aPPAddr = self->ctx.l0aPingPongAddr_;
+    const uint32_t l0bPPAddr = self->ctx.l0bPingPongAddr_;
+    const uint8_t enableL0PP = self->ctx.enableL0PingPong_;
+    const bool al1PP = self->ctx.tiling_->al1Pbuffer > 1;
+    const bool bl1PP = self->ctx.tiling_->bl1Pbuffer > 1;
+    // L0 乒乓地址循环外一次预取(精简 K 循环 同构): 缓冲基址块内不变, 迭代内按 flag 选择,
+    // 消除每迭代经 TBuf 描述符的 Get 重算
+    LocalTensor<typename Intf::SrcAT> l0aPP0;
+    LocalTensor<typename Intf::SrcBT> l0bPP0;
+    if ASCEND_IS_AIC_SCALAR {
+        l0aPP0 = self->ctx.l0aBuf_.template Get<typename Intf::SrcAT>();
+        l0bPP0 = self->ctx.l0bBuf_.template Get<typename Intf::SrcBT>();
+    }
     uint32_t l0aKIdx = 0;
     uint32_t l0bKIdx = 0;
-    for (uint64_t kIdx = 0; kIdx < self->ctx.kIter_; kIdx++) {
+    for (uint64_t kIdx = 0; kIdx < kIter; kIdx++) {
         UpdateL1KParams<Intf>(self, kIdx, curStepKa, curStepKb);
-        ComputeL1A<Intf, ksCoutFullLoad>(self, kIdx, curDoutIdx, l0aKIdx);
-        ComputeL1B<Intf, ksCoutFullLoad>(self, kIdx, curInnerKdIdx, l0bKIdx);
-        ComputeL1APreLoad<Intf, ksCoutFullLoad>(self, kIdx, curDoutIdx, l0aKIdx);
-        ComputeL1BPreLoad<Intf, ksCoutFullLoad>(self, kIdx, curInnerKdIdx, l0bKIdx);
+        ComputeL1A<Intf, ksCoutFullLoad>(self, kIdx, curDoutIdx, l0aKIdx, al1PP);
+        ComputeL1B<Intf, ksCoutFullLoad>(self, kIdx, curInnerKdIdx, l0bKIdx, bl1PP);
+        ComputeL1APreLoad<Intf, ksCoutFullLoad>(self, kIdx, curDoutIdx, l0aKIdx, al1PP, isLastKd);
+        ComputeL1BPreLoad<Intf, ksCoutFullLoad>(self, kIdx, curInnerKdIdx, l0bKIdx, bl1PP);
         if (hasBias) {
             ComputeBTBias<Intf>(self);
         }
 
         if ASCEND_IS_AIC_SCALAR {
             WaitFlag<HardEvent::M_MTE1>(l0PingPongFlag & 1);
-            l0a = self->ctx.l0aBuf_.template Get<typename Intf::SrcAT>();
-            l0b = self->ctx.l0bBuf_.template Get<typename Intf::SrcBT>();
-            if (l0PingPongFlag) {
-                l0a = l0a[self->ctx.l0aPingPongAddr_];
-                l0b = l0b[self->ctx.l0bPingPongAddr_];
-            }
+            l0a = (l0PingPongFlag != 0) ? l0aPP0[l0aPPAddr] : l0aPP0;
+            l0b = (l0PingPongFlag != 0) ? l0bPP0[l0bPPAddr] : l0bPP0;
             UpdateLoadToA2ParamsK<Intf>(self, l0aKIdx);
             // kernel拆分后，A1全载处理
             if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_HW) {
@@ -279,7 +395,7 @@ static __aicore__ inline void ComputeForKIter(Intf* self, LocalTensor<typename I
             MmadLocal<Intf, hasBias>(self, l0a, l0b, l0c);
             SetFlag<HardEvent::M_MTE1>(l0PingPongFlag);
 
-            l0PingPongFlag ^= self->ctx.enableL0PingPong_;
+            l0PingPongFlag ^= enableL0PP;
         }
 
         CalcL0KIdx(l0aKIdx, l0bKIdx, curStepKa, curStepKb);

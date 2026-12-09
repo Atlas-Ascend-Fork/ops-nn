@@ -265,7 +265,7 @@ __aicore__ inline void InitTque(Intf* self, const bool hasBias)
 #endif
 
     // 路由须与 B1 搬运路径一致：fractal_z 直搬（loadB1FractalZ==1）走 inQueL1B_，不能进 b1UbPing 路径
-    if (EnableVecGroupEnlarge(self) || Intf::conv3dConfig.enableC04Flag) {
+    if (unlikely(self->ctx.vecGroupEnlarge_) || Intf::conv3dConfig.enableC04Flag) {
         InitTqueForUbToL1B<Intf>(self, hasBias, aMatrixByteSize, bMatrixByteSize);
     } else {
         InitTqueBankSeparated<Intf>(self, hasBias, aMatrixByteSize, bMatrixByteSize);

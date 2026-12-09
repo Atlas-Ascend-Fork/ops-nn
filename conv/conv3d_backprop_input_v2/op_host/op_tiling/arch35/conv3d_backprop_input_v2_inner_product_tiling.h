@@ -229,6 +229,9 @@ protected:
     }
     bool IsSocVersion950() const;
     bool IsSocVersion960() const;
+    // 计算 enableDxPrefetch 位域。读取 tilingData_ 中已赋值的字段
+    // (baseK/stepKb/pbuffer/singleCore* 等), 须在这些字段 set_ 之后调用。
+    uint8_t CalcDxPrefetchFlags();
 
     bool a1DbFlag_ = false;
     bool b1DbFlag_ = false;

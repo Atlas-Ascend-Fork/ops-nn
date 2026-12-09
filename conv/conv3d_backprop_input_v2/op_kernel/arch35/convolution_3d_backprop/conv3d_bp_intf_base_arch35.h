@@ -48,8 +48,8 @@ public:
 public:
     __aicore__ inline ConvBpIntf() {}
 
-    __aicore__ inline void Init(const Conv3DBackpropInputArch35TilingData& tiling, const bool hasBias = false,
-                                const bool hasSecondOutput = false)
+    __aicore__ inline void Init(__tiling_data_ptr__ Conv3DBackpropInputArch35TilingData* tiling,
+                                const bool hasBias = false, const bool hasSecondOutput = false)
     {
         using Local = typename Ext::Init;
         // CheckFun检查impl是否实现了Init的call函数
@@ -156,6 +156,15 @@ public:
         if constexpr (CHECK_FUN(Local, Convolution3DBackpropFunc, this)) {
             Local::call(this);
         }
+    }
+
+    __aicore__ inline void ArmCrossBlockPreload(uint64_t nextMStart, uint64_t nextDin, int32_t nextHoStart,
+                                                uint32_t nextMIter, uint32_t nextTailM, uint32_t nextSingleCin,
+                                                uint8_t nextSameWeightB, uint32_t nextBatchCoreIdx)
+    {
+        Convolution3DBackpropFunc::ArmCrossBlockPreload<ConvBpIntf>(this, nextMStart, nextDin, nextHoStart, nextMIter,
+                                                                    nextTailM, nextSingleCin, nextSameWeightB,
+                                                                    nextBatchCoreIdx);
     }
 
     __aicore__ inline void FreeBiasTensor()

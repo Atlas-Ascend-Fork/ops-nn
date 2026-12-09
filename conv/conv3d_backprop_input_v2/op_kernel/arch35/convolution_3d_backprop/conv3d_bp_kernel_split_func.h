@@ -167,6 +167,8 @@ static __aicore__ inline void InitParamsForKernelSplitHW(Intf* self)
         self->ctx.splitHkWkList_[i] = self->ctx.splitWkList_[i] * self->ctx.splitHkList_[i];
         self->ctx.splitHkWkC0List_[i] = self->ctx.splitHkWkList_[i] * self->ctx.tiling_->c0;
     }
+    // 除数缓存取自 splitHkWkList_[splitIndex_], 须在列表填充之后刷新
+    RefreshHkWkDivisor<Intf>(self);
 
     self->ctx.splitWi_ = CeilDivision(self->ctx.tiling_->wi, self->ctx.tiling_->strideW);
 
@@ -191,6 +193,8 @@ static __aicore__ inline void InitParamsForKernelSplitH(Intf* self)
     self->ctx.splitWkList_[0] = self->ctx.tiling_->wk;
     self->ctx.splitHkList_[0] = CeilDivision(self->ctx.tiling_->hk, self->ctx.tiling_->strideH);
     self->ctx.splitHkWkList_[0] = self->ctx.splitHkList_[0] * self->ctx.tiling_->wk;
+    // 除数缓存取自 splitHkWkList_[splitIndex_], 须在列表填充之后刷新
+    RefreshHkWkDivisor<Intf>(self);
     uint32_t curChannelSize = self->ctx.curStepKa_ * self->ctx.tiling_->baseK / self->ctx.splitHkWkList_[0];
     uint32_t alignedCout = AlignUpC0<Intf>(self, self->ctx.tiling_->singleCoreCout);
     self->ctx.channelSize_ = curChannelSize > alignedCout ? alignedCout : curChannelSize;
@@ -264,6 +268,7 @@ static __aicore__ inline bool IterateForKernelSplit(Intf* self)
 
     // 切换子kernel的时候刷新不同子kernel的参数
     self->ctx.splitIndex_ = self->ctx.splitHIndex_ * self->ctx.tiling_->strideW + self->ctx.splitWIndex_;
+    RefreshHkWkDivisor<Intf>(self);
     RecalcBaseUseMForKernelSplit<Intf>(self);
     // 不同的sub kernel当反向pad up不同时，HoIdx也不同
     UpdateHoIdxForKernelSplit<Intf>(self);

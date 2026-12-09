@@ -32,6 +32,14 @@
 #define TPL_SMALL_KERNEL 4
 #define TPL_POLYPHASE 5
 
+// tiling 字段 enableDxPrefetch 的位定义, 由 host tiling 计算、kernel 读取, 两侧必须使用相同的位值
+constexpr uint8_t DX_PREFETCH_BIT_V2 = 0x1;      // bit0: 精简 K 循环
+constexpr uint8_t DX_PREFETCH_BIT_XBLK = 0x2;    // bit1: 跨块预取
+constexpr uint8_t DX_PREFETCH_BIT_B1_KEEP = 0x4; // bit2: B1 跨块复用
+constexpr uint8_t DX_PREFETCH_MASK_V2_XBLK = DX_PREFETCH_BIT_V2 | DX_PREFETCH_BIT_XBLK;
+// B1 跨块复用最多保留的 B1 窗口数, 与 kernel 侧 b1KeepHead_/b1KeepG2_ 两个保存槽一一对应
+constexpr uint64_t DX_B1_KEEP_MAX_WINDOW = 2;
+
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
 #define CONV3D_DX_KERNEL_TYPE_SEL ASCENDC_TPL_KERNEL_TYPE_SEL(ASCENDC_TPL_MIX_AIC_1_2)
 #else

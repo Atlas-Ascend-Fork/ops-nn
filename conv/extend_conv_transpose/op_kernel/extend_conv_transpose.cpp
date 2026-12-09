@@ -63,7 +63,8 @@ template <uint8_t loadB2Condition, uint8_t kernelSplitMode, uint8_t loadB1Condit
 __global__ __aicore__ void extend_conv_transpose(GM_ADDR input_size, GM_ADDR x, GM_ADDR filter, GM_ADDR bias,
                                                  GM_ADDR scale, GM_ADDR y, GM_ADDR workSpace, GM_ADDR tiling)
 {
-    GET_TILING_DATA(tilingData, tiling);
+    // 直接经GM指针按字段取值，避免GET_TILING_DATA入口全量拷贝带来的头开销
+    GET_TILING_DATA_PTR_WITH_STRUCT(Conv3DBackpropInputArch35TilingData, tilingData, tiling);
 
 #if __CUBE_VECTOR_FUSION_ONLY__
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_AIC_ONLY);
@@ -71,7 +72,7 @@ __global__ __aicore__ void extend_conv_transpose(GM_ADDR input_size, GM_ADDR x, 
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
 #endif
 
-    if (tilingData.initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
+    if (tilingData->initOutputFlag == static_cast<int32_t>(InitOutputFlag::L0_INIT)) {
         Conv3dDxInitOutput<DTYPE_Y> opInitOutput;
         opInitOutput.Init(y, tilingData);
         opInitOutput.Process(y);
@@ -79,13 +80,13 @@ __global__ __aicore__ void extend_conv_transpose(GM_ADDR input_size, GM_ADDR x, 
     }
 
 #if __CUBE_VECTOR_FUSION_ONLY__
-    if (tilingData.enableVecTrans) {
+    if (tilingData->enableVecTrans) {
         // VecTranspose
         EXTEND_CONV_TRANSPOSE_RUN_OP_VECTRANSPOSE(DxVecTranspose::Conv3dDxVecTranspose<DTYPE_FILTER>);
     }
 #else
     if ASCEND_IS_AIV {
-        if (tilingData.enableVecTrans) {
+        if (tilingData->enableVecTrans) {
             // VecTranspose
             EXTEND_CONV_TRANSPOSE_RUN_OP_VECTRANSPOSE(DxVecTranspose::Conv3dDxVecTranspose<DTYPE_FILTER>);
         }
