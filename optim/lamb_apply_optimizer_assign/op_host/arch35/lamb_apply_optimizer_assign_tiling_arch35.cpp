@@ -19,6 +19,7 @@
 #include <securec.h>
 #include <algorithm>
 #include <string>
+#include <vector>
 #include "infershape_broadcast_util.h"
 #include "log/log.h"
 #include "platform/platform_info.h"
@@ -29,6 +30,17 @@
 using namespace ge;
 
 namespace optiling {
+
+// Tiling阶段框架契约/平台信息/内部执行类失败统一上报EZ1008, 不再生成EZ9999内部码
+namespace {
+void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+} // namespace
 
 constexpr static uint64_t LAMB_APPLY_OPTIMIZER_ASSIGN_TILING_PRIORITY = 0;
 constexpr static uint64_t TILING_KEY_FP32 = 100;
@@ -126,7 +138,9 @@ ge::graphStatus LambApplyOptimizerAssignTiling::DoOpTiling()
     }
 
     auto ret = memcpy_s(rawTilingData->GetData(), rawTilingData->GetCapacity(), &td_, sizeof(td_));
-    OP_CHECK_IF(ret != EOK, OP_LOGE(context_->GetNodeName(), "copy tiling data failed, ret %d", ret),
+    OP_CHECK_IF(ret != EOK,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "SetTilingData: copy tiling data failed, rc=" + std::to_string(ret)),
                 return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(td_));
     context_->SetBlockDim(std::max<uint32_t>(td_.usedCoreNum, 1));
@@ -150,9 +164,12 @@ ge::graphStatus LambApplyOptimizerAssignTiling::GetPlatformInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
     coreNum_ = compileInfo->coreNum;
     ubSize_ = compileInfo->ubSize;
-    OP_CHECK_IF(coreNum_ == 0 || ubSize_ == 0,
-                OP_LOGE(context_->GetNodeName(), "invalid platform info: coreNum %lu ubSize %lu", coreNum_, ubSize_),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        coreNum_ == 0 || ubSize_ == 0,
+        ReportTilingStageError(context_->GetNodeName(),
+                               "GetPlatformInfo: invalid platform info, coreNum is " + std::to_string(coreNum_) +
+                                   ", ubSize is " + std::to_string(ubSize_) + " bytes, both must be greater than 0"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -160,7 +177,9 @@ static ge::graphStatus TilingForLambApplyOptimizerAssign(gert::TilingContext* co
 {
     OP_LOGD("LambApplyOptimizerAssignTiling", "Enter TilingForLambApplyOptimizerAssign");
     if (context == nullptr) {
-        OP_LOGE("LambApplyOptimizerAssignTiling", "Tiling context is nullptr");
+        ReportTilingStageError("LambApplyOptimizerAssignTiling",
+                               "TilingForLambApplyOptimizerAssign: the tiling context is null; check the "
+                               "TilingContext construction");
         return ge::GRAPH_FAILED;
     }
 

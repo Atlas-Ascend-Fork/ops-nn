@@ -58,7 +58,12 @@ static inline bool CheckFormat(const aclTensorList* x1, const aclTensorList* x2,
         // self格式不能是私有格式
         if (IsPrivateFormat((*x2)[i]->GetStorageFormat()) || IsPrivateFormat((*x1)[i]->GetStorageFormat()) ||
             IsPrivateFormat((*out)[i]->GetStorageFormat())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format only support ND, NCHW, NHWC, HWCN, NDHWC, NCDHW.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "Format only supports ND, NCHW, NHWC, HWCN, NDHWC, NCDHW, but got x1[%lu] format %s, x2[%lu] "
+                    "format %s and y[%lu] format %s.",
+                    i, op::ToString((*x1)[i]->GetStorageFormat()).GetString(), i,
+                    op::ToString((*x2)[i]->GetStorageFormat()).GetString(), i,
+                    op::ToString((*out)[i]->GetStorageFormat()).GetString());
             return false;
         }
     }

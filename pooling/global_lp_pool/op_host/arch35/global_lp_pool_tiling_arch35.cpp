@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "register/op_impl_registry.h"
 #include "exe_graph/runtime/tiling_context.h"
@@ -117,6 +118,15 @@ struct TilingCtx {
 };
 
 // ─── 1. GetPlatformInfo ───
+// Tiling 阶段框架契约类失败(tiling data/workspace/context 为空)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法),
+// 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "GlobalLpPool", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
+
 ge::graphStatus GetPlatformInfoFromCtx(gert::TilingContext* ctx, TilingCtx& tc)
 {
     tc.ubSize = Ops::Base::GetUbSize(ctx);
@@ -187,7 +197,10 @@ ge::graphStatus GetShapeAttrsInfo(gert::TilingContext* ctx, TilingCtx& tc)
     tc.p = *pPtr;
     OP_CHECK_IF(!std::isfinite(tc.p) || tc.p == 0.0f,
                 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
-                    ctx->GetNodeName(), "p", "p must be a finite non-zero value; 0, +inf, -inf and NaN are rejected"),
+                    ctx->GetNodeName(), "p",
+                    ("p is " + std::to_string(tc.p) +
+                     ", but it must be a finite non-zero value; 0, +inf, -inf and NaN are rejected")
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     OP_LOGD(ctx, "input: shape=%s dtype=%d dimNum=%ld dtypeSize=%ld p=%.6f", Ops::Base::ToString(storageShape).c_str(),
@@ -421,7 +434,10 @@ void ComputeFusedALoopSplit(TilingCtx& tc)
 ge::graphStatus FillAndLogTilingData(gert::TilingContext* ctx, const TilingCtx& tc)
 {
     auto tilingData = ctx->GetTilingData<GlobalLpPoolTilingData>();
-    OP_CHECK_IF(tilingData == nullptr, OP_LOGE(ctx, "GetTilingData returned nullptr"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(tilingData == nullptr,
+                ReportTilingStageError(ctx->GetNodeName(),
+                                       "GetTilingData returned null; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
 
     // Pattern: AR (axisNum=GLLP_AXIS_NUM_AR, tail-R) or ARA (axisNum=GLLP_AXIS_NUM_ARA, tail-A)
     if (tc.isTailA) {
@@ -510,7 +526,10 @@ ge::graphStatus FillAndLogTilingData(gert::TilingContext* ctx, const TilingCtx& 
 static void FillEmptyTilingCommon(gert::TilingContext* ctx, TilingCtx& tc)
 {
     auto td = ctx->GetTilingData<GlobalLpPoolTilingData>();
-    OP_CHECK_IF(td == nullptr, OP_LOGE(ctx, "GetTilingData returned nullptr"), return);
+    OP_CHECK_IF(td == nullptr,
+                ReportTilingStageError(ctx->GetNodeName(),
+                                       "GetTilingData returned null; the tiling framework contract is broken"),
+                return);
     td->axisNum = GLLP_AXIS_NUM_AR;
     td->axisShape[0] = tc.A;
     td->axisShape[1] = tc.R;
@@ -534,7 +553,10 @@ static void FillEmptyATilingData(gert::TilingContext* ctx, TilingCtx& tc)
 {
     FillEmptyTilingCommon(ctx, tc);
     auto td = ctx->GetTilingData<GlobalLpPoolTilingData>();
-    OP_CHECK_IF(td == nullptr, OP_LOGE(ctx, "GetTilingData returned nullptr"), return);
+    OP_CHECK_IF(td == nullptr,
+                ReportTilingStageError(ctx->GetNodeName(),
+                                       "GetTilingData returned null; the tiling framework contract is broken"),
+                return);
     td->usedCoreNum = 0;
     td->aLoopCntTotal = 0;
     td->aSplitChunkCnt = 0;
@@ -558,7 +580,10 @@ static void FillEmptyRTilingData(gert::TilingContext* ctx, TilingCtx& tc)
 {
     FillEmptyTilingCommon(ctx, tc);
     auto td = ctx->GetTilingData<GlobalLpPoolTilingData>();
-    OP_CHECK_IF(td == nullptr, OP_LOGE(ctx, "GetTilingData returned nullptr"), return);
+    OP_CHECK_IF(td == nullptr,
+                ReportTilingStageError(ctx->GetNodeName(),
+                                       "GetTilingData returned null; the tiling framework contract is broken"),
+                return);
     int64_t totalA = tc.A;
     // Same cachelineTmp rule as the normal path (platform cacheLineSize, never hard-coded)
     const int64_t bsElem = static_cast<int64_t>(tc.blockSize) / tc.dtypeSize;
@@ -641,15 +666,22 @@ static ge::graphStatus ComputeAraTiling(gert::TilingContext* ctx, TilingCtx& tc)
     tc.rUbFactorAlign = 1;
     ComputeUbSizes(tc);
     ComputeFusedALoopSplit(tc);
-    OP_CHECK_IF(FillAndLogTilingData(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "FillAndLogTilingData failed"),
+    OP_CHECK_IF(FillAndLogTilingData(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "FillAndLogTilingData failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     // ARA 复用 AR 的模板选择，tail 类型由 kernel 侧按 axisNum 奇偶运行期判定
     // （tiling key = 0 是框架保留值，不能被 JIT 编译使用）。
     const uint64_t tilingKey = GET_TPL_TILING_KEY(0, 1);
+    // gert 的 SetTilingKey/SetBlockDim 自身不进 ErrorManager, 失败时必须由本层首报
     OP_CHECK_IF(ctx->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetTilingKey failed, key=%lu", tilingKey), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ctx->SetBlockDim(static_cast<uint32_t>(tc.usedCoreNum)) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetBlockDim failed, blockDim=%d", tc.usedCoreNum), return ge::GRAPH_FAILED);
+                ReportTilingStageError(ctx->GetNodeName(), "SetTilingKey failed, key=" + std::to_string(tilingKey) +
+                                                               "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ctx->SetBlockDim(static_cast<uint32_t>(tc.usedCoreNum)) != ge::GRAPH_SUCCESS,
+        ReportTilingStageError(ctx->GetNodeName(), "SetBlockDim failed, blockDim=" + std::to_string(tc.usedCoreNum) +
+                                                       "; the tiling framework contract is broken"),
+        return ge::GRAPH_FAILED);
     OP_LOGD(ctx, "ComputeAraTiling done: usedCoreNum=%d tilingKey=%lu", tc.usedCoreNum, tilingKey);
     return ge::GRAPH_SUCCESS;
 }
@@ -657,23 +689,33 @@ static ge::graphStatus ComputeAraTiling(gert::TilingContext* ctx, TilingCtx& tc)
 // ─── ComputeNormalTiling: extracted from ComputeTiling for size control ──
 static ge::graphStatus ComputeNormalTiling(gert::TilingContext* ctx, TilingCtx& tc)
 {
-    OP_CHECK_IF(ComputeAUbFactor(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "ComputeAUbFactor failed"),
+    OP_CHECK_IF(ComputeAUbFactor(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "ComputeAUbFactor failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ComputeRUbFactor(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "ComputeRUbFactor failed"),
+    OP_CHECK_IF(ComputeRUbFactor(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "ComputeRUbFactor failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ExpandAIfRFullyLoaded(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "ExpandAIfRFullyLoaded failed"),
+    OP_CHECK_IF(ExpandAIfRFullyLoaded(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "ExpandAIfRFullyLoaded failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     ComputeUbSizes(tc);
     ComputeFusedALoopSplit(tc);
     // No cacheBuf capacity re-check needed: the constraint holds by construction
     // (cacheCount × CeilAlign(aUnit,8) × 4 ≤ 16KB 恒成立).
-    OP_CHECK_IF(FillAndLogTilingData(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "FillAndLogTilingData failed"),
+    OP_CHECK_IF(FillAndLogTilingData(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "FillAndLogTilingData failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     const uint64_t tilingKey = GET_TPL_TILING_KEY(0, 1);
+    // gert 的 SetTilingKey/SetBlockDim 自身不进 ErrorManager, 失败时必须由本层首报
     OP_CHECK_IF(ctx->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetTilingKey failed, key=%lu", tilingKey), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ctx->SetBlockDim(static_cast<uint32_t>(tc.usedCoreNum)) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetBlockDim failed, blockDim=%d", tc.usedCoreNum), return ge::GRAPH_FAILED);
+                ReportTilingStageError(ctx->GetNodeName(), "SetTilingKey failed, key=" + std::to_string(tilingKey) +
+                                                               "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ctx->SetBlockDim(static_cast<uint32_t>(tc.usedCoreNum)) != ge::GRAPH_SUCCESS,
+        ReportTilingStageError(ctx->GetNodeName(), "SetBlockDim failed, blockDim=" + std::to_string(tc.usedCoreNum) +
+                                                       "; the tiling framework contract is broken"),
+        return ge::GRAPH_FAILED);
     OP_LOGD(ctx, "ComputeNormalTiling done: usedCoreNum=%d tilingKey=%lu", tc.usedCoreNum, tilingKey);
     return ge::GRAPH_SUCCESS;
 }
@@ -687,8 +729,11 @@ static ge::graphStatus ComputeEmptyTiling(gert::TilingContext* ctx, TilingCtx& t
         FillEmptyRTilingData(ctx, tc);
     }
     const uint64_t tilingKey = GET_TPL_TILING_KEY(1, 0);
+    // gert 的 SetTilingKey/SetBlockDim 自身不进 ErrorManager, 失败时必须由本层首报
     OP_CHECK_IF(ctx->SetTilingKey(tilingKey) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetTilingKey failed, key=%lu", tilingKey), return ge::GRAPH_FAILED);
+                ReportTilingStageError(ctx->GetNodeName(), "SetTilingKey failed, key=" + std::to_string(tilingKey) +
+                                                               "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     auto td = ctx->GetTilingData<GlobalLpPoolTilingData>();
     uint32_t blockDim = (td != nullptr) ? static_cast<uint32_t>(td->usedCoreNum) : 0;
     // 空 tensor 场景若使用核数为 0，也需要 SetBlockDim(1)，
@@ -697,7 +742,9 @@ static ge::graphStatus ComputeEmptyTiling(gert::TilingContext* ctx, TilingCtx& t
         blockDim = 1;
     }
     OP_CHECK_IF(ctx->SetBlockDim(blockDim) != ge::GRAPH_SUCCESS,
-                OP_LOGE(ctx, "SetBlockDim failed, blockDim=%u", blockDim), return ge::GRAPH_FAILED);
+                ReportTilingStageError(ctx->GetNodeName(), "SetBlockDim failed, blockDim=" + std::to_string(blockDim) +
+                                                               "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(ctx, "ComputeEmptyTiling done: isEmptyA=%d A=%ld R=%ld blockDim=%u tilingKey=%lu",
             static_cast<int>(tc.isEmptyA), tc.A, tc.R, blockDim, tilingKey);
     return ge::GRAPH_SUCCESS;
@@ -711,24 +758,33 @@ static ge::graphStatus ComputeEmptyTiling(gert::TilingContext* ctx, TilingCtx& t
 static void SetWorkspaceSize(gert::TilingContext* ctx)
 {
     size_t* ws = ctx->GetWorkspaceSizes(1);
-    OP_CHECK_IF(ws == nullptr, OP_LOGE("GlobalLpPool", "workspace ptr is nullptr"), return);
+    OP_CHECK_IF(
+        ws == nullptr,
+        ReportTilingStageError("GlobalLpPool", "GetWorkspaceSizes(1) returned null; the workspace contract is broken"),
+        return);
     ws[0] = Ops::Base::GetWorkspaceSize(ctx);
 }
 
 // ─── Main entry: ComputeTiling ───
 ge::graphStatus GlobalLpPoolTilingFunc::ComputeTiling(gert::TilingContext* ctx)
 {
-    OP_CHECK_IF(ctx == nullptr, OP_LOGE("GlobalLpPool", "TilingContext is nullptr"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ctx == nullptr,
+                ReportTilingStageError("GlobalLpPool",
+                                       "ComputeTiling: TilingContext is null; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(ctx, "Begin GlobalLpPool ComputeTiling");
     TilingCtx tc;
     SetWorkspaceSize(ctx);
-    OP_CHECK_IF(GetPlatformInfoFromCtx(ctx, tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "GetPlatformInfo failed"),
+    OP_CHECK_IF(GetPlatformInfoFromCtx(ctx, tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "GetPlatformInfo failed; preserve the helper first error"),
                 return ge::GRAPH_FAILED);
     const auto attrsRet = GetShapeAttrsInfo(ctx, tc);
     OP_CHECK_IF(attrsRet != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(ctx, "ComputeTiling: GetShapeAttrsInfo failed, rc=%u", attrsRet),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(FusedAxis(tc) != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "FusedAxis failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(FusedAxis(tc) != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "FusedAxis failed; preserve the helper first error"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(ctx, "FusedAxis: A=%ld R=%ld isEmptyA=%d isEmptyR=%d isTailA=%d", tc.A, tc.R, static_cast<int>(tc.isEmptyA),
             static_cast<int>(tc.isEmptyR), static_cast<int>(tc.isTailA));
 
@@ -743,7 +799,9 @@ ge::graphStatus GlobalLpPoolTilingFunc::ComputeTiling(gert::TilingContext* ctx)
         OP_LOGD(ctx, "route: AR tail-R (A=%ld, R=%ld)", tc.A, tc.R);
         status = ComputeNormalTiling(ctx, tc);
     }
-    OP_CHECK_IF(status != ge::GRAPH_SUCCESS, OP_LOGE(ctx, "GlobalLpPool tiling failed"), return status);
+    OP_CHECK_IF(status != ge::GRAPH_SUCCESS,
+                OP_LOGE_WITHOUT_REPORT(ctx, "GlobalLpPool tiling failed; preserve the routed computation first error"),
+                return status);
     OP_LOGD(ctx, "End GlobalLpPool ComputeTiling: success");
     return ge::GRAPH_SUCCESS;
 }

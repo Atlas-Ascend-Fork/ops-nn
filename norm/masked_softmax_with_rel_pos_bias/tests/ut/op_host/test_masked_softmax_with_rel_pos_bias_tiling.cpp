@@ -1098,3 +1098,92 @@ TEST_F(MaskedSoftmaxWithRelPosBiasTiling, y_mismatch_reports_single_relation_wit
                                                      ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
                             {"reason", "y dtype must match x"}});
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: inner_precision_mode 非 0 时, GetTensorAttrs 产出 EZ0026
+// 唯一正式首报(param_name/incorrect_value/reason 字段齐全)。
+// ---------------------------------------------------------------------------
+namespace {
+void TestInnerPrecisionModeRejected(int64_t innerPrecisionMode)
+{
+    gert::StorageShape x_shape = {{2, 2, 16, 16}, {2, 2, 16, 16}};
+    gert::StorageShape atten_mask_shape = {{1, 16, 16}, {1, 16, 16}};
+    gert::StorageShape bias_shape = {{2, 16, 16}, {2, 16, 16}};
+    gert::StorageShape y_shape = x_shape;
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    string compileInfoStr = R"({
+        "hardware_info": {"BT_SIZE": 1024, "load3d_constraints": "0",
+                          "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 196352, "L2_SIZE": 33554432, "L1_SIZE": 524032,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,"CORE_NUM": 24,
+                          "cube_core_cnt": 24, "vector_core_cnt": 48, "core_type_list": "CubeCore,VectorCore"}
+                          })";
+    GetPlatFormInfos(compileInfoStr.c_str(), socInfos, aicoreSpec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct MaskedSoftmaxWithRelPosBiasCompileInfo {};
+    MaskedSoftmaxWithRelPosBiasCompileInfo compile_info;
+    std::string op_type("MaskedSoftmaxWithRelPosBias");
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    ASSERT_NE(param, nullptr);
+    gert::KernelRunContextHolder holder = gert::TilingContextFaker()
+                                              .NodeIoNum(3, 1)
+                                              .IrInstanceNum({1, 1, 1})
+                                              .InputShapes({&x_shape, &atten_mask_shape, &bias_shape})
+                                              .OutputShapes({&y_shape})
+                                              .CompileInfo(&compile_info)
+                                              .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                                              .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                                              .NodeInputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                                              .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                                              .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                                              .NodeAttrs({
+                                                  {"scale_value", Ops::NN::AnyValue::CreateFrom<float>(1.0)},
+                                                  {"inner_precision_mode",
+                                                   Ops::NN::AnyValue::CreateFrom<int64_t>(innerPrecisionMode)},
+                                              })
+                                              .TilingData(param.get())
+                                              .Workspace(ws_size)
+                                              .SetOpType(op_type)
+                                              .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    ASSERT_EQ(Ops::NN::Optiling::TilingRegistry::GetInstance().DoTilingImpl(tiling_context), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0026");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_name"), "inner_precision_mode");
+    EXPECT_EQ(actual.at("incorrect_value"), std::to_string(innerPrecisionMode));
+    EXPECT_EQ(actual.at("reason"),
+              "inner_precision_mode only supports 0 now; other values are reserved for future use");
+    EXPECT_FALSE(actual.at("op_name").empty());
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+} // namespace
+
+TEST_F(MaskedSoftmaxWithRelPosBiasTiling, inner_precision_mode_nonzero_reports_ez0026)
+{
+    TestInnerPrecisionModeRejected(1);
+}

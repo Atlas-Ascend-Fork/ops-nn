@@ -48,15 +48,21 @@ ge::graphStatus InferDataTypeForINInferV2(gert::InferDataTypeContext* context)
         context->GetOptionalInputDataType(3),
         context->GetOptionalInputDataType(4),
     };
+    // 与算子原型输出顺序一致, 用于按索引定位实例数不符的具体输出
+    static const char* kOutputParamNames[] = {"y", "batch_mean", "batch_variance"};
     for (size_t i = 0; i < 3; ++i) {
         const auto* instance = context->GetIrOutputInstanceInfo(i);
         if (instance == nullptr || instance->GetInstanceNum() == 0) {
-            OP_CHECK_IF(i == 0, OP_LOGE(context->GetNodeName(), "Required output y is missing."),
+            OP_CHECK_IF(i == 0,
+                        OP_LOGE_FOR_INVALID_TENSORNUM(context->GetNodeName(), kOutputParamNames[i],
+                                                      static_cast<int64_t>(0), "1"),
                         return ge::GRAPH_FAILED);
             continue;
         }
         OP_CHECK_IF(instance->GetInstanceNum() != 1,
-                    OP_LOGE(context->GetNodeName(), "Output %zu must have one instance.", i), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_TENSORNUM(context->GetNodeName(), kOutputParamNames[i],
+                                                  static_cast<int64_t>(instance->GetInstanceNum()), "1"),
+                    return ge::GRAPH_FAILED);
         const auto status = context->SetOutputDataType(instance->GetInstanceStart(), outputTypes[i]);
         if (status != ge::GRAPH_SUCCESS) {
             return status;

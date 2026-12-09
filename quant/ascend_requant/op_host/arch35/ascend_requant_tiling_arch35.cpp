@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "graph/types.h"
@@ -697,7 +698,8 @@ private:
         OP_CHECK_NULL_WITH_CONTEXT(ctx_, inputDesc);
         ge::DataType dtype = inputDesc->GetDataType();
         if (dtype != ge::DT_INT32) {
-            OP_LOGE(ctx_->GetNodeName(), "Unsupported dtype");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(ctx_->GetNodeName(), "x", Ops::Base::ToString(dtype).c_str(),
+                                                  "the dtype of x must be INT32");
             return ge::GRAPH_FAILED;
         }
         dtype_size_ = 4;
@@ -734,23 +736,30 @@ private:
         if (ascend_requant::public_api::PadAndSqueeze(raw_input_shapes_, raw_output_shapes_, max_bro_shape_,
                                                       normal_input_shapes_,
                                                       normal_output_shapes_) != ascend_requant::public_api::kOk) {
-            OP_LOGE(ctx_->GetNodeName(), "scale/bias shape cannot broadcast to x");
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                ctx_->GetNodeName(), "x, req_scale",
+                (ShapeToString(raw_input_shapes_[0]) + ", " + ShapeToString(raw_input_shapes_[1])).c_str(),
+                "the shape of req_scale must broadcast to x (each dim is 1 or equal to x)");
             return ge::GRAPH_FAILED;
         }
         rank_ = (int64_t)max_bro_shape_.size();
 
         if (rank_ > 8) {
-            OP_LOGE(ctx_->GetNodeName(), "rank(%lld) exceeds max supported dim 8", rank_);
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(ctx_->GetNodeName(), "x", (std::to_string(rank_) + "D").c_str(),
+                                                     "the rank of x must not exceed 8");
             return ge::GRAPH_FAILED;
         }
 
         // 总元素数超出 int64 可表示范围时，分块数与步长累乘必然溢出，拒绝而非产生错误 tiling。
         if (ascend_requant::public_api::ValidateTotalElements(max_bro_shape_) != ascend_requant::public_api::kOk) {
-            OP_LOGE(ctx_->GetNodeName(), "total elements of broadcast shape exceed int64 range");
+            OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                ctx_->GetNodeName(), "x", ShapeToString(max_bro_shape_).c_str(),
+                "the total element count of the broadcast shape exceeds int64; the shape is too large");
             return ge::GRAPH_FAILED;
         }
 
-        OP_LOGI(ctx_->GetNodeName(), "GetShapeInfo done rank %lld dtype %lld ub %llu core %llu relu_flag %lld", rank_,
+        OP_LOGI(ctx_->GetNodeName(),
+                "GetShapeInfo done rank %lld dtypeSize %lld bytes ubSize %llu bytes coreNum %llu relu_flag %lld", rank_,
                 dtype_size_, ubSize_, coreNum_, reluFlag_);
 
         return ge::GRAPH_SUCCESS;
@@ -811,13 +820,17 @@ private:
         std::vector<std::vector<int64_t>> in_strides(num_in), out_strides(num_out);
         for (int64_t i = 0; i < num_in; i++) {
             if (!PrecomputeStrides(normal_input_shapes_[i], in_strides[i])) {
-                OP_LOGE(ctx_->GetNodeName(), "input strides exceed int64 range");
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    ctx_->GetNodeName(), "x", ShapeToString(normal_input_shapes_[i]).c_str(),
+                    "computing the input strides overflows int64; the shape is too large");
                 return ge::GRAPH_FAILED;
             }
         }
         for (int64_t i = 0; i < num_out; i++) {
             if (!PrecomputeStrides(normal_output_shapes_[i], out_strides[i])) {
-                OP_LOGE(ctx_->GetNodeName(), "output strides exceed int64 range");
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    ctx_->GetNodeName(), "y", ShapeToString(normal_output_shapes_[i]).c_str(),
+                    "computing the output strides overflows int64; the shape is too large");
                 return ge::GRAPH_FAILED;
             }
         }

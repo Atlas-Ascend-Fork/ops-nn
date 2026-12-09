@@ -30,7 +30,8 @@ namespace ops {
 static ge::graphStatus InferShape4GemmaRmsNorm(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
-        OP_LOGE("InferShape4GemmaRmsNorm", "Context is nullptr, check failed.");
+        OP_LOGE_FOR_INVALID_GRAPH_NODE("GemmaRmsNorm", "the InferShape context is null; check the context "
+                                                       "construction");
         return GRAPH_FAILED;
     }
     if (context->GetComputeNodeInputNum() != INPUT_NODE_NUM || context->GetComputeNodeOutputNum() != OUTPUT_NODE_NUM) {
@@ -50,16 +51,20 @@ static ge::graphStatus InferShape4GemmaRmsNorm(gert::InferShapeContext* context)
 
     if (Ops::Base::IsUnknownRank(*x_shape)) {
         *rstd_shape = *x_shape;
-        OP_LOGI(context, "End to do InferShape4GemmaRmsNorm, x shape is [-2].");
+        OP_LOGI(context, "End to do InferShape4GemmaRmsNorm, x is unknown rank (shape is [-2]).");
         return GRAPH_SUCCESS;
     }
     if (Ops::Base::IsUnknownRank(*gamma_shape)) {
         *rstd_shape = *gamma_shape;
-        OP_LOGI(context, "End to do InferShape4GemmaRmsNorm, gamma shape is [-2].");
+        OP_LOGI(context, "End to do InferShape4GemmaRmsNorm, gamma is unknown rank (shape is [-2]).");
         return GRAPH_SUCCESS;
     }
     if (x_shape->GetDimNum() < gamma_shape->GetDimNum()) {
-        OP_LOGE(context, "Dim num of x should be no less than dim num of gamma.");
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), "x and gamma",
+            (std::to_string(x_shape->GetDimNum()) + "D and " + std::to_string(gamma_shape->GetDimNum()) + "D").c_str(),
+            "dim num of x should be no less than dim num of gamma, where x is " + Ops::Base::ToString(*x_shape) +
+                " and gamma is " + Ops::Base::ToString(*gamma_shape));
         return GRAPH_FAILED;
     }
 

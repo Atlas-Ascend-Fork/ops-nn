@@ -24,7 +24,8 @@ const aclTensorList* ForeachSin(const aclTensorList* x, const aclTensorList* out
     L0_DFX(ForeachSin, x);
     auto ret = ADD_TO_LAUNCHER_LIST_AICORE(ForeachSin, OP_INPUT(x), OP_OUTPUT(out));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ADD_TO_LAUNCHER_LIST_AICORE failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "ForeachSin ADD_TO_LAUNCHER_LIST_AICORE failed, ret=%d.",
+                static_cast<int32_t>(ret));
         return nullptr;
     }
     return out;

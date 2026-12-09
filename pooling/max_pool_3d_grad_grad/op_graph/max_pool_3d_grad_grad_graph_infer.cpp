@@ -29,7 +29,10 @@ static constexpr int64_t Y_IDX = 0;
 
 static ge::graphStatus InferDataTypeMaxPool3DGradGrad(gert::InferDataTypeContext* context)
 {
-    OP_CHECK_IF(context == nullptr, OP_LOGE("MaxPool3DGradGrad", "dtype context is null"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(context == nullptr,
+                OP_LOGE_FOR_INVALID_GRAPH_NODE("MaxPool3DGradGrad", "the InferDataType context is null; check the "
+                                                                    "context construction"),
+                return ge::GRAPH_FAILED);
     const ge::DataType outputDtype = context->GetInputDataType(0);
     for (int64_t index = 1; index < INPUT_NUM; ++index) {
         OP_CHECK_IF(

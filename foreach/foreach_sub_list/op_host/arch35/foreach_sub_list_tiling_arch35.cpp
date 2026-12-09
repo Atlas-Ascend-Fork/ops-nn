@@ -16,6 +16,8 @@
  */
 
 #include <limits>
+#include <string>
+#include <vector>
 
 #include "log/log.h"
 #include "util/math_util.h"
@@ -26,6 +28,13 @@
 #include "../../op_kernel/arch35/foreach_sub_list_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息 coreNum/ubSize 非法)统一上报 EZ1008(对齐 nn 仓主流写法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ForeachSubList", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 constexpr int64_t WS_ALIGN = 128;
 constexpr int32_t INPUT_IDX_X1 = 0;
@@ -91,11 +100,14 @@ static ge::graphStatus CheckInputCompatibility(gert::TilingContext* context, uin
         auto x2Desc = context->GetDynamicInputDesc(INPUT_IDX_X2, i);
         OP_CHECK_NULL_WITH_CONTEXT(context, x1Desc);
         OP_CHECK_NULL_WITH_CONTEXT(context, x2Desc);
-        OP_CHECK_IF(x1Desc->GetDataType() != inputDtype || x2Desc->GetDataType() != inputDtype,
-                    OP_LOGE(context, "x1[%lu] and x2[%lu] must have dtype %d, but got %d and %d", i, i,
-                            static_cast<int32_t>(inputDtype), static_cast<int32_t>(x1Desc->GetDataType()),
-                            static_cast<int32_t>(x2Desc->GetDataType())),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            x1Desc->GetDataType() != inputDtype || x2Desc->GetDataType() != inputDtype,
+            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                context->GetNodeName(), ("x1[" + std::to_string(i) + "], x2[" + std::to_string(i) + "]").c_str(),
+                (Ops::Base::ToString(x1Desc->GetDataType()) + ", " + Ops::Base::ToString(x2Desc->GetDataType()))
+                    .c_str(),
+                "x1[i] and x2[i] must have the same dtype as the first x1 member"),
+            return ge::GRAPH_FAILED);
 
         auto x1Shape = context->GetDynamicInputShape(INPUT_IDX_X1, i);
         auto x2Shape = context->GetDynamicInputShape(INPUT_IDX_X2, i);
@@ -110,13 +122,25 @@ static ge::graphStatus CheckInputCompatibility(gert::TilingContext* context, uin
                     .c_str(),
                 "corresponding tensor-list members must have equal storage shapes"),
             return ge::GRAPH_FAILED);
-        OP_CHECK_IF(x1Shape->GetStorageShape().GetDimNum() > MAX_DIM_NUM ||
-                        x2Shape->GetStorageShape().GetDimNum() > MAX_DIM_NUM,
-                    OP_LOGE(context, "x1[%lu] and x2[%lu] must have at most %u dimensions", i, i, MAX_DIM_NUM),
-                    return ge::GRAPH_FAILED);
-        OP_CHECK_IF(HasNegativeDim(x1Shape->GetStorageShape()) || HasNegativeDim(x2Shape->GetStorageShape()),
-                    OP_LOGE(context, "x1[%lu] and x2[%lu] must have concrete non-negative dimensions", i, i),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            x1Shape->GetStorageShape().GetDimNum() > MAX_DIM_NUM ||
+                x2Shape->GetStorageShape().GetDimNum() > MAX_DIM_NUM,
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), ("x1[" + std::to_string(i) + "], x2[" + std::to_string(i) + "]").c_str(),
+                (std::to_string(x1Shape->GetStorageShape().GetDimNum()) + ", " +
+                 std::to_string(x2Shape->GetStorageShape().GetDimNum()))
+                    .c_str(),
+                "x1[i] and x2[i] must have at most 8 dimensions"),
+            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            HasNegativeDim(x1Shape->GetStorageShape()) || HasNegativeDim(x2Shape->GetStorageShape()),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), ("x1[" + std::to_string(i) + "], x2[" + std::to_string(i) + "]").c_str(),
+                (Ops::Base::ToString(x1Shape->GetStorageShape()) + ", " +
+                 Ops::Base::ToString(x2Shape->GetStorageShape()))
+                    .c_str(),
+                "x1[i] and x2[i] must have concrete non-negative dimensions"),
+            return ge::GRAPH_FAILED);
 
         auto outputDesc = context->GetOutputDesc(i);
         auto outputShape = context->GetOutputShape(i);
@@ -189,10 +213,18 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
-    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize <= DCACHE_SIZE, OP_LOGE(context, "ubSize %lu must be greater than %u", ubSize, DCACHE_SIZE),
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform info"),
                 return ge::GRAPH_FAILED);
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
+    OP_CHECK_IF(
+        ubSize <= DCACHE_SIZE,
+        ReportTilingStageError(context->GetNodeName(),
+                               "GetPlatformInfo: ubSize " + std::to_string(ubSize) + " bytes must be greater than " +
+                                   std::to_string(static_cast<uint64_t>(DCACHE_SIZE)) +
+                                   " bytes (DCACHE_SIZE); the UB is too small for this operator"),
+        return ge::GRAPH_FAILED);
     sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;
 }
@@ -220,7 +252,12 @@ static ge::graphStatus ForeachSubListTilingFunc(gert::TilingContext* context)
     OP_CHECK_NULL_WITH_CONTEXT(context, x1InstanceInfoPtr);
     uint64_t tensorNum = x1InstanceInfoPtr->GetInstanceNum();
     OP_CHECK_IF(tensorNum > MAX_TENSOR_NUM,
-                OP_LOGE(context, "tensorNum[%lu] should be less than or equal to %u", tensorNum, MAX_TENSOR_NUM),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "x1",
+                                                         ("x1 has " + std::to_string(tensorNum) +
+                                                          " tensors, but the tensor num must be within the range "
+                                                          "[0, " +
+                                                          std::to_string(MAX_TENSOR_NUM) + "]")
+                                                             .c_str()),
                 return ge::GRAPH_FAILED);
 
     auto inputDesc = context->GetDynamicInputDesc(INPUT_IDX_X1, 0);

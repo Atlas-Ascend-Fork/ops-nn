@@ -293,3 +293,18 @@ TEST_F(l2_modulate_test, ascend910B_case_14)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
+
+// CheckShape：self 的存储格式非 ND 时仅打印告警，不拦截执行
+TEST_F(l2_modulate_test, ascend910B_self_non_nd_format_only_warns)
+{
+    auto self_desc = TensorDesc({32, 8, 1024}, ACL_FLOAT16, ACL_FORMAT_NCHW).ValueRange(-10, 10);
+    auto scale_desc = TensorDesc({32, 1, 1024}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto shift_desc = TensorDesc({32, 1, 1024}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-10, 10);
+    auto out_desc = TensorDesc({32, 8, 1024}, ACL_FLOAT16, ACL_FORMAT_ND).ValueRange(-10, 10);
+
+    auto ut = OP_API_UT(aclnnModulate, INPUT(self_desc, scale_desc, shift_desc), OUTPUT(out_desc));
+    // SAMPLE: only test GetWorkspaceSize
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_SUCCESS);
+}

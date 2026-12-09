@@ -17,6 +17,8 @@
 #include "op_api/runtime2_util_nn.h"
 #include "util/shape_util.h"
 
+#include <string>
+
 using namespace ge;
 namespace ops {
 static constexpr int64_t X_INPUT_IDX = 0;
@@ -60,7 +62,12 @@ static ge::graphStatus BatchNormExt2InferShape(gert::InferShapeContext* context)
         }
     }
     if (isTraining && (meanInShape != nullptr || varianceInShape != nullptr)) {
-        OP_LOGE(context->GetNodeName(), "input_mean/input_variance must be None in training mode.");
+        const std::string actualValues = std::string(meanInShape != nullptr ? "provided" : "none") + ", " +
+                                         std::string(varianceInShape != nullptr ? "provided" : "none");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "input_mean, input_variance",
+                                               actualValues.c_str(),
+                                               "both must be omitted in training mode; only the inference mode "
+                                               "accepts them");
         return GRAPH_FAILED;
     }
 
@@ -82,15 +89,23 @@ static ge::graphStatus BatchNormExt2InferShape(gert::InferShapeContext* context)
     // 空张量校验: README 声明不支持空张量。x 任一维为 0、1D 参数长度为 0 均拒绝。
     // 未知维(-1)/未知秩(-2)不参与该判定（未知秩在下方早退）。
     if (HasZeroDim(xShape)) {
-        OP_LOGE(context->GetNodeName(), "input_x does not support empty tensor.");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "input_x", Ops::Base::ToString(*xShape).c_str(),
+                                               "empty tensors are not supported; every dim of input_x must be greater "
+                                               "than 0");
         return GRAPH_FAILED;
     }
     const gert::Shape* offsetShape = context->GetInputShape(OFFSET_INPUT_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, offsetShape);
-    if (HasZeroDim(scaleShape) || HasZeroDim(offsetShape) || HasZeroDim(meanInShape) || HasZeroDim(varianceInShape)) {
-        OP_LOGE(context->GetNodeName(),
-                "input_scale/input_offset/input_mean/input_variance do not support empty tensor.");
-        return GRAPH_FAILED;
+    // 逐参数定位空张量, 一次故障只上报一个参数名
+    const char* const paramNames[] = {"input_scale", "input_offset", "input_mean", "input_variance"};
+    const gert::Shape* const paramShapes[] = {scaleShape, offsetShape, meanInShape, varianceInShape};
+    for (size_t i = 0; i < sizeof(paramShapes) / sizeof(paramShapes[0]); ++i) {
+        if (HasZeroDim(paramShapes[i])) {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), paramNames[i],
+                                                   Ops::Base::ToString(*paramShapes[i]).c_str(),
+                                                   "empty tensors are not supported; every dim must be greater than 0");
+            return GRAPH_FAILED;
+        }
     }
 
     // 动态 rank(-2):输出 shape 随输入传递未知 rank,避免把 -2 标记值推成非法形状

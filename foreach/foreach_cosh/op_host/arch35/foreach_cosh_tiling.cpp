@@ -14,6 +14,8 @@
  */
 
 #include <limits>
+#include <string>
+#include <vector>
 #include "log/log.h"
 #include "graph/utils/type_utils.h"
 #include "util/math_util.h"
@@ -24,6 +26,13 @@
 #include "../../op_kernel/arch35/foreach_cosh_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息 coreNum/ubSize 非法)统一上报 EZ1008(对齐 nn 仓主流写法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ForeachCosh", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using namespace Ops::NN::OpTiling;
 
@@ -41,11 +50,18 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
-    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize <= static_cast<uint64_t>(DCACHE_SIZE),
-                OP_LOGE(context, "ubSize[%lu] should be greater than DCACHE_SIZE[%u]", ubSize, DCACHE_SIZE),
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform info"),
                 return ge::GRAPH_FAILED);
+    ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
+    OP_CHECK_IF(
+        ubSize <= static_cast<uint64_t>(DCACHE_SIZE),
+        ReportTilingStageError(context->GetNodeName(),
+                               "GetPlatformInfo: ubSize " + std::to_string(ubSize) + " bytes must be greater than " +
+                                   std::to_string(static_cast<uint64_t>(DCACHE_SIZE)) +
+                                   " bytes (DCACHE_SIZE); the UB is too small for this operator"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -73,8 +89,11 @@ static ge::graphStatus ForeachCoshTilingFunc(gert::TilingContext* context)
     // Reject oversized lists against the tiling-data capacity constant so the bound and
     // the prefix-array size cannot drift apart if one of them changes.
     OP_CHECK_IF(tensorNum > static_cast<uint64_t>(FOREACH_COSH_MAX_TENSOR_NUM),
-                OP_LOGE(context, "tensorNum[%lu] should be less than or equal to %u", tensorNum,
-                        static_cast<uint32_t>(FOREACH_COSH_MAX_TENSOR_NUM)),
+                OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+                    context->GetNodeName(), "x",
+                    ("x has " + std::to_string(tensorNum) + " tensors, exceeding the maximum tensor num " +
+                     std::to_string(FOREACH_COSH_MAX_TENSOR_NUM))
+                        .c_str()),
                 return ge::GRAPH_FAILED);
 
     // 4. Determine dtype from element 0. An empty TensorList has no element 0 and is
@@ -120,7 +139,11 @@ static ge::graphStatus ForeachCoshTilingFunc(gert::TilingContext* context)
             return ge::GRAPH_FAILED);
         int64_t numel = storageShape.GetShapeSize();
         OP_CHECK_IF(numel < 0 || totalElements > std::numeric_limits<int64_t>::max() - numel,
-                    OP_LOGE(context, "invalid shape size[%ld] for tensor %lu of foreach_cosh", numel, i),
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context->GetNodeName(), ("x[" + std::to_string(i) + "]").c_str(), std::to_string(numel).c_str(),
+                        ("The tensor element count must be non-negative, and adding it to the preceding total " +
+                         std::to_string(totalElements) + " must not exceed INT64_MAX")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
         tiling->tensorStarts[i] = totalElements;
         totalElements += numel;

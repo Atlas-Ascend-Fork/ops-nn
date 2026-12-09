@@ -851,3 +851,20 @@ TEST_F(ForeachSubListTilingTest, unsupported_dtype_reports_single_formal_error)
                                     {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT64)},
                                     {"correct_dtype", "float, float16, bfloat16, int32, int16, int8 or uint8"}});
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改负向用例（12-05 批次）：x2[0] dtype 与 x1[0] 不一致时，
+// CheckInputCompatibility 以 OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON 首报唯一
+// EZ0021，字段携带双方实际 dtype 与关系约束。
+// ---------------------------------------------------------------------------
+TEST_F(ForeachSubListTilingTest, x2_member_dtype_mismatch_reports_single_formal_error)
+{
+    MemberRelationCase c;
+    c.x2Dtype = ge::DT_FLOAT16;
+    RunMemberRelationCase(c);
+    ExpectSingleRawError("EZ0021", {{"param_names", "x1[0], x2[0]"},
+                                    {"op_name", "ForeachSubList"},
+                                    {"incorrect_dtypes", ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT) + ", " +
+                                                             ge::TypeUtils::DataTypeToSerialString(ge::DT_FLOAT16)},
+                                    {"reason", "x1[i] and x2[i] must have the same dtype as the first x1 member"}});
+}

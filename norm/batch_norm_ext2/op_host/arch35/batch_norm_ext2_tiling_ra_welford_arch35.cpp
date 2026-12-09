@@ -118,7 +118,11 @@ ge::graphStatus BatchNormExt2RAWelfordTilingBase::BinaryAddTiling(int64_t elemSi
         batchNormTilingData.set_binaryAddK(binaryAddK - 1);
         batchNormTilingData.set_binaryAddLast(1);
     } else {
-        OP_LOGE(context_->GetNodeName(), "Binary add calculate error.");
+        OP_LOGE(context_->GetNodeName(),
+                "BatchNormExt2RAWelfordTiling BinaryAddTiling: binaryAddNum %ld with curBinaryAddNum %ld does not "
+                "match any supported "
+                "binary-add case",
+                binaryAddNum, curBinaryAddNum);
         return ge::GRAPH_FAILED;
     }
 

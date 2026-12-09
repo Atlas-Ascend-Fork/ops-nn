@@ -174,7 +174,8 @@ ge::graphStatus BatchNormExt2BlockSplitRTiling::DoOpTiling()
     // 的 rUbFactor <= 0 才拦下，且日志仍按 "rUbFactor == 0" 打印，掩盖真实成因。与 RAR 模板
     // 同口径在这里显式拦下并交回框架（GRAPH_PARAM_INVALID 即"换下一个模板"的信号）。
     OP_CHECK_IF(ubSizeCanUse <= 0,
-                OP_LOGI(context_->GetNodeName(), "BatchNormExt2BlockSplitRTiling ubSizeCanUse is not positive."),
+                OP_LOGI(context_->GetNodeName(),
+                        "BatchNormExt2BlockSplitRTiling ubSizeCanUse %ld is not positive, expected > 0.", ubSizeCanUse),
                 return ge::GRAPH_PARAM_INVALID);
     int64_t rUbFactor = Ops::Base::FloorDiv(ubSizeCanUse, aAlignSize * (inOutNodeNum + TBUF_NODE_NUM));
     rUbFactor = std::min(rUbFactor, batchNormTilingData.get_patternR());
@@ -193,7 +194,9 @@ ge::graphStatus BatchNormExt2BlockSplitRTiling::DoOpTiling()
         usedCoreNums_ = std::min(rGroups, static_cast<int64_t>(aicoreParams_.blockDim));
         tBufUbFactor = std::max(rUbFactor, usedCoreNums_);
     }
-    OP_CHECK_IF(rUbFactor <= 0, OP_LOGI(context_->GetNodeName(), "BatchNormExt2BlockSplitRTiling rUbFactor == 0"),
+    OP_CHECK_IF(rUbFactor <= 0,
+                OP_LOGI(context_->GetNodeName(),
+                        "BatchNormExt2BlockSplitRTiling rUbFactor is %ld, try the next tiling template", rUbFactor),
                 return ge::GRAPH_PARAM_INVALID);
     int64_t formerCoreBlockFactor = Ops::Base::CeilDiv(rGroups, usedCoreNums_);
     int64_t tailCoreBlockFactor = formerCoreBlockFactor - 1;

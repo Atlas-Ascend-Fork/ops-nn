@@ -185,7 +185,10 @@ static ge::graphStatus ForeachLogTilingFunc(gert::TilingContext* context)
     uint64_t alignElements = DMA_ALIGN_BYTES / storageBytes;
     uint64_t tileElements = rawTileElements / alignElements * alignElements;
     if (tileElements == 0U || tileElements > 0xFFFFFFFFU) {
-        OP_LOGE(context, "UB is insufficient for the hybrid transport tile");
+        OP_LOGE(context,
+                "UB is insufficient for the hybrid transport tile: available ubSize is %lu bytes, one aligned "
+                "tile requires at least %lu bytes, computed tileElements is %lu and must be in [1, UINT32_MAX]",
+                ubSize, alignElements * bytesPerElement, tileElements);
         return ge::GRAPH_FAILED;
     }
     tilingData->tileElems = static_cast<uint32_t>(tileElements);

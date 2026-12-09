@@ -65,10 +65,19 @@ static ge::graphStatus InferShape4LambApplyOptimizerAssign(gert::InferShapeConte
     // 小写 ops 命名空间下 —— 声明与实现命名空间不一致, 用它会编译期通过、加载期
     // undefined symbol 而装不上包。
     bcShape = *inShapes[0];
+    static const char* const kBroadcastInputNames[] = {"grad",   "inputv", "inputm",        "input3",
+                                                       "mul0_x", "mul1_x", "mul2_x",        "mul3_x",
+                                                       "add2_y", "steps",  "do_use_weight", "weight_decay_rate"};
     for (size_t i = 1; i < inShapes.size(); i++) {
         gert::Shape tmp;
         OP_CHECK_IF(!BroadcastShape(&bcShape, inShapes[i], &tmp),
-                    OP_LOGE(context->GetNodeName(), "input shapes cannot broadcast together"), return ge::GRAPH_FAILED);
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                        context->GetNodeName(), "broadcast inputs",
+                        (Ops::Base::ToString(bcShape) + " and " + Ops::Base::ToString(*inShapes[i])).c_str(),
+                        ("input shapes cannot broadcast together, the folded broadcast shape and " +
+                         std::string(kBroadcastInputNames[i]) + " shape are incompatible")
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
         bcShape = tmp;
     }
     // 标量归一: 全标量输入 broadcast 得 0 维空 shape (), 与 A2 的 shape_util.scalar2tensor_one

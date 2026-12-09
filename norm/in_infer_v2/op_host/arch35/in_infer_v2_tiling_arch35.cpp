@@ -21,6 +21,8 @@
 #include "log/log.h"
 
 #include <limits>
+#include <string>
+#include <vector>
 
 using namespace optiling;
 
@@ -48,6 +50,14 @@ REGISTER_TILING_DATA_CLASS(INInferV2, INInferV2TilingDataDef)
 using namespace ge;
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(编译信息/平台信息非法)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999
+// 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "INInferV2", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 static constexpr int64_t VL = 64;            // fp32 向量寄存器宽度
 static constexpr int64_t CHUNK_PLANES = 512; // 统计量 staging 粒度（每份 512 × 4B = 2KB）；与 kernel 侧常量一致
@@ -85,7 +95,11 @@ ge::graphStatus INInferV2Tiling::GetPlatformInfo()
     auto platformInfo = context_->GetPlatformInfo();
     if (platformInfo == nullptr) {
         auto compileInfo = static_cast<const INInferV2CompileInfo*>(context_->GetCompileInfo());
-        OP_CHECK_IF(compileInfo == nullptr, OP_LOGE(context_, "compile info is null"), return ge::GRAPH_FAILED);
+        OP_CHECK_IF(compileInfo == nullptr,
+                    ReportTilingStageError(context_->GetNodeName(),
+                                           "GetPlatformInfo: compile info is null; check the SoC-specific OPP "
+                                           "package and its loading logs"),
+                    return ge::GRAPH_FAILED);
         coreNum_ = compileInfo->coreNum;
         ubSize_ = compileInfo->ubSize;
     } else {
@@ -95,8 +109,17 @@ ge::graphStatus INInferV2Tiling::GetPlatformInfo()
         ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
         ubSize_ = static_cast<int64_t>(ubSizePlatForm);
     }
-    OP_CHECK_IF(coreNum_ <= 0, OP_LOGE(context_, "invalid coreNum %ld", coreNum_), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(ubSize_ <= 0, OP_LOGE(context_, "invalid ubSize %ld", ubSize_), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum_ <= 0,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "GetPlatformInfo: coreNum " + std::to_string(coreNum_) +
+                                           " is invalid, must be > 0; check the SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize_ <= 0,
+                ReportTilingStageError(context_->GetNodeName(),
+                                       "GetPlatformInfo: ubSize " + std::to_string(ubSize_) +
+                                           " bytes is invalid, must be > 0; check the SoC platform info and the OPP "
+                                           "package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -185,17 +208,27 @@ ge::graphStatus INInferV2Tiling::CheckXDescAndShape()
     numN_ = xStorageShape.GetDim(0);
     numC_ = xStorageShape.GetDim(1);
     OP_CHECK_IF(!CheckedMulNonNegative(numN_, numC_, units_),
-                OP_LOGE(context_, "N*C exceeds int64 range, N=%ld, C=%ld", numN_, numC_), return ge::GRAPH_FAILED);
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context_->GetNodeName(), "x", (std::to_string(numN_) + " * " + std::to_string(numC_)).c_str(),
+                    "multiplying N and C overflows int64; the shape is too large"),
+                return ge::GRAPH_FAILED);
     innerSize_ = 1;
     for (size_t i = 2; i < dimNum; i++) {
         int64_t nextInnerSize = 0;
         OP_CHECK_IF(!CheckedMulNonNegative(innerSize_, xStorageShape.GetDim(i), nextInnerSize),
-                    OP_LOGE(context_, "product of x trailing dimensions exceeds int64 range at dim %zu", i),
+                    OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                        context_->GetNodeName(), "x",
+                        (std::to_string(innerSize_) + " * " + std::to_string(xStorageShape.GetDim(i))).c_str(),
+                        ("multiplying the trailing dimensions overflows int64 at dim " + std::to_string(i) +
+                         "; the shape is too large")
+                            .c_str()),
                     return ge::GRAPH_FAILED);
         innerSize_ = nextInnerSize;
     }
     OP_CHECK_IF(!CheckedMulNonNegative(units_, innerSize_, totalElements_),
-                OP_LOGE(context_, "x element count exceeds int64 range, units=%ld, inner=%ld", units_, innerSize_),
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context_->GetNodeName(), "x", (std::to_string(units_) + " * " + std::to_string(innerSize_)).c_str(),
+                    "the element count of x overflows int64; the shape is too large"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -304,9 +337,14 @@ ge::graphStatus INInferV2Tiling::FillTilingData()
     tilingData->hasBatchVar = hasBatchVar_;
 
     int64_t usedCores = unitCores_ * innerCores_;
-    OP_CHECK_IF(context_->SetBlockDim(static_cast<uint32_t>(usedCores)) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context_, "Set blockDim failed"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(context_->SetTilingKey(0) != ge::GRAPH_SUCCESS, OP_LOGE(context_, "Set tiling key failed"),
+    const ge::graphStatus blockDimRet = context_->SetBlockDim(static_cast<uint32_t>(usedCores));
+    OP_CHECK_IF(blockDimRet != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "Set blockDim failed, blockDim=%ld, ret=%u",
+                        static_cast<long>(static_cast<uint32_t>(usedCores)), static_cast<uint32_t>(blockDimRet)),
+                return ge::GRAPH_FAILED);
+    const ge::graphStatus tilingKeyRet = context_->SetTilingKey(0);
+    OP_CHECK_IF(tilingKeyRet != ge::GRAPH_SUCCESS,
+                OP_LOGE(context_, "Set tiling key failed, key=0, ret=%u", static_cast<uint32_t>(tilingKeyRet)),
                 return ge::GRAPH_FAILED); // key 恒为 0；dtype 是编译轴，hasGammaBeta 运行时分发
     size_t* workspaces = context_->GetWorkspaceSizes(1);
     OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);

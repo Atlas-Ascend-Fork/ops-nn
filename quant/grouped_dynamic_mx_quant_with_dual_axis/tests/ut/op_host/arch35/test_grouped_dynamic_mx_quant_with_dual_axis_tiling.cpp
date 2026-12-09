@@ -10,8 +10,11 @@
 
 #include <iostream>
 #include <fstream>
+#include <map>
+#include <string>
 #include <vector>
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include <gtest/gtest.h>
 #include "register/op_impl_registry.h"
 #include "platform/platform_infos_def.h"
@@ -518,4 +521,35 @@ TEST_F(GroupedDynamicMxQuantWithDualAxisTilingTest, test_tiling_scale2_shape_mis
     ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0,
                     xShape, groupIndexShape, y1Shape, y1ScaleShape, y2Shape, y2ScaleShape, "rint", 1, 36, 0.0f,
                     ge::GRAPH_FAILED);
+}
+
+// 负向用例：注册回调入口收到空 TilingContext（框架契约破坏）。根因层应产出唯一 EZ1008 正式首错
+// （对齐 trans_quant_param_v2 的 Tiling 阶段框架契约类失败上报），外层不重复上报。
+TEST_F(GroupedDynamicMxQuantWithDualAxisTilingTest, null_tiling_context_reports_single_ez1008_error)
+{
+    std::string op_type("GroupedDynamicMxQuantWithDualAxis");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    ASSERT_NE(tiling_func, nullptr);
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tiling_func(nullptr), ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ1008");
+    ASSERT_EQ(message.args_key.size(), 2U);
+    ASSERT_EQ(message.args_value.size(), 2U);
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("opName"), "GroupedDynamicMxQuantWithDualAxisTiling");
+    EXPECT_NE(arguments.at("reason").find("tiling context is null"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

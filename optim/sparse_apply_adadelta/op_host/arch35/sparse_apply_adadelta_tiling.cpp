@@ -32,6 +32,14 @@
 #include "optim/sparse_apply_adadelta/op_kernel/arch35/sparse_apply_adadelta_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息/SetLocalMemorySize/memset 非法)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法),
+// 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "SparseApplyAdadelta", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using namespace Ops::NN::Optiling;
 
@@ -56,9 +64,17 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried coreNum is 0, must be >= 1; check the SoC platform "
+                                       "info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried ubSize is 0 bytes, must be > 0; check the SoC "
+                                       "platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -79,10 +95,19 @@ static ge::graphStatus GetWorkspaceSize(gert::TilingContext* context)
 
 static ge::graphStatus SetLocalMemory(gert::TilingContext* context, uint64_t ubSize)
 {
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        ReportTilingStageError(context->GetNodeName(),
+                               "SetLocalMemory: ubSize " + std::to_string(ubSize) + " bytes must be greater than " +
+                                   std::to_string(static_cast<uint64_t>(DCACHE_SIZE) + STATIC_UB_ESTIMATE) +
+                                   " bytes (DCACHE_SIZE + STATIC_UB_ESTIMATE); the UB is too small for this operator"),
+        return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(context->GetNodeName(), "SetLocalMemorySize failed with rc " +
+                                                                   std::to_string(static_cast<uint32_t>(res)) +
+                                                                   "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -228,9 +253,13 @@ static ge::graphStatus SparseApplyAdadeltaTilingFunc(gert::TilingContext* contex
 
     SparseApplyAdadeltaTilingData* tiling = context->GetTilingData<SparseApplyAdadeltaTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
+    const errno_t memsetRet = memset_s(tiling, sizeof(SparseApplyAdadeltaTilingData), 0,
+                                       sizeof(SparseApplyAdadeltaTilingData));
     OP_CHECK_IF(
-        memset_s(tiling, sizeof(SparseApplyAdadeltaTilingData), 0, sizeof(SparseApplyAdadeltaTilingData)) != EOK,
-        OP_LOGE(context, "set tiling data error"), return ge::GRAPH_FAILED);
+        (memsetRet != EOK),
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
     tiling->kCount = kCount;
     tiling->rowSize = rowSize;
     tiling->varTotalSize = varShapeSize;

@@ -361,3 +361,18 @@ TEST_F(ForeachCoshTilingTest, unsupported_dtype_reports_single_formal_error)
                                     {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
                                     {"correct_dtype", "float, float16 or bfloat16"}});
 }
+
+TEST_F(ForeachCoshTilingTest, tensor_num_over_limit_reports_single_formal_error)
+{
+    // 错误码整改负向用例（12-05 批次）：tensorNum 257 超过 FOREACH_COSH_MAX_TENSOR_NUM(256)
+    // 时以 OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON 首报唯一 EZ0037。
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    const uint32_t overLimit = 257U;
+    std::vector<gert::StorageShape> xShapes(overLimit, {{1}, {1}});
+    std::vector<ge::DataType> xDtypes(overLimit, ge::DT_FLOAT);
+    EXPECT_EQ(RunCoshTiling(xShapes, xDtypes, ge::DT_FLOAT), ge::GRAPH_FAILED);
+    ExpectSingleRawError("EZ0037", {{"param_name", "x"},
+                                    {"op_name", "ForeachCosh"},
+                                    {"reason", "x has 257 tensors, exceeding the maximum tensor num 256"}});
+}

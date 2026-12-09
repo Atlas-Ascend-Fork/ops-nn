@@ -97,7 +97,7 @@ static ge::graphStatus INInferV2InferShape(gert::InferShapeContext* context)
         }
     }
 
-    OP_LOGD(context->GetNodeName(), "End to do INInferV2InferShape");
+    OP_LOGD(context->GetNodeName(), "Finished INInferV2InferShape");
     return ge::GRAPH_SUCCESS;
 }
 

@@ -308,3 +308,32 @@ TEST_F(LpNormUpdateV2TilingTest, int32_input_reports_single_dtype_error)
                                          {"incorrect_dtype", ge::TypeUtils::DataTypeToSerialString(ge::DT_INT32)},
                                          {"reason", "supported dtypes are FLOAT16, FLOAT and BF16"}});
 }
+
+// ---------------------------------------------------------------------------
+// 错误码整改(批次B)负向用例: x 含负维时 ComputeElementCount 产出 EZ0009 唯一正式首报。
+// ---------------------------------------------------------------------------
+TEST_F(LpNormUpdateV2TilingTest, negative_dim_reports_ez0009)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    auto r = RunTiling({2, -3}, ge::DT_FLOAT, 2.0f, 0.0f);
+    EXPECT_EQ(r.status, ge::GRAPH_FAILED);
+
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0009");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("param_name"), "x");
+    EXPECT_EQ(actual.at("incorrect_shape"), "[2, -3]");
+    EXPECT_EQ(actual.at("reason"), "x dimension 1 has value -3; all dimensions must be nonnegative at tiling");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}

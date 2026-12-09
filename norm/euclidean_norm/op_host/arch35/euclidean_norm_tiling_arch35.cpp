@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <set>
+#include <string>
 #include <vector>
 #include <cstring>
 
@@ -39,6 +40,14 @@
 #include "../../op_kernel/arch35/euclidean_norm_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约/资源类失败(平台信息非法/memset 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成
+// EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "EuclideanNorm", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 // 输入 / 输出 / 属性的固定索引
 static constexpr size_t kInputXIdx = 0;
@@ -138,17 +147,29 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, EuclideanNo
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     ctx.coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(ctx.coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ctx.coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried coreNum is 0, expected a positive value; check the "
+                                       "SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
 
     uint64_t ub = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ub);
     ctx.ubSize = static_cast<int64_t>(ub);
-    OP_CHECK_IF(ctx.ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ctx.ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: queried UB size is 0 bytes, expected a positive value; "
+                                       "check the SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
 
     ctx.blockSize = static_cast<int64_t>(Ops::Base::GetUbBlockSize(context));
     ctx.cacheLineSize = static_cast<int64_t>(Ops::Base::GetCacheLineSize(context));
     OP_CHECK_IF(ctx.blockSize == 0 || ctx.cacheLineSize == 0,
-                OP_LOGE(context, "blockSize=%ld or cacheLineSize=%ld is 0", ctx.blockSize, ctx.cacheLineSize),
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: blockSize " + std::to_string(ctx.blockSize) +
+                                           " or cacheLineSize " + std::to_string(ctx.cacheLineSize) +
+                                           " is 0, expected positive values; check the SoC platform info and the "
+                                           "OPP package"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -166,10 +187,13 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, EuclideanN
         ctx.xShape.push_back(1);
     } else {
         for (size_t i = 0; i < rank; ++i) {
-            OP_CHECK_IF(
-                xS.GetDim(i) < 0,
-                OP_LOGE(context, "x dim[%zu]=%ld is negative (dynamic shape not allowed at tiling)", i, xS.GetDim(i)),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(xS.GetDim(i) < 0,
+                        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                            context->GetNodeName(), "x", Ops::Base::ToString(xS).c_str(),
+                            ("x dimension " + std::to_string(i) + " has value " + std::to_string(xS.GetDim(i)) +
+                             "; all dimensions must be nonnegative at tiling")
+                                .c_str()),
+                        return ge::GRAPH_FAILED);
             ctx.xShape.push_back(xS.GetDim(i));
         }
     }
@@ -178,9 +202,11 @@ static ge::graphStatus GetShapeAndDtype(gert::TilingContext* context, EuclideanN
     OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
     ctx.xDtype = xDesc->GetDataType();
     const std::set<ge::DataType> kSupported = {ge::DT_FLOAT16, ge::DT_BF16, ge::DT_FLOAT, ge::DT_INT32};
-    OP_CHECK_IF(kSupported.count(ctx.xDtype) == 0,
-                OP_LOGE(context, "unsupported x dtype %d (expect fp16/bf16/fp32/int32)", static_cast<int>(ctx.xDtype)),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        kSupported.count(ctx.xDtype) == 0,
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "x", Ops::Base::ToString(ctx.xDtype).c_str(),
+                                              "supported dtypes are FLOAT16, BF16, FLOAT and INT32"),
+        return ge::GRAPH_FAILED);
     ctx.dtypeSize = static_cast<int64_t>(ge::GetSizeByDataType(ctx.xDtype));
     return ge::GRAPH_SUCCESS;
 }
@@ -208,7 +234,10 @@ static ge::graphStatus ParseAxesTensor(gert::TilingContext* context, EuclideanNo
 
     // FR-04：0-D（标量）x 的 axes 必须为空（对齐 infershape "scalar input: axes must be empty" 门；
     // 值域 [-0, 0) 为空区间，任何非空 axes 均非法）
-    OP_CHECK_IF(xRank == 0, OP_LOGE(context, "scalar input: axes must be empty, got %ld axes", axesNum),
+    OP_CHECK_IF(xRank == 0,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "axes", std::to_string(axesNum).c_str(),
+                    "x is a scalar (0-D), so axes must be empty; any non-empty axes list is invalid"),
                 return ge::GRAPH_FAILED);
 
     // op_def 中 axes 支持 DT_INT32 / DT_INT64（IndexNumberType），两条解析分支必须并存。
@@ -251,7 +280,8 @@ static ge::graphStatus ParseAxesTensor(gert::TilingContext* context, EuclideanNo
             }
         }
     } else {
-        OP_LOGE(context, "axes dtype %d is not int32/int64", static_cast<int>(dt));
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "axes", Ops::Base::ToString(dt).c_str(),
+                                              "supported dtypes are INT32 and INT64");
         return ge::GRAPH_FAILED;
     }
     std::sort(ctx.reduceAxes.begin(), ctx.reduceAxes.end());
@@ -303,8 +333,12 @@ static ge::graphStatus FuseAxis(gert::TilingContext* context, EuclideanNormCtx& 
         if (!fusedShape.empty() && fusedIsR.back() == ctx.isReduceAxis[i]) {
             int64_t prod = 0;
             if (__builtin_mul_overflow(fusedShape.back(), ctx.axisShape[i], &prod)) {
-                OP_LOGE(context, "fused axis shape multiply overflow at dim %zu: %ld * %ld", i, fusedShape.back(),
-                        ctx.axisShape[i]);
+                OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                    context->GetNodeName(), "x",
+                    (std::to_string(fusedShape.back()) + " * " + std::to_string(ctx.axisShape[i])).c_str(),
+                    ("multiplying fused dimensions at dim " + std::to_string(i) +
+                     " overflows int64; reduce the size of the reduce axes of x")
+                        .c_str());
                 return ge::GRAPH_FAILED;
             }
             fusedShape.back() = prod;
@@ -399,18 +433,31 @@ static ge::graphStatus PreprocessPattern(gert::TilingContext* context, Euclidean
     PadRIfPureA(ctx);
 
     ctx.axisNum = static_cast<int32_t>(ctx.axisShape.size());
-    OP_CHECK_IF(ctx.axisNum < kMinAxisNum || ctx.axisNum > kMaxAxisNum,
-                OP_LOGE(context, "axisNum=%d out of [%d, %d] after pattern preprocessing", ctx.axisNum, kMinAxisNum,
-                        kMaxAxisNum),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        ctx.axisNum < kMinAxisNum || ctx.axisNum > kMaxAxisNum,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "x",
+            (context->GetInputShape(0) != nullptr ? Ops::Base::ToString(context->GetInputShape(0)->GetStorageShape()) :
+                                                    std::string("unknown"))
+                .c_str(),
+            ("the number of alternating reduce/non-reduce pattern segments after preprocessing must be within "
+             "[" +
+             std::to_string(kMinAxisNum) + ", " + std::to_string(kMaxAxisNum) + "], actual " +
+             std::to_string(ctx.axisNum))
+                .c_str()),
+        return ge::GRAPH_FAILED);
 
     // pattern 必形如 A R A R … 严格交替、由 A 起头
     for (int32_t i = 0; i < ctx.axisNum; ++i) {
         const bool wantR = (i % 2 == 1);
-        OP_CHECK_IF(ctx.isReduceAxis[static_cast<size_t>(i)] != wantR,
-                    OP_LOGE(context, "axis[%d] type mismatch after preprocessing (isR=%d, want=%d)", i,
-                            static_cast<int>(ctx.isReduceAxis[i]), static_cast<int>(wantR)),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            ctx.isReduceAxis[static_cast<size_t>(i)] != wantR,
+            ReportTilingStageError(context->GetNodeName(), "PreprocessPattern: axis " + std::to_string(i) +
+                                                               " type mismatch after preprocessing (isReduceAxis=" +
+                                                               std::to_string(static_cast<int>(ctx.isReduceAxis[i])) +
+                                                               ", expected " + std::to_string(static_cast<int>(wantR)) +
+                                                               "); the pattern preprocessing contract is broken"),
+            return ge::GRAPH_FAILED);
     }
     ctx.isTailR = (ctx.axisNum % 2 == 0);
     return ge::GRAPH_SUCCESS;
@@ -569,13 +616,21 @@ static int64_t ComputeRiMax(const EuclideanNormCtx& ctx)
 static ge::graphStatus ComputeRUbFactor(gert::TilingContext* context, EuclideanNormCtx& ctx)
 {
     const int32_t lastR = LastRAxisIdx(ctx);
-    OP_CHECK_IF(lastR < 0, OP_LOGE(context, "no R axis after preprocessing"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(lastR < 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "ComputeRUbFactor: no reduce axis remains after pattern preprocessing; the "
+                                       "pattern preprocessing contract is broken"),
+                return ge::GRAPH_FAILED);
 
     const int64_t rIMax = ComputeRiMax(ctx);
-    OP_CHECK_IF(rIMax < 1,
-                OP_LOGE(context, "r_i_max < 1 (UB cannot hold one R element): aUFA=%ld iAPA=%ld", ctx.aUbFactorAlign,
-                        ctx.innerAProdAlign),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        rIMax < 1,
+        ReportTilingStageError(
+            context->GetNodeName(),
+            "ComputeRUbFactor: the UB cannot hold one R element (aUbFactorAlign=" + std::to_string(ctx.aUbFactorAlign) +
+                ", innerAProdAlign=" + std::to_string(ctx.innerAProdAlign) + ", ubSize=" + std::to_string(ctx.ubSize) +
+                " bytes); the UB is too small for this shape"),
+        return ge::GRAPH_FAILED);
 
     // 从最内 R 向外 climb
     ctx.innerRProd = 1;
@@ -609,7 +664,10 @@ static ge::graphStatus ComputeRUbFactor(gert::TilingContext* context, EuclideanN
     if (ctx.isTailR && ctx.rSplitAxisIdx == lastR && ctx.rUbFactor < rAxisSize) {
         ctx.rUbFactor = Ops::Base::FloorAlign(ctx.rUbFactor, bsAElem);
         OP_CHECK_IF(ctx.rUbFactor == 0,
-                    OP_LOGE(context, "rUbFactor floor-aligned to 0 (block=%ld elem rIMax=%ld)", bsAElem, rIMax),
+                    ReportTilingStageError(
+                        context->GetNodeName(),
+                        "ComputeRUbFactor: rUbFactor is 0 after floor alignment (blockSize=" + std::to_string(bsAElem) +
+                            " elements, rIMax=" + std::to_string(rIMax) + "); the UB is too small for this shape"),
                     return ge::GRAPH_FAILED);
     }
 
@@ -717,10 +775,12 @@ static ge::graphStatus ExpandAIfRFullyLoaded(gert::TilingContext* context, Eucli
     const int32_t lastAIdx = LastAAxisIdx(ctx);
     if (!ctx.isTailR && ctx.aSplitAxisIdx == lastAIdx) {
         const int64_t aFloor = Ops::Base::FloorAlign(aTotalUb, bsAElem);
-        OP_CHECK_IF(
-            aFloor == 0,
-            OP_LOGE(context, "ExpandA(tail A, LastA): FloorAlign to 0 (aTotalUb=%ld bs=%ld)", aTotalUb, bsAElem),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(aFloor == 0,
+                    ReportTilingStageError(context->GetNodeName(),
+                                           "ExpandA: aUbFactor is 0 after floor alignment (aTotalUb=" +
+                                               std::to_string(aTotalUb) + ", blockSize=" + std::to_string(bsAElem) +
+                                               " elements); the UB is too small for this shape"),
+                    return ge::GRAPH_FAILED);
         ctx.aUbFactor = aFloor;
         ctx.aUbFactorAlign = Ops::Base::CeilAlign(aFloor, bsAElem);
     } else {
@@ -805,8 +865,12 @@ static ge::graphStatus EnforceUbTotalBudget(gert::TilingContext* context, Euclid
         if (ctx.rUbFactor > (alignedInnerR ? bsAElem : 1)) {
             ctx.rUbFactor -= alignedInnerR ? bsAElem : 1;
         } else {
-            OP_LOGE(context, "four-buffer total %ld exceeds ubSize %ld and rUbFactor=%ld already minimal (dtype=%d)",
-                    sum4(), ctx.ubSize, ctx.rUbFactor, static_cast<int>(ctx.xDtype));
+            ReportTilingStageError(context->GetNodeName(),
+                                   "FitFourBuffers: the four-buffer total " + std::to_string(sum4()) +
+                                       " bytes exceeds ubSize " + std::to_string(ctx.ubSize) +
+                                       " bytes while rUbFactor=" + std::to_string(ctx.rUbFactor) +
+                                       " is already minimal (dtype=" + Ops::Base::ToString(ctx.xDtype) +
+                                       "); the UB is too small for this shape");
             return ge::GRAPH_FAILED;
         }
         // 同步 rUbFactorAlign（与 ComputeRUbFactor 同规则）
@@ -873,8 +937,11 @@ static ge::graphStatus EnforceCacheBufConstraint(gert::TilingContext* context, E
             return ge::GRAPH_SUCCESS;
         }
         if (++guard > kMaxCacheBufFallbackRounds) { // 终止防御（每轮 laneN 单调不增，理论有限步）
-            OP_LOGE(context, "cacheBuf constraint not satisfiable in %d rounds (laneN=%ld cacheCount=%ld rootEnd=%ld)",
-                    guard - 1, laneN, cacheCount, rootEnd);
+            ReportTilingStageError(
+                context->GetNodeName(),
+                "FitCacheBuf: the cacheBuf constraint is not satisfiable within " + std::to_string(guard - 1) +
+                    " rounds (laneN=" + std::to_string(laneN) + ", cacheCount=" + std::to_string(cacheCount) +
+                    ", rootEnd=" + std::to_string(rootEnd) + "); the UB is too small for this shape");
             return ge::GRAPH_FAILED;
         }
         if (ctx.aUbFactor > 1) {
@@ -888,8 +955,11 @@ static ge::graphStatus EnforceCacheBufConstraint(gert::TilingContext* context, E
         } else {
             // aSplit==lastA 且 aUbFactor==1：laneN 已达最小值（1 或 bsAElem），
             // rootEnd 恒 ≤ ~1008 < 4096，到此处说明逻辑异常，显式拒绝
-            OP_LOGE(context, "cacheBuf rootEnd=%ld over %ld with minimal laneN=%ld (cacheCount=%ld)", rootEnd,
-                    cacheBufElems, laneN, cacheCount);
+            ReportTilingStageError(context->GetNodeName(),
+                                   "FitCacheBuf: rootEnd=" + std::to_string(rootEnd) +
+                                       " exceeds cacheBufElems=" + std::to_string(cacheBufElems) +
+                                       " with the minimal laneN=" + std::to_string(laneN) + " (cacheCount=" +
+                                       std::to_string(cacheCount) + "); the UB is too small for this shape");
             return ge::GRAPH_FAILED;
         }
         // 同步 aUbFactorAlign（与 ComputeAUbFactor 同规则：仅 tail-A 且切最内 A 时 CeilAlign）
@@ -958,7 +1028,7 @@ static ge::graphStatus SetWorkspaceSize(gert::TilingContext* context, const Eucl
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(context->GetPlatformInfo());
     size_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     ws[0] = usrSize + sysWorkspaceSize;
-    OP_LOGI(context, "set ws size:%lu, usrSize:%lu", ws[0], usrSize);
+    OP_LOGI(context, "set workspace size:%lu bytes, user size:%lu bytes", ws[0], usrSize);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -969,8 +1039,12 @@ static ge::graphStatus FillAndLogTilingData(gert::TilingContext* context, const 
 {
     EuclideanNormTilingData* td = context->GetTilingData<EuclideanNormTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
-    OP_CHECK_IF(memset_s(td, sizeof(EuclideanNormTilingData), 0, sizeof(EuclideanNormTilingData)) != EOK,
-                OP_LOGE(context, "memset tilingdata error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(td, sizeof(EuclideanNormTilingData), 0, sizeof(EuclideanNormTilingData));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     int64_t axisStride[MAX_PATTERN_RANK] = {0};
     EuclideanNormCtx tmpForStride = ctx;
@@ -1087,8 +1161,12 @@ static ge::graphStatus FillEmptyTilingData(gert::TilingContext* context, const E
 {
     EuclideanNormTilingData* td = context->GetTilingData<EuclideanNormTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, td);
-    OP_CHECK_IF(memset_s(td, sizeof(EuclideanNormTilingData), 0, sizeof(EuclideanNormTilingData)) != EOK,
-                OP_LOGE(context, "memset tilingdata error"), return ge::GRAPH_FAILED);
+    const errno_t memsetRet = memset_s(td, sizeof(EuclideanNormTilingData), 0, sizeof(EuclideanNormTilingData));
+    OP_CHECK_IF(
+        memsetRet != EOK,
+        ReportTilingStageError(context->GetNodeName(), "memset_s failed to zero the tiling data buffer with errno " +
+                                                           std::to_string(memsetRet)),
+        return ge::GRAPH_FAILED);
 
     if (ctx.emptyKind == EuclideanNormEmptyKind::EMPTY_A) {
         // usedCoreNum=0 → kernel 全核早退；其余字段 0，kernel 不读
@@ -1195,8 +1273,11 @@ static ge::graphStatus EuclideanNormTilingFunc(gert::TilingContext* context)
     // Group 模板触发判定（按回退切分后的最终 aLoop/rLoop 计数判定）
     if (ShouldUseGroup(ctx)) {
         ComputeGroupSplit(ctx);
+        // gert 的 SetScheduleMode 自身不进 ErrorManager, 失败时必须由本层首报
         OP_CHECK_IF(context->SetScheduleMode(1) != ge::GRAPH_SUCCESS,
-                    OP_LOGE(context->GetNodeName(), "Failed to set ScheduleMode!"), return ge::GRAPH_FAILED);
+                    ReportTilingStageError(context->GetNodeName(),
+                                           "SetScheduleMode(1) failed; the tiling framework contract is broken"),
+                    return ge::GRAPH_FAILED);
     }
     OP_CHECK_IF(FillAndLogTilingData(context, ctx) != ge::GRAPH_SUCCESS, , return ge::GRAPH_FAILED);
 

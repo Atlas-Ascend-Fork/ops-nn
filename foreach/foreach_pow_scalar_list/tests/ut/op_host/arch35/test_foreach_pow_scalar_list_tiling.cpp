@@ -302,16 +302,16 @@ TEST_F(ForeachPowScalarListArch35Tiling, bfloat16_single_tensor)
 
 namespace {
 
-ge::graphStatus RunPowScalarListTiling(const std::vector<gert::StorageShape>& xShapes,
-                                       const std::vector<ge::DataType>& xDtypes, const gert::StorageShape& scalarsShape,
-                                       ge::DataType scalarsDtype, ge::DataType yDtype, uint32_t yInstanceNum)
+ge::graphStatus RunPowScalarListTiling(
+    const std::vector<gert::StorageShape>& xShapes, const std::vector<ge::DataType>& xDtypes,
+    const gert::StorageShape& scalarsShape, ge::DataType scalarsDtype, ge::DataType yDtype, uint32_t yInstanceNum,
+    const std::string& compileInfoString = R"({"hardware_info":{"UB_SIZE":262144,"CORE_NUM":48}})")
 {
     std::string opType("ForeachPowScalarList");
     auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str());
     if (opImpl == nullptr || opImpl->tiling == nullptr) {
         return ge::GRAPH_FAILED;
     }
-    std::string compileInfoString = R"({"hardware_info":{"UB_SIZE":262144,"CORE_NUM":48}})";
     std::map<std::string, std::string> socInfos;
     std::map<std::string, std::string> aicoreSpec;
     std::map<std::string, std::string> intrinsics;
@@ -409,24 +409,64 @@ TEST_F(ForeachPowScalarListArch35Tiling, rank_over_limit_reports_single_formal_e
                                     {"correct_dim", "less than or equal to 8"}});
 }
 
-TEST_F(ForeachPowScalarListArch35Tiling, y_count_mismatch_reports_single_error_via_ez9999_fallback)
+// 错误码整改：x 与 y 的列表长度不一致时，CheckTensorListNum 首报唯一 EZ0026
+// （EZ0022 的对应宏在当前 CANN 版本的 ErrorManager 运行时不产生记录，故改用 EZ0026）；
+// 外层包装只补 PLOG 不重复进 ErrorManager。
+TEST_F(ForeachPowScalarListArch35Tiling, y_count_mismatch_reports_single_ez0026)
 {
-    // Documents the current SDK behavior on the production path: the y-count check calls
-    // OP_LOGE_FOR_INVALID_TENSORNUM (EZ0022), whose registration this CANN 9.3 ErrorManager
-    // build rejects at runtime (no raw message); the retained CheckTensorListNum wrapper
-    // OP_LOGE is therefore the only ErrorManager report (internal EZ9999) for this path.
     ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
     (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
     gert::StorageShape x = {{4, 4}, {4, 4}};
     gert::StorageShape scalars = {{1}, {1}};
     EXPECT_EQ(RunPowScalarListTiling({x}, {ge::DT_FLOAT}, scalars, ge::DT_FLOAT, ge::DT_FLOAT, 2), ge::GRAPH_FAILED);
     const auto errors = error_message::GetErrMgrRawErrorMessages();
     ASSERT_EQ(errors.size(), 1U);
-    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ9999");
-    for (const auto& e : errors) {
-        if (std::string(e.error_id.get()) == "EZ0022") {
-            FAIL() << "EZ0022 unexpectedly registered/reported in this SDK build";
-        }
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0026");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
     }
+    EXPECT_EQ(actual.at("param_name"), "y");
+    EXPECT_EQ(actual.at("op_name"), "ForeachPowScalarList");
+    EXPECT_EQ(actual.at("incorrect_value"), "2");
+    EXPECT_EQ(actual.at("reason"), "the tensor list y must contain the same number of tensors as x (1)");
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+}
+
+// 错误码整改负向用例（review 修复）：平台 UB_SIZE 不大于 DCACHE_SIZE(128KB) 时，整条失败路径此前只打 PLOG
+// （零上报）；现以 EZ1008 首报，reason 携带 ubSize 与阈值（bytes）。
+TEST_F(ForeachPowScalarListArch35Tiling, ub_size_not_greater_than_dcache_reports_single_ez1008)
+{
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    gert::StorageShape x = {{4, 4}, {4, 4}};
+    gert::StorageShape scalars = {{1}, {1}};
+    // UB_SIZE = 65536 bytes <= DCACHE_SIZE(131072 bytes)
+    EXPECT_EQ(RunPowScalarListTiling({x}, {ge::DT_FLOAT}, scalars, ge::DT_FLOAT, ge::DT_FLOAT, 1,
+                                     R"({"hardware_info":{"UB_SIZE":65536,"CORE_NUM":48}})"),
+              ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ1008");
+    ASSERT_EQ(errors.front().args_key.size(), 2U);
+    ASSERT_EQ(errors.front().args_value.size(), 2U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    EXPECT_EQ(actual.at("opName"), "ForeachPowScalarList");
+    EXPECT_EQ(actual.at("reason"),
+              "ubSize 65536 bytes must be greater than 131072 bytes (DCACHE_SIZE); the UB is too small for this "
+              "operator");
     EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

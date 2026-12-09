@@ -79,15 +79,20 @@ ge::graphStatus ParseSpatial(gert::InferShapeContext* context, size_t index, con
         values = {data[0], data[1], data[2]};
     } else {
         OP_CHECK_IF(data[0] != 1 || data[4] != 1,
-                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), attrName, "N/C values are not 1",
-                                                           "N and C axes must not be pooled"),
+                    OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                        context->GetNodeName(), attrName,
+                        ("N is " + std::to_string(data[0]) + ", C is " + std::to_string(data[4])).c_str(),
+                        "N/C values are not 1, N and C axes must not be pooled"),
                     return ge::GRAPH_FAILED);
         values = {data[1], data[2], data[3]};
     }
     OP_CHECK_IF(values[0] <= 0 || values[1] <= 0 || values[2] <= 0,
-                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), attrName,
-                                                       "one or more spatial values are non-positive",
-                                                       "spatial values must be positive"),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), attrName,
+                    ("spatial values are " + std::to_string(values[0]) + ", " + std::to_string(values[1]) + ", " +
+                     std::to_string(values[2]))
+                        .c_str(),
+                    "one or more spatial values are non-positive, spatial values must be positive"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -204,8 +209,10 @@ ge::graphStatus InferPoolDim(gert::InferShapeContext* context, int64_t input, in
         return ValidateWindowBounds(context, output, kernel, stride, totalPad / 2);
     }
     OP_CHECK_IF(kernel > input,
-                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(context->GetNodeName(), "ksize, orig_x shape",
-                                                       "kernel exceeds input", "VALID kernel must fit input"),
+                OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                    context->GetNodeName(), "ksize, orig_x shape",
+                    ("kernel is " + std::to_string(kernel) + ", input is " + std::to_string(input)).c_str(),
+                    "kernel exceeds input, VALID kernel must fit input"),
                 return ge::GRAPH_FAILED);
     const int64_t span = input - kernel + 1;
     output = span / stride + static_cast<int64_t>(span % stride != 0);
@@ -225,11 +232,12 @@ ge::graphStatus ValidateKnownShape(gert::InferShapeContext* context, const gert:
     bool fullyKnown = true;
     for (size_t i = 0; i < RANK_5; ++i) {
         const int64_t dim = shape.GetDim(i);
-        OP_CHECK_IF(dim != UNKNOWN_DIM && dim <= 0,
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), name,
-                                                          "contains a non-positive known dimension",
-                                                          "known dimensions must be positive"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            dim != UNKNOWN_DIM && dim <= 0,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), name, ("dim " + std::to_string(i) + " is " + std::to_string(dim)).c_str(),
+                "contains a non-positive known dimension, known dimensions must be positive"),
+            return ge::GRAPH_FAILED);
         if (dim == UNKNOWN_DIM) {
             fullyKnown = false;
             continue;
@@ -262,7 +270,10 @@ ge::graphStatus ValidateXAndGrads(gert::InferShapeContext* context, const gert::
         const int64_t gd = grads.GetDim(i);
         OP_CHECK_IF(xd != UNKNOWN_DIM && gd != UNKNOWN_DIM && xd != gd,
                     OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "orig_x, grads",
-                                                           "shapes are different", "orig_x and grads must match"),
+                                                           ("orig_x dim " + std::to_string(i) + " is " +
+                                                            std::to_string(xd) + ", grads dim is " + std::to_string(gd))
+                                                               .c_str(),
+                                                           "shapes are different, orig_x and grads must match"),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -285,21 +296,31 @@ ge::graphStatus ValidatePoolShape(gert::InferShapeContext* context, const gert::
         return ge::GRAPH_SUCCESS;
     }
     OP_CHECK_IF(x.GetDim(0) != UNKNOWN_DIM && origY.GetDim(0) != UNKNOWN_DIM && x.GetDim(0) != origY.GetDim(0),
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "orig_x, orig_y",
-                                                       "batch dimensions are different",
-                                                       "orig_x and orig_y batch dimensions must match"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "orig_x, orig_y",
+                    ("orig_x batch dim is " + std::to_string(x.GetDim(0)) + ", orig_y batch dim is " +
+                     std::to_string(origY.GetDim(0)))
+                        .c_str(),
+                    "batch dimensions are different, orig_x and orig_y batch dimensions must match"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(x.GetDim(4) != UNKNOWN_DIM && origY.GetDim(4) != UNKNOWN_DIM && x.GetDim(4) != origY.GetDim(4),
-                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "orig_x, orig_y",
-                                                       "channel dimensions are different",
-                                                       "orig_x and orig_y channel dimensions must match"),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    context->GetNodeName(), "orig_x, orig_y",
+                    ("orig_x channel dim is " + std::to_string(x.GetDim(4)) + ", orig_y channel dim is " +
+                     std::to_string(origY.GetDim(4)))
+                        .c_str(),
+                    "channel dimensions are different, orig_x and orig_y channel dimensions must match"),
                 return ge::GRAPH_FAILED);
     for (size_t i = 0; i < SPATIAL_DIM_NUM; ++i) {
         OP_CHECK_IF(
             expected[i] != UNKNOWN_DIM && origY.GetDim(i + 1) != UNKNOWN_DIM && expected[i] != origY.GetDim(i + 1),
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "orig_x, orig_y",
-                                                   "orig_y spatial shape differs from inferred output",
-                                                   "orig_y spatial shape must match the pooling output"),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "orig_x, orig_y",
+                ("orig_y spatial dim " + std::to_string(i) + " is " + std::to_string(origY.GetDim(i + 1)) +
+                 ", expected is " + std::to_string(expected[i]))
+                    .c_str(),
+                "orig_y spatial shape differs from inferred output, orig_y spatial shape must match the pooling "
+                "output"),
             return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -356,9 +377,11 @@ ge::graphStatus InferShapeForMaxPool3DGradGrad(gert::InferShapeContext* context)
     }
     gert::Shape* yShape = context->GetOutputShape(Y_IDX);
     OP_CHECK_IF(yShape == nullptr,
-                REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
-                                          (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
-                                                                    "yShape is null; InferShape cannot continue"})),
+                REPORT_PREDEFINED_ERR_MSG(
+                    "EZ1014", (std::vector<const char*>{"opName", "reason"}),
+                    (std::vector<const char*>{Ops::Base::GetOpInfo(context).c_str(),
+                                              "The shape of y is unavailable; check that y is correctly connected "
+                                              "to MaxPool3DGradGrad"})),
                 return ge::GRAPH_FAILED);
     return ValidateShapes(context, kernel, stride, same, yShape);
 }

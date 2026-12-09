@@ -14,6 +14,8 @@
  * \brief Tiling implementation for foreach_sin (arch35 / ascend950)
  */
 
+#include <string>
+#include <vector>
 #include "log/log.h"
 #include "util/math_util.h"
 #include "util/platform_util.h"
@@ -24,6 +26,13 @@
 #include "../../op_kernel/arch35/foreach_sin_tiling_key.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息 coreNum/ubSize 非法)统一上报 EZ1008(对齐 nn 仓主流写法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "ForeachSin", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 using namespace Ops::NN::OpTiling;
 
@@ -109,7 +118,9 @@ static ge::graphStatus ValidateForeachSin(gert::TilingContext* context, int32_t 
             outputDesc->GetDataType() != listDtype,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context->GetNodeName(), "y", ge::TypeUtils::DataTypeToSerialString(outputDesc->GetDataType()).c_str(),
-                "The dtype of y must be the same as x"),
+                ("The dtype of y must be the same as x, but the dtype of x is " +
+                 ge::TypeUtils::DataTypeToSerialString(listDtype))
+                    .c_str()),
             return ge::GRAPH_FAILED);
         const gert::Shape& outputStorageShape = outputShape->GetStorageShape();
         // 校验 y 的 shape 与对应位置的 x 严格一致
@@ -132,9 +143,17 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum <= 0, OP_LOGE(context, "coreNum is invalid"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum <= 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum is " + std::to_string(coreNum) +
+                                           ", expected > 0; check the SoC platform info and the OPP package"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: ubSize is 0 bytes, expected > 0 bytes; check the SoC "
+                                       "platform info"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -189,7 +208,9 @@ static ge::graphStatus ForeachSinTilingFunc(gert::TilingContext* context)
     ForeachSinTilingData* tiling = context->GetTilingData<ForeachSinTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
     OP_CHECK_IF(memset_s(tiling, sizeof(ForeachSinTilingData), 0, sizeof(ForeachSinTilingData)) != EOK,
-                OP_LOGE(context, "memset_s tiling data failed"), return ge::GRAPH_FAILED);
+                ReportTilingStageError(context->GetNodeName(),
+                                       "memset_s on the tiling data failed; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
 
     tiling->tensorNum = tensorNum;
     tiling->needCoreNum = needCoreNum;
@@ -208,7 +229,8 @@ static ge::graphStatus ForeachSinTilingFunc(gert::TilingContext* context)
     } else if (xDtype == ge::DT_BF16) {
         tilingKey = GET_TPL_TILING_KEY(FOREACH_SIN_SCH_MODE_BF16);
     } else {
-        OP_LOGE(context, "Unsupported x dtype");
+        OP_LOGE_FOR_INVALID_DTYPE(context->GetNodeName(), "x", ge::TypeUtils::DataTypeToSerialString(xDtype).c_str(),
+                                  "float, float16 or bfloat16");
         return ge::GRAPH_FAILED;
     }
     context->SetTilingKey(tilingKey);

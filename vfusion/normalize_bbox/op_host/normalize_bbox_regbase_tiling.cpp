@@ -23,8 +23,17 @@
 #include "normalize_bbox_regbase_tiling.h"
 
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(平台信息非法)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "NormalizeBBox", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 static constexpr uint64_t BLOCK_SIZE = 32;
 static constexpr uint64_t VREPEAT_SIZE = 256;
 static constexpr uint64_t UB_RESERVE = 32 * 1024; // Div reserved UB + queue metadata margin
@@ -52,7 +61,11 @@ ge::graphStatus NormalizeBBoxTilingForRegbase::GetPlatformInfo()
     totalCoreNum_ = static_cast<uint64_t>(compileInfo->totalCoreNum);
     ubSize_ = compileInfo->ubSizePlatForm;
     OP_CHECK_IF((totalCoreNum_ == 0 || totalCoreNum_ > std::numeric_limits<uint32_t>::max() || ubSize_ == 0),
-                OP_LOGE(opName_, "invalid platform info: coreNum=%lu ubSize=%lu.", totalCoreNum_, ubSize_),
+                ReportTilingStageError(opName_.c_str(),
+                                       "GetPlatformInfo: coreNum " + std::to_string(totalCoreNum_) + " or ubSize " +
+                                           std::to_string(ubSize_) +
+                                           " bytes is invalid; coreNum must be in [1, UINT32_MAX] and ubSize must "
+                                           "be > 0; check the SoC platform info and the OPP package"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -254,7 +267,8 @@ ge::graphStatus NormalizeBBoxTilingForRegbase::ComputeTileLen()
                                 tilingData_.hwCastBufferBytes + tilingData_.divisorBufferBytes +
                                 tileLen * computeBytesPerElem;
     OP_CHECK_IF(requiredUb > ubSize_,
-                OP_LOGE(opName_, "UB is too small: required=%luB available=%luB.", requiredUb, ubSize_),
+                ReportTilingStageError(opName_.c_str(), "UB is too small: required=" + std::to_string(requiredUb) +
+                                                            " bytes, available=" + std::to_string(ubSize_) + " bytes"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -359,9 +373,20 @@ ge::graphStatus NormalizeBBoxTilingForRegbase::PostTiling()
     workspaces[0] = workspaceSize_;
 
     auto res = context_->SetBlockDim(static_cast<uint32_t>(blockDim_));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetBlockDim failed."), return ge::GRAPH_FAILED);
+    // gert 的 SetBlockDim/SetLocalMemorySize 自身不进 ErrorManager, 失败时必须由本层首报
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(opName_.c_str(), "SetBlockDim failed, blockDim=" +
+                                                            std::to_string(static_cast<uint32_t>(blockDim_)) +
+                                                            ", rc=" + std::to_string(static_cast<uint32_t>(res)) +
+                                                            "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     res = context_->SetLocalMemorySize(UseShortBatch() ? 0 : ubSize_);
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(opName_, "SetLocalMemorySize failed."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(opName_.c_str(), "SetLocalMemorySize failed, localMemorySize=" +
+                                                            std::to_string(UseShortBatch() ? 0 : ubSize_) +
+                                                            " bytes, rc=" + std::to_string(static_cast<uint32_t>(res)) +
+                                                            "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
 
     auto* tilingData = context_->GetTilingData<NormalizeBBoxTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context_, tilingData);
