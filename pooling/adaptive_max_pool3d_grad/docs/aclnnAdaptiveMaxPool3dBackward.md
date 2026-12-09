@@ -263,10 +263,10 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
 
 - 确定性计算：
   <!-- npu="A3,910b" id11 -->
-  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认非确定性实现，支持通过aclrtSetSysParamOpt开启确定性。
+  - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>：aclnnAdaptiveMaxPool3dBackward为确定性实现，无需通过aclrtCtxSetSysParamOpt开启确定性。
   <!-- end id11 -->
   <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认确定性实现。
+  - <term>Ascend 950PR&950DT系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认非确定性实现；通过aclrtCtxSetSysParamOpt开启确定性后，仅当池化窗口存在重叠时采用确定性实现。
   <!-- end id12 -->
 
 - A2、A3非整除场景下，shape不超过2的24次方。整除场景下，没有这个限制。

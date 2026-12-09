@@ -175,7 +175,11 @@ ge::graphStatus MaxPool3DWithArgmaxV2BaseTiling::GetShapeAttrsInfo()
                           static_cast<uint64_t>(dilation->GetData()[H_DIM]),
                           static_cast<uint64_t>(dilation->GetData()[W_DIM])};
 
-    inputData.ceilMode = *runtimeAttrs->GetAttrPointer<bool>(CEIL_POS);
+    inputData.ceilMode = false;
+    const bool* ceilMode = runtimeAttrs->GetAttrPointer<bool>(CEIL_POS);
+    if (ceilMode != nullptr) {
+        inputData.ceilMode = *ceilMode;
+    }
     return ge::GRAPH_SUCCESS;
 }
 

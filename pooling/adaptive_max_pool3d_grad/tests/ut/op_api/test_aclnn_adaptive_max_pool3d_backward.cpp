@@ -193,6 +193,26 @@ TEST_F(l2_adaptive_max_pool3d_backward_test, ascend910B2_normal_invalid_dim)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+// 异常场景：输入维度低于3维，校验格式前不应访问越界的spatial轴
+TEST_F(l2_adaptive_max_pool3d_backward_test, ascend910B2_invalid_dim_less_than_3)
+{
+    vector<int64_t> self_dims = {4, 4};
+    vector<int64_t> out_dims = {2, 2};
+    vector<int64_t> indices_dims = {2, 2};
+
+    auto tensor_gradOutput = TensorDesc(out_dims, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto tensor_self = TensorDesc(self_dims, ACL_FLOAT, ACL_FORMAT_NCHW);
+    auto indices_tensor_desc = TensorDesc(indices_dims, ACL_INT32, ACL_FORMAT_NCHW);
+    auto gradInput_tensor_desc = TensorDesc(self_dims, ACL_FLOAT, ACL_FORMAT_NCHW);
+
+    auto ut = OP_API_UT(aclnnAdaptiveMaxPool3dBackward, INPUT(tensor_gradOutput, tensor_self, indices_tensor_desc),
+                        OUTPUT(gradInput_tensor_desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
 // 异常场景：输入输出存在空指针
 TEST_F(l2_adaptive_max_pool3d_backward_test, ascend910B2_5d_nullptr)
 {

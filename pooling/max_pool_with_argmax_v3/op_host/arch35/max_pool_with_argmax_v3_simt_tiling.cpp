@@ -91,7 +91,11 @@ ge::graphStatus MaxPoolWithArgmaxV3TilingSIMT::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, dilation);
     inputData.dilation = array<uint64_t, HW_DIMS>{uint64_t(*(dilation->GetData())),
                                                   uint64_t(*(dilation->GetData() + 1))};
-    inputData.ceilMode = *runtimeAttrs->GetAttrPointer<bool>(CEIL_POS);
+    inputData.ceilMode = false;
+    const bool* ceilMode = runtimeAttrs->GetAttrPointer<bool>(CEIL_POS);
+    if (ceilMode != nullptr) {
+        inputData.ceilMode = *ceilMode;
+    }
     return ge::GRAPH_SUCCESS;
 }
 
