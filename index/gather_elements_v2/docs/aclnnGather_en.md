@@ -272,6 +272,9 @@ aclnnStatus aclnnGather(
 
 - deterministic computation:
   - aclnnGather defaults to a deterministic implementation.
+<!-- npu="950" id9 -->
+- <term>Ascend 950PR&950DT series products</term>: index does not support negative indices; the value range is [0, self.shape[dim] - 1].
+<!-- end id9 -->
 - The FLOAT8_E8M0 data type does not support non-contiguous tensor scenarios.
 
 ## Example
