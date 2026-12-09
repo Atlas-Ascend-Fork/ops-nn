@@ -57,13 +57,14 @@ TEST_F(GemmV3InferShape, GemmV3_Test_OptionalC_Absent)
 
     gert::StorageShape a_shape = {{32, 64}, {32, 64}};
     gert::StorageShape b_shape = {{64, 128}, {64, 128}};
+    gert::StorageShape c_shape = {{32, 128}, {32, 128}};
     gert::StorageShape output_shape = {{}, {}};
 
-    // 仅声明 2 个输入: 可选输入 c (index 2) 缺失, shape_c 为空指针
+    // 输入 2 (可选 c) 未实例化: shape_c 为空指针
     auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(2, 1)
-                      .IrInstanceNum({1, 1})
-                      .InputShapes({&a_shape, &b_shape})
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 0})
+                      .InputShapes({&a_shape, &b_shape, &c_shape})
                       .OutputShapes({&output_shape})
                       .NodeAttrs({{"alpha", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
                                   {"beta", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
