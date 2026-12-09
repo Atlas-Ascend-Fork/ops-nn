@@ -14,8 +14,8 @@
  * \file softsign_struct.h
  * \brief Softsign 算子 TilingData 和 TilingKey 定义（atvoss 框架 - Elewise 模式）
  *
- * TilingData: 使用 EleBaseTilingData16B（atvoss Elewise 标准结构体）
- * TilingKey:  按 dtype 区分（FP16=101, BF16=102, FP32=103）
+ * TilingData: 使用 EleBaseTilingData（atvoss Elewise 全字段结构体，11 个字段共 80 字节）
+ * TilingKey:  不编码 dtype（dtype 由 def 驱动展开），仅含 schMode（默认 0）
  */
 
 #ifndef SOFTSIGN_STRUCT_H
