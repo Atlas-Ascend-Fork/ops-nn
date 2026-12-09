@@ -307,6 +307,18 @@ struct CtcGradTilingNullShapeCases {
 };
 } // namespace
 
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_grad_out_batch_size_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badGradOutShape = {{2}, {2}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&badGradOutShape, &cases.logProbsShape, &cases.targetsShape, &cases.inputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&cases.gradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
+
 TEST_F(CTCLossV2GradTiling, test_rt2_input_shape_null_log_probs)
 {
     CtcGradTilingNullShapeCases cases;
