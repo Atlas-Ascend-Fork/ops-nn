@@ -223,9 +223,9 @@ static bool CheckPermLimit(const aclTensor* x2, const aclIntArray* perm_x1, cons
     }
     const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
     const bool is3510Series = IsNpuArch3510Series();
-    if ((isBatchCenteredX2 || isTransposedA) && (!is3510Series || !isBatchFirstY)) {
+    if ((isBatchCenteredX2 || isTransposedA) && (npuArch != NpuArch::DAV_3510 || !isBatchFirstY)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Batch-centered B and transposed A require 3510 series and BMN output, but npu arch is [%d], is bmn "
+                "Batch-centered B and transposed A require DAV_3510 and bmn output, but npu arch is [%d], is bmn "
                 "output [%s].",
                 static_cast<int>(npuArch), BoolToString(isBatchFirstY));
         return false;
@@ -386,8 +386,8 @@ static bool CheckBias(const aclTensor* x1, const aclTensor* x2, const aclTensor*
     if (bias == nullptr) {
         return true;
     }
-    if (!IsNpuArch3510Series() || hasScaleOrBatchSplit) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bias requires 3510 series without scale or batch split.");
+    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510 || hasScaleOrBatchSplit) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bias requires DAV_3510 without scale or batch split.");
         return false;
     }
     const auto& shape = bias->GetViewShape();
