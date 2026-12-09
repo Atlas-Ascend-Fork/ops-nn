@@ -28,11 +28,6 @@
 #define KTH_VALUE_SCHID_SMALL_AXIS_SHORT_RANK_SELECT 12
 #define KTH_VALUE_SCHID_RESIDENT_HISTOGRAM 13
 
-// Compact-layout registration uses string conditions consumed by the compiler.
-// With isInt32 == 1 in the upper byte, schId 0/8 encode 256/264 and schId 1 encodes 257.
-#define KTH_VALUE_MERGE_ONE_CORE_TILING_CONDITION "TILING_KEY_VAR == 256 || TILING_KEY_VAR == 264"
-#define KTH_VALUE_RADIX_ONE_CORE_TILING_CONDITION "TILING_KEY_VAR == 257"
-
 #define KTH_VALUE_TPL_KEY_DECL()                                                                                   \
     ASCENDC_TPL_UINT_DECL(                                                                                         \
         schId, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST, KTH_VALUE_SCHID_MERGE_SORT, KTH_VALUE_SCHID_RADIX_ONE_CORE,  \
@@ -43,13 +38,16 @@
         KTH_VALUE_SCHID_SMALL_AXIS_SHORT_RANK_SELECT, KTH_VALUE_SCHID_RESIDENT_HISTOGRAM),                         \
         ASCENDC_TPL_UINT_DECL(isInt32, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_LIST, 0, 1)
 
+// The generated kernel uses the selected Tiling struct size to locate the OOM metadata.
 #define KTH_VALUE_TPL_MERGE_SORT_KEY_SEL()                                                                           \
     ASCENDC_TPL_UINT_SEL(schId, ASCENDC_TPL_UI_LIST, KTH_VALUE_SCHID_MERGE_SORT, KTH_VALUE_SCHID_SORT32_SMALL_AXIS), \
-        ASCENDC_TPL_UINT_SEL(isInt32, ASCENDC_TPL_UI_LIST, 1)
+        ASCENDC_TPL_UINT_SEL(isInt32, ASCENDC_TPL_UI_LIST, 1),                                                       \
+        ASCENDC_TPL_TILING_STRUCT_SEL(KthValueMergeOneCoreTilingData)
 
 #define KTH_VALUE_TPL_RADIX_ONE_CORE_KEY_SEL()                                        \
     ASCENDC_TPL_UINT_SEL(schId, ASCENDC_TPL_UI_LIST, KTH_VALUE_SCHID_RADIX_ONE_CORE), \
-        ASCENDC_TPL_UINT_SEL(isInt32, ASCENDC_TPL_UI_LIST, 1)
+        ASCENDC_TPL_UINT_SEL(isInt32, ASCENDC_TPL_UI_LIST, 1),                        \
+        ASCENDC_TPL_TILING_STRUCT_SEL(KthValueRadixOneCoreTilingData)
 
 #define KTH_VALUE_TPL_RADIX_MORE_CORE_KEY_SEL()                                        \
     ASCENDC_TPL_UINT_SEL(schId, ASCENDC_TPL_UI_LIST, KTH_VALUE_SCHID_RADIX_MORE_CORE), \

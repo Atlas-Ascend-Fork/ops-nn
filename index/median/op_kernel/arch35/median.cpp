@@ -34,11 +34,9 @@ __global__ __aicore__ void median(GM_ADDR x, GM_ADDR y, GM_ADDR indices, GM_ADDR
     REGISTER_TILING_DEFAULT(KthValueTilingData);
     TPipe pipe;
     if constexpr (schId == KTH_VALUE_SCHID_MERGE_SORT || schId == KTH_VALUE_SCHID_SORT32_SMALL_AXIS) {
-        REGISTER_TILING_FOR_TILINGKEY(KTH_VALUE_MERGE_ONE_CORE_TILING_CONDITION, KthValueMergeOneCoreTilingData);
         GET_TILING_DATA_WITH_STRUCT(KthValueMergeOneCoreTilingData, tilingData, tiling);
         KthValue::Dispatch<true, schId, isInt32>(x, y, indices, workspace, &tilingData, &pipe);
     } else if constexpr (schId == KTH_VALUE_SCHID_RADIX_ONE_CORE) {
-        REGISTER_TILING_FOR_TILINGKEY(KTH_VALUE_RADIX_ONE_CORE_TILING_CONDITION, KthValueRadixOneCoreTilingData);
         GET_TILING_DATA_WITH_STRUCT(KthValueRadixOneCoreTilingData, tilingData, tiling);
         KthValue::Dispatch<true, schId, isInt32>(x, y, indices, workspace, &tilingData, &pipe);
     } else {
