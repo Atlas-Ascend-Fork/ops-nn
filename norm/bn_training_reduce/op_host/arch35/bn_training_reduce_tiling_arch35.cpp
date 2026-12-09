@@ -246,7 +246,11 @@ bool PopulateInterfaceInputs(gert::TilingContext* context, BNTrainingReducePubli
         return false;
     }
     if (sumDesc->GetStorageFormat() != storageFormat || squareSumDesc->GetStorageFormat() != storageFormat) {
-        OP_LOGE(context, "BNTrainingReduce GE outputs must use the same format as x.");
+        OP_LOGE(context,
+                "BNTrainingReduce GE outputs must use the same format as x, x format is %s, sum format is %s, "
+                "squareSum format is %s.",
+                Ops::Base::ToString(storageFormat).c_str(), Ops::Base::ToString(sumDesc->GetStorageFormat()).c_str(),
+                Ops::Base::ToString(squareSumDesc->GetStorageFormat()).c_str());
         return false;
     }
 
@@ -295,12 +299,9 @@ bool IsLegalTilingKey(int64_t tilingKey)
 
 ge::graphStatus TilingFunc(gert::TilingContext* context)
 {
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(context == nullptr, OP_LOGE("BNTrainingReduce", "tiling context is nullptr"), return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
 
-    OP_LOGI(context->GetNodeName(), "Enter TilingFunc");
     BNTrainingReducePublicInputs inputs;
     if (!PopulateInterfaceInputs(context, inputs) || !PopulatePlatformInputs(context, inputs)) {
         OP_LOGE(context, "Failed to populate BNTrainingReduce tiling inputs.");
@@ -316,7 +317,8 @@ ge::graphStatus TilingFunc(gert::TilingContext* context)
         result = ComputeBNTrainingReducePublicTiling(inputs);
     }
     if (result.status != BNTrainingReducePublicStatus::SUCCESS || !IsLegalTilingKey(result.tilingKey)) {
-        OP_LOGE(context, "Failed to compute a legal BNTrainingReduce tiling result.");
+        OP_LOGE(context, "Failed to compute a legal BNTrainingReduce tiling result, status is %d, tilingKey is %ld.",
+                static_cast<int32_t>(result.status), result.tilingKey);
         return ge::GRAPH_FAILED;
     }
 

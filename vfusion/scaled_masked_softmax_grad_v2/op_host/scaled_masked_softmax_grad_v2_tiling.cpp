@@ -250,7 +250,7 @@ ge::graphStatus ScaledMaskedSoftmaxGradV2Tiling::CheckCoreInfo()
     OP_LOGD(context, "Start to check core info.");
     OP_LOGD(context, "Get total core num:%ld", coreNum);
     OP_CHECK_IF((coreNum <= 0), OP_LOGE(context->GetNodeName(), "Failed to get core num."), return ge::GRAPH_FAILED);
-    OP_LOGD(context, "Get total ub size:%lu", ubSize);
+    OP_LOGD(context, "Get total ub size:%lu bytes", ubSize);
     OP_LOGD(context, "Check core info ends.");
     return ge::GRAPH_SUCCESS;
 }

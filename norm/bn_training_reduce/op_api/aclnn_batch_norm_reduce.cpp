@@ -98,12 +98,12 @@ static bool CheckShape(const aclTensor* x, const aclTensor* sum, const aclTensor
 
     const int64_t inputC = xShape.GetDim(DIM_ONE);
     OP_CHECK(sumShape.GetDim(DIM_ZERO) == inputC,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of sum equals to input_C(%ld), but size is %zu",
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of sum equals to input_C(%ld), but size is %ld",
                      inputC, sumShape.GetDim(DIM_ZERO)),
              return false);
     OP_CHECK(
         squareSumShape.GetDim(DIM_ZERO) == inputC,
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of squareSum equals to input_C(%ld), but size is %zu",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "It is expected size of squareSum equals to input_C(%ld), but size is %ld",
                 inputC, squareSumShape.GetDim(DIM_ZERO)),
         return false);
 

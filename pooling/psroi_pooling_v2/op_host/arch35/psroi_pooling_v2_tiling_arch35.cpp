@@ -97,8 +97,9 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, PlatformInf
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, info.ubSize);
     constexpr uint64_t MIN_REQUIRED_UB_BYTES = SYSTEM_RESERVED_BYTES + MIN_DCACHE_BYTES + DYNAMIC_UB_BYTES;
     OP_CHECK_IF(info.ubSize < SYSTEM_RESERVED_BYTES + MIN_DCACHE_BYTES + DYNAMIC_UB_BYTES,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "UB size is insufficient, ubSize=%lu, requiredMin=%lu",
-                                       info.ubSize, MIN_REQUIRED_UB_BYTES),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "UB size is insufficient, ubSize=%lu bytes, requiredMin=%lu bytes", info.ubSize,
+                                       MIN_REQUIRED_UB_BYTES),
                 return ge::GRAPH_FAILED);
     info.systemWorkspaceSize = platform.GetLibApiWorkSpaceSize();
     return ge::GRAPH_SUCCESS;

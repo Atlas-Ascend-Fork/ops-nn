@@ -74,7 +74,7 @@ static inline bool CheckFormat(const aclTensor* gradOutput, const aclTensor* y, 
                        out->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ;
     if (!formatValid) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Input and output format only support [ND]. Actual: gradOutput:[%s], y:[%s], out:[%s].",
+                "Input and output format only supports [ND]. Actual: gradOutput:[%s], y:[%s], out:[%s].",
                 op::ToString(gradOutput->GetStorageFormat()).GetString(),
                 op::ToString(y->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
         return false;
@@ -83,7 +83,7 @@ static inline bool CheckFormat(const aclTensor* gradOutput, const aclTensor* y, 
         formatValid = (formatValid && mask->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ);
     }
     if (!formatValid) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Mask format only support [ND]. Actual: mask:[%s].",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Mask format only supports [ND]. Actual: mask:[%s].",
                 op::ToString(mask->GetStorageFormat()).GetString());
         return false;
     }
@@ -94,7 +94,7 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* y, c
                               const aclTensor* out)
 {
     if (gradOutput->GetViewShape().GetDimNum() != INPUT_DIM_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput only support 4 dims, but current is %lu",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "gradOutput only supports 4 dims, but current is %lu",
                 gradOutput->GetViewShape().GetDimNum());
         return false;
     }
@@ -110,23 +110,25 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* y, c
 
     bool isInputVaild = (batch >= 0 && channel >= 0 && seqLength >= 0 && headDim >= 0 && headDim <= dDimLimit);
     if (!isInputVaild) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of gradOutput is not true, current is %s",
-                op::ToString(gradOutput->GetViewShape()).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "shape of gradOutput is invalid: batch=%ld, channel=%ld, seqLength=%ld, headDim=%ld, expected all "
+                "dimensions >= 0 and headDim <= %d",
+                batch, channel, seqLength, headDim, dDimLimit);
         return false;
     }
     if (gradOutput->GetViewShape() != y->GetViewShape()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of y should equal to gradOutput, gradOutput is %s, y is %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of y should be equal to gradOutput, gradOutput is %s, y is %s",
                 op::ToString(gradOutput->GetViewShape()).GetString(), op::ToString(y->GetViewShape()).GetString());
         return false;
     }
     if (gradOutput->GetViewShape() != out->GetViewShape()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of out should equal to gradOutput, gradOutput is %s, out is %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of out should be equal to gradOutput, gradOutput is %s, out is %s",
                 op::ToString(gradOutput->GetViewShape()).GetString(), op::ToString(out->GetViewShape()).GetString());
         return false;
     }
     if (mask != nullptr) {
         if (mask->GetViewShape().GetDimNum() != INPUT_DIM_NUM) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mask only support 4 dims, but current is %lu",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "mask only supports 4 dims, but current is %lu",
                     mask->GetViewShape().GetDimNum());
             return false;
         }
@@ -137,8 +139,10 @@ static inline bool CheckShape(const aclTensor* gradOutput, const aclTensor* y, c
         bool isMaskVaild = (maskBatch >= 0 && maskChannel >= 0 && maskSeqLength >= 0 && maskHeadDim >= 0 &&
                             (maskSeqLength == seqLength && maskHeadDim == headDim));
         if (!isMaskVaild) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shape of mask is not true, current is %s",
-                    op::ToString(mask->GetViewShape()).GetString());
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "shape of mask is invalid: batch=%ld, channel=%ld, seqLength=%ld, headDim=%ld, expected all "
+                    "dimensions >= 0, seqLength=%ld and headDim=%ld",
+                    maskBatch, maskChannel, maskSeqLength, maskHeadDim, seqLength, headDim);
             return false;
         }
         if ((batch != maskBatch && maskBatch != 1) || (channel != maskChannel && maskChannel != 1)) {
@@ -177,7 +181,7 @@ aclnnStatus aclnnScaledMaskedSoftmaxBackwardGetWorkspaceSize(const aclTensor* gr
     auto ret = CheckParams(gradOutput, y, mask, out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     if (fixTriuMask) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fixTriuMask only support false");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "fixTriuMask only supports false");
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto outXGrad = const_cast<aclTensor*>(out);

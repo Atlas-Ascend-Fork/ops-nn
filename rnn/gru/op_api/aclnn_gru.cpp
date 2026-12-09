@@ -593,7 +593,7 @@ static aclnnStatus CheckDataShapes(const GruDataParamsIn& inputs, const GruDataP
     auto data2dShape = inputs.input->GetViewShape();
     info.T = inputs.batchSizes->Numel();
     OP_CHECK(info.T != INDEX_0,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batchSizes should not be empty wen it is a non-null pointer."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batchSizes should not be empty when it is a non-null pointer."),
              return ACLNN_ERR_PARAM_INVALID);
 
     info.totalValidSteps = data2dShape.GetDim(INDEX_0);
@@ -602,7 +602,7 @@ static aclnnStatus CheckDataShapes(const GruDataParamsIn& inputs, const GruDataP
     info.B = outputs.hy->GetViewShape().GetDim(INDEX_1);
     info.H = outputShape.GetDim(INDEX_1);
     OP_CHECK(info.B > INDEX_0,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch size should be positive, but %lld wad obtained.", info.B),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch size should be positive, but %lld was obtained.", info.B),
              return ACLNN_ERR_PARAM_INVALID);
     OP_CHECK(info.totalValidSteps <= info.T * info.B,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID, "input.shape[0]=%lld should not exceed T*B=%lld (T=%lld, B=%lld).",

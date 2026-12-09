@@ -82,7 +82,7 @@ ge::graphStatus GruTilingOp::GetOpInfo()
         gruParams_.batch = outputHShape.GetDim(0);
     } else {
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xDimNum).c_str(),
-                                                 "input_x only support 2D or 3D");
+                                                 "input_x only supports 2D or 3D");
         return ge::GRAPH_FAILED;
     }
 
@@ -276,7 +276,7 @@ void GruTilingOp::PrintTilingData()
 {
     OP_LOGD(context_->GetNodeName(), "Start PrintTilingData");
     OP_LOGD(context_->GetNodeName(), "tilingKey is %ld.", gruParams_.tilingKey);
-    OP_LOGD(context_->GetNodeName(), "ubSize is %ld.", gruParams_.ubSize);
+    OP_LOGD(context_->GetNodeName(), "ubSize is %ld bytes.", gruParams_.ubSize);
     OP_LOGD(context_->GetNodeName(), "timeStep is %ld.", gruParams_.timeStep);
     OP_LOGD(context_->GetNodeName(), "batch is %ld.", gruParams_.batch);
     OP_LOGD(context_->GetNodeName(), "usedCoreNum is %ld.", gruParams_.usedCoreNum);

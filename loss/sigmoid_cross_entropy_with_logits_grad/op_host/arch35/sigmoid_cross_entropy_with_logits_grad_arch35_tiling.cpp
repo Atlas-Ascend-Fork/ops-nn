@@ -93,18 +93,12 @@ static bool ComputeSplit(int64_t totalElements, int64_t dtypeBytes, int64_t core
 
 static ge::graphStatus TilingForSigmoidCrossEntropyWithLogitsGrad(gert::TilingContext* context)
 {
-    if (context == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_IF(context == nullptr, OP_LOGE("SigmoidCrossEntropyWithLogitsGrad", "tiling context is nullptr"),
+                return ge::GRAPH_FAILED);
     OP_LOGD(context->GetNodeName(), "Begin the tiling process for Arch35 architecture");
     auto nodeName = context->GetNodeName();
-    if (nodeName != nullptr) {
-        OP_LOGI(nodeName, "Enter SigmoidCrossEntropyWithLogitsGradTilingFunc");
-    }
     auto predictShapePtr = context->GetInputShape(IDX_PREDICT);
-    if (predictShapePtr == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictShapePtr);
     auto predictShape = predictShapePtr->GetStorageShape();
 
     OP_CHECK_IF(predictShape.GetDimNum() > MAX_DIM_NUM,
@@ -128,9 +122,7 @@ static ge::graphStatus TilingForSigmoidCrossEntropyWithLogitsGrad(gert::TilingCo
     }
 
     auto predictDesc = context->GetInputDesc(IDX_PREDICT);
-    if (predictDesc == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, predictDesc);
     ge::DataType inputDtype = predictDesc->GetDataType();
 
     const std::set<ge::DataType> supportedDtypes = {ge::DT_FLOAT16, ge::DT_FLOAT, ge::DT_BF16};
@@ -140,9 +132,7 @@ static ge::graphStatus TilingForSigmoidCrossEntropyWithLogitsGrad(gert::TilingCo
                 return ge::GRAPH_FAILED);
 
     auto targetDesc = context->GetInputDesc(IDX_TARGET);
-    if (targetDesc == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, targetDesc);
     ge::DataType targetDtype = targetDesc->GetDataType();
     OP_CHECK_IF(supportedDtypes.count(targetDtype) == 0,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(nodeName, "target", Ops::Base::ToString(targetDtype).c_str(),
@@ -150,9 +140,7 @@ static ge::graphStatus TilingForSigmoidCrossEntropyWithLogitsGrad(gert::TilingCo
                 return ge::GRAPH_FAILED);
 
     auto doutDesc = context->GetInputDesc(IDX_DOUT);
-    if (doutDesc == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, doutDesc);
     ge::DataType doutDtype = doutDesc->GetDataType();
     OP_CHECK_IF(supportedDtypes.count(doutDtype) == 0,
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(nodeName, "dout", Ops::Base::ToString(doutDtype).c_str(),
@@ -210,9 +198,7 @@ static ge::graphStatus TilingForSigmoidCrossEntropyWithLogitsGrad(gert::TilingCo
 
     SigmoidCrossEntropyWithLogitsGradTilingData*
         tilingData = context->GetTilingData<SigmoidCrossEntropyWithLogitsGradTilingData>();
-    if (tilingData == nullptr) {
-        return ge::GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, tilingData);
     tilingData->totalLength = totalElements;
 
     if (totalElements == 0) {

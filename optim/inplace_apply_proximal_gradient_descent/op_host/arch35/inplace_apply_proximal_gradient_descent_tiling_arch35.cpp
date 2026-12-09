@@ -69,8 +69,11 @@ ge::graphStatus TilingFuncInplaceApplyProximalGradientDescent(gert::TilingContex
     platform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     if (availableCoreNum == 0 || vecRegLen == 0 || vecRegLen % sizeof(float) != 0 || ubSize == 0 ||
         ubSize > static_cast<uint64_t>(INT64_MAX)) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Invalid platform: cores=%u, vectorBytes=%u, ubBytes=%lu",
-                               availableCoreNum, vecRegLen, static_cast<unsigned long>(ubSize));
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "Invalid platform: cores=%u, vectorBytes=%u, ubBytes=%lu, expected cores > 0, "
+                               "vectorBytes > 0 and a multiple of %zu, 0 < ubBytes <= %ld.",
+                               availableCoreNum, vecRegLen, static_cast<unsigned long>(ubSize), sizeof(float),
+                               static_cast<long>(INT64_MAX));
         return ge::GRAPH_FAILED;
     }
     // =========== §9.2 input 0 descriptor 必须存在；dtype 由 OpDef 外层展开 ===========
