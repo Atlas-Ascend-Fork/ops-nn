@@ -381,15 +381,14 @@ ge::graphStatus CheckShapeRelations(const gert::TilingContext* context, TilingIn
             "var_scale shape must contain one scale per quantized row"),
         return ge::GRAPH_FAILED);
     if (inputs.hasSmoothScales) {
-        OP_CHECK_IF(
-            inputs.smoothScalesShape.GetDimNum() != 1 || inputs.smoothScalesElements != inputs.originalLastDim,
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                context->GetNodeName(), "smooth_scales",
-                ("rank " + std::to_string(inputs.smoothScalesShape.GetDimNum()) + ", elements " +
-                 std::to_string(inputs.smoothScalesElements))
-                    .c_str(),
-                ("smooth_scales must be rank 1 with " + std::to_string(inputs.originalLastDim) + " values").c_str()),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputs.smoothScalesElements != inputs.originalLastDim,
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context->GetNodeName(), "smooth_scales",
+                        ("elements " + std::to_string(inputs.smoothScalesElements) + ", expected " +
+                         std::to_string(inputs.originalLastDim))
+                            .c_str(),
+                        "the number of smooth_scales elements must equal the size of the original last dimension"),
+                    return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }

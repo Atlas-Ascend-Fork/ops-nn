@@ -249,9 +249,16 @@ TEST(DynamicQuantUpdateScatterTilingArch35, RejectInvalidVarScaleShape)
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
 
-TEST(DynamicQuantUpdateScatterTilingArch35, RejectInvalidSmoothShape)
+TEST(DynamicQuantUpdateScatterTilingArch35, AcceptRank2SmoothShape)
 {
     auto result = RunTiling({2, 1, 4, 128}, {2, 1, 1, 128}, {2}, ge::DT_FLOAT16, ge::DT_INT32, -2, true, {}, {2, 64});
+    ASSERT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.key, TILING_KEY_REGBASE_WITH_SMOOTH);
+}
+
+TEST(DynamicQuantUpdateScatterTilingArch35, RejectInvalidSmoothShape)
+{
+    auto result = RunTiling({2, 1, 4, 128}, {2, 1, 1, 128}, {2}, ge::DT_FLOAT16, ge::DT_INT32, -2, true, {}, {2, 32});
     EXPECT_EQ(result.status, ge::GRAPH_FAILED);
 }
 

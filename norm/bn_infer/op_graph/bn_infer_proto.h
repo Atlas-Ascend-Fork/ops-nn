@@ -18,8 +18,7 @@ namespace ge {
  * @brief Performs batch normalization inference.
  *
  * @par Inputs:
- * @li x: A tensor of type float16 or float32 or bfloat16, with format NC1HWC0, NULL, ND, NCHW, NCDHW,
- * NHWC or NDHWC.
+ * @li x: A tensor of type float16 or float32 or bfloat16, with format ND, NCHW, NCDHW, NHWC or NDHWC.
  * @li scale: A 1D tensor of type float32, for the scale factor, the shape is same as dim C of input x. \n
  * @li offset: A 1D tensor of type float32, for the offset, the shape is same as dim C of input x. \n
  * @li mean: A 1D tensor of type float32, for the mean, the shape is same as dim C of input x. \n
