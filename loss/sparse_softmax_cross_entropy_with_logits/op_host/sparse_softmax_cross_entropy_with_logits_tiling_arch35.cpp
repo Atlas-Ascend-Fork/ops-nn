@@ -299,7 +299,7 @@ void SparseSoftmaxCrossEntropyWithLogitsTiling::GetTilingKey()
 
     OP_LOGI(context_->GetNodeName(), "schId is %lu, db is %lu", schId, db);
     const uint64_t tilingKey = GET_TPL_TILING_KEY(schId, db);
-    OP_LOGI(context_->GetNodeName(), "tilingKey is %ld", tilingKey);
+    OP_LOGI(context_->GetNodeName(), "tilingKey is %lu", tilingKey);
     context_->SetTilingKey(tilingKey);
 }
 
@@ -382,9 +382,9 @@ ge::graphStatus SparseSoftmaxCrossEntropyWithLogitsTiling::DoTiling()
 {
     OP_LOGD(context_->GetNodeName(), "Enter SparseSoftmaxCrossEntropyWithLogitsTiling DoTiling.v1.1");
     OP_CHECK_IF((CheckInputDtype() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputParams is failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputParams failed"), return ge::GRAPH_FAILED);
     OP_CHECK_IF((CheckInputShape() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputShapes is failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "CheckInputShapes failed"), return ge::GRAPH_FAILED);
     auto output = context_->GetOutputShape(OUTPUT_BACKPROP_IDX);
     OP_CHECK_NULL_WITH_INVALID_INPUT(context_, output, "backprop");
     auto outputShape = output->GetStorageShape();
