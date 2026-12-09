@@ -170,7 +170,7 @@ std::vector<size_t> BatchMatMulV3BasicStreamKTiling::GetWorkspaceSize() const
     if (compileInfo_.npuArch == NpuArch::DAV_9201 || compileInfo_.npuArch == NpuArch::DAV_9202) {
         workspaceSize += RPC_WORKSIZE * MB_SIZE;
     }
-    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu bytes", workspaceSize);
+    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu", workspaceSize);
     return {workspaceSize};
 }
 
