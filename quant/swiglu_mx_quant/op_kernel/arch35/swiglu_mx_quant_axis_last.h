@@ -37,6 +37,8 @@ public:
     __aicore__ inline void Init(GM_ADDR x, GM_ADDR group_index, GM_ADDR y, GM_ADDR mxscale, GM_ADDR workspace,
                                 const SwigluMxQuantTilingData* __restrict tilingData, AscendC::TPipe* pipe);
     __aicore__ inline void Process();
+    __aicore__ inline void ProcessPacked(int64_t maxPack);
+    __aicore__ inline void CopyOutPacked(int64_t batchStart, int64_t packCount, int64_t dim1AlignSize);
 
 private:
     __aicore__ inline void InitGroupIndex(int64_t& allNum);
@@ -288,6 +290,15 @@ __aicore__ inline void SwigluMxQuantAxisLast<T, U, T_IDX, isGroupIndex, roundMod
             }
         }
     } else {
+        if constexpr (!isGroupIndex) {
+            if (loopTimesPerBatch_ == 1 && loopTimesN_ == 1 && dimM_ < factorDim0Size_) {
+                int64_t maxPack = factorDim0Size_ / dimM_;
+                if (maxPack > 1) {
+                    ProcessPacked(maxPack);
+                    return;
+                }
+            }
+        }
         for (int64_t b = bStart_; b < bEnd_; b++) {
             for (int64_t mGroup = 0; mGroup < loopTimesPerBatch_; mGroup++) {
                 int64_t dim0Size = (mGroup == loopTimesPerBatch_ - 1) ? tailPerBatch_ : factorDim0Size_;
@@ -770,6 +781,142 @@ __aicore__ inline void SwigluMxQuantAxisLast<T, U, T_IDX, isGroupIndex, roundMod
             }
         }
     }
+}
+
+template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
+__aicore__ inline void SwigluMxQuantAxisLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::ProcessPacked(
+    int64_t maxPack)
+{
+    int64_t alignDim1In = ((dimN_ + ONE_BLOCK_NUM - 1) / ONE_BLOCK_NUM) * ONE_BLOCK_NUM;
+    int64_t dim1AlignSize = ((dimN_ + CONST_64 - 1) / CONST_64) * CONST_64;
+    bool flatPath = (dimN_ <= VF_LEN_FP32) && ((dimM_ * dimN_) % ONE_BLOCK_NUM == 0);
+    if (flatPath) {
+        LocalTensor<T> swigluZeroUb = swigluBuffer_.Get<T>();
+        ZeroSwigluBuffer<T>((__ubuf__ T*)swigluZeroUb.GetPhyAddr(), factorDim0Size_ * factorDim1Size_ * QUANT_ONCE_NUM);
+    }
+    for (int64_t b = bStart_; b < bEnd_;) {
+        int64_t remaining = bEnd_ - b;
+        int64_t packCount = remaining < maxPack ? remaining : maxPack;
+        int64_t flatElems = packCount * dimM_ * dimN_;
+        int64_t flatElemsAligned = ((flatElems + ONE_BLOCK_NUM - 1) / ONE_BLOCK_NUM) * ONE_BLOCK_NUM;
+        bool useFlat = flatPath && (flatElemsAligned + flatElems + VF_LEN_T * CONST_2 <=
+                                    factorDim0Size_ * factorDim1Size_ * X_ONCE_NUM);
+        LocalTensor<T> xlocal = inQuex_.AllocTensor<T>();
+        DataCopyExtParams copyInParam = {0, 0, 0, 0, 0};
+        DataCopyPadExtParams<T> copyPadParams = {false, 0, 0, 0};
+        if (useFlat) {
+            copyInParam.blockCount = static_cast<uint16_t>(packCount);
+            copyInParam.blockLen = static_cast<uint32_t>(dimM_ * dimN_ * sizeof(T));
+            copyInParam.srcStride = static_cast<uint32_t>(dimM_ * dimN_ * sizeof(T));
+            copyInParam.dstStride = 0;
+            DataCopyPad(xlocal, xGm_[b * dimM_ * CONST_2 * dimN_], copyInParam, copyPadParams);
+            DataCopyPad(xlocal[flatElemsAligned], xGm_[b * dimM_ * CONST_2 * dimN_ + dimM_ * dimN_], copyInParam,
+                        copyPadParams);
+        } else {
+            copyInParam.blockCount = static_cast<uint16_t>(packCount * dimM_ * CONST_2);
+            copyInParam.blockLen = dimN_ * sizeof(T);
+            copyInParam.srcStride = 0;
+            copyInParam.dstStride = 0;
+            DataCopyPad(xlocal, xGm_[b * dimM_ * CONST_2 * dimN_], copyInParam, copyPadParams);
+        }
+        inQuex_.EnQue(xlocal);
+        LocalTensor<T> inputUb = inQuex_.DeQue<T>();
+        auto inputAddr = (__ubuf__ T*)inputUb.GetPhyAddr();
+        LocalTensor<T> swigluUb = swigluBuffer_.Get<T>();
+        auto swigluAddr = (__ubuf__ T*)swigluUb.GetPhyAddr();
+        LocalTensor<uint16_t> maxExpUb = maxExpBuffer_.Get<uint16_t>();
+        auto maxExpAddr = (__ubuf__ uint16_t*)maxExpUb.GetPhyAddr();
+        LocalTensor<uint16_t> halfScaleLocal = halfScaleBuffer_.Get<uint16_t>();
+        auto halfScaleAddr = (__ubuf__ uint16_t*)halfScaleLocal.GetPhyAddr();
+        LocalTensor<uint16_t> mxScaleLocal = outQueScale_.AllocTensor<uint16_t>();
+        auto mxScaleBase = (__ubuf__ uint16_t*)mxScaleLocal.GetPhyAddr();
+        LocalTensor<int8_t> outLocal = outQuey_.AllocTensor<int8_t>();
+        auto outBase = (__ubuf__ int8_t*)outLocal.GetPhyAddr();
+        if (useFlat) {
+            auto x1All = inputAddr;
+            auto x2All = inputAddr + flatElemsAligned;
+            if (activateLeft_ == 0) {
+                x1All = inputAddr + flatElemsAligned;
+                x2All = inputAddr;
+            }
+            ComputeVfSwigluFlat<T>(x1All, x2All, x1All, flatElems);
+            NormalizePackedToSequential<T>(x1All, x2All, flatElems);
+            PadSwigluRows<T>(x2All, swigluAddr, packCount * dimM_, dimN_, dim1AlignSize);
+        } else {
+            for (int64_t j = 0; j < packCount; j++) {
+                auto x1Addr = inputAddr + j * dimM_ * CONST_2 * alignDim1In;
+                auto x2Addr = x1Addr + dimM_ * alignDim1In;
+                if (activateLeft_ == 0) {
+                    x1Addr = inputAddr + j * dimM_ * CONST_2 * alignDim1In + dimM_ * alignDim1In;
+                    x2Addr = inputAddr + j * dimM_ * CONST_2 * alignDim1In;
+                }
+                auto swigluOutAddr = swigluAddr + j * dimM_ * dim1AlignSize;
+                ComputeVfSwigluV1<T>(x1Addr, x2Addr, swigluOutAddr, dimM_, dimN_, dim1AlignSize);
+            }
+        }
+        int64_t totalRows = packCount * dimM_;
+        if constexpr (IsSame<U, fp4x2_e2m1_t>::value || IsSame<U, fp4x2_e1m2_t>::value) {
+            ComputeVfMaxExpVfLast<T>(swigluAddr, maxExpAddr, totalRows, dim1AlignSize);
+            ComputeScaleLast<T>(f4Emax_, maxExpAddr, mxScaleBase, halfScaleAddr, totalRows, dim1AlignSize);
+            if constexpr (roundMode == RoundMode::CAST_RINT) {
+                ComputeDataF4Last<T, U, RoundMode::CAST_TRUNC, RoundMode::CAST_RINT>(swigluAddr, halfScaleAddr, outBase,
+                                                                                     totalRows, dim1AlignSize);
+            }
+            if constexpr (roundMode == RoundMode::CAST_ROUND) {
+                ComputeDataF4Last<T, U, RoundMode::CAST_TRUNC, RoundMode::CAST_ROUND>(
+                    swigluAddr, halfScaleAddr, outBase, totalRows, dim1AlignSize);
+            }
+            if constexpr (roundMode == RoundMode::CAST_FLOOR) {
+                ComputeDataF4Last<T, U, RoundMode::CAST_FLOOR, RoundMode::CAST_FLOOR>(
+                    swigluAddr, halfScaleAddr, outBase, totalRows, dim1AlignSize);
+            }
+        } else {
+            if (scaleAlg_ == 0) {
+                ComputeVfMaxExpVfLast<T>(swigluAddr, maxExpAddr, totalRows, dim1AlignSize);
+                ComputeScaleLast<T>(f8Emax_, maxExpAddr, mxScaleBase, halfScaleAddr, totalRows, dim1AlignSize);
+            } else {
+                ComputeVfMaxExpVfBLASLast<T>(swigluAddr, maxExpAddr, totalRows, dim1AlignSize);
+                ComputeScaleBLASLast<T>(dtypeMax_, maxExpAddr, mxScaleBase, halfScaleAddr, totalRows, dim1AlignSize);
+            }
+            ComputeDataF8Last<T, U>(swigluAddr, halfScaleAddr, outBase, totalRows, dim1AlignSize);
+        }
+        inQuex_.FreeTensor(inputUb);
+        outQueScale_.EnQue(mxScaleLocal);
+        outQuey_.EnQue(outLocal);
+        CopyOutPacked(b, packCount, dim1AlignSize);
+        b += packCount;
+    }
+}
+
+template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
+__aicore__ inline void SwigluMxQuantAxisLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::CopyOutPacked(
+    int64_t batchStart, int64_t packCount, int64_t dim1AlignSize)
+{
+    LocalTensor<uint8_t> mxScaleLocal = outQueScale_.DeQue<uint8_t>();
+    LocalTensor<uint8_t> outLocal = outQuey_.DeQue<uint8_t>();
+    DataCopyExtParams copyOutParamData = {0, 0, 0, 0, 0};
+    copyOutParamData.blockCount = packCount * dimM_;
+    int64_t offset = batchStart * dimM_ * dimN_;
+    int64_t yRowBytes = dim1AlignSize;
+    int64_t actualRowBytes = dimN_;
+    if constexpr (IsSame<U, fp4x2_e2m1_t>::value || IsSame<U, fp4x2_e1m2_t>::value) {
+        yRowBytes = dim1AlignSize / CONST_2;
+        actualRowBytes = dimN_ / CONST_2;
+        offset = offset / CONST_2;
+    }
+    copyOutParamData.blockLen = actualRowBytes;
+    copyOutParamData.srcStride = (yRowBytes - actualRowBytes) / ONE_BLOCK_UB;
+    copyOutParamData.dstStride = 0;
+    DataCopyPad(yGm_[offset], outLocal, copyOutParamData);
+    DataCopyExtParams copyOutParamScale = {0, 0, 0, 0, 0};
+    copyOutParamScale.blockCount = packCount * dimM_;
+    copyOutParamScale.blockLen = outputScaleRowBytes_;
+    copyOutParamScale.srcStride = 0;
+    copyOutParamScale.dstStride = 0;
+    int64_t offsetScale = batchStart * dimM_ * outputScaleRowBytes_;
+    DataCopyPad<uint8_t, PaddingMode::Compact>(scaleGm_[offsetScale], mxScaleLocal, copyOutParamScale);
+    outQuey_.FreeTensor(outLocal);
+    outQueScale_.FreeTensor(mxScaleLocal);
 }
 
 template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>

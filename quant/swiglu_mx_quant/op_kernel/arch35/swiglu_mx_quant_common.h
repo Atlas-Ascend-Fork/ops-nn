@@ -123,24 +123,6 @@ using namespace AscendC;
 // Used by: last_not_last, not_last_not_last
 // ===================================================================
 
-template <typename T>
-__aicore__ inline void PadZeroM(__ubuf__ T* swigluOutAddr, uint32_t num)
-{
-    uint16_t times = CeilDivision(num, VF_LEN_T);
-    uint32_t size = num;
-    __VEC_SCOPE__
-    {
-        Reg::RegTensor<T> zeroReg;
-        AscendC::Reg::MaskReg mask;
-        Reg::Duplicate(zeroReg, 0);
-        for (uint16_t i = 0; i < times; i++) {
-            mask = AscendC::Reg::UpdateMask<T>(size);
-            Reg::AddrReg offset = Reg::CreateAddrReg<T>(i, VF_LEN_T);
-            AscendC::Reg::StoreAlign(swigluOutAddr, zeroReg, offset, mask);
-        }
-    }
-}
-
 template <typename U, AscendC::RoundMode roundMode>
 __aicore__ inline void ComputeFP4FromHalf(Reg::RegTensor<float>& Reg, Reg::MaskReg& pregAll32)
 {
@@ -1088,6 +1070,111 @@ __aicore__ inline void ComputeVfSwigluV1(__ubuf__ T* x1UbAddr, __ubuf__ T* x2UbA
                 Duplicate<T>(vregX1, numZero);
                 AscendC::Reg::StoreAlign<T>(swigluUbAddr2, vregX1, outOffset1, mask3);
             }
+        }
+    }
+}
+
+template <typename T>
+__aicore__ inline void ZeroSwigluBuffer(__ubuf__ T* addr, int64_t count)
+{
+    int64_t fullTimes = count / VF_LEN_T;
+    uint32_t tail = static_cast<uint32_t>(count % VF_LEN_T);
+    uint16_t tailTimes = (tail > 0) ? 1 : 0;
+    __VEC_SCOPE__
+    {
+        AscendC::Reg::RegTensor<T> zeroReg;
+        AscendC::Reg::Duplicate(zeroReg, 0);
+        AscendC::Reg::MaskReg maskFull = AscendC::Reg::CreateMask<T, Reg::MaskPattern::ALL>();
+        AscendC::Reg::MaskReg maskTail = AscendC::Reg::UpdateMask<T>(tail);
+        for (uint16_t i = 0; i < static_cast<uint16_t>(fullTimes); i++) {
+            AscendC::Reg::StoreAlign<T>(addr + i * VF_LEN_T, zeroReg, maskFull);
+        }
+        for (uint16_t i = 0; i < tailTimes; i++) {
+            AscendC::Reg::StoreAlign<T>(addr + fullTimes * VF_LEN_T, zeroReg, maskTail);
+        }
+    }
+}
+
+template <typename T>
+__aicore__ inline void ComputeVfSwigluFlat(__ubuf__ T* x1UbAddr, __ubuf__ T* x2UbAddr, __ubuf__ T* outUbAddr,
+                                           int64_t totalElems)
+{
+    uint16_t fullTimes = static_cast<uint16_t>((totalElems + VF_LEN_FP32 - 1) / VF_LEN_FP32);
+    float scalarOne = 1.0f;
+    float negScalarOne = -1.0f;
+    __VEC_SCOPE__
+    {
+        AscendC::Reg::RegTensor<T> vregX1;
+        AscendC::Reg::RegTensor<T> vregX2;
+        AscendC::Reg::RegTensor<float> vregX1F;
+        AscendC::Reg::RegTensor<float> vregX2F;
+        AscendC::Reg::RegTensor<float> negReg;
+        AscendC::Reg::RegTensor<float> expReg;
+        AscendC::Reg::RegTensor<float> addsReg;
+        AscendC::Reg::RegTensor<float> sigmoidReg;
+        AscendC::Reg::RegTensor<float> outFReg;
+        AscendC::Reg::RegTensor<T> outTReg;
+        AscendC::Reg::MaskReg mask = AscendC::Reg::CreateMask<float, Reg::MaskPattern::ALL>();
+        AscendC::Reg::MaskReg maskHalfAll = AscendC::Reg::CreateMask<T, Reg::MaskPattern::ALL>();
+        for (uint16_t i = 0; i < fullTimes; i++) {
+            AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(vregX1, x1UbAddr + i * VF_LEN_FP32);
+            AscendC::Reg::LoadAlign<T, AscendC::Reg::LoadDist::DIST_UNPACK_B16>(vregX2, x2UbAddr + i * VF_LEN_FP32);
+            AscendC::Reg::Cast<float, T, CAST_ZERO>(vregX1F, vregX1, mask);
+            AscendC::Reg::Cast<float, T, CAST_ZERO>(vregX2F, vregX2, mask);
+            AscendC::Reg::Muls(negReg, vregX1F, negScalarOne, mask);
+            AscendC::Reg::Exp(expReg, negReg, mask);
+            AscendC::Reg::Adds(addsReg, expReg, scalarOne, mask);
+            AscendC::Reg::Div(sigmoidReg, vregX1F, addsReg, mask);
+            AscendC::Reg::Mul(outFReg, sigmoidReg, vregX2F, mask);
+            AscendC::Reg::Cast<T, float, CAST_FP32_TO_FP16_BF16>(outTReg, outFReg, mask);
+            AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_PACK_B32>(outUbAddr + i * VF_LEN_FP32, outTReg,
+                                                                                mask);
+        }
+    }
+}
+
+template <typename T>
+__aicore__ inline void NormalizePackedToSequential(__ubuf__ T* srcPacked, __ubuf__ T* dstSequential, int64_t totalElems)
+{
+    constexpr int64_t blockElems = static_cast<int64_t>(VF_LEN_T) * 2;
+    int64_t fullTimes = totalElems / blockElems;
+    uint32_t tail = static_cast<uint32_t>(totalElems % blockElems);
+    uint32_t tailPairs = tail / 2;
+    uint16_t tailTimes = (tail > 0) ? 1 : 0;
+    __VEC_SCOPE__
+    {
+        AscendC::Reg::RegTensor<T> vEven;
+        AscendC::Reg::RegTensor<T> vOdd;
+        AscendC::Reg::MaskReg maskFull = AscendC::Reg::CreateMask<T, Reg::MaskPattern::ALL>();
+        AscendC::Reg::MaskReg maskTail = AscendC::Reg::UpdateMask<T>(tailPairs);
+        for (uint16_t i = 0; i < static_cast<uint16_t>(fullTimes); i++) {
+            AscendC::Reg::LoadAlign<T, AscendC::Reg::PostLiteral::POST_MODE_UPDATE,
+                                    AscendC::Reg::LoadDist::DIST_DINTLV_B16>(vEven, vOdd, srcPacked,
+                                                                             static_cast<int32_t>(blockElems));
+            AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_INTLV_B16>(dstSequential + i * blockElems, vEven,
+                                                                                 vOdd, maskFull);
+        }
+        for (uint16_t i = 0; i < tailTimes; i++) {
+            AscendC::Reg::LoadAlign<T, AscendC::Reg::PostLiteral::POST_MODE_UPDATE,
+                                    AscendC::Reg::LoadDist::DIST_DINTLV_B16>(vEven, vOdd, srcPacked, 0);
+            AscendC::Reg::StoreAlign<T, AscendC::Reg::StoreDist::DIST_INTLV_B16>(dstSequential + fullTimes * blockElems,
+                                                                                 vEven, vOdd, maskFull);
+        }
+    }
+}
+
+template <typename T>
+__aicore__ inline void PadSwigluRows(__ubuf__ T* srcFlat, __ubuf__ T* dstPadded, int64_t rows, int64_t cols,
+                                     int64_t outStride)
+{
+    uint32_t colsU = static_cast<uint32_t>(cols);
+    __VEC_SCOPE__
+    {
+        AscendC::Reg::RegTensor<T> vreg;
+        AscendC::Reg::MaskReg mask = AscendC::Reg::UpdateMask<T>(colsU);
+        for (uint16_t r = 0; r < static_cast<uint16_t>(rows); r++) {
+            AscendC::Reg::Load(vreg, srcFlat + r * cols);
+            AscendC::Reg::StoreAlign<T>(dstPadded + r * outStride, vreg, mask);
         }
     }
 }
