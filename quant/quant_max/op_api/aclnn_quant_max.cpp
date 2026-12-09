@@ -112,7 +112,8 @@ static aclnnStatus CheckInputParams(const aclTensor* x, const aclTensor* scale)
         return ACLNN_ERR_PARAM_INVALID;
     }
     if (!IsShapeEqualsOne(scale)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale shape must be [1]");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale shape must be [1], but got %s",
+                op::ToString(scale->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -180,7 +181,8 @@ static aclnnStatus CheckOutputParams(const aclTensor* x, const aclTensor* y, con
 
     // y shape 检查：必须与 x 一致
     if (!IsShapeEquals(y, x)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y shape must be same as x shape");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "y shape must be same as x shape, but got y=%s, x=%s",
+                op::ToString(y->GetViewShape()).GetString(), op::ToString(x->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -193,7 +195,8 @@ static aclnnStatus CheckOutputParams(const aclTensor* x, const aclTensor* y, con
 
     // amax shape 检查：必须为 [1]
     if (!IsShapeEqualsOne(amax)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "amax shape must be [1]");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "amax shape must be [1], but got %s",
+                op::ToString(amax->GetViewShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
 

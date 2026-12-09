@@ -417,16 +417,27 @@ ge::graphStatus GetTilingParam(gert::TilingContext* context, DynamicQuantUpdateS
     computeParams.caleUbSize = computeParams.ubSize - computeParams.indexUbSize - static_cast<int64_t>(UB_SIZE_REV);
     computeParams.maxUbFreeSize = computeParams.caleUbSize;
 
-    OP_CHECK_IF(computeParams.ubSize < static_cast<int64_t>(computeParams.indexUbSize + UB_SIZE_REV),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "index_size is larger to ub."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        computeParams.ubSize < static_cast<int64_t>(computeParams.indexUbSize + UB_SIZE_REV),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "index size is larger than ub, indexUbSize=%ld, ubSize=%ld, expected ubSize >= "
+                               "indexUbSize + %ld.",
+                               computeParams.indexUbSize, computeParams.ubSize, static_cast<int64_t>(UB_SIZE_REV)),
+        return ge::GRAPH_FAILED);
 
     param.dstBsStride = computeParams.varOriginShape.GetDim(DIM_2) * computeParams.varOriginShape.GetDim(DIM_3);
     param.numHead = computeParams.varOriginShape.GetDim(1);
     if (tmpAxis == static_cast<int64_t>(DIM_2) || tmpAxis == static_cast<int64_t>(DIM_NEG_2)) {
         OP_CHECK_IF(ge::GRAPH_SUCCESS != GetTilingNeg2(context, param, computeParams),
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "some case not support."), return ge::GRAPH_FAILED);
+                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                           "Failed to get tiling params for axis -2, var shape is %s, update shape is "
+                                           "%s.",
+                                           Ops::Base::ToString(computeParams.varOriginShape).c_str(),
+                                           Ops::Base::ToString(computeParams.updateOriginShape).c_str()),
+                    return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "DynamicQuantUpdateScatter not support, axis is -1");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "DynamicQuantUpdateScatter does not support axis %ld in this tiling path.", tmpAxis);
         return ge::GRAPH_FAILED;
     }
     param.numOneBlock = static_cast<int64_t>(BYTES_ONE_BLOCK / computeParams.varDtypeSize);
@@ -485,7 +496,12 @@ ge::graphStatus PrepareTilingParams(const gert::TilingContext* context,
 
     OP_CHECK_IF((computeParams.varDtypeSize == 0) || (computeParams.indexDtypeSize == 0) ||
                     (computeParams.varScalesDtypeSize == 0) || (computeParams.updateDtypeSize == 0),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "some dtpye size is Zero "), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "dtype size is zero, varDtypeSize=%ld, indexDtypeSize=%ld, "
+                                       "varScalesDtypeSize=%ld, updateDtypeSize=%ld.",
+                                       computeParams.varDtypeSize, computeParams.indexDtypeSize,
+                                       computeParams.varScalesDtypeSize, computeParams.updateDtypeSize),
+                return ge::GRAPH_FAILED);
 
     auto smoothScalesDesc = context->GetOptionalInputDesc(INDEX_SMOOTH_SCALES);
     if (smoothScalesDesc != nullptr) {
@@ -507,10 +523,6 @@ ge::graphStatus VerifyQuantParam(const gert::TilingContext* context,
     }
 
     int64_t dimNum = computeParams.updateOriginShape.GetDimNum();
-    if (computeParams.smoothScalesElements != computeParams.updateOriginShape[dimNum - 1]) {
-        return ge::GRAPH_FAILED;
-    }
-
     OP_CHECK_IF(
         computeParams.smoothScalesElements != computeParams.updateOriginShape[dimNum - 1],
         OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "smoothScalesElements is %ld, updateOriginShape[-1] is %ld",
@@ -522,9 +534,12 @@ ge::graphStatus VerifyQuantParam(const gert::TilingContext* context,
     auto smoothScalesDesc = context->GetOptionalInputDesc(INDEX_SMOOTH_SCALES);
     if (smoothScalesDesc != nullptr) {
         const ge::DataType smoothScalesDtype = smoothScalesDesc->GetDataType();
-        OP_CHECK_IF(smoothScalesDtype != updatesDtype,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updatesDtype is not the same as smoothScalesDtype"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            smoothScalesDtype != updatesDtype,
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updatesDtype %s is not the same as smoothScalesDtype %s.",
+                                   ge::TypeUtils::DataTypeToSerialString(updatesDtype).c_str(),
+                                   ge::TypeUtils::DataTypeToSerialString(smoothScalesDtype).c_str()),
+            return ge::GRAPH_FAILED);
     }
 
     return ge::GRAPH_SUCCESS;
@@ -533,12 +548,16 @@ ge::graphStatus VerifyQuantParam(const gert::TilingContext* context,
 ge::graphStatus VerifyNullTenosr(const gert::TilingContext* context,
                                  DynamicQuantUpdateScatterComputeParams& computeParams)
 {
-    OP_CHECK_IF(computeParams.varOriginShape.GetDimNum() != computeParams.updateOriginShape.GetDimNum(),
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "date should be same dims with update."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        computeParams.varOriginShape.GetDimNum() != computeParams.updateOriginShape.GetDimNum(),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "var should have the same dims as update, var dims is %ld, update dims is %ld.",
+                               computeParams.varOriginShape.GetDimNum(), computeParams.updateOriginShape.GetDimNum()),
+        return ge::GRAPH_FAILED);
 
     OP_CHECK_IF(computeParams.varOriginShape.GetDimNum() * computeParams.indicesShapeRank == 0,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "date or indice shouldn't be null."),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "var rank %ld or indices rank %ld shouldn't be zero.",
+                                       computeParams.varOriginShape.GetDimNum(), computeParams.indicesShapeRank),
                 return ge::GRAPH_FAILED);
 
     const char* reduceAxisPtr = context->GetAttrs()->GetAttrPointer<char>(0);
@@ -551,11 +570,11 @@ ge::graphStatus VerifyNullTenosr(const gert::TilingContext* context,
     int64_t dataNum = computeParams.varOriginShape.GetShapeSize();
     int64_t indicesNum = computeParams.indicesOriginShape.GetShapeSize();
     int64_t updateNum = computeParams.updateOriginShape.GetShapeSize();
-    OP_CHECK_IF(
-        dataNum == 0 || indicesNum == 0 || updateNum == 0,
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "date %ld or indice %ld or updata %ld shape shouldn't be zero.",
-                               dataNum, indicesNum, updateNum),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(dataNum == 0 || indicesNum == 0 || updateNum == 0,
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "var %ld or indices %ld or update %ld element count shouldn't be zero.", dataNum,
+                                       indicesNum, updateNum),
+                return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -571,12 +590,14 @@ ge::graphStatus MergeDims(const gert::TilingContext* context, DynamicQuantUpdate
     computeParams.oldDims = oldDims;
 
     OP_CHECK_IF(tmpAbsAxis < 0 || tmpAbsAxis >= oldDims,
-                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "axis should be less than data dims."),
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "axis %ld is out of range, data dims is %ld, expected axis in [-%ld, %ld).",
+                                       *axis, oldDims, oldDims, oldDims),
                 return ge::GRAPH_FAILED);
 
     size_t absAxis = size_t(tmpAbsAxis);
     OP_CHECK_IF(absAxis == computeParams.varOriginShape.GetDimNum() - 1 || absAxis == 0,
-                OP_LOGD(context->GetNodeName(), "axis be first or last dims,connot merge dims."),
+                OP_LOGD(context->GetNodeName(), "axis is the first or last dim, cannot merge dims."),
                 return ge::GRAPH_SUCCESS);
     gert::Shape dataNewShape;
     gert::Shape updataNewShape;
@@ -619,19 +640,27 @@ ge::graphStatus VerifyTilingParams(const gert::TilingContext* context,
 {
     OP_CHECK_IF(computeParams.updateOriginShape[0] != computeParams.indicesOriginShape[0],
                 OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                                       "updateOriginShape[0] should be same with indicesOriginShape[0]."),
+                                       "updateOriginShape[0] should be same as indicesOriginShape[0], but got %ld "
+                                       "and %ld.",
+                                       computeParams.updateOriginShape[0], computeParams.indicesOriginShape[0]),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         computeParams.updateOriginShape[0] > computeParams.varOriginShape[0],
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updateOriginShape[0] should be less than varOriginShape[0]."),
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                               "updateOriginShape[0] should be less than or equal to varOriginShape[0], but got %ld "
+                               "and %ld.",
+                               computeParams.updateOriginShape[0], computeParams.varOriginShape[0]),
         return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        computeParams.updateOriginShape[1] != computeParams.varOriginShape[1],
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updateOriginShape[1] should be same with varOriginShape[1]."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(computeParams.updateOriginShape[1] != computeParams.varOriginShape[1],
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                       "updateOriginShape[1] should be same as varOriginShape[1], but got %ld and %ld.",
+                                       computeParams.updateOriginShape[1], computeParams.varOriginShape[1]),
+                return ge::GRAPH_FAILED);
     if (computeParams.indicesShapeRank == TWO_INDICES) {
         OP_CHECK_IF(computeParams.indicesOriginShape[1] != 2,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "when discrete, indicesOriginShape[1] should be 2."),
+                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
+                                           "when discrete, indicesOriginShape[1] should be 2, but got %ld.",
+                                           computeParams.indicesOriginShape[1]),
                     return ge::GRAPH_FAILED);
     }
 
@@ -641,33 +670,39 @@ ge::graphStatus VerifyTilingParams(const gert::TilingContext* context,
     int64_t tmpAxis = *axis;
     tmpAxis = NewAxis(*axis, computeParams);
     if (tmpAxis == static_cast<int64_t>(DIM_2) || tmpAxis == static_cast<int64_t>(DIM_NEG_2)) {
-        OP_CHECK_IF(computeParams.varOriginShape[DIM_3] % eleOneBlock != 0,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "varOriginShape[3] should be 32B align."),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            computeParams.varOriginShape[DIM_3] % eleOneBlock != 0,
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "varOriginShape[3] should be 32B align when axis is -2."),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF(computeParams.updateOriginShape[DIM_3] != computeParams.varOriginShape[DIM_3],
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                                           "updateOriginShape[3] should be same with varOriginShape[3]."),
+                                           "updateOriginShape[3] should be same as varOriginShape[3], but got %ld "
+                                           "and %ld.",
+                                           computeParams.updateOriginShape[DIM_3], computeParams.varOriginShape[DIM_3]),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(computeParams.updateOriginShape[DIM_3] % eleOneBlock != 0,
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updateOriginShape[3] should be 32B align."),
                     return ge::GRAPH_FAILED);
     } else if (tmpAxis == static_cast<int64_t>(DIM_3) || tmpAxis == static_cast<int64_t>(DIM_NEG_1)) {
-        OP_CHECK_IF(computeParams.varOriginShape[DIM_3] % eleOneBlock != 0,
-                    OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "varOriginShape[3] should be 32B align."),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            computeParams.varOriginShape[DIM_3] % eleOneBlock != 0,
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "varOriginShape[3] should be 32B align when axis is -1."),
+            return ge::GRAPH_FAILED);
         OP_CHECK_IF(
             computeParams.varOriginShape[DIM_2] % eleOneBlock != 0,
             OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "varOriginShape[2] should be 32B align when axis is -1."),
             return ge::GRAPH_FAILED);
         OP_CHECK_IF(computeParams.updateOriginShape[DIM_2] != computeParams.varOriginShape[DIM_2],
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                                           "updateOriginShape[2] should be same with varOriginShape[2]."),
+                                           "updateOriginShape[2] should be same as varOriginShape[2], but got %ld "
+                                           "and %ld.",
+                                           computeParams.updateOriginShape[DIM_2], computeParams.varOriginShape[DIM_2]),
                     return ge::GRAPH_FAILED);
         OP_CHECK_IF(computeParams.updateOriginShape[DIM_2] % eleOneBlock != 0,
                     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "updateOriginShape[2] should be 32B align."),
                     return ge::GRAPH_FAILED);
     } else {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "axis only support -1 or -2!");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "axis only supports -1 or -2, but got %ld.", tmpAxis);
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -789,7 +824,8 @@ static ge::graphStatus TilingForDynamicQuantUpdateScatter(gert::TilingContext* c
     }
 
     OP_LOGE_WITHOUT_REPORT(context->GetNodeName(),
-                           "DynamicQuantUpdateScatter only support dim of indices_shape is 1 or 2");
+                           "DynamicQuantUpdateScatter only supports indices rank 1 or 2, but got %zu.",
+                           indicesOriginShape.GetDimNum());
 
     return ge::GRAPH_FAILED;
 }

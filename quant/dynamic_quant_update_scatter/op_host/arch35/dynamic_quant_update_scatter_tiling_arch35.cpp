@@ -267,30 +267,48 @@ ge::graphStatus GetShapesAndDtypes(const gert::TilingContext* context, TilingInp
             return ge::GRAPH_FAILED;
         }
         OP_CHECK_IF(smoothDesc->GetDataType() != updatesDtype,
-                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "smooth_scales", "dtype mismatch",
-                                                          "smooth_scales dtype must match updates dtype"),
+                    OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                        context->GetNodeName(), "smooth_scales", Ops::Base::ToString(smoothDesc->GetDataType()).c_str(),
+                        ("smooth_scales dtype must match updates dtype " + Ops::Base::ToString(updatesDtype)).c_str()),
                     return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus ReportTilingFailure(const gert::TilingContext* context, const std::string& reason)
+{
+    const std::string opName = context->GetNodeName() == nullptr ? "DynamicQuantUpdateScatter" : context->GetNodeName();
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName.c_str(), reason.c_str()};
+    OP_LOGE_WITHOUT_REPORT(opName.c_str(), "%s", reason.c_str());
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    return ge::GRAPH_FAILED;
 }
 
 ge::graphStatus CheckShapeRelations(const gert::TilingContext* context, TilingInputs& inputs, int64_t axis)
 {
     const size_t rank = inputs.varShape.GetDimNum();
     OP_CHECK_IF(inputs.varScaleShape.GetDimNum() != rank,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var_scale", "different rank than var",
-                                                      "var_scale must have the same rank as var"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "var_scale", Ops::Base::ToString(inputs.varScaleShape).c_str(),
+                    ("var_scale must have the same rank as var, var rank is " + std::to_string(rank)).c_str()),
                 return ge::GRAPH_FAILED);
     for (size_t dim = 0; dim + 1 < rank; ++dim) {
-        OP_CHECK_IF(
-            inputs.varScaleShape.GetDim(dim) != inputs.varShape.GetDim(dim),
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var_scale", "mismatch before last dim",
-                                                  "var_scale must match var before the last dimension"),
-            return ge::GRAPH_FAILED);
+        OP_CHECK_IF(inputs.varScaleShape.GetDim(dim) != inputs.varShape.GetDim(dim),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context->GetNodeName(), "var_scale", Ops::Base::ToString(inputs.varScaleShape).c_str(),
+                        ("dim " + std::to_string(dim) + " must match var: var_scale dim is " +
+                         std::to_string(inputs.varScaleShape.GetDim(dim)) + ", var dim is " +
+                         std::to_string(inputs.varShape.GetDim(dim)))
+                            .c_str()),
+                    return ge::GRAPH_FAILED);
     }
     OP_CHECK_IF(inputs.varScaleShape.GetDim(rank - 1) != 1,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var_scale", "last dim != 1",
-                                                      "the last dimension of var_scale must be 1"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var_scale",
+                                                      Ops::Base::ToString(inputs.varScaleShape).c_str(),
+                                                      ("the last dimension of var_scale must be 1, but got " +
+                                                       std::to_string(inputs.varScaleShape.GetDim(rank - 1)))
+                                                          .c_str()),
                 return ge::GRAPH_FAILED);
 
     for (size_t dim = 1; dim < rank; ++dim) {
@@ -298,8 +316,12 @@ ge::graphStatus CheckShapeRelations(const gert::TilingContext* context, TilingIn
             continue;
         }
         OP_CHECK_IF(inputs.updatesShape.GetDim(dim) != inputs.varShape.GetDim(dim),
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates", "non-scatter dim mismatch",
-                                                          "updates must match var on every non-scatter dimension"),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context->GetNodeName(), "updates", Ops::Base::ToString(inputs.updatesShape).c_str(),
+                        ("dim " + std::to_string(dim) + " must match var: updates dim is " +
+                         std::to_string(inputs.updatesShape.GetDim(dim)) + ", var dim is " +
+                         std::to_string(inputs.varShape.GetDim(dim)))
+                            .c_str()),
                     return ge::GRAPH_FAILED);
     }
 
@@ -308,38 +330,66 @@ ge::graphStatus CheckShapeRelations(const gert::TilingContext* context, TilingIn
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "shape", "merge failed",
                                               "failed to merge input shapes around axis"),
         return ge::GRAPH_FAILED);
-    OP_CHECK_IF(inputs.updates4d.batch != inputs.indicesShape.GetDim(0) || inputs.updates4d.batch > inputs.var4d.batch,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates/indices", "batch mismatch",
-                                                      "updates batch must match indices and must not exceed var batch"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        inputs.updates4d.batch != inputs.indicesShape.GetDim(0) || inputs.updates4d.batch > inputs.var4d.batch,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "updates/indices",
+            ("updates batch " + std::to_string(inputs.updates4d.batch) + ", indices batch " +
+             std::to_string(inputs.indicesShape.GetDim(0)) + ", var batch " + std::to_string(inputs.var4d.batch))
+                .c_str(),
+            "updates batch must match indices and must not exceed var batch"),
+        return ge::GRAPH_FAILED);
     OP_CHECK_IF(inputs.updates4d.head != inputs.var4d.head || inputs.updates4d.tail != inputs.var4d.tail,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates", "non-scatter dims mismatch",
-                                                      "updates non-scatter dimensions must match var"),
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context->GetNodeName(), "updates",
+                    ("updates head " + std::to_string(inputs.updates4d.head) + ", tail " +
+                     std::to_string(inputs.updates4d.tail) + "; var head " + std::to_string(inputs.var4d.head) +
+                     ", tail " + std::to_string(inputs.var4d.tail))
+                        .c_str(),
+                    "updates non-scatter dimensions must match var"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(
         inputs.updates4d.axis > inputs.var4d.axis,
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates", "scatter-axis exceeds var",
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "updates",
+                                              ("updates scatter-axis " + std::to_string(inputs.updates4d.axis) +
+                                               ", var scatter-axis " + std::to_string(inputs.var4d.axis))
+                                                  .c_str(),
                                               "updates scatter-axis size must not exceed var scatter-axis size"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(inputs.originalLastDim <= 0 || inputs.updates4d.tail % inputs.originalLastDim != 0,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "merged tail", "not divisible",
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "merged tail",
+                                                      ("merged tail " + std::to_string(inputs.updates4d.tail) +
+                                                       ", original last dim " + std::to_string(inputs.originalLastDim))
+                                                          .c_str(),
                                                       "merged tail must be divisible by the original last dimension"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(inputs.var4d.tail % BYTES_PER_BLOCK != 0,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "merged tail", "not 32B aligned",
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "merged tail",
+                                                      ("var merged tail " + std::to_string(inputs.var4d.tail) +
+                                                       ", alignment " + std::to_string(BYTES_PER_BLOCK) + " bytes")
+                                                          .c_str(),
                                                       "the merged int8 tail must be 32-byte aligned"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(inputs.varElements % inputs.originalLastDim != 0 ||
-                    inputs.varScaleElements != inputs.varElements / inputs.originalLastDim,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "var_scale", "elements mismatch",
-                                                      "var_scale shape must contain one scale per quantized row"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        inputs.varElements % inputs.originalLastDim != 0 ||
+            inputs.varScaleElements != inputs.varElements / inputs.originalLastDim,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "var_scale",
+            ("var elements " + std::to_string(inputs.varElements) + ", original last dim " +
+             std::to_string(inputs.originalLastDim) + ", var_scale elements " + std::to_string(inputs.varScaleElements))
+                .c_str(),
+            "var_scale shape must contain one scale per quantized row"),
+        return ge::GRAPH_FAILED);
     if (inputs.hasSmoothScales) {
-        OP_CHECK_IF(inputs.smoothScalesShape.GetDimNum() != 1 || inputs.smoothScalesElements != inputs.originalLastDim,
-                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                        context->GetNodeName(), "smooth_scales", "invalid rank or size",
-                        "smooth_scales must be rank 1 with one value per original last dimension"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            inputs.smoothScalesShape.GetDimNum() != 1 || inputs.smoothScalesElements != inputs.originalLastDim,
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                context->GetNodeName(), "smooth_scales",
+                ("rank " + std::to_string(inputs.smoothScalesShape.GetDimNum()) + ", elements " +
+                 std::to_string(inputs.smoothScalesElements))
+                    .c_str(),
+                ("smooth_scales must be rank 1 with " + std::to_string(inputs.originalLastDim) + " values").c_str()),
+            return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
 }
@@ -348,10 +398,15 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
 {
     const int64_t quantReptNum = inputs.updates4d.tail / inputs.originalLastDim;
     const int64_t totalSegments = inputs.updatesElements / inputs.originalLastDim;
-    OP_CHECK_IF(quantReptNum <= 0 || totalSegments <= 0 || totalSegments % quantReptNum != 0,
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "quantized segment", "invalid layout",
-                                                      "invalid quantized segment layout"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        quantReptNum <= 0 || totalSegments <= 0 || totalSegments % quantReptNum != 0,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            context->GetNodeName(), "quantized segment",
+            ("quantReptNum " + std::to_string(quantReptNum) + ", totalSegments " + std::to_string(totalSegments))
+                .c_str(),
+            "quantReptNum and totalSegments must be positive and totalSegments must be divisible by "
+            "quantReptNum"),
+        return ge::GRAPH_FAILED);
     const int64_t totalGroups = totalSegments / quantReptNum;
 
     // Branch selector: only few-group shapes with a large tail (totalGroups < coreNum and
@@ -391,17 +446,19 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
     }
     tileElements = std::min(tileElements, inputs.originalLastDim);
     tileElements = Ops::Base::CeilAlign(tileElements, static_cast<int64_t>(VECTOR_LENGTH_FP32));
-    OP_CHECK_IF(tileElements <= 0,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "tileElements", "<=0",
-                                                      "UB cannot hold one vector tile"),
-                return ge::GRAPH_FAILED);
+    if (tileElements <= 0) {
+        return ReportTilingFailure(context, "tileElements must be greater than 0, but got " +
+                                                std::to_string(tileElements) + " (ubSize " +
+                                                std::to_string(inputs.ubSize) + " bytes)");
+    }
 
     auto tiling = context->GetTilingData<DynamicQuantUpdateScatterRegbaseTilingData>();
     OP_CHECK_NULL_WITH_CONTEXT(context, tiling);
-    OP_CHECK_IF(
-        memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling)) != EOK,
-        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context->GetNodeName(), "tiling", "failed to initialize tiling data"),
-        return ge::GRAPH_FAILED);
+    const auto memsetRet = memset_s(tiling, sizeof(*tiling), 0, sizeof(*tiling));
+    if (memsetRet != EOK) {
+        return ReportTilingFailure(context,
+                                   "failed to initialize tiling data, memset_s returned " + std::to_string(memsetRet));
+    }
     tiling->coreNum = usedCoreNum;
     tiling->eachCoreBsNum = eachCoreBsNum;
     tiling->lastCoreBsNum = lastCoreBsNum;
@@ -435,8 +492,8 @@ ge::graphStatus FillTilingData(gert::TilingContext* context, const TilingInputs&
     context->SetBlockDim(usedCoreNum);
     context->SetTilingKey(inputs.hasSmoothScales ? TILING_KEY_REGBASE_WITH_SMOOTH : TILING_KEY_REGBASE_NO_SMOOTH);
     OP_LOGD(context->GetNodeName(),
-            "RegBase tiling: segpar=%ld cores=%ld bs/core=%ld last=%ld groups=%ld segments=%ld row=%ld tile=%ld "
-            "B/H/U/Q=%ld/%ld/%ld/%ld",
+            "RegBase tiling: segmentParallel=%ld cores=%ld batchSizePerCore=%ld lastBatchSizePerCore=%ld groups=%ld "
+            "segments=%ld row=%ld tile=%ld batch/head/updates/quantReptNum=%ld/%ld/%ld/%ld",
             segmentParallel, usedCoreNum, eachCoreBsNum, lastCoreBsNum, totalGroups, totalSegments,
             inputs.originalLastDim, tileElements, inputs.updates4d.batch, inputs.updates4d.head, inputs.updates4d.axis,
             quantReptNum);

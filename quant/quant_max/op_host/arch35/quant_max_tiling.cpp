@@ -257,7 +257,7 @@ ge::graphStatus QuantMaxRegbase::GetOpParam()
                 return ge::GRAPH_FAILED);
 
     OP_CHECK_IF((CheckAttrs() != ge::GRAPH_SUCCESS),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs is invalid."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "op attrs are invalid."), return ge::GRAPH_FAILED);
 
     OP_CHECK_IF((CheckShape(xInputShape, scaleInputShape, yOutputShape, amaxOutputShape) != ge::GRAPH_SUCCESS),
                 OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "input/output shape is invalid."),
@@ -291,11 +291,12 @@ ge::graphStatus QuantMaxRegbase::CalcPerTensorBlockFactor(int64_t size)
     blockFactor_ = CeilDiv(size, actCoreNum_);
     int64_t shape = xInputShape_.GetDim(FIRST_DIM);
     int64_t dtypeSize = ge::GetSizeByDataType(xDtype_);
-    OP_CHECK_IF((dtypeSize <= 0),
-                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x",
-                                                      ge::TypeUtils::DataTypeToSerialString(xDtype_).c_str(),
-                                                      "The dtype size of x must be greater than 0."),
-                return ge::GRAPH_FAILED);
+    // 防御性校验：调用方 CalcTiling 已在入口做同一校验并上报正式错误，此处只保证本函数内除法安全
+    OP_CHECK_IF(
+        (dtypeSize <= 0),
+        OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                               "CalcPerTensorBlockFactor requires a positive dtype size, but got %ld.", dtypeSize),
+        return ge::GRAPH_FAILED);
     blockFactor_ = blockFactor_ * cacheLine_ / dtypeSize;
     blockTailFactor_ = shape - blockFactor_ * (actCoreNum_ - 1);
     blockTailFactor_ = blockTailFactor_ == 0 ? blockFactor_ : blockTailFactor_;
@@ -304,7 +305,8 @@ ge::graphStatus QuantMaxRegbase::CalcPerTensorBlockFactor(int64_t size)
 
 ge::graphStatus QuantMaxRegbase::CalcPerTensorUBFactor(int64_t numPerCache)
 {
-    OP_CHECK_IF((numPerCache <= 0), OP_LOGE(context_->GetNodeName(), "numPerCache is invalid: %ld", numPerCache),
+    OP_CHECK_IF((numPerCache <= 0),
+                OP_LOGE(context_->GetNodeName(), "numPerCache must be greater than 0, but got %ld.", numPerCache),
                 return ge::GRAPH_FAILED);
     int64_t availableUb = static_cast<int64_t>(ubSize_) - reserveUb_;
     int64_t maxBase = CalcMaxBaseLen(availableUb); // 一个UB能算的数

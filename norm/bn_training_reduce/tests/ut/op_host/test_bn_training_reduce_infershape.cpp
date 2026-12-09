@@ -127,3 +127,11 @@ TEST(BNTrainingReduceInferShapeTest, RejectsWrongRankForNcdhw)
 
 } // namespace
 } // namespace ops
+
+TEST(BNTrainingReduceInferShapeTest, RejectsNullContext)
+{
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("BNTrainingReduce");
+    ASSERT_NE(opImpl, nullptr);
+    ASSERT_NE(opImpl->infer_shape, nullptr);
+    EXPECT_EQ(opImpl->infer_shape(nullptr), ge::GRAPH_FAILED);
+}

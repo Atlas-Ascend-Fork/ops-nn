@@ -21,16 +21,17 @@ namespace ops {
 static ge::graphStatus InferShape4BNTrainingReduce(gert::InferShapeContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE("BNTrainingReduce", "infer shape context is nullptr");
         return GRAPH_FAILED;
     }
     const gert::Shape* xShape = context->GetInputShape(0);
     const gert::CompileTimeTensorDesc* xDesc = context->GetInputDesc(0);
     gert::Shape* sumShape = context->GetOutputShape(0);
     gert::Shape* squareSumShape = context->GetOutputShape(1);
-    if (xShape == nullptr || xDesc == nullptr || sumShape == nullptr || squareSumShape == nullptr) {
-        OP_LOGE(context, "BNTrainingReduce requires input x and two outputs.");
-        return GRAPH_FAILED;
-    }
+    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, xDesc);
+    OP_CHECK_NULL_WITH_CONTEXT(context, sumShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, squareSumShape);
 
     const bool isUnknownRank = xShape->GetDimNum() == 1 && xShape->GetDim(0) == UNKNOWN_DIM_NUM;
     if (isUnknownRank) {

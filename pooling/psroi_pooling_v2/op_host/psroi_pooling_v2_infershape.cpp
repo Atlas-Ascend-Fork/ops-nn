@@ -306,10 +306,15 @@ static ge::graphStatus ValidateXRange(gert::InferShapeRangeContext* context, con
 
     const int64_t xMinBatch = xMin.GetDim(0);
     const int64_t xMaxBatch = xMax.GetDim(0);
+    const int64_t roiMinBatch = minBatch;
+    const int64_t roiMaxBatch = maxBatch;
     if (xMinBatch != UNKNOWN_DIM &&
         !IntersectDimensionRange(minBatch, maxBatch, xMinBatch, xMaxBatch, minBatch, maxBatch)) {
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "x and rois shape ranges",
-                                               "disjoint batch ranges", "the batch dimension ranges must overlap");
+        const std::string actual = "x batch range [" + std::to_string(xMinBatch) + ", " + std::to_string(xMaxBatch) +
+                                   "], rois batch range [" + std::to_string(roiMinBatch) + ", " +
+                                   std::to_string(roiMaxBatch) + "]";
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "x and rois shape ranges", actual.c_str(),
+                                               "the batch dimension ranges must overlap");
         return GRAPH_FAILED;
     }
     return GRAPH_SUCCESS;

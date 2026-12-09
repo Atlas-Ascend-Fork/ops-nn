@@ -196,5 +196,55 @@ TEST(BNTrainingReduceTilingTest, TilingFuncSmallRPath)
     EXPECT_EQ(context->GetBlockDim(), 1U);
 }
 
+// 输出 storage format 与输入 x 不一致时，入口应报错并返回失败
+TEST(BNTrainingReduceTilingTest, TilingFuncRejectsFormatMismatch)
+{
+    static const char* kPlatformJson = R"({
+        "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
+                          "Intrinsic_fix_pipe_l0c2out": false,
+                          "Intrinsic_data_move_l12ub": true,
+                          "Intrinsic_data_move_l2ub": true,
+                          "Intrinsic_data_move_out2l1_nd2nz": false,
+                          "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+                          "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
+                          "CORE_NUM": 64}
+    })";
+    std::map<std::string, std::string> socInfos;
+    std::map<std::string, std::string> aiCoreSpecs;
+    std::map<std::string, std::string> intrinsics;
+    GetPlatFormInfos(kPlatformJson, socInfos, aiCoreSpecs, intrinsics);
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+
+    gert::StorageShape x = {{1, 64, 1, 3}, {1, 64, 1, 3}};
+    gert::StorageShape sum = {{64}, {64}};
+    gert::StorageShape squareSum = {{64}, {64}};
+    int64_t dummyCompileInfo = 0;
+    auto tilingData = gert::TilingData::CreateCap(4096);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    auto* workspaces = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("BNTrainingReduce")
+                      .NodeIoNum(1, 2)
+                      .IrInstanceNum({1})
+                      .InputShapes({&x})
+                      .OutputShapes({&sum, &squareSum})
+                      .CompileInfo(&dummyCompileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_NCHW)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_NCHW, ge::FORMAT_ND)
+                      .TilingData(tilingData.get())
+                      .Workspace(workspaces)
+                      .Build();
+    auto* context = holder.GetContext<gert::TilingContext>();
+    context->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aiCoreSpecs);
+    context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    EXPECT_EQ(TilingFunc(context), ge::GRAPH_FAILED);
+}
+
 } // namespace
 } // namespace optiling

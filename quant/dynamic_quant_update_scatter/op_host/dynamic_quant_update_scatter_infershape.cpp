@@ -46,14 +46,14 @@ static ge::graphStatus InferShape4DynamicQuantUpdateScatter(gert::InferShapeCont
     OP_CHECK_NULL_WITH_CONTEXT(context, varScaleOutputShape);
 
     if (Ops::Base::IsUnknownRank(*varShape)) {
-        OP_LOGD(context->GetNodeName(), "input shape is UnknownRank, set output shape to (-2, )");
+        OP_LOGD(context->GetNodeName(), "var shape is UnknownRank, set var output shape to (-2, )");
         Ops::Base::SetUnknownRank(*varOutputShape);
     } else {
         *varOutputShape = *varShape;
     }
 
     if (Ops::Base::IsUnknownRank(*varScaleShape)) {
-        OP_LOGD(context->GetNodeName(), "input shape is UnknownRank, set output shape to (-2, )");
+        OP_LOGD(context->GetNodeName(), "var scale shape is UnknownRank, set var scale output shape to (-2, )");
         Ops::Base::SetUnknownRank(*varScaleOutputShape);
     } else {
         *varScaleOutputShape = *varScaleShape;
