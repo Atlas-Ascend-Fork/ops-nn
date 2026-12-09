@@ -304,7 +304,8 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::GetPlatformInfo()
     OP_LOGD(nodeName.c_str(), "Enter AddRmsNormCastRegbaseTiling GetPlatformInfo.");
     auto compileInfo = reinterpret_cast<const AddRmsNormCastCompileInfo*>(context_->GetCompileInfo());
     if (compileInfo == nullptr) {
-        OP_LOGD(nodeName.c_str(), "GetPlatformInfo return nullptr, need re get later.");
+        OP_LOGD(nodeName.c_str(),
+                "GetPlatformInfo returns nullptr, the platform info needs to be obtained again later.");
         tilingParams.needGetCompileInfo = true;
     } else {
         tilingParams.totalCoreNum = compileInfo->totalCoreNum;
@@ -537,7 +538,7 @@ ge::graphStatus AddRmsNormCastRegbaseTiling::PostTiling()
 {
     if (tilingParams.tilingType == TILING_TYPE_MAGIC_AND_WONDERFUL && tilingParams.needRun) {
         context_->SetScheduleMode(1);
-        OP_LOGD(nodeName.c_str(), "SetScheduleMode = 1.");
+        OP_LOGD(nodeName.c_str(), "SetScheduleMode is set to 1 (batch mode).");
     }
     OP_LOGD(nodeName.c_str(), "Tiling usedCoreNum is %lu.", tilingParams.usedCoreNum);
     context_->SetBlockDim(tilingParams.usedCoreNum);

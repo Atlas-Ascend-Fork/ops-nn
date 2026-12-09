@@ -380,8 +380,10 @@ static bool CheckInputOutputShape(const gert::TilingContext* context)
                                                        "The shape dims of mean and rstd should be the same"),
                 return false);
     bool checkDyGammaMean = CheckDyGammaMean(dyShape, gammaShape, meanShape, dyDimNum, gammaDimNum);
-    OP_CHECK_IF(!checkDyGammaMean, OP_LOGE_WITHOUT_REPORT("CheckShape", "Tensor dy/gamma/mean have bad rels."),
-                return false);
+    OP_CHECK_IF(
+        !checkDyGammaMean,
+        OP_LOGE_WITHOUT_REPORT("CheckShape", "The shapes of dy, gamma and mean do not meet the shape constraint."),
+        return false);
     for (uint32_t i = 0; i < gammaDimNum; i++) {
         int64_t gammaDimValue = gammaShape->GetStorageShape().GetDim(i);
         int64_t dgammaDimValue = dgammaShape->GetStorageShape().GetDim(i);

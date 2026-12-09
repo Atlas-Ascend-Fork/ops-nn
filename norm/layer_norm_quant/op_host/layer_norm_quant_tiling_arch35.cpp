@@ -74,7 +74,9 @@ ge::graphStatus LayerNormQuantRegTiling::GetTilingSliceInfo()
                                    i8BufNumForMulRow * sizeof(uint8_t); // 2*2 +1  --  2*4 +1
 
     OP_CHECK_IF(colsAligned > (UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem)),
-                OP_LOGE(context->GetNodeName(), "RowBufferSize invalid!"), return ge::GRAPH_FAILED);
+                OP_LOGE(context->GetNodeName(), "RowBufferSize invalid: colsAligned %u exceeds the limit %u.",
+                        colsAligned, UINT_MAX / (singleRowSizePerElem + multiRowSizePerElem)),
+                return ge::GRAPH_FAILED);
     uint32_t singleRowBufferSize = singleRowSizePerElem * colsAligned;
     uint32_t multiRowBufferSize = multiRowSizePerElem * colsAligned;
 

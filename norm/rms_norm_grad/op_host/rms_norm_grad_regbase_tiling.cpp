@@ -83,7 +83,8 @@ ge::graphStatus RmsNormGradRegbaseTiling::CheckShapeAllPositive(gert::Shape& sha
 ge::graphStatus RmsNormGradRegbaseTiling::CheckShapesEqual(gert::Shape& lhsShape, gert::Shape& rhsShape)
 {
     OP_CHECK_IF(lhsShape.GetDimNum() != rhsShape.GetDimNum(),
-                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(), "DimNum of shapes are not equal: %zu vs %zu",
+                OP_LOGE_WITHOUT_REPORT(context_->GetNodeName(),
+                                       "The numbers of dims of the two shapes are not equal: %zu vs %zu",
                                        lhsShape.GetDimNum(), rhsShape.GetDimNum()),
                 return ge::GRAPH_FAILED);
 

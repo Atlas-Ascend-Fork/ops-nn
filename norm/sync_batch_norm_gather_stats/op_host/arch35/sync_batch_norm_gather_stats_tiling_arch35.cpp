@@ -779,25 +779,25 @@ ge::graphStatus SyncBatchNormGatherStatsTiling::GetWorkspaceSize()
 void SyncBatchNormGatherStatsTiling::PrintTilingData()
 {
     if (nTileNum_ == 0) {
-        OP_LOGD(opName, "totalSumDim0_:%ld.\n", totalSumDim0_);
-        OP_LOGD(opName, "totalSumDim1_:%ld.\n", totalSumDim1_);
-        OP_LOGD(opName, "totalSquareSumDim0_:%ld.\n", totalSquareSumDim0_);
-        OP_LOGD(opName, "totalSquareSumDim1_:%ld.\n", totalSquareSumDim1_);
-        OP_LOGD(opName, "sampleCountDim0_:%ld.\n", sampleCountDim0_);
-        OP_LOGD(opName, "meanDim0_:%ld.\n", meanDim0_);
-        OP_LOGD(opName, "varDim0_:%ld.\n", varDim0_);
-        OP_LOGD(opName, "momentum_:%f.\n", momentum_);
-        OP_LOGD(opName, "eps_:%f.\n", eps_);
-        OP_LOGD(opName, "nLen:%ld.\n", nLen);
-        OP_LOGD(opName, "cLen:%ld.\n", cLen);
-        OP_LOGD(opName, "coreNum_:%ld.\n", coreNum_);
-        OP_LOGD(opName, "ubSize_:%ld.\n", ubSize_);
-        OP_LOGD(opName, "blockFormer:%ld.\n", blockFormer);
-        OP_LOGD(opName, "ubOuter:%ld.\n", ubOuter);
-        OP_LOGD(opName, "ubTail:%ld.\n", ubTail);
-        OP_LOGD(opName, "blockNum:%ld.\n", blockNum);
-        OP_LOGD(opName, "blockTail:%ld.\n", blockTail);
-        OP_LOGD(opName, "workspaceSize_:%ld.\n", workspaceSize_);
+        OP_LOGD(opName, "totalSumDim0_:%ld.", totalSumDim0_);
+        OP_LOGD(opName, "totalSumDim1_:%ld.", totalSumDim1_);
+        OP_LOGD(opName, "totalSquareSumDim0_:%ld.", totalSquareSumDim0_);
+        OP_LOGD(opName, "totalSquareSumDim1_:%ld.", totalSquareSumDim1_);
+        OP_LOGD(opName, "sampleCountDim0_:%ld.", sampleCountDim0_);
+        OP_LOGD(opName, "meanDim0_:%ld.", meanDim0_);
+        OP_LOGD(opName, "varDim0_:%ld.", varDim0_);
+        OP_LOGD(opName, "momentum_:%f.", momentum_);
+        OP_LOGD(opName, "eps_:%f.", eps_);
+        OP_LOGD(opName, "nLen:%ld.", nLen);
+        OP_LOGD(opName, "cLen:%ld.", cLen);
+        OP_LOGD(opName, "coreNum_:%ld.", coreNum_);
+        OP_LOGD(opName, "ubSize_:%ld.", ubSize_);
+        OP_LOGD(opName, "blockFormer:%ld.", blockFormer);
+        OP_LOGD(opName, "ubOuter:%ld.", ubOuter);
+        OP_LOGD(opName, "ubTail:%ld.", ubTail);
+        OP_LOGD(opName, "blockNum:%ld.", blockNum);
+        OP_LOGD(opName, "blockTail:%ld.", blockTail);
+        OP_LOGD(opName, "workspaceSize_:%ld.", workspaceSize_);
     }
 }
 

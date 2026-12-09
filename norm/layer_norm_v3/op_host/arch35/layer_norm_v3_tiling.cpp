@@ -42,7 +42,7 @@ ge::graphStatus TilingPrepare4LayerNormV3CompileInfo(gert::TilingParseContext* c
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatForm);
     compileInfo->ubSizePlatForm = ubSizePlatForm;
     OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0),
-                OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %u",
+                OP_LOGE(context->GetNodeName(), "Get ub size failed, ub size: %u bytes",
                         static_cast<uint32_t>(compileInfo->ubSizePlatForm)),
                 return ge::GRAPH_FAILED);
     compileInfo->isRegBase = (IsRegbaseSocVersion(context) || npuArch == NpuArch::DAV_5102) ? true : false;

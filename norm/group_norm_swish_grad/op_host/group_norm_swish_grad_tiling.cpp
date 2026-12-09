@@ -192,9 +192,9 @@ bool GroupNormSwishGradTiling::CheckInputShape()
     auto dimNum = dyShape.GetDimNum();
     OP_CHECK_IF(
         dyShape != xShape,
-        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "dy,x",
-                                               Ops::Base::ToString(dyShape) + "," + Ops::Base::ToString(xShape),
-                                               "Input shape check Failed, dy shape should be same with x shape"),
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            tilingContext->GetNodeName(), "dy,x", Ops::Base::ToString(dyShape) + "," + Ops::Base::ToString(xShape),
+            "Input shape check failed: the shape of dy should be the same as the shape of x"),
         return false);
     attrs = tilingContext->GetAttrs();
     if ((attrs == nullptr)) {
@@ -222,13 +222,13 @@ bool GroupNormSwishGradTiling::CheckInputShape()
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(
                     tilingContext->GetNodeName(), "mean,dy",
                     std::to_string(meanShape.GetDim(DIM0)) + "," + std::to_string(tilingParams->n),
-                    "Check shape failed, mean.shape[0] should be same with N(x.shape[0])"),
+                    "Shape check failed: mean.shape[0] should be the same as N (x.shape[0])"),
                 return false);
     OP_CHECK_IF(
         meanShape != rstdShape,
         OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(tilingContext->GetNodeName(), "mean,rstd",
                                                Ops::Base::ToString(meanShape) + "," + Ops::Base::ToString(rstdShape),
-                                               "Check shape failed, Shape of mean and rstd not same."),
+                                               "Shape check failed: the shapes of mean and rstd should be the same."),
         return false);
     OP_CHECK_IF((meanShape.GetDimNum() != 2 || rstdShape.GetDimNum() != 2),
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
@@ -635,7 +635,7 @@ bool GroupNormSwishGradTiling::PlanStepCoreUsage()
 
 ge::graphStatus GroupNormSwishGradTiling::Init()
 {
-    OP_LOGD(tilingContext, "Tiling initing.");
+    OP_LOGD(tilingContext, "Tiling initializing.");
     try {
         tilingParams = std::make_unique<GroupNormSwishGradTilingCalculationParameters>();
     } catch (const std::bad_alloc& e) {
@@ -787,7 +787,7 @@ void GroupNormSwishGradTiling::TilingDataPrint() const
     OP_LOGD(tilingContext, "mode2UbCapacityEle:      %ld.", tilingParams->mode2UbCapacityEle);
     OP_LOGD(tilingContext, "mode2UbIterationNum:     %ld.", tilingParams->mode2UbIterationNum);
     OP_LOGD(tilingContext, "mode2UbTailNum:          %ld.", tilingParams->mode2UbTailNum);
-    OP_LOGD(tilingContext, "workSpaceSize:           %ld.", tilingParams->workSpaceSize);
+    OP_LOGD(tilingContext, "workSpaceSize:           %ld bytes.", tilingParams->workSpaceSize);
     OP_LOGD(tilingContext, "stage2CoreUsed:          %ld.", tilingParams->stage2CoreUsed);
     OP_LOGD(tilingContext, "castEleNum:              %ld.", tilingParams->castEleNum);
     OP_LOGD(tilingContext, "tailCastNum:             %ld.", tilingParams->tailCastNum);

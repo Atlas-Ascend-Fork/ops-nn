@@ -192,7 +192,9 @@ ge::graphStatus LayerNormV3RegBaseNormNotEqualParamsTiling::DoOpTiling()
     }
 
     bool status = ComputeTiling();
-    OP_CHECK_IF(!status, OP_LOGI(context_->GetNodeName(), "LayerNormV3NormNotEqualParamsTiling ubFactor == 0"),
+    OP_CHECK_IF(!status,
+                OP_LOGI(context_->GetNodeName(),
+                        "LayerNormV3NormNotEqualParamsTiling is not capable: no valid ubFactor is available"),
                 return ge::GRAPH_PARAM_INVALID);
 
     WriteTiling();

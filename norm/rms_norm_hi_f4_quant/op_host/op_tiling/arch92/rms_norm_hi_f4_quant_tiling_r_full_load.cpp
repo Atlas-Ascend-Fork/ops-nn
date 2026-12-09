@@ -255,10 +255,11 @@ ge::graphStatus RmsNormHiF4QuantRFullLoadTiling::PostTiling()
     context_->SetBlockDim(usedCoreNum_);
 
     auto rawTilingData = context_->GetRawTilingData();
-    OP_CHECK_IF(sizeof(tilingData) > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        sizeof(tilingData), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        sizeof(tilingData) > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                sizeof(tilingData), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     auto capSize = rawTilingData->GetCapacity();
     void* ptrData = rawTilingData->GetData();
     OP_CHECK_NULL_WITH_CONTEXT(context_, ptrData);

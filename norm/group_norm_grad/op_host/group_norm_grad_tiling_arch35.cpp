@@ -47,7 +47,8 @@ ge::graphStatus GroupNormGradRegBaseMixTiling::GetShapeAttrsInfo()
     OP_CHECK_NULL_WITH_CONTEXT(context_, dyDesc);
     commonParams.tTypeStr = dyDesc->GetDataType();
     auto dyShape = context_->GetInputShape(INPUT_IDX_DY)->GetStorageShape();
-    OP_TILING_CHECK(InputCheck(dyShape) == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "Input check failed."),
+    OP_TILING_CHECK(InputCheck(dyShape) == ge::GRAPH_FAILED,
+                    OP_LOGE(context_->GetNodeName(), "Input check failed, see the error reported above."),
                     return ge::GRAPH_FAILED);
 
     auto dimNum = dyShape.GetDimNum();
@@ -82,7 +83,8 @@ ge::graphStatus GroupNormGradRegBaseMixTiling::GetShapeAttrsInfo()
     for (uint32_t dimIdx = 2; dimIdx < dimNum; dimIdx++) {
         commonParams.HxW *= dyShape.GetDim(dimIdx);
     }
-    OP_TILING_CHECK(ParamsCheck() == ge::GRAPH_FAILED, OP_LOGE(context_->GetNodeName(), "Params check failed."),
+    OP_TILING_CHECK(ParamsCheck() == ge::GRAPH_FAILED,
+                    OP_LOGE(context_->GetNodeName(), "Params check failed, see the error reported above."),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -424,8 +426,8 @@ ge::graphStatus GroupNormGradRegBaseMixTiling::Stage2Tiling()
 ge::graphStatus GroupNormGradRegBaseMixTiling::DoOpTiling()
 {
     OP_TILING_CHECK(BlockTiling() != ge::GRAPH_SUCCESS,
-                    OP_LOGE(context_->GetNodeName(), "fail to calculate block Tiling"), return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(UbTiling() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "fail to calculate UB Tiling"),
+                    OP_LOGE(context_->GetNodeName(), "Failed to calculate block tiling"), return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(UbTiling() != ge::GRAPH_SUCCESS, OP_LOGE(context_->GetNodeName(), "Failed to calculate UB tiling"),
                     return ge::GRAPH_FAILED);
     if (commonParams.N > 1 || this->modeKey_ == MODE_3) {
         OP_TILING_CHECK(Stage2Tiling() != ge::GRAPH_SUCCESS,
@@ -606,7 +608,7 @@ void GroupNormGradRegBaseMixTiling::PrintTilingData() const
     OP_LOGD(opName, "binaryAddQuotient:       %ld.", binaryAddQuotient_);
     OP_LOGD(opName, "binaryAddK:              %d.", binaryAddK_);
     OP_LOGD(opName, "binaryAddLastNum:        %d.", binaryAddLastNum_);
-    OP_LOGD(opName, "workSpaceSize:           %ld.", workSpaceSize_);
+    OP_LOGD(opName, "workSpaceSize:           %ld bytes.", workSpaceSize_);
     OP_LOGD(opName, "cFactor:                 %d.", cFactorAlign_);
     OP_LOGD(opName, "cBlockFactor:            %d.", cBlockFactor_);
     OP_LOGD(opName, "cTailBlockFactor:        %d.", cTailBlockFactor_);

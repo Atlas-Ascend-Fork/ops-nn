@@ -233,7 +233,10 @@ ge::graphStatus BatchNormV3InferLastChannelTiling::GetShapeAttrsInfo()
         fusedALen = xStorageShape.GetDim(DIM_1);
         fusedBLen = xStorageShape.GetDim(DIM_0);
     } else {
-        OP_LOGI(context_, "Only supported format NHWC or NDHWC.");
+        OP_LOGI(context_,
+                "Only the storage formats NHWC, NDHWC, NCHW and NCDHW are supported for infer, but got "
+                "format id %d.",
+                static_cast<int>(format));
         return ge::GRAPH_PARAM_INVALID;
     }
 
@@ -405,10 +408,11 @@ ge::graphStatus BatchNormV3InferLastChannelTiling::PostTiling()
     OP_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);
     auto rawTilingData = context_->GetRawTilingData();
     currentWorkspace[0] = workspaceSize_;
-    OP_CHECK_IF(tilingData.GetDataSize() > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        tilingData.GetDataSize(), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        tilingData.GetDataSize() > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                tilingData.GetDataSize(), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     tilingData.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(tilingData.GetDataSize());
 

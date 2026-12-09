@@ -83,7 +83,7 @@ ge::graphStatus RmsNormGradBigMTiling::DgammaDoTiling()
                     return ge::GRAPH_PARAM_INVALID);
 
     OP_TILING_CHECK(DgammaDoTilingStg1() != ge::GRAPH_SUCCESS,
-                    OP_LOGI(context_->GetNodeName(), "Big M template dgamma do tiling stage 1 failed."),
+                    OP_LOGI(context_->GetNodeName(), "Big M template dgamma is not capable at tiling stage 1."),
                     return ge::GRAPH_PARAM_INVALID);
 
     OP_LOGD(context_->GetNodeName(), "Big M template dgamma tiling success.");

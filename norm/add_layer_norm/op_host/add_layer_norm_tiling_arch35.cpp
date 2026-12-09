@@ -215,7 +215,9 @@ ge::graphStatus AddLayerNormRegbaseTiling::BiasShapeProcess(gert::Shape& shapeX,
         biasType_ = BIAS::BIAS_BRC;
     } else {
         OP_LOGE_FOR_INVALID_SHAPESIZE(context_->GetNodeName(), "bias", std::to_string(biasSize).c_str(),
-                                      "equal to shape size of x1 and x2 or shape size of gamma");
+                                      ("equal to the shape size of x1 and x2 (" + std::to_string(rows_ * cols_) +
+                                       ") or the shape size of gamma (" + std::to_string(cols_) + ")")
+                                          .c_str());
         return ge::GRAPH_FAILED;
     }
 

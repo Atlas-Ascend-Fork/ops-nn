@@ -263,7 +263,11 @@ ge::graphStatus BatchNormV3BlockSplitRTiling::DoOpTiling()
         rUbFactor = Ops::Base::FloorDiv(ubSizeCanUse, aAlignSize * (inOutNodeNum + TBUF_NODE_NUM));
         rUbFactor = std::min(rUbFactor, patternR);
         rUbFactor = Ops::Base::FloorAlign(rUbFactor, RA_BINARY_ADD_THRESHOLD);
-        OP_CHECK_IF(rUbFactor == 0, OP_LOGI(context_->GetNodeName(), "BatchNormV3BlockSplitRTiling rUbFactor == 0"),
+        OP_CHECK_IF(rUbFactor == 0,
+                    OP_LOGI(context_->GetNodeName(),
+                            "BatchNormV3BlockSplitRTiling is not capable: rUbFactor is %ld, which should be "
+                            "greater than 0.",
+                            rUbFactor),
                     return ge::GRAPH_PARAM_INVALID);
         int64_t rGroups = Ops::Base::FloorDiv(patternR, rUbFactor);
         usedCoreNum = std::min(rGroups, blockDim);
@@ -277,7 +281,11 @@ ge::graphStatus BatchNormV3BlockSplitRTiling::DoOpTiling()
             usedCoreNum = std::min(rGroups, blockDim);
             tBufUbFactor = std::max(rUbFactor, usedCoreNum);
         }
-        OP_CHECK_IF(rUbFactor <= 0, OP_LOGI(context_->GetNodeName(), "BatchNormV3BlockSplitRTiling rUbFactor == 0"),
+        OP_CHECK_IF(rUbFactor <= 0,
+                    OP_LOGI(context_->GetNodeName(),
+                            "BatchNormV3BlockSplitRTiling is not capable: rUbFactor is %ld, which should be "
+                            "greater than 0.",
+                            rUbFactor),
                     return ge::GRAPH_PARAM_INVALID);
         formerCoreBlockFactor = Ops::Base::CeilDiv(rGroups, usedCoreNum);
         tailCoreBlockFactor = formerCoreBlockFactor - 1;
@@ -328,10 +336,11 @@ ge::graphStatus BatchNormV3BlockSplitRTiling::PostTiling()
     size_t workspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     currentWorkspace[0] = workspaceSize +
                           usedCoreNum * MEAN_AND_VAR_NODE_NUM * batchNormV3TilingData.get_patternAAlign() * FP32_BYTE;
-    OP_CHECK_IF(batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        batchNormV3TilingData.GetDataSize() > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                batchNormV3TilingData.GetDataSize(), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     uint32_t batch_mode = 1U;
     batchNormV3TilingData.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(batchNormV3TilingData.GetDataSize());

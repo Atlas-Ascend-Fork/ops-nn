@@ -33,8 +33,10 @@ static inline int64_t WorkspaceCeilDiv(int64_t value, int64_t factor)
 bool SyncBatchNormGatherStatsFusedWorkspaceTiling::IsCapable()
 {
     if (commonParams.cLength < commonParams.nLength && commonParams.nLength > 255) {
-        OP_LOGI(context_, "SyncBatchNormGatherStatsFusedWorkspaceTiling: cLength=%ld exceeds limit %ld",
-                commonParams.cLength, WORKSPACE_MIN_C);
+        OP_LOGI(context_,
+                "SyncBatchNormGatherStatsFusedWorkspaceTiling is not capable: cLength=%ld is smaller than "
+                "nLength=%ld and nLength exceeds the limit 255.",
+                commonParams.cLength, commonParams.nLength);
         return false;
     }
     return true;
@@ -86,7 +88,7 @@ ge::graphStatus SyncBatchNormGatherStatsFusedWorkspaceTiling::DoOpTiling()
 ge::graphStatus SyncBatchNormGatherStatsFusedWorkspaceTiling::PostTiling()
 {
     context_->SetBlockDim(commonParams.coreNum);
-    context_->SetScheduleMode(1);  // kernel 使用 SyncAll 全核同步，需设置为 BatchMode
+    context_->SetScheduleMode(1); // kernel 使用 SyncAll 全核同步，需设置为 BatchMode
     td_.SaveToBuffer(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity());
     context_->GetRawTilingData()->SetDataSize(td_.GetDataSize());
 

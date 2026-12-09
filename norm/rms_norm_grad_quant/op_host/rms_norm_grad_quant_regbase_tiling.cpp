@@ -433,7 +433,7 @@ ge::graphStatus RmsNormGradQuantRegbaseTiling::CheckRstdGammaAndScaleXDtype()
                 return ge::GRAPH_FAILED);
     gammaDtype_ = gammaDesc->GetDataType();
     if (gammaDtype_ != ge::DataType::DT_FLOAT && gammaDtype_ != dyDtype_) {
-        std::string dtypeMsg = ToString(gammaDtype_);
+        std::string dtypeMsg = ToString(gammaDtype_) + " (dtype of dy is " + ToString(dyDtype_) + ")";
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
             context_->GetNodeName(), "gamma", dtypeMsg.c_str(),
             "The dtype of input gamma should be FLOAT or the same as the dtype of input dy");
@@ -451,7 +451,7 @@ ge::graphStatus RmsNormGradQuantRegbaseTiling::CheckRstdGammaAndScaleXDtype()
     {
         auto scaleXDtype = scaleXDesc->GetDataType();
         if (scaleXDtype != ge::DataType::DT_FLOAT && scaleXDtype != dyDtype_) {
-            std::string dtypeMsg = ToString(scaleXDtype);
+            std::string dtypeMsg = ToString(scaleXDtype) + " (dtype of dy is " + ToString(dyDtype_) + ")";
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 context_->GetNodeName(), "scaleX", dtypeMsg.c_str(),
                 "The dtype of input scaleX should be FLOAT or the same as the dtype of input dy");
@@ -608,7 +608,8 @@ ge::graphStatus RmsNormGradQuantRegbaseTiling::PostTiling()
     OP_CHECK_IF(memcpy_s(ptrData, capSize, ptrStruct, sizeof(tilingData_)) != 0,
                 ReportTilingStageError(
                     context_->GetNodeName(),
-                    "PostTiling: memcpy_s to the tiling buffer failed, dest capacity=" + std::to_string(capSize)),
+                    "PostTiling: memcpy_s to the tiling buffer failed, dest capacity=" + std::to_string(capSize) +
+                        ", source size=" + std::to_string(sizeof(tilingData_))),
                 return ge::GRAPH_FAILED);
     rawTilingData->SetDataSize(sizeof(tilingData_));
 
@@ -762,11 +763,13 @@ ge::graphStatus RmsNormGradQuantRegbaseTiling::DoOpTiling()
     // choose template and calc ub buffer size
     result = CalcTilingDataDgamma();
     OP_CHECK_IF(result != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(OP_NAME.c_str(), "Regbase template do op tiling dgamma failed."), return result);
+                OP_LOGE_WITHOUT_REPORT(OP_NAME.c_str(), "RegBase template failed to do op tiling for dgamma."),
+                return result);
 
     result = CalcTilingDataDx();
     OP_CHECK_IF(result != ge::GRAPH_SUCCESS,
-                OP_LOGE_WITHOUT_REPORT(OP_NAME.c_str(), "Regbase template do op tiling dx failed."), return result);
+                OP_LOGE_WITHOUT_REPORT(OP_NAME.c_str(), "RegBase template failed to do op tiling for dx."),
+                return result);
 
     tilingData_.dxTilingData.cols = cols_;
     tilingData_.dxTilingData.rows = rows_;

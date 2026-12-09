@@ -49,7 +49,8 @@ inline ge::graphStatus CheckInputShapes(gert::InferShapeContext* context)
                     (Ops::Base::ToString(*x1) + ", " + Ops::Base::ToString(*x2)).c_str(), "shapes must match"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(!Ops::Base::IsUnknownRank(*gamma) && gamma->GetDimNum() != 1,
-                OP_LOGE(context, "gamma must be one-dimensional."), return ge::GRAPH_FAILED);
+                OP_LOGE(context, "gamma must be one-dimensional, but got %zu dims.", gamma->GetDimNum()),
+                return ge::GRAPH_FAILED);
     if (!Ops::Base::IsUnknownRank(*x1)) {
         OP_CHECK_IF(x1->GetDimNum() == 0,
                     OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "x1",
@@ -99,9 +100,10 @@ inline ge::graphStatus CheckOutputMask(gert::InferShapeContext* context, size_t 
                     return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     }
-    OP_CHECK_IF(mask->GetSize() != expectedSize,
-                OP_LOGE(context, "output_mask must be empty or contain %zu flags.", expectedSize),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        mask->GetSize() != expectedSize,
+        OP_LOGE(context, "output_mask must be empty or contain %zu flags, but got %zu.", expectedSize, mask->GetSize()),
+        return ge::GRAPH_FAILED);
     const auto* flags = static_cast<const bool*>(mask->GetData());
     OP_CHECK_IF(!flags[0] && !flags[1], OP_LOGE(context, "At least one quantized output must be enabled."),
                 return ge::GRAPH_FAILED);

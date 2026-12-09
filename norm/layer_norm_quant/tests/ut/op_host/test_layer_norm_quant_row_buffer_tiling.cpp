@@ -1,0 +1,141 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#include <iostream>
+#include <map>
+#include <string>
+#include <gtest/gtest.h>
+#include "log/log.h"
+#include "ut_op_util.h"
+#include "test_cube_util.h"
+#include "platform/platform_infos_def.h"
+#include "kernel_run_context_facker.h"
+#include "exe_graph/runtime/storage_format.h"
+#include "exe_graph/runtime/storage_shape.h"
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
+
+using namespace ut_util;
+using namespace std;
+using namespace ge;
+
+namespace {
+struct LayerNormQuantRegbaseCompileInfo {
+    uint32_t aivCoreNum_ = 0;
+    uint32_t sysWorkspaceSize_ = 0;
+    uint64_t ubSize_ = 0;
+    uint32_t vecRegSize_ = 0;
+    uint32_t blockSize_ = 0;
+    bool isRegbase = false;
+};
+
+// Runs `action` and returns the text of every message the operator reported to ErrorManager while it ran.
+template <typename Action>
+std::string CollectReportedMessages(Action action)
+{
+    auto& manager = ErrorManager::GetInstance();
+    EXPECT_EQ(manager.Init(), 0);
+    (void)manager.GetRawErrorMessages();
+    action();
+    std::string text;
+    for (const auto& error : manager.GetRawErrorMessages()) {
+        text += error.error_message + "\n";
+    }
+    (void)manager.GetRawErrorMessages();
+    return text;
+}
+} // namespace
+
+class LayerNormQuantRowBufferTiling : public testing::Test {
+protected:
+    static void SetUpTestCase() { std::cout << "LayerNormQuantRowBufferTiling SetUp" << std::endl; }
+
+    static void TearDownTestCase() { std::cout << "LayerNormQuantRowBufferTiling TearDown" << std::endl; }
+};
+
+// RegBase 路径下最后一维超过行缓冲上限时，GetTilingSliceInfo 记录越限日志并给出当前值与上限。
+// 该函数的失败返回目前没有在调用点处理，本用例不约束 tiling 的最终状态，见 #12172。
+TEST_F(LayerNormQuantRowBufferTiling, layer_norm_quant_tiling_regbase_row_buffer_invalid)
+{
+    gert::StorageShape input_shape = {{1, 1, 400000000}, {1, 1, 400000000}};
+    gert::StorageShape gamma_shape = {{1, 400000000}, {1, 400000000}};
+    gert::StorageShape scale_shape = {{1}, {1}};
+    gert::StorageShape out_shape = {{1, 1, 400000000}, {1, 1, 400000000}};
+    gert::StorageShape reduce_shape = {{1, 1}, {1, 1}};
+
+    std::map<std::string, std::string> soc_infos;
+    std::map<std::string, std::string> aicore_spec;
+    std::map<std::string, std::string> intrinsics;
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    std::string compile_info_string = R"({
+      "hardware_info": {
+        "BT_SIZE": 0, "load3d_constraints": "1",
+        "Intrinsic_fix_pipe_l0c2out": false, "Intrinsic_data_move_l12ub": true,
+        "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+        "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288,
+        "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072, "CORE_NUM": 64
+      }
+    })";
+    std::string op_type("LayerNormQuant");
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    LayerNormQuantRegbaseCompileInfo compile_info;
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling_parse;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holder = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holder.get());
+    ASSERT_NE(param, nullptr);
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(5, 2)
+                      .IrInstanceNum({1, 1, 1, 1, 1})
+                      .InputShapes({&input_shape, &gamma_shape, &gamma_shape, &scale_shape, &scale_shape})
+                      .OutputShapes({&out_shape, &reduce_shape})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"quant_mode", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"epsilon", Ops::NN::AnyValue::CreateFrom<float>(0.000001)}})
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    tiling_context->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    tiling_context->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    tiling_context->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    const auto messages = CollectReportedMessages([&] { (void)tiling_func(tiling_context); });
+    EXPECT_NE(messages.find("RowBufferSize invalid: colsAligned 400000000 exceeds the limit"), std::string::npos)
+        << messages;
+}

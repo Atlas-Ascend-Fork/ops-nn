@@ -34,7 +34,7 @@ static ge::graphStatus InferShape4AddLayerNormGrad(gert::InferShapeContext* cont
     OP_CHECK_NULL_WITH_CONTEXT(context, data_gamma_shape);
 
     for (size_t i = 0; i < data_gamma_shape->GetDimNum(); i++) {
-        OP_LOGD(context, " %ld", data_gamma_shape->GetDim(i));
+        OP_LOGD(context, "gamma shape dim[%zu]: %ld", i, data_gamma_shape->GetDim(i));
     }
 
     gert::Shape* dx_shape = context->GetOutputShape(OUTPUT_DX_INDEX);

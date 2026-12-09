@@ -221,7 +221,10 @@ ge::graphStatus BatchNormV3InferTiling::GetShapeAttrsInfo()
         fusedALen_ = xStorageShape.GetDim(DIM_1);
         fusedB1Len_ = xStorageShape.GetDim(DIM_2) * xStorageShape.GetDim(DIM_3) * xStorageShape.GetDim(DIM_4);
     } else {
-        OP_LOGI(context_->GetNodeName(), "Only supported infer ND, NCHW or NCDHW.");
+        OP_LOGI(context_->GetNodeName(),
+                "Only the storage formats ND, NCHW and NCDHW are supported for infer, but got format id "
+                "%d.",
+                static_cast<int>(format));
         return ge::GRAPH_PARAM_INVALID;
     }
 
@@ -300,13 +303,15 @@ ge::graphStatus BatchNormV3InferTiling::DoOpTiling()
         while (aInner > 0 && getAlignedUbSize(aInner) > ubSize) {
             --aInner;
         }
-        OP_CHECK_IF(aInner <= 0,
-                    OP_LOGE(context_->GetNodeName(),
-                            "Invalid tiling params, aInner: %ld, b0Inner: %ld, b1Inner: %ld, aTileBase: %ld, "
-                            "bytesPerElement: %ld, bytesPerWeightElement: %ld, ubSize: %lu",
-                            aInner, b0Inner, b1Inner, aTileBase_, bytesPerElement_, bytesPerWeightElement_,
-                            aicoreParams_.ubSize),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            aInner <= 0,
+            OP_LOGE(
+                context_->GetNodeName(),
+                "Invalid tiling params: aInner, b0Inner and b1Inner should be greater than 0. aInner: %ld, b0Inner: "
+                "%ld, b1Inner: %ld, aTileBase: %ld, "
+                "bytesPerElement: %ld, bytesPerWeightElement: %ld, ubSize: %lu bytes",
+                aInner, b0Inner, b1Inner, aTileBase_, bytesPerElement_, bytesPerWeightElement_, aicoreParams_.ubSize),
+            return ge::GRAPH_FAILED);
         aOuter = CeilDiv(fusedALen_, aInner);
     }
 
@@ -364,10 +369,11 @@ ge::graphStatus BatchNormV3InferTiling::PostTiling()
     OP_CHECK_NULL_WITH_CONTEXT(context_, currentWorkspace);
     currentWorkspace[0] = workspaceSize_;
     auto rawTilingData = context_->GetRawTilingData();
-    OP_CHECK_IF(tilingData_.GetDataSize() > rawTilingData->GetCapacity(),
-                OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu > context tiling data size %zu",
-                        tilingData_.GetDataSize(), rawTilingData->GetCapacity()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        tilingData_.GetDataSize() > rawTilingData->GetCapacity(),
+        OP_LOGE(context_->GetNodeName(), "actual tiling data size %zu bytes > context tiling data size %zu bytes",
+                tilingData_.GetDataSize(), rawTilingData->GetCapacity()),
+        return ge::GRAPH_FAILED);
     tilingData_.SaveToBuffer(rawTilingData->GetData(), rawTilingData->GetCapacity());
     rawTilingData->SetDataSize(tilingData_.GetDataSize());
 

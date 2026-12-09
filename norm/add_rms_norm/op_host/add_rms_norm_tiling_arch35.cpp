@@ -355,17 +355,19 @@ ge::graphStatus TilingSplitD(gert::TilingContext* context, uint64_t numRow, uint
         ubLoop *= MULTI_FACTOR_2;
     }
     colBuferLength = ubFactor;
-    OP_CHECK_IF(
-        blockFactor > uint32Max || rowFactor > uint32Max || ubFactor > uint32Max || ubLoop > uint32Max ||
-            colBuferLength > uint32Max || useCoreNum > numCore,
-        Ops::NN::ErrorReport::TilingFailure(
-            context->GetNodeName(),
-            "Derived SplitD parameters do not fit the tiling representation: blockFactor=" +
-                std::to_string(blockFactor) + ", rowFactor=" + std::to_string(rowFactor) +
-                ", ubFactor=" + std::to_string(ubFactor) + ", ubLoop=" + std::to_string(ubLoop) +
-                ", columnBufferLength=" + std::to_string(colBuferLength) + ", usedCores=" + std::to_string(useCoreNum) +
-                ", platformCores=" + std::to_string(numCore) + "; check the selected SplitD route and platform limits"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(blockFactor > uint32Max || rowFactor > uint32Max || ubFactor > uint32Max || ubLoop > uint32Max ||
+                    colBuferLength > uint32Max || useCoreNum > numCore,
+                Ops::NN::ErrorReport::TilingFailure(
+                    context->GetNodeName(),
+                    "Derived SplitD parameters do not fit the tiling representation: blockFactor=" +
+                        std::to_string(blockFactor) + ", rowFactor=" + std::to_string(rowFactor) +
+                        ", ubFactor=" + std::to_string(ubFactor) + ", ubLoop=" + std::to_string(ubLoop) +
+                        ", columnBufferLength=" + std::to_string(colBuferLength) +
+                        ", usedCores=" + std::to_string(useCoreNum) + ", platformCores=" + std::to_string(numCore) +
+                        "; check the selected SplitD route and platform limits: blockFactor, rowFactor, ubFactor, "
+                        "ubLoop and columnBufferLength must not exceed 4294967295, and usedCores must not exceed "
+                        "platformCores"),
+                return ge::GRAPH_FAILED);
     uint32_t isNddma = numCol >= NDDMA_BETTER_STAGE ? 0U : 1U;
 
     AddRMSNormRegbaseTilingData tiling;

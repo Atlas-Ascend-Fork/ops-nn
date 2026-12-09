@@ -207,7 +207,7 @@ ge::graphStatus SoftmaxGradTilingBase::GetPlatformInfo()
     vlFp32_ = static_cast<uint64_t>(compileInfo->vlFp32);
     vlFp16_ = static_cast<uint64_t>(compileInfo->vlFp16);
 
-    OP_LOGD(context_->GetNodeName(), "blockSize: %ld, vlFp32: %ld, vlFp16: %ld.", blockSize_, vlFp32_, vlFp16_);
+    OP_LOGD(context_->GetNodeName(), "blockSize: %lu, vlFp32: %lu, vlFp16: %lu.", blockSize_, vlFp32_, vlFp16_);
 
     auto platformInfoPtr = context_->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
