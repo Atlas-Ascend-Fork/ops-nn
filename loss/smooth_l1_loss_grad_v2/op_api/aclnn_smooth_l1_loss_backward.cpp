@@ -124,7 +124,7 @@ static bool CheckShapeBroadcast(const aclTensor* gradOut, const aclTensor* self,
     // result shape 与指定的输出gradInput shape 必须相等
     OP_CHECK(resultShape == gradInput->GetViewShape(),
              OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "Exepected tensor for result to have same size as tensor for gradInput, but %s does not equal %s.",
+                     "Expected tensor for result to have same size as tensor for gradInput, but %s does not equal %s.",
                      op::ToString(resultShape).GetString(), op::ToString(gradInput->GetViewShape()).GetString()),
              return false);
     return true;
@@ -140,7 +140,8 @@ static inline bool CheckReduction(int64_t reduction)
 
 static inline bool CheckBeta(float beta)
 {
-    OP_CHECK(beta >= 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "beta should be greater than or equal to 0"), return false);
+    OP_CHECK(beta >= 0, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "beta should be greater than or equal to 0, but got %f", beta),
+             return false);
     return true;
 }
 

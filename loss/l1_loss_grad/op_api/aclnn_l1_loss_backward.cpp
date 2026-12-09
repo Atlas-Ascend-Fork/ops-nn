@@ -84,7 +84,8 @@ static bool CheckDtypeValid(const aclTensor* gradOutput, const aclTensor* self, 
 static bool CheckReduction(int64_t reduction)
 {
     if (reduction > REDUCTION_SUM_NUM || reduction < REDUCTION_NONE_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected reduction to be 0 or 1 or 2, but got %ld.", reduction);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected reduction to be 0(none), 1(mean) or 2(sum), but got %ld.",
+                reduction);
         return false;
     }
     return true;
@@ -129,7 +130,7 @@ static void CheckFormat(const aclTensor* x)
 {
     op::Format format = x->GetStorageFormat();
     if (format == Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGW("Format of input gets [%s], this format mat lead to precision failure",
+        OP_LOGW("Format of input gets [%s], this format may lead to precision failure",
                 op::ToString(format).GetString());
     }
 }

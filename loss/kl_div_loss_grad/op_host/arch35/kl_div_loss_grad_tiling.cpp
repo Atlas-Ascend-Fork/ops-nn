@@ -168,7 +168,8 @@ ge::graphStatus KlDivLossGradTiling::CheckInputShape()
     OP_CHECK_IF(selfShape != outShape,
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context_->GetNodeName(), "self", ToString(selfShape).c_str(),
-                    "The shape of parameter self must be the same as the shape of parameter out"),
+                    "The shape of parameter self must be the same as the shape of parameter out, but out shape is " +
+                        ToString(outShape)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

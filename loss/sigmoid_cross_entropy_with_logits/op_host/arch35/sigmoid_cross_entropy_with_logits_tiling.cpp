@@ -43,7 +43,8 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CalcInputDtype()
     this->inputDtype_ = inputDesc->GetDataType();
     OP_CHECK_IF(
         this->inputDtype_ != ge::DT_FLOAT16 && this->inputDtype_ != ge::DT_BF16 && this->inputDtype_ != ge::DT_FLOAT,
-        OP_LOGE(tilingContext_->GetNodeName(), "input predict dtype[%s] not support",
+        OP_LOGE(tilingContext_->GetNodeName(),
+                "input predict dtype[%s] is not supported, supported dtypes are float16, bfloat16 and float32",
                 ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str()),
         return ge::GRAPH_FAILED);
 
@@ -91,9 +92,15 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CheckShape()
     OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, inputShape);
     const gert::Shape& inputStorageShape = EnsureNotScalar(inputShape->GetStorageShape());
 
+    auto targetShape = tilingContext_->GetInputShape(1);
+    OP_CHECK_NULL_WITH_CONTEXT(tilingContext_, targetShape);
     OP_CHECK_IF(
         CheckSameShape(1, inputStorageShape) != ge::GRAPH_SUCCESS,
-        OP_LOGE(tilingContext_->GetNodeName(), "the shape of input target is different from that of input predict."),
+        OP_LOGE(tilingContext_->GetNodeName(),
+                "the shape of input target is different from that of input predict, target shape is %s, predict shape "
+                "is %s.",
+                Ops::Base::ToString(EnsureNotScalar(targetShape->GetStorageShape())).c_str(),
+                Ops::Base::ToString(inputStorageShape).c_str()),
         return ge::GRAPH_FAILED);
 
     auto outputShape = tilingContext_->GetOutputShape(0);
@@ -101,7 +108,10 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::CheckShape()
     const gert::Shape& outputStorageShape = EnsureNotScalar(outputShape->GetStorageShape());
     OP_CHECK_IF(
         outputStorageShape != inputStorageShape,
-        OP_LOGE(tilingContext_->GetNodeName(), "the shape of output loss is different from that of input predict."),
+        OP_LOGE(tilingContext_->GetNodeName(),
+                "the shape of output loss is different from that of input predict, loss shape is %s, predict shape is "
+                "%s.",
+                Ops::Base::ToString(outputStorageShape).c_str(), Ops::Base::ToString(inputStorageShape).c_str()),
         return ge::GRAPH_FAILED);
 
     auto inputShapeSize = inputStorageShape.GetShapeSize();
@@ -135,7 +145,8 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::DoElewiseTiling()
                   .DoTiling<SigmoidCrossEntropyWithLogitsOp::SigmoidCrossEntropyWithLogitsDagNoCast<float>::OpDag>(
                       *tiling);
     } else {
-        OP_LOGE(tilingContext_->GetNodeName(), "input dtype[%s] not support!",
+        OP_LOGE(tilingContext_->GetNodeName(),
+                "input dtype[%s] is not supported, supported dtypes are float16, bfloat16 and float32",
                 ge::TypeUtils::DataTypeToSerialString(this->inputDtype_).c_str());
         return ge::GRAPH_FAILED;
     }
@@ -160,7 +171,7 @@ ge::graphStatus SigmoidCrossEntropyWithLogitsTiling::RunTiling()
 {
     OP_LOGD(tilingContext_->GetNodeName(), "RunTiling enter.");
     if (tilingContext_ == nullptr) {
-        OP_LOGE("SigmoidCrossEntropyWithLogits", "Get nullptr while obtaining tilingContext_.");
+        OP_LOGE("SigmoidCrossEntropyWithLogits", "Got nullptr while obtaining tilingContext_.");
         return ge::GRAPH_FAILED;
     }
 
