@@ -149,7 +149,8 @@ ge::graphStatus ApplyAdamTiling::CheckDtype()
     for (int32_t outputIdx = 0; outputIdx < OUTPUT_NUM; outputIdx++) {
         auto outputDesc = tilingContext_->GetOutputDesc(outputIdx);
         OP_CHECK_IF(outputDesc == nullptr,
-                    OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing tiling outputDesc"),
+                    OP_LOGE_WITHOUT_REPORT(tilingContext_->GetNodeName(), "Missing tiling outputDesc for output %s",
+                                           kOutputNames[outputIdx]),
                     return ge::GRAPH_FAILED);
 
         auto curDtype = outputDesc->GetDataType();
@@ -183,9 +184,10 @@ ge::graphStatus ApplyAdamTiling::CheckShape()
                     return ge::GRAPH_FAILED);
         const auto& shape = inputShape->GetStorageShape();
         if (shape != varShape) {
-            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(tilingContext_->GetNodeName(), kInputNames[inputIdx],
-                                                  Ops::Base::ToString(shape).c_str(),
-                                                  "Expected the same shape as input var");
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                tilingContext_->GetNodeName(), (std::string("var and ") + kInputNames[inputIdx]).c_str(),
+                (Ops::Base::ToString(varShape) + " and " + Ops::Base::ToString(shape)).c_str(),
+                "Expected the same shape as input var");
             return ge::GRAPH_FAILED;
         }
     }

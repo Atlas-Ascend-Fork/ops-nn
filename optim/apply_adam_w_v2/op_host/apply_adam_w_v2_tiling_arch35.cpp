@@ -70,7 +70,8 @@ ge::graphStatus ApplyAdamWV2RegbaseTiling::SetTilingData()
     uint32_t numBlocks = static_cast<uint32_t>(tiling_->elewiseTiling.blockNum);
     OP_CHECK_IF(numBlocks <= 0,
                 ReportTilingExecutionFailure(tilingContext_->GetNodeName(),
-                                             "the blockNum of elewiseTiling is not positive in SetTilingData"),
+                                             "the blockNum of elewiseTiling is " + std::to_string(numBlocks) +
+                                                 ", expected to be positive in SetTilingData"),
                 return ge::GRAPH_FAILED);
     tilingContext_->SetBlockDim(numBlocks);
     return ge::GRAPH_SUCCESS;

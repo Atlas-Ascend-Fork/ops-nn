@@ -131,7 +131,7 @@ English | [简体中文](./README.md)
     <tr>
     <td>use_locking</td>
     <td>Attribute</td>
-    <td>Whether to use the lock mechanism to protect the update operation. The default is False. Only False is supported.</td>
+    <td>Whether to use the lock mechanism to protect the update operation. The default is False. This attribute is a placeholder only, is not involved in the kernel computation, and currently has no effect.</td>
     <td>Bool</td>
     <td>-</td>
     </tr>

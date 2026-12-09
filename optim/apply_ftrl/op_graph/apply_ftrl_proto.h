@@ -46,9 +46,8 @@ namespace ge {
  * @li lr_power: A scalar of the same dtype as "var", for the scaling factor.
  *
  *@par Attributes:
- *use_locking: An optional bool. Defaults to "False". Only support "False".
- *     If "True", updating of the "var" tensors will be protected by a lock;
- *     otherwise the behavior is undefined, but may exhibit less contention.
+ *use_locking: An optional bool. Defaults to "False". This attribute is a placeholder only and is
+ *     not involved in the kernel computation; it currently has no effect.
  *
  *@par Outputs:
  *var: A mutable Tensor. Must be of the same shape and dtype as input "var".
