@@ -26,6 +26,8 @@
 
   当 $\beta \cdot self > threshold$ 时梯度退化为1.0（即 $gradInput = gradOutput$）。
 
+- 在 <term>Ascend 950PR&950DT系列产品</term>上，反向计算公式对齐 PyTorch CUDA 的 `torch.ops.aten.softplus_backward`，**已知限制**是指数溢出时可能返回 `NaN`。
+
 ## 参数说明
 
 <table style="undefined;table-layout: fixed; width: 900px"><colgroup>

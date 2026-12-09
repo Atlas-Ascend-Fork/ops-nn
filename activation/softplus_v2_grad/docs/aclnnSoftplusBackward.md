@@ -34,6 +34,10 @@
   \end{cases}
   $$
 
+<!-- npu="950" id8 -->
+- 在 <term>Ascend 950PR&950DT系列产品</term>上，反向计算公式对齐 PyTorch CUDA 的 `torch.ops.aten.softplus_backward`，**已知限制**是指数溢出时可能返回 `NaN`。
+<!-- end id8 -->
+
 ## 函数原型
 
 每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用“aclnnSoftplusBackwardGetWorkspaceSize”接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用“aclnnSoftplusBackward”接口执行计算。
