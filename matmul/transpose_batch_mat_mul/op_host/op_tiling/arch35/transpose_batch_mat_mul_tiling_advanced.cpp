@@ -432,8 +432,7 @@ ge::graphStatus TransposeBatchMatMulTiling::CheckArgs()
     if (storageShapeScale != nullptr) {
         const gert::Shape shapeScale = storageShapeScale->GetOriginShape();
         if (CheckScale(shapeScale) != ge::GRAPH_SUCCESS) {
-            OP_LOGE_WITHOUT_REPORT(args_.opName, "CheckScale failed, scale shape is [%s].",
-                                   Ops::Base::ToString(shapeScale).c_str());
+            OP_LOGE_WITHOUT_REPORT(args_.opName, "scale condition not satisfied");
             return ge::GRAPH_FAILED;
         }
     }
