@@ -149,11 +149,16 @@ static bool CheckShape(const aclTensor* grad_output, const aclTensor* input, con
 {
     const auto gradOutputShape = grad_output->GetViewShape();
     if (gradOutputShape.GetDimNum() != MAX_SUPPORT_DIM || input->GetViewShape().GetDimNum() != MAX_SUPPORT_DIM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_output and input must be 3-dimensional tensors");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "grad_output and input must be 3-dimensional tensors, but their ranks are %zu and %zu",
+                gradOutputShape.GetDimNum(), input->GetViewShape().GetDimNum());
         return false;
     }
     if (gradOutputShape != input->GetViewShape() || gradOutputShape != grad_input->GetViewShape()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_output, input and grad_input must have the same shape");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "grad_output shape %s, input shape %s and grad_input shape %s must be the same",
+                op::ToString(gradOutputShape).GetString(), op::ToString(input->GetViewShape()).GetString(),
+                op::ToString(grad_input->GetViewShape()).GetString());
         return false;
     }
 

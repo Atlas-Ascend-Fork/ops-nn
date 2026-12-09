@@ -239,13 +239,13 @@ ge::graphStatus ScatterListTiling::ReShape(const gert::Shape& updatesShape, cons
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(varDim1Count) + ", " + std::to_string(dim1Count)).c_str(),
-                    "var shape1 must be equal update shape1"),
+                    "var shape1 must be equal to updates shape1"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(varDim3Count != dim3Count,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(varDim3Count) + ", " + std::to_string(dim3Count)).c_str(),
-                    "var shape3 must be equal update shape3"),
+                    "var shape3 must be equal to updates shape3"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(dim2Count > varDim2Count,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
@@ -289,7 +289,7 @@ ge::graphStatus ScatterListTiling::GetVarAndUpdateData()
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     context->GetNodeName(), "var, updates",
                     (std::to_string(varTensorNum) + ", " + std::to_string(dim0Count)).c_str(),
-                    "The tensor num of var must equal to update first dim"),
+                    "The tensor num of var must be equal to the first dim of updates"),
                 return ge::GRAPH_FAILED);
     return GetAxisAndUpdatesDtype(updatesShape, varTensorShape);
 }
@@ -305,8 +305,9 @@ ge::graphStatus ScatterListTiling::GetAxisAndUpdatesDtype(const gert::Shape& upd
     newAxis = *axis;
     newAxis = newAxis < 0 ? (updatesDims + newAxis) : newAxis;
     OP_CHECK_IF((newAxis <= 0 || newAxis >= updatesDims),
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis", std::to_string(newAxis).c_str(),
-                                                      "axis is error"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "axis", std::to_string(newAxis).c_str(),
+                    "normalized axis must be in the range [1, " + std::to_string(updatesDims - 1) + "]"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(ReShape(updatesShape, varTensorShape) != ge::GRAPH_SUCCESS,
                 OP_LOGE_WITHOUT_REPORT(context, "ReShape failed"), return ge::GRAPH_FAILED);
@@ -345,7 +346,7 @@ ge::graphStatus ScatterListTiling::GetIndiceData()
     OP_CHECK_IF(
         indiceDims != DIM_1 && indiceDims != DIM_2,
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "indice", std::to_string(indiceDims).c_str(),
-                                                 "The dimension of indice only support 1 or 2 now"),
+                                                 "The dimension of indice only supports 1 or 2 now"),
         return ge::GRAPH_FAILED);
     auto indiceDim0 = indiceShape.GetDim(DIM_0);
     OP_CHECK_IF(
@@ -396,7 +397,7 @@ ge::graphStatus ScatterListTiling::GetMaskData()
     OP_CHECK_IF(
         maskDims != DIM_1,
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "mask", std::to_string(maskDims).c_str(),
-                                                 "The dimension of mask only support 1 now"),
+                                                 "The dimension of mask only supports 1 now"),
         return ge::GRAPH_FAILED);
     auto maskDim0 = maskShape.GetDim(DIM_0);
     OP_CHECK_IF(

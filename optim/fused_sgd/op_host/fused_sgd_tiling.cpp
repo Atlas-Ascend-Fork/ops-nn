@@ -343,9 +343,9 @@ ge::graphStatus FusedSgdTiling::CalculateOutputInfo()
         coreOnesize = ((dtypeSize_ + FP32_DTYPE_SIZE) * NUM_THREE + FP32_DTYPE_SIZE * NUM_THREE) * BUFFER_NUM;
     }
     uint64_t alignSize = dtypeSize_ == FP32_DTYPE_SIZE ? ONE_BLK_NUM_FP32 : ONE_BLK_NUM;
-    OP_LOGI(context_, "bufferSize = %lu", bufferSize);
-    OP_LOGI(context_, "coreOnesize = %lu", coreOnesize);
-    OP_LOGI(context_, "alignSize = %lu", alignSize);
+    OP_LOGI(context_, "bufferSize = %lu bytes", bufferSize);
+    OP_LOGI(context_, "coreOnesize = %lu bytes per element", coreOnesize);
+    OP_LOGI(context_, "alignSize = %lu elements", alignSize);
     // 计算ub一次最多能处理的数据量
     coreCalcMax_ = bufferSize / coreOnesize / alignSize * alignSize;
     OP_LOGI(context_, "coreCalcMax_ = %lu", coreCalcMax_);
