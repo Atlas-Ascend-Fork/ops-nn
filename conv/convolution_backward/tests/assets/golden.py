@@ -62,6 +62,42 @@ def ensure_list(param, num_dims):
     return [int(param)] * num_dims
 
 
+# 未请求输出的哨兵值，仅用于 aclnn 模式。
+# aclnn 模式下 TTK 会为全部输出分配缓冲区并以 constant_array(init_value=1)
+# 初始化（ttk/utilities/data.py），设备不写时该缓冲区恒为 1.0。返回哨兵值可让
+# 「设备未写」比对通过、「设备越权写入」比对失败；若返回 None，TTK 会跳过比对，
+# 越权写将无法发现。
+# e2e 模式不适用：框架算子对未请求输出直接返回 None（无缓冲区可读），
+# 此时必须返回 None 让 TTK 标记 SUPPRESSED。
+# 依赖 TTK 的输出初始化约定，TTK 调整初始值时必须同步。
+_UNWRITTEN_SENTINEL = 1.0
+
+
+def _unrequested_sentinel(current, index, input, weight, biasSizes, transposed, groups):
+    """未请求输出的哨兵张量。
+
+    优先沿用 PyTorch 已返回张量的形状；返回 None 时按输入/权重推导：
+    gradInput 与 input 同形、gradWeight 与 weight 同形、gradBias 为 (C_out,)。
+    转置时 weight=(C_in, C_out/groups, k...)，C_out 需由 weight[1]*groups 求得。
+    """
+    if isinstance(current, torch.Tensor):
+        return torch.full_like(current, _UNWRITTEN_SENTINEL)
+    if index == 0 and input is not None:
+        shape = tuple(input.shape)
+    elif index == 1 and weight is not None:
+        shape = tuple(weight.shape)
+    elif index == 2 and weight is not None:
+        if biasSizes:
+            shape = (int(biasSizes[0]),)
+        elif transposed:
+            shape = (int(weight.shape[1]) * int(groups),)
+        else:
+            shape = (int(weight.shape[0]),)
+    else:
+        return current
+    return torch.full(shape, _UNWRITTEN_SENTINEL)
+
+
 def simulate_hf32_precision(data):
     """Simulate HF32: round fp32 mantissa to 10 bits (19 bits total), RNE (round-to-nearest-even)."""
     bits = np.ascontiguousarray(data, dtype=np.float32).view(np.uint32)
@@ -90,6 +126,7 @@ def _compute_conv_backward(
     outputMask=[True, True, False],
     biasSizes=None,
     cubeMathType=0,
+    fill_unrequested=False,
 ):
     stride = ensure_list(stride, conv_dim)
     orig_padding = (
@@ -224,6 +261,23 @@ def _compute_conv_backward(
             and isinstance(results[2], torch.Tensor)
         ):
             results[2] = results[2].to(torch.bfloat16).to(torch.float32)
+        results = tuple(results)
+
+    # 未请求的输出：aclnn 模式填哨兵值以保留越权写检测；e2e 模式保持 None
+    # （见 _UNWRITTEN_SENTINEL 与 _unrequested_sentinel 的说明）。
+    if fill_unrequested:
+        results = list(results)
+        for index in range(min(3, len(results))):
+            if not outputMask[index]:
+                results[index] = _unrequested_sentinel(
+                    results[index],
+                    index,
+                    input,
+                    weight,
+                    biasSizes,
+                    transposed,
+                    groups,
+                )
         results = tuple(results)
 
     return results
@@ -380,6 +434,7 @@ def aclnn_convolution_backward_golden(
         outputMask,
         biasSizes,
         cubeMathType=cubeMathType,
+        fill_unrequested=True,
     )
 
     tensor_dtypes = kwargs.get("tensor_dtypes", None)
