@@ -92,7 +92,7 @@ English | [简体中文](./README.md)
 1. The number of dimensions of indices can only be 1 or 2. If it is 2, the size of its second dimension must be 2.
 2. The number of dimensions of updates is the same as that of var; the size of its first dimension equals the size of the first dimension of indices and is not greater than the size of the first dimension of var; the size of its axis dimension is not greater than the size of the axis dimension of var; except for the first dimension and the axis dimension, the sizes of all other dimensions must be exactly the same as those of var.
 3. The number of dimensions of var_scale is the same as that of var. The sizes of all dimensions except the last one must be the same as those of var, and the size of the last dimension must be 1 (that is, each quantized row corresponds to one scale, and the number of elements of var_scale equals the number of elements of var divided by the size of the last dimension of var).
-4. smooth_scales is 1-dimensional and its size is the same as var[-1]. Its data type must be the same as the data type of updates.
+4. The number of elements of smooth_scales is the same as the size of var[-1]. Its data type must be the same as the data type of updates.
 5. reduce supports "update". For compatibility with historical invocations, "none" and the empty string also perform the update operation.
 6. The tail axis requires 32B alignment: the product of the dimensions of var and updates after the axis dimension (with the tail axis merged) counted in the number of INT8 elements must be a multiple of 32, and the two must be equal.
 7. The scatter data segments mapped by indices must not overlap. If they overlap, multi-core concurrency causes different results across multiple executions.
