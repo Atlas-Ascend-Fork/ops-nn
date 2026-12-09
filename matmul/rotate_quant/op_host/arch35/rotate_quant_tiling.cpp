@@ -490,18 +490,20 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
                         return ge::GRAPH_FAILED);
     }
 
-    // alpha信息直接内联到日志参数中(惰性求值, 仅CheckAlphaInput失败时执行), 避免lambda被-O2内联导致gcov不可见
-    const auto* alphaDesc = context_->GetOptionalInputDesc(ALPHA_INDEX);
-    const auto* alphaShapePtr = context_->GetOptionalInputShape(ALPHA_INDEX);
+    auto alphaDtypeOf = [this]() -> std::string {
+        const auto* desc = context_->GetOptionalInputDesc(ALPHA_INDEX);
+        return desc == nullptr ? std::string("null") : ge::TypeUtils::DataTypeToSerialString(desc->GetDataType());
+    };
+    auto alphaShapeOf = [this]() -> std::string {
+        const auto* shape = context_->GetOptionalInputShape(ALPHA_INDEX);
+        return shape == nullptr ? std::string("null") : Shape2String(shape->GetStorageShape());
+    };
     OP_TILING_CHECK(
         CheckAlphaInput() != ge::GRAPH_SUCCESS,
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
             inputParams_.opName, "alpha",
-            Ops::NN::FormatString(
-                "dtype is %s, storage shape is %s, y dtype is %s",
-                alphaDesc == nullptr ? "null" : ge::TypeUtils::DataTypeToSerialString(alphaDesc->GetDataType()).c_str(),
-                alphaShapePtr == nullptr ? "null" : Shape2String(alphaShapePtr->GetStorageShape()).c_str(),
-                ge::TypeUtils::DataTypeToSerialString(yDtype).c_str())
+            Ops::NN::FormatString("dtype is %s, storage shape is %s, y dtype is %s", alphaDtypeOf().c_str(),
+                                  alphaShapeOf().c_str(), ge::TypeUtils::DataTypeToSerialString(yDtype).c_str())
                 .c_str(),
             "the alpha input is invalid, alpha is only supported for mxfp4/mxfp8 output, its dtype must be bf16 and "
             "its shape must be (1,)"),
