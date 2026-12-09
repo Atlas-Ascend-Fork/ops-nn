@@ -212,12 +212,16 @@ void MatMulV3Tiling::ExtractAttrFlags()
     }
     // op_impl_mode_enum: 0x1: default 0x2: high_performance 0x4: high_precision 0x8: super_performance
     // 0x10: support_of_bound_index 0x20: enable_float_32_execution 0x40: enable_hi_float_32_execution
-    // on arch35, 0x20 marks the fp32 vector high precision mode (isForceGrpAccForFp32)
+    // on arch35, 0x20 marks the fp32 vector high precision mode (isForceGrpAccForFp32);
+    // geir/tf/onnx etc. build mmv3 graph directly and pass down the default 0x1, which also enables
+    // isForceGrpAccForFp32
     if (strcmp(context_->GetNodeType(), "MatMulV3") == 0) {
         if (context_->GetAttrs()->GetAttrNum() >= OP_IMPL_MODE_ATTR_NUM) {
-            args_.isHf32 = *context_->GetAttrs()->GetAttrPointer<int64_t>(OP_IMPL_MODE_ATTR_INDEX) == 0x40;
-            args_.isForceGrpAccForFp32 = *context_->GetAttrs()->GetAttrPointer<int64_t>(OP_IMPL_MODE_ATTR_INDEX) ==
-                                         0x20;
+            const int64_t opImplMode = *context_->GetAttrs()->GetAttrPointer<int64_t>(OP_IMPL_MODE_ATTR_INDEX);
+            args_.isHf32 = opImplMode == 0x40;
+            args_.isForceGrpAccForFp32 = (opImplMode == 0x20) || (opImplMode == 0x1);
+            OP_LOGD(args_.opName, "opImplMode is: %ld, isForceGrpAccForFp32 flag is:%d", opImplMode,
+                    args_.isForceGrpAccForFp32);
         }
     } else {
         if (context_->GetAttrs()->GetAttrNum() >= HF32_ATTR_NUM) {
