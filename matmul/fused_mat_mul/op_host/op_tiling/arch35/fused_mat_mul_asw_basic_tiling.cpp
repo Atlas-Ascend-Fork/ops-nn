@@ -16,7 +16,6 @@
 #include "fused_mat_mul_tiling_strategy.h"
 #include "fused_mat_mul_common.h"
 #include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_tiling_registry.h"
-#include "matmul/mat_mul_v3/op_host/op_tiling/arch35/matmul_v3_tiling_helper.h"
 #include "matmul/common/op_host/math_util_nn.h"
 #include "matmul/common/op_host/log_format_util.h"
 #include "op_common/op_host/util/op_const_def.h"
@@ -133,10 +132,10 @@ bool FusedMatMulAswBasicApiTiling::IsCapable()
         OP_LOGD(args_.opName, "ND is the only supported format for basic api");
         return false;
     }
-    if (IsAddMulOpType(opType) || IsGeluOpType(opType) || opType == "sigmoid") {
-        const uint64_t ratio = IsAddMulOpType(opType) ? NUM_TWO : MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
-        if (compileInfo_.aivNum != compileInfo_.aicNum * ratio) {
-            OP_LOGD(args_.opName, "FusedMatMul vector epilogue requires aivNum == aicNum * %lu", ratio);
+    if (opType == "add" || opType == "mul" || IsGeluOpType(opType) || opType == "sigmoid") {
+        // AIV epilogue ops require one AIC paired with two AIVs.
+        if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
+            OP_LOGD(args_.opName, "FusedMatMul aswt model only supports aivNum == aicNum *2");
             return false;
         }
     }
