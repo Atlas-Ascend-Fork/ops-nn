@@ -19,8 +19,6 @@
 #include "runtime/infer_shape_context.h"
 #include "register/op_impl_registry.h"
 #include <algorithm>
-#include <initializer_list>
-#include <utility>
 using namespace gert;
 namespace {
 const int kMatMulX1Idx = 0;
@@ -54,20 +52,6 @@ bool IsInSupportedOpTypes(const char* fusedOpType, const std::vector<const char*
     return false;
 }
 
-std::string GetNullNames(const std::initializer_list<std::pair<const void*, const char*>>& items)
-{
-    std::string names;
-    for (const auto& item : items) {
-        if (item.first == nullptr) {
-            if (!names.empty()) {
-                names += ",";
-            }
-            names += item.second;
-        }
-    }
-    return names;
-}
-
 ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
 {
     OP_CHECK_IF(context == nullptr, CUBE_INNER_ERR_REPORT("FusedMatmul", "context is null"), return ge::GRAPH_FAILED);
@@ -80,28 +64,18 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     auto shape_out = context->GetOutputShape(kOutputIdx);
     auto attrs = context->GetAttrs();
 
-    const std::string nullShapeAttrNames = GetNullNames({{shape_x1, "shape_x1"},
-                                                         {shape_x2, "shape_x2"},
-                                                         {shape_out, "shape_out"},
-                                                         {attrs, "attrs"},
-                                                         {tensor_x1, "tensor_x1"}});
-    OP_CHECK_IF(!nullShapeAttrNames.empty(),
-                CUBE_INNER_ERR_REPORT(op_name, "shape or attrs are null, null item: %s", nullShapeAttrNames.c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        shape_x1 == nullptr || shape_x2 == nullptr || shape_out == nullptr || attrs == nullptr || tensor_x1 == nullptr,
+        CUBE_INNER_ERR_REPORT(op_name, "shape or attrs are null"), return ge::GRAPH_FAILED);
     const bool* trans_a = attrs->GetAttrPointer<bool>(kMatMulX1Idx);
     const bool* trans_b = attrs->GetAttrPointer<bool>(kMatMulX2Idx);
     const bool* enable_hf32 = attrs->GetAttrPointer<bool>(kMatMulX3Idx);
     const char* fused_op_type = attrs->GetAttrPointer<char>(kFusedMatMulX3Idx);
     const int64_t* inner_precise = attrs->GetAttrPointer<int64_t>(kInnerPreciseIdx);
 
-    const std::string nullAttrNames = GetNullNames({{trans_a, "trans_a"},
-                                                    {trans_b, "trans_b"},
-                                                    {enable_hf32, "enable_hf32"},
-                                                    {fused_op_type, "fused_op_type"},
-                                                    {inner_precise, "inner_precise"}});
-    OP_CHECK_IF(!nullAttrNames.empty(),
-                CUBE_INNER_ERR_REPORT(op_name, "attribute is null, null item: %s", nullAttrNames.c_str()),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(trans_a == nullptr || trans_b == nullptr || enable_hf32 == nullptr || fused_op_type == nullptr ||
+                    inner_precise == nullptr,
+                CUBE_INNER_ERR_REPORT(op_name, "attribute is null"), return ge::GRAPH_FAILED);
     OP_CHECK_IF(*inner_precise != INNER_PRECISE_HIGH_PRECISION && *inner_precise != INNER_PRECISE_HIGH_PERFORMANCE,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(op_name, "inner_precise", std::to_string(*inner_precise).c_str(),
                                                       "inner_precise only supports 0 or 1"),

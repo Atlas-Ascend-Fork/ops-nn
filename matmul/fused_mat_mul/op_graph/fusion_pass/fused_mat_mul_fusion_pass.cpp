@@ -1018,18 +1018,6 @@ void SelectPostCubePassByWhiteList(std::vector<PostCubePassInfo>& matchLists)
     }
 }
 
-std::string JoinOpList(const std::vector<AscendString>& fusionOpList)
-{
-    std::string joined;
-    for (const auto& op : fusionOpList) {
-        if (!joined.empty()) {
-            joined += ",";
-        }
-        joined += op.GetString() != nullptr ? op.GetString() : "";
-    }
-    return joined;
-}
-
 // Map the recognized chain to the fused_op_type of FusedMatMul (aligned with canndev
 // GetFusedOpTypeFromFixpipePass, plus the swapped [AscendQuant, Relu] order).
 std::string GetFusedOpTypeFromChain(const std::vector<AscendString>& fusionOpList)
@@ -1209,12 +1197,7 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     if (trailingQuantNode != nullptr && fusedOpType == kFusedOpTypeRelu) {
         fusedOpType = kFusedOpTypeReluQuant;
     }
-    FUSION_PASS_CHECK(fusedOpType.empty(),
-                      OPS_LOG_E(kPassName,
-                                "Fusion op list [%s] of node %s is not supported by FusedMatMul, the fusedOpType "
-                                "resolved from it is empty, supported lists are [Relu], [AscendQuant], "
-                                "[Relu, AscendQuant] and [AscendQuant, Relu].",
-                                JoinOpList(fusionOpList).c_str(), NodeName(matmulNode).c_str()),
+    FUSION_PASS_CHECK(fusedOpType.empty(), OPS_LOG_E(kPassName, "Fusion op list is not supported by FusedMatMul."),
                       return FAILED);
 
     const bool hasBias = matmulNode.GetInDataNodesAndPortIndexs(kBiasInputIdx).first != nullptr;
@@ -1228,13 +1211,9 @@ Status ReplacePostCubeWithFusedMatMul(GraphPtr& graph, GNode& matmulNode, const 
     TensorDesc x2Desc;
     TensorDesc biasDesc;
     TensorDesc x3Desc;
-    const graphStatus x1DescRet = matmulNode.GetInputDesc(kX1InputIdx, x1Desc);
-    const graphStatus x2DescRet = matmulNode.GetInputDesc(kX2InputIdx, x2Desc);
-    FUSION_PASS_CHECK(
-        x1DescRet != SUCCESS || x2DescRet != SUCCESS,
-        OPS_LOG_E(kPassName, "Failed to get matmul input desc of node %s, x1 index %ld ret=%u, x2 index %ld ret=%u.",
-                  NodeName(matmulNode).c_str(), kX1InputIdx, x1DescRet, kX2InputIdx, x2DescRet),
-        return FAILED);
+    FUSION_PASS_CHECK(matmulNode.GetInputDesc(kX1InputIdx, x1Desc) != SUCCESS ||
+                          matmulNode.GetInputDesc(kX2InputIdx, x2Desc) != SUCCESS,
+                      OPS_LOG_E(kPassName, "Failed to get matmul input desc."), return FAILED);
     if (hasBias) {
         FUSION_PASS_CHECK(matmulNode.GetInputDesc(kBiasInputIdx, biasDesc) != SUCCESS,
                           OPS_LOG_E(kPassName, "Failed to get bias input desc."), return FAILED);

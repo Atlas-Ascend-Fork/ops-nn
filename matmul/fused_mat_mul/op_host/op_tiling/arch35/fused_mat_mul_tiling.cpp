@@ -104,8 +104,7 @@ ge::graphStatus FusedMatMulTilingFunc(gert::TilingContext* context)
         OP_TILING_CHECK(GetSocVersion(context, npuArch) == ge::GRAPH_FAILED,
                         CUBE_INNER_ERR_REPORT("FusedMatMul", "fail to get npu arch"), return ge::GRAPH_FAILED);
         if (npuArch != NpuArch::DAV_2201) {
-            OP_LOGE("FusedMatMul", "does not support npu arch: %d, only DAV_2201 is supported.",
-                    static_cast<int32_t>(npuArch));
+            OP_LOGE("FusedMatMul", "does not support npu arch");
             return ge::GRAPH_FAILED;
         }
         auto attrs = context->GetAttrs();

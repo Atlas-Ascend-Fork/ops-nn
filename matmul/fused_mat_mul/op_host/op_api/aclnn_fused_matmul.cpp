@@ -727,8 +727,7 @@ static const aclTensor* BuildFusedMatMulGraph(const aclTensor* x1, const aclTens
     // 空tensor 处理，对于非16Cast32放开空tensor
     bool allowEmptyTensor = IsInSupportedOpTypes(fusedOpType, kSupportedEmptyTensorOpTypes);
     if (!allowEmptyTensor && (x1->IsEmpty() || x2->IsEmpty())) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "FusedMatmul does not support empty tensor for fusedOpType: %s.",
-                fusedOpType == nullptr ? "null" : fusedOpType);
+        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "FusedMatmul does not support empty tensor for this fusedOpType");
         return nullptr;
     }
     // 解析当前规格matmulop支持的dtype、format能力
