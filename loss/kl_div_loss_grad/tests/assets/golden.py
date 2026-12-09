@@ -79,14 +79,15 @@ def kl_div_loss_grad_golden(
         target = np.exp(target)
     res = grad * target
     res = -1 * res
-    Element_total = input_.size
+    Element_total = int(np.prod(shape_list[-1], dtype=np.int64))
+    # batchmean uses the original self batch dimension, before broadcasting.
 
     if reduction == "batchmean":
         batch_size = input_.shape[0] if input_.ndim else 1
         res = res / batch_size
     elif reduction == "mean":
         res = res / Element_total
-    return res.astype(dtype, copy=False)
+    return np.asarray(res, dtype=dtype)
 
 
 class KlDivLossGradTestSpec:

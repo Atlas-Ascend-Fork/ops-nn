@@ -157,9 +157,10 @@ TEST_F(KlDivTargetLossGradDagTiling, kl_div_target_loss_grad_david_tiling1)
     std::initializer_list<int64_t> outputShape = {2048, 1, 48};
     std::string reduction = "mean";
     bool logTarget = false;
+    // mean divides by numel(broadcast(grad, self, target)) = 2048*1*48 = 98304 -> 925543083
     std::string expectStr = "8589934592 687194767360 128 13 1 1 13 7680 13 2048 48 0 0 0 0 0 0 48 1 0 0 0 0 0 0 0 0 "
                             "160 128 0 0 1 48 0 0 0 0 0 0 2048 48 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 "
-                            "0 0 0 0 0 1 0 0 0 0 0 0 48 1 0 0 0 0 0 0 973078528 0 ";
+                            "0 0 0 0 0 1 0 0 0 0 0 0 48 1 0 0 0 0 0 0 925543083 0 ";
     DoKlDivTargetLossGradDagTilingCase(inputShape1, inputShape2, inputShape3, outputShape, ge::DT_FLOAT /*inputdtype*/,
                                        reduction, logTarget, expectStr);
 }
@@ -235,7 +236,8 @@ TEST_F(KlDivTargetLossGradDagTiling, kl_div_target_loss_grad_david_tiling6)
     std::initializer_list<int64_t> outputShape = {1024, 1, 36};
     std::string reduction = "mean";
     bool logTarget = true;
-    std::string expectStr = "6 4947802326144 32 1 1 1065353216 0 ";
+    // mean divides by numel(broadcast(grad, self, target)) = 1024*1*36 = 36864 -> 937659961
+    std::string expectStr = "6 4947802326144 32 1 1 937659961 0 ";
     DoKlDivTargetLossGradDagTilingCase(inputShape1, inputShape2, inputShape3, outputShape, ge::DT_FLOAT /*inputdtype*/,
                                        reduction, logTarget, expectStr);
 }

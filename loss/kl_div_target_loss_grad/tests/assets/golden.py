@@ -23,18 +23,23 @@ def _broadcast_to_maxshape(shapes: list):
         else:
             max_value = no_one_shape[0]
         return max_value
+
     max_dim_length = max(len(list(shape)) for shape in shapes)
     input_shapes = []
     for shape in shapes:
-        input_shapes.append([1 for _ in range(max_dim_length - len(shape))] + list(shape))
+        input_shapes.append(
+            [1 for _ in range(max_dim_length - len(shape))] + list(shape)
+        )
     input_shapes = list(map(list, zip(*input_shapes)))
     max_shape = [_max(shape) for shape in input_shapes]
     input_shapes = list(map(list, zip(*input_shapes)))
     return (*input_shapes, max_shape)
 
 
-def kl_div_target_loss_grad_golden(grad, input_, target, *, reduction='mean', log_target=False, **kwargs):
-    '''
+def kl_div_target_loss_grad_golden(
+    grad, input_, target, *, reduction="mean", log_target=False, **kwargs
+):
+    """
     Golden function for kl_div_target_loss_grad.
     All the parameters (names and order) follow @kl_div_target_loss_grad_def.cpp without outputs.
     All the input Tensors are numpy.ndarray.
@@ -45,7 +50,7 @@ def kl_div_target_loss_grad_golden(grad, input_, target, *, reduction='mean', lo
 
     Returns:
         Output tensor
-    '''
+    """
     grad_shape = grad.shape
     input_shape = input_.shape
     target_shape = target.shape
@@ -62,9 +67,10 @@ def kl_div_target_loss_grad_golden(grad, input_, target, *, reduction='mean', lo
         target = target.astype("float32")
 
     # 先处理reduction
-    Element_total = target.size
-    batch_size = target.shape[0]
-    
+    Element_total = int(np.prod(shape_list[-1], dtype=np.int64))
+    # batchmean uses the original self batch dimension, before broadcasting.
+    batch_size = input_shape[0] if input_shape else 1
+
     if reduction == "mean":
         grad = grad / Element_total
     elif reduction == "batchmean":
@@ -85,4 +91,4 @@ def kl_div_target_loss_grad_golden(grad, input_, target, *, reduction='mean', lo
         mul_exp = grad * exp_out
         res = mul_exp * term_sub_self
 
-    return res.astype(dtype, copy=False)
+    return np.asarray(res, dtype=dtype)

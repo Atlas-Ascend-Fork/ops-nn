@@ -19,11 +19,15 @@
 #include "../../op_kernel/arch35/kl_div_target_loss_grad_tiling_key.h"
 #include "kl_div_target_loss_grad_tiling_arch35.h"
 #include "kl_div_target_loss_grad_tiling.h"
+#include <algorithm>
+#include <limits>
 #include <map>
+#include <vector>
 
 #include "log/log.h"
 #include "base/err_msg.h"
 #include "util/shape_util.h"
+#include "infershape_broadcast_util.h"
 #include "register/op_impl_registry.h"
 #include "register/tilingdata_base.h"
 #include "op_host/tiling_templates_registry.h"
@@ -48,6 +52,17 @@ static const size_t LOG_TARGET_TRUE = 1;
 static const size_t REDUCTION_INDEX = 0;
 static const size_t LOGTARGET_INDEX = 1;
 static const std::map<std::string, uint32_t> STR_2_INT = {{"none", 0}, {"sum", 1}, {"mean", 2}, {"batchmean", 3}};
+
+// Returns false on negative operands or int64 overflow (mirrors
+// cosine_embedding_loss_common.h CheckedMultiply).
+static bool CheckedMultiply(int64_t lhs, int64_t rhs, int64_t& product)
+{
+    if (lhs < 0 || rhs < 0 || (lhs != 0 && rhs > std::numeric_limits<int64_t>::max() / lhs)) {
+        return false;
+    }
+    product = lhs * rhs;
+    return true;
+}
 
 ge::graphStatus KlDivTargetLossGradTiling::CalcInputDtype()
 {
@@ -167,14 +182,38 @@ float KlDivTargetLossGradTiling::CalcReductionCof(const gert::Shape& inputLabelS
         return negReductionCof);
 
     if (strcmp(this->reducationStr, "mean") == 0) {
-        const size_t dimLen = inputLabelShape.GetDimNum();
+        // 'mean' divides by the number of elements of the broadcasted result,
+        // i.e. broadcast(grad, input, target), not just the self shape.
+        auto gradShape = context_->GetInputShape(INPUT_GRAD_INDEX);
+        auto selfShape = context_->GetInputShape(INPUT_INPUT_INDEX);
+        auto targetShape = context_->GetInputShape(INPUT_TARGET_INDEX);
+        OP_CHECK_IF(gradShape == nullptr || selfShape == nullptr || targetShape == nullptr,
+                    OP_LOGE(context_->GetNodeName(), "input shape of grad, input or target is nullptr"),
+                    return negReductionCof);
+
+        const gert::Shape gradShapeNotScalar = EnsureNotScalar(gradShape->GetStorageShape());
+        const gert::Shape selfShapeNotScalar = EnsureNotScalar(selfShape->GetStorageShape());
+        const gert::Shape targetShapeNotScalar = EnsureNotScalar(targetShape->GetStorageShape());
+        std::vector<const gert::Shape*> inShapes = {&gradShapeNotScalar, &selfShapeNotScalar, &targetShapeNotScalar};
+        gert::Shape broadcastShape;
+        OP_CHECK_IF(!Ops::Base::BroadcastShape(inShapes, &broadcastShape),
+                    OP_LOGE(context_->GetNodeName(), "shapes of grad, input and target are not broadcast-compatible"),
+                    return negReductionCof);
+        const size_t dimLen = broadcastShape.GetDimNum();
         for (uint32_t i = 0; i < dimLen; i++) {
-            if (inputLabelShape.GetDim(i) != 0) {
-                dimVal = dimVal * inputLabelShape.GetDim(i);
-            } else {
+            const int64_t dim = broadcastShape.GetDim(i);
+            if (dim == 0) {
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    context_->GetNodeName(), "input", Ops::Base::ToString(inputLabelShape).c_str(),
-                    ("The shape of input must not contain 0, but dim " + std::to_string(i) + " is 0").c_str());
+                    context_->GetNodeName(), "input", Ops::Base::ToString(broadcastShape).c_str(),
+                    ("The broadcasted shape of grad, input and target must not contain 0, but dim " +
+                     std::to_string(i) + " is 0")
+                        .c_str());
+                return negReductionCof;
+            }
+            if (!CheckedMultiply(dimVal, dim, dimVal)) {
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                    context_->GetNodeName(), "input", Ops::Base::ToString(broadcastShape).c_str(),
+                    "The element count of the broadcasted shape of grad, input and target overflows int64");
                 return negReductionCof;
             }
         }
