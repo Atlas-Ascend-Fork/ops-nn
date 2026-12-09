@@ -263,10 +263,20 @@ static bool CheckTupleNullptr(std::tuple<aclTensor*, aclTensor*> tensorTuple)
     return (std::get<0>(tensorTuple) != nullptr) && (std::get<1>(tensorTuple) != nullptr);
 }
 
+// 下层 l0op 接口返回空指针前已在根因层完成正式首报，本层只补上下文日志并透传，不重复上报
+static void LogCalleeReturnedNullptr(const char* callee)
+{
+    OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                           "%s returned nullptr; propagate the first error reported by the callee.", callee);
+}
+
 static const aclTensor* logProbsReshapeAndContiguous(const aclTensor* logProbs, aclOpExecutor* executor)
 {
     auto logProbsContiguous = l0op::Contiguous(logProbs, executor);
-    CHECK_RET(logProbsContiguous != nullptr, nullptr);
+    if (logProbsContiguous == nullptr) {
+        LogCalleeReturnedNullptr("l0op::Contiguous");
+        return nullptr;
+    }
     if (logProbs->GetViewShape().GetDimNum() == DIM_NUM_THREE) {
         return logProbsContiguous;
     }
@@ -314,13 +324,19 @@ aclnnStatus aclnnCtcLossGetWorkspaceSize(const aclTensor* logProbs, const aclTen
 
     // 固定写法，将输入logProbs转换成连续的tensor
     auto logProbsContiguous = logProbsReshapeAndContiguous(logProbs, uniqueExecutor.get());
-    CHECK_RET(logProbsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (logProbsContiguous == nullptr) {
+        LogCalleeReturnedNullptr("logProbsReshapeAndContiguous");
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
 
     // 固定写法，将输入targets转换成连续的tensor
     auto targetsContiguous = targets;
     if (!targets->IsEmpty()) {
         targetsContiguous = l0op::Contiguous(targets, uniqueExecutor.get());
-        CHECK_RET(targetsContiguous != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        if (targetsContiguous == nullptr) {
+            LogCalleeReturnedNullptr("l0op::Contiguous");
+            return ACLNN_ERR_INNER_NULLPTR;
+        }
     }
 
     // 如果targetsContiguous为Bool,float,float16类型，则转成int64
@@ -328,7 +344,10 @@ aclnnStatus aclnnCtcLossGetWorkspaceSize(const aclTensor* logProbs, const aclTen
     if (targetsContiguous->GetDataType() != op::DataType::DT_INT32 &&
         targetsContiguous->GetDataType() != op::DataType::DT_INT64) {
         targetsContiguousCasted = l0op::Cast(targetsContiguous, op::DataType::DT_INT64, uniqueExecutor.get());
-        CHECK_RET(targetsContiguousCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        if (targetsContiguousCasted == nullptr) {
+            LogCalleeReturnedNullptr("l0op::Cast");
+            return ACLNN_ERR_INNER_NULLPTR;
+        }
     }
 
     // 将inputLengths和targetLengths转化成Tensor
@@ -341,17 +360,26 @@ aclnnStatus aclnnCtcLossGetWorkspaceSize(const aclTensor* logProbs, const aclTen
     auto ctcLossV2OpOut = l0op::CtcLossV2(logProbsContiguous, targetsContiguousCasted, inputLengthsTensor,
                                           targetLengthsTensor, blank, zeroInfinity, maxTargetLengths,
                                           uniqueExecutor.get());
-    CHECK_RET(CheckTupleNullptr(ctcLossV2OpOut), ACLNN_ERR_INNER_NULLPTR);
+    if (!CheckTupleNullptr(ctcLossV2OpOut)) {
+        LogCalleeReturnedNullptr("l0op::CtcLossV2");
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
     auto negLogLikelihood = std::get<0>(ctcLossV2OpOut);
     auto logAlpha = std::get<1>(ctcLossV2OpOut);
 
     //  固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
     auto viewCopyResult1 = l0op::ViewCopy(negLogLikelihood, negLogLikelihoodOut, uniqueExecutor.get());
-    CHECK_RET(viewCopyResult1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (viewCopyResult1 == nullptr) {
+        LogCalleeReturnedNullptr("l0op::ViewCopy(neg_log_likelihood)");
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
 
     //  固定写法，将计算结果拷贝到输出out上，out可能是非连续的tensor
     auto viewCopyResult2 = l0op::ViewCopy(logAlpha, logAlphaOut, uniqueExecutor.get());
-    CHECK_RET(viewCopyResult2 != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    if (viewCopyResult2 == nullptr) {
+        LogCalleeReturnedNullptr("l0op::ViewCopy(log_alpha)");
+        return ACLNN_ERR_INNER_NULLPTR;
+    }
 
     //  固定写法，获取计算过程中需要使用的workspace大小
     *workspaceSize = uniqueExecutor->GetWorkspaceSize();

@@ -14,6 +14,7 @@
  */
 #include <cmath>
 #include <climits>
+#include "error_util.h"
 #include "log/log.h"
 #include "util/math_util.h"
 #include "loss/ctc_loss_v2/op_kernel/arch35/ctc_loss_v2_tiling_key.h"
@@ -25,7 +26,7 @@ using namespace ge;
 using namespace AscendC;
 
 namespace optiling {
-const std::string OP_NAME = "CTCLossV2";
+constexpr char OP_NAME[] = "CTCLossV2";
 static const size_t LOG_PROBS_IDX = 0;
 static const size_t TARGETS_IDX = 1;
 static const size_t INPUT_LENGTHS_IDX = 2;
@@ -114,10 +115,11 @@ inline static bool IsLargeSize(int64_t logProbsDimSize0, int64_t logProbsDimSize
 ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Tiling4CTCLossV2ForAscendC running begin");
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     CTCLossV2TilingData4AscendC tilingData;
     // set lpInputStride, lpBatchStride, lpCharStride
     auto logProbs = context->GetInputShape(LOG_PROBS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, logProbs);
+    OP_CHECK_IF(logProbs == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "log_probs"), return ge::GRAPH_FAILED);
     auto logProbsDesc = context->GetInputDesc(LOG_PROBS_IDX);
     DataType logProbsDtype = logProbsDesc->GetDataType();
     OP_CHECK_IF(find(SUPPORTED_DTYPE.begin(), SUPPORTED_DTYPE.end(), logProbsDtype) == SUPPORTED_DTYPE.end(),
@@ -149,20 +151,28 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     // set maxInputLength
     int64_t maxInputLength = logProbsDimSize0;
     auto inputLengths = context->GetInputTensor(INPUT_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputLengths);
+    OP_CHECK_IF(inputLengths == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "input_lengths"),
+                return ge::GRAPH_FAILED);
     auto inputLengthsDesc = context->GetInputDesc(INPUT_LENGTHS_IDX);
     DataType inputLengthsDtype = inputLengthsDesc->GetDataType();
-    if (inputLengthsDtype == DT_INT32 && !IsInputeLengthValid<int32_t>(inputLengths, batchSize, maxInputLength)) {
-        return ge::GRAPH_FAILED;
-    } else if (inputLengthsDtype == DT_INT64 &&
-               !IsInputeLengthValid<int64_t>(inputLengths, batchSize, maxInputLength)) {
+    bool isInputLengthsValid = true;
+    if (inputLengthsDtype == DT_INT32) {
+        isInputLengthsValid = IsInputeLengthValid<int32_t>(inputLengths, batchSize, maxInputLength);
+    } else if (inputLengthsDtype == DT_INT64) {
+        isInputLengthsValid = IsInputeLengthValid<int64_t>(inputLengths, batchSize, maxInputLength);
+    }
+    if (!isInputLengthsValid) {
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(
+            nodeName, "input_lengths",
+            ("each value of input_lengths must be less than or equal to " + std::to_string(maxInputLength)).c_str());
         return ge::GRAPH_FAILED;
     }
     tilingData.set_maxInputLength(maxInputLength);
     // set maxTargetLength
     int64_t maxTargetLength = 0;
     auto targetLengths = context->GetInputTensor(TARGET_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetLengths);
+    OP_CHECK_IF(targetLengths == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "target_lengths"),
+                return ge::GRAPH_FAILED);
     auto targetLengthsDesc = context->GetInputDesc(TARGET_LENGTHS_IDX);
     DataType targetLengthsDtype = targetLengthsDesc->GetDataType();
     if (targetLengthsDtype == DT_INT32) {
@@ -176,7 +186,7 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     int64_t targetsDim = 0;
     int64_t tgBatchStride = 0;
     auto targets = context->GetInputShape(TARGETS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targets);
+    OP_CHECK_IF(targets == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "targets"), return ge::GRAPH_FAILED);
     auto targetsShape = targets->GetStorageShape();
     targetsDim = targetsShape.GetDimNum();
     tilingData.set_targetsDim(targetsDim);
@@ -198,16 +208,19 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     // set blank
     auto attrs = context->GetAttrs();
     const int64_t* blankPtr = attrs->GetAttrPointer<int64_t>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, blankPtr);
+    OP_CHECK_IF(blankPtr == nullptr, OP_LOGE_WITH_INVALID_ATTR(nodeName, "blank", "empty", "not empty"),
+                return ge::GRAPH_FAILED);
     int64_t blank = *blankPtr;
     tilingData.set_blank(blank);
 
     // set Local Memory Size and Total Core Num
     uint64_t ubSize = 0;
     auto compileInfo = static_cast<const CTCLossV2ForCompileInfo*>(context->GetCompileInfo());
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo,
+                               "compile info is missing, the compile info of the operator cannot be parsed");
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo,
+                               "platform info is missing, the soc platform info cannot be obtained");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     int32_t totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
@@ -242,7 +255,7 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     }
     int32_t threadsMaxBatch = MAX_THREAD / threadsTarget;
     OP_CHECK_IF(totalCoreNum == 0,
-                OP_LOGE("Tiling4CTCLossV2ForAscendC", "totalCoreNum is zero, expected a positive value."),
+                ReportTilingExecutionFailure(nodeName, "total core num is zero, expected a positive value"),
                 return ge::GRAPH_FAILED);
     int32_t threadsPerBlockBatch = (logProbsDimSize1 + totalCoreNum - 1) / totalCoreNum;
     blockDimX = threadsTarget;
@@ -268,7 +281,7 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
     currentWorkspace[0] = SYSTEM_WORKSPACE_SIZE + EXTRA_WORKSPACE_SIZE;
     tilingData.set_workspaceSize(currentWorkspace[0]);
     OP_CHECK_IF(CTCLossV2SetTilingData(context, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "CTCLossV2SetTilingData set tiling data fail."),
+                ReportTilingExecutionFailure(nodeName, "CTCLossV2SetTilingData set tiling data fail"),
                 return ge::GRAPH_FAILED);
     PrintTilingData(tilingData);
     return ge::GRAPH_SUCCESS;
@@ -276,21 +289,25 @@ ge::graphStatus Tiling4CTCLossV2ForAscendC(gert::TilingContext* context)
 
 ge::graphStatus SetTotalCoreNum(gert::TilingParseContext* context)
 {
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     auto compileInfo4AscendC = context->GetCompiledInfo<CTCLossV2ForCompileInfo>();
-    OP_CHECK_NULL_WITH_CONTEXT(context, compileInfo4AscendC);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo4AscendC,
+                               "compile info is missing, the compile info of the operator cannot be parsed");
     auto platformInfo = context->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo,
+                               "platform info is missing, the soc platform info cannot be obtained");
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo4AscendC->totalCoreNum = ascendcPlatform.GetCoreNumAiv();
     OP_CHECK_IF((compileInfo4AscendC->totalCoreNum <= 0),
-                OP_LOGE(context->GetNodeName(), "TilingPrepare4CTCLossV2 fail to get core num."),
+                ReportTilingExecutionFailure(
+                    nodeName, "fail to get core num, core num: " + std::to_string(compileInfo4AscendC->totalCoreNum)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
 static ge::graphStatus Tiling4CTCLossV2(gert::TilingContext* context)
 {
-    OP_LOGD(OP_NAME.c_str(), "Tiling4CTCLossV2 rt2.0 is running.");
+    OP_LOGD(OP_NAME, "Tiling4CTCLossV2 rt2.0 is running.");
 
     return Tiling4CTCLossV2ForAscendC(context);
 }

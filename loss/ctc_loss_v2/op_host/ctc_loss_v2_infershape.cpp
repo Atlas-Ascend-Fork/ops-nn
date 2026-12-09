@@ -19,6 +19,7 @@
 #include "op_api/op_util.h"
 
 namespace {
+constexpr char OP_NAME[] = "CTCLossV2";
 constexpr int64_t LOG_ALPHA_LEN = 3;
 constexpr int64_t STEP_INFO_IDX = 1;
 constexpr int64_t LABEL_INFO_IDX = 2;
@@ -36,55 +37,58 @@ constexpr int64_t EXPECTED_TARGETS_DIM_NUM_2D = 2;
 using namespace ge;
 namespace ops {
 template <typename T>
-static ge::graphStatus GetMaxValueAndSumFromTensor(const T* value, const int64_t batchSize, int64_t& maxLength,
-                                                   int64_t& targetLengthsSum)
+static void GetMaxValueAndSumFromTensor(const T* value, const int64_t batchSize, int64_t& maxLength,
+                                        int64_t& targetLengthsSum)
 {
     for (int64_t i = 0; i < batchSize; i++) {
         T currentValue = value[i];
         maxLength = maxLength > currentValue ? maxLength : currentValue;
         targetLengthsSum = targetLengthsSum + currentValue;
     }
-    return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetMaxTargetLengths(const gert::Tensor* targetLengthsTensor, const int64_t batchSize,
-                                           int64_t& maxLength, int64_t& targetLengthsSum)
+static void GetMaxTargetLengths(const gert::Tensor* targetLengthsTensor, const int64_t batchSize, int64_t& maxLength,
+                                int64_t& targetLengthsSum)
 {
-    auto status = ge::GRAPH_SUCCESS;
     if (targetLengthsTensor->GetDataType() == ge::DT_INT32) {
         const int32_t* value = targetLengthsTensor->GetData<int32_t>();
-        status = GetMaxValueAndSumFromTensor<int32_t>(value, batchSize, maxLength, targetLengthsSum);
+        GetMaxValueAndSumFromTensor<int32_t>(value, batchSize, maxLength, targetLengthsSum);
     } else {
         const int64_t* value = targetLengthsTensor->GetData<int64_t>();
-        status = GetMaxValueAndSumFromTensor<int64_t>(value, batchSize, maxLength, targetLengthsSum);
+        GetMaxValueAndSumFromTensor<int64_t>(value, batchSize, maxLength, targetLengthsSum);
     }
-    return status;
 }
 
 static ge::graphStatus CheckTensorAndBlankValid(const gert::InferShapeContext* context,
                                                 const gert::Shape* logProbsShape)
 {
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     int64_t logProbsDimNum = logProbsShape->GetDimNum();
     if (logProbsDimNum != EXPECTED_LOG_PROBS_DIM_NUM) {
-        OP_LOGE(context->GetNodeName(), "the dim num of log_probs should be 3, but got %ld.", logProbsDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM(nodeName, "log_probs", std::to_string(logProbsDimNum).c_str(), "3");
         return ge::GRAPH_FAILED;
     }
     int64_t const symbolSet = logProbsShape->GetDim(2); // symbol set size info
-    OP_CHECK_IF(symbolSet == 0, OP_LOGE(context->GetNodeName(), "The value of symbolSet cannot be 0."),
+    OP_CHECK_IF(symbolSet == 0,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(nodeName, "log_probs", Shape2String(*logProbsShape).c_str(),
+                                                      "dim 2 of log_probs (symbol set size) cannot be 0"),
                 return GRAPH_FAILED);
     auto const targetsShape = context->GetInputShape(INPUT_TARGETS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetsShape);
+    OP_CHECK_IF(targetsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "targets"), return ge::GRAPH_FAILED);
     int64_t targetsDimNum = targetsShape->GetDimNum();
     if ((targetsDimNum != EXPECTED_TARGETS_DIM_NUM_1D) && (targetsDimNum != EXPECTED_TARGETS_DIM_NUM_2D)) {
-        OP_LOGE(context->GetNodeName(), "the dim num of targets should be 1 or 2, but got %ld.", targetsDimNum);
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(nodeName, "targets", std::to_string(targetsDimNum).c_str(),
+                                                 "the dim num of targets should be 1 or 2");
         return ge::GRAPH_FAILED;
     }
 
     auto const attrs = context->GetAttrs();
     const int64_t* blank = attrs->GetAttrPointer<int64_t>(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, blank);
+    OP_CHECK_IF(blank == nullptr, OP_LOGE_WITH_INVALID_ATTR(nodeName, "blank", "empty", "not empty"),
+                return ge::GRAPH_FAILED);
     if (*blank < 0) {
-        OP_LOGE(context->GetNodeName(), "blank must be greater and equal than 0.");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName, "blank", std::to_string(*blank).c_str(),
+                                              "blank must be greater than or equal to 0");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -92,13 +96,14 @@ static ge::graphStatus CheckTensorAndBlankValid(const gert::InferShapeContext* c
 
 static ge::graphStatus CheckTarget(const gert::InferShapeContext* context, int64_t targetLengthsSum)
 {
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     auto const targetsShape = context->GetInputShape(INPUT_TARGETS_IDX);
     if ((targetsShape->GetDimNum() == 1) && (targetsShape->GetShapeSize() != targetLengthsSum) &&
         (targetsShape->GetShapeSize() >= 0)) {
-        OP_LOGE(context->GetNodeName(),
-                "targets is 1D, the size of targets should be euqal to the sum of target_lengths, but got targets %s, "
-                "the sum of target_lengths %ld.",
-                Shape2String(*targetsShape).c_str(), targetLengthsSum);
+        std::string const reason = "the size of 1-D targets must equal the sum of target_lengths values, which is " +
+                                   std::to_string(targetLengthsSum);
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "targets, target_lengths", Shape2String(*targetsShape).c_str(),
+                                               reason.c_str());
         return ge::GRAPH_FAILED;
     }
 
@@ -107,22 +112,28 @@ static ge::graphStatus CheckTarget(const gert::InferShapeContext* context, int64
 
 static ge::graphStatus CheckLengthsShape(const gert::InferShapeContext* context, int64_t batchSize)
 {
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     auto const inputLengthsShape = context->GetInputShape(INPUT_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputLengthsShape);
+    OP_CHECK_IF(inputLengthsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "input_lengths"),
+                return ge::GRAPH_FAILED);
     auto const targetLengthsShape = context->GetInputShape(TARGET_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetLengthsShape);
+    OP_CHECK_IF(targetLengthsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "target_lengths"),
+                return ge::GRAPH_FAILED);
 
     // Check input_lengths: must be 1-D with first dimension equal to batchSize
     if (!Ops::Base::IsUnknownRank(*inputLengthsShape)) {
         if (inputLengthsShape->GetDimNum() != 1) {
-            OP_LOGE(context->GetNodeName(), "input_lengths must be 1-D tensor, but got %ld dimensions.",
-                    inputLengthsShape->GetDimNum());
+            OP_LOGE_FOR_INVALID_SHAPEDIM(nodeName, "input_lengths",
+                                         std::to_string(inputLengthsShape->GetDimNum()).c_str(), "1");
             return ge::GRAPH_FAILED;
         }
         int64_t inputLengthsSize = inputLengthsShape->GetDim(0);
         if ((inputLengthsSize >= 0) && (batchSize >= 0) && (inputLengthsSize != batchSize)) {
-            OP_LOGE(context->GetNodeName(), "input_lengths first dimension must equal batch size (%ld), but got %ld.",
-                    batchSize, inputLengthsSize);
+            std::string const reason = "the first dimension of input_lengths must equal the batch size (dim 1 of "
+                                       "log_probs), which is " +
+                                       std::to_string(batchSize);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "input_lengths, log_probs",
+                                                   Shape2String(*inputLengthsShape).c_str(), reason.c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -130,14 +141,17 @@ static ge::graphStatus CheckLengthsShape(const gert::InferShapeContext* context,
     // Check target_lengths: must be 1-D with first dimension equal to batchSize
     if (!Ops::Base::IsUnknownRank(*targetLengthsShape)) {
         if (targetLengthsShape->GetDimNum() != 1) {
-            OP_LOGE(context->GetNodeName(), "target_lengths must be 1-D tensor, but got %ld dimensions.",
-                    targetLengthsShape->GetDimNum());
+            OP_LOGE_FOR_INVALID_SHAPEDIM(nodeName, "target_lengths",
+                                         std::to_string(targetLengthsShape->GetDimNum()).c_str(), "1");
             return ge::GRAPH_FAILED;
         }
         int64_t targetLengthsSize = targetLengthsShape->GetDim(0);
         if ((targetLengthsSize >= 0) && (batchSize >= 0) && (targetLengthsSize != batchSize)) {
-            OP_LOGE(context->GetNodeName(), "target_lengths first dimension must equal batch size (%ld), but got %ld.",
-                    batchSize, targetLengthsSize);
+            std::string const reason = "the first dimension of target_lengths must equal the batch size (dim 1 of "
+                                       "log_probs), which is " +
+                                       std::to_string(batchSize);
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(nodeName, "target_lengths, log_probs",
+                                                   Shape2String(*targetLengthsShape).c_str(), reason.c_str());
             return ge::GRAPH_FAILED;
         }
     }
@@ -148,13 +162,20 @@ static ge::graphStatus CheckLengthsShape(const gert::InferShapeContext* context,
 static ge::graphStatus CTCLossV2InferShapeFunc(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "CTCLossV2InferShape run.");
+    const char* nodeName = context->GetNodeName() != nullptr ? context->GetNodeName() : OP_NAME;
     auto const logProbsShape = context->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, logProbsShape);
+    OP_CHECK_IF(logProbsShape == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "log_probs"), return ge::GRAPH_FAILED);
 
     auto negLossShape = context->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context, negLossShape);
+    OP_CHECK_IF(negLossShape == nullptr,
+                OP_LOGE_WITHOUT_REPORT(nodeName, "failed to get the output shape of neg_log_likelihood from the infer "
+                                                 "shape context"),
+                return ge::GRAPH_FAILED);
     auto logAlphaShape = context->GetOutputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context, logAlphaShape);
+    OP_CHECK_IF(logAlphaShape == nullptr,
+                OP_LOGE_WITHOUT_REPORT(nodeName, "failed to get the output shape of log_alpha from the infer shape "
+                                                 "context"),
+                return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*logProbsShape)) {
         OP_LOGD(context->GetNodeName(), "log_probs shape is UnknownRank, set neg_loss and log_alpha shape to -2");
@@ -180,17 +201,15 @@ static ge::graphStatus CTCLossV2InferShapeFunc(gert::InferShapeContext* context)
 
     logAlphaShape->SetDimNum(LOG_ALPHA_LEN);
     auto targetLengthsTensor = context->GetInputTensor(TARGET_LENGTHS_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, targetLengthsTensor);
+    OP_CHECK_IF(targetLengthsTensor == nullptr, OP_LOGE_WITH_INVALID_INPUT(nodeName, "target_lengths"),
+                return ge::GRAPH_FAILED);
 
     if (Ops::Nn::IsConstTensor(targetLengthsTensor)) {
         logAlphaShape->SetDim(0, batchSize);
         logAlphaShape->SetDim(STEP_INFO_IDX, timeStep);
         int64_t labelLen = -1;
         int64_t targetLengthsSum = 0;
-        if (GetMaxTargetLengths(targetLengthsTensor, batchSize, labelLen, targetLengthsSum) != ge::GRAPH_SUCCESS) {
-            OP_LOGE(context->GetNodeName(), "GetMaxTargetLengths failed.");
-            return ge::GRAPH_FAILED;
-        }
+        GetMaxTargetLengths(targetLengthsTensor, batchSize, labelLen, targetLengthsSum);
 
         if (CheckTarget(context, targetLengthsSum) != ge::GRAPH_SUCCESS) {
             return ge::GRAPH_FAILED;
