@@ -430,21 +430,22 @@ GNode CreateGatherShapesNode(const std::vector<EsTensorHolder>& inputs, const st
     return *out.GetProducer();
 }
 
-// 错误日志辅助: 名称/类型读取失败时返回空串即可, 不影响控制流
 std::string GetNodeName(const GNode& node)
 {
     AscendString name;
-    (void)node.GetName(name);
-    const char* str = name.GetString();
-    return str != nullptr ? str : "";
+    if (node.GetName(name) != GRAPH_SUCCESS || name.GetString() == nullptr) {
+        return "";
+    }
+    return name.GetString();
 }
 
 std::string GetNodeType(const GNode& node)
 {
     AscendString type;
-    (void)node.GetType(type);
-    const char* str = type.GetString();
-    return str != nullptr ? str : "";
+    if (node.GetType(type) != GRAPH_SUCCESS || type.GetString() == nullptr) {
+        return "";
+    }
+    return type.GetString();
 }
 
 struct InputInfo {

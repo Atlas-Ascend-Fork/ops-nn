@@ -80,13 +80,13 @@ bool IsMatMulOrMatMulV2Type(const GNodePtr& nodePtr)
     return IsType(nodePtr, kOpTypeMatMul) || IsType(nodePtr, kOpTypeMatMulV2);
 }
 
-// 错误日志辅助: 名称读取失败时返回空串即可, 不影响控制流
 std::string NodeName(const GNode& node)
 {
     AscendString name;
-    (void)node.GetName(name);
-    const char* str = name.GetString();
-    return str != nullptr ? str : "";
+    if (node.GetName(name) != GRAPH_SUCCESS || name.GetString() == nullptr) {
+        return "";
+    }
+    return name.GetString();
 }
 
 // 解析 Add/BiasAdd 节点的输入端口，确定哪个端口接 Reshape、哪个接 bias。
