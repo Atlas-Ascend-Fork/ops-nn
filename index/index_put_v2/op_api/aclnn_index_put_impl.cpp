@@ -1380,6 +1380,21 @@ aclnnStatus aclnnIndexPutImplGetWorkspaceSize(aclTensor* selfRef, const aclTenso
     }
 
     if (GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_2201) {
+        // Trailing empty indices represent full slices, just like omitted axes.
+        // Keep earlier placeholders so each explicit index stays on its original axis.
+        auto effectiveIndexCount = indices->Size();
+        while (effectiveIndexCount > 0 && (*indices)[effectiveIndexCount - 1]->GetViewShape().GetShapeSize() == 0) {
+            --effectiveIndexCount;
+        }
+        if (effectiveIndexCount > 0 && effectiveIndexCount < indices->Size()) {
+            FVector<const aclTensor*, DIMLIMIT> effectiveIndices;
+            for (size_t i = 0; i < effectiveIndexCount; ++i) {
+                effectiveIndices.emplace_back((*indices)[i]);
+            }
+            indices = uniqueExecutor->AllocTensorList(effectiveIndices.data(), effectiveIndices.size());
+            CHECK_RET(indices != nullptr, ACLNN_ERR_INNER_NULLPTR);
+        }
+
         int64_t indicesSize = static_cast<int64_t>(indices->Size());
         if (indicesSize <= static_cast<int64_t>(MAX_SUPPORT_DIMS_NUMS)) {
             FVector<const aclTensor*, MAX_SUPPORT_DIMS_NUMS> indicesTensors;
