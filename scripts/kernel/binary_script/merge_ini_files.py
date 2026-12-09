@@ -10,7 +10,6 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # ----------------------------------------------------------------------------
 
-import os
 import sys
 import argparse
 import configparser
@@ -28,33 +27,32 @@ def merge_ini_files(ini_files, output_file):
     merged_config.optionxform = str
 
     for ini_file in ini_files:
-        if not os.path.exists(ini_file):
+        temp_config = configparser.RawConfigParser()
+        temp_config.optionxform = str
+        try:
+            with open(ini_file, "r", encoding="utf-8") as source:
+                temp_config.read_file(source)
+        except FileNotFoundError:
             print(f"[Warning] ini file {ini_file} not exist, skip")
             continue
+        except (OSError, UnicodeError, configparser.Error) as error:
+            raise RuntimeError(f"Cannot read input INI {ini_file}: {error}") from error
 
-        try:
-            temp_config = configparser.RawConfigParser()
-            temp_config.optionxform = str
-            temp_config.read(ini_file, encoding='utf-8')
-
-            for section in temp_config.sections():
-                if not merged_config.has_section(section):
-                    merged_config.add_section(section)
-                    for key, value in temp_config.items(section):
-                        merged_config.set(section, key, value)
-                else:
-                    print(f"[Info] ini file {ini_file} section {section} has existed, skip")
-        except Exception as e:
-            print(f"[ERROR] read ini file {ini_file} failed, reason: {e}, skip")
-            continue
+        for section in temp_config.sections():
+            if not merged_config.has_section(section):
+                merged_config.add_section(section)
+                for key, value in temp_config.items(section):
+                    merged_config.set(section, key, value)
+            else:
+                print(f"[Info] ini file {ini_file} section {section} has existed, skip")
 
     try:
-        with open(output_file, "w", encoding='utf-8') as f:
+        with open(output_file, "w", encoding="utf-8") as f:
             for section in merged_config.sections():
                 f.write(f"[{section}]\n")
                 for key, value in merged_config.items(section):
                     f.write(f"{key}={value}\n")
-                f.write(f"\n")
+                f.write("\n")
         print(f"[Info] ini files success merged to {output_file}")
     except Exception as e:
         print(f"[ERROR] merge ini files failed: {e}")
@@ -62,9 +60,10 @@ def merge_ini_files(ini_files, output_file):
 
 def parse_args(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("argv", nargs='+')
+    parser.add_argument("argv", nargs="+")
     parser.add_argument("--output-file", nargs=1, default=None)
     return parser.parse_args(argv)
+
 
 if __name__ == "__main__":
     args = parse_args(sys.argv)
