@@ -3345,6 +3345,32 @@ protected:
     std::unique_ptr<MatMulTilingCfg> cfg_;
 };
 
+// lastCoreNum==0 且 batchNumLastRoundTail==0：走 usedCoreNum-1 兜底，避免 uint64 0-1 下界回绕。
+// b=32, aivNum=16 => batchNum=2, lastCoreNum=0, tail=0 => 兜底为 usedCoreNum(16)-1=15。
+TEST_F(BatchMatMulV3ToMulTilingTest, DoOpTiling_LastCoreNumZeroTailUnderflowGuard)
+{
+    args_.mValue = 128;
+    args_.nValue = 128;
+    batchInfo_.batchC = 32;
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetBatchNum(), 2UL);
+    EXPECT_EQ(tiling->GetLastCoreNum(), 15UL); // usedCoreNum-1，非 uint64 下界回绕
+}
+
+// lastCoreNum>0 且 batchNumLastRoundTail==0：正常 -1。
+// b=18, aivNum=16 => batchNum=2, lastCoreNum=9, tail=0 => 9-1=8。
+TEST_F(BatchMatMulV3ToMulTilingTest, DoOpTiling_LastCoreNumPositiveMinusOne)
+{
+    args_.mValue = 128;
+    args_.nValue = 128;
+    batchInfo_.batchC = 18;
+    auto tiling = CreateTiling();
+    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(tiling->GetBatchNum(), 2UL);
+    EXPECT_EQ(tiling->GetLastCoreNum(), 8UL);
+}
+
 // 覆盖 batchmatmul_v3_basic_streamk_tiling 117-118: aivNum != aicNum*ratio 拒绝
 TEST(BatchMatMulV3StreamKReject, BadAivRatio)
 {
