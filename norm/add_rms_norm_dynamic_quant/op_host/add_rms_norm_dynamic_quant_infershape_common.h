@@ -14,22 +14,10 @@
 #include "log/log.h"
 #include "util/shape_util.h"
 #include "register/op_impl_registry.h"
-#include "platform/platform_info.h"
 
 namespace ops::AddRmsNormDynamicQuantCheck {
 
 constexpr const char* inputNames[] = {"x1", "x2", "gamma", "smooth_scale1", "smooth_scale2", "beta"};
-
-inline bool IsRegbaseForInfer()
-{
-    // InferShape/InferDataType must use the GE compilation target, not the
-    // current ACL device. Unknown targets keep the original inference path.
-    fe::PlatformInfo platformInfo;
-    fe::OptionalInfo optionalInfo;
-    return fe::PlatformInfoManager::GeInstance().GetPlatformInfoWithOutSocVersion(platformInfo, optionalInfo) ==
-               ge::GRAPH_SUCCESS &&
-           platformInfo.str_info.short_soc_version == "Ascend950";
-}
 
 inline bool CompatibleShape(const gert::Shape& lhs, const gert::Shape& rhs)
 {
