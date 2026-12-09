@@ -211,18 +211,20 @@ void UpdateV3NodeDescs(const GNode& matchedNode, GNode& v3Node, const TensorDesc
 std::string NodeName(const GNode& node)
 {
     AscendString name;
-    (void)node.GetName(name);
-    const char* str = name.GetString();
-    return str != nullptr ? str : "";
+    if (node.GetName(name) != GRAPH_SUCCESS || name.GetString() == nullptr) {
+        return "";
+    }
+    return name.GetString();
 }
 
 std::string GetInputDtypeDesc(const GNode& node)
 {
-    // 调用方CheckInputDtype已读取过相同desc, 此处无需重复校验返回值
     TensorDesc x1Desc;
     TensorDesc x2Desc;
-    (void)node.GetInputDesc(kX1InputIdx, x1Desc);
-    (void)node.GetInputDesc(kX2InputIdx, x2Desc);
+    if (node.GetInputDesc(kX1InputIdx, x1Desc) != GRAPH_SUCCESS ||
+        node.GetInputDesc(kX2InputIdx, x2Desc) != GRAPH_SUCCESS) {
+        return "";
+    }
     return "x1 dtype is " + ge::TypeUtils::DataTypeToSerialString(x1Desc.GetDataType()) + ", x2 dtype is " +
            ge::TypeUtils::DataTypeToSerialString(x2Desc.GetDataType()) + ", node is " + NodeName(node);
 }
