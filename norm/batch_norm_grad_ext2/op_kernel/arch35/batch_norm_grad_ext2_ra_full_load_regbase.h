@@ -198,6 +198,7 @@ public:
             MicroAPI::MaskReg all = MicroAPI::CreateMask<float, MicroAPI::MaskPattern::ALL>();
             MicroAPI::RegTensor<float> s0Hi, s0Lo, s0Lo2, s1Hi, s1Lo, s1Lo2;
             MicroAPI::RegTensor<float> dyReg, xReg, prodHi, meanReg, rstdReg, dgFinal, dbFinal;
+            MicroAPI::RegTensor<float> satS0, satS1;
             uint32_t count = static_cast<uint32_t>(factor);
             for (uint16_t i = 0; i < outerLoop; ++i) {
                 MicroAPI::MaskReg pMask = MicroAPI::UpdateMask<float>(count);
@@ -210,6 +211,11 @@ public:
                 MicroAPI::Duplicate(s1Hi, 0.0f, all);
                 MicroAPI::Duplicate(s1Lo, 0.0f, all);
                 MicroAPI::Duplicate(s1Lo2, 0.0f, all);
+                // 缩放伴生累加器只在 fp32 分支消费，fp16/bf16 实例不编译，避免每轮多余 2 条清零指令
+                if constexpr (IsSameType<DY_TYPE, float>::value) {
+                    MicroAPI::Duplicate(satS0, 0.0f, all);
+                    MicroAPI::Duplicate(satS1, 0.0f, all);
+                }
                 for (uint16_t j = 0; j < static_cast<uint16_t>(rDim); ++j) {
                     uint32_t offset = laneOffset + j * static_cast<uint32_t>(stride);
                     LoadOneTensor<DY_TYPE>(dyAddr, dyReg, pMask, offset);
@@ -217,6 +223,8 @@ public:
                     LoadOneTensor<DY_TYPE>(xAddr, xReg, pMask, offset);
                     if constexpr (IsSameType<DY_TYPE, float>::value) {
                         CompAddProductWide<DY_TYPE>(s1Hi, s1Lo, s1Lo2, xReg, dyReg, pMask);
+                        // 缩放伴生累加（只有 fp32 输入可能饱和；fp16 上该分支不编译）
+                        CompAddScaled(satS0, satS1, xReg, dyReg, pMask);
                     } else {
                         MicroAPI::Mul<float, MicroAPI::MaskMergeMode::ZEROING>(prodHi, xReg, dyReg, pMask);
                         CompAddWide<DY_TYPE>(s1Hi, s1Lo, s1Lo2, prodHi, pMask);
@@ -224,7 +232,12 @@ public:
                 }
                 CompFoldLo2(s0Lo, s0Lo2, pMask);
                 CompFoldLo2(s1Lo, s1Lo2, pMask);
-                CompFinalizeDgammaDbeta(s1Hi, s1Lo, s0Hi, s0Lo, meanReg, rstdReg, pMask, dgFinal, dbFinal);
+                if constexpr (IsSameType<DY_TYPE, float>::value) {
+                    CompFinalizeDgammaDbetaSat(s1Hi, s1Lo, s0Hi, s0Lo, satS0, satS1, meanReg, rstdReg, pMask, dgFinal,
+                                               dbFinal);
+                } else {
+                    CompFinalizeDgammaDbeta(s1Hi, s1Lo, s0Hi, s0Lo, meanReg, rstdReg, pMask, dgFinal, dbFinal);
+                }
                 StoreOneTensor<WEIGHT_TYPE>(dbetaAddr, dbFinal, pMask, laneOffset);
                 StoreOneTensor<WEIGHT_TYPE>(dgammaAddr, dgFinal, pMask, laneOffset);
             }

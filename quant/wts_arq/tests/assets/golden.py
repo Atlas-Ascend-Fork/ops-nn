@@ -13,8 +13,9 @@
 
 Framework choice (TTK three-leg golden spec): the operator ships a TensorFlow
 frontend plugin (framework/wts_arq_tf_plugin.cpp maps OriginOpType "WtsARQ"),
-so the CPU golden is implemented with TensorFlow; numpy is used only for I/O
-conversion and the torch third_party supplies the independent reference.
+but TF is used only for the graph-mode e2e route (see Delivery note below); the
+CPU golden is implemented with Torch, which also supplies the independent
+reference for cross_check. numpy is used only for I/O conversion.
 
 Delivery note: the operator is GE IR graph mode only. TensorFlow does NOT
 register a callable `tf.compat.v1.WtsARQ` interface, so no TF e2e route is
@@ -67,11 +68,11 @@ def wts_arq_golden(w, w_min, w_max, num_bits=8, offset_flag=False, **kwargs):
     num_bits (only 8 supported), offset_flag. w_min/w_max use restricted
     broadcast (each dim == 1 or == the w dim).
 
-    All arithmetic runs on TensorFlow tensors; numpy only converts the inbound
-    arrays and hands the outbound array back.
+    All arithmetic runs on Torch tensors (the former TensorFlow reference used
+    ``tf.broadcast_to`` for the restricted broadcast, which raised
+    UnimplementedError on rank 6-8; ``expand_as`` handles every rank); numpy
+    only converts the inbound arrays and hands the outbound array back.
     """
-    import tensorflow as tf
-
     del (
         num_bits
     )  # the operator only supports 8 bits; other values are rejected upstream
@@ -80,44 +81,44 @@ def wts_arq_golden(w, w_min, w_max, num_bits=8, offset_flag=False, **kwargs):
     out_dtype = np.asarray(w).dtype
 
     def _work(a):
-        t = tf.convert_to_tensor(np.asarray(a))
+        t = torch.as_tensor(np.asarray(a))
         # non-Promote: reproduce the kernel LoadWiden (fp16 -> fp32). Promote
         # keeps TTK's lifted dtype untouched (zero cast at the entry).
-        if not promoted and t.dtype in (tf.float16, tf.bfloat16):
-            t = tf.cast(t, tf.float32)
+        if not promoted and t.dtype in (torch.float16, torch.bfloat16):
+            t = t.to(torch.float32)
         return t
 
     w_t = _work(w)
-    mn_t = tf.broadcast_to(_work(w_min), tf.shape(w_t))
-    mx_t = tf.broadcast_to(_work(w_max), tf.shape(w_t))
+    mn_t = _work(w_min).expand_as(w_t)
+    mx_t = _work(w_max).expand_as(w_t)
 
     # range fix must run before the scale formula
-    mn_t = tf.minimum(mn_t, tf.zeros_like(mn_t))
-    mx_t = tf.maximum(mx_t, tf.zeros_like(mx_t))
+    mn_t = torch.minimum(mn_t, torch.zeros_like(mn_t))
+    mx_t = torch.maximum(mx_t, torch.zeros_like(mx_t))
 
     dtype = w_t.dtype
-    eps = tf.cast(SCALE_EPS, dtype)
+    eps = torch.tensor(SCALE_EPS, dtype=dtype)
     if offset_flag:
-        scale = mx_t / tf.cast(255.0, dtype) - mn_t / tf.cast(255.0, dtype)
+        scale = mx_t / torch.tensor(255.0, dtype=dtype) - mn_t / torch.tensor(
+            255.0, dtype=dtype
+        )
     else:
-        scale = tf.maximum(
-            tf.abs(mn_t) / tf.cast(128.0, dtype), mx_t / tf.cast(127.0, dtype)
+        scale = torch.maximum(
+            torch.abs(mn_t) / torch.tensor(128.0, dtype=dtype),
+            mx_t / torch.tensor(127.0, dtype=dtype),
         )
     # scale < eps -> 1.0; NaN keeps NaN (comparison is False)
-    scale = tf.where(scale < eps, tf.ones_like(scale), scale)
+    scale = torch.where(scale < eps, torch.ones_like(scale), scale)
 
-    q = tf.round(w_t / scale)
+    q = torch.round(w_t / scale)
     if offset_flag:
-        offset = -tf.round(mn_t / scale) - tf.cast(128.0, dtype)
-        q = (
-            tf.clip_by_value(q + offset, tf.cast(-128.0, dtype), tf.cast(127.0, dtype))
-            - offset
-        )
+        offset = -torch.round(mn_t / scale) - torch.tensor(128.0, dtype=dtype)
+        q = torch.clamp(q + offset, -128.0, 127.0) - offset
     else:
-        q = tf.clip_by_value(q, tf.cast(-128.0, dtype), tf.cast(127.0, dtype))
+        q = torch.clamp(q, -128.0, 127.0)
 
     y = q * scale
-    y_np = y.numpy()
+    y_np = y.detach().cpu().numpy()
     if not promoted:
         # Reproduce NarrowStore / CAST_RINT; promoted runs return the lifted
         # dtype unchanged (TTK restores the declared dtypes itself).

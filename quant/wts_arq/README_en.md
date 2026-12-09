@@ -49,28 +49,28 @@ Computation process (perform range correction first, and then compute the scale)
 <tr>
 <td>w</td>
 <td>Input</td>
-<td>The weight tensor to be fake-quantized. It is the computation object of the range correction and the quantization formulas.</td>
+<td>The weight tensor to be fake-quantized. It is the computation object of the range correction and the quantization formulas. Empty tensors are supported.</td>
 <td>float16, float32</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>w_min</td>
 <td>Input</td>
-<td>The lower bound of the weight range. It participates in the computation with restricted broadcast: w_min = min(w_min, 0) is executed first.</td>
+<td>The lower bound of the weight range. It participates in the computation with restricted broadcast: w_min = min(w_min, 0) is executed first. Empty tensors are supported.</td>
 <td>float16, float32</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>w_max</td>
 <td>Input</td>
-<td>The upper bound of the weight range. It participates in the computation with restricted broadcast: w_max = max(w_max, 0) is executed first.</td>
+<td>The upper bound of the weight range. It participates in the computation with restricted broadcast: w_max = max(w_max, 0) is executed first. Empty tensors are supported.</td>
 <td>float16, float32</td>
 <td>ND</td>
 </tr>
 <tr>
 <td>y</td>
 <td>Output</td>
-<td>The weight after fake quantization and dequantization. Its shape and dtype are the same as w.</td>
+<td>The weight after fake quantization and dequantization. Its shape and dtype are the same as w. When `w` is an empty tensor, `y` is also empty, and no data is written back.</td>
 <td>float16, float32</td>
 <td>ND</td>
 </tr>
@@ -95,9 +95,9 @@ Computation process (perform range correction first, and then compute the scale)
 
 - Both the inputs and the outputs are in ND format. Non-ND storage formats are rejected in the tiling stage.
 - The dtypes of `w`, `w_min`, `w_max`, and `y` must be consistent, and only float16 or float32 is supported.
-- The rank of `w` supports 0~8. rank=0 (scalar) is processed as a single-element tensor.
+- The rank of `w` supports 1~8. A rank=0 (scalar) input is not supported.
 - The ranks of `w_min` and `w_max` must equal the rank of `w`, and their shapes must be exactly the same. Each dimension must equal the corresponding dimension of `w` or be 1 (restricted broadcast).
-- The total number of elements of `w` must not exceed 2^31. For an empty tensor (with a zero-length dimension), the output is also empty, and no data is written back.
+- The total number of elements of `w` must not exceed 2^31. For empty-tensor input, the output is also empty, and no data is written back.
 - In dynamic shape scenarios, InferShape supports unknown dimension `-1` and unknown rank `-2`. Illicit dimension relationships that can be statically determined are rejected, and the tiling stage requires all dimensions to be concrete.
 - `num_bits` supports only 8, and other values are rejected.
 

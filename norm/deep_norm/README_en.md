@@ -124,7 +124,6 @@ English | [简体中文](./README.md)
 - The shapes of `gx` and `y` must be consistent with `x`; the shapes of `beta` and `gamma` must be consistent with the trailing dimensions of `x`.
 - The shapes of `mean` and `rstd` must be consistent with the leading dimensions of `x`, the trailing dimensions corresponding to normalization must all be `1`, and the shapes of `mean` and `rstd` must be consistent.
 - Each dimension of `x` must be greater than 0. The tiling side performs range checks on `numRow/numColAlign` and the product of the shape, and inputs that exceed `uint32` are rejected.
-- arch35 tiling switches between the full-load and partial-load paths based on the reduce dimension length and the UB space; the partial-load scenario requires additional workspace.
 
 ## Invocation Description
 

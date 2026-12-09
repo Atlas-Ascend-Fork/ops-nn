@@ -119,7 +119,14 @@ static ge::graphStatus InferShapeForWtsARQ(gert::InferShapeContext* context)
     }
 
     // 1) per-input rank limit for every input whose rank is known
+    //    (rank-0 scalar is not supported; the compile pipeline cannot build it)
     for (size_t i = 0; i < 3; ++i) {
+        if (!unknownRank[i] && ranks[i] < 1U) {
+            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                context->GetNodeName(), shapeNames[i], std::to_string(ranks[i]).c_str(),
+                "The rank of w must be in [1, 8] (rank-0 scalar is not supported)");
+            return ge::GRAPH_FAILED;
+        }
         if (!unknownRank[i] && ranks[i] > static_cast<size_t>(MAX_SUPPORTED_RANK)) {
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), shapeNames[i],
                                                      std::to_string(ranks[i]).c_str(), "The rank of w must be <= 8");

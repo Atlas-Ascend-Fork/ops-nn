@@ -161,12 +161,7 @@ def compute_torch_golden(dy, x1, x2, beta, gamma):
     pd_gamma = gamma_cpu.detach().clone()
     pd_beta = beta_cpu.detach().clone()
 
-    return (
-        pd_x,
-        pd_gx,
-        pd_gamma.type(torch.float).zero_(),
-        pd_beta.type(torch.float).zero_(),
-    )
+    return pd_x, pd_gx, pd_gamma.type(torch.float), pd_beta.type(torch.float)
 
 
 @register("aclnn_deep_norm_grad")
@@ -216,7 +211,4 @@ class SampleAclnnApi(AclnnBaseApi):  # SampleApi类型仅需设置唯一即可�
         return input_args, output_packages
 
     def after_call(self, output_packages):
-        output1, output2, output3, output4 = super().after_call(output_packages)
-        output3.zero_()
-        output4.zero_()
-        return output1, output2, output3, output4
+        return super().after_call(output_packages)

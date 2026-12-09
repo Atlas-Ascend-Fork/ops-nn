@@ -28,6 +28,7 @@
 #include "op_common/op_host/util/platform_util.h"
 #include "tiling/platform/platform_ascendc.h"
 #include "../../op_kernel/arch35/deep_norm_tiling_data.h"
+#include "../../op_kernel/arch35/deep_norm_tiling_key.h"
 #include "../deep_norm_shape_check.h"
 
 namespace optiling {
@@ -43,7 +44,6 @@ constexpr uint32_t POWER_TWO_FOLD = 2;     // power-of-two fold factor
 constexpr uint32_t SCALAR_QUEUE_COUNT = 3; // mean/rstd queues plus the sum buffer
 constexpr uint32_t MIN_REDUCE_TMP_ELEMS = 2 * VL_FP32;
 constexpr uint32_t MAX_PARTIAL_TILE_LENGTH = 4096;
-constexpr uint64_t TILING_KEY_REDUCE_EMPTY = 2U;
 // The legacy arch22 kernel switches from its intermediate Extra path to the
 // true Common path above these limits. Arch35 can keep that intermediate range
 // in the tighter regbase full-load layout, then use bounded three-pass partial-load beyond it.
@@ -223,7 +223,7 @@ static ge::graphStatus SetReduceEmptyTiling(gert::TilingContext* context, int64_
     }
     // tileLength is unused by key 2 and carries the bounded NaN output tile.
     return SetTilingData(context, usedCoreNum, 0, numRow, rowPerCore, 0, 0, 0.0f, 0.0f, rowsPerLoop,
-                         TILING_KEY_REDUCE_EMPTY);
+                         GET_TPL_TILING_KEY(DEEP_NORM_MODE_REDUCE_EMPTY));
 }
 
 // Reads the alpha/epsilon attributes, falling back to the operator defaults when absent.
@@ -454,7 +454,8 @@ static ge::graphStatus DeepNormTilingFunc(gert::TilingContext* context)
     if (shortBatch > 0 && alignedRowsPerCore <= UINT32_MAX) {
         // Align boundaries for both T output and the FP32 row statistics.
         return SetTilingData(context, CeilDiv(numRow, alignedRowsPerCore), numCol, numRow, alignedRowsPerCore,
-                             numColAlign, powerSplit, eps, alpha, shortBatch, 3U);
+                             numColAlign, powerSplit, eps, alpha, shortBatch,
+                             GET_TPL_TILING_KEY(DEEP_NORM_MODE_SHORT_ROWS));
     }
 
     uint32_t fullLoadLimit = dtypeSize == sizeof(float) ? FP32_FULL_LOAD_LIMIT : FP16_BF16_FULL_LOAD_LIMIT;
@@ -474,10 +475,12 @@ static ge::graphStatus DeepNormTilingFunc(gert::TilingContext* context)
                                                               "split-row scheduling is unavailable"),
                         return ge::GRAPH_FAILED);
             return SetTilingData(context, split.cores, numCol, numRow, rowPerCore, numColAlign, powerSplit, eps, alpha,
-                                 tileLength, 4U, workspace, split.tilesPerCore);
+                                 tileLength, GET_TPL_TILING_KEY(DEEP_NORM_MODE_SPLIT_ROW), workspace,
+                                 split.tilesPerCore);
         }
     }
-    uint64_t tilingKey = useFullLoad ? 0U : 1U;
+    uint64_t tilingKey = useFullLoad ? GET_TPL_TILING_KEY(DEEP_NORM_MODE_FULL_LOAD) :
+                                       GET_TPL_TILING_KEY(DEEP_NORM_MODE_PARTIAL_LOAD);
 
     if (SetTilingData(context, usedCoreNum, numCol, numRow, rowPerCore, numColAlign, powerSplit, eps, alpha, tileLength,
                       tilingKey) != ge::GRAPH_SUCCESS) {

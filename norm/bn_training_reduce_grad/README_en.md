@@ -47,20 +47,20 @@ English | [简体中文](./README.md)
 
 | Parameter name | Input/Output/Attribute | Description | Data type | Data format |
 |---|---|---|---|---|
-| grads | Input | The gradient tensor backpropagated from the upper layer. The shape is [N, C, R...], and dimensions ≥ 2 are supported. dim0 is N, dim1 is C, and the trailing dimensions are flattened into the normalization axis R. Empty tensors are not supported (each dimension must be positive). | FLOAT32, FLOAT16, BFLOAT16 | ND |
-| x | Input | The forward input tensor. Its shape and data type are both consistent with `grads`. | FLOAT32, FLOAT16, BFLOAT16 | ND |
+| grads | Input | The gradient tensor backpropagated from the upper layer. The shape is [N, C, R...], and 2 to 8 dimensions are supported (ND), while NCHW is 4-dimensional [N, C, H, W]. dim0 is N, dim1 is C, and the trailing dimensions are flattened into the normalization axis R. Empty tensors are not supported (each dimension must be positive). | FLOAT32, FLOAT16, BFLOAT16 | ND, NCHW |
+| x | Input | The forward input tensor. Its shape and data type are both consistent with `grads`. | FLOAT32, FLOAT16, BFLOAT16 | ND, NCHW |
 | diff_scale | Input | The per-channel statistic (the scale gradient output of BNTrainingUpdateGrad), shape [C]. The number of elements must equal dim1 of grads. | FLOAT32 | ND |
 | diff_offset | Input | The per-channel statistic (the offset gradient output of BNTrainingUpdateGrad), shape [C]. The number of elements must equal dim1 of grads. | FLOAT32 | ND |
 | scale | Input | The per-channel scale factor, shape [C]. The number of elements must equal dim1 of grads. | FLOAT32 | ND |
 | batch_mean | Input | The forward per-channel mean, shape [C]. The number of elements must equal dim1 of grads. | FLOAT32 | ND |
 | batch_variance | Input | The forward per-channel variance, shape [C]. The number of elements must equal dim1 of grads. | FLOAT32 | ND |
 | epsilon | Optional attribute | The small value added to batch_variance before the square root is taken. The default value is 0.0001. | FLOAT32 | - |
-| y | Output | The gradient backpropagated to x. Its shape and data type are both consistent with `grads`. | FLOAT32, FLOAT16, BFLOAT16 | ND |
+| y | Output | The gradient backpropagated to x. Its shape and data type are both consistent with `grads`. | FLOAT32, FLOAT16, BFLOAT16 | ND, NCHW |
 
 ## Constraints
 
 - The dtype and shape of `grads` must be consistent with `x`. The five statistics are always FLOAT32, and their element counts equal C.
-- Empty tensors are not supported (num = N*R is the denominator of the formula; if any dimension is 0, division by zero occurs, and this is structurally rejected in the tiling stage).
+- Empty tensors are not supported (when any dimension of the input shape is 0, the element count of the normalization axis, N*R, serves as the denominator of the formula and causes division by zero; the input is structurally rejected in the tiling stage).
 - `batch_variance + epsilon` must be positive (the domain of the square root). The operator performs no additional guarding against illicit statistics, consistent with the A2 behavior.
 
 ## Invocation Description
