@@ -173,12 +173,12 @@ bool DeformableConv2dBackwardChecker::CheckAttrs()
     OP_CHECK(kH > 0 && kW > 0,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "kH,kW",
                                                     (std::to_string(kH) + "," + std::to_string(kW)).c_str(),
-                                                    "all axis of [kH, kW] must be greater than 0"),
+                                                    "all axes of [kH, kW] must be greater than 0"),
              return false);
     OP_CHECK(kH * kW <= MAX_KERNEL_SIZE,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "kH,kW",
                                                     (std::to_string(kH) + "," + std::to_string(kW)).c_str(),
-                                                    "all axis of [kH, kW] must be less than 2048"),
+                                                    "kH * kW must be less than or equal to 2048"),
              return false);
     // stride >= 1
     OP_CHECK(
@@ -255,12 +255,12 @@ bool DeformableConv2dBackwardChecker::CheckShape()
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                  ACLNN_DEFORMABLE_NAME, "inC,outC,groups",
                  (std::to_string(inC) + "," + std::to_string(outC) + "," + std::to_string(params_.groups)).c_str(),
-                 "All axis of [inC, outC] must be divisible by groups"),
+                 "All axes of [inC, outC] must be divisible by groups"),
              return false);
     OP_CHECK(inSize <= INT_MAX_VALUE,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "inH,inW",
-                                                    (std::to_string(inC) + "," + std::to_string(outC)).c_str(),
-                                                    "inH * inW must be not greater than 2147483647"),
+                                                    (std::to_string(inH) + "," + std::to_string(inW)).c_str(),
+                                                    "inH * inW must not be greater than 2147483647"),
              return false);
 
     int64_t kH = (*params_.kernelSize)[INDEX_ZERO];
@@ -297,7 +297,7 @@ bool DeformableConv2dBackwardChecker::CheckShape()
     OP_CHECK(matmulK <= MAX_MATMUL_K,
              OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(ACLNN_DEFORMABLE_NAME, "(kH * kW * inC) / params_.groups",
                                                     (std::to_string(matmulK)).c_str(),
-                                                    "kH * kW * inC / params_.groups should not greater than 65535"),
+                                                    "kH * kW * inC / params_.groups should not be greater than 65535"),
              return false);
     return true;
 }

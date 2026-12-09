@@ -64,7 +64,7 @@ bool CheckCubeMathTypeConvBackwardCommon(const op::DataType cubeTensorDtype, int
         return CheckCubeMathType(cubeTensorDtype, cubeMathType);
     }
     OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-            "The value of cubeMathType only support {0: KEEP_DTYPE, 1: "
+            "The value of cubeMathType only supports {0: KEEP_DTYPE, 1: "
             "ALLOW_FP32_DOWN_PRECISION, 2: USE_FP16, 3: USE_HF32}, but got %d",
             cubeMathType);
     return false;
@@ -138,8 +138,8 @@ bool CheckResolutionGEKernelShape(const op::Shape& inputShape, const op::Shape& 
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "input, padding",
                  FormatString("%ld,%ld", inputShape.GetDim(dimIdx), padContrib),
                  FormatString("(in_dim + pad_dim * 2 - output_padding) should be greater than or equal to "
-                              "((weight_shape - 1) * dilation + 1), current in_dim=%d, pad_dim=%d, output_padding= "
-                              "%d,weight_shape=%d, dilation=%d",
+                              "((weight_shape - 1) * dilation + 1), current in_dim=%ld, pad_dim=%ld, "
+                              "output_padding=%ld, weight_shape=%ld, dilation=%ld",
                               inputShape.GetDim(dimIdx), padContrib, outputPad, weightShape[dimIdx],
                               (*params.dilation)[dimOrder])),
              return false);
@@ -250,10 +250,10 @@ bool CheckResolutionGEKernelShape_95(int64_t inputVal, int64_t weightVal, int64_
     OP_CHECK(dimInputExpect,
              OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "input, padding", FormatString("%ld,%ld", inputVal, padContrib),
-                 FormatString(
-                     "(in_dim + pad_dim * 2) should be greater than or equal to "
-                     "((weight_shape - 1) * dilation + 1), current in_dim=%d, pad_dim=%d, weight_shape=%d, dilation=%d",
-                     inputVal, padContrib, weightVal, (*params.dilation)[dimOrder])),
+                 FormatString("(in_dim + pad_dim * 2) should be greater than or equal to "
+                              "((weight_shape - 1) * dilation + 1), current in_dim=%ld, pad_dim=%ld, weight_shape=%ld, "
+                              "dilation=%ld",
+                              inputVal, padContrib, weightVal, (*params.dilation)[dimOrder])),
              return false);
     return true;
 }
@@ -303,15 +303,17 @@ aclnnStatus CalculateConvolutionBackwardWithEmpty(ConvolutionBackwardInputTensor
     if ((*params.outputMask)[1] && outputTensor.gradWeight->Size() != 0) {
         auto weightContiguous = l0op::Contiguous(inputTensor.weight, executor);
         auto gradWeightZeros = l0op::ZerosLike(weightContiguous, executor);
-        OP_CHECK(gradWeightZeros != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                         "The calculation with empty tensor failed, weight with ZerosLike return nullptr."),
-                 return ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            gradWeightZeros != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "The calculation with empty tensor failed, weight with ZerosLike returned nullptr."),
+            return ACLNN_ERR_INNER_NULLPTR);
         auto result = l0op::ViewCopy(gradWeightZeros, outputTensor.gradWeight, executor);
-        OP_CHECK(result != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                         "The calculation with empty tensor failed, weight with ViewCopy return nullptr."),
-                 return ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            result != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "The calculation with empty tensor failed, weight with ViewCopy returned nullptr."),
+            return ACLNN_ERR_INNER_NULLPTR);
     }
 
     // Index 为 2：进行bias空tensor运算
@@ -323,16 +325,18 @@ aclnnStatus CalculateConvolutionBackwardWithEmpty(ConvolutionBackwardInputTensor
         biasTensor->SetOriginalFormat(op::Format::FORMAT_ND);
 
         auto gradBiasZeros = l0op::ZerosLike(biasTensor, executor);
-        OP_CHECK(gradBiasZeros != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                         "The calculation with empty tensor failed, bias with ZerosLike return nullptr."),
-                 return ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            gradBiasZeros != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "The calculation with empty tensor failed, bias with ZerosLike returned nullptr."),
+            return ACLNN_ERR_INNER_NULLPTR);
 
         auto result = l0op::ViewCopy(gradBiasZeros, outputTensor.gradBias, executor);
-        OP_CHECK(result != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                         "The calculation with empty tensor failed, bias with ViewCopy return nullptr."),
-                 return ACLNN_ERR_INNER_NULLPTR);
+        OP_CHECK(
+            result != nullptr,
+            OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR,
+                                   "The calculation with empty tensor failed, bias with ViewCopy returned nullptr."),
+            return ACLNN_ERR_INNER_NULLPTR);
     }
 
     return ACLNN_SUCCESS;
@@ -436,7 +440,8 @@ bool ConvolutionBackwardChecker::InterceptConvFor8bit()
                              op::ToString(inputTensor_.weight->GetDataType()).GetString(),
                              op::ToString(outputTensor_.gradInput->GetDataType()).GetString(),
                              op::ToString(outputTensor_.gradWeight->GetDataType()).GetString()),
-                "the dtypes of [gradBias, gradOutput] must not be the DT_HIFLOAT8 or DT_FLOAT8_E4M3FN");
+                "the dtypes of [gradOutput, input, weight, gradInput, gradWeight] must not be DT_HIFLOAT8 or "
+                "DT_FLOAT8_E4M3FN");
             return false;
         }
     }
@@ -597,7 +602,9 @@ static bool CheckOutputPadding(const ConvolutionBackwardParams& params, size_t i
                     (*params.outputPadding)[i] < (*params.dilation)[spatialIdx],
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                     ACLNN_CONVOLUTION_BACKWARD_NAME, "outputPadding", AclarrayToString(params.outputPadding).c_str(),
-                    "when transposed=true, the value of outputPadding must be less than stride or dilation"),
+                    FormatString("when transposed=true, the value of outputPadding must be less than stride or "
+                                 "dilation, current stride[%lu]=%ld, dilation[%lu]=%ld",
+                                 spatialIdx, (*params.stride)[spatialIdx], spatialIdx, (*params.dilation)[spatialIdx])),
                 return false);
         }
     } else if (params.outputPadding != nullptr) { // !transposed, outputPadding value is unneeded
@@ -724,7 +731,7 @@ bool ConvolutionBackwardChecker::CheckConvShape()
                  OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                      ACLNN_CONVOLUTION_BACKWARD_NAME, "gradBias",
                      FormatString("[%ld]", outputTensor_.gradBias->GetViewShape().GetDim(0)),
-                     FormatString("The gradBias shape should be equal [%ld]", cOut)),
+                     FormatString("The gradBias shape should be equal to [%ld]", cOut)),
                  return false);
     }
 
@@ -740,7 +747,7 @@ bool ConvolutionBackwardChecker::CheckConvShape()
     OP_CHECK(dilationDim == paramsDim,
              OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "dilation, input", FormatString("%ld, %ld", dilationDim, inputDim),
-                 "the shape dim of [dilation] must be 2 less the shape dim of input"),
+                 "the shape dim of [dilation] must be 2 less than the shape dim of input"),
              return false);
 
     int64_t paddingDim = params_.padding->Size();
@@ -750,7 +757,7 @@ bool ConvolutionBackwardChecker::CheckConvShape()
         OP_CHECK(paddingDim == paramsDim || paddingDim == CONV2DINPUTDIM,
                  OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                      ACLNN_CONVOLUTION_BACKWARD_NAME, "padding, input", FormatString("%ld,%ld", paddingDim, inputDim),
-                     FormatString("the shape dim of [dilation] must be %ld or %ld, when dim of input is %ld", paramsDim,
+                     FormatString("the shape dim of [padding] must be %ld or %ld, when dim of input is %ld", paramsDim,
                                   CONV2DINPUTDIM, inputDim)),
                  return false);
 
@@ -796,23 +803,24 @@ static bool CheckGroupsValidation(const op::Shape& gradOutShape, const op::Shape
                                   int64_t groups)
 {
     auto outChannel = gradOutShape.GetDim(inputChannelIdx);
-    OP_CHECK(outChannel >= groups,
-             OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                 ACLNN_CONVOLUTION_BACKWARD_NAME,
-                 FormatString("gradOutShape[%ld], inputShape[%ld]", inputChannelIdx, inputChannelIdx),
-                 FormatString("%ld,%ld", gradOutShape.GetDim(inputChannelIdx), inputShape.GetDim(inputChannelIdx)),
-                 FormatString("the shape dim of gradOutShape[%ld] must be greater than or equal to the value of groups,"
-                              "when the shape dim of inputShape[%ld] == the value of groups",
-                              inputChannelIdx, inputChannelIdx)),
-             return false);
+    OP_CHECK(
+        outChannel >= groups,
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            ACLNN_CONVOLUTION_BACKWARD_NAME,
+            FormatString("gradOutShape[%ld], inputShape[%ld]", inputChannelIdx, inputChannelIdx),
+            FormatString("%ld,%ld", gradOutShape.GetDim(inputChannelIdx), inputShape.GetDim(inputChannelIdx)),
+            FormatString("the shape dim of gradOutShape[%ld] must be greater than or equal to the value of groups, "
+                         "when the shape dim of inputShape[%ld] == the value of groups",
+                         inputChannelIdx, inputChannelIdx)),
+        return false);
 
     OP_CHECK(gradOutShape.GetDim(inputChannelIdx) % groups == 0,
              OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME,
                  FormatString("gradOutShape[%ld], inputShape[%ld]", inputChannelIdx, inputChannelIdx),
                  FormatString("%ld,%ld", gradOutShape.GetDim(inputChannelIdx), inputShape.GetDim(inputChannelIdx)),
-                 FormatString("the shape dim of gradOutShape[%ld] must be divisible by the value of groups,"
-                              "when the shape dim of inputShape[%ld] equals to the value of groups",
+                 FormatString("the shape dim of gradOutShape[%ld] must be divisible by the value of groups, "
+                              "when the shape dim of inputShape[%ld] is equal to the value of groups",
                               inputChannelIdx, inputChannelIdx)),
              return false);
     return true;
@@ -851,7 +859,7 @@ bool ConvolutionBackwardChecker::CheckConvChannelAndGroup()
                  FormatString("inputShape[%ld], weight[%ld]", inputChannelIdx, weightCinIdx),
                  FormatString("%ld,%ld", inputShape.GetDim(inputChannelIdx), weightShape.GetDim(weightCinIdx)),
                  FormatString("the shape dim of inputShape[%ld] "
-                              "must be divisable by the shape dim of weight[%ld]",
+                              "must be divisible by the shape dim of weight[%ld]",
                               inputChannelIdx, weightCinIdx)),
              return false);
 
@@ -863,8 +871,8 @@ bool ConvolutionBackwardChecker::CheckConvChannelAndGroup()
                  FormatString("inputShape[%ld], weight[%ld]", inputChannelIdx, weightCinIdx),
                  FormatString("%ld,%ld", inputShape.GetDim(inputChannelIdx), weightShape.GetDim(weightCinIdx)),
                  FormatString("The shape dim of inputShape[%ld] must be equal to (the shape dim of weight[%ld] times "
-                              "the value of groups)",
-                              inputChannelIdx, weightCinIdx)),
+                              "the value of groups), groups=%d",
+                              inputChannelIdx, weightCinIdx, params_.groups)),
              return false);
 
     if (inputShape.GetDim(inputChannelIdx) == params_.groups && (!Ops::NN::AclnnUtil::IsRegbase())) {
@@ -898,7 +906,7 @@ bool ConvolutionBackwardChecker::CheckConv3DShapeWithOutputPadding(const op::Sha
     OP_CHECK(expectCheck,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "input", op::ToString(inputShape).GetString(),
-                 FormatString("shape of input should equal to [%ld, %ld,%ld,%ld,%ld]", inputShape.GetDim(0),
+                 FormatString("shape of input should be equal to [%ld, %ld, %ld, %ld, %ld]", inputShape.GetDim(0),
                               inputShape.GetDim(1), expectValue.doExpect, expectValue.hoExpect, expectValue.woExpect)),
              return false);
     return true;
@@ -941,12 +949,13 @@ bool ConvolutionBackwardChecker::CheckConv3DShapeWithoutOutputPadding(const op::
         expectCheck = (expectValue.doExpect == gradOutputDVal) && (expectValue.hoExpect == gradOutputHVal) &&
                       (expectValue.woExpect == gradOutputWVal);
     }
-    OP_CHECK(expectCheck,
-             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                 ACLNN_CONVOLUTION_BACKWARD_NAME, "gradOutput", op::ToString(gradOutShape).GetString(),
-                 FormatString("shape of gradOutput should equal to [%ld, %ld,%ld,%ld,%ld]", gradOutShape.GetDim(0),
-                              gradOutputCout, expectValue.doExpect, expectValue.hoExpect, expectValue.woExpect)),
-             return false);
+    OP_CHECK(
+        expectCheck,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            ACLNN_CONVOLUTION_BACKWARD_NAME, "gradOutput", op::ToString(gradOutShape).GetString(),
+            FormatString("shape of gradOutput should be equal to [%ld, %ld, %ld, %ld, %ld]", gradOutShape.GetDim(0),
+                         gradOutputCout, expectValue.doExpect, expectValue.hoExpect, expectValue.woExpect)),
+        return false);
     return true;
 }
 
@@ -964,7 +973,7 @@ bool ConvolutionBackwardChecker::CheckConv1DShapeWithOutputPadding(const op::Sha
     OP_CHECK(expectCheck,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "input", op::ToString(inputShape).GetString(),
-                 FormatString("shape of input should equal to [%ld, %ld, %ld]", inputShape.GetDim(0),
+                 FormatString("shape of input should be equal to [%ld, %ld, %ld]", inputShape.GetDim(0),
                               inputShape.GetDim(1), expectValue.woExpect)),
              return false);
     return true;
@@ -988,7 +997,7 @@ bool ConvolutionBackwardChecker::CheckConv2DShapeWithOutputPadding(const op::Sha
     OP_CHECK(expectCheck,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "input", op::ToString(inputShape).GetString(),
-                 FormatString("shape of input should equal to [%ld, %ld, %ld, %ld]", inputShape.GetDim(0),
+                 FormatString("shape of input should be equal to [%ld, %ld, %ld, %ld]", inputShape.GetDim(0),
                               inputShape.GetDim(1), expectValue.hoExpect, expectValue.woExpect)),
              return false);
     return true;
@@ -1008,7 +1017,7 @@ bool ConvolutionBackwardChecker::CheckConv1DShapeWithoutOutputPadding(const op::
     OP_CHECK(expectCheck,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "gradOutput", op::ToString(gradOutShape).GetString(),
-                 FormatString("shape of gradOutput should equal to [%ld, %ld, %ld]", gradOutShape.GetDim(0),
+                 FormatString("shape of gradOutput should be equal to [%ld, %ld, %ld]", gradOutShape.GetDim(0),
                               gradOutShape.GetDim(1), expectValue.woExpect)),
              return false);
     return true;
@@ -1032,7 +1041,7 @@ bool ConvolutionBackwardChecker::CheckConv2DShapeWithoutOutputPadding(const op::
     OP_CHECK(expectCheck,
              OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "gradOutput", op::ToString(gradOutShape).GetString(),
-                 FormatString("shape of gradOutput should equal to [%ld, %ld, %ld, %ld]", gradOutShape.GetDim(0),
+                 FormatString("shape of gradOutput should be equal to [%ld, %ld, %ld, %ld]", gradOutShape.GetDim(0),
                               gradOutShape.GetDim(1), expectValue.hoExpect, expectValue.woExpect)),
              return false);
     return true;
@@ -1206,8 +1215,8 @@ bool ConvolutionBackwardChecker::CheckParamsDim()
                  OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(ACLNN_CONVOLUTION_BACKWARD_NAME,
                                                            FormatString("%s,input", paramNameStr),
                                                            FormatString("%ld, %ld", paramsDim, inputDim),
-                                                           FormatString("the shape dim of %s must be %ld,"
-                                                                        ". when the input dim of input is %ld",
+                                                           FormatString("the shape dim of %s must be %ld, "
+                                                                        "when dim of input is %ld",
                                                                         paramNameStr, paramsDim, inputDim)),
                  return false);
         return true;
@@ -1237,7 +1246,9 @@ bool ConvolutionBackwardChecker::CheckParamsGroup()
     OP_CHECK((params_.groups != 0 && weightCout % params_.groups == 0),
              OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                  ACLNN_CONVOLUTION_BACKWARD_NAME, "weight[0]", FormatString("%ld", weightCout),
-                 "the dim of weight[0] should be divisible by groups when the value of groups is not 0"),
+                 FormatString("the dim of weight[0] should be divisible by groups when the value of groups is not 0, "
+                              "groups=%d",
+                              params_.groups)),
              return false);
 
     if (params_.transposed && gradOutShape[0] == 0) {
@@ -1251,7 +1262,7 @@ bool ConvolutionBackwardChecker::CheckParamsGroup()
                  OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                      ACLNN_CONVOLUTION_BACKWARD_NAME, "input[1], weight[1]",
                      FormatString("%ld, %ld", inputChannel, weightCin),
-                     "the dim of input[1] must equals to (the dim of weight[1] times the value of groups)"),
+                     "the dim of input[1] must be equal to (the dim of weight[1] times the value of groups)"),
                  return false);
     }
 
@@ -1273,10 +1284,10 @@ bool ConvolutionBackwardChecker::CheckShape()
                  OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
                      ACLNN_CONVOLUTION_BACKWARD_NAME, FormatString("input[%ld]", i),
                      (std::to_string(inputShape.GetDim(i))).c_str(),
-                     FormatString(
-                         "(in_dim + pad_dim * 2) should >= ((weight_shape - 1) * dilation + 1) when at dimension %ld,"
-                         "current in_dim=%ld, pad_dim=%ld, weight_shape=%ld, dilation=%ld",
-                         i, inputShape.GetDim(i), padContrib, weightShape[i], (*params_.dilation)[index])),
+                     FormatString("(in_dim + pad_dim * 2) should be greater than or equal to "
+                                  "((weight_shape - 1) * dilation + 1) when at dimension %ld, "
+                                  "current in_dim=%ld, pad_dim=%ld, weight_shape=%ld, dilation=%ld",
+                                  i, inputShape.GetDim(i), padContrib, weightShape[i], (*params_.dilation)[index])),
                  return false);
     }
     return true;
