@@ -240,7 +240,7 @@ TEST_F(CrossEntropyLossGradTiling, test_tiling_weight_none_bf16_10)
     ASSERT_EQ(tiling_key, 10);
 }
 
-TEST_F(CrossEntropyLossGradTiling, test_tiling_weight_none_float_30)
+static void RunFp32MeanTiling(float labelSmoothing)
 {
     gert::StorageShape grad_loss_shape = {{}, {}};
     gert::StorageShape log_prob_shape = {{30, 1024}, {30, 1024}};
@@ -314,7 +314,7 @@ TEST_F(CrossEntropyLossGradTiling, test_tiling_weight_none_float_30)
                       .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeAttrs({{"reduction", Ops::NN::AnyValue::CreateFrom<std::string>("mean")},
                                   {"ignore_index", Ops::NN::AnyValue::CreateFrom<int64_t>(-100)},
-                                  {"label_smoothing", Ops::NN::AnyValue::CreateFrom<float>(0.0)},
+                                  {"label_smoothing", Ops::NN::AnyValue::CreateFrom<float>(labelSmoothing)},
                                   {"lse_square_scale_for_zloss", Ops::NN::AnyValue::CreateFrom<float>(0.0)}})
                       .TilingData(param.get())
                       .Workspace(ws_size)
@@ -334,6 +334,10 @@ TEST_F(CrossEntropyLossGradTiling, test_tiling_weight_none_float_30)
     auto tiling_key = tiling_context->GetTilingKey();
     ASSERT_EQ(tiling_key, 30);
 }
+
+TEST_F(CrossEntropyLossGradTiling, test_tiling_weight_none_float_30) { RunFp32MeanTiling(0.0F); }
+
+TEST_F(CrossEntropyLossGradTiling, test_tiling_nonzero_label_smoothing) { RunFp32MeanTiling(0.5F); }
 
 TEST_F(CrossEntropyLossGradTiling, test_tiling_reduction_none_weight_none_bf16_10)
 {

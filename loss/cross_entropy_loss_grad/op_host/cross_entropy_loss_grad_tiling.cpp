@@ -307,6 +307,9 @@ static ge::graphStatus GetTilingAttr(gert::TilingContext* context, uint64_t& red
     ceLossGradTiling.set_ignoreIndex(static_cast<int64_t>(*ignoreIndex));
     auto labelSmoothing = attrs->GetAttrPointer<float>(LABEL_SMOOTHING_ATTR_IDX);
     OP_CHECK_NULL_WITH_CONTEXT(context, labelSmoothing);
+    if (*labelSmoothing != 0.0F) {
+        OP_LOGW(nodeName, "Only labelSmoothing=0.0 is supported on A2/A3, got %g.", *labelSmoothing);
+    }
     ceLossGradTiling.set_labelSmoothing(static_cast<float>(*labelSmoothing));
     return ge::GRAPH_SUCCESS;
 }
