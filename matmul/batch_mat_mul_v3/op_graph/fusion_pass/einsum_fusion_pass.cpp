@@ -2512,7 +2512,7 @@ ge::Status EinsumPass::ExecuteDynamicFuzz(const GNode& matchedNode, size_t numOp
 // SplitDynamicFuzzScene); int32 inputs are forced to dynamic dims because int32 static
 // input fails to compile with static batchmatmul (aligned with legacy UpdateInputDimDynamic)
 bool EinsumPass::CreateDynamicInputHolders(es::EsGraphBuilder& builder,
-                                           const std::vector<SubgraphInput>& subgraphInputs, const GNode& matchedNode)
+                                           const std::vector<SubgraphInput>& subgraphInputs)
 {
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     if (!inputInfo.valid) {
@@ -2544,7 +2544,7 @@ GraphUniqPtr EinsumPass::SplitDynamicFuzzScene(const std::string& equation,
     es::EsGraphBuilder localBuilder("einsum_dynamic_generic");
     builder_ = &localBuilder;
     graphPtr_ = localBuilder.GetCGraphBuilder()->GetGraph();
-    FUSION_PASS_CHECK(!CreateDynamicInputHolders(localBuilder, subgraphInputs, matchedNode),
+    FUSION_PASS_CHECK(!CreateDynamicInputHolders(localBuilder, subgraphInputs),
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     const auto numOps = subgraphInputs.size();
     bmmInputNodes_.resize(numOps);
