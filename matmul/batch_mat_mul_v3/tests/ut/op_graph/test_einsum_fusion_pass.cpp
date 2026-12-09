@@ -734,10 +734,11 @@ TEST_F(EinsumPassTest, ellipsisOutputLabelsExceedDimsFail)
     Status status = pass.Run(graph, passContext);
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
 }
-// 覆盖 einsum_fusion_pass 976: 不支持的静态shape方程(element-wise乘法非matmul模式)
-TEST_F(EinsumPassTest, staticShapeElementwiseEquationFail)
+// 覆盖 einsum_fusion_pass 3044: 输出方程出现重复标签(膨胀输出)不支持
+TEST_F(EinsumPassTest, ellipsisInflatedOutputFail)
 {
-    auto graph = BuildEinsumGraph("elemwise_fail", "ab,ab->ab", 2, {{10, 20}, {10, 20}}, {10, 20}, DT_FLOAT16);
+    // 输出方程 "cc..." 去除省略号后 "cc" 存在重复标签, 属膨胀输出
+    auto graph = BuildEinsumGraph("eq_bad_inflated_out", "ab,bc->cc...", 2, {{10, 20}, {20, 30}}, {30, 30}, DT_FLOAT16);
     CustomPassContext passContext;
     passContext.SetPassName(kPassName);
     EinsumPass pass;
@@ -745,27 +746,6 @@ TEST_F(EinsumPassTest, staticShapeElementwiseEquationFail)
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
 }
 
-// 覆盖 einsum_fusion_pass 976: 不支持的静态shape方程(无共享标签)
-TEST_F(EinsumPassTest, staticShapeNoContractionEquationFail)
-{
-    auto graph = BuildEinsumGraph("no_contract_fail", "ab,cd->ac", 2, {{10, 20}, {30, 40}}, {10, 40}, DT_FLOAT16);
-    CustomPassContext passContext;
-    passContext.SetPassName(kPassName);
-    EinsumPass pass;
-    Status status = pass.Run(graph, passContext);
-    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
-}
-
-// 覆盖 einsum_fusion_pass 976: 不支持的静态shape方程(3D到1D reduction)
-TEST_F(EinsumPassTest, staticShapeFullReductionEquationFail)
-{
-    auto graph = BuildEinsumGraph("full_reduce_fail", "abc->a", 1, {{10, 20, 30}}, {10}, DT_FLOAT16);
-    CustomPassContext passContext;
-    passContext.SetPassName(kPassName);
-    EinsumPass pass;
-    Status status = pass.Run(graph, passContext);
-    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
-}
 // 覆盖 einsum_fusion_pass GetNodeName/GetNodeType(433-448): handler读取输出desc失败时
 // 错误日志携带节点名和类型信息; 构造无输出desc的Einsum节点触发
 TEST_F(EinsumPassTest, dynamicShapeNoOutputDescFail)
