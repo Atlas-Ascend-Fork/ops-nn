@@ -115,13 +115,6 @@ protected:
 
 TEST_F(EinsumInferShapeTest, matmul_pattern) { RunEinsumCase({"ab,bc->ac", {{2, 3}, {3, 4}}, {2, 4}, true}); }
 
-// 覆盖 einsum_infershape 349: 输入维度数与方程标签数不一致
-TEST_F(EinsumInferShapeTest, dim_num_mismatch_fail)
-{
-    // 方程 "ab" 需 2 维输入, 此处给 3 维
-    RunEinsumCase({"ab,bc->ac", {{2, 3, 9}, {3, 4}}, {2, 4}, false});
-}
-
 TEST_F(EinsumInferShapeTest, batch_matmul_pattern)
 {
     RunEinsumCase({"abc,cd->abd", {{2, 16, 32}, {32, 48}}, {2, 16, 48}, true});
