@@ -188,10 +188,13 @@ MatMulV3L0C2Out GetL0C2OutDav3510(const MatmulV3CompileInfo& compileInfo, const 
 }
 
 // 全 dtype 统一走 ND_FIXPIPE_1_1
-// platformInfo 由调用方在GetPlatformInfo校验后传入, 无需重复判空
 MatMulV3L0C2Out GetL0C2OutDav9201(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                   MatMulV3RunInfo& runInfo, bool isSplitK, fe::PlatFormInfos* platformInfo)
 {
+    if (platformInfo == nullptr) {
+        OP_LOGW(args.opName, "platformInfo is null");
+        return MatMulV3L0C2Out::ON_THE_FLY;
+    }
     if (isSplitK) {
         return MatMulV3L0C2Out::ON_THE_FLY;
     }
@@ -528,8 +531,12 @@ MatMulV3TilingHelper::SliceInfo MatMulV3TilingHelper::GetSliceInfo(const gert::T
 void MatMulV3TilingHelper::GetRebalanceBlock(const MatmulV3CompileInfo& compileInfo, const MatMulV3Args& args,
                                              MatMulV3RunInfo& runInfo, const gert::TilingContext* context)
 {
-    // 获取规格，计算相关性能指标(调用前GetPlatformInfo已校验非空)
+    // 获取规格，计算相关性能指标
     fe::PlatFormInfos* platformInfo = context->GetPlatformInfo();
+    if (platformInfo == nullptr) {
+        OP_LOGW(context->GetNodeName(), "platformInfo is null");
+        return;
+    }
     double hbmBW = GetHbmBW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
     double l2BW = GetL2BW(static_cast<int64_t>(compileInfo.aicNum), compileInfo, platformInfo);
     double singleCoreComputePower = GetCoreFreq(platformInfo) * NUM_EIGHT;
