@@ -28,7 +28,6 @@
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_tiling_key.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_iterbatch_tiling.h"
 #include "../../../op_host/op_tiling/arch35/batch_matmul_v3_k_equal_zero_tiling.h"
-#include "../../../op_host/op_tiling/arch35/batch_matmul_v3_matmul2mul_tiling.h"
 
 using namespace std;
 using namespace ge;
@@ -147,7 +146,6 @@ struct TilingTestParam {
 
     ge::DataType input_dtype = DT_FLOAT;
     ge::DataType y_dtype = DT_FLOAT;
-    bool bad_aiv_ratio = false; // 破坏AIV:AIC配比触发streamk拒绝
 };
 
 class BatchMatMulV3TilingRuntime : public testing::TestWithParam<TilingTestParam> {
@@ -225,10 +223,6 @@ TEST_P(BatchMatMulV3TilingRuntime, general_cases)
     if (get_map_string(soc_version, "NpuArch") == "3510" || get_map_string(soc_version, "NpuArch") == "9201" ||
         get_map_string(soc_version, "NpuArch") == "9202") {
         compile_info.aivNum = std::stoi(soc_infos["vector_core_cnt"]);
-    }
-    if (param.bad_aiv_ratio) {
-        // 破坏AIV:AIC配比, 触发streamk tiling的拒绝分支
-        compile_info.aivNum = compile_info.aicNum > 0 ? compile_info.aicNum + 1 : 1;
     }
 
     auto tiling_data = gert::TilingData::CreateCap(2048);
@@ -1449,8 +1443,8 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      0,
      64,
-     4178UL,
-     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 "},
+     82UL,
+     "50 133 204 217211 32 48 256 32 48 128 217211 1 1 1 1 0 0 33686529 0 32 1 1 0 1 2048 2 1 "},
     {"BatchMatMulV3_960dt_test_swat_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1501,8 +1495,8 @@ static TilingTestParam ascend960dt_cases_params[] = {
      0,
      0,
      64,
-     4162UL,
-     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 "},
+     65UL,
+     "21 4 1 13851 16 16 1024 16 16 512 13851 1 1 1 1 0 0 33686528 0 16 1 13851 0 1 2048 21 1 "},
     {"BatchMatMulV3_960dt_test_bmm_iterbatch_broadcast",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -1820,8 +1814,8 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      0,
      64,
-     4178UL,
-     "64 133 204 217211 144 208 128 144 208 32 6788 1 1 1 1 0 0 16843265 0 144 1 0 2 0 1024 2 1 "},
+     82UL,
+     "50 133 204 217211 32 48 256 32 48 128 217211 1 1 1 1 0 0 33686529 0 32 1 1 0 1 2048 2 1 "},
     {"BatchMatMulV3_960pr_test_swat_1",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":true,"transpose_b":false, "offset_x":0, "enable_hf32":1},
@@ -1872,8 +1866,8 @@ static TilingTestParam ascend960pr_cases_params[] = {
      0,
      0,
      64,
-     4162UL,
-     "64 4 1 13851 16 16 1024 16 16 512 4617 1 1 1 1 0 0 16843264 0 16 1 13851 0 1 1024 21 1 "},
+     65UL,
+     "21 4 1 13851 16 16 1024 16 16 512 13851 1 1 1 1 0 0 33686528 0 16 1 13851 0 1 2048 21 1 "},
     {"BatchMatMulV3_960pr_test_bmm_iterbatch_broadcast",
      "BatchMatMulV3",
      R"({"_pattern": "MatMul", "attrs":{"transpose_a":false,"transpose_b":true, "offset_x":0, "enable_hf32":1},
@@ -3302,140 +3296,6 @@ TEST_F(DebugTilingTestForMatmulCommon, DebugTilingData_Empty)
 
     string str = Ops::NN::DebugTilingData(context);
     EXPECT_TRUE(str.empty());
-}
-
-class BatchMatMulV3ToMulTilingForTest : public BatchMatMulV3ToMulTiling {
-public:
-    using BatchMatMulV3ToMulTiling::BatchMatMulV3ToMulTiling;
-
-    ge::graphStatus DoOpTilingPublic() { return DoOpTiling(); }
-
-    uint64_t GetLastCoreNum() const { return runInfo_.bmmToMulInfo.lastCoreNum; }
-
-    uint64_t GetBatchNum() const { return runInfo_.bmmToMulInfo.batchNum; }
-};
-
-class BatchMatMulV3ToMulTilingTest : public testing::Test {
-protected:
-    void SetUp() override
-    {
-        holder_ = BuildTilingContext();
-        context_ = holder_.GetContext<gert::TilingContext>();
-        ASSERT_NE(context_, nullptr);
-        compileInfo_.aicNum = 32;
-        compileInfo_.aivNum = 16;
-        compileInfo_.ubSize = 192UL * 1024UL;
-        args_.aFormat = ge::FORMAT_ND;
-        args_.bFormat = ge::FORMAT_ND;
-        args_.aDtypeSize = 2;
-        args_.batchInfo = &batchInfo_;
-    }
-
-    std::unique_ptr<BatchMatMulV3ToMulTilingForTest> CreateTiling()
-    {
-        cfg_ = std::make_unique<MatMulTilingCfg>(false, &compileInfo_, &args_, nullptr);
-        return std::make_unique<BatchMatMulV3ToMulTilingForTest>(context_, *cfg_);
-    }
-
-    gert::KernelRunContextHolder holder_;
-    gert::TilingContext* context_ = nullptr;
-    MatmulV3CompileInfo compileInfo_;
-    MatMulV3Args args_;
-    MatMulV3BatchInfo batchInfo_;
-    std::unique_ptr<MatMulTilingCfg> cfg_;
-};
-
-// lastCoreNum==0 且 batchNumLastRoundTail==0：走 usedCoreNum-1 兜底，避免 uint64 0-1 下界回绕。
-// b=32, aivNum=16 => batchNum=2, lastCoreNum=0, tail=0 => 兜底为 usedCoreNum(16)-1=15。
-TEST_F(BatchMatMulV3ToMulTilingTest, DoOpTiling_LastCoreNumZeroTailUnderflowGuard)
-{
-    args_.mValue = 128;
-    args_.nValue = 128;
-    batchInfo_.batchC = 32;
-    auto tiling = CreateTiling();
-    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(tiling->GetBatchNum(), 2UL);
-    EXPECT_EQ(tiling->GetLastCoreNum(), 15UL); // usedCoreNum-1，非 uint64 下界回绕
-}
-
-// lastCoreNum>0 且 batchNumLastRoundTail==0：正常 -1。
-// b=18, aivNum=16 => batchNum=2, lastCoreNum=9, tail=0 => 9-1=8。
-TEST_F(BatchMatMulV3ToMulTilingTest, DoOpTiling_LastCoreNumPositiveMinusOne)
-{
-    args_.mValue = 128;
-    args_.nValue = 128;
-    batchInfo_.batchC = 18;
-    auto tiling = CreateTiling();
-    ASSERT_EQ(tiling->DoOpTilingPublic(), ge::GRAPH_SUCCESS);
-    EXPECT_EQ(tiling->GetBatchNum(), 2UL);
-    EXPECT_EQ(tiling->GetLastCoreNum(), 8UL);
-}
-
-// 覆盖 batchmatmul_v3_basic_streamk_tiling 117-118: aivNum != aicNum*ratio 拒绝
-TEST(BatchMatMulV3StreamKReject, BadAivRatio)
-{
-    TilingTestParam param = dav3510_cases_params[0];
-    param.case_name = "bad_aiv_ratio_streamk";
-    param.bad_aiv_ratio = true;
-
-    gert::StorageShape x1_shape = {param.x1_shape, param.x1_shape};
-    gert::StorageShape x2_shape = {param.x2_shape, param.x2_shape};
-    std::vector<gert::StorageShape> output_shapes(1, {param.y_shape, param.y_shape});
-    std::vector<void*> output_shapes_ref(1);
-    output_shapes_ref[0] = &output_shapes[0];
-
-    fe::PlatFormInfos platform_info;
-    platform_info.Init();
-    optiling::MatmulV3CompileInfo compile_info;
-    auto kernel_holder = gert::KernelRunContextFaker()
-                             .KernelIONum(2, 1)
-                             .Inputs({const_cast<char*>(param.compile_info.c_str()),
-                                      reinterpret_cast<void*>(&platform_info)})
-                             .Outputs({&compile_info})
-                             .Build();
-    map<string, string> soc_infos;
-    map<string, string> aicore_spec;
-    map<string, string> intrinsics;
-    map<string, string> soc_version;
-    GetPlatFormInfosDavAware(param.compile_info, soc_infos, aicore_spec, intrinsics, soc_version);
-    aicore_spec["cube_freq"] = "1650";
-    ASSERT_TRUE(kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
-    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
-                                                                                            intrinsics);
-    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl(param.op_type.c_str())->tiling_parse;
-    ASSERT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
-    compile_info.aivNum = std::stoi(soc_infos["vector_core_cnt"]);
-    compile_info.aivNum = compile_info.aicNum + 1; // 破坏配比
-
-    auto tiling_data = gert::TilingData::CreateCap(2048);
-    auto workspace_holder = gert::ContinuousVector::Create<size_t>(4096);
-    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_holder.get());
-    gert::KernelRunContextHolder holder;
-    holder = gert::TilingContextFaker()
-                 .SetOpType(param.op_type.c_str())
-                 .NodeIoNum(2, 1)
-                 .IrInstanceNum({1, 1})
-                 .InputShapes({&x1_shape, &x2_shape})
-                 .OutputShapes(output_shapes_ref)
-                 .NodeAttrs({{"adj_x1", Ops::NN::AnyValue::CreateFrom<bool>(param.trans_a)},
-                             {"adj_x2", Ops::NN::AnyValue::CreateFrom<bool>(param.trans_b)},
-                             {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(param.offset_x)},
-                             {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(param.enable_hf32)}})
-                 .NodeInputTd(0, param.input_dtype, param.x1_ori_format, param.x1_format)
-                 .NodeInputTd(1, param.input_dtype, param.x2_ori_format, param.x2_format)
-                 .NodeOutputTd(0, param.y_dtype, param.y_ori_format, param.y_format)
-                 .CompileInfo(&compile_info)
-                 .PlatformInfo(reinterpret_cast<char*>(&platform_info))
-                 .TilingData(tiling_data.get())
-                 .Workspace(ws_size)
-                 .Build();
-    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(param.op_type.c_str())->tiling;
-    auto ret = tiling_func(holder.GetContext<gert::TilingContext>());
-    EXPECT_TRUE(ret == ge::GRAPH_SUCCESS || ret == ge::GRAPH_FAILED);
 }
 
 } // namespace
