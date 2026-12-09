@@ -356,6 +356,22 @@ const string COMPILE_INFO_STR_950_CV_BAD = R"({"_pattern": "Conv3d_backprop_inpu
                           "cube_core_cnt": 32, "vector_core_cnt": 32, "core_type_list": "CubeCore,VectorCore"}
                           })";
 
+// fix-aic 增量覆盖：压缩 compile_info 的 L1_SIZE 构造 IsL1ParamsValid 首查失败，
+// 驱动 fullLoad/inner DoLibApiTiling 的 LegalProtection 兜底与兜底后再校验分支。
+// 1x1x1 kernel + stride(11,12) + W=1 的 fp32 用例：fullLoad 准入 B 矩阵校验约 15KB，
+// 默认 tiling A1+B1 约 72KB，L1 压缩后首查必然失败，只能经 LegalProtection 收缩恢复。
+static std::string MakeCompileInfoWithL1(const std::string& base, uint32_t l1Size)
+{
+    std::string info = base;
+    const std::string from = "\"L1_SIZE\": 524288";
+    const std::string to = "\"L1_SIZE\": " + std::to_string(l1Size);
+    size_t pos = info.find(from);
+    if (pos != std::string::npos) {
+        info.replace(pos, from.size(), to);
+    }
+    return info;
+}
+
 Conv3DBpInputV2TilingTestParam cases_params_950[] = {
     {"conv3d_dx_1",
      "3510",
@@ -2742,6 +2758,111 @@ Conv3DBpInputV2TilingTestParam cases_params_950[] = {
      196609,
      "64 2 2 2 2 2 1 16 4 4 1 0 1 1 0 0 0 1 32 32 32 32 2 2 4 46 511 4 76 8191 1 31 31 1 1 1 1 16 0 0 "
      "0 30 30 30 30 1 1 1 32 32 1 256 16 32 1 1 1 1 8191 0 0 0 0 0 0 0 0 0 "},
+    // L1=64KB: fullLoad 准入(B≈15KB)通过, 默认 tiling A1+B1≈72KB 首查失败,
+    // LegalProtection 收缩基本块(baseK 16→8)后恢复。覆盖 fullLoad DoLibApiTiling 兜底后
+    // 重设核间切分 + 兜底后再校验(合法)分支
+    {"conv3d_dx_40_l1_fullload_shrink_recover",
+     "3510",
+     "3510",
+     MakeCompileInfoWithL1(COMPILE_INFO_STR_950, 65536),
+     "float32",
+     {5},
+     {117, 16, 1, 1, 1},
+     {117, 16, 1, 1, 1},
+     {32, 117, 32, 101, 1},
+     {32, 117, 32, 101, 1},
+     {32, 16, 32, 1106, 1},
+     {32, 16, 32, 1106, 1},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 1, 11, 12},
+     {0, 0, 0, 0, 0, 0},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     0,
+     "",
+     0,
+     true,
+     true,
+     32,
+     2,
+     "32 2 2 2 2 1 1 8 3 3 1 0 1 1 0 1 0 32 16 117 16 117 15 15 32 101 1 32 1106 1 1 1 1 1 1 1 11 12 0 0 "
+     "0 0 5 0 0 1 1 1 117 16 32 512 8 16 1 15 1 1 1106 0 0 0 0 0 0 0 0 0 "},
+    // L1=16KB: fullLoad B 矩阵准入不再满足, 切换 inner 模板; 默认 tiling 首查失败,
+    // 经 LegalProtection 收缩(关 A1 双缓冲/降 stepK)后恢复。覆盖 inner 兜底后再校验分支
+    {"conv3d_dx_41_l1_deep_shrink_recover",
+     "3510",
+     "3510",
+     MakeCompileInfoWithL1(COMPILE_INFO_STR_950, 16384),
+     "float32",
+     {5},
+     {117, 16, 1, 1, 1},
+     {117, 16, 1, 1, 1},
+     {32, 117, 32, 101, 1},
+     {32, 117, 32, 101, 1},
+     {32, 16, 32, 1106, 1},
+     {32, 16, 32, 1106, 1},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 1, 11, 12},
+     {0, 0, 0, 0, 0, 0},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     0,
+     "",
+     0,
+     true,
+     true,
+     32,
+     196610,
+     "32 2 2 2 1 1 1 8 3 3 1 0 1 1 0 0 0 32 16 117 16 117 15 15 32 101 1 32 1106 1 1 1 1 1 1 1 11 12 0 0 "
+     "0 0 5 0 0 1 1 1 117 16 1 16 8 16 1 1 1 1 1 0 0 0 0 0 0 0 0 0 "},
+    // L1=8KB: inner 模板 LegalProtection 收缩后仍超 L1, tiling 失败并报
+    // params exceed max L1 limit。覆盖 DoLibApiTiling 兜底后仍不合法的报错返回路径
+    {"conv3d_dx_42_l1_exceed_unrecoverable",
+     "3510",
+     "3510",
+     MakeCompileInfoWithL1(COMPILE_INFO_STR_950, 8192),
+     "float32",
+     {5},
+     {117, 16, 1, 1, 1},
+     {117, 16, 1, 1, 1},
+     {32, 117, 32, 101, 1},
+     {32, 117, 32, 101, 1},
+     {32, 16, 32, 1106, 1},
+     {32, 16, 32, 1106, 1},
+     ge::FORMAT_ND,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     ge::FORMAT_NCDHW,
+     {1, 1, 1, 11, 12},
+     {0, 0, 0, 0, 0, 0},
+     {1, 1, 1, 1, 1},
+     1,
+     "NCDHW",
+     0,
+     "",
+     0,
+     true,
+     false,
+     0,
+     0,
+     ""},
 };
 
 static void ThreadFunc(const Conv3DBpInputV2TilingTestParam* params, size_t testcase_num, size_t thread_idx,
@@ -2926,5 +3047,4 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, tf_padding_same_scan_when_misaligned
                                                             ""};
     TestOneParamCase(tfSameMisalignedParam, {}, false, false, {}, true);
 }
-
 } // namespace

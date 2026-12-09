@@ -24,6 +24,13 @@
 namespace Convolution3DBackpropFunc {
 
 template <class Intf>
+__aicore__ inline uint32_t CalcA1WoExpand(Intf* self)
+{
+    // A1 实际展开宽度为 (wo-1)*strideW+1，与tiling侧保持一致
+    return (self->ctx.tiling_->wo - 1) * self->ctx.tiling_->strideW + 1;
+}
+
+template <class Intf>
 __aicore__ inline void CalcMatrixByteSize(Intf* self, uint32_t& aMatrixByteSize, uint32_t& bMatrixByteSize)
 {
     if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_HW) {
@@ -39,8 +46,7 @@ __aicore__ inline void CalcMatrixByteSize(Intf* self, uint32_t& aMatrixByteSize,
         }
     } else if constexpr (Intf::conv3dConfig.kernelSplitMode == TPL_SPLIT_KERNEL_H) {
         uint32_t hoSize = self->ctx.tiling_->ho < self->ctx.curHoSize_ ? self->ctx.tiling_->ho : self->ctx.curHoSize_;
-        aMatrixByteSize = hoSize * self->ctx.tiling_->wo * self->ctx.tiling_->strideW * self->ctx.channelSize_ *
-                          sizeof(typename Intf::SrcAT);
+        aMatrixByteSize = hoSize * CalcA1WoExpand<Intf>(self) * self->ctx.channelSize_ * sizeof(typename Intf::SrcAT);
         bMatrixByteSize = self->ctx.tiling_->baseN * self->ctx.curStepKb_ * self->ctx.tiling_->baseK *
                           sizeof(typename Intf::SrcBT);
     } else {
@@ -48,8 +54,7 @@ __aicore__ inline void CalcMatrixByteSize(Intf* self, uint32_t& aMatrixByteSize,
                               static_cast<uint32_t>(self->ctx.hoExpand_) :
                               self->ctx.curHoSize_;
         if constexpr (Intf::conv3dConfig.enableC04Flag) {
-            aMatrixByteSize = hoSize * self->ctx.tiling_->wo * self->ctx.tiling_->strideW * C04_COUT_SIZE *
-                              sizeof(typename Intf::SrcAT);
+            aMatrixByteSize = hoSize * CalcA1WoExpand<Intf>(self) * C04_COUT_SIZE * sizeof(typename Intf::SrcAT);
         } else if constexpr (Intf::conv3dConfig.loadB1Condition == TPL_GM_TO_L1_NO_HK_WK) {
             // 不加载L1不加载完整的hkwk时, wo无需搬一整行
             aMatrixByteSize = self->ctx.tiling_->baseM *
@@ -60,7 +65,7 @@ __aicore__ inline void CalcMatrixByteSize(Intf* self, uint32_t& aMatrixByteSize,
             aMatrixByteSize = localL1W * DivHkWk<Intf>(self, self->ctx.curStepKa_ * self->ctx.tiling_->baseK) *
                               sizeof(typename Intf::SrcAT);
         } else {
-            aMatrixByteSize = hoSize * self->ctx.tiling_->wo * self->ctx.tiling_->strideW *
+            aMatrixByteSize = hoSize * CalcA1WoExpand<Intf>(self) *
                               DivHkWk<Intf>(self, self->ctx.curStepKa_ * self->ctx.tiling_->baseK) *
                               sizeof(typename Intf::SrcAT);
         }
