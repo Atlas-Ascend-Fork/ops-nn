@@ -692,6 +692,21 @@ ge::graphStatus SwigluMxQuantRegbaseTiling::ComputeTilingAxisLast()
     if (attrParam_.axis == -1 && attrParam_.activateDim == -2) {
         int64_t bCores = std::min(batch, bmCores);
         int64_t mCoresPerB = bmCores / bCores;
+        int64_t usedCores = bCores * mCoresPerB;
+        if (usedCores < compileInfo_.totalCoreNum) {
+            int64_t bestCost = Ops::Base::CeilDiv(batch, bCores) * Ops::Base::CeilDiv(dimM, mCoresPerB);
+            for (int64_t b = 1; b <= std::min(batch, compileInfo_.totalCoreNum); b++) {
+                int64_t maxM = std::min(dimM, compileInfo_.totalCoreNum / b);
+                for (int64_t m = 1; m <= maxM; m++) {
+                    int64_t cost = Ops::Base::CeilDiv(batch, b) * Ops::Base::CeilDiv(dimM, m);
+                    if (cost < bestCost) {
+                        bestCost = cost;
+                        bCores = b;
+                        mCoresPerB = m;
+                    }
+                }
+            }
+        }
         tilingResult_.bCoreNum = bCores;
         tilingResult_.mCorePerB = mCoresPerB;
     } else {

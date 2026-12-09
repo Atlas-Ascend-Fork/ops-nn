@@ -39,6 +39,9 @@ public:
 private:
     __aicore__ inline void Compute(int64_t loopPerCoreG, int64_t blockOffsetG, int64_t dimMTailG, int64_t dimMBlockNum,
                                    int64_t groupStart, int64_t scaleGmOffsetGroup);
+    __aicore__ inline void ComputePacked(int64_t loopPerCore, int64_t blockOffset);
+    __aicore__ inline void QuantizeBlock(int64_t calcRow, int64_t calcCol, __ubuf__ T* swigluAddr, int64_t yGmOffset,
+                                         int64_t scaleGmOffset);
     __aicore__ inline void CopyIn(int64_t absRowStart, int64_t colOffset, int64_t calcRow, int64_t calcCol);
     __aicore__ inline void ComputeSwigluV2(int64_t calcCol, int64_t calcRow, __ubuf__ T* actAddr, __ubuf__ T* gateAddr,
                                            __ubuf__ T* swigluAddr);
@@ -266,11 +269,30 @@ __aicore__ inline void ComputeInterleave(__ubuf__ uint8_t* dstAddr, __ubuf__ uin
     }
 }
 
+__aicore__ inline void ComputeInterleaveZero(__ubuf__ uint8_t* dstAddr, __ubuf__ uint8_t* src0Addr)
+{
+    __VEC_SCOPE__
+    {
+        Reg::RegTensor<uint8_t> src0Reg;
+        Reg::RegTensor<uint8_t> src1Reg;
+        Reg::MaskReg maskB8 = Reg::CreateMask<uint8_t, Reg::MaskPattern::ALL>();
+        Reg::LoadAlign(src0Reg, src0Addr);
+        Reg::Duplicate(src1Reg, 0);
+        Reg::StoreAlign<uint8_t, Reg::StoreDist::DIST_INTLV_B8>(dstAddr, src0Reg, src1Reg, maskB8);
+    }
+}
+
 template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
 __aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::Compute(
     int64_t loopPerCoreG, int64_t blockOffsetG, int64_t dimMTailG, int64_t dimMBlockNum, int64_t groupStart,
     int64_t scaleGmOffsetGroup)
 {
+    if constexpr (!isGroupIndex && !isLast && IsSameType<T, bfloat16_t>::value) {
+        if (dimMBlockNum_ == 1 && dimNBlockNum_ == 1) {
+            ComputePacked(loopPerCoreG, blockOffsetG);
+            return;
+        }
+    }
     for (int64_t i = 0; i < loopPerCoreG; i++) {
         int64_t blockInGroup = blockOffsetG + i;
         [[maybe_unused]] int64_t batchIdx = 0;
@@ -333,55 +355,6 @@ __aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, round
         }
 
         inQueue_.FreeTensor(xLocal);
-        int64_t calcPadRowAlign = ((calcRow + 64 - 1) / 64) * 64;
-        if (calcRow % 64 != 0) { // M方向如果不是64对齐，全补0，方便后续操作
-            uint32_t calcPadRow = calcPadRowAlign - calcRow;
-            uint32_t allNumZero = calcPadRow * ubRowLen_;
-            auto swigluAddrPadZero = (__ubuf__ T*)swigluUb[calcRow * ubRowLen_].GetPhyAddr();
-            SwigluMxQuant::PadZeroM<T>(swigluAddrPadZero, allNumZero);
-        }
-        // 2. Compute scale + cast in 32-row strips
-        LocalTensor<uint8_t> mxScaleLocal = scaleQueue_.AllocTensor<uint8_t>();
-        auto mxScaleAddr = (__ubuf__ uint8_t*)mxScaleLocal.GetPhyAddr();
-        auto mxScaleRecipAddr = (__ubuf__ uint16_t*)scaleRecipBuf_.Get<uint16_t>().GetPhyAddr();
-        LocalTensor<uint8_t> yLocal = outQueue_.AllocTensor<uint8_t>();
-        auto yAddr = (__ubuf__ uint8_t*)yLocal.GetPhyAddr();
-        int64_t calcBlockLoop = calcPadRowAlign / 32;
-        for (int64_t blk = 0; blk < calcBlockLoop; blk++) { // 一次处理64行，所以这里固定是2，vf内部处理32行
-            auto sAddr = swigluAddr + blk * 32 * ubRowLen_;
-            auto mAddr = mxScaleAddr + blk * ubRowLen_;
-            auto rAddr = mxScaleRecipAddr + blk * ubRowLen_;
-            if (scaleAlg_ == 0) {
-                ComputeScaleOcpNotLastAxis<T, U, roundMode>(32, sAddr, mAddr, rAddr, dtypeYMaxExp_);
-            } else {
-                ComputeScaleCuBLASNotLastAxis<T, U, roundMode>(32, sAddr, mAddr, rAddr, invDtypeMax_);
-            }
-
-            if constexpr (IsSame<U, fp8_e4m3fn_t>::value || IsSame<U, fp8_e5m2_t>::value) {
-                ComputeCastToFP8NotLastAxis<T, U, roundMode>(ubRowLen_, 32, sAddr, rAddr, yAddr + blk * 32 * ubRowLen_);
-                ComputeCastToFP8NotLastAxis<T, U, roundMode>(ubRowLen_, 32, sAddr + 128, rAddr + 128,
-                                                             yAddr + blk * 32 * ubRowLen_ + 128);
-            } else {
-                if constexpr (IsSameType<T, half>::value) {
-                    ComputeYFP16ToFP4NotLastAxis<T, U, roundMode>(ubRowLen_, 32, sAddr, rAddr,
-                                                                  yAddr + (blk * 32 * ubRowLen_ / 2));
-                } else {
-                    ComputeYBF16ToFP4NotLastAxis<T, U, roundMode>(ubRowLen_, 32, sAddr, rAddr,
-                                                                  yAddr + (blk * 32 * ubRowLen_ / 2));
-                }
-            }
-        }
-        // Scale2 interleave
-        for (int64_t blk = 1; blk < calcBlockLoop; blk += 2) {
-            auto src0Addr = (__ubuf__ uint8_t*)mxScaleLocal[(blk - 1) * ubRowLen_].GetPhyAddr();
-            auto src1Addr = (__ubuf__ uint8_t*)mxScaleLocal[blk * ubRowLen_].GetPhyAddr();
-            auto dstAddr = (__ubuf__ uint8_t*)mxScaleLocal[(blk - 1) * ubRowLen_].GetPhyAddr();
-            ComputeInterleave(dstAddr, src0Addr, src1Addr);
-        }
-        scaleQueue_.EnQue(mxScaleLocal);
-        outQueue_.EnQue(yLocal);
-
-        // 3. CopyOut
         int64_t yGmOffset = 0;
         if constexpr (isLast) {
             yGmOffset = absRowStart * dimN_ + colOffset;
@@ -392,9 +365,99 @@ __aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, round
                 yGmOffset = (batchIdx * dimM_ + rowBlockIdx * 64) * dimN_ + colOffset;
             }
         }
-        CopyOut(yGmOffset, scaleGmOffset, calcRow, calcPadRowAlign, calcCol, ubRowLen_);
+        QuantizeBlock(calcRow, calcCol, swigluAddr, yGmOffset, scaleGmOffset);
     }
 }
+
+template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
+__aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::ComputePacked(
+    int64_t loopPerCore, int64_t blockOffset)
+{
+    int64_t alignedN = ((dimN_ + ONE_BLOCK_NUM - 1) / ONE_BLOCK_NUM) * ONE_BLOCK_NUM;
+    int64_t rowsPerBatch = dimM_ * CONST_2;
+    int64_t maxPack = inHalfSize_ * CONST_2 / (rowsPerBatch * alignedN);
+    for (int64_t i = 0; i < loopPerCore;) {
+        int64_t remaining = loopPerCore - i;
+        int64_t packCount = remaining < maxPack ? remaining : maxPack;
+        int64_t batchStart = blockOffset + i;
+        LocalTensor<T> xLocal = inQueue_.AllocTensor<T>();
+        copyParams_.blockCount = static_cast<uint16_t>(packCount * rowsPerBatch);
+        copyParams_.blockLen = dimN_ * sizeof(T);
+        copyParams_.srcStride = 0;
+        copyParams_.dstStride = 0;
+        DataCopyPad(xLocal, xGm_[batchStart * rowsPerBatch * dimN_], copyParams_, padParams_);
+        inQueue_.EnQue(xLocal);
+        LocalTensor<T> xInput = inQueue_.DeQue<T>();
+        auto xBase = (__ubuf__ T*)xInput.GetPhyAddr();
+        LocalTensor<T> swigluUb = swigluBuf_.Get<T>();
+        auto swigluAddr = (__ubuf__ T*)swigluUb.GetPhyAddr();
+        for (int64_t j = 0; j < packCount; j++) {
+            auto actAddr = xBase + j * rowsPerBatch * alignedN;
+            auto gateAddr = actAddr + dimM_ * alignedN;
+            if (activateLeft_ == 0) {
+                actAddr = xBase + j * rowsPerBatch * alignedN + dimM_ * alignedN;
+                gateAddr = xBase + j * rowsPerBatch * alignedN;
+            }
+            ComputeSwigluV1Second<T>(dimN_, dimM_, actAddr, gateAddr, swigluAddr);
+            int64_t batchIdx = batchStart + j;
+            QuantizeBlock(dimM_, dimN_, swigluAddr, batchIdx * dimM_ * dimN_, batchIdx * dimN_ * CONST_2);
+        }
+        inQueue_.FreeTensor(xInput);
+        i += packCount;
+    }
+}
+
+template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
+__aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::QuantizeBlock(
+    int64_t calcRow, int64_t calcCol, __ubuf__ T* swigluAddr, int64_t yGmOffset, int64_t scaleGmOffset)
+{
+    int64_t calcPadRowAlign = ((calcRow + 64 - 1) / 64) * 64;
+    LocalTensor<uint8_t> mxScaleLocal = scaleQueue_.AllocTensor<uint8_t>();
+    auto mxScaleAddr = (__ubuf__ uint8_t*)mxScaleLocal.GetPhyAddr();
+    auto mxScaleRecipAddr = (__ubuf__ uint16_t*)scaleRecipBuf_.Get<uint16_t>().GetPhyAddr();
+    LocalTensor<uint8_t> yLocal = outQueue_.AllocTensor<uint8_t>();
+    auto yAddr = (__ubuf__ uint8_t*)yLocal.GetPhyAddr();
+    int64_t stripNum = (calcRow + 31) / 32;
+    for (int64_t blk = 0; blk < stripNum; blk++) {
+        int64_t rows = ((calcRow - blk * 32) > 32) ? 32 : (calcRow - blk * 32);
+        auto sAddr = swigluAddr + blk * 32 * ubRowLen_;
+        auto mAddr = mxScaleAddr + blk * ubRowLen_;
+        auto rAddr = mxScaleRecipAddr + blk * ubRowLen_;
+        if (scaleAlg_ == 0) {
+            ComputeScaleOcpNotLastAxis<T, U, roundMode>(static_cast<uint16_t>(rows), sAddr, mAddr, rAddr,
+                                                        dtypeYMaxExp_);
+        } else {
+            ComputeScaleCuBLASNotLastAxis<T, U, roundMode>(static_cast<uint16_t>(rows), sAddr, mAddr, rAddr,
+                                                           invDtypeMax_);
+        }
+        if constexpr (IsSame<U, fp8_e4m3fn_t>::value || IsSame<U, fp8_e5m2_t>::value) {
+            ComputeCastToFP8NotLastAxis<T, U, roundMode>(ubRowLen_, static_cast<uint16_t>(rows), sAddr, rAddr,
+                                                         yAddr + blk * 32 * ubRowLen_);
+            ComputeCastToFP8NotLastAxis<T, U, roundMode>(ubRowLen_, static_cast<uint16_t>(rows), sAddr + 128,
+                                                         rAddr + 128, yAddr + blk * 32 * ubRowLen_ + 128);
+        } else {
+            if constexpr (IsSameType<T, half>::value) {
+                ComputeYFP16ToFP4NotLastAxis<T, U, roundMode>(ubRowLen_, static_cast<uint16_t>(rows), sAddr, rAddr,
+                                                              yAddr + (blk * 32 * ubRowLen_ / 2));
+            } else {
+                ComputeYBF16ToFP4NotLastAxis<T, U, roundMode>(ubRowLen_, static_cast<uint16_t>(rows), sAddr, rAddr,
+                                                              yAddr + (blk * 32 * ubRowLen_ / 2));
+            }
+        }
+    }
+    auto src0Addr = (__ubuf__ uint8_t*)mxScaleLocal.GetPhyAddr();
+    auto dstAddr = (__ubuf__ uint8_t*)mxScaleLocal.GetPhyAddr();
+    if (stripNum == 1) {
+        ComputeInterleaveZero(dstAddr, src0Addr);
+    } else {
+        auto src1Addr = (__ubuf__ uint8_t*)mxScaleLocal[ubRowLen_].GetPhyAddr();
+        ComputeInterleave(dstAddr, src0Addr, src1Addr);
+    }
+    scaleQueue_.EnQue(mxScaleLocal);
+    outQueue_.EnQue(yLocal);
+    CopyOut(yGmOffset, scaleGmOffset, calcRow, calcPadRowAlign, calcCol, ubRowLen_);
+}
+
 // ==================== CopyIn (from dual_axis) ====================
 template <typename T, typename U, typename T_IDX, bool isGroupIndex, RoundMode roundMode, bool isLast>
 __aicore__ inline void SwigluMxQuantAxisNotLast<T, U, T_IDX, isGroupIndex, roundMode, isLast>::CopyIn(
