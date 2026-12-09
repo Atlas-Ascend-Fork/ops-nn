@@ -277,7 +277,6 @@ ge::graphStatus CTCLossV2GradTiling4AscendC::RunKernelTiling()
 void CTCLossV2GradTiling4AscendC::PrintTilingData() const
 {
     auto nodeName = context_->GetNodeName();
-    OP_LOGD(nodeName, "Start printing");
     OP_LOGD(nodeName, "alphaLength is %ld.", alphaLength);
     OP_LOGD(nodeName, "maxInputLength is %ld.", maxInputLength);
     OP_LOGD(nodeName, "symbolSet is %ld.", symbolSet);
@@ -306,7 +305,6 @@ void CTCLossV2GradTiling4AscendC::PrintTilingData() const
     OP_LOGD(nodeName, "logBetaThreadNum is %ld.", logBetaThreadNum);
     OP_LOGD(nodeName, "updateLcabThreadNum is %ld.", updateLcabThreadNum);
     OP_LOGD(nodeName, "calGradThreadNum is %ld.", calGradThreadNum);
-    OP_LOGD(nodeName, "End printing");
     OP_LOGD(nodeName, "CTCLossV2Grad tiling ended running");
 }
 
@@ -474,15 +472,42 @@ bool CTCLossV2GradTiling4AscendC::CheckShapeInfo()
     bool NCheck = gradOutN == batchSize && batchSize == inputLengthsN && inputLengthsN == targetLengthsN &&
                   targetLengthsN == lossN && lossN == logAlphaN && logAlphaN == gradN;
     NCheck = targetsDimNum > 1 ? (NCheck && (batchSize == targetsN)) : NCheck;
-    OP_CHECK_IF(!NCheck, OP_LOGE(nodeName, "Check batchSize failed."), return false);
+    const std::string batchDimsMsg = "grad_out N=" + std::to_string(gradOutN) +
+                                     ", log_probs N=" + std::to_string(batchSize) +
+                                     ", input_lengths size=" + std::to_string(inputLengthsN) +
+                                     ", target_lengths size=" + std::to_string(targetLengthsN) +
+                                     ", neg_log_likelihood N=" + std::to_string(lossN) +
+                                     ", log_alpha N=" + std::to_string(logAlphaN) +
+                                     ", grad N=" + std::to_string(gradN) + ", targets N=" + std::to_string(targetsN);
+    OP_CHECK_IF(!NCheck,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    nodeName,
+                    "grad_out, log_probs, input_lengths, target_lengths, "
+                    "neg_log_likelihood, log_alpha, grad, targets",
+                    batchDimsMsg.c_str(),
+                    "The batch sizes of grad_out, log_probs, input_lengths, target_lengths, neg_log_likelihood, "
+                    "log_alpha and grad must be the same, and targets N must equal the batch size when targets has two "
+                    "dimensions"),
+                return false);
     OP_LOGD(nodeName, "[CheckShapeInfo] maxInputLength is %ld.", maxInputLength);
     OP_LOGD(nodeName, "gradT is %ld.", gradT);
     OP_LOGD(nodeName, "[CheckShapeInfo] logAlphaT is %ld.", logAlphaT);
     bool TCheck = maxInputLength == gradT && gradT == logAlphaT;
-    OP_CHECK_IF(!TCheck, OP_LOGE(nodeName, "Check max time failed."), return false);
+    const std::string timeDimsMsg = "log_probs T=" + std::to_string(maxInputLength) +
+                                    ", grad T=" + std::to_string(gradT) + ", log_alpha T=" + std::to_string(logAlphaT);
+    OP_CHECK_IF(!TCheck,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    nodeName, "log_probs, grad and log_alpha", timeDimsMsg.c_str(),
+                    "The time lengths (T dim) of log_probs, grad and log_alpha must be the same"),
+                return false);
 
     bool CCheck = symbolSet == gradC;
-    OP_CHECK_IF(!CCheck, OP_LOGE(nodeName, "Check symbolSet failed."), return false);
+    const std::string symbolSetMsg = "log_probs C=" + std::to_string(symbolSet) + ", grad C=" + std::to_string(gradC);
+    OP_CHECK_IF(!CCheck,
+                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+                    nodeName, "log_probs and grad", symbolSetMsg.c_str(),
+                    "The symbol set sizes (C dim) of log_probs and grad must be the same"),
+                return false);
     return true;
 }
 

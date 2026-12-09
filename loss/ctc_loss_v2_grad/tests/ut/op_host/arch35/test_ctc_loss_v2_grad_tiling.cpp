@@ -241,6 +241,70 @@ ge::graphStatus RunCtcGradTilingWithShapes(size_t ioIn, size_t ioOut, const std:
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
     return tiling_func(holder.GetContext<gert::TilingContext>());
 }
+
+// 评审意见（#17178）：8 个 bool Init* 的空 shape 失败路径需 UT 看护。
+// 7 个输入侧分支可构造：截短声明输入数（目标索引及之后 GetInputShape 返回空指针）；
+// input 0（grad_out）位于头部，用 InputShapes 空槽位构造。
+// 输出侧分支（InitGrad 的 GetOutputShape）在现有 TilingContextFaker 下不可构造：
+// ioOut=0 时 Build 产出空 context，ioOut=1 且不提供 OutputShapes 时读取未初始化槽位崩溃，
+// OutputShapes 重载不容忍空槽位（与 InputShapes 不同）。
+struct CtcGradTilingNullShapeCases {
+    gert::StorageShape gradOutShape = {{1}, {1}};
+    gert::StorageShape logProbsShape = {{32, 1, 1024}, {32, 1, 1024}};
+    gert::StorageShape targetsShape = {{1, 32}, {1, 32}};
+    gert::StorageShape inputLengthsShape = {{1}, {1}};
+    gert::StorageShape targetLengthsShape = {{1}, {1}};
+    gert::StorageShape lossShape = {{1}, {1}};
+    gert::StorageShape logAlphaShape = {{1, 32, 65}, {1, 32, 65}};
+    gert::StorageShape gradShape = {{32, 1, 1024}, {32, 1, 1024}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+        {"reduction", Ops::NN::AnyValue::CreateFrom<string>("mean")},
+        {"zero_infinity", Ops::NN::AnyValue::CreateFrom<bool>(false)}};
+
+    // ioIn=1：仅提供 input 0，InitParamLogProbs 取 input 1 的 shape 得空指针
+    ge::graphStatus LogProbsNull() { return RunCtcGradTilingWithShapes(1, 1, {&gradOutShape}, {&gradShape}, attrs); }
+
+    // InputShapes 槽位 0 传空：InitParmaGradOut 取 input 0 的 shape 得空指针
+    ge::graphStatus GradOutNull()
+    {
+        return RunCtcGradTilingWithShapes(7, 1,
+                                          {nullptr, &logProbsShape, &targetsShape, &inputLengthsShape,
+                                           &targetLengthsShape, &lossShape, &logAlphaShape},
+                                          {&gradShape}, attrs);
+    }
+
+    // ioIn=2/3/4/5/6：依次使 InitTargets/InputLengths/TargetLengths/NegLogLikelihood/LogAlpha 取到空指针
+    ge::graphStatus TargetsNull()
+    {
+        return RunCtcGradTilingWithShapes(2, 1, {&gradOutShape, &logProbsShape}, {&gradShape}, attrs);
+    }
+
+    ge::graphStatus InputLengthsNull()
+    {
+        return RunCtcGradTilingWithShapes(3, 1, {&gradOutShape, &logProbsShape, &targetsShape}, {&gradShape}, attrs);
+    }
+
+    ge::graphStatus TargetLengthsNull()
+    {
+        return RunCtcGradTilingWithShapes(4, 1, {&gradOutShape, &logProbsShape, &targetsShape, &inputLengthsShape},
+                                          {&gradShape}, attrs);
+    }
+
+    ge::graphStatus NegLogLikelihoodNull()
+    {
+        return RunCtcGradTilingWithShapes(
+            5, 1, {&gradOutShape, &logProbsShape, &targetsShape, &inputLengthsShape, &targetLengthsShape}, {&gradShape},
+            attrs);
+    }
+
+    ge::graphStatus LogAlphaNull()
+    {
+        return RunCtcGradTilingWithShapes(
+            6, 1, {&gradOutShape, &logProbsShape, &targetsShape, &inputLengthsShape, &targetLengthsShape, &lossShape},
+            {&gradShape}, attrs);
+    }
+};
 } // namespace
 
 TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_grad_out_batch_size_mismatch_failed)
@@ -261,5 +325,49 @@ TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_grad_out_batch_size_mismat
                                          {&gradOutShape, &logProbsShape, &targetsShape, &inputLengthsShape,
                                           &targetLengthsShape, &lossShape, &logAlphaShape},
                                          {&gradShape}, attrs),
+              ge::GRAPH_FAILED);
+}
+
+// 以下 3 个用例看护 CheckShapeInfo 中 N / T / C 三处一致性校验的失败分支。
+// 入参复用 CtcGradTilingNullShapeCases 的默认形状与 attrs，每个用例只替换一个 shape，
+// 各输入/输出的维度数均保持合法，8 个 Init* 全部通过，失败点唯一落在目标校验。
+
+// N 校验失败：仅把 input_lengths 改为 {2}（inputLengthsN=2 != batchSize=1），grad_out 保持默认 {1}。
+// input_lengths 仍为 1 维，InitInputLengths 通过；产品代码用下标 0（INPUT_LENGTHS_N_DIM_INDEX）读取其 N，是合法维度。
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_batch_size_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badInputLengthsShape = {{2}, {2}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &badInputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&cases.gradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
+
+// T 校验失败：仅把输出 grad 改为 {16,1,1024}（gradT=16 != maxInputLength=32）；gradN=1 使 N 校验通过
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_time_length_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badGradShape = {{16, 1, 1024}, {16, 1, 1024}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &cases.inputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&badGradShape}, cases.attrs),
+              ge::GRAPH_FAILED);
+}
+
+// C 校验失败：仅把输出 grad 改为 {32,1,512}（gradC=512 != symbolSet=1024）；gradN=1、gradT=32 使 N/T 校验通过
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_symbol_set_mismatch_failed)
+{
+    CtcGradTilingNullShapeCases cases;
+    gert::StorageShape badGradShape = {{32, 1, 512}, {32, 1, 512}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(
+                  7, 1,
+                  {&cases.gradOutShape, &cases.logProbsShape, &cases.targetsShape, &cases.inputLengthsShape,
+                   &cases.targetLengthsShape, &cases.lossShape, &cases.logAlphaShape},
+                  {&badGradShape}, cases.attrs),
               ge::GRAPH_FAILED);
 }

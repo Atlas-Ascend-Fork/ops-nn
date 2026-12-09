@@ -95,7 +95,13 @@ static bool CheckDtypeValid(const aclTensor* gradOut, const aclTensor* logProbs,
     if (is910bSocVersion) {
         OP_CHECK_DTYPE_NOT_SUPPORT(logProbs, DTYPE_SUPPORT_910B_LOGPROB_LIST, return false);
         if (shapeCheck && dtypeCheck) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Not supported now, we will support it later.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "On soc [%s], log_probs of dtype [%s] is supported only when the C dim is no greater than [%ld], "
+                    "the N dim is no greater than [%ld] and the max target length S is no greater than [%ld], but "
+                    "got C [%ld], N [%ld], S [%ld].",
+                    op::ToString(GetCurrentPlatformInfo().GetSocVersion()).GetString(),
+                    op::ToString(logProbs->GetDataType()).GetString(), MAX_SYMBOL_SET_LEN, MAX_BATCH, MAX_LABEL_LEN,
+                    inputC, inputN, inputS);
             return false;
         }
     } else if (Ops::NN::AclnnUtil::IsRegbase()) {
@@ -264,23 +270,36 @@ static bool CheckShapeAndParameterValue(const aclTensor* gradOut, const aclTenso
         int64_t targetsN = targets->GetViewShape().GetDim(0);
         int64_t targetsS = targets->GetViewShape().GetDim(1);
         if (targetsS < maxTargetLength) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Targets tensor's size at dim 1 is at least%ld", maxTargetLength);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "Targets tensor's size at dim 1 is [%ld], which must be no less than the max value [%ld] of "
+                    "targetLengths.",
+                    targetsS, maxTargetLength);
             return false;
         }
         NCheck = NCheck && targetsN == targetsLengthN;
     }
     if (!NCheck) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Check batchSize failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The batch sizes must be the same: log_probs N [%ld], grad_out N [%ld], out N [%ld], "
+                "neg_log_likelihood N [%ld], log_alpha N [%ld], input_lengths size [%ld], target_lengths size [%ld]; "
+                "targets shape [%s] (targets N must equal the batch size when targets has two dimensions).",
+                inputN, gradOutN, outN, negLogLikelihoodN, logAlphaN, inputLengthN, targetsLengthN,
+                op::ToString(targets->GetViewShape()).GetString());
         return false;
     }
     bool TCheck = outT == inputT && inputT == logAlphaT && maxInputLength <= inputT;
     if (!TCheck) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Check max time failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The time lengths must be the same and must cover input_lengths: out T [%ld], log_probs T [%ld], "
+                "log_alpha T [%ld], the max value of input_lengths [%ld]; expect out T, log_probs T and log_alpha T to "
+                "be equal, and the max value of input_lengths to be no greater than log_probs T.",
+                outT, inputT, logAlphaT, maxInputLength);
         return false;
     }
     bool CCheck = inputC == outC;
     if (!CCheck) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Check symbolSet failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The symbol set sizes (C dim) of log_probs [%ld] and out [%ld] must be the same.", inputC, outC);
         return false;
     }
     return CheckTargetAndOutShapeParameterValue(logProbs, targets, targetLengths, out);
