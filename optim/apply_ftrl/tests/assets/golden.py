@@ -13,7 +13,7 @@
 
 主干参考实现（来源：operator-artifacts 58597ec06344f5920f49e26ba203d16ba7a47592，
 InplaceApplyFtrl(ApplyFtrl)/Golden/golden_thirdparty.py）保留不变：
-8 个同 dtype 输入，use_locking=False，单显式输出 var；内部真实计算三态。
+8 个同 dtype 输入，use_locking=False，单显式输出 var。
 F16/BF16 reference 升 F32，实际 F32/F64 保持，尊重 TTK Promote 后的实际输入。
 TensorFlow 延迟导入；Graph/Session/RefVariable 均为局部，不改变全局 eager 状态。
 
@@ -82,7 +82,7 @@ def _validate_numpy(inputs, use_locking):
 
 
 def _compute_tf(inputs):
-    """Run the real Ref ApplyFtrl once, then read its updated three states."""
+    """Run the real Ref ApplyFtrl once and return its updated var output."""
     import tensorflow as tf
 
     var, accum, linear, grad, lr, l1, l2, lr_power = inputs
@@ -110,18 +110,18 @@ def _compute_tf(inputs):
         )
         with tf.compat.v1.Session(graph=graph, config=config) as sess:
             sess.run(init)
-            var_new = sess.run(var_op)
-            accum_new, linear_new = sess.run((a, lin))
-    return tuple(np.array(x, copy=True) for x in (var_new, accum_new, linear_new))
+            return sess.run(var_op)
 
 
-def _reference_states(
+def _reference_var(
     var, accum, linear, grad, lr, l1, l2, lr_power, *, use_locking=False
 ):
     inputs = tuple(
         np.asarray(x) for x in (var, accum, linear, grad, lr, l1, l2, lr_power)
     )
     _validate_numpy(inputs, use_locking)
+    if inputs[0].size == 0:
+        return inputs[0].copy()
     input_dtype = inputs[0].dtype
     reference_dtype = (
         np.float32 if input_dtype.name in ("float16", "bfloat16") else input_dtype
@@ -136,8 +136,8 @@ def _reference_states(
 def apply_ftrl_golden(
     var, accum, linear, grad, lr, l1, l2, lr_power, *, use_locking=False, **kwargs
 ):
-    """Kernel/GEIR golden：三态计算只映射单个显式输出 var。"""
-    var_new, _, _ = _reference_states(
+    """Kernel/GEIR golden：返回单个显式输出 var。"""
+    var_new = _reference_var(
         var, accum, linear, grad, lr, l1, l2, lr_power, use_locking=use_locking
     )
     # 有 metadata 时按本次调用声明的输出 dtype 转换；直接调用回到 var dtype。
@@ -237,7 +237,7 @@ class _TfApplyFtrl:
 
 
 class ApplyFtrlTestSpec:
-    """Kernel/GEIR 共用；三态计算只映射单个显式输出 var。"""
+    """Kernel/GEIR 共用，返回单个显式输出 var。"""
 
     golden = staticmethod(apply_ftrl_golden)
 
@@ -252,8 +252,7 @@ class ApplyFtrlTestSpec:
 #   op_graph REG_OP 类型名 "ApplyFtrl"，两者指向同一 ApplyFtrlTestSpec。
 #   __golden__ 保留旧 loader 的 kernel 键。
 # 参考实现: 主干 operator-artifacts 适配原样保留（tf.raw_ops.ApplyFtrl, V1
-#   multiply_linear_by_lr=False，隔离 Graph/Session/RefVariable，一次执行读回
-#   var/accum/linear 三态，非 NumPy 公式）。本轮未改公式、未改输出数。
+#   multiply_linear_by_lr=False，隔离 Graph/Session/RefVariable，执行一次并读取 var）。
 # 输出数: 仍只返回 1 个显式输出 var —— @apply_ftrl_def.cpp 只声明 Output("var")，
 #   accum / linear 是 device 原位状态，不是参与比对的输出。
 # aclnn: 不注册 —— 标准安装包 libopapi.so 无 aclnnApplyFtrlGetWorkspaceSize 符号
