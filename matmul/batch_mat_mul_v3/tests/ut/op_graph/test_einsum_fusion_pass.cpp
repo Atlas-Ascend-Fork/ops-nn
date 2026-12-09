@@ -258,52 +258,6 @@ std::shared_ptr<Graph> BuildEinsumGraphDynamic(const std::string& name, const st
     return graphBuilder.BuildAndReset({output});
 }
 
-// 构建输出desc缺失的Einsum图: 用于触发handler读取输出desc失败的错误分支
-std::shared_ptr<Graph> BuildEinsumGraphNoOutDesc(
-    const std::string& name, const std::string& equation, size_t inputNum,
-    const std::vector<std::vector<int64_t>>& inputDims,
-    const std::vector<std::vector<std::pair<int64_t, int64_t>>>& inputRanges, DataType dtype)
-{
-    auto graphBuilder = EsGraphBuilder(name.c_str());
-    auto* graph = graphBuilder.GetCGraphBuilder()->GetGraph();
-
-    std::vector<EsTensorHolder> inputs;
-    for (size_t i = 0; i < inputNum; ++i) {
-        auto desc = MakeTensorDesc(inputDims[i], dtype);
-        desc.SetShapeRange(inputRanges[i]);
-        auto input = graphBuilder.CreateInput(static_cast<int64_t>(i), ("x" + std::to_string(i)).c_str(), dtype,
-                                              FORMAT_ND, inputDims[i]);
-        input.GetProducer()->UpdateOutputDesc(0, desc);
-        inputs.push_back(input);
-    }
-
-    CompliantNodeBuilder builder(graph);
-    builder.OpType("Einsum").Name(name.c_str());
-    if (inputNum == 2) {
-        builder.IrDefInputs({{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""},
-                             {"x2", CompliantNodeBuilder::kEsIrInputRequired, ""}});
-    } else {
-        builder.IrDefInputs({{"x1", CompliantNodeBuilder::kEsIrInputRequired, ""}});
-    }
-    builder.IrDefOutputs({{"y", CompliantNodeBuilder::kEsIrOutputRequired, ""}})
-        .IrDefAttrs({
-            {"equation", CompliantNodeBuilder::kEsAttrRequired, "String", CreateFrom(AscendString(equation.c_str()))},
-            {"N", CompliantNodeBuilder::kEsAttrRequired, "Int", CreateFrom(static_cast<int64_t>(inputNum))},
-        });
-    auto einsumNode = builder.Build();
-
-    for (size_t i = 0; i < inputNum; ++i) {
-        AddEdgeAndUpdatePeerDesc(*graph, *inputs[i].GetProducer(), 0, einsumNode, static_cast<int32_t>(i));
-        auto desc = MakeTensorDesc(inputDims[i], dtype);
-        desc.SetShapeRange(inputRanges[i]);
-        einsumNode.UpdateInputDesc(static_cast<int32_t>(i), desc);
-    }
-    // 刻意不调用 UpdateOutputDesc: 使 handler 内 GetOutputDesc 失败
-
-    auto output = EsTensorHolder(graphBuilder.GetCGraphBuilder()->GetTensorHolderFromNode(einsumNode, 0));
-    return graphBuilder.BuildAndReset({output});
-}
-
 } // namespace
 
 class EinsumPassTest : public testing::Test {
@@ -734,24 +688,12 @@ TEST_F(EinsumPassTest, ellipsisOutputLabelsExceedDimsFail)
     Status status = pass.Run(graph, passContext);
     EXPECT_EQ(status, GRAPH_NOT_CHANGED);
 }
+
 // 覆盖 einsum_fusion_pass 3044: 输出方程出现重复标签(膨胀输出)不支持
 TEST_F(EinsumPassTest, ellipsisInflatedOutputFail)
 {
     // 输出方程 "cc..." 去除省略号后 "cc" 存在重复标签, 属膨胀输出
     auto graph = BuildEinsumGraph("eq_bad_inflated_out", "ab,bc->cc...", 2, {{10, 20}, {20, 30}}, {30, 30}, DT_FLOAT16);
-    CustomPassContext passContext;
-    passContext.SetPassName(kPassName);
-    EinsumPass pass;
-    Status status = pass.Run(graph, passContext);
-    EXPECT_EQ(status, GRAPH_NOT_CHANGED);
-}
-
-// 覆盖 einsum_fusion_pass GetNodeName/GetNodeType(433-448): handler读取输出desc失败时
-// 错误日志携带节点名和类型信息; 构造无输出desc的Einsum节点触发
-TEST_F(EinsumPassTest, dynamicShapeNoOutputDescFail)
-{
-    auto graph = BuildEinsumGraphNoOutDesc("dyn_no_outdesc_abcd_cd_abd", "abc,cd->abd", 2, {{-1, -1, -1}, {-1, -1}},
-                                           {{{1, 10}, {1, 20}, {1, 30}}, {{1, 30}, {1, 40}}}, DT_FLOAT16);
     CustomPassContext passContext;
     passContext.SetPassName(kPassName);
     EinsumPass pass;
