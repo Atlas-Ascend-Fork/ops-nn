@@ -68,10 +68,12 @@ bool WeightQuantBatchMatmulV2TilingSplitK::IsCapable()
     if (matmulInfoPtr_->antiQuantType == QuantType::PER_GROUP && matmulInfoPtr_->bFormat != ge::FORMAT_FRACTAL_NZ) {
         WhiteListShape shape({matmulInfoPtr_->mSize, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize,
                               matmulInfoPtr_->hasBias, matmulInfoPtr_->transA, matmulInfoPtr_->transB, 1});
-        OP_TILING_CHECK(MIX_SPLIT_K_WHITE_LIST.find(shape) == MIX_SPLIT_K_WHITE_LIST.end(),
-                        OP_LOGI(opName_, "the case is not match white case for split k"), return false);
+        OP_TILING_CHECK(
+            MIX_SPLIT_K_WHITE_LIST.find(shape) == MIX_SPLIT_K_WHITE_LIST.end(),
+            OP_LOGI(opName_, "The current case does not match any entry in the Split-K template whitelist."),
+            return false);
         OP_TILING_CHECK(!matmulInfoPtr_->hasAntiQuantOffset,
-                        OP_LOGI(opName_, "the white case must with antiquant offset"), return false);
+                        OP_LOGI(opName_, "antiquantOffset is required for the Split-K template."), return false);
         OP_LOGI(opName_, "Check SplitK succ");
         return true;
     }

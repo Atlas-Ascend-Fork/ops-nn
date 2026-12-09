@@ -152,13 +152,17 @@ static graphStatus WeightQuantBmmV2ExecuteFunc(OpExecuteContext* host_api_ctx)
         auto apiRet = CANN_OPS_OPB_SYN_EXEC_ACLNN(host_api_ctx, aclnnWeightQuantBatchMatmulV3, aclX, aclWeight,
                                                   aclAntiquantScale, aclAntiquantOffset, geQuantScale, geQuantOffset,
                                                   geBias, antiquantGroupSize, innerPrecise, geY);
-        OP_CHECK_IF(apiRet != GRAPH_SUCCESS, OP_LOGE("aclnnfallback", "apiRet failed:%d", apiRet), return GRAPH_FAILED);
+        OP_CHECK_IF(apiRet != GRAPH_SUCCESS,
+                    OP_LOGE("aclnnfallback", "aclnnWeightQuantBatchMatmulV3 execution failed, apiRet=%d", apiRet),
+                    return GRAPH_FAILED);
         OP_LOGD("aclnnfallback", "aclnnWeightQuantBatchMatmulV3 run success");
     } else {
         auto apiRet = CANN_OPS_OPB_SYN_EXEC_ACLNN(host_api_ctx, aclnnWeightQuantBatchMatmulV2, aclX, aclWeight,
                                                   aclAntiquantScale, aclAntiquantOffset, geQuantScale, geQuantOffset,
                                                   geBias, antiquantGroupSize, geY);
-        OP_CHECK_IF(apiRet != GRAPH_SUCCESS, OP_LOGE("aclnnfallback", "apiRet failed:%d", apiRet), return GRAPH_FAILED);
+        OP_CHECK_IF(apiRet != GRAPH_SUCCESS,
+                    OP_LOGE("aclnnfallback", "aclnnWeightQuantBatchMatmulV2 execution failed, apiRet=%d", apiRet),
+                    return GRAPH_FAILED);
         OP_LOGD("aclnnfallback", "aclnnWeightQuantBatchMatmulV2 run success");
     }
     return GRAPH_SUCCESS;

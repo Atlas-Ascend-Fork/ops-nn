@@ -74,14 +74,18 @@ bool WeightQuantBatchMatmulV2TilingMsdGroup::IsCapable()
     }
     OP_TILING_CHECK(((matmulInfoPtr_->antiQuantScaleDtype == ge::DT_UINT64) ||
                      (matmulInfoPtr_->antiQuantScaleDtype == ge::DT_INT64)),
-                    OP_LOGI(opName_, "MSD group do not support antiquant scale dtype is uint64"), return false);
+                    OP_LOGI(opName_, "The MSD group template does not support INT64 or UINT64 for antiquantScale"),
+                    return false);
     if (matmulInfoPtr_->bDtype == ge::DT_INT4) {
-        OP_TILING_CHECK(matmulInfoPtr_->groupSize != 64 && matmulInfoPtr_->groupSize != 128,
-                        OP_LOGI(opName_, "GroupSize support 64 or 128 for W4, but is [%lu]", matmulInfoPtr_->groupSize),
-                        return false);
+        OP_TILING_CHECK(
+            matmulInfoPtr_->groupSize != 64 && matmulInfoPtr_->groupSize != 128,
+            OP_LOGI(opName_, "The MSD group template supports groupSize 64 or 128 for W4, but groupSize is [%lu]",
+                    matmulInfoPtr_->groupSize),
+            return false);
     } else {
         OP_TILING_CHECK(matmulInfoPtr_->groupSize != 64,
-                        OP_LOGI(opName_, "GroupSize support 64 for W8, but is [%lu]", matmulInfoPtr_->groupSize),
+                        OP_LOGI(opName_, "The MSD group template supports groupSize 64 for W8, but groupSize is [%lu]",
+                                matmulInfoPtr_->groupSize),
                         return false);
     }
     // 防止N方向分的核数超过aicNum_   2048:N方向cube上切分SingleCoreN固定为2048
@@ -106,7 +110,7 @@ bool WeightQuantBatchMatmulV2TilingMsdGroup::IsCapable()
         WhiteListShape shape({1, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize, false, matmulInfoPtr_->transA,
                               matmulInfoPtr_->transB, 1});
         if (MSD_GROUP_WHITE_LIST.find(shape) == MSD_GROUP_WHITE_LIST.end()) {
-            OP_LOGI(opName_, "MSD group only support jyxc white case when weight dtype is int8.");
+            OP_LOGI(opName_, "The MSD group template only supports shapes in its whitelist for INT8 weights.");
             return false;
         }
     }

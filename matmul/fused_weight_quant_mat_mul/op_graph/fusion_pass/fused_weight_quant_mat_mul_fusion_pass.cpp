@@ -550,7 +550,8 @@ static bool FoldQuantScale(const std::vector<uint64_t>& antiScale, const std::ve
         }
         float combined = sW * sQ;
         if (!std::isfinite(combined)) {
-            OP_LOGD(kFusedOpType, "folded scale is not finite, skip quant fusion");
+            OP_LOGD(kFusedOpType, "folded scale is not finite (combined=%g, sW=%g, sQ=%g), skip quant fusion", combined,
+                    sW, sQ);
             return false;
         }
         folded[i] = EncodeDeqScaleWithOffset(combined, oQ);
@@ -633,8 +634,14 @@ static bool MatchQuantFusion(FusedCtx& ctx)
         return false;
     }
     ge::TensorDesc quantOutDesc;
-    if (quantNode->GetOutputDesc(0, quantOutDesc) != ge::GRAPH_SUCCESS || quantOutDesc.GetDataType() != ge::DT_INT8) {
-        OP_LOGD(kFusedOpType, "The output dtype of quant node is not int8, skip quant fusion");
+    if (quantNode->GetOutputDesc(0, quantOutDesc) != ge::GRAPH_SUCCESS) {
+        OP_LOGD(kFusedOpType, "Failed to get output descriptor of quant node, skip quant fusion");
+        return false;
+    }
+    if (quantOutDesc.GetDataType() != ge::DT_INT8) {
+        OP_LOGD(kFusedOpType,
+                "The quant node output dtype must be INT8, but the actual dtype is %d. Skipping quant fusion.",
+                static_cast<int32_t>(quantOutDesc.GetDataType()));
         return false;
     }
     if (!CheckQuantSemantics(*quantNode)) {
@@ -666,8 +673,13 @@ static bool MatchAndValidate(const ge::GNode& wqbmmNode, FusedCtx& ctx)
     ctx.nodeWqbmm = std::make_shared<ge::GNode>(wqbmmNode);
     // Relu 须为 WQBMMV2 输出的唯一 consumer
     auto consumers = ctx.nodeWqbmm->GetOutDataNodesAndPortIndexs(0);
-    if (consumers.size() != kExpectedConsumerNum || consumers.front().first == nullptr) {
-        OP_LOGD(kFusedOpType, "The output of WQBMMV2 has no consumer or more than one consumer");
+    if (consumers.size() != kExpectedConsumerNum) {
+        OP_LOGD(kFusedOpType, "The output of WQBMMV2 has %zu consumers, expected %zu", consumers.size(),
+                kExpectedConsumerNum);
+        return false;
+    }
+    if (consumers.front().first == nullptr) {
+        OP_LOGD(kFusedOpType, "The only consumer of WQBMMV2 is null, expected a non-null consumer");
         return false;
     }
     ge::GNodePtr nextNode = consumers.front().first;
@@ -689,11 +701,20 @@ static bool MatchAndValidate(const ge::GNode& wqbmmNode, FusedCtx& ctx)
     int64_t quantScalePort = QUANT_SCALE_PORT;
     int64_t quantOffsetPort = QUANT_OFFSET_PORT;
     ResolveInputPorts(*ctx.nodeWqbmm, ctx.biasPort, pertokenPort, quantScalePort, quantOffsetPort);
-    if (!IsOptionalInputAbsent(*ctx.nodeWqbmm, ANTI_QUANT_OFFSET_PORT) ||
-        (quantScalePort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, quantScalePort)) ||
-        (quantOffsetPort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, quantOffsetPort)) ||
-        (pertokenPort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, pertokenPort))) {
-        OP_LOGD(kFusedOpType, "antiquant_offset/quant_scale/quant_offset/pertoken_scale must be absent for fusion");
+    if (!IsOptionalInputAbsent(*ctx.nodeWqbmm, ANTI_QUANT_OFFSET_PORT)) {
+        OP_LOGD(kFusedOpType, "Skipping fusion because antiquant_offset is connected.");
+        return false;
+    }
+    if (quantScalePort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, quantScalePort)) {
+        OP_LOGD(kFusedOpType, "Skipping fusion because quant_scale is connected at port %ld.", quantScalePort);
+        return false;
+    }
+    if (quantOffsetPort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, quantOffsetPort)) {
+        OP_LOGD(kFusedOpType, "Skipping fusion because quant_offset is connected at port %ld.", quantOffsetPort);
+        return false;
+    }
+    if (pertokenPort >= 0 && !IsOptionalInputAbsent(*ctx.nodeWqbmm, pertokenPort)) {
+        OP_LOGD(kFusedOpType, "Skipping fusion because pertoken_scale is connected at port %ld.", pertokenPort);
         return false;
     }
     // bias：未接入或 FP16/INT32（源端口按布局解析，FE 节点为 4，注册/es_nn 布局为 6）
@@ -1004,16 +1025,16 @@ static ge::Status ProcessSingleNodeFusion(const ge::GraphPtr& graph, const ge::G
     auto replaceWithCtx = static_cast<ReplaceWithCtxFn>(&ge::fusion::SubgraphRewriter::Replace);
     if (replaceWithCtx != nullptr) {
         if (replaceWithCtx(*boundary, *replacement, passContext) != ge::SUCCESS) {
-            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace with CustomPassContext failed");
             return ge::GRAPH_NOT_CHANGED;
         }
     } else if (ge::fusion::SubgraphRewriter::Replace(*boundary, *replacement) != ge::SUCCESS) {
-        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace without CustomPassContext failed in the fallback path");
         return ge::GRAPH_NOT_CHANGED;
     }
 #else
     if (ge::fusion::SubgraphRewriter::Replace(*boundary, *replacement) != ge::SUCCESS) {
-        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed for GE versions before 9.1.0");
         return ge::GRAPH_NOT_CHANGED;
     }
 #endif

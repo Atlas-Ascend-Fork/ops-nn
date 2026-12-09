@@ -116,8 +116,8 @@ bool ComputeMatmulTiling::MsdA16W8CommonTiling(AscendC::tiling::TCubeTiling& mat
     if (((params.transB) && (params.format_b == ge::FORMAT_FRACTAL_NZ)) ||
         ((!params.transB) && (params.format_b == ge::FORMAT_ND))) {
         OP_LOGW("WeightQuantBatchMatmulV2",
-                "MsdA16W8CommonTiling only support b is transposed and b is ND, "
-                "or b is not transposed and b is NZ, current transB:[%s], formatB:[%s]",
+                "MsdA16W8CommonTiling only supports transposed b in ND format "
+                "or non-transposed b in NZ format, current transB:[%s], formatB:[%s]",
                 params.transB ? "true" : "false",
                 (params.format_b == ge::FORMAT_ND) ? "FORMAT_ND" : "FORMAT_FRACTAL_NZ");
         return false;
@@ -232,7 +232,7 @@ bool ComputeMatmulTiling::SimpleIncreTiling(AscendC::tiling::TCubeTiling& matmul
 {
     if (params.aDtype != ge::DT_INT4 || params.bDtype != ge::DT_INT4) {
         OP_LOGW("WeightQuantBatchMatmulV2",
-                "SimpleIncreTiling only support int4 matmul case. cur a dtype: [%s], b dtype: [%s]",
+                "SimpleIncreTiling only supports internal INT4 matmul, but a dtype is [%s], b dtype is [%s]",
                 ge::TypeUtils::DataTypeToAscendString(params.aDtype).GetString(),
                 ge::TypeUtils::DataTypeToAscendString(params.bDtype).GetString());
         return false;
@@ -240,7 +240,8 @@ bool ComputeMatmulTiling::SimpleIncreTiling(AscendC::tiling::TCubeTiling& matmul
 
     if (params.transA || !params.transB) {
         OP_LOGW("WeightQuantBatchMatmulV2",
-                "Int4IncreTiling only support a is not transposed, and b is transposed. transA:[%s], transB: [%s]",
+                "SimpleIncreTiling requires non-transposed a and transposed b for internal matmul. "
+                "Current transA:[%s], transB:[%s]",
                 params.transA ? "true" : "false", params.transB ? "true" : "false");
         return false;
     }

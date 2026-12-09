@@ -85,6 +85,8 @@ struct FusedTilingParam {
     bool hasQuantScale = false;
     std::string fusedOpType = "relu";
     std::string compileInfo = kS8S4CompileInfo;
+    ge::Format xFormat = ge::FORMAT_ND;
+    ge::Format weightFormat = ge::FORMAT_ND;
 };
 
 uint64_t ExpectedAswKey(bool transA, bool transB, bool hasBias, bool isBiasInt32 = false)
@@ -100,6 +102,7 @@ uint64_t ExpectedAswKey(bool transA, bool transB, bool hasBias, bool isBiasInt32
 struct FusedTilingResult {
     ge::graphStatus ret = ge::GRAPH_FAILED;
     uint64_t tilingKey = 0UL;
+    bool tilingInvoked = false;
 };
 
 // 注意：TilingContextFaker 为栈上对象，出函数即销毁；
@@ -186,8 +189,8 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
                       .OutputShapes({&outputShape})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(&platformInfo)
-                      .NodeInputTd(0, p.xDtype, ge::FORMAT_ND, ge::FORMAT_ND)
-                      .NodeInputTd(1, p.weightDtype, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, p.xDtype, ge::FORMAT_ND, p.xFormat)
+                      .NodeInputTd(1, p.weightDtype, ge::FORMAT_ND, p.weightFormat)
                       .NodeInputTd(2, p.scaleDtype, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(4, ge::DT_UINT64, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -222,6 +225,7 @@ FusedTilingResult RunFusedTiling(const FusedTilingParam& p, bool directAsw = fal
     if (tilingFunc == nullptr) {
         return result;
     }
+    result.tilingInvoked = true;
     if (directAsw) {
         auto aswTiling = optiling::fused_weight_quant_mat_mul::FusedWeightQuantMatMulASWTiling(tilingContext);
         result.ret = aswTiling.DoTiling();
@@ -239,6 +243,7 @@ TEST_P(TestFusedWeightQuantMatMulTiling, generalTest)
 {
     auto param = GetParam();
     auto result = RunFusedTiling(param);
+    ASSERT_TRUE(result.tilingInvoked) << param.caseName;
     if (!param.expectSuccess) {
         ASSERT_EQ(result.ret, ge::GRAPH_FAILED);
         return;
@@ -362,6 +367,16 @@ static vector<FusedTilingParam> GenNegativeCases()
     nonS8S4.caseName = "neg_platform_without_s8s4";
     nonS8S4.compileInfo = kNonS8S4CompileInfo;
     cases.push_back(nonS8S4);
+
+    FusedTilingParam xNz = base;
+    xNz.caseName = "neg_x_format_fractal_nz";
+    xNz.xFormat = ge::FORMAT_FRACTAL_NZ;
+    cases.push_back(xNz);
+
+    FusedTilingParam weightNz = base;
+    weightNz.caseName = "neg_weight_format_fractal_nz";
+    weightNz.weightFormat = ge::FORMAT_FRACTAL_NZ;
+    cases.push_back(weightNz);
     return cases;
 }
 
@@ -369,6 +384,39 @@ INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulPositive, TestFusedWeightQuantMatM
                         testing::ValuesIn(GenPositiveCases()));
 INSTANTIATE_TEST_CASE_P(FusedWeightQuantMatMulNegative, TestFusedWeightQuantMatMulTiling,
                         testing::ValuesIn(GenNegativeCases()));
+
+TEST(TestFusedWeightQuantMatMulTilingParse, MissingPlatformInfoPreservesCompileInfo)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedWeightQuantMatMul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+
+    WeightQuantBatchMatmulV2CompileInfo compileInfo{};
+    compileInfo.aicNum = 17U;
+    compileInfo.aivNum = 34U;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    std::string compileInfoStr = "{}";
+    // Build a valid parse context before removing its platform input.
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoStr.data(), &platformInfo})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto context = holder.GetContext<gert::TilingParseContext>();
+    auto kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(kernelContext, nullptr);
+    ASSERT_EQ(context->GetPlatformInfo(), &platformInfo);
+    ASSERT_NE(kernelContext->MutableInput(1), nullptr);
+    kernelContext->MutableInput(1)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetPlatformInfo(), nullptr);
+    ASSERT_EQ(context->GetCompiledInfo<WeightQuantBatchMatmulV2CompileInfo>(), &compileInfo);
+
+    EXPECT_EQ(impl->tiling_parse(kernelContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.aicNum, 17U);
+    EXPECT_EQ(compileInfo.aivNum, 34U);
+}
 
 // 直接驱动 ASW tiling 子类，覆盖 GetFusedShapeAttrsInfo（融合属性解析）与 GetTilingKey：
 // 在 faker 存活作用域内构造子类并 DoTiling，校验其 GetTilingKey 编码

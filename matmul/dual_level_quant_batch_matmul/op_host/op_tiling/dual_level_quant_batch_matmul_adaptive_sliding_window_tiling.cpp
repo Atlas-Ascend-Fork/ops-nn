@@ -411,6 +411,9 @@ bool DualLevelQuantBatchMatmulTilingASW::GetOuterMAxisTailCnt(uint64_t& baseTail
 
 bool DualLevelQuantBatchMatmulTilingASW::GetOuterNAxisTailCnt(uint64_t& baseTailSplitCnt, uint64_t& tailMain)
 {
+    OP_TILING_CHECK(compileInfo_.aicNum == 0UL,
+                    OP_LOGE(matmulInfo_.opName, "The number of enabled Cube cores is 0, but must be greater than 0."),
+                    return false);
     uint64_t baseN = adaptiveWin_.baseN;
     uint64_t nCnt = ops::CeilDiv(matmulInfo_.nSize, baseN);
     uint64_t mCnt = ops::CeilDiv(matmulInfo_.mSize, adaptiveWin_.baseM);
@@ -426,8 +429,6 @@ bool DualLevelQuantBatchMatmulTilingASW::GetOuterNAxisTailCnt(uint64_t& baseTail
     uint64_t mainWindows = ops::CeilDiv<uint64_t>((nCnt - 1UL) * mCnt + mCnt % compileInfo_.aicNum,
                                                   compileInfo_.aicNum);
 
-    OP_TILING_CHECK(compileInfo_.aicNum == 0UL, OP_LOGE(matmulInfo_.opName, "The number of enabled Cube cores is 0."),
-                    return false);
     if (nCnt * mCnt <= compileInfo_.aicNum ||
         (mCnt % compileInfo_.aicNum == 0UL &&
          (nCnt % adaptiveWin_.windowLen == 0UL || adaptiveWin_.windowLen % nCnt == 0UL))) {

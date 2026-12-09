@@ -549,7 +549,7 @@ bool WeightQuantBatchMatmulV2TilingAS::CheckHighPerfScene() const
     const bool transACDtypeRestriction = !matmulInfoPtr_->transA && matmulInfoPtr_->cDtype != ge::DT_INT8;
 
     if (transACDtypeRestriction && (a16w8w4NdHighPerfScene || a16MxFp4NdHighPerfScene || IsWeight4Nz())) {
-        OP_LOGD(opName_, "current shape match Adaptive tiling high perf scene.");
+        OP_LOGD(opName_, "Current inputs match the high-performance scenario for Adaptive tiling.");
         return true;
     }
 
@@ -559,7 +559,7 @@ bool WeightQuantBatchMatmulV2TilingAS::CheckHighPerfScene() const
 bool WeightQuantBatchMatmulV2TilingAS::CheckWeightMicroscalingFp4Scene() const
 {
     if (matmulInfoPtr_->antiQuantScaleDtype == ge::DT_FLOAT8_E8M0 && (matmulInfoPtr_->bDtype == ge::DT_FLOAT4_E2M1)) {
-        OP_LOGD(opName_, "current shape match microscaling formats scene, bDtype is FP4.");
+        OP_LOGD(opName_, "Current dtypes match the microscaling FP4 scenario.");
         return true;
     }
     return false;

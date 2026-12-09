@@ -258,7 +258,11 @@ bool WeightQuantBatchMatmulV2Checker4MmadS8S4::CheckShape()
             return false);
         const auto quantScaleSize = quantScaleShape->GetStorageShape().GetShapeSize();
         OP_TILING_CHECK(quantScaleSize != 1 && quantScaleSize != static_cast<int64_t>(inputParams_.nSize),
-                        VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "Quant scale size should be 1 or n size"),
+                        OP_LOGE_FOR_INVALID_SHAPESIZE_WITH_REASON(
+                            inputParams_.opName, "quantScale", std::to_string(quantScaleSize).c_str(),
+                            ("the size of quantScale must be 1 or equal to the n size of weight, actual n size is " +
+                             std::to_string(inputParams_.nSize))
+                                .c_str()),
                         return false);
         inputParams_.quantType = quantScaleSize == 1 ? QuantType::PER_TENSOR : QuantType::PER_CHANNEL;
     } else {

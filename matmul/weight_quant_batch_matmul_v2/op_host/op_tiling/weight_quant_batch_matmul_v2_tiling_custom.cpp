@@ -51,7 +51,8 @@ bool WeightQuantBatchMatmulV2TilingCustom::IsCapable()
     OP_LOGI(opName_, "Begin check custom");
     OP_TILING_CHECK(((matmulInfoPtr_->antiQuantScaleDtype == ge::DT_UINT64) ||
                      (matmulInfoPtr_->antiQuantScaleDtype == ge::DT_INT64)),
-                    OP_LOGI(opName_, "Custom do not support antiquant scale dtype is uint64 and int64"), return false);
+                    OP_LOGI(opName_, "The Custom template does not support INT64 or UINT64 for antiquantScale"),
+                    return false);
     if (matmulInfoPtr_->bFormat == ge::FORMAT_FRACTAL_NZ && matmulInfoPtr_->antiQuantType == QuantType::PER_GROUP) {
         OP_TILING_CHECK(
             matmulInfoPtr_->groupSize != 64 && matmulInfoPtr_->groupSize != 128,
@@ -74,7 +75,11 @@ bool WeightQuantBatchMatmulV2TilingCustom::IsCapable()
                         OP_LOGI(opName_, "Custom Nz cannot support weight transpose for per-group scene"),
                         return false);
         OP_TILING_CHECK(matmulInfoPtr_->kSize > MAX_SHAPE_DIM || matmulInfoPtr_->nSize > MAX_SHAPE_DIM,
-                        OP_LOGI(opName_, "Custom Nz only support and n < 65536 and k < 65536"), return false);
+                        OP_LOGI(opName_,
+                                "Custom Nz only supports kSize and nSize less than 65536, "
+                                "but kSize is [%lu], nSize is [%lu]",
+                                matmulInfoPtr_->kSize, matmulInfoPtr_->nSize),
+                        return false);
     }
     OP_LOGI(opName_, "Check custom succ");
     return true;

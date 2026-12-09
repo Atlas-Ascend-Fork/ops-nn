@@ -408,10 +408,11 @@ ge::graphStatus WeightQuantBatchMatmulV2Tiling::GetPlatformInfo()
     aicoreParams_.l0aSize = compileInfoPtr->l0aSize;
     aicoreParams_.l0bSize = compileInfoPtr->l0bSize;
 
-    OP_TILING_CHECK(compileInfoPtr->aivNum == 0 || compileInfoPtr->aicNum == 0,
-                    VECTOR_INNER_ERR_REPORT_TILIING(opName_, "aivNum and aicNum >= 0 but they are %u and %u",
-                                                    compileInfoPtr->aivNum, compileInfoPtr->aicNum),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        compileInfoPtr->aivNum == 0 || compileInfoPtr->aicNum == 0,
+        VECTOR_INNER_ERR_REPORT_TILIING(opName_, "aivNum and aicNum must be greater than 0, but they are %u and %u",
+                                        compileInfoPtr->aivNum, compileInfoPtr->aicNum),
+        return ge::GRAPH_FAILED);
 
     OP_LOGI(opName_,
             "get platform: aivNum(%u) aicNum(%u) ubSize(%lu) l1Size(%lu) "
@@ -566,7 +567,7 @@ bool CheckAntiQuantShape(WeightQuantBatchMatmulInfo* inputParams, const gert::St
                          const gert::StorageShape* antiQuantOffsetShape)
 {
     OP_TILING_CHECK(!CheckAntiQuantScaleShape(inputParams, antiQuantScaleShape),
-                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams->opName, "Check antiquantsacle shape failed"),
+                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams->opName, "Check antiquantScale shape failed"),
                     return false);
     OP_TILING_CHECK(!CheckAntiQuantOffsetShape(inputParams, antiQuantScaleShape, antiQuantOffsetShape),
                     VECTOR_INNER_ERR_REPORT_TILIING(inputParams->opName, "Check antiquantoffset shape failed"),
@@ -829,10 +830,11 @@ bool CheckAntiQuantDtype(gert::TilingContext* context, WeightQuantBatchMatmulInf
     // the antiquant scale is the 3nd input
     auto antiQuantOffsetDesc = context->GetOptionalInputDesc(3);
     if (inputParams->antiQuantScaleDtype == ge::DT_UINT64 || inputParams->antiQuantScaleDtype == ge::DT_INT64) {
-        OP_TILING_CHECK(socVersion != platform_ascendc::SocVersion::ASCEND910B,
-                        VECTOR_INNER_ERR_REPORT_TILIING(
-                            inputParams->opName, "This socversion not support antiquant scale dtype int64/uint64"),
-                        return false);
+        OP_TILING_CHECK(
+            socVersion != platform_ascendc::SocVersion::ASCEND910B,
+            VECTOR_INNER_ERR_REPORT_TILIING(inputParams->opName,
+                                            "Current SoC version does not support INT64 or UINT64 for antiquantScale"),
+            return false);
         OP_TILING_CHECK(
             inputParams->aDtype != ge::DT_FLOAT16,
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -984,7 +986,7 @@ bool CheckCoreNum(const WeightQuantBatchMatmulInfo* inputParams, const gert::Til
 bool CheckTempLimit(WeightQuantBatchMatmulInfo* inputParams, const gert::TilingContext* context)
 {
     // check aic and aiv core num
-    OP_TILING_CHECK(!CheckCoreNum(inputParams, context), OP_LOGE(inputParams->opName, "Check CoreNum fail."),
+    OP_TILING_CHECK(!CheckCoreNum(inputParams, context), OP_LOGE(inputParams->opName, "Check CoreNum failed."),
                     return false);
 
     // not support transposeA and int8 out

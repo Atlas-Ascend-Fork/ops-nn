@@ -20,6 +20,7 @@
 #include "graph/utils/type_utils.h"
 #include "register/op_impl_registry.h"
 #include "error_util.h"
+#include "matmul/common/op_host/log_format_util.h"
 #include "matmul/fused_weight_quant_mat_mul/common/fused_weight_quant_mat_mul_constants.h"
 
 namespace {
@@ -58,12 +59,14 @@ static ge::graphStatus SetBroadcastShape(const gert::Shape* xShape, const gert::
     int64_t broadcastDim = 0;
     if (numDimA == numDimB) {
         for (size_t i = 0; i < outDimNum - MINIMUM_SHAPE_SIZE; i++) {
-            OP_CHECK_IF(
-                !BroadcastBatchDim(xShape->GetDim(i), weightShape->GetDim(i), broadcastDim),
-                OP_LOGE(NODE_NAME,
-                        "batch of xShape and batch of wShape can't broadcast, x shape is %s, weight shape is %s",
-                        Ops::Base::ToString(*xShape).c_str(), Ops::Base::ToString(*weightShape).c_str()),
-                return ge::GRAPH_FAILED);
+            OP_CHECK_IF(!BroadcastBatchDim(xShape->GetDim(i), weightShape->GetDim(i), broadcastDim),
+                        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                            NODE_NAME, "x, weight",
+                            Ops::NN::FormatString("%s, %s", Ops::Base::ToString(*xShape).c_str(),
+                                                  Ops::Base::ToString(*weightShape).c_str())
+                                .c_str(),
+                            "the batch dimensions of x and weight must be broadcastable when their dim nums are equal"),
+                        return ge::GRAPH_FAILED);
             yShape->SetDim(i, broadcastDim);
         }
     } else {
@@ -76,9 +79,13 @@ static ge::graphStatus SetBroadcastShape(const gert::Shape* xShape, const gert::
         for (size_t i = batchOffset; i < outDimNum - MINIMUM_SHAPE_SIZE; i++) {
             OP_CHECK_IF(
                 !BroadcastBatchDim(longerShape->GetDim(i), smallShape->GetDim(i - batchOffset), broadcastDim),
-                OP_LOGE(NODE_NAME,
-                        "batch of xShape and batch of wShape can't broadcast, x shape is %s, weight shape is %s",
-                        Ops::Base::ToString(*xShape).c_str(), Ops::Base::ToString(*weightShape).c_str()),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    NODE_NAME, "x, weight",
+                    Ops::NN::FormatString("%s, %s", Ops::Base::ToString(*xShape).c_str(),
+                                          Ops::Base::ToString(*weightShape).c_str())
+                        .c_str(),
+                    "the aligned batch dimensions of x and weight must be broadcastable when their dim nums are "
+                    "different"),
                 return ge::GRAPH_FAILED);
             yShape->SetDim(i, broadcastDim);
         }

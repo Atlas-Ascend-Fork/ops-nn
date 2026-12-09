@@ -126,7 +126,7 @@ __aicore__ inline T Max(T a, T b)
 __aicore__ inline int64_t CeilDiv(int64_t x, int64_t y)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(y != 0, { KERNEL_LOG(KERNEL_ERROR, "divide 0: x(%ld) y(%ld)", x, y); });
+    ASCENDC_ASSERT(y != 0, { KERNEL_LOG(KERNEL_ERROR, "CeilDiv: division by zero, x(%ld) y(%ld)", x, y); });
 #endif
     return (x + y - 1) / y;
 }
@@ -134,7 +134,7 @@ __aicore__ inline int64_t CeilDiv(int64_t x, int64_t y)
 __aicore__ inline int64_t FloorAlign(int64_t x, int64_t y)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(y != 0, { KERNEL_LOG(KERNEL_ERROR, "divide 0: x(%ld) y(%ld)", x, y); });
+    ASCENDC_ASSERT(y != 0, { KERNEL_LOG(KERNEL_ERROR, "FloorAlign: division by zero, x(%ld) y(%ld)", x, y); });
 #endif
     return x / y * y;
 }
@@ -714,7 +714,8 @@ __aicore__ inline void WeightQuantBatchMatmulV2RegBaseCommonKernel<
 
     if constexpr (IS_4BIT_WEIGHT && weightNz) {
         if constexpr (bTrans) {
-            ASCENDC_ASSERT(false, { KERNEL_LOG(KERNEL_ERROR, "not supported yet"); });
+            ASCENDC_ASSERT(false,
+                           { KERNEL_LOG(KERNEL_ERROR, "InitUbBuffer: transposed 4-bit NZ weight is not supported"); });
         } else {
             // 目前仅考虑 per-group 且 B 矩阵非转置场景
             vecWeightInSize_ = CeilAlign(tiling_->nBubSize, BLOCK_CUBE) * CeilAlign(tiling_->kBubSize, BLOCK_CUBE);
@@ -862,7 +863,10 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
             gmOffset = bubNOffset * tiling_->kSize + bubKOffset;
 #ifdef __CCE_KT_TEST__
         } else {
-            ASCENDC_ASSERT(false, { KERNEL_LOG(KERNEL_ERROR, "not supported yet"); });
+            ASCENDC_ASSERT(false, {
+                KERNEL_LOG(KERNEL_ERROR, "CopyInWeight: transposed weight is supported only for int8_t or for int4b_t "
+                                         "with weightNz=false");
+            });
 #endif
         }
     } else {                                              // B 矩阵非转置
@@ -1139,7 +1143,8 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
                                                                                                  int32_t bubKLen)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(tiling_->groupSize > 0, { KERNEL_LOG(KERNEL_ERROR, "Invalid groupSize."); });
+    ASCENDC_ASSERT(tiling_->groupSize > 0,
+                   { KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeKNPerGroup: groupSize must be greater than 0."); });
 #endif
     ParamsKN<xType> param;
     param.kBub = bubKLen; // 实际长度
@@ -1416,7 +1421,8 @@ WeightQuantBatchMatmulV2RegBaseCommonKernel<xType, wType, biasType, yType, aTran
                                                                                                    int32_t bubKLen)
 {
 #ifdef __CCE_KT_TEST__
-    ASCENDC_ASSERT(tiling_->groupSize > 0, { KERNEL_LOG(KERNEL_ERROR, "Invalid groupSize."); });
+    ASCENDC_ASSERT(tiling_->groupSize > 0,
+                   { KERNEL_LOG(KERNEL_ERROR, "AntiquantComputeW8NKPerGroup: groupSize must be greater than 0."); });
 #endif
     ParamsW8NK<xType> param;
     param.groupSize = tiling_->groupSize;

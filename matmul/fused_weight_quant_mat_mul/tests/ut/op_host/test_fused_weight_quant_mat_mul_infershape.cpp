@@ -131,6 +131,56 @@ TEST_F(TestFusedWeightQuantMatMulInferShape, KDimMismatch)
     ASSERT_EQ(inferShapeFunc(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
+TEST_F(TestFusedWeightQuantMatMulInferShape, SameDimNumBatchBroadcastMismatch)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedWeightQuantMatMul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    gert::StorageShape xShape = {{2, 64, 128}, {2, 64, 128}};
+    gert::StorageShape weightShape = {{3, 128, 32}, {3, 128, 32}};
+    gert::StorageShape antiQuantScale = {{32}, {32}};
+    gert::StorageShape yShape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&xShape, &weightShape, &antiQuantScale, nullptr, nullptr, nullptr, nullptr})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"transpose_x", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"transpose_weight", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"antiquant_group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+                                  {"fused_op_type", Ops::NN::AnyValue::CreateFrom<std::string>("relu")}})
+                      .Build();
+
+    EXPECT_EQ(impl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
+TEST_F(TestFusedWeightQuantMatMulInferShape, DifferentDimNumBatchBroadcastMismatch)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("FusedWeightQuantMatMul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->infer_shape, nullptr);
+
+    gert::StorageShape xShape = {{2, 3, 64, 128}, {2, 3, 64, 128}};
+    gert::StorageShape weightShape = {{4, 128, 32}, {4, 128, 32}};
+    gert::StorageShape antiQuantScale = {{32}, {32}};
+    gert::StorageShape yShape;
+    auto holder = gert::InferShapeContextFaker()
+                      .NodeIoNum(7, 1)
+                      .IrInstanceNum({1, 1, 1, 1, 1, 1, 1})
+                      .InputShapes({&xShape, &weightShape, &antiQuantScale, nullptr, nullptr, nullptr, nullptr})
+                      .OutputShapes({&yShape})
+                      .NodeAttrs({{"transpose_x", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"transpose_weight", Ops::NN::AnyValue::CreateFrom<bool>(false)},
+                                  {"antiquant_group_size", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+                                  {"dtype", Ops::NN::AnyValue::CreateFrom<int64_t>(-1)},
+                                  {"fused_op_type", Ops::NN::AnyValue::CreateFrom<std::string>("relu")}})
+                      .Build();
+
+    EXPECT_EQ(impl->infer_shape(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+}
+
 // 非法 fused_op_type：拒绝
 TEST_F(TestFusedWeightQuantMatMulInferShape, InvalidFusedOpType)
 {

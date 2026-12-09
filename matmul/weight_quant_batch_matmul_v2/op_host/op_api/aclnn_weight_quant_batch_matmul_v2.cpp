@@ -13,6 +13,7 @@
 #include "aclnn_weight_quant_batch_matmul_v3.h"
 #include "aclnn_weight_quant_batch_matmul_nz.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
+#include "matmul/common/op_host/log_format_util.h"
 #include "weight_quant_batch_matmul_v2.h"
 #include "aclnn_kernels/contiguous.h"
 #include "aclnn_kernels/transdata.h"
@@ -133,7 +134,8 @@ static inline const std::initializer_list<DataType>& GetAntiQuantScaleDtypeSuppo
         case Ops::Base::DAV_9202:
             return DAV9201_ANTIQUANT_SCALE_DTYPE_SUPPORT_LIST;
         default: {
-            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented", op::ToString(socVersion).GetString());
+            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "The antiquantScale dtype support list is not implemented for %s",
+                    op::ToString(socVersion).GetString());
             return EMPTY_LIST;
         }
     }
@@ -158,7 +160,8 @@ static inline const std::initializer_list<DataType>& GetXDtypeSupportList()
         case NpuArch::DAV_2002:
             return ASCEND310P_X_DTYPE_SUPPORT_LIST;
         default: {
-            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented", op::ToString(socVersion).GetString());
+            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "The x dtype support list is not implemented for %s",
+                    op::ToString(socVersion).GetString());
             return EMPTY_LIST;
         }
     }
@@ -178,7 +181,8 @@ static inline const std::initializer_list<DataType>& GetYDtypeSupportList()
         case NpuArch::DAV_2002:
             return ASCEND310P_Y_DTYPE_SUPPORT_LIST;
         default: {
-            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented", op::ToString(socVersion).GetString());
+            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "The y dtype support list is not implemented for %s",
+                    op::ToString(socVersion).GetString());
             return EMPTY_LIST;
         }
     }
@@ -199,7 +203,8 @@ static inline const std::initializer_list<DataType>& GetWeightDtypeSupportList()
         case NpuArch::DAV_2002:
             return ASCEND310P_WEIGHT_DTYPE_SUPPORT_LIST;
         default: {
-            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "support for %s is not implemented", op::ToString(socVersion).GetString());
+            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "The weight dtype support list is not implemented for %s",
+                    op::ToString(socVersion).GetString());
             return EMPTY_LIST;
         }
     }
@@ -328,8 +333,8 @@ static bool CheckAntiquantGroupSize(const aclTensor* x, const aclTensor* weight,
 
     if (weight->GetDataType() != Ops::NN::DT_HIFLOAT4) {
         OP_CHECK(static_cast<int64_t>(antiquantGroupSize) + 1 <= kX,
-                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                     kOpName, "antiquantGroupSize", std::to_string(antiquantGroupSize).c_str(),
+                 OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                     kOpName, "antiquantGroupSize, K", Ops::NN::FormatString("%d, %ld", antiquantGroupSize, kX).c_str(),
                      "When the dtype of weight is not HIFLOAT4, antiquantGroupSize must be less than K"),
                  return false);
     }
@@ -572,19 +577,22 @@ static bool CheckQuantParamShape(const aclTensor* quantScaleOptional, const aclT
     if (quantScaleOptional->GetViewShape().GetDimNum() == OPTIONAL_INPUT_DIM_MIN_VALUE) {
         if (quantScaleOptional->GetViewShape().GetDim(0) != 0 && quantScaleOptional->GetViewShape().GetDim(0) != 1 &&
             quantScaleOptional->GetViewShape().GetDim(0) != nWeight) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when quantScaleOptional's shape size is 1, it's shape should be [%d], [%d] or [%ld], actual is "
-                    "%s",
-                    0, 1, nWeight, op::ToString(quantScaleOptional->GetViewShape()).GetString());
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                kOpName, "quantScaleOptional", std::to_string(quantScaleOptional->GetViewShape().GetDim(0)).c_str(),
+                Ops::NN::FormatString("when quantScaleOptional is 1D, its shape must be [0], [1] or [%ld]", nWeight)
+                    .c_str());
             return false;
         }
     }
     if (quantScaleOptional->GetViewShape().GetDimNum() == OPTIONAL_INPUT_DIM_MAX_VALUE) {
         if (quantScaleOptional->GetViewShape().GetDim(0) != 1 ||
             quantScaleOptional->GetViewShape().GetDim(1) != nWeight) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "when quantScaleOptional's shape size is 2, it's shape should be [%d, %ld], actual is %s.", 1,
-                    nWeight, op::ToString(quantScaleOptional->GetViewShape()).GetString());
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                kOpName, "quantScaleOptional",
+                Ops::NN::FormatString("%ld, %ld", quantScaleOptional->GetViewShape().GetDim(0),
+                                      quantScaleOptional->GetViewShape().GetDim(1))
+                    .c_str(),
+                Ops::NN::FormatString("when quantScaleOptional is 2D, its shape must be [1, %ld]", nWeight).c_str());
             return false;
         }
     }
@@ -607,15 +615,19 @@ static bool CheckBiasShape(const aclTensor* biasOptional, int64_t nWeight)
     // 支持(0),（n）或者(1,n)
     if (biasOptional->GetViewShape().GetDimNum() == 1 && biasOptional->GetViewShape().GetDim(0) != 0 &&
         biasOptional->GetViewShape().GetDim(0) != nWeight) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "when bias's shape size is 1, it's shape should be [%d], or [%ld], actual is %s.", 0, nWeight,
-                op::ToString(biasOptional->GetViewShape()).GetString());
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            kOpName, "biasOptional", std::to_string(biasOptional->GetViewShape().GetDim(0)).c_str(),
+            Ops::NN::FormatString("when biasOptional is 1D, its shape must be [0] or [%ld]", nWeight).c_str());
         return false;
     }
     if (biasOptional->GetViewShape().GetDimNum() == BIAS_DIM_MAX_VALUE &&
         (biasOptional->GetViewShape().GetDim(0) != 1 || biasOptional->GetViewShape().GetDim(1) != nWeight)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when bias's shape size is 2, it's shape should be [%d, %ld], actual is %s.",
-                1, nWeight, op::ToString(biasOptional->GetViewShape()).GetString());
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+            kOpName, "biasOptional",
+            Ops::NN::FormatString("%ld, %ld", biasOptional->GetViewShape().GetDim(0),
+                                  biasOptional->GetViewShape().GetDim(1))
+                .c_str(),
+            Ops::NN::FormatString("when biasOptional is 2D, its shape must be [1, %ld]", nWeight).c_str());
         return false;
     }
     return true;
@@ -675,9 +687,9 @@ static bool CheckInt8DimValue(const aclTensor* weight, int64_t kX, int64_t nWeig
     if (op::GetCurrentPlatformInfo().GetCurNpuArch() == Ops::Base::DAV_3510 &&
         weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
         (kX > M_K_N_MAX_VALUE || nWeight > M_K_N_MAX_VALUE)) {
-        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "k, n",
-                                               (std::to_string(kX) + ", " + std::to_string(nWeight)).c_str(),
-                                               "The values of k and n can not be larger than the max value");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            kOpName, "k, n", Ops::NN::FormatString("%ld, %ld", kX, nWeight).c_str(),
+            Ops::NN::FormatString("the values of k and n must be less than or equal to %ld", M_K_N_MAX_VALUE).c_str());
         return false;
     }
     return true;
@@ -1511,10 +1523,9 @@ static bool CheckXYDtypeValidForFixpipe(const aclTensor* x, const aclTensor* ant
         return false;
     }
     if (weight->GetDataType() != DataType::DT_INT8) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "weight's dtype must be DT_INT8 when antiquantScale's dtype is DT_UINT64/DT_INT64,"
-                "actual weight's dtype is [%s].",
-                op::ToString(weight->GetDataType()).GetString());
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            kOpName, "weight", op::ToString(weight->GetDataType()).GetString(),
+            "When the dtype of antiquantScale is UINT64 or INT64, the dtype of weight must be INT8");
         return false;
     }
     if (antiquantOffsetOptional != nullptr) {
@@ -1579,8 +1590,12 @@ static bool CheckBiasDtypeForDav3510(const aclTensor* weight, const aclTensor* b
     if (weightDtype == DataType::DT_FLOAT4_E2M1 || weightDtype == DataType::DT_FLOAT8_E4M3FN ||
         weightDtype == DataType::DT_HIFLOAT8) {
         if (biasOptional->GetDataType() != DataType::DT_BF16) {
-            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
-                                      "BF16");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+                Ops::NN::FormatString("on DAV_3510, the dtype of biasOptional must be BF16 "
+                                      "when the dtype of x is BF16 and the dtype of weight is %s",
+                                      op::ToString(weightDtype).GetString())
+                    .c_str());
             return false;
         }
         return true;
@@ -1594,9 +1609,13 @@ static bool CheckBiasDtypeForDav3510(const aclTensor* weight, const aclTensor* b
         return true;
     }
     if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
-                                              op::ToString(biasOptional->GetDataType()).GetString(),
-                                              "The dtype of biasOptional must be FLOAT or BF16");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+            Ops::NN::FormatString(
+                "on DAV_3510, the dtype of biasOptional must be FLOAT or BF16 when the dtype of x is BF16, "
+                "the dtype of weight is %s and the format of weight is %s",
+                op::ToString(weightDtype).GetString(), op::ToString(weight->GetStorageFormat()).GetString())
+                .c_str());
         return false;
     }
     return true;
@@ -1608,16 +1627,23 @@ static bool CheckBiasDtypeForDav9201(const aclTensor* weight, const aclTensor* b
     if (weightDtype == DataType::DT_FLOAT8_E4M3FN || weightDtype == DataType::DT_FLOAT4_E2M1 ||
         weightDtype == Ops::NN::DT_HIFLOAT4 || weightDtype == DataType::DT_HIFLOAT8) {
         if (biasOptional->GetDataType() != DataType::DT_BF16) {
-            OP_LOGE_FOR_INVALID_DTYPE(kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
-                                      "BF16");
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+                Ops::NN::FormatString("on DAV_9201 or DAV_9202, the dtype of biasOptional must be BF16 "
+                                      "when the dtype of x is BF16 and the dtype of weight is %s",
+                                      op::ToString(weightDtype).GetString())
+                    .c_str());
             return false;
         }
         return true;
     }
     if (biasOptional->GetDataType() != DataType::DT_BF16 && biasOptional->GetDataType() != DataType::DT_FLOAT) {
-        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(kOpName, "biasOptional",
-                                              op::ToString(biasOptional->GetDataType()).GetString(),
-                                              "The dtype of biasOptional must be FLOAT or BF16");
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+            kOpName, "biasOptional", op::ToString(biasOptional->GetDataType()).GetString(),
+            Ops::NN::FormatString("on DAV_9201 or DAV_9202, the dtype of biasOptional must be FLOAT or BF16 "
+                                  "when the dtype of x is BF16 and the dtype of weight is %s",
+                                  op::ToString(weightDtype).GetString())
+                .c_str());
         return false;
     }
     return true;
@@ -1786,8 +1812,8 @@ static bool CheckDimRangeOptionalInputValid(const aclTensor* antiquantScale, con
 static bool CheckQuantScale(const aclTensor* quantScaleOptional, const aclTensor* quantOffsetOptional)
 {
     if (quantScaleOptional == nullptr && quantOffsetOptional != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The scene quantScaleOptional is null and quantOffsetOptional isn't null can't support.");
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(kOpName, "quantScaleOptional, quantOffsetOptional", "null, not null",
+                                               "quantOffsetOptional must be null when quantScaleOptional is null");
         return false;
     }
     if (quantScaleOptional == nullptr) {

@@ -122,7 +122,7 @@ static ge::graphStatus FusedWeightQuantMatMulTilingFunc(gert::TilingContext* con
     // 算子仅在 s8s4 平台存在二进制
     OP_TILING_CHECK(!supportMmadS8S4,
                     VECTOR_INNER_ERR_REPORT_TILIING(context->GetNodeName(),
-                                                    "FusedWeightQuantMatMul only support platform with mmad s8s4"),
+                                                    "FusedWeightQuantMatMul only supports platforms with mmad s8s4"),
                     return ge::GRAPH_FAILED);
     fused_weight_quant_mat_mul::FusedWeightQuantMatMulChecker checker(context);
     OP_TILING_CHECK(checker.Check() != ge::GRAPH_SUCCESS,
@@ -137,7 +137,10 @@ static ge::graphStatus TilingParseForFusedWeightQuantMatMul(gert::TilingParseCon
     OP_LOGE_IF(context == nullptr, ge::GRAPH_FAILED, "FusedWeightQuantMatMul", "tilingParseContext is null");
     auto platformInfoPtr = context->GetPlatformInfo();
     // 在tilingParse获取不到GetPlatformInfo时，返回成功。会在之后的InitCompileInfo阶段设置compileInfo信息。
-    OP_LOGE_IF(platformInfoPtr == nullptr, ge::GRAPH_SUCCESS, context->GetNodeName(), "platformInfoPtr is null");
+    OP_TILING_CHECK(
+        platformInfoPtr == nullptr,
+        OP_LOGW(context->GetNodeName(), "platformInfoPtr is null, compileInfo will be set during InitCompileInfo"),
+        return ge::GRAPH_SUCCESS);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     auto compileInfoPtr = context->GetCompiledInfo<FusedWeightQuantMatMulCompileInfo>();
     OP_LOGE_IF(compileInfoPtr == nullptr, ge::GRAPH_FAILED, context->GetNodeName(), "compileInfoPtr is null");

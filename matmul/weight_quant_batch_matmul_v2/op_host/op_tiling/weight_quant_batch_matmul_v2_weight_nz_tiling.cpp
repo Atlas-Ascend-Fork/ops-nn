@@ -402,7 +402,7 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeAttrs()
     }
 
     // OP_LOG_FULL
-    OPS_LOG_W(inputParams_.opName, "current attr param num is [%lu]", attrs->GetAttrNum());
+    OPS_LOG_I(inputParams_.opName, "Current attr param num is [%lu]", attrs->GetAttrNum());
     inputParams_.transA = transposeX != nullptr && *transposeX;
     inputParams_.transB = transposeWeight != nullptr && *transposeWeight;
 
@@ -491,7 +491,11 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeBiasShape(const gert::StorageShape
             bool biasBatchValid = biasWithBatch3 == inputParams_.batchY3 && biasWithBatch2 == inputParams_.batchY2 &&
                                   biasWithBatch1 == inputParams_.batchY1 && biasWithBatch0 == inputParams_.batchY0;
             if (!biasBatchValid) {
-                OP_LOGE("[WeightQuantBatchMatmulV2]", "Batch of Bias  must be equal to Out !");
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                    inputParams_.opName, "bias, output",
+                    (Ops::Base::ToString(biasStorageShape) + ", " + Ops::Base::ToString(outShape->GetStorageShape()))
+                        .c_str(),
+                    "the batch dimensions of bias must match the corresponding batch dimensions of output");
                 return false;
             }
         }
@@ -549,7 +553,7 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeInputShape(const gert::StorageShap
     uint64_t kBSize = static_cast<uint64_t>(weightShape->GetStorageShape().GetDim(weightDims - MM_SHAPE_LEN_NZ) *
                                             weightShape->GetStorageShape().GetDim(weightDims - 1));
     // OP_LOG_FULL
-    OPS_LOG_W(inputParams_.opName, "kSize_[%lu] ,KBSize[%lu]", inputParams_.kSize, kBSize);
+    OPS_LOG_D(inputParams_.opName, "kSize_[%lu] ,KBSize[%lu]", inputParams_.kSize, kBSize);
 
     weightDims = weightDims - ND_NZ_DIM_DIFF;
     inputParams_.batchX3 = xDims > NO_BATCH_SHAPE_DIM ? xStorageShape.GetDim(xDims - ONE_BATCH_SHAPE_DIM) : 1;
@@ -581,7 +585,10 @@ bool WeightQuantBatchMatmulV2WeightNz::AnalyzeInputShape(const gert::StorageShap
     bool batch0Invalid = inputParams_.batchX0 != inputParams_.batchWeight0 && inputParams_.batchX0 != 1 &&
                          inputParams_.batchWeight0 != 1;
     if (batch3Invalid || batch2Invalid || batch1Invalid || batch0Invalid) {
-        OP_LOGE("[WeightQuantBatchMatmulV2]", "x and weight batch broadcast failed!");
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            inputParams_.opName, "x, weight",
+            (Ops::Base::ToString(xStorageShape) + ", " + Ops::Base::ToString(weightStorageShape)).c_str(),
+            "the batch dimensions of x and weight can not be broadcast");
         return false;
     }
     return true;
@@ -632,8 +639,6 @@ ge::graphStatus WeightQuantBatchMatmulV2WeightNz::GetShapeAttrsInfo()
     auto compileInfoPtr = compileInfoPtr_ ? compileInfoPtr_.get() :
                                             context_->GetCompileInfo<WeightQuantBatchMatmulV2CompileInfo>();
     OP_LOGE_IF(compileInfoPtr == nullptr, ge::GRAPH_FAILED, context_->GetNodeName(), "compileInfoPtr is null");
-    // OP_LOG_FULL
-    OPS_LOG_D(inputParams_.opName, "TilingContext: %s", Ops::NN::DebugTilingContext(context_).c_str());
     OP_TILING_CHECK(CheckContext() != ge::GRAPH_SUCCESS,
                     VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "invalid context"), return ge::GRAPH_FAILED);
 

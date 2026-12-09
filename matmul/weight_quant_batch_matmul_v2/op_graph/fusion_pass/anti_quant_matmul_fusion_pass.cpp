@@ -450,7 +450,8 @@ static bool CalAntiQuantPara(const FusionCtx& ctx, uint16_t* antiquantScale, uin
         return false;
     }
     if (std::fabs(scale) < 1e-6F) {
-        OP_LOGW(kFusedOpType, "The scale attr of AscendAntiQuant can not be 0.");
+        OP_LOGW(kFusedOpType,
+                "The absolute value of AscendAntiQuant scale must be at least 1e-6, actual scale is %.9g.", scale);
         return false;
     }
     float offset = 0.0F;
@@ -712,9 +713,9 @@ static ge::fusion::GraphUniqPtr BuildReplacementGraph(const FusionCtx& ctx, cons
     auto rOffset = builder.CreateConst(offsetVec, {offsetN}, ge::DT_FLOAT16, ge::FORMAT_ND);
 
     ge::es::EsTensorHolder rBias(nullptr);
+    ge::TensorDesc biasDesc;
     bool hasBias = static_cast<int64_t>(ctx.nodeMatmul->GetInputsSize()) == kBiasIndex;
     if (hasBias) {
-        ge::TensorDesc biasDesc;
         if (ctx.nodeMatmul->GetInputDesc(kBiasIndex - 1, biasDesc) != ge::GRAPH_SUCCESS) {
             OP_LOGW(kFusedOpType, "Failed to get input bias desc of matmul node");
             return nullptr;
@@ -731,11 +732,6 @@ static ge::fusion::GraphUniqPtr BuildReplacementGraph(const FusionCtx& ctx, cons
     SetProducerOutputDesc(rScale.GetProducer(), ge::DT_FLOAT16, ge::Shape({scaleN}), ge::FORMAT_ND);
     SetProducerOutputDesc(rOffset.GetProducer(), ge::DT_FLOAT16, ge::Shape({offsetN}), ge::FORMAT_ND);
     if (hasBias) {
-        ge::TensorDesc biasDesc;
-        if (ctx.nodeMatmul->GetInputDesc(kBiasIndex - 1, biasDesc) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get input bias desc of matmul node");
-            return nullptr;
-        }
         SetProducerOutputDesc(rBias.GetProducer(), biasDesc.GetDataType(), biasDesc.GetShape(), biasDesc.GetFormat());
     }
     SetProducerOutputDesc(rOut.GetProducer(), outDesc.GetDataType(), outDesc.GetShape(), outDesc.GetFormat());
@@ -746,11 +742,6 @@ static ge::fusion::GraphUniqPtr BuildReplacementGraph(const FusionCtx& ctx, cons
     SetConsumerInputDesc(fusedNode, kAntiQuantScalePort, ge::DT_FLOAT16, ge::Shape({scaleN}), ge::FORMAT_ND);
     SetConsumerInputDesc(fusedNode, kAntiQuantOffsetPort, ge::DT_FLOAT16, ge::Shape({offsetN}), ge::FORMAT_ND);
     if (hasBias) {
-        ge::TensorDesc biasDesc;
-        if (ctx.nodeMatmul->GetInputDesc(kBiasIndex - 1, biasDesc) != ge::GRAPH_SUCCESS) {
-            OP_LOGW(kFusedOpType, "Failed to get input bias desc of matmul node");
-            return nullptr;
-        }
         SetConsumerInputDesc(fusedNode, kBiasPort, biasDesc.GetDataType(), biasDesc.GetShape(), biasDesc.GetFormat());
     }
 
@@ -894,14 +885,18 @@ static bool ReplaceSubgraph(const ge::fusion::SubgraphBoundary& boundary, const 
     auto replaceWithCtx = static_cast<ReplaceWithCtxFn>(&ge::fusion::SubgraphRewriter::Replace);
     if (replaceWithCtx != nullptr) {
         if (replaceWithCtx(boundary, replacement, passContext) != ge::SUCCESS) {
-            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+            OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace with CustomPassContext failed");
             return false;
         }
         return true;
     }
 #endif
     if (ge::fusion::SubgraphRewriter::Replace(boundary, replacement) != ge::SUCCESS) {
-        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed");
+#if GE_COMPILER_VERSION_NUM >= 90100000
+        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace without CustomPassContext failed in the fallback path");
+#else
+        OP_LOGW(kFusedOpType, "SubgraphRewriter::Replace failed for GE versions before 9.1.0");
+#endif
         return false;
     }
     return true;

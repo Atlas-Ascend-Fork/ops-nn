@@ -14,6 +14,7 @@
  */
 
 #include "weight_quant_batch_matmul_v2_tiling_custom_backward_compatible.h"
+#include "graph/utils/type_utils.h"
 #include "op_host/tiling_key.h"
 #include "../../../../op_kernel/arch35/weight_quant_batch_matmul_v2_arch35_tiling_key.h"
 #include "op_common/op_host/util/op_const_def.h"
@@ -33,12 +34,20 @@ bool WeightQuantBatchMatmulV2TilingCustomBackwardCompatible::IsCapable()
             (matmulInfoPtr_->aDtype != ge::DT_FLOAT16 && matmulInfoPtr_->aDtype != ge::DT_BF16) ||
             matmulInfoPtr_->bDtype != ge::DT_INT8 || matmulInfoPtr_->c0Size != SUPPORT_C0_SIZE,
         OP_LOGI(opName_,
-                "the custom backward compatible template only supports a16w8 nz format and C0 only supports 32"),
+                "The custom backward compatible template only supports a16w8 nz format with C0 size 32, "
+                "but bFormat is [%s], aDtype is [%s], bDtype is [%s], c0Size is [%lu]",
+                ge::TypeUtils::FormatToSerialString(matmulInfoPtr_->bFormat).c_str(),
+                ge::TypeUtils::DataTypeToAscendString(matmulInfoPtr_->aDtype).GetString(),
+                ge::TypeUtils::DataTypeToAscendString(matmulInfoPtr_->bDtype).GetString(), matmulInfoPtr_->c0Size),
         return false);
 
     OP_TILING_CHECK(matmulInfoPtr_->transA, OP_LOGI(opName_, "A16W8 Nz cannot support x transpose"), return false);
     OP_TILING_CHECK(matmulInfoPtr_->kSize > MAX_SHAPE_DIM || matmulInfoPtr_->nSize > MAX_SHAPE_DIM,
-                    OP_LOGI(opName_, "A16W8 Nz only supports n < 65536 and k < 65536"), return false);
+                    OP_LOGI(opName_,
+                            "A16W8 Nz only supports kSize and nSize less than 65536, "
+                            "but kSize is [%lu], nSize is [%lu]",
+                            matmulInfoPtr_->kSize, matmulInfoPtr_->nSize),
+                    return false);
     OP_TILING_CHECK(matmulInfoPtr_->antiQuantType != QuantType::PER_CHANNEL &&
                         matmulInfoPtr_->antiQuantType != QuantType::PER_GROUP,
                     OP_LOGI(opName_, "A16W8 Nz only supports perchannel and per-group quant mode"), return false);
