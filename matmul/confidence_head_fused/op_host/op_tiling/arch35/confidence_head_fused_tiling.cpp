@@ -182,11 +182,12 @@ ge::graphStatus ConfidenceHeadFusedTiling::CheckShapeValid()
                                                               Ops::Base::ToString(markov->GetOriginShape()),
                                                               "The leading dimensions of markov_emb must match hidden"),
                         return ge::GRAPH_FAILED);
-        OP_TILING_CHECK(
-            dim != 0 && rows > MAX_DIM / dim,
-            OP_LOGE(context_->GetNodeName(), "Flattened rows [%lu] * dim [%lu] would exceed UINT32 limit [%lu].", rows,
-                    dim, MAX_DIM),
-            return ge::GRAPH_FAILED);
+        OP_TILING_CHECK(dim != 0 && rows > MAX_DIM / dim,
+                        OP_LOGE(context_->GetNodeName(),
+                                "Flattened rows [%lu] exceed UINT32 limit [%lu], current dim "
+                                "is [%lu].",
+                                rows, MAX_DIM, dim),
+                        return ge::GRAPH_FAILED);
         rows *= dim;
     }
     uint64_t k = static_cast<uint64_t>(hidden.GetDim(rank - 1));
