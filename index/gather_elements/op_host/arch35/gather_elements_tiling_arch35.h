@@ -99,7 +99,7 @@ private:
     inline bool ParamTypeIsInvalid(ge::DataType& x);
     ge::graphStatus GetInAndOutInfo();
     inline ge::graphStatus GetAttrInfo();
-    inline int HandleCount(int& count, int i, int j);
+    inline int64_t HandleCount(int i, int j);
     void UpdateTilingKey();
     void ReductionDim();
     void CalculateFullLoadCondition(int64_t xDtypeSize, int64_t indexDtypeSize);
