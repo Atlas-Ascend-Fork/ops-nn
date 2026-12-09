@@ -288,7 +288,9 @@ aclnnStatus aclnnGemmGetWorkspaceSize(const aclTensor* A, const aclTensor* B, co
     }
 
     const aclTensor* castOut = nullptr;
-    if (std::abs(beta - 0.0f) <= std::numeric_limits<float>::epsilon()) {
+    // 只在 beta 精确为 0 时跳过 βC。|beta|<=FLT_EPSILON 会把 1e-8 这类合法非零值当成 0，
+    // 静默丢掉 beta*C。NaN 与 0 比较为 false，仍走下方分支并由 isnan(beta) 参与计算。
+    if (beta == 0.0f) {
         auto matmulOut = ExecMmOpWithTrans(A, B, transA, transB, cubeMathType, uniqueExecutor.get());
         CHECK_RET(matmulOut != nullptr, ACLNN_ERR_INNER_NULLPTR);
         auto mulOut = matmulOut;
