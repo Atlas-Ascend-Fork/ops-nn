@@ -430,20 +430,11 @@ GNode CreateGatherShapesNode(const std::vector<EsTensorHolder>& inputs, const st
     return *out.GetProducer();
 }
 
-// 错误日志辅助: 节点名读取失败时返回空串即可, 不影响控制流
-std::string GetNodeName(const GNode& node)
-{
-    AscendString name;
-    (void)node.GetName(name);
-    const char* str = name.GetString();
-    return str != nullptr ? str : "";
-}
-
 struct InputInfo {
     bool valid = true; // false when any input desc is unavailable (CollectInputInfo failure)
     int64_t failedIdx = 0;
     graphStatus failedRet = GRAPH_SUCCESS;
-    std::string failedNodeName;
+    std::string nodeName;
     std::vector<Shape> shapes;
     std::vector<DataType> dtypes;
     std::vector<Format> formats;
@@ -451,9 +442,12 @@ struct InputInfo {
     std::vector<std::vector<int64_t>> dims;
 };
 
-InputInfo CollectInputInfo(const std::vector<SubgraphInput>& subgraphInputs)
+InputInfo CollectInputInfo(const std::vector<SubgraphInput>& subgraphInputs, const GNode& matchedNode)
 {
     InputInfo info;
+    AscendString nodeNameStr;
+    (void)matchedNode.GetName(nodeNameStr);
+    info.nodeName = nodeNameStr.GetString() != nullptr ? nodeNameStr.GetString() : "";
     for (const auto& subgraphInput : subgraphInputs) {
         auto matchNode = subgraphInput.GetAllInputs().at(0);
         TensorDesc tensorDesc;
@@ -463,7 +457,9 @@ InputInfo CollectInputInfo(const std::vector<SubgraphInput>& subgraphInputs)
             info.valid = false;
             info.failedIdx = matchNode.index;
             info.failedRet = ret;
-            info.failedNodeName = GetNodeName(matchNode.node);
+            AscendString failedNameStr;
+            (void)matchNode.node.GetName(failedNameStr);
+            info.nodeName = failedNameStr.GetString() != nullptr ? failedNameStr.GetString() : "";
             return info;
         }
         info.shapes.emplace_back(tensorDesc.GetShape());
@@ -952,7 +948,7 @@ GraphUniqPtr EinsumPass::Replacement(const std::unique_ptr<MatchResult>& matchRe
                       return nullptr;);
 
     // Detect dynamic shape
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     bool isDynamicShape = false;
     for (auto dynamic : inputInfo.isDynamic) {
@@ -991,7 +987,7 @@ GraphUniqPtr EinsumPass::BuildBatchMatmulReplacement(bool adjX1, bool adjX2,
                                                      const std::vector<SubgraphInput>& subgraphInputs,
                                                      const GNode& matchedNode) const
 {
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto builder = es::EsGraphBuilder("replacement");
     auto input0 = builder.CreateInput(0, "x1", inputInfo.dtypes[0], inputInfo.formats[0], inputInfo.dims[0]);
@@ -1024,7 +1020,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2ACEB(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxAECD2ACEB");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1075,7 +1071,7 @@ GraphUniqPtr EinsumPass::HandleABCDxADBE2ACBE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxADBE2ACBE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1128,7 +1124,7 @@ GraphUniqPtr EinsumPass::HandleABCDxCDE2ABE(const std::vector<SubgraphInput>& su
                                             const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxCDE2ABE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1165,7 +1161,7 @@ GraphUniqPtr EinsumPass::HandleABCDxCDE2ABE(const std::vector<SubgraphInput>& su
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     bmmNode.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1200,10 +1196,10 @@ GraphUniqPtr EinsumPass::HandleABCxABD2DC(const std::vector<SubgraphInput>& subg
                                           const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCxABD2DC");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1240,7 +1236,7 @@ GraphUniqPtr EinsumPass::HandleABCxABD2DC(const std::vector<SubgraphInput>& subg
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     matmulNode.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, matmulNode, kPassName)) {
@@ -1259,10 +1255,10 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxCDE2ABDE(const std::vector<SubgraphInp
                                                    const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleDynamicABCxCDE2ABDE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1313,7 +1309,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxCDE2ABDE(const std::vector<SubgraphInp
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     reshape3Node.UpdateOutputDesc(0, finalOutputDesc);
     auto replaceGraph = builder.BuildAndReset({reshape3Output});
@@ -1328,10 +1324,10 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxDEC2ABDE(const std::vector<SubgraphInp
                                                    const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleDynamicABCxDEC2ABDE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1382,7 +1378,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxDEC2ABDE(const std::vector<SubgraphInp
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     reshape3Node.UpdateOutputDesc(0, finalOutputDesc);
     auto replaceGraph = builder.BuildAndReset({reshape3Output});
@@ -1397,10 +1393,10 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxABDE2DEC(const std::vector<SubgraphInp
                                                    const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleDynamicABCxABDE2DEC");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1460,7 +1456,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxABDE2DEC(const std::vector<SubgraphInp
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     reshape4Node.UpdateOutputDesc(0, finalOutputDesc);
     auto replaceGraph = builder.BuildAndReset({reshape4Output});
@@ -1475,10 +1471,10 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2ACBE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxAECD2ACBE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1516,7 +1512,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2ACBE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     bmmNode.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1535,10 +1531,10 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2AECD(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxACBE2AECD");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1575,7 +1571,7 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2AECD(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     trans2Node.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1595,10 +1591,10 @@ GraphUniqPtr EinsumPass::HandleABCDxECD2ABE(const std::vector<SubgraphInput>& su
                                             const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxECD2ABE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1635,7 +1631,7 @@ GraphUniqPtr EinsumPass::HandleABCDxECD2ABE(const std::vector<SubgraphInput>& su
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     bmmNode.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1654,10 +1650,10 @@ GraphUniqPtr EinsumPass::HandleDynamicABCDxABE2ECD(const std::vector<SubgraphInp
                                                    const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleDynamicABCDxABE2ECD");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1717,7 +1713,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCDxABE2ECD(const std::vector<SubgraphInp
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     reshape4Node.UpdateOutputDesc(0, finalOutputDesc);
     auto replaceGraph = builder.BuildAndReset({reshape4Output});
@@ -1732,10 +1728,10 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2ADBE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxACBE2ADBE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1772,7 +1768,7 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2ADBE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     trans2Node.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1808,10 +1804,10 @@ GraphUniqPtr EinsumPass::HandleABCDxAEBD2AEBC(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxAEBD2AEBC");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1849,7 +1845,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAEBD2AEBC(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     trans2Node.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1869,10 +1865,10 @@ GraphUniqPtr EinsumPass::HandleABCDxABCE2ACDE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxABCE2ACDE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1911,7 +1907,7 @@ GraphUniqPtr EinsumPass::HandleABCDxABCE2ACDE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(
         descRet != GRAPH_SUCCESS,
         OPS_LOG_E(kPassName.c_str(), "Failed to get output desc of Einsum node %s, output index %d, ret=%u.",
-                  GetNodeName(matchedNode).c_str(), 0, descRet),
+                  inputInfo.nodeName.c_str(), 0, descRet),
         return nullptr);
     bmmNode.UpdateOutputDesc(0, outputDesc);
     if (!CopyOtherAttrs(matchedNode, bmmNode, kPassName)) {
@@ -1962,7 +1958,7 @@ GraphUniqPtr EinsumPass::HandleABCDxCED2ABCE(const std::vector<SubgraphInput>& s
                                              const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxCED2ABCE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2016,7 +2012,7 @@ GraphUniqPtr EinsumPass::HandleABCDxEBCD2BCAE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxEBCD2BCAE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2070,7 +2066,7 @@ GraphUniqPtr EinsumPass::HandleABCDxDABE2CABE(const std::vector<SubgraphInput>& 
                                               const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxDABE2CABE");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2123,7 +2119,7 @@ GraphUniqPtr EinsumPass::HandleABCDxDABE2CABE(const std::vector<SubgraphInput>& 
 GraphUniqPtr EinsumPass::HandleAxB2AB(const std::vector<SubgraphInput>& subgraphInputs, const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleAxB2AB");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2174,7 +2170,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2EB(const std::vector<SubgraphInput>& su
                                             const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleABCDxAECD2EB");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2234,7 +2230,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCDxEB2AECD(const std::vector<SubgraphInp
                                                    const GNode& matchedNode) const
 {
     OPS_LOG_D(kPassName.c_str(), "HandleDynamicABCDxEB2AECD");
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -2351,7 +2347,7 @@ GraphUniqPtr EinsumPass::SplitOpInFuzzScene(const std::string& equation,
     ParseEquation(equation, inEquations, outEquation);
     FUSION_PASS_CHECK(inEquations.empty(), OPS_LOG_W(kPassName.c_str(), "Parse equation failed."), return nullptr;);
 
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     es::EsGraphBuilder localBuilder("einsum_generic");
     builder_ = &localBuilder;
@@ -2516,9 +2512,9 @@ ge::Status EinsumPass::ExecuteDynamicFuzz(const GNode& matchedNode, size_t numOp
 // SplitDynamicFuzzScene); int32 inputs are forced to dynamic dims because int32 static
 // input fails to compile with static batchmatmul (aligned with legacy UpdateInputDimDynamic)
 bool EinsumPass::CreateDynamicInputHolders(es::EsGraphBuilder& builder,
-                                           const std::vector<SubgraphInput>& subgraphInputs)
+                                           const std::vector<SubgraphInput>& subgraphInputs, const GNode& matchedNode)
 {
-    auto inputInfo = CollectInputInfo(subgraphInputs);
+    auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     if (!inputInfo.valid) {
         return false;
     }
@@ -2548,7 +2544,7 @@ GraphUniqPtr EinsumPass::SplitDynamicFuzzScene(const std::string& equation,
     es::EsGraphBuilder localBuilder("einsum_dynamic_generic");
     builder_ = &localBuilder;
     graphPtr_ = localBuilder.GetCGraphBuilder()->GetGraph();
-    FUSION_PASS_CHECK(!CreateDynamicInputHolders(localBuilder, subgraphInputs),
+    FUSION_PASS_CHECK(!CreateDynamicInputHolders(localBuilder, subgraphInputs, matchedNode),
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     const auto numOps = subgraphInputs.size();
     bmmInputNodes_.resize(numOps);
