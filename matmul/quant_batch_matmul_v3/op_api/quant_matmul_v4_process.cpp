@@ -60,7 +60,7 @@ bool GetTransposeAttrValue(const aclTensor* tensor, bool transpose, bool checkSp
     // check if tensor is contiguous layout
     if (tensor->GetViewStrides()[dim2] == 1 &&
         (tensor->GetViewStrides()[dim1] == tensor->GetViewShape().GetDim(dim2))) {
-        OP_LOGD("QuantMatmul GetTransposeAttrValue, find tensor is not contiguous.");
+        OP_LOGD("GetTransposeAttrValue found a noncontiguous tensor.");
         const_cast<aclTensor*>(tensor)->SetViewShape(SwapLastTwoDimValue(tensor->GetViewShape()));
         // 如果不需要校验特殊case，则直接返回
         if (!checkSpecialCase) {
@@ -142,13 +142,11 @@ static aclnnStatus TransdataForX1(const aclTensor*& inputTensor, aclOpExecutor* 
     OP_LOGD("QuantMatmul enter TransdataForX1 func.");
     inputTensor = l0op::Contiguous(inputTensor, executor);
     OP_CHECK(inputTensor != nullptr,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                     "The function Contiguous() return nullptr, which causes function TransdataForX1() to fail."),
+             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "Contiguous() returned nullptr in TransdataForX1()."),
              return ACLNN_ERR_INNER_NULLPTR);
     inputTensor = l0op::TransData(inputTensor, Format::FORMAT_FRACTAL_NZ, 0, executor);
     OP_CHECK(inputTensor != nullptr,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
-                     "The function TransData() return nullptr, which causes function TransdataForX1() to fail."),
+             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "TransData() returned nullptr in TransdataForX1()."),
              return ACLNN_ERR_INNER_NULLPTR);
     return ACLNN_SUCCESS;
 }

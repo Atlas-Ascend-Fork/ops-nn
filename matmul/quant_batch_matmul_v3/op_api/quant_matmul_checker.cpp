@@ -2203,7 +2203,7 @@ aclnnStatus QuantMatmulChecker::CheckDtype() const
             CHECK_RET(CheckDtypeOnlyL0c2ub() == ACLNN_SUCCESS, ACLNN_ERR_PARAM_INVALID);
             break;
         default:
-            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "AclnnQuantMatmul do not support this platform: %s.",
+            OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "AclnnQuantMatmul does not support platform %s.",
                     op::ToString(socVersion_).GetString());
             return ACLNN_ERR_RUNTIME_ERROR;
     }

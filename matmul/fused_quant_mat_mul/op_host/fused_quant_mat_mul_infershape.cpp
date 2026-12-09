@@ -67,7 +67,7 @@ ge::graphStatus InferShapeForFusedQuantMatMul(InferShapeContext* context)
     OP_CHECK_IF(strcmp(fused_op_type, "relu") != 0 && strcmp(fused_op_type, "swiglu") != 0 &&
                     strcmp(fused_op_type, "gelu_tanh") != 0 && strcmp(fused_op_type, "gelu_erf") != 0,
                 CUBE_INNER_ERR_REPORT(
-                    op_name, "the input fused_op_type:%s is illegal, only relu/swiglu/gelu_tanh/gelu_erf support",
+                    op_name, "Unsupported fused_op_type %s. Supported values are relu, swiglu, gelu_tanh and gelu_erf.",
                     fused_op_type),
                 return ge::GRAPH_FAILED);
 

@@ -58,7 +58,7 @@ bool FusedQuantMatMulASWTiling::AnalyzeAttrs()
     inputParams_.transB = transposeX2Ptr ? *transposeX2Ptr : false;
     inputParams_.groupSize = groupSizePtr ? static_cast<uint64_t>(*groupSizePtr) : 0ULL;
     OP_TILING_CHECK(inputParams_.groupSize != 0ULL,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul only support groupSize equal 0."),
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul requires groupSize to be 0."),
                     return false);
 
     // attr fused_op_type
@@ -103,7 +103,7 @@ bool FusedQuantMatMulASWTiling::AnalyzeX2TableAttr(const gert::StorageShape* x2T
 {
     if (x2TableShape != nullptr) {
         OP_TILING_CHECK(!compileInfo_.supportMmadS8S4,
-                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "x2Table only support soc with MmadS8S4."),
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "x2Table requires a SoC with MmadS8S4 support."),
                         return false);
 
         auto x2TableShapeLen = x2TableShape->GetStorageShape().GetDimNum();
@@ -170,7 +170,8 @@ bool FusedQuantMatMulASWTiling::AnalyzeDtype()
 
     // relu场景不支持x3输入
     auto x3Shape = context_->GetOptionalInputShape(GetX3Idx());
-    OP_TILING_CHECK(x3Shape, CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support X3."),
+    OP_TILING_CHECK(x3Shape,
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support x3 in this mode."),
                     return false);
 
     inputParams_.aDtype = context_->GetInputDesc(GetX1Idx())->GetDataType();
@@ -204,34 +205,40 @@ bool FusedQuantMatMulASWTiling::CheckCommonUnsupportedOptionInputs()
 {
     // 当前算子不支持x1Scale
     auto pertokenShape = GetPertokenShape(GetPertokenIdx());
-    OP_TILING_CHECK(pertokenShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support x1Scale."),
-                    return false);
+    OP_TILING_CHECK(
+        pertokenShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support x1Scale in this mode."),
+        return false);
     // 当前算子不支持yScale
     auto yScaleShape = context_->GetOptionalInputShape(GetYScaleIdx());
-    OP_TILING_CHECK(yScaleShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support yScale."),
-                    return false);
+    OP_TILING_CHECK(
+        yScaleShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support yScale in this mode."),
+        return false);
     // 当前算子不支持x1Offset
     auto x1OffsetShape = context_->GetOptionalInputShape(GetX1OffsetIdx());
-    OP_TILING_CHECK(x1OffsetShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support x1Offset."),
-                    return false);
+    OP_TILING_CHECK(
+        x1OffsetShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support x1Offset in this mode."),
+        return false);
     // 当前算子不支持x2Offset
     auto x2OffsetShape = context_->GetOptionalInputShape(GetX2OffsetIdx());
-    OP_TILING_CHECK(x2OffsetShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support x2Offset."),
-                    return false);
+    OP_TILING_CHECK(
+        x2OffsetShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support x2Offset in this mode."),
+        return false);
     // 当前算子不支持yOffset
     auto OffYsetShape = context_->GetOptionalInputShape(GetYOffsetIdx());
-    OP_TILING_CHECK(OffYsetShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support YOffset."),
-                    return false);
+    OP_TILING_CHECK(
+        OffYsetShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support yOffset in this mode."),
+        return false);
     // 当前算子不支持x2Table
     auto x2TableShape = context_->GetOptionalInputShape(GetX2TableIdx());
-    OP_TILING_CHECK(x2TableShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support X2Table."),
-                    return false);
+    OP_TILING_CHECK(
+        x2TableShape,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support x2Table in this mode."),
+        return false);
     return true;
 }
 
@@ -302,7 +309,7 @@ bool FusedQuantMatMulASWTiling::AnalyzeInputs()
     // 当前算子仅支持PerChannel和PerTensor量化场景
     OP_TILING_CHECK(!(inputParams_.isPerChannel || inputParams_.isPerTensor),
                     CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                          "The current FusedQuantMatMul only support PerChannel or PerTensor."),
+                                          "Only per-channel or per-tensor quantization is supported in this mode."),
                     return false);
 
     const std::vector<const gert::StorageShape*> optionalInputShape = {biasShape, scaleShape};
@@ -316,10 +323,10 @@ bool FusedQuantMatMulASWTiling::AnalyzeInputs()
 
     uint64_t fusedDimValue = inputParams_.mSize * inputParams_.batchA;
     int8_t resultCheckFusionBatchA = CheckFusionBatchA(x1Shape, x2Shape, biasShape, fusedDimValue);
-    OP_TILING_CHECK(resultCheckFusionBatchA == OUTPUT_INFER_FAIL,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The fused M [%lu] exceed INT32_MAX [%d] case",
-                                          fusedDimValue, INT32_MAX),
-                    return false);
+    OP_TILING_CHECK(
+        resultCheckFusionBatchA == OUTPUT_INFER_FAIL,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Fused M (%lu) exceeds INT32_MAX (%d).", fusedDimValue, INT32_MAX),
+        return false);
     if (resultCheckFusionBatchA == OUTPUT_INFER_SUCCESS) {
         DoBatchFusion(fusedDimValue);
     }

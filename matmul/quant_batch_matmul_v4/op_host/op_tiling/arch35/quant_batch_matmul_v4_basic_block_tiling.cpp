@@ -110,8 +110,9 @@ void QuantBatchMatmulV4BasicBlockTiling::SetPlatformParam(const PlatformParam& p
 {
     platformParam_ = param;
     OP_LOGI(opName_,
-            "Platform info: blockNum: %ld, aicNum: %ld, ubSize: %ld, l1Size: %ld, l0aSize: %ld, l0bSize: %ld, l0cSize: "
-            "%ld, cacheLine: %ld, minCacheLine: %ld, frequency: %lf, hbmBW: %lf, l2BW: %lf",
+            "Platform info: blockNum=%ld, aicNum=%ld, UB=%ld bytes, L1=%ld bytes, L0A=%ld bytes, "
+            "L0B=%ld bytes, L0C=%ld bytes, cacheLine=%ld bytes, minCacheLine=%ld bytes, frequency=%f "
+            "GHz, HBM bandwidth=%f TB/s, L2 bandwidth=%f TB/s.",
             platformParam_.blockNum, platformParam_.aicNum, platformParam_.ubSize, platformParam_.l1Size,
             platformParam_.l0aSize, platformParam_.l0bSize, platformParam_.l0cSize, platformParam_.cacheLine,
             platformParam_.minCacheLine, platformParam_.frequency, platformParam_.hbmBW, platformParam_.l2BW);
@@ -616,7 +617,7 @@ bool QuantBatchMatmulV4BasicBlockTiling::ValidateTilingResult() const
     OP_TILING_CHECK((basicBlockParam_.l1Param.stepKa < stepKMax && basicBlockParam_.l1Param.stepKb < stepKMax) &&
                         (basicBlockParam_.l1Param.stepKa % basicBlockParam_.l1Param.stepKb > 0 &&
                          basicBlockParam_.l1Param.stepKb % basicBlockParam_.l1Param.stepKa > 0),
-                    OP_LOGE(opName_, "Invalid stepK, stepKa (%ld) should be divisible by stepKb (%ld) or otherwise",
+                    OP_LOGE(opName_, "One K step must be a multiple of the other, but got stepKa=%ld and stepKb=%ld.",
                             basicBlockParam_.l1Param.stepKa, basicBlockParam_.l1Param.stepKb),
                     return false);
 

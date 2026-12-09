@@ -104,7 +104,7 @@ bool FusedQuantMatMulUnaryTiling::AnalyzeAttrs()
     inputParams_.transB = transposeX2Ptr ? *transposeX2Ptr : false;
     inputParams_.groupSize = groupSizePtr ? static_cast<uint64_t>(*groupSizePtr) : 0ULL;
     OP_TILING_CHECK(inputParams_.groupSize != 0ULL,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul only support groupSize equal 0."),
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul requires groupSize to be 0."),
                     return false);
 
     QuantBatchMatmulV3Trans trans = QuantBatchMatmulV3Trans::NO_TRANS;
@@ -183,28 +183,26 @@ bool FusedQuantMatMulUnaryTiling::AnalyzeInputs()
 
 bool FusedQuantMatMulUnaryTiling::CheckDtype() const
 {
-    OP_TILING_CHECK(
-        !((inputParams_.aDtype == ge::DT_INT8 && inputParams_.bDtype == ge::DT_INT8) ||
-          (inputParams_.aDtype == ge::DT_INT4 && inputParams_.bDtype == ge::DT_INT4)),
-        CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                              "x1 and x2 of FusedQuantMatmul dtype only support Int4 or Int8, that is only \
-            supports A8W8 or A4W4 scenario now, actual dtype is x1:%s, x2:%s.",
-                              DType2Str(inputParams_.aDtype).c_str(), DType2Str(inputParams_.bDtype).c_str()),
-        return false);
+    OP_TILING_CHECK(!((inputParams_.aDtype == ge::DT_INT8 && inputParams_.bDtype == ge::DT_INT8) ||
+                      (inputParams_.aDtype == ge::DT_INT4 && inputParams_.bDtype == ge::DT_INT4)),
+                    CUBE_INNER_ERR_REPORT(
+                        inputParams_.opName,
+                        "FusedQuantMatMul requires both x1 and x2 to be INT8 or both to be INT4, but got x1=%s and "
+                        "x2=%s.",
+                        DType2Str(inputParams_.aDtype).c_str(), DType2Str(inputParams_.bDtype).c_str()),
+                    return false);
 
     OP_TILING_CHECK(!inputParams_.perTokenScaleDtype == ge::DT_FLOAT,
                     CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                          "x1_scale of FusedQuantMatmul dtype only support Float32 for x1 perToken "
-                                          "quant now, actual x1_scale dtype is %s.",
+                                          "For per-token quantization of x1, x1_scale must be FLOAT32, but got %s.",
                                           DType2Str(inputParams_.perTokenScaleDtype).c_str()),
                     return false);
 
-    OP_TILING_CHECK(
-        !(inputParams_.cDtype == ge::DT_FLOAT16 || inputParams_.cDtype == ge::DT_BF16),
-        CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                              "y of FusedQuantMatmul dtype only support Float16 or BFloat16, actual y dtype is %s.",
-                              DType2Str(inputParams_.cDtype).c_str()),
-        return false);
+    OP_TILING_CHECK(!(inputParams_.cDtype == ge::DT_FLOAT16 || inputParams_.cDtype == ge::DT_BF16),
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                                          "The FusedQuantMatMul output y must be FLOAT16 or BFLOAT16, but got %s.",
+                                          DType2Str(inputParams_.cDtype).c_str()),
+                    return false);
 
     // 输出是fp16时，x2scale必须是fp32，bias必须是int32/fp16/fp32
     OP_TILING_CHECK(
@@ -276,12 +274,11 @@ bool FusedQuantMatMulUnaryTiling::CheckShape(const std::vector<gert::Shape*>& ma
     auto x2Shape = *mandtoryShape[1]; // using index 1 to get x2Shape
     auto x2ScaleShape = scaleShape->GetStorageShape();
 
-    OP_TILING_CHECK(x2ScaleShape.GetDimNum() != 1,
-                    CUBE_INNER_ERR_REPORT(
-                        inputParams_.opName,
-                        "Only support for x2 scale dimension equals to 1 in FusedQuantMatmul, but actually it is %zu.",
-                        x2ScaleShape.GetDimNum()),
-                    return false);
+    OP_TILING_CHECK(
+        x2ScaleShape.GetDimNum() != 1,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul requires x2 scale to have rank 1, but got %zu.",
+                              x2ScaleShape.GetDimNum()),
+        return false);
 
     if (!CheckShapeInRangeForOptionalInputs(biasShape, pertokenShape)) {
         return false;

@@ -28,7 +28,8 @@ namespace optiling {
 bool QuantBatchMatmulV4X2PerGroupTiling::CheckDtype() const
 {
     QuantBatchMatmulV4Checker4MmadS8S4 checker(context_, inputParams_);
-    OP_TILING_CHECK(!checker.CheckDtype(), CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckDtype fail"), return false);
+    OP_TILING_CHECK(!checker.CheckDtype(), CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckDtype failed."),
+                    return false);
     return true;
 }
 
@@ -39,7 +40,7 @@ bool QuantBatchMatmulV4X2PerGroupTiling::CheckShape(const std::vector<gert::Shap
 {
     QuantBatchMatmulV4Checker4MmadS8S4 checker(context_, inputParams_);
     OP_TILING_CHECK(!checker.CheckShape(mandatoryShape, biasShape, pertokenShape, dimValueOfMKN),
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckShape fail"), return false);
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "CheckShape failed."), return false);
     return true;
 }
 

@@ -103,7 +103,7 @@ ge::graphStatus QuantBatchMatmulV4PergroupTiling::DoOpTiling()
     isUbQuant_ = true;
     InitCompileInfo();
     SetTransAttr(trans_);
-    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "SetPlatformInfoForTiling fail");
+    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "SetPlatformInfoForTiling failed.");
     OP_LOGE_IF(!DoBasicTiling(), ge::GRAPH_FAILED, inputParams_.opName, "DoBasicTiling failed.");
 
     constexpr uint32_t BASE_M = 128;
@@ -200,7 +200,7 @@ bool QuantBatchMatmulV4PergroupTiling::AnalyzeAttrs()
     OP_TILING_CHECK(inputParams_.groupSizeK != 256,
                     VECTOR_INNER_ERR_REPORT_TILIING(
                         inputParams_.opName,
-                        "Group size only support group k 256 on the A4W4 scenario, actual group sizeN is [%lu]",
+                        "Group size only supports group k 256 on the A4W4 scenario, actual group sizeN is [%lu]",
                         inputParams_.groupSize),
                     return false);
     auto transposeX1 = attrs->GetAttrPointer<bool>(TRANSPOSE_X1_IDX);

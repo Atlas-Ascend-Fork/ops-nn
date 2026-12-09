@@ -105,7 +105,7 @@ ge::graphStatus QuantBatchMatmulV3BasicTiling::DoOpTiling()
     isUbQuant_ = inputParams_.cDtype == ge::DT_BF16 || inputParams_.isPertoken;
     SetTransAttr(trans_); // mc2流程中不对trans_赋值，这里要补一下
     // 需要给aicoreParams_ 和libApiWorkSpaceSize赋值
-    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "SetPlatformInfoForTiling fail");
+    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "SetPlatformInfoForTiling failed.");
     // basic tiling fail -> do tbe tiling
     matmul_tiling::MultiCoreMatmulTiling mm;
     mm.SetDim(aicoreParams_.aicNum);
@@ -113,7 +113,7 @@ ge::graphStatus QuantBatchMatmulV3BasicTiling::DoOpTiling()
     if (CheckUseBasicTiling() && InitTilingData(mm) == ge::GRAPH_SUCCESS) {
         OP_LOGE_IF(!DoBasicTiling(), ge::GRAPH_FAILED, inputParams_.opName, "DoBasicTiling failed.");
     } else {
-        OP_LOGD(inputParams_.opName, "basic tiling not support this case.");
+        OP_LOGD(inputParams_.opName, "Basic tiling does not support this case.");
         return ge::GRAPH_PARAM_INVALID;
     }
 
@@ -296,11 +296,10 @@ bool QuantBatchMatmulV3BasicTiling::CheckUseBasicTiling()
     }
     if (inputParams_.mSizePerNpu > 0UL) {
         OP_LOGD(inputParams_.opName, "get mSizePerNpu: %lu", inputParams_.mSizePerNpu);
-        OP_TILING_CHECK(
-            inputParams_.mSizePerNpu > inputParams_.mSize,
-            CUBE_INNER_ERR_REPORT(inputParams_.opName, "when M in each Npu(%lu) should not bigger than total M(%lu)",
-                                  inputParams_.mSizePerNpu, inputParams_.mSize),
-            return false);
+        OP_TILING_CHECK(inputParams_.mSizePerNpu > inputParams_.mSize,
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "M per NPU (%lu) must not exceed total M (%lu).",
+                                              inputParams_.mSizePerNpu, inputParams_.mSize),
+                        return false);
 
         OP_TILING_CHECK(
             inputParams_.transA,

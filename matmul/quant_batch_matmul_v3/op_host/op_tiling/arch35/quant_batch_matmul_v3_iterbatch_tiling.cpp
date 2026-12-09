@@ -119,12 +119,11 @@ bool QuantBatchMatmulV3IterbatchTiling::IsCapable()
         return false;
     }
     if (!inputParams_.isPerChannel && !inputParams_.isPerTensor) {
-        OP_LOGI(inputParams_.opName, "The iter batch template only support per-channel or per-tensor mode");
+        OP_LOGI(inputParams_.opName, "The iter-batch template supports only per-channel or per-tensor quantization.");
         return false;
     }
     if (inputParams_.aDtype != ge::DT_INT8 || inputParams_.bDtype != ge::DT_INT8) {
-        OP_LOGI(inputParams_.opName,
-                "The iter batch template only support input dtype is int8, actual a dtype are %s and b dtype %s",
+        OP_LOGI(inputParams_.opName, "The iter-batch template requires INT8 inputs, but got x1=%s and x2=%s.",
                 ge::TypeUtils::DataTypeToSerialString(inputParams_.aDtype).c_str(),
                 ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str());
         return false;

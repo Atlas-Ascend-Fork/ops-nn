@@ -142,7 +142,7 @@ bool QuantBatchMatmulV3Tiling::CheckDtypeOnOnlyL0c2ub() const
 {
     OP_TILING_CHECK(
         inputParams_.aDtype != ge::DT_INT8 || inputParams_.bDtype != ge::DT_INT8,
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Input x1 and x2 dtype should be INT8, actual dtype are %s and %s.",
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Both x1 and x2 must be INT8, but got x1=%s and x2=%s.",
                               DType2Str(inputParams_.aDtype).c_str(), DType2Str(inputParams_.bDtype).c_str()),
         return false);
     OP_TILING_CHECK(
@@ -184,7 +184,7 @@ bool QuantBatchMatmulV3Tiling::CheckDtypeOnOnlyL0c2outForSupportedList() const
     OP_TILING_CHECK(
         !(inputParams_.aDtype == ge::DT_INT8 || inputParams_.aDtype == ge::DT_INT4) ||
             !(inputParams_.bDtype == ge::DT_INT8 || inputParams_.bDtype == ge::DT_INT4),
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Input dtype should be INT8 or DT_INT4, actual dtype are %s and %s",
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Both x1 and x2 must be INT8 or INT4, but got x1=%s and x2=%s.",
                               DType2Str(inputParams_.aDtype).c_str(), DType2Str(inputParams_.bDtype).c_str()),
         return false);
     OP_TILING_CHECK(
@@ -407,18 +407,17 @@ bool QuantBatchMatmulV3Tiling::CheckShapeInRangeForOptionalInputs(const gert::St
 {
     if (biasShape != nullptr) {
         auto biasDimNum = biasShape->GetStorageShape().GetDimNum();
-        OP_TILING_CHECK(!(biasDimNum == 1 || biasDimNum == BIAS_THREE_DIM),
-                        CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                              "The bias dimension should equal to 1 or 3, but it is %zu.", biasDimNum),
-                        return false);
+        OP_TILING_CHECK(
+            !(biasDimNum == 1 || biasDimNum == BIAS_THREE_DIM),
+            CUBE_INNER_ERR_REPORT(inputParams_.opName, "Bias rank must be 1 or 3, but got %zu.", biasDimNum),
+            return false);
     }
     if (pertokenShape != nullptr) {
         auto pertokenDimNum = pertokenShape->GetStorageShape().GetDimNum();
-        OP_TILING_CHECK(
-            pertokenDimNum != 1,
-            CUBE_INNER_ERR_REPORT(inputParams_.opName, "The pertoken dimension should equal to 1, but it is %zu.",
-                                  pertokenDimNum),
-            return false);
+        OP_TILING_CHECK(pertokenDimNum != 1,
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Per-token scale must have rank 1, but got %zu.",
+                                              pertokenDimNum),
+                        return false);
     }
     return true;
 }
@@ -438,20 +437,16 @@ bool QuantBatchMatmulV3Tiling::BiasShapeCheck(const gert::Shape& biasShape) cons
         auto biasFirstDim = static_cast<uint64_t>(biasShape.GetDim(0));  // using index 0 to get bias first dim value
         auto biasSecondDim = static_cast<uint64_t>(biasShape.GetDim(1)); // using index 1 to get bias second dim value
         auto biasThirdDim = static_cast<uint64_t>(biasShape.GetDim(2));  // using index 2 to get bias third dim value
-        OP_TILING_CHECK(
-            biasFirstDim != inputParams_.batchC,
-            CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                  "The bias's 1st dimension size should equal to batchC, but it is %zu.", biasFirstDim),
-            return false);
-        OP_TILING_CHECK(
-            biasSecondDim != 1,
-            CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                  "The bias's 2nd dimension size should equal to 1, but it is %zu.", biasSecondDim),
-            return false);
-        OP_TILING_CHECK(biasThirdDim != inputParams_.nSize,
+        OP_TILING_CHECK(biasFirstDim != inputParams_.batchC,
                         CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                              "The bias's 3rd dimension size should equal to inputParams_.nSize, \
-but it is %zu while n is %lu.",
+                                              "The first bias dimension must equal batchC, but got %zu.", biasFirstDim),
+                        return false);
+        OP_TILING_CHECK(biasSecondDim != 1,
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "The second bias dimension must be 1, but got %zu.",
+                                              biasSecondDim),
+                        return false);
+        OP_TILING_CHECK(biasThirdDim != inputParams_.nSize,
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "The third bias dimension (%zu) must equal N (%lu).",
                                               biasThirdDim, inputParams_.nSize),
                         return false);
     }
@@ -472,11 +467,10 @@ bool QuantBatchMatmulV3Tiling::CheckDimValue(const gert::Shape& scaleShape, cons
     the size of k dimension in x2[%lu].",
                                           inputParams_.kSize, kBSize),
                     return false);
-    OP_TILING_CHECK(scaleDimValue != 1 && scaleDimValue != inputParams_.nSize,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The scale dimension size should equal to 1 or n, \
-    but it is %zu.",
-                                          scaleDimValue),
-                    return false);
+    OP_TILING_CHECK(
+        scaleDimValue != 1 && scaleDimValue != inputParams_.nSize,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Scale length must be 1 or N, but got %zu.", scaleDimValue),
+        return false);
     if (biasShape != nullptr && !BiasShapeCheck(biasShape->GetStorageShape())) {
         return false;
     }
@@ -508,11 +502,10 @@ bool QuantBatchMatmulV3Tiling::CheckShape(const std::vector<gert::Shape*>& mandt
     auto x2Shape = *mandtoryShape[1];    // using index 1 to get x2Shape
     auto scaleShape = *mandtoryShape[2]; // using index 2 to get scaleShape
 
-    OP_TILING_CHECK(scaleShape.GetDimNum() != 1 && scaleShape.GetDimNum() != 2,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                          "Only support for scale dimension equals to 1 and 2, but actually it is %zu.",
-                                          scaleShape.GetDimNum()),
-                    return false);
+    OP_TILING_CHECK(
+        scaleShape.GetDimNum() != 1 && scaleShape.GetDimNum() != 2,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Scale rank must be 1 or 2, but got %zu.", scaleShape.GetDimNum()),
+        return false);
 
     if (!CheckShapeInRangeForOptionalInputs(biasShape, pertokenShape)) {
         return false;
@@ -531,7 +524,7 @@ bool QuantBatchMatmulV3Tiling::CheckDtype() const
     // 无芯片差异的公共校验
     OP_TILING_CHECK(
         inputParams_.aDtype != inputParams_.bDtype,
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Input dtype of x1 and x2 must be same, actual dtype are %s and %s",
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "x1 and x2 must have the same dtype, but got x1=%s and x2=%s.",
                               DType2Str(inputParams_.aDtype).c_str(), DType2Str(inputParams_.bDtype).c_str()),
         return false);
 
@@ -1006,7 +999,7 @@ ge::graphStatus QuantBatchMatmulV3Tiling::GetWorkspaceSize()
     workspaceSize_ = inputParams_.libApiWorkSpaceSize;
     if (isUbQuant_) {
         auto ret = GetUbDequantExtreSpace();
-        OP_TILING_CHECK(!ret, CUBE_INNER_ERR_REPORT(inputParams_.opName, "GetUbDequantExtreSpace is failed"),
+        OP_TILING_CHECK(!ret, CUBE_INNER_ERR_REPORT(inputParams_.opName, "GetUbDequantExtreSpace failed."),
                         return ge::GRAPH_FAILED);
         workspaceSize_ += inputParams_.bf16ExtreWorkSpaceSize;
     }
@@ -1248,8 +1241,8 @@ bool QuantBatchMatmulV3Tiling::CalcUsedL1AndUBSize(int32_t aL1Size, int32_t bL1S
         uint32_t aBankConflictSize = GetABankConflictSize();
         uint32_t rqdL1Size = aL1Size + bL1Size + aBankConflictSize * tbeTiling_.db_al1;
         fallback = rqdL1Size > compileInfo_.l1Size;
-        OP_LOGD(inputParams_.opName, "aBankConflictSize: %d", aBankConflictSize);
-        OP_LOGD(inputParams_.opName, "rqdL1Size: %d", rqdL1Size);
+        OP_LOGD(inputParams_.opName, "aBankConflictSize: %u", aBankConflictSize);
+        OP_LOGD(inputParams_.opName, "rqdL1Size: %u", rqdL1Size);
         auto usedCoreNum = mt.usedCoreNum;
         if (fallback) {
             matmul_tiling::PlatformInfo platformInfo = {

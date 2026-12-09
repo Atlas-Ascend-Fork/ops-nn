@@ -959,7 +959,7 @@ aclnnStatus aclnnQuantBatchMatmulInplaceAdd(void* workspace, uint64_t workspaceS
 {
     L2_DFX_PHASE_2(aclnnQuantBatchMatmulInplaceAdd);
     OP_CHECK(CommonOpExecutorRun(workspace, workspaceSize, executor, stream) == ACLNN_SUCCESS,
-             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER, "This is an error in QuantBatchMatmulInplaceAdd launch aicore."),
+             OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER, "Failed to launch the QuantBatchMatmulInplaceAdd AI Core task."),
              return ACLNN_ERR_INNER);
     return ACLNN_SUCCESS;
 }

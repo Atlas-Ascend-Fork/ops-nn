@@ -836,7 +836,7 @@ bool QuantBatchMatmulV3Checker::CheckPerGroupPertokenScaleShapeCheck(const gert:
                 inputParams_.opName, "x1K, pertokenScaleK",
                 FormatString("%lu, %ld", inputParams_.kSize, pertoken.GetDim(kDimIdx)).c_str(),
                 FormatString("when the quantization mode is %s, the k dimension of pertokenScale must be "
-                             "equal to the k dimension size of x1 ceildivided by %lu",
+                             "ceil(x1 K / %lu)",
                              quantMode, groupDivisor)
                     .c_str()),
             return false);
@@ -894,7 +894,7 @@ bool QuantBatchMatmulV3Checker::CheckPerGroupScaleShapeCheck(const gert::Shape& 
                 inputParams_.opName, "x2K, scaleK",
                 FormatString("%lu, %ld", inputParams_.kSize, scaleShape.GetDim(kDimIdx)).c_str(),
                 FormatString("when the quantization mode is %s, the k dimension of scale must be equal to "
-                             "the k dimension size of x2 ceildivided by %lu",
+                             "ceil(x2 K / %lu)",
                              quantMode, groupDivisor)
                     .c_str()),
             return false);

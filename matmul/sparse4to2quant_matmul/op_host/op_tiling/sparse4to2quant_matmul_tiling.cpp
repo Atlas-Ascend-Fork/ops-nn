@@ -1019,7 +1019,7 @@ ge::graphStatus Sparse4to2QuantMatmulTiling::GetWorkspaceSize()
 ge::graphStatus Sparse4to2QuantMatmulTiling::PostTiling()
 {
     size_t tilingSize = sizeof(SparseQmm::Sparse4to2QuantMatmulTilingData);
-    OP_LOGD(inputParams_.opName, "Final tiling data size: %zu.", sizeof(SparseQmm::Sparse4to2QuantMatmulTilingData));
+    OP_LOGD(inputParams_.opName, "Final tiling data size: %zu bytes.", tilingSize);
     auto blockDim = tilingData_.matmulTiling.usedCoreNum;
     errno_t ret = memcpy_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
                            static_cast<void*>(&tilingData_), tilingSize);
@@ -1039,10 +1039,10 @@ uint64_t Sparse4to2QuantMatmulTiling::GetTilingKey() const { return 0UL; }
 
 void Sparse4to2QuantMatmulTiling::PrintBasicTiling() const
 {
-    OPS_LOG_D(inputParams_.opName, "%ld", PrintBasicTilingImpl());
+    OPS_LOG_D(inputParams_.opName, "Basic tiling %s", GetBasicTilingDescription().c_str());
 }
 
-int64_t Sparse4to2QuantMatmulTiling::PrintBasicTilingImpl() const
+std::string Sparse4to2QuantMatmulTiling::GetBasicTilingDescription() const
 {
     const BasicTiling& tiling = basicTiling_;
     std::stringstream ss;
@@ -1055,8 +1055,7 @@ int64_t Sparse4to2QuantMatmulTiling::PrintBasicTilingImpl() const
        << " n_tile_cnt_l2: " << tiling.nTileCntl2 << " m_tile_block: " << tiling.mTileBlock
        << " n_tile_block: " << tiling.nTileBlock << " cal_order: " << tiling.calOrder
        << " is_mclash: " << tiling.isMclash << " is_nclash: " << tiling.isNclash;
-    OPS_LOG_D(inputParams_.opName, "Basic tiling %s", ss.str().c_str());
-    return 0;
+    return ss.str();
 }
 
 ge::graphStatus Sparse4to2QuantMatmulTiling::CalcUbTiling(uint64_t& baseM, uint64_t& baseN)

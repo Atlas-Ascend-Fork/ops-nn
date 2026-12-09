@@ -198,9 +198,9 @@ bool CheckQuantScaleShape(const aclTensor*& x1, const aclTensor*& x2, const aclT
     int64_t x2NDim = transposeX2 ? x2Shape[x2DimNum - PENULTIMATE_DIM] : x2Shape[x2DimNum - 1];
 
     if (x1Scale->GetViewShape().GetDim(0) != x1MDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When quantification of x1 is pertoken quant, \
-            the shape of x1Scale should equal to the m: (%ld), but actual is (%ld).",
-                x1MDim, x1Scale->GetViewShape().GetDim(0));
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "For per-token quantization of x1, x1Scale length must equal M (%ld), but got %ld.", x1MDim,
+                x1Scale->GetViewShape().GetDim(0));
         return false;
     }
     if (x2Scale->GetViewShape().GetDim(0) != x2NDim && x2Scale->GetViewShape().GetDim(0) != 1) {
@@ -338,7 +338,7 @@ aclnnStatus aclnnFusedQuantMatmulWeightNzGetWorkspaceSize(
 
     int64_t viewDimNum = x2->GetViewShape().GetDimNum();
     if (viewDimNum < MIN_DIM_NUM_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2's view dimNum should greater than 1, but is %ld.", viewDimNum);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 view rank must be at least 2, but got %ld.", viewDimNum);
         return ACLNN_ERR_PARAM_INVALID;
     }
     bool transposeX1 = IsTransposeLastTwoDims(x1);
@@ -350,9 +350,9 @@ aclnnStatus aclnnFusedQuantMatmulWeightNzGetWorkspaceSize(
     op::Shape weightNzShape = GetWeightNzShape(x2, transposeX2);
     if (!CheckWeightNzStorageShape(weightNzShape, x2->GetStorageShape())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "x2'format only support NZ, but now x2's format is not NZ(Ascend affinity format). \
-aclnnCalculateMatmulWeightSizeV2 and aclnnTransMatmulWeight can be used to convert the input format from ND to Ascend \
-affinity format.");
+                "The x2 storage shape %s must have the same element count as the expected NZ shape %s. Use "
+                "aclnnCalculateMatmulWeightSizeV2 and aclnnTransMatmulWeight to convert ND weights.",
+                op::ToString(x2->GetStorageShape()).GetString(), op::ToString(weightNzShape).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
     auto uniqueExecutor = CREATE_EXECUTOR();
