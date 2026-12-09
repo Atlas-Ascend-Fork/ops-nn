@@ -79,7 +79,7 @@ static RoundModeList GetRoundMode(const std::string& roundMode)
     return RoundModeList::MODE_UNDEFINED;
 }
 
-static ge::graphStatus GetAttrMinScale(gert::TilingContext* context, DynamicBlockQuantTilingParam& tilingParam)
+static ge::graphStatus GetAttrMinScale(const gert::TilingContext* context, DynamicBlockQuantTilingParam& tilingParam)
 {
     auto* attrs = context->GetAttrs();
     OP_CHECK_IF(attrs == nullptr,
@@ -103,7 +103,7 @@ static ge::graphStatus GetAttrMinScale(gert::TilingContext* context, DynamicBloc
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus GetAttrDstType(gert::TilingContext* context, DynamicBlockQuantTilingParam& tilingParam,
+static ge::graphStatus GetAttrDstType(const gert::TilingContext* context, DynamicBlockQuantTilingParam& tilingParam,
                                       ge::DataType yDtype)
 {
     auto* attrs = context->GetAttrs();
@@ -274,8 +274,9 @@ ge::graphStatus DynamicBlockQuantI8::GetAttrBlock(DynamicBlockQuantTilingParam& 
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckScaleShape(gert::TilingContext* context, const DynamicBlockQuantTilingParam& tilingParam,
-                                       const gert::Shape& xShape, const gert::Shape& scaleShape)
+static ge::graphStatus CheckScaleShape(const gert::TilingContext* context,
+                                       const DynamicBlockQuantTilingParam& tilingParam, const gert::Shape& xShape,
+                                       const gert::Shape& scaleShape)
 {
     OP_CHECK_IF(static_cast<int64_t>(xShape.GetDimNum()) != static_cast<int64_t>(scaleShape.GetDimNum()),
                 OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(

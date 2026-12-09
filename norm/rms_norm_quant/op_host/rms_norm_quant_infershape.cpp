@@ -88,7 +88,7 @@ constexpr size_t OUTPUT_Y = 0;
 constexpr size_t OUTPUT_RES_OUT = 1;
 constexpr size_t ATTR_DST_TYPE = 3;
 
-static ge::graphStatus CheckGammaBetaShape(gert::InferShapeContext* context, const std::string& opName)
+static ge::graphStatus CheckGammaBetaShape(const gert::InferShapeContext* context, const std::string& opName)
 {
     if (GetInputDimNum(INPUT_BETA, context) != 0) {
         if (GetInputDimNum(INPUT_GAMMA, context) != GetInputDimNum(INPUT_BETA, context)) {

@@ -55,7 +55,7 @@ static bool ShapeNumel(const gert::Shape& shape, int64_t& numel)
     return true;
 }
 
-static ge::graphStatus CheckRmsNormGradInputShapes(gert::InferShapeContext* context, const gert::Shape* x_shape,
+static ge::graphStatus CheckRmsNormGradInputShapes(const gert::InferShapeContext* context, const gert::Shape* x_shape,
                                                    const gert::Shape* gamma_shape, const gert::Shape* dy_shape,
                                                    const gert::Shape* rstd_shape)
 {
@@ -86,7 +86,7 @@ static ge::graphStatus CheckRmsNormGradInputShapes(gert::InferShapeContext* cont
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckRmsNormGradRank(gert::InferShapeContext* context, const gert::Shape* x_shape,
+static ge::graphStatus CheckRmsNormGradRank(const gert::InferShapeContext* context, const gert::Shape* x_shape,
                                             const gert::Shape* gamma_shape)
 {
     size_t xDimNum = x_shape->GetDimNum();
@@ -108,7 +108,7 @@ static ge::graphStatus CheckRmsNormGradRank(gert::InferShapeContext* context, co
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckRmsNormGradDyShape(gert::InferShapeContext* context, const gert::Shape* x_shape,
+static ge::graphStatus CheckRmsNormGradDyShape(const gert::InferShapeContext* context, const gert::Shape* x_shape,
                                                const gert::Shape* gamma_shape, const gert::Shape* dy_shape)
 {
     size_t xDimNum = x_shape->GetDimNum();
@@ -147,7 +147,7 @@ static ge::graphStatus CheckRmsNormGradDyShape(gert::InferShapeContext* context,
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckRmsNormGradRstdDims(gert::InferShapeContext* context, const gert::Shape* x_shape,
+static ge::graphStatus CheckRmsNormGradRstdDims(const gert::InferShapeContext* context, const gert::Shape* x_shape,
                                                 const gert::Shape* rstd_shape, size_t rowRank, int64_t rowNumel)
 {
     size_t rstdDimNum = rstd_shape->GetDimNum();
@@ -187,7 +187,7 @@ static ge::graphStatus CheckRmsNormGradRstdDims(gert::InferShapeContext* context
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckRmsNormGradRstdShape(gert::InferShapeContext* context, const gert::Shape* x_shape,
+static ge::graphStatus CheckRmsNormGradRstdShape(const gert::InferShapeContext* context, const gert::Shape* x_shape,
                                                  const gert::Shape* gamma_shape, const gert::Shape* rstd_shape)
 {
     size_t xDimNum = x_shape->GetDimNum();

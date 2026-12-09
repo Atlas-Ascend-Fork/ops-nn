@@ -33,11 +33,11 @@ auto CeilDiv(T dividend, T divisor) -> T
     return (divisor == 0) ? 0 : ((dividend + divisor - 1) / divisor);
 }
 
-inline ge::graphStatus GetPlatInfo(NormTilingDataPtrCon& ptrCon, gert::TilingContext* context)
+inline ge::graphStatus GetPlatInfo(NormTilingDataPtrCon& ptrCon, const gert::TilingContext* context)
 {
     auto platformInfoPtr = context->GetPlatformInfo();
     if (platformInfoPtr == nullptr) {
-        auto compileInfoPtr = reinterpret_cast<const Tiling4LayerNormQuantCompileInfo*>(context->GetCompileInfo());
+        auto compileInfoPtr = static_cast<const Tiling4LayerNormQuantCompileInfo*>(context->GetCompileInfo());
         OP_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);
         ptrCon.maxUbSize = compileInfoPtr->ubSize;
         ptrCon.maxCoreNum = compileInfoPtr->coreNum;

@@ -189,7 +189,7 @@ ge::graphStatus RmsNormGradEmptyTiling::CheckInputsShape()
     return ge::GRAPH_SUCCESS;
 }
 
-static ge::graphStatus CheckOutputsDtype(gert::TilingContext* context)
+static ge::graphStatus CheckOutputsDtype(const gert::TilingContext* context)
 {
     // 空张量路径同样校验输出 dtype：dxOut 与 dy 同 dtype、dgammaOut 必须为
     // FLOAT；放行非法组合时非 FP32 dgammaOut 会按 4 字节元素写入造成越界写。

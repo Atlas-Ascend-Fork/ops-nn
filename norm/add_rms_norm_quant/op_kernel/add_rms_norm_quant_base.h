@@ -48,6 +48,7 @@ constexpr uint64_t ALIGN_512_FACTOR = 512;
 constexpr uint64_t ALIGN_32_FACTOR = 32;
 constexpr int32_t CONST_FACTOR_2 = 2;
 constexpr uint32_t SUM_COUNT = 2;
+constexpr uint32_t BF16_STAGE_MUL_OUTSIDE_FP32 = 2;
 
 template <typename T>
 __aicore__ inline T CeilDiv(T x, T y)

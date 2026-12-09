@@ -30,7 +30,7 @@ static constexpr int X_IDX = 3;
 
 using namespace ge;
 namespace ops {
-static ge::graphStatus SetMeanAndRstdShape(gert::InferShapeContext* context, const gert::Shape* x1_shape,
+static ge::graphStatus SetMeanAndRstdShape(const gert::InferShapeContext* context, const gert::Shape* x1_shape,
                                            const gert::Shape* gamma_shape, gert::Shape* mean_shape,
                                            gert::Shape* rstd_shape)
 {

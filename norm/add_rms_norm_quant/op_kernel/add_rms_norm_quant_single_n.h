@@ -121,9 +121,10 @@ private:
         }
 
         if (hasScales2) {
-            AddRmsNormQuantBase::CopyInScales<TScale>(scales2Buf, scales2Gm, numCol, ubFactor, 2);
+            AddRmsNormQuantBase::CopyInScales<TScale>(scales2Buf, scales2Gm, numCol, ubFactor,
+                                                      BF16_STAGE_MUL_OUTSIDE_FP32);
             AddRmsNormQuantBase::CopyInZeroPoints<TOffset>(zeroPoints2Buf, zeroPoints2Gm, numCol, ubFactor,
-                                                           hasZeroPoints2, 2);
+                                                           hasZeroPoints2, BF16_STAGE_MUL_OUTSIDE_FP32);
         }
     }
 
