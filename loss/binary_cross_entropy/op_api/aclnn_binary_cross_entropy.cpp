@@ -123,7 +123,7 @@ aclnnStatus aclnnBinaryCrossEntropyGetWorkspaceSize(const aclTensor* self, const
     auto ret = CheckParams(self, target, weight, out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     if ((reduction < 0) || (reduction > NUM_TWO)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction only support 0, 1, 2.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction must be none, mean or sum, but current is %ld.", reduction);
         return ACLNN_ERR_PARAM_INVALID;
     }
     if ((reduction != 0) && (out->GetViewShape().GetDimNum() != 0)) {

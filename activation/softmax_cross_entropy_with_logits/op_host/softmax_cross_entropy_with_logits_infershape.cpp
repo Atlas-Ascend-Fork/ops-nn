@@ -32,6 +32,21 @@ struct ScewlInputsDims {
     int64_t labels_dim_3 = 0;
 };
 
+static ge::graphStatus ReportMissingOutputShape(gert::InferShapeContext* context, const char* outputName)
+{
+    const std::string opName = context == nullptr || context->GetNodeName() == nullptr ?
+                                   "softmax_cross_entropy_with_logits" :
+                                   context->GetNodeName();
+    const std::string reason = "Failed to infer the shape of output " + std::string(outputName) +
+                               " because the required output shape is missing. Check that the model and operator "
+                               "package are compatible, then reinstall a matching CANN package or rebuild the custom "
+                               "operator.";
+    OP_LOGE_WITHOUT_REPORT(opName.c_str(), "InferShape output shape container for %s is unavailable.", outputName);
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", (std::vector<const char*>{"opName", "reason"}),
+                              (std::vector<const char*>{opName.c_str(), reason.c_str()}));
+    return ge::GRAPH_FAILED;
+}
+
 static bool GetInputsDimsForScewl(const size_t& input_features_dim_num, const size_t& input_labels_dim_num,
                                   const gert::Shape* input_features_shape, const gert::Shape* input_labels_shape,
                                   ScewlInputsDims& inputs_dims)
@@ -157,9 +172,13 @@ static graphStatus InferShapeForSoftmaxCrossEntropyWithLogits(gert::InferShapeCo
                 return ge::GRAPH_FAILED);
     if (Ops::Base::IsUnknownRank(*input_features_shape) || Ops::Base::IsUnknownRank(*input_labels_shape)) {
         gert::Shape* output_loss_shape = context->GetOutputShape(0);
-        OP_CHECK_NULL_WITH_CONTEXT(context, output_loss_shape);
+        if (output_loss_shape == nullptr) {
+            return ReportMissingOutputShape(context, "loss");
+        }
         gert::Shape* output_backprop_shape = context->GetOutputShape(1);
-        OP_CHECK_NULL_WITH_CONTEXT(context, output_backprop_shape);
+        if (output_backprop_shape == nullptr) {
+            return ReportMissingOutputShape(context, "backprop");
+        }
         Ops::Base::SetUnknownRank(*output_loss_shape);
         Ops::Base::SetUnknownRank(*output_backprop_shape);
         return GRAPH_SUCCESS;
@@ -183,19 +202,8 @@ static graphStatus InferShapeForSoftmaxCrossEntropyWithLogits(gert::InferShapeCo
 
     gert::Shape* output_loss_shape = context->GetOutputShape(0);
     if (output_loss_shape == nullptr) {
-        const std::string msgOpName = std::string(((context) == nullptr || (context)->GetNodeName() == nullptr ?
-                                                       "softmax_cross_entropy_with_logits" :
-                                                       (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object output_loss_shape is unavailable; check the operator "
-                               "registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(),
-                                      "InferShape framework object output_loss_shape is unavailable; check the "
-                                      "operator registration and context construction."}));
-        return ge::GRAPH_FAILED;
-    };
+        return ReportMissingOutputShape(context, "loss");
+    }
     output_loss_shape->SetDimNum(0);
     output_loss_shape->AppendDim(dim_0);
     if (input_features_dim_num == 4 && input_labels_dim_num == 4) { // 4 dims inputs
@@ -204,19 +212,8 @@ static graphStatus InferShapeForSoftmaxCrossEntropyWithLogits(gert::InferShapeCo
 
     gert::Shape* output_backprop_shape = context->GetOutputShape(1);
     if (output_backprop_shape == nullptr) {
-        const std::string msgOpName = std::string(((context) == nullptr || (context)->GetNodeName() == nullptr ?
-                                                       "softmax_cross_entropy_with_logits" :
-                                                       (context)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object output_backprop_shape is unavailable; check the operator "
-                               "registration and context construction.");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(),
-                                      "InferShape framework object output_backprop_shape is unavailable; check the "
-                                      "operator registration and context construction."}));
-        return ge::GRAPH_FAILED;
-    };
+        return ReportMissingOutputShape(context, "backprop");
+    }
     output_backprop_shape->SetDimNum(0);
     output_backprop_shape->AppendDim(dim_0);
     output_backprop_shape->AppendDim(dim_1);

@@ -162,11 +162,16 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::GetPlatform()
     totalCoreNum = static_cast<int64_t>(ascendcPlatform.GetCoreNumAiv());
     OP_CHECK_IF((totalCoreNum <= 0), OP_LOGE(tilingContext, "Failed to get core num."), return ge::GRAPH_FAILED);
     vectorLength = static_cast<uint64_t>(Ops::Base::GetVRegSize(tilingContext));
-    OP_CHECK_IF((vectorLength <= FP32_INT32_DTYPE_SIZE), OP_LOGE(tilingContext, "vector length is invalid."),
+    OP_CHECK_IF((vectorLength <= FP32_INT32_DTYPE_SIZE),
+                OP_LOGE(tilingContext, "vector length is invalid, current is %lu, expected greater than %lu.",
+                        vectorLength, FP32_INT32_DTYPE_SIZE),
                 return ge::GRAPH_FAILED);
 
     int64_t blockSizeTemp = Ops::Base::GetUbBlockSize(tilingContext);
-    OP_CHECK_IF((blockSizeTemp <= 0), OP_LOGE(tilingContext, "block size is invalid."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (blockSizeTemp <= 0),
+        OP_LOGE(tilingContext, "block size is invalid, current is %ld, expected greater than 0.", blockSizeTemp),
+        return ge::GRAPH_FAILED);
     blockSize = static_cast<uint64_t>(blockSizeTemp);
 
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, totalUbSize);
@@ -462,9 +467,9 @@ ge::graphStatus CrossEntropyLossGradRegbaseTiling::DoEmptyTensorTiling()
 {
     uint64_t schEmpty = CROSS_ENTROPY_LOSS_GRAD_MODE_2;
     uint64_t zero = 0;
-    OP_LOGI(tilingContext, "schId is %ld", schEmpty);
+    OP_LOGI(tilingContext, "schId is %lu", schEmpty);
     const uint64_t tilingKey = GET_TPL_TILING_KEY(schEmpty, zero, zero, zero, zero);
-    OP_LOGI(tilingContext, "tilingKey is %ld", tilingKey);
+    OP_LOGI(tilingContext, "tilingKey is %lu", tilingKey);
     tilingContext->SetTilingKey(tilingKey);
 
     size_t* workSpaces = tilingContext->GetWorkspaceSizes(1);

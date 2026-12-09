@@ -17,6 +17,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "log/log.h"
 #include "platform/platform_info.h"
+#include "base/err_mgr.h"
 #include "infershape_test_util.h"
 #include "../../../../../tests/ut/common/any_value.h"
 
@@ -183,6 +184,43 @@ TEST_F(SoftmaxCrossEntropyWithLogitsTest, softmax_cross_entropy_with_logits_test
     auto backprop_desc = holder.GetContext<gert::InferShapeContext>()->GetOutputShape(1);
     gert::Shape expected_backprop_shape = {2, 3, 4, 5};
     ASSERT_EQ(Ops::Base::ToString(*backprop_desc), Ops::Base::ToString(expected_backprop_shape));
+}
+
+TEST_F(SoftmaxCrossEntropyWithLogitsTest, missing_output_shape_reports_single_actionable_ez1014)
+{
+    const auto* op_impl = gert::OpImplRegistry::GetInstance().GetOpImpl("SoftmaxCrossEntropyWithLogits");
+    ASSERT_NE(op_impl, nullptr);
+    auto infer_shape_func = op_impl->infer_shape;
+    ASSERT_NE(infer_shape_func, nullptr);
+
+    const std::vector<std::string> output_names = {"loss", "backprop"};
+    for (size_t missing_index = 0; missing_index < output_names.size(); ++missing_index) {
+        gert::StorageShape features_shape = {{50, 1}, {50, 1}};
+        gert::StorageShape labels_shape = {{50, 1}, {50, 1}};
+        std::vector<uint32_t> output_instance_num = missing_index == 0 ? std::vector<uint32_t>{0, 0} :
+                                                                         std::vector<uint32_t>{1, 0};
+
+        auto holder = gert::InferShapeContextFaker()
+                          .NodeIoNum(2, 2)
+                          .IrInstanceNum({1, 1}, output_instance_num)
+                          .InputShapes({&features_shape, &labels_shape})
+                          .Build();
+
+        (void)error_message::GetErrMgrRawErrorMessages();
+        EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
+        const auto errors = error_message::GetErrMgrRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        ASSERT_NE(errors[0].error_id, nullptr);
+        EXPECT_STREQ(errors[0].error_id.get(), "EZ1014");
+        ASSERT_NE(errors[0].error_message, nullptr);
+        const std::string errorMessage = errors[0].error_message.get();
+        const std::string expectedOutput = "output " + output_names[missing_index];
+        EXPECT_NE(errorMessage.find(expectedOutput), std::string::npos)
+            << "expected: " << expectedOutput << ", actual: " << errorMessage;
+        EXPECT_NE(errorMessage.find("reinstall"), std::string::npos) << errorMessage;
+        EXPECT_EQ(errorMessage.find("output_loss_shape"), std::string::npos);
+        EXPECT_EQ(errorMessage.find("output_backprop_shape"), std::string::npos);
+    }
 }
 
 namespace {

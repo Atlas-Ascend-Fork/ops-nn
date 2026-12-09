@@ -202,7 +202,7 @@ ge::graphStatus SoftmaxCrossEntropyWithLogitsRegbaseTiling::CalTilingData()
     int64_t aBuf = (DOUBLE_BUFFER * PING_PANG_A_NUM) * inputByte + TEMP_BUF_A_NUM * DTYPE_LEN_FP32;
     int64_t aNum = arAllUbSize / (arBuf + aBuf);
     if (aNum < perBlock) {
-        OP_LOGD(context_, "can not full load r, aNum = %ld", aNum);
+        OP_LOGD(context_, "cannot fully load r, aNum = %ld", aNum);
         CalTilingDataRSplit();
         schIdNum = SCHID_SPLIT_R;
         return ge::GRAPH_SUCCESS;
@@ -280,7 +280,7 @@ void SoftmaxCrossEntropyWithLogitsRegbaseTiling::GetTilingKey()
     OP_LOGI(context_->GetNodeName(), "schId is %lu, featuresBrc is %lu, labelsBrc is %lu, db is %lu", schId,
             featuresBrc, labelsBrc, db);
     const uint64_t tilingKey = GET_TPL_TILING_KEY(schId, featuresBrc, labelsBrc, db);
-    OP_LOGI(context_->GetNodeName(), "tilingKey is %ld", tilingKey);
+    OP_LOGI(context_->GetNodeName(), "tilingKey is %lu", tilingKey);
     context_->SetTilingKey(tilingKey);
 }
 

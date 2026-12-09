@@ -159,10 +159,10 @@ ge::graphStatus BinaryCrossEntropyGradTiling::DoOpTiling()
                 return ge::GRAPH_FAILED);
     if (input0DType == ge::DT_FLOAT16 || input0DType == ge::DT_BF16) {
         OP_CHECK_IF(RunFp16BroadcastTiling(this->meanCof_) == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "get input dtype failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE(context_->GetNodeName(), "RunFp16BroadcastTiling failed"), return ge::GRAPH_FAILED);
     } else if (input0DType == ge::DT_FLOAT) {
         OP_CHECK_IF(RunFp32BroadcastTiling(this->meanCof_) == ge::GRAPH_FAILED,
-                    OP_LOGE(context_->GetNodeName(), "get input dtype failed"), return ge::GRAPH_FAILED);
+                    OP_LOGE(context_->GetNodeName(), "RunFp32BroadcastTiling failed"), return ge::GRAPH_FAILED);
     } else {
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x", Ops::Base::ToString(input0DType).c_str(),
                                   "float16, bfloat16 and float");
