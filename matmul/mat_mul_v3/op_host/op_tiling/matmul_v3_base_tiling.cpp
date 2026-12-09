@@ -373,11 +373,7 @@ static ge::graphStatus OpSpecificCheck(const gert::TilingContext& context, const
 
     if (isFusedMatMul) {
         if (args.aFormat != ge::FORMAT_ND || args.bFormat != ge::FORMAT_ND || args.outFormat != ge::FORMAT_ND) {
-            OP_LOGE(args.opName,
-                    "FusedMatMul relu only supports ND format, but aFormat is %s, bFormat is %s, outFormat is %s.",
-                    ge::TypeUtils::FormatToSerialString(args.aFormat).c_str(),
-                    ge::TypeUtils::FormatToSerialString(args.bFormat).c_str(),
-                    ge::TypeUtils::FormatToSerialString(args.outFormat).c_str());
+            OP_LOGE(args.opName, "FusedMatMul relu only supports ND format");
             return ge::GRAPH_FAILED;
         }
         // A2/A3 cube supports KEEP_DTYPE FP32; HF32 remains a separate math mode.

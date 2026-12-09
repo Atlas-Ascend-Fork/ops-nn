@@ -620,12 +620,7 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeGroups()
     OP_TILING_CHECK(
         context_->GetOptionalInputDesc(GROUP_INDEX)->GetDataType() != ge::DT_INT64 || shape.GetDimNum() != 1 ||
             xShape.GetDimNum() != 2 || (rotShape.GetDimNum() != 3 && rotShape.GetDimNum() != 4),
-        OP_LOGE(
-            inputParams_.opName,
-            "Grouped mode requires int64[E], x[M,N], rotation[E,K,K] or [E,N/K,K,K], but groups dtype is %s, "
-            "groups shape is %s, x shape is %s, rotation shape is %s.",
-            ge::TypeUtils::DataTypeToSerialString(context_->GetOptionalInputDesc(GROUP_INDEX)->GetDataType()).c_str(),
-            Shape2String(shape).c_str(), Shape2String(xShape).c_str(), Shape2String(rotShape).c_str()),
+        OP_LOGE(inputParams_.opName, "Grouped mode requires int64[E], x[M,N], rotation[E,K,K] or [E,N/K,K,K]."),
         return ge::GRAPH_FAILED);
     int64_t groupsNum = shape.GetDim(0);
     OP_TILING_CHECK(groupsNum < MIN_GROUP_NUM || groupsNum > MAX_GROUP_NUM || rotShape.GetDim(0) != groupsNum,
