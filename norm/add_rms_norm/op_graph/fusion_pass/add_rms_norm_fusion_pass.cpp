@@ -115,10 +115,6 @@ bool AddRmsNormFusionGraphPass::MeetRequirements(const std::unique_ptr<ge::fusio
         OPS_LOG_D(kPassName.c_str(), "guard_rejected : x1 and x2 dtypes differ.");
         return false;
     }
-    if (x1_desc.GetFormat() != ge::FORMAT_ND || x2_desc.GetFormat() != ge::FORMAT_ND) {
-        OPS_LOG_D(kPassName.c_str(), "guard_rejected : x1 and x2 must both use ND format.");
-        return false;
-    }
     OPS_LOG_D(kPassName.c_str(), "guard_accepted : input requirements satisfied.");
     return true;
 }

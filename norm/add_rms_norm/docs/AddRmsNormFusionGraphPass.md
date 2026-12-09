@@ -9,7 +9,6 @@
 ## 使用约束
 
 - Add算子的输入X1和X2的shape/dtype要一致。
-- format只支持ND。
 
 ## 支持的型号
 
