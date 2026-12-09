@@ -2410,7 +2410,7 @@ bool MatmulV3BaseTiling::IsSupportSingleCoreSplitK() const
     bool isMKNsmallK = IsSupportSingleCoreSplitSmallK(args_.nValue, args_.mValue);
     bool isNKMsmallK = IsSupportSingleCoreSplitSmallK(args_.mValue, args_.nValue);
     if (isMKNsmallK || isNKMsmallK) {
-        OP_LOGI(args_.opName, "Hit mat_mul_v3 single-core-splitk (K=1536) MKN/NKM channel.");
+        OP_LOGI(args_.opName, "Hit mat_mul_v3 single-core-splitk (K=1536) MKN/NKM channel.\n");
         return true;
     }
     // n非对齐为fixpipe bound, 走单核切K，由于存在串行的前vector处理，非对齐场景可能性能更差，维持原4M限制不变
