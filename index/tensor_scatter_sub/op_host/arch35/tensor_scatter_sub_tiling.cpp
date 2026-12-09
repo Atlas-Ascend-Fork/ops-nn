@@ -20,6 +20,8 @@
  *   needCoreNum = max(needCoreX, needCoreSlice)
  */
 
+#include <string>
+#include <vector>
 #include "log/log.h"
 #include "platform/platform_ascendc.h"
 #include "util/math_util.h"
@@ -31,6 +33,15 @@
 namespace optiling {
 
 using namespace Ops::NN::Optiling;
+
+// Tiling 阶段框架契约类失败(平台信息/UB 不足/SetLocalMemorySize 失败)统一上报 EZ1008(对齐 rms_norm_quant_v3 既有做法),
+// 不再生成 EZ9999 内部码
+static void ReportTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "TensorScatterSub", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 constexpr int64_t PER_CORE_MIN = 1024;
 constexpr uint32_t DCACHE_SIZE = 128 * 1024;
@@ -223,9 +234,16 @@ static ge::graphStatus GetPlatformInfo(gert::TilingContext* context, uint64_t& u
     OP_CHECK_NULL_WITH_CONTEXT(context, platformInfoPtr);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     coreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF(coreNum == 0, OP_LOGE(context, "coreNum is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(coreNum == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform info"),
+                return ge::GRAPH_FAILED);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize == 0, OP_LOGE(context, "ubSize is 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize == 0,
+                ReportTilingStageError(context->GetNodeName(),
+                                       "GetPlatformInfo: ubSize is 0 bytes, expected > 0 bytes; check the SoC "
+                                       "platform info"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -307,10 +325,20 @@ static void ComputeScatterCoreNum(int64_t totalXElements, int64_t numSlices, int
 
 static ge::graphStatus SetLocalMemory(gert::TilingContext* context, uint64_t ubSize)
 {
-    OP_CHECK_IF((ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
-                OP_LOGE(context, "ubSize %lu <= DCACHE_SIZE + STATIC_UB_ESTIMATE", ubSize), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        (ubSize <= DCACHE_SIZE + STATIC_UB_ESTIMATE),
+        ReportTilingStageError(context->GetNodeName(),
+                               "SetLocalMemory: ubSize " + std::to_string(ubSize) + " bytes must be greater than " +
+                                   std::to_string(static_cast<uint64_t>(DCACHE_SIZE) + STATIC_UB_ESTIMATE) +
+                                   " bytes (DCACHE_SIZE + STATIC_UB_ESTIMATE); the UB is too small"),
+        return ge::GRAPH_FAILED);
     auto res = context->SetLocalMemorySize(static_cast<uint32_t>(ubSize - DCACHE_SIZE - STATIC_UB_ESTIMATE));
-    OP_CHECK_IF((res != ge::GRAPH_SUCCESS), OP_LOGE(context, "SetLocalMemorySize failed"), return ge::GRAPH_FAILED);
+    // gert 的 SetLocalMemorySize 自身不进 ErrorManager, 失败时必须由本层首报
+    OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
+                ReportTilingStageError(context->GetNodeName(), "SetLocalMemorySize failed with rc " +
+                                                                   std::to_string(static_cast<uint32_t>(res)) +
+                                                                   "; the tiling framework contract is broken"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -343,9 +371,10 @@ static ge::graphStatus TensorScatterSubTilingFunc(gert::TilingContext* context)
     int64_t indicesLastDim = 0;
     int64_t xRank = 0;
     int64_t xStrides[MAX_VAR_RANK] = {0};
+    // ComputeScatterShapes 内部的参数校验已用正式宏首报，外层仅补日志不再重复上报
     OP_CHECK_IF(ComputeScatterShapes(context, xShape, indicesShape, numSlices, sliceSize, indicesLastDim, xRank,
                                      xStrides) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context, "ComputeScatterShapes failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context, "ComputeScatterShapes failed"), return ge::GRAPH_FAILED);
 
     // 4. fill tiling data
     TensorScatterSubTilingData* tiling = context->GetTilingData<TensorScatterSubTilingData>();

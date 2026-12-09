@@ -134,7 +134,7 @@ static bool CheckDtypeValid(const op::DataType selfDtype, const op::DataType ind
         return false;
     }
     if (selfDtype != sourceDtype) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self dtype %s and source dtype %s must same.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self dtype %s and source dtype %s must be the same.",
                 op::ToString(selfDtype).GetString(), op::ToString(sourceDtype).GetString());
         return false;
     }
@@ -188,15 +188,20 @@ static bool CheckShape(const aclTensor* self, const aclTensor* index, const aclT
     }
 
     if (self->GetViewShape().GetDimNum() != source->GetViewShape().GetDimNum()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "DimNum of self must be equal to dimNum of source.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "DimNum of self must be equal to dimNum of source, but dimNum of self is "
+                "%zu and dimNum of source is %zu.",
+                self->GetViewShape().GetDimNum(), source->GetViewShape().GetDimNum());
         return false;
     }
     int64_t dimStd = dim >= 0 ? dim : self->GetViewShape().GetDimNum() + dim;
     for (size_t idx = 0; idx < self->GetViewShape().GetDimNum(); idx++) {
         if (dimStd != static_cast<int64_t>(idx)) {
             if (self->GetViewShape().GetDim(idx) != source->GetViewShape().GetDim(idx)) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The size of self must match the size of source at dimension %ld.",
-                        dim);
+                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                        "The size of self must match the size of source at dimension %zu, "
+                        "but size of self is %ld and size of source is %ld.",
+                        idx, self->GetViewShape().GetDim(idx), source->GetViewShape().GetDim(idx));
                 return false;
             }
         }
@@ -206,7 +211,10 @@ static bool CheckShape(const aclTensor* self, const aclTensor* index, const aclT
         return false;
     }
     if (index->GetViewShape().GetDim(0) != source->GetViewShape().GetDim(dimStd)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Number of index should be equal to number of source in dim  %ld.", dim);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Number of index should be equal to number of source in dim %ld, but number "
+                "of index is %ld and size of source at the dim is %ld.",
+                dim, index->GetViewShape().GetDim(0), source->GetViewShape().GetDim(dimStd));
         return false;
     }
 

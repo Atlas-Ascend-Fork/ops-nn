@@ -200,7 +200,7 @@ ge::graphStatus TilingPrepareForInplaceScatterAdd(gert::TilingParseContext* cont
         ReportInplaceScatterAddTilingError(context->GetNodeName(), "failed to obtain a positive UB size");
         return ge::GRAPH_FAILED;
     }
-    OP_LOGD(context, "ub_size_platform is %lu.", compileInfo->ubSizePlatForm);
+    OP_LOGD(context, "ub_size_platform is %lu bytes.", compileInfo->ubSizePlatForm);
     OP_LOGD(context, "Tiling Prepare For InplaceScatterAdd end.");
     return ge::GRAPH_SUCCESS;
 }

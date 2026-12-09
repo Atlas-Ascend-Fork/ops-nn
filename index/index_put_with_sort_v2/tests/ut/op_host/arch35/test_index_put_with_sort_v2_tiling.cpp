@@ -14,11 +14,14 @@
  */
 
 #include <iostream>
+#include <map>
+#include <string>
 #include <fstream>
 #include <vector>
 #include <gtest/gtest.h>
 
 #include "log/log.h"
+#include "base/err_mgr.h"
 #include "kernel_run_context_facker.h"
 #include "test_cube_util.h"
 #include "exe_graph/runtime/storage_format.h"
@@ -387,4 +390,36 @@ TEST_F(IndexPutWithSortV2ImportTiling, tiling_rejects_indexed_sizes_longer_than_
 
     EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape, {1, 0, 0}),
               ge::GRAPH_FAILED);
+}
+
+// 负向用例：self rank 9D 超出 [1, 8] 合法范围。根因层应产出唯一 EZ0012 正式首错
+// （param_name=self / incorrect_dim=9D / reason 含合法范围），外层不重复上报。
+TEST_F(IndexPutWithSortV2ImportTiling, self_rank_above_max_dim_reports_single_ez0012_error)
+{
+    gert::StorageShape selfShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+    gert::StorageShape linearIndexShape = {{4}, {4}};
+    gert::StorageShape posIdxShape = {{4}, {4}};
+    gert::StorageShape valuesShape = {{4, 128}, {4, 128}};
+    gert::StorageShape outShape = {{2, 2, 2, 2, 2, 2, 2, 2, 2}, {2, 2, 2, 2, 2, 2, 2, 2, 2}};
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(RunIndexPutWithSortV2Tiling(selfShape, linearIndexShape, posIdxShape, valuesShape, outShape, {1, 0}),
+              ge::GRAPH_FAILED);
+    const auto messages = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(messages.size(), 1U);
+    const auto& message = messages.front();
+    ASSERT_NE(message.error_id, nullptr);
+    EXPECT_EQ(std::string(message.error_id.get()), "EZ0012");
+    std::map<std::string, std::string> arguments;
+    for (size_t i = 0; i < message.args_key.size(); ++i) {
+        ASSERT_NE(message.args_key[i], nullptr);
+        ASSERT_NE(message.args_value[i], nullptr);
+        EXPECT_TRUE(arguments.emplace(message.args_key[i].get(), message.args_value[i].get()).second);
+    }
+    EXPECT_EQ(arguments.at("param_name"), "self");
+    EXPECT_EQ(arguments.at("incorrect_dim"), "9D");
+    EXPECT_NE(arguments.at("reason").find("[1, 8]"), std::string::npos);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

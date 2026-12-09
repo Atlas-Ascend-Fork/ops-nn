@@ -17,6 +17,7 @@
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/op_api_ut.h"
 #include "opdev/platform.h"
+#include "op_common/op_host/util/op_const_def.h"
 #include "level0/sort_with_index.h"
 
 using namespace std;
@@ -446,6 +447,96 @@ TEST_F(l2_topk_test, DAV_3510_9589_l2_topk_k_more_than_2k)
     uint64_t workspaceSize = 0;
     aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
     // EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，int64 走 SortAndTopK 分支（排序轴 <= 1024）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_int64)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 5, 4}, ACL_INT64, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 5, 2}, ACL_INT64, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 5, 2}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 2, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，int32 走 SortAndTopK 分支（排序轴 <= 1024）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_int32)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 5, 4}, ACL_INT32, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 5, 2}, ACL_INT32, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 5, 2}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 2, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，int16 走 SortAndTopK 分支（排序轴 <= 192）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_int16)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 5, 4}, ACL_INT16, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 5, 2}, ACL_INT16, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 5, 2}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 2, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，int8 走 SortAndTopK 分支（排序轴 <= 128）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_int8)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({2, 5, 4}, ACL_INT8, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({2, 5, 2}, ACL_INT8, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({2, 5, 2}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 2, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，float16 走 SortAndTopK 分支（8900 < 排序轴 <= 10000）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_float16)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({1, 9000}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({1, 3000}, ACL_FLOAT16, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({1, 3000}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 3000, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
+}
+
+// 正常路径，regbase(DAV_3510) + sorted，float32 走 SortAndTopK 分支（排序轴 <= 100000 且 k >= 10000）
+TEST_F(l2_topk_test, l2_topk_test_regbase_dav3510_sorted_float32)
+{
+    op::NpuArchManager archManager(Ops::Base::DAV_3510);
+    auto selfDesc = TensorDesc({1, 20000}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto valDesc = TensorDesc({1, 10000}, ACL_FLOAT, ACL_FORMAT_ND);
+    auto indDesc = TensorDesc({1, 10000}, ACL_INT64, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnTopk, INPUT(selfDesc, 10000, -1, true, true), OUTPUT(valDesc, indDesc));
+
+    uint64_t workspaceSize = 0;
+    aclnnStatus getWorkspaceResult = ut.TestGetWorkspaceSize(&workspaceSize);
+    EXPECT_EQ(getWorkspaceResult, ACLNN_SUCCESS);
 }
 
 namespace {

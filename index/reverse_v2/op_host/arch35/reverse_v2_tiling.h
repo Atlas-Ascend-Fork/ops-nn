@@ -15,14 +15,18 @@
 #ifndef OPS_BUILT_IN_OP_TILING_RUNTIME_REVERSE_H_
 #define OPS_BUILT_IN_OP_TILING_RUNTIME_REVERSE_H_
 
+#include <vector>
 #include <nlohmann/json.hpp>
 
-#define OPS_CHECK_NULL_WITH_CONTEXT_RET(context, ptr, ret)                                           \
-    if ((ptr) == nullptr) {                                                                          \
-        const char* name = ((context)->GetNodeName() == nullptr) ? "nil" : (context)->GetNodeName(); \
-        OP_LOGE_WITHOUT_REPORT(name, "%s is nullptr!", #ptr);                                        \
-        REPORT_INNER_ERR_MSG("EZ9999", "op[%s], %s is nullptr!", name, #ptr);                        \
-        return ret;                                                                                  \
+// Tiling阶段框架契约类失败统一上报EZ1008(对齐 rms_norm_quant_v3 既有做法), 不再生成EZ9999内部码
+#define OPS_CHECK_NULL_WITH_CONTEXT_RET(context, ptr, ret)                                                             \
+    if ((ptr) == nullptr) {                                                                                            \
+        const char* name = ((context)->GetNodeName() == nullptr) ? "ReverseV2" : (context)->GetNodeName();             \
+        OP_LOGE_WITHOUT_REPORT(name, "%s is nullptr!", #ptr);                                                          \
+        const std::vector<const char*> msgKey = {"opName", "reason"};                                                  \
+        const std::vector<const char*> msgValue = {name, #ptr " is nullptr; the tiling framework contract is broken"}; \
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);                                                         \
+        return ret;                                                                                                    \
     }
 
 namespace optiling {

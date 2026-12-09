@@ -33,7 +33,10 @@ static ge::graphStatus InferDataTypeTensorScatterSub(gert::InferDataTypeContext*
     ge::DataType xDtype = context->GetInputDataType(IDX_X);
     ge::DataType updatesDtype = context->GetInputDataType(IDX_UPDATES);
     OP_CHECK_IF(updatesDtype != xDtype,
-                OP_LOGE(context->GetNodeName(), "updates dtype must match x dtype, got %d vs %d", updatesDtype, xDtype),
+                OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
+                    context->GetNodeName(), "x, updates",
+                    (Ops::Base::ToString(xDtype) + ", " + Ops::Base::ToString(updatesDtype)).c_str(),
+                    "updates dtype must match x dtype"),
                 return ge::GRAPH_FAILED);
 
     // y.dtype = x.dtype

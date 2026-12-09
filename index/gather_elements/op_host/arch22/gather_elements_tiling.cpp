@@ -196,11 +196,12 @@ ge::graphStatus GatherElementsTiling::GetPlatformInfo()
     if (coreNumAll_ <= 0 || ubSize_ <= 0) {
         const char* reportOpName = tilingContext_->GetNodeName();
         reportOpName = reportOpName != nullptr ? reportOpName : "GatherElements";
-        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", "Platform core count or UB size is not positive");
+        const std::string reasonMsg = "Tiling failed: platform core count or UB size is not positive, coreNum is " +
+                                      std::to_string(coreNumAll_) + ", ubSize is " + std::to_string(ubSize_) +
+                                      " bytes, both must be greater than 0";
+        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", reasonMsg.c_str());
         const std::vector<const char*> reportKeys = {"opName", "reason"};
-        const std::vector<const char*> reportValues = {
-            reportOpName,
-            "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
+        const std::vector<const char*> reportValues = {reportOpName, reasonMsg.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
         return ge::GRAPH_FAILED;
     }
@@ -276,11 +277,14 @@ ge::graphStatus GatherElementsTiling::ConfirmIndicesLoopInformation(int64_t avai
     if (indicesNumEachLoop <= static_cast<int64_t>(0)) {
         const char* reportOpName = tilingContext_->GetNodeName();
         reportOpName = reportOpName != nullptr ? reportOpName : "GatherElements";
-        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", "Available UB cannot hold one aligned indices loop");
+        const std::string reasonMsg = "Tiling failed: available UB cannot hold one aligned indices loop, "
+                                      "indicesNumEachLoop is " +
+                                      std::to_string(indicesNumEachLoop) + ", availableUbSize is " +
+                                      std::to_string(availableUbSize) +
+                                      " bytes, indicesNumEachLoop must be greater than 0";
+        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", reasonMsg.c_str());
         const std::vector<const char*> reportKeys = {"opName", "reason"};
-        const std::vector<const char*> reportValues = {
-            reportOpName,
-            "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
+        const std::vector<const char*> reportValues = {reportOpName, reasonMsg.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
         return ge::GRAPH_FAILED;
     }
@@ -555,10 +559,13 @@ bool GatherElementsTiling::ChooseTilingModeForLastAxis(bool ifSameDimValueExcept
     } else {
         allDataSize = lastDimSize;
     }
-    OP_TILING_CHECK(
-        allDataSize >= availableUbSize,
-        OP_LOGW("GatherElements", "op GatherElementsTiling: while axis is the last dim, the shape is too large."),
-        return false);
+    OP_TILING_CHECK(allDataSize >= availableUbSize,
+                    OP_LOGW("GatherElements",
+                            "op GatherElementsTiling: while axis is the last dim, the shape is too large, "
+                            "allDataSize is %ld bytes, availableUbSize is %ld bytes, require allDataSize < "
+                            "availableUbSize.",
+                            allDataSize, availableUbSize),
+                    return false);
     return true;
 }
 
@@ -568,14 +575,19 @@ bool GatherElementsTiling::ChooseTilingMode(bool ifSameDimValueExceptAxis, ge::g
     // 1.tiling mode for last axis.
     // 2.tiling mode for not too large shape.
     // 3.when choose tiling failed, aicpu recommended.
-    OP_TILING_CHECK(
-        commonInformation_.params_total_ceil_size > INT_MAX_NUM,
-        OP_LOGW("GatherElements", "op GatherElementsTiling: x is too large, it's not proper to use aicore."),
-        return false);
+    OP_TILING_CHECK(commonInformation_.params_total_ceil_size > INT_MAX_NUM,
+                    OP_LOGW("GatherElements",
+                            "op GatherElementsTiling: x is too large, it's not proper to use aicore, "
+                            "params_total_ceil_size is %ld, threshold is %ld.",
+                            commonInformation_.params_total_ceil_size, static_cast<int64_t>(INT_MAX_NUM)),
+                    return false);
 
     OP_TILING_CHECK(tilingData_.get_params_axis() > INT_MAX_NUM / HALF,
-                    OP_LOGW(OP_NAME.c_str(), "op [GatherElementsTiling] : shape range of x axis is larger than the "
-                                             "threshold, it's not proper to use aicore."),
+                    OP_LOGW(OP_NAME.c_str(),
+                            "op [GatherElementsTiling] : shape range of x axis is larger than the "
+                            "threshold, it's not proper to use aicore, params_axis is %ld, "
+                            "threshold is %ld.",
+                            tilingData_.get_params_axis(), static_cast<int64_t>(INT_MAX_NUM / HALF)),
                     return false);
 
     bool indicesPreNotEqualOne = commonInformation_.indices_pre != 1;
@@ -588,7 +600,13 @@ bool GatherElementsTiling::ChooseTilingMode(bool ifSameDimValueExceptAxis, ge::g
     // determine to use aicore or aicpu gatherElements
     OP_TILING_CHECK((commonInformation_.params_total_ceil_size > CONVERT_TO_AICPU_UB &&
                      tilingData_.get_indices_num() > INDICES_NUM_THRESHOULD),
-                    OP_LOGW("GatherElements", "op GatherElementsTiling: it's not proper to use aicore."), return false);
+                    OP_LOGW("GatherElements",
+                            "op GatherElementsTiling: it's not proper to use aicore, "
+                            "params_total_ceil_size is %ld, CONVERT_TO_AICPU_UB threshold is %ld, "
+                            "indices_num is %ld, INDICES_NUM_THRESHOULD threshold is %ld.",
+                            commonInformation_.params_total_ceil_size, static_cast<int64_t>(CONVERT_TO_AICPU_UB),
+                            tilingData_.get_indices_num(), static_cast<int64_t>(INDICES_NUM_THRESHOULD)),
+                    return false);
 
     status = ChooseTilingModeSameShapeExceptAxis();
     if (status != ge::GRAPH_SUCCESS) {
@@ -1162,13 +1180,19 @@ ge::graphStatus GatherElementsTiling::Init()
     const auto* inputShape = tilingContext_->GetInputShape(0);
     const auto* indicesShape = tilingContext_->GetInputShape(1);
     const auto* outputShape = tilingContext_->GetOutputShape(0);
-    if (inputShape == nullptr || indicesShape == nullptr || outputShape == nullptr) {
-        OP_LOGE_WITHOUT_REPORT(opName, "%s", "Tensor shape storage is null");
-        const std::vector<const char*> reportKeys = {"opName", "reason"};
-        const std::vector<const char*> reportValues = {
-            opName, "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
-        return ge::GRAPH_FAILED;
+    // 逐 tensor 定位：报出具体哪个 shape storage 为空，替代原联合检查无法定位具体参数的问题
+    const std::vector<std::pair<const gert::StorageShape*, const char*>> shapeChecks = {
+        {inputShape, "x"}, {indicesShape, "index"}, {outputShape, "y"}};
+    for (const auto& check : shapeChecks) {
+        if (check.first == nullptr) {
+            const std::string reasonMsg = std::string("Tiling failed: the ") + check.second +
+                                          " shape storage is null; check the TilingContext construction";
+            OP_LOGE_WITHOUT_REPORT(opName, "%s", reasonMsg.c_str());
+            const std::vector<const char*> reportKeys = {"opName", "reason"};
+            const std::vector<const char*> reportValues = {opName, reasonMsg.c_str()};
+            REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
+            return ge::GRAPH_FAILED;
+        }
     }
     paramsShape_ = inputShape->GetStorageShape();
     indicesShape_ = indicesShape->GetStorageShape();
@@ -1529,17 +1553,18 @@ ge::graphStatus TilingPrepare4GatherElements(gert::TilingParseContext* context)
     if (compileInfo->core_num <= 0 || compileInfo->ub_size <= 0) {
         const char* reportOpName = context->GetNodeName();
         reportOpName = reportOpName != nullptr ? reportOpName : "GatherElements";
-        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", "Tiling prepare core count or UB size is not positive");
+        const std::string reasonMsg = "Tiling prepare failed: core count or UB size is not positive, coreNum is " +
+                                      std::to_string(compileInfo->core_num) + ", ubSize is " +
+                                      std::to_string(compileInfo->ub_size) + " bytes, both must be greater than 0";
+        OP_LOGE_WITHOUT_REPORT(reportOpName, "%s", reasonMsg.c_str());
         const std::vector<const char*> reportKeys = {"opName", "reason"};
-        const std::vector<const char*> reportValues = {
-            reportOpName,
-            "Operator tiling execution failed. Preserve the execution logs and contact operator support."};
+        const std::vector<const char*> reportValues = {reportOpName, reasonMsg.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1008", reportKeys, reportValues);
         return ge::GRAPH_FAILED;
     }
-    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu", compileInfo->ub_size);
+    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu bytes", compileInfo->ub_size);
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
-    OP_LOGD(context->GetNodeName(), "sysWorkspaceSize is %lu", compileInfo->sysWorkspaceSize);
+    OP_LOGD(context->GetNodeName(), "sysWorkspaceSize is %lu bytes", compileInfo->sysWorkspaceSize);
     OP_LOGD(context->GetNodeName(), "Tiling Prepare For GatherElements end.");
     return ge::GRAPH_SUCCESS;
 }

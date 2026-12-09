@@ -167,7 +167,11 @@ ge::graphStatus ReverseV2Tiling::GetShapeAttrsInfo()
     // 1. reversedDims_ cannot be duplicated
     std::set<int64_t> dimsSet(reversedDims_.begin(), reversedDims_.end());
     if (dimsSet.size() != reversedDims_.size()) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", "duplicated values",
+        std::string dimsStr;
+        for (int64_t dim : reversedDims_) {
+            dimsStr += (dimsStr.empty() ? "" : ", ") + std::to_string(dim);
+        }
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", ("[" + dimsStr + "]").c_str(),
                                               "axis cannot be duplicated");
         return ge::GRAPH_FAILED;
     }
@@ -175,9 +179,10 @@ ge::graphStatus ReverseV2Tiling::GetShapeAttrsInfo()
     reversedDims_ = dimsVec;
     // 2. inputShape_ dim num must be greater than or equal to reversedDims_ size
     if (reversedDims_.size() > inputShape_.size() && !inputShape_.empty()) {
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis",
-                                              std::to_string(reversedDims_.size()).c_str(),
-                                              "axis size must be less than or equal to input shape dim num");
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "axis", std::to_string(reversedDims_.size()).c_str(),
+            ("axis size must be less than or equal to input shape dim num " + std::to_string(inputShape_.size()))
+                .c_str());
         return ge::GRAPH_FAILED;
     }
     auto axis = context_->GetInputTensor(INPUT_AXIS);
@@ -612,7 +617,7 @@ static ge::graphStatus ReverseV2ToTensorMoveTilingForAscendC(gert::TilingContext
     TensorMoveTilingData tilingData;
     SetTilingData4ReverseV2(tilingData, tilingParam);
     OP_CHECK_IF(ReverseV2SetTilingData(context, tilingData) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "ReverseV2SetTilingData set tiling data fail."),
+                OP_LOGE(context->GetNodeName(), "ReverseV2SetTilingData set tiling data failed."),
                 return ge::GRAPH_FAILED);
     context->SetBlockDim(tilingData.get_usedCoreNum());
     context->SetTilingKey(tilingData.get_tilingKey());

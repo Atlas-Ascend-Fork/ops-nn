@@ -14,6 +14,7 @@
  */
 
 #include <algorithm>
+#include <string>
 #include "op_common/op_host/util/const_util.h"
 #include "log/log.h"
 #include "op_host/tiling_templates_registry.h"
@@ -144,10 +145,11 @@ ge::graphStatus IndexBroadcastTiling::ComputeBroadcastInfo()
         indexShapes[j] = GetIndexShape(curShape, context_->InputIsView(BC_INDICES_IDX + j));
         broadcastDimNum_ = std::max(broadcastDimNum_, static_cast<uint32_t>(indexShapes[j].GetDimNum()));
     }
-    OP_CHECK_IF(
-        broadcastDimNum_ > BC_MAX_DIM,
-        OP_LOGE(context_->GetNodeName(), "broadcast dim num %u exceeds max support %u", broadcastDimNum_, BC_MAX_DIM),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(broadcastDimNum_ > BC_MAX_DIM,
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context_->GetNodeName(), "indices", std::to_string(broadcastDimNum_).c_str(),
+                    ("the broadcast dim num of indices must not exceed " + std::to_string(BC_MAX_DIM)).c_str()),
+                return ge::GRAPH_FAILED);
 
     for (uint32_t d = 0; d < broadcastDimNum_; ++d) {
         uint64_t mergedDim = 1;
@@ -158,8 +160,12 @@ ge::graphStatus IndexBroadcastTiling::ComputeBroadcastInfo()
                 if (mergedDim == 1) {
                     mergedDim = curDim;
                 } else if (curDim != mergedDim) {
-                    OP_LOGE(context_->GetNodeName(), "indices shapes are not broadcastable at dim %u: %lu vs %lu", d,
-                            curDim, mergedDim);
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                        context_->GetNodeName(), "indices",
+                        (std::to_string(curDim) + " vs " + std::to_string(mergedDim)).c_str(),
+                        ("indices tensors must be broadcastable to each other, but dim " + std::to_string(d) +
+                         " has conflicting sizes")
+                            .c_str());
                     return ge::GRAPH_FAILED;
                 }
             }

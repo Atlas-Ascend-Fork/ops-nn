@@ -2155,10 +2155,10 @@ ge::graphStatus CalcTiling4Float(gert::TilingContext* context, const int32_t e_s
     commParas.impl_mode = compile_info->impl_mode;
 
     ComputeUbTensorSize(commParas, x_ub_size, ids_ub_size, x_ub_size_pad);
-    OP_LOGD(context->GetNodeName(), "x_ub_size_pad is %d", x_ub_size_pad);
-    OP_LOGD(context->GetNodeName(), "ub_tensor_size=%d, %d", ids_ub_size, x_ub_size);
+    OP_LOGD(context->GetNodeName(), "x_ub_size_pad is %d bytes", x_ub_size_pad);
+    OP_LOGD(context->GetNodeName(), "ids_ub_size is %d bytes, x_ub_size is %d bytes", ids_ub_size, x_ub_size);
     OP_CHECK_IF(input_ele_byte == 0,
-                OP_LOGE(context->GetNodeName(), "CalcTiling4Float check failed input_ele_byte is 0."),
+                OP_LOGE(context->GetNodeName(), "CalcTiling4Float check failed: input_ele_byte is 0, expected > 0."),
                 return ge::GRAPH_FAILED);
     int32_t ub_tensor_ele_num = x_ub_size / input_ele_byte;
     int32_t ub_tensor_ele_num_pad = x_ub_size_pad / input_ele_byte;
@@ -2198,13 +2198,14 @@ ge::graphStatus CalcTiling4Float(gert::TilingContext* context, const int32_t e_s
 
     // ids params compute is common
     tiling_params->ids_size_input_scalar = ids_size;
-    OP_CHECK_IF(ids_ele_byte == 0, OP_LOGE(context->GetNodeName(), "CalcTiling4Float check failed ids_ele_byte is 0."),
+    OP_CHECK_IF(ids_ele_byte == 0,
+                OP_LOGE(context->GetNodeName(), "CalcTiling4Float check failed: ids_ele_byte is 0, expected > 0."),
                 return ge::GRAPH_FAILED);
 
     // calc need core num
     OP_CHECK_IF(CalcNeededCoreNum(context, commParas, ids_size, compile_info->core_num,
                                   tiling_params->need_core_num_input_scalar),
-                OP_LOGE(context->GetNodeName(), "CalcNeededCoreNum failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "CalcNeededCoreNum failed."), return ge::GRAPH_FAILED);
     ComputeEleNumOneCore(ids_size, e_size, num_segments, tiling_params);
 
     // ids params front core
@@ -2278,7 +2279,8 @@ ge::graphStatus CalcTiling4Int(gert::TilingContext* context, const ge::DataType 
 
     OP_CHECK_IF(CalcNeededCoreByNumSegments(context, comm_ub_size_params, compile_info->core_num,
                                             tiling_params->need_core_num_input_scalar),
-                OP_LOGE(context->GetNodeName(), "CalcNeededCoreByNumSegments failed."), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "CalcNeededCoreByNumSegments failed."),
+                return ge::GRAPH_FAILED);
     comm_ub_size_params.need_core_num = tiling_params->need_core_num_input_scalar;
 
     int32_t ub_tensor_size = 0;
@@ -2364,13 +2366,16 @@ ge::graphStatus Tiling4SegmentSumComm(gert::TilingContext* context, const int32_
     for (size_t i = 0; i < input_segment_ids_shape_sizes.GetDimNum(); i++) {
         OP_LOGD(context->GetNodeName(), "input_segment_ids_shape_sizes[%zu] is %ld", i,
                 input_segment_ids_shape_sizes.GetDim(i));
-        OP_CHECK_IF(input_data_shape_sizes.GetDim(i) != input_segment_ids_shape_sizes.GetDim(i),
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), "input, segment_ids",
-                                                           (std::to_string(input_data_shape_sizes.GetDim(i)) + ", " +
-                                                            std::to_string(input_segment_ids_shape_sizes.GetDim(i)))
-                                                               .c_str(),
-                                                           "front shape of input must match segment_ids shape"),
-                    return ge::GRAPH_FAILED);
+        OP_CHECK_IF(
+            input_data_shape_sizes.GetDim(i) != input_segment_ids_shape_sizes.GetDim(i),
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), "input, segment_ids",
+                (std::to_string(input_data_shape_sizes.GetDim(i)) + ", " +
+                 std::to_string(input_segment_ids_shape_sizes.GetDim(i)))
+                    .c_str(),
+                ("front shape of input must match segment_ids shape, but dim[" + std::to_string(i) + "] differs")
+                    .c_str()),
+            return ge::GRAPH_FAILED);
     }
 
     if (input_size == 0 || ids_size == 0) {
@@ -2417,14 +2422,14 @@ ge::graphStatus Tiling4SegmentSumComm(gert::TilingContext* context, const int32_
     if (input_dtype == ge::DT_FLOAT) {
         if (CalcTiling4Float(context, e_size, num_segments, input_size, ids_size, output_ub_ele_num_one_row,
                              input_ele_byte, ids_ele_byte) != ge::GRAPH_SUCCESS) {
-            OP_LOGE(context->GetNodeName(), "exec CalcTiling4Float failed.");
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "exec CalcTiling4Float failed.");
 
             return ge::GRAPH_FAILED;
         }
     } else if (input_dtype == ge::DT_INT32 || input_dtype == ge::DT_FLOAT16) {
         if (CalcTiling4Int(context, input_dtype, output_ub_ele_num_one_row, num_segments, e_size, input_size, ids_size,
                            input_ele_byte, ids_ele_byte) != ge::GRAPH_SUCCESS) {
-            OP_LOGE(context->GetNodeName(), "exec CalcTiling4Int failed.");
+            OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "exec CalcTiling4Int failed.");
 
             return ge::GRAPH_FAILED;
         }
@@ -2456,8 +2461,9 @@ ge::graphStatus Tiling4UnsortedSegmentSum(gert::TilingContext* context)
     OP_LOGI(context->GetNodeName(), "Tiling4UnsortedSegmentSum running.");
     auto compile_info = static_cast<const TilingPrepareForUnsortedSegmentSumCompileInfo*>(context->GetCompileInfo());
     OP_CHECK_NULL_WITH_CONTEXT(context, compile_info);
+    // Tiling4UnsortedSegmentSumForAscendC 内部各失败出口均已首报，外层仅补日志不再重复上报
     OP_CHECK_IF(Tiling4UnsortedSegmentSumForAscendC(context) != ge::GRAPH_SUCCESS,
-                OP_LOGE(context->GetNodeName(), "call SimtTiling failed"), return ge::GRAPH_FAILED);
+                OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "call SimtTiling failed"), return ge::GRAPH_FAILED);
 
     OP_LOGD(context->GetNodeName(), "Tiling4UnsortedSegmentSum finished");
     return ge::GRAPH_SUCCESS;

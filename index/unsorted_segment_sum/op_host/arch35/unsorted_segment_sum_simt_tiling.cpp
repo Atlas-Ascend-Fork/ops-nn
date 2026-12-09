@@ -64,7 +64,8 @@ ge::graphStatus UnsortedSegmentSumSimtTiling::PostTiling()
     ubSize_ = ubSize_ - DCACHE_SIZE - SIMD_RESERVED_SIZE;
     auto res = context_->SetLocalMemorySize(ubSize_);
     OP_CHECK_IF((res != ge::GRAPH_SUCCESS),
-                OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize ubSize = %lu failed.", ubSize_),
+                OP_LOGE(context_->GetNodeName(), "SetLocalMemorySize failed, ubSize = %lu bytes, ret = %d.", ubSize_,
+                        static_cast<int32_t>(res)),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

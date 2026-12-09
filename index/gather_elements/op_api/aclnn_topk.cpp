@@ -456,7 +456,10 @@ static std::tuple<const aclTensor*, const aclTensor*> SortAndTopK(const aclTenso
 {
     auto sortOut = l0op::Sort(self, -1, largest, true, indicesType, executor);
     if (std::get<0>(sortOut) == nullptr || std::get<1>(sortOut) == nullptr) {
-        OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "Sort result is null, Please check Sort");
+        // l0op::Sort 失败的根因在下层（Sort 自身上报/异常路径），本层仅补上下文日志，不重复上报；
+        // 失败时直接返回空结果, 避免 nullptr 继续传入 TopKSplit（调用方按 ACLNN_ERR_INNER_NULLPTR 返回）
+        OP_LOGE_WITHOUT_REPORT(ACLNN_ERR_INNER_NULLPTR, "Sort result is null, please check Sort");
+        return std::make_tuple(static_cast<const aclTensor*>(nullptr), static_cast<const aclTensor*>(nullptr));
     }
 
     const aclTensor* values = TopKSplit(std::get<0>(sortOut), k, lastDim, sortDimValue, executor);
@@ -481,14 +484,15 @@ static bool CheckFloatTypeCondition(op::DataType xDataType, int64_t sortDimValue
     bool isBf16OrFp16Type = xDataType == op::DataType::DT_BF16 || xDataType == op::DataType::DT_FLOAT16;
     bool isInRange = sortDimValue > SINGLE_BLOCK_MAX_LAST_AXIS_BF16_NUM && FLOAT16_MAX_LAST_AXIS_NUM >= sortDimValue;
     if (isBf16OrFp16Type && k >= FLOAT_SORT_AND_TOP_K_THRESHOLD * sortDimValue && isInRange) {
-        OP_LOGD("float16 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("float16 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 
     // 1. 对于float32类型, k值和尾轴都比较大的情况，SortAndTopk的性能实测较好
     if (k >= FLOAT_SORT_AND_TOP_K_THRESHOLD * sortDimValue && xDataType == op::DataType::DT_FLOAT &&
         sortDimValue <= SORD_AND_TOPK_FP32_MAX_LAST_AXIS_NUM && k >= SORD_AND_TOPK_FP32_MIN_K) {
-        OP_LOGD("float32 type sat branch, sortDimValue=%ld, dataType=%d.", sortDimValue, static_cast<int>(xDataType));
+        OP_LOGD("float32 type SortAndTopK branch, sortDimValue=%ld, dataType=%d.", sortDimValue,
+                static_cast<int>(xDataType));
         return true;
     }
     return false;
@@ -502,7 +506,7 @@ static bool CheckIntTypeCondition(op::DataType xDataType, int64_t sortDimValue)
     // 3. 其它情况下若UB能装下数据, singleBlock的性能比较好
     if ((xDataType == op::DataType::DT_INT64 || xDataType == op::DataType::DT_UINT64) &&
         sortDimValue <= MAX_INT_SORT_AND_TOP_LAST_AXIS_THRESHOLD) {
-        OP_LOGD("int64 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("int64 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 
@@ -510,21 +514,21 @@ static bool CheckIntTypeCondition(op::DataType xDataType, int64_t sortDimValue)
     // 2. 其它情况下若UB能装下数据, singleBlock的性能比较好
     if ((xDataType == op::DataType::DT_INT32 || xDataType == op::DataType::DT_UINT32) &&
         sortDimValue <= MAX_INT_SORT_AND_TOP_LAST_AXIS_THRESHOLD) {
-        OP_LOGD("int32 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("int32 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 
     // int16数据类型，1. sortAndTopk在小于192的情况下性能较优
     if ((xDataType == op::DataType::DT_INT16 || xDataType == op::DataType::DT_UINT16) &&
         sortDimValue <= SORT_AND_TOP_LAST_AXIS_INT16_THRESHOLD) {
-        OP_LOGD("int16/uint16 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("int16/uint16 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 
     // int8数据类型，sortAndTopk在小于128的情况下性能较优
     if ((xDataType == op::DataType::DT_UINT8 || xDataType == op::DataType::DT_INT8) &&
         sortDimValue <= SORT_AND_TOP_LAST_AXIS_INT8_THRESHOLD) {
-        OP_LOGD("int8/uint8 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("int8/uint8 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
     return false;
@@ -545,12 +549,12 @@ static bool IsSortAndTopK(bool sorted, int64_t k, int64_t sortDimValue, op::Data
     }
 
     if (CheckIntTypeCondition(xDataType, sortDimValue)) {
-        OP_LOGD("int type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("int type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 
     if (CheckFloatTypeCondition(xDataType, sortDimValue, k)) {
-        OP_LOGD("float32 type sat branch, sortDimValue=%ld.", sortDimValue);
+        OP_LOGD("float32 type SortAndTopK branch, sortDimValue=%ld.", sortDimValue);
         return true;
     }
 

@@ -24,6 +24,7 @@
 #include "exe_graph/runtime/storage_shape.h"
 #include "platform/platform_infos_def.h"
 #include "ut_op_util.h"
+#include "base/err_mgr.h"
 #include "exe_graph/runtime/runtime_tensor.h"
 #include "exe_graph/runtime/stride.h"
 #include "../../../../op_host/arch35/index_tiling.h"
@@ -3057,4 +3058,128 @@ TEST_F(IndexTiling, Index_NoConBC_tiling_view_x_stride_dim_mismatch_fails)
     holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
 
     EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+}
+
+// 错误码整改负向用例（review 修复）：多个 indices 张量在同一维上尺寸冲突（indices0={3,1} 与 view indices1={2,4}），
+// 无法相互广播时，IndexNoConBroadcastTiling::ComputeBroadcastInfo（indices 含 view 时由该模板接管）以
+// OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON 首报唯一 EZ0012，
+// 字段携带冲突的尺寸与维度（不再生成 EZ9999 内部码）。
+TEST_F(IndexTiling, Index_BC_tiling_indices_not_broadcastable_reports_single_ez0012)
+{
+    string compile_info_string = R"({
+                                        "hardware_info": {
+                                            "BT_SIZE": 0,
+                                            "load3d_constraints": "1",
+                                            "Intrinsic_fix_pipe_l0c2out": false,
+                                            "Intrinsic_data_move_l12ub": true,
+                                            "Intrinsic_data_move_l0c2ub": true,
+                                            "Intrinsic_data_move_out2l1_nd2nz": false,
+                                            "UB_SIZE": 196608,
+                                            "L2_SIZE": 33554432,
+                                            "L1_SIZE": 524288,
+                                            "L0A_SIZE": 65536,
+                                            "L0B_SIZE": 65536,
+                                            "L0C_SIZE": 131072,
+                                            "CORE_NUM": 64
+                                        }
+                                    })";
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::IndexCompileInfo compile_info;
+
+    std::string op_type("Index");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str()), nullptr);
+    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str())->tiling;
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+    int64_t mask[4] = {0, 1, 1, 0};
+    gert::Tensor x({{4, 6, 8, 5}, {4, 6, 8, 5}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                   gert::TensorPlacement::kOnHost, ge::DT_FLOAT, nullptr);
+    gert::Tensor indexedSizes({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                              gert::TensorPlacement::kOnHost, ge::DT_INT64, mask);
+    gert::Tensor indexedStrides({{4}, {4}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                                gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    // 与 Index_AC_tiling_broadcast_mixed_view 同构（indices1 为 view），仅把 indices1 的 shape 改为 {2, 4}：
+    // indices0={3,1} 与 indices1={2,4} 在 dim 0 上冲突（3 vs 2），无法相互广播
+    gert::Tensor indices0({{3, 1}, {3, 1}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                          gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr);
+    gert::TensorV2 indices1({{2, 4}, {2, 2}}, {ge::FORMAT_ND, ge::FORMAT_ND, gert::ExpandDimsType()},
+                            gert::TensorPlacement::kOnHost, ge::DT_INT64, nullptr, nullptr, gert::Stride({4, 1}), 0);
+    gert::StorageShape y = {{4, 3, 4, 5}, {4, 3, 4, 5}};
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+
+    std::vector<std::pair<size_t, std::unique_ptr<uint8_t[]>>> const_tensors;
+    SetConstInput(1, DT_INT64, mask, 4, const_tensors);
+    std::vector<gert::Tensor*> inputTensors = {&x, &indexedSizes, &indexedStrides, &indices0,
+                                               reinterpret_cast<gert::Tensor*>(&indices1)};
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType(op_type)
+                      .NodeIoNum(5, 1)
+                      .IrInstanceNum({1, 1, 1, 2}, {1})
+                      .InputTensors(inputTensors)
+                      .OutputShapes({&y})
+                      .CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(3, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(4, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({})
+                      .ConstInput(const_tensors)
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+
+    gert::TilingContext* tiling_context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tiling_context->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    auto* compute_node_info = tiling_context->GetComputeNodeInfo();
+    ASSERT_NE(compute_node_info, nullptr);
+    const ge::DataType input_dtypes[] = {ge::DT_FLOAT, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64, ge::DT_INT64};
+    for (size_t i = 0; i < std::size(input_dtypes); ++i) {
+        compute_node_info->MutableInputTdInfo(i)->SetDataType(input_dtypes[i]);
+        compute_node_info->MutableInputTdInfo(i)->SetOriginFormat(ge::FORMAT_ND);
+        compute_node_info->MutableInputTdInfo(i)->SetStorageFormat(ge::FORMAT_ND);
+    }
+
+    ASSERT_FALSE(tiling_context->InputIsView(3));
+    ASSERT_TRUE(tiling_context->InputIsView(4));
+
+    ASSERT_EQ(error_message::ErrMgrInit(error_message::ErrorMessageMode::INTERNAL_MODE), 0);
+    (void)error_message::GetErrMgrRawErrorMessages();
+    ASSERT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
+    EXPECT_EQ(tiling_func(tiling_context), ge::GRAPH_FAILED);
+    const auto errors = error_message::GetErrMgrRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    ASSERT_NE(errors.front().error_id, nullptr);
+    EXPECT_EQ(std::string(errors.front().error_id.get()), "EZ0012");
+    ASSERT_EQ(errors.front().args_key.size(), 4U);
+    ASSERT_EQ(errors.front().args_value.size(), 4U);
+    std::map<std::string, std::string> actual;
+    for (size_t i = 0; i < errors.front().args_key.size(); ++i) {
+        ASSERT_NE(errors.front().args_key[i], nullptr);
+        ASSERT_NE(errors.front().args_value[i], nullptr);
+        EXPECT_TRUE(actual.emplace(errors.front().args_key[i].get(), errors.front().args_value[i].get()).second);
+    }
+    const std::map<std::string, std::string> expected = {
+        {"param_name", "indices"},
+        {"op_name", "Index"},
+        {"incorrect_dim", "2 vs 3"},
+        {"reason", "indices tensors must be broadcastable to each other, but dim 0 has conflicting sizes"}};
+    EXPECT_EQ(actual, expected);
+    EXPECT_TRUE(error_message::GetErrMgrRawErrorMessages().empty());
 }

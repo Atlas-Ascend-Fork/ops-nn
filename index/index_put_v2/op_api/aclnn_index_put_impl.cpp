@@ -140,11 +140,11 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensorList* indices,
     auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     if (curArch == Ops::Base::DAV_1001) {
         if (self->GetDataType() == op::DataType::DT_BF16) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self not implemented for DT_BF16, when NpuArch is DAV_1001.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "self is not implemented for DT_BF16 when NpuArch is DAV_1001.");
             return false;
         }
         if (value->GetDataType() == op::DataType::DT_BF16) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "value not implemented for DT_BF16, when NpuArch is DAV_1001.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "value is not implemented for DT_BF16 when NpuArch is DAV_1001.");
             return false;
         }
     }
@@ -1074,11 +1074,11 @@ static const aclTensor* SortedIndexPutProcess(const aclTensor* selfCast, const a
     }
     OP_LOGI("definedStride size: %ld", static_cast<int64_t>(definedStride.size()));
     for (int64_t i = 0; i < static_cast<int64_t>(definedStride.size()); i++) {
-        OP_LOGI("definedStride[%ld] = %ld", i, definedStride[i]);
+        OP_LOGD("definedStride[%ld] = %ld", i, definedStride[i]);
     }
     OP_LOGI("definedValueSize size: %ld", static_cast<int64_t>(definedValueSize.size()));
     for (int64_t i = 0; i < static_cast<int64_t>(definedValueSize.size()); i++) {
-        OP_LOGI("definedValueSize[%ld] = %ld", i, definedValueSize[i]);
+        OP_LOGD("definedValueSize[%ld] = %ld", i, definedValueSize[i]);
     }
     // Both the dimension sizes and the resulting linear offsets must fit in the selected type.
     // Even int32 indices can produce int64 offsets when indexing a large multi-dimensional tensor.

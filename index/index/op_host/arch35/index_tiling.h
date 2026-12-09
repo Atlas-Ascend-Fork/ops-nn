@@ -17,10 +17,20 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 #include "op_host/tiling_base.h"
 #include "tiling/tiling_api.h"
 
 namespace optiling {
+// Tiling 阶段框架契约类失败(compile info 为空/平台 coreNum 为 0)统一上报 EZ1008(对齐 nn 仓主流写法),
+// 不再生成 EZ9999 内部码; 头文件内 inline 以便多个 tiling 模板 TU 共用
+inline void ReportIndexTilingStageError(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> msgKey = {"opName", "reason"};
+    const std::vector<const char*> msgValue = {opName != nullptr ? opName : "Index", reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);
+}
 
 // view 输入按逻辑 shape 计算，避免把底层 storage 形状误用于索引与输出大小。
 inline const gert::Shape& GetIndexShape(const gert::StorageShape* shape, bool isView)
@@ -70,7 +80,11 @@ protected:
         auto platformPtr = context_->GetPlatformInfo();
         if (platformPtr == nullptr) {
             auto compileInfoPtr = static_cast<const IndexCompileInfo*>(context_->GetCompileInfo());
-            OP_CHECK_IF(compileInfoPtr == nullptr, OP_LOGE(context_->GetNodeName(), "compile info is null"),
+            OP_CHECK_IF(compileInfoPtr == nullptr,
+                        ReportIndexTilingStageError(
+                            context_->GetNodeName(),
+                            "GetPlatformInfo: compile info is null while platform info is absent; the tiling "
+                            "framework contract is broken"),
                         return ge::GRAPH_FAILED);
             coreNum_ = compileInfoPtr->core_num;
             ubSize_ = compileInfoPtr->ubSize;
@@ -81,7 +95,10 @@ protected:
             ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSizePlatform);
             ubSize_ = ubSizePlatform;
         }
-        OP_CHECK_IF(coreNum_ == static_cast<uint64_t>(0), OP_LOGE(context_->GetNodeName(), "coreNum is 0"),
+        OP_CHECK_IF(coreNum_ == static_cast<uint64_t>(0),
+                    ReportIndexTilingStageError(context_->GetNodeName(),
+                                                "GetPlatformInfo: coreNum is 0, expected > 0; check the SoC platform "
+                                                "info and the OPP package"),
                     return ge::GRAPH_FAILED);
         return ge::GRAPH_SUCCESS;
     }
@@ -118,10 +135,9 @@ protected:
         } else if (paramsDtype == ge::DT_INT8 || paramsDtype == ge::DT_BOOL || paramsDtype == ge::DT_UINT8) {
             xDType = DTYPE_SIZE_B8;
         } else {
-            OP_LOGE("IndexTilingCommon",
-                    "input x dtype %d is not supported, must be in [DT_INT64, DT_COMPLEX64, DT_INT32, "
-                    "DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT8, DT_BOOL, DT_UINT8]",
-                    static_cast<int>(paramsDtype));
+            OP_LOGE_FOR_INVALID_DTYPE("IndexTilingCommon", "x", Ops::Base::ToString(paramsDtype).c_str(),
+                                      "DT_INT64, DT_COMPLEX64, DT_INT32, DT_FLOAT, DT_FLOAT16, DT_BF16, DT_INT8, "
+                                      "DT_BOOL, DT_UINT8");
             return 0;
         }
         return xDType * factor;
