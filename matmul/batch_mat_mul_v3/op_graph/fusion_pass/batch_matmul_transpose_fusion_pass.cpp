@@ -193,10 +193,8 @@ bool ToggleTransposeAttr(GNode& matmulNode, int32_t dataIndex, const char* attrP
 bool SwapLastTwoDims(TensorDesc& desc)
 {
     auto dims = desc.GetShape().GetDims();
-    FUSION_PASS_CHECK(
-        dims.size() < static_cast<size_t>(kDimLimit),
-        OPS_LOG_W(kPassName, "MatMul input shape dim must be >= 2, but current dim num is %zu.", dims.size()),
-        return false);
+    FUSION_PASS_CHECK(dims.size() < static_cast<size_t>(kDimLimit),
+                      OPS_LOG_W(kPassName, "MatMul input shape dim must be >= 2."), return false);
     std::swap(dims[dims.size() - 1], dims[dims.size() - static_cast<size_t>(kDimLimit)]);
     Shape shape(dims);
     desc.SetShape(shape);

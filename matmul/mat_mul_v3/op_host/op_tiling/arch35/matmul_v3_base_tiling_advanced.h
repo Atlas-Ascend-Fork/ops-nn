@@ -396,9 +396,7 @@ protected:
             !useHighLevelApi && (tilingData.tCubeTiling.shareMode != 0 || tilingData.tCubeTiling.baseM <= 0 ||
                                  tilingData.tCubeTiling.baseN <= 0 || tilingData.tCubeTiling.baseK <= 0 ||
                                  tilingData.tCubeTiling.singleCoreK <= 0),
-            OP_LOGE(args_.opName,
-                    "invalid basic tiling: shareMode=%d (expect 0), baseM=%d, baseN=%d, baseK=%d, singleCoreK=%d "
-                    "(expect > 0)",
+            OP_LOGE(args_.opName, "invalid basic tiling: shareMode=%d, baseM=%d, baseN=%d, baseK=%d, singleCoreK=%d",
                     tilingData.tCubeTiling.shareMode, tilingData.tCubeTiling.baseM, tilingData.tCubeTiling.baseN,
                     tilingData.tCubeTiling.baseK, tilingData.tCubeTiling.singleCoreK),
             return ge::GRAPH_FAILED);

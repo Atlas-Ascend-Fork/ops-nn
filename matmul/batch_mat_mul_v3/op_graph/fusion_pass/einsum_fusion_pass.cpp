@@ -1013,9 +1013,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2ACEB(const std::vector<SubgraphInput>& 
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
     FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
-                      OPS_LOG_W(kPassName.c_str(), "Input dims size of x0 and x1 must be 4, but got %zu and %zu.",
-                                x0Dims.size(), x1Dims.size()),
-                      return nullptr);
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size of x0 and x1 must be 4."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1063,12 +1061,8 @@ GraphUniqPtr EinsumPass::HandleABCDxADBE2ACBE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim4D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1116,12 +1110,8 @@ GraphUniqPtr EinsumPass::HandleABCDxCDE2ABE(const std::vector<SubgraphInput>& su
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim3D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim3D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim3D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1825,12 +1815,8 @@ GraphUniqPtr EinsumPass::HandleABCDxCED2ABCE(const std::vector<SubgraphInput>& s
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim3D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim3D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim3D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1879,12 +1865,8 @@ GraphUniqPtr EinsumPass::HandleABCDxEBCD2BCAE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim4D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1933,12 +1915,8 @@ GraphUniqPtr EinsumPass::HandleABCDxDABE2CABE(const std::vector<SubgraphInput>& 
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim4D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -1986,12 +1964,8 @@ GraphUniqPtr EinsumPass::HandleAxB2AB(const std::vector<SubgraphInput>& subgraph
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim1D || x1Dims.size() != kDim1D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim1D, kDim1D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim1D || x1Dims.size() != kDim1D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -2037,12 +2011,8 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2EB(const std::vector<SubgraphInput>& su
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim4D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim4D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -2097,12 +2067,8 @@ GraphUniqPtr EinsumPass::HandleDynamicABCDxEB2AECD(const std::vector<SubgraphInp
     FUSION_PASS_CHECK(!inputInfo.valid, OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed."), return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
-    FUSION_PASS_CHECK(
-        x0Dims.size() != kDim4D || x1Dims.size() != kDim2D,
-        OPS_LOG_W(kPassName.c_str(),
-                  "Input dims size check failed: x0 has %zu dims, x1 has %zu dims, expect x0=%zu, x1=%zu.",
-                  x0Dims.size(), x1Dims.size(), kDim4D, kDim2D),
-        return nullptr);
+    FUSION_PASS_CHECK(x0Dims.size() != kDim4D || x1Dims.size() != kDim2D,
+                      OPS_LOG_W(kPassName.c_str(), "Input dims size check failed."), return nullptr);
 
     auto builder = es::EsGraphBuilder("replacement");
     ge::Graph* graphPtr = builder.GetCGraphBuilder()->GetGraph();
@@ -2590,9 +2556,7 @@ void EinsumPass::CollectDimensionType(size_t dimNum, const std::string& equation
     if (pos != std::string::npos) {
         FUSION_PASS_CHECK(
             dimNum < (equationCopy.size() - kBroadCastLabelLen),
-            OPS_LOG_E(kPassName.c_str(), "equation[%s] is invalid, dim size[%zu] is less than label count[%zu].",
-                      equation.c_str(), dimNum, equationCopy.size() - kBroadCastLabelLen),
-            return;);
+            OPS_LOG_E(kPassName.c_str(), "equation[%s] is invalid, dim size[%zu].", equation.c_str(), dimNum), return;);
         size_t broadCastLen = dimNum - (equationCopy.size() - kBroadCastLabelLen);
         std::string targetBroadCastStr(broadCastLen, '.');
         equationCopy.replace(equationCopy.begin() + pos, equationCopy.begin() + pos + kBroadCastLabelLen,
@@ -3907,8 +3871,7 @@ std::vector<int64_t> EinsumPass::MaybeWrapDim(const std::vector<int64_t>& sumDim
         int minVal = -1 * static_cast<int>(dim);
         int maxVal = static_cast<int>(dim) - 1;
         if (i < minVal || i > maxVal) {
-            OPS_LOG_E(kPassName.c_str(), "Dimension out of range sum_dim %d, valid range is [%d, %d].", i, minVal,
-                      maxVal);
+            OPS_LOG_E(kPassName.c_str(), "Dimension out of range sum_dim %d", i);
             continue;
         }
         if (i < 0) {

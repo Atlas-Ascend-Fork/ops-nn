@@ -377,9 +377,7 @@ void GetBatchSplitFactor(const GNode& bmmNode, int64_t batch, int64_t& batchSpli
     auto outShapeTrans4 = outputDescTrans4.GetShape().GetDims();
     FUSION_PASS_CHECK(
         outputDescTrans3.GetShape().GetDimNum() != kAllowDim || outputDescTrans4.GetShape().GetDimNum() != kAllowDim,
-        OPS_LOG_W(kPassName, "output dim num of trans_node should be 3, but got trans3 dim[%zu] and trans4 dim[%zu].",
-                  outputDescTrans3.GetShape().GetDimNum(), outputDescTrans4.GetShape().GetDimNum()),
-        return);
+        OPS_LOG_W(kPassName, "output dim num of trans_node should be 3"), return);
     FUSION_PASS_CHECK(outShapeTrans4[kBatchDimIdx] == 0 || batch % outShapeTrans4[kBatchDimIdx] != 0 ||
                           outShapeTrans3[0] != outShapeTrans4[kMDimIdx],
                       OPS_LOG_W(kPassName,
@@ -605,10 +603,7 @@ bool CheckBatchMatMulNodePattern2(const GNode& bmmNode, TensorDesc& x1Desc, Tens
     bool supportInnerAxis = (IsNpuArch3510Series() ||
                              inputShapeX1[kPattern2B1DimIdx] * inputShapeX1[kPattern2LastDimIdx] <
                                  kPattern2InnerAxisLimit);
-    FUSION_PASS_CHECK(!supportInnerAxis,
-                      OPS_LOG_W(kPassName, "inner axis must be less than 65536, but got %ld.",
-                                inputShapeX1[kPattern2B1DimIdx] * inputShapeX1[kPattern2LastDimIdx]),
-                      return false);
+    FUSION_PASS_CHECK(!supportInnerAxis, OPS_LOG_W(kPassName, "inner axis must be less than 65536"), return false);
 
     FUSION_PASS_CHECK(bmmNode.GetInputsSize() > kInputSizeWithoutBias,
                       OPS_LOG_W(kPassName, "tbmm does not support bias"), return false);

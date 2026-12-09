@@ -86,11 +86,7 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
         (x1PermList == nullptr) || (x2PermList == nullptr) || (x1PermList->GetData() == nullptr) ||
             (x2PermList->GetData() == nullptr) || (x1PermList->GetSize() != ALLOW_DIM) ||
             (x2PermList->GetSize() != ALLOW_DIM),
-        OP_LOGE(context->GetNodeName(),
-                "perm lists are invalid, size must be %zu, but got x1 perm size[%zu], x2 perm size[%zu] (0 means the "
-                "perm list is null).",
-                static_cast<size_t>(ALLOW_DIM), (x1PermList != nullptr) ? x1PermList->GetSize() : 0UL,
-                (x2PermList != nullptr) ? x2PermList->GetSize() : 0UL),
+        OP_LOGE(context->GetNodeName(), "perm lists are invalid, size must be %zu.", static_cast<size_t>(ALLOW_DIM)),
         return ge::GRAPH_FAILED);
     const int64_t* permX1 = static_cast<const int64_t*>(x1PermList->GetData());
     const int64_t* permX2 = static_cast<const int64_t*>(x2PermList->GetData());
@@ -103,22 +99,15 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
         return true;
     };
     OP_TILING_CHECK(!isValidPerm(permX1, ALLOW_DIM) || !isValidPerm(permX2, ALLOW_DIM),
-                    OP_LOGE(context->GetNodeName(),
-                            "perm lists are invalid, each element must be in [0, 2], but got permX1[%ld, %ld, %ld], "
-                            "permX2[%ld, %ld, %ld].",
-                            permX1[0], permX1[1], permX1[2], permX2[0], permX2[1], permX2[2]),
+                    OP_LOGE(context->GetNodeName(), "perm lists are invalid, each element must be in [0, 2]."),
                     return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(
-        (PermDecode(permX1, x1PermList->GetSize()) != 213L),
-        OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports permA={1,0,2}, but got permA code[%ld].",
-                PermDecode(permX1, x1PermList->GetSize())),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((PermDecode(permX1, x1PermList->GetSize()) != 213L),
+                    OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports permA={1,0,2}."),
+                    return ge::GRAPH_FAILED);
     const int64_t permX2Code = PermDecode(permX2, x2PermList->GetSize());
-    OP_TILING_CHECK(
-        (permX2Code != 123L) && (permX2Code != 132L),
-        OP_LOGE(context->GetNodeName(),
-                "PpMatmulEinsum only supports permB={0,1,2} or {0,2,1}, but got permB code[%ld].", permX2Code),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((permX2Code != 123L) && (permX2Code != 132L),
+                    OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports permB={0,1,2} or {0,2,1}."),
+                    return ge::GRAPH_FAILED);
     const gert::Shape& x1Shape = context->GetInputShape(0)->GetOriginShape();
     const gert::Shape& x2Shape = context->GetInputShape(1)->GetOriginShape();
     const size_t x1DimNum = x1Shape.GetDimNum();

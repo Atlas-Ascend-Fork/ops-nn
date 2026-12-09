@@ -315,9 +315,9 @@ bool CheckMatMulShape(const TensorDesc& aTensor, const TensorDesc& bTensor, bool
     auto aShape = aTensor.GetShape().GetDims();
     auto bShape = bTensor.GetShape().GetDims();
     FUSION_PASS_CHECK(aShape.size() != static_cast<size_t>(kShapeDim),
-                      OPS_LOG_E(kPassName, "mm input 0 dims must be 2, but got %zu.", aShape.size()), return false);
+                      OPS_LOG_E(kPassName, "mm input 0 dims must be 2."), return false);
     FUSION_PASS_CHECK(bShape.size() != static_cast<size_t>(kShapeDim),
-                      OPS_LOG_E(kPassName, "mm input 1 dims must be 2, but got %zu.", bShape.size()), return false);
+                      OPS_LOG_E(kPassName, "mm input 1 dims must be 2."), return false);
 
     uint64_t aKDim = args.isATrans ? aShape[kShapeDim - kOuterAxis] : aShape[kShapeDim - kInnerAxis];
     uint64_t bKDim = args.isBTrans ? bShape[kShapeDim - kInnerAxis] : bShape[kShapeDim - kOuterAxis];

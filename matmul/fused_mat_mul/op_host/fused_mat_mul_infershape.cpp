@@ -122,8 +122,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     const int dim_out = support_broadcast_batch ? std::max(dim_a, dim_b) : dim_a;
     OP_CHECK_IF(dim_a < kMatmulV2MinShapeSize || dim_b < kMatmulV2MinShapeSize || dim_a > max_dim || dim_b > max_dim ||
                     (!support_broadcast_batch && dim_a != dim_b),
-                CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] [%d] is illegal, expected each in [%d, %d]!", dim_a,
-                                      dim_b, kMatmulV2MinShapeSize, max_dim),
+                CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] [%d] is illegal!", dim_a, dim_b),
                 return ge::GRAPH_FAILED);
     if (!support_broadcast_batch && is_empty) {
         for (int i = 0; i < dim_a - kMatmulV2MinShapeSize; ++i) {
@@ -186,8 +185,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
             int dim_c = shape_x3->GetDimNum();
             OP_LOGD(context->GetNodeName(), "c_shape: %s", Shape2String(*shape_x3).c_str());
             OP_CHECK_IF(dim_c < kMatmulV2MinShapeSize || dim_c > kMatmulV2MaxShapeSize,
-                        CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] is illegal, expected in [%d, %d]!", dim_c,
-                                              kMatmulV2MinShapeSize, kMatmulV2MaxShapeSize),
+                        CUBE_INNER_ERR_REPORT(op_name, "input dim num[%d] is illegal!", dim_c),
                         return ge::GRAPH_FAILED);
             OP_CHECK_IF(dim_c == kMatmulV2MinShapeSize && (a_m != shape_x3->GetDim(0) || b_n != shape_x3->GetDim(1)),
                         CUBE_INNER_ERR_REPORT(op_name, "The m(%d), n(%d) tensors must be the same c(%ld, %ld)", a_m,
@@ -197,11 +195,8 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
                             (dim_a != kMatmulV2MaxShapeSize ||
                              (shape_x3->GetDim(0) != 1 && shape_x3->GetDim(0) != shape_x1->GetDim(0)) ||
                              a_m != shape_x3->GetDim(1) || b_n != shape_x3->GetDim(kMatMulX3Idx)),
-                        CUBE_INNER_ERR_REPORT(op_name,
-                                              "The shape x3(%ld, %ld, %ld) is illegal, expected dim_a=%d, x3[0]=1 or "
-                                              "%ld, x3[1]=m(%lld), x3[2]=n(%lld)!",
-                                              shape_x3->GetDim(0), shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx),
-                                              kMatmulV2MaxShapeSize, shape_x1->GetDim(0), a_m, b_n),
+                        CUBE_INNER_ERR_REPORT(op_name, "The shape x3(%ld, %ld, %ld) is illegal!", shape_x3->GetDim(0),
+                                              shape_x3->GetDim(1), shape_x3->GetDim(kMatMulX3Idx)),
                         return ge::GRAPH_FAILED);
         }
     }

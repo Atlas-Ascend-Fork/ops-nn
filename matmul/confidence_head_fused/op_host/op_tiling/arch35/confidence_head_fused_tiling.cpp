@@ -181,11 +181,7 @@ ge::graphStatus ConfidenceHeadFusedTiling::CheckShapeValid()
                                                               "The leading dimensions of markov_emb must match hidden"),
                         return ge::GRAPH_FAILED);
         OP_TILING_CHECK(dim != 0 && rows > MAX_DIM / dim,
-                        OP_LOGE(context_->GetNodeName(),
-                                "Flattened rows [%lu] exceed UINT32 limit [%lu], current dim "
-                                "is [%lu].",
-                                rows, MAX_DIM, dim),
-                        return ge::GRAPH_FAILED);
+                        OP_LOGE(context_->GetNodeName(), "Flattened rows must fit UINT32."), return ge::GRAPH_FAILED);
         rows *= dim;
     }
     uint64_t k = static_cast<uint64_t>(hidden.GetDim(rank - 1));
@@ -194,8 +190,7 @@ ge::graphStatus ConfidenceHeadFusedTiling::CheckShapeValid()
     }
     const auto& weight = context_->GetInputShape(WEIGHT_INDEX)->GetOriginShape();
     OP_TILING_CHECK(k > MAX_DIM || static_cast<uint64_t>(weight.GetDim(0)) != k,
-                    OP_LOGE(context_->GetNodeName(), "weight length [%ld] must equal K1+K2 [%lu] and fit UINT32.",
-                            weight.GetDim(0), k),
+                    OP_LOGE(context_->GetNodeName(), "weight length must equal K1+K2 and fit UINT32."),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -279,10 +274,7 @@ ge::graphStatus ConfidenceHeadFusedTiling::DoOpTiling()
     // K=0 reuses the accumulator buffer for bias; no separate UB bias row is needed.
     constexpr uint64_t ubBytes = DOUBLE_BUFFER * UB_ROWS_PER_SLOT * BASE_N * FLOAT_SIZE;
     OP_TILING_CHECK(platformInfo_.ubSize < ubBytes,
-                    OP_LOGE(context_->GetNodeName(),
-                            "UB size is insufficient for ConfidenceHeadFused: available [%lu] bytes, required [%lu] "
-                            "bytes.",
-                            platformInfo_.ubSize, ubBytes),
+                    OP_LOGE(context_->GetNodeName(), "UB is insufficient for ConfidenceHeadFused."),
                     return ge::GRAPH_FAILED);
     if (params.n != 0 && (params.kEmbed != 0 || params.kMarkov != 0)) {
         uint64_t weightBytes = (AlignK(params.kEmbed) + AlignK(params.kMarkov)) * INPUT_ELEMENT_SIZE;
@@ -292,14 +284,7 @@ ge::graphStatus ConfidenceHeadFusedTiling::DoOpTiling()
                             DOUBLE_BUFFER * CUBE_ALIGN * BASE_K * INPUT_ELEMENT_SIZE > platformInfo_.l0aSize ||
                             DOUBLE_BUFFER * BASE_K * BASE_N * INPUT_ELEMENT_SIZE > platformInfo_.l0bSize ||
                             DOUBLE_BUFFER * CUBE_ALIGN * BASE_N * FLOAT_SIZE > platformInfo_.l0cSize,
-                        OP_LOGE(context_->GetNodeName(),
-                                "The full-load GEMV tile exceeds on-chip memory capacity: L1 need [%lu] bytes > "
-                                "available [%lu] bytes, L0A need [%lu] bytes > available [%lu] bytes, L0B need [%lu] "
-                                "bytes > available [%lu] bytes, L0C need [%lu] bytes > available [%lu] bytes.",
-                                weightBytes + featureBytes + biasBytes, platformInfo_.l1Size,
-                                DOUBLE_BUFFER * CUBE_ALIGN * BASE_K * INPUT_ELEMENT_SIZE, platformInfo_.l0aSize,
-                                DOUBLE_BUFFER * BASE_K * BASE_N * INPUT_ELEMENT_SIZE, platformInfo_.l0bSize,
-                                DOUBLE_BUFFER * CUBE_ALIGN * BASE_N * FLOAT_SIZE, platformInfo_.l0cSize),
+                        OP_LOGE(context_->GetNodeName(), "The full-load GEMV tile exceeds on-chip memory capacity."),
                         return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;

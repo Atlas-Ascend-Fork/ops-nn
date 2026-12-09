@@ -84,9 +84,7 @@ bool CheckBatchDav3510(const MatMulV3Args& args)
 {
     if (args.batchInfo->batchC > 1) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            args.opName, "y", std::to_string(args.batchInfo->batchC).c_str(),
-            Ops::NN::FormatString("Batch-axis of y cannot be greater than 1, but got %lu", args.batchInfo->batchC)
-                .c_str());
+            args.opName, "y", "", Ops::NN::FormatString("Batch-axis of y cannot be greater than 1").c_str());
         return false;
     }
     return true;

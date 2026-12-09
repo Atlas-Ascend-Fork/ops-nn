@@ -40,11 +40,7 @@ ge::graphStatus InferDataTypeBatchMatMulV3(gert::InferDataTypeContext* context)
     const ge::DataType x2Dtype = context->GetInputDataType(BATCH_MATMUL_X2_IDX);
     const ge::DataType biasDtype = context->GetOptionalInputDataType(BATCH_MATMUL_BIAS_IDX);
     OP_CHECK_IF(!IsBatchMatMulV3InputDtype(x1Dtype) || !IsBatchMatMulV3InputDtype(x2Dtype),
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
-                                      "x1/x2 dtype only support float16, float32, bfloat16, but got x1 dtype:%s, x2 "
-                                      "dtype:%s",
-                                      ge::TypeUtils::DataTypeToSerialString(x1Dtype).c_str(),
-                                      ge::TypeUtils::DataTypeToSerialString(x2Dtype).c_str()),
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "x1/x2 dtype only support float16, float32, bfloat16"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(x1Dtype != x2Dtype,
                 CUBE_INNER_ERR_REPORT(context->GetNodeName(), "x1 dtype should be same as x2 dtype"),
