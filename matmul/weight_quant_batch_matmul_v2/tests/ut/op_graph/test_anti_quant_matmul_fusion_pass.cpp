@@ -1492,3 +1492,42 @@ TEST_F(AntiQuantMatMulFusionPassTest, UnsupportedPlatformRun)
 
     fe::PlatformInfoManager::Instance().platform_info_map_.erase("Ascend910");
 }
+
+// A declared bias input without a producer must leave the graph unfused.
+TEST_F(AntiQuantMatMulFusionPassTest, MissingBiasEdgeRejectsReplacement)
+{
+    es::EsGraphBuilder gb("anti_quant_matmul_missing_bias_edge");
+    auto graphPtr = gb.GetCGraphBuilder()->GetGraph();
+    auto x = gb.CreateInput(0, "x", DT_FLOAT16, FORMAT_ND, {DIM_M, DIM_K});
+    auto w = gb.CreateInput(1, "weight", DT_INT8, FORMAT_ND, {DIM_K, DIM_N});
+    auto antiNode = BuildAscendAntiQuant(graphPtr, "anti", 1.0F, 0.0F, 0, false);
+    auto mmNode = BuildMatMulV2Node(graphPtr, "matmul", false, false, true);
+
+    es::AddEdgeAndUpdatePeerDesc(*graphPtr, *w.GetProducer(), 0, antiNode, 0);
+    es::AddEdgeAndUpdatePeerDesc(*graphPtr, *x.GetProducer(), 0, mmNode, 0);
+    es::AddEdgeAndUpdatePeerDesc(*graphPtr, antiNode, 0, mmNode, 1);
+    x.GetProducer()->UpdateOutputDesc(0, MakeTD({DIM_M, DIM_K}, DT_FLOAT16));
+    w.GetProducer()->UpdateOutputDesc(0, MakeTD({DIM_K, DIM_N}, DT_INT8));
+    antiNode.UpdateInputDesc(0, MakeTD({DIM_K, DIM_N}, DT_INT8));
+    antiNode.UpdateOutputDesc(0, MakeTD({DIM_K, DIM_N}, DT_FLOAT16));
+    mmNode.UpdateInputDesc(0, MakeTD({DIM_M, DIM_K}, DT_FLOAT16));
+    mmNode.UpdateInputDesc(1, MakeTD({DIM_K, DIM_N}, DT_FLOAT16));
+    ASSERT_EQ(mmNode.UpdateInputDesc(2, MakeTD({DIM_N}, DT_FLOAT16)), GRAPH_SUCCESS);
+    mmNode.UpdateOutputDesc(0, MakeTD({DIM_M, DIM_N}, DT_FLOAT16));
+    ASSERT_EQ(mmNode.GetInputsSize(), 3U);
+    ASSERT_EQ(mmNode.GetInDataNodesAndPortIndexs(2).first, nullptr);
+
+    es::EsGraphBuilder::SetOutput(x, 0);
+    std::shared_ptr<Graph> graph = gb.BuildAndReset();
+    ASSERT_NE(graph, nullptr);
+    SetGraphOutput(mmNode, graph);
+
+    CustomPassContext passContext;
+    TestablePass pass;
+    EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
+    auto result = CheckFusionResult(graph);
+    EXPECT_TRUE(result.hasAntiQuant);
+    EXPECT_TRUE(result.hasMatMul);
+    EXPECT_FALSE(result.hasWeightQuant);
+    EXPECT_EQ(result.weightQuantCount, 0);
+}

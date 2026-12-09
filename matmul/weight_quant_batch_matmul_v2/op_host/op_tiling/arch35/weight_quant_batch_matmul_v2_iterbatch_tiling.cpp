@@ -277,7 +277,7 @@ bool WeightQuantBatchMatmulV2IterbatchTiling::IsCapable()
 
     OP_TILING_CHECK(matmulInfoPtr_->batchX == 1UL && matmulInfoPtr_->batchWeight == 1UL,
                     OP_LOGI(opName_,
-                            "the iter batch template doesn't support tensor X and Weight batch size is 1."
+                            "The iter batch template is skipped when both x and weight have a batch size of 1. "
                             "batchX: %lu, batchWeight: %lu",
                             matmulInfoPtr_->batchX, matmulInfoPtr_->batchWeight),
                     return false);
@@ -295,8 +295,8 @@ bool WeightQuantBatchMatmulV2IterbatchTiling::IsCapable()
 
     OP_TILING_CHECK(broadcastNum != 0UL && broadcastNum != 1UL,
                     OP_LOGI(opName_,
-                            "the multi-batch optimization currently only supports one batch axis being broadcasted."
-                            "The number of axis need to broadcast is %lu",
+                            "The multi-batch optimization supports at most one batch axis requiring broadcasting. "
+                            "The current number is %lu",
                             broadcastNum),
                     return false);
     uint32_t iterBatch = CalcIterBatch();

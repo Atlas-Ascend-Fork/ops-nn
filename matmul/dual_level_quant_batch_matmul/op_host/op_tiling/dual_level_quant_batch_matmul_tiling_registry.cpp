@@ -58,7 +58,10 @@ static ge::graphStatus TilingParseForDualLevelQuantBatchMatmul(gert::TilingParse
     OP_LOGE_IF(context == nullptr, ge::GRAPH_FAILED, "DualLevelQuantBatchMatmul", "tilingParseContext is null");
     auto platformInfoPtr = context->GetPlatformInfo();
     // 在tilingParse获取不到GetPlatformInfo时，返回成功。会在之后的InitCompileInfo阶段设置compileInfo信息。
-    OP_LOGE_IF(platformInfoPtr == nullptr, ge::GRAPH_SUCCESS, context->GetNodeName(), "platformInfoPtr is null");
+    OP_TILING_CHECK(
+        platformInfoPtr == nullptr,
+        OP_LOGW(context->GetNodeName(), "platformInfoPtr is null, compileInfo will be set during InitCompileInfo"),
+        return ge::GRAPH_SUCCESS);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfoPtr);
     auto compileInfoPtr = context->GetCompiledInfo<DualLevelQuantBatchMatmulCompileInfo>();
     OPS_CHECK_NULL_WITH_CONTEXT(context, compileInfoPtr);

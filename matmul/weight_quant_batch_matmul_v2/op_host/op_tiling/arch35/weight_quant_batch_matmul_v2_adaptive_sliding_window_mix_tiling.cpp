@@ -77,21 +77,19 @@ ge::graphStatus WeightQuantBatchMatmulV2TilingASWMix::DoOpTiling()
 bool WeightQuantBatchMatmulV2TilingASWMix::IsCapable()
 {
     if (matmulInfoPtr_->antiQuantType == QuantType::PER_GROUP) {
-        OP_TILING_CHECK(
-            (matmulInfoPtr_->bDtype == ge::DT_INT4 || matmulInfoPtr_->bDtype == ge::DT_FLOAT4_E2M1 ||
-             matmulInfoPtr_->bDtype == ge::DT_INT8) &&
-                !matmulInfoPtr_->transB,
-            OP_LOGI(
-                opName_,
-                "When weight's dtype is INT4/FLOAT4_E2M1/INT8 , Optimized per-group template only support weight is "
-                "transposed."),
-            return false);
+        OP_TILING_CHECK((matmulInfoPtr_->bDtype == ge::DT_INT4 || matmulInfoPtr_->bDtype == ge::DT_FLOAT4_E2M1 ||
+                         matmulInfoPtr_->bDtype == ge::DT_INT8) &&
+                            !matmulInfoPtr_->transB,
+                        OP_LOGI(opName_, "When the dtype of weight is INT4/FLOAT4_E2M1/INT8, "
+                                         "the optimized per-group template requires weight to be transposed"),
+                        return false);
     }
     if (matmulInfoPtr_->antiQuantType == QuantType::PER_CHANNEL ||
         matmulInfoPtr_->antiQuantType == QuantType::PER_TENSOR) {
         OP_TILING_CHECK(matmulInfoPtr_->antiQuantScaleDtype != ge::DT_UINT64,
                         OP_LOGI(opName_,
-                                "Optimized per-channel/per-tensor template only support antiQuantScaleDtype is uint64, "
+                                "The optimized per-channel/per-tensor template requires the dtype of antiQuantScale "
+                                "to be uint64, "
                                 "current dtype is %s",
                                 ge::TypeUtils::DataTypeToAscendString(matmulInfoPtr_->antiQuantScaleDtype).GetString()),
                         return false);

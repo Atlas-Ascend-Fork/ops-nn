@@ -142,14 +142,17 @@ bool FusedWeightQuantMatMulChecker::CheckInputShape(const gert::StorageShape* xS
     inputParams_.aFormat = GetInputStorageFormat(context_, 0);
     inputParams_.bFormat = GetInputStorageFormat(context_, 1);
     OP_TILING_CHECK(inputParams_.aFormat != ge::Format::FORMAT_ND && inputParams_.aFormat != ge::Format::FORMAT_NCHW,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Input x format should be ND, actual format is %s",
-                                          ge::TypeUtils::FormatToSerialString(inputParams_.aFormat).c_str()),
+                    OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(
+                        inputParams_.opName, "x", ge::TypeUtils::FormatToSerialString(inputParams_.aFormat).c_str(),
+                        "the format of x must be ND or NCHW"),
                     return false);
 
-    OP_TILING_CHECK(inputParams_.bFormat != ge::Format::FORMAT_ND && inputParams_.bFormat != ge::Format::FORMAT_NCHW,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Input weight format should be ND, actual format is %s",
-                                          ge::TypeUtils::FormatToSerialString(inputParams_.bFormat).c_str()),
-                    return false);
+    OP_TILING_CHECK(
+        inputParams_.bFormat != ge::Format::FORMAT_ND && inputParams_.bFormat != ge::Format::FORMAT_NCHW,
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(inputParams_.opName, "weight",
+                                               ge::TypeUtils::FormatToSerialString(inputParams_.bFormat).c_str(),
+                                               "the format of weight must be ND or NCHW"),
+        return false);
 
     size_t xOriDimNum = xShape->GetOriginShape().GetDimNum();
     size_t weightOriDimNum = weightShape->GetOriginShape().GetDimNum();

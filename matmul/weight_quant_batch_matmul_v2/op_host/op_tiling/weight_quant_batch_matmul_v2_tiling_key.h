@@ -116,9 +116,7 @@ public:
     uint16_t apiConstexpr = 0;
 
 public:
-    void PrintTilingKeyLog() const { OP_LOGI("WeightQuantBatchMatmulV2", "%ld", PrintTilingKeyLogImpl()); }
-
-    int64_t PrintTilingKeyLogImpl() const
+    std::string GetTilingKeyLogStr() const
     {
         std::stringstream ss;
         ss << "socVersionType: " << static_cast<uint32_t>(this->socVersionType)
@@ -131,13 +129,12 @@ public:
            << " weightFormat: " << static_cast<uint32_t>(this->weightFormat)
            << " templateCustom: " << static_cast<uint32_t>(this->templateCustom)
            << " apiConstexpr: " << static_cast<uint32_t>(this->apiConstexpr);
-        OP_LOGI("WeightQuantBatchMatmulV2", "tilingKeyConfigure: %s", ss.str().c_str());
-        return 0;
+        return ss.str();
     }
 
     uint64_t GenTilingKey() const
     {
-        PrintTilingKeyLog();
+        OP_LOGI("WeightQuantBatchMatmulV2", "tilingKeyConfigure: %s", GetTilingKeyLogStr().c_str());
         uint64_t tilingKey = 0;
         tilingKey = this->socVersionType;
         // 伪量化场景占2位，需要乘100空余出对应的位数

@@ -573,6 +573,83 @@ static void TestMultiThread(const DualLevelQuantBatchMatmulTilingTestParam* para
 
 TEST_P(TestDualLevelQuantBatchMatmulTiling, generalTest) { GetParam().Test(); }
 
+TEST(TestDualLevelQuantBatchMatmulTilingASW, GetOuterNAxisTailCntRejectsZeroCoreNum)
+{
+    DualLevelQuantBatchMatmulCompileInfo compileInfo{};
+    gert::StorageShape shape({64, 64}, {64, 64});
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    auto rawTilingData = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(rawTilingData, nullptr);
+    auto workspaceHolder = gert::ContinuousVector::Create<size_t>(4096);
+    ASSERT_NE(workspaceHolder, nullptr);
+    auto workspace = reinterpret_cast<gert::ContinuousVector*>(workspaceHolder.get());
+    auto holder = gert::TilingContextFaker()
+                      .NodeIoNum(1, 1)
+                      .InputShapes({&shape})
+                      .OutputShapes({&shape})
+                      .NodeInputTd(0, ge::DT_FLOAT4_E2M1, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT16, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(&platformInfo)
+                      .TilingData(rawTilingData.get())
+                      .Workspace(workspace)
+                      .SetOpType("DualLevelQuantBatchMatmul")
+                      .Build();
+    auto context = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(context, nullptr);
+    std::string compileInfoStr;
+    InitPlatformInfo("DAV_3510", context, compileInfoStr);
+    dual_level_quant_batch_matmul::DualLevelQuantBatchMatmulTilingASW tiling(context);
+    tiling.compileInfo_.aicNum = 0U;
+    tiling.matmulInfo_.opName = "DualLevelQuantBatchMatmul";
+    tiling.matmulInfo_.mSize = 64UL;
+    tiling.matmulInfo_.nSize = 96UL;
+    tiling.adaptiveWin_.baseM = 64UL;
+    tiling.adaptiveWin_.baseN = 64UL;
+    tiling.adaptiveWin_.windowLen = 4UL;
+    uint64_t baseTailSplitCnt = 3UL;
+    uint64_t tailMain = 17UL;
+
+    // nCnt = 2 and mCnt = 1, so only aicNum is a zero divisor in the original calculation.
+    EXPECT_FALSE(tiling.GetOuterNAxisTailCnt(baseTailSplitCnt, tailMain));
+    EXPECT_EQ(baseTailSplitCnt, 3UL);
+    EXPECT_EQ(tailMain, 17UL);
+}
+
+TEST(TestDualLevelQuantBatchMatmulTilingParse, MissingPlatformInfoPreservesCompileInfo)
+{
+    auto impl = gert::OpImplRegistry::GetInstance().GetOpImpl("DualLevelQuantBatchMatmul");
+    ASSERT_NE(impl, nullptr);
+    ASSERT_NE(impl->tiling_parse, nullptr);
+
+    DualLevelQuantBatchMatmulCompileInfo compileInfo{};
+    compileInfo.aicNum = 17U;
+    compileInfo.aivNum = 34U;
+    fe::PlatFormInfos platformInfo;
+    platformInfo.Init();
+    std::string compileInfoStr = "{}";
+    // Build a valid parse context before removing its platform input.
+    auto holder = gert::KernelRunContextFaker()
+                      .KernelIONum(2, 1)
+                      .Inputs({compileInfoStr.data(), &platformInfo})
+                      .Outputs({&compileInfo})
+                      .Build();
+    auto context = holder.GetContext<gert::TilingParseContext>();
+    auto kernelContext = holder.GetContext<gert::KernelContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_NE(kernelContext, nullptr);
+    ASSERT_EQ(context->GetPlatformInfo(), &platformInfo);
+    ASSERT_NE(kernelContext->MutableInput(1), nullptr);
+    kernelContext->MutableInput(1)->Set(nullptr, nullptr);
+    ASSERT_EQ(context->GetPlatformInfo(), nullptr);
+    ASSERT_EQ(context->GetCompiledInfo<DualLevelQuantBatchMatmulCompileInfo>(), &compileInfo);
+
+    EXPECT_EQ(impl->tiling_parse(kernelContext), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(compileInfo.aicNum, 17U);
+    EXPECT_EQ(compileInfo.aivNum, 34U);
+}
+
 INSTANTIATE_TEST_CASE_P(DLQBMM_DAV_3510, TestDualLevelQuantBatchMatmulTiling, testing::ValuesIn(GetParams("DAV_3510")));
 
 static mutex compileMutex;

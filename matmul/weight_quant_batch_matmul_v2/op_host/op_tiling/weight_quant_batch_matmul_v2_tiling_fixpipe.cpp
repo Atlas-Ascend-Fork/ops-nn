@@ -53,8 +53,7 @@ bool WeightQuantBatchMatmulV2TilingFixpipe::IsCapable()
             matmulInfoPtr_->mSize, matmulInfoPtr_->kSize, matmulInfoPtr_->nSize, matmulInfoPtr_->groupSize);
 
     OP_TILING_CHECK(!CheckDtypeIsCapable(),
-                    OP_LOGD(opName_, "check mkn finish, the Fixpipe template doesn't "
-                                     "support current shape."),
+                    OP_LOGD(opName_, "The Fixpipe template does not support the current dtype combination."),
                     return false);
 
     OP_TILING_CHECK(!CheckShapeIsCapable(),

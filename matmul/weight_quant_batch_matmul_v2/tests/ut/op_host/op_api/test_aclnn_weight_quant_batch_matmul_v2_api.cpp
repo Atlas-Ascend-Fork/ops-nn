@@ -3249,19 +3249,33 @@ TEST_F(l2_weight_quant_batch_matmul_v2_test_dav3510, dav3510_nzWeightUnsupported
     EXPECT_NE(ret, ACLNN_SUCCESS);
 }
 
+// dav_3510: V2 rejects NZ weight with valid K and N.
+TEST_F(l2_weight_quant_batch_matmul_v2_test_dav3510, dav3510_v2RejectsNzWeight)
+{
+    auto x = CreateTensorDesc({16, 64}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
+    auto weight = CreateTensorDesc({64, 32}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
+    auto scale = CreateTensorDesc({1, 32}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
+    auto y = CreateTensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
+    uint64_t ws = 0;
+    aclOpExecutor* exe = nullptr;
+    auto ret = aclnnWeightQuantBatchMatmulV2GetWorkspaceSize(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y,
+                                                             &ws, &exe);
+    EXPECT_EQ(ret, ACLNN_ERR_PARAM_INVALID);
+}
+
 // dav_3510: INT8 NZ weight with large K (exceeds M_K_N_MAX_VALUE)
 TEST_F(l2_weight_quant_batch_matmul_v2_test_dav3510, dav3510_int8NzLargeK)
 {
-    constexpr int64_t kLargeK = 100000;
+    constexpr int64_t kLargeK = 65536;
     auto x = CreateTensorDesc({96, kLargeK}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
     auto weight = CreateTensorDesc({kLargeK, 1664}, ACL_INT8, ACL_FORMAT_FRACTAL_NZ, CONTIGUOUS);
     auto scale = CreateTensorDesc({1, 1664}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
     auto y = CreateTensorDesc({96, 1664}, ACL_BF16, ACL_FORMAT_ND, CONTIGUOUS);
     uint64_t ws = 0;
     aclOpExecutor* exe = nullptr;
-    auto ret = aclnnWeightQuantBatchMatmulV2GetWorkspaceSize(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y,
+    auto ret = aclnnWeightQuantBatchMatmulNzGetWorkspaceSize(x, weight, scale, nullptr, nullptr, nullptr, nullptr, 0, y,
                                                              &ws, &exe);
-    EXPECT_NE(ret, ACLNN_SUCCESS);
+    EXPECT_EQ(ret, ACLNN_ERR_PARAM_INVALID);
 }
 
 // dav_3510: antiquantScale dtype mismatch with antiquantOffset

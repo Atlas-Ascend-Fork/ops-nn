@@ -472,13 +472,14 @@ ge::graphStatus WeightQuantBatchMatmulV2Msd::GetWorkspaceSize()
 bool WeightQuantBatchMatmulV2Msd::CheckCacheTiling()
 {
     if (tilingData_->cubeBlockDimM != 1) {
-        // 切k模板未实现m分核逻辑，导致性能裂化。mult core模板不支持m分核场景
-        OP_LOGW(opName_, "cubeBlockDimM must be 1");
+        // 切k模板未实现m分核逻辑，导致性能劣化。mult core模板不支持m分核场景
+        OP_LOGW(opName_, "cubeBlockDimM must be 1, but is [%u]", static_cast<uint32_t>(tilingData_->cubeBlockDimM));
         return false;
     }
     // 为了单独适配 multi core 下，transW 对齐了 Kb 的场景
     if (tilingData_->matmulTiling.Ka != tilingData_->matmulTiling.Kb) {
-        OP_LOGW(opName_, "param Ka Kb in matmulTiling should be equal");
+        OP_LOGW(opName_, "Ka and Kb in matmulTiling must be equal, but Ka is [%d], Kb is [%d]",
+                tilingData_->matmulTiling.Ka, tilingData_->matmulTiling.Kb);
         return false;
     }
 
@@ -540,8 +541,8 @@ bool WeightQuantBatchMatmulV2Msd::CheckInt4MatmulTiling() const
     // b转置时，baseK应大于64
     OP_TILING_CHECK(static_cast<uint64_t>(tilingData_->matmulTiling.baseK) < INT4_BLK_SIZE,
                     OP_LOGW(opName_,
-                            "in int4 scenario, baseK must greater than %lu. baseK:[%d], "
-                            "matmulInfoPtr_->bDtype:[%s]",
+                            "In the INT4 scenario, baseK must be at least %lu, but is [%d], "
+                            "weight dtype: [%s]",
                             INT4_BLK_SIZE, tilingData_->matmulTiling.baseK,
                             ge::TypeUtils::DataTypeToAscendString(matmulInfoPtr_->bDtype).GetString()),
                     return false);
@@ -549,8 +550,8 @@ bool WeightQuantBatchMatmulV2Msd::CheckInt4MatmulTiling() const
     // b不转置时，baseN应大于64
     OP_TILING_CHECK(!matmulInfoPtr_->transB && static_cast<uint64_t>(tilingData_->matmulTiling.baseN) < INT4_BLK_SIZE,
                     OP_LOGW(opName_,
-                            "in int4 scenario, baseN must greater than %lu, baseM:[%d], "
-                            "matmulInfoPtr_->bDtype:[%s], transB[%s]",
+                            "In the INT4 scenario, baseN must be at least %lu, but is [%d], "
+                            "weight dtype: [%s], transB: [%s]",
                             INT4_BLK_SIZE, tilingData_->matmulTiling.baseN,
                             ge::TypeUtils::DataTypeToAscendString(matmulInfoPtr_->bDtype).GetString(),
                             matmulInfoPtr_->transB ? "true" : "false"),
@@ -706,7 +707,7 @@ bool WeightQuantBatchMatmulV2Msd::GetTilingFromCache()
 
     WeightQuantBatchMatmulCacheTilingData matmulTilingCache;
     if (!GenWqbmmTiling(WQBMM_MSD, paras, matmulTilingCache)) {
-        OP_LOGD(opName_, "the Msd template not find mm tiling from cache");
+        OP_LOGD(opName_, "The MSD template did not find a matmul tiling in the cache.");
         return false;
     }
 
