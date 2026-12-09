@@ -234,7 +234,9 @@ private:
             LocalTensor<FmapT> al1Cur(TPosition::A1, curBuf * l1Layout.al1BufBytes, al1ElemPerBuf);
             this->ProcessChunks(blockCtx, tiling, l1Layout, scale0Gm, scale1Gm, reluWeight0Gm, reluWeight1Gm, kTotalCur,
                                 y, y1, groupCoutOff, needLoadBias, al1Cur, bl1, ctxG, l0pp);
-            if (batchGroupIdx + 2 < loopBatch) {
+            // curBuf is reused by the group DOUBLE_BUFFER_NUM ahead; re-arm it
+            // only when such a group exists.
+            if (batchGroupIdx + DOUBLE_BUFFER_NUM < loopBatch) {
                 SetFlag<HardEvent::MTE1_MTE2>(curBuf ? EVT_BATCH_BUF1 : EVT_BATCH_BUF0);
             }
         }
