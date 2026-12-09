@@ -145,3 +145,43 @@ TEST_F(l2_dynamic_quant_test, ascend910B2_dynamic_quant_fp16_all_empty)
     aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
     EXPECT_EQ(aclRet, ACLNN_SUCCESS);
 }
+
+// pertoken下scale shape与x前N-1维不一致（issue #808 定位日志场景）
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_fp16_int8_scale_shape_fail_02)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({3}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// y shape与x不一致
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_fp16_int8_y_shape_fail_03)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({4, 8}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, (aclTensor*)nullptr), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+// smooth_scales dtype与x不一致
+TEST_F(l2_dynamic_quant_test, ascend950PR_9589_dynamic_quant_bf16_smooth_dtype_fail_04)
+{
+    TensorDesc x_desc = TensorDesc({16, 32}, ACL_BF16, ACL_FORMAT_ND);
+    TensorDesc smooth_desc = TensorDesc({32}, ACL_FLOAT16, ACL_FORMAT_ND);
+    TensorDesc y_desc = TensorDesc({16, 32}, ACL_INT8, ACL_FORMAT_ND);
+    TensorDesc scale_desc = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
+
+    auto ut = OP_API_UT(aclnnDynamicQuant, INPUT(x_desc, smooth_desc), OUTPUT(y_desc, scale_desc));
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}

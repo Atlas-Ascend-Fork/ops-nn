@@ -193,7 +193,8 @@ static aclnnStatus CheckAttr(const DynamicQuantParams& dynamicQuantParams)
     }
     const std::string mode = std::string(dynamicQuantParams.quantMode);
     if (mode != "pertensor" && mode != "pertoken" && mode != "perchannel") {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode only support pertensor, pertoken and perchannel.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode only support pertensor, pertoken and perchannel, but got %s.",
+                mode.c_str());
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -267,7 +268,9 @@ static aclnnStatus CheckShape(const DynamicQuantParams& dynamicQuantParams)
     if (yDtype != op::DataType::DT_INT32) {
         CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.y->GetViewShape(), xDimNum,
                               yDimNum) == ACLNN_SUCCESS,
-                   ACLNN_ERR_PARAM_INVALID, "The shapes of x and y are inconsistent.");
+                   ACLNN_ERR_PARAM_INVALID, "The shapes of x and y are inconsistent. x shape:%s, y shape:%s",
+                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
+                   op::ToString(dynamicQuantParams.y->GetViewShape()).GetString());
     }
 
     // check y dtype int32
@@ -293,22 +296,33 @@ static aclnnStatus CheckShape(const DynamicQuantParams& dynamicQuantParams)
         CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(),
                               xDimNum - 1, scaleNum) == ACLNN_SUCCESS,
                    ACLNN_ERR_PARAM_INVALID,
-                   "The shapes of x and scale should be consistent except for the last dimension of x.");
+                   "The shapes of x and scale should be consistent except for the last dimension of x. "
+                   "x shape:%s, scale shape:%s",
+                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
+                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
     } else if (mode == "pertensor") {
         CHECK_COND(scaleNum == 1, ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is pertensor, the shape of scale must be (1,).");
+                   "If quantMode is pertensor, the shape of scale must be (1,). scale shape:%s",
+                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
         CHECK_COND(dynamicQuantParams.scale->GetViewShape().GetDim(0) == 1, ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is pertensor, the shape of scale must be (1,).");
+                   "If quantMode is pertensor, the shape of scale must be (1,). scale shape:%s",
+                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
     } else if (mode == "perchannel") {
         CHECK_COND(CheckOpDim(dynamicQuantParams.x->GetViewShape(), dynamicQuantParams.scale->GetViewShape(),
                               xDimNum - NUM_TWO, scaleNum - 1) == ACLNN_SUCCESS,
                    ACLNN_ERR_PARAM_INVALID,
                    "If quantMode is perchannel, the shapes of x excluding the last two dimensions "
-                   "must be the same as the shape of scale excluding the last dimension.");
+                   "must be the same as the shape of scale excluding the last dimension. "
+                   "x shape:%s, scale shape:%s",
+                   op::ToString(dynamicQuantParams.x->GetViewShape()).GetString(),
+                   op::ToString(dynamicQuantParams.scale->GetViewShape()).GetString());
         CHECK_COND((dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1) ==
                     dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1)),
                    ACLNN_ERR_PARAM_INVALID,
-                   "If quantMode is perchannel, the last dim of scale must be equal to the last dim of x.");
+                   "If quantMode is perchannel, the last dim of scale must be equal to the last dim of x, "
+                   "but the last dim of scale is (%ld) and the last dim of x is (%ld).",
+                   dynamicQuantParams.scale->GetViewShape().GetDim(scaleNum - 1),
+                   dynamicQuantParams.x->GetViewShape().GetDim(xDimNum - 1));
     } else {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "quantMode is invalid, must be pertoken, pertensor or perchannel.");
         return ACLNN_ERR_PARAM_INVALID;
@@ -331,7 +345,9 @@ static aclnnStatus CheckDtype(const DynamicQuantParams& dynamicQuantParams)
         // 检查smooth的数据类型是否在add算子的支持列表内
         OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.smoothScales, dtypeSupportList, return ACLNN_ERR_PARAM_INVALID);
         CHECK_COND(dynamicQuantParams.x->GetDataType() == dynamicQuantParams.smoothScales->GetDataType(),
-                   ACLNN_ERR_PARAM_INVALID, "The dtypes of x and smooth_scales are not equal.");
+                   ACLNN_ERR_PARAM_INVALID, "The dtypes of x(%s) and smooth_scales(%s) are not equal.",
+                   op::ToString(dynamicQuantParams.x->GetDataType()).GetString(),
+                   op::ToString(dynamicQuantParams.smoothScales->GetDataType()).GetString());
         if (dynamicQuantParams.groupIndex) {
             OP_CHECK_DTYPE_NOT_SUPPORT(dynamicQuantParams.groupIndex, GROUP_INDEX_DTYPE_SUPPORT_LIST,
                                        return ACLNN_ERR_PARAM_INVALID);
