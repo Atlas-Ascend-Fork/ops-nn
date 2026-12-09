@@ -8,9 +8,11 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <cstdint>
 #include <iostream>
 #include <fstream>
 #include <vector>
+#include "experiment/metadef/common/util/error_manager/error_manager.h"
 #include "log/log.h"
 #include <gtest/gtest.h>
 #include "register/op_impl_registry.h"
@@ -39,7 +41,7 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
                             ge::graphStatus status = ge::GRAPH_SUCCESS, bool tokensAbsent = false, int64_t axis = -1,
                             int64_t quantMode = 0, int64_t dstType = 36, float dstTypeMax = 0.0f,
                             const std::string& roundMode = "rint", int64_t groupListType = 1,
-                            int64_t* outRowsPerBatch = nullptr)
+                            int64_t* outRowsPerBatch = nullptr, uint64_t ubSize = 253952U)
 {
     string compile_info_string = R"({
         "hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1",
@@ -51,6 +53,8 @@ static void ExecuteTestCase(ge::DataType xDtype, ge::DataType yDtype, ge::DataTy
             "L0A_SIZE": 65536, "L0B_SIZE": 65536, "L0C_SIZE": 131072,
             "CORE_NUM": 64}
     })";
+    const std::string defaultUbSize = "253952";
+    compile_info_string.replace(compile_info_string.find(defaultUbSize), defaultUbSize.size(), std::to_string(ubSize));
     map<string, string> soc_infos;
     map<string, string> aicore_spec;
     map<string, string> intrinsics;
@@ -441,4 +445,74 @@ TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_epr_not_multiple_of_32)
     gert::StorageShape tokensShape = {{2}, {2}};
     ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
                     1.0f, 2.0f, ge::GRAPH_FAILED);
+}
+
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_error_ub_ledger_overflow_reports_ez1008)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    gert::StorageShape xShape = {{8, 256}, {8, 256}};
+    gert::StorageShape yShape = {{8, 128}, {8, 128}};
+    gert::StorageShape y_scaleShape = {{8, 2, 2}, {8, 2, 2}};
+    gert::StorageShape tokensShape = {{2}, {2}};
+    ExecuteTestCase(ge::DT_BF16, ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E8M0, xShape, yShape, y_scaleShape, tokensShape,
+                    1.0f, 2.0f, ge::GRAPH_FAILED, false, -1, 0, 36, 0.0f, "rint", 1, nullptr, 1024U);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.at("opName"), "SituGluGroupQuant");
+    EXPECT_EQ(errors[0].args_map.at("reason"),
+              "K-row batching ledger overflow: required 3200 bytes exceeds UB budget 896 bytes (EPR=128, perRow=2304, "
+              "K=1, padBytes=896, weightBytes=0)");
+}
+
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_prepare_null_context_reports_ez1008)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    manager.GetRawErrorMessages();
+    auto parseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SituGluGroupQuant")->tiling_parse;
+    ASSERT_NE(parseFunc, nullptr);
+    EXPECT_EQ(parseFunc(nullptr), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    EXPECT_EQ(errors[0].args_map.at("opName"), "SituGluGroupQuant");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "Tiling parse context is null");
+}
+
+TEST_F(SituGluGroupQuantTilingTest, test_tiling_prepare_missing_metadata_reports_ez1008)
+{
+    auto& manager = ErrorManager::GetInstance();
+    ASSERT_EQ(manager.Init(), 0);
+    const char* compileInfoStr = R"({"hardware_info":{"BT_SIZE":0,"load3d_constraints":"1",
+        "UB_SIZE":253952,"L2_SIZE":33554432,"L1_SIZE":524288,"L0A_SIZE":65536,
+        "L0B_SIZE":65536,"L0C_SIZE":131072,"CORE_NUM":64}})";
+    auto parseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("SituGluGroupQuant")->tiling_parse;
+    ASSERT_NE(parseFunc, nullptr);
+    auto verify = [&](bool nullPlatform, const char* reason) {
+        optiling::SituGluGroupQuantCompileInfo compileInfo{};
+        fe::PlatFormInfos platform;
+        platform.Init();
+        auto holder = gert::KernelRunContextFaker()
+                          .KernelIONum(2, 1)
+                          .Inputs({const_cast<char*>(compileInfoStr), reinterpret_cast<void*>(&platform)})
+                          .Outputs({nullPlatform ? reinterpret_cast<void*>(&compileInfo) : nullptr})
+                          .Build();
+        if (nullPlatform) {
+            auto* slot = holder.GetContext<gert::KernelContext>()->MutableInput(1);
+            ASSERT_NE(slot, nullptr);
+            slot->Set(nullptr, nullptr);
+        }
+        manager.GetRawErrorMessages();
+        EXPECT_EQ(parseFunc(holder.GetContext<gert::KernelContext>()), ge::GRAPH_FAILED);
+        const auto errors = manager.GetRawErrorMessages();
+        ASSERT_EQ(errors.size(), 1U);
+        EXPECT_EQ(errors[0].error_id, "EZ1008");
+        EXPECT_EQ(errors[0].args_map.at("opName"), "fakeOp");
+        EXPECT_EQ(errors[0].args_map.at("reason"), reason);
+    };
+    verify(false, "Compile info is null");
+    verify(true, "Tiling parse platform info is null");
 }

@@ -105,25 +105,32 @@ static std::string Shape2String(const T& shape)
     return oss.str();
 }
 
+static std::string RankToString(int64_t dimNum) { return std::to_string(dimNum) + "D"; }
+
 // ==================== SwigluHiF4QuantRegbaseTiling 类方法实现 ====================
 
 ge::graphStatus SwigluHiF4QuantRegbaseTiling::GetNpuInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, platformInfo, "platform info is null");
 
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     compileInfo_.totalCoreNum = ascendcPlatform.GetCoreNumAiv();
-    OP_CHECK_IF((compileInfo_.totalCoreNum <= 0), OP_LOGE(context_->GetNodeName(), "Failed to get core num."),
-                return ge::GRAPH_FAILED);
+    if (compileInfo_.totalCoreNum <= 0) {
+        return ReportTilingExecutionFailure(
+            context_->GetNodeName(),
+            std::string("Failed to get core num, totalCoreNum is ") + std::to_string(compileInfo_.totalCoreNum));
+    }
 
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
     compileInfo_.ubSize = static_cast<int64_t>(ubSize);
-    OP_CHECK_IF((compileInfo_.ubSize <= 0), OP_LOGE(context_->GetNodeName(), "Failed to get UB size."),
-                return ge::GRAPH_FAILED);
+    if (compileInfo_.ubSize <= 0) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(), std::string("Failed to get UB size, ubSize is ") +
+                                                                         std::to_string(compileInfo_.ubSize));
+    }
 
-    OP_LOGI(context_->GetNodeName(), "CompileInfo: totalCoreNum=%ld, ubSize=%ld", compileInfo_.totalCoreNum,
+    OP_LOGI(context_->GetNodeName(), "CompileInfo: totalCoreNum=%ld, ubSize=%ld bytes", compileInfo_.totalCoreNum,
             compileInfo_.ubSize);
     return ge::GRAPH_SUCCESS;
 }
@@ -131,33 +138,40 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::GetNpuInfo()
 ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
 {
     auto* attrs = context_->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrs);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, attrs, "attrs is null");
 
     // Get axis
     auto* attrAxis = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_AXIS);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, attrAxis);
-    attrParam_.axis = (attrAxis != nullptr) ? static_cast<int64_t>(*attrAxis) : -1;
+    const int64_t rawAxis = (attrAxis != nullptr) ? *attrAxis : -1;
+    attrParam_.axis = rawAxis;
 
     // Convert positive axis to negative index
     if (attrParam_.axis >= 0) {
         attrParam_.axis -= inputInfo_.dimNum;
     }
-    OP_CHECK_IF(attrParam_.axis != -1 && attrParam_.axis != -2,
-                OP_LOGE(context_->GetNodeName(), "The axis should be -1/-2, please check."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(attrParam_.axis != -1,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context_->GetNodeName(), "axis", std::to_string(rawAxis),
+                    "axis must refer to the last dimension (-1 or " + std::to_string(inputInfo_.dimNum - 1) + ")"),
+                return ge::GRAPH_FAILED);
 
     attrParam_.blockSize = QUANT_BLOCK_SIZE;
 
     // Get activate_dim
     auto* attrActivateDim = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_ACTIVATE_DIM);
-    attrParam_.activateDim = (attrActivateDim != nullptr) ? static_cast<int64_t>(*attrActivateDim) : -1;
+    const int64_t rawActivateDim = (attrActivateDim != nullptr) ? *attrActivateDim : -1;
+    attrParam_.activateDim = rawActivateDim;
     OP_LOGD(context_->GetNodeName(), "attr activate_dim = %ld", attrParam_.activateDim);
 
     if (attrParam_.activateDim >= 0) {
         attrParam_.activateDim -= inputInfo_.dimNum;
     }
-    OP_CHECK_IF(attrParam_.activateDim != -1 && attrParam_.activateDim != -2,
-                OP_LOGE(context_->GetNodeName(), "The activateDim should be -1/-2, please check."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        attrParam_.activateDim != -1,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context_->GetNodeName(), "activate_dim", std::to_string(rawActivateDim),
+            "activate_dim must refer to the last dimension (-1 or " + std::to_string(inputInfo_.dimNum - 1) + ")"),
+        return ge::GRAPH_FAILED);
 
     // Get activate_left
     auto* attrActivateLeft = attrs->GetAttrPointer<bool>(INDEX_ATTR_ACTIVATE_LEFT);
@@ -167,15 +181,20 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
     // Get swiglu_mode
     auto* attrSwigluMode = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SWIGLU_MODE);
     attrParam_.swigluMode = (attrSwigluMode != nullptr) ? static_cast<int64_t>(*attrSwigluMode) : 0;
-    OP_LOGD(context_->GetNodeName(), "attr swiglu_mode = %ld", attrParam_.swigluMode);
+    OP_CHECK_IF(
+        attrParam_.swigluMode != 0 && attrParam_.swigluMode != 1,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "swiglu_mode",
+                                              std::to_string(attrParam_.swigluMode), "swiglu_mode must be 0 or 1"),
+        return ge::GRAPH_FAILED);
 
     // Get clamp_limit
     auto* attrClampLimit = attrs->GetAttrPointer<float>(INDEX_ATTR_CLAMP_LIMIT);
     attrParam_.clampLimit = (attrClampLimit != nullptr) ? *attrClampLimit : 7.0f;
-    OP_CHECK_IF(
-        (attrParam_.swigluMode == 1) && (attrParam_.clampLimit <= 0.0f),
-        OP_LOGE(context_->GetNodeName(), "swigluMode == 1, clampLimit must > 0, but is %f", attrParam_.clampLimit),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((attrParam_.swigluMode == 1) && (attrParam_.clampLimit <= 0.0f),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "clamp_limit",
+                                                      std::to_string(attrParam_.clampLimit),
+                                                      "clamp_limit must be greater than 0 when swiglu_mode is 1"),
+                return ge::GRAPH_FAILED);
 
     // Get glu_alpha
     auto* attrGluAlpha = attrs->GetAttrPointer<float>(INDEX_ATTR_GLU_ALPHA);
@@ -188,16 +207,11 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ParseAttrs()
     // Get scale_alg: 0=mse_first(有偏, Eb/Ec阈值为4/2), 1=unbiased(无偏, Eb/Ec阈值为3.75/1.875)
     auto* attrScaleAlg = attrs->GetAttrPointer<int64_t>(INDEX_ATTR_SCALE_ALG);
     attrParam_.scaleAlg = (attrScaleAlg != nullptr) ? static_cast<int64_t>(*attrScaleAlg) : 0;
-    OP_CHECK_IF(attrParam_.scaleAlg != 0 && attrParam_.scaleAlg != 1,
-                OP_LOGE(context_->GetNodeName(),
-                        "The scale_alg only support 0(mse_first) or 1(unbiased), but is %ld, please check.",
-                        attrParam_.scaleAlg),
-                return ge::GRAPH_FAILED);
-
-    // 当前仅支持activate_dim=-1 axis=-1组合
-    OP_CHECK_IF(attrParam_.activateDim != -1 && attrParam_.axis != -1,
-                OP_LOGE(context_->GetNodeName(), "Only support activate_dim=-1 and axis=-1, please check."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        attrParam_.scaleAlg != 0 && attrParam_.scaleAlg != 1,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "scale_alg", std::to_string(attrParam_.scaleAlg),
+                                              "supported values are 0(mse_first) and 1(unbiased)"),
+        return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
 }
@@ -206,30 +220,32 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ValidateInput()
 {
     // Check x dtype
     auto inputXPtr = context_->GetInputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, inputXPtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, inputXPtr, "x");
     auto xDtype = inputXPtr->GetDataType();
     OP_CHECK_IF(INPUT_SUPPORT_DTYPE_SET.count(xDtype) == 0,
-                OP_LOGE(context_->GetNodeName(),
-                        "Input x's data type only support FLOAT16 and BFLOAT16 currently, but x is [%s], please check.",
-                        Ops::Base::ToString(xDtype).c_str()),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "x", Ops::Base::ToString(xDtype),
+                                                      "supported dtypes are FLOAT16 and BFLOAT16"),
                 return ge::GRAPH_FAILED);
     inputInfo_.xDtype = xDtype;
 
     // Get input shape
     auto xShapePtr = context_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xShapePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, xShapePtr, "x");
     auto xShape = xShapePtr->GetStorageShape();
     inputInfo_.dimNum = static_cast<int64_t>(xShape.GetDimNum());
 
     OP_CHECK_IF(
         inputInfo_.dimNum < 2 || inputInfo_.dimNum > static_cast<int64_t>(MAX_DIM_NUM),
-        OP_LOGE(context_->GetNodeName(), "The shape is invalid, Input x rank[%ld] should be in [2, 7], please check.",
-                inputInfo_.dimNum),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "x", RankToString(inputInfo_.dimNum).c_str(),
+                                                 "rank of x must be in [2, 7]"),
         return ge::GRAPH_FAILED);
 
-    OP_CHECK_IF(xShape.GetDim(xShape.GetDimNum() - 1) % DIGIT_128 != 0,
-                OP_LOGE(context_->GetNodeName(), "The last axis of input x should be divisible by 128, please check."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xShape.GetDim(xShape.GetDimNum() - 1) % DIGIT_128 != 0,
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "x", Shape2String(xShape),
+                                              std::string("last dimension of x must be divisible by 128, but is ") +
+                                                  std::to_string(xShape.GetDim(xShape.GetDimNum() - 1))),
+        return ge::GRAPH_FAILED);
 
     inputInfo_.inputDimNeg1 = xShape.GetDim(xShape.GetDimNum() - 1);
 
@@ -245,24 +261,29 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ValidateInput()
             inputInfo_.groupIndexType = 2; // groupIndexType 设为2，表示输入groupIndex为int64类型
             OP_LOGI(context_->GetNodeName(), "group_index exists with type int64");
         } else {
-            OP_LOGE(context_->GetNodeName(), "group_index has unsupported dtype %d", static_cast<int>(groupIndexDtype));
+            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "group_index",
+                                                  Ops::Base::ToString(groupIndexDtype),
+                                                  "supported dtypes are INT32 and INT64");
             return ge::GRAPH_FAILED;
         }
 
         // 获取 group_index 的 shape 并校验维度必须为 1
         auto groupIndexShape = context_->GetOptionalInputShape(1);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, groupIndexShape);
+        OP_CHECK_NULL_WITH_INVALID_INPUT(context_, groupIndexShape, "group_index");
         size_t groupIndexDimNum = groupIndexShape->GetStorageShape().GetDimNum();
         OP_CHECK_IF(groupIndexDimNum != 1,
-                    OP_LOGE(context_->GetNodeName(), "group_index dimension must be 1, but got %zu", groupIndexDimNum),
+                    OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context_->GetNodeName(), "group_index",
+                                                             RankToString(groupIndexDimNum).c_str(),
+                                                             "rank of group_index must be 1"),
                     return ge::GRAPH_FAILED);
         inputInfo_.groupIndexNum = groupIndexShape->GetStorageShape().GetDim(0);
         OP_LOGI(context_->GetNodeName(), "group_index exists with shape[0]=%ld", inputInfo_.groupIndexNum);
 
         // 校验 group_index shape必须满足 0 <shape[0] <= 512
         OP_CHECK_IF(inputInfo_.groupIndexNum > LIMIT_GRPUP_INDEX || inputInfo_.groupIndexNum <= 0,
-                    OP_LOGE(context_->GetNodeName(), "group_index shape[0] must be <= 512 and > 0, but got %ld.",
-                            inputInfo_.groupIndexNum),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "group_index",
+                                                          Shape2String(groupIndexShape->GetStorageShape()),
+                                                          "group_index shape[0] must be in [1, 512]"),
                     return ge::GRAPH_FAILED);
     } else {
         inputInfo_.groupIndexType = 0;
@@ -278,46 +299,44 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ValidateOutput()
 {
     // Check y dtype
     auto outputYPtr = context_->GetOutputDesc(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputYPtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputYPtr, "y");
     auto yDtype = outputYPtr->GetDataType();
-    OP_CHECK_IF(
-        Y_SUPPORT_DTYPE_SET.count(yDtype) == 0,
-        OP_LOGE(context_->GetNodeName(), "Output y's data type only support HIFLOAT4, but y is [%s], please check.",
-                Ops::Base::ToString(yDtype).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(Y_SUPPORT_DTYPE_SET.count(yDtype) == 0,
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "y", Ops::Base::ToString(yDtype),
+                                                      "output y dtype must be HIFLOAT4"),
+                return ge::GRAPH_FAILED);
     outputInfo_.yDtype = yDtype;
 
     // Check scale dtype
     auto outputScalePtr = context_->GetOutputDesc(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, outputScalePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, outputScalePtr, "scale");
     auto scaleDtype = outputScalePtr->GetDataType();
     OP_CHECK_IF(SCALE_SUPPORT_DTYPE_SET.count(scaleDtype) == 0,
-                OP_LOGE(context_->GetNodeName(),
-                        "Output scale's data type must be DT_HIFLOAT4_SCALE, but scale is [%s], please check.",
-                        Ops::Base::ToString(scaleDtype).c_str()),
+                OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), "scale", Ops::Base::ToString(scaleDtype),
+                                                      "output scale dtype must be HIFLOAT4_SCALE"),
                 return ge::GRAPH_FAILED);
     outputInfo_.scaleDtype = scaleDtype;
 
     // Check output shapes
     auto xShapePtr = context_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xShapePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, xShapePtr, "x");
     auto xShape = xShapePtr->GetStorageShape();
 
     auto yShapePtr = context_->GetOutputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yShapePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, yShapePtr, "y");
     auto yShape = yShapePtr->GetStorageShape();
 
     OP_CHECK_IF(xShape.GetDim(xShape.GetDimNum() - 1) != yShape.GetDim(yShape.GetDimNum() - 1) * 2,
-                OP_LOGE(context_->GetNodeName(),
-                        "The shape of output y:%s must be half of the input x:%s on activate dim, please check.",
-                        Shape2String(yShape).c_str(), Shape2String(xShape).c_str()),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), "x, y",
+                                                       Shape2String(xShape) + ", " + Shape2String(yShape),
+                                                       "last dimension of x must be twice the last dimension of y"),
                 return ge::GRAPH_FAILED);
 
     outputInfo_.outputYDimNeg1 = yShape.GetDim(yShape.GetDimNum() - 1);
 
     // Check scale shape
     auto scaleShapePtr = context_->GetOutputShape(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scaleShapePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, scaleShapePtr, "scale");
     auto scaleShape = scaleShapePtr->GetStorageShape();
 
     auto correctScaleShape = yShape;
@@ -326,9 +345,9 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ValidateOutput()
                                  Ops::Base::CeilDiv(yShape.GetDim(yShape.GetDimNum() - 1), DIGIT_64));
         correctScaleShape.AppendDim(1);
         OP_CHECK_IF(scaleShape != correctScaleShape,
-                    OP_LOGE(context_->GetNodeName(),
-                            "The shape of output scale %s is incorrect, correct shape is %s, please check.",
-                            Shape2String(scaleShape).c_str(), Shape2String(correctScaleShape).c_str()),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context_->GetNodeName(), "scale", Shape2String(scaleShape),
+                        std::string("expected shape is ") + Shape2String(correctScaleShape) + " when axis is -1"),
                     return ge::GRAPH_FAILED);
     }
 
@@ -340,7 +359,7 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::ValidateOutput()
 ge::graphStatus SwigluHiF4QuantRegbaseTiling::PreProcess()
 {
     auto xShapePtr = context_->GetInputShape(0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xShapePtr);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context_, xShapePtr, "x");
     auto xShape = xShapePtr->GetStorageShape();
 
     if (attrParam_.activateDim == -1 && attrParam_.axis == -1) {
@@ -352,6 +371,10 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::PreProcess()
         inputInfo_.inputDimNeg3 = mergedDim0;
         inputInfo_.inputDimNeg2 = mergedDim1;
     } else {
+        OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+            context_->GetNodeName(), "activate_dim, axis",
+            std::to_string(attrParam_.activateDim) + ", " + std::to_string(attrParam_.axis),
+            "only activate_dim=-1 and axis=-1 are supported");
         return ge::GRAPH_FAILED;
     }
 
@@ -428,6 +451,8 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::CalculateTiling()
     if (attrParam_.axis == -1) {
         SetTilingParamsNeg1();
     } else {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "axis", std::to_string(attrParam_.axis),
+                                              "axis must be -1");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -436,11 +461,11 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::CalculateTiling()
 ge::graphStatus SwigluHiF4QuantRegbaseTiling::FillTilingData()
 {
     tilingData_ = context_->GetTilingData<SwigluHiF4QuantTilingData>();
-    OP_CHECK_IF(tilingData_ == nullptr, OP_LOGE(context_->GetNodeName(), "get tilingdata ptr failed"),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, tilingData_, "tiling data ptr is null");
 
-    OP_CHECK_IF(memset_s(tilingData_, sizeof(SwigluHiF4QuantTilingData), 0, sizeof(SwigluHiF4QuantTilingData)) != EOK,
-                OP_LOGE(context_->GetNodeName(), "memset tilingData failed"), return ge::GRAPH_FAILED);
+    if (memset_s(tilingData_, sizeof(SwigluHiF4QuantTilingData), 0, sizeof(SwigluHiF4QuantTilingData)) != EOK) {
+        return ReportTilingExecutionFailure(context_->GetNodeName(), "memset tilingData failed");
+    }
 
     // Basic parameters
     tilingData_->usedCoreNum = tilingResult_.usedCoreNum;
@@ -494,7 +519,7 @@ ge::graphStatus SwigluHiF4QuantRegbaseTiling::SetParams()
     size_t sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     size_t usrWorkspaceSize = 0;
     size_t* workspaces = context_->GetWorkspaceSizes(1);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, workspaces);
+    OP_CHECK_NULL_EXEC_FAILURE(context_, workspaces, "workspace sizes ptr is null");
     workspaces[0] = usrWorkspaceSize + sysWorkspaceSize;
 
     OP_LOGI(context_->GetNodeName(), "SetParams done. TilingKey=%ld, BlockDim=%ld", tilingKey,

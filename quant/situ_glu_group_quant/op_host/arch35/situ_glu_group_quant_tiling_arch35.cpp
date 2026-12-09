@@ -121,7 +121,8 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::GetNpuInfo()
         if (compileInfo != nullptr && compileInfo->totalCoreNum > 0 && compileInfo->ubSize > 0) {
             compileInfo_.totalCoreNum = compileInfo->totalCoreNum;
             compileInfo_.ubSize = compileInfo->ubSize;
-            OP_LOGI(context_->GetNodeName(), "GetNpuInfo uses compile-time cached info: totalCoreNum=%ld, ubSize=%ld",
+            OP_LOGI(context_->GetNodeName(),
+                    "GetNpuInfo uses compile-time cached info: totalCoreNum=%ld, ubSize=%ld bytes",
                     compileInfo_.totalCoreNum, compileInfo_.ubSize);
             return ge::GRAPH_SUCCESS;
         }
@@ -160,7 +161,7 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::GetNpuInfo()
                                   (std::vector<const char*>{msgOpName.c_str(), "Failed to get UB size."}));
         return ge::GRAPH_FAILED;
     };
-    OP_LOGI(context_->GetNodeName(), "CompileInfo: totalCoreNum=%ld, ubSize=%ld", compileInfo_.totalCoreNum,
+    OP_LOGI(context_->GetNodeName(), "CompileInfo: totalCoreNum=%ld, ubSize=%ld bytes", compileInfo_.totalCoreNum,
             compileInfo_.ubSize);
     return ge::GRAPH_SUCCESS;
 }
@@ -172,13 +173,14 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::ParseAttrs()
         const std::string msgOpName = std::string(((context_) == nullptr || (context_)->GetNodeName() == nullptr ?
                                                        "situ_glu_group_quant" :
                                                        (context_)->GetNodeName()));
-        OP_LOGE_WITHOUT_REPORT(
-            msgOpName.c_str(), "%s",
-            "Tiling framework object attrs is unavailable; check the operator registration and context construction.");
+        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
+                               "Tiling framework object attributes are unavailable; check the operator registration "
+                               "and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object attrs is unavailable; check the "
-                                                         "operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(),
+                                      "Tiling framework object attributes are unavailable; check the "
+                                      "operator registration and context construction."}));
         return ge::GRAPH_FAILED;
     };
 
@@ -499,9 +501,15 @@ ge::graphStatus SituGluGroupQuantRegbaseTiling::CalculateTiling()
             padBytes = (padded - epr_) * (X_ELEM_BYTES + 1 + 2 * X_ELEM_BYTES);
         }
         const int64_t weightBytes = hasWeight_ ? 2 * ((rowsPerBatch_ * 4 + 31) / 32 * 32) : 0;
-        OP_CHECK_IF((rowsPerBatch_ * perRowBase + padBytes + weightBytes > budget),
-                    OP_LOGE(context_->GetNodeName(), "K-row batching ledger overflow: internal error"),
-                    return ge::GRAPH_FAILED);
+        const int64_t ledgerBytes = rowsPerBatch_ * perRowBase + padBytes + weightBytes;
+        if (ledgerBytes > budget) {
+            return ReportTilingExecutionFailure(
+                context_->GetNodeName(),
+                std::string("K-row batching ledger overflow: required ") + std::to_string(ledgerBytes) +
+                    " bytes exceeds UB budget " + std::to_string(budget) + " bytes (EPR=" + std::to_string(epr_) +
+                    ", perRow=" + std::to_string(perRowBase) + ", K=" + std::to_string(rowsPerBatch_) +
+                    ", padBytes=" + std::to_string(padBytes) + ", weightBytes=" + std::to_string(weightBytes) + ")");
+        }
     }
 
     // (The recipes single-chunk UB check — chunk × 16 B/elem total budget ≤
@@ -637,15 +645,13 @@ ge::graphStatus TilingPrepare4SituGluGroupQuant(gert::TilingParseContext* contex
     // TilingParse: cache platform info at compile time for the SuperKernel / GE
     // JIT path, so TilingFor* has coreNum/ubSize even when PlatformInfo is null
     // at run. (recipes TilingPrepareForSituGluGroupQuant, kept verbatim.)
-    OPS_ERR_IF(context == nullptr, OPS_REPORT_VECTOR_INNER_ERR("SituGluGroupQuant", "Tiling parse context is null"),
-               return ge::GRAPH_FAILED);
+    if (context == nullptr) {
+        return ReportTilingExecutionFailure("SituGluGroupQuant", "Tiling parse context is null");
+    }
     auto* compileInfo = context->GetCompiledInfo<SituGluGroupQuantCompileInfo>();
-    OPS_ERR_IF(compileInfo == nullptr, OPS_REPORT_VECTOR_INNER_ERR("SituGluGroupQuant", "Compile info is null"),
-               return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_EXEC_FAILURE(context, compileInfo, "Compile info is null");
     auto* platformInfo = context->GetPlatformInfo();
-    OPS_ERR_IF(platformInfo == nullptr,
-               OPS_REPORT_VECTOR_INNER_ERR("SituGluGroupQuant", "Tiling parse platform info is null"),
-               return ge::GRAPH_FAILED);
+    OP_CHECK_NULL_EXEC_FAILURE(context, platformInfo, "Tiling parse platform info is null");
     platform_ascendc::PlatformAscendC platform(platformInfo);
     compileInfo->totalCoreNum = static_cast<int64_t>(platform.GetCoreNumAiv());
     uint64_t ubSize = 0;
