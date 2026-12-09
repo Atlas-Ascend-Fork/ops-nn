@@ -17,6 +17,7 @@
 #include "runtime/infer_shape_context.h"
 #include "register/op_impl_registry.h"
 #include "log/log.h"
+#include "error_util.h"
 #include "util/shape_util.h"
 #include "util/math_util.h"
 
@@ -43,34 +44,62 @@ constexpr size_t MAX_DIM_NUM = 7;
 static const std::initializer_list<ge::DataType> Y_SUPPORT_DTYPE_SET = {ge::DT_FLOAT4_E2M1, ge::DT_FLOAT4_E1M2,
                                                                         ge::DT_FLOAT8_E4M3FN, ge::DT_FLOAT8_E5M2};
 
+template <typename T>
+static std::string Shape2String(const T& shape)
+{
+    std::ostringstream oss;
+    oss << "[";
+    if (shape.GetDimNum() > 0) {
+        for (size_t i = 0; i < shape.GetDimNum() - 1; ++i) {
+            oss << shape.GetDim(i) << ", ";
+        }
+        oss << shape.GetDim(shape.GetDimNum() - 1);
+    }
+    oss << "]";
+    return oss.str();
+}
+
+static std::string RankToString(int64_t dimNum) { return std::to_string(dimNum) + "D"; }
+
 graphStatus ComputeInferShape(gert::InferShapeContext* context, const gert::Shape* xShape, gert::Shape* yShape,
                               gert::Shape* mxscaleShape)
 {
     auto attrsPtr = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrsPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, attrsPtr, "attrs is null");
 
     const int64_t* activateDim = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_ACTIVATE_DIM);
-    OP_CHECK_NULL_WITH_CONTEXT(context, activateDim);
+    OP_CHECK_NULL_EXEC_FAILURE(context, activateDim, "attr activate_dim is null");
     const int64_t* axis = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_AXIS);
-    OP_CHECK_NULL_WITH_CONTEXT(context, axis);
+    OP_CHECK_NULL_EXEC_FAILURE(context, axis, "attr axis is null");
 
     // Normalize activate_dim
     int64_t xRank = xShape->GetDimNum();
-    OP_CHECK_IF(xRank <= 1, OP_LOGE(context->GetNodeName(), "the rank of x must be greater than 1, but is %ld", xRank),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(
+        xRank <= 1,
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "x", RankToString(static_cast<int64_t>(xRank)).c_str(), "rank of x must be >= 2"),
+        return ge::GRAPH_FAILED);
     int64_t activateDimNorm = (*activateDim >= 0) ? static_cast<int64_t>(*activateDim) :
                                                     static_cast<int64_t>(*activateDim + xRank);
     // Normalize axis (for y shape)
     int64_t axisNorm = (*axis >= 0) ? static_cast<int64_t>(*axis) : static_cast<int64_t>(*axis + xRank);
-    OP_CHECK_IF(activateDimNorm >= xRank || axisNorm >= xRank,
-                OP_LOGE(context->GetNodeName(),
-                        "activateDim and axis must < xRank, but xRank is %ld, activateDim is %ld, axis is %ld", xRank,
-                        activateDimNorm, axisNorm),
+    OP_CHECK_IF(
+        activateDimNorm >= xRank,
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "activate_dim", std::to_string(*activateDim),
+            std::string("activate_dim must be in [-rank(x), rank(x) - 1], rank(x) is ") + std::to_string(xRank)),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(axisNorm >= xRank,
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "axis", std::to_string(*axis),
+                    std::string("axis must be in [-rank(x), rank(x) - 1], rank(x) is ") + std::to_string(xRank)),
                 return ge::GRAPH_FAILED);
     // Validate activate_dim dimension is divisible by 2
     if (xShape->GetDim(activateDimNorm) != UNKNOWN_DIM_VALUE_ && xShape->GetDim(activateDimNorm) % SPLIT_NUM != 0) {
-        OP_LOGE(context->GetNodeName(), "The dimension [%zu] at activate_dim must be divisible by 2, but got [%ld].",
-                activateDimNorm, xShape->GetDim(activateDimNorm));
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context->GetNodeName(), "x", Shape2String(*xShape),
+                                              std::string("dim[") + std::to_string(activateDimNorm) +
+                                                  "] of x (activate_dim) must be divisible by 2, but is " +
+                                                  std::to_string(xShape->GetDim(activateDimNorm)));
         return ge::GRAPH_FAILED;
     }
 
@@ -87,17 +116,18 @@ graphStatus ComputeInferShape(gert::InferShapeContext* context, const gert::Shap
     bool hasGroup = (groupIndexShape != nullptr);
     OP_CHECK_IF(
         hasGroup && groupIndexShape->GetDimNum() != 1,
-        OP_LOGE(context->GetNodeName(), "the rank of group_index must be 1, but is %d", groupIndexShape->GetDimNum()),
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), "group_index",
+            RankToString(static_cast<int64_t>(groupIndexShape->GetDimNum())).c_str(), "rank of group_index must be 1"),
         return ge::GRAPH_FAILED);
     // 当 group_index 存在，且 activate_dim 或 axis 任一为非尾轴（倒数第二维）时，输入 x 必须为 2 维；
     // 若二者均为尾轴，则 x 允许为 2~7 维。
     bool activateDimNonTail = (activateDimNorm != xRank - 1);
     bool axisNonTail = (axisNorm != xRank - 1);
     OP_CHECK_IF(hasGroup && (activateDimNonTail || axisNonTail) && xRank != 2,
-                OP_LOGE(context->GetNodeName(),
-                        "when group_index exists and activate_dim or axis is not the last axis, "
-                        "the rank of input x must be 2, but is %ld",
-                        xRank),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", RankToString(static_cast<int64_t>(xRank)).c_str(),
+                    "rank of x must be 2 when group_index is provided and activate_dim or axis is not the last axis"),
                 return ge::GRAPH_FAILED);
     int64_t groupIndexNum = 0;
     if (hasGroup) {
@@ -132,16 +162,18 @@ graphStatus InferShapeForSwigluMxQuant(gert::InferShapeContext* context)
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferShapeForSwigluMxQuant");
     const gert::Shape* xShape = context->GetInputShape(INDEX_INPUT_X);
-    OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, xShape, "x");
 
     gert::Shape* yShape = context->GetOutputShape(INDEX_OUTPUT_Y);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, yShape, "y");
 
     gert::Shape* mxscaleShape = context->GetOutputShape(INDEX_OUTPUT_MXSCALE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, mxscaleShape);
+    OP_CHECK_NULL_WITH_INVALID_INPUT(context, mxscaleShape, "mxscale");
 
     OP_CHECK_IF(xShape->GetDimNum() < 1 || xShape->GetDimNum() > MAX_DIM_NUM,
-                OP_LOGE(context->GetNodeName(), "Input x rank[%lu] should be in [1, 7].", xShape->GetDimNum()),
+                OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+                    context->GetNodeName(), "x", RankToString(static_cast<int64_t>(xShape->GetDimNum())).c_str(),
+                    "rank of x must be in [1, 7]"),
                 return ge::GRAPH_FAILED);
 
     if (Ops::Base::IsUnknownRank(*xShape)) {
@@ -157,16 +189,15 @@ ge::graphStatus InferDataTypeForSwigluMxQuant(gert::InferDataTypeContext* contex
 {
     OP_LOGD(context->GetNodeName(), "Begin to do InferDataTypeForSwigluMxQuant");
     auto attrsPtr = context->GetAttrs();
-    OP_CHECK_NULL_WITH_CONTEXT(context, attrsPtr);
+    OP_CHECK_NULL_EXEC_FAILURE(context, attrsPtr, "attrs is null");
     const int64_t* dstDtype = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_DST_TYPE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, dstDtype);
+    OP_CHECK_NULL_EXEC_FAILURE(context, dstDtype, "attr dst_type is null");
     ge::DataType outDtype = static_cast<ge::DataType>(*dstDtype);
     OP_CHECK_IF(
         std::find(Y_SUPPORT_DTYPE_SET.begin(), Y_SUPPORT_DTYPE_SET.end(), outDtype) == Y_SUPPORT_DTYPE_SET.end(),
-        OP_LOGE(context->GetNodeName(),
-                "dst_type is illegal, only supports 40(FLOAT4_E2M1), 41(FLOAT4_E1M2), "
-                "36(FLOAT8_E4M3FN) or 35(FLOAT8_E5M2). but got %d(%s) please check.",
-                *dstDtype, ge::TypeUtils::DataTypeToAscendString(outDtype).GetString()),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+            context->GetNodeName(), "dst_type", std::to_string(*dstDtype),
+            "dst_type must be one of 40(FLOAT4_E2M1), 41(FLOAT4_E1M2), 36(FLOAT8_E4M3FN) or 35(FLOAT8_E5M2)"),
         return ge::GRAPH_FAILED);
     context->SetOutputDataType(INDEX_OUTPUT_Y, outDtype);
     context->SetOutputDataType(INDEX_OUTPUT_MXSCALE, ge::DT_FLOAT8_E8M0);
