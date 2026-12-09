@@ -29,10 +29,9 @@
   $$
   Hardswish(x)=\begin{cases}
   x, & x\ge3 \\
-  0, &  x\le -3 \\
-  \frac{x · (x + 3)}{6}, & otherwise
-
-   \end{cases}
+  0, & x\le -3 \\
+  \frac{x \cdot (x + 3)}{6}, & otherwise \\
+  \end{cases}
   $$
 
 ## 函数原型
@@ -285,6 +284,10 @@ aclnnStatus aclnnInplaceHardswish(
     </tr>
   </tbody>
   </table>
+
+   <!-- npu="910" id8 -->
+   - <term>Atlas训练系列产品</term>：数据类型支持FLOAT16、FLOAT32。
+   <!-- end id8 -->
 
 - **返回值：**
 

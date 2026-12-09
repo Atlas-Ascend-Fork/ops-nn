@@ -31,10 +31,9 @@
   $$
   Hardswish(x)=\begin{cases}
   x, & x\ge3 \\
-  0, &  x\le -3 \\
-  \frac{x · (x + 3)}{6}, & otherwise
-
-   \end{cases}
+  0, & x\le -3 \\
+  \frac{x \cdot (x + 3)}{6}, & otherwise \\
+  \end{cases}
   $$
 
 ## Function Prototype
@@ -287,6 +286,10 @@ aclnnStatus aclnnInplaceHardswish(
     </tr>
   </tbody>
   </table>
+
+   <!-- npu="910" id8 -->
+   - <term>Atlas training products</term>: data types FLOAT16 and FLOAT32 are supported.
+   <!-- end id8 -->
 
 - **Return value**
 

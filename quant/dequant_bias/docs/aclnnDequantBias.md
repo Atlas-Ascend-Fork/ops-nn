@@ -26,16 +26,24 @@
 - 接口功能：对输入x进行反量化操作，将输入的INT32数据转化为FLOAT16/BFLOAT16输出。
 - 计算公式：
 
+  biasOptional的shape为[N]，长度与x的N维长度一致。根据biasOptional是否传入及其数据类型，计算公式分为以下三种：
+
+  - biasOptional未传入（空指针或空Tensor）时：
+
   $$
   y = A \times \text{weight\_scale} \times \text{activate\_scale}
   $$
-  $$
-    y = (A + \text{bias}) \times \text{weight\_scale} \times \text{activate\_scale}
+
+  - biasOptional传入且数据类型为INT32时，bias在反量化前与A相加，其量纲与量化输入A一致：
 
   $$
+  y = (A + \text{bias}) \times \text{weight\_scale} \times \text{activate\_scale}
   $$
-    y = A \times \text{weight\_scale} \times \text{activate\_scale} + \text{bias}
 
+  - biasOptional传入且数据类型为FLOAT、BFLOAT16、FLOAT16时，bias在反量化后相加，其量纲与输出y一致：
+
+  $$
+  y = A \times \text{weight\_scale} \times \text{activate\_scale} + \text{bias}
   $$
 
 ## 函数原型
@@ -132,7 +140,7 @@ aclnnStatus aclnnDequantBias(
       <td>outputDtype（int64_t）</td>
       <td>输入</td>
       <td>表示输出out的数据类型。</td>
-      <td><ul><li>值为[1，27]。值为1表示输出的类型是FLOAT16，值为27表示输出的类型是BFLOAT16。</li><li>当weightScale数据类型为FLOAT时，该参数配置为1。</li><li>当weightScale数据类型为BFLOAT16时，该参数配置为27。</li></ul></td>
+      <td><ul><li>取值为1或27。值为1表示输出的类型是FLOAT16，值为27表示输出的类型是BFLOAT16。</li><li>当weightScale数据类型为FLOAT时，该参数配置为1。</li><li>当weightScale数据类型为BFLOAT16时，该参数配置为27。</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -367,11 +375,13 @@ int main() {
   ret = CreateAclTensor(inputHostData, inputShape, &inputDeviceAddr, aclDataType::ACL_INT32, &input);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclrtFree(inputDeviceAddr); return ret);
   ret = CreateAclTensor(activationHostData, activationShape, &activationDeviceAddr, aclDataType::ACL_FLOAT, &activation);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclrtFree(inputDeviceAddr);
+            aclrtFree(weightDeviceAddr); return ret);
   ret = CreateAclTensor(biasHostData, biasShape, &biasDeviceAddr, aclDataType::ACL_FLOAT, &bias);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclDestroyTensor(activation);
+            aclrtFree(inputDeviceAddr); aclrtFree(weightDeviceAddr); aclrtFree(activationDeviceAddr); return ret);
 
 
   std::vector<int64_t> yShape = {40,256};
@@ -381,7 +391,9 @@ int main() {
 
 
   ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, aclDataType::ACL_FLOAT16, &y);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclDestroyTensor(activation);
+            aclDestroyTensor(bias); aclrtFree(inputDeviceAddr); aclrtFree(weightDeviceAddr);
+            aclrtFree(activationDeviceAddr); aclrtFree(biasDeviceAddr); return ret);
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   uint64_t workspaceSize = 0;

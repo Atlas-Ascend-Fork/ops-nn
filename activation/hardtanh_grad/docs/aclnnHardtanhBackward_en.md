@@ -238,7 +238,7 @@ aclnnStatus: return status code. For details, see [aclnn Return Codes](../../../
     <tr>
       <td>workspace</td>
       <td>Input</td>
-      <td>Workspace memory address applied on the Device side.</td>
+      <td>Workspace storage address applied on the Device side.</td>
     </tr>
     <tr>
       <td>workspaceSize</td>
@@ -365,10 +365,10 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   // Create minVal aclScalar
   minVal = aclCreateScalar(&minValue, aclDataType::ACL_FLOAT);
-  CHECK_RET(minVal != nullptr, return ret);
+  CHECK_RET(minVal != nullptr, LOG_PRINT("aclCreateScalar failed.\n"); return ACL_ERROR_INVALID_PARAM);
   // Create maxVal aclScalar
   maxVal = aclCreateScalar(&maxValue, aclDataType::ACL_FLOAT);
-  CHECK_RET(maxVal != nullptr, return ret);
+  CHECK_RET(maxVal != nullptr, LOG_PRINT("aclCreateScalar failed.\n"); return ACL_ERROR_INVALID_PARAM);
   // Create out aclTensor
   ret = CreateAclTensor(outHostData, outShape, &outDeviceAddr, aclDataType::ACL_FLOAT, &out);
   CHECK_RET(ret == ACL_SUCCESS, return ret);

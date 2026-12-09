@@ -26,7 +26,8 @@
 ## Function
 
 - Description: Backward propagation of [aclnnHardswish](../../hard_swish/docs/aclnnHardswish&aclnnInplaceHardswish_en.md). Computes the gradient of tensor self.
-- API functional difference: Compared with [aclnnHardswishBackward](../../hard_swish_grad/docs/aclnnHardswishBackward_en.md), aclnnHardswishBackwardV2 makes slight adjustments to the formula. For details, see "Formula".
+- API functional difference: Compared with [aclnnHardswishBackward](../../hard_swish_grad/docs/aclnnHardswishBackward_en.md), aclnnHardswishBackwardV2 makes slight adjustments to the formula. For details, see "Formula". The specific difference is that the segment boundaries of gradSelf are changed from self < -3 and self > 3 to self ≤ -3 and self ≥ 3. Accordingly, the output at the boundary points changes: the output is 0 instead of self/3 + 0.5 (that is, -0.5) at self = -3, and 1 instead of self/3 + 0.5 (that is, 1.5) at self = 3.
+- Compatibility note: When migrating from aclnnHardswishBackward to aclnnHardswishBackwardV2, if the input contains the boundary values -3 or 3, the gradient output differs from that of the original API. Evaluate the migration impact based on the actual service scenario.
 - Formula:
 
   $$

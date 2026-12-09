@@ -188,8 +188,8 @@ aclnnStatus aclnnDequantSwigluQuant(
        <tr>
       <td>yOut（aclTensor*）</td>
       <td>输出</td>
-      <td>-</td>
-      <td>-</td>
+      <td>量化后的输出数据，公式中的out。</td>
+      <td>shape为(N...,H/2)，即除最后一维为x对应维度的一半外，其余维度与x一致。</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-8</td>

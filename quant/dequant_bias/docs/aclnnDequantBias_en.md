@@ -28,16 +28,24 @@
 - Description: Performs dequantization on the input x and converts the input INT32 data into FLOAT16/BFLOAT16 output.
 - Formula:
 
+  biasOptional is of shape [N], and its length is the same as the length of the N dimension of x. Depending on whether biasOptional is passed in and its data type, the calculation formula falls into the following three cases:
+
+  - If biasOptional is not passed in (null pointer or empty tensor):
+
   $$
   y = A \times \text{weight\_scale} \times \text{activate\_scale}
   $$
-  $$
-    y = (A + \text{bias}) \times \text{weight\_scale} \times \text{activate\_scale}
+
+  - If biasOptional is passed in and its data type is INT32, bias is added to A before dequantization, with the same magnitude as the quantized input A:
 
   $$
+  y = (A + \text{bias}) \times \text{weight\_scale} \times \text{activate\_scale}
   $$
-    y = A \times \text{weight\_scale} \times \text{activate\_scale} + \text{bias}
 
+  - If biasOptional is passed in and its data type is FLOAT, BFLOAT16, or FLOAT16, bias is added after dequantization, with the same magnitude as the output y:
+
+  $$
+  y = A \times \text{weight\_scale} \times \text{activate\_scale} + \text{bias}
   $$
 
 ## Function Prototype
@@ -134,7 +142,7 @@ aclnnStatus aclnnDequantBias(
       <td>outputDtype (int64_t)</td>
       <td>Input</td>
       <td>Represents the data type of output out.</td>
-      <td><ul><li>The value is [1, 27]. The value 1 represents the output type FLOAT16, and the value 27 represents the output type BFLOAT16.</li><li>Set this parameter to 1 when the weightScale data type is FLOAT.</li><li>Set this parameter to 27 when the weightScale data type is BFLOAT16.</li></ul></td>
+      <td><ul><li>The value is 1 or 27. The value 1 represents the output type FLOAT16, and the value 27 represents the output type BFLOAT16.</li><li>Set this parameter to 1 when the weightScale data type is FLOAT.</li><li>Set this parameter to 27 when the weightScale data type is BFLOAT16.</li></ul></td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -369,11 +377,13 @@ int main() {
   ret = CreateAclTensor(inputHostData, inputShape, &inputDeviceAddr, aclDataType::ACL_INT32, &input);
   CHECK_RET(ret == ACL_SUCCESS, return ret);
   ret = CreateAclTensor(weightHostData, weightShape, &weightDeviceAddr, aclDataType::ACL_FLOAT, &weight);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclrtFree(inputDeviceAddr); return ret);
   ret = CreateAclTensor(activationHostData, activationShape, &activationDeviceAddr, aclDataType::ACL_FLOAT, &activation);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclrtFree(inputDeviceAddr);
+            aclrtFree(weightDeviceAddr); return ret);
   ret = CreateAclTensor(biasHostData, biasShape, &biasDeviceAddr, aclDataType::ACL_FLOAT, &bias);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclDestroyTensor(activation);
+            aclrtFree(inputDeviceAddr); aclrtFree(weightDeviceAddr); aclrtFree(activationDeviceAddr); return ret);
 
 
   std::vector<int64_t> yShape = {40,256};
@@ -383,7 +393,9 @@ int main() {
 
 
   ret = CreateAclTensor(yHostData, yShape, &yDeviceAddr, aclDataType::ACL_FLOAT16, &y);
-  CHECK_RET(ret == ACL_SUCCESS, return ret);
+  CHECK_RET(ret == ACL_SUCCESS, aclDestroyTensor(input); aclDestroyTensor(weight); aclDestroyTensor(activation);
+            aclDestroyTensor(bias); aclrtFree(inputDeviceAddr); aclrtFree(weightDeviceAddr);
+            aclrtFree(activationDeviceAddr); aclrtFree(biasDeviceAddr); return ret);
 
   // 3. Call the CANN operator library API. Replace it with the specific API name.
   uint64_t workspaceSize = 0;
@@ -414,10 +426,16 @@ int main() {
 
   // 6. Release aclTensor and aclScalar. Modify them based on the specific API definition.
   aclDestroyTensor(input);
+  aclDestroyTensor(weight);
+  aclDestroyTensor(activation);
+  aclDestroyTensor(bias);
   aclDestroyTensor(y);
 
   // 7. Release device resources. Modify it based on the specific API definition.
   aclrtFree(inputDeviceAddr);
+  aclrtFree(weightDeviceAddr);
+  aclrtFree(activationDeviceAddr);
+  aclrtFree(biasDeviceAddr);
   aclrtFree(yDeviceAddr);
   if (workspaceSize > 0) {
     aclrtFree(workspaceAddr);

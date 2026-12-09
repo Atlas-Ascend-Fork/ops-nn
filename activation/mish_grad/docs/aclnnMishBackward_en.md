@@ -97,7 +97,7 @@ aclnnStatus aclnnMishBackward(
       <td>gradInput (aclTensor*)</td>
       <td>Output</td>
       <td>Gradient obtained by computation, serving as the computation input of the backward operator in the next step of backward propagation.</td>
-      <td><ul><li>Does not support null tensors.</li><li>The data type must comply with the derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must comply with the <a href="../../../docs/en/context/broadcast_relationship.md" target="_blank">broadcast relationship</a> of gradOutput.</li></ul></td>
+      <td><ul><li>Does not support null tensors.</li><li>The data type must comply with the derivation rule of gradOutput (see <a href="../../../docs/en/context/deduction_relationship.md" target="_blank">deduction relationship</a>).</li><li>The shape must be the same as the shape obtained after broadcasting gradOutput and self.</li></ul></td>
       <td>BFLOAT16, FLOAT16, FLOAT32</td>
       <td>ND</td>
       <td>0-8</td>

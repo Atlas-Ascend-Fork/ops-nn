@@ -177,7 +177,7 @@ aclnnStatus aclnnSituGluGrad(
       <td>beta (double)</td>
       <td>Input</td>
       <td>Input beta in the formula, the scaling coefficient of the SiTU gating part.</td>
-      <td>A non-zero value is recommended.</td>
+      <td>A non-zero value is required (when beta is 0, gate/beta in the formula is undefined, resulting in NaN or incorrect results).</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>

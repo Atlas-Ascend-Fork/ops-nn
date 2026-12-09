@@ -24,7 +24,8 @@
 ## 功能说明
 
 - 接口功能：[aclnnHardswish](../../hard_swish/docs/aclnnHardswish&aclnnInplaceHardswish.md)的反向传播，完成张量self的梯度计算。
-- 接口功能差异点说明：相比于[aclnnHardswishBackward](../../hard_swish_grad/docs/aclnnHardswishBackward.md)接口，aclnnHardswishBackwardV2的计算公式做了细微调整，详见“计算公式”。
+- 接口功能差异点说明：相比于[aclnnHardswishBackward](../../hard_swish_grad/docs/aclnnHardswishBackward.md)接口，aclnnHardswishBackwardV2的计算公式做了细微调整，详见“计算公式”。具体差异为：gradSelf的分段边界由self<-3与self>3调整为self≤-3与self≥3，边界点输出值相应变化：self=-3时输出由self/3+0.5（即-0.5）变为0，self=3时输出由self/3+0.5（即1.5）变为1。
+- 兼容性说明：从aclnnHardswishBackward迁移到aclnnHardswishBackwardV2时，若输入中存在-3或3的边界值，其梯度输出与原接口不一致，请结合实际业务场景评估迁移影响。
 - 计算公式：
 
   $$

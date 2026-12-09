@@ -190,8 +190,8 @@ aclnnStatus aclnnDequantSwigluQuant(
        <tr>
       <td>yOut (aclTensor*)</td>
       <td>Output</td>
-      <td>-</td>
-      <td>-</td>
+      <td>Quantized output data, which is out in the formula.</td>
+      <td>The shape is (N..., H/2). Except that the last dimension is half of the corresponding dimension of x, other dimensions are the same as those of x.</td>
       <td>INT8</td>
       <td>ND</td>
       <td>2-8</td>
