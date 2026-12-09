@@ -240,9 +240,10 @@ def _compute(
     raw_variance = torch.sub(
         torch.mul(square_matrix, inv_r), torch.mul(current_mean, current_mean)
     )
-    if dtype == torch.float32 and (r == 1 or np.float32(epsilon) == 0):
-        # Near cancellation, determine the clamped variance from
-        # (square_sum * R - sum * sum) / R**2 before rounding either product.
+    if dtype == torch.float32:
+        # 朴素式 square/R - mean**2 在大均值/小方差下相消(符号都可能反), 与内核的
+        # 补偿残差口径不符; 一律从 (square_sum * R - sum * sum) / R**2 的精确差求方差,
+        # 再落到 FP32, 不在任一乘积上先舍入。
         diff, exponent = _fp32_count_product_difference(
             square_matrix, r, sum_matrix, sum_matrix
         )

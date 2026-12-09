@@ -99,7 +99,8 @@ private:
         if (i > 1) {
             WaitFlag<HardEvent::V_MTE2>(isPing ? eventIDVToMte2Ping : eventIDVToMte2Pong);
         }
-        uint32_t xGmOffset = xGmBaseOffset + i * onceNumPerCore * elemNum;
+        // GM 元素偏移必须保持 64 位: 总量超 2^32 时 32 位截断会把 x/silu 读到/写到错误地址。
+        uint64_t xGmOffset = xGmBaseOffset + i * onceNumPerCore * elemNum;
         uint32_t xUbOffset = isPing * processSize;
         uint32_t yUbOffset = isPing * ySpanPerPing;
         CopyX2UB<T1>(xGm[xGmOffset], xTensor[xUbOffset], numPerCoreProcess, elemNum);
@@ -141,7 +142,7 @@ private:
         if (i > 1) {
             WaitFlag<HardEvent::V_MTE2>(isPingG ? eventIDVToMte2Ping : eventIDVToMte2Pong);
         }
-        uint32_t xGmOffsetG = xGmBaseOffset + i * onceNumPerCore * elemNum;
+        uint64_t xGmOffsetG = xGmBaseOffset + i * onceNumPerCore * elemNum;
         uint32_t xUbOffsetG = isPingG * processSize;
         uint32_t yUbOffsetG = isPingG * ySpanPerPing;
         CopyX2UB<T1>(xGm[xGmOffsetG], xTensor[xUbOffsetG], numPerCoreProcess, elemNum);

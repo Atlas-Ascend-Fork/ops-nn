@@ -112,11 +112,18 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckOptionalInput()
     const gert::StorageShape* smoothScale2Shape = context_->GetOptionalInputShape(SMOOTH_SCALE2_INDEX);
     const gert::StorageShape* betaShape = context_->GetOptionalInputShape(BETA_INDEX);
     tilingParams.quantBufCnt = 0;
-    // 可选输入"存在"的判据与 infershape(CheckOptionalShapeExisting: nullptr 或 GetShapeSize()<=0 均视为不存在)
-    // 保持一致: 只判指针非空会把"已连接但零元素"的 smooth 当成存在, 后续在 CheckShapeSame 里报成"形状不等",
-    // 诊断指向错误原因。
+    // 可选输入"存在"的判据与 infershape(CheckOptionalShapeExisting) 保持一致: nullptr 或形状完全
+    // 确定且元素数为 0 视为不存在; 未知 rank(-2)/未知维(-1) 是"已连接未实例化", 其
+    // GetShapeSize()<=0 不能据此误判为不存在(否则 GE 编译期 onlyScale2 保护被误触发)。
     auto smoothExisting = [](const gert::StorageShape* shape) -> bool {
-        return (shape != nullptr) && (shape->GetStorageShape().GetShapeSize() > 0);
+        if (shape == nullptr) {
+            return false;
+        }
+        const auto& storageShape = shape->GetStorageShape();
+        if (Ops::Base::IsUnknownRank(storageShape) || Ops::Base::IsUnknownShape(storageShape)) {
+            return true;
+        }
+        return storageShape.GetShapeSize() > 0;
     };
     if (smoothExisting(smoothScale1Shape)) {
         tilingParams.hasSmoothScale1 = true;
@@ -191,7 +198,13 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckInputShapeValue()
     // GE 图编译期(DoOpTilingForCompile)输出 x 为未知 rank(动态 x1 下 x1 是具体 shape 但输出 x 未知),
     // 此时跳过 shape 关系校验(输入-输出/gamma-smooth 一致性是运行期校验;运行期具体形状会再走本函数校验)。
     // 否则 CheckShapeSame(x1,x) 见 x1(2维) vs x(未知1维)误判 "not equal" → GE 编译期 tiling 失败。
-    if (Ops::Base::IsUnknownRank(xShape->GetStorageShape())) {
+    // gamma/smooth 为未知 rank/未知维时同理: 取值不可判定, 跳过。
+    auto shapeUndecidable = [](const gert::StorageShape* shape) {
+        return shape != nullptr && (Ops::Base::IsUnknownRank(shape->GetStorageShape()) ||
+                                    Ops::Base::IsUnknownShape(shape->GetStorageShape()));
+    };
+    if (Ops::Base::IsUnknownRank(xShape->GetStorageShape()) || shapeUndecidable(gammaShape) ||
+        shapeUndecidable(smoothScale1Shape) || shapeUndecidable(smoothScale2Shape)) {
         return true;
     }
 
@@ -280,7 +293,7 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckOutputDtype()
         OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
             nodeName.c_str(), "y1 and y2",
             (Ops::Base::ToString(y1DataType) + " and " + Ops::Base::ToString(y2DataType)).c_str(),
-            "The dtypes of y1 and y2 should be int8, fp8e4m3, fp8e5m2 or hifp8, and y1, y2 should have the same dtype");
+            "The dtypes of y1 and y2 should be int8, and y1, y2 should have the same dtype");
         return false;
     }
     return true;
@@ -450,7 +463,9 @@ ge::graphStatus MultiAddRmsNormDynamicQuantRegbaseTiling::SetInputParams()
     OP_CHECK_IF(epsilon == nullptr,
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName.c_str(), "epsilon", "null", "attr must be set"),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF((*epsilon <= 0.0f),
+    // 用 !(eps > 0) 而非 eps <= 0: IEEE 下 NaN 与任何比较均为 false, <= 0 会漏放 NaN 进内核
+    // (rstd=1/sqrt(mean(x^2)+NaN)=NaN, 全输出静默污染)。
+    OP_CHECK_IF(!(*epsilon > 0.0f),
                 OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(nodeName.c_str(), "epsilon", std::to_string(*epsilon),
                                                       "must be greater than zero"),
                 return ge::GRAPH_FAILED);

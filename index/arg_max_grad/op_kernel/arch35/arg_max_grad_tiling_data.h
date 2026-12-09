@@ -34,7 +34,6 @@ struct ArgMaxGradArch35TilingData {
     int64_t idxBufBytes = 0;  // indices 缓冲字节数: 逐行直算只需一行, 铺 tile 档需整段
     int64_t updBufBytes = 0;  // updates 缓冲字节数, 口径同上
     int64_t maskBufBytes = 0; // 掩码缓冲字节数
-    int64_t selBufBytes = 0;  // int8 借道 half 的三块暂存合计字节数; 非 int8 为 0
     // 多行合并参数由 host 一次算准, 内核直接使用, 不自行推导(内核侧重算会与 host 的 UB 预算脱节)
     int64_t rowsPerChunk = 1; // 一次最多合并多少行; 1 表示不合并
     int64_t rowElems = 0; // MERGE_PAD 下一行在 UB 里的跨度(元素), 取 T 域与 int32 域的公共 32B 粒度

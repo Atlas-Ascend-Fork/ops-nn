@@ -40,6 +40,11 @@ constexpr uint32_t ATTR_DIMENSION_IDX = 0;
 
 constexpr int64_t DTYPE_LEN_INT32 = 4;
 constexpr int64_t DTYPE_LEN_HALF = 2;
+// FORMAT_ND 的公开 rank 上限为 8
+constexpr size_t MAX_ND_RANK = 8;
+
+// 维度乘积不得依赖有符号回绕: 极端 shape 的溢出必须在 tiling 显式拒绝
+inline bool CheckedMul(int64_t lhs, int64_t rhs, int64_t& out) { return !__builtin_mul_overflow(lhs, rhs, &out); }
 // 轴下标在内核按 int32 生成(GenAssist/Reg::Arange 同为 int32), 被选轴长度超过 INT32_MAX 时 k 会回绕
 constexpr int64_t MAX_DIM_SIZE = static_cast<int64_t>(std::numeric_limits<int32_t>::max());
 
@@ -47,8 +52,6 @@ constexpr int64_t MAX_DIM_SIZE = static_cast<int64_t>(std::numeric_limits<int32_
 constexpr uint64_t KEY_INNER_MULTI = 0;
 constexpr uint64_t KEY_INNER_ONE = 1;
 
-// int8 借道 half 时额外的三块暂存(var / updates / out)
-constexpr int64_t INT8_SEL_BUF_NUM = 3;
 // 掩码 1 bit/元素, 记账按 1 字节保守预留
 constexpr int64_t MASK_BYTES_PER_POINT = 1;
 // 与 op_kernel/arch35/arg_max_grad_nd.h 的 BUFFER_NUM 一致
@@ -84,11 +87,10 @@ struct UbLayout {
     int64_t idxBufBytes = 0;
     int64_t updBufBytes = 0;
     int64_t maskBufBytes = 0;
-    int64_t selBufBytes = 0;
 
     int64_t Total() const
     {
-        return BUFFER_NUM * VAR_AND_OUT_TQUE_NUM * tBufBytes + i32BufBytes + maskBufBytes + selBufBytes +
+        return BUFFER_NUM * VAR_AND_OUT_TQUE_NUM * tBufBytes + i32BufBytes + maskBufBytes +
                BUFFER_NUM * (idxBufBytes + updBufBytes);
     }
 };
@@ -122,7 +124,6 @@ private:
     int64_t vlInt32_ = 0;
     int64_t vlMax_ = 0; // max(VRegSize/sizeof(var dtype), VRegSize/4): 各域公共的整宽车道数
     int64_t varDtypeLen_ = DTYPE_LEN_INT32;
-    bool isInt8_ = false;
 };
 
 ge::graphStatus ArgMaxGradTiling::CheckDtype()
@@ -135,7 +136,6 @@ ge::graphStatus ArgMaxGradTiling::CheckDtype()
         OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "var", ToString(varDtype).c_str(),
                                   "FLOAT, FLOAT16, INT32 or INT8"),
         return ge::GRAPH_FAILED);
-    isInt8_ = (varDtype == ge::DT_INT8);
     varDtypeLen_ = ge::GetSizeByDataType(varDtype);
 
     auto updatesDesc = context_->GetInputDesc(INPUT_UPDATES_IDX);
@@ -182,6 +182,28 @@ ge::graphStatus ArgMaxGradTiling::CheckShape()
     size_t rank = varShape.GetDimNum();
     OP_CHECK_IF((rank == 0), OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "var", std::to_string(rank), ">= 1"),
                 return ge::GRAPH_FAILED);
+    OP_CHECK_IF((rank > MAX_ND_RANK),
+                OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeName(), "var", std::to_string(rank),
+                                             "<= " + std::to_string(MAX_ND_RANK) + " (FORMAT_ND rank limit)"),
+                return ge::GRAPH_FAILED);
+
+    // 逐维校验: 负维度与未解析的动态标记(-1/-2)不得进入乘积归一(否则被聚合回退静默当空张量);
+    // 0 维是合法空张量, 不在此拒绝。
+    for (size_t i = 0; i < varShape.GetDimNum(); ++i) {
+        OP_CHECK_IF(
+            (varShape.GetDim(i) < 0),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
+                                                  "every dimension must be non-negative"),
+            return ge::GRAPH_FAILED);
+    }
+    for (size_t i = 0; i < indicesShapePtr->GetStorageShape().GetDimNum(); ++i) {
+        OP_CHECK_IF(
+            (indicesShapePtr->GetStorageShape().GetDim(i) < 0),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "indices",
+                                                  Ops::Base::ToString(indicesShapePtr->GetStorageShape()).c_str(),
+                                                  "every dimension must be non-negative"),
+            return ge::GRAPH_FAILED);
+    }
 
     // 与 A2 IsArgMaxGradCheckPass 对齐: rank(var)>1 时 indices/updates 为 rank(var)-1; rank(var)==1 时为 1。
     // updates 与 indices 的形状相等已在上方校验, 这里只补 indices 与 var 的 rank 关系。
@@ -233,14 +255,22 @@ ge::graphStatus ArgMaxGradTiling::CheckAttrAndSplitLayout()
         }
     }
 
-    // 布局归一: (outer, D, inner)
+    // 布局归一: (outer, D, inner)。各维已校验非负, 乘法仍须防 int64 溢出回绕。
     int64_t outer = 1;
     for (int64_t i = 0; i < dimension; ++i) {
-        outer *= varShape.GetDim(i);
+        OP_CHECK_IF(!CheckedMul(outer, varShape.GetDim(i), outer),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
+                        context_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
+                        "the product of dimensions before the dimension axis overflows int64"),
+                    return ge::GRAPH_FAILED);
     }
     int64_t inner = 1;
     for (size_t i = static_cast<size_t>(dimension) + 1; i < rank; ++i) {
-        inner *= varShape.GetDim(i);
+        OP_CHECK_IF(
+            !CheckedMul(inner, varShape.GetDim(i), inner),
+            OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
+                                                  "the product of dimensions after the dimension axis overflows int64"),
+            return ge::GRAPH_FAILED);
     }
     const int64_t dimSize = varShape.GetDim(dimension);
     OP_CHECK_IF(
@@ -255,9 +285,19 @@ ge::graphStatus ArgMaxGradTiling::CheckAttrAndSplitLayout()
     // indices/updates 沿 dimension 轴长度为 1: 元素总数须等于 outer*inner
     int64_t indicesNum = 1;
     for (size_t i = 0; i < indicesShape.GetDimNum(); ++i) {
-        indicesNum *= indicesShape.GetDim(i);
+        OP_CHECK_IF(!CheckedMul(indicesNum, indicesShape.GetDim(i), indicesNum),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "indices",
+                                                          Ops::Base::ToString(indicesShape).c_str(),
+                                                          "the element count of indices overflows int64"),
+                    return ge::GRAPH_FAILED);
     }
-    OP_CHECK_IF((indicesNum != outer * inner),
+    int64_t expectNum = 0;
+    OP_CHECK_IF(
+        !CheckedMul(outer, inner, expectNum),
+        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "var", Ops::Base::ToString(varShape).c_str(),
+                                              "the element count of var divided by the dimension axis overflows int64"),
+        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((indicesNum != expectNum),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                     context_->GetNodeName(), "indices", Ops::Base::ToString(indicesShape).c_str(),
                     "element number must equal var element number divided by the dimension axis length"),
@@ -312,7 +352,6 @@ UbLayout ArgMaxGradTiling::MakeUbLayout(int64_t cols, bool rowDirect) const
         layout.updBufBytes = cols * varDtypeLen_;
     }
     layout.maskBufBytes = Ops::Base::CeilAlign(cols / BITS_PER_BYTE, UB_BLOCK_BYTES);
-    layout.selBufBytes = isInt8_ ? (INT8_SEL_BUF_NUM * cols * DTYPE_LEN_HALF) : 0;
     return layout;
 }
 
@@ -482,7 +521,6 @@ ge::graphStatus ArgMaxGradTiling::CalUbSplit()
     tilingData_->idxBufBytes = layout.idxBufBytes;
     tilingData_->updBufBytes = layout.updBufBytes;
     tilingData_->maskBufBytes = layout.maskBufBytes;
-    tilingData_->selBufBytes = layout.selBufBytes;
 
     CalMergeParams(colsPerChunk);
     return ge::GRAPH_SUCCESS;
@@ -540,9 +578,14 @@ ge::graphStatus ArgMaxGradTiling::DoTiling()
                 OP_LOGE(context_->GetNodeName(), "CheckAttrAndSplitLayout failed"), return ge::GRAPH_FAILED);
 
     bool innerIsOne = (tilingData_->inner == 1);
-    tilingData_->totalElems = tilingData_->outer * tilingData_->dimSize * tilingData_->inner;
     if (tilingData_->dimSize <= 0 || tilingData_->inner <= 0 || tilingData_->outer <= 0) {
         tilingData_->totalElems = 0; // 空 tensor: 空进空出
+    } else {
+        OP_CHECK_IF(!CheckedMul(tilingData_->outer, tilingData_->dimSize, tilingData_->totalElems) ||
+                        !CheckedMul(tilingData_->totalElems, tilingData_->inner, tilingData_->totalElems),
+                    OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "var", "outer*D*inner",
+                                                          "the total element count overflows int64"),
+                    return ge::GRAPH_FAILED);
     }
 
     CalCoreSplit();

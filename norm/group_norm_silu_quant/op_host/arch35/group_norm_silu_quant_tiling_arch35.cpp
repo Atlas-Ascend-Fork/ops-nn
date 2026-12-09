@@ -248,6 +248,12 @@ static ge::graphStatus CheckAttrParams(const gert::TilingContext* context)
                                                std::to_string(channel) + ", num_groups = " + std::to_string(*numGroups))
                                                   .c_str()),
         return ge::GRAPH_FAILED);
+    // proto 要求 eps > 0(aclnn 侧同样拒收 eps<=0); 属性缺省为 DEFAULT_EPS, 恒合法。
+    const float* epsilon = attrs->GetAttrPointer<float>(INDEX_EPSILON);
+    OP_CHECK_IF(
+        (epsilon != nullptr && *epsilon <= 0.0f),
+        OP_LOGE_FOR_INVALID_VALUE(context->GetNodeName(), "eps", std::to_string(*epsilon).c_str(), "greater than 0"),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -1021,7 +1027,9 @@ inline static ge::graphStatus GroupNormSiluQuantSetTilingData(gert::TilingContex
 
 static ge::graphStatus CheckEmptyTensorParams(const gert::TilingContext* context)
 {
-    auto yOutputShape = context->GetInputShape(OUTPUT_IDX_Y);
+    // 校验对象是输出 yOut: 输入/输出分开编号, GetInputShape(0) 读到的是 x(本函数只在 x 为空时调用,
+    // 那样校验恒被绕过)。
+    auto yOutputShape = context->GetOutputShape(OUTPUT_IDX_Y);
     OP_CHECK_NULL_WITH_CONTEXT(context, yOutputShape);
     auto yShapeSize = yOutputShape->GetStorageShape().GetShapeSize();
     OP_CHECK_IF(yShapeSize != 0,

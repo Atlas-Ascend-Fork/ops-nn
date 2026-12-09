@@ -15,6 +15,7 @@
 
 #include "log/log.h"
 #include "register/op_impl_registry.h"
+#include "util/shape_util.h"
 
 namespace ops {
 namespace {
@@ -35,6 +36,20 @@ ge::graphStatus InferShapeForINTrainingUpdateV2(gert::InferShapeContext* context
     const gert::Shape* sumShape = context->GetRequiredInputShape(INPUT_SUM);
     OP_CHECK_NULL_WITH_CONTEXT(context, xShape);
     OP_CHECK_NULL_WITH_CONTEXT(context, sumShape);
+    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y);
+    gert::Shape* batchMeanShape = context->GetOutputShape(OUTPUT_BATCH_MEAN);
+    gert::Shape* batchVarianceShape = context->GetOutputShape(OUTPUT_BATCH_VARIANCE);
+    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, batchMeanShape);
+    OP_CHECK_NULL_WITH_CONTEXT(context, batchVarianceShape);
+    // 动态秩([-2])放行: 对齐 910B 注册语义(dynamicRankSupport=true), 输出置未知秩,
+    // 具体维数(必须 4 维)由运行时 tiling 校验。
+    if (Ops::Base::IsUnknownRank(*xShape) || Ops::Base::IsUnknownRank(*sumShape)) {
+        Ops::Base::SetUnknownRank(*yShape);
+        Ops::Base::SetUnknownRank(*batchMeanShape);
+        Ops::Base::SetUnknownRank(*batchVarianceShape);
+        return ge::GRAPH_SUCCESS;
+    }
     OP_CHECK_IF(
         xShape->GetDimNum() != PUBLIC_RANK,
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "x", std::to_string(xShape->GetDimNum()).c_str(), "4"),
@@ -44,12 +59,6 @@ ge::graphStatus InferShapeForINTrainingUpdateV2(gert::InferShapeContext* context
         OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "sum", std::to_string(sumShape->GetDimNum()).c_str(), "4"),
         return ge::GRAPH_FAILED);
 
-    gert::Shape* yShape = context->GetOutputShape(OUTPUT_Y);
-    gert::Shape* batchMeanShape = context->GetOutputShape(OUTPUT_BATCH_MEAN);
-    gert::Shape* batchVarianceShape = context->GetOutputShape(OUTPUT_BATCH_VARIANCE);
-    OP_CHECK_NULL_WITH_CONTEXT(context, yShape);
-    OP_CHECK_NULL_WITH_CONTEXT(context, batchMeanShape);
-    OP_CHECK_NULL_WITH_CONTEXT(context, batchVarianceShape);
     *yShape = *xShape;
     *batchMeanShape = *sumShape;
     *batchVarianceShape = *sumShape;

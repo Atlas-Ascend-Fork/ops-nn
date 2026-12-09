@@ -11,6 +11,8 @@
  * \file arg_max_grad_infershape.cpp
  * \brief
  */
+#include <string>
+#include "error_util.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 #include "util/shape_util.h"
@@ -20,6 +22,8 @@ using namespace ge;
 namespace {
 constexpr uint64_t INPUT_VAR_IDX = 0;
 constexpr uint64_t OUTPUT_Y_IDX = 0;
+// FORMAT_ND 的公开 rank 上限为 8
+constexpr size_t MAX_ND_RANK = 8;
 } // namespace
 
 namespace ops {
@@ -36,6 +40,11 @@ static graphStatus InferShape4ArgMaxGrad(gert::InferShapeContext* context)
         Ops::Base::SetUnknownRank(*yShape);
         return ge::GRAPH_SUCCESS;
     }
+    OP_CHECK_IF(
+        varShape->GetDimNum() > MAX_ND_RANK,
+        OP_LOGE_FOR_INVALID_SHAPEDIM(context->GetNodeName(), "var", std::to_string(varShape->GetDimNum()).c_str(),
+                                     "<= " + std::to_string(MAX_ND_RANK) + " (FORMAT_ND rank limit)"),
+        return ge::GRAPH_FAILED);
     *yShape = *varShape;
 
     OP_LOGD(context, "InferShape4ArgMaxGrad End.");

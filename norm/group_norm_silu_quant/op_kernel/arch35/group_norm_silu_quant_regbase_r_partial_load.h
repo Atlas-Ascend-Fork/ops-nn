@@ -184,7 +184,8 @@ private:
             GetTPipePtr()->ReleaseEventID<HardEvent::MTE2_V>(eventIDMte2ToVPong);
             GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE3>(eventIDVToMte3Ping);
             GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE3>(eventIDVToMte3Pong);
-            GetTPipePtr()->ReleaseEventID<HardEvent::MTE2_V>(eventIDVToMte2);
+            // eventIDVToMte2 按 V_MTE2 申请, 必须按同一 HardEvent 归还, 否则泄漏 V_MTE2 池并污染 MTE2_V 池。
+            GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(eventIDVToMte2);
             GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(eventIDVToMte2Ping);
             GetTPipePtr()->ReleaseEventID<HardEvent::V_MTE2>(eventIDVToMte2Pong);
             GetTPipePtr()->ReleaseEventID<HardEvent::MTE3_V>(eventIDMte3ToVPing);
@@ -256,7 +257,8 @@ private:
         if (i < loopNum - BUFFER_NUM) {
             SetFlag<HardEvent::V_MTE2>(isPing ? eventIDVToMte2Ping : eventIDVToMte2Pong);
         }
-        int32_t outputGmOffset = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i + elemNum * curNumPerCore;
+        // GM 元素偏移必须保持 64 位: 总量超 2^31 时 32 位截断会把 siluGm 写到错误地址。
+        int64_t outputGmOffset = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i + elemNum * curNumPerCore;
         CopySilu2Gm<int8_t>(siluGm[outputGmOffset], yTensor[inputUbOffset], rowsCount, hwNum, hwNumAlign);
         if (i < loopNum - BUFFER_NUM) {
             SetFlag<HardEvent::MTE3_V>(isPing ? eventIDMte3ToVPing : eventIDMte3ToVPong);
@@ -374,7 +376,7 @@ private:
         if (i < loopNum - BUFFER_NUM) {
             SetFlag<HardEvent::V_MTE2>(isPingCg ? eventIDVToMte2Ping : eventIDVToMte2Pong);
         }
-        int32_t outputGmOffsetCg = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i + elemNum * curNumPerCore;
+        int64_t outputGmOffsetCg = outputBaseOffset + hwNum * (processSize / hwNumAlign) * i + elemNum * curNumPerCore;
         CopySilu2Gm<int8_t>(siluGm[outputGmOffsetCg], yTensor[inputUbOffsetCg], rowsCount, hwNum, hwNumAlign);
         if (i < loopNum - BUFFER_NUM) {
             SetFlag<HardEvent::MTE3_V>(isPingCg ? eventIDMte3ToVPing : eventIDMte3ToVPong);
@@ -421,7 +423,7 @@ private:
         if (extentHg < loopNum * innerLoopNum - BUFFER_NUM) {
             SetFlag<HardEvent::V_MTE2>(isPingHg ? eventIDVToMte2Ping : eventIDVToMte2Pong);
         }
-        int32_t outputGmOffsetHg = outputBaseOffset + totalSize * j + hwNum * i + elemNum * curNumPerCore;
+        int64_t outputGmOffsetHg = outputBaseOffset + totalSize * j + hwNum * i + elemNum * curNumPerCore;
         CopySilu2Gm<int8_t>(siluGm[outputGmOffsetHg], yTensor[inputUbOffsetHg], 1, copyLen);
         if (extentHg < loopNum * innerLoopNum - BUFFER_NUM) {
             SetFlag<HardEvent::MTE3_V>(isPingHg ? eventIDMte3ToVPing : eventIDMte3ToVPong);

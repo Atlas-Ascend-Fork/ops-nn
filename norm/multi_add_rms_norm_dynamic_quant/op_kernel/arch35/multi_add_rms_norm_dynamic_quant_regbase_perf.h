@@ -167,10 +167,12 @@ public:
             CopyOutX(gmOffset, realM);
 
             // 2.二分累加计算SquareReduceSum、Rstd
+            // tmp 必须用 xTmpBuf_: 规约中间量每行占 tmpStride 个 float, xReduceTmpBuf_ 只有
+            // ubFactorRstd 个, 误用会越界写且与 dst 别名(host CalUsedSize 的 xTmp 账即此块)。
             LocalTensor<float> rstdLocal = rstdBuf_.Get<float>();
             LocalTensor<float> xReduceLocal = xReduceTmpBuf_.Get<float>();
             NormCommon::NormCommonRegbase::CalculateSquareReduceSum<float>(
-                xOutTmpLocal, xReduceLocal, xReduceTmpBuf_, static_cast<uint16_t>(realM),
+                xOutTmpLocal, xReduceLocal, xTmpBuf_, static_cast<uint16_t>(realM),
                 static_cast<uint32_t>(baseNDtypeAlign_), static_cast<uint32_t>(baseN_),
                 static_cast<uint32_t>(powerSplit_), static_cast<uint32_t>(B32_BLOCK_NUM));
             ComputeRstdPerf(xReduceLocal, rstdLocal, static_cast<uint32_t>(realM));

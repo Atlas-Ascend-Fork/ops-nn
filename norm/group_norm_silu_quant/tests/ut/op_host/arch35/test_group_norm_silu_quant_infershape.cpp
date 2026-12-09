@@ -145,9 +145,11 @@ TEST_F(GroupNormSiluQuantInferShapeTest, infershape_empty_tensor_each_axis)
         for (auto d : dims) {
             x_shape.AppendDim(d);
         }
-        gert::Shape gamma_shape = {320};
-        gert::Shape beta_shape = {320};
-        gert::Shape quant_scale_shape = {320};
+        // gamma/beta 元素数须等于 C(proto/aclnn/tiling 同一契约): C=0 时它们同样为空。
+        const int64_t cDim = dims[1];
+        gert::Shape gamma_shape = {cDim};
+        gert::Shape beta_shape = {cDim};
+        gert::Shape quant_scale_shape = {cDim == 0 ? 1 : cDim};
         gert::Shape y_shape = {};
         gert::Shape mean_shape = {};
         gert::Shape rstd_shape = {};

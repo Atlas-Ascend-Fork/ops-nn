@@ -51,7 +51,7 @@
       ],
       "outputs": [
         {
-          "name": "y",
+          "name": "yOut",
           "index": 0,
           "dtype": "int8",
           "format": "ND",
@@ -62,7 +62,7 @@
           "format_match_mode": "FormatAgnostic"
         },
         {
-          "name": "mean",
+          "name": "meanOut",
           "index": 1,
           "dtype": "float16",
           "format": "ND",
@@ -73,7 +73,7 @@
           "format_match_mode": "FormatAgnostic"
         },
         {
-          "name": "rstd",
+          "name": "rstdOut",
           "index": 2,
           "dtype": "float16",
           "format": "ND",
@@ -152,7 +152,7 @@
       ],
       "outputs": [
         {
-          "name": "y",
+          "name": "yOut",
           "index": 0,
           "dtype": "int8",
           "format": "ND",
@@ -163,7 +163,7 @@
           "format_match_mode": "FormatAgnostic"
         },
         {
-          "name": "mean",
+          "name": "meanOut",
           "index": 1,
           "dtype": "bfloat16",
           "format": "ND",
@@ -174,7 +174,7 @@
           "format_match_mode": "FormatAgnostic"
         },
         {
-          "name": "rstd",
+          "name": "rstdOut",
           "index": 2,
           "dtype": "bfloat16",
           "format": "ND",

@@ -216,8 +216,9 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::GetBaseInfo()
     OP_CHECK_IF(epsPtr == nullptr, OP_LOGE(context_->GetNodeName(), "Epsilon is null, please check."), return false);
     this->eps_ = *epsPtr;
 
+    // 用 !(eps > 0) 而非 eps <= 0: IEEE 下 NaN 与任何比较均为 false, <= 0 会漏放 NaN。
     OP_CHECK_IF(
-        this->eps_ <= 0,
+        !(this->eps_ > 0),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "epsilon", std::to_string(this->eps_).c_str(),
                                               "The value of epsilon must be greater than zero"),
         return false);

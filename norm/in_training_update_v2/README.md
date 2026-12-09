@@ -86,7 +86,7 @@
 
 ### 产品差异说明
 
-- <term>Ascend 950PR&950DT系列产品</term>：支持4维NCHW、NHWC；支持固定4维下的动态维度，不支持动态秩。
+- <term>Ascend 950PR&950DT系列产品</term>：支持4维NCHW、NHWC；支持固定4维下的动态维度。
 - <term>Atlas A3系列产品</term>、<term>Atlas A2系列产品</term>、<term>Atlas 200I/500 A2推理产品</term>、<term>Atlas推理系列产品</term>和<term>Atlas训练系列产品</term>：支持4维NCHW、NHWC。
 
 ## 约束说明
@@ -98,11 +98,11 @@
 
 ### 仅<term>Ascend 950PR&950DT系列产品</term>的补充约束
 
-- 固定4维下支持动态维度，不支持动态秩。
+- 固定4维下支持动态维度。
 - NCHW下空间维为`x`的H、W轴；NHWC下规则等价。
-- `sum`和`square_sum`始终必须与`x`使用相同逻辑格式，且shape精确为[N,C,1,1]或[N,1,1,C]。
+- `sum`和`square_sum`的shape为[N,C,1,1]或[N,1,1,C]，N、C与`x`一致。
 - `gamma`和`beta`均提供时，两者必须与`x`使用相同逻辑格式，各自支持G=1或G=N，G可不同，C必须与`x`一致。
-- `mean`和`variance`均提供时，两者必须与`x`使用相同逻辑格式，且shape与`sum`一致。
+- `mean`和`variance`均提供时，两者shape与`sum`一致。
 - 四个可选输入可独立缺席。仅当`gamma`和`beta`均提供时启用仿射分支；仅当`mean`和`variance`均提供时启用滑动更新分支。半对输入可传入，但孤立输入不被读取；孤立输入仍校验FP32、4D、NCHW/NHWC和空间维为1，不校验其G/N/C与`x`的耦合关系。
 - N=0或C=0时按空Tensor处理；N和C均大于0时，H和W必须大于0。
 - R=1时无偏方差定义为0。

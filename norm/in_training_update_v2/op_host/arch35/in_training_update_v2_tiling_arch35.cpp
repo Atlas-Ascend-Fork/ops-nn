@@ -23,6 +23,7 @@
 #include <string>
 
 #include "log/log.h"
+#include "graph/utils/type_utils.h"
 #include "register/op_impl_registry.h"
 #include "register/tilingdata_base.h"
 #include "tiling/platform/platform_ascendc.h"
@@ -224,6 +225,13 @@ bool INTrainingUpdateV2Tiling::ValidatePublicStatSelf(size_t index, const char* 
     return true;
 }
 
+// 按维值模式而非 format 标签判朝向(评审 yolic): [N,C,1,1] 与 [N,1,1,C] 在 C==1 时退化同形,
+// 两者内存同为 N*C 连续布局, kernel 扁平读取不受影响。
+static inline int64_t StatChannelOf(const std::array<int64_t, 4>& dims)
+{
+    return (dims[1] == 1 && dims[2] == 1) ? dims[3] : dims[1];
+}
+
 bool INTrainingUpdateV2Tiling::ValidateExactStat(size_t index, const char* name, bool optional)
 {
     ge::Format format = ge::FORMAT_RESERVED;
@@ -231,12 +239,13 @@ bool INTrainingUpdateV2Tiling::ValidateExactStat(size_t index, const char* name,
     if (!ValidatePublicStatSelf(index, name, optional, format, dims)) {
         return false;
     }
-    if (format != xFormat_ || !SameDims(dims, statDims_)) {
-        OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            context_->GetNodeName(), name, DimsToString(dims).c_str(),
-            "the tensor must use x's logical format and exact [N,C,1,1]/[N,1,1,C] shape");
-        return false;
-    }
+    // [N,C,1,1] 与 [N,1,1,C] 两种朝向在内存中同为 N*C 连续布局, kernel 按扁平数组读取,
+    // 与 x 的逻辑格式解耦(issue 1805)。
+    const int64_t statC = StatChannelOf(dims);
+    OP_CHECK_IF(dims[0] != data_.n || statC != data_.c,
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), name, DimsToString(dims).c_str(),
+                                                      "the tensor must be [N,C,1,1] or [N,1,1,C] with x's N and C"),
+                return false);
     return true;
 }
 
@@ -329,12 +338,15 @@ ge::graphStatus INTrainingUpdateV2Tiling::ValidateOptionalInputs()
         }
     }
     if (data_.hasRunning != 0) {
-        if (optionalFormats_[OPTIONAL_MEAN_SLOT] != xFormat_ || optionalFormats_[OPTIONAL_VARIANCE_SLOT] != xFormat_ ||
-            !SameDims(optionalDims_[OPTIONAL_MEAN_SLOT], statDims_) ||
-            !SameDims(optionalDims_[OPTIONAL_VARIANCE_SLOT], statDims_)) {
+        // mean/variance 与 sum 同规则: 两种朝向(N*C 连续布局)均可, 与 x 格式解耦。
+        const auto& meanDims = optionalDims_[OPTIONAL_MEAN_SLOT];
+        const auto& varDims = optionalDims_[OPTIONAL_VARIANCE_SLOT];
+        const int64_t meanC = StatChannelOf(meanDims);
+        const int64_t varC = StatChannelOf(varDims);
+        if (meanDims[0] != data_.n || meanC != data_.c || varDims[0] != data_.n || varC != data_.c) {
             OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                context_->GetNodeName(), "mean and variance", "format/shape mismatch",
-                "both tensors must use x's logical format and exact statistics shape when active");
+                context_->GetNodeName(), "mean and variance", "shape mismatch",
+                "both tensors must be [N,C,1,1] or [N,1,1,C] with x's N and C when active");
             return ge::GRAPH_FAILED;
         }
     }
@@ -363,11 +375,44 @@ bool INTrainingUpdateV2Tiling::CheckOutput(size_t index, const char* name, ge::D
     return true;
 }
 
+bool INTrainingUpdateV2Tiling::CheckStatOutput(size_t index, const char* name) const
+{
+    const auto* desc = context_->GetOutputDesc(index);
+    const auto* shape = context_->GetOutputShape(index);
+    if (desc == nullptr || shape == nullptr) {
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), name, "missing descriptor or shape",
+                                              "output descriptor and shape must both be present");
+        return false;
+    }
+    if (desc->GetDataType() != ge::DT_FLOAT) {
+        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context_->GetNodeName(), name,
+                                              ge::TypeUtils::DataTypeToSerialString(desc->GetDataType()).c_str(),
+                                              "the statistics output requires float32");
+        return false;
+    }
+    // batch 统计输出的 shape 跟 sum 走(infershape: batchMeanShape = sumShape), 与其朝向无关:
+    // [N,C,1,1] 与 [N,1,1,C] 同为 N*C 连续布局(issue 1805)。
+    const auto* sumShape = context_->GetRequiredInputShape(INPUT_SUM);
+    OP_CHECK_NULL_WITH_CONTEXT(context_, sumShape);
+    std::array<int64_t, 4> dims{};
+    if (!ReadShape(shape, name, dims)) {
+        return false;
+    }
+    std::array<int64_t, 4> sumDims{};
+    if (!ReadShape(sumShape, "sum", sumDims)) {
+        return false;
+    }
+    OP_CHECK_IF(!SameDims(dims, sumDims),
+                OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context_->GetNodeName(), name, DimsToString(dims).c_str(),
+                                                       "statistics output shape must equal sum input shape"),
+                return false);
+    return true;
+}
+
 ge::graphStatus INTrainingUpdateV2Tiling::ValidateOutputs()
 {
-    if (!CheckOutput(OUTPUT_Y, "y", xDtype_, xFormat_, xDims_) ||
-        !CheckOutput(OUTPUT_BATCH_MEAN, "batch_mean", ge::DT_FLOAT, xFormat_, statDims_) ||
-        !CheckOutput(OUTPUT_BATCH_VARIANCE, "batch_variance", ge::DT_FLOAT, xFormat_, statDims_)) {
+    if (!CheckOutput(OUTPUT_Y, "y", xDtype_, xFormat_, xDims_) || !CheckStatOutput(OUTPUT_BATCH_MEAN, "batch_mean") ||
+        !CheckStatOutput(OUTPUT_BATCH_VARIANCE, "batch_variance")) {
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
