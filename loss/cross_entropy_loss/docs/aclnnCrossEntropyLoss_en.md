@@ -211,7 +211,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>Same as input</td>
     <td>ND</td>
     <td>-</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>logProbOut (aclTensor*)</td>
@@ -221,7 +221,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>Same as input</td>
     <td>ND</td>
     <td>(N,C)</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>zlossOut (aclTensor*)</td>
@@ -231,7 +231,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>Same as input</td>
     <td>ND</td>
     <td>Same as lossOut</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>lseForZlossOut (aclTensor*)</td>
@@ -241,7 +241,7 @@ aclnnStatus aclnnCrossEntropyLoss(
     <td>Same as input</td>
     <td>ND</td>
     <td>(N)</td>
-    <td>-</td>
+    <td>×</td>
     </tr>
     <tr>
     <td>workspaceSize (uint64_t*)</td>
