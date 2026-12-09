@@ -552,7 +552,6 @@ TEST(GemmV3TilingRuntimeExtra, NoPlatformInfo)
     gert::StorageShape x3_shape = {{128}, {128}};
     std::vector<gert::StorageShape> output_shapes = {{{32, 128}, {32, 128}}};
     std::vector<void*> output_shapes_ref = {static_cast<void*>(&output_shapes[0])};
-    optiling::MatmulV3CompileInfo compileInfo;
     gert::KernelRunContextHolder holder;
     // 不设置 PlatformInfo: GetShapeAttrsInfo 正常通过后, GetPlatformInfo 检测到空指针
     holder = gert::TilingContextFaker()
@@ -573,7 +572,6 @@ TEST(GemmV3TilingRuntimeExtra, NoPlatformInfo)
                  .NodeInputTd(1, DT_FLOAT16, FORMAT_ND, FORMAT_ND)
                  .NodeInputTd(2, DT_FLOAT, FORMAT_ND, FORMAT_ND)
                  .NodeOutputTd(0, DT_FLOAT, FORMAT_ND, FORMAT_ND)
-                 .CompileInfo(&compileInfo)
                  .Build();
     auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("GemmV3")->tiling;
     ASSERT_NE(tiling_func, nullptr);

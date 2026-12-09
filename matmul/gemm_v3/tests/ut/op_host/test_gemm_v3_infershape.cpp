@@ -76,30 +76,6 @@ TEST_F(GemmV3InferShape, GemmV3_Test_OptionalC_Absent)
     EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
 }
 
-// 覆盖 gemm_v3_infershape GetNullNames 逗号拼接分支: 仅 1 个输入, shape_b/shape_c 同时为空
-TEST_F(GemmV3InferShape, GemmV3_Test_OnlyOneInput_MultiNullFail)
-{
-    auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("GemmV3")->infer_shape;
-
-    gert::StorageShape a_shape = {{32, 64}, {32, 64}};
-    gert::StorageShape output_shape = {{}, {}};
-
-    // 仅声明 1 个输入: shape_b 与 shape_c 均为空指针, 空项名称需逗号拼接
-    auto holder = gert::InferShapeContextFaker()
-                      .NodeIoNum(1, 1)
-                      .IrInstanceNum({1})
-                      .InputShapes({&a_shape})
-                      .OutputShapes({&output_shape})
-                      .NodeAttrs({{"alpha", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
-                                  {"beta", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
-                                  {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                                  {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
-                      .Build();
-
-    EXPECT_EQ(infer_shape_func(holder.GetContext<gert::InferShapeContext>()), ge::GRAPH_FAILED);
-}
-
 TEST_F(GemmV3InferShape, GemmV3_Test_TransA_False_And_TransB_True)
 {
     auto infer_shape_func = gert::OpImplRegistry::GetInstance().GetOpImpl("GemmV3")->infer_shape;

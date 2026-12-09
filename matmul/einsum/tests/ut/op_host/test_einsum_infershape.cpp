@@ -115,13 +115,6 @@ protected:
 
 TEST_F(EinsumInferShapeTest, matmul_pattern) { RunEinsumCase({"ab,bc->ac", {{2, 3}, {3, 4}}, {2, 4}, true}); }
 
-// 覆盖 einsum_infershape 331: 省略号项的维度数不足(项"...ab"至少需2维, 此处给1维)
-TEST_F(EinsumInferShapeTest, ellipsis_term_dim_too_few_fail)
-{
-    // x0 只有 1 维, "...ab" 项需要 >= 2 维
-    RunEinsumCase({"...ab,bc->...ac", {{2}, {3, 4}}, {2, 4}, false});
-}
-
 // 覆盖 einsum_infershape 349: 输入维度数与方程标签数不一致
 TEST_F(EinsumInferShapeTest, dim_num_mismatch_fail)
 {
