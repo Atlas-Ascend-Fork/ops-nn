@@ -149,7 +149,7 @@ bool GemmV3BaseTiling::IsCapable()
 ge::graphStatus GemmV3BaseTiling::GetPlatformInfo()
 {
     if (!context_->GetPlatformInfo()) {
-        OP_LOGE(context_->GetNodeName(), "platformInfo is null");
+        OP_LOGW(context_->GetNodeName(), "platformInfo is null");
         return ge::GRAPH_FAILED;
     }
     if (tiling_.GetHardwareInfo() != ge::GRAPH_SUCCESS) {
