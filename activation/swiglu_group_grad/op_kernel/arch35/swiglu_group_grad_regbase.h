@@ -9,7 +9,6 @@
  */
 #ifndef OPP_SWIGLU_GROUP_GRAD_REGBASE_H
 #define OPP_SWIGLU_GROUP_GRAD_REGBASE_H
-#include <cfloat>
 
 #include "kernel_operator.h"
 #include "kernel_tiling/kernel_tiling.h"
@@ -22,12 +21,6 @@ using namespace AscendC::Reg;
 constexpr int64_t FP32_BLOCK_ELEMENTS = 8;
 constexpr int64_t FP32_ELEMENT_BYTES = sizeof(float);
 constexpr uint32_t FP32_VECTOR_LENGTH = Ops::Base::GetVRegSize() / sizeof(float);
-constexpr int64_t VECTOR_ALIGNMENT = static_cast<int64_t>(FP32_VECTOR_LENGTH);
-constexpr int64_t SIMD_REDUCTION_FAST_PATH_H = 2048;
-constexpr int64_t SIMD_REDUCTION_FAST_PATH_INPUT_WIDTH = SIMD_REDUCTION_FAST_PATH_H * 2;
-constexpr int64_t BF16_FAST_PATH_TILE_ROWS = 5;
-constexpr uint32_t GRAD_X_QUEUE_DEPTH_DEFAULT = 1;
-constexpr uint32_t GRAD_X_QUEUE_DEPTH_DIRECT_PACK = 2;
 constexpr uint32_t RECIPROCAL_SHIFT_BITS = 32;
 constexpr uint64_t RECIPROCAL_MAX_NUMERATOR = 0xffffffffULL;
 constexpr int64_t SIMD_ULTRAWIDE_SPLIT_MODE = 2;
@@ -45,15 +38,10 @@ constexpr CastTrait CAST_TRAIT_B32_TO_B16 = {
     MaskMergeMode::ZEROING,
     RoundMode::CAST_RINT,
 };
+
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 class SwigluGroupGradBase {
 public:
-    // Packed 16-bit (bf16/fp16) row-tile path that reads/writes packed data
-    // directly (UNPACK on load, PACK on store) with no fp32 UB staging. Only the
-    // full-row-tile schedule without clamp / weight / group_index uses it, which
-    // is the exact input domain of ProcessFullRowTilesDirect.
-    static constexpr bool DIRECT_PACK = !IsSameType<DataType, float>::value && !HAS_CLAMP && !HAS_WEIGHT &&
-                                        !HAS_GROUP_INDEX;
     __aicore__ inline SwigluGroupGradBase() {}
 
     __aicore__ inline void Init(GM_ADDR gradY, GM_ADDR input, GM_ADDR weight, GM_ADDR yOrigin, GM_ADDR groupIndex,
@@ -69,8 +57,9 @@ private:
 
     __aicore__ inline int64_t ComputeValidRowCount();
     __aicore__ inline float GetRowMaskValue(int64_t rowIndex, int64_t validRowCount);
-    __aicore__ inline void ProcessFullRowTiles(int64_t rowCount, int64_t validRowCount);
-    __aicore__ inline void ProcessHiddenChunks(int64_t rowCount, int64_t validRowCount);
+    __aicore__ inline void ProcessRowTiles(int64_t rowCount, int64_t validRowCount);
+    __aicore__ inline void ComputeQueuedChunk(int64_t rowIndex, int64_t chunkElementCount, int64_t validRowCount);
+    __aicore__ inline void ProcessCrossCoreTiles(int64_t rowCount, int64_t validRowCount);
     __aicore__ inline void ProcessUltraWideFixedTree(int64_t validRowCount);
     __aicore__ inline void ProcessUltraWideTask(int64_t rowIndex, int64_t taskIndex, int64_t taskOffset,
                                                 int64_t taskElementCount, int64_t reservedHidden,
@@ -78,30 +67,28 @@ private:
     __aicore__ inline void ProcessUltraWidePrefix(int64_t validRowCount);
     __aicore__ inline void LocateUltraWideTask(int64_t taskIndex, int64_t& taskOffset, int64_t& taskElementCount) const;
     __aicore__ inline int64_t GetUltraWideReservedHidden() const;
-    __aicore__ inline void ProcessBf16FastPath(int64_t rowCount);
-    __aicore__ inline void CopyBf16FastPathInput(int64_t globalRowOffset, int64_t rowCount);
-    __aicore__ inline void ProcessFullRowTilesDirect(int64_t rowCount);
-    __aicore__ inline void RunPackedVf(__ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase,
-                                       __ubuf__ DataType* gradXBase, uint32_t rowCount);
-    __aicore__ inline void CopyTileIn(int64_t rowCount, int64_t globalRowOffset);
-    __aicore__ inline void CopyTileCoreIn(int64_t rowCount, int64_t globalRowOffset);
-    __aicore__ inline void CopyTileOptionalIn(int64_t rowCount, int64_t globalRowOffset);
-    __aicore__ inline void CastTileToFloat(int64_t rowCount);
-    __aicore__ inline void CopyTileOut(LocalTensor<DataType>& gradXLocal, int64_t rowCount, int64_t globalRowOffset);
-    __aicore__ inline void CopyChunkIn(int64_t rowIndex, int64_t chunkOffset, int64_t chunkElementCount);
+    __aicore__ inline void CopyTileIn(int64_t rowCount, int64_t globalRowOffset, int64_t chunkOffset, int64_t count);
+
+    __aicore__ inline void CopyTileOut(int64_t rowCount, int64_t globalRowOffset, int64_t chunkOffset, int64_t count);
     __aicore__ inline void CopyGradWeightChunkIn(int64_t rowIndex, int64_t chunkOffset, int64_t chunkElementCount);
-    __aicore__ inline void CopyChunkOut(int64_t rowIndex, int64_t chunkOffset, int64_t chunkElementCount);
     __aicore__ inline void CopyUltraWideChunkOut(int64_t rowIndex, int64_t chunkOffset, int64_t chunkElementCount,
                                                  int64_t reservedHidden);
-    // FP32 vector reduction; input and in-place output start at an aligned UB address.
-    // The final input block must have the same 32-byte padding as the original DMA buffers.
+    // Reduction input and output are 32-byte aligned, with padded tail storage.
     template <bool VALID, bool HAS_TAIL>
     static __simd_vf__ inline void ReduceWeightVfImpl(__ubuf__ float* dataAddr, uint32_t count);
     static __aicore__ inline void ReduceWeightVf(__ubuf__ float* dataAddr, uint32_t count, bool valid);
-    static __simd_vf__ inline void PackWeightRowsVf(__ubuf__ float* inputBase, __ubuf__ float* output, uint32_t rows,
-                                                    uint32_t rowStride);
-    static __simd_vf__ inline void StoreWeightPartialVf(__ubuf__ float* source, __ubuf__ float* partials,
-                                                        uint32_t index);
+    static __simd_callee__ inline void PackWeightBlock(__ubuf__ float* input, __ubuf__ float* output, uint32_t count,
+                                                       uint32_t rowStride, MaskReg& fullMask);
+    template <bool HAS_TAIL>
+    static __simd_vf__ inline void PackWeightRowsVfImpl(__ubuf__ float* inputBase, __ubuf__ float* output,
+                                                        uint32_t rows, uint32_t rowStride);
+    static __aicore__ inline void PackWeightRowsVf(__ubuf__ float* inputBase, __ubuf__ float* output, uint32_t rows,
+                                                   uint32_t rowStride);
+    template <bool FIRST_SLOT>
+    static __simd_vf__ inline void StoreWeightPartialVfImpl(__ubuf__ float* source, __ubuf__ float* block,
+                                                            uint32_t slot);
+    static __aicore__ inline void StoreWeightPartialVf(__ubuf__ float* source, __ubuf__ float* partials,
+                                                       uint32_t index);
     template <bool FIRST_SEGMENT>
     static __simd_vf__ inline void StoreWeightSegmentVf(__ubuf__ float* segmentSum, __ubuf__ float* partials);
     static __simd_vf__ inline void FoldWeightAccumulatorVf(__ubuf__ float* partials);
@@ -115,101 +102,78 @@ private:
         WaitFlag<EVENT>(eventId);
         GetTPipePtr()->ReleaseEventID<EVENT>(eventId);
     }
-    static __aicore__ inline void SynchronizeScalarToVector() { Synchronize<HardEvent::S_V>(); }
-    static __aicore__ inline void SynchronizeMte3ToScalar() { Synchronize<HardEvent::MTE3_S>(); }
-    static __aicore__ inline void SynchronizeMte2ToScalar() { Synchronize<HardEvent::MTE2_S>(); }
-    static __aicore__ inline void SynchronizeMte3ToMte2() { Synchronize<HardEvent::MTE3_MTE2>(); }
-    // Legacy ISASI SetFlag/WaitFlag; retained under TPipe/TQue, revisit for Mutex.
-    static __aicore__ inline void SynchronizeVectorToMte3() { Synchronize<HardEvent::V_MTE3>(); }
     static __aicore__ inline uint32_t MakeTaskReciprocal(int64_t divisor);
     static __aicore__ inline int64_t ExactTaskDivide(int64_t numerator, int64_t divisor, uint32_t reciprocal);
-    __aicore__ inline void ProcessGradWeightRows(__ubuf__ float* gradYAddress, __ubuf__ float* inputAddress,
-                                                 __ubuf__ DataType* gradXAddress, __ubuf__ float* weightAddress,
-                                                 __ubuf__ float* yOriginAddress, __ubuf__ float* gradWeightAddress,
-                                                 int64_t currentTileRows, int64_t globalRowOffset,
-                                                 int64_t validRowCount, uint32_t hiddenSizeU32);
+    __aicore__ inline void ProcessOptionalRows(__ubuf__ DataType* gradYAddress, __ubuf__ DataType* inputAddress,
+                                               __ubuf__ DataType* gradXAddress, __ubuf__ float* weightAddress,
+                                               __ubuf__ DataType* yOriginAddress, __ubuf__ float* gradWeightAddress,
+                                               int64_t currentTileRows, int64_t globalRowOffset, int64_t validRowCount,
+                                               uint32_t hiddenSizeU32);
     __aicore__ inline int64_t ComputeChunkElementCount(int64_t chunkOffset) const;
     __aicore__ inline int64_t GetScratchFloatOffset(int64_t rowIndex) const;
-    __aicore__ inline void CopyWeightScalarIn(LocalTensor<float>& weightLocal, int64_t rowIndex);
-    __aicore__ inline void CastChunkToFloat(LocalTensor<float>& gradYFloatLocal, LocalTensor<DataType>& gradYLocal,
-                                            LocalTensor<float>& inputFloatLocal, LocalTensor<DataType>& inputLocal,
-                                            int64_t chunkElementCount);
-    static __simd_callee__ inline void ClampMask(MaskReg& gateInRangeMask, RegTensor<float>& gate, float clampLimit,
-                                                 MaskReg& activeMask);
-    static __simd_callee__ inline void SelectMask(RegTensor<float>& floatMask, MaskReg& conditionMask,
-                                                  RegTensor<float>& ones, RegTensor<float>& zeros);
-    static __simd_callee__ inline void ClipMask(MaskReg& upBelowUpperMask, MaskReg& upAboveLowerMask,
-                                                RegTensor<float>& negativeUp, RegTensor<float>& up, float clampLimit,
-                                                MaskReg& activeMask);
     static __simd_callee__ inline void ClampClip(RegTensor<float>& gate, RegTensor<float>& up, float clampLimit,
                                                  MaskReg& activeMask);
     static __simd_callee__ inline void Sigmoid(RegTensor<float>& sigmoid, RegTensor<float>& gate,
                                                RegTensor<float>& ones, RegTensor<float>& zeros, MaskReg& activeMask);
     static __simd_callee__ inline void Silu(RegTensor<float>& gate, RegTensor<float>& sigmoid, RegTensor<float>& zeros,
                                             MaskReg& activeMask);
-    static __simd_callee__ inline void SiluPrime(RegTensor<float>& siluPrime, RegTensor<float>& siluTimesSigmoid,
-                                                 RegTensor<float>& sigmoid, RegTensor<float>& silu,
-                                                 RegTensor<float>& ones, MaskReg& activeMask);
-    static __simd_callee__ inline void ComputeGradGate(RegTensor<float>& gradGate, RegTensor<float>& gradY,
-                                                       RegTensor<float>& siluPrime, RegTensor<float>& up,
-                                                       RegTensor<float>& weight, RegTensor<float>& gateClampMask,
-                                                       float rowMaskValue, MaskReg& activeMask);
-    static __simd_callee__ inline void ComputeGradUp(RegTensor<float>& gradUp, RegTensor<float>& gradY,
-                                                     RegTensor<float>& silu, RegTensor<float>& weight,
-                                                     RegTensor<float>& upClampMask, float rowMaskValue,
-                                                     MaskReg& activeMask);
-    template <bool COMPUTE_GRAD_WEIGHT = true>
-    static __simd_vf__ inline void ProcessRowVf(__ubuf__ float* gradYAddress, __ubuf__ float* gateAddress,
-                                                __ubuf__ float* upAddress, __ubuf__ float* weightAddress,
-                                                __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
-                                                __ubuf__ float* gradWeightProductAddress,
-                                                __ubuf__ float* yOriginAddress, float clampLimit, float rowMaskValue,
-                                                uint32_t elementCount);
-    static __simd_vf__ inline void ComputeGradWeightProductVf(__ubuf__ float* gradYAddress, __ubuf__ float* gateAddress,
-                                                              __ubuf__ float* upAddress, __ubuf__ float* yOriginAddress,
-                                                              __ubuf__ float* gradWeightProductAddress,
-                                                              float clampLimit, uint32_t elementCount);
-    template <bool HAS_ODD, bool HAS_TAIL>
-    static __simd_vf__ inline void ProcessRowsWithoutOptionalInputsVf(__ubuf__ float* gradYBaseAddress,
-                                                                      __ubuf__ float* inputBaseAddress,
-                                                                      __ubuf__ DataType* gradXBaseAddress,
-                                                                      uint32_t rowCount, uint32_t hiddenSize,
-                                                                      uint32_t gradYRowStride, uint32_t inputRowStride,
-                                                                      uint32_t gradXRowStride);
-    __aicore__ inline void RunRowsWithoutOptionalInputsVf(__ubuf__ float* gradYBaseAddress,
-                                                          __ubuf__ float* inputBaseAddress,
-                                                          __ubuf__ DataType* gradXBaseAddress, uint32_t rowCount,
-                                                          uint32_t hiddenSize, uint32_t gradYRowStride,
-                                                          uint32_t inputRowStride, uint32_t gradXRowStride);
-    static __simd_vf__ inline void ProcessBf16FastRowsVf(__ubuf__ bfloat16_t* gradYBaseAddress,
-                                                         __ubuf__ bfloat16_t* inputBaseAddress,
-                                                         __ubuf__ bfloat16_t* gradXBaseAddress, uint32_t rowCount);
-    static __simd_vf__ inline void ProcessRowsPackedVf(__ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase,
-                                                       __ubuf__ DataType* gradXBase, uint32_t rowCount,
-                                                       uint32_t hiddenSize, uint32_t gradYRowStride,
-                                                       uint32_t inputRowStride, uint32_t gradXRowStride);
-    static __simd_callee__ inline void ProcessPackedRepeat(__ubuf__ DataType* gradYAddr, __ubuf__ DataType* gateAddr,
-                                                           __ubuf__ DataType* upAddr, __ubuf__ DataType* gradGateAddr,
-                                                           __ubuf__ DataType* gradUpAddr, uint32_t offset,
-                                                           RegTensor<float>& ones, RegTensor<float>& zeros,
-                                                           MaskReg& activeMask);
-    static __simd_callee__ inline void LoadPackedAsFloat(RegTensor<float>& dst, __ubuf__ DataType* src, MaskReg& mask);
+    template <bool COMPUTE_GRAD_WEIGHT, bool HAS_TAIL>
+    static __simd_vf__ inline void ProcessRowVfImpl(__ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress,
+                                                    __ubuf__ DataType* upAddress, __ubuf__ float* weightAddress,
+                                                    __ubuf__ DataType* gradGateAddress,
+                                                    __ubuf__ DataType* gradUpAddress,
+                                                    __ubuf__ float* gradWeightProductAddress,
+                                                    __ubuf__ DataType* yOriginAddress, float clampLimit,
+                                                    float rowMaskValue, uint32_t elementCount);
+    template <bool COMPUTE_GRAD_WEIGHT>
+    static __aicore__ inline void ProcessRowVf(__ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress,
+                                               __ubuf__ DataType* upAddress, __ubuf__ float* weightAddress,
+                                               __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
+                                               __ubuf__ float* gradWeightProductAddress,
+                                               __ubuf__ DataType* yOriginAddress, float clampLimit, float rowMaskValue,
+                                               uint32_t elementCount);
+    template <bool WRITE_GRAD_WEIGHT, bool HAS_TAIL, bool VALID_ROW>
+    static __simd_callee__ inline void ComputeRow(__ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress,
+                                                  __ubuf__ DataType* upAddress, __ubuf__ float* weightAddress,
+                                                  __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
+                                                  __ubuf__ float* gradWeightProductAddress,
+                                                  __ubuf__ DataType* yOriginAddress, float clampLimit,
+                                                  float rowMaskValue, uint32_t elementCount, MaskReg& fullMask,
+                                                  MaskReg& oneMask, RegTensor<float>& ones, RegTensor<float>& zeros);
+    template <bool HAS_TAIL, bool VALID_ROW>
+    static __simd_vf__ inline void ProcessOptionalTileVf(__ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase,
+                                                         __ubuf__ DataType* gradXBase, __ubuf__ float* weightBase,
+                                                         __ubuf__ DataType* yOriginBase, uint32_t rows, uint32_t hidden,
+                                                         uint32_t rowStride, float clampLimit);
+    template <bool VALID_ROW>
+    __aicore__ inline void DispatchOptionalTile(__ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase,
+                                                __ubuf__ DataType* gradXBase, __ubuf__ float* weightBase,
+                                                __ubuf__ DataType* yOriginBase, uint32_t rows, uint32_t hidden,
+                                                uint32_t rowStride);
+    template <bool HAS_TAIL>
+    static __simd_vf__ inline void ReduceChunkWeightVfImpl(__ubuf__ DataType* gradYAddress,
+                                                           __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+                                                           __ubuf__ DataType* yOriginAddress,
+                                                           __ubuf__ float* resultAddress, float clampLimit,
+                                                           uint32_t elementCount);
+    static __aicore__ inline void ReduceChunkWeightVf(__ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress,
+                                                      __ubuf__ DataType* upAddress, __ubuf__ DataType* yOriginAddress,
+                                                      __ubuf__ float* resultAddress, float clampLimit,
+                                                      uint32_t elementCount);
+    static __simd_callee__ inline void LoadAsFp32(RegTensor<float>& dst, __ubuf__ DataType* src, MaskReg& mask);
     GlobalTensor<DataType> gradYGlobal_, inputGlobal_, gradXGlobal_, yOriginGlobal_;
     GlobalTensor<float> weightGlobal_, gradWeightGlobal_, gradWeightScratchGlobal_;
     GlobalTensor<int64_t> groupIndexGlobal_;
     TPipe pipe_;
     TQue<QuePosition::VECIN, 2> gradYQueue_, inputQueue_;
-    TQue<QuePosition::VECIN, 1> weightQueue_, yOriginQueue_;
+    TQue<QuePosition::VECIN, 2> weightQueue_;
+    TQue<QuePosition::VECIN, 2> yOriginQueue_;
     TQue<QuePosition::VECOUT, 2> gradXQueue_;
-    TQue<QuePosition::VECOUT, 1> gradWeightQueue_;
-    TQue<QuePosition::VECOUT, 2> fastGradXQueue_;
-    TBuf<TPosition::VECCALC> gradYFloatBuffer_, inputFloatBuffer_, yOriginFloatBuffer_, gradWeightPartialBuffer_;
+    TQue<QuePosition::VECOUT, 2> gradWeightQueue_;
+    TBuf<TPosition::VECCALC> gradWeightPartialBuffer_;
     const SwigluGroupGradTilingData* tilingData_ = nullptr;
     int64_t hiddenSize_ = 0;
     int64_t doubleHiddenSize_ = 0;
-    int64_t alignedHiddenSize_ = 0;
-    int64_t alignedDoubleHiddenSize_ = 0;
-    int64_t bufferRowCapacity_ = 0;
     int64_t splitHiddenMode_ = 0;
     int64_t hiddenChunkSize_ = 0;
     int64_t chunksPerRow_ = 0;
@@ -219,8 +183,6 @@ private:
     int64_t blockRowOffset_ = 0;
     int64_t blockRowCount_ = 0;
     int64_t rowsPerTile_ = 0;
-    bool useBf16FastPath_ = false;
-    bool packedPath_ = false;
 };
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -233,8 +195,6 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
     hiddenSize_ = tilingData->hiddenSize;
     doubleHiddenSize_ = hiddenSize_ * 2;
     clampLimit_ = tilingData->clampLimit;
-    alignedHiddenSize_ = AlignUp(hiddenSize_, VECTOR_ALIGNMENT);
-    alignedDoubleHiddenSize_ = alignedHiddenSize_ * 2;
     splitHiddenMode_ = tilingData->splitHiddenMode;
     hiddenChunkSize_ = tilingData->hiddenChunkSize;
     chunksPerRow_ = tilingData->chunksPerRow;
@@ -255,14 +215,10 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
         blockRowCount_ = normalRows + (blockIndex < tailCoreNum ? 1 : 0);
         blockRowOffset_ = blockIndex * normalRows + (blockIndex < tailCoreNum ? blockIndex : tailCoreNum);
     } else {
-        // The hidden-split path schedules the two-dimensional
-        // (row, hiddenChunk) task grid in ProcessHiddenChunks.
         blockRowOffset_ = 0;
         blockRowCount_ = tilingData->totalRows;
     }
     rowsPerTile_ = tilingData->rowsPerTile;
-    bufferRowCapacity_ = rowsPerTile_;
-    packedPath_ = DIRECT_PACK && alignedHiddenSize_ == hiddenSize_;
     gradYGlobal_.SetGlobalBuffer((__gm__ DataType*)gradY);
     inputGlobal_.SetGlobalBuffer((__gm__ DataType*)input);
     gradXGlobal_.SetGlobalBuffer(reinterpret_cast<__gm__ DataType*>(gradX));
@@ -272,95 +228,31 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
     }
     if constexpr (HAS_WEIGHT) {
         weightGlobal_.SetGlobalBuffer((__gm__ float*)weight);
-    }
-    if constexpr (HAS_WEIGHT) {
         gradWeightGlobal_.SetGlobalBuffer((__gm__ float*)gradWeight);
     }
     if constexpr (HAS_GROUP_INDEX) {
         groupIndexGlobal_.SetGlobalBuffer((__gm__ int64_t*)groupIndex);
     }
-    int64_t elementBytes = sizeof(DataType);
-    if constexpr (IsSameType<DataType, bfloat16_t>::value && !HAS_CLAMP && !HAS_WEIGHT && !HAS_Y_ORIGIN &&
-                  !HAS_GROUP_INDEX) {
-        if (splitHiddenMode_ == 0 && hiddenSize_ == SIMD_REDUCTION_FAST_PATH_H) {
-            useBf16FastPath_ = true;
-            rowsPerTile_ = BF16_FAST_PATH_TILE_ROWS;
-            bufferRowCapacity_ = BF16_FAST_PATH_TILE_ROWS;
-            int64_t gradYBytes = BF16_FAST_PATH_TILE_ROWS * hiddenSize_ * elementBytes;
-            int64_t inputBytes = BF16_FAST_PATH_TILE_ROWS * doubleHiddenSize_ * elementBytes;
-            int64_t gradXBytes = BF16_FAST_PATH_TILE_ROWS * doubleHiddenSize_ * elementBytes;
-            pipe_.InitBuffer(gradYQueue_, 2, gradYBytes);
-            pipe_.InitBuffer(inputQueue_, 2, inputBytes);
-            pipe_.InitBuffer(fastGradXQueue_, 2, gradXBytes);
-            return;
-        }
+    const int64_t elements = rowsPerTile_ * hiddenChunkSize_;
+    const int64_t planeBytes = elements * sizeof(DataType);
+    const int64_t scalarBytes = AlignUp(rowsPerTile_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
+    // The fixed-tree scratch protocol requires a single slot.
+    const int32_t depth = splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE ? 1 : 2;
+    pipe_.InitBuffer(gradYQueue_, depth, planeBytes);
+    pipe_.InitBuffer(inputQueue_, depth, 2 * planeBytes);
+    pipe_.InitBuffer(gradXQueue_, depth, 2 * planeBytes);
+    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+        pipe_.InitBuffer(yOriginQueue_, depth, planeBytes);
     }
-    if (splitHiddenMode_ == 0) {
-        int64_t gradYElementCapacity = bufferRowCapacity_ * alignedHiddenSize_;
-        int64_t inputElementCapacity = bufferRowCapacity_ * alignedDoubleHiddenSize_;
-        int64_t gradYBytes = gradYElementCapacity * elementBytes;
-        int64_t inputBytes = inputElementCapacity * elementBytes;
-        int64_t gradXBytes = inputElementCapacity * elementBytes;
-        int64_t gradYFloatBytes = gradYElementCapacity * FP32_ELEMENT_BYTES;
-        int64_t inputFloatBytes = inputElementCapacity * FP32_ELEMENT_BYTES;
-        int64_t weightBytes = AlignUp(bufferRowCapacity_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
-        int64_t gradWeightBytes = AlignUp(bufferRowCapacity_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
-        pipe_.InitBuffer(gradYQueue_, 2, gradYBytes);
-        pipe_.InitBuffer(inputQueue_, 2, inputBytes);
-        pipe_.InitBuffer(gradXQueue_, packedPath_ ? GRAD_X_QUEUE_DEPTH_DIRECT_PACK : GRAD_X_QUEUE_DEPTH_DEFAULT,
-                         gradXBytes);
-        if constexpr (!IsSameType<DataType, float>::value) {
-            // The packed-direct path operates on packed UB directly and never stages
-            // fp32 copies, so those VECCALC buffers are freed (extra UB headroom).
-            if constexpr (!DIRECT_PACK) {
-                pipe_.InitBuffer(gradYFloatBuffer_, gradYFloatBytes);
-                pipe_.InitBuffer(inputFloatBuffer_, inputFloatBytes);
-            } else if (!packedPath_) {
-                pipe_.InitBuffer(gradYFloatBuffer_, gradYFloatBytes);
-                pipe_.InitBuffer(inputFloatBuffer_, inputFloatBytes);
-            }
+    if constexpr (HAS_WEIGHT) {
+        pipe_.InitBuffer(weightQueue_, depth, scalarBytes);
+        if (splitHiddenMode_ == 0) {
+            pipe_.InitBuffer(gradWeightQueue_, 2, scalarBytes);
         }
-        if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-            pipe_.InitBuffer(yOriginQueue_, 1, gradYElementCapacity * elementBytes);
-            if constexpr (!IsSameType<DataType, float>::value) {
-                pipe_.InitBuffer(yOriginFloatBuffer_, gradYFloatBytes);
-            }
-        }
-        if constexpr (HAS_WEIGHT) {
-            pipe_.InitBuffer(weightQueue_, 1, weightBytes);
-        }
-        if constexpr (HAS_WEIGHT) {
-            pipe_.InitBuffer(gradWeightQueue_, 1, gradWeightBytes);
-        }
-    } else {
-        int64_t doubleHiddenChunkSize = 2 * hiddenChunkSize_;
-        int64_t gradYBytes = hiddenChunkSize_ * elementBytes;
-        int64_t inputBytes = doubleHiddenChunkSize * elementBytes;
-        int64_t gradXBytes = doubleHiddenChunkSize * elementBytes;
-        int64_t gradYFloatBytes = hiddenChunkSize_ * FP32_ELEMENT_BYTES;
-        int64_t inputFloatBytes = doubleHiddenChunkSize * FP32_ELEMENT_BYTES;
-        int64_t weightBytes = AlignUp(1, FP32_BLOCK_ELEMENTS) * FP32_ELEMENT_BYTES;
-        pipe_.InitBuffer(gradYQueue_, 1, gradYBytes);
-        pipe_.InitBuffer(inputQueue_, 1, inputBytes);
-        pipe_.InitBuffer(gradXQueue_, 1, gradXBytes);
-        if constexpr (!IsSameType<DataType, float>::value) {
-            pipe_.InitBuffer(gradYFloatBuffer_, gradYFloatBytes);
-            pipe_.InitBuffer(inputFloatBuffer_, inputFloatBytes);
-        }
-        if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-            pipe_.InitBuffer(yOriginQueue_, 1, hiddenChunkSize_ * elementBytes);
-            if constexpr (!IsSameType<DataType, float>::value) {
-                pipe_.InitBuffer(yOriginFloatBuffer_, gradYFloatBytes);
-            }
-        }
-        if constexpr (HAS_WEIGHT) {
-            pipe_.InitBuffer(weightQueue_, 1, weightBytes);
-        }
-        if constexpr (HAS_WEIGHT) {
-            int64_t partialBytes = AlignUp(chunksPerRow_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
-            if (splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE) {
-                partialBytes = ULTRA_WIDE_MERGE_PARTIAL_BYTES;
-            }
+        if (chunksPerRow_ > 1 || splitHiddenMode_ != 0) {
+            const int64_t partialBytes = splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE ?
+                                             ULTRA_WIDE_MERGE_PARTIAL_BYTES :
+                                             AlignUp(chunksPerRow_ * FP32_ELEMENT_BYTES, DATA_COPY_ALIGNMENT_BYTES);
             pipe_.InitBuffer(gradWeightPartialBuffer_, partialBytes);
         }
     }
@@ -389,156 +281,77 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::CopyTileIn(
-    int64_t rowCount, int64_t globalRowOffset)
+    int64_t rowCount, int64_t globalRowOffset, int64_t chunkOffset, int64_t count)
 {
-    CopyTileCoreIn(rowCount, globalRowOffset);
-    CopyTileOptionalIn(rowCount, globalRowOffset);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::CopyTileCoreIn(int64_t rowCount, int64_t globalRowOffset)
-{
-    uint32_t rowBytes = static_cast<uint32_t>(hiddenSize_ * sizeof(DataType));
-    uint32_t rowPadBytes = AlignUp(rowBytes, DATA_COPY_ALIGNMENT_BYTES) - rowBytes;
-    uint8_t rightPad = static_cast<uint8_t>(rowPadBytes / sizeof(DataType));
-    DataCopyExtParams rowCopyParams = {1, rowBytes, 0, 0, 0};
-    DataType padValue{};
-    DataCopyPadExtParams<DataType> rowPadParams = {true, 0, rightPad, padValue};
-    LocalTensor<DataType> gradYLocal = gradYQueue_.AllocTensor<DataType>();
-    LocalTensor<DataType> inputLocal = inputQueue_.AllocTensor<DataType>();
-    if (alignedHiddenSize_ == hiddenSize_) {
-        uint32_t gradYTileBytes = static_cast<uint32_t>(rowCount * hiddenSize_ * sizeof(DataType));
-        uint32_t inputTileBytes = static_cast<uint32_t>(rowCount * doubleHiddenSize_ * sizeof(DataType));
-        DataCopyExtParams gradYTileCopyParams = {1, gradYTileBytes, 0, 0, 0};
-        DataCopyExtParams inputTileCopyParams = {1, inputTileBytes, 0, 0, 0};
-        DataCopyPadExtParams<DataType> noPadParams = {false, 0, 0, padValue};
-        DataCopyPad(gradYLocal, gradYGlobal_[globalRowOffset * hiddenSize_], gradYTileCopyParams, noPadParams);
-        DataCopyPad(inputLocal, inputGlobal_[globalRowOffset * doubleHiddenSize_], inputTileCopyParams, noPadParams);
+    const uint32_t bytes = static_cast<uint32_t>(count * sizeof(DataType));
+    const uint32_t rounded = AlignUp(bytes, DATA_COPY_ALIGNMENT_BYTES);
+    const uint32_t gap = static_cast<uint32_t>((hiddenChunkSize_ * sizeof(DataType) - rounded) /
+                                               DATA_COPY_ALIGNMENT_BYTES);
+    const bool fullRow = count == hiddenSize_;
+    const bool contiguous = fullRow && hiddenChunkSize_ == hiddenSize_;
+    DataType zero{};
+    DataCopyPadExtParams<DataType> pad = {true, 0, static_cast<uint8_t>((rounded - bytes) / sizeof(DataType)), zero};
+    DataCopyPadExtParams<DataType> noPad = {false, 0, 0, zero};
+    LocalTensor<DataType> dy = gradYQueue_.AllocTensor<DataType>();
+    LocalTensor<DataType> x = inputQueue_.AllocTensor<DataType>();
+    if (contiguous) {
+        DataCopyExtParams dyParams = {1, static_cast<uint32_t>(rowCount * bytes), 0, 0, 0};
+        DataCopyExtParams xParams = {1, static_cast<uint32_t>(2 * rowCount * bytes), 0, 0, 0};
+        DataCopyPad(dy, gradYGlobal_[globalRowOffset * hiddenSize_], dyParams, noPad);
+        DataCopyPad(x, inputGlobal_[globalRowOffset * doubleHiddenSize_], xParams, noPad);
+    } else if (fullRow) {
+        DataCopyExtParams dyParams = {static_cast<uint16_t>(rowCount), bytes, 0, gap, 0};
+        DataCopyExtParams xParams = {static_cast<uint16_t>(2 * rowCount), bytes, 0, gap, 0};
+        DataCopyPad(dy, gradYGlobal_[globalRowOffset * hiddenSize_], dyParams, pad);
+        DataCopyPad(x, inputGlobal_[globalRowOffset * doubleHiddenSize_], xParams, pad);
     } else {
-        for (int64_t row = 0; row < rowCount; row++) {
-            int64_t globalRow = globalRowOffset + row;
-            DataCopyPad(gradYLocal[row * alignedHiddenSize_], gradYGlobal_[globalRow * hiddenSize_], rowCopyParams,
-                        rowPadParams);
-            DataCopyPad(inputLocal[row * alignedDoubleHiddenSize_], inputGlobal_[globalRow * doubleHiddenSize_],
-                        rowCopyParams, rowPadParams);
-            DataCopyPad(inputLocal[row * alignedDoubleHiddenSize_ + alignedHiddenSize_],
-                        inputGlobal_[globalRow * doubleHiddenSize_ + hiddenSize_], rowCopyParams, rowPadParams);
-        }
+        // Split tiles own one row; gate and up have distinct GM offsets.
+        DataCopyExtParams params = {1, bytes, 0, 0, 0};
+        DataCopyPad(dy, gradYGlobal_[globalRowOffset * hiddenSize_ + chunkOffset], params, pad);
+        DataCopyPad(x, inputGlobal_[globalRowOffset * doubleHiddenSize_ + chunkOffset], params, pad);
+        DataCopyPad(x[hiddenChunkSize_], inputGlobal_[globalRowOffset * doubleHiddenSize_ + hiddenSize_ + chunkOffset],
+                    params, pad);
     }
-    gradYQueue_.EnQue(gradYLocal);
-    inputQueue_.EnQue(inputLocal);
-}
+    gradYQueue_.EnQue(dy);
+    inputQueue_.EnQue(x);
 
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::CopyTileOptionalIn(int64_t rowCount,
-                                                                                int64_t globalRowOffset)
-{
-    uint32_t rowBytes = static_cast<uint32_t>(hiddenSize_ * sizeof(DataType));
-    uint32_t rowPadBytes = AlignUp(rowBytes, DATA_COPY_ALIGNMENT_BYTES) - rowBytes;
-    uint8_t rightPad = static_cast<uint8_t>(rowPadBytes / sizeof(DataType));
-    DataCopyExtParams rowCopyParams = {1, rowBytes, 0, 0, 0};
-    DataType padValue{};
-    DataCopyPadExtParams<DataType> rowPadParams = {true, 0, rightPad, padValue};
     if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-        LocalTensor<DataType> yOriginLocal = yOriginQueue_.AllocTensor<DataType>();
-        if (alignedHiddenSize_ == hiddenSize_) {
-            uint32_t yOriginTileBytes = static_cast<uint32_t>(rowCount * hiddenSize_ * sizeof(DataType));
-            DataCopyExtParams yOriginTileCopyParams = {1, yOriginTileBytes, 0, 0, 0};
-            DataCopyPadExtParams<DataType> noPadParams = {false, 0, 0, padValue};
-            DataCopyPad(yOriginLocal, yOriginGlobal_[globalRowOffset * hiddenSize_], yOriginTileCopyParams,
-                        noPadParams);
+        LocalTensor<DataType> y = yOriginQueue_.AllocTensor<DataType>();
+        if (contiguous) {
+            DataCopyExtParams params = {1, static_cast<uint32_t>(rowCount * bytes), 0, 0, 0};
+            DataCopyPad(y, yOriginGlobal_[globalRowOffset * hiddenSize_], params, noPad);
         } else {
-            for (int64_t row = 0; row < rowCount; row++) {
-                DataCopyPad(yOriginLocal[row * alignedHiddenSize_],
-                            yOriginGlobal_[(globalRowOffset + row) * hiddenSize_], rowCopyParams, rowPadParams);
-            }
+            DataCopyExtParams params = {static_cast<uint16_t>(rowCount), bytes, 0, gap, 0};
+            DataCopyPad(y, yOriginGlobal_[globalRowOffset * hiddenSize_ + chunkOffset], params, pad);
         }
-        yOriginQueue_.EnQue(yOriginLocal);
+        yOriginQueue_.EnQue(y);
     }
     if constexpr (HAS_WEIGHT) {
-        uint32_t weightBytes = static_cast<uint32_t>(rowCount * FP32_ELEMENT_BYTES);
-        uint32_t weightPadBytes = AlignUp(weightBytes, DATA_COPY_ALIGNMENT_BYTES) - weightBytes;
-        uint8_t weightRightPad = static_cast<uint8_t>(weightPadBytes / FP32_ELEMENT_BYTES);
-        DataCopyExtParams weightCopyParams = {1, weightBytes, 0, 0, 0};
-        DataCopyPadExtParams<float> weightPadParams = {true, 0, weightRightPad, 0.0f};
-        LocalTensor<float> weightLocal = weightQueue_.AllocTensor<float>();
-        DataCopyPad(weightLocal, weightGlobal_[globalRowOffset], weightCopyParams, weightPadParams);
-        weightQueue_.EnQue(weightLocal);
+        const uint32_t weightBytes = static_cast<uint32_t>(rowCount * FP32_ELEMENT_BYTES);
+        const uint32_t roundedWeightBytes = AlignUp(weightBytes, DATA_COPY_ALIGNMENT_BYTES);
+        DataCopyExtParams params = {1, weightBytes, 0, 0, 0};
+        DataCopyPadExtParams<float> weightPad = {
+            true, 0, static_cast<uint8_t>((roundedWeightBytes - weightBytes) / FP32_ELEMENT_BYTES), 0.0f};
+        LocalTensor<float> w = weightQueue_.AllocTensor<float>();
+        DataCopyPad(w, weightGlobal_[globalRowOffset], params, weightPad);
+        weightQueue_.EnQue(w);
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::CastTileToFloat(int64_t rowCount)
+__simd_callee__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::LoadAsFp32(RegTensor<float>& dst,
+                                                                                                __ubuf__ DataType* src,
+                                                                                                MaskReg& mask)
 {
-    LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-    LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-    LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-    LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-    LocalTensor<DataType> yOriginLocal;
-    if (alignedHiddenSize_ == hiddenSize_) {
-        Cast(gradYFloatLocal, gradYLocal, RoundMode::CAST_NONE, rowCount * hiddenSize_);
-        Cast(inputFloatLocal, inputLocal, RoundMode::CAST_NONE, rowCount * doubleHiddenSize_);
+    if constexpr (IsSameType<DataType, float>::value) {
+        (void)mask;
+        LoadAlign(dst, src);
     } else {
-        for (int64_t row = 0; row < rowCount; row++) {
-            Cast(gradYFloatLocal[row * alignedHiddenSize_], gradYLocal[row * alignedHiddenSize_], RoundMode::CAST_NONE,
-                 hiddenSize_);
-            Cast(inputFloatLocal[row * alignedDoubleHiddenSize_], inputLocal[row * alignedDoubleHiddenSize_],
-                 RoundMode::CAST_NONE, hiddenSize_);
-            Cast(inputFloatLocal[row * alignedDoubleHiddenSize_ + alignedHiddenSize_],
-                 inputLocal[row * alignedDoubleHiddenSize_ + alignedHiddenSize_], RoundMode::CAST_NONE, hiddenSize_);
-        }
+        RegTensor<DataType> packed;
+        LoadAlign<DataType, LoadDist::DIST_UNPACK_B16>(packed, src);
+        Cast<float, DataType, CAST_TRAIT_B16_TO_B32>(dst, packed, mask);
     }
-    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-        yOriginLocal = yOriginQueue_.DeQue<DataType>();
-        LocalTensor<float> yOriginFloatLocal = yOriginFloatBuffer_.Get<float>();
-        if (alignedHiddenSize_ == hiddenSize_) {
-            Cast(yOriginFloatLocal, yOriginLocal, RoundMode::CAST_NONE, rowCount * hiddenSize_);
-        } else {
-            for (int64_t row = 0; row < rowCount; row++) {
-                Cast(yOriginFloatLocal[row * alignedHiddenSize_], yOriginLocal[row * alignedHiddenSize_],
-                     RoundMode::CAST_NONE, hiddenSize_);
-            }
-        }
-    }
-    // Cast runs on the Vector pipeline; wait only for that pipeline before releasing source tensors.
-    PipeBarrier<PIPE_V>();
-    gradYQueue_.FreeTensor(gradYLocal);
-    inputQueue_.FreeTensor(inputLocal);
-    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-        yOriginQueue_.FreeTensor(yOriginLocal);
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ClampMask(MaskReg& gateInRangeMask,
-                                                                                               RegTensor<float>& gate,
-                                                                                               float clampLimit,
-                                                                                               MaskReg& activeMask)
-{
-    CompareScalar<float, CMPMODE::LT>(gateInRangeMask, gate, clampLimit, activeMask);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::SelectMask(
-    RegTensor<float>& floatMask, MaskReg& conditionMask, RegTensor<float>& ones, RegTensor<float>& zeros)
-{
-    Select<float>(floatMask, ones, zeros, conditionMask);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ClipMask(
-    MaskReg& upBelowUpperMask, MaskReg& upAboveLowerMask, RegTensor<float>& negativeUp, RegTensor<float>& up,
-    float clampLimit, MaskReg& activeMask)
-{
-    CompareScalar<float, CMPMODE::LT>(upBelowUpperMask, up, clampLimit, activeMask);
-    Muls(negativeUp, up, float(-1.0), activeMask);
-    CompareScalar<float, CMPMODE::LT>(upAboveLowerMask, negativeUp, clampLimit, activeMask);
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -563,7 +376,7 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
 {
     RegTensor<float> expNegativeGate;
     RegTensor<float> onePlusExp;
-    // sigmoid = 1 / (1 + exp(-gate)); ExpSub folds the negation into exp (math-identical).
+    // sigmoid = 1 / (1 + exp(-gate)).
     ExpSub(expNegativeGate, zeros, gate, activeMask);
     Adds(onePlusExp, expNegativeGate, float(1.0), activeMask);
     Div(sigmoid, ones, onePlusExp, activeMask);
@@ -577,61 +390,7 @@ __simd_callee__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT,
     RegTensor<float> rawSilu;
     CompareScalar<float, CMPMODE::EQ>(negInfMask, gate, -__builtin_inff(), activeMask);
     Mul(rawSilu, gate, sigmoid, activeMask);
-    // FTZ subnormal flush removed: it only affected |f| < FLT_MIN, far below the
-    // fp16/bf16 resolution and the 1e-8 atol, matching the H=2048 fast path.
     Select<float>(gate, zeros, rawSilu, negInfMask);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::SiluPrime(
-    RegTensor<float>& siluPrime, RegTensor<float>& siluTimesSigmoid, RegTensor<float>& sigmoid, RegTensor<float>& silu,
-    RegTensor<float>& ones, MaskReg& activeMask)
-{
-    MaskReg posInfMask;
-    RegTensor<float> rawSiluPrime;
-    CompareScalar<float, CMPMODE::EQ>(posInfMask, silu, __builtin_inff(), activeMask);
-    Mul(siluTimesSigmoid, silu, sigmoid, activeMask);
-    Add(rawSiluPrime, sigmoid, silu, activeMask);
-    Sub(rawSiluPrime, rawSiluPrime, siluTimesSigmoid, activeMask);
-    Select<float>(siluPrime, ones, rawSiluPrime, posInfMask);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ComputeGradGate(
-    RegTensor<float>& gradGate, RegTensor<float>& gradY, RegTensor<float>& siluPrime, RegTensor<float>& up,
-    RegTensor<float>& weight, RegTensor<float>& gateClampMask, float rowMaskValue, MaskReg& activeMask)
-{
-    Mul(gradGate, gradY, siluPrime, activeMask);
-    Mul(gradGate, gradGate, up, activeMask);
-    if constexpr (HAS_WEIGHT) {
-        Mul(gradGate, gradGate, weight, activeMask);
-    }
-    if constexpr (HAS_CLAMP) {
-        Mul(gradGate, gradGate, gateClampMask, activeMask);
-    }
-    if constexpr (HAS_GROUP_INDEX) {
-        Muls(gradGate, gradGate, rowMaskValue, activeMask);
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ComputeGradUp(
-    RegTensor<float>& gradUp, RegTensor<float>& gradY, RegTensor<float>& silu, RegTensor<float>& weight,
-    RegTensor<float>& upClampMask, float rowMaskValue, MaskReg& activeMask)
-{
-    Mul(gradUp, gradY, silu, activeMask);
-    if constexpr (HAS_WEIGHT) {
-        Mul(gradUp, gradUp, weight, activeMask);
-    }
-    if constexpr (HAS_CLAMP) {
-        Mul(gradUp, gradUp, upClampMask, activeMask);
-    }
-    if constexpr (HAS_GROUP_INDEX) {
-        Muls(gradUp, gradUp, rowMaskValue, activeMask);
-    }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -651,11 +410,7 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
                0;
 }
 
-// Fast non-negative int64 division by the compile-time-stable task divisor
-// `chunksPerRow_`: floor(2^32 / divisor) is precomputed once in Init, then each
-// task uses multiply-high plus a remainder correction so the result matches
-// integer division bit-for-bit. Falls back to `/` for large numerators (>=2^32)
-// or degenerate divisors.
+// Reciprocal division with exact correction for nonnegative 32-bit task indices.
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline int64_t SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
                                               HAS_GROUP_INDEX>::ExactTaskDivide(int64_t numerator, int64_t divisor,
@@ -677,34 +432,6 @@ __aicore__ inline int64_t SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, H
                                               HAS_GROUP_INDEX>::GetScratchFloatOffset(int64_t rowIndex) const
 {
     return rowIndex * doubleHiddenSize_ * static_cast<int64_t>(sizeof(DataType)) / FP32_ELEMENT_BYTES;
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::CopyWeightScalarIn(LocalTensor<float>& weightLocal,
-                                                                                int64_t rowIndex)
-{
-    DataCopyExtParams weightCopyParams = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
-    DataCopyPadExtParams<float> noPadParams = {false, 0, 0, 0.0f};
-    weightLocal = weightQueue_.AllocTensor<float>();
-    DataCopyPad(weightLocal, weightGlobal_[rowIndex], weightCopyParams, noPadParams);
-    weightQueue_.EnQue(weightLocal);
-    weightLocal = weightQueue_.DeQue<float>();
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::CastChunkToFloat(
-    LocalTensor<float>& gradYFloatLocal, LocalTensor<DataType>& gradYLocal, LocalTensor<float>& inputFloatLocal,
-    LocalTensor<DataType>& inputLocal, int64_t chunkElementCount)
-{
-    Cast(gradYFloatLocal, gradYLocal, RoundMode::CAST_NONE, chunkElementCount);
-    if (chunkElementCount == hiddenChunkSize_) {
-        Cast(inputFloatLocal, inputLocal, RoundMode::CAST_NONE, 2 * chunkElementCount);
-    } else {
-        Cast(inputFloatLocal, inputLocal, RoundMode::CAST_NONE, chunkElementCount);
-        Cast(inputFloatLocal[hiddenChunkSize_], inputLocal[hiddenChunkSize_], RoundMode::CAST_NONE, chunkElementCount);
-    }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -738,8 +465,7 @@ __simd_vf__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS
     } else {
         Duplicate(reduced, 0.0f, fullMask);
     }
-    uint32_t one = 1;
-    MaskReg oneMask = UpdateMask<float>(one);
+    MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
     StoreAlign(dataAddr, reduced, oneMask);
 }
 
@@ -760,54 +486,99 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+__simd_callee__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::PackWeightBlock(
+    __ubuf__ float* input, __ubuf__ float* output, uint32_t count, uint32_t rowStride, MaskReg& fullMask)
+{
+    RegTensor<float> packed, value, selected, zero;
+    Duplicate(zero, 0.0f, fullMask);
+    LoadAlign<float, LoadDist::DIST_BRC_B32>(packed, input + (count - 1U) * rowStride);
+    for (uint32_t i = count - 1U; i > 0U; --i) {
+        uint32_t prefix = i;
+        MaskReg mask = UpdateMask<float>(prefix);
+        LoadAlign<float, LoadDist::DIST_BRC_B32>(value, input + (i - 1U) * rowStride);
+        Select<float>(selected, value, packed, mask);
+        Select<float>(packed, selected, zero, fullMask);
+    }
+    uint32_t storeCount = count;
+    MaskReg storeMask = UpdateMask<float>(storeCount);
+    StoreAlign(output, packed, storeMask);
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool HAS_TAIL>
 __simd_vf__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                            HAS_GROUP_INDEX>::PackWeightRowsVf(__ubuf__ float* inputBase,
-                                                                               __ubuf__ float* output, uint32_t rows,
-                                                                               uint32_t rowStride)
+                                            HAS_GROUP_INDEX>::PackWeightRowsVfImpl(__ubuf__ float* inputBase,
+                                                                                   __ubuf__ float* output,
+                                                                                   uint32_t rows, uint32_t rowStride)
 {
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> zero, packed, value, selected;
-    Duplicate(zero, 0.0f, fullMask);
-    // Build aligned output blocks from each row's first (reduced) FP32 element.
-    // No scalar reads of the result and no unaligned StoreAlign addresses.
-    for (uint32_t base = 0; base < rows; base += 8U) {
-        uint32_t count = rows - base > 8U ? 8U : rows - base;
-        Duplicate(packed, 0.0f, fullMask);
-        for (uint32_t i = count; i > 0U; --i) {
-            uint32_t prefix = i;
-            MaskReg mask = UpdateMask<float>(prefix);
-            LoadAlign<float, LoadDist::DIST_BRC_B32>(value, inputBase + (base + i - 1U) * rowStride);
-            Select<float>(selected, value, packed, mask);
-            Select<float>(packed, selected, zero, fullMask);
-        }
-        uint32_t storeCount = count;
-        MaskReg storeMask = UpdateMask<float>(storeCount);
-        StoreAlign(output + base, packed, storeMask);
+    const uint32_t fullRows = rows / FP32_BLOCK_ELEMENTS * FP32_BLOCK_ELEMENTS;
+    for (uint32_t base = 0; base < fullRows; base += FP32_BLOCK_ELEMENTS) {
+        PackWeightBlock(inputBase + base * rowStride, output + base, FP32_BLOCK_ELEMENTS, rowStride, fullMask);
+    }
+    if constexpr (HAS_TAIL) {
+        PackWeightBlock(inputBase + fullRows * rowStride, output + fullRows, rows - fullRows, rowStride, fullMask);
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                           HAS_GROUP_INDEX>::PackWeightRowsVf(__ubuf__ float* inputBase,
+                                                                              __ubuf__ float* output, uint32_t rows,
+                                                                              uint32_t rowStride)
+{
+    if (rows % FP32_BLOCK_ELEMENTS == 0U) {
+        PackWeightRowsVfImpl<false>(inputBase, output, rows, rowStride);
+    } else {
+        PackWeightRowsVfImpl<true>(inputBase, output, rows, rowStride);
+    }
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool FIRST_SLOT>
 __simd_vf__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                            HAS_GROUP_INDEX>::StoreWeightPartialVf(__ubuf__ float* source,
-                                                                                   __ubuf__ float* partials,
-                                                                                   uint32_t index)
+                                            HAS_GROUP_INDEX>::StoreWeightPartialVfImpl(__ubuf__ float* source,
+                                                                                       __ubuf__ float* block,
+                                                                                       uint32_t slot)
 {
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> zero, value, previous, next, result;
+    RegTensor<float> zero, value, next;
     Duplicate(zero, 0.0f, fullMask);
     LoadAlign<float, LoadDist::DIST_BRC_B32>(value, source);
-    uint32_t slot = index & 7U;
-    __ubuf__ float* block = partials + (index & ~7U);
-    uint32_t blockCount = 8;
+    uint32_t blockCount = FP32_BLOCK_ELEMENTS;
     MaskReg blockMask = UpdateMask<float>(blockCount);
-    uint32_t prefixCount = slot + 1U;
-    MaskReg prefixMask = UpdateMask<float>(prefixCount);
-    Select<float>(next, value, zero, prefixMask);
-    uint32_t previousCount = slot;
-    MaskReg previousMask = UpdateMask<float>(previousCount);
-    LoadAlign<float, DataCopyMode::DATA_BLOCK_COPY>(previous, block, 1, blockMask);
-    Select<float>(result, previous, next, previousMask);
-    StoreAlign(block, result, blockMask);
+    if constexpr (FIRST_SLOT) {
+        MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
+        Select<float>(next, value, zero, oneMask);
+        StoreAlign(block, next, blockMask);
+    } else {
+        uint32_t prefixCount = slot + 1U;
+        MaskReg prefixMask = UpdateMask<float>(prefixCount);
+        Select<float>(next, value, zero, prefixMask);
+        uint32_t previousCount = slot;
+        MaskReg previousMask = UpdateMask<float>(previousCount);
+        RegTensor<float> previous, result;
+        LoadAlign<float, DataCopyMode::DATA_BLOCK_COPY>(previous, block, 1, blockMask);
+        Select<float>(result, previous, next, previousMask);
+        StoreAlign(block, result, blockMask);
+    }
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                           HAS_GROUP_INDEX>::StoreWeightPartialVf(__ubuf__ float* source,
+                                                                                  __ubuf__ float* partials,
+                                                                                  uint32_t index)
+{
+    const uint32_t slot = index % FP32_BLOCK_ELEMENTS;
+    __ubuf__ float* block = partials + index - slot;
+    // Initialize each aligned block before any read-modify-write.
+    if (slot == 0U) {
+        StoreWeightPartialVfImpl<true>(source, block, slot);
+    } else {
+        StoreWeightPartialVfImpl<false>(source, block, slot);
+    }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -838,6 +609,7 @@ __simd_vf__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS
     LoadAlign<float, LoadDist::DIST_BRC_B32>(total, partials + FP32_BLOCK_ELEMENTS);
     StoreAlign(partials, total, oneMask);
 }
+
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
                                            HAS_GROUP_INDEX>::DequeMergeSegment(LocalTensor<float>& mergeLocal,
@@ -853,508 +625,347 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-template <bool COMPUTE_GRAD_WEIGHT>
+template <bool COMPUTE_GRAD_WEIGHT, bool HAS_TAIL>
 __simd_vf__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessRowVf(
-    __ubuf__ float* gradYAddress, __ubuf__ float* gateAddress, __ubuf__ float* upAddress, __ubuf__ float* weightAddress,
-    __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress, __ubuf__ float* gradWeightProductAddress,
-    __ubuf__ float* yOriginAddress, float clampLimit, float rowMaskValue, uint32_t elementCount)
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessRowVfImpl(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+    __ubuf__ float* weightAddress, __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
+    __ubuf__ float* gradWeightProductAddress, __ubuf__ DataType* yOriginAddress, float clampLimit, float rowMaskValue,
+    uint32_t elementCount)
 {
-    MaskReg activeMask;
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> ones;
-    RegTensor<float> zeros;
-    Duplicate(ones, float(1.0), fullMask);
-    Duplicate(zeros, float(0.0), fullMask);
-    RegTensor<float> weight;
+    RegTensor<float> ones, zeros;
+    Duplicate(ones, 1.0f, fullMask);
+    Duplicate(zeros, 0.0f, fullMask);
+    MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
+    ComputeRow<COMPUTE_GRAD_WEIGHT, HAS_TAIL, true>(
+        gradYAddress, gateAddress, upAddress, weightAddress, gradGateAddress, gradUpAddress, gradWeightProductAddress,
+        yOriginAddress, clampLimit, rowMaskValue, elementCount, fullMask, oneMask, ones, zeros);
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool COMPUTE_GRAD_WEIGHT>
+__aicore__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessRowVf(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+    __ubuf__ float* weightAddress, __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
+    __ubuf__ float* gradWeightProductAddress, __ubuf__ DataType* yOriginAddress, float clampLimit, float rowMaskValue,
+    uint32_t elementCount)
+{
+    if (elementCount % FP32_VECTOR_LENGTH == 0U) {
+        ProcessRowVfImpl<COMPUTE_GRAD_WEIGHT, false>(gradYAddress, gateAddress, upAddress, weightAddress,
+                                                     gradGateAddress, gradUpAddress, gradWeightProductAddress,
+                                                     yOriginAddress, clampLimit, rowMaskValue, elementCount);
+    } else {
+        ProcessRowVfImpl<COMPUTE_GRAD_WEIGHT, true>(gradYAddress, gateAddress, upAddress, weightAddress,
+                                                    gradGateAddress, gradUpAddress, gradWeightProductAddress,
+                                                    yOriginAddress, clampLimit, rowMaskValue, elementCount);
+    }
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool WRITE_GRAD_WEIGHT, bool HAS_TAIL, bool VALID_ROW>
+__simd_callee__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ComputeRow(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+    __ubuf__ float* weightAddress, __ubuf__ DataType* gradGateAddress, __ubuf__ DataType* gradUpAddress,
+    __ubuf__ float* gradWeightProductAddress, __ubuf__ DataType* yOriginAddress, float clampLimit, float rowMaskValue,
+    uint32_t elementCount, MaskReg& fullMask, MaskReg& oneMask, RegTensor<float>& ones, RegTensor<float>& zeros)
+{
+    RegTensor<float> weight, accumulator, neutral;
     if constexpr (HAS_WEIGHT) {
         LoadAlign<float, LoadDist::DIST_BRC_B32>(weight, weightAddress);
     }
-    RegTensor<float> gradY;
-    RegTensor<float> gate;
-    RegTensor<float> up;
-    RegTensor<float> sigmoid;
-    RegTensor<float> siluPrime;
-    RegTensor<float> siluTimesSigmoid;
-    RegTensor<float> gradGate;
-    RegTensor<float> gradUp;
-    RegTensor<float> gateClampMask;
-    RegTensor<float> upClampMask;
-    RegTensor<float> gradWeightProduct;
-    RegTensor<DataType> gradGateOutput;
-    RegTensor<DataType> gradUpOutput;
-    uint16_t repeatCount = static_cast<uint16_t>((elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH);
-    for (uint16_t repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) {
-        uint32_t offset = repeatIndex * FP32_VECTOR_LENGTH;
-        // UpdateMask(count) saturates at the vector length, so only the (runtime)
-        // ternary cap is dropped; a named lvalue is still required by UpdateMask.
-        uint32_t remainingElementCount = elementCount - offset;
-        activeMask = UpdateMask<float>(remainingElementCount);
-        LoadAlign(gradY, gradYAddress + offset);
-        LoadAlign(gate, gateAddress + offset);
-        LoadAlign(up, upAddress + offset);
-        if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN && COMPUTE_GRAD_WEIGHT) {
+    if constexpr (WRITE_GRAD_WEIGHT && VALID_ROW) {
+        Duplicate(accumulator, -0.0f, fullMask);
+        if constexpr (HAS_TAIL) {
+            Duplicate(neutral, -0.0f, fullMask);
+        }
+    }
+
+    const uint32_t repeatCount = (elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH;
+    for (uint32_t repeat = 0; repeat < repeatCount; ++repeat) {
+        const uint32_t offset = repeat * FP32_VECTOR_LENGTH;
+        MaskReg activeMask = fullMask;
+        if constexpr (HAS_TAIL) {
+            uint32_t remaining = elementCount - offset;
+            activeMask = UpdateMask<float>(remaining);
+        }
+
+        RegTensor<float> gradY, gate, up, sigmoid, gradGate, gradUp, gradWeightProduct;
+        RegTensor<float> gateClampMask, upClampMask;
+        LoadAsFp32(gradY, gradYAddress + offset, activeMask);
+        LoadAsFp32(gate, gateAddress + offset, activeMask);
+        LoadAsFp32(up, upAddress + offset, activeMask);
+
+        if constexpr (WRITE_GRAD_WEIGHT && VALID_ROW && HAS_Y_ORIGIN) {
             RegTensor<float> yOrigin;
-            LoadAlign(yOrigin, yOriginAddress + offset);
+            LoadAsFp32(yOrigin, yOriginAddress + offset, activeMask);
             Mul(gradWeightProduct, gradY, yOrigin, activeMask);
-            StoreAlign(gradWeightProductAddress + offset, gradWeightProduct, activeMask);
         }
         if constexpr (HAS_CLAMP) {
-            MaskReg gateInRangeMask;
-            ClampMask(gateInRangeMask, gate, clampLimit, activeMask);
-            SelectMask(gateClampMask, gateInRangeMask, ones, zeros);
-            MaskReg upBelowUpperMask;
-            MaskReg upAboveLowerMask;
-            RegTensor<float> negativeUp;
-            ClipMask(upBelowUpperMask, upAboveLowerMask, negativeUp, up, clampLimit, activeMask);
-            RegTensor<float> upperBoundMask;
-            RegTensor<float> lowerBoundMask;
-            SelectMask(upperBoundMask, upBelowUpperMask, ones, zeros);
-            SelectMask(lowerBoundMask, upAboveLowerMask, ones, zeros);
-            Mul(upClampMask, upperBoundMask, lowerBoundMask, activeMask);
+            MaskReg gateInRange, upInRange;
+            RegTensor<float> absUp;
+            CompareScalar<float, CMPMODE::LT>(gateInRange, gate, clampLimit, activeMask);
+            AscendC::Reg::Abs(absUp, up, activeMask);
+            CompareScalar<float, CMPMODE::LT>(upInRange, absUp, clampLimit, activeMask);
+            Select<float>(gateClampMask, ones, zeros, gateInRange);
+            Select<float>(upClampMask, ones, zeros, upInRange);
             ClampClip(gate, up, clampLimit, activeMask);
         }
+
         Sigmoid(sigmoid, gate, ones, zeros, activeMask);
         Silu(gate, sigmoid, zeros, activeMask);
-        if constexpr (HAS_WEIGHT && !HAS_Y_ORIGIN && COMPUTE_GRAD_WEIGHT) {
-            Mul(gradWeightProduct, gradY, gate, activeMask);
-            Mul(gradWeightProduct, gradWeightProduct, up, activeMask);
-            StoreAlign(gradWeightProductAddress + offset, gradWeightProduct, activeMask);
-        }
-        SiluPrime(siluPrime, siluTimesSigmoid, sigmoid, gate, ones, activeMask);
+        Mul(gradUp, gradY, gate, activeMask);
 
-        // Compute, apply the optional row mask, cast and store in the same RegBase path.
-        ComputeGradGate(gradGate, gradY, siluPrime, up, weight, gateClampMask, rowMaskValue, activeMask);
-        if constexpr (IsSameType<DataType, float>::value) {
-            StoreAlign((__ubuf__ float*)gradGateAddress + offset, gradGate, activeMask);
-        } else {
-            Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradGateOutput, gradGate, activeMask);
-            DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + offset, gradGateOutput, activeMask);
+        if constexpr (WRITE_GRAD_WEIGHT && VALID_ROW) {
+            if constexpr (!HAS_Y_ORIGIN) {
+                Mul(gradWeightProduct, gradUp, up, activeMask);
+            }
+            if constexpr (HAS_TAIL) {
+                RegTensor<float> tailValues;
+                Select<float>(tailValues, gradWeightProduct, neutral, activeMask);
+                Add(accumulator, accumulator, tailValues, fullMask);
+            } else {
+                Add(accumulator, accumulator, gradWeightProduct, fullMask);
+            }
         }
 
-        ComputeGradUp(gradUp, gradY, gate, weight, upClampMask, rowMaskValue, activeMask);
-        if constexpr (IsSameType<DataType, float>::value) {
-            StoreAlign((__ubuf__ float*)gradUpAddress + offset, gradUp, activeMask);
-        } else {
-            Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradUpOutput, gradUp, activeMask);
-            DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + offset, gradUpOutput, activeMask);
+        // SiLU derivative: sigmoid + silu - silu * sigmoid; preserve the +Inf guard.
+        MaskReg posInfMask;
+        RegTensor<float> siluPrime, siluTimesSigmoid, rawSiluPrime;
+        CompareScalar<float, CMPMODE::EQ>(posInfMask, gate, __builtin_inff(), activeMask);
+        Mul(siluTimesSigmoid, gate, sigmoid, activeMask);
+        Add(rawSiluPrime, sigmoid, gate, activeMask);
+        Sub(rawSiluPrime, rawSiluPrime, siluTimesSigmoid, activeMask);
+        Select<float>(siluPrime, ones, rawSiluPrime, posInfMask);
+        Mul(gradGate, gradY, siluPrime, activeMask);
+        Mul(gradGate, gradGate, up, activeMask);
+
+        if constexpr (HAS_WEIGHT) {
+            Mul(gradGate, gradGate, weight, activeMask);
+            Mul(gradUp, gradUp, weight, activeMask);
         }
+        if constexpr (HAS_CLAMP) {
+            Mul(gradGate, gradGate, gateClampMask, activeMask);
+            Mul(gradUp, gradUp, upClampMask, activeMask);
+        }
+        if constexpr (HAS_GROUP_INDEX) {
+            Muls(gradGate, gradGate, rowMaskValue, activeMask);
+            Muls(gradUp, gradUp, rowMaskValue, activeMask);
+        }
+
+        if constexpr (IsSameType<DataType, float>::value) {
+            StoreAlign(gradGateAddress + offset, gradGate, activeMask);
+            StoreAlign(gradUpAddress + offset, gradUp, activeMask);
+        } else {
+            RegTensor<DataType> output;
+            Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(output, gradGate, activeMask);
+            DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + offset, output, activeMask);
+            Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(output, gradUp, activeMask);
+            DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + offset, output, activeMask);
+        }
+    }
+
+    if constexpr (WRITE_GRAD_WEIGHT) {
+        RegTensor<float> reduced;
+        if constexpr (VALID_ROW) {
+            AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(reduced, accumulator, fullMask);
+        } else {
+            Duplicate(reduced, 0.0f, fullMask);
+        }
+        StoreAlign(gradWeightProductAddress, reduced, oneMask);
+    }
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool HAS_TAIL, bool VALID_ROW>
+__simd_vf__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessOptionalTileVf(
+    __ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase, __ubuf__ DataType* gradXBase,
+    __ubuf__ float* weightBase, __ubuf__ DataType* yOriginBase, uint32_t rows, uint32_t hidden, uint32_t rowStride,
+    float clampLimit)
+{
+    MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
+    MaskReg oneMask = fullMask;
+    if constexpr (HAS_WEIGHT) {
+        oneMask = CreateMask<float, MaskPattern::VL1>();
+    }
+    RegTensor<float> ones, zeros;
+    Duplicate(ones, 1.0f, fullMask);
+    Duplicate(zeros, 0.0f, fullMask);
+    constexpr float rowMaskValue = static_cast<float>(VALID_ROW);
+    for (uint32_t row = 0; row < rows; ++row) {
+        __ubuf__ DataType* gate = inputBase + row * 2 * rowStride;
+        __ubuf__ DataType* dx = gradXBase + row * 2 * rowStride;
+        __ubuf__ DataType* yOrigin = nullptr;
+        __ubuf__ float* weight = nullptr;
+        if constexpr (HAS_WEIGHT) {
+            weight = weightBase + row;
+            if constexpr (HAS_Y_ORIGIN) {
+                yOrigin = yOriginBase + row * rowStride;
+            }
+        }
+        // Reuse the consumed gate row for the aligned FP32 partial.
+        ComputeRow<HAS_WEIGHT, HAS_TAIL, VALID_ROW>(gradYBase + row * rowStride, gate, gate + rowStride, weight, dx,
+                                                    dx + rowStride, (__ubuf__ float*)gate, yOrigin, clampLimit,
+                                                    rowMaskValue, hidden, fullMask, oneMask, ones, zeros);
+    }
+}
+
+template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
+template <bool VALID_ROW>
+__aicore__ inline void
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::DispatchOptionalTile(
+    __ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase, __ubuf__ DataType* gradXBase,
+    __ubuf__ float* weightBase, __ubuf__ DataType* yOriginBase, uint32_t rows, uint32_t hidden, uint32_t rowStride)
+{
+    if (hidden % FP32_VECTOR_LENGTH == 0U) {
+        ProcessOptionalTileVf<false, VALID_ROW>(gradYBase, inputBase, gradXBase, weightBase, yOriginBase, rows, hidden,
+                                                rowStride, clampLimit_);
+    } else {
+        ProcessOptionalTileVf<true, VALID_ROW>(gradYBase, inputBase, gradXBase, weightBase, yOriginBase, rows, hidden,
+                                               rowStride, clampLimit_);
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessGradWeightRows(
-    __ubuf__ float* gradYAddress, __ubuf__ float* inputAddress, __ubuf__ DataType* gradXAddress,
-    __ubuf__ float* weightAddress, __ubuf__ float* yOriginAddress, __ubuf__ float* gradWeightAddress,
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessOptionalRows(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* inputAddress, __ubuf__ DataType* gradXAddress,
+    __ubuf__ float* weightAddress, __ubuf__ DataType* yOriginAddress, __ubuf__ float* gradWeightAddress,
     int64_t currentTileRows, int64_t globalRowOffset, int64_t validRowCount, uint32_t hiddenSizeU32)
 {
-    // The gate segment becomes product scratch only after its values are loaded into registers.
-    // All floating-point work remains on the Vector pipeline.
-    for (int64_t row = 0; row < currentTileRows; ++row) {
-        __ubuf__ float* gateAddress = inputAddress + row * alignedDoubleHiddenSize_;
-        ProcessRowVf<true>(gradYAddress + row * alignedHiddenSize_, gateAddress, gateAddress + alignedHiddenSize_,
-                           weightAddress + row, gradXAddress + row * alignedDoubleHiddenSize_,
-                           gradXAddress + row * alignedDoubleHiddenSize_ + alignedHiddenSize_, gateAddress,
-                           yOriginAddress != nullptr ? yOriginAddress + row * alignedHiddenSize_ : nullptr, clampLimit_,
-                           GetRowMaskValue(globalRowOffset + row, validRowCount), hiddenSizeU32);
-    }
-    PipeBarrier<PIPE_V>();
-    for (int64_t row = 0; row < currentTileRows; ++row) {
-        bool valid = !HAS_GROUP_INDEX || globalRowOffset + row < validRowCount;
-        ReduceWeightVf(inputAddress + row * alignedDoubleHiddenSize_, hiddenSizeU32, valid);
-    }
-    PipeBarrier<PIPE_V>();
-    PackWeightRowsVf(inputAddress, gradWeightAddress, static_cast<uint32_t>(currentTileRows),
-                     static_cast<uint32_t>(alignedDoubleHiddenSize_));
-    PipeBarrier<PIPE_V>();
-    SynchronizeVectorToMte3();
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_vf__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ComputeGradWeightProductVf(
-    __ubuf__ float* gradYAddress, __ubuf__ float* gateAddress, __ubuf__ float* upAddress,
-    __ubuf__ float* yOriginAddress, __ubuf__ float* gradWeightProductAddress, float clampLimit, uint32_t elementCount)
-{
-    MaskReg activeMask;
-    RegTensor<float> gradY;
-    RegTensor<float> yOrigin;
-    RegTensor<float> gradWeightProduct;
-    uint16_t repeatCount = static_cast<uint16_t>((elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH);
-    for (uint16_t repeatIndex = 0; repeatIndex < repeatCount; repeatIndex++) {
-        uint32_t offset = repeatIndex * FP32_VECTOR_LENGTH;
-        // UpdateMask(count) saturates at the vector length, so only the (runtime)
-        // ternary cap is dropped; a named lvalue is still required by UpdateMask.
-        uint32_t remainingElementCount = elementCount - offset;
-        activeMask = UpdateMask<float>(remainingElementCount);
-        LoadAlign(gradY, gradYAddress + offset);
-        if constexpr (HAS_Y_ORIGIN) {
-            LoadAlign(yOrigin, yOriginAddress + offset);
-            Mul(gradWeightProduct, gradY, yOrigin, activeMask);
-        } else {
-            MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-            RegTensor<float> ones;
-            RegTensor<float> zeros;
-            RegTensor<float> gate;
-            RegTensor<float> up;
-            RegTensor<float> sigmoid;
-            Duplicate(ones, float(1.0), fullMask);
-            Duplicate(zeros, float(0.0), fullMask);
-            LoadAlign(gate, gateAddress + offset);
-            LoadAlign(up, upAddress + offset);
-            if constexpr (HAS_CLAMP) {
-                ClampClip(gate, up, clampLimit, activeMask);
-            }
-            Sigmoid(sigmoid, gate, ones, zeros, activeMask);
-            Silu(gate, sigmoid, zeros, activeMask);
-            Mul(gradWeightProduct, gradY, gate, activeMask);
-            Mul(gradWeightProduct, gradWeightProduct, up, activeMask);
+    const uint32_t rows = static_cast<uint32_t>(currentTileRows);
+    const uint32_t stride = static_cast<uint32_t>(hiddenChunkSize_);
+    if constexpr (HAS_GROUP_INDEX) {
+        const int64_t remaining = validRowCount - globalRowOffset;
+        const uint32_t validRows = remaining <= 0 ?
+                                       0U :
+                                       (remaining < currentTileRows ? static_cast<uint32_t>(remaining) : rows);
+        if (validRows > 0U) {
+            DispatchOptionalTile<true>(gradYAddress, inputAddress, gradXAddress, weightAddress, yOriginAddress,
+                                       validRows, hiddenSizeU32, stride);
         }
-        StoreAlign(gradWeightProductAddress + offset, gradWeightProduct, activeMask);
+        if (validRows < rows) {
+            __ubuf__ float* invalidWeight = nullptr;
+            __ubuf__ DataType* invalidYOrigin = nullptr;
+            if constexpr (HAS_WEIGHT) {
+                invalidWeight = weightAddress + validRows;
+                if constexpr (HAS_Y_ORIGIN) {
+                    invalidYOrigin = yOriginAddress + validRows * stride;
+                }
+            }
+            DispatchOptionalTile<false>(gradYAddress + validRows * stride, inputAddress + validRows * 2 * stride,
+                                        gradXAddress + validRows * 2 * stride, invalidWeight, invalidYOrigin,
+                                        rows - validRows, hiddenSizeU32, stride);
+        }
+    } else {
+        DispatchOptionalTile<true>(gradYAddress, inputAddress, gradXAddress, weightAddress, yOriginAddress, rows,
+                                   hiddenSizeU32, stride);
+    }
+    if constexpr (HAS_WEIGHT) {
+        PipeBarrier<PIPE_V>();
+        if (chunksPerRow_ == 1) {
+            Synchronize<HardEvent::MTE3_S>();
+            Synchronize<HardEvent::S_V>();
+            PackWeightRowsVf((__ubuf__ float*)inputAddress, gradWeightAddress, rows,
+                             static_cast<uint32_t>(2 * hiddenChunkSize_ * sizeof(DataType) / sizeof(float)));
+            PipeBarrier<PIPE_V>();
+            Synchronize<HardEvent::V_MTE3>();
+        }
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-template <bool HAS_ODD, bool HAS_TAIL>
+template <bool HAS_TAIL>
 __simd_vf__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessRowsWithoutOptionalInputsVf(
-    __ubuf__ float* gradYBaseAddress, __ubuf__ float* inputBaseAddress, __ubuf__ DataType* gradXBaseAddress,
-    uint32_t rowCount, uint32_t hiddenSize, uint32_t gradYRowStride, uint32_t inputRowStride, uint32_t gradXRowStride)
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ReduceChunkWeightVfImpl(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+    __ubuf__ DataType* yOriginAddress, __ubuf__ float* resultAddress, float clampLimit, uint32_t elementCount)
 {
     MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> ones, zeros;
-    Duplicate(ones, float(1.0), fullMask);
-    Duplicate(zeros, float(0.0), fullMask);
-    RegTensor<float> gradY0, gate0, up0, sigmoid0, siluPrime0, temp0, gradGate0, gradUp0;
-    RegTensor<float> gradY1, gate1, up1, sigmoid1, siluPrime1, temp1, gradGate1, gradUp1;
-    RegTensor<DataType> gradGateOutput0, gradUpOutput0, gradGateOutput1, gradUpOutput1;
-    uint32_t fullRepeatCount = hiddenSize / FP32_VECTOR_LENGTH;
-    uint32_t pairedRepeatCount = fullRepeatCount & ~1U;
-    uint32_t tailOffset = fullRepeatCount * FP32_VECTOR_LENGTH;
-    uint32_t tailElementCount = hiddenSize - tailOffset;
-    for (uint32_t row = 0; row < rowCount; row++) {
-        __ubuf__ float* gradYAddress = gradYBaseAddress + row * gradYRowStride;
-        __ubuf__ float* gateAddress = inputBaseAddress + row * inputRowStride;
-        __ubuf__ float* upAddress = gateAddress + gradYRowStride;
-        __ubuf__ DataType* gradGateAddress = gradXBaseAddress + row * gradXRowStride;
-        __ubuf__ DataType* gradUpAddress = gradGateAddress + gradYRowStride;
-        for (uint32_t i = 0; i < pairedRepeatCount; i += 2) {
-            uint32_t offset0 = i * FP32_VECTOR_LENGTH, offset1 = offset0 + FP32_VECTOR_LENGTH;
-            LoadAlign(gradY0, gradYAddress + offset0);
-            LoadAlign(gate0, gateAddress + offset0);
-            LoadAlign(up0, upAddress + offset0);
-            LoadAlign(gradY1, gradYAddress + offset1);
-            LoadAlign(gate1, gateAddress + offset1);
-            LoadAlign(up1, upAddress + offset1);
-            Muls(temp0, gate0, float(-1.0), fullMask);
-            Muls(temp1, gate1, float(-1.0), fullMask);
-            Exp(gradGate0, temp0, fullMask);
-            Exp(gradGate1, temp1, fullMask);
-            Adds(gradUp0, gradGate0, float(1.0), fullMask);
-            Adds(gradUp1, gradGate1, float(1.0), fullMask);
-            Div(sigmoid0, ones, gradUp0, fullMask);
-            Div(sigmoid1, ones, gradUp1, fullMask);
-            MaskReg negInf0, negInf1;
-            CompareScalar<float, CMPMODE::EQ>(negInf0, gate0, -__builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(negInf1, gate1, -__builtin_inff(), fullMask);
-            Mul(gradGate0, gate0, sigmoid0, fullMask);
-            Mul(gradGate1, gate1, sigmoid1, fullMask);
-            Select<float>(gate0, zeros, gradGate0, negInf0);
-            Select<float>(gate1, zeros, gradGate1, negInf1);
-            MaskReg posInf0, posInf1;
-            CompareScalar<float, CMPMODE::EQ>(posInf0, gate0, __builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(posInf1, gate1, __builtin_inff(), fullMask);
-            Mul(temp0, gate0, sigmoid0, fullMask);
-            Mul(temp1, gate1, sigmoid1, fullMask);
-            Add(gradUp0, sigmoid0, gate0, fullMask);
-            Add(gradUp1, sigmoid1, gate1, fullMask);
-            Sub(gradUp0, gradUp0, temp0, fullMask);
-            Sub(gradUp1, gradUp1, temp1, fullMask);
-            Select<float>(siluPrime0, ones, gradUp0, posInf0);
-            Select<float>(siluPrime1, ones, gradUp1, posInf1);
-            Mul(gradGate0, gradY0, siluPrime0, fullMask);
-            Mul(gradGate1, gradY1, siluPrime1, fullMask);
-            Mul(gradGate0, gradGate0, up0, fullMask);
-            Mul(gradGate1, gradGate1, up1, fullMask);
-            Mul(gradUp0, gradY0, gate0, fullMask);
-            Mul(gradUp1, gradY1, gate1, fullMask);
-            if constexpr (IsSameType<DataType, float>::value) {
-                StoreAlign((__ubuf__ float*)gradGateAddress + offset0, gradGate0, fullMask);
-                StoreAlign((__ubuf__ float*)gradUpAddress + offset0, gradUp0, fullMask);
-                StoreAlign((__ubuf__ float*)gradGateAddress + offset1, gradGate1, fullMask);
-                StoreAlign((__ubuf__ float*)gradUpAddress + offset1, gradUp1, fullMask);
-            } else {
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradGateOutput0, gradGate0, fullMask);
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradUpOutput0, gradUp0, fullMask);
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradGateOutput1, gradGate1, fullMask);
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradUpOutput1, gradUp1, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + offset0, gradGateOutput0, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + offset0, gradUpOutput0, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + offset1, gradGateOutput1, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + offset1, gradUpOutput1, fullMask);
-            }
+    RegTensor<float> acc, neutral, ones, zeros, gradY, gate, up, sigmoid, product, reduced;
+    Duplicate(acc, -0.0f, fullMask);
+    Duplicate(neutral, -0.0f, fullMask);
+    Duplicate(ones, 1.0f, fullMask);
+    Duplicate(zeros, 0.0f, fullMask);
+    const uint32_t repeats = (elementCount + FP32_VECTOR_LENGTH - 1) / FP32_VECTOR_LENGTH;
+    for (uint32_t i = 0; i < repeats; ++i) {
+        const uint32_t offset = i * FP32_VECTOR_LENGTH;
+        MaskReg active = fullMask;
+        if constexpr (HAS_TAIL) {
+            uint32_t remaining = elementCount - offset;
+            active = UpdateMask<float>(remaining);
         }
-        if constexpr (HAS_ODD) {
-            uint32_t off = pairedRepeatCount * FP32_VECTOR_LENGTH;
-            LoadAlign(gradY0, gradYAddress + off);
-            LoadAlign(gate0, gateAddress + off);
-            LoadAlign(up0, upAddress + off);
-            Muls(temp0, gate0, float(-1.0), fullMask);
-            Exp(gradGate0, temp0, fullMask);
-            Adds(gradUp0, gradGate0, float(1.0), fullMask);
-            Div(sigmoid0, ones, gradUp0, fullMask);
-            MaskReg negInf0;
-            CompareScalar<float, CMPMODE::EQ>(negInf0, gate0, -__builtin_inff(), fullMask);
-            Mul(gradGate0, gate0, sigmoid0, fullMask);
-            Select<float>(gate0, zeros, gradGate0, negInf0);
-            MaskReg posInf0;
-            CompareScalar<float, CMPMODE::EQ>(posInf0, gate0, __builtin_inff(), fullMask);
-            Mul(temp0, gate0, sigmoid0, fullMask);
-            Add(gradUp0, sigmoid0, gate0, fullMask);
-            Sub(gradUp0, gradUp0, temp0, fullMask);
-            Select<float>(siluPrime0, ones, gradUp0, posInf0);
-            Mul(gradGate0, gradY0, siluPrime0, fullMask);
-            Mul(gradGate0, gradGate0, up0, fullMask);
-            Mul(gradUp0, gradY0, gate0, fullMask);
-            if constexpr (IsSameType<DataType, float>::value) {
-                StoreAlign((__ubuf__ float*)gradGateAddress + off, gradGate0, fullMask);
-                StoreAlign((__ubuf__ float*)gradUpAddress + off, gradUp0, fullMask);
-            } else {
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradGateOutput0, gradGate0, fullMask);
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradUpOutput0, gradUp0, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + off, gradGateOutput0, fullMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + off, gradUpOutput0, fullMask);
+        LoadAsFp32(gradY, gradYAddress + offset, active);
+        if constexpr (HAS_Y_ORIGIN) {
+            RegTensor<float> y;
+            LoadAsFp32(y, yOriginAddress + offset, active);
+            Mul(product, gradY, y, active);
+        } else {
+            LoadAsFp32(gate, gateAddress + offset, active);
+            LoadAsFp32(up, upAddress + offset, active);
+            if constexpr (HAS_CLAMP) {
+                ClampClip(gate, up, clampLimit, active);
             }
+            Sigmoid(sigmoid, gate, ones, zeros, active);
+            Silu(gate, sigmoid, zeros, active);
+            Mul(product, gradY, gate, active);
+            Mul(product, product, up, active);
         }
         if constexpr (HAS_TAIL) {
-            // UpdateMask applies POST_UPDATE; use a per-row copy so row 0 does not
-            // consume the counter needed by later rows in the same tile.
-            uint32_t tailCount = tailElementCount;
-            MaskReg tailMask = UpdateMask<float>(tailCount);
-            uint32_t off = tailOffset;
-            LoadAlign(gradY0, gradYAddress + off);
-            LoadAlign(gate0, gateAddress + off);
-            LoadAlign(up0, upAddress + off);
-            Muls(temp0, gate0, float(-1.0), tailMask);
-            Exp(gradGate0, temp0, tailMask);
-            Adds(gradUp0, gradGate0, float(1.0), tailMask);
-            Div(sigmoid0, ones, gradUp0, tailMask);
-            MaskReg negInf0;
-            CompareScalar<float, CMPMODE::EQ>(negInf0, gate0, -__builtin_inff(), tailMask);
-            Mul(gradGate0, gate0, sigmoid0, tailMask);
-            Select<float>(gate0, zeros, gradGate0, negInf0);
-            MaskReg posInf0;
-            CompareScalar<float, CMPMODE::EQ>(posInf0, gate0, __builtin_inff(), tailMask);
-            Mul(temp0, gate0, sigmoid0, tailMask);
-            Add(gradUp0, sigmoid0, gate0, tailMask);
-            Sub(gradUp0, gradUp0, temp0, tailMask);
-            Select<float>(siluPrime0, ones, gradUp0, posInf0);
-            Mul(gradGate0, gradY0, siluPrime0, tailMask);
-            Mul(gradGate0, gradGate0, up0, tailMask);
-            Mul(gradUp0, gradY0, gate0, tailMask);
-            if constexpr (IsSameType<DataType, float>::value) {
-                StoreAlign((__ubuf__ float*)gradGateAddress + off, gradGate0, tailMask);
-                StoreAlign((__ubuf__ float*)gradUpAddress + off, gradUp0, tailMask);
-            } else {
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradGateOutput0, gradGate0, tailMask);
-                Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(gradUpOutput0, gradUp0, tailMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddress + off, gradGateOutput0, tailMask);
-                DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddress + off, gradUpOutput0, tailMask);
-            }
+            RegTensor<float> tail;
+            Select<float>(tail, product, neutral, active);
+            Add(acc, acc, tail, fullMask);
+        } else {
+            Add(acc, acc, product, fullMask);
         }
     }
+    AscendC::Reg::Reduce<AscendC::Reg::ReduceType::SUM>(reduced, acc, fullMask);
+    MaskReg oneMask = CreateMask<float, MaskPattern::VL1>();
+    StoreAlign(resultAddress, reduced, oneMask);
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::RunRowsWithoutOptionalInputsVf(
-    __ubuf__ float* gradYBaseAddress, __ubuf__ float* inputBaseAddress, __ubuf__ DataType* gradXBaseAddress,
-    uint32_t rowCount, uint32_t hiddenSize, uint32_t gradYRowStride, uint32_t inputRowStride, uint32_t gradXRowStride)
+SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ReduceChunkWeightVf(
+    __ubuf__ DataType* gradYAddress, __ubuf__ DataType* gateAddress, __ubuf__ DataType* upAddress,
+    __ubuf__ DataType* yOriginAddress, __ubuf__ float* resultAddress, float clampLimit, uint32_t elementCount)
 {
-    uint32_t fullRepeatCount = hiddenSize / FP32_VECTOR_LENGTH;
-    bool hasOdd = (fullRepeatCount & 1U) != 0U;
-    bool hasTail = (hiddenSize - fullRepeatCount * FP32_VECTOR_LENGTH) != 0U;
-    if (hasOdd) {
-        if (hasTail) {
-            ProcessRowsWithoutOptionalInputsVf<true, true>(gradYBaseAddress, inputBaseAddress, gradXBaseAddress,
-                                                           rowCount, hiddenSize, gradYRowStride, inputRowStride,
-                                                           gradXRowStride);
-        } else {
-            ProcessRowsWithoutOptionalInputsVf<true, false>(gradYBaseAddress, inputBaseAddress, gradXBaseAddress,
-                                                            rowCount, hiddenSize, gradYRowStride, inputRowStride,
-                                                            gradXRowStride);
-        }
+    if (elementCount % FP32_VECTOR_LENGTH == 0U) {
+        ReduceChunkWeightVfImpl<false>(gradYAddress, gateAddress, upAddress, yOriginAddress, resultAddress, clampLimit,
+                                       elementCount);
     } else {
-        if (hasTail) {
-            ProcessRowsWithoutOptionalInputsVf<false, true>(gradYBaseAddress, inputBaseAddress, gradXBaseAddress,
-                                                            rowCount, hiddenSize, gradYRowStride, inputRowStride,
-                                                            gradXRowStride);
-        } else {
-            ProcessRowsWithoutOptionalInputsVf<false, false>(gradYBaseAddress, inputBaseAddress, gradXBaseAddress,
-                                                             rowCount, hiddenSize, gradYRowStride, inputRowStride,
-                                                             gradXRowStride);
-        }
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_vf__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessBf16FastRowsVf(
-    __ubuf__ bfloat16_t* gradYBaseAddress, __ubuf__ bfloat16_t* inputBaseAddress, __ubuf__ bfloat16_t* gradXBaseAddress,
-    uint32_t rowCount)
-{
-    constexpr uint32_t VECTOR_REPEAT_COUNT = SIMD_REDUCTION_FAST_PATH_H / FP32_VECTOR_LENGTH;
-    static_assert(VECTOR_REPEAT_COUNT * FP32_VECTOR_LENGTH == SIMD_REDUCTION_FAST_PATH_H,
-                  "Fast-path hidden size must be divisible by FP32 vector length");
-    static_assert(VECTOR_REPEAT_COUNT % 4 == 0, "Fast path requires four-way vector grouping");
-    MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> ones, zeros;
-    Duplicate(ones, float(1.0), fullMask);
-    Duplicate(zeros, float(0.0), fullMask);
-    RegTensor<bfloat16_t> packedBfloat, outputBfloat;
-    RegTensor<float> gradY0, gate0, up0, sigmoid0, temp0, siluPrime0, gradGate0, gradUp0;
-    RegTensor<float> gradY1, gate1, up1, sigmoid1, temp1, siluPrime1, gradGate1, gradUp1;
-    RegTensor<float> gradY2, gate2, up2, sigmoid2, temp2, siluPrime2, gradGate2, gradUp2;
-    RegTensor<float> gradY3, gate3, up3, sigmoid3, temp3, siluPrime3, gradGate3, gradUp3;
-    MaskReg specialValueMask0, specialValueMask1, specialValueMask2, specialValueMask3;
-    for (uint32_t row = 0; row < rowCount; row++) {
-        __ubuf__ bfloat16_t* gradYAddress = gradYBaseAddress + row * SIMD_REDUCTION_FAST_PATH_H;
-        __ubuf__ bfloat16_t* gateAddress = inputBaseAddress + row * SIMD_REDUCTION_FAST_PATH_INPUT_WIDTH;
-        __ubuf__ bfloat16_t* upAddress = gateAddress + SIMD_REDUCTION_FAST_PATH_H;
-        __ubuf__ bfloat16_t* gradGateAddress = gradXBaseAddress + row * SIMD_REDUCTION_FAST_PATH_INPUT_WIDTH;
-        __ubuf__ bfloat16_t* gradUpAddress = gradGateAddress + SIMD_REDUCTION_FAST_PATH_H;
-        for (uint32_t repeatIndex = 0; repeatIndex < VECTOR_REPEAT_COUNT; repeatIndex += 4) {
-            uint32_t offset0 = repeatIndex * FP32_VECTOR_LENGTH;
-            uint32_t offset1 = offset0 + FP32_VECTOR_LENGTH;
-            uint32_t offset2 = offset1 + FP32_VECTOR_LENGTH;
-            uint32_t offset3 = offset2 + FP32_VECTOR_LENGTH;
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gradYAddress + offset0);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gradY0, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gateAddress + offset0);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gate0, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, upAddress + offset0);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(up0, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gradYAddress + offset1);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gradY1, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gateAddress + offset1);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gate1, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, upAddress + offset1);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(up1, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gradYAddress + offset2);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gradY2, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gateAddress + offset2);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gate2, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, upAddress + offset2);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(up2, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gradYAddress + offset3);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gradY3, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, gateAddress + offset3);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(gate3, packedBfloat, fullMask);
-            LoadAlign<bfloat16_t, LoadDist::DIST_UNPACK_B16>(packedBfloat, upAddress + offset3);
-            Cast<float, bfloat16_t, CAST_TRAIT_B16_TO_B32>(up3, packedBfloat, fullMask);
-            ExpSub(temp0, zeros, gate0, fullMask);
-            ExpSub(temp1, zeros, gate1, fullMask);
-            ExpSub(temp2, zeros, gate2, fullMask);
-            ExpSub(temp3, zeros, gate3, fullMask);
-            Adds(temp0, temp0, float(1.0), fullMask);
-            Adds(temp1, temp1, float(1.0), fullMask);
-            Adds(temp2, temp2, float(1.0), fullMask);
-            Adds(temp3, temp3, float(1.0), fullMask);
-            Div(sigmoid0, ones, temp0, fullMask);
-            Div(sigmoid1, ones, temp1, fullMask);
-            Div(sigmoid2, ones, temp2, fullMask);
-            Div(sigmoid3, ones, temp3, fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask0, gate0, -__builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask1, gate1, -__builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask2, gate2, -__builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask3, gate3, -__builtin_inff(), fullMask);
-            Mul(temp0, gate0, sigmoid0, fullMask);
-            Mul(temp1, gate1, sigmoid1, fullMask);
-            Mul(temp2, gate2, sigmoid2, fullMask);
-            Mul(temp3, gate3, sigmoid3, fullMask);
-            Select<float>(gate0, zeros, temp0, specialValueMask0);
-            Select<float>(gate1, zeros, temp1, specialValueMask1);
-            Select<float>(gate2, zeros, temp2, specialValueMask2);
-            Select<float>(gate3, zeros, temp3, specialValueMask3);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask0, gate0, __builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask1, gate1, __builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask2, gate2, __builtin_inff(), fullMask);
-            CompareScalar<float, CMPMODE::EQ>(specialValueMask3, gate3, __builtin_inff(), fullMask);
-            Mul(temp0, gate0, sigmoid0, fullMask);
-            Mul(temp1, gate1, sigmoid1, fullMask);
-            Mul(temp2, gate2, sigmoid2, fullMask);
-            Mul(temp3, gate3, sigmoid3, fullMask);
-            Add(siluPrime0, sigmoid0, gate0, fullMask);
-            Add(siluPrime1, sigmoid1, gate1, fullMask);
-            Add(siluPrime2, sigmoid2, gate2, fullMask);
-            Add(siluPrime3, sigmoid3, gate3, fullMask);
-            Sub(temp0, siluPrime0, temp0, fullMask);
-            Sub(temp1, siluPrime1, temp1, fullMask);
-            Sub(temp2, siluPrime2, temp2, fullMask);
-            Sub(temp3, siluPrime3, temp3, fullMask);
-            Select<float>(siluPrime0, ones, temp0, specialValueMask0);
-            Select<float>(siluPrime1, ones, temp1, specialValueMask1);
-            Select<float>(siluPrime2, ones, temp2, specialValueMask2);
-            Select<float>(siluPrime3, ones, temp3, specialValueMask3);
-            Mul(gradGate0, gradY0, siluPrime0, fullMask);
-            Mul(gradGate1, gradY1, siluPrime1, fullMask);
-            Mul(gradGate2, gradY2, siluPrime2, fullMask);
-            Mul(gradGate3, gradY3, siluPrime3, fullMask);
-            Mul(gradGate0, gradGate0, up0, fullMask);
-            Mul(gradGate1, gradGate1, up1, fullMask);
-            Mul(gradGate2, gradGate2, up2, fullMask);
-            Mul(gradGate3, gradGate3, up3, fullMask);
-            Mul(gradUp0, gradY0, gate0, fullMask);
-            Mul(gradUp1, gradY1, gate1, fullMask);
-            Mul(gradUp2, gradY2, gate2, fullMask);
-            Mul(gradUp3, gradY3, gate3, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradGate0, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradGateAddress + offset0, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradUp0, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradUpAddress + offset0, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradGate1, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradGateAddress + offset1, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradUp1, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradUpAddress + offset1, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradGate2, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradGateAddress + offset2, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradUp2, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradUpAddress + offset2, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradGate3, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradGateAddress + offset3, outputBfloat, fullMask);
-            Cast<bfloat16_t, float, CAST_TRAIT_B32_TO_B16>(outputBfloat, gradUp3, fullMask);
-            DataCopy<bfloat16_t, StoreDist::DIST_PACK_B32>(gradUpAddress + offset3, outputBfloat, fullMask);
-        }
+        ReduceChunkWeightVfImpl<true>(gradYAddress, gateAddress, upAddress, yOriginAddress, resultAddress, clampLimit,
+                                      elementCount);
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::CopyTileOut(
-    LocalTensor<DataType>& gradXLocal, int64_t rowCount, int64_t globalRowOffset)
+    int64_t rowCount, int64_t globalRowOffset, int64_t chunkOffset, int64_t count)
 {
-    gradXLocal = gradXQueue_.DeQue<DataType>();
-    DataCopyExtParams rowCopyParams = {1, static_cast<uint32_t>(hiddenSize_ * sizeof(DataType)), 0, 0, 0};
-    if (alignedHiddenSize_ == hiddenSize_) {
-        uint32_t gradXTileBytes = static_cast<uint32_t>(rowCount * doubleHiddenSize_ * sizeof(DataType));
-        DataCopyExtParams tileCopyParams = {1, gradXTileBytes, 0, 0, 0};
-        DataCopyPad(gradXGlobal_[globalRowOffset * doubleHiddenSize_], gradXLocal, tileCopyParams);
-    } else {
-        for (int64_t row = 0; row < rowCount; row++) {
-            int64_t globalRow = globalRowOffset + row;
-            DataCopyPad(gradXGlobal_[globalRow * doubleHiddenSize_], gradXLocal[row * alignedDoubleHiddenSize_],
-                        rowCopyParams);
-            DataCopyPad(gradXGlobal_[globalRow * doubleHiddenSize_ + hiddenSize_],
-                        gradXLocal[row * alignedDoubleHiddenSize_ + alignedHiddenSize_], rowCopyParams);
+    LocalTensor<DataType> dx = gradXQueue_.DeQue<DataType>();
+    const uint32_t bytes = static_cast<uint32_t>(count * sizeof(DataType));
+    const uint32_t rounded = AlignUp(bytes, DATA_COPY_ALIGNMENT_BYTES);
+    const uint32_t gap = static_cast<uint32_t>((hiddenChunkSize_ * sizeof(DataType) - rounded) /
+                                               DATA_COPY_ALIGNMENT_BYTES);
+    if (count == hiddenSize_) {
+        if (hiddenChunkSize_ == hiddenSize_) {
+            DataCopyExtParams p = {1, static_cast<uint32_t>(2 * rowCount * bytes), 0, 0, 0};
+            DataCopyPad(gradXGlobal_[globalRowOffset * doubleHiddenSize_], dx, p);
+        } else {
+            DataCopyExtParams p = {static_cast<uint16_t>(2 * rowCount), bytes, gap, 0, 0};
+            DataCopyPad(gradXGlobal_[globalRowOffset * doubleHiddenSize_], dx, p);
         }
+    } else {
+        DataCopyExtParams p = {1, bytes, 0, 0, 0};
+        DataCopyPad(gradXGlobal_[globalRowOffset * doubleHiddenSize_ + chunkOffset], dx, p);
+        DataCopyPad(gradXGlobal_[globalRowOffset * doubleHiddenSize_ + hiddenSize_ + chunkOffset], dx[hiddenChunkSize_],
+                    p);
     }
-    gradXQueue_.FreeTensor(gradXLocal);
-    if constexpr (HAS_WEIGHT) {
-        LocalTensor<float> gradWeightLocal = gradWeightQueue_.DeQue<float>();
-        DataCopyExtParams gradWeightCopyParams = {1, static_cast<uint32_t>(rowCount * FP32_ELEMENT_BYTES), 0, 0, 0};
-        DataCopyPad(gradWeightGlobal_[globalRowOffset], gradWeightLocal, gradWeightCopyParams);
-        gradWeightQueue_.FreeTensor(gradWeightLocal);
-    }
+    gradXQueue_.FreeTensor(dx);
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
@@ -1368,257 +979,121 @@ __aicore__ inline float SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::CopyBf16FastPathInput(int64_t globalRowOffset,
-                                                                                   int64_t rowCount)
-{
-    LocalTensor<DataType> gradYLocal = gradYQueue_.AllocTensor<DataType>();
-    LocalTensor<DataType> inputLocal = inputQueue_.AllocTensor<DataType>();
-    DataCopyExtParams gradYCopyParams = {1, static_cast<uint32_t>(rowCount * hiddenSize_ * sizeof(DataType)), 0, 0, 0};
-    DataCopyExtParams inputCopyParams = {1, static_cast<uint32_t>(rowCount * doubleHiddenSize_ * sizeof(DataType)), 0,
-                                         0, 0};
-    DataType padValue{};
-    DataCopyPadExtParams<DataType> noPadParams = {false, 0, 0, padValue};
-    DataCopyPad(gradYLocal, gradYGlobal_[globalRowOffset * hiddenSize_], gradYCopyParams, noPadParams);
-    DataCopyPad(inputLocal, inputGlobal_[globalRowOffset * doubleHiddenSize_], inputCopyParams, noPadParams);
-    gradYQueue_.EnQue(gradYLocal);
-    inputQueue_.EnQue(inputLocal);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::ProcessBf16FastPath(int64_t rowCount)
-{
-    int64_t processedRows = 0;
-    int64_t currentTileRows = (rowCount > BF16_FAST_PATH_TILE_ROWS) ? BF16_FAST_PATH_TILE_ROWS : rowCount;
-    CopyBf16FastPathInput(blockRowOffset_, currentTileRows);
-    while (processedRows < rowCount) {
-        LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-        LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-        int64_t nextTileOffset = processedRows + currentTileRows;
-        int64_t nextTileRows = 0;
-        if (nextTileOffset < rowCount) {
-            int64_t remainingRows = rowCount - nextTileOffset;
-            nextTileRows = (remainingRows > BF16_FAST_PATH_TILE_ROWS) ? BF16_FAST_PATH_TILE_ROWS : remainingRows;
-            CopyBf16FastPathInput(blockRowOffset_ + nextTileOffset, nextTileRows);
-        }
-        LocalTensor<DataType> gradXLocal = fastGradXQueue_.AllocTensor<DataType>();
-        ProcessBf16FastRowsVf((__ubuf__ bfloat16_t*)gradYLocal.GetPhyAddr(),
-                              (__ubuf__ bfloat16_t*)inputLocal.GetPhyAddr(),
-                              (__ubuf__ bfloat16_t*)gradXLocal.GetPhyAddr(), static_cast<uint32_t>(currentTileRows));
-        // The source tensors and output queue depend only on the preceding Vector operations.
-        PipeBarrier<PIPE_V>();
-        gradYQueue_.FreeTensor(gradYLocal);
-        inputQueue_.FreeTensor(inputLocal);
-        fastGradXQueue_.EnQue(gradXLocal);
-        LocalTensor<DataType> gradXOutputLocal = fastGradXQueue_.DeQue<DataType>();
-        DataCopyExtParams outputCopyParams = {
-            1, static_cast<uint32_t>(currentTileRows * doubleHiddenSize_ * sizeof(DataType)), 0, 0, 0};
-        DataCopyPad(gradXGlobal_[(blockRowOffset_ + processedRows) * doubleHiddenSize_], gradXOutputLocal,
-                    outputCopyParams);
-        fastGradXQueue_.FreeTensor(gradXOutputLocal);
-        processedRows = nextTileOffset;
-        currentTileRows = nextTileRows;
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::Process()
 {
     if (blockRowCount_ <= 0) {
         return;
     }
-    if (useBf16FastPath_) {
-        ProcessBf16FastPath(blockRowCount_);
-        return;
-    }
-    int64_t validRowCount = ComputeValidRowCount();
-    if (splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE) {
-        ProcessUltraWideFixedTree(validRowCount);
-    } else if (splitHiddenMode_ == 0) {
-        if constexpr (DIRECT_PACK) {
-            if (packedPath_ && rowsPerTile_ > 0 && blockRowCount_ > rowsPerTile_) {
-                ProcessFullRowTilesDirect(blockRowCount_);
-            } else {
-                ProcessFullRowTiles(blockRowCount_, validRowCount);
-            }
-        } else {
-            ProcessFullRowTiles(blockRowCount_, validRowCount);
-        }
+    const int64_t validRowCount = ComputeValidRowCount();
+    if (splitHiddenMode_ == 0) {
+        ProcessRowTiles(blockRowCount_, validRowCount);
     } else {
-        ProcessHiddenChunks(blockRowCount_, validRowCount);
+        ProcessCrossCoreTiles(blockRowCount_, validRowCount);
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::ProcessFullRowTiles(int64_t rowCount,
-                                                                                 int64_t validRowCount)
+                                           HAS_GROUP_INDEX>::ProcessRowTiles(int64_t rowCount, int64_t validRowCount)
 {
-    int64_t tileCount = (rowCount + rowsPerTile_ - 1) / rowsPerTile_;
-    uint32_t hiddenSizeU32 = static_cast<uint32_t>(hiddenSize_);
-    if (tileCount <= 0) {
+    if (rowCount <= 0 || rowsPerTile_ <= 0) {
         return;
     }
-    // Prologue: copy tile 0. Each iteration prefetches the next tile's core inputs
-    // (grad_y/x) before running the current VF, so MTE2 overlaps VEC.
-    int64_t firstTileRows = rowCount > rowsPerTile_ ? rowsPerTile_ : rowCount;
-    CopyTileIn(firstTileRows, blockRowOffset_);
-    for (int64_t tileIndex = 0; tileIndex < tileCount; tileIndex++) {
-        int64_t tileRowOffset = tileIndex * rowsPerTile_;
-        int64_t currentTileRows = (tileIndex == tileCount - 1) ? (rowCount - tileRowOffset) : rowsPerTile_;
-        int64_t globalRowOffset = blockRowOffset_ + tileRowOffset;
-        int64_t nextTileRows = 0;
-        int64_t nextGlobalRowOffset = 0;
-        if (tileIndex + 1 < tileCount) {
-            int64_t nextRowOffset = (tileIndex + 1) * rowsPerTile_;
-            nextTileRows = (tileIndex + 1 == tileCount - 1) ? (rowCount - nextRowOffset) : rowsPerTile_;
-            nextGlobalRowOffset = blockRowOffset_ + nextRowOffset;
+    int64_t rowOffset = 0;
+    int64_t chunkIndex = 0;
+    int64_t tileRows = rowCount < rowsPerTile_ ? rowCount : rowsPerTile_;
+    int64_t count = ComputeChunkElementCount(0);
+    LocalTensor<float> partialLocal;
+    __ubuf__ float* partials = nullptr;
+    if constexpr (HAS_WEIGHT) {
+        if (chunksPerRow_ > 1) {
+            partialLocal = gradWeightPartialBuffer_.Get<float>();
+            partials = (__ubuf__ float*)partialLocal.GetPhyAddr();
         }
-
-        LocalTensor<float> weightLocal;
-        __ubuf__ float* weightAddress = nullptr;
+    }
+    CopyTileIn(tileRows, blockRowOffset_, 0, count);
+    while (rowOffset < rowCount) {
+        const int64_t globalRow = blockRowOffset_ + rowOffset;
+        const int64_t chunkOffset = chunkIndex * hiddenChunkSize_;
+        int64_t nextChunk = chunkIndex + 1;
+        int64_t nextRow = rowOffset;
+        if (nextChunk == chunksPerRow_) {
+            nextChunk = 0;
+            nextRow += tileRows;
+        }
+        int64_t nextRows = rowCount - nextRow;
+        if (nextRows > rowsPerTile_) {
+            nextRows = rowsPerTile_;
+        }
+        const int64_t nextOffset = nextChunk * hiddenChunkSize_;
+        const int64_t nextCount = ComputeChunkElementCount(nextOffset);
+        LocalTensor<DataType> dy = gradYQueue_.DeQue<DataType>();
+        LocalTensor<DataType> x = inputQueue_.DeQue<DataType>();
+        LocalTensor<DataType> y;
+        LocalTensor<float> w, dw;
+        __ubuf__ DataType* yAddr = nullptr;
+        __ubuf__ float* wAddr = nullptr;
+        __ubuf__ float* dwAddr = nullptr;
+        if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+            y = yOriginQueue_.DeQue<DataType>();
+            yAddr = (__ubuf__ DataType*)y.GetPhyAddr();
+        }
         if constexpr (HAS_WEIGHT) {
-            weightLocal = weightQueue_.DeQue<float>();
-            weightAddress = (__ubuf__ float*)weightLocal.GetPhyAddr();
+            w = weightQueue_.DeQue<float>();
+            wAddr = (__ubuf__ float*)w.GetPhyAddr();
+            if (nextChunk == 0) {
+                dw = gradWeightQueue_.AllocTensor<float>();
+                dwAddr = (__ubuf__ float*)dw.GetPhyAddr();
+            }
         }
-
-        LocalTensor<float> gradWeightLocal;
-        __ubuf__ float* gradWeightAddress = nullptr;
+        if (nextRows > 0) {
+            CopyTileIn(nextRows, blockRowOffset_ + nextRow, nextOffset, nextCount);
+        }
+        LocalTensor<DataType> dx = gradXQueue_.AllocTensor<DataType>();
+        ProcessOptionalRows((__ubuf__ DataType*)dy.GetPhyAddr(), (__ubuf__ DataType*)x.GetPhyAddr(),
+                            (__ubuf__ DataType*)dx.GetPhyAddr(), wAddr, yAddr, dwAddr, tileRows, globalRow,
+                            validRowCount, static_cast<uint32_t>(count));
         if constexpr (HAS_WEIGHT) {
-            gradWeightLocal = gradWeightQueue_.AllocTensor<float>();
-            SynchronizeMte3ToScalar();
-            SynchronizeScalarToVector();
-            gradWeightAddress = (__ubuf__ float*)gradWeightLocal.GetPhyAddr();
-        }
-
-        LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-        if constexpr (IsSameType<DataType, float>::value) {
-            LocalTensor<float> gradYLocal = gradYQueue_.DeQue<float>();
-            LocalTensor<float> inputLocal = inputQueue_.DeQue<float>();
-            if (nextTileRows > 0) {
-                CopyTileCoreIn(nextTileRows, nextGlobalRowOffset);
-            }
-            LocalTensor<float> yOriginLocal;
-            __ubuf__ float* yOriginAddress = nullptr;
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginLocal = yOriginQueue_.DeQue<float>();
-                yOriginAddress = (__ubuf__ float*)yOriginLocal.GetPhyAddr();
-            }
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYLocal.GetPhyAddr();
-            __ubuf__ float* inputAddress = (__ubuf__ float*)inputLocal.GetPhyAddr();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            if constexpr (!HAS_CLAMP && !HAS_WEIGHT && !HAS_GROUP_INDEX) {
-                RunRowsWithoutOptionalInputsVf(
-                    gradYAddress, inputAddress, gradXAddress, static_cast<uint32_t>(currentTileRows), hiddenSizeU32,
-                    static_cast<uint32_t>(alignedHiddenSize_), static_cast<uint32_t>(alignedDoubleHiddenSize_),
-                    static_cast<uint32_t>(alignedDoubleHiddenSize_));
-            } else if constexpr (HAS_WEIGHT) {
-                ProcessGradWeightRows(gradYAddress, inputAddress, gradXAddress, weightAddress, yOriginAddress,
-                                      gradWeightAddress, currentTileRows, globalRowOffset, validRowCount,
-                                      hiddenSizeU32);
-            } else {
-                for (int64_t row = 0; row < currentTileRows; row++) {
-                    int64_t globalRow = globalRowOffset + row;
-                    __ubuf__ float* gradWeightOutputAddress = HAS_WEIGHT ? (gradWeightAddress + row) : nullptr;
-                    ProcessRowVf<true>(
-                        gradYAddress + row * alignedHiddenSize_, inputAddress + row * alignedDoubleHiddenSize_,
-                        inputAddress + row * alignedDoubleHiddenSize_ + alignedHiddenSize_,
-                        weightAddress ? weightAddress + row : nullptr, gradXAddress + row * alignedDoubleHiddenSize_,
-                        gradXAddress + row * alignedDoubleHiddenSize_ + alignedHiddenSize_, gradWeightOutputAddress,
-                        yOriginAddress ? yOriginAddress + row * alignedHiddenSize_ : nullptr, clampLimit_,
-                        GetRowMaskValue(globalRow, validRowCount), hiddenSizeU32);
-                }
-            }
-            gradXQueue_.EnQue(gradXLocal);
-            if constexpr (HAS_WEIGHT) {
-                gradWeightQueue_.EnQue(gradWeightLocal);
-            }
-            CopyTileOut(gradXLocal, currentTileRows, globalRowOffset);
-            gradYQueue_.FreeTensor(gradYLocal);
-            inputQueue_.FreeTensor(inputLocal);
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginQueue_.FreeTensor(yOriginLocal);
-            }
-        } else if constexpr (!HAS_CLAMP && !HAS_WEIGHT && !HAS_GROUP_INDEX) {
-            if (packedPath_) {
-                LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-                LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-                if (nextTileRows > 0) {
-                    CopyTileCoreIn(nextTileRows, nextGlobalRowOffset);
-                }
-                __ubuf__ DataType* gradYAddress = (__ubuf__ DataType*)gradYLocal.GetPhyAddr();
-                __ubuf__ DataType* inputAddress = (__ubuf__ DataType*)inputLocal.GetPhyAddr();
-                __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-                RunPackedVf(gradYAddress, inputAddress, gradXAddress, static_cast<uint32_t>(currentTileRows));
+            if (chunksPerRow_ > 1) {
+                // Split tiles have one row; partials are stored in increasing chunk order.
+                StoreWeightPartialVf((__ubuf__ float*)x.GetPhyAddr(), partials, static_cast<uint32_t>(chunkIndex));
                 PipeBarrier<PIPE_V>();
-                gradYQueue_.FreeTensor(gradYLocal);
-                inputQueue_.FreeTensor(inputLocal);
-            } else {
-                CastTileToFloat(currentTileRows);
-                if (nextTileRows > 0) {
-                    CopyTileCoreIn(nextTileRows, nextGlobalRowOffset);
-                }
-                LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-                LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-                __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-                __ubuf__ float* inputAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-                __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-                RunRowsWithoutOptionalInputsVf(
-                    gradYAddress, inputAddress, gradXAddress, static_cast<uint32_t>(currentTileRows), hiddenSizeU32,
-                    static_cast<uint32_t>(alignedHiddenSize_), static_cast<uint32_t>(alignedDoubleHiddenSize_),
-                    static_cast<uint32_t>(alignedDoubleHiddenSize_));
-                PipeBarrier<PIPE_V>();
-            }
-            gradXQueue_.EnQue(gradXLocal);
-            CopyTileOut(gradXLocal, currentTileRows, globalRowOffset);
-        } else {
-            CastTileToFloat(currentTileRows);
-            if (nextTileRows > 0) {
-                CopyTileCoreIn(nextTileRows, nextGlobalRowOffset);
-            }
-            LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-            LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-            LocalTensor<float> yOriginFloatLocal;
-            __ubuf__ float* yOriginAddress = nullptr;
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginFloatLocal = yOriginFloatBuffer_.Get<float>();
-                yOriginAddress = (__ubuf__ float*)yOriginFloatLocal.GetPhyAddr();
-            }
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-            __ubuf__ float* inputAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            if constexpr (HAS_WEIGHT) {
-                ProcessGradWeightRows(gradYAddress, inputAddress, gradXAddress, weightAddress, yOriginAddress,
-                                      gradWeightAddress, currentTileRows, globalRowOffset, validRowCount,
-                                      hiddenSizeU32);
-            } else {
-                for (int64_t row = 0; row < currentTileRows; row++) {
-                    int64_t globalRow = globalRowOffset + row;
-                    __ubuf__ float* gradWeightOutputAddress = HAS_WEIGHT ? (gradWeightAddress + row) : nullptr;
-                    ProcessRowVf<true>(
-                        gradYAddress + row * alignedHiddenSize_, inputAddress + row * alignedDoubleHiddenSize_,
-                        inputAddress + row * alignedDoubleHiddenSize_ + alignedHiddenSize_,
-                        weightAddress ? weightAddress + row : nullptr, gradXAddress + row * alignedDoubleHiddenSize_,
-                        gradXAddress + row * alignedDoubleHiddenSize_ + alignedHiddenSize_, gradWeightOutputAddress,
-                        yOriginAddress ? yOriginAddress + row * alignedHiddenSize_ : nullptr, clampLimit_,
-                        GetRowMaskValue(globalRow, validRowCount), hiddenSizeU32);
+                if (nextChunk == 0) {
+                    ReduceWeightVf(partials, static_cast<uint32_t>(chunksPerRow_),
+                                   !HAS_GROUP_INDEX || globalRow < validRowCount);
+                    PipeBarrier<PIPE_V>();
+                    Synchronize<HardEvent::MTE3_S>();
+                    Synchronize<HardEvent::S_V>();
+                    PackWeightRowsVf(partials, dwAddr, 1U, 1U);
+                    PipeBarrier<PIPE_V>();
+                    Synchronize<HardEvent::V_MTE3>();
                 }
             }
-            gradXQueue_.EnQue(gradXLocal);
-            if constexpr (HAS_WEIGHT) {
-                gradWeightQueue_.EnQue(gradWeightLocal);
-            }
-            CopyTileOut(gradXLocal, currentTileRows, globalRowOffset);
+        }
+        PipeBarrier<PIPE_V>();
+        gradYQueue_.FreeTensor(dy);
+        inputQueue_.FreeTensor(x);
+        if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+            yOriginQueue_.FreeTensor(y);
         }
         if constexpr (HAS_WEIGHT) {
-            weightQueue_.FreeTensor(weightLocal);
+            weightQueue_.FreeTensor(w);
         }
-        // weight/yOrigin are single-buffered; prefetch them only after the current
-        // tile has consumed/freed them, so they never block the core-input prefetch.
-        if (nextTileRows > 0) {
-            CopyTileOptionalIn(nextTileRows, nextGlobalRowOffset);
+        gradXQueue_.EnQue(dx);
+        CopyTileOut(tileRows, globalRow, chunkOffset, count);
+        if constexpr (HAS_WEIGHT) {
+            if (nextChunk == 0) {
+                gradWeightQueue_.EnQue(dw);
+                LocalTensor<float> out = gradWeightQueue_.DeQue<float>();
+                DataCopyExtParams p = {1, static_cast<uint32_t>(tileRows * FP32_ELEMENT_BYTES), 0, 0, 0};
+                DataCopyPad(gradWeightGlobal_[globalRow], out, p);
+                gradWeightQueue_.FreeTensor(out);
+            }
         }
+        rowOffset = nextRow;
+        chunkIndex = nextChunk;
+        tileRows = nextRows;
+        count = nextCount;
     }
 }
 
@@ -1675,11 +1150,9 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
         ProcessUltraWideTask(rowIndex, taskIndex, taskOffset, taskElementCount, reservedHidden, validRowCount);
     }
 
-    // SyncAll opens with PipeBarrier<PIPE_ALL> internally, so no extra barrier is needed here.
     AscendC::SyncAll();
 
-    // One core owns the short output row vector. This avoids different cores
-    // updating adjacent float values in the same 64-byte DCache line.
+    // One core writes gradWeight to avoid sharing a GM cache line.
     if (GetBlockIdx() == 0) {
         LocalTensor<float> partialLocal = gradWeightPartialBuffer_.Get<float>();
         __ubuf__ float* partialAddress = (__ubuf__ float*)partialLocal.GetPhyAddr();
@@ -1694,7 +1167,9 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
             DequeMergeSegment(firstLocal, scratchFloatOffset, firstSegmentCount);
             __ubuf__ float* firstAddress = (__ubuf__ float*)firstLocal.GetPhyAddr();
             ReduceWeightVf(firstAddress, static_cast<uint32_t>(firstSegmentCount), rowValid);
+            PipeBarrier<PIPE_V>();
             StoreWeightSegmentVf<true>(firstAddress, partialAddress);
+            PipeBarrier<PIPE_V>();
             inputQueue_.FreeTensor(firstLocal);
             for (int64_t segmentOffset = firstSegmentCount; segmentOffset < chunksPerRow_;
                  segmentOffset += mergeSegmentCapacity) {
@@ -1704,19 +1179,23 @@ __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_
                 DequeMergeSegment(segmentLocal, scratchFloatOffset + segmentOffset, segmentCount);
                 __ubuf__ float* segmentAddress = (__ubuf__ float*)segmentLocal.GetPhyAddr();
                 ReduceWeightVf(segmentAddress, static_cast<uint32_t>(segmentCount), rowValid);
+                PipeBarrier<PIPE_V>();
                 StoreWeightSegmentVf<false>(segmentAddress, partialAddress);
+                PipeBarrier<PIPE_V>();
                 inputQueue_.FreeTensor(segmentLocal);
             }
             FoldWeightAccumulatorVf(partialAddress);
-            SynchronizeVectorToMte3();
+            PipeBarrier<PIPE_V>();
+            Synchronize<HardEvent::V_MTE3>();
             DataCopyPad(gradWeightGlobal_[rowIndex], partialLocal, gradWeightCopyParams);
-            SynchronizeMte3ToMte2();
+            Synchronize<HardEvent::MTE3_MTE2>();
+            Synchronize<HardEvent::MTE3_S>();
+            Synchronize<HardEvent::S_V>();
         }
     }
     AscendC::SyncAll();
 
-    // The partials are dead after the second barrier. Recompute only the tiny
-    // gate prefix that was deliberately withheld from phase one.
+    // Restore the gate prefix after all scratch reads finish.
     ProcessUltraWidePrefix(validRowCount);
 }
 
@@ -1726,388 +1205,182 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
     int64_t rowIndex, int64_t taskIndex, int64_t taskOffset, int64_t taskElementCount, int64_t reservedHidden,
     int64_t validRowCount)
 {
-    if constexpr (!(HAS_WEIGHT && HAS_Y_ORIGIN)) {
-        return;
+    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+        CopyTileIn(1, rowIndex, taskOffset, taskElementCount);
+        LocalTensor<float> w = weightQueue_.DeQue<float>();
+        LocalTensor<DataType> dy = gradYQueue_.DeQue<DataType>();
+        LocalTensor<DataType> x = inputQueue_.DeQue<DataType>();
+        LocalTensor<DataType> y = yOriginQueue_.DeQue<DataType>();
+        LocalTensor<DataType> dx = gradXQueue_.AllocTensor<DataType>();
+        LocalTensor<float> partial = gradWeightPartialBuffer_.Get<float>();
+        __ubuf__ DataType* xAddr = (__ubuf__ DataType*)x.GetPhyAddr();
+        __ubuf__ DataType* dxAddr = (__ubuf__ DataType*)dx.GetPhyAddr();
+        ProcessRowVf<true>((__ubuf__ DataType*)dy.GetPhyAddr(), xAddr, xAddr + hiddenChunkSize_,
+                           (__ubuf__ float*)w.GetPhyAddr(), dxAddr, dxAddr + hiddenChunkSize_,
+                           (__ubuf__ float*)partial.GetPhyAddr(), (__ubuf__ DataType*)y.GetPhyAddr(), clampLimit_,
+                           GetRowMaskValue(rowIndex, validRowCount), static_cast<uint32_t>(taskElementCount));
+        PipeBarrier<PIPE_V>();
+        gradYQueue_.FreeTensor(dy);
+        inputQueue_.FreeTensor(x);
+        yOriginQueue_.FreeTensor(y);
+        gradXQueue_.EnQue(dx);
+        CopyUltraWideChunkOut(rowIndex, taskOffset, taskElementCount, reservedHidden);
+        Synchronize<HardEvent::V_MTE3>();
+        DataCopyExtParams p = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
+        DataCopyPad(gradWeightScratchGlobal_[GetScratchFloatOffset(rowIndex) + taskIndex], partial, p);
+        Synchronize<HardEvent::MTE3_S>();
+        Synchronize<HardEvent::S_V>();
+        weightQueue_.FreeTensor(w);
     }
-
-    LocalTensor<float> weightLocal;
-    CopyWeightScalarIn(weightLocal, rowIndex);
-    __ubuf__ float* weightAddress = (__ubuf__ float*)weightLocal.GetPhyAddr();
-
-    CopyChunkIn(rowIndex, taskOffset, taskElementCount);
-    float rowMaskValue = GetRowMaskValue(rowIndex, validRowCount);
-    LocalTensor<float> partialLocal = gradWeightPartialBuffer_.Get<float>();
-    __ubuf__ float* partialAddress = (__ubuf__ float*)partialLocal.GetPhyAddr();
-    uint32_t taskElementCountU32 = static_cast<uint32_t>(taskElementCount);
-
-    if constexpr (IsSameType<DataType, float>::value) {
-        LocalTensor<float> gradYLocal = gradYQueue_.DeQue<float>();
-        LocalTensor<float> inputLocal = inputQueue_.DeQue<float>();
-        LocalTensor<float> yOriginLocal = yOriginQueue_.DeQue<float>();
-        LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-        __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYLocal.GetPhyAddr();
-        __ubuf__ float* inputAddress = (__ubuf__ float*)inputLocal.GetPhyAddr();
-        __ubuf__ float* yOriginAddress = (__ubuf__ float*)yOriginLocal.GetPhyAddr();
-        __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-        ProcessRowVf(gradYAddress, inputAddress, inputAddress + hiddenChunkSize_, weightAddress, gradXAddress,
-                     gradXAddress + hiddenChunkSize_, gradYAddress, yOriginAddress, clampLimit_, rowMaskValue,
-                     taskElementCountU32);
-        PipeBarrier<PIPE_V>();
-        ReduceWeightVf(gradYAddress, taskElementCountU32, true);
-        PipeBarrier<PIPE_V>();
-        StoreWeightPartialVf(gradYAddress, partialAddress, 0U);
-        PipeBarrier<PIPE_V>();
-        gradYQueue_.FreeTensor(gradYLocal);
-        inputQueue_.FreeTensor(inputLocal);
-        yOriginQueue_.FreeTensor(yOriginLocal);
-        gradXQueue_.EnQue(gradXLocal);
-    } else {
-        LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-        LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-        LocalTensor<DataType> yOriginLocal = yOriginQueue_.DeQue<DataType>();
-        LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-        LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-        LocalTensor<float> yOriginFloatLocal = yOriginFloatBuffer_.Get<float>();
-        CastChunkToFloat(gradYFloatLocal, gradYLocal, inputFloatLocal, inputLocal, taskElementCount);
-        Cast(yOriginFloatLocal, yOriginLocal, RoundMode::CAST_NONE, taskElementCount);
-        PipeBarrier<PIPE_V>();
-        gradYQueue_.FreeTensor(gradYLocal);
-        inputQueue_.FreeTensor(inputLocal);
-        yOriginQueue_.FreeTensor(yOriginLocal);
-
-        LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-        __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-        __ubuf__ float* inputAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-        __ubuf__ float* yOriginAddress = (__ubuf__ float*)yOriginFloatLocal.GetPhyAddr();
-        __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-        ProcessRowVf(gradYAddress, inputAddress, inputAddress + hiddenChunkSize_, weightAddress, gradXAddress,
-                     gradXAddress + hiddenChunkSize_, gradYAddress, yOriginAddress, clampLimit_, rowMaskValue,
-                     taskElementCountU32);
-        PipeBarrier<PIPE_V>();
-        ReduceWeightVf(gradYAddress, taskElementCountU32, true);
-        PipeBarrier<PIPE_V>();
-        StoreWeightPartialVf(gradYAddress, partialAddress, 0U);
-        PipeBarrier<PIPE_V>();
-        gradXQueue_.EnQue(gradXLocal);
-    }
-
-    CopyUltraWideChunkOut(rowIndex, taskOffset, taskElementCount, reservedHidden);
-
-    // MTE3, not Scalar DCache, owns the one-float GM partial write.
-    SynchronizeVectorToMte3();
-    DataCopyExtParams partialCopyParams = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
-    DataCopyPad(gradWeightScratchGlobal_[GetScratchFloatOffset(rowIndex) + taskIndex], partialLocal, partialCopyParams);
-    // The next task may overwrite this same UB partial buffer.
-    SynchronizeMte3ToScalar();
-    SynchronizeScalarToVector();
-    weightQueue_.FreeTensor(weightLocal);
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
                                            HAS_GROUP_INDEX>::ProcessUltraWidePrefix(int64_t validRowCount)
 {
-    if constexpr (!(HAS_WEIGHT && HAS_Y_ORIGIN)) {
-        return;
-    }
-
-    constexpr int64_t mte3CoverElements = DATA_COPY_ALIGNMENT_BYTES / static_cast<int64_t>(sizeof(DataType));
-    int64_t reservedHidden = GetUltraWideReservedHidden();
-    if (reservedHidden > hiddenSize_) {
-        reservedHidden = hiddenSize_;
-    }
-    reservedHidden += mte3CoverElements;
-    if (reservedHidden > hiddenSize_) {
-        reservedHidden = hiddenSize_;
-    }
-    int64_t prefixChunksPerRow = (reservedHidden + hiddenChunkSize_ - 1) / hiddenChunkSize_;
-    uint32_t prefixChunksReciprocal = MakeTaskReciprocal(prefixChunksPerRow);
-    int64_t totalPrefixTasks = tilingData_->totalRows * prefixChunksPerRow;
-    for (int64_t linearTask = GetBlockIdx(); linearTask < totalPrefixTasks; linearTask += usedCoreNum_) {
-        int64_t rowIndex = ExactTaskDivide(linearTask, prefixChunksPerRow, prefixChunksReciprocal);
-        int64_t prefixChunkIndex = linearTask - rowIndex * prefixChunksPerRow;
-        int64_t chunkOffset = prefixChunkIndex * hiddenChunkSize_;
-        int64_t chunkElementCount = reservedHidden - chunkOffset;
-        if (chunkElementCount > hiddenChunkSize_) {
-            chunkElementCount = hiddenChunkSize_;
+    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+        constexpr int64_t cover = DATA_COPY_ALIGNMENT_BYTES / static_cast<int64_t>(sizeof(DataType));
+        int64_t reserved = GetUltraWideReservedHidden();
+        if (reserved > hiddenSize_) {
+            reserved = hiddenSize_;
         }
-        uint32_t chunkElementCountU32 = static_cast<uint32_t>(chunkElementCount);
-        float rowMaskValue = GetRowMaskValue(rowIndex, validRowCount);
-
-        LocalTensor<float> weightLocal;
-        CopyWeightScalarIn(weightLocal, rowIndex);
-        __ubuf__ float* weightAddress = (__ubuf__ float*)weightLocal.GetPhyAddr();
-        CopyChunkIn(rowIndex, chunkOffset, chunkElementCount);
-
-        if constexpr (IsSameType<DataType, float>::value) {
-            LocalTensor<float> gradYLocal = gradYQueue_.DeQue<float>();
-            LocalTensor<float> inputLocal = inputQueue_.DeQue<float>();
-            LocalTensor<float> yOriginLocal = yOriginQueue_.DeQue<float>();
-            LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYLocal.GetPhyAddr();
-            __ubuf__ float* inputAddress = (__ubuf__ float*)inputLocal.GetPhyAddr();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            ProcessRowVf<false>(gradYAddress, inputAddress, inputAddress + hiddenChunkSize_, weightAddress,
-                                gradXAddress, gradXAddress + hiddenChunkSize_, nullptr, nullptr, clampLimit_,
-                                rowMaskValue, chunkElementCountU32);
-            gradYQueue_.FreeTensor(gradYLocal);
-            inputQueue_.FreeTensor(inputLocal);
-            yOriginQueue_.FreeTensor(yOriginLocal);
-            gradXQueue_.EnQue(gradXLocal);
-        } else {
-            LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-            LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-            LocalTensor<DataType> yOriginLocal = yOriginQueue_.DeQue<DataType>();
-            LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-            LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-            CastChunkToFloat(gradYFloatLocal, gradYLocal, inputFloatLocal, inputLocal, chunkElementCount);
-            PipeBarrier<PIPE_V>();
-            gradYQueue_.FreeTensor(gradYLocal);
-            inputQueue_.FreeTensor(inputLocal);
-            yOriginQueue_.FreeTensor(yOriginLocal);
-
-            LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-            __ubuf__ float* inputAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            ProcessRowVf<false>(gradYAddress, inputAddress, inputAddress + hiddenChunkSize_, weightAddress,
-                                gradXAddress, gradXAddress + hiddenChunkSize_, nullptr, nullptr, clampLimit_,
-                                rowMaskValue, chunkElementCountU32);
-            gradXQueue_.EnQue(gradXLocal);
+        reserved += cover;
+        if (reserved > hiddenSize_) {
+            reserved = hiddenSize_;
         }
-        CopyChunkOut(rowIndex, chunkOffset, chunkElementCount);
-        weightQueue_.FreeTensor(weightLocal);
+        const int64_t prefixChunks = (reserved + hiddenChunkSize_ - 1) / hiddenChunkSize_;
+        const uint32_t reciprocal = MakeTaskReciprocal(prefixChunks);
+        const int64_t tasks = tilingData_->totalRows * prefixChunks;
+        for (int64_t task = GetBlockIdx(); task < tasks; task += usedCoreNum_) {
+            const int64_t row = ExactTaskDivide(task, prefixChunks, reciprocal);
+            const int64_t offset = (task - row * prefixChunks) * hiddenChunkSize_;
+            int64_t count = reserved - offset;
+            if (count > hiddenChunkSize_) {
+                count = hiddenChunkSize_;
+            }
+            CopyTileIn(1, row, offset, count);
+            ComputeQueuedChunk(row, count, validRowCount);
+            CopyTileOut(1, row, offset, count);
+        }
     }
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
 __aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::ProcessHiddenChunks(int64_t rowCount,
-                                                                                 int64_t validRowCount)
+                                           HAS_GROUP_INDEX>::ComputeQueuedChunk(int64_t rowIndex,
+                                                                                int64_t chunkElementCount,
+                                                                                int64_t validRowCount)
 {
-    (void)rowCount;
-    int64_t totalTasks = tilingData_->totalRows * chunksPerRow_;
-    for (int64_t taskIndex = GetBlockIdx(); taskIndex < totalTasks; taskIndex += usedCoreNum_) {
-        int64_t rowIndex = ExactTaskDivide(taskIndex, chunksPerRow_, chunksPerRowReciprocal_);
-        int64_t chunkIndex = taskIndex - rowIndex * chunksPerRow_;
-        int64_t chunkOffset = chunkIndex * hiddenChunkSize_;
-        if (chunkOffset >= hiddenSize_) {
-            continue;
-        }
-        int64_t chunkElementCount = ComputeChunkElementCount(chunkOffset);
-        uint32_t chunkElementCountU32 = static_cast<uint32_t>(chunkElementCount);
-        float rowMaskValue = GetRowMaskValue(rowIndex, validRowCount);
-        LocalTensor<float> weightLocal;
-        __ubuf__ float* weightAddress = nullptr;
-        if constexpr (HAS_WEIGHT) {
-            CopyWeightScalarIn(weightLocal, rowIndex);
-            weightAddress = (__ubuf__ float*)weightLocal.GetPhyAddr();
-        }
-        CopyChunkIn(rowIndex, chunkOffset, chunkElementCount);
-
-        if constexpr (IsSameType<DataType, float>::value) {
-            LocalTensor<float> gradYLocal = gradYQueue_.DeQue<float>();
-            LocalTensor<float> inputLocal = inputQueue_.DeQue<float>();
-            LocalTensor<float> yOriginLocal;
-            __ubuf__ float* yOriginAddress = nullptr;
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginLocal = yOriginQueue_.DeQue<float>();
-                yOriginAddress = (__ubuf__ float*)yOriginLocal.GetPhyAddr();
-            }
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYLocal.GetPhyAddr();
-            __ubuf__ float* inputAddress = (__ubuf__ float*)inputLocal.GetPhyAddr();
-            LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            ProcessRowVf<false>(gradYAddress, inputAddress, inputAddress + hiddenChunkSize_, weightAddress,
-                                gradXAddress, gradXAddress + hiddenChunkSize_, nullptr, yOriginAddress, clampLimit_,
-                                rowMaskValue, chunkElementCountU32);
-            gradYQueue_.FreeTensor(gradYLocal);
-            inputQueue_.FreeTensor(inputLocal);
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginQueue_.FreeTensor(yOriginLocal);
-            }
-            gradXQueue_.EnQue(gradXLocal);
-        } else {
-            LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-            LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-            LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-            LocalTensor<float> inputFloatLocal = inputFloatBuffer_.Get<float>();
-            CastChunkToFloat(gradYFloatLocal, gradYLocal, inputFloatLocal, inputLocal, chunkElementCount);
-            LocalTensor<float> yOriginFloatLocal;
-            LocalTensor<DataType> yOriginLocal;
-            __ubuf__ float* yOriginAddress = nullptr;
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginLocal = yOriginQueue_.DeQue<DataType>();
-                yOriginFloatLocal = yOriginFloatBuffer_.Get<float>();
-                Cast(yOriginFloatLocal, yOriginLocal, RoundMode::CAST_NONE, chunkElementCount);
-                yOriginAddress = (__ubuf__ float*)yOriginFloatLocal.GetPhyAddr();
-            }
-            PipeBarrier<PIPE_V>();
-            gradYQueue_.FreeTensor(gradYLocal);
-            inputQueue_.FreeTensor(inputLocal);
-            if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-                yOriginQueue_.FreeTensor(yOriginLocal);
-            }
-
-            __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-            __ubuf__ float* gateAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-            __ubuf__ float* upAddress = gateAddress + hiddenChunkSize_;
-            LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-            __ubuf__ DataType* gradXAddress = (__ubuf__ DataType*)gradXLocal.GetPhyAddr();
-            if constexpr (!HAS_CLAMP && !HAS_WEIGHT && !HAS_GROUP_INDEX) {
-                if (hiddenChunkSize_ % FP32_VECTOR_LENGTH == 0) {
-                    RunRowsWithoutOptionalInputsVf(gradYAddress, gateAddress, gradXAddress, 1, chunkElementCountU32,
-                                                   static_cast<uint32_t>(hiddenChunkSize_),
-                                                   static_cast<uint32_t>(2 * hiddenChunkSize_),
-                                                   static_cast<uint32_t>(2 * hiddenChunkSize_));
-                } else {
-                    ProcessRowVf(gradYAddress, gateAddress, upAddress, nullptr, gradXAddress,
-                                 gradXAddress + hiddenChunkSize_, nullptr, nullptr, clampLimit_, rowMaskValue,
-                                 chunkElementCountU32);
-                }
-            } else {
-                ProcessRowVf<false>(gradYAddress, gateAddress, upAddress, weightAddress, gradXAddress,
-                                    gradXAddress + hiddenChunkSize_, nullptr, yOriginAddress, clampLimit_, rowMaskValue,
-                                    chunkElementCountU32);
-            }
-            gradXQueue_.EnQue(gradXLocal);
-        }
-        CopyChunkOut(rowIndex, chunkOffset, chunkElementCount);
-
-        if constexpr (HAS_WEIGHT) {
-            weightQueue_.FreeTensor(weightLocal);
-        }
+    LocalTensor<DataType> dy = gradYQueue_.DeQue<DataType>();
+    LocalTensor<DataType> x = inputQueue_.DeQue<DataType>();
+    LocalTensor<DataType> y;
+    LocalTensor<float> w;
+    __ubuf__ DataType* yAddr = nullptr;
+    __ubuf__ float* wAddr = nullptr;
+    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+        y = yOriginQueue_.DeQue<DataType>();
+        yAddr = (__ubuf__ DataType*)y.GetPhyAddr();
     }
-
     if constexpr (HAS_WEIGHT) {
-        LocalTensor<float> gradWeightPartialsLocal = gradWeightPartialBuffer_.Get<float>();
-        __ubuf__ float* gradWeightPartialsAddress = (__ubuf__ float*)gradWeightPartialsLocal.GetPhyAddr();
-        for (int64_t rowIndex = GetBlockIdx(); rowIndex < tilingData_->totalRows; rowIndex += usedCoreNum_) {
-            int64_t validChunkCount = 0;
-            for (int64_t chunkIndex = 0; chunkIndex < chunksPerRow_; chunkIndex++) {
-                int64_t chunkOffset = chunkIndex * hiddenChunkSize_;
-                if (chunkOffset >= hiddenSize_) {
-                    break;
-                }
-                int64_t chunkElementCount = ComputeChunkElementCount(chunkOffset);
-                CopyGradWeightChunkIn(rowIndex, chunkOffset, chunkElementCount);
-
-                if constexpr (IsSameType<DataType, float>::value) {
-                    LocalTensor<float> gradYLocal = gradYQueue_.DeQue<float>();
-                    LocalTensor<float> inputLocal;
-                    __ubuf__ float* gateAddress = nullptr;
-                    __ubuf__ float* upAddress = nullptr;
-                    if constexpr (!HAS_Y_ORIGIN) {
-                        inputLocal = inputQueue_.DeQue<float>();
-                        gateAddress = (__ubuf__ float*)inputLocal.GetPhyAddr();
-                        upAddress = gateAddress + hiddenChunkSize_;
-                    }
-                    LocalTensor<float> yOriginLocal;
-                    __ubuf__ float* yOriginAddress = nullptr;
-                    if constexpr (HAS_Y_ORIGIN) {
-                        yOriginLocal = yOriginQueue_.DeQue<float>();
-                        yOriginAddress = (__ubuf__ float*)yOriginLocal.GetPhyAddr();
-                    }
-                    __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYLocal.GetPhyAddr();
-                    ComputeGradWeightProductVf(gradYAddress, gateAddress, upAddress, yOriginAddress, gradYAddress,
-                                               clampLimit_, static_cast<uint32_t>(chunkElementCount));
-                    PipeBarrier<PIPE_V>();
-                    ReduceWeightVf(gradYAddress, static_cast<uint32_t>(chunkElementCount), true);
-                    PipeBarrier<PIPE_V>();
-                    StoreWeightPartialVf(gradYAddress, gradWeightPartialsAddress,
-                                         static_cast<uint32_t>(validChunkCount));
-                    PipeBarrier<PIPE_V>();
-                    gradYQueue_.FreeTensor(gradYLocal);
-                    if constexpr (!HAS_Y_ORIGIN) {
-                        inputQueue_.FreeTensor(inputLocal);
-                    }
-                    if constexpr (HAS_Y_ORIGIN) {
-                        yOriginQueue_.FreeTensor(yOriginLocal);
-                    }
-                } else {
-                    LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-                    LocalTensor<float> gradYFloatLocal = gradYFloatBuffer_.Get<float>();
-                    Cast(gradYFloatLocal, gradYLocal, RoundMode::CAST_NONE, chunkElementCount);
-                    LocalTensor<DataType> inputLocal;
-                    LocalTensor<float> inputFloatLocal;
-                    __ubuf__ float* gateAddress = nullptr;
-                    __ubuf__ float* upAddress = nullptr;
-                    if constexpr (!HAS_Y_ORIGIN) {
-                        inputLocal = inputQueue_.DeQue<DataType>();
-                        inputFloatLocal = inputFloatBuffer_.Get<float>();
-                        if (chunkElementCount == hiddenChunkSize_) {
-                            Cast(inputFloatLocal, inputLocal, RoundMode::CAST_NONE, 2 * chunkElementCount);
-                        } else {
-                            Cast(inputFloatLocal, inputLocal, RoundMode::CAST_NONE, chunkElementCount);
-                            Cast(inputFloatLocal[hiddenChunkSize_], inputLocal[hiddenChunkSize_], RoundMode::CAST_NONE,
-                                 chunkElementCount);
-                        }
-                        gateAddress = (__ubuf__ float*)inputFloatLocal.GetPhyAddr();
-                        upAddress = gateAddress + hiddenChunkSize_;
-                    }
-                    LocalTensor<float> yOriginFloatLocal;
-                    LocalTensor<DataType> yOriginLocal;
-                    __ubuf__ float* yOriginAddress = nullptr;
-                    if constexpr (HAS_Y_ORIGIN) {
-                        yOriginLocal = yOriginQueue_.DeQue<DataType>();
-                        yOriginFloatLocal = yOriginFloatBuffer_.Get<float>();
-                        Cast(yOriginFloatLocal, yOriginLocal, RoundMode::CAST_NONE, chunkElementCount);
-                        yOriginAddress = (__ubuf__ float*)yOriginFloatLocal.GetPhyAddr();
-                    }
-                    PipeBarrier<PIPE_V>();
-                    gradYQueue_.FreeTensor(gradYLocal);
-                    if constexpr (!HAS_Y_ORIGIN) {
-                        inputQueue_.FreeTensor(inputLocal);
-                    }
-                    if constexpr (HAS_Y_ORIGIN) {
-                        yOriginQueue_.FreeTensor(yOriginLocal);
-                    }
-                    __ubuf__ float* gradYAddress = (__ubuf__ float*)gradYFloatLocal.GetPhyAddr();
-                    ComputeGradWeightProductVf(gradYAddress, gateAddress, upAddress, yOriginAddress, gradYAddress,
-                                               clampLimit_, static_cast<uint32_t>(chunkElementCount));
-                    PipeBarrier<PIPE_V>();
-                    ReduceWeightVf(gradYAddress, static_cast<uint32_t>(chunkElementCount), true);
-                    PipeBarrier<PIPE_V>();
-                    StoreWeightPartialVf(gradYAddress, gradWeightPartialsAddress,
-                                         static_cast<uint32_t>(validChunkCount));
-                    PipeBarrier<PIPE_V>();
-                }
-                validChunkCount++;
-            }
-            ReduceWeightVf(gradWeightPartialsAddress, static_cast<uint32_t>(validChunkCount),
-                           !HAS_GROUP_INDEX || rowIndex < validRowCount);
-            SynchronizeVectorToMte3();
-            DataCopyExtParams copyParams = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
-            DataCopyPad(gradWeightGlobal_[rowIndex], gradWeightPartialsLocal, copyParams);
-            SynchronizeMte3ToScalar();
-            SynchronizeScalarToVector();
-        }
+        w = weightQueue_.DeQue<float>();
+        wAddr = (__ubuf__ float*)w.GetPhyAddr();
     }
+    LocalTensor<DataType> dx = gradXQueue_.AllocTensor<DataType>();
+    __ubuf__ DataType* xAddr = (__ubuf__ DataType*)x.GetPhyAddr();
+    __ubuf__ DataType* dxAddr = (__ubuf__ DataType*)dx.GetPhyAddr();
+    ProcessRowVf<false>((__ubuf__ DataType*)dy.GetPhyAddr(), xAddr, xAddr + hiddenChunkSize_, wAddr, dxAddr,
+                        dxAddr + hiddenChunkSize_, nullptr, yAddr, clampLimit_,
+                        GetRowMaskValue(rowIndex, validRowCount), static_cast<uint32_t>(chunkElementCount));
+    PipeBarrier<PIPE_V>();
+    gradYQueue_.FreeTensor(dy);
+    inputQueue_.FreeTensor(x);
+    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
+        yOriginQueue_.FreeTensor(y);
+    }
+    if constexpr (HAS_WEIGHT) {
+        weightQueue_.FreeTensor(w);
+    }
+    gradXQueue_.EnQue(dx);
 }
 
 template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::CopyChunkIn(
-    int64_t rowIndex, int64_t chunkOffset, int64_t chunkElementCount)
+__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
+                                           HAS_GROUP_INDEX>::ProcessCrossCoreTiles(int64_t rowCount,
+                                                                                   int64_t validRowCount)
 {
-    uint32_t chunkBytes = static_cast<uint32_t>(chunkElementCount * sizeof(DataType));
-    uint32_t chunkPadBytes = AlignUp(chunkBytes, DATA_COPY_ALIGNMENT_BYTES) - chunkBytes;
-    uint8_t rightPad = static_cast<uint8_t>(chunkPadBytes / sizeof(DataType));
-    DataCopyExtParams chunkCopyParams = {1, chunkBytes, 0, 0, 0};
-    DataType padValue{};
-    DataCopyPadExtParams<DataType> chunkPadParams = {true, 0, rightPad, padValue};
-    LocalTensor<DataType> gradYLocal = gradYQueue_.AllocTensor<DataType>();
-    DataCopyPad(gradYLocal, gradYGlobal_[rowIndex * hiddenSize_ + chunkOffset], chunkCopyParams, chunkPadParams);
-    gradYQueue_.EnQue(gradYLocal);
-    LocalTensor<DataType> inputLocal = inputQueue_.AllocTensor<DataType>();
-    DataCopyPad(inputLocal, inputGlobal_[rowIndex * doubleHiddenSize_ + chunkOffset], chunkCopyParams, chunkPadParams);
-    DataCopyPad(inputLocal[hiddenChunkSize_], inputGlobal_[rowIndex * doubleHiddenSize_ + hiddenSize_ + chunkOffset],
-                chunkCopyParams, chunkPadParams);
-    inputQueue_.EnQue(inputLocal);
-    if constexpr (HAS_WEIGHT && HAS_Y_ORIGIN) {
-        LocalTensor<DataType> yOriginLocal = yOriginQueue_.AllocTensor<DataType>();
-        DataCopyPad(yOriginLocal, yOriginGlobal_[rowIndex * hiddenSize_ + chunkOffset], chunkCopyParams,
-                    chunkPadParams);
-        yOriginQueue_.EnQue(yOriginLocal);
+    (void)rowCount;
+    if (splitHiddenMode_ == SIMD_ULTRAWIDE_SPLIT_MODE) {
+        ProcessUltraWideFixedTree(validRowCount);
+        return;
+    }
+    const int64_t totalTasks = tilingData_->totalRows * chunksPerRow_;
+    int64_t task = GetBlockIdx();
+    if (task < totalTasks) {
+        int64_t row = ExactTaskDivide(task, chunksPerRow_, chunksPerRowReciprocal_);
+        int64_t offset = (task - row * chunksPerRow_) * hiddenChunkSize_;
+        int64_t count = ComputeChunkElementCount(offset);
+        CopyTileIn(1, row, offset, count);
+        while (task < totalTasks) {
+            const int64_t next = task + usedCoreNum_;
+            int64_t nextRow = 0, nextOffset = 0, nextCount = 0;
+            if (next < totalTasks) {
+                nextRow = ExactTaskDivide(next, chunksPerRow_, chunksPerRowReciprocal_);
+                nextOffset = (next - nextRow * chunksPerRow_) * hiddenChunkSize_;
+                nextCount = ComputeChunkElementCount(nextOffset);
+                CopyTileIn(1, nextRow, nextOffset, nextCount);
+            }
+            ComputeQueuedChunk(row, count, validRowCount);
+            CopyTileOut(1, row, offset, count);
+            task = next;
+            row = nextRow;
+            offset = nextOffset;
+            count = nextCount;
+        }
+    }
+    if constexpr (HAS_WEIGHT) {
+        // Each row owner computes its complete weight reduction.
+        LocalTensor<float> partial = gradWeightPartialBuffer_.Get<float>();
+        __ubuf__ float* partials = (__ubuf__ float*)partial.GetPhyAddr();
+        for (int64_t row = GetBlockIdx(); row < tilingData_->totalRows; row += usedCoreNum_) {
+            const bool rowValid = !HAS_GROUP_INDEX || row < validRowCount;
+            const int64_t chunkCount = rowValid ? chunksPerRow_ : 0;
+            for (int64_t chunk = 0; chunk < chunkCount; ++chunk) {
+                const int64_t offset = chunk * hiddenChunkSize_;
+                const int64_t count = ComputeChunkElementCount(offset);
+                CopyGradWeightChunkIn(row, offset, count);
+                LocalTensor<DataType> dy = gradYQueue_.DeQue<DataType>();
+                LocalTensor<DataType> x, y;
+                __ubuf__ DataType* gate = nullptr;
+                __ubuf__ DataType* up = nullptr;
+                __ubuf__ DataType* origin = nullptr;
+                if constexpr (HAS_Y_ORIGIN) {
+                    y = yOriginQueue_.DeQue<DataType>();
+                    origin = (__ubuf__ DataType*)y.GetPhyAddr();
+                } else {
+                    x = inputQueue_.DeQue<DataType>();
+                    gate = (__ubuf__ DataType*)x.GetPhyAddr();
+                    up = gate + hiddenChunkSize_;
+                }
+                __ubuf__ DataType* dyAddr = (__ubuf__ DataType*)dy.GetPhyAddr();
+                ReduceChunkWeightVf(dyAddr, gate, up, origin, (__ubuf__ float*)dyAddr, clampLimit_,
+                                    static_cast<uint32_t>(count));
+                PipeBarrier<PIPE_V>();
+                StoreWeightPartialVf((__ubuf__ float*)dyAddr, partials, static_cast<uint32_t>(chunk));
+                PipeBarrier<PIPE_V>();
+                gradYQueue_.FreeTensor(dy);
+                if constexpr (HAS_Y_ORIGIN) {
+                    yOriginQueue_.FreeTensor(y);
+                } else {
+                    inputQueue_.FreeTensor(x);
+                }
+            }
+            ReduceWeightVf(partials, static_cast<uint32_t>(chunksPerRow_), rowValid);
+            Synchronize<HardEvent::V_MTE3>();
+            DataCopyExtParams p = {1, static_cast<uint32_t>(FP32_ELEMENT_BYTES), 0, 0, 0};
+            DataCopyPad(gradWeightGlobal_[row], partial, p);
+            Synchronize<HardEvent::MTE3_S>();
+            Synchronize<HardEvent::S_V>();
+        }
     }
 }
 
@@ -2175,140 +1448,6 @@ SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_IND
     DataCopyPad(gradXGlobal_[rowIndex * doubleHiddenSize_ + hiddenSize_ + chunkOffset], gradXLocal[hiddenChunkSize_],
                 upCopyParams);
     gradXQueue_.FreeTensor(gradXLocal);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::CopyChunkOut(int64_t rowIndex, int64_t chunkOffset,
-                                                                          int64_t chunkElementCount)
-{
-    DataCopyExtParams chunkCopyParams = {1, static_cast<uint32_t>(chunkElementCount * sizeof(DataType)), 0, 0, 0};
-    LocalTensor<DataType> gradXLocal = gradXQueue_.DeQue<DataType>();
-    DataCopyPad(gradXGlobal_[rowIndex * doubleHiddenSize_ + chunkOffset], gradXLocal, chunkCopyParams);
-    DataCopyPad(gradXGlobal_[rowIndex * doubleHiddenSize_ + hiddenSize_ + chunkOffset], gradXLocal[hiddenChunkSize_],
-                chunkCopyParams);
-    gradXQueue_.FreeTensor(gradXLocal);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                                HAS_GROUP_INDEX>::LoadPackedAsFloat(RegTensor<float>& dst,
-                                                                                    __ubuf__ DataType* src,
-                                                                                    MaskReg& mask)
-{
-    if constexpr (IsSameType<DataType, float>::value) {
-        (void)mask;
-        LoadAlign(dst, src);
-    } else {
-        RegTensor<DataType> packed;
-        LoadAlign<DataType, LoadDist::DIST_UNPACK_B16>(packed, src);
-        Cast<float, DataType, CAST_TRAIT_B16_TO_B32>(dst, packed, mask);
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_callee__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessPackedRepeat(
-    __ubuf__ DataType* gradYAddr, __ubuf__ DataType* gateAddr, __ubuf__ DataType* upAddr,
-    __ubuf__ DataType* gradGateAddr, __ubuf__ DataType* gradUpAddr, uint32_t offset, RegTensor<float>& ones,
-    RegTensor<float>& zeros, MaskReg& activeMask)
-{
-    RegTensor<float> gradY;
-    RegTensor<float> gate;
-    RegTensor<float> up;
-    LoadPackedAsFloat(gradY, gradYAddr + offset, activeMask);
-    LoadPackedAsFloat(gate, gateAddr + offset, activeMask);
-    LoadPackedAsFloat(up, upAddr + offset, activeMask);
-
-    RegTensor<float> gateClampMask;
-    RegTensor<float> upClampMask;
-    RegTensor<float> sigmoid;
-    Sigmoid(sigmoid, gate, ones, zeros, activeMask);
-    Silu(gate, sigmoid, zeros, activeMask);
-    RegTensor<float> siluPrime;
-    RegTensor<float> siluTimesSigmoid;
-    SiluPrime(siluPrime, siluTimesSigmoid, sigmoid, gate, ones, activeMask);
-    RegTensor<float> weightUnused;
-    RegTensor<float> gradGate;
-    ComputeGradGate(gradGate, gradY, siluPrime, up, weightUnused, gateClampMask, 1.0f, activeMask);
-    RegTensor<float> gradUp;
-    ComputeGradUp(gradUp, gradY, gate, weightUnused, upClampMask, 1.0f, activeMask);
-
-    RegTensor<DataType> packedOut;
-    Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(packedOut, gradGate, activeMask);
-    DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradGateAddr + offset, packedOut, activeMask);
-    Cast<DataType, float, CAST_TRAIT_B32_TO_B16>(packedOut, gradUp, activeMask);
-    DataCopy<DataType, StoreDist::DIST_PACK_B32>(gradUpAddr + offset, packedOut, activeMask);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__simd_vf__ inline void
-SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::ProcessRowsPackedVf(
-    __ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase, __ubuf__ DataType* gradXBase, uint32_t rowCount,
-    uint32_t hiddenSize, uint32_t gradYRowStride, uint32_t inputRowStride, uint32_t gradXRowStride)
-{
-    MaskReg fullMask = CreateMask<float, MaskPattern::ALL>();
-    RegTensor<float> ones;
-    RegTensor<float> zeros;
-    Duplicate(ones, float(1.0), fullMask);
-    Duplicate(zeros, float(0.0), fullMask);
-    uint32_t fullRepeat = hiddenSize / FP32_VECTOR_LENGTH;
-    for (uint32_t row = 0; row < rowCount; row++) {
-        __ubuf__ DataType* gradYAddress = gradYBase + row * gradYRowStride;
-        __ubuf__ DataType* gateAddress = inputBase + row * inputRowStride;
-        __ubuf__ DataType* upAddress = gateAddress + gradYRowStride;
-        __ubuf__ DataType* gradGateAddress = gradXBase + row * gradXRowStride;
-        __ubuf__ DataType* gradUpAddress = gradGateAddress + gradYRowStride;
-#pragma unroll 2
-        for (uint32_t i = 0; i < fullRepeat; i++) {
-            ProcessPackedRepeat(gradYAddress, gateAddress, upAddress, gradGateAddress, gradUpAddress,
-                                i * FP32_VECTOR_LENGTH, ones, zeros, fullMask);
-        }
-    }
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN, HAS_GROUP_INDEX>::RunPackedVf(
-    __ubuf__ DataType* gradYBase, __ubuf__ DataType* inputBase, __ubuf__ DataType* gradXBase, uint32_t rowCount)
-{
-    uint32_t hiddenU32 = static_cast<uint32_t>(hiddenSize_);
-    uint32_t gradYStride = static_cast<uint32_t>(alignedHiddenSize_);
-    uint32_t inputStride = static_cast<uint32_t>(alignedDoubleHiddenSize_);
-    uint32_t gradXStride = static_cast<uint32_t>(alignedDoubleHiddenSize_);
-    ProcessRowsPackedVf(gradYBase, inputBase, gradXBase, rowCount, hiddenU32, gradYStride, inputStride, gradXStride);
-}
-
-template <typename DataType, uint64_t HAS_CLAMP, uint64_t HAS_WEIGHT, uint64_t HAS_Y_ORIGIN, uint64_t HAS_GROUP_INDEX>
-__aicore__ inline void SwigluGroupGradBase<DataType, HAS_CLAMP, HAS_WEIGHT, HAS_Y_ORIGIN,
-                                           HAS_GROUP_INDEX>::ProcessFullRowTilesDirect(int64_t rowCount)
-{
-    // Software pipeline: prologue copies tile 0, then each iteration prefetches
-    // tile i+1 on MTE2 before consuming tile i, overlapping copy with compute.
-    int64_t processedRows = 0;
-    int64_t currentTileRows = (rowCount > rowsPerTile_) ? rowsPerTile_ : rowCount;
-    CopyTileIn(currentTileRows, blockRowOffset_);
-    while (processedRows < rowCount) {
-        int64_t globalRowOffset = blockRowOffset_ + processedRows;
-        LocalTensor<DataType> gradYLocal = gradYQueue_.DeQue<DataType>();
-        LocalTensor<DataType> inputLocal = inputQueue_.DeQue<DataType>();
-        int64_t nextRowOffset = processedRows + currentTileRows;
-        int64_t nextTileRows = 0;
-        if (nextRowOffset < rowCount) {
-            int64_t remainingRows = rowCount - nextRowOffset;
-            nextTileRows = (remainingRows > rowsPerTile_) ? rowsPerTile_ : remainingRows;
-            CopyTileIn(nextTileRows, blockRowOffset_ + nextRowOffset);
-        }
-        LocalTensor<DataType> gradXLocal = gradXQueue_.AllocTensor<DataType>();
-        RunPackedVf((__ubuf__ DataType*)gradYLocal.GetPhyAddr(), (__ubuf__ DataType*)inputLocal.GetPhyAddr(),
-                    (__ubuf__ DataType*)gradXLocal.GetPhyAddr(), static_cast<uint32_t>(currentTileRows));
-        PipeBarrier<PIPE_V>();
-        gradYQueue_.FreeTensor(gradYLocal);
-        inputQueue_.FreeTensor(inputLocal);
-        gradXQueue_.EnQue(gradXLocal);
-        CopyTileOut(gradXLocal, currentTileRows, globalRowOffset);
-        processedRows = nextRowOffset;
-        currentTileRows = nextTileRows;
-    }
 }
 
 } // namespace SwigluGroupGradOps

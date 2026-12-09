@@ -30,15 +30,9 @@ constexpr int64_t FP16_BYTES_HOST = 2;
 constexpr int64_t FP32_ALIGN_HOST = 8;
 constexpr int64_t VEC_ALIGN_HOST = 64;
 constexpr int64_t UB_MARGIN_BYTES = 8 * 1024;
-// SwiGLU splits the input into gate/up halves, so every row is 2x hidden.
-constexpr int64_t SWIGLU_HALF_COUNT = 2;
 
-// Dedicated RegBase path for very small T and ultra-wide H. The general
-// split-hidden path remains unchanged for every shape outside this domain.
-// Cover the very-small-T family, including T=4/8 with multi-million H.
-// Keeping the boundary at one eighth of a 64-core vector cluster confines the
-// new fixed-tree path to shapes whose row dimension cannot provide enough
-// independent reduction work by itself.
+// Ultra-wide fixed-tree path: very small T with wide H whose rows alone cannot
+// fill the vector cores; all other shapes keep the general split-hidden path.
 constexpr int64_t SIMD_ULTRAWIDE_MAX_ROWS_HOST = 8;
 constexpr int64_t SIMD_ULTRAWIDE_MIN_H_HOST = 256 * 1024;
 constexpr int64_t SIMD_ULTRAWIDE_SPLIT_MODE_HOST = 2;
@@ -69,10 +63,8 @@ inline int64_t CeilDivHost(int64_t a, int64_t b)
     return (a + b - 1) / b;
 }
 
-// Return the largest NumPy pairwise-reduction subtree after a fixed number
-// of binary levels. NumPy aligns every left child to eight FP32 elements.
-// Following the larger child at each level gives a safe upper bound for all
-// nodes at that depth and therefore for every per-core UB tile.
+// Largest NumPy pairwise subtree after fixed binary levels (left child aligned
+// to 8 FP32); following the larger child bounds every per-core UB tile.
 inline int64_t CalcMaxFixedDepthNodeSize(int64_t count, int64_t taskCount)
 {
     while (taskCount > 1) {
@@ -268,7 +260,6 @@ ge::graphStatus SwigluGroupGradArch35Tiling::ParseAttrs()
 ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
 {
     int64_t alignedHiddenSize = AlignUpHost(hiddenSize_, VEC_ALIGN_HOST);
-    int64_t dim2HA = alignedHiddenSize * SWIGLU_HALF_COUNT;
     int64_t dt = 0;
     if (gradYDtype == ge::DT_FLOAT) {
         dt = FP32_BYTES_HOST;
@@ -288,138 +279,46 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
         OP_LOGE(tilingContext->GetNodeName(), "UB too small: available=%ld, margin=%ld", ubAvailable, UB_MARGIN_BYTES),
         return ge::GRAPH_FAILED);
 
-    auto calcNormalBytes = [&](int64_t rows) -> int64_t {
-        int64_t dyQBytes = 2 * rows * alignedHiddenSize * dt;
-        int64_t xQBytes = 2 * rows * dim2HA * dt;
-        int64_t dxOutQBytes = rows * dim2HA * dt;
-        int64_t veccalcBytes = 0;
-        if (dt < FP32_BYTES_HOST) {
-            veccalcBytes += rows * alignedHiddenSize * FP32_BYTES_HOST;
-            veccalcBytes += rows * dim2HA * FP32_BYTES_HOST;
-        }
-        int64_t yOriginBytes = 0;
-        if (isWeight_ && isYOrigin_) {
-            yOriginBytes += rows * alignedHiddenSize * dt;
-            if (dt < FP32_BYTES_HOST) {
-                yOriginBytes += rows * alignedHiddenSize * FP32_BYTES_HOST;
+    const auto alignScalar = [&](int64_t elements) -> int64_t {
+        return AlignUpHost(elements * FP32_BYTES_HOST, ubAlignBytes_);
+    };
+    // Native storage for dy, gate/up, dx and optional y_origin.
+    const int64_t planes = 5 + ((isWeight_ && isYOrigin_) ? 1 : 0);
+    auto calcBytes = [&](int64_t rows, int64_t chunkH, bool crossCore, bool ultra) -> int64_t {
+        const int64_t depth = ultra ? 1 : 2;
+        int64_t bytes = depth * rows * chunkH * dt * planes;
+        if (isWeight_) {
+            bytes += depth * alignScalar(rows);
+            if (!crossCore) {
+                bytes += 2 * alignScalar(rows);
+            }
+            const int64_t chunks = CeilDivHost(alignedHiddenSize, chunkH);
+            if (ultra) {
+                bytes += 8 * FP32_ALIGN_HOST * FP32_BYTES_HOST;
+            } else if (chunks > 1 || crossCore) {
+                bytes += alignScalar(chunks);
             }
         }
-        int64_t weightBytes = isWeight_ ? AlignUpHost((rows - 1) * FP32_BYTES_HOST + VEC_ALIGN_HOST * FP32_BYTES_HOST,
-                                                      ubAlignBytes_) :
-                                          0;
-        int64_t dwOutBytes = isWeight_ ? AlignUpHost((rows - 1) * FP32_BYTES_HOST + VEC_ALIGN_HOST * FP32_BYTES_HOST,
-                                                     ubAlignBytes_) :
-                                         0;
-        return dyQBytes + xQBytes + dxOutQBytes + veccalcBytes + yOriginBytes + weightBytes + dwOutBytes;
+        return bytes;
     };
-
-    int64_t dyQPerRow = 2 * alignedHiddenSize * dt;
-    int64_t xQPerRow = 2 * dim2HA * dt;
-    int64_t dxOutQPerRow = dim2HA * dt;
-    int64_t veccalcPerRow = 0;
-    if (dt < FP32_BYTES_HOST) {
-        veccalcPerRow += alignedHiddenSize * FP32_BYTES_HOST;
-        veccalcPerRow += dim2HA * FP32_BYTES_HOST;
-    }
-    int64_t yOriginPerRow = 0;
-    if (isWeight_ && isYOrigin_) {
-        yOriginPerRow += alignedHiddenSize * dt;
-        if (dt < FP32_BYTES_HOST) {
-            yOriginPerRow += alignedHiddenSize * FP32_BYTES_HOST;
-        }
-    }
-    int64_t totalPerRowNormalLowerBound = dyQPerRow + xQPerRow + dxOutQPerRow + veccalcPerRow + yOriginPerRow +
-                                          (isWeight_ ? 2 * FP32_BYTES_HOST : 0);
-    OP_CHECK_IF(
-        totalPerRowNormalLowerBound <= 0,
-        OP_LOGE(tilingContext->GetNodeName(), "totalPerRowNormal is invalid, value=%ld", totalPerRowNormalLowerBound),
-        return ge::GRAPH_FAILED);
-
     int64_t splitHidden = 0;
     int64_t ubChunkH = alignedHiddenSize;
     int64_t numChunksPerRow = 1;
-    int64_t blkH = 0;
-
-    // Small-T/large-H shapes need hidden-axis tasks to reach the target AIV
-    // count. This keeps IsCapable's hiddenCanFillAllCores promise true in the
-    // actual launch instead of merely checking it at admission time.
-    int64_t hiddenSlicesNeededForTargetCore = CeilDivHost(coreNumAll_, totalRows_);
-    int64_t maxHiddenSlicesByVector = CeilDivHost(alignedHiddenSize, VEC_ALIGN_HOST);
-    int64_t targetHiddenSlices = std::min(hiddenSlicesNeededForTargetCore, maxHiddenSlicesByVector);
-    if (targetHiddenSlices <= 0) {
-        targetHiddenSlices = 1;
-    }
-    bool forceHiddenCoreSplit = targetHiddenSlices > 1;
-
-    int64_t rawBlkH = ubUsable / totalPerRowNormalLowerBound;
-    int64_t rowParallelCoreNum = std::min(coreNumAll_, totalRows_);
-    if (rowParallelCoreNum <= 0) {
-        rowParallelCoreNum = 1;
-    }
-    int64_t maxRowsPerCore = CeilDivHost(totalRows_, rowParallelCoreNum);
-    if (forceHiddenCoreSplit || rawBlkH <= 0) {
-        splitHidden = 1;
-    } else {
-        // A balanced row partition never gives one core more than
-        // maxRowsPerCore rows, so reserving a larger tile only wastes UB.
-        blkH = std::min(rawBlkH, maxRowsPerCore);
-        if (blkH >= FP32_ALIGN_HOST) {
-            blkH = FloorAlignHost(blkH, FP32_ALIGN_HOST);
-        }
-        if (blkH <= 0) {
-            blkH = 1;
-        }
-        while (blkH > 0 && calcNormalBytes(blkH) > ubUsable) {
-            if (blkH > FP32_ALIGN_HOST) {
-                blkH = FloorAlignHost(blkH - 1, FP32_ALIGN_HOST);
-            } else {
-                blkH--;
-            }
-        }
-        if (blkH <= 0) {
-            splitHidden = 1;
-        }
-    }
-
-    if (splitHidden == 1) {
-        auto calcSplitBytes = [&](int64_t chunkH) -> int64_t {
-            int64_t chunks = CeilDivHost(alignedHiddenSize, chunkH);
-            int64_t dyQBytes = chunkH * dt;
-            int64_t xQBytes = 2 * chunkH * dt;
-            int64_t dxOutQBytes = 2 * chunkH * dt;
-            int64_t veccalcBytes = 0;
-            if (dt < FP32_BYTES_HOST) {
-                veccalcBytes += chunkH * FP32_BYTES_HOST;
-                veccalcBytes += 2 * chunkH * FP32_BYTES_HOST;
-            }
-            int64_t yOriginBytes = 0;
-            if (isWeight_ && isYOrigin_) {
-                yOriginBytes += chunkH * dt;
-                if (dt < FP32_BYTES_HOST) {
-                    yOriginBytes += chunkH * FP32_BYTES_HOST;
-                }
-            }
-            int64_t dwAccumBytes = useUltraWideSimd ? 0 :
-                                                      AlignUpHost(AlignUpHost(chunks, VEC_ALIGN_HOST) * FP32_BYTES_HOST,
-                                                                  ubAlignBytes_);
-            int64_t weightBytes = isWeight_ ? AlignUpHost(FP32_ALIGN_HOST * FP32_BYTES_HOST, ubAlignBytes_) : 0;
-            int64_t dwOutBytes = isWeight_ ? AlignUpHost(FP32_ALIGN_HOST * FP32_BYTES_HOST, ubAlignBytes_) : 0;
-            return dyQBytes + xQBytes + dxOutQBytes + veccalcBytes + yOriginBytes + dwAccumBytes + weightBytes +
-                   dwOutBytes;
+    int64_t blkH = 1;
+    const int64_t rowParallelCoreNum = std::max<int64_t>(1, std::min(coreNumAll_, totalRows_));
+    const int64_t maxRowsPerCore = CeilDivHost(totalRows_, rowParallelCoreNum);
+    const int64_t targetHiddenSlices = std::max<int64_t>(
+        1, std::min(CeilDivHost(coreNumAll_, totalRows_), CeilDivHost(alignedHiddenSize, VEC_ALIGN_HOST)));
+    const bool crossCore = targetHiddenSlices > 1;
+    if (useUltraWideSimd) {
+        // Keep the original fixed-tree task-size ceiling so its reduction tree is
+        // unchanged; this is a compatibility limit, not FP32 UB staging.
+        const int64_t perElementBytes = 4 * FP32_BYTES_HOST + 2 * dt;
+        const int64_t scalarReserve = 2 * alignScalar(FP32_ALIGN_HOST);
+        const auto calcLegacyTreeLimit = [&](int64_t chunkH) -> int64_t {
+            return chunkH * perElementBytes + scalarReserve;
         };
-
-        int64_t perElementBytes = 5 * dt;
-        if (dt < FP32_BYTES_HOST) {
-            perElementBytes += 3 * FP32_BYTES_HOST;
-        }
-        if (isWeight_ && isYOrigin_) {
-            perElementBytes += dt;
-            if (dt < FP32_BYTES_HOST) {
-                perElementBytes += FP32_BYTES_HOST;
-            }
-        }
-        int64_t minFixedBytes = AlignUpHost(VEC_ALIGN_HOST * FP32_BYTES_HOST, ubAlignBytes_) +
-                                (isWeight_ ? 2 * AlignUpHost(FP32_ALIGN_HOST * FP32_BYTES_HOST, ubAlignBytes_) : 0);
+        const int64_t minFixedBytes = alignScalar(VEC_ALIGN_HOST) + scalarReserve;
         OP_CHECK_IF(perElementBytes <= 0 || ubUsable <= minFixedBytes,
                     OP_LOGE(tilingContext->GetNodeName(),
                             "split-hidden UB budget is invalid: ubUsable=%ld, fixedBytes=%ld, perElementBytes=%ld",
@@ -434,7 +333,7 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
         if (ubChunkH < VEC_ALIGN_HOST) {
             ubChunkH = VEC_ALIGN_HOST;
         }
-        while (ubChunkH >= VEC_ALIGN_HOST && calcSplitBytes(ubChunkH) > ubUsable) {
+        while (ubChunkH >= VEC_ALIGN_HOST && calcLegacyTreeLimit(ubChunkH) > ubUsable) {
             ubChunkH -= VEC_ALIGN_HOST;
         }
         OP_CHECK_IF(
@@ -443,24 +342,9 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
                     ubUsable, hiddenSize_, alignedHiddenSize),
             return ge::GRAPH_FAILED);
 
-        if (forceHiddenCoreSplit) {
-            // Use the largest aligned chunk that still creates enough hidden
-            // tasks to occupy the target cores.
-            int64_t targetChunkH = alignedHiddenSize;
-            if (targetHiddenSlices > 1) {
-                targetChunkH = FloorAlignHost((alignedHiddenSize - 1) / (targetHiddenSlices - 1), VEC_ALIGN_HOST);
-            }
-            targetChunkH = std::max(targetChunkH, VEC_ALIGN_HOST);
-            targetChunkH = std::min(targetChunkH, alignedHiddenSize);
-            ubChunkH = std::min(ubChunkH, targetChunkH);
-        }
-
-        numChunksPerRow = CeilDivHost(alignedHiddenSize, ubChunkH);
-        if (useUltraWideSimd) {
-            // Cut the exact NumPy pairwise tree at one fixed depth. A fixed
-            // depth gives a power-of-two task count, so every per-task partial
-            // is a real subtree and can later be merged without changing a
-            // single FP32 addition in the reference reduction order.
+        {
+            // Retain the original fixed-depth power-of-two task decomposition.
+            // Its equivalence to the framework reduction is a hardware regression item.
             int64_t minTaskCount = CeilDivHost(coreNumAll_, totalRows_);
             int64_t fixedTreeTaskCount = 1;
             while (fixedTreeTaskCount < minTaskCount) {
@@ -470,10 +354,17 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
                 fixedTreeTaskCount <<= 1;
             }
 
+            OP_CHECK_IF(fixedTreeTaskCount > ubUsable / FP32_BYTES_HOST,
+                        OP_LOGE(tilingContext->GetNodeName(), "ultra-wide partial buffer exceeds UB"),
+                        return ge::GRAPH_FAILED);
             int64_t maxTaskElements = CalcMaxFixedDepthNodeSize(hiddenSize_, fixedTreeTaskCount);
             int64_t alignedMaxTaskElements = AlignUpHost(maxTaskElements, VEC_ALIGN_HOST);
-            while (alignedMaxTaskElements > ubChunkH) {
-                OP_CHECK_IF(fixedTreeTaskCount > std::numeric_limits<int64_t>::max() / 2,
+            while (alignedMaxTaskElements > ubChunkH ||
+                   calcLegacyTreeLimit(alignedMaxTaskElements) +
+                           AlignUpHost(fixedTreeTaskCount * FP32_BYTES_HOST, ubAlignBytes_) >
+                       ubUsable) {
+                OP_CHECK_IF(fixedTreeTaskCount > ubUsable / (2 * FP32_BYTES_HOST) ||
+                                fixedTreeTaskCount > std::numeric_limits<int64_t>::max() / 2,
                             OP_LOGE(tilingContext->GetNodeName(), "ultra-wide task count overflow while fitting UB"),
                             return ge::GRAPH_FAILED);
                 fixedTreeTaskCount <<= 1;
@@ -482,7 +373,9 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
             }
 
             OP_CHECK_IF(fixedTreeTaskCount <= 0 || alignedMaxTaskElements <= 0 ||
-                            calcSplitBytes(alignedMaxTaskElements) > ubUsable,
+                            calcLegacyTreeLimit(alignedMaxTaskElements) +
+                                    AlignUpHost(fixedTreeTaskCount * FP32_BYTES_HOST, ubAlignBytes_) >
+                                ubUsable,
                         OP_LOGE(tilingContext->GetNodeName(),
                                 "ultra-wide fixed-tree tile does not fit UB: tasks=%ld, tile=%ld, ub=%ld",
                                 fixedTreeTaskCount, alignedMaxTaskElements, ubUsable),
@@ -491,10 +384,32 @@ ge::graphStatus SwigluGroupGradArch35Tiling::CalcTilingStrategy()
             ubChunkH = alignedMaxTaskElements;
             numChunksPerRow = fixedTreeTaskCount;
         }
-        blkH = 1;
+        OP_CHECK_IF(calcBytes(1, ubChunkH, true, true) > ubUsable,
+                    OP_LOGE(tilingContext->GetNodeName(), "native ultra-wide buffers exceed UB"),
+                    return ge::GRAPH_FAILED);
+    } else if (!crossCore && calcBytes(1, alignedHiddenSize, false, false) <= ubUsable) {
+        blkH = std::min(maxRowsPerCore, ubUsable / (2 * alignedHiddenSize * dt * planes));
+        if (blkH >= FP32_ALIGN_HOST) {
+            blkH = FloorAlignHost(blkH, FP32_ALIGN_HOST);
+        }
+        while (blkH > 0 && calcBytes(blkH, alignedHiddenSize, false, false) > ubUsable) {
+            blkH = blkH > FP32_ALIGN_HOST ? FloorAlignHost(blkH - 1, FP32_ALIGN_HOST) : blkH - 1;
+        }
+        OP_CHECK_IF(blkH <= 0, OP_LOGE(tilingContext->GetNodeName(), "invalid full-row tile"), return ge::GRAPH_FAILED);
     } else {
-        ubChunkH = alignedHiddenSize;
-        numChunksPerRow = 1;
+        splitHidden = crossCore ? 1 : 0;
+        ubChunkH = std::min(alignedHiddenSize, FloorAlignHost(ubUsable / (2 * dt * planes), VEC_ALIGN_HOST));
+        if (crossCore) {
+            const int64_t target = FloorAlignHost((alignedHiddenSize - 1) / (targetHiddenSlices - 1), VEC_ALIGN_HOST);
+            ubChunkH = std::min(ubChunkH, std::max(target, VEC_ALIGN_HOST));
+        }
+        while (ubChunkH >= VEC_ALIGN_HOST && calcBytes(1, ubChunkH, crossCore, false) > ubUsable) {
+            ubChunkH -= VEC_ALIGN_HOST;
+        }
+        OP_CHECK_IF(ubChunkH < VEC_ALIGN_HOST,
+                    OP_LOGE(tilingContext->GetNodeName(), "native double-buffer chunk does not fit UB"),
+                    return ge::GRAPH_FAILED);
+        numChunksPerRow = CeilDivHost(alignedHiddenSize, ubChunkH);
     }
 
     int64_t coreNum = coreNumAll_;
@@ -630,9 +545,8 @@ ge::graphStatus SwigluGroupGradArch35Tiling::PostTiling()
         }
         tilingContext->SetBlockDim(usedCoreNum);
         if (tiling->splitHiddenMode == SIMD_ULTRAWIDE_SPLIT_MODE_HOST && usedCoreNum > 1) {
-            // The fixed-tree path uses hard inter-core synchronization around
-            // its dxOut scratch region. Batch scheduling prevents a partially
-            // resident launch from waiting forever at SyncAll.
+            // Ultra-wide syncs across cores around its dxOut scratch; batch
+            // scheduling avoids a partially-resident launch deadlocking at SyncAll.
             tilingContext->SetScheduleMode(1);
         }
     }
