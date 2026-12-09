@@ -66,7 +66,9 @@ static bool CheckInputOutDims(const aclTensor* gradOutput, const aclTensor* self
     const op::Shape outShape = out->GetViewShape();
 
     if (selfDimNum != CDHW_SHAPE_SIZES && selfDimNum != NCDHW_SHAPE_SIZES) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "non-empty 4D or 5D tensor expected for inputs.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "self rank must be 4 (CDHW) or 5 (NCDHW), but got self rank [%zu] with shape [%s].", selfDimNum,
+                op::ToString(selfShape).GetString());
         return false;
     }
     if (selfDimNum != gradOutputDimNum || outDimNum != selfDimNum) {
