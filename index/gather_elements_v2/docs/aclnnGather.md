@@ -270,6 +270,7 @@ aclnnStatus aclnnGather(
 
 - 确定性计算：
   - aclnnGather默认确定性实现。
+- FLOAT8_E8M0数据类型不支持非连续Tensor场景。
 
 ## 调用示例
 
