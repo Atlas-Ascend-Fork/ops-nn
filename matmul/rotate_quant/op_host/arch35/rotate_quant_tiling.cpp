@@ -931,18 +931,11 @@ void RotateQuantAptTiling::SetUbDB()
 
 ge::graphStatus RotateQuantAptTiling::DoOpTiling()
 {
-    const ge::graphStatus calcTilingDataRet = CalcTilingData();
-    OP_TILING_CHECK(calcTilingDataRet != ge::GRAPH_SUCCESS,
-                    OP_LOGE(inputParams_.opName, "CalcTilingData failed, ret=%d, M=%ld, N=%ld, K=%ld.",
-                            static_cast<int32_t>(calcTilingDataRet), inputParams_.M, inputParams_.N, inputParams_.K),
+    OP_TILING_CHECK(CalcTilingData() != ge::GRAPH_SUCCESS, OP_LOGE(inputParams_.opName, "CalcTilingData failed."),
                     return ge::GRAPH_FAILED);
 
-    OP_TILING_CHECK(
-        !SetMatmulTiling(),
-        OP_LOGE(inputParams_.opName, "SetMatmulTiling failed, M=%ld, N=%ld, K=%ld, baseM=%u, baseN=%u, baseK=%u.",
-                inputParams_.M, inputParams_.N, inputParams_.K, tilingData_.baseM, tilingData_.baseN,
-                tilingData_.baseK),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(!SetMatmulTiling(), OP_LOGE(inputParams_.opName, "SetMatmulTiling failed."),
+                    return ge::GRAPH_FAILED);
 
     SetUbDB();
     PrintTilingData();
