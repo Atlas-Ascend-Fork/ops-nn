@@ -442,6 +442,75 @@ bool IsConvTransposeVecFallbackDtypeSupported(const aclTensor* input, const aclT
     }
     return weight->GetDataType() == dtype && output->GetDataType() == dtype;
 }
+
+bool IsKnownOutputShape(const op::Shape& shape, const op::Shape& logicalShape)
+{
+    if (shape == logicalShape) {
+        return true;
+    }
+    // torch_api can expose a logical ND view while the underlying storage metadata is flattened.
+    return shape.GetDimNum() == 1 && shape.GetDim(0) == logicalShape.GetShapeSize();
+}
+
+bool IsKnownOutputFormat(op::Format format, op::Format expectedFormat)
+{
+    const auto primaryFormat = op::GetPrimaryFormat(format);
+    return primaryFormat == expectedFormat || primaryFormat == Format::FORMAT_ND;
+}
+
+bool IsKnownOutputMeta(const aclTensor* output, const op::Shape& logicalShape, op::Format expectedFormat)
+{
+    return IsKnownOutputShape(output->GetOriginalShape(), logicalShape) &&
+           IsKnownOutputShape(output->GetStorageShape(), logicalShape) &&
+           IsKnownOutputFormat(output->GetStorageFormat(), expectedFormat) &&
+           IsKnownOutputFormat(output->GetOriginalFormat(), expectedFormat) &&
+           IsKnownOutputFormat(output->GetViewFormat(), expectedFormat);
+}
+
+const char* GetInvalidOutputMetaField(const aclTensor* output, const op::Shape& logicalShape, op::Format expectedFormat)
+{
+    if (!IsKnownOutputShape(output->GetOriginalShape(), logicalShape)) {
+        return "original_shape";
+    }
+    if (!IsKnownOutputShape(output->GetStorageShape(), logicalShape)) {
+        return "storage_shape";
+    }
+    if (!IsKnownOutputFormat(output->GetStorageFormat(), expectedFormat)) {
+        return "storage_format";
+    }
+    if (!IsKnownOutputFormat(output->GetOriginalFormat(), expectedFormat)) {
+        return "original_format";
+    }
+    if (!IsKnownOutputFormat(output->GetViewFormat(), expectedFormat)) {
+        return "view_format";
+    }
+    return "";
+}
+
+void LogInvalidOutputMeta(const aclTensor* output, const op::Shape& logicalShape, op::Format expectedFormat,
+                          const char* opName)
+{
+    const auto viewShape = op::FVectorToString(op::ToFVector(logicalShape));
+    const auto originalShape = op::FVectorToString(op::ToFVector(output->GetOriginalShape()));
+    const auto storageShape = op::FVectorToString(op::ToFVector(output->GetStorageShape()));
+    const auto storageFormat = op::ToString(output->GetStorageFormat()).GetString();
+    const auto originalFormat = op::ToString(output->GetOriginalFormat()).GetString();
+    const auto viewFormat = op::ToString(output->GetViewFormat()).GetString();
+    const auto expectedFormatStr = op::ToString(expectedFormat).GetString();
+    OP_LOGE(ACLNN_ERR_INNER_NULLPTR,
+            "%s output metadata is invalid at %s: view_shape=%s, original_shape=%s, storage_shape=%s, "
+            "storage_format=%s, original_format=%s, view_format=%s, expected_format=%s or ND, "
+            "logical_element_count=%ld.",
+            opName, GetInvalidOutputMetaField(output, logicalShape, expectedFormat), viewShape.c_str(),
+            originalShape.c_str(), storageShape.c_str(), storageFormat, originalFormat, viewFormat, expectedFormatStr,
+            logicalShape.GetShapeSize());
+}
+
+void LogCreateOutputViewFailure(const op::Shape& logicalShape, int64_t offset, const char* opName)
+{
+    OP_LOGW("%s failed to create output view: view_shape=%s, offset=%ld, target_format=NCDHW.", opName,
+            op::FVectorToString(op::ToFVector(logicalShape)).c_str(), offset);
+}
 } // namespace
 
 bool ShouldUseConvTranspose2DVecFallbackWithL1(const aclTensor* input, const aclTensor* weight, const aclTensor* bias,
@@ -558,17 +627,47 @@ bool ShouldUseConvTranspose3DVecFallbackWithL1(const aclTensor* input, const acl
 
 const aclTensor* GetConvTransposeVecFallbackOutputInfo(aclTensor* output, aclOpExecutor* executor)
 {
+    if (output == nullptr || executor == nullptr) {
+        return nullptr;
+    }
     auto outputShape = output->GetViewShape();
     if (outputShape.GetDimNum() == CONV_TRANSPOSE_3D_DIM_SIZE) {
-        return output;
+        if (!IsKnownOutputMeta(output, outputShape, Format::FORMAT_NCDHW)) {
+            LogInvalidOutputMeta(output, outputShape, Format::FORMAT_NCDHW, "conv3d transpose vector fallback");
+            return nullptr;
+        }
+        const bool shapeNormalized = output->GetOriginalShape() == outputShape &&
+                                     output->GetStorageShape() == outputShape;
+        const bool formatNormalized = op::GetPrimaryFormat(output->GetStorageFormat()) == Format::FORMAT_NCDHW &&
+                                      op::GetPrimaryFormat(output->GetOriginalFormat()) == Format::FORMAT_NCDHW &&
+                                      op::GetPrimaryFormat(output->GetViewFormat()) == Format::FORMAT_NCDHW;
+        if (shapeNormalized && formatNormalized) {
+            return output;
+        }
+        auto outputInfo = executor->CreateView(output, outputShape, output->GetViewOffset());
+        if (outputInfo == nullptr) {
+            LogCreateOutputViewFailure(outputShape, output->GetViewOffset(), "conv3d transpose vector fallback");
+            return nullptr;
+        }
+        auto outputInfoMutable = const_cast<aclTensor*>(outputInfo);
+        outputInfoMutable->SetOriginalShape(outputShape);
+        outputInfoMutable->SetStorageFormat(Format::FORMAT_NCDHW);
+        outputInfoMutable->SetOriginalFormat(Format::FORMAT_NCDHW);
+        outputInfoMutable->SetViewFormat(Format::FORMAT_NCDHW);
+        return outputInfo;
     }
     if (outputShape.GetDimNum() != CONV_TRANSPOSE_2D_DIM_SIZE) {
+        return nullptr;
+    }
+    if (!IsKnownOutputMeta(output, outputShape, Format::FORMAT_NCHW)) {
+        LogInvalidOutputMeta(output, outputShape, Format::FORMAT_NCHW, "conv2d transpose vector fallback");
         return nullptr;
     }
     op::Shape outputShape5d(
         {outputShape.GetDim(0), outputShape.GetDim(1), 1, outputShape.GetDim(2), outputShape.GetDim(3)});
     auto* outputInfo = executor->CreateView(output, outputShape5d, output->GetViewOffset());
     if (outputInfo == nullptr) {
+        LogCreateOutputViewFailure(outputShape5d, output->GetViewOffset(), "conv2d transpose vector fallback");
         return nullptr;
     }
     outputInfo->SetStorageShape(outputShape5d);

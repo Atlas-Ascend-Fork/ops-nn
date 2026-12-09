@@ -306,7 +306,7 @@ TEST_F(convolution_extra_test, conv2d_transpose_vec_fallback_selector_rejects_in
 
 TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_selector)
 {
-    std::vector<aclDataType> dataTypes = {ACL_FLOAT16, ACL_FLOAT};
+    std::vector<aclDataType> dataTypes = {ACL_FLOAT16, ACL_BF16, ACL_FLOAT};
     auto stride = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
     auto dilation = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
     for (auto dataType : dataTypes) {
@@ -318,6 +318,75 @@ TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_selector)
         EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
             input.get(), weight.get(), output.get(), stride.get(), dilation.get(), 8 * 1024 * 1024));
     }
+}
+
+TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_rdv_shapes)
+{
+    struct Case {
+        std::vector<int64_t> inputShape;
+        std::vector<int64_t> weightShape;
+        std::vector<int64_t> outputShape;
+        std::vector<int64_t> stride;
+    };
+    const std::vector<Case> cases = {
+        {{1, 16, 1, 66, 1}, {16, 190, 1, 1, 511}, {1, 190, 1, 4096, 1}, {1, 63, 1}},
+        {{1, 27, 4096, 1, 1}, {27, 316, 1, 1, 511}, {1, 316, 4096, 1, 1}, {1, 63, 63}},
+        {{1, 22, 4096, 1, 1}, {22, 420, 1, 1, 511}, {1, 420, 4096, 1, 1}, {1, 63, 1}},
+    };
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
+    for (const auto& testCase : cases) {
+        auto input = TensorDesc(testCase.inputShape, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+        auto weight = TensorDesc(testCase.weightShape, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+        auto output = TensorDesc(testCase.outputShape, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+        auto stride = IntArrayDesc(testCase.stride).ToAclType();
+        EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+            input.get(), weight.get(), output.get(), stride.get(), dilation.get(), 512 * 1024));
+    }
+}
+
+TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_l1_and_width_boundaries)
+{
+    constexpr uint64_t l1Size = 512 * 1024;
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 63, 1}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
+    auto input = TensorDesc({1, 16, 1, 66, 1}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto output = TensorDesc({1, 190, 1, 4096, 1}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+
+    auto belowThreshold = TensorDesc({16, 190, 1, 1, 383}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto atFirstOverThreshold = TensorDesc({16, 190, 1, 1, 384}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto aboveThreshold = TensorDesc({16, 190, 1, 1, 385}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        input.get(), belowThreshold.get(), output.get(), stride.get(), dilation.get(), l1Size));
+    EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        input.get(), atFirstOverThreshold.get(), output.get(), stride.get(), dilation.get(), l1Size));
+    EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        input.get(), aboveThreshold.get(), output.get(), stride.get(), dilation.get(), l1Size));
+
+    auto unitStride = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
+    auto narrowInput = TensorDesc({1, 16, 1, 1, 1}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto narrowOutput = TensorDesc({1, 16, 1, 1, 4096}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto maxWidthWeight = TensorDesc({16, 16, 1, 1, 4096}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto overWidthWeight = TensorDesc({16, 16, 1, 1, 4097}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        narrowInput.get(), maxWidthWeight.get(), narrowOutput.get(), unitStride.get(), dilation.get(), l1Size));
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        narrowInput.get(), overWidthWeight.get(), narrowOutput.get(), unitStride.get(), dilation.get(), l1Size));
+}
+
+TEST_F(convolution_extra_test, conv2d_transpose_vec_fallback_l1_boundary)
+{
+    constexpr uint64_t l1Size = 512 * 1024;
+    auto input = TensorDesc({1, 16, 1, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto output = TensorDesc({1, 16, 64, 79}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto bias = TensorDesc({16}, ACL_FLOAT16, ACL_FORMAT_ND).ToAclType();
+    auto atThreshold = TensorDesc({16, 16, 32, 32}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto firstOverThreshold = TensorDesc({16, 16, 32, 33}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose2DVecFallbackWithL1(input.get(), atThreshold.get(), nullptr,
+                                                                            output.get(), l1Size));
+    EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose2DVecFallbackWithL1(input.get(), atThreshold.get(), bias.get(),
+                                                                           output.get(), l1Size));
+    EXPECT_TRUE(ConvolutionUtil::ShouldUseConvTranspose2DVecFallbackWithL1(input.get(), firstOverThreshold.get(),
+                                                                           nullptr, output.get(), l1Size));
 }
 
 TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_selector_handles_limits)
@@ -363,6 +432,28 @@ TEST_F(convolution_extra_test, conv3d_transpose_vec_fallback_selector_rejects_in
                                                                             stride.get(), dilation.get(), 512 * 1024));
 }
 
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_selector_rejects_dtype_mismatch)
+{
+    auto input2d = TensorDesc({1, 16, 1, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    auto weight2dBf16 = TensorDesc({16, 16, 64, 64}, ACL_BF16, ACL_FORMAT_NCHW).ToAclType();
+    auto output2d = TensorDesc({1, 16, 64, 79}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose2DVecFallbackWithL1(input2d.get(), weight2dBf16.get(), nullptr,
+                                                                            output2d.get(), 512 * 1024));
+
+    auto input3d = TensorDesc({1, 8, 96, 1, 1024}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto weight3d = TensorDesc({8, 8, 5, 3, 1}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    auto output3dBf16 = TensorDesc({1, 8, 100, 3, 1024}, ACL_BF16, ACL_FORMAT_NCDHW).ToAclType();
+    auto stride = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
+    auto dilation = IntArrayDesc(std::vector<int64_t>{1, 1, 1}).ToAclType();
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        input3d.get(), weight3d.get(), output3dBf16.get(), stride.get(), dilation.get(), 512 * 1024));
+
+    auto longDilation = IntArrayDesc(std::vector<int64_t>{1, 1, 1, 1}).ToAclType();
+    auto output3d = TensorDesc({1, 8, 100, 3, 1024}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
+    EXPECT_FALSE(ConvolutionUtil::ShouldUseConvTranspose3DVecFallbackWithL1(
+        input3d.get(), weight3d.get(), output3d.get(), stride.get(), longDilation.get(), 512 * 1024));
+}
+
 TEST_F(convolution_extra_test, conv_transpose_vec_fallback_is_disabled_on_other_architectures)
 {
     auto input2d = TensorDesc({1, 16, 1, 16}, ACL_FLOAT16, ACL_FORMAT_NCHW).ToAclType();
@@ -399,6 +490,7 @@ TEST_F(convolution_extra_test, conv_transpose_vec_fallback_builds_5d_output_view
     auto outputView = ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output4d.get(), executor.get());
     ASSERT_NE(outputView, nullptr);
     EXPECT_EQ(outputView->GetViewShape().GetDimNum(), 5U);
+    EXPECT_EQ(outputView->GetOriginalShape(), outputView->GetViewShape());
     EXPECT_EQ(outputView->GetViewFormat(), op::Format::FORMAT_NCDHW);
 
     auto output5d = TensorDesc({1, 8, 100, 3, 1024}, ACL_FLOAT16, ACL_FORMAT_NCDHW).ToAclType();
@@ -406,4 +498,113 @@ TEST_F(convolution_extra_test, conv_transpose_vec_fallback_builds_5d_output_view
 
     auto output3d = TensorDesc({1, 16, 64}, ACL_FLOAT16, ACL_FORMAT_NCL).ToAclType();
     EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output3d.get(), executor.get()), nullptr);
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_normalizes_flattened_3d_output_info)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+
+    const std::vector<int64_t> outputShape = {1, 190, 1, 4096, 1};
+    constexpr int64_t outputElementCount = 1 * 190 * 1 * 4096 * 1;
+    std::vector<aclDataType> dataTypes = {ACL_FLOAT16, ACL_BF16, ACL_FLOAT};
+    for (auto dataType : dataTypes) {
+        auto output = TensorDesc(outputShape, dataType, ACL_FORMAT_NCDHW, {}, 0, {outputElementCount}).ToAclType();
+        output->SetOriginalShape(op::Shape{outputElementCount});
+
+        auto outputInfo = ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output.get(), executor.get());
+        ASSERT_NE(outputInfo, nullptr);
+        EXPECT_NE(outputInfo, output.get());
+        EXPECT_EQ(outputInfo->GetViewShape().GetDimNum(), 5U);
+        EXPECT_EQ(outputInfo->GetOriginalShape(), output->GetViewShape());
+        EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetOriginalFormat()), op::Format::FORMAT_NCDHW);
+        EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetStorageFormat()), op::Format::FORMAT_NCDHW);
+        EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetViewFormat()), op::Format::FORMAT_NCDHW);
+    }
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_accepts_nd_flattened_3d_output_info)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+
+    const std::vector<int64_t> outputShape = {1, 8, 2, 4, 4};
+    constexpr int64_t outputElementCount = 1 * 8 * 2 * 4 * 4;
+    auto output = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_ND, {}, 0, {outputElementCount}).ToAclType();
+    output->SetOriginalShape(op::Shape{outputElementCount});
+
+    auto outputInfo = ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output.get(), executor.get());
+    ASSERT_NE(outputInfo, nullptr);
+    EXPECT_EQ(outputInfo->GetOriginalShape(), output->GetViewShape());
+    EXPECT_EQ(outputInfo->GetStorageShape(), output->GetViewShape());
+    EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetStorageFormat()), op::Format::FORMAT_NCDHW);
+    EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetOriginalFormat()), op::Format::FORMAT_NCDHW);
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_accepts_nd_flattened_2d_output_info)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+
+    const std::vector<int64_t> outputShape = {1, 8, 4, 4};
+    constexpr int64_t outputElementCount = 1 * 8 * 4 * 4;
+    auto output = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_ND, {}, 0, {outputElementCount}).ToAclType();
+    output->SetOriginalShape(op::Shape{outputElementCount});
+
+    auto outputInfo = ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output.get(), executor.get());
+    ASSERT_NE(outputInfo, nullptr);
+    EXPECT_EQ(outputInfo->GetViewShape(), op::Shape({1, 8, 1, 4, 4}));
+    EXPECT_EQ(outputInfo->GetStorageShape(), outputInfo->GetViewShape());
+    EXPECT_EQ(outputInfo->GetOriginalShape(), outputInfo->GetViewShape());
+    EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetStorageFormat()), op::Format::FORMAT_NCDHW);
+    EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetOriginalFormat()), op::Format::FORMAT_NCDHW);
+    EXPECT_EQ(op::GetPrimaryFormat(outputInfo->GetViewFormat()), op::Format::FORMAT_NCDHW);
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_rejects_unrecognized_3d_output_meta)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+
+    const std::vector<int64_t> outputShape = {1, 8, 2, 4, 4};
+    constexpr int64_t outputElementCount = 1 * 8 * 2 * 4 * 4;
+
+    auto wrongOriginalRank = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_NCDHW, {}, 0, {outputElementCount})
+                                 .ToAclType();
+    wrongOriginalRank->SetOriginalShape(op::Shape{2, 128});
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(wrongOriginalRank.get(), executor.get()), nullptr);
+
+    auto wrongOriginalSize = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_NCDHW, {}, 0, {outputElementCount})
+                                 .ToAclType();
+    wrongOriginalSize->SetOriginalShape(op::Shape{outputElementCount - 1});
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(wrongOriginalSize.get(), executor.get()), nullptr);
+
+    auto wrongStorageShape = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_NCDHW, {}, 0, {2, 128}).ToAclType();
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(wrongStorageShape.get(), executor.get()), nullptr);
+
+    auto wrongFormat = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_NDHWC).ToAclType();
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(wrongFormat.get(), executor.get()), nullptr);
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_rejects_unrecognized_2d_output_meta)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+
+    const std::vector<int64_t> outputShape = {1, 8, 4, 4};
+    constexpr int64_t outputElementCount = 1 * 8 * 4 * 4;
+    auto output = TensorDesc(outputShape, ACL_FLOAT16, ACL_FORMAT_NCHW, {}, 0, {outputElementCount}).ToAclType();
+    output->SetOriginalShape(op::Shape{outputElementCount + 1});
+
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output.get(), executor.get()), nullptr);
+}
+
+TEST_F(convolution_extra_test, conv_transpose_vec_fallback_output_info_rejects_invalid_input)
+{
+    auto executor = CREATE_EXECUTOR();
+    ASSERT_NE(executor.get(), nullptr);
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(nullptr, executor.get()), nullptr);
+
+    auto output = TensorDesc({1, 16, 64}, ACL_FLOAT16, ACL_FORMAT_NCL).ToAclType();
+    EXPECT_EQ(ConvolutionUtil::GetConvTransposeVecFallbackOutputInfo(output.get(), nullptr), nullptr);
 }
