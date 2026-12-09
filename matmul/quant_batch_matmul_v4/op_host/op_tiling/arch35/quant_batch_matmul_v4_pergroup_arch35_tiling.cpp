@@ -50,7 +50,7 @@ ge::graphStatus QuantBatchMatmulV4PergroupArch35Tiling::CalcDequantTiling(uint32
 {
     uint64_t ubSize = aicoreParams_.ubSize;
     uint64_t elesize = ubSize / sizeof(float);
-    uint64_t aivM = ops::CeilDiv(baseM, 2U);
+    uint64_t aivM = ops::CeilDiv(baseM, compileInfo_.npuArch == Ops::Base::DAV_3510 ? 2U : 1U);
     constexpr uint64_t ALIGN8 = 8UL;
 
     elesize -= aivM * baseN;
@@ -127,6 +127,9 @@ ge::graphStatus QuantBatchMatmulV4PergroupArch35Tiling::DoOpTiling()
         basicTiling_.nTileBlock = ops::CeilDiv(inputParams_.nSize, basicTiling_.baseN);
     }
     basicTiling_.usedCoreNum = std::min(basicTiling_.usedCoreNum, basicTiling_.mTileBlock * basicTiling_.nTileBlock);
+    if (compileInfo_.npuArch == Ops::Base::DAV_9201 && basicTiling_.usedCoreNum == 1) {
+        basicTiling_.usedCoreNum = 2; // 2: At least 2 cores are needed for int4 -> int8 process.
+    }
     tilingData_.params.groupSizeK = inputParams_.groupSizeK;
     return CalcDequantTiling(basicTiling_.baseM, basicTiling_.baseN, inputParams_.groupSizeK);
 }
@@ -204,7 +207,8 @@ bool QuantBatchMatmulV4PergroupArch35Tiling::IsCapable()
         return false;
     }
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
-    if (ascendcPlatform.GetCurNpuArch() != Ops::Base::DAV_3510) {
+    if (ascendcPlatform.GetCurNpuArch() != Ops::Base::DAV_3510 &&
+        ascendcPlatform.GetCurNpuArch() != Ops::Base::DAV_9201) {
         return false;
     }
     if (!CheckPergroupAttrs()) {
@@ -373,6 +377,10 @@ bool QuantBatchMatmulV4PergroupArch35Tiling::CheckPergroupShape()
 
 bool QuantBatchMatmulV4PergroupArch35Tiling::CheckPergroupBasicShapeConstraints() const
 {
+    OP_TILING_CHECK(inputParams_.mSize == 0 || inputParams_.nSize == 0 || inputParams_.kSize == 0,
+                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(inputParams_.opName, "mSize, nSize, kSize", "shape values",
+                                                           "The values of mSize, nSize, kSize must be > 0"),
+                    return false);
     const auto* yScaleShape = context_->GetOptionalInputShape(Y_SCALE_IDX);
     const auto* yOffsetShape = context_->GetOptionalInputShape(Y_OFFSET_IDX);
     OP_TILING_CHECK(

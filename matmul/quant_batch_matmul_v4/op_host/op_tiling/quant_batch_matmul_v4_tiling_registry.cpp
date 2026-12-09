@@ -100,8 +100,18 @@ ge::graphStatus QuantBatchMatmulV4TilingFunc(gert::TilingContext* context)
         };
         const bool hasMxScale = isMxScale(context->GetOptionalInputDesc(X1_SCALE_IDX)) ||
                                 isMxScale(context->GetOptionalInputDesc(X2_SCALE_IDX));
-        std::vector<int32_t> registerList = {hasMxScale ? WEIGHT_QUANT_MX_CUBE_BLAZE_PRIORITY :
-                                                          PERGROUP_ARCH92_PRIORITY};
+        auto x1Desc = context->GetInputDesc(X1_IDX);
+        auto x2Desc = context->GetInputDesc(X2_IDX);
+        const bool isA4W4 = x1Desc != nullptr && x1Desc->GetDataType() == ge::DT_INT4 && x2Desc != nullptr &&
+                            x2Desc->GetDataType() == ge::DT_INT4;
+        std::vector<int32_t> registerList;
+        if (isA4W4) {
+            registerList = {PERGROUP_ARCH35_PRIORITY};
+        } else if (hasMxScale) {
+            registerList = {WEIGHT_QUANT_MX_CUBE_BLAZE_PRIORITY};
+        } else {
+            registerList = {PERGROUP_ARCH92_PRIORITY};
+        }
         return TilingRegistry::GetInstance().DoTilingImpl(context, registerList);
     } else if (supportMmadS8S4) {
         // DAV_RESV: try X2 per-group (+ requant) first; per-group requests are rejected by the
