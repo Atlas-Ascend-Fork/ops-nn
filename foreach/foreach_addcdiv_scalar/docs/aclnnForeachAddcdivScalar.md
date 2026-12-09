@@ -212,9 +212,9 @@ aclnnStatus aclnnForeachAddcdivScalar(
 - **参数说明**
 
   <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
-  <col style="width: 173px">
+  <col style="width: 220px">
   <col style="width: 112px">
-  <col style="width: 668px">
+  <col style="width: 621px">
   </colgroup>
   <thead>
     <tr>
@@ -224,22 +224,22 @@ aclnnStatus aclnnForeachAddcdivScalar(
     </tr></thead>
   <tbody>
     <tr>
-      <td>workspace</td>
+      <td>workspace（void*）</td>
       <td>输入</td>
       <td>在Device侧申请的workspace内存地址。</td>
     </tr>
     <tr>
-      <td>workspaceSize</td>
+      <td>workspaceSize（uint64_t）</td>
       <td>输入</td>
-      <td>在Device侧申请的workspace大小，由第一段接口aclnnForeachAddcdivScalarGetWorkspaceSize获取。</td>
+      <td>在Device侧申请的workspace大小，单位为字节，由第一段接口aclnnForeachAddcdivScalarGetWorkspaceSize获取。</td>
     </tr>
     <tr>
-      <td>executor</td>
+      <td>executor（aclOpExecutor*）</td>
       <td>输入</td>
       <td>op执行器，包含了算子计算流程。</td>
     </tr>
     <tr>
-      <td>stream</td>
+      <td>stream（aclrtStream）</td>
       <td>输入</td>
       <td>指定执行任务的Stream。</td>
     </tr>
@@ -330,78 +330,78 @@ int main() {
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
   // 2. 构造输入与输出，需要根据API的接口自定义构造
-  // 示例中的input、other、another系列变量分别对应接口参数x1、x2、x3。
-  std::vector<int64_t> selfShape1 = {2, 3};
-  std::vector<int64_t> selfShape2 = {1, 3};
-  std::vector<int64_t> otherShape1 = {2, 3};
-  std::vector<int64_t> otherShape2 = {1, 3};
-  std::vector<int64_t> anotherShape1 = {2, 3};
-  std::vector<int64_t> anotherShape2 = {1, 3};
+  // 示例中的x1_0/x1_1、x2_0/x2_1、x3_0/x3_1系列变量分别对应接口参数x1、x2、x3。
+  std::vector<int64_t> x1_0Shape = {2, 3};
+  std::vector<int64_t> x1_1Shape = {1, 3};
+  std::vector<int64_t> x2_0Shape = {2, 3};
+  std::vector<int64_t> x2_1Shape = {1, 3};
+  std::vector<int64_t> x3_0Shape = {2, 3};
+  std::vector<int64_t> x3_1Shape = {1, 3};
   std::vector<int64_t> outShape1 = {2, 3};
   std::vector<int64_t> outShape2 = {1, 3};
-  std::vector<int64_t> alphaShape = {1};
-  void* input1DeviceAddr = nullptr;
-  void* input2DeviceAddr = nullptr;
-  void* other1DeviceAddr = nullptr;
-  void* other2DeviceAddr = nullptr;
-  void* another1DeviceAddr = nullptr;
-  void* another2DeviceAddr = nullptr;
+  std::vector<int64_t> scalarShape = {1};
+  void* x1_0DeviceAddr = nullptr;
+  void* x1_1DeviceAddr = nullptr;
+  void* x2_0DeviceAddr = nullptr;
+  void* x2_1DeviceAddr = nullptr;
+  void* x3_0DeviceAddr = nullptr;
+  void* x3_1DeviceAddr = nullptr;
   void* out1DeviceAddr = nullptr;
   void* out2DeviceAddr = nullptr;
-  void* alphaDeviceAddr = nullptr;
-  aclTensor* input1 = nullptr;
-  aclTensor* input2 = nullptr;
-  aclTensor* other1 = nullptr;
-  aclTensor* other2 = nullptr;
-  aclTensor* another1 = nullptr;
-  aclTensor* another2 = nullptr;
-  aclTensor* alpha = nullptr;
+  void* scalarDeviceAddr = nullptr;
+  aclTensor* x1_0 = nullptr;
+  aclTensor* x1_1 = nullptr;
+  aclTensor* x2_0 = nullptr;
+  aclTensor* x2_1 = nullptr;
+  aclTensor* x3_0 = nullptr;
+  aclTensor* x3_1 = nullptr;
+  aclTensor* scalar = nullptr;
   aclTensor* out1 = nullptr;
   aclTensor* out2 = nullptr;
-  std::vector<float> input1HostData = {1, 2, 3, 4, 5, 6};
-  std::vector<float> input2HostData = {7, 8, 9};
-  std::vector<float> other1HostData = {1, 2, 3, 4, 5, 6};
-  std::vector<float> other2HostData = {7, 8, 9};
-  std::vector<float> another1HostData = {1, 2, 3, 4, 5, 6};
-  std::vector<float> another2HostData = {7, 8, 9};
+  std::vector<float> x1_0HostData = {1, 2, 3, 4, 5, 6};
+  std::vector<float> x1_1HostData = {7, 8, 9};
+  std::vector<float> x2_0HostData = {1, 2, 3, 4, 5, 6};
+  std::vector<float> x2_1HostData = {7, 8, 9};
+  std::vector<float> x3_0HostData = {1, 2, 3, 4, 5, 6};
+  std::vector<float> x3_1HostData = {7, 8, 9};
   std::vector<float> out1HostData(6, 0);
   std::vector<float> out2HostData(3, 0);
-  std::vector<float> alphaValueHostData = {1.2f};
-  aclTensorList* tensorListInput1 = nullptr;
-  aclTensorList* tensorListInput2 = nullptr;
-  aclTensorList* tensorListAnother = nullptr;
+  std::vector<float> scalarValueHostData = {1.2f};
+  aclTensorList* tensorListX1 = nullptr;
+  aclTensorList* tensorListX2 = nullptr;
+  aclTensorList* tensorListX3 = nullptr;
   aclTensorList* tensorListOutput = nullptr;
   uint64_t workspaceSize = 0;
   aclOpExecutor* executor = nullptr;
   void* workspaceAddr = nullptr;
-  std::vector<aclTensor*> tempInput1;
-  std::vector<aclTensor*> tempInput2;
-  std::vector<aclTensor*> tempAnother;
+  std::vector<aclTensor*> tempX1;
+  std::vector<aclTensor*> tempX2;
+  std::vector<aclTensor*> tempX3;
   std::vector<aclTensor*> tempOutput;
   int64_t size = 0;
   std::vector<float> out1Data;
   std::vector<float> out2Data;
 
-  // 创建input1 aclTensor
-  ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
+  // 创建x1_0 aclTensor
+  ret = CreateAclTensor(x1_0HostData, x1_0Shape, &x1_0DeviceAddr, aclDataType::ACL_FLOAT, &x1_0);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建input2 aclTensor
-  ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
+  // 创建x1_1 aclTensor
+  ret = CreateAclTensor(x1_1HostData, x1_1Shape, &x1_1DeviceAddr, aclDataType::ACL_FLOAT, &x1_1);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建other1 aclTensor
-  ret = CreateAclTensor(other1HostData, otherShape1, &other1DeviceAddr, aclDataType::ACL_FLOAT, &other1);
+  // 创建x2_0 aclTensor
+  ret = CreateAclTensor(x2_0HostData, x2_0Shape, &x2_0DeviceAddr, aclDataType::ACL_FLOAT, &x2_0);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建other2 aclTensor
-  ret = CreateAclTensor(other2HostData, otherShape2, &other2DeviceAddr, aclDataType::ACL_FLOAT, &other2);
+  // 创建x2_1 aclTensor
+  ret = CreateAclTensor(x2_1HostData, x2_1Shape, &x2_1DeviceAddr, aclDataType::ACL_FLOAT, &x2_1);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建another1 aclTensor
-  ret = CreateAclTensor(another1HostData, anotherShape1, &another1DeviceAddr, aclDataType::ACL_FLOAT, &another1);
+  // 创建x3_0 aclTensor
+  ret = CreateAclTensor(x3_0HostData, x3_0Shape, &x3_0DeviceAddr, aclDataType::ACL_FLOAT, &x3_0);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建another2 aclTensor
-  ret = CreateAclTensor(another2HostData, anotherShape2, &another2DeviceAddr, aclDataType::ACL_FLOAT, &another2);
+  // 创建x3_1 aclTensor
+  ret = CreateAclTensor(x3_1HostData, x3_1Shape, &x3_1DeviceAddr, aclDataType::ACL_FLOAT, &x3_1);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
-  // 创建alpha aclTensor
-  ret = CreateAclTensor(alphaValueHostData, alphaShape, &alphaDeviceAddr, aclDataType::ACL_FLOAT, &alpha);
+  // 创建scalar aclTensor
+  ret = CreateAclTensor(scalarValueHostData, scalarShape, &scalarDeviceAddr, aclDataType::ACL_FLOAT, &scalar);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
   // 创建out1 aclTensor
   ret = CreateAclTensor(out1HostData, outShape1, &out1DeviceAddr, aclDataType::ACL_FLOAT, &out1);
@@ -410,18 +410,18 @@ int main() {
   ret = CreateAclTensor(out2HostData, outShape2, &out2DeviceAddr, aclDataType::ACL_FLOAT, &out2);
   CHECK_RET(ret == ACL_SUCCESS, goto cleanup);
 
-  tempInput1 = {input1, input2};
-  tensorListInput1 = aclCreateTensorList(tempInput1.data(), tempInput1.size());
-  tempInput2 = {other1, other2};
-  tensorListInput2 = aclCreateTensorList(tempInput2.data(), tempInput2.size());
-  tempAnother = {another1, another2};
-  tensorListAnother = aclCreateTensorList(tempAnother.data(), tempAnother.size());
+  tempX1 = {x1_0, x1_1};
+  tensorListX1 = aclCreateTensorList(tempX1.data(), tempX1.size());
+  tempX2 = {x2_0, x2_1};
+  tensorListX2 = aclCreateTensorList(tempX2.data(), tempX2.size());
+  tempX3 = {x3_0, x3_1};
+  tensorListX3 = aclCreateTensorList(tempX3.data(), tempX3.size());
   tempOutput = {out1, out2};
   tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
 
   // 3. 调用CANN算子库API，需要修改为具体的API名称
   // 调用aclnnForeachAddcdivScalar第一段接口
-  ret = aclnnForeachAddcdivScalarGetWorkspaceSize(tensorListInput1, tensorListInput2, tensorListAnother, alpha, tensorListOutput, &workspaceSize, &executor);
+  ret = aclnnForeachAddcdivScalarGetWorkspaceSize(tensorListX1, tensorListX2, tensorListX3, scalar, tensorListOutput, &workspaceSize, &executor);
   CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachAddcdivScalarGetWorkspaceSize failed. ERROR: %d\n", ret); goto cleanup);
   // 根据第一段接口计算出的workspaceSize申请device内存
   if (workspaceSize > 0) {
@@ -457,34 +457,34 @@ int main() {
 
 cleanup:
   // 6. 释放aclTensor，需要根据具体API的接口定义修改
-  if (tensorListInput1 != nullptr) {
-    aclDestroyTensorList(tensorListInput1);
+  if (tensorListX1 != nullptr) {
+    aclDestroyTensorList(tensorListX1);
   } else {
-    if (input1 != nullptr) {
-      aclDestroyTensor(input1);
+    if (x1_0 != nullptr) {
+      aclDestroyTensor(x1_0);
     }
-    if (input2 != nullptr) {
-      aclDestroyTensor(input2);
+    if (x1_1 != nullptr) {
+      aclDestroyTensor(x1_1);
     }
   }
-  if (tensorListInput2 != nullptr) {
-    aclDestroyTensorList(tensorListInput2);
+  if (tensorListX2 != nullptr) {
+    aclDestroyTensorList(tensorListX2);
   } else {
-    if (other1 != nullptr) {
-      aclDestroyTensor(other1);
+    if (x2_0 != nullptr) {
+      aclDestroyTensor(x2_0);
     }
-    if (other2 != nullptr) {
-      aclDestroyTensor(other2);
+    if (x2_1 != nullptr) {
+      aclDestroyTensor(x2_1);
     }
   }
-  if (tensorListAnother != nullptr) {
-    aclDestroyTensorList(tensorListAnother);
+  if (tensorListX3 != nullptr) {
+    aclDestroyTensorList(tensorListX3);
   } else {
-    if (another1 != nullptr) {
-      aclDestroyTensor(another1);
+    if (x3_0 != nullptr) {
+      aclDestroyTensor(x3_0);
     }
-    if (another2 != nullptr) {
-      aclDestroyTensor(another2);
+    if (x3_1 != nullptr) {
+      aclDestroyTensor(x3_1);
     }
   }
   if (tensorListOutput != nullptr) {
@@ -497,28 +497,28 @@ cleanup:
       aclDestroyTensor(out2);
     }
   }
-  if (alpha != nullptr) {
-    aclDestroyTensor(alpha);
+  if (scalar != nullptr) {
+    aclDestroyTensor(scalar);
   }
 
   // 7.释放device资源，需要根据具体API的接口定义修改
-  if (input1DeviceAddr != nullptr) {
-    aclrtFree(input1DeviceAddr);
+  if (x1_0DeviceAddr != nullptr) {
+    aclrtFree(x1_0DeviceAddr);
   }
-  if (input2DeviceAddr != nullptr) {
-    aclrtFree(input2DeviceAddr);
+  if (x1_1DeviceAddr != nullptr) {
+    aclrtFree(x1_1DeviceAddr);
   }
-  if (other1DeviceAddr != nullptr) {
-    aclrtFree(other1DeviceAddr);
+  if (x2_0DeviceAddr != nullptr) {
+    aclrtFree(x2_0DeviceAddr);
   }
-  if (other2DeviceAddr != nullptr) {
-    aclrtFree(other2DeviceAddr);
+  if (x2_1DeviceAddr != nullptr) {
+    aclrtFree(x2_1DeviceAddr);
   }
-  if (another1DeviceAddr != nullptr) {
-    aclrtFree(another1DeviceAddr);
+  if (x3_0DeviceAddr != nullptr) {
+    aclrtFree(x3_0DeviceAddr);
   }
-  if (another2DeviceAddr != nullptr) {
-    aclrtFree(another2DeviceAddr);
+  if (x3_1DeviceAddr != nullptr) {
+    aclrtFree(x3_1DeviceAddr);
   }
   if (out1DeviceAddr != nullptr) {
     aclrtFree(out1DeviceAddr);
@@ -526,8 +526,8 @@ cleanup:
   if (out2DeviceAddr != nullptr) {
     aclrtFree(out2DeviceAddr);
   }
-  if (alphaDeviceAddr != nullptr) {
-    aclrtFree(alphaDeviceAddr);
+  if (scalarDeviceAddr != nullptr) {
+    aclrtFree(scalarDeviceAddr);
   }
   if (workspaceAddr != nullptr) {
     aclrtFree(workspaceAddr);

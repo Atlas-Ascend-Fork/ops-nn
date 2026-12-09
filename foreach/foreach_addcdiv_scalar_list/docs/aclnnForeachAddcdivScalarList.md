@@ -197,7 +197,7 @@ aclnnStatus aclnnForeachAddcdivScalarList(
       <td>x1、x2、x3、out的shape不满足约束。</td>
     </tr>
     <tr>
-      <td>x1、x2、x3的Tensor列表长度不一致；x1的Tensor列表长度大于out的Tensor列表长度。</td>
+      <td>x1、x2、x3的Tensor列表长度不一致；out的Tensor列表长度小于x1的Tensor列表长度。</td>
     </tr>
     <tr>
       <td>x1、x2、x3或out的Tensor列表内含空Tensor指针。</td>

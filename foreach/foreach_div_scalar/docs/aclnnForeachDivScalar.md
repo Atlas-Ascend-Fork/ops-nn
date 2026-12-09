@@ -187,9 +187,9 @@ aclnnStatus aclnnForeachDivScalar(
 - **参数说明**
 
   <table style="undefined;table-layout: fixed; width: 953px"><colgroup>
-  <col style="width: 173px">
+  <col style="width: 220px">
   <col style="width: 112px">
-  <col style="width: 668px">
+  <col style="width: 621px">
   </colgroup>
   <thead>
     <tr>
@@ -199,22 +199,22 @@ aclnnStatus aclnnForeachDivScalar(
     </tr></thead>
   <tbody>
     <tr>
-      <td>workspace</td>
+      <td>workspace（void*）</td>
       <td>输入</td>
       <td>在Device侧申请的workspace内存地址。</td>
     </tr>
     <tr>
-      <td>workspaceSize</td>
+      <td>workspaceSize（uint64_t）</td>
       <td>输入</td>
-      <td>在Device侧申请的workspace大小，由第一段接口aclnnForeachDivScalarGetWorkspaceSize获取。</td>
+      <td>在Device侧申请的workspace大小，单位为字节，由第一段接口aclnnForeachDivScalarGetWorkspaceSize获取。</td>
     </tr>
     <tr>
-      <td>executor</td>
+      <td>executor（aclOpExecutor*）</td>
       <td>输入</td>
       <td>op执行器，包含了算子计算流程。</td>
     </tr>
     <tr>
-      <td>stream</td>
+      <td>stream（aclrtStream）</td>
       <td>输入</td>
       <td>指定执行任务的Stream。</td>
     </tr>

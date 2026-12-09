@@ -80,63 +80,63 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
     // 2. 构造输入与输出，需要根据API的接口自定义构造
-    // 示例中的input、other、another系列变量分别对应接口参数x1、x2、x3。
-    std::vector<int64_t> selfShape1 = {2, 3};
-    std::vector<int64_t> selfShape2 = {1, 3};
+    // 示例中的x1_0/x1_1、x2_0/x2_1、x3_0/x3_1系列变量分别对应接口参数x1、x2、x3。
+    std::vector<int64_t> x1_0Shape = {2, 3};
+    std::vector<int64_t> x1_1Shape = {1, 3};
     std::vector<int64_t> scalarShape = {1, 2};
-    std::vector<int64_t> otherShape1 = {2, 3};
-    std::vector<int64_t> otherShape2 = {1, 3};
-    std::vector<int64_t> anotherShape1 = {2, 3};
-    std::vector<int64_t> anotherShape2 = {1, 3};
+    std::vector<int64_t> x2_0Shape = {2, 3};
+    std::vector<int64_t> x2_1Shape = {1, 3};
+    std::vector<int64_t> x3_0Shape = {2, 3};
+    std::vector<int64_t> x3_1Shape = {1, 3};
     std::vector<int64_t> outShape1 = {2, 3};
     std::vector<int64_t> outShape2 = {1, 3};
-    void* input1DeviceAddr = nullptr;
-    void* input2DeviceAddr = nullptr;
-    void* other1DeviceAddr = nullptr;
-    void* other2DeviceAddr = nullptr;
-    void* another1DeviceAddr = nullptr;
-    void* another2DeviceAddr = nullptr;
+    void* x1_0DeviceAddr = nullptr;
+    void* x1_1DeviceAddr = nullptr;
+    void* x2_0DeviceAddr = nullptr;
+    void* x2_1DeviceAddr = nullptr;
+    void* x3_0DeviceAddr = nullptr;
+    void* x3_1DeviceAddr = nullptr;
     void* scalarDeviceAddr = nullptr;
     void* out1DeviceAddr = nullptr;
     void* out2DeviceAddr = nullptr;
-    aclTensor* input1 = nullptr;
-    aclTensor* input2 = nullptr;
-    aclTensor* other1 = nullptr;
-    aclTensor* other2 = nullptr;
-    aclTensor* another1 = nullptr;
-    aclTensor* another2 = nullptr;
+    aclTensor* x1_0 = nullptr;
+    aclTensor* x1_1 = nullptr;
+    aclTensor* x2_0 = nullptr;
+    aclTensor* x2_1 = nullptr;
+    aclTensor* x3_0 = nullptr;
+    aclTensor* x3_1 = nullptr;
     aclTensor* scalar = nullptr;
     aclTensor* out1 = nullptr;
     aclTensor* out2 = nullptr;
-    std::vector<float> input1HostData = {1, 2, 3, 4, 5, 6};
-    std::vector<float> input2HostData = {7, 8, 9};
-    std::vector<float> other1HostData = {4, 3, 8, 9, 3, 5};
-    std::vector<float> other2HostData = {5, 6, 7};
-    std::vector<float> another1HostData = {1, 2, 3, 4, 5, 6};
-    std::vector<float> another2HostData = {7, 8, 9};
+    std::vector<float> x1_0HostData = {1, 2, 3, 4, 5, 6};
+    std::vector<float> x1_1HostData = {7, 8, 9};
+    std::vector<float> x2_0HostData = {4, 3, 8, 9, 3, 5};
+    std::vector<float> x2_1HostData = {5, 6, 7};
+    std::vector<float> x3_0HostData = {1, 2, 3, 4, 5, 6};
+    std::vector<float> x3_1HostData = {7, 8, 9};
     std::vector<float> scalarHostData = {1, 2};
     std::vector<float> out1HostData(6, 0);
     std::vector<float> out2HostData(3, 0);
-    // 创建input1 aclTensor
-    ret = CreateAclTensor(input1HostData, selfShape1, &input1DeviceAddr, aclDataType::ACL_FLOAT, &input1);
+    // 创建x1_0 aclTensor
+    ret = CreateAclTensor(x1_0HostData, x1_0Shape, &x1_0DeviceAddr, aclDataType::ACL_FLOAT, &x1_0);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建input2 aclTensor
-    ret = CreateAclTensor(input2HostData, selfShape2, &input2DeviceAddr, aclDataType::ACL_FLOAT, &input2);
+    // 创建x1_1 aclTensor
+    ret = CreateAclTensor(x1_1HostData, x1_1Shape, &x1_1DeviceAddr, aclDataType::ACL_FLOAT, &x1_1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建scalar aclTensor
     ret = CreateAclTensor(scalarHostData, scalarShape, &scalarDeviceAddr, aclDataType::ACL_FLOAT, &scalar);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建other1 aclTensor
-    ret = CreateAclTensor(other1HostData, otherShape1, &other1DeviceAddr, aclDataType::ACL_FLOAT, &other1);
+    // 创建x2_0 aclTensor
+    ret = CreateAclTensor(x2_0HostData, x2_0Shape, &x2_0DeviceAddr, aclDataType::ACL_FLOAT, &x2_0);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建other2 aclTensor
-    ret = CreateAclTensor(other2HostData, otherShape2, &other2DeviceAddr, aclDataType::ACL_FLOAT, &other2);
+    // 创建x2_1 aclTensor
+    ret = CreateAclTensor(x2_1HostData, x2_1Shape, &x2_1DeviceAddr, aclDataType::ACL_FLOAT, &x2_1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建another1 aclTensor
-    ret = CreateAclTensor(another1HostData, anotherShape1, &another1DeviceAddr, aclDataType::ACL_FLOAT, &another1);
+    // 创建x3_0 aclTensor
+    ret = CreateAclTensor(x3_0HostData, x3_0Shape, &x3_0DeviceAddr, aclDataType::ACL_FLOAT, &x3_0);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
-    // 创建another2 aclTensor
-    ret = CreateAclTensor(another2HostData, anotherShape2, &another2DeviceAddr, aclDataType::ACL_FLOAT, &another2);
+    // 创建x3_1 aclTensor
+    ret = CreateAclTensor(x3_1HostData, x3_1Shape, &x3_1DeviceAddr, aclDataType::ACL_FLOAT, &x3_1);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
     // 创建out1 aclTensor
     ret = CreateAclTensor(out1HostData, outShape1, &out1DeviceAddr, aclDataType::ACL_FLOAT, &out1);
@@ -145,12 +145,12 @@ int main()
     ret = CreateAclTensor(out2HostData, outShape2, &out2DeviceAddr, aclDataType::ACL_FLOAT, &out2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
-    std::vector<aclTensor*> tempInput1{input1, input2};
-    aclTensorList* tensorListInput1 = aclCreateTensorList(tempInput1.data(), tempInput1.size());
-    std::vector<aclTensor*> tempInput2{other1, other2};
-    aclTensorList* tensorListInput2 = aclCreateTensorList(tempInput2.data(), tempInput2.size());
-    std::vector<aclTensor*> tempAnother{another1, another2};
-    aclTensorList* tensorListAnother = aclCreateTensorList(tempAnother.data(), tempAnother.size());
+    std::vector<aclTensor*> tempX1{x1_0, x1_1};
+    aclTensorList* tensorListX1 = aclCreateTensorList(tempX1.data(), tempX1.size());
+    std::vector<aclTensor*> tempX2{x2_0, x2_1};
+    aclTensorList* tensorListX2 = aclCreateTensorList(tempX2.data(), tempX2.size());
+    std::vector<aclTensor*> tempX3{x3_0, x3_1};
+    aclTensorList* tensorListX3 = aclCreateTensorList(tempX3.data(), tempX3.size());
     std::vector<aclTensor*> tempOutput{out1, out2};
     aclTensorList* tensorListOutput = aclCreateTensorList(tempOutput.data(), tempOutput.size());
 
@@ -158,8 +158,8 @@ int main()
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // 调用aclnnForeachAddcmulList第一段接口
-    ret = aclnnForeachAddcmulListGetWorkspaceSize(tensorListInput1, tensorListInput2, tensorListAnother, scalar,
-                                                  tensorListOutput, &workspaceSize, &executor);
+    ret = aclnnForeachAddcmulListGetWorkspaceSize(tensorListX1, tensorListX2, tensorListX3, scalar, tensorListOutput,
+                                                  &workspaceSize, &executor);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnForeachAddcmulListGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
     // 根据第一段接口计算出的workspaceSize申请device内存
@@ -196,19 +196,19 @@ int main()
     }
 
     // 6. 释放aclTensor，需要根据具体API的接口定义修改
-    aclDestroyTensorList(tensorListInput1);
-    aclDestroyTensorList(tensorListInput2);
-    aclDestroyTensorList(tensorListAnother);
+    aclDestroyTensorList(tensorListX1);
+    aclDestroyTensorList(tensorListX2);
+    aclDestroyTensorList(tensorListX3);
     aclDestroyTensor(scalar);
     aclDestroyTensorList(tensorListOutput);
 
     // 7.释放device资源，需要根据具体API的接口定义修改
-    aclrtFree(input1DeviceAddr);
-    aclrtFree(input2DeviceAddr);
-    aclrtFree(other1DeviceAddr);
-    aclrtFree(other2DeviceAddr);
-    aclrtFree(another1DeviceAddr);
-    aclrtFree(another2DeviceAddr);
+    aclrtFree(x1_0DeviceAddr);
+    aclrtFree(x1_1DeviceAddr);
+    aclrtFree(x2_0DeviceAddr);
+    aclrtFree(x2_1DeviceAddr);
+    aclrtFree(x3_0DeviceAddr);
+    aclrtFree(x3_1DeviceAddr);
     aclrtFree(scalarDeviceAddr);
     aclrtFree(out1DeviceAddr);
     aclrtFree(out2DeviceAddr);

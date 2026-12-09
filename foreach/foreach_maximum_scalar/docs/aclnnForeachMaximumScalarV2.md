@@ -118,7 +118,7 @@ aclnnStatus aclnnForeachMaximumScalarV2(
     <tr>
       <td>workspaceSize（uint64_t*）</td>
       <td>输出</td>
-      <td>返回需要在Device侧申请的workspace大小。</td>
+      <td>返回需要在Device侧申请的workspace大小，单位为Byte。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -250,6 +250,33 @@ aclnnStatus aclnnForeachMaximumScalarV2(
 ## 调用示例
 
 示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+
+本接口与[aclnnForeachMaximumScalar](aclnnForeachMaximumScalar.md)的主要差异为入参`scalar`的结构类型由`aclTensor`改为`aclScalar`，新旧版本调用片段对比如下（完整示例以新版接口aclnnForeachMaximumScalarV2为例）：
+
+- 旧版接口aclnnForeachMaximumScalar：以`aclCreateTensor`创建`aclTensor`作为scalar入参，需在Device侧申请内存，资源释放时调用`aclDestroyTensor`。
+
+  ```cpp
+  // 创建scalar aclTensor，shape为{1}，数据存放在Device侧
+  std::vector<int64_t> alphaShape = {1};
+  std::vector<float> alphaValueHostData = {5.2f};
+  void* alphaDeviceAddr = nullptr;
+  aclTensor* alpha = nullptr;
+  ret = CreateAclTensor(alphaValueHostData, alphaShape, &alphaDeviceAddr, aclDataType::ACL_FLOAT, &alpha);
+  // 调用旧版第一段接口
+  ret = aclnnForeachMaximumScalarGetWorkspaceSize(tensorListInput, alpha, tensorListOutput, &workspaceSize,
+                                                  &executor);
+  ```
+
+- 新版接口aclnnForeachMaximumScalarV2：以`aclCreateScalar`创建`aclScalar`作为scalar入参，直接传入host侧标量值，无需在Device侧申请内存，资源释放时调用`aclDestroyScalar`。
+
+  ```cpp
+  // 创建scalar aclScalar
+  float alphaValue = 5.2f;
+  aclScalar* alpha = aclCreateScalar(&alphaValue, aclDataType::ACL_FLOAT);
+  // 调用新版第一段接口
+  ret = aclnnForeachMaximumScalarV2GetWorkspaceSize(tensorListInput, alpha, tensorListOutput, &workspaceSize,
+                                                    &executor);
+  ```
 
 ```cpp
 #include <iostream>
