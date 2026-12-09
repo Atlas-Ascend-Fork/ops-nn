@@ -330,7 +330,7 @@ def _get_op_custom_options(op_descs: list, auto_gen_dir: str):
     with open(file, "r") as fd:
         lines = fd.readlines()
         for line in lines:
-            param_list = str.split(line.rstrip("\n"), ",")
+            param_list = line.rstrip("\n").split(",", 2)
             if len(param_list) != 3:
                 raise Exception(
                     f"ERROR: custom compile option {param_list} len is not 3"
