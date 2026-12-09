@@ -208,6 +208,20 @@ void UpdateV3NodeDescs(const GNode& matchedNode, GNode& v3Node, const TensorDesc
     v3Node.UpdateOutputDesc(0, outputDesc);
 }
 
+std::string GetInputDtypeDesc(const GNode& node)
+{
+    // 调用方CheckInputDtype已读取过相同desc, 此处无需重复校验返回值
+    TensorDesc x1Desc;
+    TensorDesc x2Desc;
+    (void)node.GetInputDesc(kX1InputIdx, x1Desc);
+    (void)node.GetInputDesc(kX2InputIdx, x2Desc);
+    AscendString nodeName;
+    (void)node.GetName(nodeName);
+    return "x1 dtype is " + ge::TypeUtils::DataTypeToSerialString(x1Desc.GetDataType()) + ", x2 dtype is " +
+           ge::TypeUtils::DataTypeToSerialString(x2Desc.GetDataType()) + ", node is " +
+           (nodeName.GetString() != nullptr ? nodeName.GetString() : "");
+}
+
 bool CheckInputDtype(const GNode& nodeMatmul)
 {
     TensorDesc x1Desc;
@@ -278,22 +292,12 @@ bool MatMulToMatmulV3FusionPass::MeetRequirements(const std::unique_ptr<MatchRes
     FUSION_PASS_CHECK(!supportL12btBf16, OPS_LOG_D(kPassName, "This fusion pass is not supported on this platform."),
                       return false);
 
-    // ValidateNodeInputs 已确认 input desc 可读, 此处直接读取 dtype 存入局部变量供错误日志使用
-    TensorDesc x1DescForLog;
-    TensorDesc x2DescForLog;
-    (void)matchedNode.GetInputDesc(kX1InputIdx, x1DescForLog);
-    (void)matchedNode.GetInputDesc(kX2InputIdx, x2DescForLog);
-    AscendString nodeNameForLog;
-    (void)matchedNode.GetName(nodeNameForLog);
-    const char* nodeNameStr = nodeNameForLog.GetString() != nullptr ? nodeNameForLog.GetString() : "";
-
     FUSION_PASS_CHECK(
         !CheckInputDtype(matchedNode),
         OPS_LOG_W(kPassName,
                   "Input data type must be FP16, BF16, FP32, INT8 or paired INT32 when TransferOpTypeV1V2ToV3, "
-                  "but x1 dtype is %s, x2 dtype is %s, node is %s.",
-                  ge::TypeUtils::DataTypeToSerialString(x1DescForLog.GetDataType()).c_str(),
-                  ge::TypeUtils::DataTypeToSerialString(x2DescForLog.GetDataType()).c_str(), nodeNameStr),
+                  "but %s.",
+                  GetInputDtypeDesc(matchedNode).c_str()),
         return false);
 
     return true;
