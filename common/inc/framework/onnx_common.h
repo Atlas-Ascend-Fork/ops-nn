@@ -53,6 +53,15 @@ inline ge::Tensor CreateScalar(T val, ge::DataType dtype, ge::Format format = ge
     return tensor;
 }
 
+inline ge::Operator DequantizeInt8Accumulator(const std::string& name, ge::Operator& input, float scale)
+{
+    // Use a numeric FP32 scale instead of the product-specific AscendDequant encoding.
+    auto fp32 = ge::op::Cast((name + "_cast_fp32").c_str()).set_input_x(input).set_attr_dst_type(ge::DT_FLOAT);
+    auto scaleConst = ge::op::Const((name + "_scale").c_str()).set_attr_value(CreateScalar(scale, ge::DT_FLOAT));
+    auto scaled = ge::op::Mul((name + "_mul").c_str()).set_input_x1(fp32).set_input_x2(scaleConst);
+    return ge::op::Cast(name.c_str()).set_input_x(scaled).set_attr_dst_type(ge::DT_FLOAT16);
+}
+
 inline Status ChangeFormatFromOnnx(ge::Operator& op, const int idx, ge::Format format, bool is_input)
 {
     if (is_input) {

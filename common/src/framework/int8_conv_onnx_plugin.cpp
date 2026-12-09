@@ -10,8 +10,7 @@
 
 #include "onnx_common.h"
 #include "op_nn_proto_extend.h"
-#include "quant/ascend_dequant/op_graph/ascend_dequant_proto.h"
-#include "quant/ascend_quant/op_graph/ascend_quant_proto.h"
+#include "quant/ascend_quant_v2/op_graph/ascend_quant_v2_proto.h"
 #include "conv/conv2d/op_graph/conv2d_proto.h"
 
 using namespace ge;
@@ -197,39 +196,28 @@ static Status ParseOpToGraphInt8Conv(const ge::Operator& op, Graph& graph)
         return FAILED;
     }
 
-    ge::Tensor scalar_const_data_deq = CreateScalar(scale, ge::DT_FLOAT16);
-    auto data_deq = op::Const(ori_name + "_data_deq").set_attr_value(scalar_const_data_deq);
-    auto ascendD = op::AscendDequant(ori_name + "_AscendDequant")
-                       .set_input_x(conv)
-                       .set_input_deq_scale(data_deq)
-                       .set_attr_dtype(1);
-    auto ret_deq_x = ChangeFormatFromOnnx(ascendD, 0, order_map->second, true);
-    if (ret_deq_x != ge::GRAPH_SUCCESS) {
-        OP_LOGE("Intconv8", "update intput x format failed");
-        return FAILED;
-    }
-    auto ret_deq = ChangeFormatFromOnnx(ascendD, 1, order_map->second, true);
-    if (ret_deq != ge::GRAPH_SUCCESS) {
-        OP_LOGE("Intconv8", "update intput deq format failed");
-        return FAILED;
-    }
-    auto ret_deq_y = ChangeFormatFromOnnx(ascendD, 0, order_map->second, false);
-    if (ret_deq_y != ge::GRAPH_SUCCESS) {
-        OP_LOGE("Intconv8", "update output y format failed");
-        return FAILED;
-    }
+    auto dequant = DequantizeInt8Accumulator(ori_name + "_dequant", conv, scale);
 
-    float offset = Y_zero_point;
-    auto ascendQ = op::AscendQuant(ori_name + "_AscendQuant")
-                       .set_input_x(ascendD)
-                       .set_attr_scale(Y_scale)
-                       .set_attr_offset(offset);
+    // Keep the FP16 multiply and add before rounding to INT8.
+    auto scaled = op::Muls((ori_name + "_quant_mul").c_str()).set_input_x(dequant).set_attr_value(Y_scale);
+    auto shifted = op::Adds((ori_name + "_quant_add").c_str())
+                       .set_input_x(scaled)
+                       .set_attr_value(static_cast<float>(Y_zero_point));
+    auto roundInput = op::Cast((ori_name + "_quant_round_input").c_str())
+                          .set_input_x(shifted)
+                          .set_attr_dst_type(ge::DT_FLOAT);
+    std::vector<float> unitScale{1.0F};
+    auto roundScale = op::Const((ori_name + "_quant_round_scale").c_str())
+                          .set_attr_value(Vec2Tensor(unitScale, {1}, ge::DT_FLOAT));
+    auto ascendQ = op::AscendQuantV2((ori_name + "_AscendQuantV2").c_str())
+                       .set_input_x(roundInput)
+                       .set_input_scale(roundScale);
     auto ret_quant_x = ChangeFormatFromOnnx(ascendQ, 0, order_map->second, true);
     if (ret_quant_x != ge::GRAPH_SUCCESS) {
         OP_LOGE("Intconv8", "update intput x format failed");
         return FAILED;
     }
-    auto ret_quant_y = ChangeFormatFromOnnx(ascendQ, 0, ge::FORMAT_NC1HWC0, false);
+    auto ret_quant_y = ChangeFormatFromOnnx(ascendQ, 0, order_map->second, false);
     if (ret_quant_y != ge::GRAPH_SUCCESS) {
         OP_LOGE("Intconv8", "update output y format failed");
         return FAILED;

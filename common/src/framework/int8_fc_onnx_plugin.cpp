@@ -10,7 +10,6 @@
 
 #include "onnx_common.h"
 #include "op_nn_proto_extend.h"
-#include "quant/ascend_dequant/op_graph/ascend_dequant_proto.h"
 #include "quant/ascend_quant/op_graph/ascend_quant_proto.h"
 
 using namespace std;
@@ -123,17 +122,10 @@ static Status ParseOpToGraphInt8Fc(const ge::Operator& op, Graph& graph)
         return FAILED;
     }
 
-    ge::Tensor scalar_const_deq_scale = CreateScalar(deq_scale, ge::DT_FLOAT16, ge::FORMAT_NC1HWC0);
-    auto const_op = op::Const(ori_name + "_deq_scale").set_attr_value(scalar_const_deq_scale);
-    auto ascend_deq = op::AscendDequant("Int8FcAscendDequant")
-                          .set_input_x(fc_op)
-                          .set_input_deq_scale(const_op)
-                          .set_attr_sqrt_mode(false)
-                          .set_attr_relu_flag(false)
-                          .set_attr_dtype(DT_FLOAT16);
+    auto dequant = DequantizeInt8Accumulator(ori_name + "_dequant", fc_op, deq_scale);
 
     auto ascend_quant = op::AscendQuant(ori_name + "_Int8FcAscendQuant")
-                            .set_input_x(ascend_deq)
+                            .set_input_x(dequant)
                             .set_attr_scale(quant_scale)
                             .set_attr_offset(quant_offset)
                             .set_attr_sqrt_mode(false)
