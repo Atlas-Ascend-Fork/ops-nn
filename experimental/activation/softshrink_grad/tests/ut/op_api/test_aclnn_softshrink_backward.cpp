@@ -8,6 +8,7 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
+#include <limits>
 #include <gtest/gtest.h>
 
 #include "../../../op_host/op_api/aclnn_softshrink_backward.h"
@@ -133,6 +134,37 @@ TEST_F(SoftshrinkBackwardApiTest, RejectsNegativeLambda)
 
     uint64_t workspaceSize = 0;
     EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(SoftshrinkBackwardApiTest, RejectsNonFiniteLambda)
+{
+    const float invalidValues[] = {
+        std::numeric_limits<float>::quiet_NaN(),
+        std::numeric_limits<float>::infinity(),
+        -std::numeric_limits<float>::infinity(),
+    };
+    for (float invalidLambd : invalidValues) {
+        auto gradOutput = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto lambd = ScalarDesc(invalidLambd);
+        auto gradInput = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto ut = OP_API_UT(aclnnSoftshrinkBackward, INPUT(gradOutput, self, lambd), OUTPUT(gradInput));
+
+        uint64_t workspaceSize = 0;
+        EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
+    }
+}
+
+TEST_F(SoftshrinkBackwardApiTest, ZeroLambdaSuccess)
+{
+    auto gradOutput = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto self = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).ValueRange(-2, 2);
+    auto lambd = ScalarDesc(0.0f);
+    auto gradInput = TensorDesc({2, 3}, ACL_FLOAT, ACL_FORMAT_ND).Precision(1e-6, 1e-6);
+    auto ut = OP_API_UT(aclnnSoftshrinkBackward, INPUT(gradOutput, self, lambd), OUTPUT(gradInput));
+
+    uint64_t workspaceSize = 0;
+    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_SUCCESS);
 }
 
 TEST_F(SoftshrinkBackwardApiTest, RejectsUnsupportedDtype)
