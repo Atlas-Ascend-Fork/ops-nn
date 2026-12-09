@@ -33,7 +33,7 @@ static constexpr uint64_t TEMPLATE_MODE = 1;
 using namespace BucketizeV2;
 bool BucketizeV2FullLoadTiling::IsCapable()
 {
-    if (boundDtypeSize_ <= B16 && boundSize_ > static_cast<int64_t>(std::numeric_limits<uint16_t>::max()) + 1) {
+    if (boundDtypeSize_ <= B16 && boundSize_ > static_cast<int64_t>(std::numeric_limits<uint16_t>::max())) {
         return false;
     }
     if (boundSize_ * boundDtypeSize_ + BUFFER_NUM * DOUBLE_BUFFER * MIN_INPUT_OUT_SIZE < ubSize_) {

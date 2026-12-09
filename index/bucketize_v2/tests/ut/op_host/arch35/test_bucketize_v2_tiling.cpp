@@ -263,3 +263,35 @@ TEST_F(BucketizeV2Tiling, BucketizeV2Tiling_Test5_FAILED)
     ExecuteTestCase(xShape, boundShape, out_int32, right, xDtype, boundDtype, yDtype, except_tilingkey, expect,
                     is_failed);
 }
+
+TEST_F(BucketizeV2Tiling, BucketizeV2Tiling_Bound65535_FullLoad)
+{
+    gert::StorageShape xShape = {{1024}, {1024}};
+    gert::StorageShape boundShape = {{65535}, {65535}};
+
+    ge::DataType xDtype = ge::DT_INT16;
+    ge::DataType boundDtype = ge::DT_INT16;
+    ge::DataType yDtype = ge::DT_INT64;
+    bool right = false;
+
+    bool out_int32 = false;
+    uint64_t except_tilingkey = 1;
+    std::string expect = "2 512 512 5606 131072 11264 45056 65535 17 ";
+    ExecuteTestCase(xShape, boundShape, out_int32, right, xDtype, boundDtype, yDtype, except_tilingkey, expect);
+}
+
+TEST_F(BucketizeV2Tiling, BucketizeV2Tiling_Bound65536_Cascade)
+{
+    gert::StorageShape xShape = {{1024}, {1024}};
+    gert::StorageShape boundShape = {{65536}, {65536}};
+
+    ge::DataType xDtype = ge::DT_INT16;
+    ge::DataType boundDtype = ge::DT_INT16;
+    ge::DataType yDtype = ge::DT_INT64;
+    bool right = false;
+
+    bool out_int32 = false;
+    uint64_t except_tilingkey = 0;
+    std::string expect = "2 512 512 7045 14112 14336 56384 57344 65536 6555 10 14 5 ";
+    ExecuteTestCase(xShape, boundShape, out_int32, right, xDtype, boundDtype, yDtype, except_tilingkey, expect);
+}
