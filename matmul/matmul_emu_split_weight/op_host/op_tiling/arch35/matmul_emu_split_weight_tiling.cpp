@@ -166,9 +166,7 @@ ge::graphStatus MatmulEmuSplitWeightTiling::ValidateShape() const
     // 仅支持2维
     OP_TILING_CHECK(
         xShape.GetDimNum() != NUM_TWO || wHighShape.GetDimNum() != NUM_TWO || wLowShape.GetDimNum() != NUM_TWO,
-        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "all inputs must be 2D, got x=%zuD, w_high=%zuD, w_low=%zuD.",
-                              xShape.GetDimNum(), wHighShape.GetDimNum(), wLowShape.GetDimNum()),
-        return ge::GRAPH_FAILED);
+        CUBE_INNER_ERR_REPORT(context_->GetNodeName(), "all inputs must be 2D"), return ge::GRAPH_FAILED);
 
     OP_TILING_CHECK(m_ == 0 || m_ > static_cast<uint64_t>(INT32_MAX) || n_ == 0 ||
                         n_ > static_cast<uint64_t>(INT32_MAX) || k_ == 0 || k_ > static_cast<uint64_t>(INT32_MAX),

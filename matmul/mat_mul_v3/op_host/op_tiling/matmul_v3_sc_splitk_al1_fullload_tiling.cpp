@@ -519,7 +519,7 @@ bool SelectBaseBlock(const char* opName, const MatmulV3CompileInfo& compileInfo,
     if (TryBaseBlockFallback(opName, compileInfo, baseM, aDtypeSize, bDtypeSize, dbL0c, maxBaseN, baseN, baseK)) {
         return true;
     }
-    OP_LOGI(opName, "ScSplitKAl1FullLoad SelectBaseBlock returns no block, baseM=%lu isBTrans=%d", baseM,
+    OP_LOGI(opName, "ScSplitKAl1FullLoad SelectBaseBlock failed baseM=%lu isBTrans=%d", baseM,
             static_cast<int>(isBTrans));
     return false;
 }
@@ -575,8 +575,7 @@ bool MatmulV3ScSplitKAl1FullLoadTiling::DoTiling(const char* opName, const Matmu
         runInfo.baseK = CalcPolicyBaseK(compileInfo, runInfo.baseM, runInfo.baseN, aDtypeSize, bDtypeSize,
                                         runInfo.dbL0c);
         if (runInfo.baseK < kMinBaseK) {
-            OP_LOGI(opName, "ScSplitKAl1FullLoad baseK is less than kMinBaseK, baseM=%lu baseN=%lu", runInfo.baseM,
-                    runInfo.baseN);
+            OP_LOGI(opName, "ScSplitKAl1FullLoad baseK failed baseM=%lu baseN=%lu", runInfo.baseM, runInfo.baseN);
             return false;
         }
     }
@@ -588,7 +587,7 @@ bool MatmulV3ScSplitKAl1FullLoadTiling::DoTiling(const char* opName, const Matmu
     if (!SelectL1Steps(runInfo.baseM, stepM, args.kValue, aDtypeSize, bDtypeSize, args.isBTrans,
                        totalL1Size - biasL1Size, biasL1Size, singleCoreN, runInfo.baseN, runInfo.baseK, runInfo.stepKa,
                        runInfo.stepKb, runInfo.stepN, runInfo.depthA1, runInfo.depthB1)) {
-        OP_LOGI(opName, "ScSplitKAl1FullLoad SelectL1Steps returns false");
+        OP_LOGI(opName, "ScSplitKAl1FullLoad SelectL1Steps failed");
         return false;
     }
 
@@ -617,7 +616,7 @@ bool MatmulV3ScSplitKAl1FullLoadTiling::CheckTilingOk(const char* opName, const 
     const bool basicDimsValid = runInfo.usedCoreNum >= 1 && runInfo.singleCoreK >= runInfo.baseK &&
                                 runInfo.singleCoreN >= 1 && runInfo.depthA1 >= 1 && runInfo.depthB1 >= 1;
     if (!basicDimsValid) {
-        OP_LOGI(opName, "ScSplitKAl1FullLoad check not passed: basic dims invalid");
+        OP_LOGI(opName, "ScSplitKAl1FullLoad check failed: basic dims invalid");
         return false;
     }
 
@@ -629,13 +628,13 @@ bool MatmulV3ScSplitKAl1FullLoadTiling::CheckTilingOk(const char* opName, const 
     const bool stepRelationValid = stepNWithinSingleCoreN && stepKaWithinSingleCoreK && stepKaGeStepKb &&
                                    stepKaMultipleOfStepKb && depthB1Consistent;
     if (!stepRelationValid) {
-        OP_LOGI(opName, "ScSplitKAl1FullLoad check not passed: step relation invalid");
+        OP_LOGI(opName, "ScSplitKAl1FullLoad check failed: step relation invalid");
         return false;
     }
 
     const bool baseKAligned = runInfo.baseK >= kMinBaseK && runInfo.baseK % kBaseKAlign == 0;
     if (!baseKAligned) {
-        OP_LOGI(opName, "ScSplitKAl1FullLoad check not passed: baseK=%lu invalid", runInfo.baseK);
+        OP_LOGI(opName, "ScSplitKAl1FullLoad check failed: baseK=%lu invalid", runInfo.baseK);
         return false;
     }
 
@@ -644,7 +643,7 @@ bool MatmulV3ScSplitKAl1FullLoadTiling::CheckTilingOk(const char* opName, const 
     const bool l0CFits = IsL0CFit(compileInfo, runInfo.baseM, runInfo.baseN, runInfo.dbL0c);
     const bool l0ResourceFits = l0CubeFits && l0CFits;
     if (!l0ResourceFits) {
-        OP_LOGI(opName, "ScSplitKAl1FullLoad check not passed: L0 overflow");
+        OP_LOGI(opName, "ScSplitKAl1FullLoad check failed: L0 overflow");
         return false;
     }
     return true;

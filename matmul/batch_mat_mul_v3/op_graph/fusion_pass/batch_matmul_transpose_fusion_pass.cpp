@@ -206,11 +206,7 @@ bool SwapLastTwoDims(TensorDesc& desc)
     desc.GetShapeRange(shapeRange);
     if (!shapeRange.empty()) {
         FUSION_PASS_CHECK(shapeRange.size() != dims.size(),
-                          OPS_LOG_W(kPassName,
-                                    "MatMul input shape dim and range dim are not equal, shape dim is %zu, range dim "
-                                    "is %zu.",
-                                    dims.size(), shapeRange.size()),
-                          return false);
+                          OPS_LOG_W(kPassName, "MatMul input shape dim and range dim are not equal."), return false);
         std::swap(shapeRange[shapeRange.size() - 1], shapeRange[shapeRange.size() - static_cast<size_t>(kDimLimit)]);
         desc.SetShapeRange(shapeRange);
     }

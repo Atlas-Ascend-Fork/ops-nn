@@ -130,9 +130,7 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
     const int64_t batch = x1Shape[permX1[BATCH_IDX]];
     const int64_t k = x1Shape[permX1[K_IDX]];
     if (k >= SUPPORTED_INNER_AXIS || batch * k >= SUPPORTED_INNER_AXIS) {
-        OP_LOGI(context->GetNodeName(),
-                "When K > 65535 or Batch*K > 65535, hit PpMatmulEinsum, K is %ld, Batch is %ld, Batch*K is %ld.", k,
-                batch, batch * k);
+        OP_LOGI(context->GetNodeName(), "When K > 65535 or Batch*K > 65535, hit PpMatmulEinsum.");
         return ge::GRAPH_SUCCESS;
     }
     if (permX2Code == 132L) {

@@ -104,9 +104,7 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     // 不支持x1Format、 outFormat为NZ
     if (ge::GetPrimaryFormat(x1->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ ||
         ge::GetPrimaryFormat(out->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Format of x1 or out cannot be FORMAT_FRACTAL_NZ, x1 format is %s, out format is %s.",
-                op::ToString(x1->GetStorageFormat()).GetString(), op::ToString(out->GetStorageFormat()).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Format of x1 or out cannot be FORMAT_FRACTAL_NZ.");
         return false;
     }
     if (x1->GetDataType() != x2->GetDataType()) {
@@ -158,9 +156,7 @@ inline static bool CheckScaleValid(const aclTensor* scale, int64_t batch, int64_
 {
     if (scale != nullptr) {
         if (batch_split_factor != 1) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "batch_split_factor should be 1 when the scale is not null, but batch_split_factor is %d.",
-                    batch_split_factor);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch_split_factor should be 1 when the scale is not null.");
             return false;
         }
         OP_LOGD("scale %s", op::ToString(scale->GetViewShape()).GetString());
@@ -172,9 +168,7 @@ inline static bool CheckScaleValid(const aclTensor* scale, int64_t batch, int64_
         }
         if ((dimTensorScale != 1) || (scaleDim != batch * n)) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "scale must be 1D with length equal to batch * N, but dimTensorScale is %zu, scaleDim is %ld, "
-                    "batch is %ld, N is %ld, batch * N is %ld.",
-                    dimTensorScale, scaleDim, batch, n, batch * n);
+                    "dimTensorScale[%zu] != 1 or the length of the first dim of scale != batch * N", dimTensorScale);
             return false;
         }
         if (!IsNpuArch3510Series() && scaleDim >= SUPPORTED_INNER_AXIS) {
@@ -190,10 +184,7 @@ static bool CheckPermLimit(const aclTensor* x2, const aclIntArray* perm_x1, cons
                            const aclIntArray* perm_y, bool hasScaleOrBatchSplit)
 {
     if (perm_x1->Size() != EXPECTED_DIM || perm_x2->Size() != EXPECTED_DIM || perm_y->Size() != EXPECTED_DIM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The perm parameter must be three-dimensional, but the size of perm_x1 is %lu, perm_x2 is %lu, "
-                "perm_y is %lu.",
-                perm_x1->Size(), perm_x2->Size(), perm_y->Size());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The perm parameter must be three-dimensional.");
         return false;
     }
     const bool isBatchFirstY = ((*perm_y)[0] == 0 && (*perm_y)[1] == 1 && (*perm_y)[2] == 2);
@@ -206,28 +197,21 @@ static bool CheckPermLimit(const aclTensor* x2, const aclIntArray* perm_x1, cons
                                 ((*perm_x2)[0] == 0 && (*perm_x2)[1] == 2 && (*perm_x2)[2] == 1) || isBatchCenteredX2;
     auto y_support_transpose = ((*perm_y)[0] == 1 && (*perm_y)[1] == 0 && (*perm_y)[2] == 2) || isBatchFirstY;
     if (!x1_support_transpose) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the perm of x1 should be [0, 1, 2], [1, 0, 2] or [0, 2, 1], but got %s.",
-                ToString(perm_x1).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the perm of x1 should be [0, 1, 2], [1, 0, 2] or [0, 2, 1].");
         return false;
     }
     if (!x2_support_transpose) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "the perm of x2 should be [0, 1, 2], [0, 2, 1], [1, 0, 2] or [1, 2, 0], but got %s.",
-                ToString(perm_x2).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the perm of x2 should be [0, 1, 2], [0, 2, 1], [1, 0, 2] or [1, 2, 0].");
         return false;
     }
     if (!y_support_transpose) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the perm of y should be [1, 0, 2] or [0, 1, 2], but got %s.",
-                ToString(perm_y).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the perm of y should be [1, 0, 2] or [0, 1, 2].");
         return false;
     }
     const auto npuArch = GetCurrentPlatformInfo().GetCurNpuArch();
     const bool is3510Series = IsNpuArch3510Series();
-    if ((isBatchCenteredX2 || isTransposedA) && (npuArch != NpuArch::DAV_3510 || !isBatchFirstY)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "Batch-centered B and transposed A require DAV_3510 and bmn output, but npu arch is [%d], is bmn "
-                "output [%s].",
-                static_cast<int>(npuArch), BoolToString(isBatchFirstY));
+    if ((isBatchCenteredX2 || isTransposedA) && (!is3510Series || !isBatchFirstY)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Batch-centered B and transposed A require 3510 series and BMN output.");
         return false;
     }
     if (!is3510Series && isBatchFirstY) {
@@ -249,14 +233,12 @@ static bool CheckPermLimit(const aclTensor* x2, const aclIntArray* perm_x1, cons
         const bool isWeightNz = ge::GetPrimaryFormat(x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ;
         // weightNZ 场景 permX1=[0,1,2] 此前在 tiling 才被拒，首段按参数非法提前拒绝。
         if (isWeightNz && !x1_need_transpose) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x2 is FRACTAL_NZ, permX1 only supports [1, 0, 2], but got %s.",
-                    ToString(perm_x1).GetString());
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x2 is FRACTAL_NZ, permX1 only supports [1, 0, 2].");
             return false;
         }
         // weightNZ 下 permX2=[0,2,1] 会返回成功但 out 全量未写，首段按参数非法拒绝。
         if (isWeightNz && x2_need_transpose) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x2 is FRACTAL_NZ, permX2 only supports [0, 1, 2], but got %s.",
-                    ToString(perm_x2).GetString());
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x2 is FRACTAL_NZ, permX2 only supports [0, 1, 2].");
             return false;
         }
         if (x2_need_transpose && (hasScaleOrBatchSplit || !x1_need_transpose)) {
@@ -275,9 +257,7 @@ static inline bool CheckNzStorageShape(const aclTensor* x2)
     auto storageShape = x2->GetStorageShape();
     auto storageShapeDim = storageShape.GetDimNum();
     if (x2Shape[1] == 1 || x2Shape[2] == 1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The k-axis or n-axis cannot be 1 when the format is nz, but k-axis is %ld, n-axis is %ld.", x2Shape[1],
-                x2Shape[2]);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis or n-axis cannot be 1 when the format is nz.");
         return false;
     }
     OP_CHECK(
@@ -386,8 +366,8 @@ static bool CheckBias(const aclTensor* x1, const aclTensor* x2, const aclTensor*
     if (bias == nullptr) {
         return true;
     }
-    if (GetCurrentPlatformInfo().GetCurNpuArch() != NpuArch::DAV_3510 || hasScaleOrBatchSplit) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bias requires DAV_3510 without scale or batch split.");
+    if (!IsNpuArch3510Series() || hasScaleOrBatchSplit) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "bias requires 3510 series without scale or batch split.");
         return false;
     }
     const auto& shape = bias->GetViewShape();

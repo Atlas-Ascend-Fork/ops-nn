@@ -460,8 +460,7 @@ static bool CheckFmmWithScaleAddScenario(const aclTensor* x1, const aclTensor* x
         return false;
     }
     if (cubeMathType != USE_HF32 && dataType == DataType::DT_FLOAT) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "The scale_add scenario only supports cubeMathType USE_HF32 when dtype is FP32.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The scale_add scenario only supports cubeMathType 3 when dtype is FP32.");
         return false;
     }
     if (IsTransposeLastTwoDims(x1) || IsTransposeLastTwoDims(x2)) {
