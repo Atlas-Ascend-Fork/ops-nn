@@ -80,6 +80,15 @@ bool IsMatMulOrMatMulV2Type(const GNodePtr& nodePtr)
     return IsType(nodePtr, kOpTypeMatMul) || IsType(nodePtr, kOpTypeMatMulV2);
 }
 
+// 错误日志辅助: 名称读取失败时返回空串即可, 不影响控制流
+std::string NodeName(const GNode& node)
+{
+    AscendString name;
+    (void)node.GetName(name);
+    const char* str = name.GetString();
+    return str != nullptr ? str : "";
+}
+
 // 解析 Add/BiasAdd 节点的输入端口，确定哪个端口接 Reshape、哪个接 bias。
 // BiasAdd 端口固定（input0=feature, input1=bias），无需交换；
 // Add 两个输入对等，需运行时判断：若 input0 不是 Reshape 则交换端口索引。
@@ -130,7 +139,9 @@ bool ValidateAddBiasShape(const GNode& biasDataNode, const Shape& reshapeOutShap
     TensorDesc biasOutDesc;
     const graphStatus descRet = biasDataNode.GetOutputDesc(0, biasOutDesc);
     FUSION_PASS_CHECK(descRet != GRAPH_SUCCESS,
-                      OPS_LOG_W(kPassName, "Get bias node output desc failed, ret=%u.", descRet), return false);
+                      OPS_LOG_W(kPassName, "Get bias output desc of node %s failed, ret=%u.",
+                                NodeName(biasDataNode).c_str(), descRet),
+                      return false);
     auto biasShapeVec = biasOutDesc.GetShape().GetDims();
     auto reshapeShapeVec = reshapeOutShape.GetDims();
 
@@ -162,7 +173,9 @@ bool ValidateBiasAddBiasShape(const GNode& biasDataNode, const Shape& reshapeOut
     TensorDesc biasOutDesc;
     const graphStatus descRet = biasDataNode.GetOutputDesc(0, biasOutDesc);
     FUSION_PASS_CHECK(descRet != GRAPH_SUCCESS,
-                      OPS_LOG_W(kPassName, "Get bias node output desc failed, ret=%u.", descRet), return false);
+                      OPS_LOG_W(kPassName, "Get bias output desc of node %s failed, ret=%u.",
+                                NodeName(biasDataNode).c_str(), descRet),
+                      return false);
     auto biasShapeVec = biasOutDesc.GetShape().GetDims();
 
     int64_t biasLength = 1;
@@ -194,7 +207,9 @@ bool ValidateMatMulNode(const GNode& matmulOpNode, Shape& matmulOutShape)
     TensorDesc matmulOutDesc;
     const graphStatus descRet = matmulOpNode.GetOutputDesc(0, matmulOutDesc);
     FUSION_PASS_CHECK(descRet != GRAPH_SUCCESS,
-                      OPS_LOG_W(kPassName, "Get matmul node output desc failed, ret=%u.", descRet), return false);
+                      OPS_LOG_W(kPassName, "Get matmul output desc of node %s failed, ret=%u.",
+                                NodeName(matmulOpNode).c_str(), descRet),
+                      return false);
     matmulOutShape = matmulOutDesc.GetShape();
     FUSION_PASS_CHECK(
         matmulOutShape.GetDimNum() != static_cast<size_t>(k2D),
@@ -219,7 +234,9 @@ bool ValidateReshapeNode(const GNode& reshapeOpNode, const Shape& matmulOutShape
 
     const graphStatus descRet = reshapeOpNode.GetOutputDesc(0, reshapeOutDesc);
     FUSION_PASS_CHECK(descRet != GRAPH_SUCCESS,
-                      OPS_LOG_W(kPassName, "Get reshape node output desc failed, ret=%u.", descRet), return false);
+                      OPS_LOG_W(kPassName, "Get reshape output desc of node %s failed, ret=%u.",
+                                NodeName(reshapeOpNode).c_str(), descRet),
+                      return false);
     reshapeOutShape = reshapeOutDesc.GetShape();
     FUSION_PASS_CHECK(reshapeOutShape.GetDimNum() < 1,
                       OPS_LOG_W(kPassName, "The dim num of reshape output shape must be at least 1, actual %zu.",
@@ -245,7 +262,9 @@ bool ValidateAddOpNode(const GNode& addOpNode, const GNode& biasDataNode, const 
     TensorDesc addOutDesc;
     const graphStatus descRet = addOpNode.GetOutputDesc(0, addOutDesc);
     FUSION_PASS_CHECK(descRet != GRAPH_SUCCESS,
-                      OPS_LOG_W(kPassName, "Get biasadd node output desc failed, ret=%u.", descRet), return false);
+                      OPS_LOG_W(kPassName, "Get biasadd output desc of node %s failed, ret=%u.",
+                                NodeName(addOpNode).c_str(), descRet),
+                      return false);
     FUSION_PASS_CHECK(reshapeOutDesc.GetDataType() != addOutDesc.GetDataType(),
                       OPS_LOG_W(kPassName, "The output dtype of reshape (%s) differs from that of biasadd (%s).",
                                 ge::TypeUtils::DataTypeToSerialString(reshapeOutDesc.GetDataType()).c_str(),
@@ -259,8 +278,10 @@ bool ValidateBiasShape(const GNode& addOpNode, const GNode& biasDataNode, const 
 {
     AscendString addType;
     const graphStatus typeRet = addOpNode.GetType(addType);
-    FUSION_PASS_CHECK(typeRet != GRAPH_SUCCESS, OPS_LOG_W(kPassName, "Get add node op type failed, ret=%u.", typeRet),
-                      return false);
+    FUSION_PASS_CHECK(
+        typeRet != GRAPH_SUCCESS,
+        OPS_LOG_W(kPassName, "Get op type of node %s failed, ret=%u.", NodeName(addOpNode).c_str(), typeRet),
+        return false);
     if (addType == kOpTypeAdd) {
         return ValidateAddBiasShape(biasDataNode, reshapeOutShape, matmulOutShape);
     }
