@@ -208,6 +208,14 @@ void UpdateV3NodeDescs(const GNode& matchedNode, GNode& v3Node, const TensorDesc
     v3Node.UpdateOutputDesc(0, outputDesc);
 }
 
+std::string NodeName(const GNode& node)
+{
+    AscendString name;
+    (void)node.GetName(name);
+    const char* str = name.GetString();
+    return str != nullptr ? str : "";
+}
+
 std::string GetInputDtypeDesc(const GNode& node)
 {
     // 调用方CheckInputDtype已读取过相同desc, 此处无需重复校验返回值
@@ -215,11 +223,8 @@ std::string GetInputDtypeDesc(const GNode& node)
     TensorDesc x2Desc;
     (void)node.GetInputDesc(kX1InputIdx, x1Desc);
     (void)node.GetInputDesc(kX2InputIdx, x2Desc);
-    AscendString nodeName;
-    (void)node.GetName(nodeName);
     return "x1 dtype is " + ge::TypeUtils::DataTypeToSerialString(x1Desc.GetDataType()) + ", x2 dtype is " +
-           ge::TypeUtils::DataTypeToSerialString(x2Desc.GetDataType()) + ", node is " +
-           (nodeName.GetString() != nullptr ? nodeName.GetString() : "");
+           ge::TypeUtils::DataTypeToSerialString(x2Desc.GetDataType()) + ", node is " + NodeName(node);
 }
 
 bool CheckInputDtype(const GNode& nodeMatmul)
