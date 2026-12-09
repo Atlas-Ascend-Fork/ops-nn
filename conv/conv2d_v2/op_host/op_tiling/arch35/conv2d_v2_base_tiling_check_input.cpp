@@ -557,7 +557,10 @@ ge::graphStatus Conv2dBaseTiling::CheckQuantScaleLegal()
         return ge::GRAPH_FAILED;
     }
     auto scaleShapePtr = context_->GetOptionalInputShape(INPUT_SCALE_INDEX);
-    OPS_CHECK_NULL_WITH_ERRCODE(context_, scaleShapePtr, "scale", "this parameter cannot be nullptr");
+    OP_TILING_CHECK(
+        scaleShapePtr == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "scale", "this parameter cannot be nullptr"),
+        return ge::GRAPH_FAILED);
     if (scaleShapePtr->GetStorageShape().GetDimNum() != FORMAT_ND_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), "scale",
                                      std::to_string(scaleShapePtr->GetStorageShape().GetDimNum()).c_str(),
@@ -620,8 +623,10 @@ bool Conv2dBaseTiling::CheckScaleLegal(uint32_t scaleIndex, uint8_t& quantMode, 
         return false;
     }
     auto scaleShapePtr = context_->GetOptionalInputShape(scaleIndex);
-    OPS_CHECK_NULL_WITH_ERRCODE_RET(context_, scaleShapePtr, scaleType.c_str(), "this parameter cannot be nullptr",
-                                    false);
+    OP_TILING_CHECK(scaleShapePtr == nullptr,
+                    OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), scaleType.c_str(),
+                                                             "this parameter cannot be nullptr"),
+                    return false);
     if (scaleShapePtr->GetStorageShape().GetDimNum() != FORMAT_ND_DIM) {
         OP_LOGE_FOR_INVALID_SHAPEDIM(context_->GetNodeType(), scaleType.c_str(),
                                      std::to_string(scaleShapePtr->GetStorageShape().GetDimNum()).c_str(),
