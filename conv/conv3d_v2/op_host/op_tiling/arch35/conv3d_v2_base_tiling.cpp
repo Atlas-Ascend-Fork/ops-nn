@@ -134,16 +134,24 @@ ge::graphStatus Conv3dBaseTilingV2::CheckNullPtr()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetAttrs()->GetListInt(ATTR_DILATION_INDEX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetAttrs()->GetInt(ATTR_GROUP_INDEX));
 
-    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputDesc(INPUT_FMAP_INDEX), "x",
-                                "this parameter cannot be nullptr");
-    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputDesc(INPUT_WEIGHT_INDEX), "filter",
-                                "this parameter cannot be nullptr");
+    OP_TILING_CHECK(
+        context_->GetInputDesc(INPUT_FMAP_INDEX) == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "x", "this parameter cannot be nullptr"),
+        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        context_->GetInputDesc(INPUT_WEIGHT_INDEX) == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "filter", "this parameter cannot be nullptr"),
+        return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputDesc(OUTPUT_INDEX));
 
-    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputShape(INPUT_FMAP_INDEX), "x",
-                                "this parameter cannot be nullptr");
-    OPS_CHECK_NULL_WITH_ERRCODE(context_, context_->GetInputShape(INPUT_WEIGHT_INDEX), "filter",
-                                "this parameter cannot be nullptr");
+    OP_TILING_CHECK(
+        context_->GetInputShape(INPUT_FMAP_INDEX) == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "x", "this parameter cannot be nullptr"),
+        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        context_->GetInputShape(INPUT_WEIGHT_INDEX) == nullptr,
+        OP_LOGE_FOR_INVALID_ARGUMENT_WITH_REASON(context_->GetNodeType(), "filter", "this parameter cannot be nullptr"),
+        return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputShape(OUTPUT_INDEX));
 
     return ge::GRAPH_SUCCESS;
