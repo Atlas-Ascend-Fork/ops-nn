@@ -140,12 +140,10 @@ TEST(FusedMatMulInfershapeNullCheck, ZeroInput_MultiNull)
 {
     gert::StorageShape shape_y = {{}, {}};
     // 声明 0 个输入: shape_x1 和 shape_x2 均为空指针, 触发逗号拼接
-    std::vector<gert::StorageShape*> noInputs;
-    std::vector<uint32_t> noInstances;
     auto holder = gert::InferShapeContextFaker()
                       .NodeIoNum(0, 1)
-                      .IrInstanceNum(noInstances)
-                      .InputShapes(noInputs)
+                      .IrInstanceNum({})
+                      .InputShapes({})
                       .OutputShapes({&shape_y})
                       .NodeAttrs({{"transpose_x1", Ops::NN::AnyValue::CreateFrom<bool>(false)},
                                   {"transpose_x2", Ops::NN::AnyValue::CreateFrom<bool>(false)},
