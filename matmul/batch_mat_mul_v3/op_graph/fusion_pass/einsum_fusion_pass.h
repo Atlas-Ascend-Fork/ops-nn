@@ -108,8 +108,7 @@ private:
                                                    const ge::GNode& matchedNode);
     ge::GNode ResolveLastOutputNode() const;
     bool CreateDynamicInputHolders(ge::es::EsGraphBuilder& builder,
-                                   const std::vector<ge::fusion::SubgraphInput>& subgraphInputs,
-                                   const ge::GNode& matchedNode);
+                                   const std::vector<ge::fusion::SubgraphInput>& subgraphInputs);
 
     // MeetRequirements helpers (split from the original oversized function)
     bool CheckEquationFormat(const ge::GNode& matchedNode, const std::string& equation,
