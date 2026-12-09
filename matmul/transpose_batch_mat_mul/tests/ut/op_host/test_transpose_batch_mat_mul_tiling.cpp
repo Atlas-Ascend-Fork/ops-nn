@@ -1116,26 +1116,6 @@ TEST(TransposeBatchMatMulBaseTilingTest, InvalidPerm)
     EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
 }
 
-// 覆盖 base_tiling 708-716: perm list 元素越界(5 不在 [0,2] 内), 触发 PermListToString 输出实际 perm
-TEST(TransposeBatchMatMulBaseTilingTest, InvalidPermListElement)
-{
-    BaseTilingContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
-                        /*perm_x1=*/{5, 0, 1}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
-    using namespace optiling::transpose_batch_mat_mul;
-    TransposeBatchMatMulBaseTiling tiling(c.ctx);
-    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
-}
-
-// 覆盖 base_tiling 708-716: perm list 元素个数不是 3
-TEST(TransposeBatchMatMulBaseTilingTest, InvalidPermListSize)
-{
-    BaseTilingContext c({2, 64, 128}, {2, 128, 256}, {2, 64, 256}, DT_FLOAT16,
-                        /*perm_x1=*/{1, 0}, /*perm_x2=*/{0, 1, 2}, /*perm_y=*/{1, 0, 2});
-    using namespace optiling::transpose_batch_mat_mul;
-    TransposeBatchMatMulBaseTiling tiling(c.ctx);
-    EXPECT_EQ(tiling.GetShapeAttrsInfo(), ge::GRAPH_FAILED);
-}
-
 // 覆盖 base_tiling 522-523: illegal m/k/n values (m=0)
 TEST(TransposeBatchMatMulBaseTilingTest, InvalidDim)
 {

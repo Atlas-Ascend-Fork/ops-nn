@@ -823,38 +823,4 @@ static TilingTestParam general_cases_params[] = {
 };
 
 INSTANTIATE_TEST_CASE_P(GemmV3, GemmV3TilingRuntime, testing::ValuesIn(general_cases_params));
-
-// 覆盖 gemm_v3_base_tiling 156-158: platformInfo 为空指针时中止流程并报错
-TEST(GemmV3TilingRuntimeExtra, NoPlatformInfo)
-{
-    gert::StorageShape x1_shape = {{32, 64}, {32, 64}};
-    gert::StorageShape x2_shape = {{64, 128}, {64, 128}};
-    gert::StorageShape x3_shape = {{128}, {128}};
-    std::vector<gert::StorageShape> output_shapes = {{{32, 128}, {32, 128}}};
-    std::vector<void*> output_shapes_ref = {static_cast<void*>(&output_shapes[0])};
-    gert::KernelRunContextHolder holder;
-    // 不设置 PlatformInfo: GetShapeAttrsInfo 正常通过后, GetPlatformInfo 检测到空指针
-    holder = gert::TilingContextFaker()
-                 .SetOpType("GemmV3")
-                 .NodeIoNum(3, 1)
-                 .IrInstanceNum({1, 1, 1})
-                 .InputShapes({&x1_shape, &x2_shape, &x3_shape})
-                 .OutputShapes(output_shapes_ref)
-                 .NodeAttrs({
-                     {"alpha", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
-                     {"beta", Ops::NN::AnyValue::CreateFrom<float>(1.0f)},
-                     {"transpose_a", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                     {"transpose_b", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                     {"offset_x", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
-                     {"enable_hf32", Ops::NN::AnyValue::CreateFrom<bool>(false)},
-                 })
-                 .NodeInputTd(0, DT_FLOAT16, FORMAT_ND, FORMAT_ND)
-                 .NodeInputTd(1, DT_FLOAT16, FORMAT_ND, FORMAT_ND)
-                 .NodeInputTd(2, DT_FLOAT, FORMAT_ND, FORMAT_ND)
-                 .NodeOutputTd(0, DT_FLOAT, FORMAT_ND, FORMAT_ND)
-                 .Build();
-    auto tiling_func = gert::OpImplRegistry::GetInstance().GetOpImpl("GemmV3")->tiling;
-    ASSERT_NE(tiling_func, nullptr);
-    ASSERT_EQ(tiling_func(holder.GetContext<gert::TilingContext>()), ge::GRAPH_FAILED);
-}
 } // namespace

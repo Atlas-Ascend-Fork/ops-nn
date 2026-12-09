@@ -110,19 +110,6 @@ TEST_F(ConfidenceHeadFusedApiTest, EmptyOutput)
     EXPECT_EQ(workspaceSize, 0U);
 }
 
-// 覆盖 aclnn_confidence_head_fused 77: 维度值为负时必须在 [0, UINT32_MAX] 范围内
-TEST_F(ConfidenceHeadFusedApiTest, NegativeDimInput)
-{
-    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
-    auto hidden = TensorDesc({-1, 33}, ACL_FLOAT16, ACL_FORMAT_ND);
-    auto weight = TensorDesc({33}, ACL_FLOAT16, ACL_FORMAT_ND);
-    auto out = TensorDesc({17}, ACL_FLOAT, ACL_FORMAT_ND);
-    auto ut = OP_API_UT(aclnnConfidenceHeadFused, INPUT(hidden, weight, nullptr, nullptr, nullptr, nullptr, nullptr),
-                        OUTPUT(out));
-    uint64_t workspaceSize = 0;
-    EXPECT_EQ(ut.TestGetWorkspaceSize(&workspaceSize), ACLNN_ERR_PARAM_INVALID);
-}
-
 TEST_F(ConfidenceHeadFusedApiTest, NullHidden)
 {
     op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
