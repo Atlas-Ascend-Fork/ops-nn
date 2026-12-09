@@ -106,7 +106,7 @@ graphStatus InferDtypeForNLLLossGrad(gert::InferDataTypeContext* context)
 
     context->SetOutputDataType(IDX_ZERO, x_dtype);
 
-    OP_LOGI(context->GetNodeName(), "inferdtype is success");
+    OP_LOGI(context->GetNodeName(), "InferDtype succeeded.");
     return GRAPH_SUCCESS;
 }
 

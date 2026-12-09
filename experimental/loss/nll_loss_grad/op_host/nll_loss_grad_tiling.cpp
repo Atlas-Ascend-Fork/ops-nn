@@ -98,8 +98,10 @@ static ge::graphStatus NllLossGradTilingFunc(gert::TilingContext* context)
         nDim = xShape.GetDim(0);
         cDim = xShape.GetDim(1);
     }
-    OP_CHECK_IF(nDim <= 0, OP_LOGE(context, "nDim <= 0"), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(cDim <= 0, OP_LOGE(context, "cDim <= 0"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(nDim <= 0, OP_LOGE(context, "nDim must be greater than 0, but current is %ld.", nDim),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(cDim <= 0, OP_LOGE(context, "cDim must be greater than 0, but current is %ld.", cDim),
+                return ge::GRAPH_FAILED);
 
     // 浮点 dtype
     auto inputDesc = context->GetInputDesc(0);

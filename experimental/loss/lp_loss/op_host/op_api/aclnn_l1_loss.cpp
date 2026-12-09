@@ -107,7 +107,8 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* target, cons
 static bool CheckReduction(int64_t reduction)
 {
     if (reduction > REDUCTION_SUM_NUM || reduction < REDUCTION_NONE_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected reduction to be 0 or 1 or 2, but got %ld.", reduction);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected reduction to be none(0), mean(1) or sum(2), but got %ld.",
+                reduction);
         return false;
     }
     return true;

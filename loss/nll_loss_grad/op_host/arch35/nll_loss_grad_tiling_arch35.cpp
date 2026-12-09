@@ -306,7 +306,7 @@ ge::graphStatus NLLLossGradSimtTiling::GetPlatformInfo()
                                      "aivCoreNum must be positive: " + std::to_string(this->aivCoreNum_)),
         return ge::GRAPH_FAILED);
 
-    OP_LOGW("NLLLossGrad Simt", "Get aivCoreNum: %ld", this->aivCoreNum_);
+    OP_LOGI("NLLLossGrad Simt", "Get aivCoreNum: %ld", this->aivCoreNum_);
     return ge::GRAPH_SUCCESS;
 }
 

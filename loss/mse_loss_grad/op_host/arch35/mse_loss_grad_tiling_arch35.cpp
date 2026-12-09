@@ -274,7 +274,7 @@ ge::graphStatus MseLossGradTilingPrepareAscendC(gert::TilingParseContext* contex
 
     OP_CHECK_IF((compileInfo->ubSize <= 0),
                 ReportTilingFailure(context->GetNodeName(),
-                                    "get ub size failed, ub size: " + std::to_string(compileInfo->ubSize)),
+                                    "get ub size failed, ub size: " + std::to_string(compileInfo->ubSize) + " bytes"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

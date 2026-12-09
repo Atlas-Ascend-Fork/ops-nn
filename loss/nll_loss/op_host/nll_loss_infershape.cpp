@@ -37,7 +37,8 @@ static inline bool IsUnknownRank(const gert::Shape* check_shape)
 
 static inline ge::graphStatus SetUnknownRank(gert::Shape* output_shape)
 {
-    OP_CHECK_IF(output_shape == nullptr, OP_LOGD("SetUnknownRank", "the output_shape is nullptr, return unsuccess"),
+    OP_CHECK_IF(output_shape == nullptr,
+                OP_LOGE("SetUnknownRank", "failed to set unknown rank: the output_shape is nullptr"),
                 return ge::GRAPH_FAILED);
     output_shape->SetDimNum(0);
     output_shape->AppendDim(UNKNOWN_RANK_DIM_VALUE_);
