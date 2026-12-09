@@ -163,7 +163,7 @@ inline static bool CheckScaleValid(const aclTensor* scale, int64_t batch, int64_
         auto dimTensorScale = scale->GetViewShape().GetDimNum();
         int64_t scaleDim = scale->GetViewShape().GetDim(0);
         if (ops::FloorDiv(INT64_MAX, batch) < n) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch[%ld] * N[%ld] exceeds INT64_MAX[%ld].", batch, n, INT64_MAX);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch * N > INT64_MAX");
             return false;
         }
         if ((dimTensorScale != 1) || (scaleDim != batch * n)) {
@@ -172,7 +172,7 @@ inline static bool CheckScaleValid(const aclTensor* scale, int64_t batch, int64_
             return false;
         }
         if (!IsNpuArch3510Series() && scaleDim >= SUPPORTED_INNER_AXIS) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch * N[%ld] should be less than %d.", scaleDim, SUPPORTED_INNER_AXIS);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "batch * N should be less than 65536.");
             return false;
         }
     }
@@ -294,13 +294,11 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
         auto x1_need_transpose = ((*perm_x1)[0] == 1 && (*perm_x1)[1] == 0 && (*perm_x1)[2] == 2);
         const bool isWeightNz = ge::GetPrimaryFormat(x2->GetStorageFormat()) == Format::FORMAT_FRACTAL_NZ;
         if (N >= SUPPORTED_INNER_AXIS || batchNum >= SUPPORTED_INNER_AXIS) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Batch[%ld] and N[%ld] should be less than %d.", batchNum, N,
-                    SUPPORTED_INNER_AXIS);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Batch and N should be less than 65536.");
             return false;
         }
         if (!x1_need_transpose && x1KDim >= SUPPORTED_INNER_AXIS) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x1 is not transposed([B,M,K]), K[%ld] should be less than %d.",
-                    x1KDim, SUPPORTED_INNER_AXIS);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "When x1 is not transposed([B,M,K]), K should be less than 65536.");
             return false;
         }
         if (x1_need_transpose) {
@@ -310,9 +308,8 @@ static bool CheckShapeValid(const aclTensor* x1, const aclTensor* x2, const aclT
             if (x1KDim >= SUPPORTED_INNER_AXIS || batchMulK >= SUPPORTED_INNER_AXIS) {
                 if (hasScaleOrBatchSplit) {
                     OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                            "When x1 is transposed([M,B,K]) and Batch * K >= %d, input scale or "
-                            "batch_split_factor != 1 are not supported: Batch[%ld], K[%ld], Batch * K[%ld].",
-                            SUPPORTED_INNER_AXIS, batchNum, x1KDim, batchMulK);
+                            "When x1 is transposed([M,B,K]) and Batch * K > 65535, input scale or "
+                            "batch_split_factor != 1 are not supported.");
                     return false;
                 }
                 // WeightNz 在该场景返回成功但 out 全量未写；ND 通路保持原有放行行为。

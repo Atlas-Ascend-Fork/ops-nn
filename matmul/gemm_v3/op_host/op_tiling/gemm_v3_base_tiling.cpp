@@ -46,13 +46,11 @@ ge::graphStatus GemmV3BaseTiling::GetInputDims(const gert::Shape& shapeA, const 
     size_t numDimA = shapeA.GetDimNum();
     size_t numDimB = shapeB.GetDimNum();
     if (numDimA < MIN_NUM_DIM) {
-        OP_LOGE(params_.opName, "illegal number of A dim: (%zu), must be in [%zu, %zu].", numDimA, MIN_NUM_DIM,
-                MAX_NUM_DIM);
+        OP_LOGE(params_.opName, "illegal number of A dim: (%zu)", numDimA);
         return ge::GRAPH_FAILED;
     }
     if (numDimB < MIN_NUM_DIM) {
-        OP_LOGE(params_.opName, "illegal number of B dim: (%zu), must be in [%zu, %zu].", numDimB, MIN_NUM_DIM,
-                MAX_NUM_DIM);
+        OP_LOGE(params_.opName, "illegal number of B dim: (%zu)", numDimB);
         return ge::GRAPH_FAILED;
     }
     if (numDimA != numDimB) {
@@ -89,10 +87,7 @@ ge::graphStatus GemmV3BaseTiling::CalcBiasBroadcastInfo()
     const size_t rankC = shapeC.GetDimNum();
     const size_t rankOut = shapeA.GetDimNum();
     OP_TILING_CHECK(rankC == 0 || rankC > rankOut || rankOut > MAX_NUM_DIM,
-                    OP_LOGE(params_.opName,
-                            "invalid bias rank %zu for output rank %zu, bias rank must be in [1, %zu] and output rank "
-                            "must not exceed %zu.",
-                            rankC, rankOut, rankOut, MAX_NUM_DIM),
+                    OP_LOGE(params_.opName, "invalid bias rank %zu for output rank %zu", rankC, rankOut),
                     return ge::GRAPH_FAILED);
 
     const int64_t dimN = shapeC.GetDim(rankC - LAST_DIM_OFFSET);

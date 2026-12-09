@@ -418,13 +418,13 @@ ge::graphStatus TransposeBatchMatMulTiling::CheckArgs()
         OPS_CHECK_NULL_WITH_CONTEXT(context_, biasDesc);
         const gert::Shape& shape = biasShape->GetOriginShape();
         if (!(shape.GetDimNum() == 1 || (shape.GetDimNum() == 2 && shape.GetDim(0) == 1))) {
-            OP_LOGE(args_.opName, "bias shape must be (N,) or (1,N), but got %s.", Ops::Base::ToString(shape).c_str());
+            OP_LOGE(args_.opName, "bias shape must be (N,) or (1,N).");
             return ge::GRAPH_FAILED;
         }
         const auto* permX2 = static_cast<const int64_t*>(attrs->GetAttrPointer<gert::ContinuousVector>(1)->GetData());
         const int64_t n = context_->GetInputShape(1)->GetOriginShape().GetDim(permX2[N_IDX]);
         if (shape.GetDim(shape.GetDimNum() - 1) != n) {
-            OP_LOGE(args_.opName, "bias last dimension %ld must equal N %ld.", shape.GetDim(shape.GetDimNum() - 1), n);
+            OP_LOGE(args_.opName, "bias last dimension must equal N.");
             return ge::GRAPH_FAILED;
         }
     }

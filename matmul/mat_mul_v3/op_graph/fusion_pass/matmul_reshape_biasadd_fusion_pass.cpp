@@ -108,14 +108,8 @@ bool CalcBiasLength(const std::vector<int64_t>& biasShapeVec, int64_t& biasLengt
     }
     biasLength = 1;
     for (auto dim : biasShapeVec) {
-        FUSION_PASS_CHECK(dim <= 0,
-                          OPS_LOG_W(kPassName, "Bias output shape is invalid, dim[%ld] must be greater than 0.", dim),
-                          return false);
-        FUSION_PASS_CHECK(biasLength > INT64_MAX / dim,
-                          OPS_LOG_W(kPassName,
-                                    "Bias output shape size exceeds int64: biasLength[%ld] * dim[%ld] exceeds "
-                                    "INT64_MAX[%ld].",
-                                    biasLength, dim, INT64_MAX),
+        FUSION_PASS_CHECK(dim <= 0, OPS_LOG_W(kPassName, "Bias output shape is invalid."), return false);
+        FUSION_PASS_CHECK(biasLength > INT64_MAX / dim, OPS_LOG_W(kPassName, "Bias output shape size exceeds int64."),
                           return false);
         biasLength *= dim;
     }
@@ -211,9 +205,7 @@ bool ValidateReshapeNode(const GNode& reshapeOpNode, const Shape& matmulOutShape
                       OPS_LOG_E(kPassName, "Get reshape output desc failed."), return false);
     reshapeOutShape = reshapeOutDesc.GetShape();
     FUSION_PASS_CHECK(reshapeOutShape.GetDimNum() < 1,
-                      OPS_LOG_W(kPassName, "The dim num of reshape output shape must be at least 1, actual %zu.",
-                                reshapeOutShape.GetDimNum()),
-                      return false);
+                      OPS_LOG_W(kPassName, "The dim num of reshape output shape must be at least 1."), return false);
     FUSION_PASS_CHECK(matmulOutShape.GetDim(1) != reshapeOutShape.GetDim(reshapeOutShape.GetDimNum() - 1),
                       OPS_LOG_W(kPassName, "MatmulReshapeBiasAddFusion is only supported when the last dim of matmul "
                                            "output is not split during fusion with bias_add node."),

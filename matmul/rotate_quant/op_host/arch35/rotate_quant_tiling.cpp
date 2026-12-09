@@ -457,15 +457,14 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
     }
 
     if (yDtype == ge::DT_FLOAT4_E2M1 && inputParams_.scaleAlg == MAX_SCALE_ALG) {
-        OP_TILING_CHECK(
-            inputParams_.dstTypeMax < DST_TYPE_MAX_LOWER || inputParams_.dstTypeMax > DST_TYPE_MAX_UPPER,
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
-                Ops::NN::FormatString("when the dtype of y is FLOAT4_E2M1 and the value of scaleAlg is %d, "
-                                      "the value of dstTypeMax must be in [%f, %f], but got %f",
-                                      MAX_SCALE_ALG, DST_TYPE_MAX_LOWER, DST_TYPE_MAX_UPPER, inputParams_.dstTypeMax)
-                    .c_str()),
-            return ge::GRAPH_FAILED);
+        OP_TILING_CHECK(inputParams_.dstTypeMax < DST_TYPE_MAX_LOWER || inputParams_.dstTypeMax > DST_TYPE_MAX_UPPER,
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                            inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
+                            Ops::NN::FormatString("when the dtype of y is FLOAT4_E2M1 and the value of scaleAlg is %d, "
+                                                  "the value of dstTypeMax must be in [%f, %f]",
+                                                  MAX_SCALE_ALG, DST_TYPE_MAX_LOWER, DST_TYPE_MAX_UPPER)
+                                .c_str()),
+                        return ge::GRAPH_FAILED);
     } else {
         OP_TILING_CHECK(
             inputParams_.dstTypeMax != DST_TYPE_MAX_DEFAULT,
