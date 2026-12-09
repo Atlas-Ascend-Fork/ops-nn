@@ -643,10 +643,9 @@ bool FlatQuantTiling::ValidateAll()
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
                     tilingContext_->GetNodeName(), "dav9201/dav9202",
                     (std::to_string(mMxfp4) + ", " + std::to_string(nMxfp4) + ", " + std::to_string(CEIL_SIZE)).c_str(),
-                    ("on dav9201/dav9202, FLOAT4_E2M1 output with empty kronecker_p2 requires M and N to be "
-                     "aligned to " +
-                     std::to_string(CEIL_SIZE) + ", or provide kronecker_p2 of shape [N,N]")
-                        .c_str()),
+                    "on dav9201/dav9202, FLOAT4_E2M1 output with empty kronecker_p2 requires M and N to be aligned to "
+                    ", or "
+                    "provide kronecker_p2 of shape [N,N]"),
                 return false);
         }
     }

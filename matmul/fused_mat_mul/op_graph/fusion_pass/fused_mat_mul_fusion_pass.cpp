@@ -298,7 +298,7 @@ std::vector<GNode> GetMatmulNodes(const GraphPtr& graph)
 bool IsMatmulSkippable(const GNode& matmulNode)
 {
     if (matmulNode.GetOutDataNodesAndPortIndexs(0).empty()) {
-        OPS_LOG_D(kPassName, "Matmul output nodes are empty, no need to process.");
+        OPS_LOG_D(kPassName, "Matmul out nodes is empty, don't need process.");
         return true;
     }
     if (matmulNode.GetInDataNodesAndPortIndexs(kOffsetWInputIdx).first != nullptr) {
@@ -947,7 +947,7 @@ private:
 GNodePtr GetMatmulNodePtr(const GNode& matmulNode)
 {
     auto outDataNodes = matmulNode.GetOutDataNodesAndPortIndexs(0);
-    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes are empty."), return nullptr);
+    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes is empty."), return nullptr);
     FUSION_PASS_CHECK(outDataNodes[0].first == nullptr, OPS_LOG_D(kPassName, "Matmul out node is null."),
                       return nullptr);
     GNodePtr nodePtr = outDataNodes[0].first->GetInDataNodesAndPortIndexs(outDataNodes[0].second).first;
@@ -1045,7 +1045,7 @@ bool GetPostCubeNodes(GNode& matmulNode, GNodePtr& postCubeNode, std::vector<GNo
 {
     intermediateNodes.clear();
     auto outDataNodes = matmulNode.GetOutDataNodesAndPortIndexs(0);
-    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes are empty."), return false);
+    FUSION_PASS_CHECK(outDataNodes.empty(), OPS_LOG_D(kPassName, "Matmul out nodes is empty."), return false);
     FUSION_PASS_CHECK(outDataNodes.size() != 1, OPS_LOG_D(kPassName, "Matmul must have exactly one chain output."),
                       return false);
 

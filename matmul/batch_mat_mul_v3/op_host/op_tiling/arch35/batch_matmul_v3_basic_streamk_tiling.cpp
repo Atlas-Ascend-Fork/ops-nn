@@ -116,7 +116,7 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
     }
     uint64_t aivToAicRatio = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
     if (compileInfo_.aivNum != compileInfo_.aicNum * aivToAicRatio) {
-        OP_LOGD(args_.opName, "streamk only supports aivNum == aicNum * %lu", aivToAicRatio);
+        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * %lu", aivToAicRatio);
         return false;
     }
     return CheckStreamKSKTiling();

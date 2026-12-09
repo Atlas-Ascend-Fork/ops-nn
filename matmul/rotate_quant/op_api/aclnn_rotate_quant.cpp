@@ -574,7 +574,7 @@ static bool CheckRoundModeValid(const char* roundModeValue, const aclTensor* yOu
             roundMode == "rint",
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
                 kOpName, "round_mode", roundMode.c_str(),
-                FormatString("When yOut dtype is FLOAT8_E4M3/FLOAT8_E5M2/HIFLOAT4, %s only supports rint", "round_mode")
+                FormatString("When yOut dtype is FLOAT8_E4M3/FLOAT8_E5M2/HIFLOAT4, %s only support rint", "round_mode")
                     .c_str()),
             return false);
     }
