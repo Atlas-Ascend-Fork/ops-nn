@@ -30,7 +30,9 @@ constexpr int32_t kCubeXInputPort = 1;
 constexpr int32_t kDequantXInputPort = 0;
 constexpr int32_t kOutputPort = 0;
 const std::map<std::string, NpuArch> kSupportSocList = {{"Ascend950", NpuArch::DAV_3510},
-                                                        {"Ascend350", NpuArch::DAV_3510}};
+                                                        {"Ascend350", NpuArch::DAV_3510},
+                                                        {"Ascend960DT", NpuArch::DAV_9201},
+                                                        {"Ascend960PR", NpuArch::DAV_9202}};
 
 bool IsFuseSoc()
 {
