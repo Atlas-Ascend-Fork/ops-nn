@@ -13,8 +13,7 @@
  * \brief
  */
 
-#include "ge_glu_v2_fp32_stride_310p.h"
-#include "ge_glu_v2_fp16_stride_310p.h"
+#include "ge_glu_v2_stride_310p.h"
 #include "ge_glu_v2_fp32_align_last_axis_big_without_pad.h"
 #include "ge_glu_v2_fp16_align_last_axis_big_without_pad.h"
 
@@ -56,7 +55,7 @@ extern "C" __global__ __aicore__ void ge_glu_v2(GM_ADDR x, GM_ADDR y, GM_ADDR ge
 
 #if __CCE_AICORE__ == 200
     if (TILING_KEY_IS(101)) {
-        GeGluV2::GeGluV2Fp16Stride310P<half> op;
+        GeGluV2::GeGluV2Stride310P<half> op;
         op.Init(x, y, gelu, userWS, &tilingData);
         op.Process();
     } else if (TILING_KEY_IS(103)) {
@@ -64,7 +63,7 @@ extern "C" __global__ __aicore__ void ge_glu_v2(GM_ADDR x, GM_ADDR y, GM_ADDR ge
         op.Init(x, y, gelu, userWS, &tilingData);
         op.Process();
     } else if (TILING_KEY_IS(301)) {
-        GeGluV2::GeGluV2Fp32Stride310P<float> op;
+        GeGluV2::GeGluV2Stride310P<float> op;
         op.Init(x, y, gelu, userWS, &tilingData);
         op.Process();
     } else if (TILING_KEY_IS(303)) {
