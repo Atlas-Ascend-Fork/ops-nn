@@ -58,11 +58,10 @@ ge::graphStatus ConfidenceHeadFusedTiling::GetPlatformInfo()
         OPS_CHECK_NULL_WITH_CONTEXT(context_, compileInfo);
         platformInfo_ = *compileInfo;
     }
-    OP_TILING_CHECK(
-        platformInfo_.npuArch != NpuArch::DAV_3510 && platformInfo_.npuArch != NpuArch::DAV_9201 &&
-            platformInfo_.npuArch != NpuArch::DAV_9202,
-        OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused only supports DAV_3510, DAV_9201 and DAV_9202."),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(platformInfo_.socVersion != platform_ascendc::SocVersion::ASCEND950 &&
+                        platformInfo_.socVersion != platform_ascendc::SocVersion::ASCEND350,
+                    OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused only supports Ascend950 and Ascend350."),
+                    return ge::GRAPH_FAILED);
     OP_TILING_CHECK(platformInfo_.aicNum == 0 || platformInfo_.aivNum != AIC_AIV_RATIO * platformInfo_.aicNum,
                     OP_LOGE(context_->GetNodeName(),
                             "ConfidenceHeadFused requires an AIC:AIV ratio of 1:2, but aicNum is %lu, aivNum is %lu.",
