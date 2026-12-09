@@ -113,8 +113,7 @@ static inline bool CheckMatmul(const aclTensor* self, const aclTensor* mat1, con
     OP_CHECK_WRONG_DIMENSION(mat2, 2, return false);
 
     if ((mat1->GetViewShape())[1] != (mat2->GetViewShape())[0]) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, mat1 Kdim[%ld], mat2 Kdim[%ld].",
-                (mat1->GetViewShape())[1], (mat2->GetViewShape())[0]);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
         return false;
     }
 
@@ -418,8 +417,7 @@ static inline bool CheckMatmulWeightNz(const aclTensor* mat1, const aclTensor* m
         return false;
     }
     if ((mat1->GetViewShape())[1] != (mat2->GetViewShape())[0]) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, mat1 Kdim[%ld], mat2 Kdim[%ld].",
-                (mat1->GetViewShape())[1], (mat2->GetViewShape())[0]);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different.");
         return false;
     }
 

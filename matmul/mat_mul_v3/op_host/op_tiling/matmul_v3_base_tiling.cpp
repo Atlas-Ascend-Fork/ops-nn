@@ -2159,7 +2159,7 @@ bool MatmulV3BaseTiling::NeedSolveFixBound()
         return false;
     }
     if (args_.mValue < compileInfo_.aicNum * MIN_TAIL) {
-        OP_LOGD(args_.opName, "M value is too small since BL1 full load temp needs long sequence to get better perf.");
+        OP_LOGD(args_.opName, "M value is too small since BL1 fullload temp needs long sequence to get better perf.");
         return false;
     }
     // avoid scalar bound when Bmatrix is too small
@@ -3125,7 +3125,7 @@ bool MatmulV3BaseTiling::DoSingleCoreSplitKAL1FullLoadTiling()
     }
 
     if (!CheckSingleCoreSplitKAL1FullLoadTilingOk(tmpRunInfo)) {
-        OP_LOGI(args_.opName, "CheckSingleCoreSplitKAL1FullLoadTilingOk returns false, skip the template");
+        OP_LOGI(args_.opName, "CheckSingleCoreSplitKAL1FullLoadTilingOk failed");
         return false;
     }
 

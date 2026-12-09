@@ -135,10 +135,9 @@ bool GemmV3BaseTiling::IsCapable()
     bool is16In32Out = dtypeY == ge::DT_FLOAT && isLowPrecInput;
     if ((!is16In32Out && dtypeC != dtypeY) || (is16In32Out && dtypeC != dtypeA && dtypeC != dtypeY)) {
         OP_LOGW(params_.opName,
-                "Expected self dtype(%s) to be equal to mat dtype(%s) or out dtype(%s) in 16in32out scenario; "
+                "Expected self dtype(%s) to be equal to mat dtype or out dtype(%s) in 16in32out scenario; "
                 "or expected self dtype to be equal to out dtype in other scenarios.",
-                Ops::Base::ToString(dtypeC).c_str(), Ops::Base::ToString(dtypeA).c_str(),
-                Ops::Base::ToString(dtypeY).c_str());
+                Ops::Base::ToString(dtypeC).c_str(), Ops::Base::ToString(dtypeY).c_str());
         return false;
     }
     bool isValidOutput = (dtypeY == ge::DT_FLOAT16 || dtypeY == ge::DT_BF16 ||

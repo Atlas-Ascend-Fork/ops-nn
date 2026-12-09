@@ -44,10 +44,7 @@ ge::graphStatus InferDataTypeForTransposeBatchMatMul(gert::InferDataTypeContext*
                 return ge::GRAPH_FAILED);
     // x1 and x2 always have the same dtype in every registered combination.
     OP_CHECK_IF(x1Dtype != x2Dtype,
-                CUBE_INNER_ERR_REPORT(context->GetNodeName(),
-                                      "x1 dtype should be same as x2 dtype, but x1 dtype is %s, x2 dtype is %s.",
-                                      ge::TypeUtils::DataTypeToSerialString(x1Dtype).c_str(),
-                                      ge::TypeUtils::DataTypeToSerialString(x2Dtype).c_str()),
+                CUBE_INNER_ERR_REPORT(context->GetNodeName(), "x1 dtype should be same as x2 dtype"),
                 return ge::GRAPH_FAILED);
 
     // scale supports only int64/uint64 (per the op definition); when present, y is int8 (quantized output).

@@ -534,13 +534,8 @@ bool CheckBatchMatMulNodePattern1(const GNode& bmmNode, GNodePtr& transNode1, in
                           x1Desc.GetDataType() == outputDesc.GetDataType();
     FUSION_PASS_CHECK(!isBf16Fp16Fp32, OPS_LOG_W(kPassName, "only bf16/fp16/fp32 are supported"), return false);
 
-    FUSION_PASS_CHECK(
-        x1Desc.GetShape().GetDimNum() != kAllowDim || x2Desc.GetShape().GetDimNum() != kAllowDim,
-        OPS_LOG_W(kPassName,
-                  "input shape dim is not as expected, x1 dim num is %zu, x2 dim num is %zu, expected "
-                  "dim num is %zu.",
-                  x1Desc.GetShape().GetDimNum(), x2Desc.GetShape().GetDimNum(), static_cast<size_t>(kAllowDim)),
-        return false);
+    FUSION_PASS_CHECK(x1Desc.GetShape().GetDimNum() != kAllowDim || x2Desc.GetShape().GetDimNum() != kAllowDim,
+                      OPS_LOG_W(kPassName, "input shape dim is not as expected"), return false);
 
     auto inputShapeX2 = x2Desc.GetShape().GetDims();
     batch = inputShapeX2[kBatchDimIdx];

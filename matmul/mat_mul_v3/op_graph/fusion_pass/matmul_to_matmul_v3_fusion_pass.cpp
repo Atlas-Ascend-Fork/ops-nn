@@ -20,7 +20,6 @@
 #include "common/inc/error_util.h"
 #include "common/op_graph/fusion_pass/matmul_fusion_utils_pass.h"
 #include "ge/es_graph_builder.h"
-#include "graph/utils/type_utils.h"
 
 using namespace ge;
 using namespace ge::es;
@@ -208,27 +207,6 @@ void UpdateV3NodeDescs(const GNode& matchedNode, GNode& v3Node, const TensorDesc
     v3Node.UpdateOutputDesc(0, outputDesc);
 }
 
-std::string NodeName(const GNode& node)
-{
-    AscendString name;
-    if (node.GetName(name) != GRAPH_SUCCESS || name.GetString() == nullptr) {
-        return "";
-    }
-    return name.GetString();
-}
-
-std::string GetInputDtypeDesc(const GNode& node)
-{
-    TensorDesc x1Desc;
-    TensorDesc x2Desc;
-    if (node.GetInputDesc(kX1InputIdx, x1Desc) != GRAPH_SUCCESS ||
-        node.GetInputDesc(kX2InputIdx, x2Desc) != GRAPH_SUCCESS) {
-        return "";
-    }
-    return "x1 dtype is " + ge::TypeUtils::DataTypeToSerialString(x1Desc.GetDataType()) + ", x2 dtype is " +
-           ge::TypeUtils::DataTypeToSerialString(x2Desc.GetDataType()) + ", node is " + NodeName(node);
-}
-
 bool CheckInputDtype(const GNode& nodeMatmul)
 {
     TensorDesc x1Desc;
@@ -302,9 +280,7 @@ bool MatMulToMatmulV3FusionPass::MeetRequirements(const std::unique_ptr<MatchRes
     FUSION_PASS_CHECK(
         !CheckInputDtype(matchedNode),
         OPS_LOG_W(kPassName,
-                  "Input data type must be FP16, BF16, FP32, INT8 or paired INT32 when TransferOpTypeV1V2ToV3, "
-                  "but %s.",
-                  GetInputDtypeDesc(matchedNode).c_str()),
+                  "Input data type must be FP16, BF16, FP32, INT8 or paired INT32 when TransferOpTypeV1V2ToV3."),
         return false);
 
     return true;

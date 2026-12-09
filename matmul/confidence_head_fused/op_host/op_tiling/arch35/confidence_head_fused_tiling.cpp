@@ -63,9 +63,7 @@ ge::graphStatus ConfidenceHeadFusedTiling::GetPlatformInfo()
                     OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused only supports Ascend950 and Ascend350."),
                     return ge::GRAPH_FAILED);
     OP_TILING_CHECK(platformInfo_.aicNum == 0 || platformInfo_.aivNum != AIC_AIV_RATIO * platformInfo_.aicNum,
-                    OP_LOGE(context_->GetNodeName(),
-                            "ConfidenceHeadFused requires an AIC:AIV ratio of 1:2, but aicNum is %lu, aivNum is %lu.",
-                            platformInfo_.aicNum, platformInfo_.aivNum),
+                    OP_LOGE(context_->GetNodeName(), "ConfidenceHeadFused requires an AIC:AIV ratio of 1:2."),
                     return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
