@@ -74,7 +74,7 @@ static bool CheckDimRange(const aclTensor* tensor, const char* name)
     for (size_t i = 0; i < tensor->GetViewShape().GetDimNum(); ++i) {
         int64_t dim = tensor->GetViewShape().GetDim(i);
         if (dim < 0 || dim > MAX_DIM) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s dim[%zu] must be in [0, UINT32_MAX], but got [%ld].", name, i, dim);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s dimensions must be in [0, UINT32_MAX].", name);
             return false;
         }
     }
@@ -127,8 +127,7 @@ static bool CheckShapeValid(const aclTensor* hidden, const aclTensor* weight, co
     int64_t kEmbed = hidden->GetViewShape().GetDim(rank - 1);
     int64_t kMarkov = markovEmbOptional == nullptr ? 0 : markovEmbOptional->GetViewShape().GetDim(rank - 1);
     if (kEmbed > MAX_DIM - kMarkov || weight->GetViewShape().GetDim(0) != kEmbed + kMarkov) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight length [%ld] must equal K1+K2 [%ld] and fit in [0, UINT32_MAX].",
-                weight->GetViewShape().GetDim(0), kEmbed + kMarkov);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "weight length must equal K1+K2 and fit UINT32.");
         return false;
     }
     return true;

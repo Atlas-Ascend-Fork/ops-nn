@@ -260,11 +260,11 @@ ge::graphStatus RotateQuantAptTiling::CheckContext()
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputDesc(Y_INDEX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputShape(SCALE_INDEX));
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetOutputDesc(SCALE_INDEX));
-    OP_TILING_CHECK(context_->GetRawTilingData()->GetCapacity() < tilingDataSize_,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                          "context tiling data capacity %zu bytes < actual tiling data size %zu bytes.",
-                                          context_->GetRawTilingData()->GetCapacity(), tilingDataSize_),
-                    return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(
+        context_->GetRawTilingData()->GetCapacity() < tilingDataSize_,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName, "context tiling data capacity %zu < actual tiling data size %zu.",
+                              context_->GetRawTilingData()->GetCapacity(), tilingDataSize_),
+        return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -421,17 +421,16 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
                         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                             inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
                             Ops::NN::FormatString("when the dtype of y is FLOAT4_E2M1, the value of scaleAlg must be "
-                                                  "%d or %d, but scaleAlg is %d",
-                                                  MIN_SCALE_ALG, MAX_SCALE_ALG, inputParams_.scaleAlg)
+                                                  "%d or %d",
+                                                  MIN_SCALE_ALG, MAX_SCALE_ALG)
                                 .c_str()),
                         return ge::GRAPH_FAILED);
     } else if (yDtype == Ops::NN::DT_HIFLOAT4) {
         OP_TILING_CHECK(inputParams_.scaleAlg != MIN_SCALE_ALG,
                         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                             inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
-                            Ops::NN::FormatString("when the dtype of y is HIFLOAT4, the value of scaleAlg must be %d, "
-                                                  "but scaleAlg is %d",
-                                                  MIN_SCALE_ALG, inputParams_.scaleAlg)
+                            Ops::NN::FormatString("when the dtype of y is HIFLOAT4, the value of scaleAlg must be %d",
+                                                  MIN_SCALE_ALG)
                                 .c_str()),
                         return ge::GRAPH_FAILED);
         OP_TILING_CHECK(inputParams_.roundMode != static_cast<int32_t>(RoundModeList::MODE_RINT),
@@ -451,22 +450,21 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
             OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
                 inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
                 Ops::NN::FormatString("when the dtype of y is FLOAT8_E4M3/FLOAT8_E5M2, the value of scaleAlg must "
-                                      "be %d or %d, but scaleAlg is %d",
-                                      MIN_SCALE_ALG, SCALE_ALG_PER_CHANNEL, inputParams_.scaleAlg)
+                                      "be %d or %d",
+                                      MIN_SCALE_ALG, SCALE_ALG_PER_CHANNEL)
                     .c_str()),
             return ge::GRAPH_FAILED);
     }
 
     if (yDtype == ge::DT_FLOAT4_E2M1 && inputParams_.scaleAlg == MAX_SCALE_ALG) {
-        OP_TILING_CHECK(
-            inputParams_.dstTypeMax < DST_TYPE_MAX_LOWER || inputParams_.dstTypeMax > DST_TYPE_MAX_UPPER,
-            OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
-                inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
-                Ops::NN::FormatString("when the dtype of y is FLOAT4_E2M1 and the value of scaleAlg is %d, "
-                                      "the value of dstTypeMax must be in [%f, %f], but got %f",
-                                      MAX_SCALE_ALG, DST_TYPE_MAX_LOWER, DST_TYPE_MAX_UPPER, inputParams_.dstTypeMax)
-                    .c_str()),
-            return ge::GRAPH_FAILED);
+        OP_TILING_CHECK(inputParams_.dstTypeMax < DST_TYPE_MAX_LOWER || inputParams_.dstTypeMax > DST_TYPE_MAX_UPPER,
+                        OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
+                            inputParams_.opName, "y", ge::TypeUtils::DataTypeToSerialString(yDtype).c_str(),
+                            Ops::NN::FormatString("when the dtype of y is FLOAT4_E2M1 and the value of scaleAlg is %d, "
+                                                  "the value of dstTypeMax must be in [%f, %f]",
+                                                  MAX_SCALE_ALG, DST_TYPE_MAX_LOWER, DST_TYPE_MAX_UPPER)
+                                .c_str()),
+                        return ge::GRAPH_FAILED);
     } else {
         OP_TILING_CHECK(
             inputParams_.dstTypeMax != DST_TYPE_MAX_DEFAULT,
@@ -490,23 +488,9 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeDtype()
                         return ge::GRAPH_FAILED);
     }
 
-    auto alphaDtypeOf = [this]() -> std::string {
-        const auto* desc = context_->GetOptionalInputDesc(ALPHA_INDEX);
-        return desc == nullptr ? std::string("null") : ge::TypeUtils::DataTypeToSerialString(desc->GetDataType());
-    };
-    auto alphaShapeOf = [this]() -> std::string {
-        const auto* shape = context_->GetOptionalInputShape(ALPHA_INDEX);
-        return shape == nullptr ? std::string("null") : Shape2String(shape->GetStorageShape());
-    };
     OP_TILING_CHECK(
         CheckAlphaInput() != ge::GRAPH_SUCCESS,
-        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-            inputParams_.opName, "alpha",
-            Ops::NN::FormatString("dtype is %s, storage shape is %s, y dtype is %s", alphaDtypeOf().c_str(),
-                                  alphaShapeOf().c_str(), ge::TypeUtils::DataTypeToSerialString(yDtype).c_str())
-                .c_str(),
-            "the alpha input is invalid, alpha is only supported for mxfp4/mxfp8 output, its dtype must be bf16 and "
-            "its shape must be (1,)"),
+        OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "alpha", "invalid", "the alpha input is invalid"),
         return ge::GRAPH_FAILED);
 
     return ge::GRAPH_SUCCESS;
@@ -635,20 +619,14 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeGroups()
     OP_TILING_CHECK(
         context_->GetOptionalInputDesc(GROUP_INDEX)->GetDataType() != ge::DT_INT64 || shape.GetDimNum() != 1 ||
             xShape.GetDimNum() != 2 || (rotShape.GetDimNum() != 3 && rotShape.GetDimNum() != 4),
-        OP_LOGE(
-            inputParams_.opName,
-            "Grouped mode requires int64[E], x[M,N], rotation[E,K,K] or [E,N/K,K,K], but groups dtype is %s, "
-            "groups shape is %s, x shape is %s, rotation shape is %s.",
-            ge::TypeUtils::DataTypeToSerialString(context_->GetOptionalInputDesc(GROUP_INDEX)->GetDataType()).c_str(),
-            Shape2String(shape).c_str(), Shape2String(xShape).c_str(), Shape2String(rotShape).c_str()),
+        OP_LOGE(inputParams_.opName, "Grouped mode requires int64[E], x[M,N], rotation[E,K,K] or [E,N/K,K,K]."),
         return ge::GRAPH_FAILED);
     int64_t groupsNum = shape.GetDim(0);
     OP_TILING_CHECK(groupsNum < MIN_GROUP_NUM || groupsNum > MAX_GROUP_NUM || rotShape.GetDim(0) != groupsNum,
                     OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                         inputParams_.opName, "groups", Shape2String(shape).c_str(),
-                        Ops::NN::FormatString("the group count must be in [%ld, %ld] and equal rotation dim0, but "
-                                              "rotation dim0 is %ld",
-                                              MIN_GROUP_NUM, MAX_GROUP_NUM, rotShape.GetDim(0))
+                        Ops::NN::FormatString("the group count must be in [%ld, %ld] and equal rotation dim0",
+                                              MIN_GROUP_NUM, MAX_GROUP_NUM)
                             .c_str()),
                     return ge::GRAPH_FAILED);
     auto attrs = context_->GetAttrs();
@@ -658,9 +636,9 @@ ge::graphStatus RotateQuantAptTiling::AnalyzeGroups()
         inputParams_.groupListType = *type;
     }
     OP_TILING_CHECK(inputParams_.groupListType != 0 && inputParams_.groupListType != 1,
-                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
-                        inputParams_.opName, "group_list_type", std::to_string(inputParams_.groupListType).c_str(),
-                        "the value of group_list_type must be 0 (cumsum) or 1 (count)"),
+                    OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "group_list_type",
+                                                          std::to_string(inputParams_.groupListType).c_str(),
+                                                          "the value of group_list_type must be 0 or 1"),
                     return ge::GRAPH_FAILED);
     inputParams_.groupMode = true;
     inputParams_.groupNum = static_cast<uint32_t>(groupsNum);
@@ -953,18 +931,11 @@ void RotateQuantAptTiling::SetUbDB()
 
 ge::graphStatus RotateQuantAptTiling::DoOpTiling()
 {
-    const ge::graphStatus calcTilingDataRet = CalcTilingData();
-    OP_TILING_CHECK(calcTilingDataRet != ge::GRAPH_SUCCESS,
-                    OP_LOGE(inputParams_.opName, "CalcTilingData failed, ret=%d, M=%ld, N=%ld, K=%ld.",
-                            static_cast<int32_t>(calcTilingDataRet), inputParams_.M, inputParams_.N, inputParams_.K),
+    OP_TILING_CHECK(CalcTilingData() != ge::GRAPH_SUCCESS, OP_LOGE(inputParams_.opName, "CalcTilingData failed."),
                     return ge::GRAPH_FAILED);
 
-    OP_TILING_CHECK(
-        !SetMatmulTiling(),
-        OP_LOGE(inputParams_.opName, "SetMatmulTiling failed, M=%ld, N=%ld, K=%ld, baseM=%u, baseN=%u, baseK=%u.",
-                inputParams_.M, inputParams_.N, inputParams_.K, tilingData_.baseM, tilingData_.baseN,
-                tilingData_.baseK),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(!SetMatmulTiling(), OP_LOGE(inputParams_.opName, "SetMatmulTiling failed."),
+                    return ge::GRAPH_FAILED);
 
     SetUbDB();
     PrintTilingData();

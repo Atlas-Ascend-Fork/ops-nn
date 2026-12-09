@@ -50,7 +50,7 @@ bool BatchMatMulV3BasicStreamKTiling::CheckStreamKSKTiling() const
     if (ops::CeilAlign(static_cast<uint64_t>(args_.kValue), BASIC_BLOCK_SIZE_256) <
         ops::FloorDiv(std::max(STREAM_K_MIN_K_THRESHOLD, compileInfo_.aicNum * BASIC_BLOCK_K_256_BYTE),
                       args_.aDtypeSize)) {
-        OP_LOGD(args_.opName, "BatchMatMulV3 tiling disabled state is DoStreamK value[%lu]", args_.kValue);
+        OP_LOGD(args_.opName, "BatchMatMulV3 tiling unenable state is DoStreamK value[%lu]", args_.kValue);
         return false;
     }
 
@@ -62,7 +62,7 @@ bool BatchMatMulV3BasicStreamKTiling::CheckStreamKSKTiling() const
     uint64_t mCnt = MathUtil::CeilDivision(args_.mValue, alignValue);
     uint64_t nCnt = MathUtil::CeilDivision(args_.nValue, alignValue);
     if (batchInfo_->batchC * mCnt * nCnt > compileInfo_.aicNum / NUM_TWO) {
-        OP_LOGD(args_.opName, "BatchMatMulV3 tiling disabled state is DoStreamK batch[%lu] mCnt[%lu], nCnt[%lu]",
+        OP_LOGD(args_.opName, "BatchMatMulV3 tiling unenable state is DoStreamK batch[%lu] mCnt[%lu], nCnt[%lu]",
                 batchInfo_->batchC, mCnt, nCnt);
         return false;
     }
@@ -94,8 +94,7 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
         return false;
     }
     if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
-        OP_LOGD(args_.opName, "streamk only supports aivNum == aicNum * %lu, but aivNum is %lu, aicNum is %lu.",
-                static_cast<uint64_t>(NUM_TWO), compileInfo_.aivNum, compileInfo_.aicNum);
+        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * 2");
         return false;
     }
     return CheckStreamKSKTiling();
@@ -145,7 +144,7 @@ std::vector<size_t> BatchMatMulV3BasicStreamKTiling::GetWorkspaceSize() const
 {
     size_t workspaceSize = compileInfo_.aicNum * runInfo_.baseM *
                            ops::CeilAlign(runInfo_.baseN, FIXPIPE_N_ALIGN_ELEMENTS) * DATA_SIZE_FP32;
-    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu bytes", workspaceSize);
+    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu", workspaceSize);
     return {workspaceSize};
 }
 

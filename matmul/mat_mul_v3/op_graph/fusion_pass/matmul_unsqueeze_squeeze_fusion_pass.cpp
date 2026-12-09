@@ -188,7 +188,7 @@ TensorDesc CalcMatMulOutputDesc(size_t dimNumX1, size_t dimNumX2, bool bothOneDi
 {
     auto matmulOutDims = srcOutputDesc.GetShape().GetDims();
     if (matmulOutDims.empty()) {
-        OPS_LOG_E(kPassName, "Matmul output dims are empty.");
+        OPS_LOG_E(kPassName, "Matmul output dims is empty.");
         return srcOutputDesc;
     }
 

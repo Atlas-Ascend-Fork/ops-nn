@@ -287,25 +287,6 @@ bool CheckOutputNewLabel(const std::string& outEqu, const std::map<char, int64_t
     return true;
 }
 
-std::string DimsToString(const std::vector<int64_t>& dims)
-{
-    std::ostringstream oss;
-    oss << "[";
-    for (size_t i = 0; i < dims.size(); i++) {
-        if (i > 0) {
-            oss << ", ";
-        }
-        oss << dims[i];
-    }
-    oss << "]";
-    return oss.str();
-}
-
-std::string InputTermDesc(size_t inputIndex, const std::string& equTemp)
-{
-    return "input[" + std::to_string(inputIndex) + "] with equation term " + equTemp;
-}
-
 bool EinsumComputeOutputShape(const char* opName, const std::string& eqn,
                               const std::vector<std::vector<int64_t>>& tensorList, std::vector<int64_t>& outputShape)
 {
@@ -328,37 +309,24 @@ bool EinsumComputeOutputShape(const char* opName, const std::string& eqn,
         if (IsEllipsis(equTemp)) {
             // "...ab, bc->...ac"且tensor只比equation少3维以上为非法
             if (equTensorTempSize + static_cast<size_t>(kEinsumOffsetLength) < equTempSize) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    opName, "x", DimsToString(equTensorTemp).c_str(),
-                    ("the input tensor size does not match the equation term, the dim num of " +
-                     InputTermDesc(i, equTemp) + " is " + std::to_string(equTensorTempSize) +
-                     ", but must be no less than the label num of the term minus " +
-                     std::to_string(kEinsumOffsetLength))
-                        .c_str());
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", "",
+                                                      "the input tensor size does not match the "
+                                                      "equation term");
                 return false;
             }
             if (!MapWithEllipsis(equTemp, equTensorTemp, equMap, ellipsisSet)) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", DimsToString(equTensorTemp).c_str(),
-                                                      ("the input label and shape do not match, the shape of " +
-                                                       InputTermDesc(i, equTemp) + " is " + DimsToString(equTensorTemp))
-                                                          .c_str());
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", "", "the input label and shape do not match");
                 return false;
             }
         } else {
             if (equTensorTempSize != equTempSize) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-                    opName, "x", DimsToString(equTensorTemp).c_str(),
-                    ("the input tensor size does not match the equation term, the dim num of " +
-                     InputTermDesc(i, equTemp) + " is " + std::to_string(equTensorTempSize) + ", but must be " +
-                     std::to_string(equTempSize))
-                        .c_str());
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", "",
+                                                      "the input tensor size does not match the "
+                                                      "equation term");
                 return false;
             }
             if (!MapWithoutEllipsis(equTemp, equTensorTemp, equMap)) {
-                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", DimsToString(equTensorTemp).c_str(),
-                                                      ("the input label and shape do not match, the shape of " +
-                                                       InputTermDesc(i, equTemp) + " is " + DimsToString(equTensorTemp))
-                                                          .c_str());
+                OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(opName, "x", "", "the input label and shape do not match");
                 return false;
             }
         }

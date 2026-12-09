@@ -594,7 +594,7 @@ bool MatMulV3BasicStreamKTiling::IsCapable()
     }
     uint64_t aivToAicRatio = MatMulV3TilingHelper::GetAivToAicRatio(compileInfo_);
     if (compileInfo_.aivNum != compileInfo_.aicNum * aivToAicRatio) {
-        OP_LOGD(args_.opName, "streamk only supports aivNum == aicNum * %lu", aivToAicRatio);
+        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * %lu", aivToAicRatio);
         return false;
     }
     return CheckStreamKSKTiling() || CheckStreamKDPSKTiling();
@@ -670,7 +670,7 @@ std::vector<size_t> MatMulV3BasicStreamKTiling::GetWorkspaceSize() const
     if (compileInfo_.npuArch == Ops::Base::DAV_9201 || compileInfo_.npuArch == Ops::Base::DAV_9202) {
         workspaceSize += RPC_WORKSIZE * MB_SIZE;
     }
-    OP_LOGI(args_.opName, "MatMulV3 tiling workspace size is %lu bytes", workspaceSize);
+    OP_LOGI(args_.opName, "MatMulV3 tiling workspace size is %lu", workspaceSize);
     return {workspaceSize};
 }
 

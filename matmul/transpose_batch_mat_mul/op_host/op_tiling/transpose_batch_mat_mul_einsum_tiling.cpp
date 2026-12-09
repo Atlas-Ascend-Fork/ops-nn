@@ -49,18 +49,18 @@ inline static ge::graphStatus CheckInputArgs(const gert::TilingContext* context)
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetInputShape(INDEX_X2));
     OP_TILING_CHECK((context->GetOptionalInputShape(INDEX_BIAS) != nullptr ||
                      context->GetOptionalInputShape(INDEX_SCALE) != nullptr),
-                    OP_LOGE(context->GetNodeName(), "PpMatmulEinsum does not support bias or scale."),
+                    OP_LOGI(context->GetNodeName(), "PpMatmulEinsum not support bias or scale."),
                     return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context, context->GetOutputDesc(0));
     auto attrs = context->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context, attrs);
     if (attrs->GetAttrNum() >= ATTR_NUM) {
         OP_TILING_CHECK((*(attrs->GetAttrPointer<bool>(INDEX_ENABLE_HF32)) != EINSUM_SUPPORT_ENABLE_HF32),
-                        OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports ENABLE_HF32=false."),
+                        OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support ENABLE_HF32=false."),
                         return ge::GRAPH_FAILED);
         OP_TILING_CHECK(
             (*(attrs->GetAttrPointer<int32_t>(INDEX_BATCHSPLIT_FACTOR)) != EINSUM_SUPPORT_BATCHSPLIT_FACTOR),
-            OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports batch_split_factor=1."),
+            OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support batch_split_factor=1."),
             return ge::GRAPH_FAILED);
     }
     return ge::GRAPH_SUCCESS;
@@ -75,22 +75,18 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
     constexpr size_t ALLOW_DIM = 3;
     constexpr int64_t SUPPORTED_INNER_AXIS = 65536;
     if (CheckInputArgs(context) != ge::GRAPH_SUCCESS) {
-        OP_LOGE(context->GetNodeName(), "Current scenario does not support PpMatmulEinsum.");
+        OP_LOGI(context->GetNodeName(), "Current scenario does not support PpMatmulEinsum.");
         return ge::GRAPH_FAILED;
     }
     auto attrs = context->GetAttrs();
-    OP_TILING_CHECK(attrs == nullptr, OP_LOGE(context->GetNodeName(), "attrs is nullptr."), return ge::GRAPH_FAILED);
+    OP_TILING_CHECK(attrs == nullptr, OP_LOGI(context->GetNodeName(), "attrs is nullptr."), return ge::GRAPH_FAILED);
     auto x1PermList = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_PERM_X1);
     auto x2PermList = attrs->GetAttrPointer<gert::ContinuousVector>(INDEX_PERM_X2);
     OP_TILING_CHECK(
         (x1PermList == nullptr) || (x2PermList == nullptr) || (x1PermList->GetData() == nullptr) ||
             (x2PermList->GetData() == nullptr) || (x1PermList->GetSize() != ALLOW_DIM) ||
             (x2PermList->GetSize() != ALLOW_DIM),
-        OP_LOGE(context->GetNodeName(),
-                "perm lists are invalid, size must be %zu, but got x1 perm size[%zu], x2 perm size[%zu] (0 means the "
-                "perm list is null).",
-                static_cast<size_t>(ALLOW_DIM), (x1PermList != nullptr) ? x1PermList->GetSize() : 0UL,
-                (x2PermList != nullptr) ? x2PermList->GetSize() : 0UL),
+        OP_LOGI(context->GetNodeName(), "perm lists are invalid, size must be %zu.", static_cast<size_t>(ALLOW_DIM)),
         return ge::GRAPH_FAILED);
     const int64_t* permX1 = static_cast<const int64_t*>(x1PermList->GetData());
     const int64_t* permX2 = static_cast<const int64_t*>(x2PermList->GetData());
@@ -103,36 +99,27 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
         return true;
     };
     OP_TILING_CHECK(!isValidPerm(permX1, ALLOW_DIM) || !isValidPerm(permX2, ALLOW_DIM),
-                    OP_LOGE(context->GetNodeName(),
-                            "perm lists are invalid, each element must be in [0, 2], but got permX1[%ld, %ld, %ld], "
-                            "permX2[%ld, %ld, %ld].",
-                            permX1[0], permX1[1], permX1[2], permX2[0], permX2[1], permX2[2]),
+                    OP_LOGI(context->GetNodeName(), "perm lists are invalid, each element must be in [0, 2]."),
                     return ge::GRAPH_FAILED);
-    OP_TILING_CHECK(
-        (PermDecode(permX1, x1PermList->GetSize()) != 213L),
-        OP_LOGE(context->GetNodeName(), "PpMatmulEinsum only supports permA={1,0,2}, but got permA code[%ld].",
-                PermDecode(permX1, x1PermList->GetSize())),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((PermDecode(permX1, x1PermList->GetSize()) != 213L),
+                    OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support permA={1,0,2}."),
+                    return ge::GRAPH_FAILED);
     const int64_t permX2Code = PermDecode(permX2, x2PermList->GetSize());
-    OP_TILING_CHECK(
-        (permX2Code != 123L) && (permX2Code != 132L),
-        OP_LOGE(context->GetNodeName(),
-                "PpMatmulEinsum only supports permB={0,1,2} or {0,2,1}, but got permB code[%ld].", permX2Code),
-        return ge::GRAPH_FAILED);
+    OP_TILING_CHECK((permX2Code != 123L) && (permX2Code != 132L),
+                    OP_LOGI(context->GetNodeName(), "PpMatmulEinsum only support permB={0,1,2} or {0,2,1}."),
+                    return ge::GRAPH_FAILED);
     const gert::Shape& x1Shape = context->GetInputShape(0)->GetOriginShape();
     const gert::Shape& x2Shape = context->GetInputShape(1)->GetOriginShape();
     const size_t x1DimNum = x1Shape.GetDimNum();
     const size_t x2DimNum = x2Shape.GetDimNum();
     OP_TILING_CHECK(
         (x1DimNum != ALLOW_DIM) || (x2DimNum != ALLOW_DIM),
-        OP_LOGE(context->GetNodeName(), "PpMatmulEinsum requires 3-D inputs, got %zu and %zu.", x1DimNum, x2DimNum),
+        OP_LOGI(context->GetNodeName(), "PpMatmulEinsum requires 3-D inputs, got %zu and %zu.", x1DimNum, x2DimNum),
         return ge::GRAPH_FAILED);
     const int64_t batch = x1Shape[permX1[BATCH_IDX]];
     const int64_t k = x1Shape[permX1[K_IDX]];
     if (k >= SUPPORTED_INNER_AXIS || batch * k >= SUPPORTED_INNER_AXIS) {
-        OP_LOGI(context->GetNodeName(),
-                "When K > 65535 or Batch*K > 65535, hit PpMatmulEinsum, K is %ld, Batch is %ld, Batch*K is %ld.", k,
-                batch, batch * k);
+        OP_LOGI(context->GetNodeName(), "When K > 65535 or Batch*K > 65535, hit PpMatmulEinsum.");
         return ge::GRAPH_SUCCESS;
     }
     if (permX2Code == 132L) {
@@ -145,7 +132,7 @@ ge::graphStatus IsPpMatmulEinsumMode(gert::TilingContext* context)
         OP_LOGI(context->GetNodeName(), "When input and output are Fp32, hit PpMatmulEinsum.");
         return ge::GRAPH_SUCCESS;
     }
-    OP_LOGE(context->GetNodeName(), "Current scenario does not support PpMatmulEinsum.");
+    OP_LOGI(context->GetNodeName(), "Current scenario does not support PpMatmulEinsum.");
     return ge::GRAPH_FAILED;
 }
 

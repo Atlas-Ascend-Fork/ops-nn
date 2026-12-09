@@ -200,7 +200,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2)
         selfKDim = selfShape.GetDim(dimTensor1 - 1); // the rear dim 1
         mat2KDim = mat2Shape.GetDim(0);              // the front 0
         if (selfKDim != mat2KDim) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different %s, %s",
                     op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
             return false;
         }
@@ -208,7 +208,7 @@ static bool CheckShapeValid(const aclTensor* self, const aclTensor* mat2)
         selfKDim = selfShape.GetDim(dimTensor1 - 1); // the rear dim 1
         mat2KDim = mat2Shape.GetDim(dimTensor2 - 2); // the rear dim 2
         if (selfKDim != mat2KDim) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different %s, %s",
                     op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
             return false;
         }
@@ -410,10 +410,10 @@ bool CheckWeightNzShapeValid(const aclTensor* self, const aclTensor* mat2)
 
     auto storageShape = mat2->GetStorageShape();
     auto storageShapeDim = storageShape.GetDimNum();
-    OP_CHECK(storageShapeDim == 4,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only support storageShapeDim of mat2 being 4, but got [%zu].",
-                     storageShapeDim),
-             return false);
+    OP_CHECK(
+        storageShapeDim == 4,
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only support mat2 storageShapeDim is 4, which are [%zu].", storageShapeDim),
+        return false);
 
     // check viewShape
     op::Shape selfShape = self->GetViewShape();
@@ -427,7 +427,7 @@ bool CheckWeightNzShapeValid(const aclTensor* self, const aclTensor* mat2)
     auto selfKDim = selfShape.GetDim(dimTensor1 - 1);
     auto mat2KDim = mat2Shape.GetDim(0);
     if (selfKDim != mat2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs is different, self is %s, mat2 is %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The k-axis of the two inputs are different %s, %s",
                 op::ToString(selfShape).GetString(), op::ToString(mat2Shape).GetString());
         return false;
     }

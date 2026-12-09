@@ -20,7 +20,6 @@
 #include "common/inc/error_util.h"
 #include "common/op_graph/fusion_pass/matmul_fusion_utils_pass.h"
 #include "ge/es_graph_builder.h"
-#include "graph/utils/type_utils.h"
 
 using namespace ge;
 using namespace ge::es;
@@ -278,22 +277,10 @@ bool MatMulToMatmulV3FusionPass::MeetRequirements(const std::unique_ptr<MatchRes
     FUSION_PASS_CHECK(!supportL12btBf16, OPS_LOG_D(kPassName, "This fusion pass is not supported on this platform."),
                       return false);
 
-    // ValidateNodeInputs 已确认 input desc 可读, 此处直接读取 dtype 存入局部变量供错误日志使用
-    TensorDesc x1DescForLog;
-    TensorDesc x2DescForLog;
-    (void)matchedNode.GetInputDesc(kX1InputIdx, x1DescForLog);
-    (void)matchedNode.GetInputDesc(kX2InputIdx, x2DescForLog);
-    AscendString nodeNameForLog;
-    (void)matchedNode.GetName(nodeNameForLog);
-    const char* nodeNameStr = nodeNameForLog.GetString() != nullptr ? nodeNameForLog.GetString() : "";
-
     FUSION_PASS_CHECK(
         !CheckInputDtype(matchedNode),
         OPS_LOG_W(kPassName,
-                  "Input data type must be FP16, BF16, FP32, INT8 or paired INT32 when TransferOpTypeV1V2ToV3, "
-                  "but x1 dtype is %s, x2 dtype is %s, node is %s.",
-                  ge::TypeUtils::DataTypeToSerialString(x1DescForLog.GetDataType()).c_str(),
-                  ge::TypeUtils::DataTypeToSerialString(x2DescForLog.GetDataType()).c_str(), nodeNameStr),
+                  "Input data type must be FP16, BF16, FP32, INT8 or paired INT32 when TransferOpTypeV1V2ToV3."),
         return false);
 
     return true;

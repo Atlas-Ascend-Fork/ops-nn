@@ -84,9 +84,7 @@ bool CheckBatchDav3510(const MatMulV3Args& args)
 {
     if (args.batchInfo->batchC > 1) {
         OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
-            args.opName, "y", std::to_string(args.batchInfo->batchC).c_str(),
-            Ops::NN::FormatString("Batch-axis of y cannot be greater than 1, but got %lu", args.batchInfo->batchC)
-                .c_str());
+            args.opName, "y", "", Ops::NN::FormatString("Batch-axis of y cannot be greater than 1").c_str());
         return false;
     }
     return true;
@@ -135,7 +133,7 @@ bool FusedMatMulAswBasicApiTiling::IsCapable()
     if (opType == "add" || opType == "mul" || IsGeluOpType(opType) || opType == "sigmoid") {
         // AIV epilogue ops require one AIC paired with two AIVs.
         if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
-            OP_LOGD(args_.opName, "FusedMatMul aswt model only supports aivNum == aicNum *2");
+            OP_LOGD(args_.opName, "FusedMatMul aswt model only support aivNum == aicNum *2");
             return false;
         }
     }
