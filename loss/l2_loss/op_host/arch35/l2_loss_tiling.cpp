@@ -60,11 +60,11 @@ ge::graphStatus L2LossTiling::SetTilingData()
 ge::graphStatus L2LossTiling::TilingReduce()
 {
     ReduceOpInputParam opInput;
-    OP_CHECK_IF(
-        (ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
-        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
-                               "ReduceOp get x input failed"),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((ReduceOpTmpl::GetInputParam(tilingContext, opInput, 0) == ge::GRAPH_FAILED),
+                ReportTilingExecutionFailure(
+                    (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
+                    "ReduceOp get x input failed"),
+                return ge::GRAPH_FAILED);
     opInput.axes.resize(opInput.shape.size());
     for (size_t i = 0; i < opInput.shape.size(); i++) {
         opInput.axes[i] = i;
@@ -77,12 +77,12 @@ ge::graphStatus L2LossTiling::TilingReduce()
         status = Tiling4ReduceOp<L2Loss::L2LossDag<half, float>::OpDag>(tilingContext, opInput, key.ReduceTiling);
     }
 
-    OP_CHECK_IF(
-        (status == ge::GRAPH_FAILED),
-        OP_LOGE_WITHOUT_REPORT((tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
-                               "ReduceOp Tiling failed, dtype [%s] should be in (half/bf16/float)",
-                               ge::TypeUtils::DataTypeToSerialString(opInput.inputDtype).c_str()),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF((status == ge::GRAPH_FAILED),
+                ReportTilingExecutionFailure(
+                    (tilingContext->GetNodeName() != nullptr ? tilingContext->GetNodeName() : "L2Loss"),
+                    "ReduceOp tiling failed, dtype [" + ge::TypeUtils::DataTypeToSerialString(opInput.inputDtype) +
+                        "] should be in (half/bf16/float)"),
+                return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
 

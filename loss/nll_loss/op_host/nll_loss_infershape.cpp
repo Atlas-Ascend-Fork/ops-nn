@@ -17,6 +17,16 @@
 #include "log/log.h"
 #include "error_util.h"
 
+namespace {
+void ReportInfershapeFailure(const char* opName, const std::string& reason)
+{
+    const std::vector<const char*> keys = {"opName", "reason"};
+    const std::vector<const char*> values = {opName, reason.c_str()};
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
+    OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
+}
+} // namespace
+
 using namespace Ops::Base;
 using namespace ge;
 namespace ops {
@@ -38,7 +48,7 @@ static inline bool IsUnknownRank(const gert::Shape* check_shape)
 static inline ge::graphStatus SetUnknownRank(gert::Shape* output_shape)
 {
     OP_CHECK_IF(output_shape == nullptr,
-                OP_LOGE("SetUnknownRank", "failed to set unknown rank: the output_shape is nullptr"),
+                ReportInfershapeFailure("SetUnknownRank", "failed to set unknown rank: the output_shape is nullptr"),
                 return ge::GRAPH_FAILED);
     output_shape->SetDimNum(0);
     output_shape->AppendDim(UNKNOWN_RANK_DIM_VALUE_);
