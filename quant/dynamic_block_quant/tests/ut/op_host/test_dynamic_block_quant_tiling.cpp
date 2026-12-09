@@ -14,6 +14,7 @@
  */
 
 #include <iostream>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -652,6 +653,36 @@ TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_unsupport_min_s
                     dstTypeMax, expectTilingData, ge::GRAPH_FAILED);
 }
 
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_unsupport_min_scale_nan)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scaleShape = {{1, 2}, {1, 2}};
+    float minScale = std::numeric_limits<float>::quiet_NaN();
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "64 45 0 0 0 0 0 0 4 0 137438953512 32 0 0 0 0 204 152 4 2 1 1 4 44 0 128 64 0 0 0 0 ";
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                    dstTypeMax, expectTilingData, ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_unsupport_min_scale_inf)
+{
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape scaleShape = {{1, 2}, {1, 2}};
+    float minScale = std::numeric_limits<float>::infinity();
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "64 45 0 0 0 0 0 0 4 0 137438953512 32 0 0 0 0 204 152 4 2 1 1 4 44 0 128 64 0 0 0 0 ";
+
+    ExecuteTestCase(ge::DT_FLOAT16, ge::DT_FLOAT, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                    dstTypeMax, expectTilingData, ge::GRAPH_FAILED);
+}
+
 TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_float16_unsupport_shape)
 {
     gert::StorageShape shape = {{128, 256}, {128, 256}};
@@ -740,6 +771,36 @@ TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_int8_round_mode
     gert::StorageShape scaleShape = {{40, 2}, {40, 2}};
     float minScale = 0.0;
     string roundMode = "xyz";
+    int64_t rowBlockSize = 1;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "";
+
+    ExecuteTestCaseA2(ge::DT_FLOAT16, ge::DT_INT8, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                      dstTypeMax, expectTilingData, ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_int8_min_scale_nan)
+{
+    gert::StorageShape shape = {{40, 256}, {40, 256}};
+    gert::StorageShape scaleShape = {{40, 2}, {40, 2}};
+    float minScale = std::numeric_limits<float>::quiet_NaN();
+    string roundMode = "rint";
+    int64_t rowBlockSize = 1;
+    int64_t colBlockSize = 128;
+    float dstTypeMax = 0.0;
+    string expectTilingData = "";
+
+    ExecuteTestCaseA2(ge::DT_FLOAT16, ge::DT_INT8, shape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                      dstTypeMax, expectTilingData, ge::GRAPH_FAILED);
+}
+
+TEST_F(DynamicBlockQuantTiling, DynamicBlockQuant_tiling_ascendc_int8_min_scale_inf)
+{
+    gert::StorageShape shape = {{40, 256}, {40, 256}};
+    gert::StorageShape scaleShape = {{40, 2}, {40, 2}};
+    float minScale = std::numeric_limits<float>::infinity();
+    string roundMode = "rint";
     int64_t rowBlockSize = 1;
     int64_t colBlockSize = 128;
     float dstTypeMax = 0.0;

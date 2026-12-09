@@ -14,6 +14,7 @@
  */
 #include "grouped_dynamic_block_quant_tiling.h"
 
+#include <cmath>
 #include "register/op_impl_registry.h"
 #include "log/log.h"
 #include "util/math_util.h"
@@ -117,9 +118,9 @@ static ge::graphStatus GetAttr(const gert::TilingContext* context, GroupedDynami
     tilingParam.minScale = static_cast<float>(*attrMinScale);
     OP_LOGD(context, "The attr minScale is %f", tilingParam.minScale);
     OP_CHECK_IF(
-        (tilingParam.minScale < 0.0),
+        (!std::isfinite(tilingParam.minScale) || tilingParam.minScale < 0.0),
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "min_scale", std::to_string(tilingParam.minScale),
-                                              "The value of min_scale must be greater than or equal to 0"),
+                                              "a finite value greater than or equal to 0"),
         return ge::GRAPH_FAILED);
 
     auto outputYPtr = context->GetOutputDesc(0);

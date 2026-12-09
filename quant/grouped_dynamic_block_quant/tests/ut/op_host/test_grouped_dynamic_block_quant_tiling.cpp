@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 #include <string_view>
@@ -773,4 +774,44 @@ TEST_F(GroupedDynamicBlockQuantTiling, GroupedDynamicBlockQuant_tiling_small_blo
     ExecuteTestCase(inDtype, outDtype, shape, listShape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
                     group_list_type, dstTypeMax, expectTilingData, status, "EZ0020", &error);
     EXPECT_EQ(ErrorValue(error, "param_name"), "x");
+}
+
+TEST_F(GroupedDynamicBlockQuantTiling, GroupedDynamicBlockQuant_tiling_small_block_float16_fp8e5m2_fail_min_scale_nan)
+{
+    ge::DataType inDtype = ge::DT_FLOAT16;
+    ge::DataType outDtype = ge::DT_FLOAT8_E5M2;
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape listShape = {{1}, {1}};
+    gert::StorageShape scaleShape = {{2, 2}, {2, 2}};
+    float minScale = std::numeric_limits<float>::quiet_NaN();
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    int64_t group_list_type = 0;
+    string expectTilingData = "1121 64 0 0 128 128 1 128 256 2 2 2 1 128 128 128 ";
+    ge::graphStatus status = ge::GRAPH_FAILED;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCase(inDtype, outDtype, shape, listShape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                    group_list_type, dstTypeMax, expectTilingData, status);
+}
+
+TEST_F(GroupedDynamicBlockQuantTiling, GroupedDynamicBlockQuant_tiling_small_block_float16_fp8e5m2_fail_min_scale_inf)
+{
+    ge::DataType inDtype = ge::DT_FLOAT16;
+    ge::DataType outDtype = ge::DT_FLOAT8_E5M2;
+    gert::StorageShape shape = {{128, 256}, {128, 256}};
+    gert::StorageShape listShape = {{1}, {1}};
+    gert::StorageShape scaleShape = {{2, 2}, {2, 2}};
+    float minScale = std::numeric_limits<float>::infinity();
+    string roundMode = "rint";
+    int64_t rowBlockSize = 128;
+    int64_t colBlockSize = 128;
+    int64_t group_list_type = 0;
+    string expectTilingData = "1121 64 0 0 128 128 1 128 256 2 2 2 1 128 128 128 ";
+    ge::graphStatus status = ge::GRAPH_FAILED;
+    float dstTypeMax = 0.0;
+
+    ExecuteTestCase(inDtype, outDtype, shape, listShape, scaleShape, minScale, roundMode, rowBlockSize, colBlockSize,
+                    group_list_type, dstTypeMax, expectTilingData, status);
 }
