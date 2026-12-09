@@ -94,7 +94,7 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
         return false;
     }
     if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
-        OP_LOGD(args_.opName, "streamk only supports aivNum == aicNum * 2");
+        OP_LOGD(args_.opName, "streamk only support aivNum == aicNum * 2");
         return false;
     }
     return CheckStreamKSKTiling();

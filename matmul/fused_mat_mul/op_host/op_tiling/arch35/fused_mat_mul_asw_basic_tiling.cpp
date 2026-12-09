@@ -133,7 +133,7 @@ bool FusedMatMulAswBasicApiTiling::IsCapable()
     if (opType == "add" || opType == "mul" || IsGeluOpType(opType) || opType == "sigmoid") {
         // AIV epilogue ops require one AIC paired with two AIVs.
         if (compileInfo_.aivNum != (compileInfo_.aicNum * NUM_TWO)) {
-            OP_LOGD(args_.opName, "FusedMatMul aswt model only supports aivNum == aicNum *2");
+            OP_LOGD(args_.opName, "FusedMatMul aswt model only support aivNum == aicNum *2");
             return false;
         }
     }

@@ -2538,13 +2538,13 @@ bool MatmulV3BaseTiling::CheckSingleCoreSplitKEdgeCases(const MatmulV3RunInfo& t
                               static_cast<float32_t>(tmpRunInfo.singleCoreN * tmpRunInfo.singleCoreM *
                                                      compileInfo_.aicNum));
         if (avgRatio < 0.7f) { // 0.7是经验值
-            OP_LOGD(args_.opName, "singleK avg_ratio is smaller than 0.7.");
+            OP_LOGD(args_.opName, "singleK avg_ratio small than 0.7.");
             return true;
         }
         // singleCoreN 小于等于640 mac利用率小于0.6，多核切K场景下N在896到2048之间mac利用率一般大于0.6
         if (n256Align_ && args_.nValue >= 896UL && args_.nValue <= 2048UL &&
             (tmpRunInfo.singleCoreN <= 640UL || avgRatio < 0.85f)) {
-            OP_LOGD(args_.opName, "multiK may be better than singleK");
+            OP_LOGD(args_.opName, "multiK may better than singleK");
             return true;
         }
     }

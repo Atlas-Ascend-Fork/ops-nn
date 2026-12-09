@@ -932,7 +932,7 @@ GraphUniqPtr EinsumPass::Replacement(const std::unique_ptr<MatchResult>& matchRe
     // Get subgraph inputs
     std::vector<SubgraphInput> subgraphInputs;
     matchResult->ToSubgraphBoundary()->GetAllInputs(subgraphInputs);
-    FUSION_PASS_CHECK(subgraphInputs.empty(), OPS_LOG_E(kPassName.c_str(), "Subgraph inputs are empty."),
+    FUSION_PASS_CHECK(subgraphInputs.empty(), OPS_LOG_E(kPassName.c_str(), "Subgraph inputs is empty."),
                       return nullptr;);
 
     // Detect dynamic shape
@@ -961,7 +961,7 @@ GraphUniqPtr EinsumPass::Replacement(const std::unique_ptr<MatchResult>& matchRe
         if (result != nullptr) {
             return result;
         }
-        OPS_LOG_W(kPassName.c_str(), "Equation[%s] is not supported.", equation.c_str());
+        OPS_LOG_W(kPassName.c_str(), "equation[%s] is not support now.", equation.c_str());
         return nullptr;
     }
 }
@@ -2835,7 +2835,7 @@ Status EinsumPass::StrideInput(const std::vector<std::string>& inEquations) cons
             }
             FUSION_PASS_CHECK(
                 inEquation.find(label, pos + 1) != std::string::npos,
-                OPS_LOG_E(kPassName.c_str(), "stride input is not supported now, equation: %s.", inEquation.c_str()),
+                OPS_LOG_E(kPassName.c_str(), "not support stride input now, equation: %s.", inEquation.c_str()),
                 return FAILED;);
         }
     }
@@ -3040,10 +3040,9 @@ Status EinsumPass::InflatedOutput(const std::string& outEquation) const
         outEquationBak.erase(startIdx, kBroadCastLabelLen);
     }
     std::set<char> outLabelSet(outEquationBak.begin(), outEquationBak.end());
-    FUSION_PASS_CHECK(
-        outEquationBak.size() != outLabelSet.size(),
-        OPS_LOG_E(kPassName.c_str(), "inflated operation is not supported now, equation: %s.", outEquation.c_str()),
-        return FAILED;);
+    FUSION_PASS_CHECK(outEquationBak.size() != outLabelSet.size(),
+                      OPS_LOG_E(kPassName.c_str(), "not support inflated now, equation: %s.", outEquation.c_str()),
+                      return FAILED;);
     return SUCCESS;
 }
 

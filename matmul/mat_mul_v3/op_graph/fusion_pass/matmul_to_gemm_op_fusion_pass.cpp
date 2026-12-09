@@ -422,7 +422,7 @@ bool CheckAssignAddInputControl(const GNode& nodeAssignAdd)
     auto inControlNodes = nodeAssignAdd.GetInControlNodes();
     for (auto& ctrlNode : inControlNodes) {
         if (ctrlNode != nullptr) {
-            OPS_LOG_D(kPassName, "assignAdd has an input control edge.");
+            OPS_LOG_D(kPassName, "assignAdd have input control edge.");
             return false;
         }
     }
@@ -685,7 +685,7 @@ bool MatmulToGemmOpFusionPass::MeetRequirements(const std::unique_ptr<MatchResul
     }
     if (!supportL12btBf16) {
         FUSION_PASS_CHECK(!CheckPlatformIntrinsics(platformInfo),
-                          OPS_LOG_I(kPassName, "MatMul to GemmOp is not supported on this platform."), return false);
+                          OPS_LOG_I(kPassName, "matmul To gemmOp does not support in this platform."), return false);
     }
     NodeIo matmulIo;
     FUSION_PASS_CHECK(matchResult->GetCapturedTensor(kCaptureMatMulSlot, matmulIo) != SUCCESS,
@@ -698,11 +698,11 @@ bool MatmulToGemmOpFusionPass::MeetRequirements(const std::unique_ptr<MatchResul
     GNodePtr nodeCastPtr = FindCastNode(nodeAssignAdd);
     GemmOpArgs args;
     FUSION_PASS_CHECK(!CheckNodeMatMul(nodeMatmul, supportL12btBf16, aiCoreCnt, args),
-                      OPS_LOG_I(kPassName, "Node matmul check not passed; fusion is not supported."), return false);
+                      OPS_LOG_I(kPassName, "Node matmul check unsuccess, not support to do fusion."), return false);
     FUSION_PASS_CHECK(!CheckNodeCast(nodeCastPtr.get()),
-                      OPS_LOG_I(kPassName, "Node cast check not passed; fusion is not supported."), return false);
+                      OPS_LOG_I(kPassName, "Node cast check unsuccess, not support to do fusion."), return false);
     FUSION_PASS_CHECK(!CheckNodeAssignAdd(nodeAssignAdd),
-                      OPS_LOG_I(kPassName, "Node AssignAdd check not passed; fusion is not supported."), return false);
+                      OPS_LOG_I(kPassName, "Node AssignAdd check unsuccess, not support to do fusion."), return false);
     FUSION_PASS_CHECK(!CheckAssignAddInputControl(nodeAssignAdd),
                       OPS_LOG_I(kPassName, "Node AssignAdd have input control edge, not support to do fusion."),
                       return false);

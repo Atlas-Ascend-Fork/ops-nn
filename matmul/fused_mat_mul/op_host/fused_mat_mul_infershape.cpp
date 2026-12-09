@@ -66,7 +66,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
 
     OP_CHECK_IF(
         shape_x1 == nullptr || shape_x2 == nullptr || shape_out == nullptr || attrs == nullptr || tensor_x1 == nullptr,
-        CUBE_INNER_ERR_REPORT(op_name, "shape or attrs are null"), return ge::GRAPH_FAILED);
+        CUBE_INNER_ERR_REPORT(op_name, "shape or attrs is null"), return ge::GRAPH_FAILED);
     const bool* trans_a = attrs->GetAttrPointer<bool>(kMatMulX1Idx);
     const bool* trans_b = attrs->GetAttrPointer<bool>(kMatMulX2Idx);
     const bool* enable_hf32 = attrs->GetAttrPointer<bool>(kMatMulX3Idx);
@@ -89,7 +89,7 @@ ge::graphStatus InferShapeForFusedMatMul(InferShapeContext* context)
     // 不支持bias的OpType拦截bias
     if (!IsInSupportedOpTypes(fused_op_type, kSupportedBiasOpTypes)) {
         OP_CHECK_IF(shape_bias != nullptr && shape_bias->GetDimNum() != 0,
-                    CUBE_INNER_ERR_REPORT(op_name, "bias is not supported for fused_op_type %s", fused_op_type),
+                    CUBE_INNER_ERR_REPORT(op_name, "not support bias in fused_op_type %s", fused_op_type),
                     return ge::GRAPH_FAILED);
     }
     const bool is_quant_op = IsInSupportedOpTypes(fused_op_type, kQuantOpTypes);
