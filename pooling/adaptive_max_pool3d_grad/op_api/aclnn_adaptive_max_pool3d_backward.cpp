@@ -121,8 +121,8 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackwardGetWorkspaceSize(const aclTensor* grad
     // Сhecking parameters
     auto ret = CheckParams(gradOutput, self, indices, gradInput);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
-    CHECK_RET(CheckSelfShapeSupport(self), ACLNN_ERR_PARAM_INVALID);
     CHECK_RET(CheckFormat(gradOutput, self, indices, gradInput), ACLNN_ERR_PARAM_INVALID);
+    CHECK_RET(CheckSelfShapeSupport(self), ACLNN_ERR_PARAM_INVALID);
 
     if (Ops::NN::AclnnUtil::IsRegbase()) {
         OP_CHECK_DTYPE_NOT_SUPPORT(indices, POOL3D_INDICES_DAV_DTYPE_SUPPORT_LIST, return ACLNN_ERR_PARAM_INVALID);

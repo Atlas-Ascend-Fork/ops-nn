@@ -95,7 +95,7 @@
       <td>indices</td>
       <td>输出</td>
       <td>表示`y`元素在输入`x`中的索引位置。shape与出参`y`的保持一致。</td>
-      <td>INT32</td>
+      <td>INT32（Atlas A3系列产品、Atlas A2系列产品仅支持INT32；Ascend 950PR&950DT系列产品支持INT32、INT64）</td>
       <td>ND</td>
     </tr>
   </tbody></table>

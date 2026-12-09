@@ -265,10 +265,10 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
 
 - deterministic computation:
   <!-- npu="A3,910b" id11 -->
-  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnAdaptiveMaxPool3dBackward defaults to a non-deterministic implementation. Deterministic computation can be enabled using aclrtCtxSetSysParamOpt.
+  - <term>Atlas A3 products</term>, <term>Atlas A2 products</term>: aclnnAdaptiveMaxPool3dBackward is a deterministic implementation; there is no need to enable deterministic computation using aclrtCtxSetSysParamOpt.
   <!-- end id11 -->
   <!-- npu="950" id12 -->
-  - <term>Ascend 950PR&950DT products</term>: aclnnAdaptiveMaxPool3dBackward defaults to a deterministic implementation.
+  - <term>Ascend 950PR&950DT products</term>: aclnnAdaptiveMaxPool3dBackward defaults to a non-deterministic implementation. After deterministic computation is enabled using aclrtCtxSetSysParamOpt, a deterministic implementation is used only when pooling windows overlap.
   <!-- end id12 -->
 
 - For A2 and A3, in non-integer division use cases, the shape must not exceed 2^24. In integer division use cases, no such limit applies.

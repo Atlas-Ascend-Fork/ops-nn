@@ -117,7 +117,7 @@ aclnnStatus aclnnAdaptiveMaxPool3d(
         <td>Tensor to be computed.</td>
         <td>The product D*H*W of the three dimensions D, H, and W cannot exceed the maximum value of int32, and the data type must be the same as that of outputOut.</td>
         <td>BFLOAT16, FLOAT16, FLOAT32</td>
-        <td>NCHW, NCDHW</td>
+        <td>NCHW, NCDHW, ND (ND is supported only on Ascend 950PR&950DT products)</td>
         <td>4-5</td>
         <td>√</td>
       </tr>
