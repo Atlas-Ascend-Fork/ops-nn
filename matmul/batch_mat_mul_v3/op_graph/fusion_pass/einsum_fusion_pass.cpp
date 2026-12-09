@@ -1199,7 +1199,7 @@ GraphUniqPtr EinsumPass::HandleABCxABD2DC(const std::vector<SubgraphInput>& subg
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1258,7 +1258,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxCDE2ABDE(const std::vector<SubgraphInp
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1327,7 +1327,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxDEC2ABDE(const std::vector<SubgraphInp
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1396,7 +1396,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCxABDE2DEC(const std::vector<SubgraphInp
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1474,7 +1474,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAECD2ACBE(const std::vector<SubgraphInput>& 
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1534,7 +1534,7 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2AECD(const std::vector<SubgraphInput>& 
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1594,7 +1594,7 @@ GraphUniqPtr EinsumPass::HandleABCDxECD2ABE(const std::vector<SubgraphInput>& su
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1653,7 +1653,7 @@ GraphUniqPtr EinsumPass::HandleDynamicABCDxABE2ECD(const std::vector<SubgraphInp
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1731,7 +1731,7 @@ GraphUniqPtr EinsumPass::HandleABCDxACBE2ADBE(const std::vector<SubgraphInput>& 
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1807,7 +1807,7 @@ GraphUniqPtr EinsumPass::HandleABCDxAEBD2AEBC(const std::vector<SubgraphInput>& 
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
@@ -1868,7 +1868,7 @@ GraphUniqPtr EinsumPass::HandleABCDxABCE2ACDE(const std::vector<SubgraphInput>& 
     auto inputInfo = CollectInputInfo(subgraphInputs, matchedNode);
     FUSION_PASS_CHECK(!inputInfo.valid,
                       OPS_LOG_E(kPassName.c_str(), "CollectInputInfo failed, node %s input index %ld, ret=%u.",
-                                inputInfo.nodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
+                                inputInfo.failedNodeName.c_str(), inputInfo.failedIdx, inputInfo.failedRet),
                       return nullptr);
     auto& x0Dims = inputInfo.dims[0];
     auto& x1Dims = inputInfo.dims[1];
