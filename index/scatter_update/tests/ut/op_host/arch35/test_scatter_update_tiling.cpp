@@ -2135,3 +2135,84 @@ TEST_F(ScatterUpdateTilingTest, tiling_960dt_hifloat4_updates_view_offset_unalig
     EXPECT_EQ(tilingData->varShape[0], 4);
     EXPECT_EQ(tilingData->varShape[1], 4); // hif4 折半后 4，未再提升
 }
+
+TEST_F(ScatterUpdateTilingTest, tiling_960dt_large_shape_calc_tile_split_param)
+{
+    std::string opType("ScatterUpdate");
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str()), nullptr);
+    auto tilingFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling;
+    auto tilingParseFunc = gert::OpImplRegistry::GetInstance().GetOpImpl(opType.c_str())->tiling_parse;
+
+    map<string, string> socInfos;
+    map<string, string> aicoreSpec;
+    map<string, string> intrinsics;
+    fe::PlatFormInfos platformInfo;
+    InitPlatform(platformInfo, socInfos, aicoreSpec, intrinsics);
+    // 960 平台：使 isAscend960DT_ 为真，进入 CalcTileSplitParam 的 CeilDiv 分支
+    map<string, string> socVersionInfos;
+    Init960Platform(socVersionInfos);
+
+    optiling::ScatterUpdateCompileInfo compileInfo;
+    auto kernelHolder = gert::KernelRunContextFaker()
+                            .KernelIONum(2, 1)
+                            .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                     reinterpret_cast<void*>(&platformInfo)})
+                            .Outputs({&compileInfo})
+                            .Build();
+    ASSERT_TRUE(kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init());
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                           intrinsics);
+    kernelHolder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+    ASSERT_EQ(tilingParseFunc(kernelHolder.GetContext<gert::KernelContext>()), ge::GRAPH_SUCCESS);
+
+    auto param = gert::TilingData::CreateCap(4096);
+    ASSERT_NE(param, nullptr);
+    auto workspaceSizeHoler = gert::ContinuousVector::Create<size_t>(4096);
+    auto wsSize = reinterpret_cast<gert::ContinuousVector*>(workspaceSizeHoler.get());
+    // 大尾轴(4096*4B)，isSimt_ 为 false 走 SIMD 分支，从而执行 CalcTileSplitParam；
+    // 且 varShape_[0] 较大不满足 CalcMask 的第 1 个条件，避免误入 Mask 分支
+    gert::StorageShape varShape = {{65535, 4096}, {65535, 4096}};
+    gert::StorageShape indicesShape = {{63806}, {63806}};
+    gert::StorageShape updatesShape = {{63806, 4096}, {63806, 4096}};
+    gert::StorageShape outputShape = {{65535, 4096}, {65535, 4096}};
+
+    auto holder = gert::TilingContextFaker()
+                      .SetOpType("ScatterUpdate")
+                      .NodeIoNum(3, 1)
+                      .IrInstanceNum({1, 1, 1})
+                      .InputShapes({&varShape, &indicesShape, &updatesShape})
+                      .OutputShapes({&outputShape})
+                      .CompileInfo(&compileInfo)
+                      .PlatformInfo(reinterpret_cast<char*>(&platformInfo))
+                      .NodeInputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeOutputTd(0, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeAttrs({{"use_locking", Ops::NN::AnyValue::CreateFrom<bool>(false)}})
+                      .TilingData(param.get())
+                      .Workspace(wsSize)
+                      .Build();
+
+    gert::TilingContext* tilingContext = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(tilingContext->GetPlatformInfo(), nullptr);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", socInfos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicoreSpec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", socVersionInfos);
+
+    EXPECT_EQ(tilingFunc(tilingContext), ge::GRAPH_SUCCESS);
+    // 锁定 CalcTileSplitParam 的 960(CeilDiv) 分支结果：
+    // usedCoreNum = rowTileNum*colTileNum，且 former(尾块) = total - base*(tileNum-1) 落在 [1, base]。
+    // FloorDiv 分支的 former 可能为 0，若误走 else 分支此处会失败。
+    const auto* tilingData = static_cast<const ScatterUpdateTilingData*>(
+        reinterpret_cast<gert::TilingData*>(param.get())->GetData());
+    EXPECT_EQ(tilingData->usedCoreNum, tilingData->rowTileNum * tilingData->colTileNum);
+    EXPECT_GE(tilingData->rowFormerNum, 1);
+    EXPECT_LE(tilingData->rowFormerNum, static_cast<int32_t>(tilingData->rowBase));
+    EXPECT_GE(tilingData->colFormerNum, 1);
+    EXPECT_LE(tilingData->colFormerNum, static_cast<int32_t>(tilingData->colBase));
+}

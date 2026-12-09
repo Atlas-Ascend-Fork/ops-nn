@@ -96,7 +96,6 @@ const static int32_t DATA_CACHE_SIZE = 512;
 const static int64_t DMA_LIMIT_INNER_SIZE = 4096;
 const static int64_t MIN_TILING_BITS_SIZE_PER_CORE = 32768; // 4KB
 const static int64_t BITS_NUM = 8;
-// constexpr int64_t ASCENDC_TOOLS_WORKSPACE = 16 * 1024 * 1024;
 
 template <typename T1, typename T2>
 static inline auto CeilDiv(T1 a, T2 b) -> T1
@@ -570,7 +569,7 @@ ge::graphStatus Gatherv2TilingBase::SimdTwoDimDmaTiling()
     simdTwoDimDmaTilingData_.set_needCoreNum(needCoreNum_);
     simdTwoDimDmaTilingData_.set_indicesUbFactor(indicesUbFactor);
     simdTwoDimDmaTilingData_.set_indiceFactor(indiceFactor);
-    simdTwoDimDmaTilingData_.set_colUbFactor(colUbFactor);
+    simdTwoDimDmaTilingData_.set_colUbFactor(static_cast<int32_t>(colUbFactor));
     simdTwoDimDmaTilingData_.set_tailBlockFactor(tailBlockFactor);
     simdTwoDimDmaTilingData_.set_blockFactor(blockFactor);
     simdTwoDimDmaTilingData_.set_gatherDimSize(gatherDimSize_);

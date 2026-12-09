@@ -64,6 +64,7 @@ protected:
     ge::graphStatus CheckUpdatesShape(const gert::Shape& varShape, const gert::Shape& indicesShape,
                                       const gert::Shape& updatesShape);
     void CalcKernelParam();
+    void CalcTileSplitParam();
     uint64_t CalBestBaseSize(uint64_t baseXoStart, uint64_t baseXoEnd, uint64_t updatesSize, uint64_t reserveSize);
     void ClacColUbParam(uint64_t blockColNum, int32_t coreTypeIndex);
     void ClacRowUbParam(uint64_t processRowPerub, uint64_t blockRowNum, int32_t coreTypeIndex);

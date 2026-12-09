@@ -163,7 +163,7 @@ ge::graphStatus MaskedScatterTiling::DoOpTiling()
     usedCoreNum_ = Ops::Base::CeilDiv(xEleNums_, normalCoreData_);
     tailCoreData_ = xEleNums_ - (usedCoreNum_ - 1) * normalCoreData_;
     int64_t vfLen = Ops::Base::GetVRegSize(context_) / prefixSumDtypeSize;
-    ubFactor_ = maxUbAvailable / vfLen * vfLen;
+    ubFactor_ = Ops::Base::FloorAlign(maxUbAvailable, vfLen);
     blockFactor_ = Ops::Base::CeilDiv(normalCoreData_, ubFactor_);
     tailBlockFactor_ = Ops::Base::CeilDiv(tailCoreData_, ubFactor_);
     tailUbFactor_ = normalCoreData_ % ubFactor_;
