@@ -162,3 +162,104 @@ TEST_F(CTCLossV2GradTiling, test_rt2_success)
         std::cout << "test>> holder.GetContext end" << std::endl;
     }
 }
+namespace {
+std::string GetCtcGradTilingSocInfo()
+{
+    return R"({"hardware_info": {"BT_SIZE": 0, "load3d_constraints": "1", "Intrinsic_fix_pipe_l0c2out": false,
+        "Intrinsic_data_move_l12ub": true, "Intrinsic_data_move_l0c2ub": true, "Intrinsic_data_move_out2l1_nd2nz": false,
+        "UB_SIZE": 245760, "L2_SIZE": 33554432, "L1_SIZE": 524288, "L0A_SIZE": 65536, "L0B_SIZE": 65536,
+        "L0C_SIZE": 131072, "CORE_NUM": 64}})";
+}
+
+// 参数化执行 tiling：ioIn/ioOut 为 faker 声明的输入/输出数，未提供描述的尾部索引取 shape 时返回空指针
+ge::graphStatus RunCtcGradTilingWithShapes(size_t ioIn, size_t ioOut, const std::vector<gert::StorageShape*>& inShapes,
+                                           const std::vector<gert::StorageShape*>& outShapes,
+                                           const std::vector<std::pair<std::string, Ops::NN::AnyValue>>& attrs)
+{
+    std::map<std::string, std::string> soc_version_infos = {{"Short_SoC_version", "Ascend950"}, {"NpuArch", "3510"}};
+    std::string compile_info_string = GetCtcGradTilingSocInfo();
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(compile_info_string.c_str(), soc_infos, aicore_spec, intrinsics);
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    struct CtcGradCompileInfoStub {
+        int32_t totalCoreNum = 0;
+        uint64_t ubSize = 0;
+    } compile_info;
+    std::string op_type("CTCLossV2Grad");
+    auto opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl(op_type.c_str());
+    auto tiling_func = opImpl->tiling;
+    auto tiling_parse_func = opImpl->tiling_parse;
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(4, 2)
+                             .Inputs({const_cast<char*>(compile_info_string.c_str()),
+                                      reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->Init();
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap",
+                                                                                            intrinsics);
+    kernel_holder.GetContext<gert::TilingParseContext>()->GetPlatformInfo()->SetPlatformRes("version",
+                                                                                            soc_version_infos);
+    tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>());
+
+    auto param = gert::TilingData::CreateCap(4096);
+    auto workspace_size_holer = gert::ContinuousVector::Create<size_t>(4096);
+    auto ws_size = reinterpret_cast<gert::ContinuousVector*>(workspace_size_holer.get());
+
+    gert::TilingContextFaker builder;
+    builder.SetOpType("CTCLossV2Grad").NodeIoNum(ioIn, ioOut);
+    if (!inShapes.empty()) {
+        builder.InputShapes(inShapes);
+    }
+    if (!outShapes.empty()) {
+        builder.OutputShapes(outShapes);
+    }
+    for (size_t idx = 0; idx < ioIn; ++idx) {
+        builder.NodeInputTd(idx, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    for (size_t idx = 0; idx < ioOut; ++idx) {
+        builder.NodeOutputTd(idx, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
+    }
+    if (!attrs.empty()) {
+        builder.NodeAttrs(attrs);
+    }
+    auto holder = builder.CompileInfo(&compile_info)
+                      .PlatformInfo(reinterpret_cast<char*>(&platform_info))
+                      .TilingData(param.get())
+                      .Workspace(ws_size)
+                      .Build();
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    holder.GetContext<gert::TilingContext>()->GetPlatformInfo()->SetPlatformRes("version", soc_version_infos);
+    return tiling_func(holder.GetContext<gert::TilingContext>());
+}
+} // namespace
+
+TEST_F(CTCLossV2GradTiling, test_rt2_check_shape_info_grad_out_batch_size_mismatch_failed)
+{
+    gert::StorageShape gradOutShape = {{2}, {2}};
+    gert::StorageShape logProbsShape = {{32, 1, 1024}, {32, 1, 1024}};
+    gert::StorageShape targetsShape = {{1, 32}, {1, 32}};
+    gert::StorageShape inputLengthsShape = {{1}, {1}};
+    gert::StorageShape targetLengthsShape = {{1}, {1}};
+    gert::StorageShape lossShape = {{1}, {1}};
+    gert::StorageShape logAlphaShape = {{1, 32, 65}, {1, 32, 65}};
+    gert::StorageShape gradShape = {{32, 1, 1024}, {32, 1, 1024}};
+    std::vector<std::pair<std::string, Ops::NN::AnyValue>> attrs = {
+        {"blank", Ops::NN::AnyValue::CreateFrom<int64_t>(0)},
+        {"reduction", Ops::NN::AnyValue::CreateFrom<string>("mean")},
+        {"zero_infinity", Ops::NN::AnyValue::CreateFrom<bool>(false)}};
+    EXPECT_EQ(RunCtcGradTilingWithShapes(7, 1,
+                                         {&gradOutShape, &logProbsShape, &targetsShape, &inputLengthsShape,
+                                          &targetLengthsShape, &lossShape, &logAlphaShape},
+                                         {&gradShape}, attrs),
+              ge::GRAPH_FAILED);
+}

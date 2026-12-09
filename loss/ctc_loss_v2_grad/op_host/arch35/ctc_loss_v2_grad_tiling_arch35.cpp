@@ -46,7 +46,7 @@ constexpr int64_t ATTR_ZERO_INFINITY_IDX = 2;
 constexpr int64_t FLOAT_DSIZE = 4;
 
 constexpr int64_t GRAD_OUT_DIM_NUM = 1;
-constexpr int64_t GRAD_OUT_DIM_INDEX = 1;
+constexpr int64_t GRAD_OUT_DIM_INDEX = 0;
 constexpr int64_t LOG_PROBS_DIM_NUM = 3;
 constexpr int64_t TARGETS_DIM_NUM_ONE = 1;
 constexpr int64_t TARGETS_DIM_NUM_TWO = 2;
