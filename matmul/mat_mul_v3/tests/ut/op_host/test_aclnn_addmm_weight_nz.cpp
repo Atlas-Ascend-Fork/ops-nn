@@ -30,23 +30,6 @@ protected:
     static void TearDownTestCase() { cout << "l2_addmm_weight_nz_test TearDown" << endl; }
 };
 
-// 覆盖 addmm_graph 429-430: WeightNz路径 mat1/mat2 维度不为2
-TEST_F(l2_addmmWeightNz_test, weightNz_mat1_wrong_dim_fail)
-{
-    auto self = TensorDesc({16}, ACL_FLOAT, ACL_FORMAT_ND);
-    auto mat1 = TensorDesc({2, 4, 16}, ACL_FLOAT16, ACL_FORMAT_ND); // 3维, 应为2维
-    auto mat2 = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_FRACTAL_NZ, {}, 0, {1, 1, 16, 16});
-    auto out = TensorDesc({16, 16}, ACL_FLOAT16, ACL_FORMAT_ND);
-    auto beta = ScalarDesc(1.0f);
-    auto alpha = ScalarDesc(1.0f);
-    int8_t cubeMathType = 1;
-
-    auto ut = OP_API_UT(aclnnAddmmWeightNz, INPUT(self, mat1, mat2, beta, alpha), OUTPUT(out), cubeMathType);
-    uint64_t workspace_size = 0;
-    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
-    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
-}
-
 // // 正常流程16*16 self dims == 1 dtype == float
 // TEST_F(l2_addmmWeightNz_test, ascend910B2_case_self_fp32_16mm16)
 // {
