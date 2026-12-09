@@ -32,7 +32,8 @@ MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3AswAL1FullLoadBasicTilin
 
 bool BatchMatMulV3AswAL1FullLoadBasicTiling::IsCapable()
 {
-    if (IsInputNonContiguousTranspose(context_, 0UL) || IsInputNonContiguousTranspose(context_, 1UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) ||
+        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
         OP_LOGD(args_.opName, "Non-contiguous transpose does not support AL1 full load.");
         return false;
     }

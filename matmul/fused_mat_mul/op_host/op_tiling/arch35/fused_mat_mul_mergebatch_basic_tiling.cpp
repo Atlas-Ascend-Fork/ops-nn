@@ -33,8 +33,7 @@ bool FusedMatMulMergeBatchBasicApiTiling::IsCapable()
     auto attrs = context_->GetAttrs();
     OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
     std::string opType = attrs->GetAttrPointer<char>(ATTR_OP_TYPE_IDX);
-    if ((opType == "add" || opType == "mul") && context_->InputIsView(1) &&
-        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1)) {
+    if ((opType == "add" || opType == "mul") && MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1)) {
         OP_LOGD(args_.opName, "MergeBatch add/mul does not support a non-contiguous x2 view");
         return false;
     }

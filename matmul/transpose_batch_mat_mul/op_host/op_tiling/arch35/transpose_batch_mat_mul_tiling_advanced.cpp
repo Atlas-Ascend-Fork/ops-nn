@@ -122,7 +122,7 @@ static inline ge::graphStatus TBMMCheckPermAndShapeDim(const gert::TilingContext
         OP_LOGE(opName, "permX2=[1,0,2] or [1,2,0] (batch-centered B) requires ND format.");
         return ge::GRAPH_FAILED;
     }
-    if (!isBatchFirstY && permX2[KB_IDX] == N_IDX && permX2[N_IDX] == KB_IDX && context.InputIsView(1UL) &&
+    if (!isBatchFirstY && permX2[KB_IDX] == N_IDX && permX2[N_IDX] == KB_IDX &&
         MatMulV3TilingHelper::IsTransposeNonContiguous(&context, 1UL)) {
         OP_LOGE(opName, "Non-contiguous B requires permY=[0,1,2] bmn output.");
         return ge::GRAPH_FAILED;

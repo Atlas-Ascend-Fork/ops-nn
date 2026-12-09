@@ -109,7 +109,8 @@ bool BatchMatMulV3BasicStreamKTiling::IsCapable()
     if (batchInfo_->batchBias > 1UL) {
         return false;
     }
-    if (IsInputNonContiguousTranspose(context_, 0UL) || IsInputNonContiguousTranspose(context_, 1UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) ||
+        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
         OP_LOGD(args_.opName, "Non-contiguous transpose does not support StreamK.");
         return false;
     }

@@ -70,7 +70,8 @@ ge::graphStatus BatchMatMulV3IterBatchTiling::DoOpTiling()
 
 bool BatchMatMulV3IterBatchTiling::IsCapable()
 {
-    if (IsInputNonContiguousTranspose(context_, 0UL) || IsInputNonContiguousTranspose(context_, 1UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) ||
+        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
         OP_LOGD(args_.opName, "Non-contiguous transpose does not support high-level IterBatch.");
         return false;
     }

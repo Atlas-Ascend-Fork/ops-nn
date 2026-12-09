@@ -91,7 +91,7 @@ void TransposeBatchMatMulAswTiling::GetTransposeBatchMatMulInfo()
     }
     // 连续KBN/NBK由perm确定；保留旧021非连续视图的stride识别。
     const bool isBNonContiguous = permX2_ == TBMMPermX2::PERM_X2_1_0_2 || permX2_ == TBMMPermX2::PERM_X2_1_2_0 ||
-                                  (permX2_ == TBMMPermX2::PERM_X2_0_2_1 && context_->InputIsView(1UL) &&
+                                  (permX2_ == TBMMPermX2::PERM_X2_0_2_1 &&
                                    MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL));
     const bool isABatchTranspose = permX1_ == TBMMPermX1::PERM_X1_1_0_2;
     if (yPerm[BATCH_IDX] == 0L) {

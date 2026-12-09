@@ -29,7 +29,8 @@ MM_REGISTER_TILING_TEMPLATE(BatchMatMulV3, BatchMatMulV3MergeBatchBasicApiTiling
 
 bool BatchMatMulV3MergeBatchBasicApiTiling::IsCapable()
 {
-    if (IsInputNonContiguousTranspose(context_, 0UL) || IsInputNonContiguousTranspose(context_, 1UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL) ||
+        MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
         OP_LOGD(args_.opName, "Non-contiguous transpose does not support MergeBatch.");
         return false;
     }

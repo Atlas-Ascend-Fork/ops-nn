@@ -78,7 +78,7 @@ uint64_t BatchMatMulV3IterBatchBasicApiTiling::GetTilingKey() const
 void BatchMatMulV3IterBatchBasicApiTiling::CheckTensorApiSupport()
 {
     bool isBatchMatmul = strcmp(context_->GetNodeType(), "BatchMatMulV3") == 0;
-    bool isNonContiguousB = IsInputNonContiguousTranspose(context_, 1UL);
+    bool isNonContiguousB = MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL);
     apiLevel_ = (args_.isAvoidTensorApi || isNonContiguousB || compileInfo_.npuArch == NpuArch::DAV_RESV ||
                  !isBatchMatmul) ?
                     MatMulV3ApiLevel::BASIC_LEVEL :
@@ -87,7 +87,7 @@ void BatchMatMulV3IterBatchBasicApiTiling::CheckTensorApiSupport()
 
 bool BatchMatMulV3IterBatchBasicApiTiling::IsCapable()
 {
-    if (IsInputNonContiguousTranspose(context_, 0UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 0UL)) {
         OP_LOGD(args_.opName, "Non-contiguous transpose A does not support IterBatch Basic API.");
         return false;
     }
@@ -175,7 +175,7 @@ ge::graphStatus BatchMatMulV3IterBatchBasicApiTiling::DoOpTiling()
     // transpose
     auto mat2ViewShape = context_->GetInputShape(1)->GetOriginShape();
     // 特殊处理3D非连续场景
-    if (IsInputNonContiguousTranspose(context_, 1UL)) {
+    if (MatMulV3TilingHelper::IsTransposeNonContiguous(context_, 1UL)) {
         const size_t mat2DimNum = mat2ViewShape.GetDimNum();
         size_t innerBatch = 0;
         innerBatch = mat2ViewShape[mat2DimNum - NUM_THREE];
