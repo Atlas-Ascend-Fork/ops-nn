@@ -155,7 +155,7 @@ protected:
                         args_.kValue * args_.nValue * args_.bDtypeSize * batchInfo_->batchB;
         }
 
-        OP_LOGD("MatMulV3", "Input + Output totalSize: %lu bytes, l2Size:%lu bytes.", totalSize, compileInfo_.l2Size);
+        OP_LOGD("MatMulV3", "Input + Output totalSize: %lu, l2Size:%lu.", totalSize, compileInfo_.l2Size);
         if (compileInfo_.npuArch == NpuArch::DAV_RESV) {
             if (!enableUncache_) {
                 OP_LOGD("MatMulV3", "enable_uncache is not set to 1, L2 uncache disabled.");

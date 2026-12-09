@@ -144,7 +144,7 @@ std::vector<size_t> BatchMatMulV3BasicStreamKTiling::GetWorkspaceSize() const
 {
     size_t workspaceSize = compileInfo_.aicNum * runInfo_.baseM *
                            ops::CeilAlign(runInfo_.baseN, FIXPIPE_N_ALIGN_ELEMENTS) * DATA_SIZE_FP32;
-    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu bytes", workspaceSize);
+    OP_LOGI(args_.opName, "BatchMatMulV3 tiling workspace size is %lu", workspaceSize);
     return {workspaceSize};
 }
 

@@ -232,8 +232,7 @@ void MatmulV3BaseTiling::InitCompileInfo() // 检查输入属性是否支持
 
     TilingPrepareForOpCache(context_);
     OP_LOGI(context_->GetNodeName(),
-            "parse compile info soc:%d, l1Size:%lu bytes, l2Size:%lu bytes, coreNum:%lu, supportL0c2out:%d, "
-            "supportL12BtBf16:%d",
+            "parse compile info soc:%d, l1Size:%lu, l2Size:%lu, coreNum:%lu, supportL0c2out:%d, supportL12BtBf16:%d",
             static_cast<int32_t>(compileInfo.socVersion), compileInfo.l1Size, compileInfo.l2Size, compileInfo.aicNum,
             compileInfo.supportL0c2out, compileInfo.supportL12BtBf16);
     compileInfoInit_ = true;

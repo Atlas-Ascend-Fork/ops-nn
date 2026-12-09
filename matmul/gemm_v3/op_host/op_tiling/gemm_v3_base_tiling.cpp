@@ -189,7 +189,7 @@ ge::graphStatus GemmV3BaseTiling::GetWorkspaceSize()
     workspaceSize_ = NUM_BUFFER * tilingData_.opShape.m0 * tilingData_.opShape.n0 * tilingData_.blockDim *
                          sizeof(float) +
                      platformInfo.GetLibApiWorkSpaceSize();
-    OP_LOGD(params_.opName, "workspaceSize: %llu bytes", workspaceSize_);
+    OP_LOGD(params_.opName, "workspaceSize: %llu", workspaceSize_);
     return ge::GRAPH_SUCCESS;
 }
 
@@ -211,9 +211,7 @@ ge::graphStatus GemmV3BaseTiling::CheckBiasBroadcastUbSize()
     const uint64_t brcbBytes = (maxBrcbRows + FP32_PER_BLOCK - 1) / FP32_PER_BLOCK * FP32_PER_BLOCK * DATA_BLOCK_SIZE;
     OP_TILING_CHECK(
         rawBytes + fp32Bytes + brcbBytes > SIZE_UB_C,
-        OP_LOGE(params_.opName,
-                "broadcast bias UB size exceeds limit: raw[%llu] bytes, fp32[%llu] bytes, brcb[%llu] bytes, "
-                "limit[%llu] bytes",
+        OP_LOGE(params_.opName, "broadcast bias UB size exceeds limit: raw[%llu], fp32[%llu], brcb[%llu], limit[%llu]",
                 static_cast<unsigned long long>(rawBytes), static_cast<unsigned long long>(fp32Bytes),
                 static_cast<unsigned long long>(brcbBytes), static_cast<unsigned long long>(SIZE_UB_C)),
         return ge::GRAPH_FAILED);
@@ -228,7 +226,7 @@ ge::graphStatus GemmV3BaseTiling::PostTiling()
     }
     size_t sizeTilingData = sizeof(GemmV3TilingData);
     OP_TILING_CHECK(sizeTilingData % sizeof(uint64_t) != 0,
-                    OP_LOGE(params_.opName, "tiling data size[%zu] bytes is not aligned to 8 bytes", sizeTilingData),
+                    OP_LOGE(params_.opName, "tiling data size[%zu] is not aligned to 8", sizeTilingData),
                     return ge::GRAPH_FAILED);
     OPS_CHECK_NULL_WITH_CONTEXT(context_, context_->GetRawTilingData());
     context_->GetRawTilingData()->SetDataSize(sizeTilingData);
