@@ -6,7 +6,7 @@ English | [简体中文](./README.md)
 
 | Product                                                     | Support |
 | :------------------------------------------------------- | :------: |
-| <term>Ascend 950PR&950DT products</term>                   |    √     |
+| <term>Ascend 950PR&950DT products</term>                   |    ×     |
 | <term>Atlas A3 products</term>|    √     |
 | <term>Atlas A2 products</term> |    √     |
 | <term>Atlas 200I/500 A2 inference products</term>                  |    √     |
@@ -71,7 +71,7 @@ English | [简体中文](./README.md)
       <td>x</td>
       <td>Input</td>
       <td>Input tensor to be updated. Output y has the same shape as x, in ND format.</td>
-      <td>COMPLEX64, FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32</td>
+      <td>FLOAT16, FLOAT, INT32</td>
       <td>ND</td>
     </tr>
     <tr>
@@ -85,14 +85,14 @@ English | [简体中文](./README.md)
       <td>v</td>
       <td>Input</td>
       <td>Update value tensor. Its data type is the same as x, the size of its 0th dimension equals the length of indices, and its other dimensions are the same as x, in ND format.</td>
-      <td>COMPLEX64, FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32</td>
+      <td>FLOAT16, FLOAT, INT32</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>y</td>
       <td>Output</td>
       <td>Updated tensor, with the same shape and data type as x, in ND format.</td>
-      <td>COMPLEX64, FLOAT16, FLOAT, BFLOAT16, INT8, INT16, INT32, INT64, UINT8, UINT16, UINT32, UINT64, COMPLEX32</td>
+      <td>FLOAT16, FLOAT, INT32</td>
       <td>ND</td>
     </tr>
   </tbody></table>
@@ -102,13 +102,11 @@ English | [简体中文](./README.md)
 - The data types of x, v, and y must be consistent.
 - The number of dimensions of x must be greater than 0, and indices must be a one-dimensional tensor.
 - v.shape[0] must equal the length of indices, and v.shape[1:] must equal x.shape[1:].
-- When x.shape[0] is 0, the length of indices must be 0; when any trailing dimension is 0, the output is an empty tensor.
-- indices are normalized by taking the modulo of the 0th-dimension size of x.
 - When duplicate values exist in indices, the output result is undefined.
-- <term>Ascend 950PR&950DT products</term>:
-  - `x.shape[0]` and `indices.shape[0]` must not exceed the maximum value of INT32 (2147483647), and the number of elements of the trailing dimension and the number of tensor elements must be representable within INT64. For COMPLEX32 and COMPLEX64, the number of elements is counted after expansion into the real and imaginary parts.
-  - During graph compilation, `-1` indicates an unknown dimension and `[-2]` indicates an unknown rank. Output `y` inherits the shape of `x`. During execution, tiling verification is performed with the specific non-negative dimensions.
-  - Integer subtraction wraps around according to the corresponding bit width, and saturation truncation is not performed.
+- This operator does not provide an aclnn single-operator API and only supports GE graph mode invocation. The existing `aclnnInplaceSub` API performs element-wise or broadcast computation `self -= alpha * other`, which differs from this operator's indexed row-update semantics and must not be confused with it.
+- <term>Atlas A3 products</term>, <term>Atlas A2 products</term>, <term>Atlas 200I/500 A2 inference products</term>, <term>Atlas inference products</term>, and <term>Atlas training products</term>:
+  - Data types: x, v, and y support FLOAT16, FLOAT, and INT32.
+  - Index rules: values in indices must be greater than or equal to 0 and less than x.shape[0]; empty tensors are not supported.
 
 ## Invocation Description
 

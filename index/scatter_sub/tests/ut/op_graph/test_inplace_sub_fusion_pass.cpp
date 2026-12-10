@@ -141,9 +141,9 @@ static void SetPlatform(const std::string& socVersion)
 // ===========================================================================
 class AInplaceSubFusionPassTest : public testing::Test {
 protected:
-    static void SetUpTestCase() { SetPlatform("Ascend910_93"); }
+    static void SetUpTestCase() { SetPlatform("Ascend950"); }
 
-    void SetUp() override { SetPlatform("Ascend910_93"); }
+    void SetUp() override { SetPlatform("Ascend950"); }
 };
 
 // ===========================================================================
@@ -255,7 +255,7 @@ TEST_F(AInplaceSubFusionPassTest, unsupportedPlatformFail)
 // 不支持的 data dtype(如 DT_DOUBLE):ScatterSub 不支持,不融合
 TEST_F(AInplaceSubFusionPassTest, unsupportedDtypeFail)
 {
-    SetPlatform("Ascend910_93");
+    SetPlatform("Ascend950");
     auto graph = BuildTestGraph(DT_DOUBLE, {4, 8}, {2}, {2, 8});
     CustomPassContext passContext;
     OPS::NN::AInplaceSubFusionPass pass;
@@ -269,7 +269,7 @@ TEST_F(AInplaceSubFusionPassTest, unsupportedDtypeFail)
 // 不支持的 indices dtype(非 int32/int64,如 DT_INT16):不融合
 TEST_F(AInplaceSubFusionPassTest, unsupportedIndicesDtypeFail)
 {
-    SetPlatform("Ascend910_93");
+    SetPlatform("Ascend950");
     auto graph = BuildTestGraph(DT_FLOAT, {4, 8}, {2}, {2, 8}, DT_INT16);
     CustomPassContext passContext;
     OPS::NN::AInplaceSubFusionPass pass;
@@ -295,26 +295,23 @@ TEST_F(AInplaceSubFusionPassTest, inplaceSubFusionBf16Ascend910_93UnsupportedFai
     EXPECT_TRUE(FindNodeByType(graph, "InplaceSub"));
 }
 
-TEST_F(AInplaceSubFusionPassTest, native950PreservesAllDataDtypes)
+TEST_F(AInplaceSubFusionPassTest, inplaceSubAscend950AllSupportedDtypesSuccess)
 {
     SetPlatform("Ascend950");
-    const std::vector<DataType> dtypes = {
-        DT_FLOAT16, DT_FLOAT,  DT_BF16,   DT_INT8,   DT_INT16,     DT_INT32,     DT_INT64,
-        DT_UINT8,   DT_UINT16, DT_UINT32, DT_UINT64, DT_COMPLEX32, DT_COMPLEX64,
-    };
+    const std::vector<DataType> dtypes = {DT_FLOAT16, DT_FLOAT, DT_INT32, DT_INT8, DT_UINT8, DT_BF16};
     for (const auto dtype : dtypes) {
         SCOPED_TRACE(static_cast<int32_t>(dtype));
         auto graph = BuildTestGraph(dtype, {4, 8}, {2}, {2, 8});
         CustomPassContext passContext;
         OPS::NN::AInplaceSubFusionPass pass;
-        EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
-        EXPECT_TRUE(FindNodeByType(graph, "InplaceSub"));
-        EXPECT_FALSE(FindNodeByType(graph, "TensorMove"));
-        EXPECT_FALSE(FindNodeByType(graph, "ScatterSub"));
+        ASSERT_EQ(pass.Run(graph, passContext), SUCCESS);
+        EXPECT_TRUE(FindNodeByType(graph, "TensorMove"));
+        EXPECT_TRUE(FindNodeByType(graph, "ScatterSub"));
+        EXPECT_FALSE(FindNodeByType(graph, "InplaceSub"));
     }
 }
 
-TEST_F(AInplaceSubFusionPassTest, native950PreservesDynamicAndEmptyShapes)
+TEST_F(AInplaceSubFusionPassTest, inplaceSubAscend950DynamicAndEmptyShapesSuccess)
 {
     SetPlatform("Ascend950");
     const std::vector<std::vector<int64_t>> shapes = {{-2}, {-1, 8}, {0, 8}, {4, 0, 3}};
@@ -327,8 +324,9 @@ TEST_F(AInplaceSubFusionPassTest, native950PreservesDynamicAndEmptyShapes)
         auto graph = BuildTestGraph(DT_FLOAT, shape, {0}, updatesShape);
         CustomPassContext passContext;
         OPS::NN::AInplaceSubFusionPass pass;
-        EXPECT_EQ(pass.Run(graph, passContext), GRAPH_NOT_CHANGED);
-        EXPECT_TRUE(FindNodeByType(graph, "InplaceSub"));
-        EXPECT_FALSE(FindNodeByType(graph, "ScatterSub"));
+        ASSERT_EQ(pass.Run(graph, passContext), SUCCESS);
+        EXPECT_TRUE(FindNodeByType(graph, "TensorMove"));
+        EXPECT_TRUE(FindNodeByType(graph, "ScatterSub"));
+        EXPECT_FALSE(FindNodeByType(graph, "InplaceSub"));
     }
 }

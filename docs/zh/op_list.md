@@ -2130,16 +2130,6 @@
   </tr>
   <tr>
     <td>index</td>
-    <td><a href="../../index/inplace_sub/README.md">inplace_sub</a></td>
-    <td>✓</td>
-    <td>✓</td>
-    <td>✗</td>
-    <td>✓</td>
-    <td>AI Core</td>
-    <td>根据indices指定的第0维位置，将v中的值从x对应切片中减去并输出更新后的张量。</td>
-  </tr>
-  <tr>
-    <td>index</td>
     <td><a href="../../index/inplace_update/README.md">inplace_update</a></td>
     <td>✓</td>
     <td>✓</td>
