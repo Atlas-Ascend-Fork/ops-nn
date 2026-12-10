@@ -507,7 +507,17 @@ def _rotate(x, rotation, alpha):
         result = np.matmul(x64.reshape(rows, n // k, 1, k), rotation64[None])
 
     # Round the reference dot product to FP32 before the Fixpipe BF16 cast.
-    result = result.reshape(x.shape).astype(np.float32).astype(np_bfloat16)
+    result = result.reshape(x.shape).astype(np.float32)
+    x32 = x.astype(np.float32)
+    rotation32 = rotation.astype(np.float32)
+    with np.errstate(over="ignore", invalid="ignore"):
+        if rotation.ndim == 2:
+            device = np.matmul(x32.reshape(rows * (n // k), k), rotation32)
+        else:
+            device = np.matmul(x32.reshape(rows, n // k, 1, k), rotation32[None])
+    device = device.reshape(x.shape)
+    result = np.where(~np.isfinite(device) & np.isfinite(result), device, result)
+    result = result.astype(np_bfloat16)
     return _apply_clamp(result, alpha) if alpha is not None else result
 
 

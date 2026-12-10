@@ -10,6 +10,8 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cstring>
+#include <map>
+#include "platform/platform_infos_def.h"
 #include "../../../../op_host/arch35/rotate_dual_level_quant_tiling.h"
 #include "infershape_test_util.h"
 #include "tiling_context_faker.h"
@@ -29,6 +31,8 @@ struct TilingCase {
     uint64_t ub = 253952;
     uint32_t expectedRows = 0, expectedUbDB = 0;
     ge::graphStatus expected = ge::GRAPH_SUCCESS;
+    int32_t expectedRqPanels = -1;
+    uint32_t groupCount = 3;
 };
 
 class RotateDualLevelQuantTiling : public testing::TestWithParam<TilingCase> {};
@@ -36,21 +40,32 @@ TEST_P(RotateDualLevelQuantTiling, HostContract)
 {
     const auto c = GetParam();
     optiling::RotateDualLevelQuantCompileInfo compile;
-    compile.initialized = true;
-    compile.isA5 = c.a5;
-    compile.aicNum = 32;
-    compile.aivNum = c.aiv;
-    compile.l1Size = 524288;
-    compile.l0ASize = compile.l0BSize = 65536;
-    compile.l0CSize = 262144;
-    compile.ubSize = c.ub;
+    fe::PlatFormInfos platform;
+    ASSERT_TRUE(platform.Init());
+    std::map<std::string, std::string> version = {{"SoC_version", c.a5 ? "Ascend950PR_9589" : "Ascend910B1"},
+                                                  {"Short_SoC_version", c.a5 ? "Ascend950" : "Ascend910B"},
+                                                  {"NpuArch", c.a5 ? "3510" : "2201"}};
+    std::map<std::string, std::string> soc = {{"core_type_list", "CubeCore,VectorCore"},
+                                              {"ai_core_cnt", "32"},
+                                              {"cube_core_cnt", "32"},
+                                              {"vector_core_cnt", std::to_string(c.aiv)}};
+    std::map<std::string, std::string> core = {{"l1_size", "524288"},
+                                               {"l0_a_size", "65536"},
+                                               {"l0_b_size", "65536"},
+                                               {"l0_c_size", "262144"},
+                                               {"ub_size", std::to_string(c.ub)}};
+    platform.SetPlatformRes("version", version);
+    platform.SetPlatformRes("SoCInfo", soc);
+    platform.SetPlatformRes("AICoreSpec", core);
+    platform.SetCoreNumByCoreType("AICore");
     auto x = CreateStorageShape({c.m, c.n});
-    std::vector<int64_t> rotDims = c.grouped ? std::vector<int64_t>{3, c.k, c.k} : std::vector<int64_t>{c.k, c.k};
+    std::vector<int64_t> rotDims = c.grouped ? std::vector<int64_t>{c.groupCount, c.k, c.k} :
+                                               std::vector<int64_t>{c.k, c.k};
     if (c.perBlock) {
         rotDims.insert(rotDims.end() - 2, c.n / c.k);
     }
     auto rot = CreateStorageShape(rotDims);
-    auto groups = CreateStorageShape({3});
+    auto groups = CreateStorageShape({c.groupCount});
     auto y = CreateStorageShape({c.m, c.n});
     auto s0 = CreateStorageShape({c.m, (c.n + 511) / 512});
     auto s1 = CreateStorageShape({c.m, (c.n + 63) / 64, 2});
@@ -68,6 +83,7 @@ TEST_P(RotateDualLevelQuantTiling, HostContract)
     auto holder = faker.SetOpType("RotateDualLevelQuant")
                       .OutputShapes({&y, &s0, &s1})
                       .CompileInfo(&compile)
+                      .PlatformInfo(&platform)
                       .NodeInputTd(0, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(1, ge::DT_BF16, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeOutputTd(0, c.target, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -100,6 +116,7 @@ TEST_P(RotateDualLevelQuantTiling, HostContract)
     EXPECT_EQ(data.M, c.m);
     EXPECT_EQ(data.N, c.n);
     EXPECT_EQ(data.rotK, c.k);
+    EXPECT_EQ(data.groupNum, c.grouped ? c.groupCount : 0);
     EXPECT_EQ(data.rotationMatricesPerGroup, c.perBlock ? c.n / c.k : 1);
     EXPECT_EQ(data.level0ScalesPerRow, (c.n + 511) / 512);
     EXPECT_EQ(data.level1ScalePairsPerRow, (c.n + 63) / 64);
@@ -108,36 +125,35 @@ TEST_P(RotateDualLevelQuantTiling, HostContract)
                                                             (c.target == ge::DT_FLOAT8_E4M3FN ? 448.0f : 57344.0f);
     EXPECT_FLOAT_EQ(data.level0MaxValue, maxValue);
     EXPECT_FLOAT_EQ(data.level0InvMaxValue, 1.0f / maxValue);
-    EXPECT_EQ(data.userWorkspaceSize, 0);
     if (c.m == 0 || c.n == 0) {
+        EXPECT_EQ(data.userWorkspaceSize, 0);
         EXPECT_EQ(context->GetWorkspaceSizes(1)[0], 0);
         return;
     }
-    EXPECT_EQ(context->GetWorkspaceSizes(1)[0], 16UL * 1024 * 1024);
+    EXPECT_EQ(data.userWorkspaceSize, 0);
+    EXPECT_EQ(context->GetWorkspaceSizes(1)[0], RDLQ::SYSTEM_WORKSPACE_BYTES);
     EXPECT_EQ(data.aivNumRatio, 2);
     EXPECT_EQ(data.splitM, 1);
-    EXPECT_EQ(data.mL1 % 16, 0);
-    EXPECT_EQ(data.maxRowsPerAiv, (data.mL1 + 1) / 2);
-    EXPECT_EQ(data.ubPitchGran, 16);
-    const uint64_t pitch = (static_cast<uint64_t>(data.baseN) + 15) / 16 * 16;
-    const uint64_t receiveBytes = (data.maxRowsPerAiv * pitch * 2 + 512 + 31) / 32 * 32;
-    const uint64_t workspaceBytes = 55296 + static_cast<uint64_t>(data.maxRowsPerAiv) * 512 * 2 + 512 +
-                                    data.maxRowsPerAiv * 32;
-    const uint64_t privateEnd = receiveBytes + workspaceBytes;
-    EXPECT_EQ(data.fixpipeReceiveBytes, receiveBytes);
-    EXPECT_EQ(data.quantWorkspaceBytes, workspaceBytes);
-    EXPECT_LE(data.totalUbBytes, c.ub);
-    EXPECT_LE(privateEnd, data.ubDB == 2 ? c.ub / 2 : c.ub);
-    EXPECT_EQ(data.totalUbBytes, data.ubDB == 2 ? std::max(privateEnd, c.ub / 2 + receiveBytes) : privateEnd);
-    EXPECT_EQ(data.collectUbOffset, data.mxWorkspaceBytes);
-    EXPECT_GE(data.collectUbBytes, data.maxRowsPerAiv * 512 * 2 + 512);
-    EXPECT_GE(data.level0ScaleUbOffset, data.collectUbOffset + data.collectUbBytes);
-    EXPECT_EQ(data.level0ScaleUbOffset + data.level0ScaleUbBytes, data.quantWorkspaceBytes);
-    EXPECT_LE(2UL * data.baseK * data.baseN * 2, 65536UL);
-    const uint64_t tasks = ((c.m + data.mL1 - 1) / data.mL1) * static_cast<uint64_t>((c.n + 511) / 512);
+    EXPECT_EQ(data.nL1, c.k);
+    EXPECT_EQ(data.baseN, c.k);
+    EXPECT_EQ(data.kL1, c.k);
+    EXPECT_LE(2UL * data.baseK * data.baseN * sizeof(uint16_t), 65536UL);
+    EXPECT_LE(data.mL1, data.baseM);
+    EXPECT_EQ(data.mL1 % RDLQ::CUBE_ALIGNMENT, 0);
+    ASSERT_GT(data.mL1, 0U);
+    const uint64_t scheduledRows = data.rqPanels ? static_cast<uint64_t>(c.m) * (c.n / c.k) : c.m;
+    const uint64_t rowTiles = (scheduledRows + data.mL1 - 1) / data.mL1;
+    const uint64_t tasks = data.rqPanels ? rowTiles : rowTiles * data.level0ScalesPerRow;
     EXPECT_EQ(data.taskCount, c.grouped ? 0 : tasks);
+    EXPECT_EQ(data.usedCoreNum, c.grouped ? 32U : std::min<uint64_t>(tasks, 32));
     EXPECT_EQ(context->GetBlockDim(), data.usedCoreNum);
-    EXPECT_EQ(data.ubDB, (c.grouped || c.n > c.k || tasks > data.usedCoreNum) && privateEnd <= c.ub / 2 ? 2 : 1);
+    EXPECT_EQ(data.tailML1, c.grouped ? data.mL1 : scheduledRows - (rowTiles - 1) * data.mL1);
+    EXPECT_LE(data.totalUbBytes, c.ub);
+    EXPECT_EQ(data.quantWorkspaceBytes, data.level0ScaleUbOffset + data.level0ScaleUbBytes);
+    EXPECT_LE(data.fixpipeReceiveBytes + data.quantWorkspaceBytes, data.workspaceStride ? data.workspaceStride : c.ub);
+    if (c.expectedRqPanels >= 0) {
+        EXPECT_EQ(data.rqPanels, c.expectedRqPanels);
+    }
     if (c.expectedRows != 0) {
         EXPECT_EQ(data.mL1, c.expectedRows);
     }
@@ -172,40 +188,125 @@ std::vector<TilingCase> Cases()
     c.n = 32;
     c.expectedUbDB = 1;
     cases.push_back(c);
-    c = TilingCase{"one_task_sixteen_fixpipe_results"};
+    c = TilingCase{"grouped_folded_aiv_boundary_splits_level0"};
+    c.grouped = true;
+    c.groupCount = 1;
     c.m = 1;
     c.n = 512;
-    c.expectedUbDB = 2;
-    cases.push_back(c);
-    c = TilingCase{"single_slot_exact_capacity"};
-    c.m = 1;
-    c.n = 512;
-    c.ub = 65280;
-    c.expectedRows = 16;
-    c.expectedUbDB = 1;
-    cases.push_back(c);
-    c.name = "single_slot_missing_receive_space";
-    c.ub = 65248;
-    c.expected = ge::GRAPH_FAILED;
-    cases.push_back(c);
-    c = TilingCase{"double_slot_exact_capacity"};
-    c.m = 1;
-    c.n = 512;
-    c.ub = 130560;
     c.expectedRows = 16;
     c.expectedUbDB = 2;
+    c.expectedRqPanels = 0;
     cases.push_back(c);
-    c.name = "double_slot_falls_back_without_shrinking_rows";
-    c.ub = 130528;
+    c = TilingCase{"normal_shared_folded_panels"};
+    c.m = 32;
+    c.n = 2048;
+    c.k = 128;
+    c.expectedRows = 16;
+    c.expectedRqPanels = 1;
     c.expectedUbDB = 1;
     cases.push_back(c);
-    c = TilingCase{"receive_space_limits_rows"};
-    c.m = 4097;
-    c.n = 1024;
-    c.k = 256;
+    c.name = "normal_shared_aligned_tail";
+    c.m = 33;
+    c.expectedRows = 32;
+    cases.push_back(c);
+    c.name = "normal_folded_nine_level0_blocks_per_aiv";
+    c.m = 192;
+    c.n = 1536;
+    c.k = 64;
+    c.expectedRows = 144;
+    cases.push_back(c);
+    c.name = "normal_folded_multiple_rounds";
+    c.m = 128;
+    c.n = 5120;
+    c.expectedRows = 256;
+    c.expectedUbDB = 2;
+    cases.push_back(c);
+    c = TilingCase{"grouped_folded_panel_exceeds_level0_workspace"};
+    c.grouped = true;
+    c.groupCount = 4;
+    c.m = 8192;
+    c.n = 32;
+    c.k = 32;
+    // The aligned folded panel needs 128 Level0 blocks per AIV, but two banks hold only 64.
+    c.expectedRqPanels = 0;
+    c.expectedRows = 128;
+    c.expectedUbDB = 2;
+    cases.push_back(c);
+    c.name = "normal_folded_panel_exceeds_level0_workspace";
+    c.grouped = false;
+    cases.push_back(c);
+    c = TilingCase{"per_column_cross_core"};
+    c.m = 32;
+    c.n = 2048;
+    c.k = 32;
+    c.perBlock = true;
+    c.expectedRows = 16;
+    c.expectedRqPanels = 0;
+    cases.push_back(c);
+    c = TilingCase{"per_column_two_banks"};
+    c.m = 640;
+    c.n = 5120;
+    c.k = 128;
+    c.perBlock = true;
+    c.target = ge::DT_FLOAT8_E5M2;
+    c.expectedRows = 128;
+    c.expectedUbDB = 2;
+    c.expectedRqPanels = 0;
+    cases.push_back(c);
+    c.name = "per_column_single_receive_slot";
     c.ub = 98304;
-    c.expectedRows = 48;
+    c.expectedRows = 64;
     c.expectedUbDB = 1;
+    c.expectedRqPanels = 0;
+    cases.push_back(c);
+    c = TilingCase{"grouped_local_panels"};
+    c.m = 256;
+    c.n = 4096;
+    c.k = 64;
+    c.grouped = true;
+    c.groupCount = 4;
+    c.groupType = 1;
+    c.target = ge::DT_FLOAT8_E4M3FN;
+    c.expectedRows = 256;
+    c.expectedUbDB = 2;
+    c.expectedRqPanels = 1;
+    cases.push_back(c);
+    c.name = "grouped_local_panels_offsets";
+    c.groupType = 0;
+    cases.push_back(c);
+    c.name = "grouped_uniform_panels";
+    c.n = 1536;
+    c.expectedRows = 192;
+    cases.push_back(c);
+    c.name = "grouped_uniform_tail";
+    c.m = 448;
+    c.k = 32;
+    c.target = ge::DT_FLOAT4_E2M1;
+    c.expectedRows = 512;
+    cases.push_back(c);
+    c.name = "grouped_seven_groups";
+    c.groupCount = 7;
+    cases.push_back(c);
+    c.name = "grouped_indivisible_m";
+    c.m = 449;
+    c.expectedRows = 0;
+    c.expectedRqPanels = 0;
+    cases.push_back(c);
+    c.name = "grouped_short_rows_five_rotation_blocks";
+    c.m = 512;
+    c.n = 320;
+    c.k = 64;
+    c.groupCount = 4;
+    c.expectedRows = 80;
+    c.expectedRqPanels = 1;
+    cases.push_back(c);
+    c = TilingCase{"normal_shared_row_tail"};
+    c.m = 33;
+    c.n = 512;
+    c.k = 64;
+    c.expectedRqPanels = 0;
+    c.expectedRows = 16;
+    c.expectedUbDB = 2;
     cases.push_back(c);
     c = TilingCase{"empty_m"};
     c.m = 0;

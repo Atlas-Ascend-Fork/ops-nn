@@ -25,12 +25,10 @@ constexpr uint32_t MX_WORKSPACE_BYTES = 54 * 1024;
 constexpr uint32_t UB_ALIGNMENT_BYTES = 32;
 constexpr uint32_t FIXPIPE_ROW_PITCH_GRAN = UB_ALIGNMENT_BYTES / sizeof(uint16_t);
 constexpr uint32_t FIXPIPE_READ_GUARD_BYTES = 512;
-constexpr uint32_t COLLECT_READ_GUARD_BYTES = 512;
 constexpr uint32_t LEVEL0_SCALE_ROW_BYTES = 32;
 constexpr uint64_t SYSTEM_WORKSPACE_BYTES = 16UL * 1024UL * 1024UL;
 
-// Host/device contract for the ops-tensor components. A complete task owns
-// mL1 original rows and one 512-wide column block; each Cube micro-tile is only rotK wide.
+// Host/device contract for K-wide Cube tiles and 512-column level0 reduction.
 #pragma pack(push, 8)
 struct alignas(8) RotateDualLevelQuantTilingData {
     uint32_t M = 0; // Product of input dimensions preceding the last dimension.
@@ -54,22 +52,24 @@ struct alignas(8) RotateDualLevelQuantTilingData {
     uint32_t hasAlpha = 0;
     uint32_t usedCoreNum = 0;
     uint32_t aivNumRatio = AIV_NUM_RATIO;
-    uint32_t splitM = 1; // Partition original rows, never the folded M*(N/rotK) view.
-    uint32_t mL1 = 0;    // Full original-row capacity before Split-M, 16-aligned.
+    uint32_t splitM = 1; // Partition the Cube output rows between the two AIVs.
+    uint32_t mL1 = 0;    // Cube M tile: folded rows for rqPanels, original rows for complete-block tasks.
     uint32_t nL1 = 0;
     uint32_t kL1 = 0;
     uint32_t baseM = 0;
     uint32_t baseN = 0;
     uint32_t baseK = 0;
-    uint32_t maxRowsPerAiv = 0; // CeilDiv(mL1, 2); a one-row task uses AIV0 only.
+    uint32_t maxRowsPerAiv = 0; // Maximum number of real receive rows on one AIV.
     uint32_t ubDB = 1;          // Number of K-wide Fixpipe receive slots; their bases are 0 and TOTAL_UB_SIZE/2.
     uint32_t ubPitchGran = FIXPIPE_ROW_PITCH_GRAN; // BF16 elements, matching the common Block row pitch.
     uint32_t fixpipeReceiveBytes = 0;              // Includes a readable guard; also the fixed private workspace base.
-    uint32_t quantWorkspaceBytes = 0;              // One private workspace, independent of the receive slot index.
-    // All offsets below are relative to fixpipeReceiveBytes in each AIV.
+    // Working storage for one batch of level0 blocks.
+    uint32_t quantWorkspaceBytes = 0; // One private workspace, independent of the receive slot index.
+    // Private quantization storage is disjoint from Fixpipe receive slots.
     uint32_t mxWorkspaceBytes = MX_WORKSPACE_BYTES; // Includes the in-place BF16 normalization input.
-    uint32_t collectUbOffset = 0;
-    uint32_t collectUbBytes = 0; // [rotation slice][maxRowsPerAiv][rotK], BF16, plus readable guard.
+    uint32_t tailML1 = 0;
+    uint32_t workspaceStride = 0; // Byte distance between private epilogue banks, zero for one bank.
+    uint32_t rqPanels = 0;        // Use folded panels for ordinary or grouped shared rotations.
     uint32_t level0ScaleUbOffset = 0;
     uint32_t level0ScaleUbBytes = 0; // One FP32 value per 32-byte UB row.
     uint32_t totalUbBytes = 0;       // Highest reserved UB end address, including any gap before receive slot 1.
@@ -79,7 +79,7 @@ struct alignas(8) RotateDualLevelQuantTilingData {
     float invDstTypeMax = 0.0f;
     uint64_t logicalBlockCount = 0; // Per-row level0 blocks M*CeilDiv(N,512), not the task count.
     uint64_t taskCount = 0;         // Exact ordinary count; grouped count is resolved from device groupList.
-    uint64_t userWorkspaceSize = 0; // Intermediate results stay in UB; system workspace is separate.
+    uint64_t userWorkspaceSize = 0; // Reserved. Both schedules keep intermediates in UB.
 };
 #pragma pack(pop)
 
