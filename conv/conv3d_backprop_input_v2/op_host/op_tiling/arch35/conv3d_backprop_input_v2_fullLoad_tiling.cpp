@@ -194,6 +194,15 @@ void Conv3DDXV2FullLoadTiling::CalStepK(L1TilingParams& l1Params, const L0Tiling
     Conv3DDXV2InnerProductTiling::LadderMatchStepKWithFullLoad(l1Params, l0Params);
 }
 
+uint64_t Conv3DDXV2FullLoadTiling::CalcWorstCoreCost(uint64_t dTaskCnt, uint64_t taskM, uint64_t nCnt,
+                                                     uint64_t baseM) const
+{
+    const uint64_t hwI = static_cast<uint64_t>(runInfo_.dedx_h) * runInfo_.dedx_w;
+    const uint64_t worstTasks = Ops::Base::CeilDiv(dTaskCnt * Ops::Base::CeilDiv(hwI, taskM) * nCnt,
+                                                   static_cast<uint64_t>(coreNum_));
+    return worstTasks * (1 + Ops::Base::CeilDiv(taskM, baseM));
+}
+
 void Conv3DDXV2FullLoadTiling::AdjustSingleCoreInfo(CoreTilingParams& coreParams, uint64_t& batchDepthGroupCnt,
                                                     uint64_t& nCnt, uint64_t baseM)
 {
@@ -201,11 +210,9 @@ void Conv3DDXV2FullLoadTiling::AdjustSingleCoreInfo(CoreTilingParams& coreParams
 
     uint64_t hwI = static_cast<uint64_t>(runInfo_.dedx_h) * runInfo_.dedx_w;
     uint64_t maxMCnt = Ops::Base::CeilDiv(hwI, coreParams.singleCoreM);
-    // 最重核开销 = 轮数 + 基本块数(等权)
-    auto calcCoreCost = [this, &batchDepthGroupCnt, &nCnt, hwI, baseM](uint64_t taskM) -> uint64_t {
-        uint64_t worstTasks = Ops::Base::CeilDiv(batchDepthGroupCnt * Ops::Base::CeilDiv(hwI, taskM) * nCnt,
-                                                 static_cast<uint64_t>(coreNum_));
-        return worstTasks * (1 + Ops::Base::CeilDiv(taskM, baseM));
+    // D 方向不切分，每个 D 切片为一个任务
+    auto calcCoreCost = [this, &batchDepthGroupCnt, &nCnt, baseM](uint64_t taskM) -> uint64_t {
+        return CalcWorstCoreCost(batchDepthGroupCnt, taskM, nCnt, baseM);
     };
     uint64_t bestCoreCost = calcCoreCost(coreParams.singleCoreM);
     // 从最大切块往小找，直到找到符合负载均衡的分核
@@ -247,6 +254,21 @@ void Conv3DDXV2FullLoadTiling::SetSingleCoreInfo(CoreTilingParams& coreParams, L
         uint32_t depthFactor = MathUtil::GetGcd(runInfo_.dedx_d, remainFactor);
         coreParams.singleCoreDin = runInfo_.dedx_d / depthFactor;
         coreParams.singleCoreM = static_cast<uint64_t>(runInfo_.dedx_h) * depthFactor / remainFactor * runInfo_.dedx_w;
+        if (IsSocVersion960() && coreParams.singleCoreM < l0Params.baseM) {
+            // 均分触发baseM压缩会损失tile效率，交给切块代价搜索。搜索以singleCoreDin=1为前提，
+            // 需按各自的真实任务数比较代价，仅在严格更优时采用，否则保留均分结果(含D方向切分)
+            const uint32_t evenSplitDin = coreParams.singleCoreDin;
+            const uint64_t evenSplitM = coreParams.singleCoreM;
+            const uint64_t searchBaseM = static_cast<uint64_t>(l0Params.baseM);
+            // batchDepthGroupCnt / evenSplitDin 即 batch * group * depthFactor，为均分方案 D 方向的任务数
+            const uint64_t evenSplitCost = CalcWorstCoreCost(batchDepthGroupCnt / evenSplitDin, evenSplitM, nCnt,
+                                                             searchBaseM);
+            AdjustSingleCoreInfo(coreParams, batchDepthGroupCnt, nCnt, searchBaseM);
+            if (CalcWorstCoreCost(batchDepthGroupCnt, coreParams.singleCoreM, nCnt, searchBaseM) >= evenSplitCost) {
+                coreParams.singleCoreDin = evenSplitDin;
+                coreParams.singleCoreM = evenSplitM;
+            }
+        }
     } else {
         AdjustSingleCoreInfo(coreParams, batchDepthGroupCnt, nCnt, static_cast<uint64_t>(l0Params.baseM));
     }

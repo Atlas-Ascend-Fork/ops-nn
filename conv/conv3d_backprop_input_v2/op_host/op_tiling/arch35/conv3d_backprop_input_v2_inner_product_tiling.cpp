@@ -3253,14 +3253,23 @@ void Conv3DDXV2InnerProductTiling::SetSingleCoreInfoCore(CoreTilingParams& coreP
     // 当基块N不细分(nCnt==1)或nCnt与核数coreNum不相容，导致 totalCnt 并非 coreNum 的
     // 整数倍、末核间空转显著，按 n0 粒度细分 baseN/singleCoreCin，
     // 使 totalCnt = batchDepth*groupCnt*mCnt*nCnt 更接近 coreNum 整数倍，减小尾块损耗。
-    // 仅限 mCnt==1（空间维单块可容纳）场景生效。
+    // 仅限有效 mCnt==1（空间维单块可容纳）场景生效。
     {
         const uint64_t nValueU = static_cast<uint64_t>(tilingRunInfo_.nValue);
         const uint64_t n0U = static_cast<uint64_t>(tilingRunInfo_.n0);
         const uint64_t coreU = static_cast<uint64_t>(coreNum_);
-        if (mCnt == 1 && n0U > 0 && l0Params.baseN > n0U && nCnt > 0 && nCnt < coreU) {
-            const uint64_t waveEffNum = Ops::Base::CeilDiv(totalCnt, coreU) * coreU;
-            const uint64_t idleBlocksNow = waveEffNum > totalCnt ? waveEffNum - totalCnt : 0;
+        // TILING_HK_WK 模式下 singleCoreM 将折叠为整条 dedx_w(空间维不可再切), mCnt 随之坍缩为
+        // CeilDiv(hwI, dedx_w); 用坍缩后的有效 mCnt/totalCnt 评估与均衡, 否则该模式永远绕过本块
+        uint64_t effMCnt = mCnt;
+        if (IsSocVersion960() && tilingRunInfo_.tilingHkWkMode == TILING_HK_WK) {
+            effMCnt = Ops::Base::CeilDiv(hwI, static_cast<uint64_t>(runInfo_.dedx_w));
+        }
+        const uint64_t effTotalCnt = batchDepth * groupCnt * effMCnt * nCnt * kSCnt;
+        // 后续按 totalCnt 判断是否均分 baseN，需与折叠后的块数保持一致
+        totalCnt = effTotalCnt;
+        if (effMCnt == 1 && n0U > 0 && l0Params.baseN > n0U && nCnt > 0 && nCnt < coreU) {
+            const uint64_t waveEffNum = Ops::Base::CeilDiv(effTotalCnt, coreU) * coreU;
+            const uint64_t idleBlocksNow = waveEffNum > effTotalCnt ? waveEffNum - effTotalCnt : 0;
             // 1x1/小kernel 用 5% 阈值，较大 kernel 用 10%(避免误伤标量/访存主导场景)
             const uint64_t idleThreshold = (kernelDHW == 1) ? (waveEffNum / N_BALANCE_TRIGGER_IDLE_DENOM_1X1) :
                                                               (waveEffNum / N_BALANCE_TRIGGER_IDLE_DENOM_GENERAL);
@@ -3273,14 +3282,18 @@ void Conv3DDXV2InnerProductTiling::SetSingleCoreInfoCore(CoreTilingParams& coreP
                         continue;
                     }
                     uint64_t actualNCnt = Ops::Base::CeilDiv(nValueU, alignedBaseN);
-                    uint64_t newTotalCnt = batchDepth * groupCnt * mCnt * actualNCnt * kSCnt;
+                    uint64_t newTotalCnt = batchDepth * groupCnt * effMCnt * actualNCnt * kSCnt;
                     if (newTotalCnt == 0) {
                         continue;
                     }
                     uint64_t newWaveEffNum = Ops::Base::CeilDiv(newTotalCnt, coreU) * coreU;
                     uint64_t newIdleBlocks = newWaveEffNum > newTotalCnt ? newWaveEffNum - newTotalCnt : 0;
-                    // 均衡足够好(eff >= 95%)即采纳(与KB验证一致), 避免 baseN 缩得过小损害tile效率
-                    if (newIdleBlocks * N_BALANCE_ACCEPT_IDLE_DENOM <= newWaveEffNum) {
+                    // 均衡足够好(eff >= 95%)即采纳(与KB验证一致), 避免 baseN 缩得过小损害tile效率;
+                    // 当前严重欠利用(有效块数不足核数一半)时放宽为 eff >= 90%, 以tile粒度换核利用率
+                    const uint32_t acceptDenom = (IsSocVersion960() && effTotalCnt * TWO <= coreU) ?
+                                                     N_BALANCE_ACCEPT_IDLE_DENOM_LOW_UTIL :
+                                                     N_BALANCE_ACCEPT_IDLE_DENOM;
+                    if (newIdleBlocks * acceptDenom <= newWaveEffNum) {
                         l0Params.baseN = alignedBaseN;
                         nCnt = actualNCnt;
                         totalCnt = newTotalCnt;

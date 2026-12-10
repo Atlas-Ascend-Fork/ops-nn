@@ -41,6 +41,8 @@ constexpr uint32_t HUGE_M_MIN_BLOCK_PER_CORE = 8; // 海量M判定: baseM=512 �
 constexpr uint32_t N_BALANCE_TRIGGER_IDLE_DENOM_1X1 = 20;
 constexpr uint32_t N_BALANCE_TRIGGER_IDLE_DENOM_GENERAL = 10;
 constexpr uint32_t N_BALANCE_ACCEPT_IDLE_DENOM = 20;
+// 当前严重欠利用(totalCnt不足核数一半)时, 放宽采纳条件为利用率>=90%(1/10), 以tile粒度换核利用率
+constexpr uint32_t N_BALANCE_ACCEPT_IDLE_DENOM_LOW_UTIL = 10;
 constexpr uint32_t BASIC_BLOCK_SIZE_512 = 512;
 constexpr uint32_t BASIC_BLOCK_SIZE_256 = 256;
 constexpr uint32_t BASIC_BLOCK_SIZE_128 = 128;

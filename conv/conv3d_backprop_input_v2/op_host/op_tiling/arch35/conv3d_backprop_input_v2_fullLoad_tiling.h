@@ -43,6 +43,8 @@ protected:
 
     void AdjustSingleCoreInfo(CoreTilingParams& coreParams, uint64_t& batchDepthGroupCnt, uint64_t& nCnt,
                               uint64_t baseM);
+    // 最重核开销 = 轮数 + 基本块数(等权)；dTaskCnt 为每个 batch/group 下 D 方向的任务数
+    uint64_t CalcWorstCoreCost(uint64_t dTaskCnt, uint64_t taskM, uint64_t nCnt, uint64_t baseM) const;
     bool CheckFullLoadCapable();
 };
 

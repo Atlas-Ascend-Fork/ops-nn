@@ -30,6 +30,7 @@
 #include "../../../../../common/op_host/op_tiling/conv_platform_util.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_inner_product_tiling.h"
 #include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_small_kernel_tiling.h"
+#include "conv/conv3d_backprop_input_v2/op_host/op_tiling/arch35/conv3d_backprop_input_v2_fullLoad_tiling.h"
 #include "test_cube_util.h"
 
 #define SUCCESS 0
@@ -3203,6 +3204,123 @@ TEST_F(Conv3DBackpropInputV2TilingRunTime3, group_load_route_keys_a16w8)
             EXPECT_EQ(tiling.groupConvMode_, route.first);
             EXPECT_EQ(tiling.GetTilingKey(), route.second);
         }
+    });
+}
+
+// 960 HK_WK：按折叠后的有效 mCnt 进入 N 方向均衡细分，低利用率时采纳阈值放宽到 90%
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, hkwk_n_balance_low_util_960)
+{
+    // 按 SoC 版本选取用例，仅复用其 compile info 与平台信息构造白盒 TilingContext
+    const Conv3DBpInputV2TilingTestParam* param960 = nullptr;
+    const Conv3DBpInputV2TilingTestParam* param950 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param960 == nullptr && item.short_soc_version == "9201") {
+            param960 = &item;
+        }
+        if (param950 == nullptr && item.short_soc_version == "3510") {
+            param950 = &item;
+        }
+    }
+    ASSERT_NE(param960, nullptr);
+    ASSERT_NE(param950, nullptr);
+    // nValue=928：最细一级 baseN=16 对应 58 块，空闲率 6/64=9.4%，只能被 90% 阈值采纳，95% 阈值无方案可采纳
+    auto initRunInfo = [](Ops::NN::Conv::Conv3DDXV2InnerProductTiling& tiling) {
+        tiling.runInfo_.batch_n = 1;
+        tiling.runInfo_.dedx_d = 1;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_h = 1;
+        tiling.runInfo_.dedx_w = 1000;
+        tiling.tilingRunInfo_.tilingHkWkMode = 2; // TILING_HK_WK
+        tiling.tilingRunInfo_.nValue = 928;
+        tiling.tilingRunInfo_.mValue = 1008;
+        tiling.tilingRunInfo_.n0 = 16;
+        tiling.tilingRunInfo_.m0 = 16;
+        tiling.coreNum_ = 64;
+    };
+    TestOneParamCase(*param960, [&initRunInfo](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+        initRunInfo(tiling);
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 256;
+        l0Params.baseN = 256;
+        const uint64_t hwI = 1000;
+
+        // 有效块数 4 不足核数一半：按 90% 阈值采纳 baseN=16
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, hwI, 27, 1);
+        EXPECT_EQ(coreParams.singleCoreM, 1000U);
+        EXPECT_EQ(l0Params.baseN, 16U);
+
+        // 有效块数 40 超过核数一半：维持 95% 阈值，无方案可采纳，baseN 保持均分结果
+        tiling.runInfo_.batch_n = 10;
+        l0Params.baseN = 256;
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, hwI, 27, 1);
+        EXPECT_EQ(coreParams.singleCoreM, 1000U);
+        EXPECT_EQ(l0Params.baseN, 240U);
+    });
+    // 非 960 平台同一输入按 95% 阈值：无方案可采纳，baseN 保持均分结果
+    TestOneParamCase(*param950, [&initRunInfo](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2InnerProductTiling tiling(context);
+        initRunInfo(tiling);
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 1000; // mCnt == 1，满足均衡细分入口
+        l0Params.baseN = 256;
+
+        tiling.SetSingleCoreInfoCore(coreParams, l0Params, 1000, 27, 1);
+        EXPECT_EQ(l0Params.baseN, 240U);
+    });
+}
+
+// 960 fullLoad 均分分支：切块代价搜索以 singleCoreDin=1 为前提，需与均分方案按各自真实任务数比较代价
+TEST_F(Conv3DBackpropInputV2TilingRunTime3, full_load_even_split_vs_cost_search_960)
+{
+    const Conv3DBpInputV2TilingTestParam* param960 = nullptr;
+    for (const auto& item : cases_params_950) {
+        if (param960 == nullptr && item.short_soc_version == "9201") {
+            param960 = &item;
+        }
+    }
+    ASSERT_NE(param960, nullptr);
+    auto initRunInfo = [](Ops::NN::Conv::Conv3DDXV2FullLoadTiling& tiling, int32_t coreNum, int32_t batch_n,
+                          int32_t dedx_d, int32_t dedx_h, int32_t dedx_w, uint64_t nValue) {
+        tiling.runInfo_.batch_n = batch_n;
+        tiling.runInfo_.dedx_d = dedx_d;
+        tiling.runInfo_.real_g = 1;
+        tiling.runInfo_.dedx_h = dedx_h;
+        tiling.runInfo_.dedx_w = dedx_w;
+        tiling.runInfo_.dedy_cout_g = 8;
+        tiling.tilingRunInfo_.nValue = nValue;
+        tiling.tilingRunInfo_.mValue = static_cast<uint64_t>(dedx_h) * dedx_w;
+        tiling.tilingRunInfo_.kValue = 1152; // 3*3*8*16
+        tiling.tilingRunInfo_.n0 = 16;
+        tiling.tilingRunInfo_.m0 = 16;
+        tiling.tilingRunInfo_.enableFullLoadTiling = true;
+        tiling.coreNum_ = coreNum;
+        tiling.platformInfo_.l0_ab_size = 65536;
+        tiling.platformInfo_.l0_c_size = 262144;
+        tiling.platformInfo_.l1_size = 524288;
+        tiling.platformInfo_.ub_size = 245760;
+    };
+    TestOneParamCase(*param960, [&initRunInfo](gert::TilingContext* context) {
+        Ops::NN::Conv::Conv3DDXV2FullLoadTiling tiling(context);
+        Ops::NN::Conv::CoreTilingParams coreParams;
+        Ops::NN::Conv::L0TilingParams l0Params;
+        l0Params.baseM = 256;
+        l0Params.baseN = 256;
+
+        // 64 核：均分方案(Din=3, M=48)为 1 轮；搜索候选(Din=1, M=80)按其自身基线看似更优，实际为 2 轮，不采用
+        initRunInfo(tiling, 64, 4, 3, 24, 16, 512);
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(coreParams.singleCoreDin, 3U);
+        EXPECT_EQ(coreParams.singleCoreM, 48U);
+
+        // 32 核：均分方案(Din=1, M=48)为 3 轮，搜索候选(M=80)为 2 轮，严格更优，采用
+        initRunInfo(tiling, 32, 6, 1, 24, 16, 384);
+        l0Params.baseM = 256;
+        tiling.SetSingleCoreInfo(coreParams, l0Params);
+        EXPECT_EQ(coreParams.singleCoreDin, 1U);
+        EXPECT_EQ(coreParams.singleCoreM, 80U);
     });
 }
 
