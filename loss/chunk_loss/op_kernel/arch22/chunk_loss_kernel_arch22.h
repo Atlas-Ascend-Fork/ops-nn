@@ -71,10 +71,9 @@ public:
 
 template <class Element, uint32_t TileM = kTileMDefault, bool kPreloadZ = true, bool kFullLoadH = true,
           bool kCallbackZ = false, bool kBatchZ = false, bool kWsNz = kWsNzDefault>
-CHUNK_LOSS_GLOBAL void Launch(uint64_t hardwareSyncAddr, Params params)
+CHUNK_LOSS_GLOBAL void Launch(Params params)
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
-    AscendC::SetSyncBaseAddr(hardwareSyncAddr);
     KernelChunkLoss<Element, TileM, kPreloadZ, kFullLoadH, kCallbackZ, kBatchZ, kWsNz> op;
     op(params);
 }

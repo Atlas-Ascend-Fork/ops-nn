@@ -20,7 +20,6 @@
 #include <cstdint>
 #include <string>
 
-#include "acl/acl_rt.h"
 #include "log/log.h"
 #include "register/op_impl_registry.h"
 #include "tiling/platform/platform_ascendc.h"
@@ -454,14 +453,6 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     data.set_tileM(tileM);
     data.set_alpha(alpha);
     data.set_ignoreIndex(*ignore);
-    {
-        void* syncAddr = nullptr;
-        if (aclrtGetHardwareSyncAddr(&syncAddr) == ACL_SUCCESS && syncAddr != nullptr) {
-            data.set_syncBaseAddr(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(syncAddr)));
-        } else {
-            data.set_syncBaseAddr(0ull);
-        }
-    }
     auto* raw = context->GetRawTilingData();
     if (raw == nullptr) {
         OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "raw tiling data is nullptr at Tiling");
@@ -470,7 +461,8 @@ static ge::graphStatus TilingChunkLoss(gert::TilingContext* context)
     data.SaveToBuffer(raw->GetData(), raw->GetCapacity());
     raw->SetDataSize(data.GetDataSize());
     context->SetBlockDim(aic);
-    // Kernel uses SyncAll; multi-stream requires BATCH_MODE_SCHEDULE.
+    // SyncAll needs BATCH_MODE_SCHEDULE. FFTS base is written by runtime at launch,
+    // same as other mix operators; do not query it or call SetSyncBaseAddr.
     context->SetScheduleMode(kBatchModeSchedule);
     // Per-dtype .o (fp16/bf16) each only registers tilingKey 0; dtype is selected by binary.
     context->SetTilingKey(0);

@@ -31,7 +31,6 @@ struct ChunkLossTilingData {
     uint32_t tileM;
     float alpha;
     int64_t ignoreIndex;
-    uint64_t syncBaseAddr;
 };
 
 #endif

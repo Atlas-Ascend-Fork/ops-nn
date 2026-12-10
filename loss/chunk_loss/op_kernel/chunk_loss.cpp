@@ -19,10 +19,7 @@ extern "C" __global__ __aicore__ void chunk_loss(GM_ADDR hidden, GM_ADDR weight,
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
     REGISTER_TILING_DEFAULT(ChunkLossTilingData);
     GET_TILING_DATA_WITH_STRUCT(ChunkLossTilingData, tilingData, tiling);
-    // Soft FFTS base (aclrtGetHardwareSyncAddr via tiling; legacy SoftSync fallback).
-    constexpr uint64_t kDefaultSyncBaseAddr = 0xfee00000000ull;
-    uint64_t syncAddr = tilingData.syncBaseAddr ? tilingData.syncBaseAddr : kDefaultSyncBaseAddr;
-    AscendC::SetSyncBaseAddr(syncAddr);
+    // Cross-core SyncAll / CrossCoreSetFlag use the FFTS base written by runtime.
     NsChunkLoss::Params params;
     params.hidden = hidden;
     params.weight = weight;
