@@ -3,6 +3,7 @@
     "op_list": [
       {
         "bin_filename": "LpNormV2_bfloat16_e06f906456e836a696cdad8c8ffd9dcf",
+        "enable_level_auto_fill": false,
         "inputs": [
           {
             "name": "x",
@@ -54,6 +55,7 @@
       },
       {
         "bin_filename": "LpNormV2_float16_cf35f027b7d13c44dbb24d10f993d3bd",
+        "enable_level_auto_fill": false,
         "inputs": [
           {
             "name": "x",
@@ -105,6 +107,7 @@
       },
       {
         "bin_filename": "LpNormV2_float32_c2256dac216c7845b8f3a710a99850d5",
+        "enable_level_auto_fill": false,
         "inputs": [
           {
             "name": "x",
@@ -156,6 +159,7 @@
       },
       {
         "bin_filename": "LpNormV2_bfloat16_2_32_c2256dac216c7845b8f3a710a99850d5",
+        "enable_level_auto_fill": false,
         "inputs": [
           {
             "name": "x",
@@ -207,6 +211,7 @@
       },
       {
         "bin_filename": "LpNormV2_float16_2_32_c2256dac216c7845b8f3a710a99850d5",
+        "enable_level_auto_fill": false,
         "inputs": [
           {
             "name": "x",
