@@ -54,6 +54,11 @@ const int INPUT_0 = 0;
 const int INPUT_1 = 1;
 const int OUTPUT_0 = 0;
 const int DATA_ALIGN = 32;
+
+// axis/combine 缺省兜底值，与 linear_index_def.cpp 中 Attr("axis").Int(-1)/Attr("combine").Bool(false)
+// 声明的默认值保持一致；调整 def 默认值时需同步此处
+const int64_t DEFAULT_AXIS = -1;
+const bool DEFAULT_COMBINE = false;
 } // namespace
 
 namespace optiling {
@@ -124,12 +129,18 @@ ge::graphStatus LinearIndexTiling::Init()
 
     auto indicesShape = tilingContext->GetInputShape(INPUT_0)->GetStorageShape();
     auto varShapeTensor = tilingContext->GetInputTensor(INPUT_1);
+    OP_CHECK_IF(varShapeTensor == nullptr, ReportMissingTilingObject(__func__, "shape tensor"),
+                return ge::GRAPH_FAILED);
     auto varShapeSize = varShapeTensor->GetShapeSize();
 
     // 输入是二维时，indices会被slice成一维
     // 输入是三维时，indices会被slice成二维
-    int64_t dim = *(attrs->GetAttrPointer<int64_t>(0));
-    bool combine = *(attrs->GetAttrPointer<bool>(1));
+    // axis/combine 均为 OPTIONAL 属性（def 默认 -1/false），GE 图模式下可能未下发，
+    // 缺省时按 def 默认值兜底，不能对 GetAttrPointer 返回的空指针直接解引用
+    const int64_t* axisAttr = attrs->GetAttrPointer<int64_t>(0);
+    int64_t dim = axisAttr != nullptr ? *axisAttr : DEFAULT_AXIS;
+    const bool* combineAttr = attrs->GetAttrPointer<bool>(1);
+    bool combine = combineAttr != nullptr ? *combineAttr : DEFAULT_COMBINE;
     if (dim < 0) {
         dim += varShapeSize;
     }
