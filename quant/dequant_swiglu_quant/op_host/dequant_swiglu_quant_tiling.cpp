@@ -103,9 +103,13 @@ ge::graphStatus DequantSwigluQuantDskTiling::GetPlatformInfo()
         auto compileInfoPtr = context_->GetCompileInfo<DequantSwigluQuantCompileInfo>();
         if (compileInfoPtr == nullptr) {
             const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
-            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "compile info is null");
-            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                      (std::vector<const char*>{msgOpName.c_str(), "compile info is null"}));
+            OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
+                                   "platformInfo is unavailable and the compileInfo fallback is null");
+            REPORT_PREDEFINED_ERR_MSG(
+                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                (std::vector<const char*>{msgOpName.c_str(),
+                                          "Tiling failed because the platform information this operator needs is "
+                                          "not available in the current context."}));
             return ge::GRAPH_FAILED;
         };
         coreNum_ = compileInfoPtr->coreNum;
@@ -962,8 +966,9 @@ ge::graphStatus TilingPrepareForDequantSwigluQuant(gert::TilingParseContext* con
                                "and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object compileInfo is unavailable; check "
-                                                         "the operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(),
+                                      "Tiling preparation failed because the compilation information of this "
+                                      "operator is not available in the current context."}));
         return ge::GRAPH_FAILED;
     };
     auto platformInfo = context->GetPlatformInfo();
@@ -976,8 +981,9 @@ ge::graphStatus TilingPrepareForDequantSwigluQuant(gert::TilingParseContext* con
                                "and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "Tiling framework object platformInfo is unavailable; check "
-                                                         "the operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(),
+                                      "Tiling preparation failed because the platform information of the current "
+                                      "device is not available in the current context."}));
         return ge::GRAPH_FAILED;
     };
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
@@ -1002,7 +1008,7 @@ ge::graphStatus TilingPrepareForDequantSwigluQuant(gert::TilingParseContext* con
                                            "dequant_swiglu_quant" :
                                            context->GetNodeName());
         const std::string msgReason = std::string(
-            ("Get ub size failed, ub size: " + std::to_string(static_cast<uint32_t>(compileInfo->ubSize))));
+            ("Get ub size failed, ub size: " + std::to_string(static_cast<uint32_t>(compileInfo->ubSize)) + " bytes"));
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
         REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
                                   (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));

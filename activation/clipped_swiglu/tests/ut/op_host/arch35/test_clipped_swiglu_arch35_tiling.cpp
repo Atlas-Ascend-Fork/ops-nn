@@ -482,3 +482,79 @@ TEST_F(ClippedSwigluArch35TilingTest, arch35_ub_size_zero_failed)
     EXPECT_EQ(errors[0].error_id, "EZ1008");
     EXPECT_EQ(errors[0].args_map.at("reason"), "UB size is 0 bytes, expected a positive size");
 }
+
+// ========== 诊断文案回归：x元素个数与TilingParse平台信息 ==========
+
+TEST_F(ClippedSwigluArch35TilingTest, arch35_zero_element_x_reports_element_count)
+{
+    // x={0,32}使xSize=0但dim与维数均合法，只触发元素个数校验。
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    RunArch35TilingCase({0, 32}, nullptr, {0, 16}, ge::DT_FLOAT16, ge::DT_INT64, 1, 1.702f, 7.0f, 1.0f, false,
+                        ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ0016");
+    EXPECT_EQ(errors[0].args_map.at("param_names"), "x");
+    EXPECT_EQ(errors[0].args_map.at("incorrect_sizes"), "0");
+    EXPECT_EQ(errors[0].args_map.at("reason"), "The number of elements in x must be greater than 0");
+}
+
+// TilingPrepareForClippedSwiglu在950上同样执行，这里单独构造parse上下文，
+// 因为RunArch35TilingCase断言parse必须成功。
+static void RunTilingParseCase(const std::string& platformJson, ge::graphStatus expected, std::string* reasonOut)
+{
+    map<string, string> socVersion = {{"NpuArch", "3510"}, {"Short_SoC_version", "ASCEND950"}};
+    map<string, string> soc_infos;
+    map<string, string> aicore_spec;
+    map<string, string> intrinsics;
+    GetPlatFormInfos(platformJson.c_str(), soc_infos, aicore_spec, intrinsics, socVersion);
+
+    fe::PlatFormInfos platform_info;
+    platform_info.Init();
+    optiling::ClippedSwigluCompileInfo compile_info;
+    ASSERT_NE(gert::OpImplRegistry::GetInstance().GetOpImpl("ClippedSwiglu"), nullptr);
+    auto tiling_parse_func = gert::OpImplRegistry::GetInstance().GetOpImpl("ClippedSwiglu")->tiling_parse;
+    ASSERT_NE(tiling_parse_func, nullptr);
+
+    auto kernel_holder = gert::KernelRunContextFaker()
+                             .KernelIONum(2, 1)
+                             .Inputs({const_cast<char*>(platformJson.c_str()), reinterpret_cast<void*>(&platform_info)})
+                             .Outputs({&compile_info})
+                             .Build();
+    auto* parseContext = kernel_holder.GetContext<gert::TilingParseContext>();
+    ASSERT_NE(parseContext, nullptr);
+    ASSERT_TRUE(parseContext->GetPlatformInfo()->Init());
+    parseContext->GetPlatformInfo()->SetPlatformRes("version", socVersion);
+    parseContext->GetPlatformInfo()->SetPlatformRes("SoCInfo", soc_infos);
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreSpec", aicore_spec);
+    parseContext->GetPlatformInfo()->SetCoreNumByCoreType("AICore");
+    parseContext->GetPlatformInfo()->SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    EXPECT_EQ(tiling_parse_func(kernel_holder.GetContext<gert::KernelContext>()), expected);
+    const auto errors = manager.GetRawErrorMessages();
+    if (expected == ge::GRAPH_SUCCESS) {
+        EXPECT_TRUE(errors.empty());
+        return;
+    }
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1008");
+    // TilingParse阶段上报的opName取自节点名，KernelRunContextFaker构造的节点名为fakeOp。
+    EXPECT_EQ(errors[0].args_map.count("opName"), 1U);
+    *reasonOut = errors[0].args_map.at("reason");
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_legal_platform_info)
+{
+    std::string reason;
+    RunTilingParseCase(kArch35CompileInfoStr, ge::GRAPH_SUCCESS, &reason);
+}
+
+TEST_F(ClippedSwigluArch35TilingTest, tiling_parse_zero_ub_size_reports_unit)
+{
+    std::string reason;
+    RunTilingParseCase(Arch35PlatformInfoWith("\"UB_SIZE\": 245760", "\"UB_SIZE\": 0"), ge::GRAPH_FAILED, &reason);
+    EXPECT_EQ(reason, "Get ub size failed, ub size: 0 bytes");
+}

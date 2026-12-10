@@ -194,10 +194,13 @@ ge::graphStatus DequantSwigluQuantTiling::GetPlatformInfo()
     auto platformInfo = context_->GetPlatformInfo();
     if (platformInfo == nullptr) {
         const std::string msgOpName = std::string(Ops::Base::GetOpInfo(context_));
-        const std::string msgReason = (std::string(__func__) + ": " + "fail to get platform info");
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgReason.c_str());
-        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
+        const std::string msgInternal = std::string(__func__) + ": fail to get platform info";
+        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", msgInternal.c_str());
+        REPORT_PREDEFINED_ERR_MSG(
+            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
+            (std::vector<const char*>{msgOpName.c_str(), "Tiling failed because the platform information of the "
+                                                         "current device is not available in the current "
+                                                         "context."}));
         return ge::GRAPH_FAILED;
     };
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);

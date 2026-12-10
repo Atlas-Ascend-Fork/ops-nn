@@ -384,7 +384,7 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::CheckInputWeightScale()
                             OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(
                                 context_->GetNodeName(), "weight_scale", Ops::Base::ToString(wScaleShape).c_str(),
                                 ("When the dimension of weight_scale is " + std::to_string(wScaleDimNum) +
-                                 " and group_index not exists, weight_scale shape must be in {[1, " +
+                                 " and group_index does not exist, weight_scale shape must be in {[1, " +
                                  std::to_string(xShape_.GetDim(xDimNum_ - 1)) + "], [" +
                                  std::to_string(xShape_.GetDim(xDimNum_ - 1)) + ", 1]}")
                                     .c_str()),
@@ -830,7 +830,8 @@ ge::graphStatus DequantSwigluQuantV35DskTiling::GetAttr()
         OP_CHECK_IF(
             roundMode_ != 1,
             OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context_->GetNodeName(), "round_mode", roundMode.c_str(),
-                                                  "round_mode only support [round] when the type of y in [hifloat8]"),
+                                                  "Only round is supported for round_mode when the output y has "
+                                                  "dtype hifloat8"),
             return ge::GRAPH_FAILED);
     }
     auto* attrSwigluMode = attrs->GetAttrPointer<int>(ATTR_SWIGLU_MODE_INDEX);
@@ -919,7 +920,10 @@ bool DequantSwigluQuantV35DskTiling::IsCapable()
         return false;
     }
     if (static_cast<size_t>(activateDim_) != xDimNum_ - static_cast<size_t>(1)) {
-        OP_LOGI(context_->GetNodeName(), "transform tiling template 2!");
+        OP_LOGI(context_->GetNodeName(),
+                "DequantSwigluQuantV35DskTiling is not selected because activate_dim is %ld and the last axis of x "
+                "is %zu; continue with the next tiling template.",
+                activateDim_, xDimNum_ - static_cast<size_t>(1));
         return false;
     }
     return true;

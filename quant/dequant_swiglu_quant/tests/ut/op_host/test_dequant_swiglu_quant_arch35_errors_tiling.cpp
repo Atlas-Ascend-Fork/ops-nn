@@ -20,6 +20,28 @@ namespace {
 using LastAxis = optiling::DequantSwigluQuantV35DskTiling;
 using NonLastAxis = optiling::DequantSwigluQuantV35NlastTiling;
 
+struct BuildOptions {
+    ge::DataType yDtype = ge::DT_INT8;
+    std::string roundMode = "rint";
+    std::vector<int64_t> weightScaleDims{};
+    // 仅对last=true生效：非末轴场景本身不声明group_index。
+    bool withGroupIndex = true;
+};
+
+template <typename Run>
+void ExpectReportedFailure(Run run, const std::string& code, const std::string& reason)
+{
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    ASSERT_EQ(run(), ge::GRAPH_FAILED);
+    const auto errors = manager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, code);
+    ASSERT_EQ(errors[0].args_map.count("reason"), 1U);
+    const auto& actual = errors[0].args_map.at("reason");
+    EXPECT_NE(actual.find(reason), std::string::npos) << actual;
+}
+
 template <typename Run>
 void ExpectTilingFailure(Run run, const std::string& reason)
 {
@@ -58,23 +80,36 @@ protected:
         SetUbSize(245760);
     }
 
-    gert::KernelRunContextHolder Build(bool last, bool declareScale = true)
+    gert::KernelRunContextHolder Build(bool last, bool declareScale = true, const BuildOptions& opt = BuildOptions())
     {
         gert::StorageShape x({4, 718}, {4, 718}), weight({1, 718}, {1, 718}), act({4}, {4}), group({1}, {1});
+        gert::StorageShape wScale = weight;
+        if (!opt.weightScaleDims.empty()) {
+            wScale = gert::StorageShape();
+            for (const int64_t dim : opt.weightScaleDims) {
+                wScale.MutableStorageShape().AppendDim(dim);
+                wScale.MutableOriginShape().AppendDim(dim);
+            }
+        }
         const int64_t width = last ? 359 : 718;
         const int64_t rows = last ? 4 : 2;
+        const bool withGroup = last && opt.withGroupIndex;
         gert::StorageShape quant({1, width}, {1, width}), y({rows, width}, {rows, width}), scale({rows}, {rows});
         // Static last-axis uses all seven inputs; dynamic non-last-axis omits offset and group.
         gert::TilingContextFaker faker;
         faker.SetOpType("DequantSwigluQuant")
-            .NodeIoNum(last ? 7 : 5, declareScale ? 2 : 1)
-            .IrInstanceNum({1, 1, 1, 1, 1, last ? 1U : 0U, last ? 1U : 0U});
+            .NodeIoNum(last ? (withGroup ? 7 : 6) : 5, declareScale ? 2 : 1)
+            .IrInstanceNum({1, 1, 1, 1, 1, last ? 1U : 0U, withGroup ? 1U : 0U});
         if (last) {
-            faker.InputShapes({&x, &weight, &act, &weight, &quant, &quant, &group})
-                .NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-                .NodeInputTd(6, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND);
+            if (withGroup) {
+                faker.InputShapes({&x, &wScale, &act, &weight, &quant, &quant, &group})
+                    .NodeInputTd(6, ge::DT_INT64, ge::FORMAT_ND, ge::FORMAT_ND);
+            } else {
+                faker.InputShapes({&x, &wScale, &act, &weight, &quant, &quant});
+            }
+            faker.NodeInputTd(5, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
         } else {
-            faker.InputShapes({&x, &weight, &act, &weight, &quant});
+            faker.InputShapes({&x, &wScale, &act, &weight, &quant});
         }
         if (declareScale) {
             faker.OutputShapes({&y, &scale}).NodeOutputTd(1, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND);
@@ -86,11 +121,11 @@ protected:
             .NodeInputTd(2, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
             .NodeInputTd(3, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
             .NodeInputTd(4, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
-            .NodeOutputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+            .NodeOutputTd(0, opt.yDtype, ge::FORMAT_ND, ge::FORMAT_ND)
             .NodeAttrs({{"activate_left", Ops::NN::AnyValue::CreateFrom<bool>(true)},
                         {"quant_mode", Ops::NN::AnyValue::CreateFrom<std::string>(last ? "static" : "dynamic")},
-                        {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(2)},
-                        {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>("rint")},
+                        {"dst_type", Ops::NN::AnyValue::CreateFrom<int64_t>(static_cast<int64_t>(opt.yDtype))},
+                        {"round_mode", Ops::NN::AnyValue::CreateFrom<std::string>(opt.roundMode)},
                         {"activate_dim", Ops::NN::AnyValue::CreateFrom<int64_t>(last ? -1 : 0)}})
             .CompileInfo(&compileInfo)
             .PlatformInfo(reinterpret_cast<char*>(&platform))
@@ -178,5 +213,43 @@ TEST_F(DequantArch35Errors, ValidShapeDoesNotFitInUb)
         ExpectTilingFailure(run, last ? "Cannot tile a full row of x: lastDim=718" :
                                         "Cannot tile a non-last-axis row of x: lastDim=718");
     }
+}
+
+TEST_F(DequantArch35Errors, Hifloat8OutputRejectsNonRoundRoundMode)
+{
+    BuildOptions opt;
+    opt.yDtype = ge::DT_HIFLOAT8;
+    opt.roundMode = "rint";
+    auto holder = Build(true, true, opt);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    ExpectReportedFailure([&] { return LastAxis(ctx).DoTiling(); }, "EZ0026",
+                          "Only round is supported for round_mode when the output y has dtype hifloat8");
+}
+
+TEST_F(DequantArch35Errors, Hifloat8OutputAcceptsRoundRoundMode)
+{
+    BuildOptions opt;
+    opt.yDtype = ge::DT_HIFLOAT8;
+    opt.roundMode = "round";
+    auto holder = Build(true, true, opt);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    auto& manager = ErrorManager::GetInstance();
+    manager.GetRawErrorMessages();
+    EXPECT_EQ(LastAxis(ctx).DoTiling(), ge::GRAPH_SUCCESS);
+    EXPECT_TRUE(manager.GetRawErrorMessages().empty());
+}
+
+TEST_F(DequantArch35Errors, WeightScaleShapeWithoutGroupIndex)
+{
+    BuildOptions opt;
+    opt.withGroupIndex = false;
+    opt.weightScaleDims = {2, 718};
+    auto holder = Build(true, true, opt);
+    auto ctx = holder.GetContext<gert::TilingContext>();
+    ASSERT_NE(ctx, nullptr);
+    ExpectReportedFailure([&] { return LastAxis(ctx).DoTiling(); }, "EZ0009",
+                          "group_index does not exist, weight_scale shape must be in {[1, 718], [718, 1]}");
 }
 } // namespace

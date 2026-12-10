@@ -54,8 +54,8 @@ graphStatus InferShape4DequantSwigluQuant(gert::InferShapeContext* context)
                                "context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object yShape is unavailable; check the "
-                                                         "operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(), "Shape inference failed because the shape of output [y] is "
+                                                         "not available in the current graph context."}));
         return ge::GRAPH_FAILED;
     };
     gert::Shape* scaleShape = context->GetOutputShape(OUTPUT_IDX_SCALE);
@@ -68,14 +68,15 @@ graphStatus InferShape4DequantSwigluQuant(gert::InferShapeContext* context)
                                "and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object scaleShape is unavailable; check "
-                                                         "the operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(), "Shape inference failed because the shape of output [scale] "
+                                                         "is not available in the current graph context."}));
         return ge::GRAPH_FAILED;
     };
 
     *yShape = *xShape;
     OP_CHECK_IF(Ops::Base::IsUnknownRank(*xShape),
-                OP_LOGD(context, "End to do InferShape4DequantSwigluQuant, inputx is [-2]."), return GRAPH_SUCCESS);
+                OP_LOGD(context, "End to do InferShape4DequantSwigluQuant, input x has unknown rank ([-2])."),
+                return GRAPH_SUCCESS);
 
     auto attrsPtr = context->GetAttrs();
     if (attrsPtr == nullptr) {
@@ -87,8 +88,8 @@ graphStatus InferShape4DequantSwigluQuant(gert::InferShapeContext* context)
                                "and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrsPtr is unavailable; check "
-                                                         "the operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(), "Shape inference failed because the operator attributes are "
+                                                         "not available in the current graph context."}));
         return ge::GRAPH_FAILED;
     };
     const int64_t* activateDim = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_ACTIVATE_DIM);
@@ -129,12 +130,13 @@ graphStatus InferDtype4DequantSwigluQuant(gert::InferDataTypeContext* context)
                                                        "dequant_swiglu_quant" :
                                                        (context)->GetNodeName()));
         OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s",
-                               "InferShape framework object attrsPtr is unavailable; check the operator registration "
-                               "and context construction.");
+                               "InferDataType framework object attrsPtr is unavailable; check the operator "
+                               "registration and context construction.");
         REPORT_PREDEFINED_ERR_MSG(
             "EZ1014", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "InferShape framework object attrsPtr is unavailable; check "
-                                                         "the operator registration and context construction."}));
+            (std::vector<const char*>{msgOpName.c_str(),
+                                      "Failed to infer the data types of outputs [y] and [scale] because the "
+                                      "operator attributes are not available in the current graph context."}));
         return ge::GRAPH_FAILED;
     };
     const int64_t* dstDtype = attrsPtr->GetAttrPointer<int64_t>(INDEX_ATTR_DST_TYPE);

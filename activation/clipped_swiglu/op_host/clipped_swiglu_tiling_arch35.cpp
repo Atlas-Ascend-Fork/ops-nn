@@ -183,7 +183,7 @@ ge::graphStatus ClippedSwigluArch35Tiling::CheckInputX(const gert::Shape& inputS
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(xSize <= 0,
                 OP_LOGE_FOR_INVALID_SHAPESIZES_WITH_REASON(context_->GetNodeName(), "x", std::to_string(xSize),
-                                                           "x shape size must > 0"),
+                                                           "The number of elements in x must be greater than 0"),
                 return ge::GRAPH_FAILED);
     xCutDimNum_ = inputShapeX.GetDim(cutDim_);
     dimBatchSize_ = 1;
@@ -393,7 +393,8 @@ ge::graphStatus ClippedSwigluArch35Tiling::CountUbFactor()
     int64_t groupUb = groupNumAlign * CONST_8;
     OP_CHECK_IF((groupUb > (ubFactor * CONST_2) || ubFactor <= 0),
                 ReportTilingExecutionFailure(context_->GetNodeName(),
-                                             "ubFactor must > 0 and groupUb <= (ubFactor*CONST_2), but ubFactor is " +
+                                             "ubFactor must be greater than 0 and groupUb must be less than or "
+                                             "equal to (ubFactor * 2), but ubFactor is " +
                                                  std::to_string(ubFactor) + ", groupUb is " + std::to_string(groupUb)),
                 return ge::GRAPH_FAILED);
     if ((dimH_ < hUbFactor_) && (isInterleaved_ == 0)) {
