@@ -24,6 +24,7 @@
 #include "platform/platform_info.h"
 #include "register/op_impl_registry.h"
 #include "util/math_util.h"
+#include <cmath>
 
 using namespace Ops::Base;
 
@@ -332,7 +333,9 @@ void AscendQuantRegbase::CalcTiling()
 void AscendQuantRegbase::CalcTilingKey()
 {
     uint32_t roundModeKey = static_cast<uint32_t>(roundMode_) + 1;
-    uint32_t offsetZeroKey = IsFloatEqual(offset_, ZERO) ? TPL_OFFSET_ZERO : TPL_OFFSET_NON_ZERO;
+    // Only a finite exact zero may prune the Adds. IsFloatEqual() treats +inf as equal to +0.0
+    // (it compares sign bits for inf), which would silently drop a +inf offset.
+    uint32_t offsetZeroKey = (std::isfinite(offset_) && offset_ == ZERO) ? TPL_OFFSET_ZERO : TPL_OFFSET_NON_ZERO;
     tilingKey_ = GET_TPL_TILING_KEY(roundModeKey, TPL_EXTRA_BIT_ONE, offsetZeroKey);
 }
 
