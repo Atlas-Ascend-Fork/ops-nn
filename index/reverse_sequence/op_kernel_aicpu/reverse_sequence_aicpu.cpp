@@ -38,7 +38,8 @@ static KernelStatus CalcSeqParam(int64_t& seqStep, int64_t& batchSize, int64_t& 
 
     for (int64_t d = 0; d < static_cast<int64_t>(seqLengthsShape[0]); d++) {
         if (seq[d] < 0) {
-            KERNEL_LOG_ERROR("Invalid seq_lengths value[%ld]: [%ld]", d, static_cast<int64_t>(seq[d]));
+            KERNEL_LOG_ERROR("Invalid seq_lengths value[%ld]: [%ld], expected range [0, %ld].", d,
+                             static_cast<int64_t>(seq[d]), shape[seqDim]);
             return KERNEL_STATUS_PARAM_INVALID;
         }
         if (seq[d] > shape[seqDim]) {
@@ -145,11 +146,12 @@ KernelStatus ReverseSequenceMsCpuKernel::GetInputAndCheck(CpuKernelContext& ctx)
     seqLengthsDtype_ = static_cast<DataType>(seqLengthsTensor->GetDataType());
     std::vector<int64_t> seqLengthsShape = ctx.Input(1)->GetTensorShape()->GetDimSizes();
     if (seqLengthsDtype_ != DT_INT32 && seqLengthsDtype_ != DT_INT64) {
-        KERNEL_LOG_ERROR("Invalid type of seq_lengths: [%s]", DTypeStr(seqLengthsDtype_).c_str());
+        KERNEL_LOG_ERROR("Invalid type of seq_lengths: [%s], expected DT_INT32 or DT_INT64.",
+                         DTypeStr(seqLengthsDtype_).c_str());
         return KERNEL_STATUS_PARAM_INVALID;
     }
     if (seqLengthsShape.size() != 1) {
-        KERNEL_LOG_ERROR("Invalid seq_lengths shape size: [%ld]", seqLengthsShape.size());
+        KERNEL_LOG_ERROR("Invalid seq_lengths shape size: [%zu], expected 1.", seqLengthsShape.size());
         return KERNEL_STATUS_PARAM_INVALID;
     }
 

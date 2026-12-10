@@ -71,9 +71,10 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::Init()
                 return ge::GRAPH_FAILED);
     uint64_t ubSize = 0;
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, ubSize);
-    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize must be greater than zero"), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(ubSize <= 0UL, OP_LOGE(context_, "ubSize is %lu bytes, expected greater than zero", ubSize),
+                return ge::GRAPH_FAILED);
     ubSize_ = static_cast<int64_t>(ubSize);
-    OP_LOGI(context_, "FusedCrossEntropyLossWithMaxSum regbase tiling, coreNum is %ld, ubSize is %ld", coreNum_,
+    OP_LOGI(context_, "FusedCrossEntropyLossWithMaxSum regbase tiling, coreNum is %ld, ubSize is %ld bytes", coreNum_,
             ubSize_);
     tilingData_ = context_->GetTilingData<FusedCrossEntropyLossWithMaxSumRegBaseTilingData>();
     OP_CHECK_IF(tilingData_ == nullptr, OP_LOGE(context_, "get tilingdata ptr failed"), return ge::GRAPH_FAILED);
@@ -140,7 +141,8 @@ ge::graphStatus FusedCrossEntropyLossWithMaxSumRegbaseTiling::CheckRequiredInput
     OP_CHECK_IF(predictedTensor->GetStorageShape().GetDim(DIM_INDEX0) != logitsMaxShape.GetDim(DIM_INDEX0),
                 OP_LOGE_FOR_INVALID_SHAPE_WITH_REASON(context_->GetNodeName(), "predicted_logits",
                                                       Ops::Base::ToString(predictedTensor->GetStorageShape()).c_str(),
-                                                      "predicted_logits dim 0 must be equal to logits_max dim 0"),
+                                                      "predicted_logits dim 0 must be equal to logits_max dim 0 (" +
+                                                          std::to_string(logitsMaxShape.GetDim(DIM_INDEX0)) + ")"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }

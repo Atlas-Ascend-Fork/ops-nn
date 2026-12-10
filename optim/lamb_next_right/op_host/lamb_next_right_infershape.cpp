@@ -67,6 +67,7 @@ static ge::graphStatus InferShape4LambNextRight(gert::InferShapeContext* context
 static ge::graphStatus InferDataType4LambNextRight(gert::InferDataTypeContext* context)
 {
     if (context == nullptr) {
+        OP_LOGE_WITHOUT_REPORT("LambNextRight", "InferDataType4LambNextRight context is null.");
         return ge::GRAPH_FAILED;
     }
     OP_LOGD(context->GetNodeName(), "InferDataType4LambNextRight enter");

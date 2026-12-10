@@ -251,7 +251,8 @@ ge::graphStatus TilingFusedCrossEntropyLossWithMaxSum(gert::TilingContext* conte
     }
     FusedCrossEntropyLossWithMaxSumTiling tilingObject(context);
     if (tilingObject.Init() != ge::GRAPH_SUCCESS) {
-        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "tiling init fail");
+        OP_LOGE_WITHOUT_REPORT(context->GetNodeName(), "Failed to initialize tiling from compile info and input "
+                                                       "tensors. See the preceding diagnostic for the failing step.");
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
@@ -271,14 +272,15 @@ ge::graphStatus TilingPrepareForFusedCrossEntropyLossWithMaxSum(gert::TilingPars
     compileInfo->ubSizePlatForm = static_cast<int64_t>(ubSizePlatForm);
     OP_CHECK_IF((compileInfo->ubSizePlatForm <= 0), OP_LOGE(context->GetNodeName(), "Failed to get ub size"),
                 return ge::GRAPH_FAILED);
-    OP_LOGD(context->GetNodeName(), "ub_size_platform is %lu", compileInfo->ubSizePlatForm);
+    OP_LOGD(context->GetNodeName(), "ub_size_platform is %ld bytes", compileInfo->ubSizePlatForm);
     compileInfo->sysWorkspaceSize = ascendcPlatform.GetLibApiWorkSpaceSize();
     OP_CHECK_IF((compileInfo->sysWorkspaceSize < 0),
-                OP_LOGE(context->GetNodeName(), "sysWorkspaceSize should be greater than or equal to zero"),
+                OP_LOGE(context->GetNodeName(), "sysWorkspaceSize is %ld bytes, expected a non-negative size",
+                        compileInfo->sysWorkspaceSize),
                 return ge::GRAPH_FAILED);
     uint64_t totalUbSize = 0;
     platformInfo->GetLocalMemSize(fe::LocalMemType::UB, totalUbSize);
-    OP_LOGD(context->GetNodeName(), "total ub size is %lu", totalUbSize);
+    OP_LOGD(context->GetNodeName(), "total ub size is %lu bytes", totalUbSize);
     OP_LOGD(context->GetNodeName(), "Tiling prepare for FusedCrossEntropyLossWithMaxSum end");
     return ge::GRAPH_SUCCESS;
 }

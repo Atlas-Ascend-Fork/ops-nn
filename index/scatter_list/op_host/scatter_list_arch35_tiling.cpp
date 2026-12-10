@@ -191,8 +191,9 @@ static ge::graphStatus NormalizeAxis(gert::TilingContext* context, Arch35Context
     }
     ctx.normAxis = (*axisPtr < 0) ? (ctx.updatesDims + *axisPtr) : *axisPtr;
     OP_CHECK_IF(ctx.normAxis <= 0 || ctx.normAxis >= ctx.updatesDims,
-                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(context->GetNodeName(), "axis",
-                                                      std::to_string(ctx.normAxis).c_str(), "axis is invalid"),
+                OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(
+                    context->GetNodeName(), "axis", std::to_string(ctx.normAxis).c_str(),
+                    "normalized axis must be in the range [1, " + std::to_string(ctx.updatesDims - 1) + "]"),
                 return ge::GRAPH_FAILED);
     return ge::GRAPH_SUCCESS;
 }
@@ -301,7 +302,7 @@ ge::graphStatus ParseIndice(gert::TilingContext* context, Arch35Context& ctx)
     OP_CHECK_IF(ctx.indiceDims != 1 && ctx.indiceDims != ARCH35_INDICE_PAIR,
                 OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "indice",
                                                          std::to_string(ctx.indiceDims).c_str(),
-                                                         "The dimension of indice only support 1 or 2 now"),
+                                                         "The dimension of indice only supports 1 or 2 now"),
                 return ge::GRAPH_FAILED);
     OP_CHECK_IF(indiceShape.GetDim(0) != ctx.tensorNum,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
@@ -335,7 +336,7 @@ ge::graphStatus ParseMask(gert::TilingContext* context, Arch35Context& ctx)
     OP_CHECK_IF(
         maskDims != 1,
         OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(context->GetNodeName(), "mask", std::to_string(maskDims).c_str(),
-                                                 "The dimension of mask only support 1 now"),
+                                                 "The dimension of mask only supports 1 now"),
         return ge::GRAPH_FAILED);
     OP_CHECK_IF(maskShape.GetDim(0) != ctx.tensorNum,
                 OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
