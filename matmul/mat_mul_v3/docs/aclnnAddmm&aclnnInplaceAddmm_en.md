@@ -236,7 +236,7 @@ aclnnStatus aclnnInplaceAddmm(
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
-    - cubeMathType=4: when the input data type is FLOAT16/BFLOAT16, the addmm process uses higher-precision computation. In this case, broadcast between the input self and the matmul computation result matrix is currently Not Supported. When the input data type is FLOAT32 and any of the following conditions is met, the vector core is used for computation to improve the precision of the computation result (this method may degrade operator performance in some use cases). Condition 1: the m axis equals 1 or the n axis equals 1. Condition 2: alpha does not equal 1 or beta does not equal 1. Condition 3: the shape of self is \(m,n\).
+    - cubeMathType=4: when the input data type is FLOAT16/BFLOAT16, the addmm process uses higher-precision computation. When the input data type is FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
   <!-- end id9 -->
 
@@ -452,7 +452,7 @@ aclnnStatus aclnnInplaceAddmm(
     - cubeMathType=1: When the input data type is FLOAT32, it is converted to HFLOAT32 for computation. When the input is of other data types, no processing is performed.
     - cubeMathType=2: This option is not supported when the input data type is BFLOAT16.
     - cubeMathType=3: When the input data type is FLOAT32, it will be converted to HFLOAT32 for computation. This option is not supported when the input is of other data types.
-    - cubeMathType=4: When the input data type is FLOAT32, the k axis is greater than 512, and any of the following conditions is met, vector cores are used for computation to improve the result precision (this method may degrade operator performance in some use cases). Condition 1: the m axis equals 1 and the n axis equals 1; Condition 2: both the m axis and the n axis are not 1, mat1 is transposed, and mat2 is not transposed.
+    - cubeMathType=4: When the input data type is FLOAT32, vector cores are used for computation to improve the result precision (this may degrade operator performance in some use cases).
 
   <!-- end id12 -->
 
