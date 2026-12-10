@@ -44,6 +44,11 @@ struct ModulateGradTilingData {
     uint32_t has_shift;
 };
 
+constexpr uint32_t GRAD_OUTPUT_INDEX = 0;
+constexpr uint32_t INPUT_INDEX = 1;
+constexpr uint32_t SCALE_INDEX = 2;
+constexpr uint32_t SHIFT_INDEX = 3;
+
 constexpr uint32_t DATA_TYPE_SIZE[] = {2, 2, 4};
 constexpr uint32_t BLOCK_SIZE = 32;
 constexpr uint32_t BUFFER_NUM = 2;
@@ -125,18 +130,9 @@ void GenerateTilingData(ModulateGradTilingData* tiling, uint32_t numBlocks)
         tiling->tailLength = bPerCore;
     }
 }
-static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* context)
+static ge::graphStatus CheckRequiredInputShapes(gert::TilingContext* context, const gert::Shape& gradOutputStorage,
+                                                const gert::Shape& inputStorage)
 {
-    constexpr uint32_t GRAD_OUTPUT_INDEX = 0;
-    constexpr uint32_t INPUT_INDEX = 1;
-    constexpr uint32_t SCALE_INDEX = 2;
-    constexpr uint32_t SHIFT_INDEX = 3;
-    const gert::StorageShape* gradOutputShape = context->GetInputShape(GRAD_OUTPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, gradOutputShape);
-    const gert::StorageShape* inputShape = context->GetInputShape(INPUT_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
-    const gert::Shape gradOutputStorage = gradOutputShape->GetStorageShape();
-    const gert::Shape inputStorage = inputShape->GetStorageShape();
     if (gradOutputStorage.GetDimNum() != 3 || inputStorage.GetDimNum() != 3) {
         OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
             context->GetNodeName(), "grad_output and input",
@@ -147,8 +143,9 @@ static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* con
     for (size_t i = 0; i < 3; ++i) {
         // Tiling runs on concrete runtime shapes; negative dims are unresolved or invalid.
         if (gradOutputStorage.GetDim(i) < 0 || inputStorage.GetDim(i) < 0) {
-            const gert::Shape& badShape = gradOutputStorage.GetDim(i) < 0 ? gradOutputStorage : inputStorage;
-            const char* name = gradOutputStorage.GetDim(i) < 0 ? "grad_output" : "input";
+            const bool invalidGradOutput = gradOutputStorage.GetDim(i) < 0;
+            const gert::Shape& badShape = invalidGradOutput ? gradOutputStorage : inputStorage;
+            const char* name = invalidGradOutput ? "grad_output" : "input";
             OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
                 context->GetNodeName(), name, std::to_string(badShape.GetDim(i)).c_str(),
                 ("dimension " + std::to_string(i) + " must be non-negative at tiling").c_str());
@@ -162,54 +159,54 @@ static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* con
             return ge::GRAPH_FAILED;
         }
     }
-    const int64_t B = inputStorage.GetDim(0);
-    const int64_t D = inputStorage.GetDim(2);
-    const bool inputEmpty = (inputStorage.GetShapeSize() == 0);
-    auto checkOptional = [&](const gert::StorageShape* opt, const char* name) -> ge::graphStatus {
-        if (opt == nullptr) {
-            return ge::GRAPH_SUCCESS;
-        }
-        const gert::Shape s = opt->GetStorageShape();
-        // An absent optional input is kept as a rank-0 or zero-size empty placeholder;
-        // treat every zero-size optional as absent and skip further validation.
-        if (s.GetDimNum() == 0 || s.GetShapeSize() == 0) {
-            if (!inputEmpty) {
-                OP_LOGD(context, "modulate_grad %s is empty (treated as absent).", name);
-            }
-            return ge::GRAPH_SUCCESS;
-        }
-        if (inputEmpty) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), name, "non-empty",
-                                                   "optional input must be empty when input is empty");
-            return ge::GRAPH_FAILED;
-        }
-        if (s.GetDimNum() != 2) {
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                context->GetNodeName(), name, std::to_string(s.GetDimNum()).c_str(), "optional input rank must be 2");
-            return ge::GRAPH_FAILED;
-        }
-        if (s.GetDim(0) < 0 || s.GetDim(1) < 0) {
-            const size_t badDim = (s.GetDim(0) < 0) ? 0 : 1;
-            OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
-                context->GetNodeName(), name, std::to_string(s.GetDim(badDim)).c_str(),
-                ("dimension " + std::to_string(badDim) + " must be non-negative at tiling").c_str());
-            return ge::GRAPH_FAILED;
-        }
-        if (static_cast<int64_t>(s.GetDim(0)) != B || static_cast<int64_t>(s.GetDim(1)) != D) {
-            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                context->GetNodeName(), name, Ops::Base::ToString(s).c_str(),
-                ("shape must be [" + std::to_string(B) + ", " + std::to_string(D) + "]").c_str());
-            return ge::GRAPH_FAILED;
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckOptionalInputShape(gert::TilingContext* context, const gert::StorageShape* optional,
+                                               const gert::Shape& input, const char* name)
+{
+    if (optional == nullptr) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const gert::Shape shape = optional->GetStorageShape();
+    const bool inputEmpty = (input.GetShapeSize() == 0);
+    // Rank-0 and zero-size placeholders are treated as absent.
+    if (shape.GetDimNum() == 0 || shape.GetShapeSize() == 0) {
+        if (!inputEmpty) {
+            OP_LOGD(context, "modulate_grad %s is empty (treated as absent).", name);
         }
         return ge::GRAPH_SUCCESS;
-    };
-    const gert::StorageShape* scaleShape = context->GetOptionalInputShape(SCALE_INDEX);
-    const gert::StorageShape* shiftShape = context->GetOptionalInputShape(SHIFT_INDEX);
-    if (checkOptional(scaleShape, "scale") != ge::GRAPH_SUCCESS ||
-        checkOptional(shiftShape, "shift") != ge::GRAPH_SUCCESS) {
+    }
+    if (inputEmpty) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(context->GetNodeName(), name, "non-empty",
+                                               "optional input must be empty when input is empty");
         return ge::GRAPH_FAILED;
     }
-    const ge::DataType inputDtype = context->GetInputDesc(INPUT_INDEX)->GetDataType();
+    if (shape.GetDimNum() != 2) {
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), name, std::to_string(shape.GetDimNum()).c_str(), "optional input rank must be 2");
+        return ge::GRAPH_FAILED;
+    }
+    if (shape.GetDim(0) < 0 || shape.GetDim(1) < 0) {
+        const size_t badDim = (shape.GetDim(0) < 0) ? 0 : 1;
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            context->GetNodeName(), name, std::to_string(shape.GetDim(badDim)).c_str(),
+            ("dimension " + std::to_string(badDim) + " must be non-negative at tiling").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    const int64_t B = input.GetDim(0);
+    const int64_t D = input.GetDim(2);
+    if (shape.GetDim(0) != B || shape.GetDim(1) != D) {
+        OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+            context->GetNodeName(), name, Ops::Base::ToString(shape).c_str(),
+            ("shape must be [" + std::to_string(B) + ", " + std::to_string(D) + "]").c_str());
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckRequiredInputDescs(gert::TilingContext* context, ge::DataType inputDtype)
+{
     if (inputDtype != ge::DT_FLOAT16 && inputDtype != ge::DT_BF16 && inputDtype != ge::DT_FLOAT) {
         OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(context->GetNodeName(), "input", Ops::Base::ToString(inputDtype).c_str(),
                                               "only FLOAT16, BF16 and FLOAT are supported");
@@ -223,7 +220,6 @@ static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* con
             "both tensors must have the same dtype");
         return ge::GRAPH_FAILED;
     }
-    // 输入 format 校验（仅必选输入，其 IR 索引不受可选输入压缩影响）。
     const ge::Format gradOutputFormat = context->GetInputDesc(GRAD_OUTPUT_INDEX)->GetFormat().GetStorageFormat();
     const ge::Format inputFormat = context->GetInputDesc(INPUT_INDEX)->GetFormat().GetStorageFormat();
     if (gradOutputFormat != ge::FORMAT_ND || inputFormat != ge::FORMAT_ND) {
@@ -233,102 +229,129 @@ static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* con
             "both tensors must use ND format");
         return ge::GRAPH_FAILED;
     }
-    // 可选输入 dtype/format 校验：仅校验在场（非零尺寸）的 scale/shift，缺席或零尺寸占位
-    // 按“视为缺席”约定跳过；desc 经 IR 索引获取，规避 TTK 压缩列表的运行时索引漂移，
-    // 在场但 desc 未实例化时无校验依据，跳过。
-    auto checkOptionalDesc = [&](const gert::StorageShape* opt, uint32_t irIndex, const char* name) -> ge::graphStatus {
-        if (!IsOptionalInputPresent(opt)) {
-            return ge::GRAPH_SUCCESS;
-        }
-        const auto* desc = context->GetOptionalInputDesc(irIndex);
-        if (desc == nullptr) {
-            return ge::GRAPH_SUCCESS;
-        }
-        const ge::DataType dtype = desc->GetDataType();
-        if (dtype != inputDtype) {
-            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
-                context->GetNodeName(), (std::string(name) + " and input").c_str(),
-                Ops::Base::ToString(dtype) + " and " + Ops::Base::ToString(inputDtype),
-                "optional input dtype must match input dtype");
-            return ge::GRAPH_FAILED;
-        }
-        const ge::Format format = desc->GetFormat().GetStorageFormat();
-        if (format != ge::FORMAT_ND) {
-            OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), name, Ops::Base::ToString(format).c_str(),
-                                                   "optional input must use ND format");
-            return ge::GRAPH_FAILED;
-        }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckOptionalInputDesc(gert::TilingContext* context, const gert::StorageShape* optional,
+                                              uint32_t irIndex, const char* name, ge::DataType inputDtype)
+{
+    if (!IsOptionalInputPresent(optional)) {
         return ge::GRAPH_SUCCESS;
-    };
-    if (checkOptionalDesc(scaleShape, SCALE_INDEX, "scale") != ge::GRAPH_SUCCESS ||
-        checkOptionalDesc(shiftShape, SHIFT_INDEX, "shift") != ge::GRAPH_SUCCESS) {
+    }
+    // Use the IR index so the descriptor refers to the same input in compressed TTK lists.
+    const auto* desc = context->GetOptionalInputDesc(irIndex);
+    if (desc == nullptr) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const ge::DataType dtype = desc->GetDataType();
+    if (dtype != inputDtype) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), (std::string(name) + " and input").c_str(),
+                                               Ops::Base::ToString(dtype) + " and " + Ops::Base::ToString(inputDtype),
+                                               "optional input dtype must match input dtype");
         return ge::GRAPH_FAILED;
     }
-    // 输出 dtype/shape 校验（可选输出仅在对应可选输入在场时校验）。可选输出可能未被实例化：
-    // GE 图模式保留空占位（输出总数=3，IR 索引即运行时索引），TTK kernel 直连模式按在场压缩
-    // 运行时输出列表（输出总数=在场数，在场的可选输出依次排在 grad_input 之后）。
-    // tiling 运行时不提供输出实例信息（GetIrOutputInstanceInfo 为空），按输出总数推导运行时索引。
-    const bool scalePresent = IsOptionalInputPresent(scaleShape);
-    const bool shiftPresent = IsOptionalInputPresent(shiftShape);
-    const size_t outputNum = context->GetComputeNodeOutputNum();
-    const uint32_t gradScaleIdx = 1U;
-    const uint32_t gradShiftIdx = (outputNum < 3U) ? (1U + (scalePresent ? 1U : 0U)) : 2U;
-    auto checkOutput = [&](uint32_t index, const gert::StorageShape* expect, bool required,
-                           const char* name) -> ge::graphStatus {
-        const auto* desc = context->GetOutputDesc(index);
-        const gert::StorageShape* out = context->GetOutputShape(index);
-        if (desc == nullptr || out == nullptr) {
-            if (required) {
-                OP_LOGE(context, "modulate_grad missing required output %s desc/shape.", name);
-                return ge::GRAPH_FAILED;
-            }
-            return ge::GRAPH_SUCCESS;
-        }
-        const ge::DataType dtype = desc->GetDataType();
-        if (dtype != ge::DT_UNDEFINED && dtype != inputDtype) {
-            OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(
-                context->GetNodeName(), (std::string(name) + " and input").c_str(),
-                Ops::Base::ToString(dtype) + " and " + Ops::Base::ToString(inputDtype),
-                "output dtype must match input dtype");
+    const ge::Format format = desc->GetFormat().GetStorageFormat();
+    if (format != ge::FORMAT_ND) {
+        OP_LOGE_FOR_INVALID_FORMAT_WITH_REASON(context->GetNodeName(), name, Ops::Base::ToString(format).c_str(),
+                                               "optional input must use ND format");
+        return ge::GRAPH_FAILED;
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckOutput(gert::TilingContext* context, uint32_t index, const gert::StorageShape* expected,
+                                   const char* name, ge::DataType inputDtype)
+{
+    const auto* desc = context->GetOutputDesc(index);
+    const gert::StorageShape* output = context->GetOutputShape(index);
+    if (desc == nullptr || output == nullptr) {
+        if (expected != nullptr) {
+            OP_LOGE(context, "modulate_grad missing required output %s desc/shape.", name);
             return ge::GRAPH_FAILED;
         }
-        if (expect != nullptr) {
-            const gert::Shape outShape = out->GetStorageShape();
-            const gert::Shape expectShape = expect->GetStorageShape();
-            if (outShape.GetDimNum() != expectShape.GetDimNum()) {
-                OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
-                    context->GetNodeName(), (std::string(name) + " and input").c_str(),
-                    std::to_string(outShape.GetDimNum()) + " and " + std::to_string(expectShape.GetDimNum()),
-                    "output rank must match its corresponding input rank");
-                return ge::GRAPH_FAILED;
-            }
-            for (size_t i = 0; i < outShape.GetDimNum(); ++i) {
-                if (outShape.GetDim(i) != expectShape.GetDim(i)) {
-                    OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
-                        context->GetNodeName(), (std::string(name) + " and input").c_str(),
-                        Ops::Base::ToString(outShape) + " and " + Ops::Base::ToString(expectShape),
-                        ("output dimension " + std::to_string(i) + " must match its input").c_str());
-                    return ge::GRAPH_FAILED;
-                }
-            }
-        }
         return ge::GRAPH_SUCCESS;
-    };
-    if (checkOutput(0, inputShape, true, "grad_input") != ge::GRAPH_SUCCESS ||
-        checkOutput(gradScaleIdx, scalePresent ? scaleShape : nullptr, scalePresent, "grad_scale") !=
+    }
+    const ge::DataType dtype = desc->GetDataType();
+    if (dtype != ge::DT_UNDEFINED && dtype != inputDtype) {
+        OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context->GetNodeName(), (std::string(name) + " and input").c_str(),
+                                               Ops::Base::ToString(dtype) + " and " + Ops::Base::ToString(inputDtype),
+                                               "output dtype must match input dtype");
+        return ge::GRAPH_FAILED;
+    }
+    if (expected == nullptr) {
+        return ge::GRAPH_SUCCESS;
+    }
+    const gert::Shape outputShape = output->GetStorageShape();
+    const gert::Shape expectedShape = expected->GetStorageShape();
+    if (outputShape.GetDimNum() != expectedShape.GetDimNum()) {
+        OP_LOGE_FOR_INVALID_SHAPEDIMS_WITH_REASON(
+            context->GetNodeName(), (std::string(name) + " and input").c_str(),
+            std::to_string(outputShape.GetDimNum()) + " and " + std::to_string(expectedShape.GetDimNum()),
+            "output rank must match its corresponding input rank");
+        return ge::GRAPH_FAILED;
+    }
+    for (size_t i = 0; i < outputShape.GetDimNum(); ++i) {
+        if (outputShape.GetDim(i) != expectedShape.GetDim(i)) {
+            OP_LOGE_FOR_INVALID_SHAPES_WITH_REASON(
+                context->GetNodeName(), (std::string(name) + " and input").c_str(),
+                Ops::Base::ToString(outputShape) + " and " + Ops::Base::ToString(expectedShape),
+                ("output dimension " + std::to_string(i) + " must match its input").c_str());
+            return ge::GRAPH_FAILED;
+        }
+    }
+    return ge::GRAPH_SUCCESS;
+}
+
+static ge::graphStatus CheckOutputs(gert::TilingContext* context, const gert::StorageShape* input,
+                                    const gert::StorageShape* scale, const gert::StorageShape* shift,
+                                    ge::DataType inputDtype)
+{
+    const bool scalePresent = IsOptionalInputPresent(scale);
+    const bool shiftPresent = IsOptionalInputPresent(shift);
+    // GE keeps three output slots. TTK packs the present optional outputs after grad_input.
+    // Tiling has no IR output instance info, so use the output count to infer the runtime index.
+    const size_t outputNum = context->GetComputeNodeOutputNum();
+    const uint32_t gradScaleIdx = 1U;
+    const uint32_t gradShiftIdx = (outputNum < 3U && !scalePresent) ? 1U : 2U;
+    if (CheckOutput(context, 0, input, "grad_input", inputDtype) != ge::GRAPH_SUCCESS ||
+        CheckOutput(context, gradScaleIdx, scalePresent ? scale : nullptr, "grad_scale", inputDtype) !=
             ge::GRAPH_SUCCESS ||
-        checkOutput(gradShiftIdx, shiftPresent ? shiftShape : nullptr, shiftPresent, "grad_shift") !=
+        CheckOutput(context, gradShiftIdx, shiftPresent ? shift : nullptr, "grad_shift", inputDtype) !=
             ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
     return ge::GRAPH_SUCCESS;
 }
 
+static ge::graphStatus ValidateModulateGradTilingInputs(gert::TilingContext* context)
+{
+    const gert::StorageShape* gradOutputShape = context->GetInputShape(GRAD_OUTPUT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, gradOutputShape);
+    const gert::StorageShape* inputShape = context->GetInputShape(INPUT_INDEX);
+    OP_CHECK_NULL_WITH_CONTEXT(context, inputShape);
+    const gert::Shape inputStorage = inputShape->GetStorageShape();
+    if (CheckRequiredInputShapes(context, gradOutputShape->GetStorageShape(), inputStorage) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    const gert::StorageShape* scaleShape = context->GetOptionalInputShape(SCALE_INDEX);
+    const gert::StorageShape* shiftShape = context->GetOptionalInputShape(SHIFT_INDEX);
+    if (CheckOptionalInputShape(context, scaleShape, inputStorage, "scale") != ge::GRAPH_SUCCESS ||
+        CheckOptionalInputShape(context, shiftShape, inputStorage, "shift") != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+
+    const ge::DataType inputDtype = context->GetInputDesc(INPUT_INDEX)->GetDataType();
+    if (CheckRequiredInputDescs(context, inputDtype) != ge::GRAPH_SUCCESS ||
+        CheckOptionalInputDesc(context, scaleShape, SCALE_INDEX, "scale", inputDtype) != ge::GRAPH_SUCCESS ||
+        CheckOptionalInputDesc(context, shiftShape, SHIFT_INDEX, "shift", inputDtype) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
+    return CheckOutputs(context, inputShape, scaleShape, shiftShape, inputDtype);
+}
+
 static ge::graphStatus TilingFunc(gert::TilingContext* context)
 {
-    constexpr uint32_t INPUT_INDEX = 1;
-    constexpr uint32_t SCALE_INDEX = 2;
-    constexpr uint32_t SHIFT_INDEX = 3;
     if (ValidateModulateGradTilingInputs(context) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
