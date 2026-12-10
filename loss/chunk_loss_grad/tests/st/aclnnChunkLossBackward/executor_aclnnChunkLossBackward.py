@@ -123,7 +123,7 @@ def prepare_inputs(input_data, options, dtype_name):
 
 def weight_gradient(input_data, high_precision, input_dtype, options):
     parameters = input_data.kwargs
-    if options.get("reject"):
+    if options.get("reject") or parameters["weight"].size(0) == 1:
         return torch.zeros_like(parameters["weight"])
     compute_dtype = torch.float64 if high_precision else torch.float32
     matmul_dtype = compute_dtype if high_precision else input_dtype

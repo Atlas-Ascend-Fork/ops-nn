@@ -16,7 +16,8 @@
 #pragma once
 #include <cstdint>
 #include "kernel_tiling/kernel_tiling.h"
-struct ChunkLossGradArch22TilingData {
+class ChunkLossGradArch22TilingData {
+public:
     uint64_t numTokens;
     uint64_t hiddenDim;
     uint64_t vocabSize;
@@ -32,5 +33,41 @@ struct ChunkLossGradArch22TilingData {
     AscendC::tiling::TCubeTiling weightTiling;
     int64_t ignoreIndex;
     float alpha;
-    uint32_t reserved;
+    uint32_t logitsKTile;
+    // Large-H small-V route (tiling key 4): one column panel per core group.
+    uint32_t largePanelWidth;
+    uint32_t largeVocabPitch;
+    uint64_t largePanelHiddenBytes;
+    uint64_t largePanelWeightBytes;
+    uint64_t largePanelLogitsBytes;
+    uint64_t largeGBytes;
+    uint64_t largePanelPartialBytes;
+    AscendC::tiling::TCubeTiling largeLogitsTiling;
+    AscendC::tiling::TCubeTiling largeWeightTiling;
+
+    void set_numTokens(uint64_t value) { numTokens = value; }
+    void set_hiddenDim(uint64_t value) { hiddenDim = value; }
+    void set_vocabSize(uint64_t value) { vocabSize = value; }
+    void set_coreNum(uint32_t value) { coreNum = value; }
+    void set_tokenTile(uint32_t value) { tokenTile = value; }
+    void set_vocabTile(uint32_t value) { vocabTile = value; }
+    void set_vectorChunk(uint32_t value) { vectorChunk = value; }
+    void set_logitsBytes(uint64_t value) { logitsBytes = value; }
+    void set_logitsGradBytes(uint64_t value) { logitsGradBytes = value; }
+    void set_partialBytes(uint64_t value) { partialBytes = value; }
+    void set_coreWorkspaceBytes(uint64_t value) { coreWorkspaceBytes = value; }
+    void set_logitsTiling(const AscendC::tiling::TCubeTiling& value) { logitsTiling = value; }
+    void set_weightTiling(const AscendC::tiling::TCubeTiling& value) { weightTiling = value; }
+    void set_ignoreIndex(int64_t value) { ignoreIndex = value; }
+    void set_alpha(float value) { alpha = value; }
+    void set_logitsKTile(uint32_t value) { logitsKTile = value; }
+    void set_largePanelWidth(uint32_t value) { largePanelWidth = value; }
+    void set_largeVocabPitch(uint32_t value) { largeVocabPitch = value; }
+    void set_largePanelHiddenBytes(uint64_t value) { largePanelHiddenBytes = value; }
+    void set_largePanelWeightBytes(uint64_t value) { largePanelWeightBytes = value; }
+    void set_largePanelLogitsBytes(uint64_t value) { largePanelLogitsBytes = value; }
+    void set_largeGBytes(uint64_t value) { largeGBytes = value; }
+    void set_largePanelPartialBytes(uint64_t value) { largePanelPartialBytes = value; }
+    void set_largeLogitsTiling(const AscendC::tiling::TCubeTiling& value) { largeLogitsTiling = value; }
+    void set_largeWeightTiling(const AscendC::tiling::TCubeTiling& value) { largeWeightTiling = value; }
 };

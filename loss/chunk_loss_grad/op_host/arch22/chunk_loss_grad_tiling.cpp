@@ -8,22 +8,41 @@
  * See LICENSE in the root of the software repository for the full text of the License.
  */
 
-#include "chunk_loss_grad_tiling_arch22.h"
-#include "../chunk_loss_grad_tiling_common.h"
+#include "../../op_kernel/arch22/chunk_loss_grad_tiling_data_arch22.h"
+#include "../chunk_loss_grad_large_h_tiling.h"
 namespace optiling {
+namespace {
+bool IsSingleWindowShape(int64_t numTokens, int64_t hiddenDim, int64_t vocabSize)
+{
+    if (numTokens < 128 || hiddenDim < 128) {
+        return false;
+    }
+    return (numTokens <= 512 && hiddenDim <= 8192 && vocabSize >= 1024) ||
+           (numTokens <= 4096 && hiddenDim <= 1024 && vocabSize >= 256);
+}
+
+} // namespace
 static ge::graphStatus Tiling(gert::TilingContext* context)
 {
     // Kernel packing keeps all three Cube dimensions aligned for tail windows.
     if (context && context->GetInputShape(0) && context->GetInputShape(1)) {
         const auto& hiddenShape = context->GetInputShape(0)->GetStorageShape();
         const auto& weightShape = context->GetInputShape(1)->GetStorageShape();
-        if (hiddenShape.GetDimNum() == 2 && weightShape.GetDimNum() == 2 && hiddenShape[0] >= 128 &&
-            hiddenShape[0] <= 512 && hiddenShape[1] >= 128 && hiddenShape[1] <= 8192 && weightShape[0] >= 1024) {
+        if (hiddenShape.GetDimNum() == 2 && weightShape.GetDimNum() == 2 &&
+            ChunkLossGradLargeH::IsLargeHiddenSmallVocab(hiddenShape[0], hiddenShape[1], weightShape[0])) {
+            // An unsupported platform or Matmul tiling falls back to the generic routes.
+            const auto largeResult = ChunkLossGradLargeH::BuildLargeHiddenTiling<ChunkLossGradArch22TilingData>(
+                context);
+            if (largeResult == ge::GRAPH_SUCCESS) {
+                return largeResult;
+            }
+        }
+        if (hiddenShape.GetDimNum() == 2 && weightShape.GetDimNum() == 2 &&
+            IsSingleWindowShape(hiddenShape[0], hiddenShape[1], weightShape[0])) {
             const uint64_t window = (uint64_t(hiddenShape[0]) + 127) / 128 * 128;
             const uint64_t hiddenPitch = (uint64_t(hiddenShape[1]) + 127) / 128 * 128;
-            const bool packedHidden = uint64_t(hiddenShape[0]) != window || uint64_t(hiddenShape[1]) != hiddenPitch;
-            const auto result = BuildChunkLossGradTiling<ChunkLossGradArch22TilingData, 512, 128>(
-                context, packedHidden ? window : 0, hiddenPitch);
+            const auto result = BuildChunkLossGradTiling<ChunkLossGradArch22TilingData, 512, 128>(context, window,
+                                                                                                  hiddenPitch);
             if (result == ge::GRAPH_SUCCESS) {
                 context->SetTilingKey(1);
                 return result;
@@ -32,7 +51,7 @@ static ge::graphStatus Tiling(gert::TilingContext* context)
             // cannot construct the larger Cube tile.
         }
     }
-    return BuildChunkLossGradTiling<ChunkLossGradArch22TilingData, 32, 128>(context);
+    return BuildChunkLossGradTiling<ChunkLossGradArch22TilingData, 32, 128>(context, 0, 0, true);
 }
 IMPL_OP_OPTILING(ChunkLossGrad).Tiling(Tiling).TilingParse<ChunkLossGradCompileInfo>(ParseChunkLossGrad);
 } // namespace optiling

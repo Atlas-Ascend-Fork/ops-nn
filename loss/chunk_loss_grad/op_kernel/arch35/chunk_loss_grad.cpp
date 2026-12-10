@@ -19,15 +19,25 @@
 #include "chunk_loss_grad_batch.h"
 #include "chunk_loss_grad_direct.h"
 #include "chunk_loss_grad_p_gm.h"
+#include "../common/chunk_loss_grad_large_h.h"
+#include "../common/chunk_loss_grad_zero.h"
 using namespace AscendC;
 extern "C" __global__ __aicore__ void chunk_loss_grad(GM_ADDR hidden, GM_ADDR weight, GM_ADDR labels,
                                                       GM_ADDR softmaxMax, GM_ADDR softmaxSum, GM_ADDR gradOutput,
                                                       GM_ADDR output, GM_ADDR workspace, GM_ADDR tiling)
 {
     KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2);
+    KERNEL_TASK_TYPE(3, KERNEL_TYPE_AIV_ONLY);
     REGISTER_TILING_DEFAULT(ChunkLossGradArch35TilingData);
     GET_TILING_DATA_WITH_STRUCT(ChunkLossGradArch35TilingData, tilingData, tiling);
-    if (TILING_KEY_IS(2)) {
+    if (TILING_KEY_IS(3)) {
+        ChunkLossGradZero::Process(output, tilingData.hiddenDim, tilingData.coreNum, tilingData.vectorChunk);
+    } else if (TILING_KEY_IS(4)) {
+        AscendC::InitSocState();
+        ChunkLossGradLargeH::Kernel<DTYPE_HIDDEN, ChunkLossGradArch35TilingData> op;
+        op.Init(hidden, weight, labels, softmaxMax, softmaxSum, gradOutput, output, workspace, tilingData);
+        op.Process();
+    } else if (TILING_KEY_IS(2)) {
         AscendC::InitSocState();
         if constexpr (ChunkLossGradOptions::BUILD_MASK & ChunkLossGradOptions::P_VIA_GM) {
             ChunkLossGradPGm::GemmUniversal<DTYPE_HIDDEN, ChunkLossGradArch35TilingData> op;

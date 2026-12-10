@@ -72,19 +72,18 @@ public:
         upstream.SetGlobalBuffer((__gm__ float*)grad);
         gradWeightGm.SetGlobalBuffer((__gm__ InputType*)output);
         auto base = GetUserWorkspace(workspace) + uint64_t(group) * tilingData.coreWorkspaceBytes;
+        logitsSplits = (tilingData.hiddenDim + tilingData.logitsKTile - 1) / tilingData.logitsKTile;
+        const uint64_t logitsWorkspaceBytes = tilingData.logitsBytes * logitsSplits;
         logits.SetGlobalBuffer((__gm__ float*)base);
-        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(base + tilingData.logitsBytes));
-        partial.SetGlobalBuffer((__gm__ float*)(base + tilingData.logitsBytes + tilingData.logitsGradBytes));
+        logitsGradGm.SetGlobalBuffer((__gm__ InputType*)(base + logitsWorkspaceBytes));
+        partial.SetGlobalBuffer((__gm__ float*)(base + logitsWorkspaceBytes + tilingData.logitsGradBytes));
         accum.SetGlobalBuffer(
-            (__gm__ float*)(base + tilingData.logitsBytes + tilingData.logitsGradBytes + tilingData.partialBytes));
+            (__gm__ float*)(base + logitsWorkspaceBytes + tilingData.logitsGradBytes + tilingData.partialBytes));
         if ASCEND_IS_AIC {
             logitsMatmul.Init(&tilingData.logitsTiling, &pipe);
             gradWeightMatmul.Init(&tilingData.weightTiling, &pipe);
         }
         if ASCEND_IS_AIV {
-            const float alphaValue = tilingData.alpha;
-            // Keep g bounded before low-precision Cube input conversion.
-            finalAlpha = (alphaValue > 1.0f || alphaValue < (1.0f / 65504.0f)) ? alphaValue : 1.0f;
             pipe.InitBuffer(inputQ, 1, tilingData.vectorChunk * sizeof(float));
             pipe.InitBuffer(accumQ, 1, tilingData.vectorChunk * sizeof(float));
             pipe.InitBuffer(outputQ, 1, tilingData.vectorChunk * sizeof(InputType));
@@ -136,10 +135,16 @@ private:
                                          uint32_t vocabCount)
     {
         logitsMatmul.SetOrgShape(tokenCount, vocabCount, tilingData.hiddenDim);
-        logitsMatmul.SetSingleShape(tokenCount, vocabCount, tilingData.hiddenDim);
-        logitsMatmul.SetTensorA(hiddenGm[tokenOffset * tilingData.hiddenDim], false);
-        logitsMatmul.SetTensorB(weightGm[vocabOffset * tilingData.hiddenDim], true);
-        logitsMatmul.IterateAll(logits);
+        for (uint32_t slot = 0; slot < logitsSplits; ++slot) {
+            const uint64_t kOffset = uint64_t(slot) * tilingData.logitsKTile;
+            const uint32_t count = tilingData.hiddenDim - kOffset < tilingData.logitsKTile ?
+                                       tilingData.hiddenDim - kOffset :
+                                       tilingData.logitsKTile;
+            logitsMatmul.SetSingleShape(tokenCount, vocabCount, count);
+            logitsMatmul.SetTensorA(hiddenGm[tokenOffset * tilingData.hiddenDim + kOffset], false);
+            logitsMatmul.SetTensorB(weightGm[vocabOffset * tilingData.hiddenDim + kOffset], true);
+            logitsMatmul.IterateAll(logits[slot * (tilingData.logitsBytes / sizeof(float))]);
+        }
     }
     __aicore__ inline void ComputeWeight(uint64_t tokenOffset, uint32_t tokenCount, uint32_t vocabCount, uint32_t pitch)
     {
@@ -153,7 +158,6 @@ private:
     __aicore__ inline void MakeG(uint64_t tokenOffset, uint64_t vocabOffset, uint32_t tokenCount, uint32_t vocabCount,
                                  uint32_t pitch)
     {
-        const float alphaValue = finalAlpha == 1.0f ? tilingData.alpha : 1.0f;
         const uint32_t half = (tokenCount + 1) / 2;
         const uint32_t first = lane * half;
         const uint32_t rows = first < tokenCount ? (tokenCount - first < half ? tokenCount - first : half) : 0;
@@ -176,6 +180,18 @@ private:
         DataCopyPad(labels, labelsGm[tokenOffset + first], cache, DataCopyPadExtParams<int64_t>{false, 0, 0, 0});
         inputQ.EnQue(values);
         values = inputQ.template DeQue<float>();
+        // Sum FP32 partials in K order before evaluating the softmax gradient.
+        for (uint32_t slot = 1; slot < logitsSplits; ++slot) {
+            auto slice = accumQ.template AllocTensor<float>();
+            const uint64_t offset = slot * (tilingData.logitsBytes / sizeof(float)) + uint64_t(first) * vocabCount;
+            DataCopyPad(slice, logits[offset], read, DataCopyPadExtParams<float>{false, 0, 0, 0});
+            accumQ.EnQue(slice);
+            slice = accumQ.template DeQue<float>();
+            // MakeGradientRowsVF consumes only the logical vocabulary columns.
+            Add(values, values, slice, rows * inPitch);
+            PipeBarrier<PIPE_V>();
+            accumQ.FreeTensor(slice);
+        }
         maximumQ.EnQue(maxima);
         maxima = maximumQ.template DeQue<float>();
         sumQ.EnQue(sums);
@@ -183,17 +199,17 @@ private:
         labelQ.EnQue(labels);
         labels = labelQ.template DeQue<int64_t>();
         auto low = outputQ.template AllocTensor<InputType>();
-        if (IsSameType<InputType, bfloat16_t>::value || alphaValue > 1.0f) {
+        if constexpr (IsSameType<InputType, bfloat16_t>::value) {
             MakeGradientRowsVF<InputType, true>(
                 (__ubuf__ InputType*)low.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                 (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
-                (__ubuf__ int64_t*)labels.GetPhyAddr(), rows, vocabCount, inPitch, pitch, alphaValue, vocabOffset,
+                (__ubuf__ int64_t*)labels.GetPhyAddr(), rows, vocabCount, inPitch, pitch, vocabOffset,
                 tilingData.ignoreIndex);
         } else {
             MakeGradientRowsVF<InputType, false>(
                 (__ubuf__ InputType*)low.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                 (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
-                (__ubuf__ int64_t*)labels.GetPhyAddr(), rows, vocabCount, inPitch, pitch, alphaValue, vocabOffset,
+                (__ubuf__ int64_t*)labels.GetPhyAddr(), rows, vocabCount, inPitch, pitch, vocabOffset,
                 tilingData.ignoreIndex);
         }
         outputQ.EnQue(low);
@@ -209,15 +225,9 @@ private:
     __aicore__ inline void Accumulate(LocalTensor<float> partialTile, LocalTensor<float> previousPartial,
                                       LocalTensor<InputType> low, uint32_t count, float upstreamScale)
     {
-        if (final && finalAlpha != 1.0f) {
-            AccumulateVF<InputType, addOld, final, true>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, finalAlpha);
-        } else {
-            AccumulateVF<InputType, addOld, final, false>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, finalAlpha);
-        }
+        AccumulateVF<InputType, addOld, final>(
+            (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
+            (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, tilingData.alpha);
     }
     __aicore__ inline void ReduceWeight(uint64_t tokenOffset, uint64_t vocabOffset, uint32_t tokenCount,
                                         uint32_t vocabCount)
@@ -273,8 +283,7 @@ private:
     }
     GroupSync sync;
     Tiling tilingData;
-    uint32_t group, lane;
-    float finalAlpha = 1.0f;
+    uint32_t group, lane, logitsSplits;
     TPipe pipe;
     LogitsMatmul<InputType> logitsMatmul;
     WeightMatmul<InputType> gradWeightMatmul;

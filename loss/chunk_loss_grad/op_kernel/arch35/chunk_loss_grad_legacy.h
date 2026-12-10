@@ -82,9 +82,6 @@ public:
             gradWeightMatmul.Init(&tilingData.weightTiling, &pipe);
         }
         if ASCEND_IS_AIV {
-            const float alphaValue = tilingData.alpha;
-            // Keep g bounded before low-precision Cube input conversion.
-            finalAlpha = (alphaValue > 1.0f || alphaValue < (1.0f / 65504.0f)) ? alphaValue : 1.0f;
             pipe.InitBuffer(inputQ, 1, tilingData.vectorChunk * sizeof(float));
             pipe.InitBuffer(accumQ, 1, tilingData.vectorChunk * sizeof(float));
             pipe.InitBuffer(outputQ, 1, tilingData.vectorChunk * sizeof(InputType));
@@ -152,7 +149,6 @@ private:
     __aicore__ inline void MakeG(uint64_t tokenOffset, uint64_t vocabOffset, uint32_t tokenCount, uint32_t vocabCount,
                                  uint32_t pitch)
     {
-        const float alphaValue = finalAlpha == 1.0f ? tilingData.alpha : 1.0f;
         for (uint32_t row = lane; row < tokenCount; row += 2) {
             const float maximum = softmaxMaxGm.GetValue(tokenOffset + row);
             const float sumValue = softmaxSumGm.GetValue(tokenOffset + row);
@@ -165,14 +161,14 @@ private:
             inputQ.EnQue(values);
             values = inputQ.template DeQue<float>();
             auto low = outputQ.template AllocTensor<InputType>();
-            if (IsSameType<InputType, bfloat16_t>::value || alphaValue > 1.0f) {
+            if constexpr (IsSameType<InputType, bfloat16_t>::value) {
                 MakeGradientVF<InputType, true>((__ubuf__ InputType*)low.GetPhyAddr(),
                                                 (__ubuf__ float*)values.GetPhyAddr(), vocabCount, pitch, maximum,
-                                                sumValue, alphaValue, target, ignored);
+                                                sumValue, target, ignored);
             } else {
                 MakeGradientVF<InputType, false>((__ubuf__ InputType*)low.GetPhyAddr(),
                                                  (__ubuf__ float*)values.GetPhyAddr(), vocabCount, pitch, maximum,
-                                                 sumValue, alphaValue, target, ignored);
+                                                 sumValue, target, ignored);
             }
             outputQ.EnQue(low);
             low = outputQ.template DeQue<InputType>();
@@ -185,15 +181,9 @@ private:
     __aicore__ inline void Accumulate(LocalTensor<float> partialTile, LocalTensor<float> previousPartial,
                                       LocalTensor<InputType> low, uint32_t count, float upstreamScale)
     {
-        if (final && finalAlpha != 1.0f) {
-            AccumulateVF<InputType, addOld, final, true>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, finalAlpha);
-        } else {
-            AccumulateVF<InputType, addOld, final, false>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, finalAlpha);
-        }
+        AccumulateVF<InputType, addOld, final>(
+            (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)previousPartial.GetPhyAddr(),
+            (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, tilingData.alpha);
     }
     __aicore__ inline void ReduceWeight(uint64_t tokenOffset, uint64_t vocabOffset, uint32_t tokenCount,
                                         uint32_t vocabCount)
@@ -250,7 +240,6 @@ private:
     GroupSync sync;
     Tiling tilingData;
     uint32_t group, lane;
-    float finalAlpha = 1.0f;
     TPipe pipe;
     LogitsMatmul<InputType> logitsMatmul;
     WeightMatmul<InputType> gradWeightMatmul;

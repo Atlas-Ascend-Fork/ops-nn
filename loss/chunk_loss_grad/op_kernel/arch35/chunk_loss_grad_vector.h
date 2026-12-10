@@ -25,11 +25,29 @@ constexpr Reg::ExpSpecificMode PRECISE_EXP = {Reg::MaskMergeMode::ZEROING, Ascen
 constexpr Reg::DivSpecificMode PRECISE_DIV = {Reg::MaskMergeMode::ZEROING, false,
                                               AscendC::DivAlgo::PRECISION_1ULP_FTZ_FALSE};
 
+// The gathered rows are laid out in panel order. Keep the FP32 sum in registers.
+__simd_vf__ inline void AccumulateLogitsPanels(__ubuf__ float* logits, __ubuf__ float* panels, uint32_t elements,
+                                               uint32_t pitch, uint16_t panelCount)
+{
+    Reg::RegTensor<float> accumulated, panel;
+    uint32_t remaining = elements;
+    for (uint16_t block = 0; block < (elements + FLOAT_LANES - 1) / FLOAT_LANES; ++block) {
+        const uint32_t offset = block * FLOAT_LANES;
+        auto mask = Reg::UpdateMask<float>(remaining);
+        Reg::LoadAlign(accumulated, logits + offset);
+        for (uint16_t i = 0; i < panelCount; ++i) {
+            Reg::LoadAlign(panel, panels + i * pitch + offset);
+            Reg::Add(accumulated, accumulated, panel, mask);
+        }
+        Reg::StoreAlign(logits + offset, accumulated, mask);
+    }
+    Reg::LocalMemBar<Reg::MemType::VEC_STORE, Reg::MemType::VEC_LOAD>();
+}
+
 // GM/UB ownership belongs to the outer queues. This VF only touches UB/registers.
 template <class InputType, bool precise>
 __simd_vf__ inline void MakeGradientVF(__ubuf__ InputType* destination, __ubuf__ float* source, uint32_t count,
-                                       uint32_t pitch, float maximum, float sum, float alpha, int32_t target,
-                                       bool ignored)
+                                       uint32_t pitch, float maximum, float sum, int32_t target, bool ignored)
 {
     Reg::RegTensor<float> value, corrected, denominator;
     Reg::RegTensor<int32_t> indices;
@@ -60,7 +78,6 @@ __simd_vf__ inline void MakeGradientVF(__ubuf__ InputType* destination, __ubuf__
         Reg::Compares<int32_t, AscendC::CMPMODE::EQ>(targetMask, indices, target, valid);
         Reg::Adds(corrected, value, -1.0f, valid);
         Reg::Select(value, corrected, value, targetMask);
-        Reg::Muls(value, value, alpha, valid);
         if (ignored) {
             Reg::Duplicate(value, 0.0f, full);
         }
@@ -70,10 +87,9 @@ __simd_vf__ inline void MakeGradientVF(__ubuf__ InputType* destination, __ubuf__
     }
 }
 
-template <class InputType, bool addOld, bool final, bool applyAlpha = false>
+template <class InputType, bool addOld, bool final>
 __simd_vf__ inline void AccumulateVF(__ubuf__ float* partial, __ubuf__ float* previousPartial,
-                                     __ubuf__ InputType* destination, uint32_t count, float upstreamScale,
-                                     float finalAlpha)
+                                     __ubuf__ InputType* destination, uint32_t count, float upstreamScale, float alpha)
 {
     Reg::RegTensor<float> value, previous;
     Reg::RegTensor<InputType> low;
@@ -88,9 +104,7 @@ __simd_vf__ inline void AccumulateVF(__ubuf__ float* partial, __ubuf__ float* pr
         }
         if constexpr (final) {
             Reg::Muls(value, value, upstreamScale, mask);
-            if constexpr (applyAlpha) {
-                Reg::Muls(value, value, finalAlpha, mask);
-            }
+            Reg::Muls(value, value, alpha, mask);
             Reg::Cast<InputType, float, LOW_CAST>(low, value, mask);
             Reg::StoreAlign<InputType, Reg::StoreDist::DIST_PACK_B32>(destination + i * FLOAT_LANES, low, mask);
         } else {
@@ -105,7 +119,7 @@ template <class InputType, bool precise>
 __simd_vf__ inline void MakeGradientRowsVF(__ubuf__ InputType* destination, __ubuf__ float* source,
                                            __ubuf__ float* maxima, __ubuf__ float* sums, __ubuf__ int64_t* labels,
                                            uint32_t rows, uint32_t count, uint32_t inPitch, uint32_t outPitch,
-                                           float alpha, int32_t vocabStart, int64_t ignoreIndex)
+                                           int32_t vocabStart, int64_t ignoreIndex)
 {
     Reg::RegTensor<float> value, corrected, maximum, denominator, inverse, zero;
     Reg::RegTensor<int32_t> indices, target, highWord;
@@ -150,7 +164,6 @@ __simd_vf__ inline void MakeGradientRowsVF(__ubuf__ InputType* destination, __ub
             Reg::Compare<int32_t, AscendC::CMPMODE::EQ>(targetMask, indices, target, valid);
             Reg::Adds(corrected, value, -1.0f, valid);
             Reg::Select(value, corrected, value, targetMask);
-            Reg::Muls(value, value, alpha, valid);
             Reg::Select(value, zero, value, ignoredMask);
             Reg::Cast<InputType, float, LOW_CAST>(low, value, valid);
             Reg::StoreAlign<InputType, Reg::StoreDist::DIST_PACK_B32>(destination + row * outPitch + i * FLOAT_LANES,
@@ -194,7 +207,7 @@ template <class InputType, bool precise>
 __simd_vf__ inline void MakeGradientBlock(__ubuf__ InputType* destination, __ubuf__ float* source,
                                           __ubuf__ float* maxima, __ubuf__ float* sums, __ubuf__ int32_t* labels,
                                           uint32_t rows, uint32_t count, uint32_t inputPitch, uint32_t outputPitch,
-                                          float alpha, int32_t vocabStart)
+                                          int32_t vocabStart)
 {
     Reg::RegTensor<float> value, corrected, maximum, denominator, one, inverse, zero;
     Reg::RegTensor<int32_t> target;
@@ -229,7 +242,6 @@ __simd_vf__ inline void MakeGradientBlock(__ubuf__ InputType* destination, __ubu
             Reg::Compares<int32_t, AscendC::CMPMODE::EQ>(targetMask, target, vocabStart + row, valid);
             Reg::Adds(corrected, value, -1.0f, valid);
             Reg::Select(value, corrected, value, targetMask);
-            Reg::Muls(value, value, alpha, valid);
             Reg::Select(value, zero, value, ignoredMask);
             Reg::Cast<InputType, float, LOW_CAST>(low, value, valid);
             Reg::StoreAlign<InputType, Reg::StoreDist::DIST_PACK_B32>(destination + row * outputPitch + i * 64, low,
@@ -245,7 +257,7 @@ __simd_vf__ inline void MakeGradientBlock(__ubuf__ InputType* destination, __ubu
     }
 }
 
-template <class InputType, bool addOld, bool final, bool applyAlpha>
+template <class InputType, bool addOld, bool final>
 __simd_vf__ inline void AccumulateBlock(__ubuf__ float* partial, __ubuf__ float* accumulator,
                                         __ubuf__ InputType* destination, uint32_t count, float upstreamScale,
                                         float alpha)
@@ -262,9 +274,7 @@ __simd_vf__ inline void AccumulateBlock(__ubuf__ float* partial, __ubuf__ float*
         }
         if constexpr (final) {
             Reg::Muls(value, value, upstreamScale, mask);
-            if constexpr (applyAlpha) {
-                Reg::Muls(value, value, alpha, mask);
-            }
+            Reg::Muls(value, value, alpha, mask);
             Reg::Cast<InputType, float, LOW_CAST>(low, value, mask);
             Reg::StoreAlign<InputType, Reg::StoreDist::DIST_PACK_B32>(destination + i * 64, low, mask);
         } else {

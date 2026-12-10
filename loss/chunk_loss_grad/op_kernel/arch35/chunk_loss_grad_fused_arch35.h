@@ -137,7 +137,6 @@ private:
         // One-time scalar setup from UB, not per-row GM scalar access.
         alphaValue = tilingData.alpha;
         upstreamScale = params.GetValue(8);
-        deferred = alphaValue > 1.0f || alphaValue < (1.0f / 65504.0f);
     }
     __aicore__ inline Chunk GetChunk(uint64_t chunkIndex)
     {
@@ -284,19 +283,18 @@ private:
         SetFlag<HardEvent::MTE3_V>(0);
         WaitFlag<HardEvent::MTE3_V>(0);
         auto low = gBuf.template Get<InputType>();
-        const float gradientScale = deferred ? 1.0f : alphaValue;
         if (IsSameType<InputType, bfloat16_t>::value) {
-            MakeGradientBlock<InputType, true>(
-                (__ubuf__ InputType*)low.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
-                (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
-                (__ubuf__ int32_t*)labels32.GetPhyAddr(), rows, chunk.tokenCount, tilingData.cacheElements,
-                chunk.tokenPitch, gradientScale, chunk.vocabOffset + first);
+            MakeGradientBlock<InputType, true>((__ubuf__ InputType*)low.GetPhyAddr(),
+                                               (__ubuf__ float*)values.GetPhyAddr(),
+                                               (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
+                                               (__ubuf__ int32_t*)labels32.GetPhyAddr(), rows, chunk.tokenCount,
+                                               tilingData.cacheElements, chunk.tokenPitch, chunk.vocabOffset + first);
         } else {
             MakeGradientBlock<InputType, false>(
                 (__ubuf__ InputType*)low.GetPhyAddr(), (__ubuf__ float*)values.GetPhyAddr(),
                 (__ubuf__ float*)maxima.GetPhyAddr(), (__ubuf__ float*)sums.GetPhyAddr(),
                 (__ubuf__ int32_t*)labels32.GetPhyAddr(), rows, chunk.tokenCount, tilingData.cacheElements,
-                chunk.tokenPitch, gradientScale, chunk.vocabOffset + first);
+                chunk.tokenPitch, chunk.vocabOffset + first);
         }
         SetFlag<HardEvent::V_MTE3>(0);
         WaitFlag<HardEvent::V_MTE3>(0);
@@ -307,15 +305,9 @@ private:
     __aicore__ inline void Accumulate(LocalTensor<float> partialTile, LocalTensor<float> acc,
                                       LocalTensor<InputType> low, uint32_t count)
     {
-        if (deferred) {
-            AccumulateBlock<InputType, add, final, true>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)acc.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, alphaValue);
-        } else {
-            AccumulateBlock<InputType, add, final, false>(
-                (__ubuf__ float*)partialTile.GetPhyAddr(), (__ubuf__ float*)acc.GetPhyAddr(),
-                (__ubuf__ InputType*)low.GetPhyAddr(), count, upstreamScale, alphaValue);
-        }
+        AccumulateBlock<InputType, add, final>((__ubuf__ float*)partialTile.GetPhyAddr(),
+                                               (__ubuf__ float*)acc.GetPhyAddr(), (__ubuf__ InputType*)low.GetPhyAddr(),
+                                               count, upstreamScale, alphaValue);
     }
     __aicore__ inline void Reduce(uint64_t chunkIndex, uint32_t slot)
     {
@@ -388,7 +380,6 @@ private:
     uint32_t group, lane;
     uint64_t chunks, nChunks;
     float alphaValue = 1.0f, upstreamScale = 1.0f;
-    bool deferred = false;
     GlobalTensor<float> logits[2], partial[2], accumGm, softmaxMaxGm, softmaxSumGm, upstream;
     GlobalTensor<int64_t> labelsGm;
     GlobalTensor<InputType> logitsGradGm[2], gradWeightGm;
