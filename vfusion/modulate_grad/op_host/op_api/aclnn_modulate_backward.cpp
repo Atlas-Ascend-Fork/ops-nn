@@ -143,6 +143,33 @@ static bool CheckFormat(const aclTensor* grad_output, const aclTensor* input, co
     return true;
 }
 
+static bool CheckOptionalShape(const op::Shape& gradOutputShape, const aclTensor* tensor, const aclTensor* grad,
+                               const char* tensorName)
+{
+    if (tensor == nullptr) {
+        if (grad != nullptr) {
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_%s requires %s to be provided", tensorName, tensorName);
+            return false;
+        }
+        return true;
+    }
+    const auto shape = tensor->GetViewShape();
+    if (shape.GetDimNum() != SCALE_DIM) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s must be a 2-dimensional tensor", tensorName);
+        return false;
+    }
+    if (gradOutputShape.GetDim(FIRST_DIM) != shape.GetDim(FIRST_DIM) ||
+        gradOutputShape.GetDim(LAST_DIM) != shape.GetDim(MIDDLE_DIM) ||
+        (grad != nullptr && shape != grad->GetViewShape())) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "%s %s must match dimensions 0 and 2 of grad_output %s, and grad_%s %s must match %s when provided.",
+                tensorName, op::ToString(shape).GetString(), op::ToString(gradOutputShape).GetString(), tensorName,
+                grad == nullptr ? "(absent)" : op::ToString(grad->GetViewShape()).GetString(), tensorName);
+        return false;
+    }
+    return true;
+}
+
 static bool CheckShape(const aclTensor* grad_output, const aclTensor* input, const aclTensor* scale,
                        const aclTensor* shift, const aclTensor* grad_input, const aclTensor* grad_scale,
                        const aclTensor* grad_shift)
@@ -162,44 +189,9 @@ static bool CheckShape(const aclTensor* grad_output, const aclTensor* input, con
         return false;
     }
 
-    if (scale == nullptr && grad_scale != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_scale requires scale to be provided");
+    if (!CheckOptionalShape(gradOutputShape, scale, grad_scale, "scale") ||
+        !CheckOptionalShape(gradOutputShape, shift, grad_shift, "shift")) {
         return false;
-    }
-    if (scale != nullptr) {
-        const auto scaleShape = scale->GetViewShape();
-        if (scaleShape.GetDimNum() != SCALE_DIM) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale must be a 2-dimensional tensor");
-            return false;
-        }
-        if (gradOutputShape.GetDim(FIRST_DIM) != scaleShape.GetDim(FIRST_DIM) ||
-            gradOutputShape.GetDim(LAST_DIM) != scaleShape.GetDim(MIDDLE_DIM) ||
-            (grad_scale != nullptr && scaleShape != grad_scale->GetViewShape())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "scale or grad_scale shape does not match grad_output");
-            return false;
-        }
-    }
-
-    if (shift == nullptr && grad_shift != nullptr) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "grad_shift requires shift to be provided");
-        return false;
-    }
-    if (shift != nullptr) {
-        const auto shiftShape = shift->GetViewShape();
-        if (shiftShape.GetDimNum() != SCALE_DIM) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "shift must be a 2-dimensional tensor");
-            return false;
-        }
-        if (gradOutputShape.GetDim(FIRST_DIM) != shiftShape.GetDim(FIRST_DIM) ||
-            gradOutputShape.GetDim(LAST_DIM) != shiftShape.GetDim(MIDDLE_DIM) ||
-            (grad_shift != nullptr && shiftShape != grad_shift->GetViewShape())) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "shift %s must match dimensions 0 and 2 of grad_output %s, and grad_shift %s must match shift when "
-                    "provided.",
-                    op::ToString(shiftShape).GetString(), op::ToString(gradOutputShape).GetString(),
-                    grad_shift == nullptr ? "(absent)" : op::ToString(grad_shift->GetViewShape()).GetString());
-            return false;
-        }
     }
 
     if (grad_output->IsEmpty() &&

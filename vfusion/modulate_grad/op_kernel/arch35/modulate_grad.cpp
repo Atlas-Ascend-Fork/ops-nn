@@ -173,6 +173,7 @@ public:
         computegradInputLocal.SetSize(currentL_ * currentD_);
 
         ComputeGradients(computeinputLocal, computegradOutputLocal, computescaleLocal, computegradInputLocal);
+        gradInputQueue_.EnQue(computegradInputLocal);
         PipeBarrier<PIPE_ALL>();
         inputQueue_.FreeTensor(computeinputLocal);
         gradOutputQueue_.FreeTensor(computegradOutputLocal);
@@ -253,15 +254,20 @@ private:
         }
     }
 
+    __aicore__ inline void SetTileRowLayout(uint32_t width)
+    {
+        d_size = width;
+        rowBytes = d_size * sizeof(T);
+        uint32_t rowPadBytes = (32 - (rowBytes % 32)) % 32;
+        alignedRowBytes = rowBytes + rowPadBytes;
+        currentD_ = alignedRowBytes / sizeof(T);
+        rowPadElements = rowPadBytes / sizeof(T);
+    }
+
     __aicore__ inline void UpdatetileParamsDsize()
     {
         if (isDOverflow) {
-            d_size = (tileDIndex == tileNumD_ - 1) ? lastTileLengthD_ : totalcutD_;
-            rowBytes = d_size * sizeof(T);
-            uint32_t rowPadBytes = (32 - (rowBytes % 32)) % 32;
-            alignedRowBytes = rowBytes + rowPadBytes;
-            currentD_ = alignedRowBytes / sizeof(T);
-            rowPadElements = rowPadBytes / sizeof(T);
+            SetTileRowLayout((tileDIndex == tileNumD_ - 1) ? lastTileLengthD_ : totalcutD_);
             len_ = currentL_ * alignedRowBytes;
         }
     }
@@ -325,12 +331,7 @@ private:
             totalcutD_ = 0;
             tileNumD_ = 0;
             tileNumL_ = 0;
-            d_size = 16;
-            rowBytes = d_size * sizeof(T);
-            uint32_t rowPadBytes = (32 - (rowBytes % 32)) % 32;
-            alignedRowBytes = rowBytes + rowPadBytes;
-            currentD_ = alignedRowBytes / sizeof(T);
-            rowPadElements = rowPadBytes / sizeof(T);
+            SetTileRowLayout(16);
             maxRowsPerTile_ = 1;
             currentL_ = 1;
             len_ = alignedRowBytes;
@@ -341,31 +342,16 @@ private:
 
         if (isDOverflow) {
             totalcutD_ = MAX_TILE_LENGTH;
-            uint32_t standard_rowBytes = totalcutD_ * sizeof(T);
-            uint32_t standard_rowPadBytes = (32 - (standard_rowBytes % 32)) % 32;
-            uint32_t standard_alignedRowBytes = standard_rowBytes + standard_rowPadBytes;
-            uint32_t standard_currentD = standard_alignedRowBytes / sizeof(T);
-
-            tileNumD_ = (totalD_ + standard_currentD - 1) / standard_currentD;
-            lastTileLengthD_ = totalD_ - (tileNumD_ - 1) * standard_currentD;
-
-            d_size = (tileDIndex == tileNumD_ - 1) ? lastTileLengthD_ : totalcutD_;
-            rowBytes = d_size * sizeof(T);
-            uint32_t rowPadBytes = (32 - (rowBytes % 32)) % 32;
-            alignedRowBytes = rowBytes + rowPadBytes;
-            currentD_ = alignedRowBytes / sizeof(T);
-            rowPadElements = rowPadBytes / sizeof(T);
+            constexpr uint32_t standardRowBytes = MAX_TILE_LENGTH * sizeof(T);
+            constexpr uint32_t standardWidth = ((standardRowBytes + 31) / 32) * 32 / sizeof(T);
+            tileNumD_ = (totalD_ + standardWidth - 1) / standardWidth;
+            lastTileLengthD_ = totalD_ - (tileNumD_ - 1) * standardWidth;
             maxRowsPerTile_ = 1;
             currentL_ = 1;
             tileNumL_ = L_;
-            len_ = currentL_ * alignedRowBytes;
+            UpdatetileParamsDsize();
         } else {
-            d_size = totalD_;
-            rowBytes = d_size * sizeof(T);
-            uint32_t rowPadBytes = (32 - (rowBytes % 32)) % 32;
-            alignedRowBytes = rowBytes + rowPadBytes;
-            currentD_ = alignedRowBytes / sizeof(T);
-            rowPadElements = rowPadBytes / sizeof(T);
+            SetTileRowLayout(totalD_);
             maxRowsPerTile_ = MAX_TILE_LENGTH / currentD_;
             tileNumD_ = 1;
             tileNumL_ = (L_ + maxRowsPerTile_ - 1) / maxRowsPerTile_;
@@ -616,249 +602,272 @@ private:
         }
     }
 
-    // Tall-thin fast path (d_size <= 16, no D-overflow): process the whole L-tile
-    // flat instead of running one Kahan chain per row. The per-row chain costs
-    // ~15 vector ops + 8 barriers per row; here the tile work collapses to a few
-    // full-width casts/muls, the row sums come from a log2(rows) add tree, and
-    // the Kahan accumulation runs once per tile on the reduced row.
-    __aicore__ inline void ComputeGradientsTileFlat(LocalTensor<T>& computeinputLocal,
-                                                    LocalTensor<T>& computegradOutputLocal,
-                                                    LocalTensor<T>& computescaleLocal,
-                                                    LocalTensor<T>& computegradInputLocal)
+    __aicore__ inline void ResetGradientAccumulators()
     {
-        const uint32_t total = currentL_ * currentD_;
+        if (tileLIndex != 0) {
+            return;
+        }
         LocalTensor<float> accScale = accScaleF_.Get<float>();
         LocalTensor<float> accShift = accShiftF_.Get<float>();
         LocalTensor<float> compScale = castOutScaleT_.Get<float>();
         LocalTensor<float> compShift = castOutShiftT_.Get<float>();
-        if (tileLIndex == 0) {
-            for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
-                uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
-                Duplicate<float>(accScale[off], 0.0f, n);
-                Duplicate<float>(accShift[off], 0.0f, n);
-                Duplicate<float>(compScale[off], 0.0f, n);
-                Duplicate<float>(compShift[off], 0.0f, n);
-                PipeBarrier<PIPE_V>();
+        for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
+            uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
+            Duplicate<float>(accScale[off], 0.0f, n);
+            Duplicate<float>(accShift[off], 0.0f, n);
+            Duplicate<float>(compScale[off], 0.0f, n);
+            Duplicate<float>(compShift[off], 0.0f, n);
+            PipeBarrier<PIPE_V>();
+        }
+    }
+
+    __aicore__ inline void AccumulateScaleGrad(LocalTensor<float> value, LocalTensor<float> temp, uint32_t n)
+    {
+        CompensatedAdd(accScaleF_.Get<float>(), castOutScaleT_.Get<float>(), value, temp, n);
+    }
+
+    __aicore__ inline void AccumulateShiftGrad(LocalTensor<float> value, LocalTensor<float> temp, uint32_t n)
+    {
+        CompensatedAdd(accShiftF_.Get<float>(), castOutShiftT_.Get<float>(), value, temp, n);
+    }
+
+    __aicore__ inline void ReduceFlatVector(LocalTensor<float> value, uint32_t nPad)
+    {
+        ReduceSum(value, value, value, nPad);
+        PipeBarrier<PIPE_V>();
+    }
+
+    __aicore__ inline void CacheFlatScale(LocalTensor<T>& scale)
+    {
+        if (tileLIndex != 0) {
+            return;
+        }
+        LocalTensor<float> scaleF;
+        if constexpr (std::is_same<T, float>::value) {
+            scaleF = scale;
+        } else {
+            scaleF = scaleF_.Get<float>();
+            Cast(scaleF, scale[0], RoundMode::CAST_NONE, 1);
+            PipeBarrier<PIPE_V>();
+        }
+        SetFlag<HardEvent::V_S>(EVENT_ID0);
+        WaitFlag<HardEvent::V_S>(EVENT_ID0);
+        flatScale0_ = scaleF.GetValue(0);
+        SetFlag<HardEvent::S_V>(EVENT_ID0);
+        WaitFlag<HardEvent::S_V>(EVENT_ID0);
+    }
+
+    __aicore__ inline void ComputeFlatOneDShift(LocalTensor<T>& gradOutput, LocalTensor<T>& gradInput)
+    {
+        const uint32_t n = currentL_;
+        const uint32_t nPad = (n + 63u) & ~63u;
+        const uint32_t alignElems = 32u / static_cast<uint32_t>(sizeof(T));
+        const uint32_t n32 = (n + alignElems - 1u) & ~(alignElems - 1u);
+        DataCopy(gradInput[0], gradOutput[0], n32);
+        LocalTensor<float> gradOutF = gradOutF_.Get<float>();
+        if constexpr (std::is_same<T, float>::value) {
+            LocalTensor<float> prod = prodF_.Get<float>();
+            DataCopy(prod, gradOutput[0], n32);
+            if (nPad > n32) {
+                Duplicate(prod[n32], 0.0f, nPad - n32);
+            }
+            PipeBarrier<PIPE_ALL>();
+            ReduceFlatVector(prod, nPad);
+            AccumulateShiftGrad(prod, gradOutF, 1);
+        } else {
+            // The source tile already has zero padding through n8. Pad the upcast tile from
+            // there to keep the fp32 vector operation's offset aligned to 32 bytes.
+            const uint32_t n8 = (n + 7u) & ~7u;
+            Cast(gradOutF, gradOutput[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
+            if (nPad > n8) {
+                Duplicate(gradOutF[n8], 0.0f, nPad - n8);
+            }
+            PipeBarrier<PIPE_V>();
+            ReduceFlatVector(gradOutF, nPad);
+            AccumulateShiftGrad(gradOutF, inputF_.Get<float>(), 1);
+        }
+    }
+
+    __aicore__ inline void PadFlatInputs(LocalTensor<float>& input, LocalTensor<float>& gradOutput, uint32_t n8,
+                                         uint32_t nPad)
+    {
+        if (nPad > n8) {
+            Duplicate(gradOutput[n8], 0.0f, nPad - n8);
+            Duplicate(input[n8], 0.0f, nPad - n8);
+        }
+        PipeBarrier<PIPE_V>();
+    }
+
+    __aicore__ inline void ComputeFlatOneDWithScale(LocalTensor<T>& input, LocalTensor<T>& gradOutput,
+                                                    LocalTensor<T>& scale, LocalTensor<T>& gradInput)
+    {
+        // D==1 has currentL_ contiguous values. Pad to a full 64-float vector repeat.
+        const uint32_t n = currentL_;
+        const uint32_t nPad = (n + 63u) & ~63u;
+        const uint32_t n8 = (n + 7u) & ~7u;
+        LocalTensor<float> gradOutF = gradOutF_.Get<float>();
+        LocalTensor<float> inputF = inputF_.Get<float>();
+        LocalTensor<float> prod = prodF_.Get<float>();
+        if constexpr (std::is_same<T, float>::value) {
+            PadFlatInputs(input, gradOutput, n8, nPad);
+            Mul(prod, input[0], gradOutput[0], static_cast<int32_t>(nPad));
+            PipeBarrier<PIPE_V>();
+            CacheFlatScale(scale);
+            // grad_input needs only the 32-byte padded output extent. nPad is
+            // reserved for the reduction scratch path below.
+            Muls(gradInput[0], gradOutput[0], flatScale0_, static_cast<int32_t>(n8));
+            PipeBarrier<PIPE_V>();
+            ReduceFlatVector(prod, nPad);
+            AccumulateScaleGrad(prod, gradOutF, 1);
+            if (has_shift_) {
+                ReduceFlatVector(gradOutput, nPad);
+                AccumulateShiftGrad(gradOutput, inputF, 1);
+            }
+        } else {
+            Cast(gradOutF, gradOutput[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
+            Cast(inputF, input[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
+            PadFlatInputs(inputF, gradOutF, n8, nPad);
+            Mul(prod, inputF, gradOutF, static_cast<int32_t>(nPad));
+            PipeBarrier<PIPE_V>();
+            CacheFlatScale(scale);
+            Muls(inputF, gradOutF, flatScale0_, static_cast<int32_t>(nPad));
+            PipeBarrier<PIPE_V>();
+            Cast(gradInput[0], inputF, RoundMode::CAST_RINT, static_cast<int32_t>(n));
+            PipeBarrier<PIPE_V>();
+            ReduceFlatVector(prod, nPad);
+            AccumulateScaleGrad(prod, inputF, 1);
+            if (has_shift_) {
+                ReduceFlatVector(gradOutF, nPad);
+                AccumulateShiftGrad(gradOutF, inputF, 1);
             }
         }
-        // 2-byte dtypes: gradOutF/inputF hold the whole upcast tile.
-        // float: the queue tiles are the fp32 compute tiles; gradOutF/inputF stay
-        // small Kahan-temp scratch (256B each).
+    }
+
+    __aicore__ inline void BuildScaleBroadcastPattern(LocalTensor<T>& scale, LocalTensor<float>& scaleF)
+    {
+        if (tileLIndex != 0) {
+            return;
+        }
+        // Repeat the padded scale row from CopyIn across one full 256B vector repeat.
+        if constexpr (std::is_same<T, float>::value) {
+            DataCopy(scaleF, scale[0], currentD_);
+        } else {
+            Cast(scaleF, scale[0], RoundMode::CAST_NONE, currentD_);
+        }
+        PipeBarrier<PIPE_ALL>();
+        uint32_t patRows = FAST_PATTERN_BYTES / (currentD_ * static_cast<uint32_t>(sizeof(float)));
+        for (uint32_t r = 1; r < patRows; r *= 2) {
+            DataCopy(scaleF[r * currentD_], scaleF, r * currentD_);
+        }
+        PipeBarrier<PIPE_ALL>();
+    }
+
+    __aicore__ inline void ComputeFlatRowsShift(LocalTensor<T>& gradOutput, LocalTensor<T>& gradInput)
+    {
+        const uint32_t total = currentL_ * currentD_;
+        DataCopy(gradInput[0], gradOutput[0], total);
+        if constexpr (std::is_same<T, float>::value) {
+            LocalTensor<float> prod = prodF_.Get<float>();
+            DataCopy(prod, gradOutput[0], total);
+            PipeBarrier<PIPE_ALL>();
+            FlatRowTreeReduce(prod, currentL_, currentD_);
+            AccumulateShiftGrad(prod, gradOutF_.Get<float>(), d_size);
+        } else {
+            LocalTensor<float> gradOutF = gradOutF_.Get<float>();
+            Cast(gradOutF, gradOutput[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
+            PipeBarrier<PIPE_V>();
+            FlatRowTreeReduce(gradOutF, currentL_, currentD_);
+            AccumulateShiftGrad(gradOutF, inputF_.Get<float>(), d_size);
+        }
+    }
+
+    __aicore__ inline void ComputeFlatRowsWithScale(LocalTensor<T>& input, LocalTensor<T>& gradOutput,
+                                                    LocalTensor<T>& scale, LocalTensor<T>& gradInput)
+    {
+        const uint32_t total = currentL_ * currentD_;
+        // For fp32, the queue tiles are the compute tiles and gradOutF/inputF are Kahan scratch.
         LocalTensor<float> gradOutF = gradOutF_.Get<float>();
         LocalTensor<float> inputF = inputF_.Get<float>();
         LocalTensor<float> prod = prodF_.Get<float>();
         LocalTensor<float> scaleF = scaleF_.Get<float>();
-        if (flatOneD_) {
-            // D==1: the tile is one contiguous vector of currentL_ valid elements.
-            // Zero-fill to a 64-float boundary so the flat Mul and ReduceSum stay
-            // aligned, and read the single scale value once per (b, d-tile).
-            const uint32_t n = currentL_;
-            const uint32_t nPad = (n + 63u) & ~63u;
-            const uint32_t alignElems = 32u / static_cast<uint32_t>(sizeof(T));
-            const uint32_t n32 = (n + alignElems - 1u) & ~(alignElems - 1u);
-            if (!has_scale_) {
-                DataCopy(computegradInputLocal[0], computegradOutputLocal[0], n32);
-                if constexpr (std::is_same<T, float>::value) {
-                    DataCopy(prod, computegradOutputLocal[0], n32);
-                    if (nPad > n32) {
-                        Duplicate(prod[n32], 0.0f, nPad - n32);
-                    }
-                    PipeBarrier<PIPE_ALL>();
-                    ReduceSum(prod, prod, prod, nPad);
-                    PipeBarrier<PIPE_V>();
-                    CompensatedAdd(accShift, compShift, prod, gradOutF, 1);
-                } else {
-                    // Cast up to a 32B-aligned element boundary (the source tile's
-                    // zero pads cover [n, n8)), then zero-fill from that aligned
-                    // address: vector ops fault on unaligned element offsets.
-                    const uint32_t n8 = (n + 7u) & ~7u;
-                    Cast(gradOutF, computegradOutputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
-                    if (nPad > n8) {
-                        Duplicate(gradOutF[n8], 0.0f, nPad - n8);
-                    }
-                    PipeBarrier<PIPE_V>();
-                    ReduceSum(gradOutF, gradOutF, gradOutF, nPad);
-                    PipeBarrier<PIPE_V>();
-                    CompensatedAdd(accShift, compShift, gradOutF, inputF, 1);
-                }
-                gradInputQueue_.EnQue(computegradInputLocal);
-                return;
-            }
-            if constexpr (std::is_same<T, float>::value) {
-                if (nPad > n32) {
-                    Duplicate(computegradOutputLocal[n32], 0.0f, nPad - n32);
-                    Duplicate(computeinputLocal[n32], 0.0f, nPad - n32);
-                }
-                PipeBarrier<PIPE_V>();
-                Mul(prod, computeinputLocal[0], computegradOutputLocal[0], static_cast<int32_t>(nPad));
-                PipeBarrier<PIPE_V>();
-                if (tileLIndex == 0) {
-                    SetFlag<HardEvent::V_S>(EVENT_ID0);
-                    WaitFlag<HardEvent::V_S>(EVENT_ID0);
-                    flatScale0_ = computescaleLocal.GetValue(0);
-                    SetFlag<HardEvent::S_V>(EVENT_ID0);
-                    WaitFlag<HardEvent::S_V>(EVENT_ID0);
-                }
-                // grad_input needs only the 32-byte padded output extent. nPad is
-                // reserved for the reduction scratch path below.
-                Muls(computegradInputLocal[0], computegradOutputLocal[0], flatScale0_, static_cast<int32_t>(n32));
-                PipeBarrier<PIPE_V>();
-                ReduceSum(prod, prod, prod, nPad);
-                PipeBarrier<PIPE_V>();
-                CompensatedAdd(accScale, compScale, prod, gradOutF, 1);
-                if (has_shift_) {
-                    ReduceSum(computegradOutputLocal, computegradOutputLocal, computegradOutputLocal, nPad);
-                    PipeBarrier<PIPE_V>();
-                    CompensatedAdd(accShift, compShift, computegradOutputLocal, inputF, 1);
-                }
-            } else {
-                const uint32_t n8 = (n + 7u) & ~7u;
-                Cast(gradOutF, computegradOutputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
-                Cast(inputF, computeinputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(n8));
-                if (nPad > n8) {
-                    Duplicate(gradOutF[n8], 0.0f, nPad - n8);
-                    Duplicate(inputF[n8], 0.0f, nPad - n8);
-                }
-                PipeBarrier<PIPE_V>();
-                Mul(prod, inputF, gradOutF, static_cast<int32_t>(nPad));
-                PipeBarrier<PIPE_V>();
-                if (tileLIndex == 0) {
-                    Cast(scaleF, computescaleLocal[0], RoundMode::CAST_NONE, 1);
-                    PipeBarrier<PIPE_V>();
-                    SetFlag<HardEvent::V_S>(EVENT_ID0);
-                    WaitFlag<HardEvent::V_S>(EVENT_ID0);
-                    flatScale0_ = scaleF.GetValue(0);
-                    SetFlag<HardEvent::S_V>(EVENT_ID0);
-                    WaitFlag<HardEvent::S_V>(EVENT_ID0);
-                }
-                Muls(inputF, gradOutF, flatScale0_, static_cast<int32_t>(nPad));
-                PipeBarrier<PIPE_V>();
-                Cast(computegradInputLocal[0], inputF, RoundMode::CAST_RINT, static_cast<int32_t>(n));
-                PipeBarrier<PIPE_V>();
-                ReduceSum(prod, prod, prod, nPad);
-                PipeBarrier<PIPE_V>();
-                CompensatedAdd(accScale, compScale, prod, inputF, 1);
-                if (has_shift_) {
-                    ReduceSum(gradOutF, gradOutF, gradOutF, nPad);
-                    PipeBarrier<PIPE_V>();
-                    CompensatedAdd(accShift, compShift, gradOutF, inputF, 1);
-                }
-            }
-            gradInputQueue_.EnQue(computegradInputLocal);
-            return;
-        }
-        if (!has_scale_) {
-            // grad_input equals grad_output; only grad_shift needs the reduction.
-            DataCopy(computegradInputLocal[0], computegradOutputLocal[0], total);
-            if constexpr (std::is_same<T, float>::value) {
-                DataCopy(prod, computegradOutputLocal[0], total);
-                PipeBarrier<PIPE_ALL>();
-                FlatRowTreeReduce(prod, currentL_, currentD_);
-                CompensatedAdd(accShift, compShift, prod, gradOutF, d_size);
-            } else {
-                Cast(gradOutF, computegradOutputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
-                PipeBarrier<PIPE_V>();
-                FlatRowTreeReduce(gradOutF, currentL_, currentD_);
-                CompensatedAdd(accShift, compShift, gradOutF, inputF, d_size);
-            }
-            gradInputQueue_.EnQue(computegradInputLocal);
-            return;
-        }
-        if (tileLIndex == 0) {
-            // Build the 256B broadcast pattern once per (b, d-tile): the padded
-            // scale row (zero row pad from CopyIn) repeated to one full repeat.
-            if constexpr (std::is_same<T, float>::value) {
-                DataCopy(scaleF, computescaleLocal[0], currentD_);
-            } else {
-                Cast(scaleF, computescaleLocal[0], RoundMode::CAST_NONE, currentD_);
-            }
-            PipeBarrier<PIPE_ALL>();
-            uint32_t patRows = FAST_PATTERN_BYTES / (currentD_ * static_cast<uint32_t>(sizeof(float)));
-            for (uint32_t r = 1; r < patRows; r *= 2) {
-                DataCopy(scaleF[r * currentD_], scaleF, r * currentD_);
-            }
-            PipeBarrier<PIPE_ALL>();
-        }
+        BuildScaleBroadcastPattern(scale, scaleF);
         if constexpr (std::is_same<T, float>::value) {
-            Mul(prod, computeinputLocal[0], computegradOutputLocal[0], static_cast<int32_t>(total));
+            Mul(prod, input[0], gradOutput[0], static_cast<int32_t>(total));
             PipeBarrier<PIPE_V>();
-            BroadcastMulScale(computegradInputLocal[0], computegradOutputLocal[0], scaleF, total);
+            BroadcastMulScale(gradInput[0], gradOutput[0], scaleF, total);
             PipeBarrier<PIPE_V>();
             FlatRowTreeReduce(prod, currentL_, currentD_);
-            CompensatedAdd(accScale, compScale, prod, gradOutF, d_size);
+            AccumulateScaleGrad(prod, gradOutF, d_size);
             if (has_shift_) {
-                FlatRowTreeReduce(computegradOutputLocal, currentL_, currentD_);
-                CompensatedAdd(accShift, compShift, computegradOutputLocal, inputF, d_size);
+                FlatRowTreeReduce(gradOutput, currentL_, currentD_);
+                AccumulateShiftGrad(gradOutput, inputF, d_size);
             }
         } else {
-            Cast(gradOutF, computegradOutputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
-            Cast(inputF, computeinputLocal[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
+            Cast(gradOutF, gradOutput[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
+            Cast(inputF, input[0], RoundMode::CAST_NONE, static_cast<int32_t>(total));
             PipeBarrier<PIPE_V>();
             Mul(prod, inputF, gradOutF, static_cast<int32_t>(total));
             PipeBarrier<PIPE_V>();
             BroadcastMulScale(inputF, gradOutF, scaleF, total);
             PipeBarrier<PIPE_V>();
-            Cast(computegradInputLocal[0], inputF, RoundMode::CAST_RINT, static_cast<int32_t>(total));
+            Cast(gradInput[0], inputF, RoundMode::CAST_RINT, static_cast<int32_t>(total));
             PipeBarrier<PIPE_V>();
             FlatRowTreeReduce(prod, currentL_, currentD_);
-            CompensatedAdd(accScale, compScale, prod, inputF, d_size);
+            AccumulateScaleGrad(prod, inputF, d_size);
             if (has_shift_) {
                 FlatRowTreeReduce(gradOutF, currentL_, currentD_);
-                CompensatedAdd(accShift, compShift, gradOutF, inputF, d_size);
+                AccumulateShiftGrad(gradOutF, inputF, d_size);
             }
         }
-        gradInputQueue_.EnQue(computegradInputLocal);
     }
 
-    __aicore__ inline void ComputeGradients(LocalTensor<T>& computeinputLocal, LocalTensor<T>& computegradOutputLocal,
-                                            LocalTensor<T>& computescaleLocal, LocalTensor<T>& computegradInputLocal)
+    // Reduce tall, narrow tiles as a whole and accumulate once per tile.
+    __aicore__ inline void ComputeGradientsTileFlat(LocalTensor<T>& input, LocalTensor<T>& gradOutput,
+                                                    LocalTensor<T>& scale, LocalTensor<T>& gradInput)
     {
-        if (!has_scale_ && !has_shift_) {
-            DataCopy(computegradInputLocal[0], computegradOutputLocal[0], currentL_ * currentD_);
-            gradInputQueue_.EnQue(computegradInputLocal);
-            return;
+        if (flatOneD_) {
+            if (has_scale_) {
+                ComputeFlatOneDWithScale(input, gradOutput, scale, gradInput);
+            } else {
+                ComputeFlatOneDShift(gradOutput, gradInput);
+            }
+        } else if (has_scale_) {
+            ComputeFlatRowsWithScale(input, gradOutput, scale, gradInput);
+        } else {
+            ComputeFlatRowsShift(gradOutput, gradInput);
         }
-        if (fastTilePath_) {
-            ComputeGradientsTileFlat(computeinputLocal, computegradOutputLocal, computescaleLocal,
-                                     computegradInputLocal);
-            return;
-        }
-        LocalTensor<float> accScale = accScaleF_.Get<float>();
+    }
+
+    __aicore__ inline void ComputeRowsShift(LocalTensor<T>& gradOutput, LocalTensor<T>& gradInput)
+    {
+        // The padded row layout allows grad_input to be copied as a whole tile.
+        DataCopy(gradInput[0], gradOutput[0], currentL_ * currentD_);
         LocalTensor<float> accShift = accShiftF_.Get<float>();
-        LocalTensor<float> compScale = castOutScaleT_.Get<float>();
         LocalTensor<float> compShift = castOutShiftT_.Get<float>();
-        if (tileLIndex == 0) {
-            for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
-                uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
-                Duplicate<float>(accScale[off], 0.0f, n);
-                Duplicate<float>(accShift[off], 0.0f, n);
-                Duplicate<float>(compScale[off], 0.0f, n);
-                Duplicate<float>(compShift[off], 0.0f, n);
-                PipeBarrier<PIPE_V>();
-            }
-        }
-        if (!has_scale_) {
-            // grad_input rows equal grad_output rows; copy the whole tile at once
-            // (currentD_ is 32B-aligned in elements) and only accumulate grad_shift.
-            DataCopy(computegradInputLocal[0], computegradOutputLocal[0], currentL_ * currentD_);
-            for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
-                uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
-                LocalTensor<float> gradOutF = gradOutF_.Get<float>();
-                LocalTensor<float> temp = inputF_.Get<float>();
-                for (uint32_t l = 0; l < currentL_; ++l) {
-                    uint32_t address = currentD_ * l + off;
-                    if constexpr (std::is_same<T, float>::value) {
-                        Adds(gradOutF, computegradOutputLocal[address], 0.0f, n);
-                    } else {
-                        Cast(gradOutF, computegradOutputLocal[address], RoundMode::CAST_NONE, n);
-                    }
-                    PipeBarrier<PIPE_V>();
-                    CompensatedAdd(accShift[off], compShift[off], gradOutF, temp, n);
+        LocalTensor<float> gradOutF = gradOutF_.Get<float>();
+        LocalTensor<float> temp = inputF_.Get<float>();
+        for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
+            uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
+            for (uint32_t l = 0; l < currentL_; ++l) {
+                uint32_t address = currentD_ * l + off;
+                if constexpr (std::is_same<T, float>::value) {
+                    Adds(gradOutF, gradOutput[address], 0.0f, n);
+                } else {
+                    Cast(gradOutF, gradOutput[address], RoundMode::CAST_NONE, n);
                 }
+                PipeBarrier<PIPE_V>();
+                CompensatedAdd(accShift[off], compShift[off], gradOutF, temp, n);
             }
-            gradInputQueue_.EnQue(computegradInputLocal);
-            return;
         }
+    }
+
+    __aicore__ inline void ComputeRowsWithScale(LocalTensor<T>& input, LocalTensor<T>& gradOutput,
+                                                LocalTensor<T>& scale, LocalTensor<T>& gradInput)
+    {
+        LocalTensor<float> accScale = accScaleF_.Get<float>();
+        LocalTensor<float> compScale = castOutScaleT_.Get<float>();
+        LocalTensor<float> accShift = accShiftF_.Get<float>();
+        LocalTensor<float> compShift = castOutShiftT_.Get<float>();
         LocalTensor<float> scaleF;
         if constexpr (!std::is_same<T, float>::value) {
             scaleF = scaleF_.Get<float>();
@@ -869,21 +878,21 @@ private:
         for (uint32_t off = 0; off < d_size; off += COMPUTE_CHUNK) {
             uint32_t n = (d_size - off < COMPUTE_CHUNK) ? (d_size - off) : COMPUTE_CHUNK;
             if constexpr (!std::is_same<T, float>::value) {
-                Cast(scaleF, computescaleLocal[off], RoundMode::CAST_NONE, n);
+                Cast(scaleF, scale[off], RoundMode::CAST_NONE, n);
                 PipeBarrier<PIPE_V>();
             }
             for (uint32_t l = 0; l < currentL_; ++l) {
                 uint32_t address = currentD_ * l + off;
                 if constexpr (std::is_same<T, float>::value) {
-                    Mul(computegradInputLocal[address], computegradOutputLocal[address], computescaleLocal[off], n);
-                    Mul(prod, computeinputLocal[address], computegradOutputLocal[address], n);
+                    Mul(gradInput[address], gradOutput[address], scale[off], n);
+                    Mul(prod, input[address], gradOutput[address], n);
                 } else {
-                    Cast(gradOutF, computegradOutputLocal[address], RoundMode::CAST_NONE, n);
-                    Cast(inputF, computeinputLocal[address], RoundMode::CAST_NONE, n);
+                    Cast(gradOutF, gradOutput[address], RoundMode::CAST_NONE, n);
+                    Cast(inputF, input[address], RoundMode::CAST_NONE, n);
                     PipeBarrier<PIPE_V>();
                     Mul(prod, gradOutF, scaleF, n);
                     PipeBarrier<PIPE_V>();
-                    Cast(computegradInputLocal[address], prod, RoundMode::CAST_RINT, n);
+                    Cast(gradInput[address], prod, RoundMode::CAST_RINT, n);
                     PipeBarrier<PIPE_V>();
                     Mul(prod, inputF, gradOutF, n);
                 }
@@ -891,14 +900,30 @@ private:
                 CompensatedAdd(accScale[off], compScale[off], prod, inputF, n);
                 if (has_shift_) {
                     if constexpr (std::is_same<T, float>::value) {
-                        Adds(gradOutF, computegradOutputLocal[address], 0.0f, n);
+                        Adds(gradOutF, gradOutput[address], 0.0f, n);
                         PipeBarrier<PIPE_V>();
                     }
                     CompensatedAdd(accShift[off], compShift[off], gradOutF, prod, n);
                 }
             }
         }
-        gradInputQueue_.EnQue(computegradInputLocal);
+    }
+
+    __aicore__ inline void ComputeGradients(LocalTensor<T>& input, LocalTensor<T>& gradOutput, LocalTensor<T>& scale,
+                                            LocalTensor<T>& gradInput)
+    {
+        if (!has_scale_ && !has_shift_) {
+            DataCopy(gradInput[0], gradOutput[0], currentL_ * currentD_);
+            return;
+        }
+        ResetGradientAccumulators();
+        if (fastTilePath_) {
+            ComputeGradientsTileFlat(input, gradOutput, scale, gradInput);
+        } else if (has_scale_) {
+            ComputeRowsWithScale(input, gradOutput, scale, gradInput);
+        } else {
+            ComputeRowsShift(gradOutput, gradInput);
+        }
     }
 
     __aicore__ inline void ZeroFillScaleShift()

@@ -86,6 +86,34 @@ static bool CheckDtypeValid(const aclTensor* self, const aclTensor* scaleOptiona
     return true;
 }
 
+static bool CheckOptionalShape(const op::Shape& selfShape, const aclTensor* optionalTensor, const char* tensorName)
+{
+    if (optionalTensor == nullptr) {
+        return true;
+    }
+    const op::Shape optionalShape = optionalTensor->GetViewShape();
+    const size_t optionalDimNum = optionalShape.GetDimNum();
+    if (optionalDimNum != 2 && optionalDimNum != 3) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimension of %s and shiftOptional must be 2 or 3, but got %zu.",
+                tensorName, optionalDimNum);
+        return false;
+    }
+    if (selfShape.GetDim(0) != optionalShape.GetDim(0) ||
+        selfShape.GetDim(2) != optionalShape.GetDim(optionalDimNum - 1)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The first and last dimension of self and %s must be the same, but self dim0 is %ld, %s dim0 "
+                "is %ld, self dim2 is %ld, %s last dim is %ld.",
+                tensorName, selfShape.GetDim(0), tensorName, optionalShape.GetDim(0), selfShape.GetDim(2), tensorName,
+                optionalShape.GetDim(optionalDimNum - 1));
+        return false;
+    }
+    if (optionalDimNum == 3 && optionalShape.GetDim(1) != 1) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when the dimension of %s is 3, the second dimension must be 1.", tensorName);
+        return false;
+    }
+    return true;
+}
+
 static bool CheckShape(const aclTensor* self, const aclTensor* scaleOptional, const aclTensor* shiftOptional,
                        aclTensor* out)
 {
@@ -108,48 +136,9 @@ static bool CheckShape(const aclTensor* self, const aclTensor* scaleOptional, co
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when self is empty, scaleOptional and shiftOptional must be empty");
         return false;
     }
-    auto CheckOptionalTensor = [selfShape](const aclTensor* optionalTensor, const char* tensorName) -> bool {
-        if (optionalTensor == nullptr) {
-            return true;
-        }
-        op::Shape optionalShape = optionalTensor->GetViewShape();
-        size_t optionalDimNum = optionalShape.GetDimNum();
-        // 可选tensor的维度是否为2或3
-        if (optionalDimNum != 2 && optionalDimNum != 3) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The dimension of %s and shiftOptional must be 2 or 3, but got %zu.",
-                    tensorName, optionalDimNum);
-            return false;
-        }
-        // 第一和最后一个维度是否匹配
-        if (optionalDimNum == 2) {
-            if ((selfShape.GetDim(0) != optionalShape.GetDim(0)) || (selfShape.GetDim(2) != optionalShape.GetDim(1))) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "The first and last dimension of self and %s must be the same, but self dim0 is %ld, %s dim0 "
-                        "is %ld, self dim2 is %ld, %s last dim is %ld.",
-                        tensorName, selfShape.GetDim(0), tensorName, optionalShape.GetDim(0), selfShape.GetDim(2),
-                        tensorName, optionalShape.GetDim(1));
-                return false;
-            }
-        } else {
-            if ((selfShape.GetDim(0) != optionalShape.GetDim(0)) || (selfShape.GetDim(2) != optionalShape.GetDim(2))) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                        "The first and last dimension of self and %s must be the same, but self dim0 is %ld, %s dim0 "
-                        "is %ld, self dim2 is %ld, %s dim2 is %ld.",
-                        tensorName, selfShape.GetDim(0), tensorName, optionalShape.GetDim(0), selfShape.GetDim(2),
-                        tensorName, optionalShape.GetDim(2));
-                return false;
-            }
-            // 可选参数维度为3时，第二维必须为1
-            if (optionalShape.GetDim(1) != 1) {
-                OP_LOGE(ACLNN_ERR_PARAM_INVALID, "when the dimension of %s is 3, the second dimension must be 1.",
-                        tensorName);
-                return false;
-            }
-        }
-        return true;
-    };
     OP_CHECK_SHAPE_NOT_EQUAL_WITH_EXPECTED_SIZE(out, self->GetViewShape(), return false);
-    return CheckOptionalTensor(scaleOptional, "scaleOptional") && CheckOptionalTensor(shiftOptional, "shiftOptional");
+    return CheckOptionalShape(selfShape, scaleOptional, "scaleOptional") &&
+           CheckOptionalShape(selfShape, shiftOptional, "shiftOptional");
 }
 
 static aclnnStatus CheckParams(const aclTensor* self, const aclTensor* scaleOptional, const aclTensor* shiftOptional,
