@@ -128,8 +128,9 @@ static bool CheckShape(const aclTensor* self, const aclTensor* target, const acl
     bool oneBatchDim = selfDimNum == 2 && targetDimNum == 1;
     OP_CHECK(noBatchDim || (oneBatchDim && self->GetViewShape().GetDim(0) == target->GetViewShape().GetDim(0)),
              OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "when self is 1D, target need be 0D; when self is 2D, target need be 1D, "
-                     "and target first dimension need equal to self first dimension, but (got self: %s, target: %s)",
+                     "when self is 1D, target needs to be 0D; when self is 2D, target needs to be 1D, "
+                     "and the first dimension of target needs to equal the first dimension of self, but (got self: %s, "
+                     "target: %s)",
                      op::ToString(self->GetViewShape()).GetString(), op::ToString(target->GetViewShape()).GetString()),
              return false);
 

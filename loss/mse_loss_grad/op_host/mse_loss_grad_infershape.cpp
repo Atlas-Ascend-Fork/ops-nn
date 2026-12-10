@@ -18,12 +18,12 @@
 #include "log/log.h"
 
 namespace {
-// EZ1008 正式上报：入口 context 为空属于框架调用异常（Arglist: opName, reason）
+// EZ1014 正式上报：入口 context 为空属于框架调用异常（Arglist: opName, reason）
 ge::graphStatus ReportInfershapeFailure(const char* opName, const std::string& reason)
 {
     const std::vector<const char*> keys = {"opName", "reason"};
     const std::vector<const char*> values = {opName, reason.c_str()};
-    REPORT_PREDEFINED_ERR_MSG("EZ1008", keys, values);
+    REPORT_PREDEFINED_ERR_MSG("EZ1014", keys, values);
     OP_LOGE_WITHOUT_REPORT(opName, "%s", reason.c_str());
     return ge::GRAPH_FAILED;
 }

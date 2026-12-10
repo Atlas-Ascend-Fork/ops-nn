@@ -227,7 +227,7 @@ aclnnStatus aclnnNLLLossBackwardGetWorkspaceSize(const aclTensor* gradOutput, co
     auto targetCasted = targetContiguous;
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
         // 将输入target的数据类型转换成int
-        OP_LOGW("Transfer target type to int32");
+        OP_LOGD("Transfer target type to int32");
         targetCasted = l0op::Cast(targetContiguous, DataType::DT_INT32, uniqueExecutor.get());
         CHECK_RET(targetCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }

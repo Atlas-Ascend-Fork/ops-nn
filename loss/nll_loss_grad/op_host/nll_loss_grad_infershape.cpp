@@ -31,7 +31,7 @@ const int64_t IDX_ZERO = 0;
 
 static ge::graphStatus InferShapeForNLLLossGrad(gert::InferShapeContext* context)
 {
-    OP_LOGD(context->GetNodeName(), "infershape is begin");
+    OP_LOGD(context->GetNodeName(), "infershape begins");
     auto x_shape = context->GetInputShape(INPUT_IDX_X);
     OP_CHECK_IF(x_shape == nullptr,
                 ReportTilingExecutionFailure(
@@ -96,7 +96,7 @@ static ge::graphStatus InferShapeForNLLLossGrad(gert::InferShapeContext* context
 
 graphStatus InferDtypeForNLLLossGrad(gert::InferDataTypeContext* context)
 {
-    OP_LOGI(context->GetNodeName(), "inferdtype is begin");
+    OP_LOGI(context->GetNodeName(), "inferdtype begins");
     auto x_dtype = context->GetInputDataType(IDX_ZERO);
     OP_CHECK_IF((x_dtype != ge::DT_FLOAT) && (x_dtype != ge::DT_FLOAT16) && (x_dtype != ge::DT_BF16),
                 OP_LOGE_FOR_INVALID_DTYPE_WITH_REASON(
@@ -106,7 +106,7 @@ graphStatus InferDtypeForNLLLossGrad(gert::InferDataTypeContext* context)
 
     context->SetOutputDataType(IDX_ZERO, x_dtype);
 
-    OP_LOGI(context->GetNodeName(), "inferdtype is success");
+    OP_LOGI(context->GetNodeName(), "InferDtype succeeded.");
     return GRAPH_SUCCESS;
 }
 

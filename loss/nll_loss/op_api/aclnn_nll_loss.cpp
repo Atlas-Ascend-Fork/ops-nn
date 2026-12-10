@@ -100,7 +100,8 @@ static bool CheckReduction(int64_t reduction)
 {
     // 检查self和other能否做数据类型推导
     if (reduction > REDUCTION_SUM_NUM || reduction < REDUCTION_NONE_NUM) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction should be between 0 and 2, but current is %ld.", reduction);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Reduction should be none (0), mean (1) or sum (2), but current is %ld.",
+                reduction);
         return false;
     }
     return true;
@@ -120,19 +121,23 @@ static bool CheckShape(const aclTensor* self, const aclTensor* target, const acl
 {
     size_t selfDimNum = self->GetViewShape().GetDimNum();
     OP_CHECK(selfDimNum > 0 && selfDimNum <= MAX_SELF_DIM_NUM,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 1D or 2D."), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 1D or 2D, but got %zu.", selfDimNum),
+             return false);
 
     size_t lossTargetDimNum = target->GetViewShape().GetDimNum();
     OP_CHECK(lossTargetDimNum <= 1,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "0D or 1D target tensor expected, multi-target not supported."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "0D or 1D target tensor expected, but got %zu dimensions; multi-target not supported.",
+                     lossTargetDimNum),
              return false);
 
     bool noBatchDim = selfDimNum == 1 && lossTargetDimNum == 0;
     bool oneBatchDim = selfDimNum == 2 && lossTargetDimNum == 1;
     OP_CHECK(noBatchDim || (oneBatchDim && self->GetViewShape().GetDim(0) == target->GetViewShape().GetDim(0)),
              OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                     "when self is 1D, target need be 0D; when self is 2D, target need be 1D, "
-                     "and target first dimension need equal to self first dimension, but (got self: %s, target: %s)",
+                     "when self is 1D, target needs to be 0D; when self is 2D, target needs to be 1D, "
+                     "and the first dimension of target needs to equal the first dimension of self, but (got self: %s, "
+                     "target: %s)",
                      op::ToString(self->GetViewShape()).GetString(), op::ToString(target->GetViewShape()).GetString()),
              return false);
 
@@ -162,7 +167,8 @@ static bool CheckShape(const aclTensor* self, const aclTensor* target, const acl
              return false);
 
     if (self->IsEmpty() && nClasses == 0 && target->GetViewShape().GetShapeSize() > 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Target is out of bounds");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "Target is out of bounds: nClasses is %ld, valid target range is [0, nClasses-1]", nClasses);
         return false;
     }
     return true;

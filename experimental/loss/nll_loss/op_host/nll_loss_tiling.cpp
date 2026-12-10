@@ -130,11 +130,18 @@ static ge::graphStatus NllLossTilingFunc(gert::TilingContext* context)
 
     auto& xStorage = xShape->GetStorageShape();
     size_t xDimNum = xStorage.GetDimNum();
-    OP_CHECK_IF(xDimNum == 0u, OP_LOGE(context, "x rank must be >= 1."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(xDimNum == 0u, OP_LOGE(context, "x rank must be >= 1, but current is %zu.", xDimNum),
+                return ge::GRAPH_FAILED);
     uint64_t classNum = static_cast<uint64_t>(xStorage.GetDim(xDimNum - 1));
     uint64_t rowNum = static_cast<uint64_t>(targetShape->GetStorageShape().GetShapeSize());
-    OP_CHECK_IF(classNum == 0u, OP_LOGE(context, "class num (x last dim) must not be 0."), return ge::GRAPH_FAILED);
-    OP_CHECK_IF(rowNum == 0u, OP_LOGE(context, "row num (target size) must not be 0."), return ge::GRAPH_FAILED);
+    OP_CHECK_IF(classNum == 0u,
+                OP_LOGE(context, "class num (x last dim) must not be 0, but current is %lu.",
+                        static_cast<unsigned long>(classNum)),
+                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(rowNum == 0u,
+                OP_LOGE(context, "row num (target size) must not be 0, but current is %lu.",
+                        static_cast<unsigned long>(rowNum)),
+                return ge::GRAPH_FAILED);
 
     int64_t reduction = 1;
     int64_t ignoreIndex = -100;

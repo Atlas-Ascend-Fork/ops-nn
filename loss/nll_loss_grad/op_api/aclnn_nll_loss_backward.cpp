@@ -112,11 +112,13 @@ static bool CheckShape(const aclTensor* gradOutput, const aclTensor* self, const
 {
     size_t selfDimNum = self->GetViewShape().GetDimNum();
     OP_CHECK(selfDimNum > 0 && selfDimNum <= MAX_SELF_DIM_NUM,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 1D or 2D."), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input tensor should be 1D or 2D, but got %zuD.", selfDimNum),
+             return false);
 
     size_t targetDimNum = target->GetViewShape().GetDimNum();
     OP_CHECK(targetDimNum <= 1,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "0D or 1D target tensor expected, multi-target not supported."),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                     "0D or 1D target tensor expected, but got %zuD; multi-target not supported.", targetDimNum),
              return false);
 
     bool noBatchDim = selfDimNum == 1 && targetDimNum == 0;
@@ -249,7 +251,7 @@ aclnnStatus aclnnNLLLossBackwardGetWorkspaceSize(const aclTensor* gradOutput, co
     auto targetCasted = targetContiguous;
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
         // 将输入target的数据类型转换成int
-        OP_LOGW("Transfer target type to int32");
+        OP_LOGD("Transfer target type to int32");
         targetCasted = l0op::Cast(targetContiguous, DataType::DT_INT32, uniqueExecutor.get());
         CHECK_RET(targetCasted != nullptr, ACLNN_ERR_INNER_NULLPTR);
     }

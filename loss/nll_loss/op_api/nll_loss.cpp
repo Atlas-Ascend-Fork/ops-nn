@@ -103,7 +103,9 @@ const std::array<const aclTensor*, 2> NLLLoss(const aclTensor* x, const aclTenso
     auto ret = INFER_SHAPE(NLLLoss, OP_INPUT(x, target, weight), OP_OUTPUT(out, totalWeightOut),
                            OP_ATTR(reduction.c_str(), ignoreIndex));
     if (ret != ACLNN_SUCCESS) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "InferShape failed.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "NLLLoss InferShape failed, ret is %d, x shape is %s, target shape is %s.",
+                static_cast<int32_t>(ret), op::ToString(x->GetViewShape()).GetString(),
+                op::ToString(target->GetViewShape()).GetString());
         return {};
     }
     if (IsAiCoreSupport(x)) {

@@ -12,6 +12,7 @@
  * \brief NllLossGrad 算子形状推导实现
  */
 #include "register/op_impl_registry.h"
+#include "graph/utils/type_utils.h"
 #include "log/log.h"
 
 using namespace ge;
@@ -74,7 +75,7 @@ static ge::graphStatus InferShapeForNLLLossGrad(gert::InferShapeContext* context
         return GRAPH_SUCCESS;
     }
 
-    OP_LOGE(context->GetNodeName(), "x_shape->GetDimNum() only support 1, 2 and 4");
+    OP_LOGE(context->GetNodeName(), "x_shape dim num %zu is invalid, expected 1, 2 or 4", x_shape->GetDimNum());
     return GRAPH_FAILED;
 }
 
@@ -83,7 +84,8 @@ static ge::graphStatus InferDtypeForNLLLossGrad(gert::InferDataTypeContext* cont
     OP_LOGI(context->GetNodeName(), "inferdtype is begin");
     auto x_dtype = context->GetInputDataType(IDX_ZERO);
     OP_CHECK_IF((x_dtype != ge::DT_FLOAT) && (x_dtype != ge::DT_FLOAT16) && (x_dtype != ge::DT_BF16),
-                OP_LOGE(context->GetNodeName(), "x_dtype only support float, float16 and bfloat16"),
+                OP_LOGE(context->GetNodeName(), "x_dtype %s is invalid, expected float, float16 or bfloat16",
+                        ge::TypeUtils::DataTypeToSerialString(x_dtype).c_str()),
                 return GRAPH_FAILED);
 
     context->SetOutputDataType(IDX_ZERO, x_dtype);
