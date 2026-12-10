@@ -8,15 +8,16 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-"""CPU references for RMSNorm backward followed by static quantization.
+"""CPU and GPU PyTorch references for RMSNorm backward followed by static quantization.
 
-The reference evaluates the documented derivatives in float64, independently of
-the fused NPU implementation. Kernel and GEIR share the NumPy TestSpec; ACLNN
-also accepts Torch inputs. No NPU or test-framework import is required.
+The primary CPU reference evaluates the documented derivatives in float64,
+independently of the fused NPU implementation. Kernel and GEIR share the NumPy
+TestSpec; ACLNN also accepts Torch inputs. The third_party PyTorch references
+stay on the caller device (e.g. CUDA) in natural float32 precision for cross-check
+and XPU golden validation. No NPU or test-framework import is required.
 """
 
 import numpy as np
-import torch
 
 __spec__ = {
     "rms_norm_grad_quant": "RmsNormGradQuantTestSpec",
@@ -25,9 +26,58 @@ __spec__ = {
 
 
 def _as_float64(value):
-    if isinstance(value, torch.Tensor):
-        return value.detach().to(device="cpu", dtype=torch.float64).numpy()
+    if hasattr(value, "detach"):
+        import torch
+
+        if isinstance(value, torch.Tensor):
+            return value.detach().to(device="cpu", dtype=torch.float64).numpy()
     return np.asarray(value, dtype=np.float64)
+
+
+def _as_torch_float32(value, device=None):
+    import torch
+
+    if isinstance(value, torch.Tensor):
+        if device is not None:
+            return value.to(device=device, dtype=torch.float32)
+        return value.to(dtype=torch.float32)
+    arr = np.asarray(value)
+    if arr.dtype != np.float32:
+        arr = arr.astype(np.float32)
+    tensor = torch.from_numpy(np.ascontiguousarray(arr))
+    return tensor.to(device=device) if device is not None else tensor
+
+
+def _resolve_dst_type(dst_type=None, output_dtypes=None, kwargs=None):
+    candidate = dst_type
+    if candidate is None and output_dtypes:
+        candidate = output_dtypes[0]
+    if candidate is None and kwargs:
+        if kwargs.get("dst_type") is not None:
+            candidate = kwargs["dst_type"]
+        else:
+            declared = kwargs.get("original_tensor_dtypes", kwargs.get("tensor_dtypes"))
+            if declared and len(declared) > 6:
+                candidate = declared[6]
+            else:
+                dx_out = kwargs.get("dx_out", kwargs.get("dxOut"))
+                if dx_out is not None:
+                    candidate = getattr(dx_out, "dtype", None)
+    if candidate is None:
+        return 2
+    if isinstance(candidate, (int, np.integer)):
+        code = int(candidate)
+        if code in (2, 34):
+            return code
+        raise ValueError(f"Unsupported dx dtype code: {code}; expected 2 or 34")
+    name = str(candidate).lower().removeprefix("torch.").removeprefix("dt_")
+    if name == "int8":
+        return 2
+    if name == "hifloat8":
+        return 34
+    raise ValueError(
+        f"Unsupported dx dtype: {candidate}; expected int8(2) or hifloat8(34)"
+    )
 
 
 def _quantize(value, dst_type):
@@ -40,6 +90,158 @@ def _quantize(value, dst_type):
         # HIFLOAT8 is a floating-point cast, not an integer rounding operation.
         return np.clip(value, -32768.0, 32768.0).astype(hifloat8)
     raise ValueError(f"Unsupported dx dtype code: {dst_type}; expected 2 or 34")
+
+
+def _torch_device_reference(
+    dy,
+    x,
+    rstd,
+    gamma,
+    scales_x,
+    offset_x=None,
+    *,
+    quant_mode="static",
+    div_mode=True,
+    dst_type=2,
+):
+    """Natural FP32 PyTorch reference executed on the input tensor device (CUDA when provided)."""
+    if quant_mode is None:
+        quant_mode = "static"
+    if quant_mode != "static":
+        raise ValueError("RmsNormGradQuant only supports static quantization")
+    dst_code = _resolve_dst_type(dst_type=dst_type)
+
+    x_shape, gamma_shape = tuple(x.shape), tuple(gamma.shape)
+    rows, cols = int(np.prod(rstd.shape)), int(np.prod(gamma_shape))
+    if rows == 0 or cols == 0:
+        if dst_code == 2:
+            empty_dx = np.empty(x_shape, dtype=np.int8)
+        else:
+            from en_dtypes import hifloat8
+
+            empty_dx = np.empty(x_shape, dtype=hifloat8)
+        return [empty_dx, np.zeros(gamma_shape, dtype=np.float32)]
+
+    import torch
+
+    device = None
+    for tensor in (dy, x, rstd, gamma, scales_x):
+        if isinstance(tensor, torch.Tensor) and tensor.device.type != "cpu":
+            device = tensor.device
+            break
+
+    dy_f = _as_torch_float32(dy, device).reshape(rows, cols)
+    x_f = _as_torch_float32(x, device).reshape(rows, cols)
+    rstd_f = _as_torch_float32(rstd, device).reshape(rows, 1)
+    gamma_f = _as_torch_float32(gamma, device).reshape(1, cols)
+    scale_f = _as_torch_float32(scales_x, device).reshape(())
+
+    if div_mode and float(scale_f.item()) == 0.0:
+        raise ValueError("scales_x must be nonzero when div_mode is True")
+
+    normalized_x = x_f * rstd_f
+    weighted_dy = dy_f * gamma_f
+    mean_term = torch.mean(weighted_dy * normalized_x, dim=1, keepdim=True)
+    dx = (weighted_dy - normalized_x * mean_term) * rstd_f
+    dgamma = torch.sum(dy_f * normalized_x, dim=0).reshape(gamma_shape)
+
+    quantized = dx / scale_f if div_mode else dx * scale_f
+    if offset_x is not None:
+        offset_f = _as_torch_float32(offset_x, device).reshape(())
+        quantized = quantized + offset_f
+    quantized = quantized.reshape(x_shape)
+
+    if dst_code == 2:
+        dx_quant = torch.round(quantized).clamp(-128.0, 127.0).to(torch.int8)
+        return [dx_quant.detach().cpu().numpy(), dgamma.detach().cpu().numpy()]
+
+    from en_dtypes import hifloat8
+
+    dx_clamped = quantized.clamp(-32768.0, 32768.0).detach().cpu().numpy()
+    return [dx_clamped.astype(hifloat8), dgamma.detach().cpu().numpy()]
+
+
+class RmsNormGradQuantTorchReference:
+    """Device-native FP32 PyTorch third_party reference for RmsNormGradQuant kernel/GEIR."""
+
+    def __call__(
+        self,
+        dy,
+        x,
+        rstd,
+        gamma,
+        scales_x,
+        offset_x=None,
+        quant_mode="static",
+        div_mode=True,
+        dst_type=None,
+        output_dtypes=None,
+        input_formats=None,
+        **kwargs,
+    ):
+        del input_formats
+        dst_code = _resolve_dst_type(
+            dst_type=dst_type, output_dtypes=output_dtypes, kwargs=kwargs
+        )
+        return _torch_device_reference(
+            dy,
+            x,
+            rstd,
+            gamma,
+            scales_x,
+            offset_x=offset_x,
+            quant_mode=quant_mode,
+            div_mode=div_mode,
+            dst_type=dst_code,
+        )
+
+
+class AclnnRmsNormGradQuantTorchReference:
+    """Device-native FP32 PyTorch third_party reference for aclnnRmsNormGradQuant."""
+
+    def __call__(
+        self,
+        dy,
+        x,
+        rstd,
+        gamma,
+        scalesX=None,
+        offsetXOptional=None,
+        quantMode=None,
+        divMode=None,
+        output_dtypes=None,
+        input_formats=None,
+        **kwargs,
+    ):
+        del input_formats
+        scales_val = scalesX if scalesX is not None else kwargs.get("scales_x")
+        if scales_val is None:
+            raise ValueError("scalesX/scales_x is required")
+        offset_val = (
+            offsetXOptional
+            if offsetXOptional is not None
+            else kwargs.get("offset_x_optional", kwargs.get("offset_x"))
+        )
+        qmode = (
+            quantMode if quantMode is not None else kwargs.get("quant_mode", "static")
+        )
+        dmode = divMode if divMode is not None else kwargs.get("div_mode", True)
+        dst_code = _resolve_dst_type(
+            dst_type=kwargs.get("dst_type"),
+            output_dtypes=output_dtypes,
+            kwargs=kwargs,
+        )
+        return _torch_device_reference(
+            dy,
+            x,
+            rstd,
+            gamma,
+            scales_val,
+            offset_x=offset_val,
+            quant_mode=qmode,
+            div_mode=dmode,
+            dst_type=dst_code,
+        )
 
 
 def rms_norm_grad_quant_golden(
@@ -112,8 +314,13 @@ def rms_norm_grad_quant_inputs(dy, x, rstd, gamma, scales_x, offset_x=None, **kw
         saved_rstd = (1.0 / np.sqrt(np.mean(x_value * x_value, axis=1) + 1e-5)).reshape(
             rstd.shape
         )
-        if isinstance(rstd, torch.Tensor):
-            rstd.copy_(torch.from_numpy(saved_rstd).to(dtype=rstd.dtype))
+        if hasattr(rstd, "copy_"):
+            import torch
+
+            if isinstance(rstd, torch.Tensor):
+                rstd.copy_(torch.from_numpy(saved_rstd).to(dtype=rstd.dtype))
+            else:
+                rstd[...] = saved_rstd
         else:
             rstd[...] = saved_rstd
     # Repair only a randomly generated zero scale; do not change valid scales.
@@ -123,6 +330,7 @@ def rms_norm_grad_quant_inputs(dy, x, rstd, gamma, scales_x, offset_x=None, **kw
 
 class RmsNormGradQuantTestSpec:
     golden = staticmethod(rms_norm_grad_quant_golden)
+    third_party = {"torch": RmsNormGradQuantTorchReference}
     customize_inputs = staticmethod(rms_norm_grad_quant_inputs)
     # Quantized integers allow one LSB from floating-point reduction order.
     # FP32 uses mixed tolerance. HIFLOAT8 retains the framework's default
@@ -165,8 +373,11 @@ def aclnn_rms_norm_grad_quant_golden(
     )
     # Torch has no native HIFLOAT8 carrier. Keep both results as NumPy in that
     # path; ordinary ACLNN Torch inputs receive Torch results.
-    if isinstance(x, torch.Tensor) and dtype == "int8":
-        return [torch.from_numpy(result) for result in results]
+    if hasattr(x, "detach") and dtype == "int8":
+        import torch
+
+        if isinstance(x, torch.Tensor):
+            return [torch.from_numpy(result) for result in results]
     return results
 
 
@@ -189,5 +400,6 @@ def aclnn_rms_norm_grad_quant_inputs(
 
 class AclnnRmsNormGradQuantTestSpec:
     golden = staticmethod(aclnn_rms_norm_grad_quant_golden)
+    third_party = {"torch": AclnnRmsNormGradQuantTorchReference}
     customize_inputs = staticmethod(aclnn_rms_norm_grad_quant_inputs)
     tolerance = RmsNormGradQuantTestSpec.tolerance

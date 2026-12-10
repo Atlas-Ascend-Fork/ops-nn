@@ -17,22 +17,25 @@ Inputs, reductions and affine arithmetic use fp32. The reciprocal square root
 of the fp32 variance-plus-epsilon is evaluated in fp64 and rounded back to fp32
 before use, avoiding an extra rounding error at cancellation points. The
 normalized value is rounded to the original x1 storage dtype before MX
-quantization. TTK's Promote mode must preserve this intermediate conversion.
+quantization. Under TTK's Promote mode, the original fp16/bf16 storage dtype is
+recovered from metadata when supplied or inferred from bounded exact 16-bit
+representability without raising or losing the pre-quantization storage cast.
 
 The MX encoding helpers come from quant/dynamic_mx_quant/tests/assets/golden.py
 at the frozen baseline 7429363a. The OCP exponent rule and RMSNorm calculation
 come from the operator's original golden at the same commit. No sibling golden
-module is imported or monkey-patched.
+module, TTK, torch_npu, or top-level torch module is imported here.
 
 Output order is y, x, mxscale, rstd. Only output_rstd=False suppresses rstd;
 for an empty reduction axis, an enabled rstd contains NaN (REDUCE_EMPTY path).
+The device-side PyTorch third_party reference chunks rows by padded block width
+so tall-skinny shapes stay bounded in VRAM.
 """
 
 import copy
 import re
 
 import numpy as np
-import torch
 from ml_dtypes import bfloat16
 
 
@@ -354,25 +357,248 @@ def _mx_quantize(
     return scale_array, ele_array
 
 
+_DTYPE_PROBE_LIMIT = 65536
+_DEVICE_CHUNK_PADDED_ELEMENTS = 1 << 23
+
+
 def _to_numpy(value):
     if value is None or isinstance(value, np.ndarray):
         return value
-    if isinstance(value, torch.Tensor):
+    if hasattr(value, "detach"):
         value = value.detach().cpu()
-        if value.dtype == torch.bfloat16:
+        if str(value.dtype) == "torch.bfloat16":
+            import torch
+
             return value.view(torch.uint16).numpy().view(bfloat16)
         return value.numpy()
     return np.asarray(value)
 
 
-def _storage_dtype(x1, metadata):
-    # Snapshot fields are provided by this operator's TTK branch before
-    # promotion. E2E's tensor_dtypes already retain the original dtype.
-    for key in ("original_input_dtypes", "original_tensor_dtypes", "tensor_dtypes"):
-        dtypes = metadata.get(key)
-        if dtypes:
-            return np.dtype(str(dtypes[0]).removeprefix("torch."))
-    return x1.dtype
+def _dtype_from_name(name):
+    if isinstance(name, np.dtype):
+        return name
+    if name is bfloat16:
+        return np.dtype(bfloat16)
+    if name is np.float16:
+        return np.dtype(np.float16)
+    if isinstance(name, type):
+        return np.dtype(name)
+    text = str(name).strip().removeprefix("torch.").lower()
+    if text in ("bfloat16", "bf16"):
+        return np.dtype(bfloat16)
+    if text in ("float16", "fp16", "half"):
+        return np.dtype(np.float16)
+    return np.dtype(text)
+
+
+def _array_dtype(value):
+    if hasattr(value, "dtype"):
+        return _dtype_from_name(value.dtype)
+    return np.asarray(value).dtype
+
+
+def _tensor_size(value):
+    if hasattr(value, "numel"):
+        return int(value.numel())
+    return int(np.asarray(value).size)
+
+
+def _probe_fp32_sample(value):
+    """Take up to _DTYPE_PROBE_LIMIT row-major elements as contiguous FP32."""
+    if hasattr(value, "detach"):
+        tensor = value.detach()
+        if tensor.is_contiguous():
+            sample = tensor.view(-1)[:_DTYPE_PROBE_LIMIT]
+        else:
+            slices = []
+            rem = int(tensor.numel())
+            for dim_size in tensor.shape:
+                if rem <= _DTYPE_PROBE_LIMIT:
+                    slices.append(slice(None))
+                else:
+                    sub = rem // dim_size
+                    if sub >= _DTYPE_PROBE_LIMIT:
+                        slices.append(slice(0, 1))
+                        rem = sub
+                    else:
+                        keep = min(
+                            dim_size,
+                            max(1, (_DTYPE_PROBE_LIMIT + sub - 1) // sub),
+                        )
+                        slices.append(slice(0, keep))
+                        rem = keep * sub
+                        break
+            sample = tensor[tuple(slices)].reshape(-1)[:_DTYPE_PROBE_LIMIT]
+        return np.ascontiguousarray(sample.cpu().float().numpy(), dtype=np.float32)
+    arr = np.asarray(value)
+    return np.ascontiguousarray(arr.reshape(-1)[:_DTYPE_PROBE_LIMIT], dtype=np.float32)
+
+
+_MIN_DISTINCT_BF16_LOW_MANTISSA = 3
+_BF16_LOW_MANTISSA_MASK = np.uint32(0x000F0000)
+
+
+def _has_finite_nonzero(value):
+    """Return True if value has any finite nonzero element (bounded-memory scan)."""
+    if value is None or _tensor_size(value) == 0:
+        return False
+    if hasattr(value, "detach") and hasattr(value, "device"):
+        flat = value.detach().reshape(-1)
+        total = int(flat.numel())
+        for start in range(0, total, _DTYPE_PROBE_LIMIT):
+            chunk = flat[start : start + _DTYPE_PROBE_LIMIT]
+            if bool((chunk.isfinite() & (chunk != 0)).any().item()):
+                return True
+        return False
+    flat = np.asarray(value).reshape(-1)
+    for start in range(0, flat.size, _DTYPE_PROBE_LIMIT):
+        chunk = flat[start : start + _DTYPE_PROBE_LIMIT]
+        if bool(np.any(np.isfinite(chunk) & (chunk != 0))):
+            return True
+    return False
+
+
+def _exact_16bit_match(sample, target_dtype):
+    finite = np.isfinite(sample)
+    if not np.any(finite):
+        return False, False
+    vals = sample[finite]
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        roundtrip = vals.astype(target_dtype).astype(np.float32)
+    return bool(np.array_equal(vals, roundtrip)), True
+
+
+def _distinct_bf16_low_mantissa_count(samples):
+    """Count distinct finite nonzero values occupying BF16 low mantissa bits 16..19."""
+    seen = set()
+    for sample in samples:
+        finite = sample[np.isfinite(sample) & (sample != 0)]
+        if finite.size:
+            u32 = finite.view(np.uint32)
+            low = u32[(u32 & _BF16_LOW_MANTISSA_MASK) != 0]
+            if low.size:
+                seen.update(int(v) for v in np.unique(low))
+                if len(seen) >= _MIN_DISTINCT_BF16_LOW_MANTISSA:
+                    return len(seen)
+    return len(seen)
+
+
+def _storage_dtype(
+    x1,
+    x2=None,
+    gamma=None,
+    beta=None,
+    x3=None,
+    metadata=None,
+    x_out=None,
+    x_out_slot=None,
+):
+    """Recover original x1 storage dtype (fp16/bf16) even under TTK Promote mode."""
+    x1_dtype = _array_dtype(x1)
+    if x1_dtype.name in ("float16", "bfloat16"):
+        return x1_dtype
+    if metadata:
+        for key in ("original_input_dtypes", "original_tensor_dtypes", "tensor_dtypes"):
+            dtypes = metadata.get(key)
+            if dtypes:
+                first = dtypes.get("x1") if isinstance(dtypes, dict) else dtypes[0]
+                if isinstance(first, (list, tuple)) and first:
+                    first = first[0]
+                if first is not None:
+                    recovered = _dtype_from_name(first)
+                    if recovered.name in ("float16", "bfloat16"):
+                        return recovered
+        # ACLNN Promote preserves pure output dtypes untouched; x_out always shares T_X.
+        if x_out_slot is not None:
+            t_dtypes = metadata.get("tensor_dtypes")
+            if (
+                isinstance(t_dtypes, (list, tuple))
+                and len(t_dtypes) > x_out_slot
+                and t_dtypes[x_out_slot] is not None
+            ):
+                recovered = _dtype_from_name(t_dtypes[x_out_slot])
+                if recovered.name in ("float16", "bfloat16"):
+                    return recovered
+        out_dtypes = metadata.get("output_dtypes")
+        if (
+            isinstance(out_dtypes, (list, tuple))
+            and len(out_dtypes) > 1
+            and out_dtypes[1] is not None
+        ):
+            recovered = _dtype_from_name(out_dtypes[1])
+            if recovered.name in ("float16", "bfloat16"):
+                return recovered
+    if x_out is not None:
+        x_out_dtype = _array_dtype(x_out)
+        if x_out_dtype.name in ("float16", "bfloat16"):
+            return x_out_dtype
+
+    if x1_dtype != np.float32:
+        raise ValueError(
+            f"Unsupported x1 storage dtype: {x1_dtype}; expected float16 or bfloat16."
+        )
+    if _tensor_size(x1) == 0:
+        return x1_dtype
+
+    # Upstream TTK Promote lifts fp16/bf16 -> fp32 without passing original_*_dtypes.
+    # Evaluate primary T_X inputs (x1, x2, x3) first; gamma/beta may be native float32
+    # and must never veto primary representability.
+    primary_samples = []
+    for arr in (x1, x2, x3):
+        if arr is None or _array_dtype(arr) != np.float32 or _tensor_size(arr) == 0:
+            continue
+        sample = _probe_fp32_sample(arr)
+        is_bf16, has_finite = _exact_16bit_match(sample, bfloat16)
+        if not has_finite:
+            continue
+        is_fp16, _ = _exact_16bit_match(sample, np.float16)
+        if is_bf16 and not is_fp16:
+            return np.dtype(bfloat16)
+        if is_fp16 and not is_bf16:
+            return np.dtype(np.float16)
+        if not is_bf16 and not is_fp16:
+            raise ValueError(
+                "Promoted float32 x1/x2/x3 is not representable in float16 or bfloat16; "
+                "pass original_input_dtypes/original_tensor_dtypes or use --golden-mode Enable."
+            )
+        primary_samples.append(sample)
+
+    evidence_samples = list(primary_samples)
+    for arr in (gamma, beta):
+        if arr is None or _array_dtype(arr) != np.float32 or _tensor_size(arr) == 0:
+            continue
+        sample = _probe_fp32_sample(arr)
+        is_bf16, has_finite = _exact_16bit_match(sample, bfloat16)
+        if not has_finite:
+            continue
+        is_fp16, _ = _exact_16bit_match(sample, np.float16)
+        if not is_bf16 and not is_fp16:
+            # Native float32 gamma/beta is valid; ignore instead of poisoning x1.
+            continue
+        if is_bf16 and not is_fp16:
+            return np.dtype(bfloat16)
+        if is_fp16 and not is_bf16:
+            return np.dtype(np.float16)
+        evidence_samples.append(sample)
+
+    if evidence_samples and (
+        _distinct_bf16_low_mantissa_count(evidence_samples)
+        >= _MIN_DISTINCT_BF16_LOW_MANTISSA
+    ):
+        return np.dtype(bfloat16)
+
+    if not any(_has_finite_nonzero(arr) for arr in (x1, x2, x3, beta)):
+        # When x1/x2/x3 and beta contain only {0, +-inf, nan}, both x_out and
+        # normed stay strictly in {0, +-inf, nan}, so fp16/bf16/fp32 storage
+        # casts are mathematically identical.
+        return x1_dtype
+
+    raise ValueError(
+        "Cannot uniquely recover original float16/bfloat16 storage dtype from promoted "
+        "float32 inputs without metadata (ambiguous constant, power-of-two, or non-finite "
+        "values). Pass original_input_dtypes/original_tensor_dtypes or run with "
+        "--golden-mode Enable / --golden-mode XPU."
+    )
 
 
 def _to_fp32(arr):
@@ -382,6 +608,8 @@ def _to_fp32(arr):
 
 def _np_to_torch_fp32(arr):
     """numpy array (incl ml_dtypes.bfloat16) -> torch.float32 tensor."""
+    import torch
+
     return torch.from_numpy(_to_fp32(arr))
 
 
@@ -390,6 +618,8 @@ _CHUNK_THRESHOLD = 200_000_000
 
 def _rms_norm_fp32(x, gamma, epsilon):
     """Use one fp32 rstd for both normalization and the optional output."""
+    import torch
+
     variance = torch.sum(x * x, dim=-1, keepdim=True) * (1.0 / x.shape[-1])
     # Add epsilon in fp32 first. Only rsqrt is promoted: promoting the addition
     # or affine operations would change the reference's intermediate rounding.
@@ -540,8 +770,12 @@ def add_rms_norm_dynamic_mx_quant_golden(
         (y, x, mxscale, rstd) matching the op def output order.  rstd is None
         when output_rstd is False (TTK skips None outputs).
     """
+    x_out_hint = kwargs.pop("_x_out", None)
+    x_out_slot = kwargs.pop("_x_out_slot", None)
     x1, x2, gamma, beta, x3 = (_to_numpy(t) for t in (x1, x2, gamma, beta, x3))
-    in_dtype = _storage_dtype(x1, kwargs)
+    in_dtype = _storage_dtype(
+        x1, x2, gamma, beta, x3, kwargs, x_out=x_out_hint, x_out_slot=x_out_slot
+    )
     norm_dim = x1.shape[-1]
 
     # Empty batches have empty outputs; an empty reduction axis has NaN rstd.
@@ -636,6 +870,8 @@ def aclnn_add_rms_norm_dynamic_mx_quant_golden(
         round_mode,
         dst_type,
         output_rstd,
+        _x_out=x_out,
+        _x_out_slot=5,
         **kwargs,
     )
 
@@ -669,6 +905,8 @@ def aclnn_add_rms_norm_dynamic_mx_quant_v2_golden(
         round_mode,
         dst_type,
         output_rstd,
+        _x_out=x_out,
+        _x_out_slot=6,
         **kwargs,
     )
 
@@ -687,74 +925,75 @@ _TOLERANCE = {
 
 
 def _torch_device_reference(
-    x1, x2, gamma, beta, x3, epsilon, scale_alg, round_mode, dst_type, output_rstd
+    x1,
+    x2,
+    gamma,
+    beta,
+    x3,
+    epsilon,
+    scale_alg,
+    round_mode,
+    dst_type,
+    output_rstd,
+    storage_dtype=None,
 ):
     """Device-side PyTorch reference; only encoded results are copied to host.
 
-    Eager operations retain separate multiplication and addition. The reference
-    uses its own representable-value lookup, not the primary golden's MX helpers.
+    Eager operations retain separate multiplication and addition. Rows are
+    processed in bounded padded-block chunks to avoid OOM on tall-skinny shapes.
+    The reference uses its own representable-value lookup, not the primary
+    golden's MX helpers.
     """
     import en_dtypes
     import ml_dtypes
+    import torch
 
-    device, storage = x1.device, x1.dtype
+    device = x1.device
+    if storage_dtype is None:
+        storage_dtype = _array_dtype(x1)
+    if storage_dtype.name == "float16":
+        torch_storage = torch.float16
+        host_storage = np.dtype(np.float16)
+    elif storage_dtype.name == "bfloat16":
+        torch_storage = torch.bfloat16
+        host_storage = np.dtype(ml_dtypes.bfloat16)
+    else:
+        torch_storage = x1.dtype
+        host_storage = _array_dtype(x1)
+
+    round_mode = "rint" if round_mode is None else round_mode
     element_type = {
         35: ml_dtypes.float8_e5m2,
         36: ml_dtypes.float8_e4m3fn,
         40: en_dtypes.float4_e2m1,
         41: en_dtypes.float4_e1m2,
     }[dst_type]
-    columns = x1.shape[-1]
-    rows = x1.numel() // columns if columns else int(np.prod(x1.shape[:-1]))
+    x_shape = tuple(x1.shape)
+    columns = x_shape[-1]
+    rows = x1.numel() // columns if columns else int(np.prod(x_shape[:-1]))
+    scale_shape = x_shape[:-1] + ((columns + 63) // 64, 2)
 
     def host(value):
         value = value.detach().cpu()
         if value.dtype == torch.bfloat16:
-            return value.float().numpy().astype(ml_dtypes.bfloat16)
+            return value.view(torch.uint16).numpy().view(ml_dtypes.bfloat16)
         return value.numpy()
 
     if x1.numel() == 0:
         return (
-            np.empty(tuple(x1.shape), dtype=element_type),
-            host(x1),
-            np.empty(
-                tuple(x1.shape[:-1]) + ((columns + 63) // 64, 2),
-                dtype=en_dtypes.float8_e8m0,
-            ),
-            host(torch.full(tuple(x1.shape[:-1]) + (1,), float("nan"), device=device))
+            np.empty(x_shape, dtype=element_type),
+            np.empty(x_shape, dtype=host_storage),
+            np.empty(scale_shape, dtype=en_dtypes.float8_e8m0),
+            np.full(x_shape[:-1] + (1,), np.nan, dtype=np.float32)
             if output_rstd
             else None,
         )
-    summed = x1.float()
-    if x3 is not None:
-        summed = x3.float() + summed
-    summed = summed + x2.float()
-    variance = torch.mean(summed * summed, dim=-1, keepdim=True)
-    denominator = variance + float(epsilon)
-    reciprocal = torch.reciprocal(torch.sqrt(denominator.double())).float()
-    normalized = (summed * reciprocal) * gamma.float()
-    if beta is not None:
-        normalized = normalized + beta.float()
-    normalized = normalized.to(storage).float()
 
     block_count = (columns + 31) // 32
-    blocked = torch.nn.functional.pad(
-        normalized.reshape(rows, columns), (0, block_count * 32 - columns)
-    ).reshape(rows, block_count, 32)
-    maximum = torch.amax(torch.abs(blocked), dim=-1)
+    padded_cols = block_count * 32
+    scale_cols = 2 * ((block_count + 1) // 2)
     emax = {35: 15, 36: 8, 40: 2, 41: 0}[dst_type]
     max_value = {35: 57344.0, 36: 448.0, 40: 6.0, 41: 1.75}[dst_type]
-    if scale_alg == 1 and dst_type in (35, 36):
-        fraction, exponent = torch.frexp(maximum / max_value)
-        exponent = exponent - (fraction == 0.5).to(exponent.dtype)
-    else:
-        _, exponent = torch.frexp(maximum)
-        exponent = exponent - 1 - emax
-    exponent = torch.where(maximum == 0, -127, exponent).clamp(-127, 127)
-    invalid = ~torch.isfinite(maximum)
-    scale = torch.ldexp(torch.ones_like(maximum), exponent)
-    scaled = blocked / scale.unsqueeze(-1)
-    scaled = torch.where(invalid.unsqueeze(-1), 0.0, scaled)
 
     sign_bit = 3 if dst_type in (40, 41) else 7
     raw_table = np.arange(1 << sign_bit, dtype=np.uint8)
@@ -762,42 +1001,102 @@ def _torch_device_reference(
     finite = np.isfinite(values)
     codes = torch.from_numpy(raw_table[finite].astype(np.int64)).to(device)
     table = torch.from_numpy(values[finite]).to(device)
-    magnitude = torch.abs(scaled).clamp(0, max_value)
-    upper = torch.searchsorted(table, magnitude.contiguous()).clamp_max(len(table) - 1)
-    lower = (upper - 1).clamp_min(0)
-    lower = torch.where(table[upper] == magnitude, upper, lower)
-    if round_mode == "floor":
-        chosen = torch.where(torch.signbit(scaled), upper, lower)
-    else:
-        low_distance = magnitude - table[lower]
-        high_distance = table[upper] - magnitude
-        if round_mode == "rint":
-            use_upper = (high_distance < low_distance) | (
-                (high_distance == low_distance) & ((codes[upper] & 1) == 0)
-            )
-        elif round_mode == "round":
-            use_upper = high_distance <= low_distance
+    if round_mode not in ("floor", "rint", "round"):
+        raise ValueError(f"Unsupported round_mode: {round_mode}")
+
+    gamma_f = (
+        gamma.to(device=device, dtype=torch.float32)
+        if isinstance(gamma, torch.Tensor)
+        else torch.as_tensor(np.asarray(gamma), dtype=torch.float32, device=device)
+    )
+    beta_f = None
+    if beta is not None:
+        beta_f = (
+            beta.to(device=device, dtype=torch.float32)
+            if isinstance(beta, torch.Tensor)
+            else torch.as_tensor(np.asarray(beta), dtype=torch.float32, device=device)
+        )
+
+    x1_2d = x1.reshape(rows, columns)
+    x2_2d = x2.reshape(rows, columns)
+    x3_2d = None if x3 is None else x3.reshape(rows, columns)
+
+    y_out = np.empty((rows, columns), dtype=element_type)
+    x_out = np.empty((rows, columns), dtype=host_storage)
+    scale_out = np.empty((rows, scale_cols), dtype=en_dtypes.float8_e8m0)
+    rstd_out = np.empty((rows, 1), dtype=np.float32) if output_rstd else None
+
+    chunk_rows = max(1, _DEVICE_CHUNK_PADDED_ELEMENTS // padded_cols)
+    pad_right = padded_cols - columns
+    for start in range(0, rows, chunk_rows):
+        end = min(start + chunk_rows, rows)
+        c_rows = end - start
+        summed = x1_2d[start:end].to(device=device, dtype=torch.float32)
+        if x3_2d is not None:
+            summed = x3_2d[start:end].to(device=device, dtype=torch.float32) + summed
+        summed = summed + x2_2d[start:end].to(device=device, dtype=torch.float32)
+
+        variance = torch.mean(summed * summed, dim=-1, keepdim=True)
+        denominator = variance + float(epsilon)
+        reciprocal = torch.reciprocal(torch.sqrt(denominator.double())).float()
+        normalized = (summed * reciprocal) * gamma_f
+        if beta_f is not None:
+            normalized = normalized + beta_f
+        normalized = normalized.to(torch_storage).float()
+
+        blocked = (
+            torch.nn.functional.pad(normalized, (0, pad_right))
+            if pad_right
+            else normalized
+        ).reshape(c_rows, block_count, 32)
+        maximum = torch.amax(torch.abs(blocked), dim=-1)
+        if scale_alg == 1 and dst_type in (35, 36):
+            fraction, exponent = torch.frexp(maximum / max_value)
+            exponent = exponent - (fraction == 0.5).to(exponent.dtype)
         else:
-            raise ValueError(f"Unsupported round_mode: {round_mode}")
-        chosen = torch.where(use_upper, upper, lower)
-    encoded = codes[chosen] | (torch.signbit(scaled).to(torch.int64) << sign_bit)
-    quantized = host(encoded.to(torch.uint8)).view(element_type)
-    quantized = quantized.reshape(rows, block_count * 32)[:, :columns].reshape(
-        tuple(x1.shape)
-    )
-    scale_bytes = torch.where(invalid, 255, exponent + 127).to(torch.uint8)
-    if block_count % 2:
-        scale_bytes = torch.nn.functional.pad(scale_bytes, (0, 1))
-    scales = (
-        host(scale_bytes)
-        .view(en_dtypes.float8_e8m0)
-        .reshape(tuple(x1.shape[:-1]) + ((block_count + 1) // 2, 2))
-    )
+            _, exponent = torch.frexp(maximum)
+            exponent = exponent - 1 - emax
+        exponent = torch.where(maximum == 0, -127, exponent).clamp(-127, 127)
+        invalid = ~torch.isfinite(maximum)
+        scale = torch.ldexp(torch.ones_like(maximum), exponent)
+        scaled = blocked / scale.unsqueeze(-1)
+        scaled = torch.where(invalid.unsqueeze(-1), 0.0, scaled)
+
+        magnitude = torch.abs(scaled).clamp(0, max_value)
+        upper = torch.searchsorted(table, magnitude.contiguous()).clamp_max(
+            len(table) - 1
+        )
+        lower = (upper - 1).clamp_min(0)
+        lower = torch.where(table[upper] == magnitude, upper, lower)
+        if round_mode == "floor":
+            chosen = torch.where(torch.signbit(scaled), upper, lower)
+        else:
+            low_distance = magnitude - table[lower]
+            high_distance = table[upper] - magnitude
+            if round_mode == "rint":
+                use_upper = (high_distance < low_distance) | (
+                    (high_distance == low_distance) & ((codes[upper] & 1) == 0)
+                )
+            else:
+                use_upper = high_distance <= low_distance
+            chosen = torch.where(use_upper, upper, lower)
+        encoded = codes[chosen] | (torch.signbit(scaled).to(torch.int64) << sign_bit)
+        y_chunk = host(encoded.to(torch.uint8)).view(element_type)
+        y_out[start:end] = y_chunk.reshape(c_rows, padded_cols)[:, :columns]
+        x_out[start:end] = host(summed.to(torch_storage))
+
+        scale_bytes = torch.where(invalid, 255, exponent + 127).to(torch.uint8)
+        if block_count % 2:
+            scale_bytes = torch.nn.functional.pad(scale_bytes, (0, 1))
+        scale_out[start:end] = host(scale_bytes).view(en_dtypes.float8_e8m0)
+        if rstd_out is not None:
+            rstd_out[start:end] = host(reciprocal)
+
     return (
-        quantized,
-        host(summed.to(storage)),
-        scales,
-        host(reciprocal) if output_rstd else None,
+        y_out.reshape(x_shape),
+        x_out.reshape(x_shape),
+        scale_out.reshape(scale_shape),
+        rstd_out.reshape(x_shape[:-1] + (1,)) if rstd_out is not None else None,
     )
 
 
@@ -812,6 +1111,8 @@ def _independent_reference(
     round_mode="rint",
     dst_type=40,
     output_rstd=False,
+    metadata=None,
+    x_out_slot=None,
 ):
     """Independent reduction + representable-value lookup reference.
 
@@ -820,7 +1121,10 @@ def _independent_reference(
     rounding searches the target format's finite positive value table.
     Device tensors are computed on their device; CPU callers retain NumPy.
     """
-    if isinstance(x1, torch.Tensor) and x1.device.type != "cpu":
+    recovered_dtype = _storage_dtype(
+        x1, x2, gamma, beta, x3, metadata, x_out_slot=x_out_slot
+    )
+    if hasattr(x1, "device") and getattr(x1.device, "type", "cpu") != "cpu":
         return _torch_device_reference(
             x1,
             x2,
@@ -832,6 +1136,7 @@ def _independent_reference(
             round_mode,
             dst_type,
             output_rstd,
+            storage_dtype=recovered_dtype,
         )
     import en_dtypes
     import ml_dtypes
@@ -839,15 +1144,18 @@ def _independent_reference(
     def host(value):
         if value is None:
             return None
-        if isinstance(value, torch.Tensor):
+        if hasattr(value, "detach"):
             value = value.detach().cpu()
-            if value.dtype == torch.bfloat16:
-                return value.float().numpy().astype(ml_dtypes.bfloat16)
+            if str(value.dtype) == "torch.bfloat16":
+                import torch
+
+                return value.view(torch.uint16).numpy().view(ml_dtypes.bfloat16)
             return value.numpy()
         return np.asarray(value)
 
+    round_mode = "rint" if round_mode is None else round_mode
     a, b, g, bias, extra = map(host, (x1, x2, gamma, beta, x3))
-    storage = a.dtype
+    storage = recovered_dtype
     element_type = {
         35: ml_dtypes.float8_e5m2,
         36: ml_dtypes.float8_e4m3fn,
@@ -960,6 +1268,7 @@ class IndependentMxReference:
         round_mode="rint",
         dst_type=40,
         output_rstd=False,
+        **kwargs,
     ):
         return _independent_reference(
             x1,
@@ -972,6 +1281,7 @@ class IndependentMxReference:
             round_mode,
             dst_type,
             output_rstd,
+            metadata=kwargs,
         )
 
 
@@ -987,9 +1297,21 @@ class IndependentMxReferenceV1:
         roundMode="rint",
         dstType=40,
         outputRstd=False,
+        **kwargs,
     ):
         return _independent_reference(
-            x1, x2, gamma, beta, None, epsilon, scaleAlg, roundMode, dstType, outputRstd
+            x1,
+            x2,
+            gamma,
+            beta,
+            None,
+            epsilon,
+            scaleAlg,
+            roundMode,
+            dstType,
+            outputRstd,
+            metadata=kwargs,
+            x_out_slot=5,
         )
 
 
@@ -1006,6 +1328,7 @@ class IndependentMxReferenceV2:
         roundMode="rint",
         dstType=40,
         outputRstd=False,
+        **kwargs,
     ):
         return _independent_reference(
             x1,
@@ -1018,6 +1341,8 @@ class IndependentMxReferenceV2:
             roundMode,
             dstType,
             outputRstd,
+            metadata=kwargs,
+            x_out_slot=6,
         )
 
 
