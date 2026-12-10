@@ -227,10 +227,12 @@ bool QuantBatchMatmulV3Checker4MmadS8S4::ExtraInputCheck() const
                                               "when the dtype of x1 is INT4, trans_a must be false"),
         return false);
 
-    // x1 must use ND format.
+    // x1 must use ND format. GEIR labels 4-D dense inputs NCHW although their layout is ND, and
+    // the host tiling (SetFormat) already classifies every non-FRACTAL_NZ input as ND, so only
+    // FRACTAL_NZ is rejected here to keep the checker consistent with the tiling classification.
     auto x1Desc = context_->GetInputDesc(GetX1Idx());
     auto x1Format = static_cast<ge::Format>(ge::GetPrimaryFormat(x1Desc->GetStorageFormat()));
-    OP_TILING_CHECK(x1Format != ge::Format::FORMAT_ND,
+    OP_TILING_CHECK(x1Format == ge::Format::FORMAT_FRACTAL_NZ,
                     OP_LOGE_FOR_INVALID_FORMAT(inputParams_.opName, "x1",
                                                ge::TypeUtils::FormatToSerialString(x1Format).c_str(), "ND"),
                     return false);

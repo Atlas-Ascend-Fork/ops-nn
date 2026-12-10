@@ -55,6 +55,8 @@ struct PergroupCase {
     ge::DataType yDtype = ge::DT_FLOAT16;
     bool requant = false; // y INT8 + FP32[1] y_scale
     std::string fusedOpType = "relu";
+    // GEIR graph construction labels 4-D dense inputs NCHW although their layout is ND.
+    ge::Format x1Format = ge::FORMAT_ND;
 };
 
 gert::StorageShape MakeShape(const gert::Shape& shape)
@@ -63,6 +65,15 @@ gert::StorageShape MakeShape(const gert::Shape& shape)
     result.MutableOriginShape() = shape;
     result.MutableStorageShape() = shape;
     return result;
+}
+
+// A non-ND label stands for the GEIR case: 4-D dense activations tagged NCHW.
+gert::Shape MakeX1Shape(const PergroupCase& param)
+{
+    if (param.x1Format != ge::FORMAT_ND) {
+        return gert::Shape({1, 1, param.m, param.k});
+    }
+    return gert::Shape({param.m, param.k});
 }
 
 gert::StorageShape MakeWeightShape(const PergroupCase& param)
@@ -115,7 +126,7 @@ void RunCase(const PergroupCase& param, const uint64_t kernelIdx, const bool suc
                                       << param.groupK << " weight=" << param.weightType << " transB=" << param.transB
                                       << " y=" << param.yDtype << " requant=" << param.requant
                                       << " fusedOpType=" << param.fusedOpType << " kernelIdx=" << kernelIdx);
-    auto x1 = MakeShape(gert::Shape({param.m, param.k}));
+    auto x1 = MakeShape(MakeX1Shape(param));
     auto x2 = MakeWeightShape(param);
     // A negative group_size only exercises the wrapper's clamp-to-0 path; the scale keeps a sane
     // multi-dim shape so the request still carries the per-group signals it would have with G>0.
@@ -143,7 +154,7 @@ void RunCase(const PergroupCase& param, const uint64_t kernelIdx, const bool suc
                       .OutputShapes({&out})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platform))
-                      .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, ge::DT_INT8, param.x1Format, param.x1Format)
                       .NodeInputTd(1, param.weightType, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
                       .NodeInputTd(2, param.biasType, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -352,6 +363,16 @@ TEST(FusedQuantMatMulX2PerGroupTiling, RejectsNegativeGroupSize)
     PergroupCase param;
     param.groupK = -1;
     RunCase(param, FQMM_STREAMING_IDX, false);
+}
+
+// GEIR graph construction labels 4-D dense activations NCHW although their layout is ND. The FQMM
+// checker inherits the MMAD S8S4 x1 format gate and must classify every non-FRACTAL_NZ x1 as ND,
+// otherwise the pergroup route aborts with "x1 format should be ND" (same regression as qbmmv3).
+TEST(FusedQuantMatMulX2PerGroupTiling, AcceptsNchwLabelledActivation)
+{
+    PergroupCase param;
+    param.x1Format = ge::FORMAT_NCHW;
+    RunCase(param, FQMM_STREAMING_IDX);
 }
 
 // The registry tries the X2 per-group wrapper first for every FusedQuantMatMul request on 1952;

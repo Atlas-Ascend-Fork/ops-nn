@@ -457,13 +457,14 @@ bool QuantBatchMatmulV4Checker4MmadS8S4::ExtraInputCheck() const
         return QuantBatchMatmulV3Checker4MmadS8S4::ExtraInputCheck();
     }
     if (inputParams_.isLut) {
-        // LUT场景，x1必须为ND, x2必须为NZ
+        // LUT场景，x1必须为ND, x2必须为NZ。GEIR构图会给四维输入打上NCHW(实际为ND)，host tiling的SetFormat
+        // 已将所有非FRACTAL_NZ输入归类为ND，这里同样只拦截FRACTAL_NZ，保持与tiling分类一致。
         auto x1Desc = context_->GetInputDesc(GetX1Idx());
         auto x1Format = static_cast<ge::Format>(ge::GetPrimaryFormat(x1Desc->GetStorageFormat()));
         auto x2Desc = context_->GetInputDesc(GetX2Idx());
         auto x2Format = static_cast<ge::Format>(ge::GetPrimaryFormat(x2Desc->GetStorageFormat()));
         OP_TILING_CHECK(
-            x1Format != ge::Format::FORMAT_ND || x2Format != ge::Format::FORMAT_FRACTAL_NZ,
+            x1Format == ge::Format::FORMAT_FRACTAL_NZ || x2Format != ge::Format::FORMAT_FRACTAL_NZ,
             OP_LOGE_FOR_INVALID_FORMATS_WITH_REASON(
                 inputParams_.opName, "x1, x2", Ops::Base::ToString(x1Format) + ", " + Ops::Base::ToString(x2Format),
                 "When in LUT mode, the format of x1 must be ND and the format of x2 must be FRACTAL_NZ"),

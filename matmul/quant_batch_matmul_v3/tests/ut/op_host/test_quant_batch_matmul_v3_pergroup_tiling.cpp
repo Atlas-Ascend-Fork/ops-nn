@@ -51,6 +51,8 @@ struct PerGroupCase {
     int64_t batchA = 1;
     int64_t batchB = 1;
     uint32_t expectedBaseK = 0U;
+    // GEIR graph construction labels 4-D dense inputs NCHW although their layout is ND.
+    ge::Format x1Format = ge::FORMAT_ND;
 };
 
 uint64_t AlignTo(uint64_t value, uint64_t alignment) { return (value + alignment - 1UL) / alignment * alignment; }
@@ -61,6 +63,15 @@ gert::StorageShape MakeShape(const gert::Shape& shape)
     result.MutableOriginShape() = shape;
     result.MutableStorageShape() = shape;
     return result;
+}
+
+// A non-ND label stands for the GEIR case: 4-D dense activations tagged NCHW.
+gert::Shape MakeX1Shape(const PerGroupCase& param, bool batched)
+{
+    if (param.x1Format != ge::FORMAT_ND) {
+        return gert::Shape({1, 1, param.m, param.k});
+    }
+    return batched ? gert::Shape({param.batchA, param.m, param.k}) : gert::Shape({param.m, param.k});
 }
 
 gert::StorageShape MakeWeightShape(const PerGroupCase& param, bool batched)
@@ -175,7 +186,7 @@ void RunCase(const PerGroupCase& param, uint64_t kernelType, bool success = true
                                       << " transB=" << param.transB << " kernelType=" << kernelType);
     const bool batched = param.batchA != 1 || param.batchB != 1;
     const int64_t batchC = std::max(param.batchA, param.batchB);
-    auto x1 = MakeShape(batched ? gert::Shape({param.batchA, param.m, param.k}) : gert::Shape({param.m, param.k}));
+    auto x1 = MakeShape(MakeX1Shape(param, batched));
     auto x2 = MakeWeightShape(param, batched);
     const int64_t groups = (param.k + param.groupK - 1) / param.groupK;
     auto scale = MakeShape(batched ? gert::Shape({param.batchB, groups, param.n}) : gert::Shape({groups, param.n}));
@@ -197,7 +208,7 @@ void RunCase(const PerGroupCase& param, uint64_t kernelType, bool success = true
                       .OutputShapes({&out})
                       .CompileInfo(&compileInfo)
                       .PlatformInfo(reinterpret_cast<char*>(&platform))
-                      .NodeInputTd(0, ge::DT_INT8, ge::FORMAT_ND, ge::FORMAT_ND)
+                      .NodeInputTd(0, ge::DT_INT8, param.x1Format, param.x1Format)
                       .NodeInputTd(1, param.weightType, ge::FORMAT_ND, ge::FORMAT_FRACTAL_NZ)
                       .NodeInputTd(2, param.scaleType, ge::FORMAT_ND, ge::FORMAT_ND)
                       .NodeInputTd(3, ge::DT_FLOAT, ge::FORMAT_ND, ge::FORMAT_ND)
@@ -444,4 +455,24 @@ TEST(QuantBatchMatmulV3PerGroupTiling, RejectsInt32BiasOnPergroup)
     param.scaleType = ge::DT_FLOAT;
     param.biasType = ge::DT_INT32;
     RunCase(param, NO_FULL_LOAD_FP32, false);
+}
+
+// GEIR graph construction labels 4-D dense activations NCHW although their layout is ND. The MMAD S8S4
+// checker must classify every non-FRACTAL_NZ x1 as ND like the host tiling does, otherwise tiling aborts
+// with "x1 format should be ND" before the X2 per-group strategy is selected.
+TEST(QuantBatchMatmulV3PerGroupTiling, AcceptsNchwLabelledActivationOnBothScaleRoutes)
+{
+    for (const auto scaleType : {ge::DT_UINT64, ge::DT_FLOAT}) {
+        PerGroupCase param;
+        param.scaleType = scaleType;
+        param.x1Format = ge::FORMAT_NCHW;
+        RunCase(param, scaleType == ge::DT_FLOAT ? NO_FULL_LOAD_FP32 : NO_FULL_LOAD);
+    }
+}
+
+TEST(QuantBatchMatmulV3PerGroupTiling, RejectsFractalNzActivation)
+{
+    PerGroupCase param;
+    param.x1Format = ge::FORMAT_FRACTAL_NZ;
+    RunCase(param, NO_FULL_LOAD, false);
 }
