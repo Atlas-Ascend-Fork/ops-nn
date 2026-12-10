@@ -73,6 +73,17 @@ inline static bool CheckDtypeValid(const aclTensor* x1, const aclTensor* x2, con
     return true;
 }
 
+// 检查输出连续性：y1/y2 为动态shape输出，当前仅支持连续Tensor
+inline static bool CheckContiguous(const aclTensor* y1, const aclTensor* y2)
+{
+    if (!op::IsContiguous(y1) || !op::IsContiguous(y2)) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "y1 and y2 must be contiguous tensors; non-contiguous output is not supported.");
+        return false;
+    }
+    return true;
+}
+
 // 检查shape：x1/x2/y1/y2 必须为1维，且y1/y2容量不小于max(x1_len, x2_len)
 inline static bool CheckShape(const aclTensor* x1, const aclTensor* x2, const aclTensor* y1, const aclTensor* y2)
 {
@@ -117,7 +128,9 @@ inline static aclnnStatus CheckParams(const aclTensor* x1, const aclTensor* x2, 
     CHECK_RET(CheckNotNull(x1, x2, y1, y2), ACLNN_ERR_PARAM_NULLPTR);
     // 2. 检查数据类型
     CHECK_RET(CheckDtypeValid(x1, x2, y1, y2), ACLNN_ERR_PARAM_INVALID);
-    // 3. 检查shape
+    // 3. 检查输出连续性
+    CHECK_RET(CheckContiguous(y1, y2), ACLNN_ERR_PARAM_INVALID);
+    // 4. 检查shape
     CHECK_RET(CheckShape(x1, x2, y1, y2), ACLNN_ERR_PARAM_INVALID);
     return ACLNN_SUCCESS;
 }
@@ -137,9 +150,9 @@ aclnnStatus aclnnBroadcastGradientArgsGetWorkspaceSize(const aclTensor* x1, cons
     auto ret = CheckParams(x1, x2, y1, y2);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    // 仅支持 ascend950（Regbase架构）
+    // 仅支持 Regbase 架构
     if (!Ops::NN::AclnnUtil::IsRegbase()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "BroadcastGradientArgs only support ascend950.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "BroadcastGradientArgs is not supported in current socversion.");
         return ACLNN_ERR_PARAM_INVALID;
     }
 

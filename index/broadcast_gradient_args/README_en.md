@@ -103,8 +103,7 @@ English | [简体中文](./README.md)
 
 ## Constraints
 
-- Only the Ascend 950PR&950DT products are supported; other architectures are not supported.
-- The inputs x1 and x2 must satisfy the broadcast rule: the corresponding dimensions must be equal, or at least one of them must be 1; otherwise, the operator reports an error.
+- The values of inputs x1 and x2 must satisfy the broadcast rule: corresponding dimensions must be equal, or at least one of them must be 1; otherwise, an aclnn call returns no parameter error code and the task fails. In graph mode, when x1/x2 are constant inputs, shape inference reports a parameter error.
 - y1 and y2 are dynamic shape outputs, and the output memory must be preallocated by max(length of x1, length of x2); the actual number of output elements may be smaller than this value.
 - The data types of x1 and x2 must be consistent, and the data types of y1 and y2 must be consistent with x1; only INT32 and INT64 are supported.
 

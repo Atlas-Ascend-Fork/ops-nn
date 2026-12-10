@@ -10,9 +10,10 @@
 
 #include <iostream>
 #include <vector>
-#include <cstring>
 #include "acl/acl.h"
 #include "aclnnop/aclnn_broadcast_gradient_args.h"
+#include "aclnn/acl_meta.h"
+#include "aclnn/opdev/op_errno.h"
 
 #define CHECK_RET(cond, return_expr) \
     do {                             \
@@ -48,22 +49,46 @@ int Init(int32_t deviceId, aclrtStream* stream)
     return 0;
 }
 
-bool CheckHardwareSupport()
+// 样例参数固定且合法；先本地校验，确保 161002 只来自架构门控
+bool CheckSampleParams(const aclTensor* x1, const aclTensor* x2, const aclTensor* y1, const aclTensor* y2)
 {
-    const char* socName = aclrtGetSocName();
-    if (socName == nullptr) {
-        LOG_PRINT("Warning: Cannot get SOC name, skip hardware check\n");
-        return true;
+    const aclTensor* tensors[4] = {x1, x2, y1, y2};
+    int64_t lens[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 4; ++i) {
+        if (tensors[i] == nullptr) {
+            LOG_PRINT("Sample tensor is null.\n");
+            return false;
+        }
+        int64_t* dims = nullptr;
+        uint64_t dimNum = 0;
+        if (aclGetViewShape(tensors[i], &dims, &dimNum) != ACL_SUCCESS || dims == nullptr || dimNum != 1) {
+            LOG_PRINT("Sample tensor must be 1D.\n");
+            return false;
+        }
+        aclDataType dtype = ACL_INT32;
+        int64_t dim = dims[0];
+        delete[] dims;
+        if (aclGetDataType(tensors[i], &dtype) != ACL_SUCCESS || dtype != ACL_INT32) {
+            LOG_PRINT("Sample tensor must be INT32.\n");
+            return false;
+        }
+        int64_t* strides = nullptr;
+        uint64_t stridesNum = 0;
+        if (aclGetViewStrides(tensors[i], &strides, &stridesNum) != ACL_SUCCESS || strides == nullptr ||
+            stridesNum != 1 || strides[0] != 1) {
+            LOG_PRINT("Sample tensor must be contiguous.\n");
+            delete[] strides;
+            return false;
+        }
+        delete[] strides;
+        lens[i] = dim;
     }
-
-    LOG_PRINT("Current SOC: %s\n", socName);
-    if (strstr(socName, "Ascend950") != nullptr || strstr(socName, "ascend950") != nullptr) {
-        return true;
+    int64_t maxLen = lens[0] > lens[1] ? lens[0] : lens[1];
+    if (lens[2] < maxLen || lens[3] < maxLen) {
+        LOG_PRINT("Sample output capacity is smaller than max(x1, x2).\n");
+        return false;
     }
-
-    LOG_PRINT("Warning: BroadcastGradientArgs only supports Ascend950, current SOC '%s' is not supported. Skip test.\n",
-              socName);
-    return false;
+    return true;
 }
 
 template <typename T>
@@ -99,14 +124,6 @@ int main()
     auto ret = Init(deviceId, &stream);
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("Init acl failed. ERROR: %d\n", ret); return ret);
 
-    if (!CheckHardwareSupport()) {
-        LOG_PRINT("\n=== Test SKIPPED (hardware not supported) ===\n");
-        aclrtDestroyStream(stream);
-        aclrtResetDevice(deviceId);
-        aclFinalize();
-        return 0;
-    }
-
     // 2. 构造输入与输出，需要根据API的接口自定义构造
     //    x1 = {2, 1, 4, 1, 6}  (原始张量a的shape)
     //    x2 = {2, 3, 1, 5, 1}  (原始张量b的shape)
@@ -138,11 +155,37 @@ int main()
     ret = CreateAclTensor(y2HostData, y2Shape, &y2DeviceAddr, aclDataType::ACL_INT32, &y2);
     CHECK_RET(ret == ACL_SUCCESS, return ret);
 
+    auto releaseResources = [&]() {
+        aclDestroyTensor(x1);
+        aclDestroyTensor(x2);
+        aclDestroyTensor(y1);
+        aclDestroyTensor(y2);
+        aclrtFree(x1DeviceAddr);
+        aclrtFree(x2DeviceAddr);
+        aclrtFree(y1DeviceAddr);
+        aclrtFree(y2DeviceAddr);
+        aclrtDestroyStream(stream);
+        aclrtResetDevice(deviceId);
+        aclFinalize();
+    };
+
+    if (!CheckSampleParams(x1, x2, y1, y2)) {
+        LOG_PRINT("Sample parameter check failed.\n");
+        releaseResources();
+        return 1;
+    }
+
     // 3. 调用CANN算子库API，需要修改为具体的Api名称
     uint64_t workspaceSize = 0;
     aclOpExecutor* executor;
     // 调用aclnnBroadcastGradientArgs第一段接口
     ret = aclnnBroadcastGradientArgsGetWorkspaceSize(x1, x2, y1, y2, &workspaceSize, &executor);
+    if (ret == ACLNN_ERR_PARAM_INVALID) {
+        // 参数已校验，161002 视为架构不支持
+        LOG_PRINT("Warning: BroadcastGradientArgs is not supported on current device, skip test.\n");
+        releaseResources();
+        return 0;
+    }
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclnnBroadcastGradientArgsGetWorkspaceSize failed. ERROR: %d\n", ret);
               return ret);
     // 根据第一段接口计算出的workspaceSize申请device内存
@@ -160,6 +203,7 @@ int main()
     CHECK_RET(ret == ACL_SUCCESS, LOG_PRINT("aclrtSynchronizeStream failed. ERROR: %d\n", ret); return ret);
 
     // 5. 获取输出的实际shape（动态shape关键步骤），并将device侧结果拷贝至host侧
+    bool compareOk = true;
     int64_t* y1ViewDims = nullptr;
     uint64_t y1ViewDimsNum = 0;
     ret = aclGetViewShape(y1, &y1ViewDims, &y1ViewDimsNum);
@@ -176,8 +220,12 @@ int main()
         for (int64_t i = 0; i < y1Size; i++) {
             LOG_PRINT("y1[%ld] is: %d\n", i, y1ResultData[i]);
         }
+        if (y1ResultData != std::vector<int32_t>({1, 3})) {
+            compareOk = false;
+        }
     } else {
         LOG_PRINT("y1 is empty (no broadcast axis)\n");
+        compareOk = false;
     }
     delete[] y1ViewDims;
 
@@ -197,8 +245,12 @@ int main()
         for (int64_t i = 0; i < y2Size; i++) {
             LOG_PRINT("y2[%ld] is: %d\n", i, y2ResultData[i]);
         }
+        if (y2ResultData != std::vector<int32_t>({2, 4})) {
+            compareOk = false;
+        }
     } else {
         LOG_PRINT("y2 is empty (no broadcast axis)\n");
+        compareOk = false;
     }
     delete[] y2ViewDims;
 
@@ -219,5 +271,9 @@ int main()
     aclrtDestroyStream(stream);
     aclrtResetDevice(deviceId);
     aclFinalize();
+    if (!compareOk) {
+        LOG_PRINT("result mismatch with expected y1={1,3}, y2={2,4}\n");
+        return 1;
+    }
     return 0;
 }

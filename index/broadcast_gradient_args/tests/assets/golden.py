@@ -12,10 +12,15 @@
 
 import numpy as np
 import zlib
-import tensorflow as tf
-from tensorflow.python.ops import array_ops
 
-tf.compat.v1.disable_eager_execution()
+try:
+    import tensorflow as tf
+    from tensorflow.python.ops import array_ops
+
+    tf.compat.v1.disable_eager_execution()
+    _HAS_TF = True
+except Exception:  # 无 TF 时回落到自实现
+    _HAS_TF = False
 
 __spec__ = {
     "broadcast_gradient_args": "BroadcastGradientArgsKernelSpec",
@@ -65,6 +70,46 @@ def _tf_broadcast_gradient_args(x1, x2):
     return res[0].astype(x1.dtype), res[1].astype(x2.dtype)
 
 
+def _numpy_broadcast_gradient_args(x1, x2):
+    """TF BCast::grad_{x,y}_reduce_idx 的等价实现（TF 不可用时使用）。
+
+    同 shape 返回空；右侧对齐补 1；双 1 轴进两侧、单侧 1 进该侧、相等不归约，
+    其余（含 0 与 >1 组合）为不兼容 shape。
+    """
+    a = [int(v) for v in np.asarray(x1).reshape(-1)]
+    b = [int(v) for v in np.asarray(x2).reshape(-1)]
+    if a == b:
+        return [], []
+    rank = max(len(a), len(b))
+    pa = [1] * (rank - len(a)) + a
+    pb = [1] * (rank - len(b)) + b
+    y1, y2 = [], []
+    for idx in range(rank):
+        u, v = pa[idx], pb[idx]
+        if u == 1 and v == 1:
+            y1.append(idx)
+            y2.append(idx)
+        elif u == 1:
+            y1.append(idx)
+        elif v == 1:
+            y2.append(idx)
+        elif u != v:
+            raise ValueError(
+                "Incompatible shapes: [{}] vs. [{}]".format(
+                    ",".join(map(str, a)), ",".join(map(str, b))
+                )
+            )
+    return y1, y2
+
+
+def _broadcast_gradient_args(x1, x2):
+    if _HAS_TF:
+        return _tf_broadcast_gradient_args(x1, x2)
+    dtype = np.asarray(x1).dtype
+    y1, y2 = _numpy_broadcast_gradient_args(x1, x2)
+    return np.array(y1, dtype=dtype), np.array(y2, dtype=dtype)
+
+
 class BroadcastGradientArgsKernelSpec:
     """Kernel / GEIR 流程 — golden 收到 numpy.ndarray"""
 
@@ -74,7 +119,7 @@ class BroadcastGradientArgsKernelSpec:
     }
 
     def golden(x1, x2, **kwargs):
-        return list(_tf_broadcast_gradient_args(x1, x2))
+        return list(_broadcast_gradient_args(x1, x2))
 
 
 class BroadcastGradientArgsAclnnSpec:
@@ -86,7 +131,7 @@ class BroadcastGradientArgsAclnnSpec:
     }
 
     def golden(x1, x2, y1, y2, **kwargs):
-        return list(_tf_broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2)))
+        return list(_broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2)))
 
     def gen_input(input_shapes, input_dtypes, input_ranges, **kwargs):
         """
@@ -126,7 +171,7 @@ def broadcast_gradient_args_golden(x1, x2, **kwargs):
             y1: np.ndarray, x1对应的张量shape中需要归约的维度索引。
             y2: np.ndarray, x2对应的张量shape中需要归约的维度索引。
     """
-    return _tf_broadcast_gradient_args(x1, x2)
+    return _broadcast_gradient_args(x1, x2)
 
 
 def aclnn_broadcast_gradient_args_golden(x1, x2, y1, y2, **kwargs):
@@ -149,7 +194,7 @@ def aclnn_broadcast_gradient_args_golden(x1, x2, y1, y2, **kwargs):
     Returns:
         tuple: (y1_result, y2_result)
     """
-    return _tf_broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2))
+    return _broadcast_gradient_args(_to_numpy(x1), _to_numpy(x2))
 
 
 def generate_broadcastable_shapes(ndim1: int, ndim2: int, testcase_name: str = ""):

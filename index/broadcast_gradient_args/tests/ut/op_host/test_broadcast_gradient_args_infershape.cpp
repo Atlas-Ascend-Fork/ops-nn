@@ -149,6 +149,40 @@ TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_x2_rank_not_one)
     EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_FAILED);
 }
 
+// 仅 shape、无数据绑定时应返回未知形状
+TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_shape_only_inputs_no_data)
+{
+    gert::Tensor x1_tensor;
+    x1_tensor.MutableOriginShape().AppendDim(3);
+    gert::Tensor x2_tensor;
+    x2_tensor.MutableOriginShape().AppendDim(3);
+    auto y1_shape = gert::Shape{};
+    auto y2_shape = gert::Shape{};
+
+    gert::KernelRunContextHolder holder;
+    holder = gert::InferShapeContextFaker()
+                 .SetOpType("BroadcastGradientArgs")
+                 .NodeIoNum(2, 2)
+                 .IrInstanceNum({1, 1})
+                 .InputShapes(std::vector<void*>{static_cast<void*>(&x1_tensor), static_cast<void*>(&x2_tensor)})
+                 .OutputShapes({&y1_shape, &y2_shape})
+                 .NodeInputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                 .NodeInputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                 .NodeOutputTd(0, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                 .NodeOutputTd(1, ge::DT_INT32, ge::FORMAT_ND, ge::FORMAT_ND)
+                 .Build();
+    auto context = holder.GetContext<gert::InferShapeContext>();
+    ASSERT_NE(context, nullptr);
+    ASSERT_EQ(context->GetInputTensor(0)->GetAddr(), nullptr);
+    ASSERT_EQ(context->GetInputTensor(1)->GetAddr(), nullptr);
+    auto inferShapeFunc = gert::OpImplRegistry::GetInstance().GetOpImpl("BroadcastGradientArgs")->infer_shape;
+    ASSERT_NE(inferShapeFunc, nullptr);
+
+    EXPECT_EQ(inferShapeFunc(context), ge::GRAPH_SUCCESS);
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(0)), "[-1]");
+    EXPECT_EQ(Ops::Base::ToString(*context->GetOutputShape(1)), "[-1]");
+}
+
 // TEST_F(BroadcastGradientArgsOpUT, BroadcastGradientArgs_zero_shape) {
 //   // input info
 //   auto x1_shape = std::vector<int64_t>({0});

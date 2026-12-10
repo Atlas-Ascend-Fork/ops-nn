@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：BroadcastGradientArgs是TensorFlow中用于计算梯度传播所需的归约索引的算子。在反向传播过程中，根据两个张量在正向传播时的原始形状，自动识别出它们因广播机制而扩展的维度，并输出需要在哪些维度上对梯度进行归约，以便将梯度从广播后的形状还原为每个原始张量的形状。
+- 接口功能：BroadcastGradientArgs是TensorFlow中用于计算梯度传播所需的归约索引的算子。在反向传播过程中，根据两个张量在正向传播时的原始形状，自动识别出它们因广播机制而扩展的维度，并输出需要在哪些维度上对梯度进行归约，以便将梯度从广播后的形状还原为每个原始张量的形状。广播规则参见[broadcast关系](../../../docs/zh/context/broadcast_relationship.md)。
 - 计算规则：
   1. 若两个输入的shape长度相同且各维度值逐一相等（即两个输入完全elementwise一致），则y1和y2均为空，表示无需归约。
   2. 若两个输入的shape长度不同，将较短的一侧在左侧补1至与较长一侧长度一致。补齐后，较短一侧多出的前导维度视为该张量在该维度上值为1，需加入对应的归约列表。
@@ -213,8 +213,8 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>传入的x1、x2、y1或y2是空指针时。</td>
     </tr>
     <tr>
-      <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
-      <td rowspan="5">161002</td>
+      <td rowspan="6">ACLNN_ERR_PARAM_INVALID</td>
+      <td rowspan="6">161002</td>
       <td>x1或x2的数据类型不在支持的范围之内（仅支持INT32、INT64）。</td>
     </tr>
     <tr>
@@ -227,7 +227,10 @@ aclnnStatus aclnnBroadcastGradientArgs(
       <td>y1或y2的容量小于max(x1长度, x2长度)，可能导致Kernel写入越界。</td>
     </tr>
     <tr>
-      <td>当前设备不是Ascend 950PR&950DT系列产品，算子不支持该架构。</td>
+      <td>当前设备不在本算子支持的产品范围内，算子不支持该架构。</td>
+    </tr>
+    <tr>
+      <td>y1或y2为非连续Tensor。</td>
     </tr>
   </tbody>
   </table>
@@ -280,10 +283,9 @@ aclnnStatus aclnnBroadcastGradientArgs(
 - 确定性计算：
   - aclnnBroadcastGradientArgs默认确定性实现。
 
-- 仅支持<term>Ascend 950PR&950DT系列产品</term>，不支持其他架构。
-- 输入x1和x2需满足广播规则：对应维度要么相等，要么至少一个为1。
+- 输入x1和x2的值需满足广播规则：对应维度要么相等，要么至少一个为1。
 - y1和y2为动态shape输出，输出内存需按max(x1长度, x2长度)预分配，实际输出元素数可能小于此值，执行完成后需通过aclGetViewShape获取实际输出shape。
-- y1和y2不支持非连续Tensor。
+- y1和y2不支持非连续Tensor，传入非连续输出时接口返回参数错误。
 
 ## 调用示例
 

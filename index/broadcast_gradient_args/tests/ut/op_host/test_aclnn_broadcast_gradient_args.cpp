@@ -17,15 +17,14 @@
 #include "op_api_ut_common/scalar_desc.h"
 #include "op_api_ut_common/tensor_desc.h"
 #include "opdev/platform.h"
+#include "op_api/aclnn_util.h"
 
 using namespace op;
 using namespace std;
 
-// 根据真实架构设置期望值：950上期望archExpect，非950架构因IsRegbase检查在参数校验之后，
-// 正常用例(archExpect=ACL_SUCCESS)期望ACLNN_ERR_PARAM_INVALID（架构检查），错误用例期望各自错误码
 static void ExpectArchCond(aclnnStatus aclRet, aclnnStatus archExpect)
 {
-    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950) {
+    if (Ops::NN::AclnnUtil::IsRegbase()) {
         EXPECT_EQ(aclRet, archExpect);
     } else {
         EXPECT_EQ(aclRet, archExpect == ACL_SUCCESS ? ACLNN_ERR_PARAM_INVALID : archExpect);
@@ -776,4 +775,34 @@ TEST_F(l2_broadcast_gradient_args_test, Ascend950_aclnnBroadcastGradientArgs_45_
     if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950) {
         EXPECT_EQ(workspace_size, 0UL);
     }
+}
+
+TEST_F(l2_broadcast_gradient_args_test, Ascend950_aclnnBroadcastGradientArgs_46_non_contiguous_y1)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{2, 1, 4, 1, 6});
+    auto x2Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{2, 3, 1, 5, 1});
+    auto y1Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND, {2}).Precision(0.0001, 0.0001);
+    auto y2Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+
+    auto ut = OP_API_UT(aclnnBroadcastGradientArgs, INPUT(x1Desc, x2Desc), OUTPUT(y1Desc, y2Desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
+}
+
+TEST_F(l2_broadcast_gradient_args_test, Ascend950_aclnnBroadcastGradientArgs_47_non_contiguous_y2)
+{
+    op::SocVersionManager versionManager(op::SocVersion::ASCEND950);
+    auto x1Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{2, 1, 4, 1, 6});
+    auto x2Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Value(vector<int32_t>{2, 3, 1, 5, 1});
+    auto y1Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND).Precision(0.0001, 0.0001);
+    auto y2Desc = TensorDesc({5}, ACL_INT32, ACL_FORMAT_ND, {2}).Precision(0.0001, 0.0001);
+
+    auto ut = OP_API_UT(aclnnBroadcastGradientArgs, INPUT(x1Desc, x2Desc), OUTPUT(y1Desc, y2Desc));
+
+    uint64_t workspace_size = 0;
+    aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspace_size);
+    EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }

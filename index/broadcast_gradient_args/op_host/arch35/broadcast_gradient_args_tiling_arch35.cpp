@@ -60,13 +60,17 @@ public:
         OP_CHECK_NULL_WITH_CONTEXT(context_, x2_storage);
         const gert::Shape& shape1 = x1_storage->GetStorageShape();
         const gert::Shape& shape2 = x2_storage->GetStorageShape();
-        auto x1Dtype = context_->GetInputDesc(INDEX_X1)->GetDataType();
+        auto x1Desc = context_->GetInputDesc(INDEX_X1);
+        auto x2Desc = context_->GetInputDesc(INDEX_X2);
+        OP_CHECK_NULL_WITH_CONTEXT(context_, x1Desc);
+        OP_CHECK_NULL_WITH_CONTEXT(context_, x2Desc);
+        auto x1Dtype = x1Desc->GetDataType();
         if (x1Dtype != ge::DT_INT32 && x1Dtype != ge::DT_INT64) {
             OP_LOGE_FOR_INVALID_DTYPE(context_->GetNodeName(), "x1", Ops::Base::ToString(x1Dtype).c_str(),
                                       "int32 or int64");
             return ge::GRAPH_FAILED;
         }
-        auto x2Dtype = context_->GetInputDesc(INDEX_X2)->GetDataType();
+        auto x2Dtype = x2Desc->GetDataType();
         if (x1Dtype != x2Dtype) {
             std::string dtypeMsg = Ops::Base::ToString(x1Dtype) + " and " + Ops::Base::ToString(x2Dtype);
             OP_LOGE_FOR_INVALID_DTYPES_WITH_REASON(context_->GetNodeName(), "x1 and x2", dtypeMsg.c_str(),
