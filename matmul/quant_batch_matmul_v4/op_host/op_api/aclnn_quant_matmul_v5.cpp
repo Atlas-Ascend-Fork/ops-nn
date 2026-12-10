@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <dlfcn.h>
+#include "matmul/common/op_host/log_format_util.h"
 #include "matmul/common/op_host/op_api/matmul_util.h"
 #include "matmul/common/op_host/op_api/quant_matmul_util.h"
 #include "matmul/quant_batch_matmul_v3/op_api/quant_matmul_checker.h"
@@ -34,6 +35,7 @@
 
 using namespace op;
 using Ops::Base::CeilDiv;
+using Ops::NN::FormatString;
 using Ops::NN::IsTransposeLastTwoDims;
 using Ops::NN::SwapLastTwoDimValue;
 
@@ -210,7 +212,7 @@ static inline bool CheckInputAttrExistence(const TupleAttr& boolsTrans, int64_t 
     bool transposeX1 = std::get<INDEX_X1_IN_INPUT_TUPLE>(boolsTrans);
     bool transposeX2 = std::get<INDEX_X2_IN_INPUT_TUPLE>(boolsTrans);
     if (transposeX1) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Only supports transposeX1 is false.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "transposeX1 must be false.");
         return false;
     }
 
@@ -307,8 +309,11 @@ static inline bool CheckDimRange(TupleInput& inputTensors, TupleQuant& quantTens
     size_t x2MinDimNum = x2StorageFormat == op::Format::FORMAT_FRACTAL_NZ ? MIN_DIM_NUM_NZ : MIN_DIM_NUM_ND;
     size_t x2DimNum = x2->GetStorageShape().GetDimNum();
     if (x2DimNum < x2MinDimNum || x2DimNum > x2MaxDimNum) {
-        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(kOpName, "x2", std::to_string(x2DimNum).c_str(),
-                                                 "The shape dim of x2 must be in the valid range");
+        OP_LOGE_FOR_INVALID_SHAPEDIM_WITH_REASON(
+            kOpName, "x2", std::to_string(x2DimNum).c_str(),
+            FormatString("for storage format %s, x2 rank must be in [%zu, %zu]",
+                         op::ToString(static_cast<op::Format>(x2StorageFormat)).GetString(), x2MinDimNum, x2MaxDimNum)
+                .c_str());
         return false;
     }
     if (x1->GetViewShape().GetDimNum() < static_cast<size_t>(MIN_DIM_NUM_ND)) {
@@ -355,7 +360,7 @@ static inline bool CheckScaleDimRangeA8W4(TupleQuant& quantTensors, bool isA8W4I
                 ACLNN_ERR_PARAM_INVALID,
                 "In A8W4 [int8/4] mode, the dimension of x1Scale should be equal to that of x2Scale. Actual x1Scale "
                 "dimension: %zu, x2Scale dimension: %zu.",
-                x2ScaleDimNum, x1Scale->GetViewShape().GetDimNum());
+                x1Scale->GetViewShape().GetDimNum(), x2ScaleDimNum);
             return false;
         }
     } else {
@@ -794,7 +799,8 @@ static inline bool CheckKDimAndBasicShape(const TupleInput& inputTensors, const 
         return false;
     }
     if (x1KDim != x2KDim) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "the k dim of x1 and x2 must be same, which are %ld and %ld", x1KDim, x2KDim);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The K dimensions of x1 and x2 must match, but got %ld and %ld.", x1KDim,
+                x2KDim);
         return false;
     }
     // CHECK kDim
@@ -868,7 +874,7 @@ static inline aclnnStatus CheckParamsA8W4Float(const TupleInput& inputTensors, c
         // 3. 检查shape是否符合要求
         CHECK_RET(CheckShape(inputTensors, quantTensors, boolsTrans, out), ACLNN_ERR_PARAM_INVALID);
     } else {
-        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4 only Support NpuArch DAV3510");
+        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4 floating-point mode requires NpuArch DAV_3510, DAV_9201, or DAV_9202.");
         return ACLNN_ERR_RUNTIME_ERROR;
     }
     return ACLNN_SUCCESS;
@@ -886,7 +892,7 @@ static inline aclnnStatus CheckParamsA8W4Int(const TupleInput& inputTensors, con
         // 3. 检查shape是否符合要求
         CHECK_RET(CheckShape(inputTensors, quantTensors, boolsTrans, out), ACLNN_ERR_PARAM_INVALID);
     } else {
-        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4Int only Support socversion A2 or A3");
+        OP_LOGE(ACLNN_ERR_RUNTIME_ERROR, "A8W4 integer mode requires an Ascend A2 or A3 SoC.");
         return ACLNN_ERR_RUNTIME_ERROR;
     }
     return ACLNN_SUCCESS;
@@ -1179,7 +1185,7 @@ static aclnnStatus ReformatQuantMatmulInputs(const aclTensor* x1, const aclTenso
         auto ret = TransposeAndTransDataForInputs(reformatedX1, reformatedX2, transposeX1, transposeX2, executor);
         CHECK_RET(ret == ACLNN_SUCCESS, ret);
         if (x1Scale != nullptr && !x1Scale->IsEmpty()) {
-            OP_LOGD("ASCEND310P pertoken mode need transData x1");
+            OP_LOGD("Ascend 310P per-token mode requires format conversion for x1.");
             reformatedX1 = l0op::TransData(reformatedX1, Format::FORMAT_FRACTAL_NZ, 0, executor);
             CHECK_RET(reformatedX1 != nullptr, ACLNN_ERR_INNER_NULLPTR);
         }
@@ -1231,7 +1237,7 @@ static const aclTensor* ComputeQuantMatmulRet(const aclTensor* reformatedX1, con
     }
     if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P && x1Scale != nullptr &&
         !x1Scale->IsEmpty()) {
-        OP_LOGD("ASCEND310P pertoken mode need transData out");
+        OP_LOGD("Ascend 310P per-token mode requires format conversion for the output.");
         matmulRet = l0op::TransData(matmulRet, Format::FORMAT_ND, 0, executor);
     }
     return matmulRet;

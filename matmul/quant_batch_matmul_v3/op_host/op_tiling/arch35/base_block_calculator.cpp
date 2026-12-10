@@ -234,10 +234,12 @@ bool BaseBlockCalculator::InitStreamKBaseBlock()
                                          GetBaseMAlignSize());
     baseBlockRes_.baseN = ops::CeilAlign(std::min(inputParams_.nSize, qmmv3_tiling_const::BASIC_BLOCK_SIZE_256),
                                          GetBaseNAlignSize(qmmv3_tiling_const::L1_ALIGN_SIZE));
-    OP_TILING_CHECK(baseBlockRes_.baseM == 0UL || baseBlockRes_.baseN == 0UL,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Invalid StreamK base divisor: baseM(%lu), baseN(%lu).",
-                                          baseBlockRes_.baseM, baseBlockRes_.baseN),
-                    return false);
+    OP_TILING_CHECK(
+        baseBlockRes_.baseM == 0UL || baseBlockRes_.baseN == 0UL,
+        CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                              "StreamK baseM and baseN must both be positive, but got baseM=%lu and baseN=%lu.",
+                              baseBlockRes_.baseM, baseBlockRes_.baseN),
+        return false);
 
     baseBlockRes_.mCnt = MathUtil::CeilDivision(inputParams_.mSize, baseBlockRes_.baseM);
     baseBlockRes_.nCnt = MathUtil::CeilDivision(inputParams_.nSize, baseBlockRes_.baseN);

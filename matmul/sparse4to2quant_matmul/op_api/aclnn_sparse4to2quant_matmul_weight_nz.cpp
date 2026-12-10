@@ -69,7 +69,7 @@ static inline bool CheckDtypeValid(const Sparse4to2QuantMatmulParams& params)
     auto out = params.out;
 
     if (x->GetDataType() != op::DataType::DT_INT8 || sparseWeight->GetDataType() != op::DataType::DT_INT8) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input x, sparseWeight dtype should be INT8, actual dtype are %s and %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Both x and sparseWeight must be INT8, but got x=%s and sparseWeight=%s.",
                 op::ToString(x->GetDataType()).GetString(), op::ToString(sparseWeight->GetDataType()).GetString());
         return false;
     }
@@ -179,17 +179,13 @@ static inline bool CheckOutShape(const aclTensor* out, int64_t xMDim, int64_t we
 {
     auto outDimNum = out->GetViewShape().GetDimNum();
     OP_CHECK(outDimNum == MIN_DIM_NUM_ND,
-             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Out shape must be 2 dimension actual is %ld.", outDimNum), return false);
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Output rank must be 2, but got %zu.", outDimNum), return false);
     int64_t outMDim = out->GetViewShape().GetDim(outDimNum - PENULTIMATE_DIM);
     int64_t outNDim = out->GetViewShape().GetDim(outDimNum - 1);
-    OP_CHECK(
-        outMDim == xMDim,
-        OP_LOGE(
-            ACLNN_ERR_PARAM_INVALID,
-            "First dimension of out should be equal to m dimension of x, but fir dimension of out is %ld, m dimension "
-            "of x is %ld.",
-            outMDim, xMDim),
-        return false);
+    OP_CHECK(outMDim == xMDim,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The first output dimension (%ld) must equal the M dimension of x (%ld).",
+                     outMDim, xMDim),
+             return false);
     OP_CHECK(outNDim == weightNDim,
              OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                      "Second dim of out should be equal to n dim of sparseWeight , but out 2nd dim is %ld, n dim of "
@@ -216,7 +212,8 @@ static inline bool CheckDimValue(const aclTensor* bias, const aclTensor* xScale,
         OP_CHECK_WRONG_DIMENSION(sparseWeightScale, 1, return false);
         if (sparseWeightScale->GetViewShape().GetDim(0) != nDim) {
             OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                    "The last dim of sparseWeightScale should equal to n dim of sparseWeight: %ld, but actual is %ld.",
+                    "The sparseWeightScale length must equal the N dimension of sparseWeight (%ld), but got "
+                    "%ld.",
                     nDim, sparseWeightScale->GetViewShape().GetDim(0));
             return false;
         }
@@ -298,7 +295,7 @@ static inline bool CheckEmptyTensor(const Sparse4to2QuantMatmulParams& params)
 {
     // scale, out和可选参数已在CheckShape函数校验，无需再次校验空tensor场景。
     if (params.x->IsEmpty() || params.sparseWeight->IsEmpty()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Sparse4to2QuantMatmul not support to process empty tensor for now.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Sparse4to2QuantMatmul does not support empty tensors.");
         return false;
     }
     return true;
@@ -384,7 +381,7 @@ static aclnnStatus PreMatmulCalcProcess(Sparse4to2QuantMatmulParams& params, acl
     CHECK_RET(CheckNotNull(params), ACLNN_ERR_PARAM_NULLPTR);
     CHECK_RET(TensorContiguousProcess(params.x, transposeX, executor), ACLNN_ERR_INNER_NULLPTR);
 
-    OP_CHECK(!transposeX, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input x not support transpose for now"),
+    OP_CHECK(!transposeX, OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Transposing input x is unsupported."),
              return ACLNN_ERR_PARAM_INVALID);
 
     params.sparseWeight->SetOriginalShape(params.sparseWeight->GetViewShape());
@@ -445,12 +442,11 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNzGetWorkspaceSize(const aclTensor* 
 
     auto weightNzShape = GetWeightNzShape(sparseWeight);
     if (weightNzShape != sparseWeight->GetStorageShape()) {
-        OP_LOGE(
-            ACLNN_ERR_PARAM_INVALID,
-            "Input sparseWeight'format only support NZ with transpose, but now is not NZ(Ascend affinity format), view "
-            "shape is %s, expected NZ storage shape is %s, actual NZ storage shape is %s",
-            op::ToString(sparseWeight->GetViewShape()).GetString(), op::ToString(weightNzShape).GetString(),
-            op::ToString(sparseWeight->GetStorageShape()).GetString());
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                "The sparseWeight storage shape must match the transposed NZ layout. View shape: %s, "
+                "expected storage shape: %s, actual storage shape: %s.",
+                op::ToString(sparseWeight->GetViewShape()).GetString(), op::ToString(weightNzShape).GetString(),
+                op::ToString(sparseWeight->GetStorageShape()).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
 

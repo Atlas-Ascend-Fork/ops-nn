@@ -148,3 +148,4 @@ general,Dav3510,dav3510_test_quant_bmm_v3_A8W8CB16_pertoken_scale_bfloat16_bias_
 general,Dav3510,dav3510_test_quant_bmm_v3_A8W8CB16_pertoken_scale_float_bias_bfloat16,16 32,32 16,16,,16,16 16,32 1,16 1,ACL_FLOAT,ACL_BF16,ACLNN_SUCCESS,,,,,,,,,,,,,,,,,,,
 general,Dav3510,dav3510_test_quant_bmm_v3_A8W8CB16_pertoken_scale_float_bias_float,16 32,32 16,1,,16,16 16,32 1,16 1,ACL_FLOAT,ACL_BF16,ACLNN_SUCCESS,,,,,,,,,,,,,,,,,,,
 general,Dav3510,dav3510_test_quant_bmm_v5_A8W8CB16_pertoken_scale_bfloat16_bias_none,16 32,32 16,1,,,16 16,32 1,16 1,ACL_BF16,ACL_BF16,ACLNN_SUCCESS,,,,,,,,,,,,,,,,,,,
+special,Ascend310P3,ascend310P3_empty_k,32 0,64 0,64,,,32 64,,,ACL_UINT64,ACL_FLOAT16,ACLNN_ERR_PARAM_INVALID,ACL_INT8,ACL_FORMAT_ND,,ACL_INT8,ACL_FORMAT_ND,,true,ACL_FLOAT,ACL_FORMAT_ND,true,,ACL_FLOAT,ACL_FORMAT_ND,true,ACL_INT32,ACL_FORMAT_ND,false,true,true

@@ -152,11 +152,11 @@ ge::graphStatus QBMMV3StreamKTiling960::DoOpTiling()
         return ge::GRAPH_PARAM_INVALID;
     }
 
-    OP_LOGD(inputParams_.opName, "run into DoOpTiling after");
+    OP_LOGD(inputParams_.opName, "StreamK basic block calculation succeeded. Starting L1 tiling.");
     CalL1Tiling();
 
     if (!IsProfilingBetter()) {
-        OP_LOGD(inputParams_.opName, "streamk profiling gains is not enough, continue next tiling mode");
+        OP_LOGD(inputParams_.opName, "The estimated StreamK gain is insufficient. Trying the next tiling mode.");
         return ge::GRAPH_PARAM_INVALID;
     }
     SetTilingData();
@@ -318,7 +318,7 @@ void QBMMV3StreamKTiling960::ResetTilingData()
         tilingData_ = DequantBmm::QuantBatchMatmulV3StreamKBasicAPITilingData();
         OP_TILING_CHECK(memset_s(context_->GetRawTilingData()->GetData(), context_->GetRawTilingData()->GetCapacity(),
                                  0, context_->GetRawTilingData()->GetCapacity()) != EOK,
-                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Fail to clear tiling data"), return);
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Failed to clear tiling data."), return);
     }
 }
 

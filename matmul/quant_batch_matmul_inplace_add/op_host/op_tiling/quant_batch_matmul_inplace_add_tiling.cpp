@@ -58,8 +58,8 @@ static ge::graphStatus QuantBatchMatmulInplaceAddTilingFunc(gert::TilingContext*
     auto compileInfoPtr = context->GetCompileInfo<QuantBatchMatmulV3CompileInfo>();
     OP_LOGE_IF(compileInfoPtr == nullptr, ge::GRAPH_FAILED, opName, "The compileInfoPtr is null!");
     if (!compileInfoPtr->supportL12BtBf16) {
-        OP_LOGD("QuantBatchMatmulInplaceAddTilingFunc",
-                "Do op tiling failed, only supports on Ascend 950PR/Ascend 950DT for now.");
+        OP_LOGE_WITHOUT_REPORT(opName, "Tiling requires BF16 L1-to-BT support, which is unavailable on NpuArch %u.",
+                               static_cast<uint32_t>(compileInfoPtr->npuArch));
         return ge::GRAPH_FAILED;
     }
 

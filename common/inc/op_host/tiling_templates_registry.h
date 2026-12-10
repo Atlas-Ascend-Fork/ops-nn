@@ -44,10 +44,10 @@ public:
     void AddTiling(int32_t priority)
     {
         OP_CHECK_IF(cases_.find(priority) != cases_.end(), OP_LOGE(op_type_, "There are duplicate registrations."),
-                    return );
+                    return);
         cases_[priority] = TILING_CLASS<T>;
         OP_CHECK_IF(cases_[priority] == nullptr,
-                    OP_LOGE(op_type_, "Register op tiling func failed, please check the class name."), return );
+                    OP_LOGE(op_type_, "Register op tiling func failed, please check the class name."), return);
     }
 
     const std::map<int32_t, TilingClassCase>& GetTilingCases() { return cases_; }
@@ -373,7 +373,7 @@ public:
     RegisterNew& tiling(int32_t priority, int32_t soc_version)
     {
         auto tilingCases = TilingRegistryNew::GetInstance().RegisterOp(op_type_, soc_version);
-        OP_CHECK_IF(tilingCases == nullptr, OP_LOGE(op_type_, "Register op tiling failed, please the op name."),
+        OP_CHECK_IF(tilingCases == nullptr, OP_LOGE(op_type_, "Failed to register tiling. Check the operator name."),
                     return *this);
         tilingCases->AddTiling<T>(priority);
         return *this;
@@ -384,8 +384,8 @@ public:
     {
         for (int32_t soc_version : soc_versions) {
             auto tilingCases = TilingRegistryNew::GetInstance().RegisterOp(op_type_, soc_version);
-            OP_CHECK_IF(tilingCases == nullptr, OP_LOGE(op_type_, "Register op tiling failed, please the op name."),
-                        return *this);
+            OP_CHECK_IF(tilingCases == nullptr,
+                        OP_LOGE(op_type_, "Failed to register tiling. Check the operator name."), return *this);
             tilingCases->AddTiling<T>(priority);
         }
         return *this;
@@ -483,7 +483,7 @@ public:
     Register& tiling(int32_t priority)
     {
         auto tilingCases = TilingRegistry::GetInstance().RegisterOp(op_type_);
-        OP_CHECK_IF(tilingCases == nullptr, OP_LOGE(op_type_, "Register op tiling failed, please the op name."),
+        OP_CHECK_IF(tilingCases == nullptr, OP_LOGE(op_type_, "Failed to register tiling. Check the operator name."),
                     return *this);
         tilingCases->AddTiling<T>(priority);
         return *this;
@@ -528,11 +528,11 @@ private:
 // op_type: 算子名称， class_name: 注册的 tiling 类,
 // priority: tiling 类的优先级, 越小表示优先级越高, 即被选中的概率越大
 // 取代 REGISTER_TILING_TEMPLATE , 传入的op_type如果是字符串常量，需要去掉引号
-#define REGISTER_OPS_TILING_TEMPLATE(op_type, class_name, priority)                                 \
-    GLOBAL_REGISTER_SYMBOL(op_type, class_name, priority, __COUNTER__, __LINE__);                   \
-    static Ops::NN::Optiling::Register __attribute__((unused))                                      \
-    tiling_##op_type##_##class_name##_##priority##_register = Ops::NN::Optiling::Register(#op_type) \
-                                                                  .tiling<class_name>(priority)
+#define REGISTER_OPS_TILING_TEMPLATE(op_type, class_name, priority)                                              \
+    GLOBAL_REGISTER_SYMBOL(op_type, class_name, priority, __COUNTER__, __LINE__);                                \
+    static Ops::NN::Optiling::Register __attribute__((                                                           \
+        unused)) tiling_##op_type##_##class_name##_##priority##_register = Ops::NN::Optiling::Register(#op_type) \
+                                                                               .tiling<class_name>(priority)
 } // namespace Optiling
 } // namespace NN
 } // namespace Ops

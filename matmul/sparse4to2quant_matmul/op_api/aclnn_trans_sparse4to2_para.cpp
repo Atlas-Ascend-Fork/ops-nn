@@ -133,7 +133,7 @@ bool ProcessWeightBlock(std::vector<int8_t>& sparseWeightBlock, std::vector<int8
     auto compressedParam0 = SPARSE_MAP.find(weightPattern0);
     auto compressedParam1 = SPARSE_MAP.find(weightPattern1);
     if (compressedParam0 == SPARSE_MAP.end() || compressedParam1 == SPARSE_MAP.end()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Data of weight not satisfy 50%% sparsity rate.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "The weight block does not satisfy the supported 2:4 sparsity pattern.");
         return false;
     }
     compressedWeightBlock.push_back(sparseWeightBlock[compressedParam0->second.firstIndex]);
@@ -162,7 +162,7 @@ bool SetOneBlockDense(const int8_t* weight, int8_t* sparseWeight, uint8_t* index
         sparseWeightBlock.push_back(0);
     }
     if (!ProcessWeightBlock(sparseWeightBlock, compressedWeightBlock, weightIndexBlock)) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Data of weight not satisfy 50%% sparsity rate.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Failed to compress the weight block into the supported 2:4 sparsity format.");
         return false;
     }
     for (uint64_t i = 0; i < SPARSE_INDEX_MULTI; i++) {

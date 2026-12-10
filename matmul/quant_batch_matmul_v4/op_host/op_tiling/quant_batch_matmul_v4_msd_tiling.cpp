@@ -51,7 +51,7 @@ ge::graphStatus QuantBatchMatmulV4MsdTiling::GetShapeAttrsInfo()
     OP_TILING_CHECK(CheckContext() != ge::GRAPH_SUCCESS,
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "Invalid context_."), return ge::GRAPH_PARAM_INVALID);
     OP_TILING_CHECK(!AnalyzeAttrs() || !AnalyzeDtype() || !AnalyzeInputs(),
-                    OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Fail to analyze context_ info."),
+                    OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Failed to analyze tiling context information."),
                     return ge::GRAPH_FAILED);
     OP_LOGD(inputParams_.opName, "Input params: M K N [%ld, %ld, %ld], transposeA[%s], transposeB[%s]",
             inputParams_.mSize, inputParams_.kSize, inputParams_.nSize, inputParams_.transA ? "true" : "false",
@@ -109,7 +109,7 @@ bool QuantBatchMatmulV4MsdTiling::AnalyzeAttrs()
     // check transposeX1
     auto transposeX1 = attrs->GetAttrPointer<bool>(TRANSPOSE_X1_IDX);
     OP_TILING_CHECK(transposeX1 == nullptr,
-                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "TransposeX1 false can not be nullptr."),
+                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "The transposeX1 attribute is missing."),
                     return false);
     OP_TILING_CHECK(*transposeX1 != false,
                     OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(inputParams_.opName, "transposeX1",
@@ -119,7 +119,7 @@ bool QuantBatchMatmulV4MsdTiling::AnalyzeAttrs()
     // check transposeX2
     auto transposeX2 = attrs->GetAttrPointer<bool>(TRANSPOSE_X2_IDX);
     OP_TILING_CHECK(transposeX2 == nullptr,
-                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "TransposeX2 false can not be nullptr."),
+                    VECTOR_INNER_ERR_REPORT_TILIING(inputParams_.opName, "The transposeX2 attribute is missing."),
                     return false);
     inputParams_.transB = transposeX2 != nullptr && *transposeX2;
 

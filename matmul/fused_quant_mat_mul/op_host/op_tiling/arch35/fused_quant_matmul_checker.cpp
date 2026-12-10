@@ -112,8 +112,7 @@ bool FusedQuantMatMulChecker::CheckShapeInRangeForOptionalInputs(const gert::Sto
     if (biasShape != nullptr) {
         auto biasDimNum = biasShape->GetStorageShape().GetDimNum();
         OP_TILING_CHECK(biasDimNum != 1,
-                        CUBE_INNER_ERR_REPORT(inputParams_.opName,
-                                              "The bias dimension should equal to 1, but it is %lu.", biasDimNum),
+                        CUBE_INNER_ERR_REPORT(inputParams_.opName, "The bias rank must be 1, but got %lu.", biasDimNum),
                         return false);
     }
 

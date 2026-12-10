@@ -271,11 +271,12 @@ bool QuantBatchMatmulV3CheckerArch9201::CheckInputValidInHif4PerGroupMode(
                     return false);
     OP_TILING_CHECK(
         inputParams_.groupSizeM != 1ULL || inputParams_.groupSizeN != 1ULL || inputParams_.groupSizeK != 64ULL,
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "When dtype of both x1 and x2 is hifloat4,\
-input or inferred [groupSizeM, groupSizeN, groupSizeK] should be [1, 1, 64], \
-but now [groupSizeM, groupSizeN, groupSizeK] is [%lu, %lu, %lu], \
-groupSize = groupSizeK | groupSizeN << 16 | groupSizeM << 32.",
-                              inputParams_.groupSizeM, inputParams_.groupSizeN, inputParams_.groupSizeK),
+        CUBE_INNER_ERR_REPORT(
+            inputParams_.opName,
+            "When both x1 and x2 are HIFLOAT4, input or inferred [groupSizeM, groupSizeN, groupSizeK] "
+            "must be [1, 1, 64], but got [%lu, %lu, %lu]. groupSize = groupSizeK | groupSizeN << 16 | "
+            "groupSizeM << 32.",
+            inputParams_.groupSizeM, inputParams_.groupSizeN, inputParams_.groupSizeK),
         return false);
     OP_TILING_CHECK(pertokenShape == nullptr,
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "The pertokenScale is required for HIFLOAT4."),

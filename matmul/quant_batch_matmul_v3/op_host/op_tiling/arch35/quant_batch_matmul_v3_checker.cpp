@@ -788,8 +788,7 @@ bool QuantBatchMatmulV3Checker::MxPertokenScaleShapeCheck(const gert::StorageSha
                         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                             inputParams_.opName, "x1K, pertokenScaleK",
                             FormatString("%lu, %ld", inputParams_.kSize, pertoken.GetDim(kDimIdx)).c_str(),
-                            "when the quantization mode is mx, the k dimension of pertokenScale must be equal to the k "
-                            "dimension size of x1 ceildivided by 64"),
+                            "in MX mode, the K dimension of pertokenScale must equal ceil(x1 K / 64)"),
                         return false);
         OP_TILING_CHECK(static_cast<uint64_t>(pertoken.GetDim(mDimIdx)) != inputParams_.mSize,
                         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
@@ -839,8 +838,7 @@ bool QuantBatchMatmulV3Checker::MxScaleShapeCheck(const gert::Shape& scaleShape)
                         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
                             inputParams_.opName, "x2K, scaleK",
                             FormatString("%lu, %ld", inputParams_.kSize, scaleShape.GetDim(kDimIdx)).c_str(),
-                            "when the quantization mode is mx, the k dimension of scale must be equal to the k "
-                            "dimension size of x2 ceildivided by 64"),
+                            "in MX mode, the K dimension of scale must equal ceil(x2 K / 64)"),
                         return false);
         OP_TILING_CHECK(static_cast<uint64_t>(scaleShape.GetDim(nDimIdx)) != inputParams_.nSize,
                         OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(

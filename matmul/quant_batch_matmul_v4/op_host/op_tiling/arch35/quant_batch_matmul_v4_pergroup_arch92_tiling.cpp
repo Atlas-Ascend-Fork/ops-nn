@@ -84,31 +84,26 @@ bool QuantBatchMatmulV4PerGroupTiling::IsCapable()
                     ge::TypeUtils::DataTypeToSerialString(inputParams_.x2ScaleDtype).c_str()),
             return false);
 
-        OP_TILING_CHECK(
-            inputParams_.cDtype != ge::DT_FLOAT16 && inputParams_.cDtype != ge::DT_BF16,
-            OP_LOGI(inputParams_.opName,
-                    "In the scenario where the dtype of input A is int8 and the dtype of weight is int4, the dtype of "
-                    "output should be float16 or bfloat16,actual dtype is %s ",
-                    ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
-            return false);
+        OP_TILING_CHECK(inputParams_.cDtype != ge::DT_FLOAT16 && inputParams_.cDtype != ge::DT_BF16,
+                        OP_LOGI(inputParams_.opName,
+                                "For INT8 x1 and INT4 weights, the output must be FLOAT16 or BFLOAT16, but got %s.",
+                                ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
+                        return false);
 
         OP_TILING_CHECK(!IsGroupSizeSupported(inputParams_.groupSize, S8S4_GROUP_SIZE_SUPPORT_LIST),
-                        OP_LOGI(inputParams_.opName,
-                                "Group size only support 64 or 128 in the A8W4 scenario, actual group size is [%lu]",
+                        OP_LOGI(inputParams_.opName, "A8W4 requires groupSize to be 64 or 128, but got %lu.",
                                 inputParams_.groupSize),
                         return false);
 
-        OP_TILING_CHECK(
-            inputParams_.x1ScaleShapeOuter != inputParams_.mSize,
-            OP_LOGI(inputParams_.opName, "x1Scale outer dim should equal to mSize %zu, but x1Scale outer dim is %zu",
-                    inputParams_.mSize, inputParams_.x1ScaleShapeOuter),
-            return false);
+        OP_TILING_CHECK(inputParams_.x1ScaleShapeOuter != inputParams_.mSize,
+                        OP_LOGI(inputParams_.opName, "The outer dimension of x1Scale must equal M (%zu), but got %zu.",
+                                inputParams_.mSize, inputParams_.x1ScaleShapeOuter),
+                        return false);
 
-        OP_TILING_CHECK(
-            inputParams_.x1ScaleShapeInner != 1,
-            OP_LOGI(inputParams_.opName, "x1Scale inner dim should equal to 1, but x1Scale inner dim is %zu",
-                    inputParams_.x1ScaleShapeInner),
-            return false);
+        OP_TILING_CHECK(inputParams_.x1ScaleShapeInner != 1,
+                        OP_LOGI(inputParams_.opName, "The inner dimension of x1Scale must be 1, but got %zu.",
+                                inputParams_.x1ScaleShapeInner),
+                        return false);
     }
 
     if (isFp8Fp4_) {
@@ -123,18 +118,14 @@ bool QuantBatchMatmulV4PerGroupTiling::IsCapable()
 
         OP_TILING_CHECK(
             inputParams_.cDtype != ge::DT_BF16,
-            OP_LOGI(
-                inputParams_.opName,
-                "In the scenario where the dtype of input A is float8 and the dtype of weight is float4 the dtype of "
-                "output should be bfloat16, actual dtype is %s ",
-                ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
+            OP_LOGI(inputParams_.opName, "For FLOAT8 x1 and FLOAT4 weights, the output must be BFLOAT16, but got %s.",
+                    ge::TypeUtils::DataTypeToSerialString(inputParams_.cDtype).c_str()),
             return false);
 
-        OP_TILING_CHECK(inputParams_.groupSize != FP8FP4_GROUP_SIZE_32,
-                        OP_LOGI(inputParams_.opName,
-                                "Group size only support 32 in the Fp8Fp4 scenario, actual group size is [%lu]",
-                                inputParams_.groupSize),
-                        return false);
+        OP_TILING_CHECK(
+            inputParams_.groupSize != FP8FP4_GROUP_SIZE_32,
+            OP_LOGI(inputParams_.opName, "FP8/FP4 requires groupSize to be 32, but got %lu.", inputParams_.groupSize),
+            return false);
     }
 
     OP_TILING_CHECK(inputParams_.kSize % inputParams_.groupSize != 0,
@@ -150,15 +141,14 @@ bool QuantBatchMatmulV4PerGroupTiling::IsCapable()
     OP_TILING_CHECK(
         inputParams_.x2ScaleShapeOuter * inputParams_.groupSize != inputParams_.kSize,
         OP_LOGI(inputParams_.opName,
-                "x2Scale outer dim should equal to kSize %zu / groupSizeK %zu, but x2Scale outer dim is %zu",
+                "The outer dimension of x2Scale must equal K (%zu) divided by groupSize (%zu), but got %zu.",
                 inputParams_.kSize, inputParams_.groupSize, inputParams_.x2ScaleShapeOuter),
         return false);
 
-    OP_TILING_CHECK(
-        inputParams_.x2ScaleShapeInner != inputParams_.nSize,
-        OP_LOGI(inputParams_.opName, "x2Scale inner dim should equal to nSize %zu, but x2Scale inner dim is %zu",
-                inputParams_.nSize, inputParams_.x2ScaleShapeInner),
-        return false);
+    OP_TILING_CHECK(inputParams_.x2ScaleShapeInner != inputParams_.nSize,
+                    OP_LOGI(inputParams_.opName, "The inner dimension of x2Scale must equal N (%zu), but got %zu.",
+                            inputParams_.nSize, inputParams_.x2ScaleShapeInner),
+                    return false);
 
     return true;
 }

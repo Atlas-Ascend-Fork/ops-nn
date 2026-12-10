@@ -68,7 +68,7 @@ static inline bool CheckDtypeValidOnOnlyL0c2ub(TupleTensor mandatoryTensors, Tup
     auto pertokenScaleOptional = std::get<INDEX_PERTOKEN_IN_OPTIONAL_TUPLE>(optionalTensors);
 
     if (x1->GetDataType() != op::DataType::DT_INT8 || x2->GetDataType() != op::DataType::DT_INT8) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input x1 and x2 dtype should be INT8, actual dtype are %s and %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Both x1 and x2 must be INT8, but got x1=%s and x2=%s.",
                 op::ToString(x1->GetDataType()).GetString(), op::ToString(x2->GetDataType()).GetString());
         return false;
     }
@@ -100,7 +100,7 @@ static inline bool CheckDtypeValidOnOnlyL0c2ubPertoken(TupleTensor mandatoryTens
     auto x1 = std::get<INDEX_X1_IN_MANDTORY_TUPLE>(mandatoryTensors);
     auto x2 = std::get<INDEX_X2_IN_MANDTORY_TUPLE>(mandatoryTensors);
     if (x1->GetDataType() != op::DataType::DT_INT8 || x2->GetDataType() != op::DataType::DT_INT8) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Input x1 and x2 dtype should be INT8, actual dtype are %s and %s",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Both x1 and x2 must be INT8, but got x1=%s and x2=%s.",
                 op::ToString(x1->GetDataType()).GetString(), op::ToString(x2->GetDataType()).GetString());
         return false;
     }
@@ -368,12 +368,12 @@ static inline bool CheckDtypeValid(TupleTensor mandatoryTensors, TupleOptional o
 static inline bool CheckFormatInt4(const aclTensor* x1, const aclTensor* x2)
 {
     if (x1->GetStorageFormat() != op::Format::FORMAT_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x1 only support ND format in a4w4 scenario, but now is %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "In A4W4 mode, x1 must use ND format, but got %s.",
                 op::ToString(x1->GetStorageFormat()).GetString());
         return false;
     }
     if (x2->GetStorageFormat() != op::Format::FORMAT_ND && x2->GetStorageFormat() != op::Format::FORMAT_FRACTAL_NZ) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 only support ND/NZ in a4w4 scenario, but now is %s.",
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "In A4W4 mode, x2 must use ND or NZ format, but got %s.",
                 op::ToString(x2->GetStorageFormat()).GetString());
         return false;
     }
@@ -746,7 +746,7 @@ static inline bool CheckEmptyTensor(TupleTensor mandatoryTensors)
     auto x1 = std::get<INDEX_X1_IN_MANDTORY_TUPLE>(mandatoryTensors);
     auto x2 = std::get<INDEX_X2_IN_MANDTORY_TUPLE>(mandatoryTensors);
     if (x1->IsEmpty() || x2->IsEmpty()) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "QuantMatmul not support to process empty tensor currently.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "QuantMatmul does not support empty tensors in this configuration.");
         return false;
     }
     return true;

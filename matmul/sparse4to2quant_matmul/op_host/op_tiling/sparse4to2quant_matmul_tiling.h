@@ -95,7 +95,7 @@ struct Sparse4to2QuantMatmulCompileInfo {
 
 class Sparse4to2QuantMatmulTiling : public Ops::NN::Optiling::TilingBaseClass {
 public:
-    explicit Sparse4to2QuantMatmulTiling(gert::TilingContext* context) : TilingBaseClass(context){};
+    explicit Sparse4to2QuantMatmulTiling(gert::TilingContext* context) : TilingBaseClass(context) {};
     ~Sparse4to2QuantMatmulTiling() override = default;
 
     BasicTiling basicTiling_;
@@ -116,7 +116,7 @@ protected:
     ge::graphStatus PostTiling() override;
 
     void PrintBasicTiling() const;
-    int64_t PrintBasicTilingImpl() const;
+    std::string GetBasicTilingDescription() const;
     ge::graphStatus CheckContext();
     bool AnalyzeDtype();
     bool AnalyzeInputs();

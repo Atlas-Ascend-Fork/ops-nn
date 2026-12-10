@@ -91,7 +91,7 @@ ge::graphStatus FusedQuantMatMulSwigluTiling::GetShapeAttrsInfo()
                     CUBE_INNER_ERR_REPORT(inputParams_.opName, "fail to analyze context dtype/inputs info"),
                     return ge::GRAPH_FAILED);
 
-    OP_LOGD(inputParams_.opName, "input params: MKN[%ld, %ld, %ld], transA[%s], transB[%s], bias[%s]",
+    OP_LOGD(inputParams_.opName, "input params: MKN[%lu, %lu, %lu], transA[%s], transB[%s], bias[%s]",
             inputParams_.mSize, inputParams_.kSize, inputParams_.nSize, inputParams_.transA ? "true" : "false",
             inputParams_.transB ? "true" : "false", inputParams_.hasBias ? "true" : "false");
 
@@ -120,9 +120,9 @@ bool FusedQuantMatMulSwigluTiling::AnalyzeDtype()
 
     // swiglu场景不支持bias输入
     auto biasShape = context_->GetOptionalInputShape(GetBiasIdx());
-    OP_TILING_CHECK(biasShape,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The current FusedQuantMatMul not support bias."),
-                    return false);
+    OP_TILING_CHECK(
+        biasShape, CUBE_INNER_ERR_REPORT(inputParams_.opName, "FusedQuantMatMul does not support bias in SwiGLU mode."),
+        return false);
 
     inputParams_.aDtype = context_->GetInputDesc(GetX1Idx())->GetDataType();
     inputParams_.bDtype = context_->GetInputDesc(GetX2Idx())->GetDataType();

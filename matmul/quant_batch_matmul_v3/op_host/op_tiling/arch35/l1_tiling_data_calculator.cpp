@@ -151,8 +151,11 @@ bool L1TilingDataCalculator::ValidateOutput() const
                     return false);
     OP_TILING_CHECK(
         l1TilingData_.stepKa_ % l1TilingData_.stepKb_ != 0UL && l1TilingData_.stepKb_ % l1TilingData_.stepKa_ != 0UL,
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Invalid perblock stepK relation: stepKa(%lu), stepKb(%lu).",
-                              l1TilingData_.stepKa_, l1TilingData_.stepKb_),
+        CUBE_INNER_ERR_REPORT(
+            inputParams_.opName,
+            "For per-block tiling, one K step must be a multiple of the other, but got stepKa=%lu and "
+            "stepKb=%lu.",
+            l1TilingData_.stepKa_, l1TilingData_.stepKb_),
         return false);
     return true;
 }

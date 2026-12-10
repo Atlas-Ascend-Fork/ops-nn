@@ -128,7 +128,7 @@ void ResetQuantBatchMatmulV3InputParams() { g_quantBatchMatmulInfoFactory.Get()-
 ge::graphStatus QuantBatchMatmulV3TilingBase::GetShapeAttrsInfo()
 {
     inputParams_.opName = GetValidOpName(context_, GetDefaultOpName());
-    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "Set PlatformInfoFortiling fail");
+    OP_LOGE_IF(!SetPlatformInfoForTiling(), ge::GRAPH_FAILED, inputParams_.opName, "SetPlatformInfoForTiling failed.");
     if (inputParams_.initFlag) {
         OP_LOGD(inputParams_.opName, "No need to get shape and attrs from tiling context again");
         return ge::GRAPH_SUCCESS;
@@ -139,12 +139,12 @@ ge::graphStatus QuantBatchMatmulV3TilingBase::GetShapeAttrsInfo()
                     OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Invalid context."), return ge::GRAPH_FAILED);
 
     OP_TILING_CHECK(!AnalyzeAttrs() || !AnalyzeDtype() || !AnalyzeInputs(),
-                    OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Fail to analyze context info."),
+                    OP_LOGE_WITHOUT_REPORT(inputParams_.opName, "Failed to analyze tiling context information."),
                     return ge::GRAPH_PARAM_INVALID);
     auto transA_str = inputParams_.transA ? "true" : "false";
     auto transB_str = inputParams_.transB ? "true" : "false";
     auto hasBias_str = inputParams_.hasBias ? "true" : "false";
-    OP_LOGD(inputParams_.opName, "Input params: MKN[%ld, %ld, %ld], transA[%s], transB[%s], bias[%s].",
+    OP_LOGD(inputParams_.opName, "Input params: MKN[%lu, %lu, %lu], transA[%s], transB[%s], bias[%s].",
             inputParams_.mSize, inputParams_.kSize, inputParams_.nSize, transA_str, transB_str, hasBias_str);
 
     inputParams_.initFlag = true;
@@ -230,10 +230,9 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeAttrs()
     if (!compileInfo_.supportL0c2Out) {
         OP_TILING_CHECK(
             trans != QuantBatchMatmulV3Trans::B_TRANS,
-            CUBE_INNER_ERR_REPORT(
-                inputParams_.opName,
-                "This platform only support output transpose_x1 false and transpose_x2 true, actual [%s, %s].",
-                inputParams_.transA ? "true" : "false", inputParams_.transB ? "true" : "false"),
+            CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                                  "This platform requires transpose_x1=false and transpose_x2=true, but got [%s, %s].",
+                                  inputParams_.transA ? "true" : "false", inputParams_.transB ? "true" : "false"),
             return false);
     }
     return true;
@@ -536,8 +535,9 @@ bool QuantBatchMatmulV3TilingBase::SetX2QuantMode(BasicQuantMode& x2QuantMode, b
         auto x2QuantModeList = X2_QUANT_MODE_MAP.find(inputParams_.bDtype);
         OP_TILING_CHECK(x2QuantModeList == X2_QUANT_MODE_MAP.end(),
                         CUBE_INNER_ERR_REPORT(inputParams_.opName, "The dtype of x2 is invalid."), return false);
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Unexpected input, for the dtype of x2: %s, \
-the shape of x2 and x2Scale(scale) not match any of quantification: %s.",
+        CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                              "For x2 dtype %s, the shapes of x2 and x2Scale do not match any supported quantization "
+                              "mode (%s).",
                               ge::TypeUtils::DataTypeToSerialString(inputParams_.bDtype).c_str(),
                               QuantModeMapToString(x2QuantModeList->second).c_str());
         return false;
@@ -567,8 +567,9 @@ bool QuantBatchMatmulV3TilingBase::SetX1QuantMode(BasicQuantMode& x1QuantMode, b
         auto x1QuantModeList = X1_QUANT_MODE_MAP.find(inputParams_.aDtype);
         OP_TILING_CHECK(x1QuantModeList == X1_QUANT_MODE_MAP.end(),
                         CUBE_INNER_ERR_REPORT(inputParams_.opName, "The dtype of x1 is invalid."), return false);
-        CUBE_INNER_ERR_REPORT(inputParams_.opName, "Unexpected input, for the dtype of x1: %s, \
-the shape of x1 and x1Scale(pertokenScale) not match any of quantification: %s.",
+        CUBE_INNER_ERR_REPORT(inputParams_.opName,
+                              "For x1 dtype %s, the shapes of x1 and pertokenScale do not match any supported "
+                              "quantization mode (%s).",
                               ge::TypeUtils::DataTypeToSerialString(inputParams_.aDtype).c_str(),
                               QuantModeMapToString(x1QuantModeList->second).c_str());
         return false;
@@ -702,7 +703,7 @@ bool QuantBatchMatmulV3TilingBase::AnalyzeInputs()
     uint64_t fusedDimValue = inputParams_.mSize * inputParams_.batchA;
     int8_t resultCheckFusionBatchA = CheckFusionBatchA(x1Shape, x2Shape, biasShape, fusedDimValue);
     OP_TILING_CHECK(resultCheckFusionBatchA == OUTPUT_INFER_FAIL,
-                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "The fused M [%lu] exceed INT32_MAX [%d] in a4w4 case",
+                    CUBE_INNER_ERR_REPORT(inputParams_.opName, "Fused M (%lu) exceeds INT32_MAX (%d) in A4W4 mode.",
                                           fusedDimValue, INT32_MAX),
                     return false);
     if (resultCheckFusionBatchA == OUTPUT_INFER_SUCCESS) {

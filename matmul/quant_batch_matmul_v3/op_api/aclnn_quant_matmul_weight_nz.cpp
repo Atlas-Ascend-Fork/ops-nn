@@ -132,12 +132,12 @@ bool checkNotSupportParam(TupleTensor mandatoryTensors, const aclTensor* pertoke
     }
 
     if (x1Offset != nullptr && x1Offset->GetViewShape().GetShapeSize() != 0) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support x1Offset.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "This configuration does not support x1Offset.");
         return false;
     }
 
     if (yOffset != nullptr && yOffset->GetViewShape().GetShapeSize() != 0 && !isMsd) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support yOffset.");
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "This configuration does not support yOffset.");
         return false;
     }
 
@@ -159,12 +159,12 @@ bool checkNotSupportParam(TupleTensor mandatoryTensors, const aclTensor* pertoke
 
     if (!(isA8W4Float(x1, x2) || isMx(scale))) {
         if (yScale != nullptr && yScale->GetViewShape().GetShapeSize() != 0) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support yScale.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "This configuration does not support yScale.");
             return false;
         }
 
         if (groupSize != 0 && !isPerblockGroup && !(isArch92S8S4 && !isMsd)) {
-            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Current version do not support groupSize.");
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID, "This configuration does not support groupSize.");
             return false;
         }
     }
@@ -236,10 +236,10 @@ static aclnnStatus modifyScaleStorageShape(const aclTensor* scale)
         uint64_t storageShapeMultiply = 1;
         storageShapeMultiply *= scaleStorageShape[0];
         if (viewShapeMultiply != storageShapeMultiply) {
-            OP_LOGE(
-                ACLNN_ERR_PARAM_INVALID,
-                "The product of view shape dimensions %ld does not equal the product of storage shape dimensions %ld .",
-                viewShapeMultiply, storageShapeMultiply);
+            OP_LOGE(ACLNN_ERR_PARAM_INVALID,
+                    "The product of view shape dimensions %lu does not equal the product of "
+                    "storage shape dimensions %lu.",
+                    viewShapeMultiply, storageShapeMultiply);
             return ACLNN_ERR_PARAM_INVALID;
         }
 
@@ -292,7 +292,7 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
     }
     int64_t viewDimNum = x2->GetViewShape().GetDimNum();
     if (viewDimNum < MIN_DIM_NUM_ND) {
-        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2's view dimNum should greater than 1, but is %ld.", viewDimNum);
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "x2 view rank must be at least 2, but got %ld.", viewDimNum);
         return ACLNN_ERR_PARAM_INVALID;
     }
 
@@ -322,9 +322,9 @@ aclnnStatus aclnnQuantMatmulWeightNzGetWorkspaceSize(const aclTensor* x1, const 
     op::Shape weightNzShape = GetWeightNzShape(x2, transposeX2, isA8W4Float(x1, x2));
     if (!CheckWeightNzStorageShape(weightNzShape, x2->GetStorageShape())) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
-                "x2'format only support NZ, but now x2's format is not NZ(Ascend affinity format). \
-aclnnCalculateMatmulWeightSizeV2 and aclnnTransMatmulWeight can be used to convert the input format from ND to Ascend \
-affinity format.");
+                "The x2 storage shape %s must have the same element count as the expected NZ shape %s. Use "
+                "aclnnCalculateMatmulWeightSizeV2 and aclnnTransMatmulWeight to convert ND weights.",
+                op::ToString(x2->GetStorageShape()).GetString(), op::ToString(weightNzShape).GetString());
         return ACLNN_ERR_PARAM_INVALID;
     }
 
