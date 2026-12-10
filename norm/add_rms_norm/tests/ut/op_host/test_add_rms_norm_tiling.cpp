@@ -3076,3 +3076,24 @@ TEST_F(AddRmsNormTiling, LegacyDimensionProductOverflowReportsOnce)
         EXPECT_EQ(errors[0].args_map.at("param_name"), "x1");
     }
 }
+
+// 负向：平台 UB 不超过预留量（totalUbSize <= UB_USED=1024）时 tiling 失败，
+// EZ1009 上报文案须带度量单位（"Available UB=... bytes must exceed reservedBytes=... bytes"）。
+TEST_F(AddRmsNormTiling, add_rms_norm_tiling_arch35_ub_insufficient)
+{
+    // Skip gracefully in partial CI builds where the op's tiling registration may be incomplete.
+    auto* opImpl = gert::OpImplRegistry::GetInstance().GetOpImpl("AddRmsNorm");
+    if (opImpl == nullptr || opImpl->tiling == nullptr || opImpl->tiling_parse == nullptr) {
+        GTEST_SKIP() << "AddRmsNorm tiling/parse function not registered (partial build)";
+    }
+    auto& errorManager = ErrorManager::GetInstance();
+    ASSERT_EQ(errorManager.Init(), 0);
+    errorManager.GetRawErrorMessages();
+    auto result = RunArch35Tiling(4, 64, ge::DT_FLOAT, 0, 1024);
+    EXPECT_EQ(result.status, ge::GRAPH_FAILED);
+    const auto errors = errorManager.GetRawErrorMessages();
+    ASSERT_EQ(errors.size(), 1U);
+    EXPECT_EQ(errors[0].error_id, "EZ1009");
+    EXPECT_NE(errors[0].args_map.at("reason").find("Available UB=1024 bytes must exceed reservedBytes=1024 bytes"),
+              std::string::npos);
+}

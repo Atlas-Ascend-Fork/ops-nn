@@ -290,8 +290,8 @@ bool CalMixDtypeTiling(uint32_t& modeKey, uint64_t& rowFactor, uint64_t& ubFacto
         tmpCol = (ubSize - notColBufSizeSum) / oneColSize; // oneColSize not be zero, div without check.
     } else {
         Ops::NN::ErrorReport::UnsupportedCapability(
-            "RmsNorm", "Available UB=" + std::to_string(ubSize) +
-                           " does not exceed fixed buffer requirement=" + std::to_string(notColBufSizeSum) +
+            "RmsNorm", "Available UB=" + std::to_string(ubSize) + " bytes" +
+                           " does not exceed fixed buffer requirement=" + std::to_string(notColBufSizeSum) + " bytes" +
                            "; reduce the working set or select a supported platform/implementation.");
         return false;
     }

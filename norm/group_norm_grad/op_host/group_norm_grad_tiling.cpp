@@ -413,10 +413,10 @@ ge::graphStatus GroupNormGradTiling::CalStage1TilingInfo(uint32_t reserveSpace)
             // 合法输入下 tiling 内部计算失败：按已注册语义码 EZ1008 正式上报
             const std::string msgOpName = std::string(tilingContext->GetNodeName());
             OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "tilingParams->mode2UbCapacityEle should not be zero!");
-            REPORT_PREDEFINED_ERR_MSG(
-                "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-                (std::vector<const char*>{msgOpName.c_str(),
-                                          "mode2UbCapacityEle calculated by tiling must be positive"}));
+            const std::string msgReason = "mode2UbCapacityEle calculated by tiling must be positive, but got " +
+                                          std::to_string(tilingParams->mode2UbCapacityEle);
+            REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                      (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
             return ge::GRAPH_FAILED;
         }
         tilingParams->mode2UbIterationNum = static_cast<uint32_t>(

@@ -417,14 +417,14 @@ inline ge::graphStatus GenSimplifiedKey4AddRmsNormQuant(gert::TilingContext* con
     errno_t err = strcat_s(simplifiedKey, DEST_MAX, simpleKeyTemp.c_str());
     OP_CHECK_IF((err != 0), OP_LOGE(context, "Error: strcat_s failed with error code %d.", err),
                 return ge::GRAPH_FAILED);
-    OP_CHECK_IF(
-        strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
-        Ops::NN::ErrorReport::TilingFailure(
-            context->GetNodeName(), "The generated simplifiedKey exceeds the internal max length: actual length=" +
-                                        std::to_string(strlen(simplifiedKey)) +
-                                        ", max length=" + std::to_string(MAX_LEN_SIMPLIFIED_KEY) +
-                                        "; internal simplified key generation overlength, not a user parameter error."),
-        return ge::GRAPH_FAILED);
+    OP_CHECK_IF(strlen(simplifiedKey) > MAX_LEN_SIMPLIFIED_KEY,
+                Ops::NN::ErrorReport::TilingFailure(
+                    context->GetNodeName(),
+                    "The generated simplifiedKey exceeds the internal max length: actual length=" +
+                        std::to_string(strlen(simplifiedKey)) +
+                        " characters, max length=" + std::to_string(MAX_LEN_SIMPLIFIED_KEY) + " characters" +
+                        "; internal simplified key generation overlength, not a user parameter error."),
+                return ge::GRAPH_FAILED);
     OP_LOGW(context, "Finish AddRmsNormQuant genSimplifiedKey.");
     return ge::GRAPH_SUCCESS;
 }

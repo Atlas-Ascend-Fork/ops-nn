@@ -137,9 +137,9 @@ ge::graphStatus QuantizedBatchNormWelfordTiling::PostTiling()
     }
     if (td_.GetDataSize() > quantRawTilingData->GetCapacity()) {
         const std::string reason = "PostTiling: tiling data size " + std::to_string(td_.GetDataSize()) +
-                                   " exceeds the tiling buffer capacity " +
+                                   " bytes exceeds the tiling buffer capacity " +
                                    std::to_string(quantRawTilingData->GetCapacity()) +
-                                   "; check the tiling data definition and the buffer provided by the framework";
+                                   " bytes; check the tiling data definition and the buffer provided by the framework";
         const std::vector<const char*> msgKey = {"opName", "reason"};
         const std::vector<const char*> msgValue = {commonParams.nodeName.c_str(), reason.c_str()};
         REPORT_PREDEFINED_ERR_MSG("EZ1008", msgKey, msgValue);

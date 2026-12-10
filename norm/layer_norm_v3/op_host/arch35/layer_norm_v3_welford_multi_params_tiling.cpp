@@ -125,10 +125,11 @@ ge::graphStatus LayerNormV3WelfordMultiParamsTiling::DoLibApiTiling()
     if (tileLength == 0) {
         // 合法输入下 tiling 内部切分不变量破坏：按已注册语义码 EZ1008 正式上报
         const std::string msgOpName = std::string(context_->GetNodeName());
-        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "tileLength must greater than 0");
-        REPORT_PREDEFINED_ERR_MSG(
-            "EZ1008", (std::vector<const char*>{"opName", "reason"}),
-            (std::vector<const char*>{msgOpName.c_str(), "tileLength calculated by tiling must be positive"}));
+        OP_LOGE_WITHOUT_REPORT(msgOpName.c_str(), "%s", "tileLength must be greater than 0");
+        const std::string msgReason = "tileLength calculated by tiling must be positive, but got " +
+                                      std::to_string(tileLength);
+        REPORT_PREDEFINED_ERR_MSG("EZ1008", (std::vector<const char*>{"opName", "reason"}),
+                                  (std::vector<const char*>{msgOpName.c_str(), msgReason.c_str()}));
         return ge::GRAPH_FAILED;
     }
 
