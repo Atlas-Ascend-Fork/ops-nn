@@ -338,6 +338,7 @@ public:
         uint16_t singleGroups = 0;   // 单核上处理的groups大小
         uint16_t singleGroupOpt = 0; // 单核上处理的groupOpt大小
         uint16_t groupOptIter = 0;
+        uint32_t groupOptIterTotal = 0; // 本核实际迭代的groupOpt组数，组维尾核小于singleCoreGroupOpt，0表示未设置
         uint16_t ddr2l1LoopKB = 0;
         uint16_t loadUB2L1Iter = 0;
         uint16_t ddr2l1LoopInner = 0;

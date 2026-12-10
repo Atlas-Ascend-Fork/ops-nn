@@ -106,11 +106,27 @@ def conv3dv2_input(
     offset_input = offset
     offset_w_input = offset_w
 
-    if x.dtype == np.int8 and scale is not None:
-        if bias is not None and bias.dtype != np.float32:
-            bias_input = bias.astype(np.float32)
-        if scale is not None and scale.dtype != np.float32:
-            scale_input = scale.astype(np.float32)
+    # bias/scale 必须保持 CSV 声明的 dtype:
+    # TTK 按 CSV 声明 dtype 生成数据并以其编译 kernel 宏(DTYPE_BIAS/DTYPE_SCALE),
+    # 此处强转其他 dtype 会造成"编译宏=声明、运行时数据=强转后"的错位,
+    # kernel 按声明 dtype 的元素宽度读取, 得到逐位错误数据。
+    # 例外：二进制 release 模式使用包内预编译 .o，conv3dv2 量化路径的 .o 仍是
+    # DTYPE_BIAS=float（宿主会把 fp16/bf16 bias cast 成 fp32 后下发）。因此二进制
+    # 模式必须还原宿主行为把 bias 转 fp32；动态/静态模式仍保持 CSV 声明 dtype。
+    try:
+        from ttk.switches import get_global_storage as _ttk_get_switches
+
+        _sw = _ttk_get_switches()
+        _bin_release = (
+            bool(getattr(_sw.bin_switches, "enabled", False))
+            and _sw.bin_switches.use_release_bin()
+        )
+    except Exception:
+        _bin_release = False
+
+    if _bin_release and x.dtype == np.int8 and scale is not None:
+        if bias_input is not None and bias_input.dtype != np.float32:
+            bias_input = bias_input.astype(np.float32)
 
     if x.dtype == np.float32 and enable_hf32:
         x_input = torch_to_numpy_tensor(fp32_to_hf32(numpy_to_torch_tensor(x)))

@@ -86,27 +86,45 @@ def extend_conv2d_input(
 
     if scale0 is not None:
         scale0_np = scale0 if isinstance(scale0, np.ndarray) else np.array(scale0)
-        # The VDEQF16 quant vector keeps only the high 19 bits of fp32, so align the
-        # case-provided scale0 to the same 19-bit vector instead of regenerating values.
+        # 重生成有效 scale 值(与 quant_conv2d/quant_conv3d 插件同惯例):
+        # 直接用按声明 dtype(int64/uint64)生成的数据会退化为范围截断后的整数
+        # (如 range(0.5,1.5) 的 int64 声明 -> {0,1} -> scale 仅 {0.0,1.0}, 覆盖度差)。
+        # The VDEQF16 quant vector keeps only the high 19 bits of fp32,
+        # so mask the regenerated values to the same 19-bit vector.
+        # 使用总元素数(size)而非 shape[0]，确保多维声明时元素数不缺失
+        n_scale0 = scale0_np.size
         scale0_float = np.bitwise_and(
-            scale0_np.astype(np.float32).view(np.uint32), 0xFFFFE000
+            np.random.uniform(0.01, 1.0, size=n_scale0)
+            .astype(np.float32)
+            .view(np.uint32),
+            0xFFFFE000,
         ).view(np.float32)
         if scale0_np.dtype in (np.int64, np.uint64):
-            scale0_input = scale0_float.view(np.uint32).astype(scale0_np.dtype)
+            scale0_input = (
+                scale0_float.view(np.uint32)
+                .astype(scale0_np.dtype)
+                .reshape(scale0_np.shape)
+            )
         else:
-            scale0_input = scale0_float
+            scale0_input = scale0_float.reshape(scale0_np.shape)
 
     if scale1 is not None:
         scale1_np = scale1 if isinstance(scale1, np.ndarray) else np.array(scale1)
-        # The VDEQF16 quant vector keeps only the high 19 bits of fp32, so align the
-        # case-provided scale1 to the same 19-bit vector instead of regenerating values.
+        n_scale1 = scale1_np.size
         scale1_float = np.bitwise_and(
-            scale1_np.astype(np.float32).view(np.uint32), 0xFFFFE000
+            np.random.uniform(0.01, 1.0, size=n_scale1)
+            .astype(np.float32)
+            .view(np.uint32),
+            0xFFFFE000,
         ).view(np.float32)
         if scale1_np.dtype in (np.int64, np.uint64):
-            scale1_input = scale1_float.view(np.uint32).astype(scale1_np.dtype)
+            scale1_input = (
+                scale1_float.view(np.uint32)
+                .astype(scale1_np.dtype)
+                .reshape(scale1_np.shape)
+            )
         else:
-            scale1_input = scale1_float
+            scale1_input = scale1_float.reshape(scale1_np.shape)
 
     return [
         x_input,

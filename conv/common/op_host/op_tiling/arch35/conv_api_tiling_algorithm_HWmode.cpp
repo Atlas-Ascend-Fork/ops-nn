@@ -659,6 +659,12 @@ uint64_t ConvTilingAlgorithmHWmode::GetFixpParamsL1FullLoadSize() const
     uint64_t fullLoadFixpParamsSize = 0;
     fullLoadFixpParamsSize += tilingIns_->shapeInfo.singleCo1 * tilingIns_->cubeInfo.n0 *
                               tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE;
+    // kernel 侧 InitBuffer 对 extend/quant 多组全载场景按 singleCoreGroupOpt*singleCoreCo 扩容 scale L1，
+    // host 预算同步乘组因子；该值是 CheckABL1FullLoad/CheckBL1FullLoad/IsBL1FullLoadFirst 等
+    // 全载判定与 CoreL1TilingDecision 直接置位路径的唯一 fixp 预算来源
+    if (tilingIns_->optGroupFlag && tilingIns_->shapeInfo.singleGroupOpt > 1) {
+        fullLoadFixpParamsSize *= static_cast<uint64_t>(tilingIns_->shapeInfo.singleGroupOpt);
+    }
 
     return fullLoadFixpParamsSize;
 }
@@ -884,6 +890,12 @@ uint64_t ConvTilingAlgorithmHWmode::CalcCurL1Size(const L1TilingParams& inputTil
     // when decide L1 tiling, biasFixpParamNB = nBL1
     auto biasL1Size = tilingIns_->hasBias ? AlignB(biasFixpParamNB * biasDTypeSize, C0_SIZE) : 0;
     auto fixpParamsSize = AlignB(biasFixpParamNB * tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE, C0_SIZE);
+    // kernel 侧 InitBuffer 对 extend/quant 多组全载场景按 singleCoreGroupOpt*singleCoreCo 扩容 scale L1，
+    // host 预算同步乘组因子，避免贴近 L1 上限的用例 kernel 实际分配超过 l1Size
+    if (tilingIns_->optGroupFlag && tilingIns_->shapeInfo.singleGroupOpt > 1 &&
+        biasFixpParamNB == tilingIns_->shapeInfo.singleCo1 * tilingIns_->cubeInfo.n0) {
+        fixpParamsSize *= static_cast<uint64_t>(tilingIns_->shapeInfo.singleGroupOpt);
+    }
     uint64_t tmpKh = tilingIns_->isKernelSplit ? inputTiling.khL1 : tilingIns_->shapeInfo.singlekH;
     uint64_t tmpKw = tilingIns_->isKernelSplit ? inputTiling.kwL1 : tilingIns_->shapeInfo.singlekW;
     auto hiAL1 = InferHiL1(inputTiling.hoAL1, tmpKh, tilingIns_->shapeInfo.orgHi);
@@ -1515,8 +1527,8 @@ void ConvTilingAlgorithmHWmode::InitCalcL1ParamsC04Mode()
     this->l1TilingCalc.biasL1MaxSize = tilingIns_->hasBias ?
                                            tilingIns_->shapeInfo.singleCo1 * tilingIns_->cubeInfo.n0 * biasDTypeSize :
                                            0;
-    this->l1TilingCalc.fixpParamsL1MaxSize = tilingIns_->shapeInfo.singleCo1 * tilingIns_->cubeInfo.n0 *
-                                             tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE;
+    // C04 路径的 fixp 全载预算与 GetFixpParamsL1FullLoadSize 同口径（含 extend/quant 多组组因子）
+    this->l1TilingCalc.fixpParamsL1MaxSize = GetFixpParamsL1FullLoadSize();
     this->l1TilingCalc.bL1MaxSize = this->l1TilingCalc.kBL1MaxSize * tilingIns_->shapeInfo.singleCo1 *
                                     tilingIns_->cubeInfo.n0 * weightDTypeSize;
 

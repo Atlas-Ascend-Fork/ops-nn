@@ -119,7 +119,12 @@ void ConvTilingAlgorithmBBmode::TryBiasAndScaleFullLoad(const int64_t& usedL1Siz
                                                              static_cast<int64_t>(basicBlockInfoPtr->nTile)) *
                                                                 this->biasDTypeSize :
                                                             0;
-    int64_t scaleL1FullLoadExtraSize = (tilingIns_->shapeInfo.singleCo -
+    // kernel 侧 InitBuffer 对 extend/quant 多组全载场景按 singleCoreGroupOpt*singleCoreCo 扩容 scale L1，
+    // host 预算同步乘组因子（与 HWmode/Mmode 同口径）
+    int64_t scaleGroupFactor = (tilingIns_->optGroupFlag && tilingIns_->shapeInfo.singleGroupOpt > 1) ?
+                                   static_cast<int64_t>(tilingIns_->shapeInfo.singleGroupOpt) :
+                                   1;
+    int64_t scaleL1FullLoadExtraSize = (tilingIns_->shapeInfo.singleCo * scaleGroupFactor -
                                         static_cast<int64_t>(basicBlockInfoPtr->nTile)) *
                                        tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE;
     if (usedL1Size - biasL1FullLoadExtraSize - scaleL1FullLoadExtraSize >= 0) {
@@ -166,9 +171,13 @@ void ConvTilingAlgorithmBBmode::CalcAvalibleL1Size()
                               (basicBlockInfoPtr->biasFullLoad ? tilingIns_->shapeInfo.singleCo * this->biasDTypeSize :
                                                                  basicBlockInfoPtr->nTile * this->biasDTypeSize) :
                               0;
+    // 与 TryBiasAndScaleFullLoad 同口径：fixp 全载预算对 extend/quant 多组场景乘组因子
+    uint64_t scaleGroupFactor = (tilingIns_->optGroupFlag && tilingIns_->shapeInfo.singleGroupOpt > 1) ?
+                                    static_cast<uint64_t>(tilingIns_->shapeInfo.singleGroupOpt) :
+                                    1;
     uint64_t scaleL1Size = (basicBlockInfoPtr->fixpFullLoad ?
-                                tilingIns_->shapeInfo.singleCo * tilingIns_->shapeInfo.channelWiseCoeff *
-                                    FP16_DTYPE_SIZE :
+                                tilingIns_->shapeInfo.singleCo * scaleGroupFactor *
+                                    tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE :
                                 basicBlockInfoPtr->nTile * tilingIns_->shapeInfo.channelWiseCoeff * FP16_DTYPE_SIZE);
     availableL1Size = tilingIns_->platformInfo.l1Size - biasL1Size - scaleL1Size;
 

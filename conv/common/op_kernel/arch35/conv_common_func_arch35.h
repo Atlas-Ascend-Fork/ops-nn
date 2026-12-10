@@ -262,25 +262,64 @@ struct ConvPreProcess {
                     if (self->ctx.enableVectorQuant) {
                         self->ctx.scaleL1 = self->ctx.queueScaleL1.template AllocTensor<typename Intf::ScaleT>();
                         if constexpr (Intf::isExtendConv2d) {
-                            if (self->ctx.convTilingData->quantMode0 ==
-                                static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
-                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
-                                                                                   scaleLoadNum, 0);
-                            }
-                            if (self->ctx.convTilingData->quantMode1 ==
-                                static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
-                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(
-                                    self->ctx.scaleL1[self->ctx.scale1L1offset], self->ctx.scale1gm, scaleLoadNum, 0);
-                            }
-                        } else {
-                            uint64_t scaleBlockCount = 1;
-                            if constexpr (Intf::groupOptFlag && !Intf::groupOptPreloadFlag) {
-                                if (self->ctx.convTilingData->singleCoreGroupOpt > 1) {
-                                    scaleBlockCount = self->ctx.convTilingData->singleCoreGroupOpt;
+                            // 首组一次性装载本核所有组的 scale，后续组由 fixpipe 的 groupOptIter
+                            // 偏移直接索引 L1 已有数据。本分支位于 fixpParamsFullLoadFlag 门控内，
+                            // 非 fullLoad 场景走 IterateBiasScale 每组重装载（L1 按单组分配、无组偏移）。
+                            if (self->ctx.groupOptIter == 0) {
+                                uint64_t scaleBlockCountExt = 1;
+                                if constexpr (Intf::groupOptFlag && !Intf::groupOptPreloadFlag) {
+                                    if (self->ctx.convTilingData->singleCoreGroupOpt > 1) {
+                                        scaleBlockCountExt = self->ctx.convTilingData->singleCoreGroupOpt;
+                                        // 组维尾核经 CalcDimData 逐核截断，真实组数小于
+                                        // singleCoreGroupOpt，装载块数按真实组数截断，避免
+                                        // 越过 scale 张量尾部读取 GM
+                                        if (self->ctx.groupOptIterTotal != 0 &&
+                                            self->ctx.groupOptIterTotal < scaleBlockCountExt) {
+                                            scaleBlockCountExt = self->ctx.groupOptIterTotal;
+                                        }
+                                    }
+                                }
+                                if (self->ctx.convTilingData->quantMode0 ==
+                                    static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+                                    self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(
+                                        self->ctx.scaleL1, self->ctx.scalegm, scaleLoadNum, 0, scaleBlockCountExt);
+                                }
+                                if (self->ctx.convTilingData->quantMode1 ==
+                                    static_cast<uint8_t>(QuantModeType::VECTOR_QUANT)) {
+                                    self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(
+                                        self->ctx.scaleL1[self->ctx.scale1L1offset], self->ctx.scale1gm, scaleLoadNum,
+                                        0, scaleBlockCountExt);
                                 }
                             }
+                        } else if constexpr (Intf::isConv3D) {
+                            // conv3D 的组推进走 DealFixpiepParams 的 GM 逐组重指（SetScale），
+                            // fixpipe 经 GetScaleL1Addr 恒从 L1 头部索引，每组重装载当前组单块即可，
+                            // 无需多块（多块会越过本核组段读 GM 且消费不到）
                             self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
-                                                                               scaleLoadNum, 0, scaleBlockCount);
+                                                                               scaleLoadNum, 0, 1);
+                        } else {
+                            // quant_conv2d 的 GetScaleL1Addr 以 groupOptIter×singleCoreCo 偏移索引 L1
+                            // 驻留数据（与本分支同处 fixpParamsFullLoadFlag 门控内），
+                            // 仅首组时 GM 基址尚未被 DealFixpiepParams 推进、一次装载本核全部组，
+                            // 后续组直接消费驻留数据；若每组重装载，装载基址随组前移会与
+                            // L1 组偏移叠加（读到组 2g 的数据），且末核越过 scale 张量尾部
+                            if (self->ctx.groupOptIter == 0) {
+                                uint64_t scaleBlockCount = 1;
+                                if constexpr (Intf::groupOptFlag && !Intf::groupOptPreloadFlag) {
+                                    if (self->ctx.convTilingData->singleCoreGroupOpt > 1) {
+                                        scaleBlockCount = self->ctx.convTilingData->singleCoreGroupOpt;
+                                        // 组维尾核真实组数小于 singleCoreGroupOpt（CalcDimData 逐核截断），
+                                        // 装载块数按真实组数截断，避免越过 scale 张量尾部读 GM
+                                        // （与 extend 分支同源）
+                                        if (self->ctx.groupOptIterTotal != 0 &&
+                                            self->ctx.groupOptIterTotal < scaleBlockCount) {
+                                            scaleBlockCount = self->ctx.groupOptIterTotal;
+                                        }
+                                    }
+                                }
+                                self->ctx.loadScaleL1Ins.LoadChannelWiseL1FullLoad(self->ctx.scaleL1, self->ctx.scalegm,
+                                                                                   scaleLoadNum, 0, scaleBlockCount);
+                            }
                         }
                         self->ctx.queueScaleL1.EnQue(self->ctx.scaleL1);
                         self->ctx.scaleL1 = self->ctx.queueScaleL1.template DeQue<typename Intf::ScaleT>();
@@ -603,6 +642,13 @@ __aicore__ inline void InitBuffer(Intf* self)
             if constexpr (Intf::groupOptPreloadFlag) {
                 if (self->ctx.convTilingData->fixpParamsFullLoadFlag) {
                     scale0L1Size = AlignB(self->ctx.convTilingData->orgCo * Intf::sizeOfScale,
+                                          BLOCK_L0_N * Intf::sizeOfScale);
+                }
+            } else if constexpr (Intf::groupOptFlag) {
+                if (self->ctx.convTilingData->fixpParamsFullLoadFlag &&
+                    self->ctx.convTilingData->singleCoreGroupOpt > 1) {
+                    scale0L1Size = AlignB(static_cast<uint64_t>(self->ctx.convTilingData->singleCoreGroupOpt) *
+                                              self->ctx.convTilingData->singleCoreCo * Intf::sizeOfScale,
                                           BLOCK_L0_N * Intf::sizeOfScale);
                 }
             }

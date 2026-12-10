@@ -57,6 +57,7 @@ public:
                                                FixpipeParamsArch3510<config.format>& intriParams, uint64_t offset);
 
     __aicore__ inline uint64_t GetExtendConv2dScaleL1Addr();
+    __aicore__ inline uint64_t GetExtendConv2dReluWeightL1Addr();
 
     template <template <typename> class TensorTypeT, const FixpipeConfig& config>
     __aicore__ inline void CopyOut(const TensorTypeT<OutputT>& output, CopyUbInfo* ubInfo = nullptr);
@@ -84,7 +85,7 @@ private:
         }
         if constexpr (Intf::isQuantScene) {
             if (self_->ctx.convTilingData->hasScale != 0 && self_->ctx.convTilingData->fixpParamsFullLoadFlag) {
-                if constexpr (Intf::groupOptFlag) {
+                if constexpr (Intf::groupOptFlag && !Intf::isConv3D) {
                     return static_cast<uint64_t>(self_->ctx.groupOptIter) * self_->ctx.convTilingData->singleCoreCo +
                            self_->ctx.nBL1Iter * self_->ctx.convTilingData->nBL1 +
                            self_->ctx.nL0Iter * self_->ctx.convTilingData->nL0;
