@@ -24,47 +24,36 @@
 ASCENDC_TPL_ARGS_DECL(LpNormV2, REDUCE_TPL_KEY_DECL_BATCH_INVARIANT(),
                       ASCENDC_TPL_UINT_DECL(TemplateNum, LP_NORM_V2_BIT_WIDTH, ASCENDC_TPL_UI_RANGE, 1, 0, 6));
 
-// The selected branch defines LPNORM_LEGACY_METADATA before this macro is expanded.
-#define LPNORM_LEGACY_SELECTORS()                                                                                      \
-    ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_EMPTY_BATCH_INVARIANT(),                                                   \
-                         LPNORM_LEGACY_METADATA() ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),   \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_A_BATCH_INVARIANT(), LPNORM_LEGACY_METADATA() ASCENDC_TPL_UINT_SEL(    \
-                                                                         TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_AR_NORMAL_BATCH_INVARIANT(),                                           \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_AR_GROUP_BATCH_INVARIANT(),                                            \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARA_NORMAL_BATCH_INVARIANT(),                                          \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARA_GROUP_BATCH_INVARIANT(),                                           \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARAR_NORMAL_BATCH_INVARIANT(),                                         \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARAR_GROUP_BATCH_INVARIANT(),                                          \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARAR_NORMAL_BATCH_INVARIANT(),                                     \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARAR_GROUP_BATCH_INVARIANT(),                                      \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARARA_NORMAL_BATCH_INVARIANT(),                                    \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),                    \
-        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARARA_GROUP_BATCH_INVARIANT(),                                     \
-                             LPNORM_LEGACY_METADATA()                                                                  \
-                                 ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6))
+// Untagged on purpose: the framework assigns untagged selectors to the legacy domain.
+#define LPNORM_LEGACY_SELECTORS()                                                               \
+    ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_EMPTY_BATCH_INVARIANT(),                            \
+                         ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)),     \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_A_BATCH_INVARIANT(),                            \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_AR_NORMAL_BATCH_INVARIANT(),                    \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_AR_GROUP_BATCH_INVARIANT(),                     \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARA_NORMAL_BATCH_INVARIANT(),                   \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARA_GROUP_BATCH_INVARIANT(),                    \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARAR_NORMAL_BATCH_INVARIANT(),                  \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARAR_GROUP_BATCH_INVARIANT(),                   \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARAR_NORMAL_BATCH_INVARIANT(),              \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARAR_GROUP_BATCH_INVARIANT(),               \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARARA_NORMAL_BATCH_INVARIANT(),             \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6)), \
+        ASCENDC_TPL_ARGS_SEL(REDUCE_TPL_KEY_SEL_ARARARARA_GROUP_BATCH_INVARIANT(),              \
+                             ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6))
 
 #if defined(ASCENDC_TPL_ENABLE_DETERMINISTIC_LEVEL) && ASCENDC_TPL_ENABLE_DETERMINISTIC_LEVEL
-// Enabled tasks declare level groups [[0], [1, 2], [3]] and a separate legacy family.
+// Enabled tasks declare level groups [[0], [1, 2], [3]] and the untagged legacy set.
 #include "lp_norm_v2_reduce_selector.h"
-#define LPNORM_LEGACY_METADATA() ASCENDC_TPL_LEGACY_SEL(),
 // Apply the same TemplateNum range to every Reduce mode.
 #define LPNORM_INSTANCE(selector, batch, ...) \
     ASCENDC_TPL_ARGS_SEL(selector(batch, __VA_ARGS__), ASCENDC_TPL_UINT_SEL(TemplateNum, ASCENDC_TPL_UI_RANGE, 1, 0, 6))
@@ -90,7 +79,7 @@ ASCENDC_TPL_SEL(
     LPNORM_LEVEL_GROUPS(LPNORM_REDUCE_ARARARAR_NORMAL), LPNORM_LEVEL_GROUPS(LPNORM_REDUCE_ARARARAR_GROUP),
     // ARARARARA
     LPNORM_LEVEL_GROUPS(LPNORM_REDUCE_ARARARARA_NORMAL), LPNORM_LEVEL_GROUPS(LPNORM_REDUCE_ARARARARA_GROUP),
-    // Explicit LEGACY_SEL declarations own the original boolean instance set.
+    // Legacy: the original boolean instance set.
     LPNORM_LEGACY_SELECTORS());
 
 #undef LPNORM_LEVEL_GROUPS
@@ -98,11 +87,9 @@ ASCENDC_TPL_SEL(
 
 #else
 // Traditional tasks keep the original selectors and both BatchInvariant values.
-#define LPNORM_LEGACY_METADATA()
 ASCENDC_TPL_SEL(LPNORM_LEGACY_SELECTORS());
 #endif
 
 #undef LPNORM_LEGACY_SELECTORS
-#undef LPNORM_LEGACY_METADATA
 
 #endif
