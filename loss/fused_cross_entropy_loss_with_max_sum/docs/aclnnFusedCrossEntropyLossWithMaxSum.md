@@ -237,7 +237,7 @@ aclnnStatus aclnnFusedCrossEntropyLossWithMaxSum(
       <td class="tg-0pky">vocabParallelLogitsOptional第1维与logitsMax第1维不一致。</td>
     </tr>
     <tr>
-      <td class="tg-0pky">vocabParallelLogitsOptional词表维（最后一维）为0。</td>
+      <td class="tg-0pky">vocabParallelLogitsOptional的行数（第1维）或词表维（最后一维）小于等于0。</td>
     </tr>
     <tr>
       <td class="tg-0lax">labelSmoothing不等于0。</td>
@@ -292,6 +292,7 @@ aclnnStatus aclnnFusedCrossEntropyLossWithMaxSum(
 
 - 确定性计算：
   - aclnnFusedCrossEntropyLossWithMaxSum默认确定性实现。
+- vocabParallelLogitsOptional不为空时，shape需为2维：行数（第1维，bt）需与logitsMax一致，且行数（bt）与词表维（最后一维，V）均需大于0。
 
 ## 调用示例
 
