@@ -66,7 +66,7 @@
   - $H$ is the last dimension of `hidden` and `weight`.
   - $V$ is dimension 0 of `weight`, that is, the vocabulary size.
   - $e_{y_i}$ is a one-hot vector of length $V$: only the $y_i$-th position is 1, and the rest are 0.
-  - $\alpha$ is the input parameter `alpha`. On the Device side, it is multiplied with loss/`dZ` in FLOAT32 for normalization ($\alpha>0$).
+  - $\alpha$ is the input parameter `alpha`. On the Device side, it is multiplied with loss/`dZ` in FLOAT32 for normalization. `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 after conversion to FLOAT32.
   - $Z$, $\mathrm{logsumexp}$, $\mathrm{softmax}$, and `loss` are accumulated in FLOAT32 on the Device side.
 
 ## Prototype
@@ -178,7 +178,7 @@ aclnnStatus aclnnChunkLoss(
       <td>alpha (double)</td>
       <td>Input</td>
       <td>Normalization multiplier of loss, corresponding to alpha in the formula.</td>
-      <td>Must be a finite number and greater than 0. As a normalization multiplier: for mean reduction, it is usually the reciprocal of the number of valid tokens; for sum reduction, it is 1.</td>
+      <td>Must be a finite number greater than 0, and must remain a finite number greater than 0 after conversion to FLOAT32. As a normalization multiplier: for mean reduction, it is usually the reciprocal of the number of valid tokens; for sum reduction, it is 1.</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -319,7 +319,7 @@ aclnnStatus aclnnChunkLoss(
       <td>The shape of hidden, weight, labels, maxOut, sumOut, or dH does not satisfy the constraints.</td>
     </tr>
     <tr>
-      <td>alpha is not a finite number, or alpha is less than or equal to 0.</td>
+      <td>alpha is not a finite number or is less than or equal to 0, or after conversion to FLOAT32, alpha is not a finite number or is less than or equal to 0.</td>
     </tr>
   </tbody>
   </table>
@@ -372,6 +372,7 @@ aclnnStatus aclnnChunkLoss(
 ## Constraints
 
 - The shapes of `hidden`, `weight`, and `labels` satisfy: `hidden` is $[M, H]$, `weight` is $[V, H]$, and `labels` is $[M]$; and $M$, $H$, and $V$ are all greater than or equal to 1.
+- `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 after conversion to FLOAT32. If it falls outside the positive FLOAT32 range (for example, overflows to inf or underflows to 0), the first-phase API returns 161002.
 - The reduction method is fixed to first summing the nll of all tokens, and then multiplying by `alpha`. For multiple chunk calls, pass the same `alpha` in each phase, and then add the `loss` of each phase.
 - Does not support language model head bias, does not support label smoothing, and does not output the gradient of `weight`.
 - The values in `labels` that are not `ignoreIndex` must fall within $[0, V)$; out-of-range behavior is undefined and is guaranteed by the caller. The aclnn layer does not perform per-element interception on label values.

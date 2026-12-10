@@ -100,6 +100,12 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: alpha=%g must be finite and > 0", kApiName, alpha);
         return ACLNN_ERR_PARAM_INVALID;
     }
+    const float alpha32 = static_cast<float>(alpha);
+    if (!std::isfinite(alpha32) || alpha32 <= 0.0f) {
+        OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s: alpha=%g must stay finite and > 0 after conversion to float32", kApiName,
+                alpha);
+        return ACLNN_ERR_PARAM_INVALID;
+    }
     auto hType = hidden->GetDataType();
     if ((hType != DataType::DT_FLOAT16 && hType != DataType::DT_BF16) || hType != weight->GetDataType() ||
         labels->GetDataType() != DataType::DT_INT64 || loss->GetDataType() != DataType::DT_FLOAT ||
@@ -154,8 +160,8 @@ aclnnStatus aclnnChunkLossGetWorkspaceSize(const aclTensor* hidden, const aclTen
                   maxOutCont != nullptr && sumOutCont != nullptr && dHCont != nullptr,
               ACLNN_ERR_INNER_NULLPTR);
 
-    auto result = l0op::ChunkLoss(hiddenCont, weightCont, labelsCont, static_cast<float>(alpha), ignoreIndex, lossCont,
-                                  maxOutCont, sumOutCont, dHCont, exec);
+    auto result = l0op::ChunkLoss(hiddenCont, weightCont, labelsCont, alpha32, ignoreIndex, lossCont, maxOutCont,
+                                  sumOutCont, dHCont, exec);
     CHECK_RET(result != nullptr, ACLNN_ERR_INNER_NULLPTR);
 
     CHECK_RET(ViewCopyIfNeeded(lossCont, loss, exec) == ACLNN_SUCCESS, ACLNN_ERR_INNER_NULLPTR);
