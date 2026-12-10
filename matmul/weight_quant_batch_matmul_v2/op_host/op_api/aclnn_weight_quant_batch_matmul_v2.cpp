@@ -2028,6 +2028,36 @@ static aclIntArray* GetPerm(int64_t dim, aclOpExecutor* executor)
     return executor->AllocIntArray(valuePerm.data(), dim);
 }
 
+static aclnnStatus PrepareTransposedGroupAntiquant(const aclTensor*& tensor, const char* name, aclOpExecutor* executor)
+{
+    if (tensor == nullptr) {
+        return ACLNN_SUCCESS;
+    }
+    OP_CHECK(tensor->GetViewShape().GetDimNum() == ANTIQUANT_DIM_MAX_VALUE,
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s must be two-dimensional for per-group quantization.", name),
+             return ACLNN_ERR_PARAM_INVALID);
+    if (IsTransLastTwoDims(tensor)) {
+        CHECK_RET(CreateTransposedView(tensor, executor), ACLNN_ERR_INNER_NULLPTR);
+        return ACLNN_SUCCESS;
+    }
+    OP_CHECK(IsContiguous(tensor),
+             OP_LOGE(ACLNN_ERR_PARAM_INVALID, "%s must be contiguous or a transpose of the last two dims.", name),
+             return ACLNN_ERR_PARAM_INVALID);
+
+    // A dense tensor with a singleton axis has the same element order after swapping the two axes.
+    const auto& shape = tensor->GetViewShape();
+    if (shape.GetDim(0) == 1 || shape.GetDim(1) == 1) {
+        CHECK_RET(CreateTransposedView(tensor, executor), ACLNN_ERR_INNER_NULLPTR);
+        return ACLNN_SUCCESS;
+    }
+
+    auto perm = GetPerm(shape.GetDimNum(), executor);
+    CHECK_RET(perm != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    tensor = l0op::Transpose(tensor, perm, executor);
+    CHECK_RET(tensor != nullptr, ACLNN_ERR_INNER_NULLPTR);
+    return ACLNN_SUCCESS;
+}
+
 static aclnnStatus TransposeAndTransDataForInputs(const aclTensor*& weight, const aclTensor*& antiquantScale,
                                                   const aclTensor*& antiquantOffsetOptional, bool& transposeWeight,
                                                   aclOpExecutor* executor)
@@ -2344,6 +2374,12 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
     }
     CHECK_RET(TensorContiguousProcess(x, transposeX, executor), ACLNN_ERR_INNER_NULLPTR);
 
+    const auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
+    const bool prepareGroupAntiquant = (socVersion == SocVersion::ASCEND910B ||
+                                        socVersion == SocVersion::ASCEND910_93) &&
+                                       weight->GetStorageFormat() == Format::FORMAT_ND && transposeWeight &&
+                                       antiquantGroupSize > 0;
+
     if (weight->GetStorageFormat() == Format::FORMAT_FRACTAL_NZ &&
         GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND310P) {
         // 在310P输入weight为Nz格式时，输入的weight、antiquantScale、antiquantOffset必须连续。
@@ -2354,10 +2390,17 @@ aclnnStatus CheckContiguous(const aclTensor*& x, const aclTensor*& weight, const
         if (!IsNzFormat(weight)) {
             CHECK_RET(TensorContiguousProcess(weight, transposeWeight, executor), ACLNN_ERR_INNER_NULLPTR);
         }
-        const bool transposeAntiQuant = !IsDav92Platform() && transposeWeight;
-        CHECK_RET(TensorContiguousProcess(antiquantScale, transposeAntiQuant, executor), ACLNN_ERR_INNER_NULLPTR);
-        CHECK_RET(TensorContiguousProcess(antiquantOffsetOptional, transposeAntiQuant, executor),
-                  ACLNN_ERR_INNER_NULLPTR);
+        if (prepareGroupAntiquant) {
+            auto ret = PrepareTransposedGroupAntiquant(antiquantScale, "antiquantScale", executor);
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+            ret = PrepareTransposedGroupAntiquant(antiquantOffsetOptional, "antiquantOffsetOptional", executor);
+            CHECK_RET(ret == ACLNN_SUCCESS, ret);
+        } else {
+            const bool transposeAntiQuant = !IsDav92Platform() && transposeWeight;
+            CHECK_RET(TensorContiguousProcess(antiquantScale, transposeAntiQuant, executor), ACLNN_ERR_INNER_NULLPTR);
+            CHECK_RET(TensorContiguousProcess(antiquantOffsetOptional, transposeAntiQuant, executor),
+                      ACLNN_ERR_INNER_NULLPTR);
+        }
     }
     // 对于不支持非连续输入的Tensor做连续处理
     CHECK_RET(CreateContiguous(quantScaleOptional, executor), ACLNN_ERR_INNER_NULLPTR);
