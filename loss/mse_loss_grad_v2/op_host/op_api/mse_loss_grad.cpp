@@ -71,12 +71,11 @@ const aclTensor* MseLossGrad(const aclTensor* gradOutput, const aclTensor* self,
         return nullptr;
     }
     auto socVersion = GetCurrentPlatformInfo().GetSocVersion();
+    auto curArch = GetCurrentPlatformInfo().GetCurNpuArch();
     auto out = executor->AllocTensor(broadcastShape, self->GetDataType());
-    // ascend950/ascend960dt 走 MseLossGradV2(原生支持 broadcast); 其余 SoC 维持原有逻辑
+    // regbase 架构(ascend950/ascend960dt/ascend960pr)走 MseLossGradV2(原生支持 broadcast); 其余 SoC 维持原有逻辑
     // (仅 910B/910_93/310P 且三 shape/format 相等时走 V2, 否则 V1)。
-    // 960dt 无独立 SocVersion 枚举, 按 NpuArch 识别(仓内惯例, 见 aclnn_logit.cpp / aclnn_l1_loss_backward.cpp)。
-    bool isRegbase = (socVersion == SocVersion::ASCEND950) ||
-                     (GetCurrentPlatformInfo().GetCurNpuArch() == NpuArch::DAV_9201);
+    bool isRegbase = Ops::NN::AclnnUtil::IsRegbase(curArch);
     if (isRegbase ||
         ((socVersion == SocVersion::ASCEND910B || socVersion == SocVersion::ASCEND910_93 ||
           socVersion == SocVersion::ASCEND310P) && // MseLossGradV2算子仅支持910B/910_93和310P芯片

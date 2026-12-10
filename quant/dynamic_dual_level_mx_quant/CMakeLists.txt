@@ -17,7 +17,7 @@ add_modules_sources(HOSTNAME ${OPHOST_NAME} MODE PRIVATE DIR ${CMAKE_CURRENT_SOU
 
 add_kernel_sources(
     KERNEL_SRC dynamic_dual_level_mx_quant.cpp
-    COMPUTE_UNITS dav_3510
+    COMPUTE_UNITS dav_3510 dav_9201
     AUTO_SYNC false
     IMPL_MODE high_performance
 )

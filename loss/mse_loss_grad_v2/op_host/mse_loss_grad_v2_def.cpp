@@ -13,6 +13,7 @@
  * \brief
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 namespace ops {
 class MseLossGradV2 : public OpDef {
 public:
@@ -89,9 +90,10 @@ public:
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true)
             .ExtendCfgInfo("opFile.value", "mse_loss_grad_v2");
-        this->AICore().AddConfig("ascend950", config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config950);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config950);
         // ascend960dt (A6, DAV_9201): 复用 ascend950 的 arch35 tiling 与内核配置
-        this->AICore().AddConfig("ascend960dt", config950);
     }
 };
 

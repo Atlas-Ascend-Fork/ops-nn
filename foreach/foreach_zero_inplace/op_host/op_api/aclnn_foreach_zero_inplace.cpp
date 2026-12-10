@@ -36,6 +36,8 @@ static const std::initializer_list<DataType>& GetDtypeSupportList()
     switch (npuArch) {
         case NpuArch::DAV_2201: // Ascend910B / Ascend910_93
         case NpuArch::DAV_3510: // Ascend950
+        case NpuArch::DAV_9201: // Ascend960dt
+        case NpuArch::DAV_9202: // Ascend960pr
             return TENSOR_DTYPE_SUPPORT_LIST;
         case NpuArch::DAV_3003: // KirinX90
         case NpuArch::DAV_3113: // Kirin9030

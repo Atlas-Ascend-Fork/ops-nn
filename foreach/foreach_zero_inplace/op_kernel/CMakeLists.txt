@@ -13,7 +13,7 @@ add_kernel_sources(
     AUTO_SYNC false
 )
 add_kernel_sources(
-    COMPUTE_UNITS ascend950
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     KERNEL_SRC arch35/foreach_zero_inplace.cpp
     AUTO_SYNC false
 )

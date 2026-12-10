@@ -12,9 +12,11 @@
 add_kernel_sources(
     KERNEL_SRC arch35/scatter_nd_apt.cpp
     COMPUTE_UNITS dav_3510 mc62
+    IMPL_MODE high_precision,support_out_of_bound_index
 )
 # A6(arch92) 使用 arch92 目录下的入口，额外引入 arch92 的 SIMD DMA 模板
 add_kernel_sources(
     KERNEL_SRC arch92/scatter_nd_apt.cpp
     COMPUTE_UNITS dav_9201 dav_9202
+    IMPL_MODE high_precision,support_out_of_bound_index
 )

@@ -27,6 +27,7 @@
 #include "opdev/op_log.h"
 #include "opdev/tensor_view_utils.h"
 #include "opdev/platform.h"
+#include "op_api/aclnn_util.h"
 #include "aclnn_kernels/common/op_error_check.h"
 #include "level0/greater.h"
 #include "aclnn_kernels/cast.h"
@@ -267,8 +268,7 @@ static const aclTensor* ConcatWeightBackward(const aclTensorList* params, int64_
 static const aclTensor* PrepareBackwardBias(const aclTensor* inputBias, const aclTensor* hiddenBias,
                                             aclOpExecutor* executor)
 {
-    if (GetCurrentPlatformInfo().GetSocVersion() != SocVersion::ASCEND950 ||
-        inputBias->GetDataType() == DataType::DT_FLOAT) {
+    if (!Ops::NN::AclnnUtil::IsRegbase() || inputBias->GetDataType() == DataType::DT_FLOAT) {
         return l0op::Add(inputBias, hiddenBias, executor);
     }
     // Preserve the original pair in flat [8H] storage for kernel-private FP32 replay.
@@ -294,7 +294,7 @@ static FVector<const aclTensor*> GetWeightBiasFromParams(const aclTensorList* pa
     CHECK_RET(weightForwardList != nullptr, nullptrRes);
     // An empty input-feature matrix contributes no columns. Avoid scheduling
     // Concat with an empty operand; the recurrent matrix is already [4H,H].
-    const bool recurrentOnly = GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 &&
+    const bool recurrentOnly = Ops::NN::AclnnUtil::IsRegbase() &&
                                (*params)[layerOffset + WEIGHT_INPUT_INDEX]->GetViewShape().GetDim(1) == 0;
     auto weightForward = recurrentOnly ? (*params)[layerOffset + WEIGHT_HIDDEN_INDEX] :
                                          l0op::ConcatD(weightForwardList, 1, executor);
@@ -941,8 +941,7 @@ static bool CheckFormatValid(const aclTensor* input, const aclTensorList* hc, co
 static bool CheckSingleTensorDtype(const aclTensor* tensor, const char* tensorName, ge::DataType baseDtype)
 {
     // 检查是否在支持的数据类型列表中
-    if (!(GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 &&
-          tensor->GetDataType() == DataType::DT_BF16)) {
+    if (!(Ops::NN::AclnnUtil::IsRegbase() && tensor->GetDataType() == DataType::DT_BF16)) {
         OP_CHECK_DTYPE_NOT_SUPPORT(tensor, DTYPE_SUPPORT_LIST, return false);
     }
 
@@ -962,8 +961,7 @@ static bool CheckTensorListDtype(const aclTensorList* tensors, const char* listN
     for (uint64_t idx = 0; idx < tensors->Size(); idx++) {
         const aclTensor* tensor = (*tensors)[idx];
         // 检查是否在支持的数据类型列表中
-        if (!(GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 &&
-              tensor->GetDataType() == DataType::DT_BF16)) {
+        if (!(Ops::NN::AclnnUtil::IsRegbase() && tensor->GetDataType() == DataType::DT_BF16)) {
             OP_CHECK_DTYPE_NOT_SUPPORT(tensor, DTYPE_SUPPORT_LIST, return false);
         }
 
@@ -986,7 +984,7 @@ static bool CheckDtypeValid(const aclTensor* input, const aclTensorList* hc, con
 {
     ge::DataType baseDtype = input->GetDataType();
     if (baseDtype != DataType::DT_FLOAT && baseDtype != DataType::DT_FLOAT16 &&
-        !(GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 && baseDtype == DataType::DT_BF16)) {
+        !(Ops::NN::AclnnUtil::IsRegbase() && baseDtype == DataType::DT_BF16)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "input dtype is not supported: %s.", op::ToString(baseDtype).GetString());
         return false;
     }
@@ -1219,7 +1217,7 @@ static bool CheckShapeValid(const aclTensor* input, const aclTensorList* hc, con
     int64_t timeStep = hasSeqlength ? batchSizes->GetViewShape()[SEQUENCE_DIM] :
                        batchFirst   ? inputShape[BATCH_DIM] :
                                       inputShape[SEQUENCE_DIM];
-    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 && timeStep <= 0) {
+    if (Ops::NN::AclnnUtil::IsRegbase() && timeStep <= 0) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "time_step must be positive on ascend950.");
         return false;
     }
@@ -1358,7 +1356,7 @@ static void ProcessLstmGradLayer(
     FVector<int64_t> offsetVectorF{DIM_ZERO, DIM_ZERO};
     FVector<int64_t> sizeVectorF{GATE_COUNT * hiddenSize, inputSizeCur};
     const aclTensor* dwFInputCur = nullptr;
-    if (inputSizeCur == 0 && GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950) {
+    if (inputSizeCur == 0 && Ops::NN::AclnnUtil::IsRegbase()) {
         gert::Shape emptyWeightShape;
         emptyWeightShape.AppendDim(GATE_COUNT * hiddenSize);
         emptyWeightShape.AppendDim(0);
@@ -1534,7 +1532,7 @@ static aclnnStatus CopyLstmBackwardResults(const aclTensor* dx, const aclTensor*
                                            aclTensor* dhPrevOut, aclTensor* dcPrevOut, const aclTensorList* dparamsOut,
                                            int64_t numLayers, int64_t paramNumPerLayer, aclOpExecutor* executor)
 {
-    const bool is950 = GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950;
+    const bool is950 = Ops::NN::AclnnUtil::IsRegbase();
     if (!is950 || !dxOut->IsEmpty()) {
         OP_CHECK_DTYPE_NOT_MATCH(dx, dxOut->GetDataType(), return ACLNN_ERR_PARAM_INVALID);
         auto dxCopyResult = l0op::ViewCopy(dx, dxOut, executor);
@@ -1762,8 +1760,7 @@ aclnnStatus aclnnLstmBackwardGetWorkspaceSize(
             return ACLNN_ERR_PARAM_INVALID;
         }
     }
-    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 && train && numLayers > 1 &&
-        !IsDropoutZero(dropout)) {
+    if (Ops::NN::AclnnUtil::IsRegbase() && train && numLayers > 1 && !IsDropoutZero(dropout)) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID,
                 "dropout must be zero on ascend950 when train is true and numLayers is greater than 1.");
         return ACLNN_ERR_PARAM_INVALID;
@@ -1771,7 +1768,7 @@ aclnnStatus aclnnLstmBackwardGetWorkspaceSize(
     auto ret = CheckParams(input, hx, params, dy, dh, dc, i, g, f, o, h, c, tanhc, dxOut, dhPrevOut, dcPrevOut,
                            dparamsOut, hasBias, numLayers, bidirectional, batchFirst, batchSizesOptional);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
-    if (GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950) {
+    if (Ops::NN::AclnnUtil::IsRegbase()) {
         const auto stateShape = (*hx)[0]->GetViewShape();
         const int64_t hiddenSize = stateShape.GetDim(HIDDEN_DIM);
         if (hiddenSize == 0) {
@@ -1801,7 +1798,7 @@ aclnnStatus aclnnLstmBackwardGetWorkspaceSize(
                                         dyInput);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
     const auto inputViewShape = input->GetViewShape();
-    const bool recurrentOnly = GetCurrentPlatformInfo().GetSocVersion() == SocVersion::ASCEND950 &&
+    const bool recurrentOnly = Ops::NN::AclnnUtil::IsRegbase() &&
                                inputViewShape.GetDim(inputViewShape.GetDimNum() - 1) == 0;
     if (!recurrentOnly && !EmptyCheck(input, hx, params, dyInput, dhInput, dcInput, i, g, f, o, h, c, tanhc)) {
         *workspaceSize = 0;

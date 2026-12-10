@@ -83,7 +83,14 @@ static ForeachExpm1TilingResult RunScalarListTiling(uint32_t tensorNum, const st
     platformInfo.SetPlatformRes("AICoreSpec", aicoreSpec);
     platformInfo.SetCoreNumByCoreType("AICore");
     platformInfo.SetPlatformRes("AICoreintrinsicDtypeMap", intrinsics);
+    static const std::map<std::string, std::string> socToNpuArch = {{"Ascend950", "3510"},   {"Ascend350", "3510"},
+                                                                    {"Ascend960DT", "9201"}, {"Ascend960PR", "9202"},
+                                                                    {"Ascend910B", "2201"},  {"Ascend910_93", "2201"}};
     std::map<std::string, std::string> versionInfo = {{"Short_SoC_version", shortSocVersion}};
+    const auto archIt = socToNpuArch.find(shortSocVersion);
+    if (archIt != socToNpuArch.end()) {
+        versionInfo["NpuArch"] = archIt->second;
+    }
     platformInfo.SetPlatformRes("version", versionInfo);
 
     auto tilingData = gert::TilingData::CreateCap(4096);
@@ -425,6 +432,22 @@ TEST_F(ForeachExpm1Arch35Tiling, accepts_tensor_list_at_capacity)
 TEST_F(ForeachExpm1Arch35Tiling, routes_ascend950_family_to_optimized_kernel)
 {
     const auto result = RunScalarListTiling(32, "Ascend950");
+
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(FOREACH_EXPM1_TPL_SCH_MODE_PACKED_FLOAT));
+}
+
+TEST_F(ForeachExpm1Arch35Tiling, routes_ascend960dt_to_optimized_kernel)
+{
+    const auto result = RunScalarListTiling(32, "Ascend960DT");
+
+    EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
+    EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(FOREACH_EXPM1_TPL_SCH_MODE_PACKED_FLOAT));
+}
+
+TEST_F(ForeachExpm1Arch35Tiling, routes_ascend960pr_to_optimized_kernel)
+{
+    const auto result = RunScalarListTiling(32, "Ascend960PR");
 
     EXPECT_EQ(result.status, ge::GRAPH_SUCCESS);
     EXPECT_EQ(result.tilingKey, GET_TPL_TILING_KEY(FOREACH_EXPM1_TPL_SCH_MODE_PACKED_FLOAT));

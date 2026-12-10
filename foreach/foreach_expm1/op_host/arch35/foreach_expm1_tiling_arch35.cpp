@@ -121,8 +121,8 @@ static ge::graphStatus ForeachExpm1TilingFunc(gert::TilingContext* context)
             homogeneousMidList = homogeneousMidList && numel == midListLength && numel >= 1024 && numel <= 8192;
         }
     }
-    const auto socVersion = platform_ascendc::PlatformAscendC(platformInfoPtr).GetSocVersion();
-    const bool isAscend950Family = socVersion == platform_ascendc::SocVersion::ASCEND950;
+    const auto npuArch = platform_ascendc::PlatformAscendC(platformInfoPtr).GetCurNpuArch();
+    const bool isAscend950Family = Ops::NN::OpTiling::IsRegbaseNpuArch(npuArch);
     const bool packedScalarRoute = isAscend950Family &&
                                    (dataType == ge::DT_FLOAT || dataType == ge::DT_FLOAT16 ||
                                     dataType == ge::DT_BF16) &&

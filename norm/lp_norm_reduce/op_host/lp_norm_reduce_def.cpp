@@ -9,6 +9,7 @@
  */
 
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 
@@ -68,7 +69,9 @@ public:
             .PrecisionReduceFlag(false) // 禁止降精度：fp16 输入须 fp32 累加（accumulator_dtype）
             .ExtendCfgInfo("opFile.value", "lp_norm_reduce"); // kernel 文件绑定：op_kernel/lp_norm_reduce.cpp
         // 覆盖 Ascend950PR / Ascend950DT（spec.yaml supported_chips）
-        this->AICore().AddConfig("ascend950", aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 OP_ADD(LpNormReduce);

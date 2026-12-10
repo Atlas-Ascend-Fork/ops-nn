@@ -16,7 +16,7 @@ add_kernel_sources(
 
 add_kernel_sources(
     KERNEL_SRC arch35/foreach_expm1.cpp
-    COMPUTE_UNITS ascend950
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
     OPTIONS "--cce-use-fast-math=false"
 )

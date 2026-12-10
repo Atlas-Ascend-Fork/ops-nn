@@ -16,7 +16,7 @@
 
 /*!
  * \file inplace_apply_adagrad_da.h
- * \brief InplaceApplyAdagradDA kernel header (arch35 / DAV_3510)
+ * \brief InplaceApplyAdagradDA kernel header (arch35 / DAV_3510 / DAV_9201 / DAV_9202)
  *
  * Forwards tiling_data.h and tiling_key.h includes. The kernel implementation
  * (class-style InplaceApplyAdagradDAKernel) is self-contained in inplace_apply_adagrad_da.cpp.

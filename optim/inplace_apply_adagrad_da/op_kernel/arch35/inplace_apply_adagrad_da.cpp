@@ -16,7 +16,7 @@
 
 /*!
  * \file inplace_apply_adagrad_da.cpp
- * \brief InplaceApplyAdagradDA kernel 实现（arch35 / DAV_3510）
+ * \brief InplaceApplyAdagradDA kernel 实现（arch35 / DAV_3510 / DAV_9201 / DAV_9202）
  *
  * CACHE-SAFE 设计：标量值（lr, l1, l2, global_step）由 kernel 在运行时
  * 直接从 GM_ADDR 读取，不存入 TilingData，避免 tiling data 缓存问题。

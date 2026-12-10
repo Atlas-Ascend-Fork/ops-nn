@@ -27,6 +27,7 @@ constexpr int64_t ADV_V1_MULTICORE_MIN_PERCORE = 1000;
 #include "advance_step_tiling_def.h"
 #include <string>
 #include "util/shape_util.h"
+#include "op_host/tiling_util.h"
 #include "base/err_msg.h"
 
 namespace optiling {
@@ -79,7 +80,6 @@ bool AdvanceStepTilingHelper::GetBaseInfo()
     OP_LOGD(context_, "Enter GetBaseInfo");
     auto platformInfo = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo());
     this->aivNum_ = platformInfo.GetCoreNumAiv();
-    this->socVersion_ = platformInfo.GetSocVersion();
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, this->ubSize_);
     OP_LOGD(context_, "End GetBaseInfo");
@@ -456,7 +456,8 @@ bool AdvanceStepTilingHelper::Tiling4Seqs()
     // 否则维持原公式与标量路径——不新增任何拒绝，接受面与原实现完全一致。
     static constexpr int64_t VEC_BT_CHUNK_CAP_BYTES = 32 * 1024;
     static constexpr int64_t VEC_GATHER_MAX_LANES = 255 * 64;
-    const bool socSupportsVecGather = (this->socVersion_ == platform_ascendc::SocVersion::ASCEND950);
+    auto advanceStepArch = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo()).GetCurNpuArch();
+    const bool socSupportsVecGather = Ops::NN::OpTiling::IsRegbaseNpuArch(advanceStepArch);
     const int64_t rowStrideMax = AlignBytes(this->tokenEachReqs_, sizeof(int64_t)) / sizeof(int64_t) +
                                  ONE_BLOCK_BYTE / sizeof(int64_t);
     const int64_t tailPerSeqBytes = rowStrideMax * static_cast<int64_t>(sizeof(int32_t));
@@ -653,7 +654,8 @@ ge::graphStatus AdvanceStepTilingHelper::Tiling4AdvanceStepLegacy()
 
     // Each SIMT lane owns one row, including the padding suffix.
     constexpr int64_t rowsPerBlock = 256;
-    if (this->socVersion_ == platform_ascendc::SocVersion::ASCEND950 && this->numSeqs_ >= 32) {
+    auto advanceStepArch = platform_ascendc::PlatformAscendC(context_->GetPlatformInfo()).GetCurNpuArch();
+    if (Ops::NN::OpTiling::IsRegbaseNpuArch(advanceStepArch) && this->numSeqs_ >= 32) {
         this->needCoreNum_ = std::min(CeilDiv(this->numSeqs_, rowsPerBlock), static_cast<int64_t>(this->aivNum_));
         OP_CHECK_IF(this->needCoreNum_ <= 0, OP_LOGE("CheckAdvTiling", "No vector cores available"),
                     return ge::GRAPH_FAILED);

@@ -6,7 +6,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-# arch22 SoC -> 顶层 mse_loss_grad_v2.cpp; ascend950 -> arch35/mse_loss_grad_v2.cpp
+# arch22 SoC -> 顶层 mse_loss_grad_v2.cpp; regbase(dav_3510/dav_9201/dav_9202) -> arch35/mse_loss_grad_v2.cpp
 # arch22 内核为 TQue 型、在 auto_sync=true(框架默认)下开发并验证;此处不能关自动同步,
 # 否则缺编译器自动插入的同步 -> 数据竞争 -> arch22 精度回退。故 arch22 段不设 AUTO_SYNC(取默认 true)。
 add_kernel_sources(
@@ -14,6 +14,6 @@ add_kernel_sources(
 )
 add_kernel_sources(
     KERNEL_SRC arch35/mse_loss_grad_v2.cpp
-    COMPUTE_UNITS ascend950 ascend960dt
+    COMPUTE_UNITS dav_3510 dav_9201 dav_9202
     AUTO_SYNC false
 )

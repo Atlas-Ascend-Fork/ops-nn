@@ -26,9 +26,10 @@
  * （var / accum / accum_update），完整反映 Adadelta 算法 inplace 更新语义。
  * Kernel 四步计算逻辑、Tiling 策略、FP16 Cast up 精度策略完全复用 V1。
  *
- * 仅适配 Ascend950 (arch35 / DAV_3510)。
+ * 适配 regbase 三架构 (DAV_3510 / DAV_9201 / DAV_9202)。
  */
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 class InplaceApplyAdadelta : public OpDef {
@@ -104,7 +105,7 @@ public:
         // 属性 (use_locking, 语义占位, 不强制加锁)
         this->Attr("use_locking").AttrType(OPTIONAL).Bool(false);
 
-        // Ascend950 (arch35) 配置
+        // regbase(arch35) 配置
         OpAICoreConfig aicoreConfig;
         aicoreConfig.DynamicCompileStaticFlag(true)
             .DynamicFormatFlag(false)
@@ -112,8 +113,9 @@ public:
             .DynamicShapeSupportFlag(true)
             .NeedCheckSupportFlag(false)
             .PrecisionReduceFlag(true);
-        this->AICore().AddConfig("ascend950", aicoreConfig);
-        this->AICore().AddConfig("ascend350", aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, aicoreConfig);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, aicoreConfig);
     }
 };
 OP_ADD(InplaceApplyAdadelta);

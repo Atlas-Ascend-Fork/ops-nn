@@ -74,7 +74,6 @@ private:
 
     uint64_t aivNum_{1};
     uint64_t ubSize_{1};
-    platform_ascendc::SocVersion socVersion_{platform_ascendc::SocVersion::RESERVED_VERSION};
 
     int64_t numSeqs_{1};
     int64_t numQueries_{1};

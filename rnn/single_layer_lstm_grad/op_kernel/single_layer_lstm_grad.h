@@ -110,7 +110,7 @@ __aicore__ inline int64_t CeilDiv(int64_t a, int64_t b)
     return (a + b - 1) / b;
 }
 
-#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 __simd_vf__ inline void AccurateDxhMatmulVf(__ubuf__ const float* dgate, __ubuf__ const float* weight,
                                             __ubuf__ float* sumHigh, __ubuf__ float* sumLow, uint16_t kCount,
                                             uint16_t nCount, uint32_t firstChunk, uint32_t lastChunk)
@@ -717,7 +717,7 @@ private:
 
     __aicore__ inline void ProcessAccurateDxhMatmul(int64_t tIdx)
     {
-#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
         if (g_coreType != AscendC::AIV) {
             return;
         }

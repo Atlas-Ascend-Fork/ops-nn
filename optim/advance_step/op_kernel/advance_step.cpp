@@ -18,7 +18,8 @@
 using namespace AscendC;
 using namespace AdvanceStepNs;
 
-#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510 && !defined(ASCENDC_CPU_DEBUG)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && \
+    !defined(ASCENDC_CPU_DEBUG)
 #include "simt_api/asc_simt.h"
 
 namespace {
@@ -77,7 +78,8 @@ extern "C" __global__ __aicore__ void advance_step(GM_ADDR input_tokens, GM_ADDR
         op.Init(input_tokens, sampled_token_ids, input_positions, seq_lens, slot_mapping, block_tables, spec_token,
                 accepted_num, userWs, &tilingData, &Pipe);
         op.Process();
-#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510 && !defined(ASCENDC_CPU_DEBUG)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202) && \
+    !defined(ASCENDC_CPU_DEBUG)
     } else if (TILING_KEY_IS(3)) {
         asc_vf_call<AdvanceRows>(
             dim3(THREADS_PER_BLOCK), static_cast<uint32_t>(GetBlockIdx()),

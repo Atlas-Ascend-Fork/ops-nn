@@ -10,23 +10,23 @@
 
 /*!
  * \file scatter_list.cpp
- * \brief kernel entry for scatter_list on arch35(A5)
+ * \brief kernel entry for scatter_list on arch35 (DAV_3510/9201/9202)
  *
- * A5 以单一 SIMT 实现覆盖 ScatterList 全部形态, 入口无需按场景分发。
+ * regbase（A5/960dt/960pr）以单一 SIMT 实现覆盖 ScatterList 全部形态, 入口无需按场景分发。
  * var 为就地更新(varOut 与 var 同址), workspace 未使用。
- * 其余芯片仍由 op_kernel/scatter_list.cpp 的共享入口承接, 两者按 __NPU_ARCH__ 互斥编译。
+ * 非 regbase 芯片仍由 op_kernel/scatter_list.cpp 的共享入口承接, 两者按 __NPU_ARCH__ 互斥编译。
  */
 
 #include "scatter_list_simt.h"
 
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
 extern "C" __global__ __aicore__ void scatter_list(GM_ADDR var, GM_ADDR indice, GM_ADDR updates, GM_ADDR mask,
                                                    GM_ADDR varOut, GM_ADDR workspace, GM_ADDR tiling)
 {
     REGISTER_TILING_DEFAULT(ScatterListArch35TilingData);
     GET_TILING_DATA_WITH_STRUCT(ScatterListArch35TilingData, tilingData, tiling);
 
-    // A5 只有一个场景键, 这里的运行时判定不做场景分发, 作用是让编译产物保持"通用单实例
+    // regbase 只有一个场景键, 这里的运行时判定不做场景分发, 作用是让编译产物保持"通用单实例
     // kernel"形态(符号名即 kernel 名, 无编译期键后缀) —— 省掉它会让编译器按编译期默认键
     // 生成带 _0 后缀的实例, 与 runtime/测试框架按 kernel 名注册符号的约定不符。
     if (TILING_KEY_IS(105)) {

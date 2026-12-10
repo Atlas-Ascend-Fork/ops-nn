@@ -14,6 +14,7 @@
  */
 #include <vector>
 #include "register/op_def_registry.h"
+#include "op_common/op_host/util/op_arch_helper.h"
 
 namespace ops {
 
@@ -103,7 +104,9 @@ public:
             .ExtendCfgInfo("aclnnSupport.value", "support_aclnn");
         this->AICore().AddConfig("ascend910b", config910b);
         this->AICore().AddConfig("ascend910_93", config910b);
-        this->AICore().AddConfig("ascend950", config910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_3510, config910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9201, config910b);
+        opbase::ArchConfigHelper::AddConfigByArch(this->AICore(), Ops::Base::DAV_9202, config910b);
 
         OpAICoreConfig config310p;
         config310p.Input("var")
