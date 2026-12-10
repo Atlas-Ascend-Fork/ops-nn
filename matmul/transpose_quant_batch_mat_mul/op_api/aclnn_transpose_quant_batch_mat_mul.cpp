@@ -673,22 +673,22 @@ static const aclTensor* BuildTransposeQuantBatchMatMulGraph(const aclTensor* x1,
     // Make the tensors contiguous.
     auto contiguousX1 = l0op::Contiguous(x1, executor);
     OP_CHECK(contiguousX1 != nullptr,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1 preprocess failed, contiguous return nullptr."),
+             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1 preprocess failed: Contiguous returned nullptr."),
              return nullptr);
     auto reformX1 = l0op::ReFormat(contiguousX1, op::Format::FORMAT_ND);
     OP_CHECK(reformX1 != nullptr,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1 preprocess failed, reformat return nullptr."),
+             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1 preprocess failed: ReFormat returned nullptr."),
              return nullptr);
 
     auto contiguousX2 = l0op::Contiguous(x2, executor);
     OP_CHECK(contiguousX2 != nullptr,
-             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2 preprocess failed, contiguous return nullptr."),
+             OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2 preprocess failed: Contiguous returned nullptr."),
              return nullptr);
     auto reformX2 = contiguousX2;
     if (ge::GetPrimaryFormat(x2->GetStorageFormat()) != op::Format::FORMAT_FRACTAL_NZ) {
         reformX2 = l0op::ReFormat(contiguousX2, op::Format::FORMAT_ND);
         OP_CHECK(reformX2 != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2 preprocess failed, reformat return nullptr."),
+                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2 preprocess failed: ReFormat returned nullptr."),
                  return nullptr);
     } else {
         reformX2->SetStorageShape(x2->GetStorageShape());
@@ -698,7 +698,7 @@ static const aclTensor* BuildTransposeQuantBatchMatMulGraph(const aclTensor* x1,
     if (contiguousX1Scale != nullptr) {
         contiguousX1Scale = l0op::Contiguous(x1Scale, executor);
         OP_CHECK(contiguousX1Scale != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1Scale preprocess failed, contiguous return nullptr."),
+                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x1Scale preprocess failed: Contiguous returned nullptr."),
                  return nullptr);
         // Public x1Scale is [M, B]. The W8A8 kernel reads a contiguous [B, M] token scale.
         if (x1->GetDataType() == DataType::DT_INT8) {
@@ -719,7 +719,7 @@ static const aclTensor* BuildTransposeQuantBatchMatMulGraph(const aclTensor* x1,
     if (contiguousX2Scale != nullptr) {
         contiguousX2Scale = l0op::Contiguous(x2Scale, executor);
         OP_CHECK(contiguousX2Scale != nullptr,
-                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2Scale preprocess failed, contiguous return nullptr."),
+                 OP_LOGE(ACLNN_ERR_INNER_NULLPTR, "The input x2Scale preprocess failed: Contiguous returned nullptr."),
                  return nullptr);
     }
     contiguousX1Scale = ProcessScaleDtype(contiguousX1Scale, executor);

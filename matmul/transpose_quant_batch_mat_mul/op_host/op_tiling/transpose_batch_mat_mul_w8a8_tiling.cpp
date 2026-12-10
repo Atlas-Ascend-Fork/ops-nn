@@ -140,10 +140,14 @@ ge::graphStatus TransposeBatchMatMulW8A8DoTiling(gert::TilingContext* context)
                                      K64, B2_64, K2_64, N64),
                return ge::GRAPH_FAILED);
     W8A8_CHECK(sts.GetDim(0) != B64 || sts.GetDim(1) != M64,
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 token_scale must be [B=%ld, M=%ld] (post-transpose)", B64, M64),
+               CUBE_INNER_ERR_REPORT(name_op,
+                                     "W8A8 token_scale must be [B=%ld, M=%ld] (post-transpose), "
+                                     "got [%ld, %ld]",
+                                     B64, M64, sts.GetDim(0), sts.GetDim(1)),
                return ge::GRAPH_FAILED);
     W8A8_CHECK(scs.GetDim(0) != B64 || scs.GetDim(1) != N64,
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 channel_scale must be [B=%ld, N=%ld]", B64, N64),
+               CUBE_INNER_ERR_REPORT(name_op, "W8A8 channel_scale must be [B=%ld, N=%ld], got [%ld, %ld]", B64, N64,
+                                     scs.GetDim(0), scs.GetDim(1)),
                return ge::GRAPH_FAILED);
     W8A8_CHECK(mulOverflow(M64, B64) || mulOverflow(M64 * B64, K64),
                CUBE_INNER_ERR_REPORT(name_op, "W8A8 M*B*K overflow"), return ge::GRAPH_FAILED);
@@ -157,11 +161,23 @@ ge::graphStatus TransposeBatchMatMulW8A8DoTiling(gert::TilingContext* context)
     const uint32_t N = static_cast<uint32_t>(N64);
 
     W8A8_CHECK(!(px1[0] == 1 && px1[1] == 0 && px1[2] == 2),
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 requires perm_x1==[1,0,2]"), return ge::GRAPH_FAILED);
+               CUBE_INNER_ERR_REPORT(name_op,
+                                     "W8A8 requires perm_x1==[1,0,2], "
+                                     "got [%ld,%ld,%ld]",
+                                     px1[0], px1[1], px1[2]),
+               return ge::GRAPH_FAILED);
     W8A8_CHECK(!(px2[0] == 0 && px2[1] == 1 && px2[2] == 2),
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 K-C requires perm_x2==[0,1,2]"), return ge::GRAPH_FAILED);
+               CUBE_INNER_ERR_REPORT(name_op,
+                                     "W8A8 K-C requires perm_x2==[0,1,2], "
+                                     "got [%ld,%ld,%ld]",
+                                     px2[0], px2[1], px2[2]),
+               return ge::GRAPH_FAILED);
     W8A8_CHECK(!(py[0] == 1 && py[1] == 0 && py[2] == 2),
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 requires perm_y==[1,0,2]"), return ge::GRAPH_FAILED);
+               CUBE_INNER_ERR_REPORT(name_op,
+                                     "W8A8 requires perm_y==[1,0,2], "
+                                     "got [%ld,%ld,%ld]",
+                                     py[0], py[1], py[2]),
+               return ge::GRAPH_FAILED);
     W8A8_CHECK(*batch_split_factor != 1,
                CUBE_INNER_ERR_REPORT(name_op, "W8A8 requires batch_split_factor==1 (got %d)", *batch_split_factor),
                return ge::GRAPH_FAILED);
@@ -353,8 +369,10 @@ ge::graphStatus TransposeBatchMatMulW8A8DoTiling(gert::TilingContext* context)
                          static_cast<uint32_t>(mt.baseN) * sizeof(int32_t);
     const uint64_t total = libApi + userBytes;
     W8A8_CHECK(total >= W8A8_WORKSPACE_LIMIT,
-               CUBE_INNER_ERR_REPORT(name_op, "W8A8 workspace %lu exceeds %u (user=%lu lib=%lu aic=%u)", total,
-                                     W8A8_WORKSPACE_LIMIT, userBytes, libApi, usedCoreNum),
+               CUBE_INNER_ERR_REPORT(name_op,
+                                     "W8A8 workspace %lu bytes reaches or exceeds %u bytes "
+                                     "(user=%lu bytes, lib=%lu bytes, aic=%u)",
+                                     total, W8A8_WORKSPACE_LIMIT, userBytes, libApi, usedCoreNum),
                return ge::GRAPH_FAILED);
     workspaces[0] = static_cast<size_t>(total);
 

@@ -40,9 +40,13 @@ int64_t CheckAndGetGroupSize(at::IntArrayRef groupSizeList)
     int64_t groupM = static_cast<int64_t>(groupSizeList[0]);
     int64_t groupN = static_cast<int64_t>(groupSizeList[1]);
     int64_t groupK = static_cast<int64_t>(groupSizeList[2]);
-    bool invalidGroupParam = ((groupM <= GROUP_MAX && groupM >= 0) && (groupN <= GROUP_MAX && groupN >= 0) &&
-                              (groupK <= GROUP_MAX && groupK >= 0));
-    TORCH_CHECK(invalidGroupParam, "group param value must conform to range [0, 65535]");
+    auto checkGroupValue = [](int64_t value, const char* name) {
+        TORCH_CHECK(value >= 0 && value <= static_cast<int64_t>(GROUP_MAX), "group param ", name, " value ", value,
+                    " is out of range, must be in [0, 65535]");
+    };
+    checkGroupValue(groupM, "groupSizeM");
+    checkGroupValue(groupN, "groupSizeN");
+    checkGroupValue(groupK, "groupSizeK");
     groups = static_cast<int64_t>((static_cast<uint64_t>(groupM) << OFFSET_32_BITS) +
                                   (static_cast<uint64_t>(groupN) << OFFSET_16_BITS) + static_cast<uint64_t>(groupK));
     return groups;

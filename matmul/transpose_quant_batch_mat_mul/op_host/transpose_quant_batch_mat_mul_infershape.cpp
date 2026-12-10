@@ -312,11 +312,15 @@ static ge::graphStatus InferShapeForTransposeQuantBatchMatMul(InferShapeContext*
         int64_t nDim = UNKNOWN_DIM;
         if (shapeX2->GetDim(NZ_DIM_K1) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_K0) != UNKNOWN_DIM) {
             CHECK(ge::MulOverflow(shapeX2->GetDim(NZ_DIM_K1), shapeX2->GetDim(NZ_DIM_K0), kDim),
-                  OP_LOGE(nameOp, "k1 * k0 overflows int64"), return ge::GRAPH_FAILED);
+                  OP_LOGE(nameOp, "k1 * k0 overflows int64, k1=%ld k0=%ld", shapeX2->GetDim(NZ_DIM_K1),
+                          shapeX2->GetDim(NZ_DIM_K0)),
+                  return ge::GRAPH_FAILED);
         }
         if (shapeX2->GetDim(NZ_DIM_N1) != UNKNOWN_DIM && shapeX2->GetDim(NZ_DIM_N0) != UNKNOWN_DIM) {
             CHECK(ge::MulOverflow(shapeX2->GetDim(NZ_DIM_N1), shapeX2->GetDim(NZ_DIM_N0), nDim),
-                  OP_LOGE(nameOp, "n1 * n0 overflows int64"), return ge::GRAPH_FAILED);
+                  OP_LOGE(nameOp, "n1 * n0 overflows int64, n1=%ld n0=%ld", shapeX2->GetDim(NZ_DIM_N1),
+                          shapeX2->GetDim(NZ_DIM_N0)),
+                  return ge::GRAPH_FAILED);
         }
         shapeX2Logical = Shape({shapeX2->GetDim(NZ_DIM_BATCH), kDim, nDim});
     }

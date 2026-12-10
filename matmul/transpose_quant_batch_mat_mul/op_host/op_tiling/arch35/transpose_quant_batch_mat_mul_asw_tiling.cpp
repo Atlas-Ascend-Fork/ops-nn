@@ -536,10 +536,6 @@ void TransposeQuantBatchMatMulAswTiling::CalL1Tiling()
             }
             scaleX1DtypeSize = GetDtypeSizeOrZero(x1ScaleDesc->GetDataType());
             scaleX2DtypeSize = GetDtypeSizeOrZero(x2ScaleDesc->GetDataType());
-            if (scaleX1DtypeSize == 0UL || scaleX2DtypeSize == 0UL) {
-                OP_LOGE(args_.opName, "unsupported scale dtype, size is not resolvable.");
-                return;
-            }
         }
     }
     uint64_t baseScaleASize = !hasMXScale ? 0 : baseScaleK * runInfo_.baseM * scaleX1DtypeSize;
