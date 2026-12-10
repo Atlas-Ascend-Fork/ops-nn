@@ -23,7 +23,11 @@ op_api 单测框架只能调用第一段接口（TestGetWorkspaceSize），无�
      结果与“显式传入同 shape 全零梯度”的调用逐位一致，并与 CPU 公式 golden 一致；
   3. hasBias=false：gradBiasOut 按接口约定不写入，不参与数值比对（仅校验 shape 契约）；
   4. 连续 / 非连续输入：非连续张量经 l0op::Contiguous 归一后结果与连续输入一致；
-  5. dtype 覆盖 FLOAT16 / FLOAT32，shape 覆盖最小形态与常规形态。
+  5. dtype 覆盖 FLOAT16 / FLOAT32，shape 覆盖最小形态与常规形态；
+  6. 饱和带精度回归（|cy| ∈ (4.5, 10]、storage 门 ±(0,100)、dc 取 0/±最小正规数）：
+     golden 在 float64 域计算，防止 kernel 的 (1-tanh²) 因子退化回朴素 1-t² 形式
+     （该式条件数 2t²/(1-t²) 高达 1e5+，1ULP tanh 误差被放大为 ~1% 相对误差，
+     集中体现在 dgates 的 i/j 门——历史上社区问题单 #161 即此类）。
 
 golden 说明（与 op_kernel/thnn_fused_lstm_cell_grad.h 计算式一一对应）：
   i/f/g/o 取自 storage 的四段（前向已激活），dhy/dc 缺省按零参与计算
@@ -183,6 +187,79 @@ def _check_one(
     )
 
 
+def _make_inputs_saturation(dtype, batch, hidden, seed):
+    """饱和带输入：cy ∈ (-10,-2)∪(2,10)，storage 四门 ±(0,100)，dc 取 0/±最小正规数。"""
+    generator = torch.Generator().manual_seed(seed)
+    storage = (torch.rand(batch, 4 * hidden, generator=generator) * 200.0) - 100.0
+    cy = torch.rand(batch, hidden, generator=generator) * 8.0 + 2.0  # (2, 10]
+    flip = torch.rand(batch, hidden, generator=generator) < 0.5
+    cy = torch.where(flip, -cy, cy)  # ±(2, 10]
+    cx = torch.randn(batch, hidden, generator=generator)
+    grad_hy = torch.randn(batch, hidden, generator=generator)
+    grad_c = torch.where(
+        torch.rand(batch, hidden, generator=generator) < 0.34,
+        torch.zeros(batch, hidden),
+        torch.where(
+            torch.rand(batch, hidden, generator=generator) < 0.5,
+            torch.full((batch, hidden), 1.1754943508e-38),
+            torch.full((batch, hidden), -1.1754943508e-38),
+        ),
+    )
+    return [t.to(dtype) for t in (cx, cy, storage, grad_hy, grad_c)]
+
+
+def _golden_float64(grad_hy, grad_c, cx, cy, storage, has_bias):
+    """float64 golden：tanh 的 1ULP(~1e-16) 经条件数 1e5 放大后仍 ~1e-11，可视为精确参考。"""
+    cx = cx.to(torch.float64)
+    cy = cy.to(torch.float64)
+    storage = storage.to(torch.float64)
+    hidden = cx.shape[-1]
+    i, f, g, o = (
+        storage[:, index * hidden : (index + 1) * hidden] for index in range(4)
+    )
+    dhy = grad_hy.to(torch.float64)
+    dc = grad_c.to(torch.float64)
+    tanh_cy = torch.tanh(cy)
+    grad_c_value = (1 - tanh_cy * tanh_cy) * (o * dhy) + dc
+    dc_prev = grad_c_value * f
+    dgates = torch.cat(
+        [
+            grad_c_value * g * (1 - i) * i,
+            grad_c_value * cx * (1 - f) * f,
+            grad_c_value * i * (1 - g * g),
+            (dhy * tanh_cy) * (1 - o) * o,
+        ],
+        dim=-1,
+    )
+    db = dgates.sum(dim=0) if has_bias else None
+    return dgates, dc_prev, db
+
+
+def _check_saturation(name, dtype, batch, hidden, seed, has_bias, device):
+    """饱和带回归：老实现（朴素 1-t²）dgates i/j 门相对误差可达 1e2~1e6 倍，必 FAIL。"""
+    cx, cy, storage, grad_hy, grad_c = _make_inputs_saturation(
+        dtype, batch, hidden, seed
+    )
+    inputs = [t.to(device) for t in (cx, cy, storage, grad_hy, grad_c)]
+    npu = _run(*[inputs[3], inputs[4], inputs[0], inputs[1], inputs[2], has_bias])
+    golden = _golden_float64(grad_hy, grad_c, cx, cy, storage, has_bias)
+    tol = (
+        {"rtol": 1e-3, "atol": 1e-6}
+        if dtype == torch.float32
+        else {"rtol": 1e-2, "atol": 1e-3}
+    )
+    for index, (actual, expect) in enumerate(zip(npu, golden)):
+        if expect is None:
+            continue
+        torch.testing.assert_close(
+            actual,
+            expect.to(torch.float32),
+            **tol,
+            msg=f"{name}: 输出{index}与 float64 golden 不一致（饱和带精度回归失败）",
+        )
+    print(f"PASS {name}: 饱和带 dgates/dc_prev 与 float64 golden 一致", flush=True)
+
+
 def _stride_view(tensor, device):
     """生成与 tensor 等 shape、步长非连续的 Device 张量（每两个元素取一个）。"""
     source = torch.randn(
@@ -242,7 +319,14 @@ def main():
             args.device,
             non_contiguous,
         )
-    print(f"ALL PASS ({len(cases)} cases)", flush=True)
+    saturation_cases = [
+        ("fp32_saturation_band", torch.float32, 4, 64, 2001, True),
+        ("fp32_saturation_band_no_bias", torch.float32, 3, 32, 2002, False),
+        ("fp16_saturation_band", torch.float16, 2, 16, 2003, True),
+    ]
+    for name, dtype, batch, hidden, seed, has_bias in saturation_cases:
+        _check_saturation(name, dtype, batch, hidden, seed, has_bias, args.device)
+    print(f"ALL PASS ({len(cases) + len(saturation_cases)} cases)", flush=True)
 
 
 if __name__ == "__main__":
