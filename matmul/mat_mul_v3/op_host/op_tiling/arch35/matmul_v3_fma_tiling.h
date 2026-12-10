@@ -54,6 +54,8 @@ private:
     static constexpr uint64_t FMA_SPREAD_B_LIMIT = 16UL * 1024UL * 1024UL;
     // transB staging行距(元素数, 与kernel的FMA_BSTRIDE一致)
     static constexpr uint64_t FMA_BSTRIDE = 72;
+    // C侧缓冲数(两种布局相同: 工作链CPing/CPong + 全局累加器Out + 折叠树A0/A1/A2), baseM按其取UB预算内的上限
+    static constexpr uint64_t FMA_C_BUFS = 6;
 };
 } // namespace matmul_v3_advanced
 } // namespace optiling
