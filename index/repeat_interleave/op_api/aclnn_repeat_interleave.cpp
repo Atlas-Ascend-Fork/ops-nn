@@ -164,15 +164,16 @@ static bool CheckIntRepeatsRange(int64_t repeats)
 }
 
 static bool CheckZeroRepeatsOutput(const aclTensor* out, int64_t outputSize, const op::Shape& expectedShape,
-                                   const char* apiName)
+                                   const char* apiName, const char* repeatsCondition = "repeats is 0")
 {
     if (outputSize != 0) {
+        const std::string reason = std::string(repeatsCondition) + ", so outputSize must be 0. Set outputSize to 0";
         OP_LOGE_FOR_INVALID_VALUE_WITH_REASON(apiName, "outputSize", std::to_string(outputSize).c_str(),
-                                              "repeats is 0, so outputSize must be 0. Set outputSize to 0");
+                                              reason.c_str());
         return false;
     }
     if (out->GetViewShape() != expectedShape) {
-        const std::string reason = std::string("repeats is 0; actual out format ") +
+        const std::string reason = std::string(repeatsCondition) + "; actual out format " +
                                    op::ToString(out->GetStorageFormat()).GetString() + "; expected ND out shape " +
                                    op::ToString(expectedShape).GetString() +
                                    ". Provide an ND output tensor with this shape";
@@ -810,8 +811,14 @@ aclnnStatus aclnnRepeatInterleaveTensorGetWorkspaceSize(const aclTensor* repeats
     auto ret = CheckParamsTensor(repeats, out);
     CHECK_RET(ret == ACLNN_SUCCESS, ret);
 
-    // 【repeats为空tensor】场景，直接返回空tensor
-    if (repeats->IsEmpty() || out->IsEmpty()) {
+    const bool repeatsIsEmpty = repeats->IsEmpty();
+    if (repeatsIsEmpty) {
+        const op::Shape expectedShape = {0};
+        CHECK_RET(CheckZeroRepeatsOutput(out, outputSize, expectedShape, "aclnnRepeatInterleaveTensor",
+                                         "repeats is an empty tensor"),
+                  ACLNN_ERR_PARAM_INVALID);
+    }
+    if (repeatsIsEmpty || out->IsEmpty()) {
         *workspaceSize = 0;
         uniqueExecutor.ReleaseTo(executor);
         return ACLNN_SUCCESS;

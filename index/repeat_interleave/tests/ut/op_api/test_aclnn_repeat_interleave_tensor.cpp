@@ -106,3 +106,19 @@ TEST_F(l2_repeat_interleave_tensor_test, l2_repeat_interleave_tensor_test_05)
     // repeats empty
     test_run({0}, ACL_INT64, ACL_FORMAT_ND, {2, 2}, 0, {0}, ACL_INT64, ACL_FORMAT_ND);
 }
+
+TEST_F(l2_repeat_interleave_tensor_test, EmptyRepeatsRejectNonEmptyOutput)
+{
+    test_run_invalid({0}, ACL_INT64, ACL_FORMAT_ND, {2, 2}, 6, {6}, ACL_INT64, ACL_FORMAT_ND);
+    test_run_invalid({0}, ACL_INT64, ACL_FORMAT_ND, {2, 2}, 0, {6}, ACL_INT64, ACL_FORMAT_ND);
+}
+
+TEST_F(l2_repeat_interleave_tensor_test, EmptyRepeatsRejectNonzeroOutputSize)
+{
+    test_run_invalid({0}, ACL_INT64, ACL_FORMAT_ND, {2, 2}, 6, {0}, ACL_INT64, ACL_FORMAT_ND);
+}
+
+TEST_F(l2_repeat_interleave_tensor_test, EmptyRepeatsRejectIncorrectEmptyOutputShape)
+{
+    test_run_invalid({0}, ACL_INT64, ACL_FORMAT_ND, {2, 2}, 0, {0, 1}, ACL_INT64, ACL_FORMAT_ND);
+}
