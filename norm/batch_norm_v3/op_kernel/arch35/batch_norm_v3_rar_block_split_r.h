@@ -122,14 +122,16 @@ public:
         }
 
         // 计算 allcount
-        uint32_t nowCoreRConut = r1BlockInner * r0BlockInner;
-        uint32_t nowCoreRConutPowOfTwo = BatchNormV3FindCofFactor(nowCoreRConut);
-        uint32_t rPowOfTwo = BatchNormV3FindCofFactor(tilingData->patternR1 * tilingData->patternR0);
+        uint64_t nowCoreRConut = r1BlockInner * r0BlockInner;
+        uint64_t nowCoreRConutPowOfTwo = BatchNormV3FindCofFactor(nowCoreRConut);
+        uint64_t rPowOfTwo = BatchNormV3FindCofFactor(static_cast<uint64_t>(tilingData->patternR1) *
+                                                      static_cast<uint64_t>(tilingData->patternR0));
         this->nFactor = static_cast<float>(1) / static_cast<float>(nowCoreRConutPowOfTwo);
         this->nCorrectionFactor = static_cast<float>(nowCoreRConutPowOfTwo) / static_cast<float>(nowCoreRConut);
         this->lastNFactor = static_cast<float>(1) / static_cast<float>(rPowOfTwo);
         this->lastNCorrectionFactor = static_cast<float>(rPowOfTwo) /
-                                      static_cast<float>(tilingData->patternR1 * tilingData->patternR0);
+                                      static_cast<float>(static_cast<uint64_t>(tilingData->patternR1) *
+                                                         static_cast<uint64_t>(tilingData->patternR0));
 
         xGm.SetGlobalBuffer((__gm__ T*)x + xyGmOffset);
         betaGm.SetGlobalBuffer((__gm__ T_GAMMA*)beta);

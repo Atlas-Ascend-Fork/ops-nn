@@ -22,6 +22,7 @@ static constexpr uint32_t TWO_POWER_ONE = 2;
 static constexpr uint32_t TWO_POWER_TWO = 4;
 static constexpr uint32_t TWO_POWER_THREE = 8;
 static constexpr uint32_t TWO_POWER_FOUR = 16;
+static constexpr uint32_t TWO_POWER_FIVE = 32;
 static constexpr uint64_t HALF_SIZE = 2;
 static constexpr int64_t B16_BLOCK_ALIGN_NUM = 16;
 static constexpr int64_t A_UB_NUM = 20;
@@ -46,16 +47,17 @@ static uint32_t FindDichotomizeAddDiffSize(uint32_t parallelN)
     }
 }
 
-static uint32_t FindCofFactor(uint32_t n)
+static uint64_t FindCofFactor(uint64_t n)
 {
     // 找到比n大的最邻近的二次幂数, n = 15，结果为16
     if ((n & (n - 1)) != 0) {
-        uint32_t temp = n - 1;
+        uint64_t temp = n - 1;
         temp |= temp >> 1;
         temp |= temp >> TWO_POWER_ONE;
         temp |= temp >> TWO_POWER_TWO;
         temp |= temp >> TWO_POWER_THREE;
         temp |= temp >> TWO_POWER_FOUR;
+        temp |= temp >> TWO_POWER_FIVE;
         return (temp + 1);
     } else {
         return n;
@@ -121,7 +123,8 @@ ge::graphStatus BatchNormV3FullReduceTiling::DoOpTiling()
                                   static_cast<double>(commonParams.patternR0 * commonParams.patternR1) /
                                   static_cast<double>(commonParams.patternR0 * commonParams.patternR1 - 1));
     td_.set_batchVarScale(batchVarScale);
-    uint32_t cofFactor = FindCofFactor(commonParams.patternR0 * commonParams.patternR1);
+    uint64_t cofFactor = FindCofFactor(static_cast<uint64_t>(commonParams.patternR0) *
+                                       static_cast<uint64_t>(commonParams.patternR1));
     td_.set_coefficient0(static_cast<float>(1.0 / static_cast<double>(cofFactor)));
     td_.set_coefficient1(static_cast<float>(static_cast<double>(cofFactor) /
                                             static_cast<double>(commonParams.patternR0 * commonParams.patternR1)));

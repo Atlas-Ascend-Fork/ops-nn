@@ -43,6 +43,7 @@ class BatchNormV3Welford {
     static constexpr int32_t INDEX_4 = 4;
     static constexpr int32_t INDEX_8 = 8;
     static constexpr int32_t INDEX_16 = 16;
+    static constexpr int32_t INDEX_32 = 32;
 
 public:
     __aicore__ inline BatchNormV3Welford(){};
@@ -91,8 +92,8 @@ public:
         isLastCore = (blockIdx == realCoreNum - 1) && (numLastCore != 0);
         processNumPerCore = isLastCore ? numLastCore : aBlockFactor;
 
-        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(elemNum)));
-        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(parallelN)));
+        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(elemNum)));
+        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(parallelN)));
         reduceScale0 = float(1.0) / cofFactor0;
         reduceScale1 = cofFactor0 / static_cast<float>(elemNum);
         scale0 = float(1.0) / cofFactor1;
@@ -133,16 +134,17 @@ public:
         pipe.InitBuffer(dichotomyAddBuf, vcaddNum * sizeof(float));
     }
 
-    __aicore__ inline uint32_t FindCofFactor(uint32_t n)
+    __aicore__ inline uint64_t FindCofFactor(uint64_t n)
     {
         // 找到比n大的最邻近的二次幂数, n = 15，结果为16
         if ((n & (n - 1)) != 0) {
-            uint32_t temp = n - 1;
+            uint64_t temp = n - 1;
             temp |= temp >> 1;
             temp |= temp >> INDEX_2;
             temp |= temp >> INDEX_4;
             temp |= temp >> INDEX_8;
             temp |= temp >> INDEX_16;
+            temp |= temp >> INDEX_32;
             return (temp + 1);
         } else {
             return n;

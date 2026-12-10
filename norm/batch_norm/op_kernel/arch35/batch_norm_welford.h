@@ -86,8 +86,8 @@ public:
         isLastCore = (blockIdx == realCoreNum - 1) && (numLastCore != 0);
         processNumPerCore = isLastCore ? numLastCore : aBlockFactor;
 
-        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(elemNum)));
-        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint32_t>(parallelN)));
+        float cofFactor0 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(elemNum)));
+        float cofFactor1 = static_cast<float>(FindCofFactor(static_cast<uint64_t>(parallelN)));
         reduceScale0 = float(1.0) / cofFactor0;
         reduceScale1 = cofFactor0 / static_cast<float>(elemNum);
         scale0 = float(1.0) / cofFactor1;
