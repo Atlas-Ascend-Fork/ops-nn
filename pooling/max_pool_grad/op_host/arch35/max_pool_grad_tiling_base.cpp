@@ -49,14 +49,15 @@ constexpr size_t CEIL_MODE_ATTR_INDEX = 5U;
 static std::string GetDataFormat(gert::TilingContext* context)
 {
     auto attrs = context->GetAttrs();
-    if (attrs == nullptr) {
-        return "";
+    if (attrs != nullptr) {
+        const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
+        if (data_format != nullptr) {
+            return std::string(data_format);
+        }
     }
-    const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
-    if (data_format == nullptr) {
-        return "";
-    }
-    return std::string(data_format);
+    // data_format 为 OPTIONAL 属性（max_pool_grad_def.cpp 中声明默认值 "NHWC"），GE 图模式下可能未下发，
+    // 缺省时按 def 默认值兜底，避免被 data_format 校验当作非法值拒绝
+    return "NHWC";
 }
 
 static bool CheckX2GradShapeEqual(gert::TilingContext* context, const gert::StorageShape* x2Shape,
@@ -268,10 +269,8 @@ ge::graphStatus MaxPoolGradTilingBase::SetInputParams()
     const gert::Shape xShape = context_->GetInputShape(X1_INDEX)->GetStorageShape();
     const gert::Shape gradShape = context_->GetInputShape(GRAD_INDEX)->GetStorageShape();
     size_t xDimNum = xShape.GetDimNum();
-    auto attrs = context_->GetAttrs();
-    OPS_CHECK_NULL_WITH_CONTEXT(context_, attrs);
-    const char* data_format = attrs->GetAttrPointer<char>(DATA_FORMAT_ATTR_INDEX);
-    std::string data_formatStr = data_format;
+    // data_format 为 OPTIONAL 属性（def 默认 "NHWC"），GE 图模式下可能未下发，缺省时经 GetDataFormat 按 def 默认值兜底
+    std::string data_formatStr = GetDataFormat(context_);
 
     uint32_t cPosIdx = xDimNum - C_DIM_OFFSET;
     uint32_t hPosIdx = xDimNum - H_DIM_OFFSET;
@@ -330,6 +329,7 @@ ge::graphStatus MaxPoolGradTilingBase::SetAttrParams()
         }
     }
 
+    // padding 在前置 CheckAttrShape 中已判空（本函数仅经 GetShapeAttrsInfo 串行调用），此处可直接构造
     const char* padMode = attrs->GetAttrPointer<char>(PADDING_ATTR_INDEX);
     std::string padModeStr = padMode;
     if (padModeStr == "VALID") {
@@ -374,6 +374,7 @@ ge::graphStatus MaxPoolGradTilingBase::CheckInputValid()
                         .c_str()),
                 return ge::GRAPH_FAILED);
     // Check outerDim invaild
+    // attrs 与 padding 在前置 CheckAttrShape 中已判空（本函数仅经 GetShapeAttrsInfo 串行调用），此处可直接构造
     auto attrs = context_->GetAttrs();
     const char* padMode = attrs->GetAttrPointer<char>(PADDING_ATTR_INDEX);
     std::string padModeStr = padMode;
