@@ -56,7 +56,7 @@ English | [简体中文](./README.md)
   - $H$ is the last dimension of `hidden` and `weight`.
   - $V$ is dimension 0 of `weight`, that is, the vocabulary size.
   - $e_{y_i}$ is a one-hot vector of length $V$ with a 1 only at position $y_i$.
-  - $\alpha$ is the attribute `alpha`, used as a FLOAT32 multiplicative normalization factor on Device ($\alpha>0$).
+  - $\alpha$ is the attribute `alpha`, used as a FLOAT32 multiplicative normalization factor on Device. `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 when represented as FLOAT32.
   - $Z$, $\mathrm{logsumexp}$, $\mathrm{softmax}$, and `loss` are accumulated in FLOAT32 on Device.
 
 ## Parameters
@@ -124,7 +124,7 @@ English | [简体中文](./README.md)
     <tr>
       <td>alpha</td>
       <td>Attribute</td>
-      <td>Multiplicative normalization factor of loss, corresponding to alpha in the formula; must be finite and greater than 0, default 1.0 (typically 1/valid_tokens for mean, 1 for sum).</td>
+      <td>Multiplicative normalization factor of loss, corresponding to alpha in the formula; must be finite and greater than 0, and must remain a finite number greater than 0 when represented as FLOAT32. Default is 1.0 (typically 1/valid_tokens for mean, 1 for sum).</td>
       <td>FLOAT</td>
       <td>-</td>
     </tr>
@@ -141,6 +141,7 @@ English | [简体中文](./README.md)
 
 - Shapes of `hidden`, `weight`, and `labels` must satisfy: `hidden` is $[M, H]$, `weight` is $[V, H]$, and `labels` is $[M]$; $M$, $H$, and $V$ are all greater than or equal to 1.
 - `hidden` and `weight` must have the same data type, either FLOAT16 or BFLOAT16.
+- `alpha` must be finite and greater than 0, and must remain a finite number greater than 0 when represented as FLOAT32.
 - Reduction is fixed to summing nll over all tokens and then multiplying by `alpha`. For multi-chunk calls, pass the same `alpha` to each chunk and sum the chunk `loss` values.
 - Language-model head bias and label smoothing are not supported; the gradient of `weight` is not produced.
 - Non-`ignore_index` values in `labels` must lie in $[0, V)$; out-of-range behavior is undefined and must be guaranteed by the caller.

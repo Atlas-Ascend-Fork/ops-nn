@@ -230,6 +230,28 @@ TEST_F(l2_chunk_loss_test, Ascend910B_case_alpha_negative_invalid)
     EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID);
 }
 
+TEST_F(l2_chunk_loss_test, Ascend910B_case_alpha_float32_not_positive_invalid)
+{
+    const double alphas[] = {1e300, 1e-300, 3.5e38};
+    for (double alpha : alphas) {
+        auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto weight = TensorDesc({16, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+        auto labels = TensorDesc({4}, ACL_INT64, ACL_FORMAT_ND);
+        auto loss = TensorDesc({}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto maxOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto sumOut = TensorDesc({4}, ACL_FLOAT, ACL_FORMAT_ND);
+        auto dH = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);
+        int64_t ignoreIndex = -100;
+
+        auto ut = OP_API_UT(aclnnChunkLoss, INPUT(hidden, weight, labels, alpha, ignoreIndex),
+                            OUTPUT(loss, maxOut, sumOut, dH));
+
+        uint64_t workspaceSize = 0;
+        aclnnStatus aclRet = ut.TestGetWorkspaceSize(&workspaceSize);
+        EXPECT_EQ(aclRet, ACLNN_ERR_PARAM_INVALID) << alpha;
+    }
+}
+
 TEST_F(l2_chunk_loss_test, Ascend910B_case_alpha_nan_invalid)
 {
     auto hidden = TensorDesc({4, 8}, ACL_FLOAT16, ACL_FORMAT_ND);

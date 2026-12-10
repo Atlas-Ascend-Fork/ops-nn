@@ -29,7 +29,7 @@ extern "C" {
  * 支持非连续Tensor；最后一维须与hidden最后一维相等，不包含bias。
  * @param [in] labels(const aclTensor*): 已与hidden对齐的目标token索引。数据类型支持INT64，数据格式支持ND，
  * shape为[M]，支持非连续Tensor。等于ignoreIndex的元素不计入loss且对应dH行为0；其余元素取值范围为[0, V)。
- * @param [in] alpha(double): 损失归一化系数。须为有限正数，转换为FLOAT后仍须大于0。
+ * @param [in] alpha(double): 损失归一化系数。须为有限正数，转换为FLOAT32后仍须为有限数且大于0。
  * @param [in] ignoreIndex(int64_t): 不参与loss与dH计算的标签值。
  * @param [out] loss(aclTensor*): 标量损失。数据类型支持FLOAT，数据格式支持ND，shape为[]或[1]，
  * 支持非连续Tensor。

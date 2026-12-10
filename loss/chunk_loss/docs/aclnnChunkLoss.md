@@ -64,7 +64,7 @@
   - $H$为`hidden`与`weight`的最后一维。
   - $V$为`weight`的第0维，即词表大小。
   - $e_{y_i}$为长度为$V$的one-hot向量：仅第$y_i$个位置为1，其余为0。
-  - $\alpha$为入参`alpha`，在Device侧按FLOAT32与loss/`dZ`相乘做归一化（$\alpha>0$）。
+  - $\alpha$为入参`alpha`，在Device侧按FLOAT32与loss/`dZ`相乘做归一化。`alpha`须为有限数且大于0，转换为FLOAT32后仍须为有限数且大于0。
   - $Z$、$\mathrm{logsumexp}$、$\mathrm{softmax}$与`loss`在Device侧按FLOAT32累加计算。
 
 ## 函数原型
@@ -176,7 +176,7 @@ aclnnStatus aclnnChunkLoss(
       <td>alpha（double）</td>
       <td>输入</td>
       <td>loss的归一化乘子，对应公式中的alpha。</td>
-      <td>必须是有限数，且大于0。sum归约时建议传入1.0；mean归约时通常取有效token数的倒数。</td>
+      <td>必须是有限数且大于0，转换为FLOAT32后仍须为有限数且大于0。sum归约时建议传入1.0；mean归约时通常取有效token数的倒数。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -317,7 +317,7 @@ aclnnStatus aclnnChunkLoss(
       <td>hidden、weight、labels、maxOut、sumOut或dH的shape不满足约束。</td>
     </tr>
     <tr>
-      <td>alpha不是有限数，或alpha小于等于0。</td>
+      <td>alpha不是有限数，或alpha小于等于0，或转换为FLOAT32后不是有限数或小于等于0。</td>
     </tr>
   </tbody>
   </table>
@@ -370,6 +370,7 @@ aclnnStatus aclnnChunkLoss(
 ## 约束说明
 
 - `hidden`、`weight`、`labels`的shape满足：`hidden`为$[M, H]$，`weight`为$[V, H]$，`labels`为$[M]$；且$M$、$H$、$V$均大于等于1。
+- `alpha`须为有限数且大于0，转换为FLOAT32后仍须为有限数且大于0。超出FLOAT32可表示正数范围（例如上溢为inf、下溢为0）时，第一段接口返回161002。
 - 归约方式固定为先对全部token的nll求和，再乘以`alpha`。多chunk调用时每段传入同一`alpha`，再将各段`loss`相加。
 - 不支持语言模型头bias，不支持label smoothing，不输出`weight`的梯度。
 - `labels`中非`ignoreIndex`的取值须落在$[0, V)$；越界行为未定义，由调用方保证。aclnn层不对label取值做逐元素拦截。
