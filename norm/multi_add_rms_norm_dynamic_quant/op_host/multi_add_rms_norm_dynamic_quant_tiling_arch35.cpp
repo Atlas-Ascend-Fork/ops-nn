@@ -246,9 +246,9 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckOutputDtype()
     // 原先多列的 hifp8/fp8 组合既无 binary 配置也无内核分支, GE 不会递进来, 属冗余放宽。
     std::vector<ge::DataType> supportedYDtypes = {ge::DataType::DT_INT8};
     const auto y1Desc = context_->GetOutputDesc(Y1_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y1Desc);
+    OP_CHECK_IF(y1Desc == nullptr, OP_LOGE(nodeName.c_str(), "y1Desc is nullptr!"), return false);
     const auto y2Desc = context_->GetOutputDesc(Y2_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y2Desc);
+    OP_CHECK_IF(y2Desc == nullptr, OP_LOGE(nodeName.c_str(), "y2Desc is nullptr!"), return false);
     auto y1DataType = y1Desc->GetDataType();
     auto y2DataType = y2Desc->GetDataType();
     // x/y 必须与 x1 同型, scale1/scale2 必须 float32 —— 与 IR 注册(def.cpp / canndev nn_norm.h:
@@ -256,15 +256,15 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckOutputDtype()
     // GEIR 通路下 InferDataType 会覆盖输出 dtype 使之不可达, 但 aclnn/直调通路由调用方自带
     // output desc, 缺这两条即为真实缺口。
     const auto xOutDesc = context_->GetOutputDesc(X_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xOutDesc);
+    OP_CHECK_IF(xOutDesc == nullptr, OP_LOGE(nodeName.c_str(), "xOutDesc is nullptr!"), return false);
     const auto yOutDesc = context_->GetOutputDesc(Y_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yOutDesc);
+    OP_CHECK_IF(yOutDesc == nullptr, OP_LOGE(nodeName.c_str(), "yOutDesc is nullptr!"), return false);
     const auto scale1Desc = context_->GetOutputDesc(SCALE1_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scale1Desc);
+    OP_CHECK_IF(scale1Desc == nullptr, OP_LOGE(nodeName.c_str(), "scale1Desc is nullptr!"), return false);
     const auto scale2Desc = context_->GetOutputDesc(SCALE2_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scale2Desc);
+    OP_CHECK_IF(scale2Desc == nullptr, OP_LOGE(nodeName.c_str(), "scale2Desc is nullptr!"), return false);
     const auto x1Desc0 = context_->GetDynamicInputDesc(X1_INDEX, 0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, x1Desc0);
+    OP_CHECK_IF(x1Desc0 == nullptr, OP_LOGE(nodeName.c_str(), "x1Desc0 is nullptr!"), return false);
     ge::DataType x1DtypeForOut = x1Desc0->GetDataType();
     ge::DataType xOutDtype = xOutDesc->GetDataType();
     ge::DataType yOutDtype = yOutDesc->GetDataType();
@@ -308,11 +308,11 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckInputDtype()
     // 按 IR 索引取: GE 把动态输入追加到静态输入之后(端口序 x2, gamma, x1),
     // 手算 (x1Num-1) 展平偏移会取反 x2/gamma。IR 索引由框架解析实际端口,与构图顺序无关。
     const auto x1Tensor0 = context_->GetDynamicInputTensor(X1_INDEX, 0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, x1Tensor0);
+    OP_CHECK_IF(x1Tensor0 == nullptr, OP_LOGE(nodeName.c_str(), "x1Tensor0 is nullptr!"), return false);
     const auto x2Tensor = context_->GetRequiredInputTensor(X2_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, x2Tensor);
+    OP_CHECK_IF(x2Tensor == nullptr, OP_LOGE(nodeName.c_str(), "x2Tensor is nullptr!"), return false);
     const auto gammaTensor = context_->GetRequiredInputTensor(GAMMA_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gammaTensor);
+    OP_CHECK_IF(gammaTensor == nullptr, OP_LOGE(nodeName.c_str(), "gammaTensor is nullptr!"), return false);
     ge::DataType x1Dtype = x1Tensor0->GetDataType();
     ge::DataType x2Dtype = x2Tensor->GetDataType();
     ge::DataType gammaDtype = gammaTensor->GetDataType();
@@ -320,12 +320,12 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::CheckInputDtype()
     ge::DataType smoothScale2Dtype = ge::DT_FLOAT;
     if (tilingParams.hasSmoothScale1) {
         const auto smooth1Tensor = context_->GetOptionalInputTensor(SMOOTH_SCALE1_INDEX);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, smooth1Tensor);
+        OP_CHECK_IF(smooth1Tensor == nullptr, OP_LOGE(nodeName.c_str(), "smooth1Tensor is nullptr!"), return false);
         smoothScale1Dtype = smooth1Tensor->GetDataType();
     }
     if (tilingParams.hasSmoothScale2) {
         const auto smooth2Tensor = context_->GetOptionalInputTensor(SMOOTH_SCALE2_INDEX);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, smooth2Tensor);
+        OP_CHECK_IF(smooth2Tensor == nullptr, OP_LOGE(nodeName.c_str(), "smooth2Tensor is nullptr!"), return false);
         smoothScale2Dtype = smooth2Tensor->GetDataType();
     }
     // 输入 dtype 白名单必须真正校验(此前 supportedXGammaDtypes/supportedSmoothScaleDtypes 只声明未使用,
@@ -717,7 +717,7 @@ bool MultiAddRmsNormDynamicQuantRegbaseTiling::TryPerfTiling()
 bool MultiAddRmsNormDynamicQuantRegbaseTiling::TrySingleRowTiling()
 {
     const auto yDesc = context_->GetOutputDesc(Y1_INDEX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDesc);
+    OP_CHECK_IF(yDesc == nullptr, OP_LOGE(nodeName.c_str(), "yDesc is nullptr!"), return false);
     auto yDataType = yDesc->GetDataType();
     uint64_t yDtypeSize = GetSizeByDataType(yDataType);
     uint64_t outputAlign = (yDtypeSize > 0) ? (BLOCK_SIZE / yDtypeSize) : 32;

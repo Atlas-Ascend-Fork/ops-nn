@@ -203,7 +203,7 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::DoBlockTiling()
 bool MultiAddRmsNormDynamicQuantTilingHelper::GetBaseInfo()
 {
     auto platformInfo = context_->GetPlatformInfo();
-    OP_CHECK_NULL_WITH_CONTEXT(context_, platformInfo);
+    OP_CHECK_IF(platformInfo == nullptr, OP_LOGE(context_->GetNodeName(), "platformInfo is nullptr!"), return false);
     auto ascendcPlatform = platform_ascendc::PlatformAscendC(platformInfo);
     this->socCoreNums_ = ascendcPlatform.GetCoreNumAiv();
     ascendcPlatform.GetCoreMemSize(platform_ascendc::CoreMemType::UB, this->ubSize_);
@@ -236,8 +236,7 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::GetShapeInfo()
 {
     // check x1 list length
     const auto x1InstanceInfo = context_->GetIrInputInstanceInfo(0);
-    OP_CHECK_IF(x1InstanceInfo == nullptr, OP_LOGE(context_->GetNodeName(), "Invalid null input x1."),
-                return ge::GRAPH_FAILED);
+    OP_CHECK_IF(x1InstanceInfo == nullptr, OP_LOGE(context_->GetNodeName(), "Invalid null input x1."), return false);
     int64_t x1Num = x1InstanceInfo->GetInstanceNum();
     OP_LOGI("GetShapeInfo", "x1Num: %lu", x1Num);
     OP_CHECK_IF((x1Num <= 0 || x1Num > 5),
@@ -360,14 +359,14 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::CheckInputOutputShape()
     const gert::StorageShape* scale1Shape = this->context_->GetOutputShape(SCALE1_IDX);
     const gert::StorageShape* scale2Shape = this->context_->GetOutputShape(SCALE2_IDX);
 
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, x2Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, gammaShape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y1Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, y2Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, xShape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, yShape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, scale1Shape);
-    OP_CHECK_NULL_WITH_CONTEXT(this->context_, scale2Shape);
+    OP_CHECK_IF(x2Shape == nullptr, OP_LOGE(context_->GetNodeName(), "x2Shape is nullptr!"), return false);
+    OP_CHECK_IF(gammaShape == nullptr, OP_LOGE(context_->GetNodeName(), "gammaShape is nullptr!"), return false);
+    OP_CHECK_IF(y1Shape == nullptr, OP_LOGE(context_->GetNodeName(), "y1Shape is nullptr!"), return false);
+    OP_CHECK_IF(y2Shape == nullptr, OP_LOGE(context_->GetNodeName(), "y2Shape is nullptr!"), return false);
+    OP_CHECK_IF(xShape == nullptr, OP_LOGE(context_->GetNodeName(), "xShape is nullptr!"), return false);
+    OP_CHECK_IF(yShape == nullptr, OP_LOGE(context_->GetNodeName(), "yShape is nullptr!"), return false);
+    OP_CHECK_IF(scale1Shape == nullptr, OP_LOGE(context_->GetNodeName(), "scale1Shape is nullptr!"), return false);
+    OP_CHECK_IF(scale2Shape == nullptr, OP_LOGE(context_->GetNodeName(), "scale2Shape is nullptr!"), return false);
 
     // Check Shape relations
     size_t x2DimNum = x2Shape->GetStorageShape().GetDimNum();
@@ -466,7 +465,7 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::CheckInputOutputShape()
 bool MultiAddRmsNormDynamicQuantTilingHelper::CheckInputOutputDType()
 {
     auto xaInputDesc = context_->GetDynamicInputDesc(X1_IDX, 0);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xaInputDesc);
+    OP_CHECK_IF(xaInputDesc == nullptr, OP_LOGE(context_->GetNodeName(), "xaInputDesc is nullptr!"), return false);
     auto xaDtype = xaInputDesc->GetDataType();
 
     OP_CHECK_IF(
@@ -476,21 +475,21 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::CheckInputOutputDType()
         return false);
 
     auto x2Desc = this->context_->GetInputDesc(X2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, x2Desc);
+    OP_CHECK_IF(x2Desc == nullptr, OP_LOGE(context_->GetNodeName(), "x2Desc is nullptr!"), return false);
     auto gammaDesc = this->context_->GetInputDesc(GAMMA_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, gammaDesc);
+    OP_CHECK_IF(gammaDesc == nullptr, OP_LOGE(context_->GetNodeName(), "gammaDesc is nullptr!"), return false);
     auto y1Desc = this->context_->GetOutputDesc(Y1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y1Desc);
+    OP_CHECK_IF(y1Desc == nullptr, OP_LOGE(context_->GetNodeName(), "y1Desc is nullptr!"), return false);
     auto y2Desc = this->context_->GetOutputDesc(Y2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, y2Desc);
+    OP_CHECK_IF(y2Desc == nullptr, OP_LOGE(context_->GetNodeName(), "y2Desc is nullptr!"), return false);
     auto xDesc = this->context_->GetOutputDesc(X_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, xDesc);
+    OP_CHECK_IF(xDesc == nullptr, OP_LOGE(context_->GetNodeName(), "xDesc is nullptr!"), return false);
     auto yDesc = this->context_->GetOutputDesc(Y_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, yDesc);
+    OP_CHECK_IF(yDesc == nullptr, OP_LOGE(context_->GetNodeName(), "yDesc is nullptr!"), return false);
     auto scale1Desc = this->context_->GetOutputDesc(SCALE1_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scale1Desc);
+    OP_CHECK_IF(scale1Desc == nullptr, OP_LOGE(context_->GetNodeName(), "scale1Desc is nullptr!"), return false);
     auto scale2Desc = this->context_->GetOutputDesc(SCALE2_IDX);
-    OP_CHECK_NULL_WITH_CONTEXT(context_, scale2Desc);
+    OP_CHECK_IF(scale2Desc == nullptr, OP_LOGE(context_->GetNodeName(), "scale2Desc is nullptr!"), return false);
 
     auto x2Dtype = x2Desc->GetDataType();
     auto gammaDType = gammaDesc->GetDataType();
@@ -514,7 +513,8 @@ bool MultiAddRmsNormDynamicQuantTilingHelper::CheckInputOutputDType()
 
     for (uint64_t i = 1; i < this->x1Num_; i++) {
         auto x1iInputDesc = context_->GetDynamicInputDesc(X1_IDX, i);
-        OP_CHECK_NULL_WITH_CONTEXT(context_, x1iInputDesc);
+        OP_CHECK_IF(x1iInputDesc == nullptr, OP_LOGE(context_->GetNodeName(), "x1iInputDesc is nullptr!"),
+                    return false);
         auto x1iDType = x1iInputDesc->GetDataType();
 
         OP_CHECK_IF(
