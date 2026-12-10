@@ -157,8 +157,24 @@ void ConvBasicBlock::EnableInnerBatch(int64_t availableL1Size)
     uint64_t innerBatchTemp = (availableL1Size / dtypeSizeTab.at(params_.descInfo.fMapDtype) / CONST_VALUE_2 /
                                CONST_VALUE_2 / params_.convOpsConstParams.k0) /
                               (params_.shapeInfo.wi * params_.shapeInfo.hi);
+    uint64_t innerBatchLimit = innerBatchTemp;
+    // The innerBatch fold maps the whole batch axis onto the L0A M tile, and the L0 tiling shrinks
+    // kL0 (down to a single k0 block) so that kL0 * mInner * innerBatch stays within L0A. The only
+    // overflow that shrinking kL0 cannot absorb is when even one k0 block for the inner batch
+    // exceeds L0A, so innerBatch must be bounded by l0ASize / (doubleBuffer * dtypeSize * mInner * k0).
+    if (params_.platformInfo.l0ASize > 0) {
+        uint64_t mInner = ConvCeilDiv(params_.shapeInfo.ho * params_.shapeInfo.wo, params_.convOpsConstParams.m0) *
+                          params_.convOpsConstParams.m0;
+        uint64_t k0 = params_.convOpsConstParams.k0;
+        if (mInner > 0 && k0 > 0) {
+            uint64_t innerBatchLimitFromL0A = params_.platformInfo.l0ASize /
+                                              (CONST_VALUE_2 * dtypeSizeTab.at(params_.descInfo.fMapDtype) * mInner *
+                                               k0);
+            innerBatchLimit = min(innerBatchLimit, innerBatchLimitFromL0A);
+        }
+    }
     uint32_t innerBatch = max(static_cast<uint64_t>(1),
-                              min(static_cast<uint64_t>(params_.shapeInfo.batch), innerBatchTemp));
+                              min(static_cast<uint64_t>(params_.shapeInfo.batch), innerBatchLimit));
     uint64_t mTileInnerBatch = min(
         innerBatch * ConvCeilDiv(params_.shapeInfo.ho * params_.shapeInfo.wo, params_.convOpsConstParams.m0) *
             params_.convOpsConstParams.m0,

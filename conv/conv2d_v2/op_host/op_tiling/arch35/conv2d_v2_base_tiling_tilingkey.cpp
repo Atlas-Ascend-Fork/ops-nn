@@ -189,7 +189,6 @@ uint64_t Conv2dBaseTiling::GetSmallKernelVal()
 
     bool bl1Fullload = kBL1FullloadFlag && nL1FullloadFlag;
     bool weightFull = bl1Fullload;
-    bool groupOk = (flagInfo_.convGroupType == ConvGroupType::NORMAL_CONV || tilingData_.get_groupOpt() == 1);
 
     bool al1Fullload;
     if (flagInfo_.mSplitModeFlag) {
