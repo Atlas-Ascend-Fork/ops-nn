@@ -33,13 +33,14 @@ This computes the gradient with respect to the filter weights of a 3D convolutio
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 import math
 
 __golden__ = {
-    "kernel": {
-        "conv3d_backprop_filter_v2": "conv3d_backprop_filter_v2_golden"
-    }
+    "kernel": {"conv3d_backprop_filter_v2": "conv3d_backprop_filter_v2_golden"},
+    "geir": {
+        "conv3d_backprop_filter_v2": "conv3d_backprop_filter_v2_golden",
+        "Conv3dBackpropFilterV2": "conv3d_backprop_filter_v2_golden",
+    },
 }
 
 NCDHW_FORMAT = "NCDHW"
@@ -107,7 +108,9 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version
     if isinstance(dtype_ref, str):
         module_name, dtype_name = dtype_ref.split(".")
         try:
-            dtype_cls = getattr(__import__(module_name, fromlist=[dtype_name]), dtype_name)
+            dtype_cls = getattr(
+                __import__(module_name, fromlist=[dtype_name]), dtype_name
+            )
         except (ImportError, AttributeError):
             return out.astype(np.float32)
         out = out.astype(dtype_cls)
@@ -124,9 +127,23 @@ def parse_pads(pads):
     """Parse padding parameter into 6-element format [d_front, d_back, top, bottom, left, right]."""
     if isinstance(pads, (list, tuple)):
         if len(pads) == 6:
-            return int(pads[0]), int(pads[1]), int(pads[2]), int(pads[3]), int(pads[4]), int(pads[5])
+            return (
+                int(pads[0]),
+                int(pads[1]),
+                int(pads[2]),
+                int(pads[3]),
+                int(pads[4]),
+                int(pads[5]),
+            )
         elif len(pads) == 3:
-            return int(pads[0]), int(pads[0]), int(pads[1]), int(pads[1]), int(pads[2]), int(pads[2])
+            return (
+                int(pads[0]),
+                int(pads[0]),
+                int(pads[1]),
+                int(pads[1]),
+                int(pads[2]),
+                int(pads[2]),
+            )
         else:
             val = int(pads[0])
             return val, val, val, val, val, val
@@ -152,7 +169,9 @@ def parse_strides_dilations(param, data_format=NDHWC_FORMAT):
             elif data_format == NCDHW_FORMAT:
                 return int(param[2]), int(param[3]), int(param[4])
             else:
-                raise ValueError(f"Unsupported data_format for strides/dilations: {data_format}, expected NCDHW/NDHWC/DHWCN")
+                raise ValueError(
+                    f"Unsupported data_format for strides/dilations: {data_format}, expected NCDHW/NDHWC/DHWCN"
+                )
         elif len(param) == 3:
             return int(param[0]), int(param[1]), int(param[2])
         else:
@@ -166,7 +185,9 @@ def parse_strides_dilations(param, data_format=NDHWC_FORMAT):
 def to_NCDHW_from_NDC1HWC0(data, ori_shape):
     """Convert from NDC1HWC0 to NCDHW format."""
     n, c, d, h, w = ori_shape
-    c0 = determine_c0(data.dtype.name if hasattr(data.dtype, 'name') else str(data.dtype))
+    c0 = determine_c0(
+        data.dtype.name if hasattr(data.dtype, "name") else str(data.dtype)
+    )
     c1 = ceil_div(c, c0)
 
     # NDC1HWC0 shape: (n, d, c1, h, w, c0)
@@ -198,7 +219,9 @@ def process_format_to_ncdhw(data, data_format, ori_shape=None):
             # NDC1HWC0 (6D physical) -> NCDHW (5D logical)
             data = to_NCDHW_from_NDC1HWC0(data, ori_shape)
     else:
-        raise ValueError(f"Unsupported input format: {data_format}, expected NCDHW/NDHWC/DHWCN/NDC1HWC0")
+        raise ValueError(
+            f"Unsupported input format: {data_format}, expected NCDHW/NDHWC/DHWCN/NDC1HWC0"
+        )
     return data
 
 
@@ -220,7 +243,7 @@ def to_FRACTAL_Z_3D_from_NCDHW(data, filter_ori_shape, groups=1):
     """
     c_out, c_in_per_group, kd, kh, kw = filter_ori_shape
     c0 = 16
-    c_in = c_in_per_group * groups
+    c_in_per_group * groups
 
     cin_ori = c_in_per_group
     cout_ori = c_out // groups
@@ -244,10 +267,13 @@ def to_FRACTAL_Z_3D_from_NCDHW(data, filter_ori_shape, groups=1):
                 dst_cin = e * cin_ori + ci
                 dst_cout = e * cout_ori + co
                 src_cout = g * cout_ori + co
-                weight_group[g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0] = \
-                    data[src_cout, ci, :, :, :]
+                weight_group[
+                    g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0
+                ] = data[src_cout, ci, :, :, :]
 
-    weight_group = weight_group.reshape((real_g * kd * cin1_g * kh * kw, cout1_g, c0, c0))
+    weight_group = weight_group.reshape(
+        (real_g * kd * cin1_g * kh * kw, cout1_g, c0, c0)
+    )
     return weight_group
 
 
@@ -268,7 +294,9 @@ def normalize_5d_shape_to_ncdhw(shape, data_format):
     elif data_format == NCDHW_FORMAT:
         return tuple(shape)
     else:
-        raise ValueError(f"Unsupported format for shape normalization: {data_format}, expected NCDHW/NDHWC/DHWCN")
+        raise ValueError(
+            f"Unsupported format for shape normalization: {data_format}, expected NCDHW/NDHWC/DHWCN"
+        )
 
 
 def is_ascend950(short_soc_version):
@@ -276,14 +304,23 @@ def is_ascend950(short_soc_version):
     return short_soc_version == "Ascend950"
 
 
-def process_output_format(data, output_format, input_format, short_soc_version=None,
-                           output_ori_shape=None, output_ori_format=NCDHW_FORMAT, groups=1):
+def process_output_format(
+    data,
+    output_format,
+    input_format,
+    short_soc_version=None,
+    output_ori_shape=None,
+    output_ori_format=NCDHW_FORMAT,
+    groups=1,
+):
     """Convert output from NCDHW to target output format."""
     if output_format == "FRACTAL_Z_3D":
         # For Ascend910B series, output weight in FRACTAL_Z_3D format
         # to_FRACTAL_Z_3D_from_NCDHW expects NCDHW-ordered shape (c_out, c_in_per_group, kd, kh, kw)
         if output_ori_shape is not None:
-            ncdhw_shape = normalize_5d_shape_to_ncdhw(output_ori_shape, output_ori_format)
+            ncdhw_shape = normalize_5d_shape_to_ncdhw(
+                output_ori_shape, output_ori_format
+            )
             data = to_FRACTAL_Z_3D_from_NCDHW(data, ncdhw_shape, groups)
     elif output_format == NDHWC_FORMAT:
         # NCDHW: (N, C, D, H, W) -> NDHWC: (N, D, H, W, C)
@@ -294,19 +331,25 @@ def process_output_format(data, output_format, input_format, short_soc_version=N
     elif output_format == NCDHW_FORMAT:
         pass
     else:
-        raise ValueError(f"Unsupported output format: {output_format}, expected NCDHW/NDHWC/DHWCN/FRACTAL_Z_3D")
+        raise ValueError(
+            f"Unsupported output format: {output_format}, expected NCDHW/NDHWC/DHWCN/FRACTAL_Z_3D"
+        )
     return data
 
 
-def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
-                                      *,
-                                      strides: list,
-                                      pads: list,
-                                      dilations: list = [1, 1, 1, 1, 1],
-                                      groups: int = 1,
-                                      data_format: str = NDHWC_FORMAT,
-                                      enable_hf32: bool = False,
-                                      **kwargs):
+def conv3d_backprop_filter_v2_golden(
+    x,
+    filter_size,
+    out_backprop,
+    *,
+    strides: list,
+    pads: list,
+    dilations: list = [1, 1, 1, 1, 1],
+    groups: int = 1,
+    data_format: str = NDHWC_FORMAT,
+    enable_hf32: bool = False,
+    **kwargs,
+):
     """
     Kernel golden for conv3d_backprop_filter_v2.
 
@@ -337,12 +380,18 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
     output_format = output_formats[0] if len(output_formats) > 0 else NCDHW_FORMAT
 
     # Get ori_shapes for format conversion
-    x_ori_shape = input_ori_shapes[0] if input_ori_shapes and len(input_ori_shapes) > 0 else None
-    out_backprop_ori_shape = input_ori_shapes[2] if input_ori_shapes and len(input_ori_shapes) > 2 else None
+    x_ori_shape = (
+        input_ori_shapes[0] if input_ori_shapes and len(input_ori_shapes) > 0 else None
+    )
+    out_backprop_ori_shape = (
+        input_ori_shapes[2] if input_ori_shapes and len(input_ori_shapes) > 2 else None
+    )
 
     # Convert formats to NCDHW for computation
     x_ncdhw = process_format_to_ncdhw(x, x_format, x_ori_shape)
-    out_backprop_ncdhw = process_format_to_ncdhw(out_backprop, out_backprop_format, out_backprop_ori_shape)
+    out_backprop_ncdhw = process_format_to_ncdhw(
+        out_backprop, out_backprop_format, out_backprop_ori_shape
+    )
 
     # Parse filter_size to get filter shape
     # Try to get from attributes first (more reliable), fallback to input
@@ -381,9 +430,13 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
             kh = filter_shape[3]
             kw = filter_shape[4]
         else:
-            raise ValueError(f"Unsupported output_format for filter_size parsing: {output_format}, expected NCDHW/NDHWC/DHWCN/FRACTAL_Z_3D")
+            raise ValueError(
+                f"Unsupported output_format for filter_size parsing: {output_format}, expected NCDHW/NDHWC/DHWCN/FRACTAL_Z_3D"
+            )
     else:
-        raise ValueError(f"filter_size must be 5-element tuple/list, got {filter_shape}")
+        raise ValueError(
+            f"filter_size must be 5-element tuple/list, got {filter_shape}"
+        )
 
     # Parse convolution parameters
     stride_d, stride_h, stride_w = parse_strides_dilations(strides, data_format)
@@ -397,7 +450,9 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
 
     if enable_hf32 and x_dtype_str == FP32_STR:
         x_calc = simulate_hf32_precision(x_calc.astype(np.float32), short_soc_version)
-        out_backprop_calc = simulate_hf32_precision(out_backprop_calc.astype(np.float32), short_soc_version)
+        out_backprop_calc = simulate_hf32_precision(
+            out_backprop_calc.astype(np.float32), short_soc_version
+        )
 
     # Convert to PyTorch tensors
     x_torch = torch.from_numpy(x_calc).float()
@@ -416,8 +471,16 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
     extra_pad_left = max(0, pad_left - pad_right)
     extra_pad_right = max(0, pad_right - pad_left)
 
-    if any([extra_pad_d_front, extra_pad_d_back, extra_pad_top, extra_pad_bottom,
-            extra_pad_left, extra_pad_right]):
+    if any(
+        [
+            extra_pad_d_front,
+            extra_pad_d_back,
+            extra_pad_top,
+            extra_pad_bottom,
+            extra_pad_left,
+            extra_pad_right,
+        ]
+    ):
         x_padded = np.pad(
             x_torch.numpy(),
             (
@@ -440,7 +503,9 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
     grad_input, grad_weight, grad_bias = torch.ops.aten.convolution_backward(
         grad_output_torch,
         x_torch,
-        torch.zeros(weight_shape, dtype=x_torch.dtype),  # dummy weight for shape inference
+        torch.zeros(
+            weight_shape, dtype=x_torch.dtype
+        ),  # dummy weight for shape inference
         None,  # bias_sizes
         [stride_d, stride_h, stride_w],
         [sym_pad_d, sym_pad_h, sym_pad_w],
@@ -448,23 +513,41 @@ def conv3d_backprop_filter_v2_golden(x, filter_size, out_backprop,
         False,  # transposed
         [0, 0, 0],  # output_padding
         groups,
-        [False, True, False]  # output_mask: don't need grad_input, need grad_weight, don't need grad_bias
+        [
+            False,
+            True,
+            False,
+        ],  # output_mask: don't need grad_input, need grad_weight, don't need grad_bias
     )
 
     grad_weight_result = grad_weight.numpy()
 
     # Convert output dtype
-    grad_weight_result = convert_output_dtype(grad_weight_result, output_dtype_str,
-                                               enable_hf32, short_soc_version)
+    grad_weight_result = convert_output_dtype(
+        grad_weight_result, output_dtype_str, enable_hf32, short_soc_version
+    )
 
     # Convert to output format (output is filter weight)
     # Output format for weight gradient: NCDHW, NDHWC, DHWCN, or FRACTAL_Z_3D
     # grad_weight is always in NCDHW format (C_out, C_in/groups, kD, kH, kW) from PyTorch
-    output_ori_shape = output_ori_shapes[0] if output_ori_shapes and len(output_ori_shapes) > 0 else None
-    output_ori_format = output_formats[0] if output_formats and len(output_formats) > 0 else NCDHW_FORMAT
+    output_ori_shape = (
+        output_ori_shapes[0]
+        if output_ori_shapes and len(output_ori_shapes) > 0
+        else None
+    )
+    output_ori_format = (
+        output_formats[0]
+        if output_formats and len(output_formats) > 0
+        else NCDHW_FORMAT
+    )
     grad_weight_result = process_output_format(
-        grad_weight_result, output_format, x_format,
-        short_soc_version, output_ori_shape, output_ori_format, groups
+        grad_weight_result,
+        output_format,
+        x_format,
+        short_soc_version,
+        output_ori_shape,
+        output_ori_format,
+        groups,
     )
 
     return grad_weight_result

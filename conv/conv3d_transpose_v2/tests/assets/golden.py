@@ -37,9 +37,11 @@ This computes the transposed 3D convolution (conv3d_backward).
 """
 
 __golden__ = {
-    "kernel": {
-        "conv3d_transpose_v2": "conv3d_transpose_v2_golden"
-    }
+    "kernel": {"conv3d_transpose_v2": "conv3d_transpose_v2_golden"},
+    "geir": {
+        "conv3d_transpose_v2": "conv3d_transpose_v2_golden",
+        "Conv3dTransposeV2": "conv3d_transpose_v2_golden",
+    },
 }
 
 NCDHW_FORMAT = "NCDHW"
@@ -98,10 +100,14 @@ def convert_output_dtype(out, output_dtype, enable_hf32=False, short_soc_version
     if isinstance(dtype_ref, str):
         module_name, dtype_name = dtype_ref.split(".")
         try:
-            dtype_cls = getattr(__import__(module_name, fromlist=[dtype_name]), dtype_name)
+            dtype_cls = getattr(
+                __import__(module_name, fromlist=[dtype_name]), dtype_name
+            )
         except (ImportError, AttributeError):
-            raise RuntimeError(f"{module_name} is required for {output_dtype}. "
-                               f"Install: pip install {module_name}")
+            raise RuntimeError(
+                f"{module_name} is required for {output_dtype}. "
+                f"Install: pip install {module_name}"
+            )
         out = out.astype(dtype_cls)
     else:
         out = out.astype(dtype_ref)
@@ -122,6 +128,7 @@ def align(a, b):
 
 def _lcm(a, b):
     import math
+
     return abs(a * b) // math.gcd(a, b) if a and b else 0
 
 
@@ -180,12 +187,12 @@ def to_NCDHW_from_FRACTAL_Z_3D(data, ori_shape, groups=1):
     cout_g = align(mag_factor * cout_ori, c0)
     real_g = ceil_div(groups, mag_factor)
     cin1_g = cin_g // c0
-    cout1_g = cout_g // c0
+    cout_g // c0
 
     # FRACTAL_Z_3D shape: (real_g * d * cin1_g * h * w, cout1_g, c0, c0)
     data = data.reshape((real_g, d, cin1_g, h, w, cout_g, c0))
 
-# Reverse the mapping
+    # Reverse the mapping
     c_in_per_group = c_in // groups
     result = np.zeros((n, c_in_per_group, d, h, w), dtype=data.dtype)
     for g in range(groups):
@@ -195,8 +202,9 @@ def to_NCDHW_from_FRACTAL_Z_3D(data, ori_shape, groups=1):
                 dst_cin = e * cin_ori + ci
                 dst_cout = e * cout_ori + co
                 src_cout = g * cout_ori + co
-                result[src_cout, ci, :, :, :] = \
-                    data[g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0]
+                result[src_cout, ci, :, :, :] = data[
+                    g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0
+                ]
 
     return result
 
@@ -210,7 +218,9 @@ def to_NDC1HWC0_from_NCDHW(data, ori_shape):
     # NCDHW -> (n, c1, c0, d, h, w) -> (n, d, c1, h, w, c0)
     if c1 * c0 > c:
         num_2_padding_in_c = c1 * c0 - c
-        zero_padding_array = np.zeros((n, num_2_padding_in_c, d, h, w), dtype=data.dtype)
+        zero_padding_array = np.zeros(
+            (n, num_2_padding_in_c, d, h, w), dtype=data.dtype
+        )
         data = np.concatenate((data, zero_padding_array), axis=1)
 
     data = data.reshape((n, c1, c0, d, h, w))
@@ -246,8 +256,9 @@ def to_FRACTAL_Z_3D_from_NCDHW(data, ori_shape, groups=1):
                 dst_cin = e * cin_ori + ci
                 dst_cout = e * cout_ori + co
                 src_cout = g * cout_ori + co
-                weight_group[g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0] = \
-                    data[src_cout, ci, :, :, :]
+                weight_group[
+                    g // mag_factor, :, dst_cin // c0, :, :, dst_cout, dst_cin % c0
+                ] = data[src_cout, ci, :, :, :]
 
     weight_group = weight_group.reshape((real_g * d * cin1_g * h * w, cout1_g, c0, c0))
 
@@ -296,7 +307,12 @@ def process_formats_a5(x, filter, input_formats, input_ori_shapes=None, groups=1
     if input_data_format == NDHWC_FORMAT:
         # NDHWC -> NCDHW: (N, D, H, W, C) -> (N, C, D, H, W)
         x = x.transpose(0, 4, 1, 2, 3)
-    elif input_data_format == NCDHW_FORMAT and x.ndim == 6 and input_ori_shapes and len(input_ori_shapes) > 1:
+    elif (
+        input_data_format == NCDHW_FORMAT
+        and x.ndim == 6
+        and input_ori_shapes
+        and len(input_ori_shapes) > 1
+    ):
         # NDC1HWC0 (6D physical) -> NCDHW (5D logical)
         x = to_NCDHW_from_NDC1HWC0(x, input_ori_shapes[1])
 
@@ -306,7 +322,12 @@ def process_formats_a5(x, filter, input_formats, input_ori_shapes=None, groups=1
     elif input_filter_format == NDHWC_FORMAT:
         # NDHWC -> NCDHW: (N, D, H, W, C) -> (N, C, D, H, W)
         filter = filter.transpose(0, 4, 1, 2, 3)
-    elif input_filter_format == NCDHW_FORMAT and filter.ndim == 4 and input_ori_shapes and len(input_ori_shapes) > 2:
+    elif (
+        input_filter_format == NCDHW_FORMAT
+        and filter.ndim == 4
+        and input_ori_shapes
+        and len(input_ori_shapes) > 2
+    ):
         # FRACTAL_Z_3D (4D physical) -> NCDHW (5D logical)
         filter = to_NCDHW_from_FRACTAL_Z_3D(filter, input_ori_shapes[2], groups)
 
@@ -328,7 +349,9 @@ def process_output_format_a2_a3(out, output_format, output_ori_shapes):
     return out
 
 
-def process_output_format_a5(out, output_format, output_ori_shapes=None, input_was_6d=False):
+def process_output_format_a5(
+    out, output_format, output_ori_shapes=None, input_was_6d=False
+):
     """
     Process output format conversion for Ascend 950PR/950DT (A5).
 
@@ -340,7 +363,12 @@ def process_output_format_a5(out, output_format, output_ori_shapes=None, input_w
     if output_format == NDHWC_FORMAT:
         # NCDHW -> NDHWC: (N, C, D, H, W) -> (N, D, H, W, C)
         out = out.transpose((0, 2, 3, 4, 1))
-    elif output_format == NCDHW_FORMAT and input_was_6d and output_ori_shapes and len(output_ori_shapes) > 0:
+    elif (
+        output_format == NCDHW_FORMAT
+        and input_was_6d
+        and output_ori_shapes
+        and len(output_ori_shapes) > 0
+    ):
         # NCDHW (5D logical) -> NDC1HWC0 (6D physical) to match kernel output
         out = to_NDC1HWC0_from_NCDHW(out, output_ori_shapes[0])
 
@@ -359,9 +387,23 @@ def parse_pads(pads):
     """
     if isinstance(pads, (list, tuple)):
         if len(pads) == 6:
-            return int(pads[0]), int(pads[1]), int(pads[2]), int(pads[3]), int(pads[4]), int(pads[5])
+            return (
+                int(pads[0]),
+                int(pads[1]),
+                int(pads[2]),
+                int(pads[3]),
+                int(pads[4]),
+                int(pads[5]),
+            )
         elif len(pads) == 3:
-            return int(pads[0]), int(pads[0]), int(pads[1]), int(pads[1]), int(pads[2]), int(pads[2])
+            return (
+                int(pads[0]),
+                int(pads[0]),
+                int(pads[1]),
+                int(pads[1]),
+                int(pads[2]),
+                int(pads[2]),
+            )
         else:
             val = int(pads[0])
             return val, val, val, val, val, val
@@ -370,9 +412,12 @@ def parse_pads(pads):
         return val, val, val, val, val, val
 
 
-def parse_output_padding(output_padding):
+def parse_output_padding(output_padding, data_format="NCDHW"):
     """
     Parse output_padding parameter.
+
+    5-element values follow the data_format dim order:
+        NCDHW -> [n, c, d, h, w];  NDHWC -> [n, d, h, w, c];  DHWCN -> [d, h, w, c, n]
 
     Args:
         output_padding: can be int, or list/tuple with 1, 3, or 5 elements.
@@ -380,11 +425,32 @@ def parse_output_padding(output_padding):
     Returns:
         tuple: (output_padding_d, output_padding_h, output_padding_w)
     """
+    fmt = str(data_format).upper()
     if isinstance(output_padding, (list, tuple)):
         if len(output_padding) == 5:
-            return int(output_padding[2]), int(output_padding[3]), int(output_padding[4])
+            if fmt == "NDHWC":
+                return (
+                    int(output_padding[1]),
+                    int(output_padding[2]),
+                    int(output_padding[3]),
+                )
+            if fmt == "DHWCN":
+                return (
+                    int(output_padding[0]),
+                    int(output_padding[1]),
+                    int(output_padding[2]),
+                )
+            return (
+                int(output_padding[2]),
+                int(output_padding[3]),
+                int(output_padding[4]),
+            )
         elif len(output_padding) == 3:
-            return int(output_padding[0]), int(output_padding[1]), int(output_padding[2])
+            return (
+                int(output_padding[0]),
+                int(output_padding[1]),
+                int(output_padding[2]),
+            )
         else:
             val = int(output_padding[0])
             return val, val, val
@@ -393,18 +459,23 @@ def parse_output_padding(output_padding):
         return val, val, val
 
 
-def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
-                               *,
-                               strides: list,
-                               pads: list,
-                               dilations: list = [1, 1, 1, 1, 1],
-                               groups: int = 1,
-                               data_format: str = NDHWC_FORMAT,
-                               output_padding: list = [0, 0, 0, 0, 0],
-                               offset_x: int = 0,
-                               enable_hf32: bool = False,
-                               **kwargs,
-                               ):
+def conv3d_transpose_v2_golden(
+    input_size,
+    x,
+    filter,
+    bias=None,
+    offset_w=None,
+    *,
+    strides: list,
+    pads: list,
+    dilations: list = [1, 1, 1, 1, 1],
+    groups: int = 1,
+    data_format: str = NDHWC_FORMAT,
+    output_padding: list = [0, 0, 0, 0, 0],
+    offset_x: int = 0,
+    enable_hf32: bool = False,
+    **kwargs,
+):
     """
     Kernel golden for conv3d_transpose_v2.
     All parameters follow @conv3d_transpose_v2_def.cpp without outputs.
@@ -419,7 +490,6 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
         input_dtypes, output_dtypes.
     """
     import torch
-    import torch.nn.functional as F
 
     input_formats = kwargs.get("input_formats", [NCDHW_FORMAT, NCDHW_FORMAT])
     short_soc_version = kwargs.get("short_soc_version", "")
@@ -432,16 +502,22 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
     # Process format conversion based on SoC version
     if is_950:
         # ascend950/ascend910_55: support NCDHW, NDHWC, DHWCN, NDC1HWC0, FRACTAL_Z_3D
-        x_np, filter_np = process_formats_a5(x, filter, input_formats, input_ori_shapes, groups)
+        x_np, filter_np = process_formats_a5(
+            x, filter, input_formats, input_ori_shapes, groups
+        )
     else:
         # ascend910b/ascend910_93: support NDC1HWC0, FRACTAL_Z_3D
-        x_np, filter_np = process_formats_a2_a3(x, filter, input_formats, input_ori_shapes, groups)
+        x_np, filter_np = process_formats_a2_a3(
+            x, filter, input_formats, input_ori_shapes, groups
+        )
 
     # Handle dtype and precision
     if enable_hf32 and x_dtype_str == FP32_STR:
         calc_dtype = np.float32
         x_np = simulate_hf32_precision(x_np.astype(np.float32), short_soc_version)
-        filter_np = simulate_hf32_precision(filter_np.astype(np.float32), short_soc_version)
+        filter_np = simulate_hf32_precision(
+            filter_np.astype(np.float32), short_soc_version
+        )
     else:
         calc_dtype = np.float64 if x_dtype_str == FP32_STR else np.float32
         x_np = x_np.astype(calc_dtype)
@@ -453,11 +529,35 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
         bias_np = None
 
     # Parse strides
+    # 5-element values follow the data_format dim order:
+    #     NCDHW -> [n, c, d, h, w];  NDHWC -> [n, d, h, w, c];  DHWCN -> [d, h, w, c, n]
+    fmt_upper = str(data_format).upper()
     if isinstance(strides, (list, tuple)):
         if len(strides) == 5:
-            stride_d, stride_h, stride_w = int(strides[2]), int(strides[3]), int(strides[4])
+            if fmt_upper == "NDHWC":
+                stride_d, stride_h, stride_w = (
+                    int(strides[1]),
+                    int(strides[2]),
+                    int(strides[3]),
+                )
+            elif fmt_upper == "DHWCN":
+                stride_d, stride_h, stride_w = (
+                    int(strides[0]),
+                    int(strides[1]),
+                    int(strides[2]),
+                )
+            else:
+                stride_d, stride_h, stride_w = (
+                    int(strides[2]),
+                    int(strides[3]),
+                    int(strides[4]),
+                )
         elif len(strides) == 3:
-            stride_d, stride_h, stride_w = int(strides[0]), int(strides[1]), int(strides[2])
+            stride_d, stride_h, stride_w = (
+                int(strides[0]),
+                int(strides[1]),
+                int(strides[2]),
+            )
         else:
             stride_d = stride_h = stride_w = int(strides[0])
     else:
@@ -466,9 +566,30 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
     # Parse dilations
     if isinstance(dilations, (list, tuple)):
         if len(dilations) == 5:
-            dilation_d, dilation_h, dilation_w = int(dilations[2]), int(dilations[3]), int(dilations[4])
+            if fmt_upper == "NDHWC":
+                dilation_d, dilation_h, dilation_w = (
+                    int(dilations[1]),
+                    int(dilations[2]),
+                    int(dilations[3]),
+                )
+            elif fmt_upper == "DHWCN":
+                dilation_d, dilation_h, dilation_w = (
+                    int(dilations[0]),
+                    int(dilations[1]),
+                    int(dilations[2]),
+                )
+            else:
+                dilation_d, dilation_h, dilation_w = (
+                    int(dilations[2]),
+                    int(dilations[3]),
+                    int(dilations[4]),
+                )
         elif len(dilations) == 3:
-            dilation_d, dilation_h, dilation_w = int(dilations[0]), int(dilations[1]), int(dilations[2])
+            dilation_d, dilation_h, dilation_w = (
+                int(dilations[0]),
+                int(dilations[1]),
+                int(dilations[2]),
+            )
         else:
             dilation_d = dilation_h = dilation_w = int(dilations[0])
     else:
@@ -478,11 +599,11 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
     pad_d_front, pad_d_back, pad_top, pad_bottom, pad_left, pad_right = parse_pads(pads)
 
     # Parse output_padding
-    out_pad_d, out_pad_h, out_pad_w = parse_output_padding(output_padding)
+    out_pad_d, out_pad_h, out_pad_w = parse_output_padding(output_padding, data_format)
 
     # Prepare tensors for conv_transpose3d
     input_torch = torch.from_numpy(x_np)
-    
+
     # NOTE: No weight transpose needed!
     # PyTorch conv_transpose3d weight format: (in_channels, out_channels/groups, kD, kH, kW)
     # CANN filter format:                      (C_out,       C_in/groups,         kD, kH, kW)
@@ -498,19 +619,40 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
     sym_pad_w = min(pad_left, pad_right)
 
     torch_padding = (sym_pad_d, sym_pad_h, sym_pad_w)
-    torch_output_padding = (out_pad_d, out_pad_h, out_pad_w)
 
-    # Call conv_transpose3d
+    # Call conv_transpose3d.
+    # PyTorch requires output_padding < stride per dim; CANN cases can exceed
+    # it. Emulate output_padding instead: zero-pad the conv_transpose INPUT
+    # tail by ceil(op/stride) cells per dim (zero cells add no content but
+    # widen the output window so the real cells' taps cover the extra rows),
+    # then slice to the output_padding-extended size.
+    pad_in_d = -(-out_pad_d // stride_d)
+    pad_in_h = -(-out_pad_h // stride_h)
+    pad_in_w = -(-out_pad_w // stride_w)
+    if pad_in_d or pad_in_h or pad_in_w:
+        # F.pad pairs start from the LAST dim: 5-D NCDHW -> W, H, D, C, N
+        input_torch = torch.nn.functional.pad(
+            input_torch,
+            (0, pad_in_w, 0, pad_in_h, 0, pad_in_d, 0, 0, 0, 0),
+        )
+
     out = torch.nn.functional.conv_transpose3d(
         input_torch,
         weight_torch,
         bias=bias_torch,
         stride=(stride_d, stride_h, stride_w),
         padding=torch_padding,
-        output_padding=torch_output_padding,
+        output_padding=(0, 0, 0),
         dilation=(dilation_d, dilation_h, dilation_w),
         groups=groups,
     ).numpy()
+
+    # Slice to the output_padding-extended size (base + output_padding)
+    n, c, d, h, w = out.shape
+    target_d = d - pad_in_d * stride_d + out_pad_d
+    target_h = h - pad_in_h * stride_h + out_pad_h
+    target_w = w - pad_in_w * stride_w + out_pad_w
+    out = out[:, :, :target_d, :target_h, :target_w]
 
     # Handle asymmetric padding - remove extra padding from output
     extra_pad_d_front = max(0, pad_d_front - pad_d_back)
@@ -520,7 +662,16 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
     extra_pad_left = max(0, pad_left - pad_right)
     extra_pad_right = max(0, pad_right - pad_left)
 
-    if any([extra_pad_d_front, extra_pad_d_back, extra_pad_top, extra_pad_bottom, extra_pad_left, extra_pad_right]):
+    if any(
+        [
+            extra_pad_d_front,
+            extra_pad_d_back,
+            extra_pad_top,
+            extra_pad_bottom,
+            extra_pad_left,
+            extra_pad_right,
+        ]
+    ):
         # out shape is (N, C, D, H, W)
         n, c, d, h, w = out.shape
         slice_d_start = extra_pad_d_front
@@ -529,7 +680,13 @@ def conv3d_transpose_v2_golden(input_size, x, filter, bias=None, offset_w=None,
         slice_h_end = h - extra_pad_bottom
         slice_w_start = extra_pad_left
         slice_w_end = w - extra_pad_right
-        out = out[:, :, slice_d_start:slice_d_end, slice_h_start:slice_h_end, slice_w_start:slice_w_end]
+        out = out[
+            :,
+            :,
+            slice_d_start:slice_d_end,
+            slice_h_start:slice_h_end,
+            slice_w_start:slice_w_end,
+        ]
 
     # Convert output dtype
     output_dtypes = kwargs.get("output_dtypes", [FP32_STR])
