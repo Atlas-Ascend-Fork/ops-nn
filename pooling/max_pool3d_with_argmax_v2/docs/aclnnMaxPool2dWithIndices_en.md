@@ -148,7 +148,7 @@ aclnnStatus aclnnMaxPool2dWithIndices(
     <td>dilation</td>
     <td>Input</td>
     <td>Controls the stride of elements in the window.</td>
-    <td>The array length must be 1 or 2.</td>
+    <td>Pass one or two positive integers, measured in input elements. A single value applies to both height and width. Ascend 950PR/950DT supports positive values. Other supported platforms require 1. Pass [1] for contiguous sampling.</td>
     <td>INT64</td>
     <td>-</td>
     <td>-</td>

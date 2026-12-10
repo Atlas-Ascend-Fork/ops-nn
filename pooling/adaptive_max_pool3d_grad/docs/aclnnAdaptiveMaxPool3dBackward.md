@@ -195,7 +195,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>传入的gradOutput、self或indices是空指针。</td>
+        <td>传入的gradOutput、self、indices或gradInput是空指针。</td>
       </tr>
       <tr>
         <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
@@ -269,7 +269,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
   - <term>Ascend 950PR&950DT系列产品</term>：aclnnAdaptiveMaxPool3dBackward默认非确定性实现；通过aclrtCtxSetSysParamOpt开启确定性后，仅当池化窗口存在重叠时采用确定性实现。
   <!-- end id12 -->
 
-- A2、A3非整除场景下，shape不超过2的24次方。整除场景下，没有这个限制。
+- A2、A3非整除场景下，shape不超过2的24次方。整除场景下，没有这个限制。 该精度限制与内核将索引转换为 FLOAT32 的路径有关。FLOAT32 可精确表示从 0 到 $2^{24}$ 的每个整数。
 
 ## 调用示例
 

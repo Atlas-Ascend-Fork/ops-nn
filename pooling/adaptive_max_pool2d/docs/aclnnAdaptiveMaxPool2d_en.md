@@ -80,7 +80,7 @@ aclnnStatus aclnnAdaptiveMaxPool2d(
         <td>Input</td>
         <td>Tensor to be computed.</td>
         <td>Same data type as outputOut.</td>
-        <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
+        <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE<br>Atlas training and Atlas inference products do not support BFLOAT16.</td>
         <td>NCHW, NCL, NHWC</td>
         <td>3-4</td>
         <td>√</td>
@@ -100,7 +100,7 @@ aclnnStatus aclnnAdaptiveMaxPool2d(
         <td>Output</td>
         <td>Result after pooling.</td>
         <td>Same data type as self. Same shape as indicesOut.</td>
-        <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE</td>
+        <td>FLOAT32, FLOAT16, BFLOAT16, DOUBLE<br>Atlas training and Atlas inference products do not support BFLOAT16.</td>
         <td>NCHW, NCL, NHWC</td>
         <td>3-4</td>
         <td>√</td>

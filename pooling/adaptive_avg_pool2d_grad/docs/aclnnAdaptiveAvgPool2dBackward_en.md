@@ -150,7 +150,7 @@ aclnnStatus aclnnAdaptiveAvgPool2dBackward(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>gradOutput or self is a null pointer.</td>
+        <td>gradOutput, self, or out is a null pointer.</td>
       </tr>
       <tr>
         <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>

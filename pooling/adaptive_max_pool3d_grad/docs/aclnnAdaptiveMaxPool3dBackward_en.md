@@ -197,7 +197,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
       <tr>
         <td>ACLNN_ERR_PARAM_NULLPTR</td>
         <td>161001</td>
-        <td>gradOutput, self, or indices is a null pointer.</td>
+        <td>gradOutput, self, indices, or gradInput is a null pointer.</td>
       </tr>
       <tr>
         <td rowspan="5">ACLNN_ERR_PARAM_INVALID</td>
@@ -271,7 +271,7 @@ aclnnStatus aclnnAdaptiveMaxPool3dBackward(
   - <term>Ascend 950PR&950DT products</term>: aclnnAdaptiveMaxPool3dBackward defaults to a non-deterministic implementation. After deterministic computation is enabled using aclrtCtxSetSysParamOpt, a deterministic implementation is used only when pooling windows overlap.
   <!-- end id12 -->
 
-- For A2 and A3, in non-integer division use cases, the shape must not exceed 2^24. In integer division use cases, no such limit applies.
+- For A2 and A3, in non-integer division use cases, the shape must not exceed 2^24. In integer division use cases, no such limit applies. This precision limit accounts for the kernel path that converts indices to FLOAT32. FLOAT32 represents all consecutive nonnegative integers through 2^24 exactly.
 
 ## Example
 

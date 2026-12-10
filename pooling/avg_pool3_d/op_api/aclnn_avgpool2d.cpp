@@ -443,6 +443,11 @@ static bool CheckShape(const aclTensor* self, const aclIntArray* kernel, const a
         return false;
     }
 
+    if (kernel->Size() != 1 && kernel->Size() != PAD_DIM_2) {
+        OP_LOGW("Expected length of kernelSize is 1 or 2, but got %lu. Only the first two elements are used.",
+                kernel->Size());
+    }
+
     if (padding->Size() != 1 && padding->Size() != PAD_DIM_2) {
         OP_LOGE(ACLNN_ERR_PARAM_INVALID, "Expected length of padding is 1 or 2, but got %lu.", padding->Size());
         return false;

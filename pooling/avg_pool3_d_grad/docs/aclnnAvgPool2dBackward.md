@@ -31,6 +31,8 @@
   \frac{\partial L}{\partial X_{i,j}}=\frac{1}{k^2}\sum_{h=\lceil\frac{i-k+1}{s}\rceil}^{\lfloor\frac{i}{s}\rfloor}\sum_{w=\lceil\frac{j-k+1}{s}\rceil}^{\lfloor\frac{j}{s}\rfloor}\frac{\partial L}{\partial Y_{h,w}}
   $$
 
+  该公式适用于无填充且池化窗口完整的情况。下标从 0 开始，求和只包含有效的输出位置 $(h,w)$。
+
   各参数意义如下：
 
   * $L$为损失函数，$\lfloor\cdot\rfloor$表示向下取整，$\lceil\cdot\rceil$表示向上取整。
@@ -98,7 +100,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>gradOutput</td>
       <td>输入</td>
       <td>表示输入梯度。</td>
-      <td>不支持空Tensor。</td>
+      <td>参数校验通过后支持空 Tensor。若输入为空且 gradInput 非空，执行器会将 gradInput 填零。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NCL</td>
       <td>3-4</td>
@@ -108,7 +110,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>self</td>
       <td>输入</td>
       <td>正向过程中的输入。</td>
-      <td>不支持空Tensor。</td>
+      <td>参数校验通过后支持空 Tensor。若输入为空且 gradInput 非空，执行器会将 gradInput 填零。</td>
       <td>FLOAT32、FLOAT16、BFLOAT16</td>
       <td>NCHW、NCL</td>
       <td>3-4</td>
@@ -281,7 +283,7 @@ aclnnStatus aclnnAvgPool2dBackward(
       <td>传入的gradOutput或gradInput的数据类型/数据格式不在支持的范围之内。</td>
     </tr>
     <tr>
-      <td>传入的self和gradInput的数据类型或数据格式不一致。</td>
+      <td>传入的gradOutput和gradInput的数据类型不一致。</td>
     </tr>
     <tr>
       <td>传入的gradOutput、self、kernelSize、stride或gradInput维度不在支持范围内。</td>

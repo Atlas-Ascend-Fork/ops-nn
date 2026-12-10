@@ -107,7 +107,7 @@ aclnnStatus aclnnAvgPool2d(
       <td>self</td>
       <td>Input</td>
       <td>Represents the tensor to be converted, which is the input in the formula.</td>
-      <td>Empty tensors are not supported.</td>
+      <td>After parameter validation, an empty self or out returns success with workspaceSize set to 0.</td>
       <td>FLOAT32, FLOAT16, BFLOAT16</td>
       <td>NCHW, NCL</td>
       <td>3-4</td>
@@ -329,6 +329,8 @@ aclnnStatus aclnnAvgPool2d(
 
 - deterministic computation:
   - aclnnAvgPool2d defaults to a deterministic implementation.
+
+- The length of kernelSize supports only 1 (kH=kW) or 2 (kH, kW). If the length is greater than 2, only the first two elements are used, the remaining elements are ignored, and a warning is logged.
 
 - divisorOverride uses the INT64 type as the attribute input but is computed in FLOAT32 internally. If the absolute value of divisorOverride is greater than 2^24 (16777216), it cannot be represented exactly and precision loss may occur.
 

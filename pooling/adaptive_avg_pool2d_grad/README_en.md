@@ -38,21 +38,21 @@ English | [简体中文](./README.md)
     <tr>
       <td>input_grad</td>
       <td>Input</td>
-      <td>The input parameter for the AdaptiveAvgPool2dGrad computation, representing the gradient of the current node. The data type, data format, and total number of shape dimensions are consistent with the input parameter `orig_input_shape`.</td>
+      <td>The input parameter for the AdaptiveAvgPool2dGrad computation, representing the gradient of the current node.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
     <tr>
       <td>orig_input_shape</td>
-      <td>Input</td>
-      <td>The input parameter for the AdaptiveAvgPool2dGrad computation. The data type, data format, and total number of shape dimensions are consistent with the input parameter `input_grad`.</td>
-      <td>FLOAT, FLOAT16, BFLOAT16</td>
-      <td>ND</td>
+      <td>Attribute</td>
+      <td>Shape of the forward input, given as a list of dimension sizes.</td>
+      <td>INT64</td>
+      <td>-</td>
     </tr>
     <tr>
       <td>output_grad</td>
       <td>Output</td>
-      <td>The output parameter of the AdaptiveAvgPool2dGrad computation. The data type and shape are consistent with the input parameter `orig_input_shape`.</td>
+      <td>The output parameter of the AdaptiveAvgPool2dGrad computation. Its shape is specified by orig_input_shape.</td>
       <td>FLOAT, FLOAT16, BFLOAT16</td>
       <td>ND</td>
     </tr>
