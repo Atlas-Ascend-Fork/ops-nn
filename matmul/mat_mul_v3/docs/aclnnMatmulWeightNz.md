@@ -24,7 +24,7 @@
 ## 功能说明
 
 - 接口功能：完成张量self与张量mat2的矩阵乘计算，mat2仅支持NZ格式，只支持self为2维，mat2为4维。
-  相似接口有aclnnMatmul（mat2仅支持ND）、aclnnMm（支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatmul（仅支持3维的矩阵乘，其中第1维为batch）。
+  相似接口有aclnnMatmul（mat2仅支持ND）、aclnnMm（支持2维Tensor作为输入的矩阵乘）和aclnnBatchMatmul（仅支持3维的矩阵乘，其中第1维为Batch）。
 - 计算公式：
 
   $$
@@ -96,8 +96,8 @@ aclnnStatus aclnnMatmulWeightNz(
         <td>表示矩阵乘的第二个矩阵，公式中的mat2。</td>
         <td>数据类型需要与self满足数据类型推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。<br>
         mat2的Reduce维度需要与self的Reduce维度大小相等。<br>
-        当B矩阵不转置时，NZ格式各个维度表示：（n1，k1，k0，n0），其中k0 = 16，n0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil（k，k0） = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。<br>
-        当B矩阵转置时，NZ格式各个维度表示：（k1，n1，n0，k0），其中n0 = 16，k0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil（k，k0） = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。<br>
+        当B矩阵不转置时，NZ格式各个维度表示：（n1，k1，k0，n0），其中k0 = 16，n0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil(k, k0) = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。<br>
+        当B矩阵转置时，NZ格式各个维度表示：（k1，n1，n0，k0），其中n0 = 16，k0为16。self shape中的k和mat2 shape中的k1需要满足以下关系：ceil(k, k0) = k1，mat2 shape中的n1与out的n满足以下关系：ceil(n, n0) = n1。<br>
         mat2的view strides只支持[N,1]（非转置）或[1,K]（转置），其余返回161002。<br>
         </td>
         <td>BFLOAT16、FLOAT16、FLOAT32</td>
@@ -109,7 +109,7 @@ aclnnStatus aclnnMatmulWeightNz(
         <td>out</td>
         <td>输出</td>
         <td>表示矩阵乘的输出矩阵，公式中的out。</td>
-        <td>数据类型需要与self与mat2推导之后的数据类型满足推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。<br> 各个维度表示：（m，n），m与self的m一致，n与mat2的n1以及n0满足ceil(n / n0) = n1的关系。</td>
+        <td>数据类型需要与self和mat2推导之后的数据类型满足推导规则（参见<a href="../../../docs/zh/context/deduction_relationship.md">互推导关系</a>和<a href="#约束说明">约束说明</a>）。<br> 各个维度表示：（m，n），m与self的m一致，n与mat2的n1以及n0满足ceil(n / n0) = n1的关系。</td>
         <td>BFLOAT16、FLOAT16、FLOAT32</td>
         <td>ND</td>
         <td>2</td>
@@ -155,17 +155,17 @@ aclnnStatus aclnnMatmulWeightNz(
 
   <!-- npu="A3,910b,310p" id7 -->
   - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>、<term>Atlas推理系列产品</term>：
-    - 调用此接口之前，必须使用aclnnTransMatmulWeight接口完成mat2的原始输入Format从ND到NZ格式的转换
+    - 调用此接口之前，必须使用aclnnTransMatmulWeight接口完成mat2的原始输入Format从ND到NZ格式的转换。
     - 当mat2的数据类型为FLOAT32时，aclnnTransMatmulWeight不支持该数据类型的转换（第一段返回161002），需改用aclnnNpuFormatCast接口完成mat2从ND到NZ格式的转换。
-    - cubeMathType=4，当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算，当输入为其他数据类型或k轴小于2048时不做处理
+    - cubeMathType=4，当输入数据类型为FLOAT32且k轴大于2048时，会使用分组累加进行计算，当输入为其他数据类型或k轴小于2048时不做处理。
   <!-- end id7 -->
   <!-- npu="950" id8 -->
   - <term>Ascend 950PR&950DT系列产品</term>：
-    - 调用此接口之前，必须使用aclnnNpuFormatCast接口完成mat2的原始输入Format从ND到NZ格式的转换
+    - 调用此接口之前，必须使用aclnnNpuFormatCast接口完成mat2的原始输入Format从ND到NZ格式的转换。
     - 不支持cubeMathType为1：ALLOW_FP32_DOWN_PRECISION的选项
     - 不支持cubeMathType为3：USE_HF32的选项
     - 不支持cubeMathType为4：USE_FP32_ADD的选项
-    - 不支持self，mat2数据类型为FLOAT32
+    - 不支持self、mat2数据类型为FLOAT32
 
   <!-- end id8 -->
 
@@ -270,7 +270,7 @@ aclnnStatus aclnnMatmulWeightNz(
   - 当self和mat2的数据类型同为FLOAT16或同为BFLOAT16，且out的数据类型为FLOAT32时，乘加结果使用FLOAT32累加，并将最终结果以FLOAT32写入out。
 
 <!-- end id10 -->
-- 计算一致性说明。
+- 计算一致性说明：
 
   <!-- npu="910,310p" id11 -->
   - <term>Atlas训练系列产品</term>、<term>Atlas推理系列产品</term>：
@@ -281,7 +281,7 @@ aclnnStatus aclnnMatmulWeightNz(
   <!-- end id11 -->
 
 - 不支持两个输入分别为BFLOAT16和FLOAT16的数据类型推导。
-- self只支持2维, mat2只支持NZ格式（昇腾私有格式），调用此接口之前，必须完成mat2从ND到NZ格式的转换。
+- self只支持2维，mat2只支持NZ格式（昇腾私有格式），调用此接口之前，必须完成mat2从ND到NZ格式的转换。
 - 不支持mat2最后两根轴其中一根轴为1，即k=1或者n=1。
 
 <!-- npu="310p" id12 -->
@@ -293,7 +293,7 @@ aclnnStatus aclnnMatmulWeightNz(
 
 <!-- npu="A3,910b" id13 -->
 - <term>Atlas A2系列产品</term>、<term>Atlas A3系列产品</term>：
-  self和mat2数据类型为float16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+  self和mat2数据类型为FLOAT16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
   #include <iostream>
@@ -751,7 +751,7 @@ aclnnStatus aclnnMatmulWeightNz(
 <!-- end id14 -->
 <!-- npu="950" id15 -->
 - <term>Ascend 950PR&950DT系列产品</term>：
-  self和mat2数据类型为bfloat16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
+  self和mat2数据类型为BFLOAT16，mat2为NZ格式场景下的示例代码如下，仅供参考，具体编译和执行过程请参考[编译与运行样例](../../../docs/zh/context/compile_and_run_sample.md)。
 
   ```cpp
     #include <iostream>

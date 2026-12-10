@@ -86,7 +86,7 @@ aclnnStatus aclnnGemm(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -228,7 +228,7 @@ aclnnStatus aclnnGemm(
     - cubeMathType=1，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不做处理。
     - cubeMathType=2，当输入数据类型为BFLOAT16时该选项不生效（按KEEP_DTYPE计算），仅打印告警。
     - cubeMathType=3，当输入数据类型为FLOAT32时，会转换为HFLOAT32计算，当输入为其他数据类型时不生效。
-    - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，gemm过程会升精度计算，该情况下当前不支持输入C与MatMul计算结果矩阵做broadcast；当输入数据类型为FLOAT32，并满足以下任一条件时，会使用vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。条件1：m轴等于1或n轴等于1；条件2：A转置、B不转置。
+    - cubeMathType=4，当输入数据类型为FLOAT16/BFLOAT16时，gemm过程会升精度计算，该情况下当前不支持输入C与MatMul计算结果矩阵做Broadcast；当输入数据类型为FLOAT32，并满足以下任一条件时，会使用Vector核进行计算以提升结果精度（该方式在部分场景下可能导致算子性能下降）。条件1：m轴等于1或n轴等于1；条件2：A转置、B不转置。
 
   <!-- end id11 -->
   <!-- npu="910,310p" id7 -->
@@ -276,10 +276,10 @@ aclnnStatus aclnnGemm(
       <td>A或B不是2维，或者进行计算时，shape不满足[m, k]和[k, n]的k维度相等关系。</td>
     </tr>
     <tr>
-      <td>C和A@B计算后的结果不满足broadcast关系。</td>
+      <td>C和A@B计算后的结果不满足Broadcast关系。</td>
     </tr>
     <tr>
-      <td>out和AB计算后的shape不一致。</td>
+      <td>out和A@B计算后的shape不一致。</td>
     </tr>
     <tr>
       <td>cubeMathType为非法值。</td>

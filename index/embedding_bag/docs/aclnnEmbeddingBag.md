@@ -90,8 +90,8 @@
 
   <!-- end id8 -->
 
-- 在Ascend 950系列产品上，当indices的shape为(numBags, bagLength)时，offsets可传nullptr，每行对应一个bag。此时output的shape为(numBags, embeddingDim)，offset2bag为(numBags * bagLength,)，bagSize为(numBags,)，max模式的maxIndices为(numBags, embeddingDim)，sum/mean模式为(0,)。省略offsets时，辅助输出的数据类型与indices一致，indices须为INT32或INT64；includeLastOffset不影响2D indices。当indices为1D时，必须提供offsets。
-- Ascend 950系列产品的空Tensor约束：当weight、indices或1D indices使用的offsets为空Tensor时，仅支持output、offset2bag、bagSize和maxIndices均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
+- 在Ascend 950PR&950DT系列产品上，当indices的shape为(numBags, bagLength)时，offsets可传nullptr，每行对应一个bag。此时output的shape为(numBags, embeddingDim)，offset2bag为(numBags * bagLength,)，bagSize为(numBags,)，max模式的maxIndices为(numBags, embeddingDim)，sum/mean模式为(0,)。省略offsets时，辅助输出的数据类型与indices一致，indices须为INT32或INT64；includeLastOffset不影响2D indices。当indices为1D时，必须提供offsets。
+- Ascend 950PR&950DT系列产品的空Tensor约束：当weight、indices或1D indices使用的offsets为空Tensor时，仅支持output、offset2bag、bagSize和maxIndices均为空Tensor，否则返回ACLNN_ERR_PARAM_INVALID。
 
 ## 函数原型
 
@@ -204,7 +204,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>sparse</td>
         <td>输入</td>
         <td>用于控制稀疏模式。</td>
-        <td><ul><li>当为false时，表示weight非稀疏矩阵；</li><li>当为true时，表示weight是稀疏矩阵。</li></ul></td>
+        <td><ul><li>当为false时，表示weight非稀疏矩阵。</li><li>当为true时，表示weight是稀疏矩阵。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -224,7 +224,7 @@ aclnnStatus aclnnEmbeddingBag(
         <td>includeLastOffset</td>
         <td>输入</td>
         <td>控制是否包含最后的偏移。</td>
-        <td><ul><li>当为false时，表示不包含最后的偏移；</li><li>当为true时，表示包含最后的偏移。</li><li>indices为2维时仅支持includeLastOffset为false。</li></ul></td>
+        <td><ul><li>当为false时，表示不包含最后的偏移。</li><li>当为true时，表示包含最后的偏移。</li><li>indices为2维时仅支持includeLastOffset为false。</li></ul></td>
         <td>-</td>
         <td>-</td>
         <td>-</td>
@@ -358,7 +358,7 @@ aclnnStatus aclnnEmbeddingBag(
       <td>offset2bag、bagSize、maxIndices数据类型和shape与推导得到的数据类型和shape不符。</td>
       </tr>
       <tr>
-      <td>Ascend 950系列产品上，weight、indices或1D indices使用的offsets为空Tensor，但至少一个输出Tensor非空。</td>
+      <td>Ascend 950PR&950DT系列产品上，weight、indices或1D indices使用的offsets为空Tensor，但至少一个输出Tensor非空。</td>
       </tr>
     </tbody>
     </table>

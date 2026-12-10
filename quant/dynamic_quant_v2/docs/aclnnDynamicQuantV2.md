@@ -140,7 +140,7 @@ aclnnStatus aclnnDynamicQuantV2(
     <tr>
       <td>x（aclTensor*）</td>
       <td>输入</td>
-      <td>算子输入的Tensor。对应公式中的`x`。</td>
+      <td>算子输入的Tensor，对应公式中的`x`。</td>
       <td><ul><li>支持空Tensor。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -150,7 +150,7 @@ aclnnStatus aclnnDynamicQuantV2(
     <tr>
       <td>smoothScalesOptional（aclTensor*）</td>
       <td>输入</td>
-      <td>算子输入的smoothScales。对应公式描述中的`smoothScalesOptional`。</td>
+      <td>算子输入的smoothScales，对应公式描述中的`smoothScalesOptional`。</td>
       <td><ul><li>支持空Tensor。</li><li>数据类型要和x保持一致。</li><li>当没有groupIndexOptional时，shape维度与x的最后一维相同。当有groupIndexOptional时，shape是两维，第一维大小是专家数，不超过1024，x非空时专家数不小于1，第二维大小是x的最后一维。</li></ul></td>
       <td>FLOAT16、BFLOAT16</td>
       <td>ND</td>
@@ -180,7 +180,7 @@ aclnnStatus aclnnDynamicQuantV2(
     <tr>
       <td>yOut（aclTensor*）</td>
       <td>输出</td>
-      <td>量化后的输出Tensor。对应公式中的`yOut`。</td>
+      <td>量化后的输出Tensor，对应公式中的`yOut`。</td>
       <td><ul><li>支持空Tensor。</li><li>类型为INT32时，shape的最后一维是x最后一维的1/8，其余维度和x一致。其他类型时，shape与x一致。</li></ul></td>
       <td>INT4、INT8、INT32、FLOAT8_E4M3FN、FLOAT8_E5M2、HIFLOAT8</td>
       <td>ND</td>
@@ -190,7 +190,7 @@ aclnnStatus aclnnDynamicQuantV2(
     <tr>
       <td>scaleOut（aclTensor*）</td>
       <td>输出</td>
-      <td>量化使用的scale。对应公式中的`scaleOut`。</td>
+      <td>量化使用的scale，对应公式中的`scaleOut`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape维度为x的shape剔除最后一维。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -200,7 +200,7 @@ aclnnStatus aclnnDynamicQuantV2(
     <tr>
       <td>offsetOut（aclTensor*）</td>
       <td>输出</td>
-      <td>量化使用的offset。对应公式中的`offset`。</td>
+      <td>量化使用的offset，对应公式中的`offset`。</td>
       <td><ul><li>支持空Tensor。</li><li>shape维度为x的shape剔除最后一维。</li></ul></td>
       <td>FLOAT32</td>
       <td>ND</td>
@@ -335,7 +335,7 @@ aclnnStatus aclnnDynamicQuantV2(
   - 当有groupIndexOptional时，专家数不超过x剔除最后一维的各个维度乘积。groupIndexOptional的值需要是一组不小于零且非递减的数组，且最后一个值和x剔除最后一维的各个维度乘积相等。若不满足该条件，结果无实际意义。
 <!-- end id9 -->
 <!-- npu="910,310p" id10 -->
-- <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：输入x的最后一维需满足被32整除，暂时只支持对称量化，不支持BFLOAT16数据类型。
+- <term>Atlas推理系列产品</term>、<term>Atlas训练系列产品</term>：输入x的最后一维需满足能被32整除，暂时只支持对称量化，不支持BFLOAT16数据类型。
 <!-- end id10 -->
 - 确定性计算：
   - aclnnDynamicQuantV2默认确定性实现。

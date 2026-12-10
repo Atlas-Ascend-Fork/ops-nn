@@ -266,7 +266,7 @@ aclnnStatus aclnnInplaceLeakyRelu(
   <tbody>
       <tr>
       <td>selfRef（aclTensor*）</td>
-      <td>输入输出</td>
+      <td>输入/输出</td>
       <td>即公式中的self与out。</td>
       <td>支持空Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16、DOUBLE</td>

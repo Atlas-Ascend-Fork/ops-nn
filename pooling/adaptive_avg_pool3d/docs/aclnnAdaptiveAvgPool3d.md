@@ -164,7 +164,7 @@ aclnnStatus aclnnAdaptiveAvgPool3d(
         <td>self的维度不等于4或5。</td>
       </tr>
       <tr>
-        <td>self或out的shape的除第一维度以外不大于0。</td>
+        <td>self或out的shape除第一维度以外不大于0。</td>
       </tr>
       <tr>
         <td>outputSize长度不为3。</td>

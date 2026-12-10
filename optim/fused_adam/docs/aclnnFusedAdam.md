@@ -118,7 +118,7 @@ aclnnStatus aclnnFusedAdam(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度(shape)</th>
+        <th>维度（shape）</th>
         <th>非连续Tensor</th>
       </tr></thead>
     <tbody>
@@ -205,7 +205,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>lr（double）</td>
         <td>输入</td>
-        <td>学习率，公式中的η。取值范围≥0，默认0.001。</td>
+        <td>学习率，公式中的η，取值范围≥0，默认0.001。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -215,7 +215,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>beta1（double）</td>
         <td>输入</td>
-        <td>β<sub>1</sub>参数。取值范围≥0，默认0.9。</td>
+        <td>β<sub>1</sub>参数，取值范围≥0，默认0.9。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -225,7 +225,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>beta2（double）</td>
         <td>输入</td>
-        <td>β<sub>2</sub>参数。取值范围≥0，默认0.999。</td>
+        <td>β<sub>2</sub>参数，取值范围≥0，默认0.999。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -235,7 +235,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>weightDecay（double）</td>
         <td>输入</td>
-        <td>权重衰减系数，公式中的λ。取值范围≥0，默认0.0。</td>
+        <td>权重衰减系数，公式中的λ，取值范围≥0，默认0.0。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -245,7 +245,7 @@ aclnnStatus aclnnFusedAdam(
       <tr>
         <td>eps（double）</td>
         <td>输入</td>
-        <td>为避免分母为0而加的微小常数，公式中的ε。默认取值为1e-8，取值超出[0, 1e-7]范围时可能影响精度。</td>
+        <td>为避免分母为0而加的微小常数，公式中的ε，默认取值为1e-8，取值超出[0, 1e-7]范围时可能影响精度。</td>
         <td>-</td>
         <td>DOUBLE</td>
         <td>-</td>
@@ -329,7 +329,7 @@ aclnnStatus aclnnFusedAdam(
       <td>gradsRef、expAvgsRef、expAvgSqsRef和paramsRef的shape不一致时。</td>
       </tr>
       <tr>
-      <td>stateSteps的tensor个数和paramsRef不一致时。</td>
+      <td>stateSteps的Tensor个数和paramsRef不一致时。</td>
       </tr>
     </tbody></table>
 

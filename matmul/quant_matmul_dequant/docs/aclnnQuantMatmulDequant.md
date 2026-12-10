@@ -132,7 +132,7 @@ aclnnStatus aclnnQuantMatmulDequant(
      <tr>
       <td>weight（aclTensor*）</td>
       <td>输入</td>
-      <td>表示输入的右矩阵。公式中的weight_{quantized}。</td>
+      <td>表示输入的右矩阵，公式中的weight_{quantized}。</td>
       <td>不支持空Tensor。</td>
       <td>INT8</td>
       <td>FRACTAL_NZ、ND</td>
@@ -193,7 +193,7 @@ aclnnStatus aclnnQuantMatmulDequant(
       <td>xQuantMode（char*）</td>
       <td>输入</td>
       <td>指定输入x的量化模式。</td>
-      <td>支持取值pertoken/pertensor，动态量化时只支持pertoken。pertoken表示每个token（某一行）都有自己的量化参数；pertensor表示整个张量使用统一的量化参数。</td>
+      <td>支持取值pertoken/pertensor，动态量化时只支持pertoken。pertoken表示每个token（某一行）都有自己的量化系数；pertensor表示整个张量使用统一的量化参数。</td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -271,7 +271,7 @@ aclnnStatus aclnnQuantMatmulDequant(
     <tr>
       <td>ACLNN_ERR_PARAM_NULLPTR</td>
       <td>161001</td>
-      <td>如果传入参数是必选输入，输出或者必选属性，且是空指针。</td>
+      <td>如果传入参数是必选输入、输出或者必选属性，且是空指针。</td>
     </tr>
     <tr>
       <td>ACLNN_ERR_PARAM_INVALID</td>

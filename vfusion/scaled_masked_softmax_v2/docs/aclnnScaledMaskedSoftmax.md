@@ -76,7 +76,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -122,7 +122,7 @@ aclnnStatus aclnnScaledMaskedSoftmax(
     <tr>
       <td>y</td>
       <td>输出</td>
-      <td>scaledMaskedX的Softmax结果，公式中的y</td>
+      <td>scaledMaskedX的Softmax结果，公式中的y。</td>
       <td>数据类型与shape需要和x一致，且仅支持连续Tensor。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>

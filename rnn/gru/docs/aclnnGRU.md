@@ -122,7 +122,7 @@ aclnnStatus aclnnGRU(
       <td>输入</td>
       <td>GRU的输入序列，对应公式中的x。</td>
       <td><ul>
-      <li>若传入有效batchSizes，为[sum(batch_size), input_size];</li>
+      <li>若传入有效batchSizes，为[sum(batch_size), input_size]。</li>
       <li>若传入空指针batchSizes，为[time_step, batch_size, input_size] 或 [batch_size, time_step, input_size]（batchFirst=true时）</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
@@ -133,7 +133,7 @@ aclnnStatus aclnnGRU(
       <td>params（aclTensorList*）</td>
       <td>输入</td>
       <td>GRU每层的权重和偏置张量列表，对应公式中的w与b。</td>
-      <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为2 * B * D * num_layers（2为每层每方向的权重个数W_ih、W_hh）。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
+      <td><ul><li>bidirection为True时 `D = 2`，否则 `D = 1`，hasBias为True时 `B = 2`，否则 `B = 1`。列表长度为2 * B * D * numLayers（2为每层每方向的权重个数W_ih、W_hh）。</li><li>当bidirection和hasBias均为True时排布为：[weight_ih_0, weight_hh_0, bias_ih_0, bias_hh_0, weight_ih_reverse_0, weight_hh_reverse_0, bias_ih_reverse_0, bias_hh_reverse_0]。</li>
       <li>hasBias为False时无bias项；bidirection为False时无reverse项。</li><li>多层时逐层排布。</li><li>数据类型与input一致。</li><li>weight_ih: [3*hidden_size, cur_input_size]（首层cur_input_size=input_size，非首层cur_input_size=D*hidden_size）<br>weight_hh: [3*hidden_size, hidden_size]<br>bias_ih: [3*hidden_size]<br>bias_hh: [3*hidden_size]</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
@@ -143,8 +143,8 @@ aclnnStatus aclnnGRU(
     <tr>
       <td>hx（aclTensor*）</td>
       <td>可选输入</td>
-      <td>GRU每层的初始隐状态。对应0时刻的h(t-1)。</td>
-      <td><ul><li>可选参数，传入空指针表示不使用该参数，此时初始隐状态为零向量。</li><li>多层双向时每个tensor数据沿第0维按先双向后逐层排布。</li><li>数据类型与input一致。</li><li>[numLayers * D, batch_size, hidden_size]。</li></ul></td>
+      <td>GRU每层的初始隐状态，对应0时刻的h(t-1)。</td>
+      <td><ul><li>可选参数，传入空指针表示不使用该参数，此时初始隐状态为零向量。</li><li>多层双向时每个Tensor数据沿第0维按先双向后逐层排布。</li><li>数据类型与input一致。</li><li>[numLayers * D, batch_size, hidden_size]。</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>3</td>
@@ -153,7 +153,7 @@ aclnnStatus aclnnGRU(
     <tr>
       <td>batchSizes（aclTensor*）</td>
       <td>可选输入</td>
-      <td>变长GRU输入序列各个时刻的有效序列batch数，对应PackedSequence模式。</td>
+      <td>变长GRU输入序列各个时刻的有效序列Batch数，对应PackedSequence模式。</td>
       <td><ul><li>可选参数，传入空指针表示使用定长模式。</li><li>传入有效batchSizes时进入PackedSequence模式，input形状必须为2D [sum(batch_size), input_size]。</li></ul></td>
       <td>INT64</td>
       <td>ND</td>
@@ -213,7 +213,7 @@ aclnnStatus aclnnGRU(
     <tr>
       <td>batchFirst（bool）</td>
       <td>输入</td>
-      <td>表示输入和输出的batch维度是否在第一维。</td>
+      <td>表示输入和输出的Batch维度是否在第一维。</td>
       <td>batchFirst为True时，input和output的shape为(B, T, I)和(B, T, D*H)；为False时，shape为(T, B, I)和(T, B, D*H)。</td>
       <td>-</td>
       <td>-</td>
@@ -224,7 +224,7 @@ aclnnStatus aclnnGRU(
       <td>output（aclTensor*）</td>
       <td>输出</td>
       <td>表示所有时间步的输出，对应公式中的 $h_t$。</td>
-      <td><ul><li>若传入有效batchSizes，为[sum(batch_size), hidden_size * D];</li><li>若传入空指针batchSizes，为[time_step, batch_size, hidden_size * D] 或 [batch_size, time_step, hidden_size * D]（batchFirst=true时）</li></ul></td>
+      <td><ul><li>若传入有效batchSizes，为[sum(batch_size), hidden_size * D]。</li><li>若传入空指针batchSizes，为[time_step, batch_size, hidden_size * D] 或 [batch_size, time_step, hidden_size * D]（batchFirst=true时）</li></ul></td>
       <td>FLOAT32、FLOAT16</td>
       <td>ND</td>
       <td>2-3</td>
@@ -367,7 +367,7 @@ aclnnStatus aclnnGRU(
       <td>params中权重或偏置的shape不符合预期：$W_{ih}$ 首层应为 $[3H, I]$、非首层 $[3H, D*H]$，$W_{hh}$ 应为 $[3H, H]$，偏置应为 $[3H]$。</td>
     </tr>
     <tr>
-      <td>不定长模式下batchSizes为非空指针但元素数为0、batch数不大于0、input第0维sum(batch_size)超过time_step*batch_size，或bidirection为True时output最后一维不是偶数。</td>
+      <td>不定长模式下batchSizes为非空指针但元素数为0、Batch数不大于0、input第0维sum(batch_size)超过time_step*batch_size，或bidirection为True时output最后一维不是偶数。</td>
     </tr>
   </tbody></table>
 

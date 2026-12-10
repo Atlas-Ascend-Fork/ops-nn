@@ -30,7 +30,7 @@
 
   | 计算场景 | TopK采样 | TopP采样 | minP采样 | 指数分布采样 | 输出中间计算结果 |备注|
   | :-------:| :------:|:-------:|:-------:|:-------:|:-------:|:-------:|
-  |Softmax-Argmax采样|×|×|×|×|×|对输入logits按每个batch，取Softmax后取最大结果|
+  |Softmax-Argmax采样|×|×|×|×|×|对输入logits按每个batch，进行Softmax后取最大结果|
   |topK采样|√|×|×|×|×|对输入logits按每个batch，取前topK[batch]个最大结果|
   |topP采样|×|√|×|×|×|对输入logits按每个batch从大到小排序，取累加值大于等于topP[batch]值的前n个结果进行采样|
   |Sample采样|×|×|×|√|×|对输入logits按每个batch，进行Softmax后与q进行除法取最大结果|
@@ -56,9 +56,9 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
     | :-------:| :------:|:-------:|:-------:|
-    |topK[b]|跳过topK采样|1≤topK≤min(ksMax, 1024, vocSize),执行topK采样|topK>min(ksMax, 1024, vocSize),跳过topK采样，选择全部有效元素|
+    |topK[b]|跳过topK采样|1≤topK≤min(ksMax, 1024, vocSize)，执行topK采样|topK>min(ksMax, 1024, vocSize)，跳过topK采样，选择全部有效元素|
 
-  * 对当前batch分割为若干子段，滚动计算topKValue[b]：
+  * 将当前batch分割为若干子段，滚动计算topKValue[b]：
 
   $$
   topKValue[b] = {Max(topK[b])}_{s=1}^{\left \lceil \frac{S}{v} \right \rceil }\left \{ topKValue[b]\left \{s-1 \right \}  \cup \left \{ logits[b][v] \ge topKMin[b][s-1] \right \} \right \}\\
@@ -88,7 +88,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   topKMask = sortedValue \geq topKValue
   $$
 
-  * 将小于阈值的部分通过mask置为defLogit:
+  * 将小于阈值的部分通过mask置为defLogit：
 
   $$
   sortedValue[b][v]=
@@ -122,7 +122,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
     | :-------:| :------:|:-------:|:-------:|
-    |`top_p[b]`|保留1个最大词频token|0<top_p<1,执行topP采样|top_p≥1,跳过topP采样|
+    |`top_p[b]`|保留1个最大词频token|0<top_p<1，执行topP采样|top_p≥1，跳过topP采样|
 
   * 如果执行常规topP采样，且前序topK环节已有排序输出结果，则根据topK采样输出计算累积词频，并根据top_p截断采样：
     $$
@@ -132,7 +132,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     1, & \sum_{\text{topKMask}[b]}^{} \text{logits\_sortProb}[b][*] \leq p[b]
     \end{cases}
     $$
-  * 如果执行常规topP采样，但前序topK环节被跳过，则计算top-p的mask:
+  * 如果执行常规topP采样，但前序topK环节被跳过，则计算top-p的mask：
     $$
     topPMask[b] =
     \begin{cases}
@@ -140,7 +140,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     probSum[b][v] \le 1 - p[b], & if \space \text{others}
     \end{cases}
     $$
-  * 将需要过滤的位置设置为默认无效值defLogit，得到logits_sort，记为sortedValue[b][v]:
+  * 将需要过滤的位置设置为默认无效值defLogit，得到logits_sort，记为sortedValue[b][v]：
   $$
   sortedValue[b][v] =
   \begin{cases}
@@ -148,7 +148,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
   logit\_sortProb[b][v] & \quad \text{topPMask}[b][v] = \text{true}
   \end{cases}
   $$
-  * 取过滤后sortedValue[b][v]每行中前topK个元素，查找这些元素在输入中的原始索引，整合为logits_idx:
+  * 取过滤后sortedValue[b][v]每行中前topK个元素，查找这些元素在输入中的原始索引，整合为logits_idx：
   $$
   logitsIdx[b][v] = Index(sortedValue[b][v] \in Logits)
   $$
@@ -161,7 +161,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
 
     | 参数类型 | ≤0 | 有效域 | 无效域 |
     | :-------:| :------:|:-------:|:-------:|
-    |minPs[b]|跳过minP采样，保留前序结果不变|0<minPs<1,执行minP采样|minPs≥1,仅保留1个最大token|
+    |minPs[b]|跳过minP采样，保留前序结果不变|0<minPs<1，执行minP采样|minPs≥1，仅保留1个最大token|
 
   * 如果minPs[b]∈(0, 1)，则执行minP采样：
     $$
@@ -251,7 +251,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
 
     接下来有三种模式：None、QSample、输出中间结果，通过入参约束属性isNeedSampleResult和是否输入q加以控制。
 
-  * None:
+  * None：
 
   * isNeedSampleResult为false，且不输入q时为该模式。该模式下直接对每个batch通过Argmax取最大元素和索引，并通过gatherOut输出。
     $$
@@ -269,7 +269,7 @@ logits中的每一行logits[batch][:]根据相应的topK[batch]、topP[batch]、
     $$
     \text{logitsSelectIdx}[b] = \text{LogitsIdx}[b][\text{ArgMax}(\text{probsOpt}[b][:])]
     $$
-  * 输出中间结果:
+  * 输出中间结果：
   * isNeedSampleResult为true时，为该模式。此时会输出经过采样后的logitsSortMasked及其在输入中的原始索引logitsIdx：
 
     $$
@@ -348,7 +348,7 @@ aclnnStatus aclnnTopKTopPSampleV2(
       <tr>
         <td>logits</td>
         <td>输入</td>
-        <td>表示待采样的输入词频，词频索引固定为最后一维，对应公式`logits`。</td>
+        <td>表示待采样的输入词频，词频索引固定为最后一维，对应公式中的`logits`。</td>
         <td><ul><li>不支持空Tensor。</li></ul></td>
         <td>FLOAT16、BFLOAT16、FLOAT32</td>
         <td>ND</td>

@@ -31,7 +31,7 @@
 
 - 计算流程：先完成MX量化矩阵乘及偏置相加，再计算激活，最后执行动态MX量化。
 
-  以下公式省略batch下标，$X_1$、$X_2$ 表示按转置状态解释后的矩阵，形状分别为 $(M,K)$、$(K,N)$。M为左矩阵的行数，K为公共归约维度，N为右矩阵的列数。
+  以下公式省略Batch下标，$X_1$、$X_2$ 表示按转置状态解释后的矩阵，形状分别为 $(M,K)$、$(K,N)$。M为左矩阵的行数，K为公共归约维度，N为右矩阵的列数。
 
 ### MX量化矩阵乘
 
@@ -208,7 +208,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
         <th>使用说明</th>
         <th>数据类型</th>
         <th>数据格式</th>
-        <th>维度(shape)</th>
+        <th>维度（shape）</th>
         <th>非连续Tensor</th>
       </tr>
     </thead>
@@ -443,7 +443,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNzV2(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  第一段接口的参数校验错误如下。
+  第一段接口的参数校验错误如下：
 
   <table style="table-layout: fixed; width: 1000px">
     <colgroup>

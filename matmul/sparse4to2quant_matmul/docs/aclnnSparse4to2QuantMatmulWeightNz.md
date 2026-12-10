@@ -286,7 +286,7 @@ aclnnStatus aclnnSparse4to2QuantMatmulWeightNz(
 ## 约束说明
 
 - sparseWeight和index须对应同一份权重。按各自的StorageShape申请内存，并拷贝完整数据。
-- 输入与输出的shape须满足参数表中的m、n、k对应关系，不支持batch维度。
+- 输入与输出的shape须满足参数表中的m、n、k对应关系，不支持Batch维度。
 - 确定性计算：
 
   <!-- npu="A3,910b" id7 -->

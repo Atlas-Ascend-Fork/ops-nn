@@ -38,7 +38,7 @@
 
     符号说明：
     - $\odot$：表示逐元素乘法
-    - $\sum_{l=1}^{L}$：求和操作，沿序列维度$L$(即dim=1)进行
+    - $\sum_{l=1}^{L}$：求和操作，沿序列维度$L$（即dim=1）进行
     - $b,l,d$：下标，表示张量的维度索引（通常为Batch、Length、Dimension）
     - $(1 + \text{scale})^{\uparrow L}$：表示将scale与正向公式中的常数1相加后，在序列维度 $L$ 上进行广播（扩展）
 
@@ -116,7 +116,7 @@ aclnnStatus aclnnModulateBackward(
       <td>scale</td>
       <td>输入</td>
       <td>可选参数，表示缩放的系数，公式中的scale。</td>
-      <td>数据类型需要与grad_output相同且只支持2维输入</td>
+      <td>数据类型需要与grad_output相同且只支持2维输入。</td>
       <td>FLOAT、FLOAT16、BFLOAT16</td>
       <td>ND</td>
       <td>(batch_size, hidden_dim)</td>
@@ -282,10 +282,10 @@ aclnnStatus aclnnModulateBackward(
 - scale和shift为可选输入：未提供scale/shift时，对应的grad_scale/grad_shift不输出；未提供scale时，grad_input = grad_output。
 - 支持空Tensor（B/L/D任一为0）：直接返回对应shape的空输出；此时scale和shift必须为空或缺失。
 - 支持动态shape（含-1维度）：tiling在运行期按实际shape计算多核与UB切分，无需重新编译；rank固定为3。
-- 输出tensor的视图stride不允许在非单例维上为0（如broadcast/expand得到的零stride输出视图）：多个逻辑位置映射到同一物理元素时回拷语义未定义，接口以ACLNN_ERR_PARAM_INVALID拒绝；需要写broadcast视图时请先clone出连续输出。
+- 输出Tensor的视图stride不允许在非单例维上为0（如Broadcast/expand得到的零stride输出视图）：多个逻辑位置映射到同一物理元素时回拷语义未定义，接口以ACLNN_ERR_PARAM_INVALID拒绝；需要写broadcast视图时请先clone出连续输出。
 
 - 精度说明：
-  - Kernel内部以FP32累加归约（grad_scale = Σ input·grad_output, grad_shift = Σ grad_output），结果经RNE舍入输出dtype。
+  - Kernel内部以FP32累加归约（grad_scale = Σ input·grad_output，grad_shift = Σ grad_output），结果经RNE舍入输出dtype。
   - 测试参考（golden）以fp64计算后同样经RNE舍入输出dtype，与Kernel舍入路径一致。
   - FP32 累加饱和行为与普通求和一致：同号上溢输出 ±Inf（与torch求和一致）；仅当 ±Inf项与相反符号项相遇产生NaN时输出NaN。
 

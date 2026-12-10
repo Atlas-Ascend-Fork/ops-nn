@@ -23,7 +23,7 @@
 
 ## 功能说明
 
-- 接口功能：根据传入的分组索引的起始值（groupList）对各个group以基本块的粒度进行量化，量化为（FP8/HiF8），并输出量化参数scale（FP32）。
+- 接口功能：根据传入的分组索引的起始值（groupList）对各个group以基本块的粒度进行量化，量化为（FP8/HIFLOAT8），并输出量化参数scale（FP32）。
 
 - 计算公式：
 
@@ -126,7 +126,7 @@ aclnnStatus aclnnGroupedDynamicBlockQuant(
       <td>roundModeOptional (char*)</td>
       <td>输入</td>
       <td>表示最后由高bit数据cast到目标数据类型的近似模式。</td>
-      <td><ul><li>当dstType为35/36时，对应输出yOut数据类型为FLOAT8_E5M2/FLOAT8_E4M3FN，仅支持{"rint"}；</li><li>当dstType为34时，对应输出yOut数据类型为HIFLOAT8，支持{"round"、"hybrid"}；</li><li>传入空指针时，采用"rint"模式。</li></ul></td>
+      <td><ul><li>当dstType为35/36时，对应输出yOut数据类型为FLOAT8_E5M2/FLOAT8_E4M3FN，仅支持{"rint"}。</li><li>当dstType为34时，对应输出yOut数据类型为HIFLOAT8，支持{"round", "hybrid"}。</li><li>传入空指针时，采用“rint”模式。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>

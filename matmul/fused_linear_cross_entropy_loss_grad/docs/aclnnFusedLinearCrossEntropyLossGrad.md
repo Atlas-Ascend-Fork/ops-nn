@@ -167,7 +167,7 @@ $$
         <td>grad</td>
         <td>输入</td>
         <td>当前节点的梯度，公式中的输入grad。</td>
-        <td>支持空tensor。</td>
+        <td>支持空Tensor。</td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>1</td>
@@ -177,7 +177,7 @@ $$
         <td>input</td>
         <td>输入</td>
         <td>矩阵乘的输入矩阵，公式中的输入input。</td>
-        <td>第1维长度与输入grad的长度相同，支持空tensor。</td>
+        <td>第1维长度与输入grad的长度相同，支持空Tensor。</td>
         <td>FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>2</td>

@@ -82,7 +82,7 @@ aclnnStatus aclnnMatmulCompressDequant(
       <th>数据类型</th>
       <th>数据格式</th>
       <th>维度(shape)</th>
-      <th>非连续tensor</th>
+      <th>非连续Tensor</th>
     </tr></thead>
   <tbody>
     <tr>
@@ -129,7 +129,7 @@ aclnnStatus aclnnMatmulCompressDequant(
       <td>deqScale</td>
       <td>输入</td>
       <td>表示反量化参数。</td>
-      <td>tensor中的值为float通过下述示例中转换后的UINT64数据。</td>
+      <td>Tensor中的值为float通过下述示例中转换后的UINT64数据。</td>
       <td>UINT64</td>
       <td>ND</td>
       <td>2维，shape支持(1, n)或者(1, 1)，其中n为输出shape(m, n)中的n。</td>
@@ -347,7 +347,7 @@ aclnnStatus aclnnMatmulCompressDequant(
 
   - **原始权重通过msModelSlim压缩工具生成压缩后的x2、compressIndex以及compressInfo**
 
-    使用以下接口时，需对CANN包中msModelSlim压缩工具进行编译，具体操作参考[GitCode msmodelslim仓](https://gitcode.com/Ascend/msmodelslim)中docs/zh/user_guide/traditional_quantization_v0目录下的foundation_model_compression.md中第5条，权重压缩基本使用流程。
+    使用以下接口时，需对CANN包中msModelSlim压缩工具进行编译，具体操作参考[GitCode msModelSlim仓](https://gitcode.com/Ascend/msmodelslim)中docs/zh/user_guide/traditional_quantization_v0目录下的foundation_model_compression.md中第5条，权重压缩基本使用流程。
 
     ```python
     from msmodelslim.pytorch.weight_compression import CompressConfig, Compressor

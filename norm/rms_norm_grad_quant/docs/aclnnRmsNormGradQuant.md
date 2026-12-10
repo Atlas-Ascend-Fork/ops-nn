@@ -52,7 +52,7 @@
 
 ## 函数原型
 
-每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用`aclnnRmsNormGradQuantGetWorkspaceSize`接口获取计算所需workspace大小以及包含了算子计算流程的执行器，再调用`aclnnRmsNormGradQuant`接口执行计算。
+每个算子分为[两段式接口](../../../docs/zh/context/two_phase_api.md)，必须先调用`aclnnRmsNormGradQuantGetWorkspaceSize`接口获取计算所需Workspace大小以及包含了算子计算流程的执行器，再调用`aclnnRmsNormGradQuant`接口执行计算。
 
 ```cpp
 aclnnStatus aclnnRmsNormGradQuantGetWorkspaceSize(
@@ -217,7 +217,7 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>executor（aclOpExecutor**）</td>
       <td>输出</td>
-      <td>返回op执行器，包含了算子计算流程。</td>
+      <td>返回OP执行器，包含了算子计算流程。</td>
       <td>-</td>
       <td>-</td>
       <td>-</td>
@@ -259,7 +259,7 @@ aclnnStatus aclnnRmsNormGradQuant(
     <tr>
       <td>ACLNN_ERR_INNER_NULLPTR</td>
       <td>561103</td>
-      <td>输入的shape、维度或者quantMode取值不满足约束时，算子tiling校验失败，返回561103。例如：x与dy的shape不一致，rstd或gamma的shape与x不匹配，scalesX或offsetXOptional的shape不为[1]，quantMode不为“static”。</td>
+      <td>输入的shape、维度或者quantMode取值不满足约束时，算子Tiling校验失败，返回561103。例如：x与dy的shape不一致，rstd或gamma的shape与x不匹配，scalesX或offsetXOptional的shape不为[1]，quantMode不为“static”。</td>
     </tr>
   </tbody></table>
 

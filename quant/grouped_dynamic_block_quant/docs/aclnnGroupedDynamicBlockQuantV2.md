@@ -128,7 +128,7 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
       <td>roundModeOptional (char*)</td>
       <td>输入</td>
       <td>表示最后由高bit数据cast到目标数据类型的近似模式。</td>
-      <td><ul><li>当dstType为35/36时，对应输出yOut数据类型为FLOAT8_E5M2/FLOAT8_E4M3FN，仅支持{"rint"}；</li><li>当dstType为34时，对应输出yOut数据类型为HIFLOAT8时，支持{"round"、"hybrid"}；</li><li>传入空指针时，采用"rint"模式。</li></ul></td>
+      <td><ul><li>当dstType为35/36时，对应输出yOut数据类型为FLOAT8_E5M2/FLOAT8_E4M3FN，仅支持{"rint"}；</li><li>当dstType为34时，对应输出yOut数据类型为HIFLOAT8，支持{"round"、"hybrid"}；</li><li>传入空指针时，采用"rint"模式。</li></ul></td>
       <td>STRING</td>
       <td>-</td>
       <td>-</td>
@@ -178,7 +178,7 @@ aclnnStatus aclnnGroupedDynamicBlockQuantV2(
       <td>dstTypeMax (double)</td>
       <td>输入</td>
       <td>目标数据类型的最大值。</td>
-      <td><ul><li>当前只支持目标数据类型为HIFLOAT8，且可选取值范围为[0.0, 32768.0]</li><li>0.0表示使用数据类型原始的最大值。</li></ul></td>
+      <td><ul><li>当前只支持目标数据类型为HIFLOAT8，且可选取值范围为[0.0, 32768.0]。</li><li>0.0表示使用数据类型原始的最大值。</li></ul></td>
       <td>DOUBLE</td>
       <td>-</td>
       <td>-</td>

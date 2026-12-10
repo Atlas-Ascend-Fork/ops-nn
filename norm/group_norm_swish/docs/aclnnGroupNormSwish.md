@@ -164,7 +164,7 @@ aclnnStatus aclnnGroupNormSwish(
       <tr>
        <td>activateSwish（bool）</td>
        <td>输入</td>
-       <td>是否进行swish计算。</td>
+       <td>是否进行Swish计算。</td>
        <td>如果设置为true，则表示GroupNorm计算后继续Swish计算。</td>
        <td>-</td>
        <td>-</td>
@@ -195,7 +195,7 @@ aclnnStatus aclnnGroupNormSwish(
        <td>meanOut（aclTensor*）</td>
        <td>输出</td>
        <td>公式中的meanOut。</td>
-       <td>数据类型与gamma相同，shape为(N， numGroups)，其中N表示x第0维度的大小，numGroups为计算输入，表示将输入x的第1维度分为group组。</td>
+       <td>数据类型与gamma相同，shape为(N, numGroups)，其中N表示x第0维度的大小，numGroups为计算输入，表示将输入x的第1维度分为group组。</td>
        <td>FLOAT16、FLOAT、BFLOAT16</td>
        <td>ND</td>
        <td>2</td>
@@ -205,7 +205,7 @@ aclnnStatus aclnnGroupNormSwish(
        <td>rstdOut（aclTensor*）</td>
        <td>输出</td>
        <td>x分组后的标准差的倒数。</td>
-       <td>数据类型与gamma相同，shape为(N， numGroups)，其中N表示x第0维度的大小，numGroups为计算输入，表示将输入x的第1维度分为group组。</td>
+       <td>数据类型与gamma相同，shape为(N, numGroups)，其中N表示x第0维度的大小，numGroups为计算输入，表示将输入x的第1维度分为group组。</td>
        <td>FLOAT16、FLOAT、BFLOAT16</td>
        <td>ND</td>
        <td>2</td>

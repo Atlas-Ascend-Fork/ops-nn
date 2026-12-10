@@ -25,7 +25,7 @@
 
 拷贝data的数据至out，同时在指定indices处根据updates更新out中的数据。
 
-当data非空且updates为空Tensor时，仍将data完整拷贝至out；当data为空Tensor时，out为空Tensor。所有场景均需满足参数的shape约束。
+当data非空且updates为空Tensor时，仍将data完整拷贝至out；当data为空Tensor时，out为空Tensor，所有场景均需满足参数的shape约束。
 
 ## 函数原型
 

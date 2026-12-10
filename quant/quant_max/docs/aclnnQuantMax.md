@@ -120,7 +120,7 @@ aclnnStatus aclnnQuantMax(
     <tr>
       <td>dstType（int64_t）</td>
       <td>输入</td>
-      <td>指定输出量化数据类型。34=HIFLOAT8，35=FLOAT8_E5M2，36=FLOAT8_E4M3。</td>
+      <td>指定输出量化数据类型。34=HIFLOAT8，35=FLOAT8_E5M2，36=FLOAT8_E4M3FN。</td>
       <td><ul><li>取值范围为{34, 35, 36}。</li></ul></td>
       <td>-</td>
       <td>-</td>
@@ -132,7 +132,7 @@ aclnnStatus aclnnQuantMax(
       <td>输出</td>
       <td>量化后的输出张量，对应公式中y。</td>
       <td><ul><li>数据类型由dstType决定。</li><li>shape与x一致。</li></ul></td>
-      <td>HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3</td>
+      <td>HIFLOAT8、FLOAT8_E5M2、FLOAT8_E4M3FN</td>
       <td>ND</td>
       <td>1-8</td>
       <td>√</td>

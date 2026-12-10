@@ -418,7 +418,7 @@ aclnnStatus aclnnQuantMatmulActivationQuant(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  第一段接口的参数校验错误如下。
+  第一段接口的参数校验错误如下：
 
   <table style="table-layout: fixed; width: 1000px">
     <colgroup>

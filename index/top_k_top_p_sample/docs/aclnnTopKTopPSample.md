@@ -242,7 +242,7 @@ aclnnStatus aclnnTopKTopPSample(
         <td>topK</td>
         <td>输入</td>
         <td>表示每个batch采样的k值。对应公式中的`topK[b]`。</td>
-        <td><ul><li>不支持空tensor。</li><li>shape需要与`logits`前n-1维保持一致。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`前n-1维保持一致。</li></ul></td>
         <td>INT32</td>
         <td>ND</td>
         <td>1</td>
@@ -252,7 +252,7 @@ aclnnStatus aclnnTopKTopPSample(
         <td>topP</td>
         <td>输入</td>
         <td>表示每个batch采样的p值。对应公式中的`topP[b]`。</td>
-        <td><ul><li>不支持空tensor。</li><li>shape需要与`logits`前n-1维保持一致，数据类型需要与`logits`保持一致。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`前n-1维保持一致，数据类型需要与`logits`保持一致。</li></ul></td>
         <td>FLOAT16、BFLOAT16</td>
         <td>ND</td>
         <td>1</td>
@@ -262,7 +262,7 @@ aclnnStatus aclnnTopKTopPSample(
         <td>q</td>
         <td>输入</td>
         <td>表示topK-topP采样输出的指数采样矩阵。对应公式中的`q`。</td>
-        <td><ul><li>不支持空tensor。</li><li>shape需要与`logits`保持一致。</li></ul></td>
+        <td><ul><li>不支持空Tensor。</li><li>shape需要与`logits`保持一致。</li></ul></td>
         <td>FLOAT32</td>
         <td>ND</td>
         <td>2</td>
@@ -436,7 +436,7 @@ aclnnStatus aclnnTopKTopPSample(
 - 确定性计算：
   - aclnnTopKTopPSample默认确定性实现。
 - 对于logits，它的元素应确保通过$exp(*)$运算后，对应结果不小于FLOAT32的最小有效值，否则对应的Safe_softmax结果将为0，可能继而导致算子的非预期输出。
-- 对于所有采样参数，它们的尺寸必须满足，batch>0，0<voc_size<=2^20。
+- 对于所有采样参数，它们的尺寸必须满足：batch>0，0<voc_size<=2^20。
 - topK和topP只接受非负值作为合法输入；传入0和负数不会跳过相应batch的采样，反而会引起预期之外的错误。
 - logits、q、logitsTopKPSelect的尺寸和维度必须完全一致。
 - logits必须为形状[batch, voc_size]的二维Tensor。topK、topP和logitsSelectIdx必须为形状[batch]的一维非空Tensor。logits、topK、topP不允许传入空Tensor；如需跳过相应模块，需按下述规则设置输入。

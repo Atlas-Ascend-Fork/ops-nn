@@ -218,15 +218,15 @@ aclnnStatus aclnnIndex(
 
 - 确定性计算：
   - aclnnIndex默认确定性实现。
-- self支持1-8维Tensor，indices中tensor的个数需要小于等于self的维度数。
+- self支持1-8维Tensor，indices中Tensor的个数需要小于等于self的维度数。
 - 整数索引的取值上界为self中对应维度的大小，不含上界。超出合法范围时，行为未定义。
 <!-- npu="950" id9 -->
-- <term>Ascend 950PR&950DT系列产品</term>：indices各tensor之间shape需相同或满足broadcast关系。
+- <term>Ascend 950PR&950DT系列产品</term>：indices各Tensor之间shape需相同或满足broadcast关系。
 <!-- end id9 -->
 <!-- npu="A3,910b,310b,310p,910" id10 -->
-- 其他芯片：indices各tensor之间shape需完全相同。
+- 其他芯片：indices各Tensor之间shape需完全相同。
 <!-- end id10 -->
-- indices为bool类型时，indices中各个tensor的形状必须和self对应维度的形状完全一样，并且各个tensor通过自身布尔索引过滤生成的新tensor之间shape需满足broadcast关系。
+- indices为bool类型时，indices中各个Tensor的形状必须和self对应维度的形状完全一样，并且各个Tensor通过自身布尔索引过滤生成的新Tensor之间shape需满足broadcast关系。
 - 不支持0维scalar索引与非0维索引Tensor混合使用。
 
 ## 调用示例

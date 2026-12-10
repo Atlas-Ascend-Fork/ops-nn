@@ -242,7 +242,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
         <td>
           <ul>
             <li>本接口仅支持MX模式，该输入必须提供，不可为nullptr。</li>
-            <li>不支持空Tensor，batch维与x1一致。</li>
+            <li>不支持空Tensor，Batch维与x1一致。</li>
           </ul>
         </td>
         <td>FLOAT8_E8M0</td>
@@ -257,7 +257,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
         <td>
           <ul>
             <li>不可为nullptr，不支持空Tensor。</li>
-            <li>batch维与x2一致。</li>
+            <li>Batch维与x2一致。</li>
           </ul>
         </td>
         <td>FLOAT8_E8M0</td>
@@ -367,7 +367,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
         <td>
           <ul>
             <li>不可为nullptr，不支持空Tensor。</li>
-            <li>类型须与x1一致，shape为(batch,M,H)。</li>
+            <li>类型须与x1一致，shape为(Batch,M,H)。</li>
           </ul>
         </td>
         <td>FLOAT8_E4M3FN、FLOAT8_E5M2、FLOAT4_E2M1</td>
@@ -382,7 +382,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
         <td>
           <ul>
             <li>不可为nullptr，不支持空Tensor。</li>
-            <li>shape为(batch,M,ceil(H/64),2)。</li>
+            <li>shape为(Batch,M,ceil(H/64),2)。</li>
           </ul>
         </td>
         <td>FLOAT8_E8M0</td>
@@ -419,7 +419,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
 
   aclnnStatus：返回状态码，具体参见[aclnn返回码](../../../docs/zh/context/aclnn_return_code.md)。
 
-  第一段接口的参数校验错误如下。
+  第一段接口的参数校验错误如下：
 
   <table style="table-layout: fixed; width: 1000px">
     <colgroup>
@@ -510,7 +510,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
 - x1、x2的逻辑维数为2～6，各维度必须为已知正整数。
 - 所有输入和输出Tensor（含scale和已传入的可选Tensor）的每个逻辑维度都须在 $[1,2^{32}-1]$ 内。
 - 各存储维度须为正整数。每个Tensor的逻辑元素总数和存储元素总数分别按对应形状的各维乘积计算，均不超过 $2^{63}-1$。NZ存储元素数包含对齐填充。FP4按4位元素计数。
-- 广播后的batch维乘积`batchSize`不超过 $2^{32}-1$。`batchSize`仅计算batch维，不包含M、K、N；无batch维时取1。
+- 广播后的Batch维乘积`batchSize`不超过 $2^{32}-1$。`batchSize`仅计算Batch维，不包含M、K、N；无Batch维时取1。
 - 激活前输出元素数`batchSize * M * N`不超过 $2^{63}-1$，其中N为激活前矩阵乘输出的列数。
 
 ### 数据类型与激活
@@ -536,7 +536,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
 
 ### 形状
 
-`batch1`、`batch2`表示各输入前0～4个batch维，`batch`表示右对齐广播后的batch维；没有batch维时省略该部分。令`K64=ceil(K/64)`，其中ceil表示向上取整。以下均为逻辑形状，FP4的维度按4位元素计数：
+`batch1`、`batch2`表示各输入前0～4个Batch维，`batch`表示右对齐广播后的Batch维；没有Batch维时省略该部分。令`K64=ceil(K/64)`，其中ceil表示向上取整。以下均为逻辑形状，FP4的维度按4位元素计数：
 
 | 张量 | 不转置 | 转置 |
 | --- | --- | --- |
@@ -545,10 +545,10 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
 | x2 | `(batch2, K, N)` | `(batch2, N, K)` |
 | x2Scale | `(batch2, K64, N, 2)` | `(batch2, N, K64, 2)` |
 
-- 两个输入的K必须相等；输入scale的batch维必须与对应矩阵逐维一致。
+- 两个输入的K必须相等；输入scale的Batch维必须与对应矩阵逐维一致。
 - 每32个K元素对应一个输入scale，相邻两组scale按顺序存放在长度为2的末维中。
 - `yOut`的形状为`(batch, M, H)`，`yScaleOut`为`(batch, M, ceil(H/64), 2)`，H由激活类型决定。
-- `biasOptional`的形状为`(N,)`；仅当输出为三维时，还支持`(B, 1, N)`，B须等于广播后的batch大小。SwiGLU的biasOptional长度仍为激活前的N。
+- `biasOptional`的形状为`(N,)`；仅当输出为三维时，还支持`(B, 1, N)`，B须等于广播后的Batch大小。SwiGLU的biasOptional长度仍为激活前的N。
 
 ### 布局与存储
 
@@ -556,7 +556,7 @@ aclnnStatus aclnnQuantMatmulActivationQuantWeightNz(
 - ND输入和输出的stride、offset须非负，shape、stride和offset确定的全部访问位置须位于storage内。非零offset切片还须满足下述连续性要求。FP4的offset以逻辑元素计数，须为偶数。
 - x1以及两个输入scale、biasOptional支持[非连续Tensor](../../../docs/zh/context/non_contiguous_tensor.md)。`yOut`和`yScaleOut`均须为连续Tensor。
 - 以末两轴的转置视图传入矩阵时，配套scale须交换倒数第3、倒数第2轴，末维2保持不变。若同时使用转置视图并将对应的transposeX1/transposeX2设为true，两次转置相互抵消；上表的转置限制按最终有效转置状态判断。
-- 对于连续布局和标准转置视图，矩阵与配套scale的转置视图状态须一致；scale待交换的两根轴中有长度为1的轴时，也接受交换这两轴后的等价shape；交换后须与要求的完整shape一致，batch维和末维2仍须匹配。显式设置transposeX1/transposeX2为true，并不要求Tensor本身采用转置视图。
+- 对于连续布局和标准转置视图，矩阵与配套scale的转置视图状态须一致；scale待交换的两根轴中有长度为1的轴时，也接受交换这两轴后的等价shape；交换后须与要求的完整shape一致，Batch维和末维2仍须匹配。显式设置transposeX1/transposeX2为true，并不要求Tensor本身采用转置视图。
 
 对于NZ权重，须分别设置逻辑shape和物理storage shape。连续逻辑矩阵的尾两维为`(R,C)`时，物理形状为：
 
@@ -565,7 +565,7 @@ $$
 $$
 
 - FLOAT8_E4M3FN的 $C_0=32$，FLOAT4_E2M1的 $C_0=64$；所有维度均以逻辑元素计数。FP8存储字节数为物理shape各维乘积，FP4为该乘积的一半。
-- `transposeX2=false`时`(R,C)=(K,N)`；`transposeX2=true`时`(R,C)=(N,K)`。batch维须与逻辑shape逐维一致，storage shape须逐维匹配上述布局，补齐区域填0。
+- `transposeX2=false`时`(R,C)=(K,N)`；`transposeX2=true`时`(R,C)=(N,K)`。Batch维须与逻辑shape逐维一致，storage shape须逐维匹配上述布局，补齐区域填0。
 - x2仅支持完整NZ存储，offset必须为0。矩阵stride支持`(C,1)`；转置视图的逻辑尾两维为`(R,C)`时，矩阵stride为`(1,R)`，其物理shape按转置前的矩阵计算。batch stride支持按逻辑shape计算的连续跨度（包括PyTorch格式转换后保留的逻辑stride），也兼容按物理NZ存储计算的跨度；所有非单例batch轴须使用同一套约定，不能混用。
 - 可通过[aclnnNpuFormatCast](https://gitcode.com/cann/ops-math/blob/master/conversion/npu_format_cast/docs/aclnnNpuFormatCast.md)将ND权重转换为NZ，调用过程见下方示例。
 

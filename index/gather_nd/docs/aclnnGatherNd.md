@@ -126,8 +126,8 @@ aclnnStatus aclnnGatherNd(
       <tr>
         <td>negativeIndexSupport</td>
         <td>输入</td>
-        <td>onnx模型是否存在负索引。</td>
-        <td>当值为True时，表示onnx模型存在负索引；当值为False时，表示索引在合理范围内，且不存在负索引。</td>
+        <td>ONNX模型是否存在负索引。</td>
+        <td>当值为True时，表示ONNX模型存在负索引；当值为False时，表示索引在合理范围内，且不存在负索引。</td>
         <td>BOOL</td>
         <td>-</td>
         <td>-</td>

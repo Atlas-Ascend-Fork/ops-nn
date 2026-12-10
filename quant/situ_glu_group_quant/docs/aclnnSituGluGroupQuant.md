@@ -63,7 +63,7 @@
 
   可选输入weightOptional存在时按行缩放：$act = fp32(act) \times w[row]$。
 
-  MXFP8量化：沿axis（当前仅支持 -1）每32个元素为一组，由组内最大绝对值Amax的指数域导出FLOAT8_E8M0缩放因子s（OCP MX语义），组内每个元素除以s后按roundModeOptional舍入并饱和到FLOAT8_E4M3FN范围得到y。特殊值语义（设备实测口径）：激活结果中的NaN元素逐个置为+0（不整组清零，与NaN同组的有限元素正常量化）；±Inf及有限溢出经饱和转换钳位到输入类型的最大有限值后参与量化；组内全部为NaN时Amax为0，整组y=+0、y_scale=0。当组数为奇数时y_scale每行末尾含1个补位字节，该字节不写出（保留输出缓冲区原值），调用方不应将其读取为有效scale。
+  MXFP8量化：沿axis（当前仅支持 -1）每32个元素为一组，由组内最大绝对值Amax的指数域导出FLOAT8_E8M0缩放因子s（OCP MX语义），组内每个元素除以s后按roundModeOptional舍入并饱和到FLOAT8_E4M3FN范围得到y。特殊值语义（设备实测口径）：激活结果中的NaN元素逐个置为+0（不整组清零，与NaN同组的有限元素正常量化）；±Inf及有限溢出经饱和转换钳位到输入类型的最大有限值后参与量化；组内全部为NaN时Amax为0，整组y = +0、y_scale = 0。当组数为奇数时y_scale每行末尾含1个补位字节，该字节不写出（保留输出缓冲区原值），调用方不应将其读取为有效scale。
 
 - 分组语义：可选输入groupIndexOptional的第i个元素为专家i分到的token行数（count模式）；kernel逐元素累加得到有效行数validRows = min(sum(groupIndexOptional), totalRows)，仅处理前validRows行，其余padding行不写出；groupIndexOptional不传时为全行模式（所有行参与计算）。
 
